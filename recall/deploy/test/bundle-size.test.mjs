@@ -26,7 +26,7 @@ function run(bytes) {
 }
 
 test("recall's budget is a ratchet well below the Workers Free limit", () => {
-  assert.equal(BUDGET_GZIP_BYTES, 136 * 1024)
+  assert.equal(BUDGET_GZIP_BYTES, 140 * 1024)
   assert.ok(BUDGET_GZIP_BYTES < FREE_LIMIT_GZIP_BYTES / 4)
 })
 

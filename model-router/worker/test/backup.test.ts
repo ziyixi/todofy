@@ -524,7 +524,7 @@ test('a drill restores the newest complete daily copy into a scratch table made 
   const heads = backups.heads.length;
   const { state, turns } = await drill(env, scratch, newDrillState(NOW));
   assert.deepEqual(state.last, { ended_ms: NOW + DAY + (turns - 1) * 1000, outcome: 'ok', requests: 205, bodies: 25 });
-  assert.equal(state.passed_ms, state.last!.ended_ms);
+  assert.equal(state.passed_ms, state.last.ended_ms);
   assert.equal(state.run, null);
   assert.equal(turns, 1 + 3 + 1, 'plan, one turn per page, check');
   assert.equal(backups.puts.length, puts, 'a drill never writes the copy');

@@ -17,6 +17,8 @@ import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.m
 // Lowered to 128 KiB with the same modest build headroom.
 // November 28: ops.catalog.v1 (its descriptor, the strict input reader and archive_sync_now's run ledger,
 // src/ops-catalog.ts) measures 131.8 KiB gzip. Raised to 136 KiB with about the same headroom.
-export const BUDGET_GZIP_BYTES = 136 * 1024
+// December 10: the monthly read-back of the Dropbox archive (src/backup.ts drillPass), the drill Recall's platform
+// declaration needs, measures 136.2 KiB gzip. Raised to 140 KiB with about the same headroom.
+export const BUDGET_GZIP_BYTES = 140 * 1024
 
 if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The recall app', process.argv[2], BUDGET_GZIP_BYTES)

@@ -598,11 +598,13 @@ async function readBack(ctx: BackupContext, conn: Connection, synced: number): P
   };
   const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
   if (decode(await read('VERSION')) !== VERSION_TEXT) throw new DrillFinding('version_mismatch');
-  let state: { version?: unknown; feed_id?: unknown; consumer?: unknown; synced_seq?: unknown } | null = null;
+  type ArchiveState = { version?: unknown; feed_id?: unknown; consumer?: unknown; synced_seq?: unknown } | null;
+  const stateBytes = await read('state.json');
+  let state: ArchiveState;
   try {
-    state = JSON.parse(decode(await read('state.json'))) as typeof state;
-  } catch (error) {
-    if (error instanceof DrillFinding || error instanceof DropboxError) throw error;
+    state = JSON.parse(decode(stateBytes)) as ArchiveState;
+  } catch {
+    state = null;
   }
   if (state?.version !== ARCHIVE_VERSION || state.feed_id !== store.feedId() || state.consumer !== ARCHIVE_KEEPER || state.synced_seq !== synced)
     throw new DrillFinding('state_mismatch');
