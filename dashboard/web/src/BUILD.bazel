@@ -1182,6 +1182,7 @@ proto_vitest_test(
         "//dashboard/web:node_modules/@testing-library/jest-dom",
         "//dashboard/web:node_modules/@testing-library/react",
         "//dashboard/web:node_modules/vitest",
+        "//dashboard/worker/src:registry_web",
         "//proto/dashboard/ui/v1:ts",
         "//proto/ts:wire-json",
     ],
