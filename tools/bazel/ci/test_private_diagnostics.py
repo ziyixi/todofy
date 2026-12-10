@@ -237,6 +237,7 @@ class PrivateDiagnosticsTests(unittest.TestCase):
             "service_tokens",
             "repo_key",
             "restore",
+            "archive_layout",
             "job_upload_refused",
             "job_restore_pending",
             "job_workspace_diverged",

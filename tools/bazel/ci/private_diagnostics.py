@@ -188,7 +188,8 @@ JOB_CODES = (
 # written; each fails alone, so a run names the value that is wrong without showing it. A failed backup job adds
 # job_<code>, the fixed code it logged (no_reason when it logged none); one still running when the release stops waiting
 # adds job_still_<phase> (uploading, copying, downloading) or job_still_running. repo_key is the check of the data
-# repository key a new disk must not make again; restore is the release's restore job, run before any snapshot.
+# repository key a new disk must not make again; restore is the release's restore job, run before any snapshot;
+# archive_layout is the gateway moving earlier archive notebooks into the one archive notebook, right after it.
 STEPS = frozenset(
     {
         *("job_" + code for code in JOB_CODES),
@@ -208,6 +209,7 @@ STEPS = frozenset(
         "gateway",
         "gateway_health",
         "restore",
+        "archive_layout",
         "snapshot",
         "copy",
         "drill",
