@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
+import cloudflare
 import control
 from api import Api, ReleaseError
 from cloudflare import (
@@ -675,14 +676,19 @@ class ReleaseTests(unittest.TestCase):
         )
 
     def test_absent_database_or_bucket_stops_before_any_write(self):
-        api = FakeApi([ReleaseError("PROVIDER_HTTP_404")])
-        with self.assertRaisesRegex(ReleaseError, "PROVIDER_HTTP_404"):
+        api = FakeApi([ReleaseError("PROVIDER_HTTP_404")] * 4)
+        with (
+            patch.object(cloudflare.time, "sleep") as sleep,
+            self.assertRaisesRegex(ReleaseError, "PROVIDER_HTTP_404"),
+        ):
             verify_resources(
                 api,
                 {"account_id": "a" * 32},
                 [{"d1_databases": [{"database_id": UUID}]}],
             )
-        self.assertEqual(api.requests[0][1], {})
+        # Read again after each of cloudflare.READBACK_WAITS (a 404 can be Cloudflare's lag after a deploy), and only read.
+        self.assertEqual([call.args for call in sleep.call_args_list], [(5,), (10,), (15,)])
+        self.assertEqual([kwargs for _, kwargs in api.requests], [{}] * 4)
 
     def test_service_target_checks_source_props_and_environment_without_logging_values(
         self,

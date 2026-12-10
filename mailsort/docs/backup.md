@@ -8,9 +8,9 @@ API. Gmail stays the mailbox: labels on mail are Gmail's, not the backup's.
 
 ## What the daily backup holds
 
-`worker/src/backup.ts` reads the schema from SQLite itself, so every table is copied, including one a later release
-adds, with its `CREATE` statement and indexes. Nothing in the store is a cache the app could rebuild, so nothing is left
-out:
+`worker/src/backup.ts` (storing its parts with [`@ziyixi/backup-kit`](../../packages/backup-kit/README.md)) reads the
+schema from SQLite itself, so every table is copied, including one a later release adds, with its `CREATE` statement and
+indexes. Nothing in the store is a cache the app could rebuild, so nothing is left out:
 
 | Table | Holds |
 | --- | --- |

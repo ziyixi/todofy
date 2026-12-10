@@ -37,6 +37,7 @@ COMMON_TEST_DATA_2 = [
     ":fakes/fake-gmail.ts",
     ":fakes/upstream.ts",
     "//mailsort/worker:backup_copy_types_link",
+    "//mailsort/worker:backup_kit_types_link",
     "//mailsort/worker:ops_kit_types_link",
     "//mailsort/worker:model_router_client_types_link",
     ":test_support",
@@ -48,6 +49,7 @@ COMMON_TEST_DATA_3 = [
     ":fakes/table.ts",
     ":fakes/upstream.ts",
     "//mailsort/worker:backup_copy_types_link",
+    "//mailsort/worker:backup_kit_types_link",
     "//mailsort/worker:ops_kit_types_link",
     "//mailsort/worker:model_router_client_types_link",
     ":test_support",
@@ -154,6 +156,7 @@ proto_vitest_test(
     name = "backup_test",
     config = "//mailsort/worker:test_config",
     data = [
+        ":backup_kit_link",
         ":fakes/sql.ts",
         "//mailsort/docs:backup",
         "//mailsort/worker:node_modules/vitest",
@@ -179,6 +182,12 @@ workspace_link(
 )
 
 workspace_link(
+    name = "backup_kit_link",
+    src = "//packages/backup-kit:pkg",
+    project = "mailsort/worker",
+)
+
+workspace_link(
     name = "ops_kit_link",
     src = "//packages/ops-kit:pkg",
     project = "mailsort/worker",
@@ -195,6 +204,7 @@ proto_vitest_test(
     config = "//mailsort/worker:test_config",
     data = [
         ":backup_copy_link",
+        ":backup_kit_link",
         ":ops_kit_link",
         ":classification-model_test_model_router_client_link",
         "//mailsort/worker:node_modules/vitest",
@@ -237,6 +247,7 @@ proto_vitest_test(
         ":core_test_edge_auth_link",
         ":core_test_worker_kit_link",
         ":backup_copy_link",
+        ":backup_kit_link",
         ":ops_kit_link",
         ":core_test_model_router_client_link",
         ":fakes/fake-gmail.ts",
@@ -304,6 +315,7 @@ proto_vitest_test(
     config = "//mailsort/worker:test_config",
     data = [
         ":backup_copy_link",
+        ":backup_kit_link",
         ":ops_kit_link",
         ":op-runs_test_model_router_client_link",
         "//mailsort:config",
@@ -338,6 +350,7 @@ proto_vitest_test(
     data = [
         ":golden/ops-v1.json",
         ":backup_copy_link",
+        ":backup_kit_link",
         ":ops_kit_link",
         ":ops-golden_test_model_router_client_link",
         "//contracts:ops-v1/fixtures/OpsStatus/mailsort-backup-stale.json_data",
@@ -393,6 +406,7 @@ proto_vitest_test(
     data = [
         ":fakes/sql.ts",
         ":backup_copy_link",
+        ":backup_kit_link",
         ":ops_kit_link",
         ":replay_test_model_router_client_link",
         "//mailsort/worker:node_modules/vitest",
@@ -424,6 +438,7 @@ proto_vitest_test(
     data = [
         ":fakes/sql.ts",
         ":backup_copy_link",
+        ":backup_kit_link",
         ":ops_kit_link",
         ":settings_test_model_router_client_link",
         "//mailsort/worker:node_modules/vitest",
@@ -444,6 +459,7 @@ proto_vitest_test(
     config = "//mailsort/worker:test_config",
     data = [
         ":backup_copy_link",
+        ":backup_kit_link",
         ":ops_kit_link",
         "//mailsort/worker:node_modules/vitest",
         "//mailsort/worker:package_json",
@@ -520,6 +536,7 @@ workerd_vitest_test(
         "//mailsort:config",
         "//mailsort/tools:backup-restore",
         "//mailsort/worker:backup_copy_types_link",
+        "//mailsort/worker:backup_kit_types_link",
         "//mailsort/worker:ops_kit_types_link",
         "//mailsort/worker:model_router_client_types_link",
         "//mailsort/worker:wrangler",
@@ -549,6 +566,7 @@ workerd_vitest_test(
         ":jwt.ts",
         ":test_support",
         "//mailsort/worker:backup_copy_types_link",
+        "//mailsort/worker:backup_kit_types_link",
         "//mailsort/worker:ops_kit_types_link",
         "//mailsort/worker:model_router_client_types_link",
         "//tools/workerd-cpu:lib",

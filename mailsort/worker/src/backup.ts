@@ -39,6 +39,15 @@
  * The state lives in the object's key-value storage (`backup`), outside the tables it backs up. Keys, counts and codes
  * are logged, never row content.
  */
+import {
+  backupLog as log,
+  backupOps as kitBackupOps,
+  nextDaily,
+  partKey,
+  storePart,
+  timestamp,
+  type BackupPart,
+} from '@ziyixi/backup-kit';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import {
   BACKUP_CONTINUE_MS,
@@ -51,12 +60,9 @@ import {
   BACKUP_PART_BYTES,
   BACKUP_PART_ROWS,
   BACKUP_RUN_AT_MINUTES,
-  BACKUP_STALE_MS,
   BACKUP_STEP_BYTES,
   BACKUP_STEP_PARTS,
   BACKUP_STEP_RETRY_MS,
-  DAY,
-  MINUTE,
 } from './limits.ts';
 import type { Store, Value } from './store.ts';
 
@@ -80,13 +86,6 @@ const utf8 = new TextEncoder();
 
 /** The object's synchronous key-value storage (ctx.storage.kv), as much of it as the backup and restore use. */
 export type Kv = Pick<SyncKvStorage, 'get' | 'put' | 'delete'>;
-
-export interface BackupPart {
-  key: string;
-  rows: number;
-  bytes: number;
-  sha256: string;
-}
 
 /** One table as the plan read it: `columns` start with `rowid` for a rowid table, whose `key` is then `rowid`. */
 export interface TableSchema {
@@ -161,20 +160,9 @@ export interface BackupFacts {
   since: number | null;
 }
 
-/** Keys, counts and codes only: never row content. */
-function log(fields: Record<string, unknown>): void {
-  console.log(JSON.stringify({ backup: fields }));
-}
-
-/** `2026-10-28T11:41:00Z`: the manifest's times. */
-export function timestamp(ms: number): string {
-  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
-
 /** The daily start after `now`; with `skipToday`, the next UTC day's (a job just finished). */
 export function nextRun(now: number, skipToday = false): number {
-  const today = Math.floor(now / DAY) * DAY + BACKUP_RUN_AT_MINUTES * MINUTE;
-  return skipToday || today <= now ? today + DAY : today;
+  return nextDaily(now, BACKUP_RUN_AT_MINUTES, skipToday);
 }
 
 /** A table or column name as SQL: plain identifiers only, quoted (`rowid` stays the rowid). */
@@ -233,19 +221,6 @@ export function encodeValue(value: SqlStorageValue): unknown {
   if (value instanceof ArrayBuffer) return { blob: base64(new Uint8Array(value)) };
   if (typeof value === 'number' && !Number.isFinite(value)) return { real: String(value) };
   return value;
-}
-
-async function sha256(data: Uint8Array): Promise<string> {
-  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-/** The gzip of `lines` stored under `key`, with its SHA-256 in the manifest and in the object's metadata. */
-async function storePart(bucket: R2Bucket, key: string, lines: string[]): Promise<BackupPart> {
-  const gzip = new Blob([`${lines.join('\n')}\n`]).stream().pipeThrough(new CompressionStream('gzip'));
-  const data = new Uint8Array(await new Response(gzip).arrayBuffer());
-  const digest = await sha256(data);
-  await bucket.put(key, data, { httpMetadata: { contentType: 'application/gzip' }, customMetadata: { sha256: digest } });
-  return { key, rows: lines.length, bytes: data.byteLength, sha256: digest };
 }
 
 function readState(kv: Kv): BackupState | undefined {
@@ -341,17 +316,8 @@ export function backupOps(facts: BackupFacts | null, now: number): {
   signals: { code: string; severity: Severity; metrics: Record<string, number> }[];
   lastBackupAt: number | null;
 } {
-  const counters: Record<string, number> = {};
-  const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
-  const last = facts?.last_backup_at ?? null;
-  const age = last === null ? null : Math.max(Math.floor((now - last) / 1000), 0);
-  if (age !== null) counters.backup_age_seconds = age;
-  const since = last ?? facts?.since ?? null;
-  if (since !== null && now - since > BACKUP_STALE_MS) {
-    signals.push({ code: 'backup_stale', severity: Severity.CRITICAL, metrics: age === null ? { has_backup: 0 } : { age_seconds: age, has_backup: 1 } });
-  }
-  if (facts?.status === 'failed') signals.push({ code: 'backup_failed', severity: Severity.WARNING, metrics: {} });
-  return { counters, signals, lastBackupAt: last };
+  const { counters, signals } = kitBackupOps<Severity>(facts, now, { critical: Severity.CRITICAL, warning: Severity.WARNING });
+  return { counters, signals, lastBackupAt: facts?.last_backup_at ?? null };
 }
 
 /**
@@ -497,7 +463,7 @@ async function exportStep(store: Store, bucket: R2Bucket, job: Job): Promise<voi
         last = keyAt.map((index) => row[index] as Value);
       }
       // The cursor moves only once its part is stored.
-      if (lines.length > 0) cursor.parts.push(await storePart(bucket, `${job.prefix}${cursor.name}/${String(cursor.parts.length + 1).padStart(5, '0')}.ndjson.gz`, lines));
+      if (lines.length > 0) cursor.parts.push(await storePart(bucket, partKey(job.prefix, cursor.name, cursor.parts.length + 1), lines));
       budget -= bytes;
       parts += 1;
       cursor.after = last;

@@ -5,7 +5,7 @@ import json
 import re
 import time
 
-from api import ReleaseError
+from api import ReleaseError, http_status
 
 DO_KEYS = {
     "RouterEngine": "model-router-engine",
@@ -23,8 +23,20 @@ DO_KEYS = {
 }
 # Seconds between the reads of a deployment that does not match yet. For a few seconds after a deploy, Cloudflare can
 # still answer with the version it served before (12-10: six releases failed 2 s after a good deploy and passed on the
-# next run), so a mismatch is read again before it fails the release.
+# next run), or answer a read of the Worker or its resources with 404 (12-10: Home's receipt, 2 s after a good deploy),
+# so a mismatch or a 404 is read again before it fails the release.
 READBACK_WAITS = (5, 10, 15)
+
+
+def read_back(api, path):
+    """A read after a deploy: a 404 is read again after READBACK_WAITS before it fails the release."""
+    for wait in (*READBACK_WAITS, None):
+        try:
+            return api.call(path)
+        except ReleaseError as error:
+            if http_status(error) != 404 or wait is None:
+                raise
+        time.sleep(wait)
 
 
 def digest(value):
@@ -223,10 +235,16 @@ def observe(
 
 def verify(api, config, desired, resources, sha, operational=None, tree=None):
     for wait in (*READBACK_WAITS, None):
-        result = observe(
-            api, config, desired, resources, sha, operational=operational, tree=tree
-        )
-        if not result["changes"]:
+        try:
+            result = observe(
+                api, config, desired, resources, sha, operational=operational, tree=tree
+            )
+        except ReleaseError as error:
+            # The Worker was just deployed: a 404 (its new version not readable yet) is a lag, like a mismatch.
+            if http_status(error) != 404 or wait is None:
+                raise
+            result = None
+        if result is not None and not result["changes"]:
             break
         if wait is None:
             raise ReleaseError("WORKER_CONFIGURATION_NOT_VERIFIED")
@@ -254,12 +272,12 @@ def verify_resources(api, resources, configs):
     }
     identities = {"account_id": account, "databases": [], "buckets": {}}
     for identifier in sorted(databases):
-        value = api.call("/accounts/" + account + "/d1/database/" + identifier)
+        value = read_back(api, "/accounts/" + account + "/d1/database/" + identifier)
         if not isinstance(value, dict) or value.get("uuid") != identifier:
             raise ReleaseError("D1_IDENTITY_CHANGED")
         identities["databases"].append(identifier)
     for name in sorted(buckets):
-        value = api.call("/accounts/" + account + "/r2/buckets/" + name)
+        value = read_back(api, "/accounts/" + account + "/r2/buckets/" + name)
         if not isinstance(value, dict) or value.get("name") != name:
             raise ReleaseError("R2_IDENTITY_CHANGED")
         created = value.get("creation_date")
@@ -270,13 +288,13 @@ def verify_resources(api, resources, configs):
 
 
 def routes_differences(api, account, zone_id, worker, desired):
-    domains = api.call("/accounts/" + account + "/workers/domains")
+    domains = read_back(api, "/accounts/" + account + "/workers/domains")
     if not isinstance(domains, list):
         raise ReleaseError("WORKER_DOMAINS_INVALID")
     actual = sorted(
         item["hostname"] for item in domains if item.get("service") == worker
     )
-    routes = api.call("/zones/" + zone_id + "/workers/routes")
+    routes = read_back(api, "/zones/" + zone_id + "/workers/routes")
     if not isinstance(routes, list):
         raise ReleaseError("WORKER_ROUTES_INVALID")
     patterns = sorted(

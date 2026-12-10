@@ -40,13 +40,26 @@ import type { RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import type { Env } from './env.ts';
 import { backupPage, PAGE_STATEMENTS, planBackup } from './backup.ts';
 import { OPERATION_TABLE, type OpHost, type Progress } from './op-runs.ts';
+// Last: the bundler then puts the kit beside this file, where it compresses best (deploy/bundle-size.mjs).
+import {
+  BACKUP_ROOT,
+  BACKUP_STALE_MS,
+  backupLog as log,
+  backupOps as kitBackupOps,
+  LATEST,
+  MANIFEST,
+  nextDaily,
+  partKey,
+  storePart,
+  timestamp,
+  type BackupPart,
+} from '@ziyixi/backup-kit';
 
 export const BACKUP_FORMAT = 'tasks-d1-backup-v1';
-export const BACKUP_ROOT = 'backups/';
+export { BACKUP_ROOT, BACKUP_STALE_MS, LATEST, MANIFEST };
+export type { BackupPart };
 /** backup_now's backups: only the newest complete one is kept. */
 export const MANUAL_ROOT = 'manual/';
-export const MANIFEST = 'manifest.json';
-export const LATEST = 'latest.json';
 /**
  * The retention: the KEEP_RECENT newest complete backups (a week of daily ones), and the newest of each of the
  * KEEP_WEEKS newest ISO weeks (the newest weeks' are among the recent ones). About a dozen copies reach back as far as
@@ -64,11 +77,6 @@ export const MAX_ERRORS = 3;
 export const FAILED_RETRY_MS = 6 * HOUR_MS;
 export const MAX_FAILED_JOBS = 3;
 /**
- * backup_stale: no complete backup for this long, or since the first step when there is none: three days, as the other
- * daily backups (Personal MCP, Home, the links app), so a day's failed jobs and their retries raise backup_failed first.
- */
-export const BACKUP_STALE_MS = 72 * HOUR_MS;
-/**
  * backup_now is refused with `recent_backup` when a complete backup (daily or manual) finished less than this long
  * ago: a backup of about the same day already exists, and owner edits since then are in D1 Time Travel. It is shorter
  * than a day so a backup made yesterday never blocks today's, and far shorter than BACKUP_STALE_MS, so it never stands
@@ -80,12 +88,6 @@ const RUN_HOUR = 10;
 const MAX_LIST_PAGES = 10;
 export const STATE_KEY = 'backup';
 
-export interface BackupPart {
-  key: string;
-  rows: number;
-  bytes: number;
-  sha256: string;
-}
 /** One table of the running job, with the columns its plan named. */
 interface Cursor {
   table: string;
@@ -148,23 +150,9 @@ export interface BackupStore {
   put(key: string, value: unknown): Promise<void>;
 }
 
-/** Keys, counts and codes only: never row content. */
-function log(fields: Record<string, unknown>): void {
-  console.log(JSON.stringify({ backup: fields }));
-}
-
-/** `2026-10-25T10:00:00Z`: the manifest's times. */
-function timestamp(ms: number): string {
-  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
-
 /** The first 10:00 UTC after `now`; with `skipToday`, not on `now`'s UTC day (a backup finished early). */
 export function nextRun(now: number, skipToday = false): number {
-  const today = new Date(now);
-  today.setUTCHours(RUN_HOUR, 0, 0, 0);
-  let at = today.getTime();
-  if (at <= now || skipToday) at += 24 * HOUR_MS;
-  return at;
+  return nextDaily(now, RUN_HOUR * 60, skipToday);
 }
 
 /**
@@ -232,22 +220,8 @@ export async function backupStatus(
  * Ops' view of the backup (ops.ts): the counter backup_age_seconds and the last backup's time once there is one, and the
  * signals backup_stale (critical) and backup_failed (warning, the last job failed). Nothing without the binding.
  */
-export function backupOps(facts: BackupFacts | null, now: number) {
-  const counters: Record<string, number> = {};
-  const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
-  const last = facts?.last_backup_at ?? null;
-  const age = last === null ? null : Math.max(Math.floor((now - last) / 1000), 0);
-  if (age !== null) counters.backup_age_seconds = age;
-  const since = last ?? facts?.since ?? null;
-  if (since !== null && now - since > BACKUP_STALE_MS)
-    signals.push({
-      code: 'backup_stale',
-      severity: Severity.CRITICAL,
-      metrics: age === null ? { has_backup: 0 } : { age_seconds: age, has_backup: 1 },
-    });
-  if (facts?.status === 'failed') signals.push({ code: 'backup_failed', severity: Severity.WARNING, metrics: {} });
-  return { counters, signals, lastBackupAt: last === null ? null : new Date(last).toISOString() };
-}
+export const backupOps = (facts: BackupFacts | null, now: number) =>
+  kitBackupOps<Severity>(facts, now, { critical: Severity.CRITICAL, warning: Severity.WARNING });
 
 /** Runs the backup's step due at `now` and answers when the next one is due (Infinity without the binding). */
 export async function runBackup(env: Env, store: BackupStore, now: number): Promise<number> {
@@ -338,22 +312,11 @@ async function exportStep(db: D1Database, bucket: R2Bucket, job: Job): Promise<v
       job.change_end = Math.max(job.change_end, page.change_sequence);
     }
     if (lines.length) {
-      const key = `${job.prefix}${cursor.table}/${String(cursor.parts.length + 1).padStart(5, '0')}.ndjson.gz`;
-      cursor.parts.push(await storePart(bucket, key, lines));
+      cursor.parts.push(await storePart(bucket, partKey(job.prefix, cursor.table, cursor.parts.length + 1), lines));
     }
     cursor.last = last;
     cursor.done = done;
   }
-}
-
-async function storePart(bucket: R2Bucket, key: string, lines: string[]): Promise<BackupPart> {
-  const gzip = new Blob([`${lines.join('\n')}\n`]).stream().pipeThrough(new CompressionStream('gzip'));
-  const data = new Uint8Array(await new Response(gzip).arrayBuffer());
-  const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('');
-  await bucket.put(key, data, { httpMetadata: { contentType: 'application/gzip' }, customMetadata: { sha256 } });
-  return { key, rows: lines.length, bytes: data.byteLength, sha256 };
 }
 
 /**

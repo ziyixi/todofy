@@ -272,8 +272,8 @@ ts_source_library(
     deps = [
         ":config",
         ":limits",
-        ":snapshot",
         ":store",
+        "//packages/backup-kit:lib",
         "//proto/ops/v1:ts",
     ],
 )

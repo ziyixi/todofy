@@ -32,12 +32,22 @@
  * Ops reports a failed job until a complete backup ends: a job that starts after it (manual, the retry or the daily one)
  * keeps `backup_failed` while it runs, so backup_now's check that the condition cleared passes only on a success.
  */
+import {
+  backupLog as log,
+  backupOps as kitBackupOps,
+  nextDaily,
+  partKey,
+  storePart,
+  timestamp,
+  type BackupPart,
+} from '@ziyixi/backup-kit';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { BACKUP_TABLES, backupPage, changeMark, planBackup, type ChangeMark } from './backup.ts';
 import type { Env } from './env.ts';
 import type { BackupNowState } from './ops-catalog.ts';
 
 export const BACKUP_FORMAT = 'links-backup-v1';
+export type { BackupPart };
 export const BACKUP_ROOT = 'backups/';
 export const MANIFEST = 'manifest.json';
 export const LATEST = 'latest.json';
@@ -67,12 +77,6 @@ const MAX_LIST_PAGES = 5;
 /** The last step found a part that differs from the job's record (another step overwrote it): the job fails. */
 const PART_MISMATCH = 'part_mismatch';
 
-export interface BackupPart {
-  key: string;
-  rows: number;
-  bytes: number;
-  sha256: string;
-}
 /** One table of the running job, with the columns its plan named. */
 interface Cursor {
   table: string;
@@ -145,22 +149,9 @@ export interface BackupRun {
   manual_end?: ManualEnd;
 }
 
-/** Keys, counts and codes only: never row content. */
-function log(fields: Record<string, unknown>): void {
-  console.log(JSON.stringify({ backup: fields }));
-}
-
-/** `2026-10-28T05:25:00Z`: the manifest's times. */
-function timestamp(ms: number): string {
-  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
-
 /** The first daily slot after `now`; with `skipToday`, not on `now`'s UTC day (a backup finished early). */
 export function nextRun(now: number, skipToday = false): number {
-  const today = new Date(now);
-  today.setUTCHours(0, RUN_MINUTE, 0, 0);
-  const at = today.getTime();
-  return at <= now || skipToday ? at + 24 * HOUR_MS : at;
+  return nextDaily(now, RUN_MINUTE, skipToday);
 }
 
 async function readState(bucket: R2Bucket): Promise<BackupState | null> {
@@ -218,22 +209,8 @@ export async function backupLatest(bucket: R2Bucket): Promise<{ latest: { prefix
  * signals backup_stale (critical) and backup_failed (warning: the last job that ended failed, also while a later one
  * runs). Nothing without the binding.
  */
-export function backupOps(facts: BackupFacts | null, now: number) {
-  const counters: Record<string, number> = {};
-  const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
-  const last = facts?.last_backup_at ?? null;
-  const age = last === null ? null : Math.max(Math.floor((now - last) / 1000), 0);
-  if (age !== null) counters.backup_age_seconds = age;
-  const since = last ?? facts?.since ?? null;
-  if (since !== null && now - since > BACKUP_STALE_MS)
-    signals.push({
-      code: 'backup_stale',
-      severity: Severity.CRITICAL,
-      metrics: age === null ? { has_backup: 0 } : { age_seconds: age, has_backup: 1 },
-    });
-  if (facts?.status === 'failed') signals.push({ code: 'backup_failed', severity: Severity.WARNING, metrics: {} });
-  return { counters, signals, lastBackupAt: last === null ? null : new Date(last).toISOString() };
-}
+export const backupOps = (facts: BackupFacts | null, now: number) =>
+  kitBackupOps<Severity>(facts, now, { critical: Severity.CRITICAL, warning: Severity.WARNING });
 
 function newJob(now: number, runId: string | null): Job {
   return {
@@ -340,22 +317,11 @@ async function exportStep(db: D1Database, bucket: R2Bucket, job: Job): Promise<v
       ({ last: after, done } = page);
     }
     if (lines.length) {
-      const key = `${job.prefix}${cursor.table}/${String(cursor.parts.length + 1).padStart(5, '0')}.ndjson.gz`;
-      cursor.parts.push(await storePart(bucket, key, lines));
+      cursor.parts.push(await storePart(bucket, partKey(job.prefix, cursor.table, cursor.parts.length + 1), lines));
     }
     cursor.after = after;
     cursor.done = done;
   }
-}
-
-async function storePart(bucket: R2Bucket, key: string, lines: string[]): Promise<BackupPart> {
-  const gzip = new Blob([`${lines.join('\n')}\n`]).stream().pipeThrough(new CompressionStream('gzip'));
-  const data = new Uint8Array(await new Response(gzip).arrayBuffer());
-  const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('');
-  await bucket.put(key, data, { httpMetadata: { contentType: 'application/gzip' }, customMetadata: { sha256 } });
-  return { key, rows: lines.length, bytes: data.byteLength, sha256 };
 }
 
 /** Every object under `prefix`, or null past MAX_LIST_PAGES pages (never decide on a partial listing). */

@@ -17,6 +17,7 @@ worker_package(
     ],
     kits = [
         "backup-copy",
+        "backup-kit",
         "edge-auth",
         "model-router-client",
         "ops-kit",

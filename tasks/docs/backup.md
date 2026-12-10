@@ -6,12 +6,12 @@ for older points and a lost database. Home can also ask for one manual backup a 
 
 ## What the daily backup holds
 
-The `TaskJobs` object (`worker/src/jobs.ts`) runs the backup (`worker/src/backup-runner.ts`) every day at 10:00
-UTC, and at once when the object has no backup state yet: right after the release that bound the bucket, or after the
-object lost its storage. A slot the weekly releases stored, up to a week ahead, counts as the day's 10:00 (the next
-day's after a backup that completed that day), so the first daily backup comes on the day of the release that made the
-backup daily. It needs no cron, secret, credential or binding to another app; "Infra apply" created the
-bucket (`infra/storage.tf`).
+The `TaskJobs` object (`worker/src/jobs.ts`) runs the backup (`worker/src/backup-runner.ts`, storing its parts with
+[`@ziyixi/backup-kit`](../../packages/backup-kit/README.md)) every day at 10:00 UTC, and at once when the object has no
+backup state yet: right after the release that bound the bucket, or after the object lost its storage. A slot the weekly
+releases stored, up to a week ahead, counts as the day's 10:00 (the next day's after a backup that completed that day),
+so the first daily backup comes on the day of the release that made the backup daily. It needs no cron, secret,
+credential or binding to another app; "Infra apply" created the bucket (`infra/storage.tf`).
 
 - Each job writes under its own prefix, named after the second it started:
   `backups/<job start>/<table>/<n>.ndjson.gz` (one JSON array per row, in the manifest's column order) and

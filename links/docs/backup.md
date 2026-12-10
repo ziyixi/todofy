@@ -22,11 +22,12 @@ or a column that `BACKUP_TABLES` does not name.
 ### Schedule and steps
 
 The Alarm of one SQLite Durable Object, `LinksBackup` (binding `BACKUP_ALARM`, one object `backup-v1`,
-`worker/src/backup-alarm.ts`), runs the backup (`worker/src/backup-runner.ts`); there is no cron trigger. Each run
-reads the bucket's `state.json`, takes the step that is due and sets the next Alarm: five minutes later while a job
-runs, else the job's next start. A job starts every day at 05:25 UTC, and at once when the bucket holds no
-`state.json` yet: right after the release that bound the bucket, or after the state was lost. The object stores its
-Alarm and the run ledger of manual backups (below), nothing of the links.
+`worker/src/backup-alarm.ts`), runs the backup (`worker/src/backup-runner.ts`, storing its parts with
+[`@ziyixi/backup-kit`](../../packages/backup-kit/README.md)); there is no cron trigger. Each run reads the bucket's
+`state.json`, takes the step that is due and sets the next Alarm: five minutes later while a job runs, else the job's
+next start. A job starts every day at 05:25 UTC, and at once when the bucket holds no `state.json` yet: right after the
+release that bound the bucket, or after the state was lost. The object stores its Alarm and the run ledger of manual
+backups (below), nothing of the links.
 
 Every run sets the next Alarm, so once armed the backup depends on no other app. `arm()` sets the first one and brings
 back a lost one: Home's tick calls it through `Ops.status()`, which brings the Alarm forward to now while there is no

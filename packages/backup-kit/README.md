@@ -33,7 +33,10 @@ a failed step again after a minute, a job failed after `BACKUP_MAX_ERRORS` (3) f
 later (or at the next daily start after 3 failed jobs), the newest `BACKUP_KEEP` (30) complete backups kept, and the
 job's state in the object's KV under `backup` with the field names the apps always stored. `backupOps(facts, now,
 severity)` gives Ops' `backup_age_seconds`, `backup_stale` and `backup_failed`. The leaf steps (`storePart`,
-`timestamp`, `nextDaily`, `partKey`, `rowLine`, `applyRetention`) are exported for apps whose job differs.
+`timestamp`, `nextDaily`, `partKey`, `rowLine`, `backupLog`, `applyRetention`) are exported for apps whose job
+differs: Tasks and Links (a D1 database, read in budgeted pages), Mailsort (WITHOUT ROWID tables read by key, its own
+value encoding) and Watch (evidence copies) store their parts, name them, time their daily start and report to Ops with
+them, and keep their own jobs, state and retention.
 
 ## Restoring (`sqlRestore`) and drills
 

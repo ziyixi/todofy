@@ -68,8 +68,9 @@ The workflow holds the app's `*-production` concurrency group throughout these s
 6. `record` reads the provider again, verifies the exact build SHA (and, for a Worker that declares
    `BUILD_TREE`, the selected source's code tree), configuration, routes, and persistent resource
    identities, then writes a GitHub Deployment and a `success` status. For a few seconds after a deploy Cloudflare can
-   still answer with the version it served before, so a Worker that does not match is read again after 5, 10 and 15 s
-   (`cloudflare.READBACK_WAITS`) before `WORKER_CONFIGURATION_NOT_VERIFIED`. Home's evidence also names the private commit
+   still answer with the version it served before, or answer a read of the Worker, its routes or its D1 and R2
+   resources with 404, so a Worker that does not match, or a 404, is read again after 5, 10 and 15 s
+   (`cloudflare.READBACK_WAITS`) before `WORKER_CONFIGURATION_NOT_VERIFIED` or `PROVIDER_HTTP_404`. Home's evidence also names the private commit
    its registration came from (`private_sha`, from `RELEASE_PRIVATE_SOURCE`, else `RELEASE_PRIVATE_SOURCE_INVALID`);
    completing a saved receipt copies the value it recorded.
 
