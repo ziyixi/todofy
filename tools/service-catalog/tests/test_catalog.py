@@ -5,10 +5,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
 import catalog
+import ci_jobs
 
 DEMO = '''version = 1
 id = "demo"
@@ -761,6 +763,51 @@ guard = false
         original = '# BEGIN service-catalog a\na\n# END service-catalog a\n# BEGIN service-catalog a-b\nb\n# END service-catalog a-b\n'
         result = catalog.replace_region(original, 'a', 'new', '#')
         self.assertIn('\nb\n# END service-catalog a-b', result)
+
+
+def release_graph(**bindings: list[str]) -> SimpleNamespace:
+    """A catalog-shaped stand-in: one Worker per release unit, each binding the units it names (service bindings)."""
+    return SimpleNamespace(
+        workers=[{"script": unit, "release": unit} for unit in bindings],
+        configs={unit: {"services": [{"binding": callee.upper(), "service": callee, "entrypoint": "Api"}
+                                     for callee in callees]} for unit, callees in bindings.items()},
+    )
+
+
+class CiJobsTests(unittest.TestCase):
+    """CI's per-Worker release jobs (ci_jobs.py, written into .github/workflows/ci.yml by catalog.py)."""
+
+    def test_a_unit_waits_for_the_units_it_binds_but_not_for_home(self):
+        graph = release_graph(dashboard=["storage", "tasks"], tasks=["storage", "dashboard"], storage=[])
+        self.assertEqual(ci_jobs.predecessors(graph), {"dashboard": ["tasks", "storage"], "tasks": ["storage"], "storage": []})
+
+    def test_a_cycle_orders_through_the_member_that_is_not_a_placeholder(self):
+        # rebuild_order stands in for `a` (the first of the pair by name): b's binding to it closes the cycle and does
+        # not order, so b releases first and a after it.
+        self.assertEqual(ci_jobs.predecessors(release_graph(a=["b"], b=["a"])), {"a": ["b"], "b": []})
+
+    def test_a_binding_to_a_placeholder_outside_its_cycle_still_orders(self):
+        graph = release_graph(a=["b"], b=["a"], c=["a"])
+        self.assertEqual(ci_jobs.predecessors(graph)["c"], ["a"])
+
+    def test_every_unit_has_a_job_and_the_hand_kept_ones_are_written_outside_the_region(self):
+        loaded = catalog.load_catalog()
+        units = ci_jobs.units(loaded)
+        self.assertLessEqual(set(ci_jobs.HAND_KEPT), set(units))
+        text = (catalog.REPO / ".github/workflows/ci.yml").read_text()
+        region = "\n" + text.split("# BEGIN service-catalog worker-deploys\n", 1)[1].split("# END service-catalog worker-deploys", 1)[0]
+        outside = text.replace(region[1:], "")
+        for unit in units:
+            with self.subTest(unit=unit):
+                header = f"\n  {unit}-deploy:\n"
+                self.assertEqual(header in region, unit not in ci_jobs.HAND_KEPT)
+                self.assertEqual(header in outside, unit in ci_jobs.HAND_KEPT)
+
+    def test_a_generated_job_holds_for_a_failed_predecessor_only_when_that_one_releases(self):
+        job = ci_jobs.job("tasks", ["storage"])
+        self.assertIn("needs: [changes, gate, worker-recipe-check, storage-deploy]", job)
+        self.assertIn("(needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')", job)
+        self.assertIn("needs.changes.outputs.tasks_deploy == 'true' }}", job)
 
 
 if __name__ == '__main__':

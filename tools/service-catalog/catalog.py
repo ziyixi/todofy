@@ -821,8 +821,14 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     home_path, types_path = "dashboard/wrangler.toml", "dashboard/worker/src/api-types.ts"
     home = replace_region((catalog.root / home_path).read_text(), "ops-bindings", ops_bindings_region(catalog), "#")
     types = replace_region((catalog.root / types_path).read_text(), "ops-apps", ops_apps_region(catalog), "//")
+    import ci_jobs  # here, not at the top: it imports this module
+
+    ci_path = ".github/workflows/ci.yml"
+    ci = replace_region((catalog.root / ci_path).read_text(), "worker-deploy-outputs", ci_jobs.outputs_region(catalog),
+                        "      #")
+    ci = replace_region(ci, "worker-deploys", ci_jobs.jobs_region(catalog), "  #")
     return {registry_path: registry, "infra/access.tf": access_file(catalog), storage_path: storage, switcher_path: switcher,
-            home_path: home, types_path: types}
+            home_path: home, types_path: types, ci_path: ci}
 
 
 def check_generated(catalog: Catalog) -> list[str]:
