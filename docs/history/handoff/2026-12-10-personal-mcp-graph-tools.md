@@ -21,8 +21,9 @@ Archived: 2026-12-10
   response, refusal mapping).
 - The binding in `wrangler.toml`, Home's desired configuration (`drift-desired.json`) and the integration test's
   binding list; the runtime gates count 52 tools; the README and the Claude skill copy name the tools.
-- The private gitlink moves to the merged private PR that releases the batch application's gateway through the
-  shared Worker release call and records the Durable Object namespace its query copy lives in.
+- The private gitlink moves to the merged private PRs that release the batch application's gateway through the
+  shared Worker release call and record the Durable Object namespace its query copy lives in, and that scope another
+  private application's catalogue test to its own namespace rows (the recorded namespace made it fail).
 - `tools/bazel/ci/private_diagnostics.py` lets the release step that fills the query copy through as
   `STEP,REPLICA,<outcome>`, so a failed fill shows in the public operation log.
 
