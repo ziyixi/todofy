@@ -1,8 +1,8 @@
 # Owner-app auth preset and shared front door
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
-Updated: 2026-12-10
+Status: merged
+Archived: 2026-12-10
 
 Step 3 of the shared-components plan (S3 rule: a second user moves code into `packages/`).
 
@@ -28,7 +28,10 @@ Step 3 of the shared-components plan (S3 rule: a second user moves code into `pa
 
 ## Next
 
-- A private application's gateway verifies the Access JWT with its own code: move it to edge-auth (private
-  repository change, then the pin).
-- Later steps of the plan: `tools/worker-test` (runtime harness), ui-shell owner client, Python Access + jobkit,
-  backup kit.
+- A private application's gateway verifies the Access JWT with its own code: moving it to edge-auth is a private
+  repository change, then the pin; its record lives in the private repository's own handoff.
+- Later steps of the plan, each with its own branch handoff: BUILD macros, `tools/worker-test` (runtime harness),
+  ui-shell owner client, Python Access + jobkit, backup kit.
+- CI evidence: the first branch run's `Bazel (cpu)` failed once on Home's API CPU test (POST guard warm median 3.04
+  against a 3 ms bound on that runner); an A/B run in one container showed no slowdown against `main` (2.30 vs
+  2.11-2.26 reference ms) and the re-run passed.
