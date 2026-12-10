@@ -27,6 +27,7 @@ import recallDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/reca
 import recallOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/recall-ok.json'
 import tasksOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/tasks-ok.json'
 import shedWatch from '../../../../contracts/ops-v1/fixtures/GuardState/shed-watch.json'
+import { REGISTRY } from '../../../worker/src/registry.ts'
 
 /** Every quota of the IDL (Usage.rows), read from the descriptors. */
 const QUOTA_RESOURCES = wireEnum(QuotaResourceSchema, QuotaResource).names
@@ -111,6 +112,14 @@ describe('labels', () => {
     expect(signalLabel('collector_off_track')).toBe('collector off track')
     expect(signalLabel('collector_off_track_low_rate')).toBe('collector off track (low_rate)')
     expect(guardReasonLabel('quota_r2_class_a')).toBe('配额：R2 A 类操作')
+  })
+
+  it("labels every signal an app's catalog entry reports (app.toml app_only_signals, through the generated registry)", () => {
+    expect(REGISTRY.entries.some((entry) => entry.app_only_signals.length > 0)).toBe(true)
+    for (const entry of REGISTRY.entries) {
+      for (const code of entry.app_only_signals) expect(signalLabel(code), `${entry.id} ${code}`).not.toBe(code)
+    }
+    expect(signalLabel('daemon_cloudflared_platform_failed')).toBe('系统服务 cloudflared_platform 失败')
   })
 
   it('labels every code in the contract fixtures', () => {

@@ -278,6 +278,10 @@ backup; a `BackupObjects` binding is a declared second copy; every public `BACKU
 row, every k3s CronJob named for a backup, drill or snapshot, every database a backup job names and every k3s volume
 claim belongs to exactly one declaration.
 
+Every code an entry lists in `app_only_signals` needs its Chinese label in Home
+([`labels.ts`](../dashboard/web/src/lib/labels.ts)), or Home shows the raw code: Home's labels test reads the generated
+registry and fails on a code without one.
+
 `[[platform.held_credentials]]` lists credentials no Worker secret holds that a rebuild on another account or machine
 must find again (`name`, `held_in` = `do_state` | `k8s_secret` | `k8s_volume` | `owner_device` | `external`,
 `vault`, and a `note` when it stays out of the vault). `completeness.py --vault-checklist` prints, by name only, those
