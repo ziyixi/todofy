@@ -1127,6 +1127,7 @@ proto_vitest_test(
         "//dashboard/worker/src:docs",
         "//dashboard/worker/src:idl",
         "//dashboard/worker/src:module_group_18",
+        "//dashboard/worker/src:private-catalog",
         "//dashboard/worker/src:registry",
         "//dashboard/worker/src:registry-check",
         "//dashboard/worker/src:registry-types",
