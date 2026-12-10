@@ -4,6 +4,7 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import type { Response as MiniflareResponse } from 'miniflare';
 import { createHash, createHmac } from 'node:crypto';
 import { resolve } from 'node:path';
+import { workerBundler } from '../../../../tools/worker-test/worker-test.mts';
 
 export const NOW = '2026-10-03T00:00:00Z';
 export const AT = Date.parse(NOW);
@@ -19,6 +20,7 @@ const PROBE = `export default {
     return Response.json(await stub.accept(value.text, value.hash, now));
   }
 };`;
+const workerBundle = workerBundler(build, resolve('.'), { mainFields: [], conditions: [] });
 export interface Harness {
   readonly mf: Miniflare;
   send(data: unknown, signature?: string): Promise<MiniflareResponse>;
@@ -27,18 +29,12 @@ export interface Harness {
   status(app: 'fleet' | 'newsletter', at: number): Promise<Record<string, unknown>>;
 }
 export async function startHarness(options: { bindings?: Record<string, string>; outbound?: (request: Request) => Response } = {}): Promise<Harness> {
-  const result = await build({
-    ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`] } : {}),
-    entryPoints: [resolve('src/index.ts')], bundle: true, format: 'esm',
-    platform: 'neutral', external: ['cloudflare:workers'], write: false,
-  });
-  const output = result.outputFiles[0];
-  if (!output) throw new Error('esbuild produced no Fleet bundle');
+  const script = await workerBundle();
   const mf = new Miniflare(convertV4MiniflareOptions({
     host: '127.0.0.1', port: 0,
     workers: [
       {
-        name: 'fleet', modules: true, script: output.text, compatibilityDate: '2026-09-29',
+        name: 'fleet', modules: true, script, compatibilityDate: '2026-09-29',
         durableObjects: { FLEET: { className: 'FleetState', useSQLite: true } },
         bindings: {
           PUBLIC_HOST: 'fleet.example.com', ACCESS_ISSUER: 'https://synthetic.cloudflareaccess.com',

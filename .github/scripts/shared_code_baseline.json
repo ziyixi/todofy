@@ -21,20 +21,20 @@
       "watch": 522
     },
     "test": {
-      "dashboard": 373,
+      "dashboard": 361,
       "fleet": 63,
-      "links": 381,
+      "links": 376,
       "mail-hero": 28,
-      "mailsort": 668,
+      "mailsort": 608,
       "model-router": 104,
       "newsletter-console": 113,
-      "personal-mcp": 67,
+      "personal-mcp": 70,
       "proto": 3,
-      "recall": 422,
-      "storage": 231,
+      "recall": 355,
+      "storage": 219,
       "tasks": 113,
       "todofy": 61,
-      "watch": 578
+      "watch": 544
     }
   }
 }

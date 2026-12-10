@@ -9,7 +9,7 @@ copied_source_files(name = "types_srcs", srcs = glob(["*.ts"]))
 copied_source_files(name = "runtime_types_srcs", srcs = glob(["runtime/*.ts"]) + ["backup-fixture.ts"])
 copied_source_files(name = "lint_sources", srcs = glob(["*.ts", "runtime/*.ts"]))
 js_library(name = "source_runtime_tsconfig_json", srcs = ["runtime/tsconfig.json"])
-js_library(name = "runtime_helpers", srcs = ["runtime/harness.ts", "runtime/tsconfig.json"], types = ["runtime/harness.ts"])
+js_library(name = "runtime_helpers", srcs = ["runtime/harness.ts", "runtime/tsconfig.json"], types = ["runtime/harness.ts"], deps = ["//tools/worker-test:lib"])
 js_library(name = "runtime_metadata", srcs = ["runtime/harness.ts"])
 js_library(name = "sqlite_helper", srcs = ["sqlite.ts"], deps = [
     "//storage/worker/src:dropbox", "//storage/worker/src:env", "//storage/worker/src:owner", "//storage/worker/src:quota", "//storage/worker/src:scan",

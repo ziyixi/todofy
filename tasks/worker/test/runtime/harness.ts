@@ -4,30 +4,13 @@ import { resolve, join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { COMPATIBILITY_DATE, ownerMutationHeaders, workerBundler } from '../../../../tools/worker-test/worker-test.mts';
+
+export { measuredReads } from '../../../../tools/worker-test/worker-test.mts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-let script: Promise<string> | undefined;
-function bundle() {
-  script ??= build({
-    entryPoints: [join(ROOT, 'src/index.ts')],
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
-    // Bazel supplies workspace packages in this test's declared runfiles tree.
-    ...(process.env.TEST_SRCDIR ? { nodePaths: [join(ROOT, 'node_modules')] } : {}),
-    target: 'es2024',
-    mainFields: ['module', 'main'],
-    conditions: ['workerd', 'worker', 'import'],
-    external: ['cloudflare:workers'],
-    write: false,
-    logLevel: 'silent',
-  }).then((r) => {
-    const output = r.outputFiles[0];
-    if (!output) throw new Error('Missing bundle');
-    return output.text;
-  });
-  return script;
-}
+// Bazel supplies workspace packages in this test's declared runfiles tree.
+const bundle = workerBundler(build, ROOT);
 const mime: Record<string, string> = {
   '.html': 'text/html',
   '.js': 'application/javascript',
@@ -99,7 +82,7 @@ export async function startHarness(
           name: 'tasks',
           modules: true,
           script: await bundle(),
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: COMPATIBILITY_DATE,
           d1Databases: { DB: 'tasks-test' },
           durableObjects: { JOBS: { className: 'TaskJobs', useSQLite: true } },
           ...(options.backups ? { r2Buckets: { BACKUPS: 'tasks-backups' } } : {}),
@@ -136,7 +119,7 @@ export async function startHarness(
         {
           name: 'tasks-ops',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: COMPATIBILITY_DATE,
           script: `export default {async fetch(request,env){try{const url=new URL(request.url);
             if(url.pathname==='/guard')return Response.json(await env.OPS.setGuard({level:'shed'}));
             if(url.pathname==='/runOp')return Response.json(await env.OPS.runOp(await request.json()));
@@ -147,7 +130,7 @@ export async function startHarness(
         ...['read-write', 'read', 'unknown'].map((access) => ({
           name: `tasks-${access}`,
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: COMPATIBILITY_DATE,
           script: `export default {fetch(request,env){return env.TASKS.fetch(request);}}`,
           serviceBindings: { TASKS: { name: 'tasks', entrypoint: 'TasksApi', props: { access } } },
         })),
@@ -155,17 +138,17 @@ export async function startHarness(
         {
           name: 'tasks-jobs',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: COMPATIBILITY_DATE,
           script: `export default {async fetch(request,env){return Response.json(await env.JOBS.get(env.JOBS.idFromName('jobs-v1')).status());}}`,
           durableObjects: { JOBS: { className: 'TaskJobs', scriptName: 'tasks', useSQLite: true } },
         },
         // Storage's BackupObjects, faked (@ziyixi/backup-copy/testing): GET /state lists its calls and objects.
-        ...(options.copies ? [{ name: 'storage', modules: true, compatibilityDate: '2026-09-08', script: await fakeBackupObjects() }] : []),
+        ...(options.copies ? [{ name: 'storage', modules: true, compatibilityDate: COMPATIBILITY_DATE, script: await fakeBackupObjects() }] : []),
         // TaskInbox's callers: POST a CreateInboxTaskRequest, get its answer or {error: <ErrorCode>}.
         ...['home', 'watch', 'private-app', 'unknown'].map((source) => ({
           name: `tasks-inbox-${source}`,
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: COMPATIBILITY_DATE,
           script: `export default {async fetch(request,env){try{return Response.json(await env.INBOX.createInboxTask(await request.json()));}catch(error){return Response.json({error:error.message},{status:400});}}}`,
           serviceBindings: { INBOX: { name: 'tasks', entrypoint: 'TaskInbox', props: { source } } },
         })),
@@ -199,11 +182,7 @@ export async function startHarness(
   async function mutate(method: string, path: string, body?: unknown) {
     return fetch(path, {
       method,
-      headers: {
-        'content-type': 'application/json',
-        origin: url.origin,
-        'x-csrf-token': '1',
-      },
+      headers: ownerMutationHeaders(url.origin),
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   }
@@ -228,40 +207,4 @@ export async function objectReceiptHash(method: string, input: unknown): Promise
     await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([method, input]))),
   );
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-/** D1's own row metrics, including first(), run() and each statement executed by batch(). */
-export function measuredReads(binding: D1Database) {
-  const metrics = { statements: 0, rowsRead: 0, rowsWritten: 0 };
-  const originals = new WeakMap<D1PreparedStatement, D1PreparedStatement>();
-  function record<T>(result: D1Result<T>): D1Result<T> {
-    metrics.statements++;
-    metrics.rowsRead += result.meta.rows_read;
-    metrics.rowsWritten += result.meta.rows_written;
-    return result;
-  }
-  function wrap(statement: D1PreparedStatement): D1PreparedStatement {
-    const counted = {
-      bind: (...values: unknown[]) => wrap(statement.bind(...values)),
-      all: async <T>() => record(await statement.all<T>()),
-      run: async <T>() => record(await statement.run<T>()),
-      first: async <T>(column?: string) => {
-        const result = record(await statement.all());
-        const row = result.results[0];
-        return (column ? (row?.[column] ?? null) : (row ?? null)) as T | null;
-      },
-    } as unknown as D1PreparedStatement;
-    originals.set(counted, statement);
-    return counted;
-  }
-  const db = {
-    prepare: (sql: string) => wrap(binding.prepare(sql)),
-    batch: async <T>(statements: D1PreparedStatement[]) => {
-      const results = await binding.batch<T>(
-        statements.map((statement) => originals.get(statement) ?? statement),
-      );
-      return results.map(record);
-    },
-  } as unknown as D1Database;
-  return { db, metrics };
 }

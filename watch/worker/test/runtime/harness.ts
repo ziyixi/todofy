@@ -26,6 +26,16 @@ import type { ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { WatchUiService } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { FakeSites } from '../fake-sites.ts';
 import { FakeNet } from './fake-net.ts';
+import {
+  COMPATIBILITY_DATE,
+  logCapture,
+  op,
+  ownerMutationHeaders,
+  probeCaller,
+  workerBundler,
+} from '../../../../tools/worker-test/worker-test.mts';
+
+export { op, reasonOf, rejection } from '../../../../tools/worker-test/worker-test.mts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -57,30 +67,7 @@ export const SYNTHETIC_BINDINGS: Readonly<Record<string, string>> = {
 /** The page the fake ASSETS serves for every path (the real one is web/dist/index.html). */
 export const TEST_PAGE = '<!doctype html><html><head><script type="module" src="/assets/app.js"></script></head><body><div id="app"></div></body></html>';
 
-const bundles = new Map<string, Promise<string>>();
-function workerBundle(entry = 'src/index.ts'): Promise<string> {
-  const cached = bundles.get(entry);
-  if (cached !== undefined) return cached;
-  const bundle = build({
-    ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`] } : {}),
-    entryPoints: [join(ROOT, entry)],
-    bundle: true,
-    format: 'esm',
-    platform: 'browser',
-    target: 'es2024',
-    mainFields: ['browser', 'module', 'main'],
-    conditions: ['workerd', 'worker', 'import'],
-    external: ['cloudflare:workers', 'node:buffer'],
-    write: false,
-    logLevel: 'silent',
-  }).then((result) => {
-    const output = result.outputFiles[0];
-    if (!output) throw new Error('esbuild produced no output');
-    return output.text;
-  });
-  bundles.set(entry, bundle);
-  return bundle;
-}
+const workerBundle = workerBundler(build, ROOT, { platform: 'browser', mainFields: ['browser', 'module', 'main'], external: ['cloudflare:workers', 'node:buffer'] });
 
 /** What the fake browser answers: the HTML of a URL, the milliseconds it reports, where it ended up, or a 429. */
 export interface FakeBrowser {
@@ -172,7 +159,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const tasksScript = options.tasks === true ? await workerBundle('test/stubs/tasks-stub.ts') : '';
   const sites = new FakeSites();
   const browser: FakeBrowser = { pages: new Map(), finalUrls: new Map(), msUsed: 20_000, quota: false, calls: [] };
-  const logs: string[] = [];
+  const { logs, handleStructuredLogs } = logCapture();
   const outbound = new FakeNet(async (request) => options.routes?.get(request.url)?.() ?? sites.handle(request));
   const fakeBrowser = new FakeNet(async (request) => {
     const { url } = await request.json<{ url: string }>();
@@ -192,10 +179,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const copies = options.copies === true ? { BACKUP_COPIES: { name: 'storage', entrypoint: 'BackupObjects', props: { app: 'watch', namespace: 'watch-copies' } } } : {};
   const mf = new Miniflare(
     convertV4MiniflareOptions({
-      handleStructuredLogs: ({ level, message }) => {
-        logs.push(message);
-        if (level === 'warn' || level === 'error') process.stderr.write(`${message}\n`);
-      },
+      handleStructuredLogs,
       host: '127.0.0.1',
       port: 0,
       // wrangler's own layout, so `--local --persist-to <persistTo>` reads the same buckets (tools/backup-restore.ts).
@@ -206,7 +190,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           name: 'watch',
           modules: true,
           script,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: COMPATIBILITY_DATE,
           compatibilityFlags: ['nodejs_compat'],
           ...(Object.keys(r2Buckets).length > 0 ? { r2Buckets } : {}),
           durableObjects: { WATCH: { className: 'WatchState', useSQLite: true, ...(options.splitObject === true ? { scriptName: OBJECT_WORKER } : {}) } },
@@ -220,15 +204,15 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           bindings,
           outboundService: FAKE_NET_WORKER,
         },
-        ...(options.tasks === true ? [{ name: 'tasks', modules: true, script: tasksScript, compatibilityDate: '2026-09-08' }] : []),
-        ...(options.copies === true ? [{ name: 'storage', modules: true, script: FAKE_BACKUP_OBJECTS_SCRIPT, compatibilityDate: '2026-09-08' }] : []),
+        ...(options.tasks === true ? [{ name: 'tasks', modules: true, script: tasksScript, compatibilityDate: COMPATIBILITY_DATE }] : []),
+        ...(options.copies === true ? [{ name: 'storage', modules: true, script: FAKE_BACKUP_OBJECTS_SCRIPT, compatibilityDate: COMPATIBILITY_DATE }] : []),
         ...(options.splitObject === true
           ? [
               {
                 name: OBJECT_WORKER,
                 modules: true,
                 script,
-                compatibilityDate: '2026-09-08',
+                compatibilityDate: COMPATIBILITY_DATE,
                 compatibilityFlags: ['nodejs_compat'],
                 ...(Object.keys(r2Buckets).length > 0 ? { r2Buckets } : {}),
                 durableObjects: { WATCH: { className: 'WatchState', useSQLite: true } },
@@ -243,7 +227,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
         {
           name: 'probe',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: COMPATIBILITY_DATE,
           durableObjects: { WATCH: { className: 'WatchState', scriptName: options.splitObject === true ? OBJECT_WORKER : 'watch', useSQLite: true } },
           // The dashboard's view: the named entrypoint Ops of "watch" (ops-v1), as dashboard/wrangler.toml binds it.
           serviceBindings: { OPS: { name: 'watch', entrypoint: 'Ops' },
@@ -285,18 +269,12 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     }),
   );
   await mf.ready;
-  const probe = async (op: string, args: unknown[]): Promise<unknown> => {
-    const worker = await mf.getWorker('probe');
-    const response = await worker.fetch('http://probe/', { method: 'POST', body: JSON.stringify({ op, args }) });
-    const result = (await response.json()) as { ok?: unknown; error?: string };
-    if (result.error !== undefined) throw new Error(`${op}: ${result.error}`);
-    return result.ok;
-  };
+  const probe = probeCaller(mf, 'probe');
   const fetchWatch = (path: string, init?: RequestInit) => mf.dispatchFetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init } as never) as unknown as Promise<Response>;
   const send = async (call: HttpCall) => {
     const headers: Record<string, string> = {};
     if (call.httpMethod !== 'GET') {
-      Object.assign(headers, { origin: ORIGIN, 'x-csrf-token': '1', 'content-type': 'application/json' });
+      Object.assign(headers, ownerMutationHeaders(ORIGIN));
     }
     if (call.body !== undefined) headers['content-type'] = 'application/json';
     return fetchWatch(call.url, { method: call.httpMethod, headers, ...(call.body === undefined ? {} : { body: call.body }) });
@@ -327,7 +305,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       return worker.fetch('http://probe/', { method: 'POST', body: JSON.stringify({ op: 'watch_api', args: [access, `https://watch.internal${path}`, init] }) }) as unknown as Promise<Response>;
     },
     async mutate(method, path, body) {
-      const headers: Record<string, string> = { origin: ORIGIN, 'x-csrf-token': '1', 'content-type': 'application/json' };
+      const headers: Record<string, string> = ownerMutationHeaders(ORIGIN);
       if (body !== undefined) headers['content-type'] = 'application/json';
       return fetchWatch(path, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     },
@@ -367,29 +345,6 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   return harness;
 }
 
-/** A fresh AIP-155 request ID. */
-export function op(): string {
-  return crypto.randomUUID();
-}
-
-/** The ErrorInfo reason of a thrown RpcStatusError or a Status body. */
-export function reasonOf(error: unknown): string | undefined {
-  const status = (error as { status?: { reason?: string } }).status;
-  if (status?.reason !== undefined) return status.reason;
-  const details = (error as { error?: { details?: { '@type': string; reason?: string }[] } }).error?.details ?? [];
-  return details.find((detail) => detail['@type'] === 'type.googleapis.com/google.rpc.ErrorInfo')?.reason;
-}
-
-/** The rejection of `promise` (a test fails when it resolves). */
-export async function rejection(promise: Promise<unknown>): Promise<unknown> {
-  try {
-    await promise;
-  } catch (error) {
-    return error;
-  }
-  throw new Error('expected a rejection');
-}
-
 /** Deletes every watch (between tests that share a harness) and forgets the fake sites' routes and requests. */
 export async function resetWatches(h: Harness): Promise<void> {
   const { watches } = await h.api.listWatches({});
@@ -426,4 +381,3 @@ export async function dump(h: Pick<Harness, 'sql'>): Promise<Record<string, stri
   }
   return out;
 }
-

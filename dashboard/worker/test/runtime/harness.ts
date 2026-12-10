@@ -12,6 +12,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { COMPATIBILITY_DATE, workerBundler } from '../../../../tools/worker-test/worker-test.mts';
 import type { OpsApp } from '../../src/api-types.ts';
 import { declaredMethods } from '../contract.ts';
 
@@ -139,33 +140,16 @@ async function stubScript(app: StubApp): Promise<string> {
 }
 
 /**
- * One module of this package bundled as a Worker script, as the release bundles src/index.ts. Under Bazel, imports
- * resolve from the test's runfiles (preserveSymlinks): following a source's link into the output tree would find the
- * typecheck target's @ziyixi/proto package there, which a reused output base may hold from another revision.
+ * The modules of this package bundled as Worker scripts, as the release bundles src/index.ts, once per entry and test
+ * file. Under Bazel, imports resolve from the test's runfiles (preserveSymlinks): following a source's link into the
+ * output tree would find the typecheck target's @ziyixi/proto package there, which a reused output base may hold from
+ * another revision.
  */
-function bundleEntry(entry: string): Promise<string> {
-  return build({
-    ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`], preserveSymlinks: true } : {}),
-    entryPoints: [join(ROOT, entry)],
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
-    target: 'es2024',
-    external: ['cloudflare:workers'],
-    write: false,
-    logLevel: 'silent',
-  }).then((result) => {
-    const output = result.outputFiles[0];
-    if (!output) throw new Error('esbuild produced no output');
-    return output.text;
-  });
-}
+const bundleEntry = workerBundler(build, ROOT, { mainFields: [], conditions: [], preserveSymlinks: true });
 
-let bundled: Promise<string> | undefined;
 /** The real Worker, bundled once per test file. */
 export function bundle(): Promise<string> {
-  bundled ??= bundleEntry('src/index.ts');
-  return bundled;
+  return bundleEntry();
 }
 
 /**
@@ -177,18 +161,14 @@ async function fakeBackupObjectsScript(): Promise<string> {
   return ((await import(testing)) as { FAKE_BACKUP_OBJECTS_SCRIPT: string }).FAKE_BACKUP_OBJECTS_SCRIPT;
 }
 
-let queueProbe: Promise<string> | undefined;
 /** test/stubs/home-queue-probe.js: the real Worker, with HomeState's probe as its object, bundled once per test file. */
 function bundleQueueProbe(): Promise<string> {
-  queueProbe ??= bundleEntry('test/stubs/home-queue-probe.js');
-  return queueProbe;
+  return bundleEntry('test/stubs/home-queue-probe.js');
 }
 
-let catalogProbe: Promise<string> | undefined;
 /** test/stubs/op-catalog-probe.js with the client it calls (src/op-catalog-client.ts), bundled once per test file. */
 function bundleCatalogProbe(): Promise<string> {
-  catalogProbe ??= bundleEntry('test/stubs/op-catalog-probe.js');
-  return catalogProbe;
+  return bundleEntry('test/stubs/op-catalog-probe.js');
 }
 
 export type Outbound = (request: Request) => Response | Promise<Response>;
@@ -326,7 +306,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           name: 'home',
           modules: true,
           script: scripts.home,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: COMPATIBILITY_DATE,
           durableObjects: { HOME: { className: options.queueProbe === true ? 'HomeQueueProbe' : 'HomeState', useSQLite: true } },
           ...(options.backups === true ? { r2Buckets: { HOME_BACKUPS: 'home-backups' } } : {}),
           serviceBindings: {
@@ -352,28 +332,28 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           bindings,
           outboundService: (request: Request) => outbound(request),
         },
-        { name: 'mail-hero', modules: true, script: scripts['mail-hero'], compatibilityDate: '2026-09-08' },
-        { name: 'todofy', modules: true, script: scripts.todofy, compatibilityDate: '2026-09-08' },
-        { name: 'watch', modules: true, script: scripts.watch, compatibilityDate: '2026-09-08' },
-        { name: 'fleet', modules: true, script: scripts.fleet, compatibilityDate: '2026-09-08' },
-        { name: 'newsletter', modules: true, script: scripts.newsletter, compatibilityDate: '2026-09-08' },
-        { name: 'codex-gateway', modules: true, script: scripts['codex-gateway'], compatibilityDate: '2026-09-08' },
-        { name: 'notion-publish', modules: true, script: scripts['notion-publish'], compatibilityDate: '2026-09-08' },
-        { name: 'mailsort', modules: true, script: scripts.mailsort, compatibilityDate: '2026-09-08' },
-        { name: 'recall', modules: true, script: scripts.recall, compatibilityDate: '2026-09-08' },
-        { name: 'tasks', modules: true, script: scripts.tasks, compatibilityDate: '2026-09-08' },
-        { name: 'personal-mcp', modules: true, script: scripts['personal-mcp'], compatibilityDate: '2026-09-08' },
-        { name: 'model-router', modules: true, script: scripts['model-router'], compatibilityDate: '2026-09-08' },
-        { name: 'links', modules: true, script: scripts.links, compatibilityDate: '2026-09-08' },
-        { name: 'storage', modules: true, script: scripts.storage, compatibilityDate: '2026-09-08' },
-        { name: 'newsletter-console', modules: true, script: scripts['newsletter-console'], compatibilityDate: '2026-09-08' },
+        { name: 'mail-hero', modules: true, script: scripts['mail-hero'], compatibilityDate: COMPATIBILITY_DATE },
+        { name: 'todofy', modules: true, script: scripts.todofy, compatibilityDate: COMPATIBILITY_DATE },
+        { name: 'watch', modules: true, script: scripts.watch, compatibilityDate: COMPATIBILITY_DATE },
+        { name: 'fleet', modules: true, script: scripts.fleet, compatibilityDate: COMPATIBILITY_DATE },
+        { name: 'newsletter', modules: true, script: scripts.newsletter, compatibilityDate: COMPATIBILITY_DATE },
+        { name: 'codex-gateway', modules: true, script: scripts['codex-gateway'], compatibilityDate: COMPATIBILITY_DATE },
+        { name: 'notion-publish', modules: true, script: scripts['notion-publish'], compatibilityDate: COMPATIBILITY_DATE },
+        { name: 'mailsort', modules: true, script: scripts.mailsort, compatibilityDate: COMPATIBILITY_DATE },
+        { name: 'recall', modules: true, script: scripts.recall, compatibilityDate: COMPATIBILITY_DATE },
+        { name: 'tasks', modules: true, script: scripts.tasks, compatibilityDate: COMPATIBILITY_DATE },
+        { name: 'personal-mcp', modules: true, script: scripts['personal-mcp'], compatibilityDate: COMPATIBILITY_DATE },
+        { name: 'model-router', modules: true, script: scripts['model-router'], compatibilityDate: COMPATIBILITY_DATE },
+        { name: 'links', modules: true, script: scripts.links, compatibilityDate: COMPATIBILITY_DATE },
+        { name: 'storage', modules: true, script: scripts.storage, compatibilityDate: COMPATIBILITY_DATE },
+        { name: 'newsletter-console', modules: true, script: scripts['newsletter-console'], compatibilityDate: COMPATIBILITY_DATE },
         // Storage's BackupObjects, faked (option `copies`): a Worker of its own beside the Ops stub named storage.
-        ...(fakeCopies === null ? [] : [{ name: 'storage-copies', modules: true, script: fakeCopies, compatibilityDate: '2026-09-08' }]),
+        ...(fakeCopies === null ? [] : [{ name: 'storage-copies', modules: true, script: fakeCopies, compatibilityDate: COMPATIBILITY_DATE }]),
         ...(probe === null ? [] : [{
           name: 'op-catalog-probe',
           modules: true,
           script: probe,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: COMPATIBILITY_DATE,
           serviceBindings: {
             MAIL_HERO: { name: 'mail-hero', entrypoint: 'Ops' },
             TODOFY: { name: 'todofy', entrypoint: 'Ops' },
@@ -383,7 +363,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
         ...(options.opsAgent === true ? [{
           name: 'ops-agent-probe',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: COMPATIBILITY_DATE,
           script: `export default { async fetch(request, env) {
             const { binding, method, input } = await request.json()
             try { return Response.json({ ok: await env[binding][method](input) }) }
@@ -395,7 +375,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
         {
           name: 'ops-probe',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: COMPATIBILITY_DATE,
           script: `export default { async fetch(request, env) {
             const { app, method, args } = await request.json()
             const target = app === 'mail-hero' ? env.MAIL_HERO : app === 'watch' ? env.WATCH : app === 'fleet' ? env.FLEET : app === 'newsletter' ? env.NEWSLETTER : app === 'codex-gateway' ? env.CODEX_GATEWAY : app === 'notion-publish' ? (['getSyncStatus', 'requestSync', 'getSyncRequest'].includes(method) ? env.WEBSITE_SYNC : env.NOTION_PUBLISH) : app === 'mailsort' ? env.MAILSORT : app === 'recall' ? env.RECALL : app === 'tasks' ? env.TASKS : app === 'personal-mcp' ? env.PERSONAL_MCP : app === 'model-router' ? env.MODEL_ROUTER : app === 'links' ? env.LINKS : app === 'storage' ? env.STORAGE : app === 'newsletter-console' ? env.NEWSLETTER_CONSOLE : env.TODOFY

@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { COMPATIBILITY_DATE, op, ownerMutationHeaders, workerBundler } from '../../../../tools/worker-test/worker-test.mts';
 
 const ROOT = process.env.TEST_SRCDIR ? process.cwd() : resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const ORIGIN = 'http://127.0.0.1';
@@ -191,6 +192,8 @@ export class FakeDropbox {
 /** What the Ops caller Worker answers: a method's value, or its rejection's message. */
 export type OpsAnswer = { readonly ok: unknown } | { readonly error: string };
 
+const workerBundle = workerBundler(build, ROOT, { loader: { '.css': 'text' }, preserveSymlinks: true });
+
 /** `drills`: RESTORE_DRILLS is on (drill.ts), which every other suite leaves off so its Alarm runs only its own jobs. */
 export async function harness(inspect = false, options: { readonly drills?: boolean; readonly vpsKey?: string; readonly retention?: string } = {}): Promise<{
   readonly provider: FakeDropbox;
@@ -212,19 +215,12 @@ export async function harness(inspect = false, options: { readonly drills?: bool
 }> {
   const temporary = await mkdtemp(join(tmpdir(), 'storage-runtime-'));
   const provider = new FakeDropbox();
-  const compiled = await build({
-    ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`], preserveSymlinks: true } : {}),
-    entryPoints: [join(ROOT, 'src/index.ts')], bundle: true, format: 'esm', platform: 'neutral', target: 'es2024',
-    mainFields: ['module', 'main'], conditions: ['workerd', 'worker', 'import'], external: ['cloudflare:workers'], write: false, logLevel: 'silent',
-    loader: { '.css': 'text' },
-  });
-  const script = compiled.outputFiles[0]?.text;
-  if (script === undefined) throw new Error('no synthetic Worker bundle');
+  const script = await workerBundle();
   const start = (): Miniflare => new Miniflare(convertV4MiniflareOptions({
     ...(inspect ? { inspectorPort: 0 } : {}),
     resourcePersistencePath: temporary, host: '127.0.0.1', port: 0,
     workers: [{
-      name: 'storage', modules: true, script, compatibilityDate: '2026-09-08',
+      name: 'storage', modules: true, script, compatibilityDate: COMPATIBILITY_DATE,
       durableObjects: { STORAGE: { className: 'StorageState', useSQLite: true } },
       r2Buckets: { STORAGE_BACKUPS: 'storage-backups' },
       bindings: { PUBLIC_HOST: 'storage.example.test', ACCESS_ISSUER: 'https://synthetic.cloudflareaccess.com', ACCESS_AUDIENCE: 'a'.repeat(64), ACCESS_OWNER: 'owner@example.test', DEV_AUTH_BYPASS: 'true', BUILD_SHA: 'test', DEV_USAGE_FLUSH_MS: '50',
@@ -234,7 +230,7 @@ export async function harness(inspect = false, options: { readonly drills?: bool
       outboundService: (request) => provider.fetch(request as unknown as Request),
     }, {
       // Home, reduced to a loopback for the test: it only ever calls OPS.<method>.
-      name: 'home-fixture', modules: true, compatibilityDate: '2026-09-08',
+      name: 'home-fixture', modules: true, compatibilityDate: COMPATIBILITY_DATE,
       script: `export default { async fetch(request, env) {
         const { method, args } = await request.json();
         try { return Response.json({ ok: await env.OPS[method](...args) }); }
@@ -243,7 +239,7 @@ export async function harness(inspect = false, options: { readonly drills?: bool
       serviceBindings: { OPS: { name: 'storage', entrypoint: 'Ops' } },
     }, {
       // Apps with a second backup copy, through BackupObjects bindings whose props name them.
-      name: 'backup-fixture', modules: true, compatibilityDate: '2026-09-08',
+      name: 'backup-fixture', modules: true, compatibilityDate: COMPATIBILITY_DATE,
       script: `export default { async fetch(request, env) {
         const { binding, method, args } = JSON.parse(request.headers.get('x-call'));
         try {
@@ -264,7 +260,7 @@ export async function harness(inspect = false, options: { readonly drills?: bool
   }));
   let mf = start();
   const owner = async (path: string, method = 'GET', body?: unknown): Promise<Response> => mf.dispatchFetch(ORIGIN + '/api/v1/' + path, {
-    method, headers: { origin: ORIGIN, 'x-csrf-token': '1', 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    method, headers: ownerMutationHeaders(ORIGIN), ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   }) as unknown as Promise<Response>;
   return {
     provider, owner,
@@ -300,7 +296,7 @@ export async function harness(inspect = false, options: { readonly drills?: bool
       if (callback.status !== 303) throw new Error('synthetic callback failed: ' + await callback.text());
     },
     async client(namespace, access = 'read_write') {
-      const response = await owner('clients?request_id=' + crypto.randomUUID(), 'POST', { label: 'Synthetic ' + namespace, namespace, access });
+      const response = await owner('clients?request_id=' + op(), 'POST', { label: 'Synthetic ' + namespace, namespace, access });
       if (!response.ok) throw new Error('synthetic key create failed: ' + await response.text());
       return await response.json<{ name: string; api_key: string }>();
     },

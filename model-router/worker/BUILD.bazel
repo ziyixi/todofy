@@ -89,6 +89,7 @@ ts_project(
         "//:node_modules/@cloudflare/workers-types",
         "//model-router/tools:backup-restore",
         "//model-router/worker/src:lib",
+        "//tools/worker-test:types",
     ],
 )
 
@@ -170,6 +171,7 @@ eslint_test(
         "//:node_modules/@cloudflare/workers-types",
         "//model-router/tools:backup-restore",
         "//model-router/worker/src:lib",
+        "//tools/worker-test:types",
         "//tools/workerd-cpu:types",
     ],
     runner = eslint.eslint_binary,

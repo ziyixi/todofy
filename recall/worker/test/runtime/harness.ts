@@ -18,6 +18,15 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { createHttpClient, type HttpCall, type HttpClient } from '@ziyixi/proto/http-client';
 import type { ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { RecallUiService } from '@ziyixi/proto/recall/ui/v1/recall_ui_service_pb';
+import {
+  COMPATIBILITY_DATE,
+  logCapture,
+  ownerMutationHeaders,
+  probeCaller,
+  workerBundler,
+} from '../../../../tools/worker-test/worker-test.mts';
+
+export { COMPATIBILITY_DATE, op, reasonOf, rejection } from '../../../../tools/worker-test/worker-test.mts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -53,32 +62,8 @@ export const SYNTHETIC_BINDINGS: Readonly<Record<string, string>> = {
 };
 
 export const TEST_PAGE = '<!doctype html><html><head><script type="module" src="/assets/app.js"></script></head><body><div id="app"></div></body></html>';
-export const COMPATIBILITY_DATE = '2026-09-08';
 
-const bundles = new Map<string, Promise<string>>();
-export function workerBundle(entry = 'src/index.ts'): Promise<string> {
-  const cached = bundles.get(entry);
-  if (cached !== undefined) return cached;
-  const bundle = build({
-    ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`] } : {}),
-    entryPoints: [join(ROOT, entry)],
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
-    target: 'es2024',
-    mainFields: ['module', 'main'],
-    conditions: ['workerd', 'worker', 'import'],
-    external: ['cloudflare:workers'],
-    write: false,
-    logLevel: 'silent',
-  }).then((result) => {
-    const output = result.outputFiles[0];
-    if (!output) throw new Error('esbuild produced no output');
-    return output.text;
-  });
-  bundles.set(entry, bundle);
-  return bundle;
-}
+export const workerBundle = workerBundler(build, ROOT);
 
 export interface HarnessOptions {
   readonly bindings?: Record<string, string | undefined>;
@@ -133,7 +118,7 @@ export interface Harness {
 export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
   const temp = await mkdtemp(join(tmpdir(), 'recall-runtime-'));
   const script = await workerBundle();
-  const logs: string[] = [];
+  const { logs, handleStructuredLogs } = logCapture();
   const outbound = async (request: Request) => options.routes?.get(request.url)?.() ?? (await options.outbound?.(request)) ?? new Response('no network in tests', { status: 599 });
   const bindings = Object.fromEntries(Object.entries({ ...SYNTHETIC_BINDINGS, ...options.bindings }).filter((entry): entry is [string, string] => entry[1] !== undefined));
   const recall = (name: string, split: boolean) => ({
@@ -149,10 +134,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   });
   const mf = new Miniflare(
     convertV4MiniflareOptions({
-      handleStructuredLogs: ({ level, message }) => {
-        logs.push(message);
-        if (level === 'warn' || level === 'error') process.stderr.write(`${message}\n`);
-      },
+      handleStructuredLogs,
       host: '127.0.0.1',
       port: 0,
       resourcePersistencePath: temp,
@@ -192,18 +174,12 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     }),
   );
   await mf.ready;
-  const probe = async (op: string, args: unknown[]): Promise<unknown> => {
-    const worker = await mf.getWorker('probe');
-    const response = await worker.fetch('http://probe/', { method: 'POST', body: JSON.stringify({ op, args }) });
-    const result = (await response.json()) as { ok?: unknown; error?: string };
-    if (result.error !== undefined) throw new Error(`${op}: ${result.error}`);
-    return result.ok;
-  };
+  const probe = probeCaller(mf, 'probe');
   const fetchRecall = (path: string, init?: RequestInit) => mf.dispatchFetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init } as never) as unknown as Promise<Response>;
   const send = async (call: HttpCall) => {
     const headers: Record<string, string> = {};
     if (call.httpMethod !== 'GET') {
-      Object.assign(headers, { origin: ORIGIN, 'x-csrf-token': '1', 'content-type': 'application/json' });
+      Object.assign(headers, ownerMutationHeaders(ORIGIN));
     }
     if (call.body !== undefined) headers['content-type'] = 'application/json';
     return fetchRecall(call.url, { method: call.httpMethod, headers, ...(call.body === undefined ? {} : { body: call.body }) });
@@ -265,25 +241,6 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   };
   await harness.clock(T0);
   return harness;
-}
-
-/** A fresh AIP-155 request ID. */
-export function op(): string {
-  return crypto.randomUUID();
-}
-
-/** The ErrorInfo reason of a thrown RpcStatusError. */
-export function reasonOf(error: unknown): string | undefined {
-  return (error as { status?: { reason?: string } }).status?.reason;
-}
-
-export async function rejection(promise: Promise<unknown>): Promise<unknown> {
-  try {
-    await promise;
-  } catch (error) {
-    return error;
-  }
-  throw new Error('expected a rejection');
 }
 
 /** The reason of a machine route's Status body. */

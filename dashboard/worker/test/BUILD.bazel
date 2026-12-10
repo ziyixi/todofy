@@ -1301,6 +1301,7 @@ js_library(
             "BUILD.bazel",
         ],
     ),
+    deps = ["//tools/worker-test:lib"],
 )
 
 workerd_vitest_test(

@@ -85,6 +85,7 @@ source_audit_files(
         "//tools/service-catalog:source_audit_files",
         "//tools/vps-bootstrap:source_audit_files",
         "//tools/vps-release:source_audit_files",
+        "//tools/worker-test:source_audit_files",
         "//tools/workerd-cpu:source_audit_files",
     ],
 )
