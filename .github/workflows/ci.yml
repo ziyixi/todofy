@@ -70,24 +70,26 @@ jobs:
       # Per-application outputs keep the production dependency ordering explicit below.
       codex_gateway_deploy: ${{ steps.releases.outputs.codex_gateway_deploy }}
       dashboard_deploy: ${{ steps.releases.outputs.dashboard_deploy }}
+      # BEGIN service-catalog worker-deploy-outputs
       fleet_deploy: ${{ steps.releases.outputs.fleet_deploy }}
       links_deploy: ${{ steps.releases.outputs.links_deploy }}
       mail_hero_deploy: ${{ steps.releases.outputs.mail_hero_deploy }}
       mailsort_deploy: ${{ steps.releases.outputs.mailsort_deploy }}
-      model_router_deploy: ${{ steps.releases.outputs.model_router_deploy }}
-      newsletter_console_deploy: ${{ steps.releases.outputs.newsletter_console_deploy }}
-      newsletter_deploy: ${{ steps.releases.outputs.newsletter_deploy }}
       personal_mcp_deploy: ${{ steps.releases.outputs.personal_mcp_deploy }}
-      platform_deploy: ${{ steps.releases.outputs.platform_deploy }}
-      platform_publish: ${{ steps.releases.outputs.platform_publish }}
       recall_deploy: ${{ steps.releases.outputs.recall_deploy }}
       storage_deploy: ${{ steps.releases.outputs.storage_deploy }}
-      recall_extension_publish: ${{ steps.releases.outputs.recall_extension_publish }}
       tasks_deploy: ${{ steps.releases.outputs.tasks_deploy }}
       todofy_deploy: ${{ steps.releases.outputs.todofy_deploy }}
       watch_deploy: ${{ steps.releases.outputs.watch_deploy }}
-      website_deploy: ${{ steps.releases.outputs.website_deploy }}
       website_relay_deploy: ${{ steps.releases.outputs.website_relay_deploy }}
+      # END service-catalog worker-deploy-outputs
+      model_router_deploy: ${{ steps.releases.outputs.model_router_deploy }}
+      newsletter_console_deploy: ${{ steps.releases.outputs.newsletter_console_deploy }}
+      newsletter_deploy: ${{ steps.releases.outputs.newsletter_deploy }}
+      platform_deploy: ${{ steps.releases.outputs.platform_deploy }}
+      platform_publish: ${{ steps.releases.outputs.platform_publish }}
+      recall_extension_publish: ${{ steps.releases.outputs.recall_extension_publish }}
+      website_deploy: ${{ steps.releases.outputs.website_deploy }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -715,31 +717,11 @@ jobs:
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
     secrets: inherit
 
-  todofy-deploy:
-    name: Todofy deploy
-    needs: [changes, gate, worker-recipe-check, model-router-deploy, storage-deploy]
-    if: >-
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && (needs.model-router-deploy.result == 'success' || needs.changes.outputs.model_router_deploy != 'true')
-      && needs.gate.result == 'success'
-      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
-      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.todofy_deploy == 'true' }}
-    permissions:
-      contents: read
-      actions: read
-      deployments: write
-    uses: ./.github/workflows/worker-release.yml
-    with:
-      app: todofy
-      source_sha: ${{ github.sha }}
-      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
-
+  # The plain Worker releases, one per release unit, each after the units its Workers bind (tools/service-catalog/
+  # ci_jobs.py; ci_jobs.HAND_KEPT names the jobs written by hand and why). Generated: run catalog.py.
+  # BEGIN service-catalog worker-deploys
   mail-hero-deploy:
-    name: Mail Hero deploy
+    name: mail-hero deploy
     needs: [changes, gate, worker-recipe-check, storage-deploy]
     if: >-
       ${{ !cancelled()
@@ -759,6 +741,231 @@ jobs:
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
     secrets: inherit
+
+  todofy-deploy:
+    name: todofy deploy
+    needs: [changes, gate, worker-recipe-check, model-router-deploy, storage-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.changes.result == 'success'
+      && needs.gate.result == 'success'
+      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
+      && (needs.model-router-deploy.result == 'success' || needs.changes.outputs.model_router_deploy != 'true')
+      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.changes.outputs.todofy_deploy == 'true' }}
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: todofy
+      source_sha: ${{ github.sha }}
+      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
+    secrets: inherit
+
+  links-deploy:
+    name: links deploy
+    needs: [changes, gate, worker-recipe-check, storage-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.changes.result == 'success'
+      && needs.gate.result == 'success'
+      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
+      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.changes.outputs.links_deploy == 'true' }}
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: links
+      source_sha: ${{ github.sha }}
+      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
+    secrets: inherit
+
+  watch-deploy:
+    name: watch deploy
+    needs: [changes, gate, worker-recipe-check, tasks-deploy, storage-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.changes.result == 'success'
+      && needs.gate.result == 'success'
+      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
+      && (needs.tasks-deploy.result == 'success' || needs.changes.outputs.tasks_deploy != 'true')
+      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.changes.outputs.watch_deploy == 'true' }}
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: watch
+      source_sha: ${{ github.sha }}
+      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
+    secrets: inherit
+
+  website-relay-deploy:
+    name: website-relay deploy
+    needs: [changes, gate, worker-recipe-check]
+    if: >-
+      ${{ !cancelled()
+      && needs.changes.result == 'success'
+      && needs.gate.result == 'success'
+      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.changes.outputs.website_relay_deploy == 'true' }}
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: website-relay
+      source_sha: ${{ github.sha }}
+      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
+    secrets: inherit
+
+  fleet-deploy:
+    name: fleet deploy
+    needs: [changes, gate, worker-recipe-check]
+    if: >-
+      ${{ !cancelled()
+      && needs.changes.result == 'success'
+      && needs.gate.result == 'success'
+      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.changes.outputs.fleet_deploy == 'true' }}
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: fleet
+      source_sha: ${{ github.sha }}
+      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
+    secrets: inherit
+
+  mailsort-deploy:
+    name: mailsort deploy
+    needs: [changes, gate, worker-recipe-check, model-router-deploy, storage-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.changes.result == 'success'
+      && needs.gate.result == 'success'
+      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
+      && (needs.model-router-deploy.result == 'success' || needs.changes.outputs.model_router_deploy != 'true')
+      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.changes.outputs.mailsort_deploy == 'true' }}
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: mailsort
+      source_sha: ${{ github.sha }}
+      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
+    secrets: inherit
+
+  recall-deploy:
+    name: recall deploy
+    needs: [changes, gate, worker-recipe-check]
+    if: >-
+      ${{ !cancelled()
+      && needs.changes.result == 'success'
+      && needs.gate.result == 'success'
+      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.changes.outputs.recall_deploy == 'true' }}
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: recall
+      source_sha: ${{ github.sha }}
+      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
+    secrets: inherit
+
+  tasks-deploy:
+    name: tasks deploy
+    needs: [changes, gate, worker-recipe-check, todofy-deploy, storage-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.changes.result == 'success'
+      && needs.gate.result == 'success'
+      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
+      && (needs.todofy-deploy.result == 'success' || needs.changes.outputs.todofy_deploy != 'true')
+      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.changes.outputs.tasks_deploy == 'true' }}
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: tasks
+      source_sha: ${{ github.sha }}
+      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
+    secrets: inherit
+
+  personal-mcp-deploy:
+    name: personal-mcp deploy
+    needs: [changes, gate, worker-recipe-check, todofy-deploy, watch-deploy, recall-deploy, tasks-deploy, storage-deploy]
+    if: >-
+      ${{ !cancelled()
+      && needs.changes.result == 'success'
+      && needs.gate.result == 'success'
+      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
+      && (needs.todofy-deploy.result == 'success' || needs.changes.outputs.todofy_deploy != 'true')
+      && (needs.watch-deploy.result == 'success' || needs.changes.outputs.watch_deploy != 'true')
+      && (needs.recall-deploy.result == 'success' || needs.changes.outputs.recall_deploy != 'true')
+      && (needs.tasks-deploy.result == 'success' || needs.changes.outputs.tasks_deploy != 'true')
+      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.changes.outputs.personal_mcp_deploy == 'true' }}
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: personal-mcp
+      source_sha: ${{ github.sha }}
+      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
+    secrets: inherit
+
+  storage-deploy:
+    name: storage deploy
+    needs: [changes, gate, worker-recipe-check]
+    if: >-
+      ${{ !cancelled()
+      && needs.changes.result == 'success'
+      && needs.gate.result == 'success'
+      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.changes.outputs.storage_deploy == 'true' }}
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: storage
+      source_sha: ${{ github.sha }}
+      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
+    secrets: inherit
+  # END service-catalog worker-deploys
 
   # The mark for the Private lane, which runs after this run succeeds and is the only path that releases the private
   # application: this run left Home's deploy to it because the pinned private source is not released yet. It prints
@@ -812,119 +1019,6 @@ jobs:
     uses: ./.github/workflows/worker-release.yml
     with:
       app: dashboard
-      source_sha: ${{ github.sha }}
-      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
-
-  links-deploy:
-    name: Links deploy
-    needs: [changes, gate, worker-recipe-check, storage-deploy]
-    if: >-
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && needs.gate.result == 'success'
-      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
-      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.links_deploy == 'true' }}
-    permissions:
-      contents: read
-      actions: read
-      deployments: write
-    uses: ./.github/workflows/worker-release.yml
-    with:
-      app: links
-      source_sha: ${{ github.sha }}
-      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
-
-
-  tasks-deploy:
-    name: Tasks deploy
-    needs: [changes, gate, worker-recipe-check, todofy-deploy, storage-deploy]
-    if: >-
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && needs.gate.result == 'success'
-      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
-      && (needs.todofy-deploy.result == 'success' || needs.changes.outputs.todofy_deploy != 'true')
-      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.tasks_deploy == 'true' }}
-    permissions:
-      contents: read
-      actions: read
-      deployments: write
-    uses: ./.github/workflows/worker-release.yml
-    with:
-      app: tasks
-      source_sha: ${{ github.sha }}
-      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
-
-  watch-deploy:
-    name: Watch deploy
-    needs: [changes, gate, worker-recipe-check, tasks-deploy, storage-deploy]
-    if: >-
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && needs.gate.result == 'success'
-      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
-      && (needs.tasks-deploy.result == 'success' || needs.changes.outputs.tasks_deploy != 'true')
-      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.watch_deploy == 'true' }}
-    permissions:
-      contents: read
-      actions: read
-      deployments: write
-    uses: ./.github/workflows/worker-release.yml
-    with:
-      app: watch
-      source_sha: ${{ github.sha }}
-      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
-
-  mailsort-deploy:
-    name: Mailsort deploy
-    needs: [changes, gate, worker-recipe-check, model-router-deploy, storage-deploy]
-    if: >-
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && (needs.model-router-deploy.result == 'success' || needs.changes.outputs.model_router_deploy != 'true')
-      && needs.gate.result == 'success'
-      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
-      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.mailsort_deploy == 'true' }}
-    permissions:
-      contents: read
-      actions: read
-      deployments: write
-    uses: ./.github/workflows/worker-release.yml
-    with:
-      app: mailsort
-      source_sha: ${{ github.sha }}
-      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
-
-  recall-deploy:
-    name: Recall deploy
-    needs: [changes, gate, worker-recipe-check]
-    if: >-
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && needs.gate.result == 'success'
-      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.recall_deploy == 'true' }}
-    permissions:
-      contents: read
-      actions: read
-      deployments: write
-    uses: ./.github/workflows/worker-release.yml
-    with:
-      app: recall
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
     secrets: inherit
@@ -1030,27 +1124,6 @@ jobs:
             --notes-file "$RUNNER_TEMP/release-notes.md"
           echo "Published $tag" >> "$GITHUB_STEP_SUMMARY"
 
-  fleet-deploy:
-    name: Fleet deploy
-    needs: [changes, gate, worker-recipe-check]
-    if: >-
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && needs.gate.result == 'success'
-      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.fleet_deploy == 'true' }}
-    permissions:
-      contents: read
-      actions: read
-      deployments: write
-    uses: ./.github/workflows/worker-release.yml
-    with:
-      app: fleet
-      source_sha: ${{ github.sha }}
-      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
-
   model-router-deploy:
     name: Model Router deploy
     needs: [changes, gate, worker-recipe-check, codex-gateway-deploy]
@@ -1069,32 +1142,6 @@ jobs:
     uses: ./.github/workflows/worker-release.yml
     with:
       app: model-router
-      source_sha: ${{ github.sha }}
-      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
-
-  personal-mcp-deploy:
-    name: Personal MCP deploy
-    needs: [changes, gate, worker-recipe-check, tasks-deploy, todofy-deploy, recall-deploy, watch-deploy, storage-deploy]
-    if: >-
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && needs.gate.result == 'success'
-      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
-      && (needs.tasks-deploy.result == 'success' || needs.changes.outputs.tasks_deploy != 'true')
-      && (needs.todofy-deploy.result == 'success' || needs.changes.outputs.todofy_deploy != 'true')
-      && (needs.recall-deploy.result == 'success' || needs.recall-deploy.result == 'skipped')
-      && (needs.watch-deploy.result == 'success' || needs.changes.outputs.watch_deploy != 'true')
-      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.personal_mcp_deploy == 'true' }}
-    permissions:
-      contents: read
-      actions: read
-      deployments: write
-    uses: ./.github/workflows/worker-release.yml
-    with:
-      app: personal-mcp
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
     secrets: inherit
@@ -1120,27 +1167,6 @@ jobs:
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
     secrets: inherit
 
-  storage-deploy:
-    name: Storage deploy
-    needs: [changes, gate, worker-recipe-check]
-    if: >-
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && needs.gate.result == 'success'
-      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.storage_deploy == 'true' }}
-    permissions:
-      contents: read
-      actions: read
-      deployments: write
-    uses: ./.github/workflows/worker-release.yml
-    with:
-      app: storage
-      source_sha: ${{ github.sha }}
-      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
-
   website-deploy:
     name: Website deploy
     needs: [changes, gate]
@@ -1162,23 +1188,3 @@ jobs:
       - name: Run dispatch-website steps
         uses: ./.github/actions/dispatch-website
 
-  website-relay-deploy:
-    name: Website relay deploy
-    needs: [changes, gate, worker-recipe-check]
-    if: >-
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && needs.gate.result == 'success'
-      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.website_relay_deploy == 'true' }}
-    permissions:
-      contents: read
-      actions: read
-      deployments: write
-    uses: ./.github/workflows/worker-release.yml
-    with:
-      app: website-relay
-      source_sha: ${{ github.sha }}
-      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
