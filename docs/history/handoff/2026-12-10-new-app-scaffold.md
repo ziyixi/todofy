@@ -1,8 +1,8 @@
 # A new app from one command: its own directory plus generated files
 
 Branch: claude/project-thread-e2j4ib
-Status: in-progress
-Updated: 2026-12-10
+Status: merged
+Archived: 2026-12-10
 
 ## Why
 
@@ -32,9 +32,17 @@ Updated: 2026-12-10
   the generators and requires the same bytes; then every generator check and completeness. A hand edit outside
   `demo/` fails it (tried).
 
-## Still to do on this branch
+## Trial
 
-- One CI run with `demo/` committed (the real proof across every audit), then remove it and archive this file.
+- `demo/` was committed for one full CI run (5e4a526), then removed. It found and this branch fixed: Home's ops
+  bindings typed from the catalog (`OpsBinding` in the `ops-apps` region; `Env` and `registry-types.ts` use it), and
+  tests that pinned today's apps (`test_catalog` standard actions, `new_app_test` name choice, `test_metrics`
+  `FULL_FLEET`, `test_cloud_config` manifests).
+- Left for the next branch: Home's outbound budget is full with the private catalogue (tick 45/45, refresh 24/24), so a
+  new app fails the private gate's registry check; the owner chose to raise it for the paid plan (60 per tick, 32 per
+  refresh, at most 30 Worker invocations per tick). Home's runtime test fixtures and helpers (`test/contract.ts`,
+  `test/runtime/flows.ts`, drift/mcp/api/canary/digest/private-catalog/views/cpu tests) list apps by hand, and the
+  views body budget and first-tick CPU bound have no room for one more app.
 
 ## Checks
 

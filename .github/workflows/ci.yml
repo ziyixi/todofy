@@ -71,7 +71,6 @@ jobs:
       codex_gateway_deploy: ${{ steps.releases.outputs.codex_gateway_deploy }}
       dashboard_deploy: ${{ steps.releases.outputs.dashboard_deploy }}
       # BEGIN service-catalog worker-deploy-outputs
-      demo_deploy: ${{ steps.releases.outputs.demo_deploy }}
       fleet_deploy: ${{ steps.releases.outputs.fleet_deploy }}
       links_deploy: ${{ steps.releases.outputs.links_deploy }}
       mail_hero_deploy: ${{ steps.releases.outputs.mail_hero_deploy }}
@@ -966,27 +965,6 @@ jobs:
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
     secrets: inherit
-
-  demo-deploy:
-    name: demo deploy
-    needs: [changes, gate, worker-recipe-check]
-    if: >-
-      ${{ !cancelled()
-      && needs.changes.result == 'success'
-      && needs.gate.result == 'success'
-      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
-      && github.ref == 'refs/heads/main'
-      && needs.changes.outputs.demo_deploy == 'true' }}
-    permissions:
-      contents: read
-      actions: read
-      deployments: write
-    uses: ./.github/workflows/worker-release.yml
-    with:
-      app: demo
-      source_sha: ${{ github.sha }}
-      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
   # END service-catalog worker-deploys
 
   # The mark for the Private lane, which runs after this run succeeds and is the only path that releases the private
@@ -1013,7 +991,7 @@ jobs:
   # BEGIN service-catalog home-deploy
   dashboard-deploy:
     name: Dashboard deploy
-    needs: [changes, gate, worker-recipe-check, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, model-router-deploy, newsletter-console-deploy, storage-deploy, demo-deploy]
+    needs: [changes, gate, worker-recipe-check, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, model-router-deploy, newsletter-console-deploy, storage-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
@@ -1032,7 +1010,6 @@ jobs:
       && (needs.model-router-deploy.result == 'success' || needs.changes.outputs.model_router_deploy != 'true')
       && (needs.newsletter-console-deploy.result == 'success' || needs.changes.outputs.newsletter_console_deploy != 'true')
       && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
-      && (needs.demo-deploy.result == 'success' || needs.changes.outputs.demo_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.dashboard_deploy == 'true'
       && !(needs.changes.outputs.private_pending == 'true' && github.event_name == 'push') }}

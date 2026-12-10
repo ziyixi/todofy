@@ -37,7 +37,6 @@ test_suite(
 APP_TEST_DATA = [
     "//codex-gateway:config",
     "//dashboard:config",
-    "//demo:config",
     "//fleet:config",
     "//links:config",
     "//mail-hero:config",

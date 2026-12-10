@@ -307,20 +307,6 @@ const ENTRIES: readonly EntryDef[] = [
     app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed', 'provider_not_connected', 'provider_connection_invalid', 'provider_insufficient_space', 'provider_unavailable', 'provider_error', 'quota_warning', 'quota_exceeded', 'scan_stale', 'restore_drill_failed', 'restore_drill_stale', 'vps_backup_stale', 'vps_copy_stale'],
     order: 35,
   },
-  {
-    id: 'demo',
-    name: '示例',
-    description: 'tools/new_app.py 的示例应用',
-    group: 'apps',
-    icon: 'globe',
-    accent: 'slate',
-    url: 'https://demo.ziyixi.science/',
-    access: true,
-    status: { type: 'ops_v1', binding: 'DEMO', guard: false },
-    tile_metric: null,
-    app_only_signals: ['access_not_configured'],
-    order: 36,
-  },
   // END service-catalog entries
   {
     // Not a monorepo app: the self-hosted VPS and home server keep their backups in the account's R2
@@ -359,7 +345,6 @@ const WORKERS: readonly WorkerDef[] = [
   { script: 'model-router', entry: 'model-router', role: '统一模型推理与私有控制台' },
   { script: 'newsletter-console', entry: 'newsletter-console', role: '每日简报的只读控制台' },
   { script: 'storage', entry: 'storage', role: '共享文件存储' },
-  { script: 'demo', entry: 'demo', role: '示例' },
   // END service-catalog workers
 ];
 
