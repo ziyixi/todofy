@@ -1,7 +1,7 @@
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//links/worker:eslint/package_json.bzl", eslint = "bin")
 load("@npm//links/worker:wrangler/package_json.bzl", wrangler = "bin")
-load("//tools/bazel:worker.bzl", "worker_package")
+load("//tools/bazel:worker.bzl", "WORKER_PROTOS", "worker_package")
 
 package(default_visibility = ["//links:__subpackages__"])
 
@@ -15,10 +15,11 @@ worker_package(
         "ops-kit",
     ],
     lint_data = ["//links/tools:restore_types"],
-    protos = [
+    protos = WORKER_PROTOS + [
         "//proto/links/ui/v1:ts",
         "//proto/ts:filter",
     ],
+    types_npm = ["smol-toml"],
     runtime_deps = ["//links/tools:restore_types"],
     web_limits = True,
     eslint = eslint.eslint_binary,

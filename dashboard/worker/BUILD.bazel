@@ -1,99 +1,18 @@
-load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library")
-load("@aspect_rules_ts//ts:defs.bzl", "ts_config", "ts_project")
+load("@aspect_rules_js//js:defs.bzl", "js_binary")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//dashboard/worker:eslint/package_json.bzl", eslint = "bin")
 load("@npm//dashboard/worker:wrangler/package_json.bzl", wrangler = "bin")
-load("//proto/bazel:ts_package.bzl", "proto_package")
-load("//tools/bazel:js.bzl", "workspace_package_link")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
-load("//tools/bazel/lint:defs.bzl", "eslint_test")
+load("//tools/bazel:worker.bzl", "worker_package")
 
 package(default_visibility = ["//dashboard:__subpackages__"])
 
-exports_files(
-    [
-        "package.json",
-        "tsconfig.json",
-        "vitest.config.ts",
-        "vitest.runtime.config.ts",
-    ],
-    visibility = ["//dashboard:__subpackages__"],
-)
-
-alias(
-    name = "package_json",
-    actual = ":package_metadata",
-)
-
-js_library(
-    name = "test_config",
-    srcs = ["vitest.config.ts"],
-)
-
-js_library(
-    name = "runtime_test_config",
-    srcs = ["vitest.runtime.config.ts"],
-)
-
 npm_link_all_packages(name = "node_modules")
 
-proto_package(
-    name = "proto_types_package",
+worker_package(
+    app = "dashboard",
+    checks = [":web_declarations_typecheck_test"],
     deps = [
-        "//dashboard/worker/src:lib",
-        "//proto/common/errors/v1:ts",
-        "//proto/dashboard/mcp/v1:ts",
-        "//proto/dashboard/ops/v1:ts",
-        "//proto/dashboard/ui/v1:ts",
-        "//proto/ops/catalog/v1:ts",
-        "//proto/ops/v1:ts",
-        "//proto/platform/ops/v1:ts",
-        "//proto/ts:http-transcoder",
-        "//proto/ts:protobuf",
-        "//proto/ts:rpc-status",
-        "//proto/ts:wire-json",
-        "//proto/website/sync/v1:ts",
-    ],
-)
-
-workspace_package_link(
-    name = "proto_types_link",
-    src = ":proto_types_package",
-    runtime_dependencies = ["@bufbuild/protobuf"],
-)
-
-workspace_package_link(
-    name = "edge_auth_types_link",
-    src = "//packages/edge-auth:pkg",
-)
-
-workspace_package_link(
-    name = "backup_copy_types_link",
-    src = "//packages/backup-copy:pkg",
-)
-
-ts_project(
-    name = "types",
-    srcs = [
-        ":vitest.config.ts",
-        ":vitest.runtime.config.ts",
-        "//dashboard/worker/src:types_srcs",
-        "//dashboard/worker/test:types_srcs",
-    ],
-    data = [
-        ":vitest.config.ts",
-        ":vitest.runtime.config.ts",
-        "//dashboard/worker/test:types_data",
-    ],
-    no_emit = True,
-    resolve_json_module = True,
-    deps = [
-        ":backup_copy_types_link",
-        ":edge_auth_types_link",
-        ":node_modules/@cloudflare/workers-types",
-        ":node_modules/@types/node",
-        ":node_modules/vitest",
-        ":proto_types_link",
         "//contracts:ops-v1/fixtures/CanaryDelivery/delivered.json_data",
         "//contracts:ops-v1/fixtures/CanaryDelivery/failed.json_data",
         "//contracts:ops-v1/fixtures/CanaryDelivery/failed-window.json_data",
@@ -137,13 +56,32 @@ ts_project(
         "//dashboard/docs:design",
         "//dashboard/docs:design-v2",
         "//dashboard/docs:limits",
-        "//dashboard/worker/src:lib",
     ],
-)
-
-alias(
-    name = "typecheck",
-    actual = ":types_typecheck",
+    kits = [
+        "backup-copy",
+        "edge-auth",
+    ],
+    lint_data = [
+        "//contracts:ops-v1/fixtures",
+        "//dashboard/worker/test:runtime_fixture_data",
+    ],
+    types_data = ["//dashboard/worker/test:types_data"],
+    protos = [
+        "//proto/common/errors/v1:ts",
+        "//proto/dashboard/mcp/v1:ts",
+        "//proto/dashboard/ops/v1:ts",
+        "//proto/dashboard/ui/v1:ts",
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ops/v1:ts",
+        "//proto/platform/ops/v1:ts",
+        "//proto/ts:http-transcoder",
+        "//proto/ts:protobuf",
+        "//proto/ts:rpc-status",
+        "//proto/ts:wire-json",
+        "//proto/website/sync/v1:ts",
+    ],
+    eslint = eslint.eslint_binary,
+    wrangler = wrangler.wrangler_binary,
 )
 
 ts_project(
@@ -164,238 +102,14 @@ ts_project(
     ],
 )
 
-wrangler.wrangler_binary(name = "wrangler")
-
 js_binary(
     name = "bundle_node",
     data = [":node_modules/esbuild"],
     entry_point = "bundle-node.mjs",
 )
 
-js_library(
-    name = "application_sources",
-    srcs = ["//dashboard/worker/src:application_sources_srcs"] + glob([
-        "package.json",
-        "tsconfig.json",
-    ]),
-)
-
-test_suite(
-    name = "check",
-    tests = [
-        ":lint",
-        ":runtime_types_typecheck_test",
-        ":types_typecheck_test",
-        ":web_declarations_typecheck_test",
-        "//dashboard/worker/test:check",
-    ],
-)
-
-ts_config(
-    name = "worker_config",
-    src = ":tsconfig.json",
-)
-
-ts_config(
-    name = "runtime_config",
-    src = "//dashboard/worker/test:source_runtime_tsconfig_json",
-    deps = [":worker_config"],
-)
-
-ts_project(
-    name = "runtime_types",
-    srcs = [":proto_types_package_wire_types"] + ["//dashboard/worker/test:runtime_types_srcs"],
-    extends = ":runtime_config",
-    no_emit = True,
-    resolve_json_module = True,
-    tsconfig = {
-        "compilerOptions": {"noEmit": True},
-        "include": [],
-        "exclude": [],
-    },
-    deps = [
-        ":edge_auth_types_link",
-        ":node_modules/@cloudflare/workers-types",
-        ":node_modules/@types/node",
-        ":node_modules/esbuild",
-        ":node_modules/miniflare",
-        ":node_modules/vitest",
-        ":proto_types_link",
-        "//:node_modules/@cloudflare/workers-types",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/delivered.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/failed.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/failed-window.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/paused.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/paused-endpoint-blocked.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/pending-first-attempt.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/pending-retrying.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/unknown.json_data",
-        "//contracts:ops-v1/fixtures/CanaryResult/failed.json_data",
-        "//contracts:ops-v1/fixtures/CanaryResult/not-seen.json_data",
-        "//contracts:ops-v1/fixtures/CanaryResult/ok.json_data",
-        "//contracts:ops-v1/fixtures/CanaryResult/processing.json_data",
-        "//contracts:ops-v1/fixtures/CanaryResult/processing-paused.json_data",
-        "//contracts:ops-v1/fixtures/GuardState/normal.json_data",
-        "//contracts:ops-v1/fixtures/GuardState/shed-mail-hero.json_data",
-        "//contracts:ops-v1/fixtures/GuardState/shed-todofy.json_data",
-        "//contracts:ops-v1/fixtures/GuardState/shed-watch.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/codex-gateway-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/fleet-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/links-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/mail-hero-degraded.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/mail-hero-maintenance.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/mail-hero-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/mailsort-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/newsletter-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/notion-publish-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/recall-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/status-unavailable.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/tasks-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/todofy-degraded.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/todofy-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/watch-degraded.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/watch-ok.json_data",
-        "//contracts:ops-v1/fixtures/StartCanaryResult/paused-endpoint-blocked.json_data",
-        "//contracts:ops-v1/fixtures/StartCanaryResult/paused-send-paused.json_data",
-        "//contracts:ops-v1/fixtures/StartCanaryResult/queued.json_data",
-        "//contracts:ops-v1/fixtures/StartCanaryResult/unavailable-maintenance.json_data",
-        "//contracts:ops-v1/fixtures/StartCanaryResult/unavailable-no-endpoint.json_data",
-        "//contracts:ops-v1/readme",
-        "//contracts:ops-v1/runtime",
-        "//dashboard/docs:design",
-        "//dashboard/docs:design-v2",
-        "//dashboard/docs:limits",
-        "//dashboard/worker/src:lib",
-        "//dashboard/worker/test:test_support",
-        "//tools/workerd-cpu:types",
-    ],
-)
-
-eslint_test(
-    name = "lint",
-    data = [
-        ":application_sources",
-        ":backup_copy_types_link",
-        ":edge_auth_types_link",
-        ":node_modules/@cloudflare/workers-types",
-        ":node_modules/@eslint/js",
-        ":node_modules/@types/node",
-        ":node_modules/esbuild",
-        ":node_modules/eslint",
-        ":node_modules/miniflare",
-        ":node_modules/typescript",
-        ":node_modules/typescript-eslint",
-        ":node_modules/vitest",
-        ":node_modules/wrangler",
-        ":package.json",
-        ":proto_types_link",
-        ":tsconfig.json",
-        "//:node_modules/@cloudflare/workers-types",
-        "//contracts:ops-v1/fixtures",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/delivered.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/failed.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/failed-window.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/paused.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/paused-endpoint-blocked.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/pending-first-attempt.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/pending-retrying.json_data",
-        "//contracts:ops-v1/fixtures/CanaryDelivery/unknown.json_data",
-        "//contracts:ops-v1/fixtures/CanaryResult/failed.json_data",
-        "//contracts:ops-v1/fixtures/CanaryResult/not-seen.json_data",
-        "//contracts:ops-v1/fixtures/CanaryResult/ok.json_data",
-        "//contracts:ops-v1/fixtures/CanaryResult/processing.json_data",
-        "//contracts:ops-v1/fixtures/CanaryResult/processing-paused.json_data",
-        "//contracts:ops-v1/fixtures/GuardState/normal.json_data",
-        "//contracts:ops-v1/fixtures/GuardState/shed-mail-hero.json_data",
-        "//contracts:ops-v1/fixtures/GuardState/shed-todofy.json_data",
-        "//contracts:ops-v1/fixtures/GuardState/shed-watch.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/codex-gateway-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/fleet-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/links-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/mail-hero-degraded.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/mail-hero-maintenance.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/mail-hero-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/mailsort-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/newsletter-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/notion-publish-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/recall-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/status-unavailable.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/tasks-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/todofy-degraded.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/todofy-ok.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/watch-degraded.json_data",
-        "//contracts:ops-v1/fixtures/OpsStatus/watch-ok.json_data",
-        "//contracts:ops-v1/fixtures/StartCanaryResult/paused-endpoint-blocked.json_data",
-        "//contracts:ops-v1/fixtures/StartCanaryResult/paused-send-paused.json_data",
-        "//contracts:ops-v1/fixtures/StartCanaryResult/queued.json_data",
-        "//contracts:ops-v1/fixtures/StartCanaryResult/unavailable-maintenance.json_data",
-        "//contracts:ops-v1/fixtures/StartCanaryResult/unavailable-no-endpoint.json_data",
-        "//contracts:ops-v1/readme",
-        "//contracts:ops-v1/runtime",
-        "//dashboard/docs:design",
-        "//dashboard/docs:design-v2",
-        "//dashboard/docs:limits",
-        "//dashboard/worker/src:lib",
-        "//dashboard/worker/test:lint_data",
-        "//dashboard/worker/test:runtime_fixture_data",
-        "//dashboard/worker/test:runtime_helpers",
-        "//dashboard/worker/test:test_support",
-        "//tools/workerd-cpu:types",
-    ],
-    runner = eslint.eslint_binary,
-    sources = ["//dashboard/worker/src:lint_sources"] + ["//dashboard/worker/test:lint_sources"] + glob(
-        [
-            "scripts/**/*.mjs",
-            "*.js",
-            "*.ts",
-        ],
-        allow_empty = True,
-    ),
-)
-
-js_library(
-    name = "package_metadata",
-    srcs = [":package.json"],
-)
-
-test_suite(
-    name = "unit_tests",
-    tags = ["unit"],
-    tests = ["//dashboard/worker/test:unit_tests"],
-)
-
-test_suite(
-    name = "typecheck_tests",
-    tests = [
-        ":runtime_types_typecheck_test",
-        ":types_typecheck_test",
-    ],
-)
-
-test_suite(
-    name = "runtime_tests",
-    tests = ["//dashboard/worker/test:runtime_tests"],
-)
-
 alias(
     name = "catalog_inputs",
     actual = "//dashboard/worker/src:catalog_inputs",
     visibility = ["//visibility:public"],
-)
-
-alias(
-    name = "lib",
-    actual = "//dashboard/worker/src:lib",
-)
-
-source_audit_files(
-    patterns = [
-        "*",
-        "src/**",
-        "test/**",
-    ],
-    deps = [
-        "//dashboard/worker/src:source_audit_files",
-        "//dashboard/worker/test:source_audit_files",
-    ],
 )
