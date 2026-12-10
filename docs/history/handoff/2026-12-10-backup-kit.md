@@ -1,8 +1,9 @@
 # Shared backup kits: verification, the daily backup job and the owner-run restore tools
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -74,6 +75,8 @@ Updated: 2026-12-10
   still end `succeeded`. Home's backup overview shows both. Storage's monthly restore drill reads one of them.
 
 ## Next
+
+Carried by the next branch's own handoff:
 
 - C2 continues: the D1 backup jobs (Tasks, Links), Mailsort's and Watch's jobs (other layouts; they can take the
   leaf steps), and restore with a drill entry (restore into a scratch object, check row
