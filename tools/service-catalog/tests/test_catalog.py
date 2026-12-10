@@ -110,6 +110,31 @@ class CatalogTests(unittest.TestCase):
         workers = [{key: worker[key] for key in ("script", "entry", "role")} for worker in loaded.workers]
         self.assertEqual([worker for worker in workers if worker["script"] not in {"fleet", "mailsort", "recall", "storage", "tasks", "personal-mcp", "model-router", "newsletter-console"}], before["workers"])
 
+    def test_operation_table_rows_follow_the_declarations(self):
+        loaded = catalog.load_catalog()
+        watch = [op for op in loaded.operations if op["entry"] == "watch" and op["method"] == "run_op"]
+        self.assertEqual(catalog.operation_table_rows(watch).splitlines(), [
+            "  backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },",
+            "  pause_checks: { tier: 'T2', undo: 'expires', target: null, untilMaxHours: 24, perUtcDay: null, via: null },",
+        ])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "watch/worker/src/op-runs.ts"
+            source.parent.mkdir(parents=True)
+            source.write_text("export const OPERATION_TABLE = {\n  // BEGIN service-catalog operation-table\n  stale: {},\n"
+                              "  // END service-catalog operation-table\n} as const;\n")
+            (root / "watch/worker/test").mkdir()
+            (root / "watch/worker/test/op-runs.test.ts").write_text("  // BEGIN service-catalog operation-table\n")
+            moved = catalog.Catalog(root, {"watch": loaded.apps["watch"]}, {}, [], [], [], loaded.operations)
+            files = catalog.operation_table_files(moved)
+            self.assertEqual(list(files), ["watch/worker/src/op-runs.ts"])
+            self.assertIn(catalog.operation_table_rows(watch), files["watch/worker/src/op-runs.ts"])
+            self.assertNotIn("stale", files["watch/worker/src/op-runs.ts"])
+            # A second holder in the same app is refused.
+            (root / "watch/worker/src/copy.ts").write_text(source.read_text())
+            with self.assertRaises(catalog.CatalogError):
+                catalog.operation_table_files(moved)
+
     def test_generated_regions_are_fresh_and_deterministic(self):
         loaded = catalog.load_catalog()
         self.assertEqual(catalog.check_generated(loaded), [])

@@ -57,8 +57,10 @@ export {
 /** The operations SubscriptionStore runs, as personal-mcp/app.toml `[[operations]]` declares them (test/ops.test.ts
  * compares the two); any other op is refused with `unknown_op`. */
 export const OPERATION_TABLE = {
+  // BEGIN service-catalog operation-table
   backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
   backup_verify: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
+  // END service-catalog operation-table
 } as const satisfies Readonly<Record<string, OperationFacts>>;
 export const OPERATIONS: readonly string[] = Object.keys(OPERATION_TABLE);
 

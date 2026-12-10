@@ -72,10 +72,7 @@ ts_source_library(
     srcs = [":ops-catalog.ts"],
     deps = [
         ":backup",
-        "//proto/ops/catalog/v1:ts",
-        "//proto/ops/v1:ts",
-        "//proto/ts:protobuf",
-        "//proto/ts:wire-json",
+        "//packages/ops-kit:lib",
     ],
 )
 

@@ -71,6 +71,11 @@ workspace_package_link(
     src = "//packages/edge-auth:pkg",
 )
 
+workspace_package_link(
+    name = "ops_kit_types_link",
+    src = "//packages/ops-kit:pkg",
+)
+
 ts_project(
     name = "types",
     srcs = [
@@ -87,6 +92,7 @@ ts_project(
     resolve_json_module = True,
     deps = [
         ":edge_auth_types_link",
+        ":ops_kit_types_link",
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@types/node",
         ":node_modules/smol-toml",
@@ -152,6 +158,7 @@ ts_project(
     },
     deps = [
         ":edge_auth_types_link",
+        ":ops_kit_types_link",
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@types/node",
         ":node_modules/esbuild",
@@ -192,6 +199,7 @@ ts_project(
     },
     deps = [
         ":edge_auth_types_link",
+        ":ops_kit_types_link",
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@types/node",
         ":node_modules/esbuild",
@@ -219,6 +227,7 @@ eslint_test(
     data = [
         ":application_sources",
         ":edge_auth_types_link",
+        ":ops_kit_types_link",
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@eslint/js",
         ":node_modules/@types/node",
@@ -265,6 +274,7 @@ tsx.tsx_test(
     data = [
         ":application_sources",
         ":edge_auth_types_link",
+        ":ops_kit_types_link",
         ":package.json",
         ":proto_types_link",
         ":wrangler",

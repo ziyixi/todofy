@@ -36,8 +36,10 @@ export const OPS_CAPABILITIES: readonly string[] = ['op_catalog'];
  * two; jobs.ts keys its hosts by this table; backup-runner.ts and backup-verify.ts read the daily cap here and refuse a
  * target and an until themselves); any other op is refused with `unknown_op`. */
 export const OPERATION_TABLE = {
+  // BEGIN service-catalog operation-table
   backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
   backup_verify: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
+  // END service-catalog operation-table
 } as const satisfies Readonly<Record<string, OperationFacts>>;
 export type OperationId = keyof typeof OPERATION_TABLE;
 

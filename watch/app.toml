@@ -80,6 +80,7 @@ description = "到期前暂停所有定时检查和待确认变化的复查，ow
 method = "run_op"
 tier = "T2"
 undo = "expires"
+# At most a day at a time: a watch then waits as long as under the guard's shed (ops-status.ts).
 until_max_hours = 24
 cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
 expected_signals = [{ source = "watch", code = "op_paused" }]

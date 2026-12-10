@@ -1,8 +1,8 @@
 /**
  * ops.catalog.v1 for recall (proto/ops/catalog/v1/op_catalog.proto): the operation runs Home starts and reads on the
- * `Ops` entrypoint (ops.ts) next to ops-v1, capability `op_catalog`. The ledger follows Mail Hero's
- * (mail-hero/cloudflare/src/native/ops-catalog.ts) and the links app's (links/worker/src/ops-catalog.ts), copied because
- * apps never import each other; it lives in RecallState's own SQLite (`op_runs`, store.ts schema 7), through the
+ * `Ops` entrypoint (ops.ts) next to ops-v1, capability `op_catalog`. The rules every app's ledger shares (input parsing,
+ * codes, answers, retention and the pause helpers) are packages/ops-kit's; the ledger lives in RecallState's own SQLite
+ * (`op_runs`, store.ts schema 7), through the
  * metered Store, so its rows count toward the daily budgets like every other call's. Kept free of `cloudflare:workers`
  * so Node tests import it directly.
  *
@@ -41,85 +41,50 @@
  * row's `passes`); either reads `succeeded` at once, a pausing one with `effect_until`. It is refused with
  * `invalid_argument` (a target, or no until) and `until_too_far` (more than untilMaxHours ahead).
  */
-import { create } from '@ziyixi/proto/protobuf';
-import { file_ops_catalog_v1_op_catalog, OpCatalogService, OpRunSchema, RunOpInputSchema, type RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
-import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import { ErrorCode, ErrorCodeSchema } from '@ziyixi/proto/ops/v1/ops_pb';
-import { formatMatches, fromWireArguments, toWire, wireEnum, WireJsonError } from '@ziyixi/proto/wire-json';
-import { DAY, HOUR } from './limits.ts';
+import {
+  activePause as sharedActivePause,
+  inputKey,
+  isCatalogCode,
+  OP_CATALOG_ERROR_CODES,
+  opRunAnswer as answer,
+  type OperationFacts,
+  type OpRun,
+  opsCall,
+  opsError,
+  parseRunId,
+  parseRunOpInput,
+  pauseRefusal as untilRefusal,
+  REFUSED_RETENTION_MS,
+  RUN_RETENTION_MS,
+  type RunOpInput,
+  untilEffect,
+  utcDay as day,
+} from '@ziyixi/ops-kit';
 import type { Store } from './store.ts';
 
+export { isCatalogCode, OP_CATALOG_ERROR_CODES, opsCall, opsError, parseRunId, parseRunOpInput, REFUSED_RETENTION_MS, RUN_RETENTION_MS };
 /**
  * What this code holds of an operation, as recall/app.toml `[[operations]]` declares it (docs/service-catalog.md
- * "Operations"; test/ops-catalog.test.ts compares the two): its tier and undo kind, its target kind and the longest
- * until it takes (null: it refuses one), its own runs per UTC day and who may ask (null: anyone).
+ * "Operations"; test/ops-catalog.test.ts compares the two).
  */
-export interface OperationFacts {
-  readonly tier: 'T1' | 'T2';
-  readonly undo: 'idempotent' | 'expires' | 'manual';
-  readonly target: string | null;
-  readonly untilMaxHours: number | null;
-  readonly perUtcDay: number | null;
-  readonly via: readonly catalog.RunOpInput['via'][] | null;
-}
+export type { OperationFacts };
 /** The operations recall runs; any other op is refused with `unknown_op`. */
 export const OPERATION_TABLE = {
+  // BEGIN service-catalog operation-table
   archive_sync_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
-  // Half a day at most: what it stops is lost, never caught up later.
   pause_capture: { tier: 'T2', undo: 'expires', target: null, untilMaxHours: 12, perUtcDay: null, via: null },
+  // END service-catalog operation-table
 } as const satisfies Readonly<Record<string, OperationFacts>>;
 export const OPERATIONS: readonly string[] = Object.keys(OPERATION_TABLE);
-/** A finished run is kept this long after it started; within it a repeated run_id answers the recorded run. */
-export const RUN_RETENTION_MS = 30 * DAY;
-/** A refused run is kept this long: a caller repeats a run_id within minutes, and refusals never fill the long window. */
-export const REFUSED_RETENTION_MS = DAY;
+
 /**
- * Safety bounds on the ledger within those windows: one for started runs (at most one a day, so about 30 are kept) and
- * one for refused runs, so a burst of refusals never blocks a run that may start. Lower than Mail Hero's: each row is a
- * few rows written against recall's own daily write budget (limits.ts DAILY_ROW_BUDGET), so a caller repeating refused
- * runs costs a bounded share of it.
+ * Safety bounds on the ledger within the shared retention windows: one for started runs (at most one a day, so about 30
+ * are kept) and one for refused runs, so a burst of refusals never blocks a run that may start. Lower than the other
+ * apps' 1,000: each row is a few rows written against recall's own daily write budget (limits.ts DAILY_ROW_BUDGET), so
+ * a caller repeating refused runs costs a bounded share of it.
  */
 export const MAX_RUNS = 100;
 export const MAX_REFUSED = 100;
-
-const ERROR_CODES: readonly string[] = wireEnum(ErrorCodeSchema, ErrorCode).names;
-/** ops.catalog.v1 rejects with ops-v1's codes, and getOpRun with `not_found` for a run this app has none of. */
-export const OP_CATALOG_ERROR_CODES: readonly string[] = [...ERROR_CODES, 'not_found'];
-
-/** What an ops-v1 method rejects with: the message crosses RPC intact (contracts/ops-v1). */
-export function opsError(code: 'invalid_input' | 'unavailable'): never {
-  throw new Error(code);
-}
-
-/** Rejects only with one of `codes` (ops-v1's ErrorCodes by default); a bug or a storage error is `unavailable`. */
-export async function opsCall<T>(operation: () => Promise<T>, codes: readonly string[] = ERROR_CODES): Promise<T> {
-  try {
-    return await operation();
-  } catch (error) {
-    throw new Error(error instanceof Error && codes.includes(error.message) ? error.message : 'unavailable');
-  }
-}
-
-/** Whether `value` is an ops.catalog.v1 `Code`: a pass's error code may be reported as it is. */
-export function isCatalogCode(value: unknown): value is string {
-  return typeof value === 'string' && formatMatches(file_ops_catalog_v1_op_catalog, 'Code', value);
-}
-function read<T>(parse: () => T): T {
-  try {
-    return parse();
-  } catch (error) {
-    if (error instanceof WireJsonError) opsError('invalid_input');
-    throw error;
-  }
-}
-/** runOp's input read strictly with the contract's rules; anything else is invalid_input. */
-export function parseRunOpInput(input: unknown): RunOpInput {
-  return read(() => fromWireArguments(OpCatalogService.method.runOp, [input]));
-}
-/** getOpRun's run id, read the same way. */
-export function parseRunId(runId: unknown): string {
-  return read(() => fromWireArguments(OpCatalogService.method.getOpRun, [runId])).runId;
-}
 
 /** What archive_sync_now decides by: the archive's state (backup.ts `syncFacts`) at the moment of the decision. */
 export interface ArchiveSyncFacts {
@@ -143,19 +108,13 @@ export function archiveSyncRefusal(input: Pick<RunOpInput, 'target' | 'until'>, 
 
 /** Pure: why a pause_capture run may not start now (a refusal code), or null. An until at or before `now` ends the pause. */
 export function pauseRefusal(input: Pick<RunOpInput, 'target' | 'until'>, now: number): string | null {
-  if (input.target !== undefined || input.until === undefined) return 'invalid_argument';
-  if (Date.parse(input.until) > now + OPERATION_TABLE.pause_capture.untilMaxHours * HOUR) return 'until_too_far';
-  return null;
+  return untilRefusal(input, OPERATION_TABLE.pause_capture.untilMaxHours, now);
 }
 /** pause_capture's meta rows: the run that set the pause, its end and when the pause began (epoch ms). */
 export const PAUSE_KEYS = { run: 'capture_paused_run', until: 'capture_paused_until', since: 'capture_paused_since' } as const;
 /** pause_capture's pause in force at `now`: its end and when it began (a run that replaces it keeps that), or null. */
 export function activePause(store: Pick<Store, 'getMeta'>, now: number): { until: number; since: number } | null {
-  // One row read without a pause (none, or one that ended), a second only while one holds.
-  const until = Number(store.getMeta(PAUSE_KEYS.until) ?? '');
-  if (!Number.isFinite(until) || until <= now) return null;
-  const since = Number(store.getMeta(PAUSE_KEYS.since) ?? '');
-  return Number.isFinite(since) ? { until, since } : null;
+  return sharedActivePause(store, PAUSE_KEYS, now);
 }
 
 /** How one archive pass ended (backup.ts PassResult's state). */
@@ -176,40 +135,10 @@ type Row = {
 };
 const COLUMNS = 'run_id, input, op, started_at, phase, passes, outcome, code, finished_at';
 const STARTED = "(outcome IS NULL OR outcome <> 'refused')";
-const day = (time: number) => new Date(time).toISOString().slice(0, 10);
-const iso = (time: number) => new Date(time).toISOString();
-/** The input's identity: its wire JSON as the codec writes it. */
-const inputKey = (request: RunOpInput) => JSON.stringify(toWire(RunOpInputSchema, request));
-function answer(fields: {
-  runId: string;
-  op: string;
-  state: string;
-  code?: string | null;
-  startedAt: number;
-  finishedAt?: number | null;
-  effectUntil?: number | null;
-  counters?: Record<string, number>;
-}): catalog.OpRun {
-  return toWire(
-    OpRunSchema,
-    create(OpRunSchema, {
-      runId: fields.runId,
-      op: fields.op,
-      state: fields.state,
-      ...(fields.code ? { code: fields.code } : {}),
-      startedAt: iso(fields.startedAt),
-      ...(fields.finishedAt == null ? {} : { finishedAt: iso(fields.finishedAt) }),
-      ...(fields.effectUntil == null ? {} : { effectUntil: iso(fields.effectUntil) }),
-      counters: fields.counters ?? {},
-    }),
-  );
-}
 /** A pause_capture run's end of its pause: its until when after the run started, null for an end run. A later run that
  * replaced or ended the pause leaves this as the run set it: the pause in force is the latest run's. */
 function effectOf(row: Row): number | null {
-  const until = (JSON.parse(row.input) as { until?: string | null }).until;
-  const time = typeof until === 'string' ? Date.parse(until) : NaN;
-  return Number.isFinite(time) && time > row.started_at ? time : null;
+  return untilEffect({ input: row.input, startedAt: row.started_at });
 }
 
 /**
@@ -217,7 +146,7 @@ function effectOf(row: Row): number | null {
  * Dropbox asked to wait).
  */
 export interface RunAnswer {
-  readonly run: catalog.OpRun;
+  readonly run: OpRun;
   readonly queued: boolean;
 }
 
@@ -295,7 +224,7 @@ export class OpRunStore {
     return current === null ? 0 : 1;
   }
   /** getOpRun: the run's current state, or null when this app has none (never started, or pruned). */
-  read(runId: string): catalog.OpRun | null {
+  read(runId: string): OpRun | null {
     const row = this.row(runId);
     return row ? this.view(row) : null;
   }
@@ -333,7 +262,7 @@ export class OpRunStore {
   private finish(runId: string, outcome: 'succeeded' | 'failed', code: string | null, passes: number, now: number): void {
     this.store.update('op_runs', 'run_id', runId, { outcome, code, passes, finished_at: now });
   }
-  private view(row: Row): catalog.OpRun {
+  private view(row: Row): OpRun {
     const base = { runId: row.run_id, op: row.op, startedAt: row.started_at };
     if (row.outcome === null) return answer({ ...base, state: row.phase === 1 ? 'running' : 'queued' });
     if (row.outcome === 'refused') return answer({ ...base, state: 'refused', code: row.code, finishedAt: row.finished_at });

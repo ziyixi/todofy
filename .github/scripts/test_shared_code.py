@@ -7,8 +7,10 @@ Copy ratchet. Every app of the service catalog and every directory under package
 The TypeScript, JavaScript and Python files of each owner are read as tokens with comments removed. A run of
 WINDOW tokens that also occurs, token for token, in a different owner is a copied stretch; each owner's count is the
 number of its lines inside such stretches, kept apart for sources and tests. shared_code_baseline.json holds the
-counts as they stand. With "enforce" true, an owner whose count rises above its baseline fails: move the code to a
-package (or a tools/ target for tests) rather than copy it. A change that removes copies runs
+counts as they stand. With "enforce" true, an owner whose count rises more than SLACK lines above its baseline fails:
+move the code to a package (or a tools/ target for tests) rather than copy it. The slack lets an edit inside a stretch
+that is already copied, or an incidental match, pass without touching the baseline; a copied function is longer, and
+the count can never creep past baseline plus slack. A change that removes copies runs
 `python3 .github/scripts/test_shared_code.py --write-baseline` so the gain is kept. While "enforce" is false the
 check only reports.
 
@@ -58,6 +60,8 @@ SHARED_FOR = {"website": frozenset({"proto"})}
 # Copy ratchet --------------------------------------------------------------------------------------------------------
 
 WINDOW = 70
+# Lines an owner's count may rise above its baseline before the ratchet fails (see the module docstring).
+SLACK = 20
 # One window in SAMPLE is remembered (chosen by its hash, so the choice is the same in every copy). A copied stretch
 # of WINDOW tokens or more still has a sampled window every few tokens; this keeps the table a quarter of the size.
 SAMPLE = 4
@@ -223,7 +227,7 @@ def over_baseline(counts: dict[str, Counter], baseline: dict) -> list[tuple[str,
     for kind in ("source", "test"):
         allowed = baseline["lines"][kind]
         for owner, now in sorted(counts[kind].items()):
-            if now > allowed.get(owner, 0):
+            if now > allowed.get(owner, 0) + SLACK:
                 rises.append((kind, owner, allowed.get(owner, 0), now))
     return rises
 
@@ -365,6 +369,14 @@ class SharedCodeTest(unittest.TestCase):
         self.assertNotIn("links", counts["source"])
         self.assertEqual(set(pairs), {("mailsort", "watch")})
         self.assertEqual(set(by_file["mailsort/worker/src/a.ts"]), {"watch"})
+
+    def test_a_rise_within_the_slack_passes(self):
+        baseline = {"enforce": True, "window_tokens": WINDOW, "lines": {"source": {"watch": 100}, "test": {}}}
+        within = {"source": Counter({"watch": 100 + SLACK}), "test": Counter()}
+        beyond = {"source": Counter({"watch": 101 + SLACK, "links": SLACK + 1}), "test": Counter({"recall": SLACK})}
+        self.assertEqual(over_baseline(within, baseline), [])
+        self.assertEqual(over_baseline(beyond, baseline),
+                         [("source", "links", 0, SLACK + 1), ("source", "watch", 100, 101 + SLACK)])
 
     def test_layering_flags_crossing_labels(self):
         files = {

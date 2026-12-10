@@ -193,9 +193,7 @@ ts_source_library(
     srcs = [":native/ops-catalog.ts"],
     deps = [
         ":native_ops-guard",
-        "//proto/ops/catalog/v1:ts",
-        "//proto/ts:protobuf",
-        "//proto/ts:wire-json",
+        "//packages/ops-kit:lib",
     ],
 )
 
