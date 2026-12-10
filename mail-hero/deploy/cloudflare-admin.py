@@ -9,15 +9,24 @@ import getpass
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
+import tomllib
 import urllib.error
 import urllib.request
 
-ACCOUNT = "f57937bd1d93bf59e737b6d8445fb7a3"
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_TOKEN = Path.home() / ".config/mail-hero/cloudflare-bootstrap-20260926.token"
+
+
+def account():
+    """The account Mail Hero's own configuration names; tools/cloud-config/generate.py writes it from config/."""
+    value = tomllib.loads((ROOT / "wrangler.toml").read_text()).get("account_id")
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{32}", value):
+        raise ValueError("Mail Hero's wrangler.toml names no account")
+    return value
 
 
 def valid_token(value):
@@ -73,7 +82,7 @@ def api(token, path, method="GET", body=None):
 
 
 def inspect(token):
-    prefix = "/accounts/" + ACCOUNT
+    prefix = "/accounts/" + account()
     tasks = [
         ("token", prefix + "/tokens/verify", lambda v: {"status": v.get("status"), "expires_on": v.get("expires_on")}),
         ("workers", prefix + "/workers/scripts", lambda v: [{"name": x.get("id")} for x in v]),
@@ -125,7 +134,11 @@ def main():
         return
     # An explicit environment token wins without replacing default.toml OAuth.
     environment = os.environ.copy()
-    environment.update(CLOUDFLARE_API_TOKEN=token, CLOUDFLARE_ACCOUNT_ID=ACCOUNT,
+    try:
+        account_id = account()
+    except (OSError, ValueError, tomllib.TOMLDecodeError) as error:
+        parser.exit(1, f"Account unavailable: {error}\n")
+    environment.update(CLOUDFLARE_API_TOKEN=token, CLOUDFLARE_ACCOUNT_ID=account_id,
         WRANGLER_SEND_METRICS="false", CI="true")
     argv = args.arguments
     if argv[:1] == ["--"]:

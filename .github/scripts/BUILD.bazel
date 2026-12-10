@@ -76,6 +76,18 @@ py_test(
     deps = [":audit_workspace"],
 )
 
+# A move to a new Cloudflare account is a regeneration: after generating from a synthetic account, nothing outside
+# generation may keep the current identity. A rebuild check of //tools/service-catalog:completeness_test.
+py_test(
+    name = "account_regeneration_test",
+    srcs = ["check_regeneration.py"],
+    args = ["$(rootpath :repository_sources)"],
+    data = [":repository_sources"],
+    legacy_create_init = False,
+    main = "check_regeneration.py",
+    deps = [":audit_workspace"],
+)
+
 source_audit_files()
 
 py_test(
