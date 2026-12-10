@@ -803,6 +803,12 @@ class CiJobsTests(unittest.TestCase):
                 self.assertEqual(header in region, unit not in ci_jobs.HAND_KEPT)
                 self.assertEqual(header in outside, unit in ci_jobs.HAND_KEPT)
 
+    def test_the_reconcile_compares_every_unit_the_release_recipe_publishes(self):
+        loaded = catalog.load_catalog()
+        released = ci_jobs.released_units(loaded)
+        self.assertEqual(set(released), set(ci_jobs.units(loaded)) - {"website"})
+        self.assertEqual(ci_jobs.reconcile_region(loaded), "          [" + ", ".join(released) + "]")
+
     def test_a_generated_job_holds_for_a_failed_predecessor_only_when_that_one_releases(self):
         job = ci_jobs.job("tasks", ["storage"])
         self.assertIn("needs: [changes, gate, worker-recipe-check, storage-deploy]", job)

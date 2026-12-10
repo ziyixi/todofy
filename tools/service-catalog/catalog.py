@@ -827,8 +827,12 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     ci = replace_region((catalog.root / ci_path).read_text(), "worker-deploy-outputs", ci_jobs.outputs_region(catalog),
                         "      #")
     ci = replace_region(ci, "worker-deploys", ci_jobs.jobs_region(catalog), "  #")
+    reconcile_path = ".github/workflows/personal-cloud-reconcile.yml"
+    reconcile = (catalog.root / reconcile_path).read_text()
+    for region in ("reconcile-record-options", "reconcile-matrix"):
+        reconcile = replace_region(reconcile, region, ci_jobs.reconcile_region(catalog), "          #")
     return {registry_path: registry, "infra/access.tf": access_file(catalog), storage_path: storage, switcher_path: switcher,
-            home_path: home, types_path: types, ci_path: ci}
+            home_path: home, types_path: types, ci_path: ci, reconcile_path: reconcile}
 
 
 def check_generated(catalog: Catalog) -> list[str]:
