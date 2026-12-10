@@ -155,9 +155,8 @@ class RepositoryTests(unittest.TestCase):
         pending = sorted((app, name, item["handoff"]) for app, platform in loaded.platform.items()
                          for name, item in platform["capabilities"].items() if item["opt_out"] == "pending")
         self.assertEqual(pending, [
-            ("mail-hero", "restore_drill", "mail-hero-copy-drill"),
-            ("model-router", "restore_drill", "platform-capability-gaps"), ("newsletter", "second_copy", "platform-capability-gaps"),
-            ("platform", "second_copy", "platform-capability-gaps"), ("recall", "restore_drill", "platform-capability-gaps"),
+            ("mail-hero", "restore_drill", "mail-hero-copy-drill"), ("newsletter", "second_copy", "platform-capability-gaps"),
+            ("platform", "second_copy", "platform-capability-gaps"),
         ])
 
     def test_the_drill_leaves_out_the_private_copy_and_mail_hero(self):

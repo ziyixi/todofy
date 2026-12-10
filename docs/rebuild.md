@@ -260,9 +260,9 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 | 应用 | 运行在 | 状态 | 备份 | 账户外副本 | 恢复演练 |
 | --- | --- | --- | --- | --- | --- |
 | `fleet` | Cloudflare | 无：只存最近一次上报和指标，下次上报即重建 | — | — | — |
-| `model-router` | Cloudflare | 有 | R2 `BACKUPS` | 不做：请求日志属 B 级数据，不做第二份 | 待补：只有 R2 备份，还没有恢复演练 |
+| `model-router` | Cloudflare | 有 | R2 `BACKUPS` | 不做：请求日志属 B 级数据，不做第二份 | 自带 |
 | `newsletter-console` | Cloudflare | 无 | — | — | — |
-| `recall` | Cloudflare | 有 | 存档 `recall-archive-v1` | 不做：存档只写 Dropbox，由 NAS 自行同步一份 | 待补：存档还没有定期回读核对 |
+| `recall` | Cloudflare | 有 | 存档 `recall-archive-v1` | 不做：存档只写 Dropbox，由 NAS 自行同步一份 | 自带 |
 | `storage` | Cloudflare | 有 | R2 `STORAGE_BACKUPS` | 不做：副本存回自己护不住自己，只留 R2 | 自带 |
 | `website` | Cloudflare | 无 | — | — | — |
 | `links` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `links-copies` | Storage 每月 |
