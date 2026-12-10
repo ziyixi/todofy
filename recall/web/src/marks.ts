@@ -6,7 +6,7 @@
  * character), longest first. Marks are <mark> elements around text nodes, never HTML.
  */
 import { isLoneCjk, searchable, segment, tokensOf } from '../../shared/segment.ts'
-import { el } from './dom.ts'
+import { el } from '@ziyixi/ui-dom'
 
 /** The terms of a query: spaces separate them, double quotes make a phrase one term (an unclosed one runs to the end). */
 export function splitTerms(query: string): string[] {

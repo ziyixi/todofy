@@ -3,7 +3,7 @@ import type { Document, Page } from '@ziyixi/proto/recall/ui/v1/page_pb'
 import { api, errorMessage } from '../api.ts'
 import type { ViewContext } from '../app.ts'
 import { card, errorLine, keys, skeleton } from '../components.ts'
-import { button, el, fill, typing } from '../dom.ts'
+import { button, el, fill, typing } from '@ziyixi/ui-dom'
 import { clock, dateText, ms } from '../format.ts'
 import { marked } from '../marks.ts'
 

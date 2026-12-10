@@ -12,7 +12,7 @@
  * Mobile first, light and dark from the system (the shared tokens), plain DOM (no framework), and nothing but the page's own API.
  */
 import { appName, mountAppSwitcher } from '@ziyixi/ui-shell'
-import { el } from './dom.ts'
+import { el } from '@ziyixi/ui-dom'
 import { renderAdd } from './views/add.ts'
 import { renderDetail } from './views/detail.ts'
 import { renderHealth } from './views/health.ts'

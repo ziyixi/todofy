@@ -4,7 +4,7 @@
  * "忽略这一行" per line. Changes waiting for their confirmation fetch are counted, not listed.
  */
 import { api, errorMessage } from '../api.ts'
-import { button, el } from '../dom.ts'
+import { button, el } from '@ziyixi/ui-dom'
 import type { ViewContext } from '../app.ts'
 import { changeCard } from './changes.ts'
 

@@ -643,6 +643,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-dom':
+        specifier: workspace:*
+        version: link:../../packages/ui-dom
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
@@ -1114,6 +1117,21 @@ importers:
         specifier: 'catalog:'
         version: 5.0.1(@types/node@26.6.3)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@8.3.4(@types/node@26.6.3)(esbuild@0.28.2)(tsx@4.23.15))
 
+  packages/ui-dom:
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.3
+      jsdom:
+        specifier: 'catalog:'
+        version: 29.1.1(@noble/hashes@2.4.0)
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.1(@types/node@26.6.3)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@8.3.4(@types/node@26.6.3)(esbuild@0.28.2)(tsx@4.23.15))
+
   packages/ui-shell:
     dependencies:
       '@ziyixi/ui-tokens':
@@ -1304,6 +1322,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-dom':
+        specifier: workspace:*
+        version: link:../../packages/ui-dom
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell
@@ -1770,6 +1791,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-dom':
+        specifier: workspace:*
+        version: link:../../packages/ui-dom
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell

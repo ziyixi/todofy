@@ -2,7 +2,7 @@
 import type { Label } from '@ziyixi/proto/mailsort/ui/v2/label_pb'
 import { api, errorMessage, listAll, newRequestId, withRetry } from '../api.ts'
 import { emptyState } from '../components.ts'
-import { el, toast } from '../dom.ts'
+import { el, toast } from '@ziyixi/ui-dom'
 import { PRIORITIES } from '../priorities.ts'
 
 export async function allLabels(): Promise<Label[]> {

@@ -8,7 +8,7 @@
 import { Change_State } from '@ziyixi/proto/watch/ui/v1/change_pb'
 import { Watch_State, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb'
 import { api, conflictWatch, errorMessage, newRequestId, withRetry } from '../api.ts'
-import { button, el, fill, toast } from '../dom.ts'
+import { button, el, fill, toast } from '@ziyixi/ui-dom'
 import { failureText, relative, watchState, when } from '../format.ts'
 import { currentEvidence } from '../evidence.ts'
 import { draftOf, SAVE_MASK, settingsForm, watchOf } from '../settings.ts'

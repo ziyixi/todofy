@@ -3,7 +3,7 @@ import { create } from '@ziyixi/proto/protobuf'
 import { ClassificationPromptSchema, type ClassificationPrompt } from '@ziyixi/proto/mailsort/ui/v2/prompt_pb'
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts'
 import { card } from '../components.ts'
-import { button, el } from '../dom.ts'
+import { button, el } from '@ziyixi/ui-dom'
 import { when } from '../format.ts'
 
 const MAX_PROMPT_BYTES = 12 * 1024

@@ -1,6 +1,6 @@
 /** The selected classifier's status, shared by settings and overview. */
 import { ClassificationProvider, type ServiceStatus } from '@ziyixi/proto/mailsort/ui/v2/status_pb'
-import { el } from '../dom.ts'
+import { el } from '@ziyixi/ui-dom'
 import { classificationProvider, classificationProviderName, classifierErrorMessage, relative, when } from '../format.ts'
 
 export function classifierDetails(status: ServiceStatus | null, now: number, selected = classificationProvider(status?.classifier?.provider)): HTMLElement {

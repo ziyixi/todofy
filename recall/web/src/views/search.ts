@@ -21,7 +21,7 @@ import { quoteLiteral } from '@ziyixi/proto/filter'
 import { api, ApiError, errorMessage } from '../api.ts'
 import { emptyState, errorLine, keys, picker, segmented, skeleton, type PickerOption } from '../components.ts'
 import { addDays, dayKey, parseDay } from '../day.ts'
-import { button, el, fill, typing } from '../dom.ts'
+import { button, el, fill, typing } from '@ziyixi/ui-dom'
 import { duration, monthText, ms, shortWhen } from '../format.ts'
 import { highlightWords, loneCharactersHint, marked } from '../marks.ts'
 import {

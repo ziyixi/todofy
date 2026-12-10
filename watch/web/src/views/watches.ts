@@ -6,7 +6,7 @@
 import { quoteLiteral } from '@ziyixi/proto/filter'
 import { WatchHealth_Outcome, Watch_Fetcher, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb'
 import { api, errorMessage, listAllWatches, newRequestId, withRetry } from '../api.ts'
-import { button, el, toast } from '../dom.ts'
+import { button, el, toast } from '@ziyixi/ui-dom'
 import { failureText, hostOf, relative, watchIdOf, watchState } from '../format.ts'
 import type { ViewContext } from '../app.ts'
 

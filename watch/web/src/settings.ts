@@ -34,7 +34,7 @@ import {
   WatchSourceSchema,
   type Watch,
 } from '@ziyixi/proto/watch/ui/v1/watch_pb'
-import { button, el, fill, type Child } from './dom.ts'
+import { button, el, fill, type Child } from '@ziyixi/ui-dom'
 import { INTERVALS } from './format.ts'
 
 /** The update_mask of the settings form's save (AIP-134): what it edits, and the etag (AIP-154). */
