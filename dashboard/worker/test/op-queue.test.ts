@@ -11,6 +11,7 @@
  */
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { MAX_WORKER_CALLS } from '../src/api-types.ts';
 import { endRestoredRuns, Ledger, type LedgerRow, type NewLedgerRow } from '../src/guardrails/ledger.ts';
 import { Switches, SWITCHES_KEY } from '../src/guardrails/switches.ts';
 import { newId } from '../src/guardrails/tokens.ts';
@@ -19,12 +20,12 @@ import { ItemStore } from '../src/items/store.ts';
 import type { ReadRows } from '../src/items/audit.ts';
 import {
   CALLS_MAX, DISPATCH_MAX_AGE_MS, EXPECT_AFTER_MS, HOME_OPERATIONS, HOME_OPS_PER_ALARM, MAX_OUTBOUND_PER_ALARM, OpQueue, POLL_MAX_MS, pollDelay, QUEUE_CALLS_PER_ALARM,
-  QUEUE_ROWS_PER_ALARM, queueOutboundPerAlarm, SENDS_MAX, type HomeOperation, type HomeOperations, type RunOutcome,
+  QUEUE_ROWS_PER_ALARM, queueOutboundPerAlarm, queueWorkerCallsPerAlarm, SENDS_MAX, type HomeOperation, type HomeOperations, type RunOutcome,
 } from '../src/op-queue.ts';
 import { parseOpsPolicy, POLICY_MISSING, type PolicyState } from '../src/ops-policy.ts';
 import { platformOps, REQUEST_TTL_MS, type PlatformOps } from '../src/platform-ops-client.ts';
 import { PlatformOpsKey } from '../src/platform-ops-key.ts';
-import { outboundPerRefresh, REGISTRY } from '../src/registry.ts';
+import { outboundPerRefresh, REGISTRY, workerCallsPerRefresh } from '../src/registry.ts';
 import type { OperationDef, RegistryDef } from '../src/registry-types.ts';
 import { closeStores, homeStore } from './backup-fixture.ts';
 import { contractErrors } from './contract.ts';
@@ -545,9 +546,12 @@ describe('the bounds of one step', () => {
 
   it('stays within the Alarm\'s outbound bound for the registry, as the tick does', () => {
     expect(queueOutboundPerAlarm()).toBeLessThanOrEqual(MAX_OUTBOUND_PER_ALARM);
-    expect(MAX_OUTBOUND_PER_ALARM).toBeLessThan(50);
     // Home's refresh is the costliest of its operations: an owner refresh's calls.
     expect(queueOutboundPerAlarm()).toBe(QUEUE_CALLS_PER_ALARM + outboundPerRefresh());
+    // Calls into other Workers: Cloudflare runs at most 32 Workers for one request.
+    expect(queueWorkerCallsPerAlarm()).toBe(QUEUE_CALLS_PER_ALARM + workerCallsPerRefresh());
+    expect(queueWorkerCallsPerAlarm()).toBeLessThanOrEqual(MAX_WORKER_CALLS);
+    expect(MAX_WORKER_CALLS).toBeLessThan(32);
   });
 });
 

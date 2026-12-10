@@ -431,6 +431,7 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [":drift.test.ts"],
     deps = [
+        "//dashboard/worker/src:account-inventory_json",
         "//dashboard/worker/src:api-types",
         "//dashboard/worker/src:drift",
         "//dashboard/worker/src:idl",

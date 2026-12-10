@@ -3,7 +3,7 @@
  * registry.ts, which the UI's tests import as data, because it checks the ops-v1 codes the registry names with the
  * contract's own `Code` format (the IDL through ops-client.ts), and the UI has no business importing that.
  */
-import { MAX_OUTBOUND_PER_REFRESH, MAX_OUTBOUND_PER_TICK } from './api-types.ts';
+import { MAX_OUTBOUND_PER_REFRESH, MAX_OUTBOUND_PER_TICK, MAX_WORKER_CALLS } from './api-types.ts';
 import type { EntryDef, OperationDef, PublicProbe, RegistryDef, UnmonitoredReason } from './registry-types.ts';
 import { ACCENTS, FLOW_STAGES_MAX, ICON_KEYS } from './idl.ts';
 import { file_ops_catalog_v1_op_catalog, RunOpInputSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
@@ -11,7 +11,7 @@ import { file_ops_v1_ops } from '@ziyixi/proto/ops/v1/ops_pb';
 import { RunOperationRequestSchema } from '@ziyixi/proto/platform/ops/v1/ops_command_service_pb';
 import { fieldRules, formatMatches } from '@ziyixi/proto/wire-json';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
-import { OWNER_ZONE, PLATFORM_SIGNALS, outboundPerRefresh, outboundPerTick, stageScripts } from './registry.ts';
+import { OWNER_ZONE, PLATFORM_SIGNALS, outboundPerRefresh, outboundPerTick, stageScripts, workerCallsPerTick } from './registry.ts';
 
 const isOpsCode = (value: string): boolean => formatMatches(file_ops_v1_ops, 'Code', value);
 /** ops.catalog.v1's `Code`: an operation id, a target kind. */
@@ -390,9 +390,10 @@ export function validateRegistry(registry: RegistryDef, options: ValidationOptio
     add(guarded === shed, `entry ${entry.id}: a guarded entry declares the operation shed, and only a guarded one`);
   }
 
-  // Budgets (Workers Free: 50 subrequests per invocation).
+  // Budgets: subrequests per invocation, and calls into other Workers (Cloudflare: 32 Worker invocations per request).
   add(outboundPerTick(registry) <= MAX_OUTBOUND_PER_TICK, `budget: ${String(outboundPerTick(registry))} outbound calls per tick > ${String(MAX_OUTBOUND_PER_TICK)}`);
-  add(outboundPerRefresh(registry) <= MAX_OUTBOUND_PER_REFRESH, `budget: outbound calls per refresh > ${String(MAX_OUTBOUND_PER_REFRESH)}`);
+  add(outboundPerRefresh(registry) <= MAX_OUTBOUND_PER_REFRESH, `budget: ${String(outboundPerRefresh(registry))} outbound calls per refresh > ${String(MAX_OUTBOUND_PER_REFRESH)}`);
+  add(workerCallsPerTick(registry) <= MAX_WORKER_CALLS, `budget: ${String(workerCallsPerTick(registry))} Worker calls per tick > ${String(MAX_WORKER_CALLS)}`);
 
   // Privacy: nothing that looks like an address, a credential or an account identifier. A D1 or DO
   // resource's `match` is such an identifier by design (checked by its format above, never served:

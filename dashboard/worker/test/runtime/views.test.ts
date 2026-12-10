@@ -6,8 +6,8 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { BREAKDOWN_UNCLASSIFIED } from '../../src/api-types.ts';
-import { VIEW_BODY_BUDGET, VIEW_ROWS_READ, type AttentionItem, type CloudflareView, type FlowsView, type HomeView, type OpsView, type Registry, type ViewId } from '../../src/api-types.ts';
-import { REGISTRY, entryProbe, outboundPerTick } from '../../src/registry.ts';
+import { type AttentionItem, type CloudflareView, type FlowsView, type HomeView, type OpsView, type Registry, type ViewId } from '../../src/api-types.ts';
+import { REGISTRY, entryProbe, outboundPerTick, viewBodyBudget, viewRowsRead } from '../../src/registry.ts';
 import { REALISTIC_USAGE, SYNTHETIC_D1, SYNTHETIC_NS, usageWithScripts } from '../graphql-fixture.ts';
 import { GRAPHQL, NOW, PATHS, PROBES, WEBSITE_PROBE, answerProbes, reportingApps, reportingStatus, startFlows, status, type FlowHarness } from './flows.ts';
 
@@ -58,8 +58,12 @@ describe('GetRegistry', () => {
     h = await mockupDay();
     const first = await h.view<Registry>('registry');
     expect(first).toMatchObject({ status: 200, etag: '"test"' });
-    expect(first.bytes).toBeLessThanOrEqual(VIEW_BODY_BUDGET.registry);
-    expect(first.body?.entries.map((e) => e.id)).toEqual(['mail-hero', 'todofy', 'links', 'watch', 'website', 'notion-publish', 'newsletter', 'home', 'fleet', 'platform-runtime', 'mailsort', 'recall', 'tasks', 'personal-mcp', 'codex-gateway', 'model-router', 'newsletter-console', 'storage', 'self-hosted']);
+    expect(first.bytes).toBeLessThanOrEqual(viewBodyBudget('registry'));
+    // The design's entries in their order; an app added since (tools/new_app.py) may join anywhere.
+    const design = ['mail-hero', 'todofy', 'links', 'watch', 'website', 'notion-publish', 'newsletter', 'home', 'fleet', 'platform-runtime', 'mailsort', 'recall', 'tasks', 'personal-mcp', 'codex-gateway', 'model-router', 'newsletter-console', 'storage', 'self-hosted'];
+    const ids = first.body?.entries.map((e) => e.id) ?? [];
+    expect(ids.filter((id) => design.includes(id))).toEqual(design);
+    expect(ids).toEqual(REGISTRY.entries.map((e) => e.id));
     expect(first.body?.entries.find((entry) => entry.id === 'personal-mcp')).toMatchObject({
       group: 'services', access: true, status_type: 'ops_v1', scripts: ['personal-mcp'],
     });
@@ -81,7 +85,10 @@ describe('GetHomeView and RefreshHomeView', () => {
     const home = await view<HomeView>(h, 'home');
     expect(home).toMatchObject({ name: 'homeView', build: 'test', rev: 0, attention: { level: 'unknown', items: [], held: [] } });
     const levels = Object.fromEntries(home.entries.map((e) => [e.id, [e.level, e.reason]]));
-    expect(levels).toEqual({
+    // Every tile, a new app's too; the design's ones by name.
+    expect(Object.keys(levels).sort()).toEqual(REGISTRY.entries.filter((e) => e.group !== 'hidden').map((e) => e.id).sort());
+    for (const level of Object.values(levels)) expect(level).toEqual(['unknown', 'never_checked']);
+    expect(levels).toMatchObject({
       'mail-hero': ['unknown', 'never_checked'],
       todofy: ['unknown', 'never_checked'],
       links: ['unknown', 'never_checked'],
@@ -110,8 +117,8 @@ describe('GetHomeView and RefreshHomeView', () => {
     const home = first.body;
     if (home === null) throw new Error('no body');
     expect(first.etag).toMatch(/^"1-[0-9a-f]{8}"$/);
-    expect(first.bytes).toBeLessThanOrEqual(VIEW_BODY_BUDGET.home);
-    expect(await h.lastRowsRead()).toBeLessThanOrEqual(VIEW_ROWS_READ.home);
+    expect(first.bytes).toBeLessThanOrEqual(viewBodyBudget('home'));
+    expect(await h.lastRowsRead()).toBeLessThanOrEqual(viewRowsRead('home'));
     expect(home.attention).toEqual({ level: 'ok', items: [], info: [], held: [] });
     expect(home.badges).toEqual({ home: 0, flows: 0, cloudflare: 0, ops: 0 });
     const tiles = Object.fromEntries(home.entries.map((e) => [e.id, e]));
@@ -232,8 +239,8 @@ describe('GetCloudflareView and RefreshCloudflareView', () => {
     const answer = await h.view<CloudflareView>('cloudflare');
     const cf = answer.body;
     if (cf === null) throw new Error('no body');
-    expect(answer.bytes).toBeLessThanOrEqual(VIEW_BODY_BUDGET.cloudflare);
-    expect(await h.lastRowsRead()).toBeLessThanOrEqual(VIEW_ROWS_READ.cloudflare);
+    expect(answer.bytes).toBeLessThanOrEqual(viewBodyBudget('cloudflare'));
+    expect(await h.lastRowsRead()).toBeLessThanOrEqual(viewRowsRead('cloudflare'));
     expect(cf.usage.rows).toHaveLength(14);
     expect(cf.workers).toHaveLength(REGISTRY.workers.length);
     expect(cf.workers.find((worker) => worker.script === 'storage')).toMatchObject({ entry: 'storage', requests: 0, errors: 0 });
@@ -327,8 +334,8 @@ describe('GetFlowsView, GetOpsView and the mutations', () => {
     const answer = await h.view<FlowsView>('flows');
     const flows = answer.body;
     if (flows === null) throw new Error('no body');
-    expect(answer.bytes).toBeLessThanOrEqual(VIEW_BODY_BUDGET.flows);
-    expect(await h.lastRowsRead()).toBeLessThanOrEqual(VIEW_ROWS_READ.flows);
+    expect(answer.bytes).toBeLessThanOrEqual(viewBodyBudget('flows'));
+    expect(await h.lastRowsRead()).toBeLessThanOrEqual(viewRowsRead('flows'));
     const mail = flows.flows.find((f) => f.id === 'mail-to-task');
     expect(mail?.canary).toMatchObject({ id: 'mail-todofy', today: { outcome: 'ok' } });
     expect(mail?.freshness).toMatchObject({ kind: 'canary', ok_runs: 1, runs: 1 });
@@ -370,25 +377,28 @@ describe('GetFlowsView, GetOpsView and the mutations', () => {
     const before = await h.view<OpsView>('ops');
     const ops = before.body;
     if (ops === null) throw new Error('no body');
-    expect(before.bytes).toBeLessThanOrEqual(VIEW_BODY_BUDGET.ops);
-    expect(await h.lastRowsRead()).toBeLessThanOrEqual(VIEW_ROWS_READ.ops);
-    expect(ops.apps.map((a) => [a.entry, a.reachable, a.status?.app])).toEqual([
-      ['mail-hero', true, 'mail-hero'],
-      ['todofy', true, 'todofy'],
-      ['links', true, 'links'],
-      ['watch', true, 'watch'],
-      ['notion-publish', true, 'notion-publish'],
-      ['newsletter', true, 'newsletter'],
-      ['fleet', true, 'fleet'],
-      ['mailsort', true, 'mailsort'],
-      ['recall', true, 'recall'],
-      ['tasks', true, 'tasks'],
-      ['personal-mcp', true, 'personal-mcp'],
-      ['codex-gateway', true, 'codex-gateway'],
-      ['model-router', true, 'model-router'],
-      ['newsletter-console', true, 'newsletter-console'],
-      ['storage', true, 'storage'],
-    ]);
+    expect(before.bytes).toBeLessThanOrEqual(viewBodyBudget('ops'));
+    expect(await h.lastRowsRead()).toBeLessThanOrEqual(viewRowsRead('ops'));
+    // Every ops-v1 app in registry order, reachable and answering as itself; the design's apps by name.
+    const rows = ops.apps.map((a) => [a.entry, a.reachable, a.status?.app]);
+    expect(rows).toEqual(REGISTRY.entries.filter((e) => e.status.type === 'ops_v1').map((e) => [e.id, true, e.id]));
+    expect(rows.map(([entry]) => entry)).toEqual(expect.arrayContaining([
+      'mail-hero',
+      'todofy',
+      'links',
+      'watch',
+      'notion-publish',
+      'newsletter',
+      'fleet',
+      'mailsort',
+      'recall',
+      'tasks',
+      'personal-mcp',
+      'codex-gateway',
+      'model-router',
+      'newsletter-console',
+      'storage',
+    ]));
     expect(ops.canary).toMatchObject({ id: 'mail-todofy', enabled: true, manual_limit: 3 });
     expect(ops.digest).toMatchObject({ enabled: false, last_sent_at: null, next_due_at: null });
     await h.called();
@@ -478,10 +488,10 @@ describe('budgets of a view', () => {
     for (const name of ['home', 'flows', 'cloudflare', 'ops'] as const) {
       const answer = await h.view(name);
       expect(answer.status).toBe(200);
-      expect(answer.bytes).toBeLessThanOrEqual(VIEW_BODY_BUDGET[name]);
+      expect(answer.bytes, name).toBeLessThanOrEqual(viewBodyBudget(name));
       rows[name] = await h.lastRowsRead();
     }
-    expect(Object.entries(rows).map(([name, n]) => [name, Math.min(n, VIEW_ROWS_READ[name as keyof typeof VIEW_ROWS_READ])])).toEqual(Object.entries(rows));
+    expect(Object.entries(rows).map(([name, n]) => [name, Math.min(n, viewRowsRead(name as ViewId))])).toEqual(Object.entries(rows));
   });
 });
 

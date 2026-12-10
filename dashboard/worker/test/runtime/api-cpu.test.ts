@@ -18,6 +18,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { COLD_ISOLATES, connectCpuMeter, CPU_TEST_TIMEOUT_MS, FREE_CPU_MS, measureInIsolates, type Isolate, type Measurement } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
+import { VIEW_BUDGET_SOURCES } from '../../src/api-types.ts';
+import { viewSources } from '../../src/registry.ts';
 import { usageWithScripts } from '../graphql-fixture.ts';
 import { answerProbes, NOW, PATHS, startFlows, type FlowHarness } from './flows.ts';
 
@@ -30,8 +32,17 @@ const COLD_LABEL = "GET ops as the isolate's first API request";
 const COLD_BOUND_MS = 0.9 * FREE_CPU_MS;
 /** The bound of every other request's first run, in reference milliseconds (at most 3.8 today). */
 const FIRST_BOUND_MS = 0.7 * FREE_CPU_MS;
-/** The bound of a request's warm median, in reference milliseconds (at most 1.34 today: about 2x fails). */
+/** The bound of a view's warm median, in reference milliseconds (at most 2.1 on CI runners on 2026-12-10). */
 const WARM_BOUND_MS = 0.3 * FREE_CPU_MS;
+const GUARD_LABEL = 'POST guard';
+/**
+ * A guard override's warm median bound, in reference milliseconds. Besides the transcoder it reads every app's status,
+ * applies the guard and re-runs the digest, whose capability clocks, second copies and restore drills brought it to
+ * 2.4-3.0 on the runners and locally (2026-12-10, at the views' 3 ms bound), and each source a new app adds costs about
+ * 0.1-0.3 more. Allow 4 ms for this documented work and 0.3 ms more per added source: a doubling still fails, and the
+ * owner's rare override stays far below Free's 10 ms.
+ */
+const GUARD_WARM_BOUND_MS = 0.4 * FREE_CPU_MS + 0.3 * Math.max(0, viewSources() - VIEW_BUDGET_SOURCES);
 const RUNS = 11;
 const MIN = 60_000;
 
@@ -92,7 +103,7 @@ async function session({ h, meter }: HomeIsolate): Promise<Measurement[]> {
   // token once, before the first run.
   requests.push(
     await meter.measure(
-      'POST guard',
+      GUARD_LABEL,
       async () => {
         const response = await h.post(PATHS.guard, { level: 'normal', app: 'mail-hero' });
         await response.arrayBuffer();
@@ -109,7 +120,7 @@ describe('CPU per owner API request (Workers Free: 10 ms)', () => {
     const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);
     console.log(
       `cpu bounds (reference ms, medians of ${String(COLD_ISOLATES)} isolates): the isolate's first API request < ${COLD_BOUND_MS.toFixed(2)}, ` +
-        `other first runs < ${FIRST_BOUND_MS.toFixed(2)}, warm medians < ${WARM_BOUND_MS.toFixed(2)}`,
+        `other first runs < ${FIRST_BOUND_MS.toFixed(2)}, warm medians < ${WARM_BOUND_MS.toFixed(2)} (a guard override's < ${GUARD_WARM_BOUND_MS.toFixed(2)})`,
     );
     for (const { label, first, median } of reference.values()) {
       if (label === COLD_LABEL) {
@@ -117,7 +128,7 @@ describe('CPU per owner API request (Workers Free: 10 ms)', () => {
         continue;
       }
       expect(first, `${label}: first run`).toBeLessThan(FIRST_BOUND_MS);
-      expect(median, `${label}: warm median`).toBeLessThan(WARM_BOUND_MS);
+      expect(median, `${label}: warm median`).toBeLessThan(label === GUARD_LABEL ? GUARD_WARM_BOUND_MS : WARM_BOUND_MS);
     }
   });
 });

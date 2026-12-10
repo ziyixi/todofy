@@ -3,12 +3,13 @@ import { RESOURCE_IDENTITIES } from '../src/resource-identities.ts';
 import opsReadme from '../../../contracts/ops-v1/README.md?raw';
 import { describe, expect, it } from 'vitest';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
-import { MAX_OUTBOUND_PER_REFRESH, MAX_OUTBOUND_PER_TICK, VIEW_BODY_BUDGET } from '../src/api-types.ts';
+import { MAX_OUTBOUND_PER_REFRESH, MAX_OUTBOUND_PER_TICK, MAX_WORKER_CALLS } from '../src/api-types.ts';
 import type { EntryDef, FlowDef, OperationDef, PublicProbe, RegistryDef, ResourceDef } from '../src/registry-types.ts';
 import { ICON_KEYS } from '../src/idl.ts';
 import {
   REGISTRY,
   entryOfScript,
+  entryProbe,
   flowsOfScript,
   operationOf,
   outboundPerRefresh,
@@ -16,6 +17,8 @@ import {
   registryBody,
   registryView,
   resourceByMatch,
+  viewBodyBudget,
+  workerCallsPerTick,
 } from '../src/registry.ts';
 import { validateRegistry } from '../src/registry-check.ts';
 import { LINK_ONLY_ENTRY, withLinkOnly } from './v2-fixtures.ts';
@@ -83,12 +86,20 @@ describe('the registry', () => {
 
   it('registers the entries of the design, in their groups and order', () => {
     const byGroup = (group: string) => REGISTRY.entries.filter((e) => e.group === group).sort((a, b) => a.order - b.order).map((e) => e.id);
-    expect(byGroup('apps')).toEqual(['mail-hero', 'todofy', 'links', 'watch', 'fleet', 'mailsort', 'recall', 'newsletter-console', 'tasks', 'model-router', 'storage']);
-    expect(byGroup('sites')).toEqual(['website']);
-    expect(byGroup('services')).toEqual(['notion-publish', 'newsletter', 'personal-mcp', 'codex-gateway']);
-    expect(byGroup('hidden')).toEqual(['home', 'self-hosted', 'platform-runtime']);
+    // The design's entries keep their groups and order; an app added since (tools/new_app.py) joins its group's end.
+    const groups = {
+      apps: ['mail-hero', 'todofy', 'links', 'watch', 'fleet', 'mailsort', 'recall', 'newsletter-console', 'tasks', 'model-router', 'storage'],
+      sites: ['website'],
+      services: ['notion-publish', 'newsletter', 'personal-mcp', 'codex-gateway'],
+      hidden: ['home', 'self-hosted', 'platform-runtime'],
+    };
+    for (const [group, ids] of Object.entries(groups)) expect(byGroup(group).slice(0, ids.length)).toEqual(ids);
+    expect(byGroup('hidden')).toEqual(groups.hidden);
     const status = Object.fromEntries(REGISTRY.entries.map((e) => [e.id, e.status.type]));
-    expect(status).toEqual({
+    // An app added since reports ops-v1, as the one tools/new_app.py makes does.
+    const designedIds = Object.values(groups).flat();
+    for (const [id, type] of Object.entries(status)) if (!designedIds.includes(id)) expect(type).toBe('ops_v1');
+    expect(status).toMatchObject({
       'mail-hero': 'ops_v1',
       todofy: 'ops_v1',
       links: 'ops_v1',
@@ -209,17 +220,22 @@ describe('the registry', () => {
     expect(operationOf('mail-hero', 'unknown')).toBeUndefined();
   });
 
-  it('keeps the tick within the Workers Free subrequest budget', () => {
-    expect(outboundPerTick()).toBeLessThanOrEqual(MAX_OUTBOUND_PER_TICK);
-    expect(MAX_OUTBOUND_PER_TICK).toBeLessThan(50);
-    // 15 Ops entries, the relay's sync evidence and 2 probes (the website's and the links app's beside its status).
-    expect(outboundPerRefresh()).toBe(18);
+  it('keeps the tick within its outbound and Worker call budgets', () => {
+    const ops = REGISTRY.entries.filter((entry) => entry.status.type === 'ops_v1');
+    const guarded = ops.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard);
+    const probes = REGISTRY.entries.filter((entry) => entryProbe(entry) !== null);
+    // Each Ops entry, the relay's sync evidence and each probe (the website's, and the links app's beside its status).
+    expect(outboundPerRefresh()).toBe(ops.length + 1 + probes.length);
     // A private catalog's probes join every refresh: keep room for six of them.
     expect(MAX_OUTBOUND_PER_REFRESH - outboundPerRefresh()).toBeGreaterThanOrEqual(6);
-    expect(MAX_OUTBOUND_PER_REFRESH).toBeLessThan(50);
-    // Those, GraphQL, 4 guarded entries' setGuard, one canary's 2 calls, 12 drift calls, 1 GitHub Actions read and 1
+    // Those, GraphQL, each guarded entry's setGuard, one canary's 2 calls, 12 drift calls, 1 GitHub Actions read and 1
     // read of the CI and infrastructure merges.
-    expect(outboundPerTick()).toBe(39);
+    expect(outboundPerTick()).toBe(outboundPerRefresh() + 1 + guarded.length + 2 + 12 + 1 + 1);
+    expect(outboundPerTick()).toBeLessThanOrEqual(MAX_OUTBOUND_PER_TICK);
+    // Into other Workers: the status reads, setGuard and the canary's 2. Cloudflare runs at most 32 Workers for one request.
+    expect(workerCallsPerTick()).toBe(ops.length + 1 + guarded.length + 2);
+    expect(workerCallsPerTick()).toBeLessThanOrEqual(MAX_WORKER_CALLS);
+    expect(MAX_WORKER_CALLS).toBeLessThan(32);
   });
 
   it('serves a public view without bindings or probe URLs, within its budget', () => {
@@ -227,7 +243,7 @@ describe('the registry', () => {
     expect(body).toBe(JSON.stringify(registryView('abc123')));
     expectWire(VIEW_SCHEMAS.registry, body);
     expectWire(VIEW_SCHEMAS.registry, registryView('abc123', withLinkOnly()));
-    expect(new TextEncoder().encode(body).byteLength).toBeLessThanOrEqual(VIEW_BODY_BUDGET.registry);
+    expect(new TextEncoder().encode(body).byteLength).toBeLessThanOrEqual(viewBodyBudget('registry'));
     expect(body).not.toContain('MAIL_HERO');
     // Nor are the probes, the links app's outside Access beside its Ops status included.
     for (const probe of ['build-info', 'manifest.webmanifest', 'robots.txt', 'content_type', 'outside_access', 'probe']) expect(body).not.toContain(probe);
@@ -535,6 +551,10 @@ describe('validateRegistry', () => {
       r.entries.push({ ...entry(r, 'website'), id: `site-${String(i)}`, order: 10 + i });
     }
     expect(problems(r).some((p) => p.startsWith('budget:'))).toBe(true);
+    // Ops entries are calls into other Workers too.
+    const w = copy();
+    for (let i = 0; i < 10; i++) w.entries.push({ ...entry(w, 'tasks'), id: `ops-${String(i)}`, order: 40 + i });
+    expect(problems(w)).toContain(`budget: ${String(workerCallsPerTick(w))} Worker calls per tick > ${String(MAX_WORKER_CALLS)}`);
   });
 });
 

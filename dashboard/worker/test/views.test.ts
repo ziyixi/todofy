@@ -9,6 +9,7 @@ import { runView } from '../src/canary.ts';
 import { NO_DRIFT, countFindings, driftView } from '../src/drift.ts';
 import { attentionView, type EvalInput } from '../src/evaluate.ts';
 import { etagMatches } from '../src/view-body.ts';
+import { REGISTRY, viewBodyBudget } from '../src/registry.ts';
 import { capWorkers, cloudflareResponse, flowsResponse, fnv1a, homeResponse, nextTickAt, opsResponse, serializeView, shell } from '../src/views.ts';
 import { expectWire, VIEW_SCHEMAS } from './wire-conformance.ts';
 
@@ -19,7 +20,7 @@ const cloudflareView = (...args: Parameters<typeof cloudflareResponse>) => expec
 const opsView = (...args: Parameters<typeof opsResponse>) => expectWire(VIEW_SCHEMAS.ops, opsResponse(...args));
 import type { CfScriptsDoc, ScriptRecord } from '../src/discovery.ts';
 import { REALISTIC_USAGE, usageWithScripts } from './graphql-fixture.ts';
-import { DAY, LINK_ONLY_ENTRY, MIN, NOW, fortnight, input, run, scripts, signal, status, usageDoc, usageView, withLinkOnly } from './v2-fixtures.ts';
+import { DAY, LINK_ONLY_ENTRY, MIN, NOW, designed, fortnight, input, run, scripts, signal, status, usageDoc, usageView, withLinkOnly } from './v2-fixtures.ts';
 
 const DESIRED = { level: 'normal', reason: 'quota_normal', until: null, source: 'auto' } as const;
 
@@ -156,7 +157,9 @@ describe('the views', () => {
   it('home: every tile but the hidden one, one line per flow, four mini bars without contributors', () => {
     const ev = input();
     const home = homeView(base(), ev, usageView(), DESIRED);
-    expect(home.entries.map((e) => e.id)).toEqual(['mail-hero', 'todofy', 'links', 'watch', 'website', 'notion-publish', 'newsletter', 'fleet', 'mailsort', 'recall', 'tasks', 'personal-mcp', 'codex-gateway', 'model-router', 'newsletter-console', 'storage']);
+    const tiles = ['mail-hero', 'todofy', 'links', 'watch', 'website', 'notion-publish', 'newsletter', 'fleet', 'mailsort', 'recall', 'tasks', 'personal-mcp', 'codex-gateway', 'model-router', 'newsletter-console', 'storage'];
+    expect(designed(home.entries.map((e) => e.id), tiles)).toEqual(tiles);
+    expect(home.entries.map((e) => e.id).sort()).toEqual(REGISTRY.entries.filter((e) => e.group !== 'hidden').map((e) => e.id).sort());
     expect(home.entries.find((entry) => entry.id === 'storage')).toMatchObject({ level: 'ok', reason: null, metric: null });
     // A link-only entry (synthetic: the registry has none) is a tile at level link, never probed.
     const linked = homeView(base(), ev, usageView(), DESIRED, withLinkOnly()).entries.find((e) => e.id === LINK_ONLY_ENTRY.id);
@@ -203,7 +206,7 @@ describe('the views', () => {
     expect(view.usage.rows.find((r) => r.id === 'workers_requests')?.breakdown.every((item) => !('kind' in item))).toBe(true);
     expect(view.do_storage_bytes).toBeNull();
     expect(view.workers_truncated).toBe(false);
-    expect(bytes(view)).toBeLessThanOrEqual(VIEW_BODY_BUDGET.cloudflare);
+    expect(bytes(view)).toBeLessThanOrEqual(viewBodyBudget('cloudflare'));
 
     // Non-ok status breakdown fields conform byte-for-byte with dashboard.ui.v1.
     if (count > 0) {
@@ -235,7 +238,9 @@ describe('the views', () => {
   it('ops: guard, the canary with its id, the digest and every ops-v1 app in registry order', () => {
     const ev = input();
     const ops = opsView(base(), GUARD, canaryView(ev), digestView([]), ev.statuses);
-    expect(ops.apps.map((a) => a.entry)).toEqual(['mail-hero', 'todofy', 'links', 'watch', 'notion-publish', 'newsletter', 'fleet', 'mailsort', 'recall', 'tasks', 'personal-mcp', 'codex-gateway', 'model-router', 'newsletter-console', 'storage']);
+    const apps = ['mail-hero', 'todofy', 'links', 'watch', 'notion-publish', 'newsletter', 'fleet', 'mailsort', 'recall', 'tasks', 'personal-mcp', 'codex-gateway', 'model-router', 'newsletter-console', 'storage'];
+    expect(designed(ops.apps.map((a) => a.entry), apps)).toEqual(apps);
+    expect(ops.apps.map((a) => a.entry)).toEqual(REGISTRY.entries.filter((e) => e.status.type === 'ops_v1').map((e) => e.id));
     expect(ops.apps[0]).toMatchObject({ reachable: true, error: null, consecutive_failures: 0, status: { app: 'mail-hero' } });
     expect(ops.canary.id).toBe('mail-todofy');
     expect(ops.guard.apps).toHaveProperty('todofy');
@@ -262,7 +267,7 @@ describe('the views', () => {
       cloudflare: bytes(cloudflareView(day, NOW, usageView(REALISTIC_USAGE), usageDoc(REALISTIC_USAGE), ev.scripts, GUARD, DRIFT_OK)),
       ops: bytes(opsView(day, GUARD, canaryView(ev), digestView([item]), ev.statuses)),
     };
-    for (const view of ['home', 'flows', 'cloudflare', 'ops'] as const) expect({ view, bytes: sizes[view] }).toEqual({ view, bytes: Math.min(sizes[view], VIEW_BODY_BUDGET[view]) });
+    for (const view of ['home', 'flows', 'cloudflare', 'ops'] as const) expect({ view, bytes: sizes[view] }).toEqual({ view, bytes: Math.min(sizes[view], viewBodyBudget(view)) });
   });
 
   it('stays within VIEW_BODY_MAX on a heavy day (20 items, 16 signals per app, 14 failed runs, 20 scripts)', () => {

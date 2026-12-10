@@ -373,17 +373,34 @@ export const VIEW_BODY_BUDGET = {
  */
 export const VIEW_ROWS_READ: Readonly<Record<ViewId, number>> = { home: 44, flows: 44, cloudflare: 44, ops: 44 };
 export const VIEW_ROWS_READ_MAX = 320;
+/**
+ * VIEW_BODY_BUDGET and VIEW_ROWS_READ hold for a registry of this many sources a view reads (a status per ops_v1 entry,
+ * a probe document per probed entry: 15 and 2 when they were measured). Each source beyond adds one row and
+ * VIEW_BODY_PER_SOURCE bytes (registry.ts viewBodyBudget, viewRowsRead): a new app's entry, tile, Worker row and status
+ * card measured 0.1 / 0.3 / 0.5 KiB on home / cloudflare / ops (2026-12-10), so a new app needs no budget edit.
+ */
+export const VIEW_BUDGET_SOURCES = 17;
+export const VIEW_BODY_PER_SOURCE: Readonly<Record<keyof typeof VIEW_BODY_BUDGET, number>> = { registry: 1024, home: 256, flows: 0, cloudflare: 512, ops: 1024 };
 
 /**
- * Outbound calls one tick may make: a fixed margin under Free's 50 subrequests. What a tick makes is computed from the
- * registry (outboundPerTick() in registry.ts, tested against this bound), so a new app does not change it.
+ * Outbound calls one tick may make. Home ran within Workers Free's 50 subrequests until the owner chose, on 2026-12-10,
+ * to size it for the account's Workers Paid plan (10,000 subrequests per invocation by default), so that a new app does
+ * not need another's room. What a tick makes is computed from the registry (outboundPerTick() in registry.ts, tested
+ * against this bound); MAX_WORKER_CALLS bounds the calls into other Workers.
  */
-export const MAX_OUTBOUND_PER_TICK = 45;
+export const MAX_OUTBOUND_PER_TICK = 60;
 /**
- * Outbound calls one owner refresh may make (tested), under Free's 50 subrequests. The public registry's own refresh is
- * pinned in its test; the rest is room for a private catalog's probes, which join every refresh.
+ * Outbound calls one owner refresh may make (tested). The public registry's own refresh is pinned in its test; the rest
+ * is room for a private catalog's probes, which join every refresh, and new apps.
  */
-export const MAX_OUTBOUND_PER_REFRESH = 24;
+export const MAX_OUTBOUND_PER_REFRESH = 32;
+/**
+ * Calls into other Workers through service bindings that one tick, refresh or Alarm makes at most (registry.ts
+ * workerCallsPerTick, op-queue.ts queueWorkerCallsPerAlarm). Cloudflare allows one request 32 Worker invocations on
+ * any plan, each service binding call counting as one (Service bindings docs); two stay for Home's own Worker and
+ * HomeState. A private catalog adds none: its entries are probes and links.
+ */
+export const MAX_WORKER_CALLS = 30;
 
 /** A Worker's error rate is judged only with at least this many requests today (UTC). */
 export const ERROR_RATE_MIN_REQUESTS = 20;
@@ -418,7 +435,7 @@ export const DRIFT_UTC_HOUR = 2;
 export const DRIFT_CALLS_PER_TICK = 12;
 /**
  * GitHub Actions on main (github-actions.ts): at most this many REST requests per tick, one workflow's runs. Counted in
- * outboundPerTick() within MAX_OUTBOUND_PER_TICK, so it fits Workers Free's 50 subrequests and needs nothing of Paid.
+ * outboundPerTick() within MAX_OUTBOUND_PER_TICK.
  */
 export const ACTIONS_CALLS_PER_TICK = 1;
 /**

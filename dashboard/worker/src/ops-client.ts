@@ -172,9 +172,10 @@ const refused: OpsCall<never> = { ok: false, code: 'invalid_input' };
 
 /**
  * The methods each app's entrypoints have (the generated services they implement; the website relay's are split over
- * its Ops and WebsiteSync entrypoints); a test compares them with the IDL.
+ * its Ops and WebsiteSync entrypoints); a test compares them with the IDL. An app not listed implements ops-v1's
+ * OpsService alone (calledMethods), as the one tools/new_app.py makes does.
  */
-export const CALLED_METHODS = {
+export const CALLED_METHODS: { readonly [App in OpsApp]?: readonly string[] } = {
   'mail-hero': ['status', 'setGuard', 'startCanary', 'canaryDelivery', 'runOp', 'getOpRun'],
   todofy: ['status', 'setGuard', 'canaryResult', 'runOp', 'getOpRun'],
   watch: ['status', 'setGuard', 'runOp', 'getOpRun'],
@@ -190,7 +191,12 @@ export const CALLED_METHODS = {
   links: ['status', 'setGuard', 'runOp', 'getOpRun'],
   storage: ['status', 'setGuard', 'runOp', 'getOpRun'],
   'newsletter-console': ['status', 'setGuard'],
-} as const;
+};
+
+/** `app`'s methods: its row of CALLED_METHODS, or OpsService's. */
+export function calledMethods(app: OpsApp): readonly string[] {
+  return CALLED_METHODS[app] ?? ['status', 'setGuard'];
+}
 
 export type Bindings = Pick<Env, OpsSource['binding']>;
 

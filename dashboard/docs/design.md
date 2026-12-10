@@ -270,7 +270,10 @@ The ordinary-view regression budgets are documented separately from larger stres
 | `GET /api/v1/opsView` | HomeState, one object call | ≤ 24 KiB; ≤ 44 rows read |
 
 `views.test.ts` keeps this table and the `api-types.ts` header equal to `VIEW_BODY_BUDGET`; actual constructed
-answers remain subject to the existing body/read assertions and the separate stress bounds.
+answers remain subject to the existing body/read assertions and the separate stress bounds. The table holds for the
+17 sources a view read when it was measured (a status per ops-v1 app, a probe document per probed entry); each source
+beyond adds one row and `VIEW_BODY_PER_SOURCE` bytes (`viewBodyBudget`, `viewRowsRead` in `registry.ts`), so a new
+app needs no budget edit.
 
 `/health` and static CSRF compatibility are transport paths. Legacy owner paths retain the dates and reload behavior
 in the [compatibility table](../../docs/history.md#owner-api-compatibility); those deadlines are not advanced here.
@@ -741,7 +744,8 @@ that was refused or failed leaves its change in effect.
 **Bounds.** An Alarm reads at most 16 due rows, makes at most four calls of `runOp`, `getOpRun`, `setGuard` and the
 daemon's RunOperation and GetOperation, and starts
 at most one of Home's operations (a refresh costs what an owner refresh does): `queueOutboundPerAlarm()`, within the
-tick's own bound of 45 (Workers Free: 50 subrequests per invocation). The rest waits for the next Alarm. An Alarm runs
+tick's own bound of 60, of them `queueWorkerCallsPerAlarm()` into other Workers, within `MAX_WORKER_CALLS` (30:
+Cloudflare runs at most 32 Workers for one request). The rest waits for the next Alarm. An Alarm runs
 the queue only when no backup step or verification step is due and no restore is unfinished: one invocation's calls
 are one of their bounds, never two (a verification's start reads only Home's state; its R2 reads are its own steps).
 A tick runs none of it, so `outboundPerTick()` is unchanged; it only arms the Alarm for a run waiting before the one

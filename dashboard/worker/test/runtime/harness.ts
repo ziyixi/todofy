@@ -14,12 +14,24 @@ import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { COMPATIBILITY_DATE, workerBundler } from '../../../../tools/worker-test/worker-test.mts';
 import type { OpsApp } from '../../src/api-types.ts';
+import { REGISTRY } from '../../src/registry.ts';
 import { declaredMethods } from '../contract.ts';
 
 const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const CONTRACT = resolve(ROOT, '../../contracts/ops-v1');
 
 export type StubApp = OpsApp;
+
+/** Every ops-v1 app Home binds, with its binding, in registry order: a stub Worker each, a new app's included. */
+const STUBS: readonly { readonly app: StubApp; readonly binding: string }[] = REGISTRY.entries.flatMap((entry) =>
+  entry.status.type === 'ops_v1' ? [{ app: entry.id as StubApp, binding: entry.status.binding }] : []);
+/** The stub apps, in registry order. */
+export const STUB_APPS: readonly StubApp[] = STUBS.map(({ app }) => app);
+
+/** One value per stub app, made by `make` (a fresh one each). */
+export function perStubApp<T>(make: (app: StubApp) => T): Record<StubApp, T> {
+  return Object.fromEntries(STUB_APPS.map((app) => [app, make(app)])) as Record<StubApp, T>;
+}
 
 /** What the "notion-publish" stub's WebsiteSync answers by default: one unchanged daily check. */
 export const SYNTHETIC_SYNC = {
@@ -98,8 +110,11 @@ export async function storeAgentMode(home: QueueProbe, value: 'off' | 'read_only
     'ops_switches', JSON.stringify({ agent_mode: { value, at, via, reason: value === 'allow_t1' ? 'synthetic' : 'command' } }), at);
 }
 
-/** Default answers of each stub: healthy apps and a queued/delivered/ok canary. */
-async function defaults(app: StubApp): Promise<Record<string, unknown>> {
+/**
+ * Default answers of each stub: healthy apps and a queued/delivered/ok canary. `app` is a plain string so the branches
+ * below never exhaust the registry's apps: a new app falls through to the last answer.
+ */
+async function defaults(app: string): Promise<Record<string, unknown>> {
   if (app === 'mail-hero') {
     return {
       status: await fixture('OpsStatus/mail-hero-ok.json'),
@@ -124,11 +139,16 @@ async function defaults(app: StubApp): Promise<Record<string, unknown>> {
   if (app === 'watch' || app === 'mailsort') {
     return { status: await fixture(`OpsStatus/${app}-ok.json`), setGuard: await fixture('GuardState/normal.json') };
   }
-  return {
-    status: await fixture('OpsStatus/todofy-ok.json'),
-    setGuard: await fixture('GuardState/normal.json'),
-    canaryResult: await fixture('CanaryResult/ok.json'),
-  };
+  if (app === 'todofy') {
+    return {
+      status: await fixture('OpsStatus/todofy-ok.json'),
+      setGuard: await fixture('GuardState/normal.json'),
+      canaryResult: await fixture('CanaryResult/ok.json'),
+    };
+  }
+  // Any other app (one tools/new_app.py made answers status() alone): healthy, with nothing to report.
+  const healthy = JSON.parse(await readFile(join(ROOT, 'test/fixtures/newsletter-console-ok.json'), 'utf8')) as Record<string, unknown>;
+  return { status: { ...healthy, app } };
 }
 
 async function stubScript(app: StubApp): Promise<string> {
@@ -293,7 +313,13 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const outbound: Outbound = options.outbound ?? (() => new Response('no outbound fetch expected', { status: 599 }));
   const probe = options.catalogClient === true ? await bundleCatalogProbe() : null;
   const fakeCopies = options.copies === true ? await fakeBackupObjectsScript() : null;
-  const scripts = { home: options.queueProbe === true ? await bundleQueueProbe() : await bundle(), 'mail-hero': await stubScript('mail-hero'), todofy: await stubScript('todofy'), watch: await stubScript('watch'), fleet: await stubScript('fleet'), newsletter: await stubScript('newsletter'), 'codex-gateway': await stubScript('codex-gateway'), 'notion-publish': await stubScript('notion-publish'), mailsort: await stubScript('mailsort'), recall: await stubScript('recall'), tasks: await stubScript('tasks'), 'personal-mcp': await stubScript('personal-mcp'), 'model-router': await stubScript('model-router'), links: await stubScript('links'), storage: await stubScript('storage'), 'newsletter-console': await stubScript('newsletter-console') };
+  const home = options.queueProbe === true ? await bundleQueueProbe() : await bundle();
+  const stubs = await Promise.all(STUBS.map(async ({ app }) => ({ name: app, modules: true, script: await stubScript(app), compatibilityDate: COMPATIBILITY_DATE })));
+  // Each app's binding to its stub's Ops entrypoint, and the relay's WebsiteSync beside notion-publish's.
+  const appBindings = {
+    ...Object.fromEntries(STUBS.map(({ app, binding }) => [binding, { name: app, entrypoint: 'Ops' }])),
+    WEBSITE_SYNC: { name: 'notion-publish', entrypoint: 'WebsiteSync' },
+  };
   const configure = (bindings: Record<string, string>): ConstructorParameters<typeof Miniflare>[0] =>
     convertV4MiniflareOptions({
       host: '127.0.0.1',
@@ -305,48 +331,19 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
         {
           name: 'home',
           modules: true,
-          script: scripts.home,
+          script: home,
           compatibilityDate: COMPATIBILITY_DATE,
           durableObjects: { HOME: { className: options.queueProbe === true ? 'HomeQueueProbe' : 'HomeState', useSQLite: true } },
           ...(options.backups === true ? { r2Buckets: { HOME_BACKUPS: 'home-backups' } } : {}),
           serviceBindings: {
-            MAIL_HERO: { name: 'mail-hero', entrypoint: 'Ops' },
-            TODOFY: { name: 'todofy', entrypoint: 'Ops' },
-            WATCH: { name: 'watch', entrypoint: 'Ops' },
-            FLEET: { name: 'fleet', entrypoint: 'Ops' },
-            NEWSLETTER: { name: 'newsletter', entrypoint: 'Ops' },
-            CODEX_GATEWAY: { name: 'codex-gateway', entrypoint: 'Ops' },
-            NOTION_PUBLISH: { name: 'notion-publish', entrypoint: 'Ops' },
-            WEBSITE_SYNC: { name: 'notion-publish', entrypoint: 'WebsiteSync' },
-            MAILSORT: { name: 'mailsort', entrypoint: 'Ops' },
-            RECALL: { name: 'recall', entrypoint: 'Ops' },
-            TASKS: { name: 'tasks', entrypoint: 'Ops' },
-            PERSONAL_MCP: { name: 'personal-mcp', entrypoint: 'Ops' },
-            MODEL_ROUTER: { name: 'model-router', entrypoint: 'Ops' },
-            LINKS: { name: 'links', entrypoint: 'Ops' },
-            STORAGE: { name: 'storage', entrypoint: 'Ops' },
-            NEWSLETTER_CONSOLE: { name: 'newsletter-console', entrypoint: 'Ops' },
+            ...appBindings,
             ...(fakeCopies === null ? {} : { BACKUP_COPIES: { name: 'storage-copies', entrypoint: 'BackupObjects', props: HOME_COPY_PROPS } }),
             ASSETS: () => new Response('<!doctype html><title>home</title>', { headers: { 'content-type': 'text/html' } }),
           },
           bindings,
           outboundService: (request: Request) => outbound(request),
         },
-        { name: 'mail-hero', modules: true, script: scripts['mail-hero'], compatibilityDate: COMPATIBILITY_DATE },
-        { name: 'todofy', modules: true, script: scripts.todofy, compatibilityDate: COMPATIBILITY_DATE },
-        { name: 'watch', modules: true, script: scripts.watch, compatibilityDate: COMPATIBILITY_DATE },
-        { name: 'fleet', modules: true, script: scripts.fleet, compatibilityDate: COMPATIBILITY_DATE },
-        { name: 'newsletter', modules: true, script: scripts.newsletter, compatibilityDate: COMPATIBILITY_DATE },
-        { name: 'codex-gateway', modules: true, script: scripts['codex-gateway'], compatibilityDate: COMPATIBILITY_DATE },
-        { name: 'notion-publish', modules: true, script: scripts['notion-publish'], compatibilityDate: COMPATIBILITY_DATE },
-        { name: 'mailsort', modules: true, script: scripts.mailsort, compatibilityDate: COMPATIBILITY_DATE },
-        { name: 'recall', modules: true, script: scripts.recall, compatibilityDate: COMPATIBILITY_DATE },
-        { name: 'tasks', modules: true, script: scripts.tasks, compatibilityDate: COMPATIBILITY_DATE },
-        { name: 'personal-mcp', modules: true, script: scripts['personal-mcp'], compatibilityDate: COMPATIBILITY_DATE },
-        { name: 'model-router', modules: true, script: scripts['model-router'], compatibilityDate: COMPATIBILITY_DATE },
-        { name: 'links', modules: true, script: scripts.links, compatibilityDate: COMPATIBILITY_DATE },
-        { name: 'storage', modules: true, script: scripts.storage, compatibilityDate: COMPATIBILITY_DATE },
-        { name: 'newsletter-console', modules: true, script: scripts['newsletter-console'], compatibilityDate: COMPATIBILITY_DATE },
+        ...stubs,
         // Storage's BackupObjects, faked (option `copies`): a Worker of its own beside the Ops stub named storage.
         ...(fakeCopies === null ? [] : [{ name: 'storage-copies', modules: true, script: fakeCopies, compatibilityDate: COMPATIBILITY_DATE }]),
         ...(probe === null ? [] : [{
@@ -378,28 +375,13 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           compatibilityDate: COMPATIBILITY_DATE,
           script: `export default { async fetch(request, env) {
             const { app, method, args } = await request.json()
-            const target = app === 'mail-hero' ? env.MAIL_HERO : app === 'watch' ? env.WATCH : app === 'fleet' ? env.FLEET : app === 'newsletter' ? env.NEWSLETTER : app === 'codex-gateway' ? env.CODEX_GATEWAY : app === 'notion-publish' ? (['getSyncStatus', 'requestSync', 'getSyncRequest'].includes(method) ? env.WEBSITE_SYNC : env.NOTION_PUBLISH) : app === 'mailsort' ? env.MAILSORT : app === 'recall' ? env.RECALL : app === 'tasks' ? env.TASKS : app === 'personal-mcp' ? env.PERSONAL_MCP : app === 'model-router' ? env.MODEL_ROUTER : app === 'links' ? env.LINKS : app === 'storage' ? env.STORAGE : app === 'newsletter-console' ? env.NEWSLETTER_CONSOLE : env.TODOFY
+            const BINDINGS = ${JSON.stringify(Object.fromEntries(STUBS.map(({ app, binding }) => [app, binding])))}
+            const sync = app === 'notion-publish' && ['getSyncStatus', 'requestSync', 'getSyncRequest'].includes(method)
+            const target = env[sync ? 'WEBSITE_SYNC' : BINDINGS[app]]
             try { return Response.json({ ok: await target[method](...args) }) }
             catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'not_an_error' }) }
           } }`,
-          serviceBindings: {
-            MAIL_HERO: { name: 'mail-hero', entrypoint: 'Ops' },
-            TODOFY: { name: 'todofy', entrypoint: 'Ops' },
-            WATCH: { name: 'watch', entrypoint: 'Ops' },
-            FLEET: { name: 'fleet', entrypoint: 'Ops' },
-            NEWSLETTER: { name: 'newsletter', entrypoint: 'Ops' },
-            CODEX_GATEWAY: { name: 'codex-gateway', entrypoint: 'Ops' },
-            NOTION_PUBLISH: { name: 'notion-publish', entrypoint: 'Ops' },
-            WEBSITE_SYNC: { name: 'notion-publish', entrypoint: 'WebsiteSync' },
-            MAILSORT: { name: 'mailsort', entrypoint: 'Ops' },
-            RECALL: { name: 'recall', entrypoint: 'Ops' },
-            TASKS: { name: 'tasks', entrypoint: 'Ops' },
-            PERSONAL_MCP: { name: 'personal-mcp', entrypoint: 'Ops' },
-            MODEL_ROUTER: { name: 'model-router', entrypoint: 'Ops' },
-            LINKS: { name: 'links', entrypoint: 'Ops' },
-            STORAGE: { name: 'storage', entrypoint: 'Ops' },
-            NEWSLETTER_CONSOLE: { name: 'newsletter-console', entrypoint: 'Ops' },
-          },
+          serviceBindings: appBindings,
         },
       ],
     });

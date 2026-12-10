@@ -6,7 +6,7 @@ import type { EntryDef, RegistryDef } from '../src/registry-types.ts';
 import { mergeScripts } from '../src/discovery.ts';
 import { attentionView, entryState, flowStates, flowSummaries, holdCodes, rollup, targetOf, type AttentionInput, type EvalInput } from '../src/evaluate.ts';
 import { REGISTRY, entryById } from '../src/registry.ts';
-import { DAY, HOUR, LINK_ONLY_ENTRY, MIN, NOW, failedStatus, fortnight, input, probe, run, scripts, signal, status, withLinkOnly } from './v2-fixtures.ts';
+import { DAY, HOUR, LINK_ONLY_ENTRY, MIN, NOW, failedStatus, fortnight, healthyStatuses, input, probe, run, scripts, signal, status, withLinkOnly } from './v2-fixtures.ts';
 
 function entry(id: string, registry: RegistryDef = REGISTRY): EntryDef {
   const found = entryById(id, registry);
@@ -460,7 +460,7 @@ describe('the attention strip', () => {
 
   it('shows an app that failed once as ◆ 未知 above the warnings, and counts it in the badges (F1)', () => {
     const down = failedStatus(status('todofy', {}, NOW - 2 * HOUR), 1);
-    const evaluation = input({ statuses: { 'mail-hero': status('mail-hero'), todofy: down, watch: status('watch'), newsletter: status('newsletter'), 'codex-gateway': status('codex-gateway'), fleet: status('fleet'), 'notion-publish': status('notion-publish'), mailsort: status('mailsort'), recall: status('recall'), tasks: status('tasks'), 'personal-mcp': status('personal-mcp'), 'model-router': status('model-router'), links: status('links'), storage: status('storage'), 'newsletter-console': status('newsletter-console') } });
+    const evaluation = input({ statuses: { ...healthyStatuses(), todofy: down } });
     const gemini = item('mail-hero', 'backup_stale');
     const { attention, badges } = attentionView(base({ items: [gemini], statuses: evaluation.statuses, evaluation }));
     expect(attention.level).toBe('unknown');
@@ -472,7 +472,7 @@ describe('the attention strip', () => {
     expect(attention.items[0]?.target).toEqual({ view: 'home', entry: 'todofy' });
     expect(badges).toEqual({ home: 1, flows: 0, cloudflare: 0, ops: 1 });
     // Two failures: the digest's app_unreachable explains it; no observed duplicate.
-    const twice = input({ statuses: { 'mail-hero': status('mail-hero'), todofy: failedStatus(status('todofy'), 2), watch: status('watch'), newsletter: status('newsletter'), 'codex-gateway': status('codex-gateway'), fleet: status('fleet'), 'notion-publish': status('notion-publish'), mailsort: status('mailsort'), recall: status('recall'), tasks: status('tasks'), 'personal-mcp': status('personal-mcp'), 'model-router': status('model-router'), links: status('links'), storage: status('storage'), 'newsletter-console': status('newsletter-console') } });
+    const twice = input({ statuses: { ...healthyStatuses(), todofy: failedStatus(status('todofy'), 2) } });
     const digest = item('todofy', 'app_unreachable', 'critical');
     const critical = attentionView(base({ items: [digest], statuses: twice.statuses, evaluation: twice })).attention;
     expect(critical.level).toBe('critical');

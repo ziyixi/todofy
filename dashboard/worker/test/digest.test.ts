@@ -4,8 +4,8 @@ import todofyOk from '../../../contracts/ops-v1/fixtures/OpsStatus/todofy-ok.jso
 import unavailable from '../../../contracts/ops-v1/fixtures/OpsStatus/status-unavailable.json';
 import type { OpsReportItem, OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import { DIGEST_ITEMS_MAX } from '../src/idl.ts';
-import { METRICS_MAX_KEYS } from '../src/ops-client.ts';
-import type { QuotaRow } from '../src/api-types.ts';
+import { METRICS_MAX_KEYS, OPS_APPS } from '../src/ops-client.ts';
+import type { OpsApp, QuotaRow } from '../src/api-types.ts';
 import { finish, newRun } from '../src/canary.ts';
 import { NO_DRIFT } from '../src/drift.ts';
 import { candidates, cleanMetrics, finalizeItems, itemKey, type DigestInput } from '../src/digest.ts';
@@ -29,30 +29,22 @@ function quota(id: QuotaRow['id'], percent: number): QuotaRow {
   };
 }
 
+/** One value per app Home calls, a new app's included. */
+function perApp<T>(make: (app: OpsApp) => T): Record<OpsApp, T> {
+  return Object.fromEntries(OPS_APPS.map((app) => [app, make(app)])) as Record<OpsApp, T>;
+}
+
 function input(overrides: Partial<DigestInput> = {}): DigestInput {
   return {
     now: NOW,
     usage: { configured: true, fresh: true, rows: [], fetched_at: NOW, consecutive_failures: 0, last_http_status: 200 },
     desired: { level: 'normal', reason: 'quota_normal', until: null, source: 'auto' },
-    guardFailures: { 'mail-hero': 0, todofy: 0, watch: 0, fleet: 0, newsletter: 0, 'codex-gateway': 0, 'notion-publish': 0, mailsort: 0, recall: 0, tasks: 0, 'personal-mcp': 0, 'model-router': 0, links: 0, storage: 0, 'newsletter-console': 0 },
+    guardFailures: perApp(() => 0),
     latestFinished: null,
     lastTickAt: NOW,
     apps: {
-      'mail-hero': { consecutive_failures: 0, status: null, status_at: null },
+      ...perApp(() => ({ consecutive_failures: 0, status: null, status_at: null })),
       todofy: { consecutive_failures: 0, status: todofyOk as OpsStatus, status_at: NOW - 60_000 },
-      watch: { consecutive_failures: 0, status: null, status_at: null },
-      fleet: { consecutive_failures: 0, status: null, status_at: null },
-      newsletter: { consecutive_failures: 0, status: null, status_at: null },
-      'codex-gateway': { consecutive_failures: 0, status: null, status_at: null },
-      'notion-publish': { consecutive_failures: 0, status: null, status_at: null },
-      mailsort: { consecutive_failures: 0, status: null, status_at: null },
-      recall: { consecutive_failures: 0, status: null, status_at: null },
-      tasks: { consecutive_failures: 0, status: null, status_at: null },
-      'personal-mcp': { consecutive_failures: 0, status: null, status_at: null },
-      'model-router': { consecutive_failures: 0, status: null, status_at: null },
-      links: { consecutive_failures: 0, status: null, status_at: null },
-      storage: { consecutive_failures: 0, status: null, status_at: null },
-      'newsletter-console': { consecutive_failures: 0, status: null, status_at: null },
     },
     ...overrides,
   };
@@ -257,7 +249,7 @@ describe('digest items', () => {
   it('reports an active shed and repeated setGuard failures', () => {
     const list = items({
       desired: { level: 'shed', reason: 'owner_shed', until: NOW + 5_400_000, source: 'owner' },
-      guardFailures: { 'mail-hero': 2, todofy: 1, watch: 0, fleet: 0, newsletter: 0, 'codex-gateway': 0, 'notion-publish': 0, mailsort: 0, recall: 0, tasks: 0, 'personal-mcp': 0, 'model-router': 0, links: 0, storage: 0, 'newsletter-console': 0 },
+      guardFailures: { ...perApp(() => 0), 'mail-hero': 2, todofy: 1 },
     });
     expect(list.map(itemKey)).toEqual(['dashboard:guard_shed', 'mail-hero:guard_apply_failed']);
     expect(list[0]?.metrics).toEqual({ hours_left: 1.5, manual: 1 });
@@ -289,21 +281,9 @@ describe('digest items', () => {
   it('reports unreachable and down apps and passes on warning/critical signals', () => {
     const list = items({
       apps: {
+        ...perApp(() => ({ consecutive_failures: 0, status: null, status_at: null })),
         'mail-hero': { consecutive_failures: 0, status: mailHeroDegraded as OpsStatus, status_at: NOW - 60_000 },
         todofy: { consecutive_failures: 2, status: unavailable as OpsStatus, status_at: NOW - 30 * 60_000 },
-        watch: { consecutive_failures: 0, status: null, status_at: null },
-      fleet: { consecutive_failures: 0, status: null, status_at: null },
-      newsletter: { consecutive_failures: 0, status: null, status_at: null },
-      'codex-gateway': { consecutive_failures: 0, status: null, status_at: null },
-      'notion-publish': { consecutive_failures: 0, status: null, status_at: null },
-      mailsort: { consecutive_failures: 0, status: null, status_at: null },
-      recall: { consecutive_failures: 0, status: null, status_at: null },
-      tasks: { consecutive_failures: 0, status: null, status_at: null },
-      'personal-mcp': { consecutive_failures: 0, status: null, status_at: null },
-      'model-router': { consecutive_failures: 0, status: null, status_at: null },
-      links: { consecutive_failures: 0, status: null, status_at: null },
-      storage: { consecutive_failures: 0, status: null, status_at: null },
-      'newsletter-console': { consecutive_failures: 0, status: null, status_at: null },
       },
     });
     const keys = list.map((i) => `${itemKey(i)}:${i.severity}`);

@@ -22,11 +22,13 @@ describe('首页', () => {
     expect(within(apps()).getByRole('list', { name: '应用' })).toHaveClass('grid', 'grid-narrow')
     expect(apps().querySelector('.card-desc')).toBeNull()
     const links = within(apps()).getAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('#/apps/'))
-    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+    // The design's cards in their order; an app added since (tools/new_app.py) joins its group.
+    const design = [
       '#/apps/mail-hero', '#/apps/todofy', '#/apps/links', '#/apps/watch', '#/apps/fleet', '#/apps/mailsort', '#/apps/recall',
       '#/apps/newsletter-console', '#/apps/tasks', '#/apps/model-router', '#/apps/storage', '#/apps/website', '#/apps/notion-publish',
       '#/apps/newsletter', '#/apps/personal-mcp', '#/apps/codex-gateway',
-    ])
+    ]
+    expect(links.map((link) => link.getAttribute('href')).filter((href) => href !== null && design.includes(href))).toEqual(design)
     // One status mark and one number each; never a made-up green for what Home does not read.
     expect(within(apps()).getByRole('link', { name: '邮件 › 收件：正常，今日收件 37，打开应用' })).toHaveTextContent('邮件 › 收件正常 · 今日收件 37')
     expect(within(apps()).getByRole('link', { name: '邮件 › 摘要：正常，24 小时 41 封，打开应用' })).toBeInTheDocument()

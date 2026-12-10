@@ -18,6 +18,7 @@ import type { ReadHomeResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_servi
 import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Env } from '../src/env.ts';
+import { REGISTRY } from '../src/registry.ts';
 import { HomeState } from '../src/state.ts';
 import { closeStores, homeStore, type SqliteStore } from './backup-fixture.ts';
 
@@ -30,6 +31,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
+
+/** The apps of the golden: two degraded, Storage healthy, the rest unbound (unreachable after two ticks). */
+const GOLDEN_APPS = ['mail-hero', 'watch', 'storage', 'todofy', 'fleet', 'newsletter', 'codex-gateway', 'notion-publish', 'mailsort', 'recall', 'tasks', 'personal-mcp', 'model-router', 'links'];
 
 /** An app's Ops entrypoint: `status` answers the app's current synthetic status, `setGuard` a normal guard. */
 function app(status: () => unknown) {
@@ -46,9 +50,13 @@ function homeOn(store: SqliteStore, statuses: { mail: unknown; watch: unknown })
   const ctx = { storage, blockConcurrencyWhile: <T>(fn: () => Promise<T>): Promise<T> => fn() } as unknown as DurableObjectState;
   const env = {
     ACCOUNT_ID: '0'.repeat(32), CF_ANALYTICS_TOKEN: '', BUILD_SHA: 'golden', CANARY_ENABLED: 'false', CANARY_UTC_HOUR: '23',
+    // Every app added after the golden (the Newsletter console, a new app's too) is bound and healthy, so the attention
+    // sequence is the one before.
+    ...Object.fromEntries(REGISTRY.entries.flatMap((entry) => (entry.status.type === 'ops_v1' && !GOLDEN_APPS.includes(entry.id)
+      ? [[entry.status.binding, app(() => ({ ...newsletterConsoleOk, app: entry.id }))]] : []))),
     MAIL_HERO: app(() => statuses.mail), WATCH: app(() => statuses.watch),
-    // Bound since Home reads them, and healthy, so the attention sequence is the one before.
-    STORAGE: app(() => storageOk), NEWSLETTER_CONSOLE: app(() => newsletterConsoleOk),
+    // Bound since Home reads it, and healthy.
+    STORAGE: app(() => storageOk),
   } as unknown as Env;
   return new HomeState(ctx, env);
 }
@@ -105,5 +113,21 @@ test('readHome and the attention occurrences are byte for byte the golden ones',
   if (process.env.UPDATE_GOLDEN === '1') writeFileSync(GOLDEN, `${JSON.stringify(actual, null, 2)}\n`);
   const golden = JSON.parse(readFileSync(GOLDEN, 'utf8')) as Record<string, unknown>;
   expect(Object.keys(actual)).toEqual(Object.keys(golden));
-  for (const [name, value] of Object.entries(actual)) expect(JSON.stringify(value), name).toBe(JSON.stringify(golden[name]));
+  for (const [name, value] of Object.entries(actual)) expect(JSON.stringify(known(value, golden[name])), name).toBe(JSON.stringify(golden[name]));
 });
+
+/**
+ * A full answer without the tiles of apps the golden does not list: one added since (tools/new_app.py) is bound and
+ * healthy, so its tile is the only difference, and the occurrences and sequence above must still match byte for byte.
+ */
+function known(value: unknown, golden: unknown): unknown {
+  const entries = (doc: unknown): { id?: unknown }[] | null => {
+    const list = typeof doc === 'object' && doc !== null ? (doc as { entries?: unknown }).entries : undefined;
+    return Array.isArray(list) ? (list as { id?: unknown }[]) : null;
+  };
+  const listed = entries(golden);
+  const own = entries(value);
+  if (listed === null || own === null) return value;
+  const ids = new Set(listed.map((entry) => entry.id));
+  return { ...(value as object), entries: own.filter((entry) => ids.has(entry.id)) };
+}
