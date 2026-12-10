@@ -1,8 +1,9 @@
 # One shape for new backup panels
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -13,6 +14,8 @@ Updated: 2026-12-10
   and FILE-level `buf breaking` refuses a type change, so a common package would have no user until a v2 API.
 
 ## Next
+
+Carried by the next branch's own handoff:
 
 - None. A UI API that moves to a new major version takes the shape then.
 
