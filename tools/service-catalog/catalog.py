@@ -297,7 +297,9 @@ DRILLS = {"storage", "self"}
 HELD_IN = {"do_state", "k8s_secret", "k8s_volume", "owner_device", "external"}
 HANDOFF_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+){0,5}")
 COPY_NAMESPACE = re.compile(r"[a-z][a-z0-9-]{0,40}-copies")
-BACKUP_FORMS = ("binding", "job", "archive")
+# binding: an R2 binding of the app's Workers; job: a k3s CronJob; archive: a contract under contracts/; process: the
+# app's own long-running process writes it (a VPS service that checkpoints itself), and reports `backup_stale`.
+BACKUP_FORMS = ("binding", "job", "archive", "process")
 
 
 def opt_out(raw: dict, capability: str, app: str, field: str) -> dict:
@@ -341,9 +343,12 @@ def capability(raw: object, name: str, app: str) -> dict:
         require(isinstance(raw["namespace"], str) and COPY_NAMESPACE.fullmatch(raw["namespace"]) is not None, f"{field} namespace")
         return {"opt_out": None, "namespace": raw["namespace"]}
     if name == "restore_drill":
-        fields(raw, {"by"}, {"by"}, field)
+        fields(raw, {"by", "job"}, {"by"}, field)
         require(isinstance(raw["by"], str) and raw["by"] in DRILLS, f"{field} by")
-        return {"opt_out": None, "by": raw["by"]}
+        # An app's own drill may run as a k3s CronJob, which the declaration then claims.
+        job = raw.get("job")
+        require(job is None or raw["by"] == "self", f"{field} job")
+        return {"opt_out": None, "by": raw["by"], "job": None if job is None else identifier(job, f"{field} job")}
     fields(raw, {"group", "order"}, {"group", "order"}, field)
     require(isinstance(raw["group"], str) and raw["group"] in SWITCHER_GROUPS, f"{field} group")
     return {"opt_out": None, "group": raw["group"], "order": bounded(raw["order"], 1, SWITCHER_ORDER_MAX, f"{field} order")}
@@ -364,9 +369,10 @@ def platform_block(data: dict, app: str) -> dict | None:
     if note is not None:
         note = chinese(note, OPT_OUT_NOTE_MAX, f"{field} note")
     capabilities = {name: capability(raw[name], name, app) for name in CAPABILITIES if name in raw}
+    # The k3s volume claims the app's data lives in: a VPS application's, or a Worker application's whose runtime also
+    # runs on the VPS.
     vps = raw.get("vps")
     if vps is not None:
-        require(data["target"] == "vps", f"{field}.vps")
         vps = fields(vps, {"namespace", "volumes"}, {"volumes"}, f"{field}.vps")
         volumes = vps["volumes"]
         require(isinstance(volumes, list) and all(isinstance(v, str) and ID.fullmatch(v) for v in volumes)

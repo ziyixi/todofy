@@ -1716,6 +1716,17 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertLess(names.index("Verify the parent submodule revision"), steps.index(step))
         self.assertLess(steps.index(step), names.index("Build and test private targets"))
 
+    def test_private_check_holds_the_private_apps_to_the_platform_rules(self):
+        """The pinned private revision's applications are checked with completeness.py --private (the public apps'
+        platform rules) before the private targets run; the log prints finding codes only."""
+        steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
+        names = [step.get("name") for step in steps]
+        step = next(step for step in steps if step.get("name") == "Check the private applications' platform capabilities")
+        self.assertEqual(step["if"], "${{ !inputs.verified }}")
+        self.assertEqual(step["run"].strip(), "python3 tools/service-catalog/completeness.py --private private")
+        self.assertLess(names.index("Verify the parent submodule revision"), steps.index(step))
+        self.assertLess(steps.index(step), names.index("Build and test private targets"))
+
     def test_private_check_gates_the_compiled_ops_policy_without_keeping_it(self):
         """The pinned private revision's compiled ops policy is checked with Home's parser and registry before the
         private targets run, from runner-local files that never outlive the step, and skipped for a revision without it."""
