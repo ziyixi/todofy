@@ -85,6 +85,7 @@ ts_source_library(
         ":backup",
         ":serial",
         "//packages/backup-copy:lib",
+        "//packages/ops-kit:lib",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
         "//proto/ts:protobuf",

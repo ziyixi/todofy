@@ -493,6 +493,9 @@ importers:
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
+      '@ziyixi/ops-kit':
+        specifier: workspace:*
+        version: link:../../packages/ops-kit
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
@@ -542,6 +545,9 @@ importers:
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
+      '@ziyixi/ops-kit':
+        specifier: workspace:*
+        version: link:../../packages/ops-kit
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
@@ -808,6 +814,9 @@ importers:
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
+      '@ziyixi/ops-kit':
+        specifier: workspace:*
+        version: link:../../packages/ops-kit
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
@@ -1282,6 +1291,9 @@ importers:
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
+      '@ziyixi/ops-kit':
+        specifier: workspace:*
+        version: link:../../packages/ops-kit
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
@@ -1325,6 +1337,9 @@ importers:
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
+      '@ziyixi/ops-kit':
+        specifier: workspace:*
+        version: link:../../packages/ops-kit
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts

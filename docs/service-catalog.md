@@ -222,6 +222,11 @@ table its operation queue runs, and Newsletter's its daemon operations with the 
 Mail Hero, Mailsort, Model Router, Newsletter, Personal MCP, Storage, Tasks, Todofy, Watch, recall, the links app and the
 dashboard have one.
 
+A TypeScript run ledger's `OPERATION_TABLE` (`packages/ops-kit` `OperationFacts`) is generated: the rows between
+`// BEGIN service-catalog operation-table` and its `END` in the one source file of the application that holds them are
+the application's `run_op` operations, in declaration order, and `--check` refuses them stale. A comment about a row
+goes next to its declaration in `app.toml`. Todofy's core keeps its Python table and the test that compares it.
+
 ## Platform capabilities
 
 Backups, second copies, restore drills and the app switcher are parallel to every application, so a new app must not
@@ -326,6 +331,8 @@ entries, Worker-to-entry mapping and operations (`REGISTRY.operations`, which Ho
 again and GetRegistry does not serve). Its external self-hosted-services entry, flows and runtime behavior
 remain explicitly maintained outside these regions. The independent cloud-config generator owns public
 [`resource-identities.ts`](../dashboard/worker/src/resource-identities.ts), consumed outside catalog regions.
+
+Each TypeScript run ledger receives its `OPERATION_TABLE` rows (see Operations above).
 
 [`infra/access.tf`](../infra/access.tf) receives the owner application map, including Fleet, and Personal MCP's
 connection map (`personal_mcp_ops_apps`). It preserves Terraform addresses, policy attachments

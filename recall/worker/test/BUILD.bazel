@@ -255,6 +255,12 @@ proto_vitest_test(
 )
 
 workspace_link(
+    name = "ops_kit_link",
+    src = "//packages/ops-kit:pkg",
+    project = "recall/worker",
+)
+
+workspace_link(
     name = "ops-catalog_test_edge_auth_link",
     src = "//packages/edge-auth:pkg",
     project = "recall/worker",
@@ -265,6 +271,7 @@ proto_vitest_test(
     config = "//recall/worker:test_config",
     data = [
         ":ops-catalog_test_edge_auth_link",
+        ":ops_kit_link",
         ":sqlite.ts",
         "//recall:config",
         "//recall/worker:node_modules/smol-toml",
@@ -298,6 +305,7 @@ proto_vitest_test(
     data = [
         ":golden/ops-v1.json",
         ":ops-golden_test_edge_auth_link",
+        ":ops_kit_link",
         ":sqlite.ts",
         "//contracts:ops-v1/fixtures/OpsStatus/recall-degraded.json_data",
         "//contracts:ops-v1/fixtures/OpsStatus/recall-ok.json_data",
@@ -328,6 +336,7 @@ proto_vitest_test(
     config = "//recall/worker:test_config",
     data = [
         ":retention_test_edge_auth_link",
+        ":ops_kit_link",
         ":sqlite.ts",
         "//recall/worker:node_modules/vitest",
         "//recall/worker:package_json",
@@ -406,6 +415,7 @@ proto_vitest_test(
     data = [
         ":sqlite.ts",
         ":tokens_test_edge_auth_link",
+        ":ops_kit_link",
         "//recall/worker:node_modules/vitest",
         "//recall/worker:package_json",
     ],
@@ -449,6 +459,8 @@ proto_vitest_test(
 
 js_library(
     name = "runtime_helpers",
+    # The harness bundles src/index.ts, which imports the shared kits: their links must be in every runtime test's inputs.
+    data = ["//recall/worker:ops_kit_types_link"],
     srcs = [
         ":runtime/data.ts",
         ":runtime/fake-dropbox.ts",

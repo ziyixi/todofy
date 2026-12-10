@@ -69,6 +69,7 @@ description = "到期前不再记录扩展上传的浏览和正文：上传照�
 method = "run_op"
 tier = "T2"
 undo = "expires"
+# Half a day at most: what it stops is lost, never caught up later.
 until_max_hours = 12
 cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
 # The pause itself, and a desktop whose heartbeats the pause drops while its last kept upload ages past a day.

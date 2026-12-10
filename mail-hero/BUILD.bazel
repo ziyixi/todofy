@@ -53,6 +53,7 @@ worker_artifact(
         ":config",
         "//mail-hero/cloudflare:application_sources",
         "//mail-hero/cloudflare:backup_copy_link",
+        "//mail-hero/cloudflare:ops_kit_link",
         "//mail-hero/cloudflare:edge_auth_link",
         "//mail-hero/cloudflare:proto_link",
         "//mail-hero/cloudflare/src:lib",

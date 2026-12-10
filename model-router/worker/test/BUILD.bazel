@@ -13,6 +13,7 @@ COMMON_TEST_DATA = [
     "//model-router/worker:node_modules/miniflare",
     "//model-router/worker:node_modules/vitest",
     "//model-router/worker:runtime_edge_auth_link",
+    "//model-router/worker:runtime_ops_kit_link",
     "//model-router/migrations:all",
 ]
 
@@ -62,6 +63,7 @@ proto_vitest_test(
         "//model-router/migrations:0006_claude_started_index.sql_data",
         "//model-router/worker:node_modules/vitest",
         "//model-router/worker:package_json",
+        "//model-router/worker:runtime_ops_kit_link",
     ],
     project = "model-router/worker",
     runner = vitest.vitest_test,
@@ -80,6 +82,7 @@ proto_vitest_test(
     data = [
         "//model-router/worker:node_modules/vitest",
         "//model-router/worker:package_json",
+        "//model-router/worker:runtime_ops_kit_link",
     ],
     project = "model-router/worker",
     runner = vitest.vitest_test,
@@ -94,6 +97,7 @@ proto_vitest_test(
     data = [
         "//model-router/worker:node_modules/vitest",
         "//model-router/worker:package_json",
+        "//model-router/worker:runtime_ops_kit_link",
     ],
     project = "model-router/worker",
     runner = vitest.vitest_test,
@@ -117,6 +121,7 @@ proto_vitest_test(
         "//model-router/worker:node_modules/smol-toml",
         "//model-router/worker:node_modules/vitest",
         "//model-router/worker:package_json",
+        "//model-router/worker:runtime_ops_kit_link",
     ],
     project = "model-router/worker",
     runner = vitest.vitest_test,
@@ -138,6 +143,7 @@ proto_vitest_test(
         "//model-router/migrations:0003_missing_cost_estimates.sql_data",
         "//model-router/worker:node_modules/vitest",
         "//model-router/worker:package_json",
+        "//model-router/worker:runtime_ops_kit_link",
     ],
     project = "model-router/worker",
     runner = vitest.vitest_test,
@@ -156,6 +162,7 @@ proto_vitest_test(
     data = [
         "//model-router/worker:node_modules/vitest",
         "//model-router/worker:package_json",
+        "//model-router/worker:runtime_ops_kit_link",
     ],
     project = "model-router/worker",
     runner = vitest.vitest_test,
@@ -214,6 +221,7 @@ proto_vitest_test(
     data = [
         "//model-router/worker:node_modules/vitest",
         "//model-router/worker:package_json",
+        "//model-router/worker:runtime_ops_kit_link",
     ],
     project = "model-router/worker",
     runner = vitest.vitest_test,

@@ -65,6 +65,7 @@ description = "到期前拒绝非交互调用方（应用绑定、Newsletter 与
 method = "run_op"
 tier = "T2"
 undo = "expires"
+# A day at most: the callers' own daily budgets start again within it.
 until_max_hours = 24
 cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
 expected_signals = [{ source = "model-router", code = "op_paused" }]

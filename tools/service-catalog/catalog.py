@@ -736,6 +736,39 @@ def connections_region(catalog: Catalog) -> str:
                      for rule in rules)
 
 
+# An app's ops.catalog.v1 operations (`run_op`) are also its run ledger's OPERATION_TABLE (packages/ops-kit
+# OperationFacts): the rows between these markers, in the one TypeScript source of the app that holds them, are generated
+# here, so the code that refuses a run reads the facts app.toml declares. An app whose ledger is not TypeScript (Todofy's
+# core) keeps its own table and the test that compares it.
+OPERATION_TABLE_REGION = "operation-table"
+
+
+def operation_table_rows(ops: list[dict]) -> str:
+    return "\n".join(f"  {op['id']}: " + ts({"tier": op["tier"], "undo": op["undo"], "target": op["target"],
+                                              "untilMaxHours": op["until_max_hours"], "perUtcDay": op["per_utc_day"],
+                                              "via": op["via"]}) + "," for op in ops)
+
+
+def operation_table_files(catalog: Catalog) -> dict[str, str]:
+    """Each app's TypeScript file holding its OPERATION_TABLE region, regenerated from its `run_op` operations."""
+    marker = f"  // BEGIN service-catalog {OPERATION_TABLE_REGION}\n"
+    files = {}
+    for app, data in catalog.apps.items():
+        holders = []
+        for directory, dirs, names in os.walk(catalog.root / app, followlinks=False):
+            dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and d != "test" and not d.startswith("."))
+            holders += [Path(directory) / name for name in sorted(names)
+                        if name.endswith(".ts") and not name.endswith(".test.ts") and marker in (Path(directory) / name).read_text()]
+        if not holders:
+            continue
+        entries = {entry["id"] for entry in data["entries"]}
+        runs = [op for op in catalog.operations if op["entry"] in entries and op["method"] == "run_op"]
+        require(len(holders) == 1 and bool(runs), f"{app} operation table")
+        path = holders[0].relative_to(catalog.root).as_posix()
+        files[path] = replace_region(holders[0].read_text(), OPERATION_TABLE_REGION, operation_table_rows(runs), "  //")
+    return files
+
+
 def replace_region(original: str, name: str, body: str, prefix: str) -> str:
     start, end = f"{prefix} BEGIN service-catalog {name}", f"{prefix} END service-catalog {name}"
     require(original.count(start + "\n") == original.count(end + "\n") == 1, f"generated region {name}")
@@ -832,7 +865,8 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     for region in ("reconcile-record-options", "reconcile-matrix"):
         reconcile = replace_region(reconcile, region, ci_jobs.reconcile_region(catalog), "          #")
     return {registry_path: registry, "infra/access.tf": access_file(catalog), storage_path: storage, switcher_path: switcher,
-            home_path: home, types_path: types, ci_path: ci, reconcile_path: reconcile}
+            home_path: home, types_path: types, ci_path: ci, reconcile_path: reconcile,
+            **operation_table_files(catalog)}
 
 
 def check_generated(catalog: Catalog) -> list[str]:

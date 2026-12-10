@@ -49,6 +49,7 @@ worker_artifact(
         "//recall/web:bundle",
         "//recall/worker:application_sources",
         "//recall/worker:edge_auth_types_link",
+        "//recall/worker:ops_kit_types_link",
         "//recall/worker:proto_types_link",
         "//recall/worker/src:lib",
     ],

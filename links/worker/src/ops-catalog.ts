@@ -1,8 +1,8 @@
 /**
  * ops.catalog.v1 for the links app (proto/ops/catalog/v1/op_catalog.proto): the operation runs Home starts and reads on
- * the `Ops` entrypoint (ops.ts) next to ops-v1, capability `op_catalog`. The ledger follows Mail Hero's
- * (mail-hero/cloudflare/src/native/ops-catalog.ts) and Storage's (storage/worker/src/op-runs.ts), copied because apps
- * never import each other. Kept free of `cloudflare:workers` so Node tests import it directly.
+ * the `Ops` entrypoint (ops.ts) next to ops-v1, capability `op_catalog`. The rules every app's ledger shares (input
+ * parsing, codes, answers, retention, bounds and backup_now's refusal order) are packages/ops-kit's. Kept free of
+ * `cloudflare:workers` so Node tests import it directly.
  *
  * Inputs are read strictly with the contract's rules (`fromWireArguments`) and every answer is written by the wire codec
  * (`toWire`): codes, timestamps, counts and the run's own identifiers only. The run ledger is the LinksBackup object's
@@ -25,87 +25,53 @@
  * An accepted run is `queued` until the Alarm starts its job, `running` until the job ends, then `succeeded` (counters
  * `rows` and `bytes` of the backup) or `failed` (the job's error code).
  */
-import { create } from '@ziyixi/proto/protobuf';
-import { file_ops_catalog_v1_op_catalog, OpCatalogService, OpRunSchema, RunOpInputSchema, type RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
-import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import { ErrorCode, ErrorCodeSchema } from '@ziyixi/proto/ops/v1/ops_pb';
-import { formatMatches, fromWireArguments, toWire, wireEnum, WireJsonError } from '@ziyixi/proto/wire-json';
+import {
+  backupNowRefusal as sharedBackupNowRefusal,
+  inputKey,
+  isCatalogCode,
+  MAX_REFUSED,
+  MAX_RUNS,
+  OP_CATALOG_ERROR_CODES,
+  opRunAnswer as answer,
+  type OperationFacts,
+  type OpRun,
+  opsCall,
+  opsError,
+  parseRunId,
+  parseRunOpInput,
+  RECENT_BACKUP_MS,
+  REFUSED_RETENTION_MS,
+  RUN_RETENTION_MS,
+  type RunOpInput,
+  utcDay as day,
+} from '@ziyixi/ops-kit';
 import type { BackupRun, ManualEnd } from './backup-runner.ts';
 
-const DAY = 86_400_000;
-
+export {
+  isCatalogCode,
+  MAX_REFUSED,
+  MAX_RUNS,
+  OP_CATALOG_ERROR_CODES,
+  opsCall,
+  opsError,
+  parseRunId,
+  parseRunOpInput,
+  RECENT_BACKUP_MS,
+  REFUSED_RETENTION_MS,
+  RUN_RETENTION_MS,
+};
 /**
  * What this code holds of an operation, as links/app.toml `[[operations]]` declares it (docs/service-catalog.md
- * "Operations"; test/ops-catalog.test.ts compares the two): its tier and undo kind, its target kind and the longest
- * until it takes (null: it refuses one), its own runs per UTC day and who may ask (null: anyone).
+ * "Operations"; test/ops-catalog.test.ts compares the two).
  */
-export interface OperationFacts {
-  readonly tier: 'T1' | 'T2';
-  readonly undo: 'idempotent' | 'expires' | 'manual';
-  readonly target: string | null;
-  readonly untilMaxHours: number | null;
-  readonly perUtcDay: number | null;
-  readonly via: readonly catalog.RunOpInput['via'][] | null;
-}
+export type { OperationFacts };
 /** The operations the links app runs; any other op is refused with `unknown_op`. */
 export const OPERATION_TABLE = {
+  // BEGIN service-catalog operation-table
   backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
+  // END service-catalog operation-table
 } as const satisfies Readonly<Record<string, OperationFacts>>;
 export const OPERATIONS: readonly string[] = Object.keys(OPERATION_TABLE);
-/** A finished run is kept this long after it started; within it a repeated run_id answers the recorded run. */
-export const RUN_RETENTION_MS = 30 * DAY;
-/** A refused run is kept this long: a caller repeats a run_id within minutes, and refusals never fill the long window. */
-export const REFUSED_RETENTION_MS = DAY;
-/**
- * Safety bounds on the ledger within those windows, far above Home's use (backup_now starts at most once a day): one
- * for started runs and one for refused runs, so a burst of refusals never blocks a run that may start.
- */
-export const MAX_RUNS = 1000;
-export const MAX_REFUSED = 1000;
-/**
- * backup_now is refused with `recent_backup` when a complete backup finished less than this long ago: shorter than the
- * day between two scheduled jobs, so a day whose scheduled job failed or never ran can always be backed up by hand.
- */
-export const RECENT_BACKUP_MS = 20 * 3_600_000;
-
-const ERROR_CODES: readonly string[] = wireEnum(ErrorCodeSchema, ErrorCode).names;
-/** ops.catalog.v1 rejects with ops-v1's codes, and getOpRun with `not_found` for a run this app has none of. */
-export const OP_CATALOG_ERROR_CODES: readonly string[] = [...ERROR_CODES, 'not_found'];
-
-/** What an ops-v1 method rejects with: the message crosses RPC intact (contracts/ops-v1). */
-export function opsError(code: 'invalid_input' | 'unavailable'): never {
-  throw new Error(code);
-}
-
-/** Rejects only with one of `codes` (ops-v1's ErrorCodes by default); a bug or a storage error is `unavailable`. */
-export async function opsCall<T>(operation: () => Promise<T>, codes: readonly string[] = ERROR_CODES): Promise<T> {
-  try {
-    return await operation();
-  } catch (error) {
-    throw new Error(error instanceof Error && codes.includes(error.message) ? error.message : 'unavailable');
-  }
-}
-
-/** Whether `value` is an ops.catalog.v1 `Code`: a job's error code may be reported as it is. */
-export function isCatalogCode(value: unknown): value is string {
-  return typeof value === 'string' && formatMatches(file_ops_catalog_v1_op_catalog, 'Code', value);
-}
-function read<T>(parse: () => T): T {
-  try {
-    return parse();
-  } catch (error) {
-    if (error instanceof WireJsonError) opsError('invalid_input');
-    throw error;
-  }
-}
-/** runOp's input read strictly with the contract's rules; anything else is invalid_input. */
-export function parseRunOpInput(input: unknown): RunOpInput {
-  return read(() => fromWireArguments(OpCatalogService.method.runOp, [input]));
-}
-/** getOpRun's run id, read the same way. */
-export function parseRunId(runId: unknown): string {
-  return read(() => fromWireArguments(OpCatalogService.method.getOpRun, [runId])).runId;
-}
 
 /** What backup_now decides by in state.json (backup-runner.ts `backupNowState`). */
 export interface BackupNowState {
@@ -128,13 +94,17 @@ export function backupNowRefusal(
   backup: BackupNowState | null,
   now: number,
 ): string | null {
-  if (input.target !== undefined || input.until !== undefined) return 'invalid_argument';
-  if (!configured) return 'backup_unconfigured';
-  if (startedToday >= OPERATION_TABLE.backup_now.perUtcDay) return 'daily_cap';
-  if (open || backup?.busy === true) return 'busy';
-  const last = backup?.lastComplete ?? null;
-  if (last !== null && now - last < RECENT_BACKUP_MS) return 'recent_backup';
-  return null;
+  return sharedBackupNowRefusal(
+    input,
+    {
+      blocked: configured ? null : 'backup_unconfigured',
+      startedToday,
+      perUtcDay: OPERATION_TABLE.backup_now.perUtcDay,
+      active: open || backup?.busy === true,
+      lastComplete: backup?.lastComplete ?? null,
+    },
+    now,
+  );
 }
 
 /** What backup_now reads and starts in the LinksBackup object (backup-alarm.ts). */
@@ -170,32 +140,6 @@ type Row = {
 };
 const COLUMNS = 'run_id,input,op,started_at,job,outcome,code,finished_at,counters';
 const STARTED = "(outcome IS NULL OR outcome<>'refused')";
-const day = (time: number) => new Date(time).toISOString().slice(0, 10);
-const iso = (time: number) => new Date(time).toISOString();
-/** The input's identity: its wire JSON as the codec writes it. */
-const inputKey = (request: RunOpInput) => JSON.stringify(toWire(RunOpInputSchema, request));
-function answer(fields: {
-  runId: string;
-  op: string;
-  state: string;
-  code?: string | null;
-  startedAt: number;
-  finishedAt?: number | null;
-  counters?: Record<string, number>;
-}): catalog.OpRun {
-  return toWire(
-    OpRunSchema,
-    create(OpRunSchema, {
-      runId: fields.runId,
-      op: fields.op,
-      state: fields.state,
-      ...(fields.code ? { code: fields.code } : {}),
-      startedAt: iso(fields.startedAt),
-      ...(fields.finishedAt == null ? {} : { finishedAt: iso(fields.finishedAt) }),
-      counters: fields.counters ?? {},
-    }),
-  );
-}
 
 /**
  * The run ledger in LinksBackup's SQLite. A run's row is written when it is accepted or refused, again when its job
@@ -218,7 +162,7 @@ export class OpRunStore {
     return this.storage.sql.exec<{ n: number }>(`SELECT count(*) n FROM op_runs WHERE ${where}`, ...bindings).one().n;
   }
   /** The recorded run of this run_id: its state for the same input, `run_id_reused` for another; null when new. */
-  private known(request: RunOpInput, key: string, now: number): catalog.OpRun | null {
+  private known(request: RunOpInput, key: string, now: number): OpRun | null {
     const row = this.row(request.runId);
     if (!row) return null;
     if (row.input === key) return this.view(row);
@@ -234,7 +178,7 @@ export class OpRunStore {
    * when the ledger holds as many runs of the new one's kind (started or refused) as it may; and the host's errors
    * (state.json not answering, the Alarm not armed), before anything is recorded.
    */
-  async run(input: unknown, now: number, host: BackupNowHost): Promise<catalog.OpRun> {
+  async run(input: unknown, now: number, host: BackupNowHost): Promise<OpRun> {
     const request = parseRunOpInput(input);
     const key = inputKey(request);
     const known = this.known(request, key, now);
@@ -266,7 +210,7 @@ export class OpRunStore {
     });
   }
   /** getOpRun: the run's current state, or null when this app has none (never started, or pruned). */
-  read(runId: string): catalog.OpRun | null {
+  read(runId: string): OpRun | null {
     const row = this.row(runId);
     return row ? this.view(row) : null;
   }
@@ -308,7 +252,7 @@ export class OpRunStore {
   private fail(runId: string, code: string, now: number): void {
     this.storage.sql.exec("UPDATE op_runs SET outcome='failed',code=?,finished_at=? WHERE run_id=? AND outcome IS NULL", code, now, runId);
   }
-  private view(row: Row): catalog.OpRun {
+  private view(row: Row): OpRun {
     const base = { runId: row.run_id, op: row.op, startedAt: row.started_at };
     if (row.outcome === null) return answer({ ...base, state: row.job ? 'running' : 'queued' });
     return answer({

@@ -59,68 +59,33 @@
  * - `invalid_argument` when the input names a target or no until (this pause always ends by itself);
  * - `until_too_far` when the until is more than its untilMaxHours ahead of the coordinator's clock;
  * - `maintenance` in maintenance mode (an end too: the hold then ends by itself). */
-import { create } from '@ziyixi/proto/protobuf';
-import { file_ops_catalog_v1_op_catalog, OpCatalogService, OpRunSchema, RunOpInputSchema, type RunOpInput } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
-import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import { formatMatches, fromWireArguments, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
+import {
+  backupNowRefusal as sharedBackupNowRefusal, inputKey, isCatalogCode, MAX_REFUSED, MAX_RUNS, opRunAnswer as answer,
+  type OperationFacts, type OpRun, parseRunId, parseRunOpInput, pauseRefusal as untilRefusal, RECENT_BACKUP_MS,
+  REFUSED_RETENTION_MS, RUN_RETENTION_MS, type RunOpInput, untilEffect, utcDay as day,
+} from '@ziyixi/ops-kit';
 import { opsError } from './ops-guard.ts';
 
-const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
+// The ledger's rules every app shares (packages/ops-kit): input parsing, codes, retention and bounds.
+export { isCatalogCode, MAX_REFUSED, MAX_RUNS, parseRunId, parseRunOpInput, RECENT_BACKUP_MS, REFUSED_RETENTION_MS, RUN_RETENTION_MS };
 /** What this code holds of an operation, as mail-hero/app.toml `[[operations]]` declares it (docs/service-catalog.md
- * "Operations"; test/ops-catalog.test.mjs compares the two): its tier and undo kind, its target kind and the longest
- * until it takes (null: it refuses one), its own runs per UTC day and who may ask (null: anyone). */
-export interface OperationFacts {
-  readonly tier: 'T1' | 'T2';
-  readonly undo: 'idempotent' | 'expires' | 'manual';
-  readonly target: string | null;
-  readonly untilMaxHours: number | null;
-  readonly perUtcDay: number | null;
-  readonly via: readonly catalog.RunOpInput['via'][] | null;
-}
+ * "Operations"; test/ops-catalog.test.mjs compares the two). */
+export type { OperationFacts };
 /** The operations Mail Hero runs; any other op is refused with `unknown_op`. retry_failed_deliveries starts at most
  * four times a UTC day: with MAX_RETRIES_PER_RUN, at most 80 events a day get one more attempt, about one day of mail.
  * pause_sending holds sending for at most a day at a time: a held delivery's automatic window (7 days or 48 attempts)
  * keeps running, so a day of hold leaves it six, and the owner's 30-day retry window is untouched. */
 export const OPERATION_TABLE = {
+  // BEGIN service-catalog operation-table
   backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
   retry_failed_deliveries: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 4, via: null },
   pause_sending: { tier: 'T2', undo: 'expires', target: null, untilMaxHours: 24, perUtcDay: null, via: null },
+  // END service-catalog operation-table
 } as const satisfies Readonly<Record<string, OperationFacts>>;
 export const OPERATIONS: readonly string[] = Object.keys(OPERATION_TABLE);
-/** A finished run is kept this long after it started; within it a repeated run_id answers the recorded run. */
-export const RUN_RETENTION_MS = 30 * DAY;
-/** A refused run is kept this long: a caller repeats a run_id within minutes, and refusals never fill the long window. */
-export const REFUSED_RETENTION_MS = DAY;
-/** Safety bounds on the ledger within those windows, far above Home's use (the operations start at most five times a
- * day): one for started runs and one for refused runs, so a burst of refusals never blocks a run that may start. */
-export const MAX_RUNS = 1000;
-export const MAX_REFUSED = 1000;
-/** backup_now is refused with `recent_backup` when a complete backup finished less than this long ago. */
-export const RECENT_BACKUP_MS = 20 * 3_600_000;
 /** retry_failed_deliveries sets at most this many failed deliveries pending in one run (ops-retry.ts): at the default
  * target's default rate of two a minute they are sent within about ten minutes, beside new mail. */
 export const MAX_RETRIES_PER_RUN = 20;
-
-/** Whether `value` is an ops.catalog.v1 `Code`: an error code of the runner may be reported as it is. */
-export function isCatalogCode(value: unknown): value is string {
-  return typeof value === 'string' && formatMatches(file_ops_catalog_v1_op_catalog, 'Code', value);
-}
-function read<T>(parse: () => T): T {
-  try { return parse(); }
-  catch (error) {
-    if (error instanceof WireJsonError) opsError('invalid_input');
-    throw error;
-  }
-}
-/** runOp's input read strictly with the contract's rules; anything else is invalid_input. */
-export function parseRunOpInput(input: unknown): RunOpInput {
-  return read(() => fromWireArguments(OpCatalogService.method.runOp, [input]));
-}
-/** getOpRun's run id, read the same way. */
-export function parseRunId(runId: unknown): string {
-  return read(() => fromWireArguments(OpCatalogService.method.getOpRun, [runId])).runId;
-}
 
 /** What backup_now reads and starts in the coordinator (coordinator.ts wires it to the native backup runner). */
 export interface BackupNowHost {
@@ -142,15 +107,10 @@ export interface BackupNowEnd { succeeded: boolean; error: string | null; files:
  * were not refused; `lastComplete` is null when no complete backup is known (or it was not read). */
 export function backupNowRefusal(input: Pick<RunOpInput, 'target' | 'until'>, facts: BackupNowFacts, startedToday: number,
   lastComplete: number | null, now: number): string | null {
-  if (input.target !== undefined || input.until !== undefined) return 'invalid_argument';
-  if (facts.maintenance) return 'maintenance';
-  if (!facts.configured) return 'backup_unconfigured';
-  if (!facts.enabled) return 'backup_disabled';
-  if (facts.manualRequired) return 'manual_required';
-  if (startedToday >= OPERATION_TABLE.backup_now.perUtcDay) return 'daily_cap';
-  if (facts.active) return 'busy';
-  if (lastComplete !== null && now - lastComplete < RECENT_BACKUP_MS) return 'recent_backup';
-  return null;
+  const blocked = facts.maintenance ? 'maintenance' : !facts.configured ? 'backup_unconfigured'
+    : !facts.enabled ? 'backup_disabled' : facts.manualRequired ? 'manual_required' : null;
+  return sharedBackupNowRefusal(input, { blocked, startedToday, perUtcDay: OPERATION_TABLE.backup_now.perUtcDay,
+    active: facts.active, lastComplete }, now);
 }
 
 /** What retry_failed_deliveries reads in the coordinator, without D1: maintenance mode, the deployment's hold on sending
@@ -192,10 +152,7 @@ export function retryRefusal(input: Pick<RunOpInput, 'target' | 'until'>, facts:
 
 /** Pure: why a pause_sending run may not start now (a refusal code), or null. An until at or before `now` ends the hold. */
 export function pauseRefusal(input: Pick<RunOpInput, 'target' | 'until'>, maintenance: boolean, now: number): string | null {
-  if (input.target !== undefined || input.until === undefined) return 'invalid_argument';
-  if (Date.parse(input.until) > now + OPERATION_TABLE.pause_sending.untilMaxHours * HOUR) return 'until_too_far';
-  if (maintenance) return 'maintenance';
-  return null;
+  return untilRefusal(input, OPERATION_TABLE.pause_sending.untilMaxHours, now) ?? (maintenance ? 'maintenance' : null);
 }
 /** pause_sending's hold while it is in force: the run that set it, its end and when the hold began (a run that
  * replaces a hold in force keeps its beginning). */
@@ -219,23 +176,10 @@ type Row = {
 };
 const COLUMNS = 'run_id,input,op,started_at,outcome,code,finished_at,counters';
 const STARTED = "(outcome IS NULL OR outcome<>'refused')";
-const day = (time: number) => new Date(time).toISOString().slice(0, 10);
-const iso = (time: number) => new Date(time).toISOString();
-/** The input's identity: its wire JSON as the codec writes it. */
-const inputKey = (request: RunOpInput) => JSON.stringify(toWire(RunOpInputSchema, request));
-function answer(fields: { runId: string; op: string; state: string; code?: string | null; startedAt: number; finishedAt?: number | null;
-  effectUntil?: number | null; counters?: Record<string, number> }): catalog.OpRun {
-  return toWire(OpRunSchema, create(OpRunSchema, { runId: fields.runId, op: fields.op, state: fields.state, code: fields.code ?? undefined,
-    startedAt: iso(fields.startedAt), finishedAt: fields.finishedAt == null ? undefined : iso(fields.finishedAt),
-    effectUntil: fields.effectUntil == null ? undefined : iso(fields.effectUntil), counters: fields.counters ?? {} }));
-}
 /** A pause_sending run's end of its hold: its until when that is after the run started, null for an end run. A later run
  * that replaced or ended the hold leaves this as the run set it: the hold in force is the latest run's. */
 function effectOf(row: Row): number | null {
-  if (row.op !== 'pause_sending' || row.outcome !== 'succeeded') return null;
-  const until = (JSON.parse(row.input) as { until?: string | null }).until;
-  const time = typeof until === 'string' ? Date.parse(until) : NaN;
-  return Number.isFinite(time) && time > row.started_at ? time : null;
+  return row.op === 'pause_sending' && row.outcome === 'succeeded' ? untilEffect({ input: row.input, startedAt: row.started_at }) : null;
 }
 
 /** The run ledger in the coordinator's SQLite. A run's row is written when it is accepted or refused and once more when
@@ -291,7 +235,7 @@ export class OpRunStore {
     return this.storage.sql.exec<Row>(`SELECT ${COLUMNS} FROM ops_runs WHERE run_id=?`, runId).toArray()[0] ?? null;
   }
   /** The recorded run of this run_id: its state for the same input, `run_id_reused` for another; null when new. */
-  private known(request: RunOpInput, key: string, now: number): catalog.OpRun | null {
+  private known(request: RunOpInput, key: string, now: number): OpRun | null {
     const row = this.row(request.runId);
     if (!row) return null;
     if (row.input === key) return this.view(row, now);
@@ -311,7 +255,7 @@ export class OpRunStore {
   /** runOp: the recorded run of this run_id, or a new run that is refused or started (a retry_failed_deliveries run
    * also ended). Throws invalid_input, or unavailable when the ledger holds as many runs of the new one's kind (started
    * or refused) as it may or the one D1 read failed. */
-  async run(input: unknown, now: number): Promise<catalog.OpRun> {
+  async run(input: unknown, now: number): Promise<OpRun> {
     const request = parseRunOpInput(input), key = inputKey(request);
     const known = this.known(request, key, now);
     if (known) return known;
@@ -349,7 +293,7 @@ export class OpRunStore {
   }
   /** retry_failed_deliveries' one D1 statement, then its jobs and its end in one transaction. A failed statement may
    * still have committed: an event it set pending without a job is due, and the next repair pass schedules it. */
-  private async retryPass(runId: string, now: number): Promise<catalog.OpRun> {
+  private async retryPass(runId: string, now: number): Promise<OpRun> {
     try {
       let retried: string[];
       try { retried = await this.hosts.retryFailed.retry(now); }
@@ -369,7 +313,7 @@ export class OpRunStore {
       outcome, code, now, counters ? JSON.stringify(counters) : null, runId);
   }
   /** getOpRun: the run's current state, or null when this app has none (never started, or pruned). */
-  read(runId: string, now: number): catalog.OpRun | null {
+  read(runId: string, now: number): OpRun | null {
     const row = this.row(runId);
     return row ? this.view(row, now) : null;
   }
@@ -379,7 +323,7 @@ export class OpRunStore {
     const code = end.succeeded ? null : isCatalogCode(end.error) ? end.error : 'backup_failed';
     this.finish(runId, end.succeeded ? 'succeeded' : 'failed', code, counters, now);
   }
-  private view(row: Row, now: number): catalog.OpRun {
+  private view(row: Row, now: number): OpRun {
     const base = { runId: row.run_id, op: row.op, startedAt: row.started_at };
     if (row.outcome !== null) {
       return answer({ ...base, state: row.outcome, code: row.code, finishedAt: row.finished_at, effectUntil: effectOf(row),

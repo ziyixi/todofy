@@ -37,7 +37,7 @@ ts_source_library(name = "cleanup", srcs = [":cleanup.ts"], deps = [
     ":dropbox", ":errors", ":keys", ":objects", ":op_runs", ":quota", "//proto/storage/objects/v1:ts", "//proto/storage/ui/v1:ts",
     "//proto/ts:rpc-status", "//proto/ts:wire-json",
 ])
-ts_source_library(name = "op_runs", srcs = [":op-runs.ts"], deps = ["//proto/ops/catalog/v1:ts", "//proto/ts:protobuf", "//proto/ts:wire-json"])
+ts_source_library(name = "op_runs", srcs = [":op-runs.ts"], deps = ["//packages/ops-kit:lib"])
 ts_source_library(name = "drill", srcs = [":drill.ts"], deps = [":dropbox", ":keys", "//proto/ops/v1:ts", "//proto/ts:rpc-status"])
 ts_source_library(name = "ops_status", srcs = [":ops-status.ts"], deps = [":backup", ":drill", ":dropbox", ":quota", ":vps_backup", "//proto/ops/v1:ts", "//proto/ts:protobuf", "//proto/ts:wire-json"])
 ts_source_library(name = "vps_backup", srcs = [":vps-backup.ts"], deps = [":keys", ":store", ":usage", "//proto/ops/v1:ts", "//proto/storage/ui/v1:ts"])

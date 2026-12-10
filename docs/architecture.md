@@ -52,8 +52,8 @@ Cross-app traffic uses declared proto APIs/events/service bindings. Only these d
 
 When a second app needs the same code, it moves into `packages/` (runtime) or `tools/` (tests, build, deploy) instead
 of being copied. `.github/scripts/test_shared_code.py` counts, per app, the lines that match another app token for token
-(70-token windows, comments ignored) against `shared_code_baseline.json`, and refuses BUILD labels that name another
-app or that point from shared code into an app.
+(70-token windows, comments ignored) and fails an app whose count rises more than 20 lines above
+`shared_code_baseline.json`; it also refuses BUILD labels that name another app or that point from shared code into an app.
 
 Bazel libraries and root check/release facades declare actual dependencies. The [CI graph](ci-cd.md) follows those
 edges rather than maintaining a second path-to-consumer map. Third-party resolution stays in the existing locks.

@@ -342,12 +342,8 @@ ts_source_library(
     name = "ops-catalog",
     srcs = [":ops-catalog.ts"],
     deps = [
-        ":limits",
         ":store",
-        "//proto/ops/catalog/v1:ts",
-        "//proto/ops/v1:ts",
-        "//proto/ts:protobuf",
-        "//proto/ts:wire-json",
+        "//packages/ops-kit:lib",
     ],
 )
 

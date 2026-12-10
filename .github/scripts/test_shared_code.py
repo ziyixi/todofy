@@ -7,8 +7,10 @@ Copy ratchet. Every app of the service catalog and every directory under package
 The TypeScript, JavaScript and Python files of each owner are read as tokens with comments removed. A run of
 WINDOW tokens that also occurs, token for token, in a different owner is a copied stretch; each owner's count is the
 number of its lines inside such stretches, kept apart for sources and tests. shared_code_baseline.json holds the
-counts as they stand. With "enforce" true, an owner whose count rises above its baseline fails: move the code to a
-package (or a tools/ target for tests) rather than copy it. A change that removes copies runs
+counts as they stand. With "enforce" true, an owner whose count rises more than SLACK lines above its baseline fails:
+move the code to a package (or a tools/ target for tests) rather than copy it. The slack lets an edit inside a stretch
+that is already copied, or an incidental match, pass without touching the baseline; a copied function is longer, and
+the count can never creep past baseline plus slack. A change that removes copies runs
 `python3 .github/scripts/test_shared_code.py --write-baseline` so the gain is kept. While "enforce" is false the
 check only reports.
 
@@ -31,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from array import array
 from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
@@ -58,8 +61,12 @@ SHARED_FOR = {"website": frozenset({"proto"})}
 # Copy ratchet --------------------------------------------------------------------------------------------------------
 
 WINDOW = 70
+# Lines an owner's count may rise above its baseline before the ratchet fails (see the module docstring).
+SLACK = 20
 # One window in SAMPLE is remembered (chosen by its hash, so the choice is the same in every copy). A copied stretch
 # of WINDOW tokens or more still has a sampled window every few tokens; this keeps the table a quarter of the size.
+# A token's number is a hash of its text, never its place in a shared vocabulary, so which windows are sampled does not
+# depend on which other files exist or the order they are read in (otherwise an unrelated change moves the counts).
 SAMPLE = 4
 SUFFIXES = frozenset({".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".py"})
 TEST_DIRS = frozenset({"test", "tests", "__tests__", "testdata"})
@@ -110,7 +117,7 @@ class Source:
 
 
 def read_sources(files: list[PurePosixPath], root: Path) -> list[Source]:
-    vocabulary: dict[str, int] = {}
+    numbers: dict[str, int] = {}
     power = pow(BASE, WINDOW, MOD)
     sources = []
     for path in files:
@@ -127,7 +134,11 @@ def read_sources(files: list[PurePosixPath], root: Path) -> list[Source]:
         for match in TOKEN.finditer(text):
             line += text.count("\n", last, match.start())
             last = match.start()
-            tokens.append(vocabulary.setdefault(match.group(0), len(vocabulary)) + 1)
+            word = match.group(0)
+            number = numbers.get(word)
+            if number is None:
+                number = numbers[word] = zlib.crc32(word.encode("utf-8"))
+            tokens.append(number)
             lines.append(line)
         if len(tokens) < WINDOW:
             continue
@@ -223,7 +234,7 @@ def over_baseline(counts: dict[str, Counter], baseline: dict) -> list[tuple[str,
     for kind in ("source", "test"):
         allowed = baseline["lines"][kind]
         for owner, now in sorted(counts[kind].items()):
-            if now > allowed.get(owner, 0):
+            if now > allowed.get(owner, 0) + SLACK:
                 rises.append((kind, owner, allowed.get(owner, 0), now))
     return rises
 
@@ -359,12 +370,37 @@ class SharedCodeTest(unittest.TestCase):
                 (Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
                 (Path(tmp) / name).write_text(text)
             counts, pairs, by_file = measure([PurePosixPath(name) for name in files], Path(tmp))
-        self.assertEqual(counts["source"]["mailsort"], body.count("\n") + 1)
+        # One window in SAMPLE is sampled, so a stretch's first or last few tokens may fall outside every sampled window.
+        self.assertIn(counts["source"]["mailsort"], range(body.count("\n") - 1, body.count("\n") + 2))
         self.assertGreater(counts["source"]["watch"], 0)
         self.assertGreater(counts["test"]["watch"], 0)
         self.assertNotIn("links", counts["source"])
         self.assertEqual(set(pairs), {("mailsort", "watch")})
         self.assertEqual(set(by_file["mailsort/worker/src/a.ts"]), {"watch"})
+
+    def test_counts_do_not_depend_on_other_files_or_order(self):
+        body = "\n".join(f"export function g{i}(x, y) {{\n  return x * y - {i};\n}}" for i in range(12))
+        files = {
+            "mailsort/worker/src/a.ts": body,
+            "watch/worker/src/b.ts": body,
+            "links/worker/src/unrelated.ts": "\n".join(f"const z{i} = [{i}, 'w{i}', q{i}];" for i in range(60)),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text in files.items():
+                (Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
+                (Path(tmp) / name).write_text(text)
+            pair = [PurePosixPath("mailsort/worker/src/a.ts"), PurePosixPath("watch/worker/src/b.ts")]
+            alone = measure(pair, Path(tmp))
+            first = measure([PurePosixPath("links/worker/src/unrelated.ts"), *reversed(pair)], Path(tmp))
+        self.assertEqual(alone, first)
+
+    def test_a_rise_within_the_slack_passes(self):
+        baseline = {"enforce": True, "window_tokens": WINDOW, "lines": {"source": {"watch": 100}, "test": {}}}
+        within = {"source": Counter({"watch": 100 + SLACK}), "test": Counter()}
+        beyond = {"source": Counter({"watch": 101 + SLACK, "links": SLACK + 1}), "test": Counter({"recall": SLACK})}
+        self.assertEqual(over_baseline(within, baseline), [])
+        self.assertEqual(over_baseline(beyond, baseline),
+                         [("source", "links", 0, SLACK + 1), ("source", "watch", 100, 101 + SLACK)])
 
     def test_layering_flags_crossing_labels(self):
         files = {
