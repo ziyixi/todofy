@@ -1,8 +1,8 @@
 # Shared ops run ledger in every app
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
-Updated: 2026-12-10
+Status: merged
+Archived: 2026-12-10
 
 ## Done
 
@@ -26,4 +26,5 @@ Updated: 2026-12-10
 
 ## Next
 
-- Step 3 of the shared-components plan: edge-auth presets and a shared Worker front door (`packages/worker-kit`).
+- Step 3 of the shared-components plan (edge-auth presets and a shared Worker front door) is carried by the next
+  branch's own handoff.

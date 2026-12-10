@@ -23,14 +23,17 @@ its own SQLite and its own operations.
 
 ## What stays in the app
 
-The operation table and its app.toml comparison test, each operation's own reasons and side effects, the backup job,
+The operation table (its rows generated from app.toml), each operation's own reasons and side effects, the backup job,
 the transaction, the table's migration step, and the `Ops` entrypoint. An app's `op-runs.ts` builds an `OpLedger`
 from its hosts and keeps the names its tests and callers import.
 
 ## Users
 
-Mailsort and Watch. Storage, Personal MCP, Tasks, Links, Recall, Model Router and Mail Hero still carry their own
-copies; each moves here in its own change (`.github/scripts/test_shared_code.py` counts what is left).
+Every app with an `Ops` entrypoint: Mailsort, Watch, Personal MCP, Tasks, Storage, Links, Recall, Model Router and
+Mail Hero. Mailsort, Watch, Personal MCP and Tasks run on `OpLedger`; the other five keep their own ledger tables and
+passes (Mail Hero's `ops_runs` with its D1 read, Storage's `ref`, Links' and Model Router's `job`, Recall's `phase`)
+and take the wire, refusal, pause and retention pieces from here. Each app's `OPERATION_TABLE` rows are generated
+from its app.toml `run_op` operations (`tools/service-catalog/catalog.py`, region `operation-table`).
 
 ## Checks
 
