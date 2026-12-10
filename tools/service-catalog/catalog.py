@@ -921,10 +921,14 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
             **operation_table_files(catalog)}
 
 
+# The documents generated_docs writes regions of.
+GENERATED_DOCS = ("docs/service-catalog.md",)
+
+
 def generated_docs(catalog: Catalog) -> dict[str, str]:
     """The Markdown regions, apart from generated_files: the Markdown-free audit staging regenerates only those (its
     check is //tools/service-catalog/tests:test_completeness, which has the documents)."""
-    path = "docs/service-catalog.md"
+    path = GENERATED_DOCS[0]
     return {path: replace_markdown_region((catalog.root / path).read_text(), "platform-table", platform_table_region(catalog))}
 
 
@@ -939,8 +943,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         catalog = load_catalog()
-        outputs = {**generated_files(catalog), **generated_docs(catalog)}
-        stale = check_generated(catalog, docs=True)
+        # The Markdown-free audit staging (.github/scripts/check_generated.py) holds no documents; their regions are
+        # checked by //tools/service-catalog/tests:test_completeness, which has them.
+        docs = all((catalog.root / path).is_file() for path in GENERATED_DOCS)
+        outputs = {**generated_files(catalog), **(generated_docs(catalog) if docs else {})}
+        stale = check_generated(catalog, docs=docs)
         if args.check and stale:
             raise CatalogError("Service catalog output is stale: " + ", ".join(stale))
         if not args.check:

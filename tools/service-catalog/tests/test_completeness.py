@@ -188,7 +188,9 @@ class RepositoryTests(unittest.TestCase):
 
     def test_the_coverage_table_in_the_doc_is_current(self):
         loaded = catalog.load_catalog()
-        for path, text in catalog.generated_docs(loaded).items():
+        docs = catalog.generated_docs(loaded)
+        self.assertEqual(sorted(docs), sorted(catalog.GENERATED_DOCS))
+        for path, text in docs.items():
             self.assertEqual((loaded.root / path).read_text(), text, f"{path}: run tools/service-catalog/catalog.py")
 
     def test_cli_reports_no_findings(self):
