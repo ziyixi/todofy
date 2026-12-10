@@ -1,8 +1,9 @@
 # Two TypeScript bases for the web UIs
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -15,6 +16,8 @@ Updated: 2026-12-10
 - Tasks', Mail Hero's, Model Router's and Todofy's web UIs keep their own flags (they differ).
 
 ## Next
+
+Carried by the next branch's own handoff:
 
 - The workspace packages' tsconfigs, then eslint and vitest bases.
 
