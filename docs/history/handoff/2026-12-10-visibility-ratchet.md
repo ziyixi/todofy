@@ -1,8 +1,9 @@
 # Public visibility does not grow
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -15,6 +16,8 @@ Updated: 2026-12-10
   generated npm links.
 
 ## Next
+
+Carried by the next branch's own handoff:
 
 - S1 (one base config per tool in `tools/config/`), then C8, then C7.
 
