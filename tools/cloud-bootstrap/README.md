@@ -144,6 +144,9 @@ python3 tools/cloud-bootstrap/bootstrap.py plan --mode adopt \
 
 出现权限错误时，在正规 Cloudflare/GitHub 登录页补足对应权限后重新运行原命令，不要把 token 发到聊天，也不要继续尝试绕过。输出只含固定错误码、缺失名称、状态和公开 PR URL；它不证明新账户的真实邮件、Codex 登录或端到端业务已验收。
 
+每日和每次 `check`/`repair` 的同一 Infrastructure job 另跑一次新账户演练（`fresh_drill.py`）：按 `fresh` 模式渲染同样的
+HCL，在一个从不写入的 state 键上从空状态计划，只接受全部 create（不导入、不改已有对象、不越出 apply 允许的类型）。
+它不应用、不查重名，失败以固定代码让该 job 失败（[infra README](../../infra/README.md#drift-report-ci)）。
 
 ## 向现有账户新增应用
 
