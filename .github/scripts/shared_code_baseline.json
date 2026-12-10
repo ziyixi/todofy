@@ -1,0 +1,38 @@
+{
+  "enforce": false,
+  "window_tokens": 70,
+  "lines": {
+    "source": {
+      "dashboard": 654,
+      "fleet": 76,
+      "links": 471,
+      "mail-hero": 145,
+      "mailsort": 835,
+      "model-router": 228,
+      "newsletter-console": 45,
+      "personal-mcp": 527,
+      "recall": 489,
+      "storage": 418,
+      "tasks": 491,
+      "todofy": 76,
+      "tools/cloud-config": 37,
+      "watch": 780
+    },
+    "test": {
+      "dashboard": 364,
+      "fleet": 62,
+      "links": 389,
+      "mail-hero": 31,
+      "mailsort": 663,
+      "model-router": 107,
+      "newsletter-console": 115,
+      "personal-mcp": 70,
+      "proto": 3,
+      "recall": 402,
+      "storage": 231,
+      "tasks": 115,
+      "todofy": 59,
+      "watch": 586
+    }
+  }
+}

@@ -1,0 +1,408 @@
+"""Shared code stays shared: python3 -m unittest discover -s .github/scripts
+
+Root AGENTS.md: when a second app needs the same code it moves to packages/ (runtime) or tools/ (tests, build, deploy);
+a third copy is refused. Two checks hold that line.
+
+Copy ratchet. Every app of the service catalog and every directory under packages/, tools/ and proto/ is an owner.
+The TypeScript, JavaScript and Python files of each owner are read as tokens with comments removed. A run of
+WINDOW tokens that also occurs, token for token, in a different owner is a copied stretch; each owner's count is the
+number of its lines inside such stretches, kept apart for sources and tests. shared_code_baseline.json holds the
+counts as they stand. With "enforce" true, an owner whose count rises above its baseline fails: move the code to a
+package (or a tools/ target for tests) rather than copy it. A change that removes copies runs
+`python3 .github/scripts/test_shared_code.py --write-baseline` so the gain is kept. While "enforce" is false the
+check only reports.
+
+Layering. BUILD and .bzl labels follow the same boundary as imports (test_app_isolation.py covers the imports): an app
+names no other app's targets, shared code under packages/, proto/ and contracts/ names no app, and the website names
+no shared package but proto/. tools/ and the repository root may be named by everyone. The few existing exceptions are
+listed in LAYERING_EXCEPTIONS with their reason; an exception that no longer occurs must be removed.
+
+Standard library only (Python 3.11+ for tomllib, which the service catalog loader needs).
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from array import array
+from collections import Counter, defaultdict
+from pathlib import Path, PurePosixPath
+
+try:
+    import tomllib  # noqa: F401  (the catalog loader needs it)
+except ModuleNotFoundError:
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        raise
+    raise unittest.SkipTest(
+        f"test_shared_code needs Python 3.11+ (tomllib), this is {sys.version.split()[0]}: "
+        "uv run --locked --only-group ci python -m unittest discover -s .github/scripts"
+    ) from None
+
+REPO = Path(__file__).absolute().parents[2]
+sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
+from catalog import load_catalog
+
+BASELINE = Path(__file__).with_name("shared_code_baseline.json")
+APPS = frozenset(load_catalog(REPO).apps)
+SHARED = frozenset({"packages", "proto", "contracts"})
+# The website's own boundary (docs/architecture.md, Website): of the shared code it uses only proto/.
+SHARED_FOR = {"website": frozenset({"proto"})}
+
+# Copy ratchet --------------------------------------------------------------------------------------------------------
+
+WINDOW = 70
+# One window in SAMPLE is remembered (chosen by its hash, so the choice is the same in every copy). A copied stretch
+# of WINDOW tokens or more still has a sampled window every few tokens; this keeps the table a quarter of the size.
+SAMPLE = 4
+SUFFIXES = frozenset({".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".py"})
+TEST_DIRS = frozenset({"test", "tests", "__tests__", "testdata"})
+TEST_NAME = re.compile(r"\.(?:test|spec)\.|^test_|_test\.py$")
+# Copied on purpose and checked as copies elsewhere: contract fixtures and the vendored schemas in contracts/.
+SKIP_DIRS = frozenset({"node_modules", "fixtures"})
+TOKEN = re.compile(
+    r"""[A-Za-z_$][A-Za-z0-9_$]*|\d[\d_.xXa-fA-F]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|\S"""
+)
+JS_COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
+PY_COMMENT = re.compile(r"#[^\n]*")
+MOD = (1 << 61) - 1
+BASE = 1_000_003
+
+
+def tracked_files() -> list[PurePosixPath]:
+    """Committed and new (not ignored) files, so generated code and node_modules are never read."""
+    out = subprocess.run(
+        ["git", "-C", str(REPO), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        check=True,
+        capture_output=True,
+    ).stdout.decode()
+    return [PurePosixPath(name) for name in out.split("\0") if name and (REPO / name).is_file()]
+
+
+def owner_of(path: PurePosixPath) -> str | None:
+    parts = path.parts
+    if parts[0] in APPS:
+        return parts[0]
+    if parts[0] == "proto":
+        return "proto"
+    if parts[0] in ("packages", "tools") and len(parts) > 2:
+        return f"{parts[0]}/{parts[1]}"
+    return None
+
+
+def kind_of(path: PurePosixPath) -> str:
+    if TEST_DIRS.intersection(path.parts[:-1]) or TEST_NAME.search(path.name):
+        return "test"
+    return "source"
+
+
+class Source:
+    __slots__ = ("kind", "lines", "owner", "path", "sampled")
+
+    def __init__(self, path: PurePosixPath, owner: str, kind: str, lines: array, sampled: list[tuple[int, int]]):
+        self.path, self.owner, self.kind, self.lines, self.sampled = path, owner, kind, lines, sampled
+
+
+def read_sources(files: list[PurePosixPath], root: Path) -> list[Source]:
+    vocabulary: dict[str, int] = {}
+    power = pow(BASE, WINDOW, MOD)
+    sources = []
+    for path in files:
+        if path.suffix not in SUFFIXES or SKIP_DIRS.intersection(path.parts):
+            continue
+        owner = owner_of(path)
+        if owner is None:
+            continue
+        text = (root / path).read_text(encoding="utf-8", errors="replace")
+        comment = PY_COMMENT if path.suffix == ".py" else JS_COMMENT
+        text = comment.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+        tokens, lines = array("I"), array("I")
+        line, last = 1, 0
+        for match in TOKEN.finditer(text):
+            line += text.count("\n", last, match.start())
+            last = match.start()
+            tokens.append(vocabulary.setdefault(match.group(0), len(vocabulary)) + 1)
+            lines.append(line)
+        if len(tokens) < WINDOW:
+            continue
+        sampled = []
+        value = 0
+        for i, token in enumerate(tokens):
+            value = (value * BASE + token) % MOD
+            if i >= WINDOW:
+                value = (value - tokens[i - WINDOW] * power) % MOD
+            if i >= WINDOW - 1 and value % SAMPLE == 0:
+                sampled.append((i - WINDOW + 1, value))
+        sources.append(Source(path, owner, kind_of(path), lines, sampled))
+    return sources
+
+
+def measure(
+    files: list[PurePosixPath], root: Path = REPO
+) -> tuple[dict[str, Counter], dict[tuple[str, str], int], dict[str, Counter]]:
+    """(lines in copied stretches per kind and owner, lines per owner pair, lines per file and partner owner)."""
+    sources = read_sources(files, root)
+    first: dict[int, str] = {}
+    shared = "\0shared"
+    for source in sources:
+        for _, value in source.sampled:
+            seen = first.get(value)
+            if seen is None:
+                first[value] = source.owner
+            elif seen != source.owner and seen != shared:
+                first[value] = shared
+    partners: dict[int, set[str]] = {value: set() for value, seen in first.items() if seen == shared}
+    del first
+    for source in sources:
+        for _, value in source.sampled:
+            if value in partners:
+                partners[value].add(source.owner)
+    counts: dict[str, Counter] = {"source": Counter(), "test": Counter()}
+    pairs: Counter = Counter()
+    by_file: dict[str, Counter] = defaultdict(Counter)
+    for source in sources:
+        marked: set[int] = set()
+        with_partner: dict[str, set[int]] = defaultdict(set)
+        for start, value in source.sampled:
+            owners = partners.get(value)
+            if owners is None:
+                continue
+            span = set(source.lines[start : start + WINDOW])
+            marked |= span
+            for other in owners - {source.owner}:
+                with_partner[other] |= span
+        if marked:
+            counts[source.kind][source.owner] += len(marked)
+            for other, span in with_partner.items():
+                pairs[tuple(sorted((source.owner, other)))] += len(span)
+                by_file[str(source.path)][other] += len(span)
+    return counts, dict(pairs), by_file
+
+
+def read_baseline() -> dict:
+    data = json.loads(BASELINE.read_text(encoding="utf-8"))
+    if set(data) != {"enforce", "window_tokens", "lines"} or not isinstance(data["enforce"], bool):
+        raise ValueError(f"{BASELINE.name} needs exactly enforce, window_tokens and lines")
+    if data["window_tokens"] != WINDOW or set(data["lines"]) != {"source", "test"}:
+        raise ValueError(f"{BASELINE.name} was written for another window or kinds; rewrite it with --write-baseline")
+    for kind, owners in data["lines"].items():
+        if not all(isinstance(n, int) and n > 0 for n in owners.values()) or list(owners) != sorted(owners):
+            raise ValueError(f"{BASELINE.name} lines.{kind} holds sorted owners with positive counts")
+    return data
+
+
+def write_baseline(counts: dict[str, Counter]) -> None:
+    enforce = read_baseline()["enforce"] if BASELINE.exists() else False
+    data = {
+        "enforce": enforce,
+        "window_tokens": WINDOW,
+        "lines": {kind: dict(sorted(counts[kind].items())) for kind in ("source", "test")},
+    }
+    BASELINE.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def report(counts: dict[str, Counter], pairs: dict, baseline: dict) -> list[str]:
+    lines = []
+    for kind in ("source", "test"):
+        before, now = sum(baseline["lines"][kind].values()), sum(counts[kind].values())
+        lines.append(f"{kind}: {now} lines in copied stretches (baseline {before})")
+    lines.append("largest owner pairs: " + ", ".join(
+        f"{a}+{b} {n}" for (a, b), n in sorted(pairs.items(), key=lambda item: (-item[1], item[0]))[:8]
+    ))
+    return lines
+
+
+def over_baseline(counts: dict[str, Counter], baseline: dict) -> list[tuple[str, str, int, int]]:
+    rises = []
+    for kind in ("source", "test"):
+        allowed = baseline["lines"][kind]
+        for owner, now in sorted(counts[kind].items()):
+            if now > allowed.get(owner, 0):
+                rises.append((kind, owner, allowed.get(owner, 0), now))
+    return rises
+
+
+# Layering -----------------------------------------------------------------------------------------------------------
+
+LABEL_PREFIX = re.compile(r"@?//([A-Za-z0-9_.+=,@~/-]*)")
+VISIBILITY_SUFFIXES = (":__pkg__", ":__subpackages__")
+EXPANSION = re.compile(r"\$\((?:rootpaths?|locations?|execpaths?|rlocationpaths?)\s+(@?//[^)\s]+)\)")
+# (file, target package) -> reason. Keep the reason specific; remove an entry once the edge is gone.
+LAYERING_EXCEPTIONS = {
+    ("platform/BUILD.bazel", "newsletter/src/newsletter"): (
+        "VPS bootstrap reads the environment names the Newsletter settings module accepts, to filter its private Secret"
+    ),
+    ("proto/tools/BUILD.bazel", "todofy/api"): (
+        "the schema golden test compares proto's generated schemas with Todofy's committed summary and "
+        "recommendation schemas"
+    ),
+}
+
+
+def labels(text: str) -> list[str]:
+    """Every workspace label written as a string in a BUILD or .bzl file, including $(location ...) expansions."""
+    found = []
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            value = node.value
+            if value.startswith(("//", "@//")):
+                found.append(value)
+            found.extend(EXPANSION.findall(value))
+    return found
+
+
+def target_package(label: str) -> str | None:
+    match = LABEL_PREFIX.match(label)
+    # Visibility grants (//visibility:*, :__pkg__, :__subpackages__) let another package in; they are no dependency.
+    if not match or label.startswith(("//visibility:", "@//visibility:")) or label.endswith(VISIBILITY_SUFFIXES):
+        return None
+    return match.group(1)
+
+
+def layering_problems(files: list[PurePosixPath], root: Path = REPO) -> tuple[list[str], set[tuple[str, str]]]:
+    problems, used = [], set()
+    for path in files:
+        if path.name not in ("BUILD.bazel", "BUILD") and path.suffix != ".bzl":
+            continue
+        top = path.parts[0] if len(path.parts) > 1 else ""
+        if top not in APPS and top not in SHARED:
+            continue
+        for label in labels((root / path).read_text(encoding="utf-8")):
+            package = target_package(label)
+            if package is None:
+                continue
+            target = package.split("/")[0]
+            if top in APPS:
+                allowed = SHARED_FOR.get(top, SHARED)
+                bad = (target in APPS and target != top) or (target in SHARED and target not in allowed)
+            else:
+                bad = target in APPS
+            if not bad:
+                continue
+            key = (str(path), package)
+            if key in LAYERING_EXCEPTIONS:
+                used.add(key)
+            else:
+                problems.append(f"{path}: {label}")
+    return sorted(set(problems)), used
+
+
+# Tests --------------------------------------------------------------------------------------------------------------
+
+
+class SharedCodeTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.files = tracked_files()
+
+    def test_copies_do_not_grow(self):
+        baseline = read_baseline()
+        counts, pairs, by_file = measure(self.files)
+        print("\n" + "\n".join(f"shared code: {line}" for line in report(counts, pairs, baseline)), file=sys.stderr)
+        rises = over_baseline(counts, baseline)
+        details = []
+        for kind, owner, before, now in rises:
+            files = sorted(
+                ((path, partners) for path, partners in by_file.items() if owner_of(PurePosixPath(path)) == owner
+                 and kind_of(PurePosixPath(path)) == kind),
+                key=lambda item: -sum(item[1].values()),
+            )[:5]
+            where = "; ".join(
+                f"{path} (with {', '.join(other for other, _ in partners.most_common(3))})" for path, partners in files
+            )
+            details.append(f"{owner} {kind}: {before} -> {now} lines in copies; most in {where}")
+        if not baseline["enforce"]:
+            if details:
+                print("shared code (report only): " + " | ".join(details), file=sys.stderr)
+            return
+        self.assertFalse(
+            details,
+            "Code copied between apps grew. Move it to packages/ (runtime) or a tools/ target (tests) instead of "
+            "copying it, or, for an incidental match, rerun `python3 .github/scripts/test_shared_code.py "
+            "--write-baseline` and say why in the PR: " + " | ".join(details),
+        )
+
+    def test_baseline_names_only_owners(self):
+        baseline = read_baseline()
+        known = set(APPS) | {"proto"} | {
+            f"{p.parts[0]}/{p.parts[1]}" for p in self.files if p.parts[0] in ("packages", "tools") and len(p.parts) > 2
+        }
+        stale = sorted(o for kind in baseline["lines"].values() for o in kind if o not in known)
+        self.assertFalse(stale, f"{BASELINE.name} names owners that no longer exist: {stale}")
+
+    def test_build_labels_follow_layers(self):
+        problems, used = layering_problems(self.files)
+        self.assertFalse(
+            problems,
+            "BUILD labels cross the app boundary (apps name only their own targets, packages/, proto/, contracts/, "
+            "tools/ and the root; shared code names no app): " + "; ".join(problems),
+        )
+        unused = sorted(set(LAYERING_EXCEPTIONS) - used)
+        self.assertFalse(unused, f"Remove the layering exceptions that no longer occur: {unused}")
+
+    def test_counts_a_planted_copy(self):
+        body = "\n".join(f"export function f{i}(a, b) {{\n  return a + b * {i};\n}}" for i in range(12))
+        files = {
+            "mailsort/worker/src/a.ts": "// original\n" + body,
+            "watch/worker/src/b.ts": "/* copied\n   here */\n" + body.replace(";\n}", "; }"),
+            "watch/worker/test/b.test.ts": body,
+            "links/worker/src/c.ts": body.replace("a + b", "b - a"),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text in files.items():
+                (Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
+                (Path(tmp) / name).write_text(text)
+            counts, pairs, by_file = measure([PurePosixPath(name) for name in files], Path(tmp))
+        self.assertEqual(counts["source"]["mailsort"], body.count("\n") + 1)
+        self.assertGreater(counts["source"]["watch"], 0)
+        self.assertGreater(counts["test"]["watch"], 0)
+        self.assertNotIn("links", counts["source"])
+        self.assertEqual(set(pairs), {("mailsort", "watch")})
+        self.assertEqual(set(by_file["mailsort/worker/src/a.ts"]), {"watch"})
+
+    def test_layering_flags_crossing_labels(self):
+        files = {
+            "mailsort/BUILD.bazel": (
+                'js_library(name = "a", deps = ["//packages/edge-auth", "//tools/bazel:x", "//:node_modules/y", '
+                '"//watch/worker:lib"], visibility = ["//watch:__pkg__"])\n'
+                'genrule(name = "g", cmd = "cat $(location //recall:x) > $@", outs = ["o"])'
+            ),
+            "packages/kit/BUILD.bazel": 'filegroup(name = "k", srcs = ["//mailsort:a", "//proto:schemas"])',
+            "website/BUILD.bazel": 'filegroup(name = "w", srcs = ["//packages/ui-tokens", "//proto:schemas"])',
+            "tools/x/BUILD.bazel": 'filegroup(name = "t", srcs = ["//mailsort:a"])',
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text in files.items():
+                (Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
+                (Path(tmp) / name).write_text(text)
+            problems, used = layering_problems([PurePosixPath(name) for name in files], Path(tmp))
+        self.assertEqual(
+            problems,
+            [
+                "mailsort/BUILD.bazel: //recall:x",
+                "mailsort/BUILD.bazel: //watch/worker:lib",
+                "packages/kit/BUILD.bazel: //mailsort:a",
+                "website/BUILD.bazel: //packages/ui-tokens",
+            ],
+        )
+        self.assertEqual(used, set())
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--write-baseline", action="store_true", help="record the current counts as the baseline")
+    args = parser.parse_args()
+    counts, pairs, _ = measure(tracked_files())
+    if args.write_baseline:
+        write_baseline(counts)
+    for line in report(counts, pairs, read_baseline()):
+        print(line)
+
+
+if __name__ == "__main__":
+    main()
