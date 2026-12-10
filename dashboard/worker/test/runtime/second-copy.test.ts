@@ -8,8 +8,10 @@
  * GetBackupOverview answering the copy; and without the binding no copy and no condition. Node's
  * test/second-copy.test.ts covers lost answers, existing keys and the hold during a backup job. Synthetic data only.
  */
-import { BackupOverviewSchema, BackupStatusSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
-import type { BackupOverview, BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
+import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
+import { BackupOverviewSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
+import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import type { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -115,12 +117,16 @@ describe("HomeState's second copy", () => {
     // The owner API answers the copy: GetBackupStatus with the backup it holds, GetBackupOverview the same for Home and
     // each app as its status (the stubs report no copy) says.
     const status = await read<BackupStatus>(flows, PATHS.backupStatus, BackupStatusSchema);
-    expect(status.second_copy).toMatchObject({ status: 'ok', backup_at: status.last_backup_at, failure: '', stale: false });
+    expect(status.second_copy).toMatchObject({ state: 'succeeded', backup_time: status.last_backup_time });
+    expect(status.second_copy?.error_code).toBeUndefined();
+    expect(status.second_copy?.stale).toBeUndefined();
     expect(status.verification, 'absent before the first verification').toBeUndefined();
     const overview = await read<BackupOverview>(flows, PATHS.backupOverview, BackupOverviewSchema);
-    expect(overview.apps.find((app) => app.entry === 'home')).toEqual({ entry: 'home', status_at: null, last_backup_at: status.last_backup_at,
-      second_copy: status.second_copy, verification: null });
-    expect(overview.apps.find((app) => app.entry === 'mail-hero')).toMatchObject({ status_at: new Date(T).toISOString(), second_copy: null });
+    // Home's own: its status without the restore (there was none).
+    expect(overview.apps.find((app) => app.entry === 'home')).toEqual({ entry: 'home', status_at: null, backup: status });
+    const mailHero = overview.apps.find((app) => app.entry === 'mail-hero');
+    expect(mailHero).toMatchObject({ status_at: new Date(T).toISOString() });
+    expect(mailHero?.backup?.second_copy).toBeUndefined();
 
     // The next day's backup is copied in turn; the first is never created again.
     await alarms(flows, home, Math.max(at, NEXT_SLOT), async () => (await newest(bucket)).prefix !== prefix);

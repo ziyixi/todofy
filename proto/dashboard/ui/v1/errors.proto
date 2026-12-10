@@ -11,7 +11,8 @@
 //                {"@type": "type.googleapis.com/google.rpc.RequestInfo", "request_id": <16 hex>}]}}
 //
 // The UI branches on ErrorInfo.reason only: a value name without its prefix, of ErrorReason below (the
-// dashboard's own reasons) or of common.errors.v1.CommonReason (the reasons every API shares). A reason the UI does
+// dashboard's own reasons), of common.errors.v1.CommonReason (the reasons every API shares) or, from BackupService,
+// of common.backup.v1.ErrorReason. A reason the UI does
 // not know is shown with the LocalizedMessage, never read as success.
 
 syntax = "proto3";
@@ -38,15 +39,9 @@ enum ErrorReason {
   // FAILED_PRECONDITION (400): old UI requested a global guard mutation; refresh to select one app.
   ERROR_REASON_REFRESH_REQUIRED = 5;
   // FAILED_PRECONDITION (400): a restore from a backup is running or did not finish (dashboard/docs/backup.md);
-  // every call but GetBackupStatus and RestoreBackup waits until it is done (RestoreBackup may be repeated).
+  // every call but BackupService's (common.backup.v1, whose own reasons RestoreBackup answers) waits until it is
+  // done (RestoreBackup may be repeated).
   ERROR_REASON_RESTORE_RUNNING = 6;
-  // FAILED_PRECONDITION (400): RestoreBackup into a HomeState that holds rows.
-  ERROR_REASON_STORE_NOT_EMPTY = 7;
-  // NOT_FOUND (404): no complete backup by that name, none yet, or no backup bucket is bound.
-  ERROR_REASON_BACKUP_NOT_FOUND = 8;
-  // FAILED_PRECONDITION (400): the backup's format, schema version or tables are not ones this release can
-  // restore.
-  ERROR_REASON_BACKUP_UNSUPPORTED = 9;
   // FAILED_PRECONDITION (400): a passkey registration while no registration window is open (the deployment
   // variable DASHBOARD_PASSKEY_REGISTRATION_UNTIL; dashboard/docs/design.md "Passkeys"), or after it closed.
   ERROR_REASON_PASSKEY_REGISTRATION_CLOSED = 10;
@@ -68,4 +63,7 @@ enum ErrorReason {
   ERROR_REASON_OPS_REFUSED = 16;
   // FAILED_PRECONDITION (400): eight windows of expected usage are already open or still to come; end one first.
   ERROR_REASON_USAGE_WINDOW_LIMIT = 17;
+
+  reserved 7, 8, 9;
+  reserved "ERROR_REASON_STORE_NOT_EMPTY", "ERROR_REASON_BACKUP_NOT_FOUND", "ERROR_REASON_BACKUP_UNSUPPORTED";
 }

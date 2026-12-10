@@ -48,8 +48,9 @@ Storage's `BackupObjects`, for the second copy. "Infra apply" creates the bucket
   3 days, counted from the first job while there is none) and `backup_failed` (warning: from a failed job until a job
   completes, through the retry jobs too, so a retry does not close the reminder and open a new one). They reach the
   attention strip, Home's digest items and the personal MCP's attention read. `GET /api/v1/backupStatus`
-  (GetBackupStatus) answers the job, the last complete backup, its second copy, the newest verification and the last
-  restore. There is no request-a-backup call: the Alarm retries by itself.
+  (GetBackupStatus of common.backup.v1's BackupService, which every app with its own backup serves alike;
+  proto/README.md) answers the job's `state`, the last complete backup, its second copy, the newest verification and
+  the last restore. There is no request-a-backup call: the Alarm retries by itself.
 
 The bucket holds Home's observations and receipts: codes, counts and times, no business content. Keep it private and
 keep downloads outside the repository.
@@ -115,8 +116,8 @@ loss of the account's R2 leaves a copy elsewhere ([second copies](../../docs/bac
 - **Conditions.** Source `dashboard`: `second_copy_failed` (warning, the job's code counted, until a copy completes)
   and `second_copy_stale` (warning: the backup the newest complete copy holds completed more than 3 days ago, or no
   copy 3 days after the binding came). Without the binding nothing is copied and neither is raised. GetBackupStatus
-  answers `second_copy` (its status `not_configured`, `waiting`, `copying`, `ok` or `failed`, when the newest copy
-  completed and which backup it holds) and the newest `verification`.
+  answers `second_copy` (its `state` `not_configured`, `waiting`, `copying`, `succeeded` or `failed`, when the newest
+  copy completed and which backup it holds) and the newest `verification`.
 
 - **New account.** Before its first copy the object checks the namespace once (the package's
   [pull-back](../../packages/backup-copy/README.md#pull-back)): when the bucket lacks the newest complete copy, as a
@@ -137,15 +138,17 @@ checks the manifest itself.
 
 `GET /api/v1/backupOverview` (GetBackupOverview) answers every backup Home can see, for the 备份 tab: one entry for
 Home (`home`) and one for each app whose status Home reads (an ops-v1 app, or one whose public probe answers an
-OpsStatus: `body: 'ops_v1'`), in the registry's order, each with its last complete backup, its second copy and its
-newest verification; 备份 gives each of them a card. An app's come from its last stored status (contracts/ops-v1: `last_backup_at`, the
-counters `second_copy_at_ms`, `second_copy_backup_at_ms`, `backup_verify_at_ms`, `backup_verify_ok` and
-`backup_verify_backup_at_ms`, the warnings `second_copy_failed`, `second_copy_stale` and `backup_verify_failed`),
-with the time Home read it; what an app does not report is null, never guessed. Home's come from HomeState's own
-state. It reads one stored status per app and the KV and calls no app; it is refused while a restore is unfinished.
-备份 and each app's page show the copy (its time, or why there is none: 未配置, 等待复制, 正在复制, a failure's code in
-words, 过旧) and the verification (已校验，未演练 or 校验未通过, with when) beside the last complete backup, and nothing
-for a null.
+OpsStatus: `body: 'ops_v1'`), in the registry's order, each with its `backup` in the shape GetBackupStatus answers
+(common.backup.v1's BackupStatus): its last complete backup, its second copy and its newest verification; 备份 gives
+each of them a card. An app's come from its last stored status (contracts/ops-v1: `last_backup_at`, the counters
+`second_copy_at_ms`, `second_copy_backup_at_ms`, `backup_verify_at_ms`, `backup_verify_ok` and
+`backup_verify_backup_at_ms`, the warnings `second_copy_failed`, `second_copy_stale` and `backup_verify_failed`), with
+the time Home read it; what an app does not report is left out, never guessed (its job `state` too: ops-v1 reports the
+job as signals, which the pages read from the status). Home's is its own GetBackupStatus without the restore. It reads
+one stored status per app and the KV and calls no app; it is refused while a restore is unfinished. 备份 and each app's
+page show the copy (its time, or why there is none: 未配置, 等待复制, 正在复制, a failure's code in words, 过旧) and the
+verification (已校验，未演练 or 校验未通过, with when) beside the last complete backup, and nothing for what is left
+out.
 
 ## A recent mistake
 
@@ -172,9 +175,9 @@ sequence and the item numbers past the backup's (below), and lets the store back
 `POST /api/v1/backupStatus:restoreBackup` (RestoreBackup) with `{"backup": ""}` restores the newest complete backup
 (`latest.json`); `{"backup": "backups/<job start>/"}` names one. Repeating it resumes an unfinished restore of the same
 backup. It is an owner write like every other: Access, the exact Origin, `X-CSRF-Token: 1` and a JSON body. It answers
-the backup status, or `STORE_NOT_EMPTY` (a store with rows), `RESTORE_RUNNING` (another backup while one is
-unfinished), `BACKUP_NOT_FOUND` (no complete backup by that name, none yet, or no bucket) and `BACKUP_UNSUPPORTED` (a
-format, schema version, table or column this release does not have).
+the backup status, or one of common.backup.v1's reasons: `STORE_NOT_EMPTY` (a store with rows), `RESTORE_RUNNING`
+(another backup while one is unfinished), `BACKUP_NOT_FOUND` (no complete backup by that name, none yet, or no bucket)
+and `BACKUP_UNSUPPORTED` (a format, schema version, table or column this release does not have).
 
 ### Step by step
 
@@ -194,11 +197,12 @@ format, schema version, table or column this release does not have).
    cloudflared access curl https://home.ziyixi.science/api/v1/backupStatus:restoreBackup -X POST \
      -H 'origin: https://home.ziyixi.science' -H 'x-csrf-token: 1' -H 'content-type: application/json' --data '{"backup":""}'
    ```
-3. Read the status until `restore.phase` is `done`:
+3. Read the status until `restore.state` is `succeeded`:
    ```sh
    cloudflared access curl https://home.ziyixi.science/api/v1/backupStatus
    ```
-   Every `restore.tables` entry has `restored_row_count` equal to `expected_row_count`. On `failed`, `error_code` says
+   Every `restore.tables` entry has `restored_row_count` equal to `expected_row_count` (both left out for an empty
+   table). On `failed`, `error_code` says
    why (`part_missing`, `part_hash_mismatch`, `insert_failed`, ...); fix the cause and repeat step 2 to resume it. A
    failed `verification_failed` cannot resume: start again from step 1 with another new name.
 4. Reload every Home tab, then check that the next tick ran and the status shows a new backup of the restored store.

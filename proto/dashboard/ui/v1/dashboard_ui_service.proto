@@ -50,16 +50,17 @@
 // not redeploy the other apps.
 //
 // (-- api-linter: core::0142::time-field-type=disabled
-//     aip.dev/not-precedent: timestamps are strings, as in the views (BackupStatus, BackupRestore). --)
+//     aip.dev/not-precedent: timestamps are strings, as in the views (AppBackup, PlatformOpsKey). --)
 // (-- api-linter: core::0142::time-field-names=disabled
-//     aip.dev/not-precedent: the views' names (last_backup_at, started_at). --)
+//     aip.dev/not-precedent: the views' names (status_at, created_at). --)
 // (-- api-linter: core::0140::prepositions=disabled
-//     aip.dev/not-precedent: the views' names (last_backup_at, finished_at). --)
+//     aip.dev/not-precedent: the views' names (status_at, expires_at). --)
 
 syntax = "proto3";
 
 package dashboard.ui.v1;
 
+import "common/backup/v1/backup.proto";
 import "common/wire/v1/wire.proto";
 import "dashboard/ui/v1/attention.proto";
 import "dashboard/ui/v1/canary.proto";
@@ -237,8 +238,9 @@ option (google.api.resource_definition) = {
 };
 
 // The owner's operations dashboard: the four views, the registry they are drawn from, the guard override, the
-// manual canary, HomeState's own backup, the public key of its VPS operations signing key, the owner's passkeys,
-// the incident inbox's pages, the usage history and the overview of every backup Home can see.
+// manual canary, the public key of its VPS operations signing key, the owner's passkeys, the incident inbox's pages,
+// the usage history and the overview of every backup Home can see. HomeState's own backup is common.backup.v1's
+// BackupService, which the same Worker serves beside this service under the same prefix (proto/README.md).
 // (-- api-linter: core::0121::resource-must-support-get=disabled
 //     aip.dev/not-precedent: the guard and the canary are shown inside the views that need them (GuardView,
 //     CanaryView), the passkeys inside PasskeyStatus, the switches, changes and incidents inside OpsInbox, and the
@@ -375,33 +377,6 @@ service DashboardUiService {
       body: "*"
     };
     option (google.api.method_signature) = "name,plan";
-  }
-
-  // HomeState's daily backup, its second copy, its last verification and the last restore into it (AIP-131, a
-  // singleton; dashboard/docs/backup.md). It reads only HomeState's own state, so it answers while a restore runs.
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc GetBackupStatus(GetBackupStatusRequest) returns (BackupStatus) {
-    option (google.api.http) = {get: "/api/v1/{name=backupStatus}"};
-    option (google.api.method_signature) = "name";
-  }
-
-  // Restores a backup (dashboard/docs/backup.md) into this HomeState, which must hold no row (otherwise
-  // STORE_NOT_EMPTY). HomeState reads the backup from its own bucket and checks every part's SHA-256 and rows
-  // before it inserts them, in bounded alarm steps. Until it is done every other call is refused
-  // (RESTORE_RUNNING) and the ticks wait. Answers the status with `restore` running; `restore` holds the
-  // verification when it ends. Repeating the call resumes an unfinished restore of the same backup (or of any,
-  // with `backup` empty); another backup is RESTORE_RUNNING.
-  // (-- api-linter: core::0136::response-message-name=disabled
-  //     aip.dev/not-precedent: a state method of the singleton answers the singleton. --)
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc RestoreBackup(RestoreBackupRequest) returns (BackupStatus) {
-    option (google.api.http) = {
-      post: "/api/v1/{name=backupStatus}:restoreBackup"
-      body: "*"
-    };
-    option (google.api.method_signature) = "name,backup";
   }
 
   // The key Home signs the deployment daemon's operations method with (AIP-131, a singleton; platform.ops.v1,
@@ -616,48 +591,6 @@ service DashboardUiService {
   }
 }
 
-// HomeState's own backup (dashboard/docs/backup.md), a singleton (AIP-156): the daily job into its bucket and the
-// last restore into this store. Codes, counts and times only.
-message BackupStatus {
-  option (google.api.resource) = {
-    type: "home.ziyixi.science/BackupStatus"
-    pattern: "backupStatus"
-    singular: "backupStatus"
-    plural: "backupStatuses"
-  };
-
-  // Always `backupStatus`.
-  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
-  // The daily job: `never` (none ended yet), `running`, `ok` (the last one wrote its manifest) or `failed` (the
-  // last one failed; it starts again later). Null when the deployment binds no backup bucket: nothing is backed up.
-  optional string job = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      allowed: [
-        "never",
-        "running",
-        "ok",
-        "failed"
-      ]
-    }
-  ];
-  // When the last complete backup was written; null before the first.
-  optional string last_backup_at = 3 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
-  // The last complete backup, `backups/<job start>/`; empty before the first.
-  string last_backup = 4 [(google.api.field_behavior) = REQUIRED];
-  // The last restore into this store (RestoreBackup); null when there was none.
-  BackupRestore restore = 5 [(google.api.field_behavior) = REQUIRED];
-  // The second copy of the newest backup into Dropbox (dashboard/docs/backup.md "Second copy"); its `status` is
-  // `not_configured` when the deployment binds no BackupObjects or no bucket. OPTIONAL, as a field added to a published
-  // message must be: this release always writes it, and a reader treats an absent one as unknown.
-  SecondCopy second_copy = 6 [(google.api.field_behavior) = OPTIONAL];
-  // The newest verification of a backup that ended (`backup_verify`); null or absent before the first.
-  BackupVerification verification = 7 [(google.api.field_behavior) = OPTIONAL];
-}
-
 // The key Home signs platform.ops.v1 requests with (dashboard/docs/design.md "VPS operations"), a singleton
 // (AIP-156): its public part only. The owner installs `public_key` under `key_id` among the daemon's keys.
 message PlatformOpsKey {
@@ -687,62 +620,6 @@ message PlatformOpsKey {
   ];
 }
 
-// A restore of a backup into this store (RestoreBackup) and, once it ended, its verification.
-message BackupRestore {
-  // The backup restored, `backups/<job start>/`.
-  string backup = 1 [(google.api.field_behavior) = REQUIRED];
-  // `running` (every other call is refused), `done` (every table's rows equal the manifest's; calls are open
-  // again) or `failed` (stopped: `error_code`; repeating RestoreBackup resumes it, unless the verification failed).
-  string phase = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      allowed: [
-        "running",
-        "done",
-        "failed"
-      ]
-    }
-  ];
-  // When it started.
-  string started_at = 3 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
-  // When it was done or failed; null while it runs.
-  optional string finished_at = 4 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
-  // When the backup was written (its manifest's created_at).
-  string backup_created_at = 5 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
-  // Parts loaded and checked so far.
-  int32 loaded_part_count = 6 [(google.api.field_behavior) = REQUIRED];
-  // Parts in the backup.
-  int32 part_count = 7 [(google.api.field_behavior) = REQUIRED];
-  // Why it failed, as a code (part_missing, part_hash_mismatch, part_rows_mismatch, part_unreadable,
-  // insert_failed, row_mismatch, verification_failed, backup_not_found, storage_error); empty otherwise.
-  string error_code = 8 [(google.api.field_behavior) = REQUIRED];
-  // Every table of the manifest, once the restore ended; empty before.
-  repeated BackupTableCount tables = 9 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).max_items = 64
-  ];
-}
-
-// The rows of one table after a restore (BackupRestore.tables): what the backup's manifest lists, and what the store
-// holds.
-message BackupTableCount {
-  // The table's name in HomeState's SQLite.
-  string table = 1 [(google.api.field_behavior) = REQUIRED];
-  // Rows the manifest lists.
-  int32 expected_row_count = 2 [(google.api.field_behavior) = REQUIRED];
-  // Rows in the store after the restore.
-  int32 restored_row_count = 3 [(google.api.field_behavior) = REQUIRED];
-}
-
 // Every backup Home can see, a singleton (AIP-156): one entry for Home's own and one for each registry entry whose
 // ops-v1 status Home reads, in the registry's order. Codes and times only; what an app does not report is null.
 message BackupOverview {
@@ -762,11 +639,15 @@ message BackupOverview {
   ];
 }
 
-// One app's backup as it reports it: Home's from HomeState's own state, an ops-v1 app's from its last status
-// (`last_backup_at`, the second copy's counters `second_copy_at_ms` and `second_copy_backup_at_ms` and warnings
-// `second_copy_failed` and `second_copy_stale`, the verification's counters `backup_verify_at_ms`, `backup_verify_ok`
-// and `backup_verify_backup_at_ms` and warning `backup_verify_failed`; contracts/ops-v1).
+// One app's backup as it reports it, in the shape every app's BackupService answers (common.backup.v1): Home's own as
+// its GetBackupStatus answers it without the restore, an ops-v1 app's from its last status (`last_backup_at`, the second
+// copy's counters `second_copy_at_ms` and `second_copy_backup_at_ms` and warnings `second_copy_failed` and
+// `second_copy_stale`, the verification's counters `backup_verify_at_ms`, `backup_verify_ok` and
+// `backup_verify_backup_at_ms` and warning `backup_verify_failed`; contracts/ops-v1).
 message AppBackup {
+  reserved 3, 4, 5;
+  reserved "last_backup_at", "second_copy", "verification";
+
   // The registry entry: `home` for Home itself, else the app's ops-v1 name.
   string entry = 1 [(google.api.field_behavior) = REQUIRED];
   // When Home read the status these facts come from; null for Home's own, which is read as it is, and before an
@@ -775,75 +656,13 @@ message AppBackup {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Timestamp"
   ];
-  // When its last complete backup was written; null when it reports none.
-  optional string last_backup_at = 3 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
-  // Its second copy. An app's is null when it reports none (no binding, or none yet within its bound); Home's own is
-  // always present, with `status` `not_configured` when it has no binding.
-  SecondCopy second_copy = 4 [(google.api.field_behavior) = REQUIRED];
-  // Its newest verification that ended; null when it reports none.
-  BackupVerification verification = 5 [(google.api.field_behavior) = REQUIRED];
-}
-
-// The second copy of an app's newest complete backup into its Dropbox namespace (docs/backup-second-copies.md).
-message SecondCopy {
-  // Home's own copy: `not_configured` (no BackupObjects binding or no bucket), `waiting` (a backup to copy, or none
-  // yet), `copying`, `ok` (its newest backup is copied) or `failed`. Null for an app's: ops-v1 carries only the facts
-  // below.
-  optional string status = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      allowed: [
-        "not_configured",
-        "waiting",
-        "copying",
-        "ok",
-        "failed"
-      ]
-    }
-  ];
-  // When the newest complete copy completed; null before the first.
-  optional string copied_at = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
-  // When the backup that copy holds completed; null before the first.
-  optional string backup_at = 3 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
-  // The code the last copy job ended with while none completed after it (`second_copy_failed`, such as
-  // `caller_not_allowed`, `quota_exceeded` or `copy_conflict`); empty otherwise.
-  string failure = 4 [(google.api.field_behavior) = REQUIRED];
-  // `second_copy_stale`: the backup the newest complete copy holds completed longer ago than the app's bound, or there
-  // is no copy that long after the copy found its binding.
-  bool stale = 5 [(google.api.field_behavior) = REQUIRED];
-}
-
-// The newest backup verification that ended (`backup_verify`): it read the backup back and checked every part.
-message BackupVerification {
-  // `passed` (every part matched its manifest) or `failed` (a problem was found, or it could not finish).
-  string result = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field) = {
-      allowed: [
-        "passed",
-        "failed"
-      ]
-    }
-  ];
-  // When it ended.
-  string finished_at = 2 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
-  // When the backup it checked completed.
-  string backup_at = 3 [
-    (google.api.field_behavior) = REQUIRED,
-    (common.wire.v1.field).format = "Timestamp"
-  ];
+  // Its backup. An app's `state` is unset (ops-v1 reports the job as signals, which the UI reads from the status), as
+  // is its second copy's; its second copy is absent when it reports none (no binding, or none yet within its bound) and
+  // its verification when none ended. Home's own second copy is always present, `not_configured` without the binding.
+  // Absent before an app's first answer.
+  // (-- api-linter: core::0215::foreign-type-reference=disabled
+  //     aip.dev/not-precedent: the backup status every app answers alike is common.backup.v1's own (AIP-213). --)
+  common.backup.v1.BackupStatus backup = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Input of GetBackupOverview.
@@ -852,15 +671,6 @@ message GetBackupOverviewRequest {
   string name = 1 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "home.ziyixi.science/BackupOverview"
-  ];
-}
-
-// Input of GetBackupStatus.
-message GetBackupStatusRequest {
-  // `backupStatus`.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "home.ziyixi.science/BackupStatus"
   ];
 }
 
@@ -890,18 +700,6 @@ message RotatePlatformOpsKeyRequest {
     (google.api.field_info).format = UUID4,
     (google.api.field_behavior) = OPTIONAL
   ];
-}
-
-// Input of RestoreBackup.
-message RestoreBackupRequest {
-  // `backupStatus`.
-  string name = 1 [
-    (google.api.field_behavior) = REQUIRED,
-    (google.api.resource_reference).type = "home.ziyixi.science/BackupStatus"
-  ];
-  // The backup to restore, `backups/<job start>/` (for example `backups/2026-11-28T054700Z/`); empty restores the
-  // newest complete one (the bucket's latest.json).
-  string backup = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Input of RequestWebsiteSync; one UUID per owner action, retained across transport retries.

@@ -31,8 +31,9 @@ import type {
   WorkerRow,
 } from '../../../worker/src/api-types.ts'
 import { HOME_QUOTA_IDS } from '../../../worker/src/api-types.ts'
+import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire'
 import type {
-  AppBackup, AppRecord, BackupOverview, BackupStatus, OpsInbox, OpsItem, OpsItemSummary, OpsPlanOption, OpsSwitch, PasskeyStatus, UsageHistory,
+  AppBackup, AppRecord, BackupOverview, OpsInbox, OpsItem, OpsItemSummary, OpsPlanOption, OpsSwitch, PasskeyStatus, UsageHistory,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
 import type { UsageDay } from '../../../worker/src/api-types.ts'
 import { REGISTRY, registryView } from '../../../worker/src/registry.ts'
@@ -1042,7 +1043,7 @@ export function usageHistory(patch: Partial<UsageHistory> = {}): UsageHistory {
   }
 }
 
-// ---- an app's page and the backups (dashboard.ui.v1 AppRecord, BackupStatus) --------------------------------------
+// ---- an app's page and the backups (dashboard.ui.v1 AppRecord, common.backup.v1 BackupStatus) ---------------------
 
 /**
  * An app's record: the operations its app.toml declares (the Worker's own registry, as GetAppRecord answers them), none
@@ -1066,21 +1067,17 @@ export function appRecord(entry: string, patch: Partial<AppRecord> = {}): AppRec
 /** Home's own daily backup: the last one complete an hour before NOW, its second copy made, no verification yet. */
 export function backupStatus(patch: Partial<BackupStatus> = {}): BackupStatus {
   return {
-    name: 'backupStatus', job: 'ok', last_backup_at: '2026-09-29T16:00:00.000Z', last_backup: 'backups/2026-09-29T15:58:00.000Z/', restore: null,
-    second_copy: { status: 'ok', copied_at: '2026-09-29T16:00:20.000Z', backup_at: '2026-09-29T16:00:00.000Z', failure: '', stale: false },
+    name: 'backupStatus', state: 'succeeded', last_backup_time: '2026-09-29T16:00:00Z', last_backup: 'backups/2026-09-29T155800Z/',
+    second_copy: { state: 'succeeded', copy_time: '2026-09-29T16:00:20Z', backup_time: '2026-09-29T16:00:00Z' },
     ...patch,
   }
 }
 
 /**
  * GetBackupOverview: Home's own entry as backupStatus() has it (its copy made, no verification), then `apps` (an app
- * that reports neither its copy nor a verification has an entry of nulls on Home's real answer; leaving it out here
+ * that reports neither its copy nor a verification has an entry with neither on Home's real answer; leaving it out here
  * shows the same).
  */
 export function backupOverview(apps: readonly AppBackup[] = []): BackupOverview {
-  const own = backupStatus()
-  return {
-    name: 'backupOverview',
-    apps: [...apps, { entry: 'home', status_at: null, last_backup_at: own.last_backup_at, second_copy: own.second_copy ?? null, verification: own.verification ?? null }],
-  }
+  return { name: 'backupOverview', apps: [...apps, { entry: 'home', status_at: null, backup: backupStatus() }] }
 }

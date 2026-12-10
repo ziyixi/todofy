@@ -7,14 +7,18 @@ import type { OpsApp } from './api-types.ts';
  * names it (Workers Free gives this handler 10 ms of CPU). The mutations' answers are small messages the transcoder
  * writes with the wire profile.
  *
- * Errors are RpcErrors with a reason of dashboard.ui.v1.ErrorReason or common.errors.v1.CommonReason; REASONS gives
+ * Errors are RpcErrors with a reason of dashboard.ui.v1.ErrorReason, common.errors.v1.CommonReason or (BackupService)
+ * common.backup.v1.ErrorReason; REASONS gives
  * each its google.rpc.Code and its copy. Only a failed call to HomeState is UNAVAILABLE (`callHome`), or
  * RESTORE_RUNNING while HomeState refuses calls during a restore; anything else a handler throws is a bug, answered
  * INTERNAL by the transcoder.
  */
+import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
+import type { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
+import type { ErrorReason as BackupReason } from '@ziyixi/proto/common/backup/v1/errors_pb';
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
 import {
-  AppRecordSchema, BackupOverviewSchema, BackupStatusSchema, ClearOpsIncidentResponseSchema, DecideOpsItemResponseSchema, FinishPasskeyRegistrationResponseSchema,
+  AppRecordSchema, BackupOverviewSchema, ClearOpsIncidentResponseSchema, DecideOpsItemResponseSchema, FinishPasskeyRegistrationResponseSchema,
   ListOpsItemsResponseSchema, OpsInboxSchema, OpsItemSchema, OverrideGuardResponseSchema, PasskeyPurposeSchema, PasskeyStatusSchema, PlatformOpsKeySchema,
   RemovePasskeyResponseSchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema, SetOpsSwitchResponseSchema, StartPasskeyAssertionResponseSchema,
   StartPasskeyRegistrationResponseSchema, UndoOpsChangeResponseSchema, VerifyPasskeyAssertionResponseSchema, type DashboardUiService,
@@ -27,6 +31,7 @@ import { GuardLevel, GuardLevelSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import type { DescMessage, MessageShape } from '@ziyixi/proto/protobuf';
 import { fromWire, toWire, wireEnum } from '@ziyixi/proto/wire-json';
+import { RESTORE_REFUSALS } from '@ziyixi/backup-kit';
 import { HISTORY_DAYS_DEFAULT, type ViewId } from './api-types.ts';
 import { buildSha } from './config.ts';
 import type { Env } from './env.ts';
@@ -35,7 +40,7 @@ import { homeCatalog, joinPrivateCatalog } from './private-catalog.ts';
 import { fnv1a } from './views.ts';
 import type { PasskeyRefusal, PasskeyStatusView, ProofRefusal } from './passkeys.ts';
 import type { HomeAnswer } from './ops-home.ts';
-import { RESTORE_RUNNING, type RestoreRefusal } from './restore.ts';
+import { RESTORE_RUNNING } from './restore.ts';
 import {
   HOME_OBJECT, type AttentionMutationOutcome, type FinishRegistrationOutcome, type GuardOverrideOutcome, type HomeState, type PlatformOpsKeyView,
   type RemovePasskeyOutcome, type RestoreBackupOutcome, type RotatePlatformOpsKeyOutcome, type StartAssertionOutcome, type StartCanaryOutcome,
@@ -43,7 +48,8 @@ import {
 } from './state.ts';
 import { ALL_LINES, FIRST_LINE, isQuotaLine, type QuotaLine, type WindowQuota } from './usage-history.ts';
 import { parseTimestamp } from './time.ts';
-import type { BackupOverview, BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
+import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { etagMatches, type ViewBody } from './view-body.ts';
 
 /** What every handler gets: src/http.ts authenticated the owner before routing. */
@@ -58,7 +64,7 @@ export interface ApiContext {
 }
 
 /** An ErrorInfo reason the dashboard answers: its own (dashboard.ui.v1.ErrorReason) or one every API shares. */
-export type Reason = Exclude<keyof typeof ErrorReason | keyof typeof CommonReason, 'UNSPECIFIED'>;
+export type Reason = Exclude<keyof typeof ErrorReason | keyof typeof CommonReason | keyof typeof BackupReason, 'UNSPECIFIED'>;
 
 /**
  * Each reason's code (errors.proto lists the same), its developer message and its user-facing copy (the
@@ -91,15 +97,6 @@ export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly me
   PASSKEY_REQUIRED: { code: Code.PERMISSION_DENIED, message: 'this action needs a passkey proof for exactly it', zh: '这个操作需要先用通行密钥验证' },
   OPS_REFUSED: { code: Code.FAILED_PRECONDITION, message: "the incident inbox's guardrails refused it", zh: '运维护栏拒绝了这个操作，什么也没有改变' },
   USAGE_WINDOW_LIMIT: { code: Code.FAILED_PRECONDITION, message: 'eight usage windows are open or to come', zh: '已有 8 个未结束的用量窗口，请先结束一个' },
-};
-
-/** RestoreBackup's refusals (restore.ts) as reasons. */
-const RESTORE_REASONS: Readonly<Record<RestoreRefusal, Reason>> = {
-  invalid_backup: 'BAD_REQUEST',
-  backup_not_found: 'BACKUP_NOT_FOUND',
-  backup_unsupported: 'BACKUP_UNSUPPORTED',
-  store_not_empty: 'STORE_NOT_EMPTY',
-  restore_running: 'RESTORE_RUNNING',
 };
 
 export function dashboardError(reason: Reason, headers: Readonly<Record<string, string>> = {}, metadata: Readonly<Record<string, string>> = {}): RpcError {
@@ -307,23 +304,10 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
     return new PreEncoded(result.body, { etag: result.etag });
   },
 
-  async getBackupStatus(request, ctx) {
-    if (request.name !== 'backupStatus') throw dashboardError('NOT_FOUND');
-    const status = await callHome(() => home(ctx.env).backupStatus(ctx.at) as unknown as Promise<BackupStatus>);
-    return ownAnswer(BackupStatusSchema, status);
-  },
-
   async getBackupOverview(request, ctx) {
     if (request.name !== 'backupOverview') throw dashboardError('NOT_FOUND');
     const overview = await callHome(() => home(ctx.env).backupOverview(ctx.at) as unknown as Promise<BackupOverview>);
     return ownAnswer(BackupOverviewSchema, overview);
-  },
-
-  async restoreBackup(request, ctx) {
-    if (request.name !== 'backupStatus') throw dashboardError('NOT_FOUND');
-    const result = await callHome(() => home(ctx.env).restoreBackup(request.backup) as unknown as Promise<RestoreBackupOutcome>);
-    if (!result.ok) throw dashboardError(RESTORE_REASONS[result.code]);
-    return ownAnswer(BackupStatusSchema, result.status);
   },
 
   async getPlatformOpsKey(request, ctx) {
@@ -477,5 +461,24 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
       case 'request_id_reused':
         throw dashboardError('BAD_REQUEST');
     }
+  },
+};
+
+/**
+ * BackupService (common.backup.v1): HomeState's own backup and the restore of one into it, beside DashboardUiService on
+ * the same host and gates (http.ts). Its refusals are the kit's (@ziyixi/backup-kit RESTORE_REFUSALS) with Home's copy.
+ */
+export const backupHandlers: ServiceHandlers<ShapeOf<typeof BackupService>, ApiContext> = {
+  async getBackupStatus(request, ctx) {
+    if (request.name !== 'backupStatus') throw dashboardError('NOT_FOUND');
+    const status = await callHome(() => home(ctx.env).backupStatus(ctx.at) as unknown as Promise<BackupStatus>);
+    return ownAnswer(BackupStatusSchema, status);
+  },
+
+  async restoreBackup(request, ctx) {
+    if (request.name !== 'backupStatus') throw dashboardError('NOT_FOUND');
+    const result = await callHome(() => home(ctx.env).restoreBackup(request.backup) as unknown as Promise<RestoreBackupOutcome>);
+    if (!result.ok) throw dashboardError(RESTORE_REFUSALS[result.code].reason);
+    return ownAnswer(BackupStatusSchema, result.status);
   },
 };

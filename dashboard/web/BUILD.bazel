@@ -39,6 +39,7 @@ web_package(
     ],
     postbuild = "//dashboard/web/scripts:check-dist.mjs",
     protos = [
+        "//proto/common/backup/v1:ts",
         "//proto/common/errors/v1:ts",
         "//proto/dashboard/ui/v1:ts",
         "//proto/ops/v1:ts",

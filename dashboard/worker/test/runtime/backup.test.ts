@@ -10,8 +10,8 @@
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import type { ReadHomeResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
-import { BackupStatusSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
-import type { BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
+import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
 import type { Miniflare } from 'miniflare';
@@ -111,15 +111,15 @@ function sequenceHead(state: unknown[][] | undefined): number {
 it('backs HomeState up from its Alarm and restores the newest backup into an empty Home, which then backs itself up', async () => {
   const source = await start();
   // Nothing before a tick: the Alarm is armed by the first tick after the release that bound the bucket.
-  expect(await backupStatus(source.home)).toEqual({ name: 'backupStatus', job: 'never', last_backup_at: null, last_backup: '', restore: null,
-    second_copy: { status: 'not_configured', copied_at: null, backup_at: null, failure: '', stale: false } });
+  expect(await backupStatus(source.home)).toEqual({ name: 'backupStatus', state: 'never', second_copy: { state: 'not_configured' } });
   // A degraded app, so the tick records attention occurrences.
   await source.home.answer('mail-hero', 'status', { value: await fixture('OpsStatus/mail-hero-degraded.json') as OpsStatus });
   await source.home.tick(NOW - HOUR);
-  const backed = await until(source.home, (status) => status.job === 'ok');
-  expect(backed.last_backup).toMatch(/^backups\/\d{4}-\d{2}-\d{2}T\d{6}Z\/$/);
-  expect(await json(source.bucket, LATEST)).toEqual({ key: backed.last_backup });
-  const { manifest, rows } = await backupRows(source.bucket, backed.last_backup);
+  const backed = await until(source.home, (status) => status.state === 'succeeded');
+  const last = backed.last_backup ?? '';
+  expect(last).toMatch(/^backups\/\d{4}-\d{2}-\d{2}T\d{6}Z\/$/);
+  expect(await json(source.bucket, LATEST)).toEqual({ key: last });
+  const { manifest, rows } = await backupRows(source.bucket, last);
   expect(manifest).toMatchObject({ format: FORMAT, schema_version: SCHEMA_VERSION, excluded: { tables: ['ops_tokens', 'platform_ops_key', 'passkey_challenges', 'passkeys'] } });
   // HomeState's tables, all of them.
   expect(manifest.tables.map((table) => [table.name, table.columns])).toEqual([
@@ -164,9 +164,11 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
   const started = await target.home.post(RESTORE, { backup: '' });
   expect(started.status).toBe(200);
   const running = JSON.parse(expectWire(BackupStatusSchema, await started.text())) as BackupStatus;
-  expect(running.restore).toMatchObject({ backup: backed.last_backup, phase: 'running', error_code: '' });
+  expect(running.restore).toMatchObject({ backup: last, state: 'running' });
+  expect(running.restore?.error_code).toBeUndefined();
   const stopped = await until(target.home, (status) => status.restore?.error_code === 'part_missing');
-  expect(stopped.restore).toMatchObject({ phase: 'running', finished_at: null });
+  expect(stopped.restore).toMatchObject({ state: 'running' });
+  expect(stopped.restore?.end_time).toBeUndefined();
   // Until it is done every other call is refused (the private read too: test/restore.test.ts), and a tick calls nothing.
   for (const path of [PATHS.home, PATHS.ops]) expect(await reason(await target.home.fetch(path))).toBe('RESTORE_RUNNING');
   expect(await reason(await target.home.post(PATHS.refreshHome, {}))).toBe('RESTORE_RUNNING');
@@ -180,14 +182,16 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
   if (!object) throw new Error('missing part');
   await target.bucket.put(missing, await object.arrayBuffer(), { customMetadata: object.customMetadata ?? {} });
   expect((await target.home.post(RESTORE, { backup: '' })).status).toBe(200);
-  const done = await until(target.home, (status) => status.restore?.phase === 'done');
-  expect(done.restore?.error_code).toBe('');
+  const done = await until(target.home, (status) => status.restore?.state === 'succeeded');
+  expect(done.restore?.error_code).toBeUndefined();
   expect(done.restore?.loaded_part_count).toBe(done.restore?.part_count);
-  expect(done.restore?.tables).toEqual(manifest.tables.map((table) => ({ table: table.name, expected_row_count: table.rows, restored_row_count: table.rows })));
+  // The wire profile leaves a count of 0 out.
+  expect(done.restore?.tables).toEqual(manifest.tables.map((table) => table.rows === 0 ? { table: table.name }
+    : { table: table.name, expected_row_count: table.rows, restored_row_count: table.rows }));
 
   // The restored Home backs itself up at once: the same rows, but its attention sequence moved past the backup's.
-  const again = await until(target.home, (status) => status.job === 'ok');
-  const restored = await backupRows(target.bucket, again.last_backup);
+  const again = await until(target.home, (status) => status.state === 'succeeded');
+  const restored = await backupRows(target.bucket, again.last_backup ?? '');
   expect(sequenceHead(restored.rows.state)).toBe(head + ATTENTION_SEQUENCE_GAP);
   const others = (state: unknown[][] | undefined) => state?.filter((row) => row[1] !== 'attention_sequence');
   expect({ ...restored.rows, state: others(restored.rows.state) }).toEqual({ ...rows, state: others(rows.state) });
@@ -205,7 +209,7 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
 it("drills its newest backup in the scratch object with Home's own restore, which empties itself", async () => {
   const { home } = await start();
   await home.tick(NOW - HOUR);
-  const backed = await until(home, (status) => status.job === 'ok');
+  const backed = await until(home, (status) => status.state === 'succeeded');
   const namespace = await home.mf.getDurableObjectNamespace('HOME', 'home');
   // Its refusals (only the scratch answers the drill's calls, which answers no other) are in test/restore.test.ts: the
   // test's own stubs cannot read a rejected call.
@@ -233,7 +237,7 @@ it('keeps the Alarm of an object the Worker does not route to off', async () => 
   // Its tick arms the Alarm (no backup state yet: due at once); the Alarm finds the object retired and stops.
   expect(await retired.tick(NOW)).toEqual({ ran: true });
   for (let attempt = 0; attempt < 15; attempt++) {
-    expect((await retired.backupStatus()).job).toBe('never');
+    expect((await retired.backupStatus()).state).toBe('never');
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   expect((await bucket.list()).objects).toEqual([]);

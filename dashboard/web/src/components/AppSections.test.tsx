@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import type { OpsStatus, RegistryEntry } from '../../../worker/src/api-types.ts'
+import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire'
 import type { AppBackup } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
 import watchOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/watch-ok.json'
 import watchDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/watch-degraded.json'
@@ -55,8 +56,8 @@ describe('备份 of an app that verifies and copies its backups', () => {
   const reporting = (counters: Record<string, number> = {}) =>
     ({ ...watchOk, app: 'tasks', counters: { ...watchOk.counters, ...counters } }) as unknown as OpsStatus
   /** GetBackupOverview's entry for it: what the Worker reads from those counters (worker backup-overview.ts). */
-  const extra = (patch: Partial<AppBackup> = {}): AppBackup => ({
-    entry: 'tasks', status_at: '2026-10-01T14:00:00.000Z', last_backup_at: watchOk.last_backup_at, second_copy: null, verification: null, ...patch,
+  const extra = (patch: Partial<BackupStatus> = {}): AppBackup => ({
+    entry: 'tasks', status_at: '2026-10-01T14:00:00.000Z', backup: { name: 'backupStatus', last_backup_time: watchOk.last_backup_at, ...patch },
   })
   const showBoth = (status: OpsStatus, overview: AppBackup | undefined) => {
     const detail = card(status)
@@ -73,8 +74,8 @@ describe('备份 of an app that verifies and copies its backups', () => {
     showBoth(
       reporting({ backup_verify_at_ms: VERIFIED, backup_verify_ok: 1, backup_verify_backup_at_ms: BACKED_UP, second_copy_at_ms: copied, second_copy_backup_at_ms: BACKED_UP }),
       extra({
-        second_copy: { status: null, copied_at: new Date(copied).toISOString(), backup_at: new Date(BACKED_UP).toISOString(), failure: '', stale: false },
-        verification: { result: 'passed', finished_at: new Date(VERIFIED).toISOString(), backup_at: new Date(BACKED_UP).toISOString() },
+        second_copy: { copy_time: new Date(copied).toISOString(), backup_time: new Date(BACKED_UP).toISOString() },
+        verification: { result: 'passed', end_time: new Date(VERIFIED).toISOString(), backup_time: new Date(BACKED_UP).toISOString() },
       }),
     )
     for (const code of ['backup_verify_at_ms', 'backup_verify_ok', 'backup_verify_backup_at_ms', 'second_copy_at_ms', 'second_copy_backup_at_ms']) {
@@ -94,8 +95,8 @@ describe('备份 of an app that verifies and copies its backups', () => {
 
   it('says when the last verification failed or checked an older backup, and when the copy failed or is stale', () => {
     showBoth(reporting(), extra({
-      second_copy: { status: null, copied_at: '2026-09-20T12:00:00.000Z', backup_at: '2026-09-20T11:59:00.000Z', failure: 'copy_conflict', stale: true },
-      verification: { result: 'failed', finished_at: new Date(VERIFIED).toISOString(), backup_at: '1970-01-01T00:00:00.001Z' },
+      second_copy: { copy_time: '2026-09-20T12:00:00Z', backup_time: '2026-09-20T11:59:00Z', error_code: 'copy_conflict', stale: true },
+      verification: { result: 'failed', end_time: new Date(VERIFIED).toISOString(), backup_time: '1970-01-01T00:00:00.001Z' },
     }))
     const verified = screen.getByText('备份校验').closest('.fact') as HTMLElement
     expect(verified).toHaveTextContent('校验未通过')

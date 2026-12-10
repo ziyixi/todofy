@@ -80,3 +80,8 @@ export function secondCopyConditions(facts: CopyFacts | null, now: number): Seco
   if (facts === null) return [];
   return copyOps(facts, now, BACKUP_STALE_MS).warnings.map((warning) => ({ code: warning.code, severity: 'warning' as const, metrics: warning.metrics }));
 }
+
+/** `second_copy_stale` at `now`: what GetBackupStatus and the backup overview say of Home's own copy. */
+export function secondCopyStale(facts: CopyFacts, now: number): boolean {
+  return secondCopyConditions(facts, now).some((condition) => condition.code === 'second_copy_stale');
+}

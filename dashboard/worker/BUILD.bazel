@@ -69,6 +69,7 @@ worker_package(
     ],
     types_data = ["//dashboard/worker/test:types_data"],
     protos = [
+        "//proto/common/backup/v1:ts",
         "//proto/common/errors/v1:ts",
         "//proto/dashboard/mcp/v1:ts",
         "//proto/dashboard/ops/v1:ts",

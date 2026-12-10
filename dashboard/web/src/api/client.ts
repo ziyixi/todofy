@@ -1,7 +1,8 @@
 /**
- * The owner API client (proto/dashboard/ui/v1, docs/design-v2.md §5): DashboardUiService through the shared typed
- * client (proto/ts/http-client.ts), built from the same descriptors the Worker's transcoder routes with. Same-origin
- * only: every request goes to /api/v1/* with the Access cookie; nothing else leaves the page.
+ * The owner API client (proto/dashboard/ui/v1, docs/design-v2.md §5): DashboardUiService, and Home's own backup through
+ * common.backup.v1's BackupService, through the shared typed client (proto/ts/http-client.ts), built from the same
+ * descriptors the Worker's transcoders route with. Same-origin only: every request goes to /api/v1/* with the Access
+ * cookie; nothing else leaves the page.
  *
  * This file adds the transport and turns each answer into the wire JSON the pages render:
  *
@@ -13,11 +14,15 @@
  * - every failure becomes an ApiError with the copy the owner reads: the server's LocalizedMessage, else
  *   API_ERRORS, keyed by the ErrorInfo reason in lower case (`canary_active`).
  */
+import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb'
+import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb'
+import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire'
+import type { ErrorReason as BackupReason } from '@ziyixi/proto/common/backup/v1/errors_pb'
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb'
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb'
 import { CloudflareViewSchema } from '@ziyixi/proto/dashboard/ui/v1/cloudflare_view_pb'
 import {
-  AddUsageWindowRequestSchema, AddUsageWindowResponseSchema, AppRecordSchema, BackupOverviewSchema, BackupStatusSchema, ClearOpsIncidentResponseSchema, DashboardUiService, DecideOpsItemRequestSchema,
+  AddUsageWindowRequestSchema, AddUsageWindowResponseSchema, AppRecordSchema, BackupOverviewSchema, ClearOpsIncidentResponseSchema, DashboardUiService, DecideOpsItemRequestSchema,
   DecideOpsItemResponseSchema, EndUsageWindowResponseSchema, FinishPasskeyRegistrationResponseSchema, GetUsageHistoryRequestSchema, ListOpsItemsResponseSchema,
   OpsInboxSchema, OpsItemSchema, OverrideGuardResponseSchema, PasskeyStatusSchema, PlatformOpsKeySchema, RemovePasskeyResponseSchema,
   RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema, SetOpsSwitchResponseSchema, StartPasskeyAssertionRequestSchema,
@@ -25,7 +30,7 @@ import {
   VerifyPasskeyAssertionResponseSchema,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb'
 import type {
-  AddUsageWindowResponse, AppRecord, BackupOverview, BackupStatus, ClearOpsIncidentResponse, DecideOpsItemRequest, DecideOpsItemResponse, EndUsageWindowResponse, FinishPasskeyRegistrationResponse,
+  AddUsageWindowResponse, AppRecord, BackupOverview, ClearOpsIncidentResponse, DecideOpsItemRequest, DecideOpsItemResponse, EndUsageWindowResponse, FinishPasskeyRegistrationResponse,
   ListOpsItemsResponse, OpsInbox, OpsItem, PasskeyPurpose, PasskeyStatus, RemovePasskeyResponse, SetOpsSwitchResponse, StartPasskeyAssertionResponse,
   StartPasskeyRegistrationResponse, UndoOpsChangeResponse, UsageHistory, VerifyPasskeyAssertionResponse,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
@@ -58,8 +63,8 @@ import { API_ERRORS } from '../lib/labels'
 
 export const CSRF_HEADER = 'X-CSRF-Token'
 
-/** An ErrorInfo reason the dashboard answers (dashboard.ui.v1's own or a CommonReason), in lower case. */
-export type ApiErrorCode = Lowercase<Exclude<keyof typeof ErrorReason | keyof typeof CommonReason, 'UNSPECIFIED'>>
+/** An ErrorInfo reason the dashboard answers (dashboard.ui.v1's own, a CommonReason or BackupService's), in lower case. */
+export type ApiErrorCode = Lowercase<Exclude<keyof typeof ErrorReason | keyof typeof CommonReason | keyof typeof BackupReason, 'UNSPECIFIED'>>
 /** Codes the browser produces itself when no google.rpc.Status is available. */
 export type ClientErrorCode = 'network_error' | 'bad_response'
 
@@ -154,6 +159,7 @@ async function send(call: HttpCall): Promise<Response> {
 }
 
 const client = createHttpClient(DashboardUiService, send)
+const backupClient = createHttpClient(BackupService, send)
 
 /** Runs a call and writes its answer as the wire JSON the pages render; every failure is an ApiError. */
 async function wire<D extends DescMessage>(schema: D, run: () => Promise<MessageShape<D>>): Promise<WireOf<D>> {
@@ -245,7 +251,7 @@ export const api = {
   // An app's page (docs/design.md "Home's pages"): its operations with their latest runs, and its items.
   appRecord: (entry: string): Promise<AppRecord> => wire(AppRecordSchema, () => client.getAppRecord({ name: `appRecords/${entry}` })),
   /** HomeState's own daily backup (dashboard/docs/backup.md): 备份 and Home's own page show it. */
-  backupStatus: (): Promise<BackupStatus> => wire(BackupStatusSchema, () => client.getBackupStatus({ name: 'backupStatus' })),
+  backupStatus: (): Promise<BackupStatus> => wire(BackupStatusSchema, () => backupClient.getBackupStatus({ name: 'backupStatus' })),
   /** Every backup Home can see, each with its second copy and newest verification (dashboard/docs/backup.md). */
   backupOverview: (): Promise<BackupOverview> => wire(BackupOverviewSchema, () => client.getBackupOverview({ name: 'backupOverview' })),
 

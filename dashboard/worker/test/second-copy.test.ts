@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { BACKUP_KEY, BACKUP_ROOT, BACKUP_STALE_MS, LATEST, MANIFEST, runBackup, SECOND_COPY_KEY, type BackupState } from '../src/backup.ts';
 import { MAX_OUTBOUND_PER_ALARM } from '../src/op-queue.ts';
 import {
-  COPY_CALLS_PER_STEP, copyObjects, runSecondCopy, secondCopyConditions, secondCopyDue, secondCopyFacts,
+  COPY_CALLS_PER_STEP, copyObjects, runSecondCopy, secondCopyConditions, secondCopyDue, secondCopyFacts, secondCopyStale,
 } from '../src/second-copy.ts';
 import { MemoryBucket, backupJob, closeStores, homeStore, json, seed, type Manifest, type SqliteStore } from './backup-fixture.ts';
 
@@ -212,5 +212,10 @@ describe("Home's second copy", () => {
     expect(secondCopyConditions({ ...ok, status: 'failed', code: 'quota_exceeded' }, at)).toEqual([
       { code: 'second_copy_failed', severity: 'warning', metrics: { quota_exceeded: 1 } },
     ]);
+    // What GetBackupStatus and the overview say of it: stale exactly when the warning is raised.
+    expect(secondCopyStale(ok, at)).toBe(false);
+    expect(secondCopyStale(ok, at - 2000 + BACKUP_STALE_MS + 1000)).toBe(true);
+    expect(secondCopyStale(none, at)).toBe(true);
+    expect(secondCopyStale({ ...ok, status: 'failed', code: 'quota_exceeded' }, at)).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { OpsStatus } from '../../../worker/src/api-types.ts'
-import { backupStatus, healthy, NOW, status, type Scenario } from '../test/fixtures'
+import { healthy, NOW, status, type Scenario } from '../test/fixtures'
 import { freezeClock, renderApp, serve, PATHS } from '../test/harness'
 
 /** mail-hero's backup past its age, Todofy's last job failed, the watch app reports none, Fleet unread. */
@@ -15,7 +15,7 @@ function mixed(): Scenario {
   const silent: OpsStatus = { ...status.mailHeroOk, app: 'watch', signals: [], last_backup_at: null }
   return {
     ...base,
-    backup: backupStatus({ job: null, last_backup_at: null, last_backup: '' }),
+    backup: { name: 'backupStatus', state: 'unconfigured' },
     ops: { ...base.ops, apps: [snapshot('mail-hero', stale), snapshot('todofy', failed), snapshot('watch', silent)] },
   }
 }
@@ -107,19 +107,24 @@ describe('备份', () => {
         name: 'backupOverview',
         apps: [
           {
-            entry: 'mail-hero', status_at: at, last_backup_at: mail,
-            second_copy: { status: null, copied_at: '2026-09-25T03:20:00.000Z', backup_at: '2026-09-25T03:10:00.000Z', failure: '', stale: true },
-            verification: { result: 'passed', finished_at: '2026-09-29T04:00:00.000Z', backup_at: mail },
+            entry: 'mail-hero', status_at: at,
+            backup: {
+              name: 'backupStatus', last_backup_time: mail,
+              second_copy: { copy_time: '2026-09-25T03:20:00Z', backup_time: '2026-09-25T03:10:00Z', stale: true },
+              verification: { result: 'passed', end_time: '2026-09-29T04:00:00Z', backup_time: mail },
+            },
           },
           {
-            entry: 'todofy', status_at: at, last_backup_at: status.todofyOk.last_backup_at,
-            second_copy: { status: null, copied_at: null, backup_at: null, failure: 'caller_not_allowed', stale: false }, verification: null,
+            entry: 'todofy', status_at: at,
+            backup: { name: 'backupStatus', last_backup_time: status.todofyOk.last_backup_at as string, second_copy: { error_code: 'caller_not_allowed' } },
           },
-          { entry: 'watch', status_at: at, last_backup_at: null, second_copy: null, verification: null },
+          { entry: 'watch', status_at: at, backup: { name: 'backupStatus' } },
           {
-            entry: 'home', status_at: null, last_backup_at: null,
-            second_copy: { status: 'not_configured', copied_at: null, backup_at: null, failure: '', stale: false },
-            verification: { result: 'failed', finished_at: '2026-09-29T15:00:00.000Z', backup_at: '2026-09-28T16:00:00.000Z' },
+            entry: 'home', status_at: null,
+            backup: {
+              name: 'backupStatus', state: 'unconfigured', second_copy: { state: 'not_configured' },
+              verification: { result: 'failed', end_time: '2026-09-29T15:00:00Z', backup_time: '2026-09-28T16:00:00Z' },
+            },
           },
         ],
       },
@@ -131,7 +136,7 @@ describe('备份', () => {
     await card('邮件 › 收件').findByText('第二副本')
     // A card's facts: the last complete backup, then its copy, then its verification.
     expect(card('邮件 › 收件').getAllByRole('term').map((term) => term.textContent)).toEqual(['上次完整备份', '第二副本', '备份校验'])
-    expect(fact('邮件 › 收件', '第二副本').querySelector('time')).toHaveAttribute('dateTime', '2026-09-25T03:20:00.000Z')
+    expect(fact('邮件 › 收件', '第二副本').querySelector('time')).toHaveAttribute('dateTime', '2026-09-25T03:20:00Z')
     expect(fact('邮件 › 收件', '第二副本')).toHaveTextContent(/过旧$/)
     expect(fact('邮件 › 收件', '备份校验')).toHaveTextContent(/^备份校验已校验，未演练 · /)
     expect(fact('邮件 › 收件', '备份校验')).not.toHaveTextContent('不是最新')
