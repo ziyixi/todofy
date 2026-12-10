@@ -26,6 +26,9 @@ export const CONTENT_DAYS = 7;
 export const METADATA_DAYS = 90;
 /** Longer than the longest 840-second turn; a row still running after this lost its invocation. */
 export const STUCK_MS = 20 * 60_000;
+/** A batch turn (RequestRecord.batch) runs at most its context's six hours; one still running after seven lost its context. */
+export const BATCH_STUCK_MS = 7 * 3_600_000;
+
 export function timestamp(ms: number): Timestamp {
   return timestampFromDate(new Date(ms));
 }
@@ -441,8 +444,9 @@ export class Store {
     // A deploy or reset can cut a call off before finish(); its result is unknown, never retried.
     await this.env.DB.prepare(`UPDATE requests SET state = 'interrupted', completed_ms = ?1,
       generation_json = json_set(generation_json, '$.state', 'interrupted', '$.completed_at', ?2)
-      WHERE id IN (SELECT id FROM requests WHERE state = 'running' AND started_ms < ?3 LIMIT 1000)`)
-      .bind(now, new Date(now).toISOString(), now - STUCK_MS)
+      WHERE id IN (SELECT id FROM requests WHERE state = 'running' AND started_ms < ?3
+        AND (json_extract(generation_json,'$.batch') IS NOT 1 OR started_ms < ?4) LIMIT 1000)`)
+      .bind(now, new Date(now).toISOString(), now - STUCK_MS, now - BATCH_STUCK_MS)
       .run();
     await this.env.DB.prepare('DELETE FROM requests WHERE id IN (SELECT id FROM requests WHERE started_ms < ? LIMIT 1000)')
       .bind(now - METADATA_DAYS * DAY)

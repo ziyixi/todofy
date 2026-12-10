@@ -57,7 +57,7 @@ Console 那一道才是真正的账单上限。
 
 ## Newsletter 短会话
 
-Newsletter 先登记一个随机 context name，再发送平铺的创建参数；创建与关闭只返回确认。一次最多 14 分钟，
+Newsletter 先登记一个随机 context name，再发送平铺的创建参数；创建与关闭只返回确认。一次最多 14 分钟（batch context 见下），
 turn 不续期。同一个 context 顺序执行，仍能补问一次，并取得实际 search/open observations。没有查询会话、
 供应商通用聊天历史或跨重启恢复。Router 的短期归属与截止时间放在现有 DO storage。
 
@@ -73,6 +73,21 @@ Claude context 只在 Router 里：每个成功 turn 之后，把发送过的消
 cache。若 API 不接受带 Schema 的约束输出（例如与网页引用冲突），首个 turn 改为在 system 里写明 Schema，
 并在整个 context 保持，Router 仍按调用方的原 Schema 校验答案。Claude 不支持的 Schema 关键字（长度、数值
 范围、`maxItems` 等）只从发给供应商的副本里去掉。
+
+### Batch context
+
+Claude context 可在创建时设 `batch`：每个请求改走 Message Batches（单请求的 batch），token 半价，请求体、网页工具、
+Schema 处理和历史都与流式 turn 相同；搜索费不打折。生命周期最长 6 小时（`timeout_ms` 上限 21600000，0 即取它），
+这也是其中每个 turn 的截止时间，远在供应商 24 小时过期之前。`Generate` 登记请求、提交 batch 后立即返回
+`pending`（供应商拒绝提交时直接返回失败结果）；调用方用 `AwaitTurn` 轮询：仍在排队或运行返回 `pending`，
+结束后返回与流式 turn 相同的 `Generation`，在下一 turn 或关闭前可重复读取（取自请求记录）。
+
+每次 `AwaitTurn` 最多问一次供应商，同一 context 10 秒内的再次轮询直接答 `pending`；检查失败（超时、5xx、限流）
+保留 turn 待下次检查。`pause_turn` 和首个 turn 约束输出被拒都在新的 batch 里续跑，规则同流式 turn。待处理的
+turn 状态放在 DO storage（`batch-turn:<context>`）与私有 R2（`<context>.turn.json`），结束后删除。关闭 context
+或到期（Alarm）时取消仍在运行的 batch，请求记为 `cancelled` 或 `MODEL_TIMEOUT`，保留已计费的用量。维护模式和
+`pause_background_callers` 都放行 `AwaitTurn`（与关闭一样，只完成已开始的工作）。请求记录带 `batch`；
+每日清理和 Ops 的 `model_execution_unknown` 对 batch 行用 7 小时阈值。
 
 ## 错误原因
 
@@ -95,8 +110,8 @@ google.rpc.Status，携带同样的原因名。完整清单和 code 在 `inferen
 
 D1 保存内容之外的请求记录 90 天，私有 R2 保存输入/输出 7 天。owner 列表不带正文；点击详情才读 R2。
 已过期的内容不因查看旧记录而恢复。旧记录及其原请求保持可读，目录和历史索引用真实模型身份。
-部署或重置截断的调用会停在 running；每日清理把开始超过 20 分钟的这类记录标为 interrupted，
-不重新执行。在此之前 Ops 的 `model_execution_unknown` 在两天窗口内持续可见。
+部署或重置截断的调用会停在 running；每日清理把开始超过 20 分钟（batch turn 为 7 小时）的这类记录标为
+interrupted，不重新执行。在此之前 Ops 的 `model_execution_unknown` 在两天窗口内持续可见。
 未报告的服务端模型身份继续显示未知，不把配置值冒充供应商回报。
 
 一天视图按小时聚合，较长范围按 UTC 日聚合；图表分模型展示请求、成功/失败、输入/输出和缓存 token。

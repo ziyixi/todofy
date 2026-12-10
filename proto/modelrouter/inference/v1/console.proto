@@ -78,6 +78,8 @@ message RequestRecord {
   bool content_available = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Original body expiry time.
   google.protobuf.Timestamp content_expire_time = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Run through the provider's batch API at half the token price; it may stay running for hours.
+  bool batch = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Indexed bounded history query.

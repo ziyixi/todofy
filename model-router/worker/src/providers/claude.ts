@@ -1,5 +1,9 @@
-/** Claude Messages API. Streaming stays internal; callers receive one final result. */
+/**
+ * Claude Messages API. Streaming stays internal; callers receive one final result. A batch context sends the same
+ * requests through Message Batches (submitClaudeBatch, advanceClaudeBatch) at half the token price.
+ */
 import Anthropic, { APIConnectionError, APIConnectionTimeoutError, APIError, APIUserAbortError } from '@anthropic-ai/sdk';
+import type { BetaMessageBatchIndividualResponse } from '@anthropic-ai/sdk/resources/beta/messages/batches';
 import type { BetaMessage, MessageCreateParamsBase } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { GenerateRequest } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import type { ProviderContext, ProviderResult } from '../types.ts';
@@ -254,7 +258,39 @@ function streamedUsage(usage: unknown): unknown {
 
 type Sent = { message: BetaMessage } | { failure: ProviderResult; partial: boolean };
 
-export async function generateClaude(request: GenerateRequest, context: ProviderContext, conversation?: ClaudeConversation): Promise<ClaudeResult> {
+/** A turn's settings, read once from the request and its context. */
+interface Setup {
+  request: GenerateRequest;
+  context: ProviderContext;
+  conversation: ClaudeConversation | undefined;
+  opus: boolean;
+  parameters: { effort: string; maxOutputTokens: number; allowFallback: boolean };
+  schema: Record<string, unknown> | null;
+  key: string;
+}
+
+/**
+ * One turn in progress: the messages it sends (the context's history, the new user turn and the assistant's blocks so
+ * far) and what its responses added up to. A batch turn is kept between checks, so this holds plain data only.
+ */
+export interface ClaudeTurn {
+  messages: ClaudeHistory['messages'];
+  /** The context had no earlier turn: only then may the JSON shape still move into the instructions. */
+  firstTurn: boolean;
+  unconstrained: boolean;
+  /** Requests after the first that continued a paused turn. */
+  resumes: number;
+  usage: TokenUsage | null;
+  reportedModel: string;
+  observations: { searched: boolean; openedUrls: string[] };
+  container?: string;
+}
+
+function failed(code: number, message: string): ClaudeResult {
+  return { output: '', reportedModel: '', usage: unknownUsage(), observations: { searched: false, openedUrls: [] }, error: providerStatus(code, message) };
+}
+
+function setup(request: GenerateRequest, context: ProviderContext, conversation?: ClaudeConversation): Setup | ClaudeResult {
   const opus = context.route.upstreamModel.startsWith('claude-opus');
   const haiku = context.route.upstreamModel.startsWith('claude-haiku');
   const parameters = {
@@ -262,38 +298,121 @@ export async function generateClaude(request: GenerateRequest, context: Provider
     maxOutputTokens: request.maxOutputTokens || (conversation ? 64_000 : haiku ? 4096 : 16_384),
     allowFallback: request.allowFallback ?? false,
   };
-  const base: ClaudeResult = { output: '', reportedModel: '', usage: unknownUsage(), observations: { searched: false, openedUrls: [] } };
-  const fail = (code: number, message: string): ClaudeResult => ({ ...base, error: providerStatus(code, message) });
   if (!context.route.efforts.includes(parameters.effort)
     || !Number.isInteger(parameters.maxOutputTokens) || parameters.maxOutputTokens < 1 || parameters.maxOutputTokens > 128_000
-    || request.instructions.filter(block => block.cache).length > (conversation ? 3 : 4)) return fail(3, 'claude_unsupported_parameters');
+    || request.instructions.filter(block => block.cache).length > (conversation ? 3 : 4)) return failed(3, 'claude_unsupported_parameters');
   const key = apiKey(context, 'ANTHROPIC');
-  if (key === null) return fail(9, 'claude_not_configured');
+  if (key === null) return failed(9, 'claude_not_configured');
   let schema: Record<string, unknown> | null;
-  try { schema = parseSchema(request.outputSchemaJson); } catch { return fail(3, 'output_schema_invalid'); }
-  const history: ClaudeHistory = conversation ? { ...conversation.history, messages: [...conversation.history.messages] } : { messages: [] };
-  const firstTurn = history.messages.length === 0;
-  const userTurn = { role: 'user' as const, content: request.input };
-  const messages: ClaudeHistory['messages'] = [...history.messages, userTurn];
-  const build = (unconstrained: boolean): MessageCreateParamsBase => ({
-    model: context.route.upstreamModel,
+  try { schema = parseSchema(request.outputSchemaJson); } catch { return failed(3, 'output_schema_invalid'); }
+  return { request, context, conversation, opus, parameters, schema, key };
+}
+
+function isSetup(value: Setup | ClaudeResult): value is Setup {
+  return 'key' in value;
+}
+
+function newTurn(s: Setup): ClaudeTurn {
+  const history = s.conversation?.history ?? { messages: [] };
+  return {
+    messages: [...history.messages, { role: 'user', content: s.request.input }],
+    firstTurn: history.messages.length === 0,
+    unconstrained: history.unconstrained ?? false,
+    resumes: 0,
+    usage: null,
+    reportedModel: '',
+    observations: { searched: false, openedUrls: [] },
+    ...(history.container ? { container: history.container } : {}),
+  };
+}
+
+function body(s: Setup, turn: ClaudeTurn): MessageCreateParamsBase {
+  const { request, conversation, schema, parameters, opus } = s;
+  return {
+    model: s.context.route.upstreamModel,
     max_tokens: parameters.maxOutputTokens,
     system: [
       ...request.instructions.map(block => ({ type: 'text' as const, text: block.text, ...(block.cache ? { cache_control: { type: 'ephemeral' as const, ttl: '5m' as const } } : {}) })),
       ...(conversation?.webResearch ? [{ type: 'text' as const, text: WEB_NOTE }] : []),
-      ...(unconstrained && schema !== null ? [{ type: 'text' as const, text: jsonNote(request.outputSchemaJson) }] : []),
+      ...(turn.unconstrained && schema !== null ? [{ type: 'text' as const, text: jsonNote(request.outputSchemaJson) }] : []),
     ],
-    messages: messages as MessageCreateParamsBase['messages'],
+    messages: turn.messages as MessageCreateParamsBase['messages'],
     ...(opus ? { thinking: { type: 'adaptive' as const } } : {}),
     output_config: {
       effort: parameters.effort as 'low' | 'medium' | 'high' | 'xhigh' | 'max',
-      ...(schema === null || unconstrained ? {} : { format: { type: 'json_schema' as const, schema: claudeSchema(schema) as Record<string, unknown> } }),
+      ...(schema === null || turn.unconstrained ? {} : { format: { type: 'json_schema' as const, schema: claudeSchema(schema) as Record<string, unknown> } }),
     },
     ...(parameters.allowFallback && opus ? { betas: [FALLBACK_BETA], fallbacks: 'default' as const } : {}),
     ...(conversation ? { cache_control: { type: 'ephemeral' as const } } : {}),
     ...(conversation?.webResearch ? { tools: WEB_TOOLS as unknown as NonNullable<MessageCreateParamsBase['tools']> } : {}),
-    ...(history.container ? { container: history.container } : {}),
-  });
+    ...(turn.container ? { container: turn.container } : {}),
+  };
+}
+
+/** The turn so far as a result without output: its reported model, usage and observations. */
+function resultOf(turn: ClaudeTurn): ClaudeResult {
+  return { output: '', reportedModel: turn.reportedModel, usage: turn.usage ?? unknownUsage(), observations: turn.observations };
+}
+
+/** Adds one response to the turn: its usage, web observations, container and content blocks. */
+function absorb(turn: ClaudeTurn, message: BetaMessage, usage: TokenUsage): void {
+  turn.reportedModel = typeof message.model === 'string' ? message.model : '';
+  turn.usage = turn.usage === null ? usage : addUsage(turn.usage, usage);
+  observe(message, turn.observations);
+  const container = record(record(message)?.['container'])?.['id'];
+  if (typeof container === 'string' && container !== '') turn.container = container;
+  // A resumed turn continues the same assistant message, so its blocks join the paused ones.
+  const last = turn.messages.at(-1);
+  if (turn.resumes > 0 && last?.role === 'assistant' && Array.isArray(last.content))
+    turn.messages[turn.messages.length - 1] = { role: 'assistant', content: [...(last.content as unknown[]), ...message.content] };
+  else turn.messages.push({ role: 'assistant', content: message.content });
+}
+
+/** A research context whose schema the API will not constrain (citations, compilation) asks for JSON in words. */
+function mayUnconstrain(s: Setup, turn: ClaudeTurn, failure: ProviderResult, partial: boolean): boolean {
+  return s.conversation !== undefined && turn.firstTurn && turn.resumes === 0 && !turn.unconstrained && s.schema !== null
+    && !partial && failure.error?.code === 3;
+}
+
+/** Whether a paused turn may continue; counts the continuation when it may. */
+function resumeAgain(s: Setup, turn: ClaudeTurn): boolean {
+  if (!s.conversation || turn.resumes + 1 >= MAX_RESUMES) return false;
+  turn.resumes += 1;
+  return true;
+}
+
+/** The result of a turn the API ended (any stop but pause_turn). */
+function conclude(s: Setup, turn: ClaudeTurn, message: BetaMessage): ClaudeResult {
+  const base: ClaudeResult = { ...resultOf(turn), contributingModels: contributingModels(message) };
+  if (message.stop_reason === 'refusal') return { ...base, error: providerStatus(9, 'claude_refused', 'MODEL_REFUSED') };
+  if (message.stop_reason === 'max_tokens') return { ...base, error: providerStatus(13, 'claude_output_limit', 'MODEL_OUTPUT_LIMIT') };
+  if (message.stop_reason !== 'end_turn') return { ...base, error: providerStatus(13, 'claude_incomplete') };
+  const output = s.conversation ? finalText(message) : textOf(message);
+  if (output === null || output.trim() === '') return { ...base, error: providerStatus(13, 'claude_invalid_response') };
+  if (!s.conversation) return { ...base, output };
+  // Only a completed turn joins the context: a cut-off one may end in an unsigned thinking block the API would refuse.
+  const history: ClaudeHistory = { messages: turn.messages, ...(turn.unconstrained ? { unconstrained: true } : {}), ...(turn.container ? { container: turn.container } : {}) };
+  return { ...base, output: s.schema !== null ? jsonAnswer(output) : output, history };
+}
+
+/** A provider HTTP error: a spend limit, a schema the grammar compiler rejected, or the plain status mapping. */
+function apiErrorStatus(status: number, errorBody: unknown, headers?: Headers): ReturnType<typeof providerStatus> {
+  const outer = record(errorBody);
+  const detail = record(outer?.['error']) ?? outer;
+  const message = detail?.['message'];
+  const spendLimit = record(detail?.['details'])?.['error_code'] === 'enforced_spend_limit_reached'
+    || (typeof message === 'string' && /^(?:You have reached your specified (?:workspace )?API usage limits|Your credit balance is too low)\b/.test(message));
+  if ((status === 400 || status === 429) && spendLimit) return providerStatus(8, 'claude_spend_limit', 'MODEL_SPEND_LIMIT');
+  const result = httpError('claude', status, headers);
+  if (status === 400 && detail?.['type'] === 'invalid_request_error' && message === 'Schema is too complex for compilation.')
+    result.message = 'claude_schema_complexity';
+  return result;
+}
+
+export async function generateClaude(request: GenerateRequest, context: ProviderContext, conversation?: ClaudeConversation): Promise<ClaudeResult> {
+  const s = setup(request, context, conversation);
+  if (!isSetup(s)) return s;
+  const turn = newTurn(s);
   const deadline = deadlineSignal(context);
   const controller = new AbortController();
   const cancel = (): void => controller.abort();
@@ -306,22 +425,22 @@ export async function generateClaude(request: GenerateRequest, context: Provider
     stallTimer = setTimeout(() => { stalled = true; controller.abort(); }, STALL_MS);
   };
   const useStream = conversation !== undefined || (context.caller !== 'private-app'
-    && (context.deadlineMs - Date.now() > HEADER_TIMEOUT_MS || parameters.maxOutputTokens > 16_384));
+    && (context.deadlineMs - Date.now() > HEADER_TIMEOUT_MS || s.parameters.maxOutputTokens > 16_384));
   const clientTimeoutMs = useStream
     ? HEADER_TIMEOUT_MS
     : Math.max(HEADER_TIMEOUT_MS, context.deadlineMs - Date.now());
   const maxBytes = conversation?.webResearch ? RESEARCH_RESPONSE_MAX_BYTES : RESPONSE_MAX_BYTES;
-  const client = new Anthropic({ apiKey: key, fetch: watchedFetch(context.fetcher, beat, maxBytes), maxRetries: 0, timeout: clientTimeoutMs, defaultHeaders: { 'anthropic-version': '2026-10-21' } });
+  const client = new Anthropic({ apiKey: s.key, fetch: watchedFetch(context.fetcher, beat, maxBytes), maxRetries: 0, timeout: clientTimeoutMs, defaultHeaders: { 'anthropic-version': '2026-10-21' } });
 
   /** One request; failures keep whatever usage the provider reported before them. */
-  const send = async (body: MessageCreateParamsBase): Promise<Sent> => {
+  const send = async (params: MessageCreateParamsBase): Promise<Sent> => {
     let partialUsage: Record<string, unknown> | null = null;
     try {
       if (useStream) {
-        const stream = client.beta.messages.stream(body, { signal: controller.signal });
+        const stream = client.beta.messages.stream(params, { signal: controller.signal });
         stream.on('streamEvent', event => {
           if (event.type === 'message_start') {
-            base.reportedModel = event.message.model;
+            turn.reportedModel = event.message.model;
             partialUsage = record(event.message.usage);
           } else if (event.type === 'message_delta') {
             partialUsage = { ...partialUsage, ...record(event.usage) };
@@ -329,12 +448,13 @@ export async function generateClaude(request: GenerateRequest, context: Provider
         });
         return { message: await stream.finalMessage() };
       }
-      return { message: await client.beta.messages.create({ ...body, stream: false }, { signal: controller.signal }) };
+      return { message: await client.beta.messages.create({ ...params, stream: false }, { signal: controller.signal }) };
     } catch (error) {
       // Counts observed before interruption remain useful, but are not complete billing usage.
-      const partial = claudeUsage(partialUsage, context.route.upstreamModel, base.reportedModel);
+      const partial = claudeUsage(partialUsage, context.route.upstreamModel, turn.reportedModel);
       const usage: TokenUsage = { ...partial, available: false };
       delete usage.estimatedCostMicrousd;
+      const base = resultOf(turn);
       const failure = (code: number, message: string, reason?: string): Sent => ({ failure: { ...base, usage, error: providerStatus(code, message, reason) }, partial: partialUsage !== null });
       if (context.signal.aborted) return timedOut(context.signal) ? failure(4, 'claude_deadline') : failure(1, 'claude_cancelled');
       if (deadline.signal.aborted) return failure(4, 'claude_deadline');
@@ -343,18 +463,7 @@ export async function generateClaude(request: GenerateRequest, context: Provider
       if (error instanceof APIConnectionTimeoutError) return failure(4, 'claude_headers_timeout');
       if (isApiError(error) && error.status !== undefined && partialUsage === null) {
         const refused = refusedBeforeGeneration(error.status) ? zeroUsage() : usage;
-        const errorBody = record(error.error);
-        const detail = record(errorBody?.['error']) ?? errorBody;
-        const message = detail?.['message'];
-        const spendLimit = record(detail?.['details'])?.['error_code'] === 'enforced_spend_limit_reached'
-          || (typeof message === 'string' && /^(?:You have reached your specified (?:workspace )?API usage limits|Your credit balance is too low)\b/.test(message));
-        if ((error.status === 400 || error.status === 429) && spendLimit)
-          return { failure: { ...base, usage: refused, error: providerStatus(8, 'claude_spend_limit', 'MODEL_SPEND_LIMIT') }, partial: false };
-        const status = httpError('claude', error.status, error.headers);
-        if (error.status === 400 && detail?.['type'] === 'invalid_request_error' && message === 'Schema is too complex for compilation.') {
-          status.message = 'claude_schema_complexity';
-        }
-        return { failure: { ...base, usage: refused, error: status }, partial: false };
+        return { failure: { ...base, usage: refused, error: apiErrorStatus(error.status, error.error, error.headers) }, partial: false };
       }
       if (partialUsage !== null) return failure(14, 'claude_stream_interrupted');
       if (error instanceof APIConnectionError) return failure(14, 'claude_connection');
@@ -363,48 +472,142 @@ export async function generateClaude(request: GenerateRequest, context: Provider
   };
 
   try {
-    let unconstrained = history.unconstrained ?? false;
-    let total: TokenUsage | null = null;
-    let message: BetaMessage | null = null;
-    const added = (usage: TokenUsage): TokenUsage => (total === null ? usage : addUsage(total, usage));
-    for (let resume = 0; ; resume++) {
-      let sent = await send(build(unconstrained));
-      // A research context whose schema the API will not constrain (citations, compilation) asks for JSON in words.
-      if ('failure' in sent && conversation && firstTurn && resume === 0 && !unconstrained && schema !== null
-        && !sent.partial && sent.failure.error?.code === 3) {
-        unconstrained = true;
-        sent = await send(build(unconstrained));
+    let message: BetaMessage;
+    for (;;) {
+      let sent = await send(body(s, turn));
+      if ('failure' in sent && mayUnconstrain(s, turn, sent.failure, sent.partial)) {
+        turn.unconstrained = true;
+        sent = await send(body(s, turn));
       }
-      if ('failure' in sent) return { ...sent.failure, usage: added(sent.failure.usage) };
+      if ('failure' in sent) return { ...sent.failure, usage: turn.usage === null ? sent.failure.usage : addUsage(turn.usage, sent.failure.usage) };
       message = sent.message;
-      if (record(message) === null || !Array.isArray(message.content)) return { ...fail(13, 'claude_invalid_response'), usage: total ?? unknownUsage() };
-      base.reportedModel = typeof message.model === 'string' ? message.model : '';
-      total = added(claudeUsage(useStream ? streamedUsage(message.usage) : message.usage, context.route.upstreamModel, base.reportedModel,
-        completedSearches(message)));
-      base.usage = total;
-      observe(message, base.observations);
-      const container = record(record(message)?.['container'])?.['id'];
-      if (typeof container === 'string' && container !== '') history.container = container;
-      // A resumed turn continues the same assistant message, so its blocks join the paused ones.
-      const last = messages.at(-1);
-      if (resume > 0 && last?.role === 'assistant' && Array.isArray(last.content))
-        messages[messages.length - 1] = { role: 'assistant', content: [...(last.content as unknown[]), ...message.content] };
-      else messages.push({ role: 'assistant', content: message.content });
+      if (record(message) === null || !Array.isArray(message.content)) return { ...resultOf(turn), error: providerStatus(13, 'claude_invalid_response') };
+      absorb(turn, message, claudeUsage(useStream ? streamedUsage(message.usage) : message.usage, context.route.upstreamModel,
+        typeof message.model === 'string' ? message.model : '', completedSearches(message)));
       if (message.stop_reason !== 'pause_turn') break;
-      if (!conversation || resume + 1 >= MAX_RESUMES) return fail(13, 'claude_incomplete');
+      if (!resumeAgain(s, turn)) return { ...resultOf(turn), error: providerStatus(13, 'claude_incomplete') };
     }
-    base.contributingModels = contributingModels(message);
-    if (message.stop_reason === 'refusal') return { ...base, error: providerStatus(9, 'claude_refused', 'MODEL_REFUSED') };
-    if (message.stop_reason === 'max_tokens') return { ...base, error: providerStatus(13, 'claude_output_limit', 'MODEL_OUTPUT_LIMIT') };
-    if (message.stop_reason !== 'end_turn') return fail(13, 'claude_incomplete');
-    const output = conversation ? finalText(message) : textOf(message);
-    if (output === null || output.trim() === '') return fail(13, 'claude_invalid_response');
-    // Only a completed turn joins the context: a cut-off one may end in an unsigned thinking block the API would refuse.
-    if (conversation) base.history = { ...history, messages, ...(unconstrained ? { unconstrained } : {}) };
-    return { ...base, output: conversation && schema !== null ? jsonAnswer(output) : output };
+    return conclude(s, turn, message);
   } finally {
     clearTimeout(stallTimer);
     deadline.signal.removeEventListener('abort', cancel);
     deadline.clear();
+  }
+}
+
+/**
+ * A batch turn's next state: with the provider (its batch and the turn so far, to keep until the next check) or ended
+ * with its result. Each request of a turn is a one-request Message Batch: the same body at half the token price.
+ */
+export type ClaudeBatchStep = { batchId: string; turn: ClaudeTurn } | { result: ClaudeResult };
+/** The one request of every batch the Router submits. */
+const BATCH_REQUEST_ID = 'turn';
+/** Each batch call (submit, check, results, cancel) is short; the turn's own deadline is the context's. */
+const BATCH_CALL_MS = 60_000;
+// https://platform.claude.com/docs/en/api/errors: an errored batch request names its error type, not an HTTP status.
+const BATCH_ERROR_STATUS: Record<string, number> = {
+  invalid_request_error: 400, authentication_error: 401, billing_error: 402, permission_error: 403, not_found_error: 404,
+  request_too_large: 413, rate_limit_error: 429, api_error: 500, timeout_error: 504, overloaded_error: 529,
+};
+
+function batchClient(key: string, context: ProviderContext): Anthropic {
+  return new Anthropic({ apiKey: key, fetch: watchedFetch(context.fetcher, () => undefined, RESEARCH_RESPONSE_MAX_BYTES), maxRetries: 0, timeout: BATCH_CALL_MS, defaultHeaders: { 'anthropic-version': '2026-10-21' } });
+}
+
+/** A failed batch call: the turn's usage so far (nothing more was billed) and the call's error. */
+function batchFailure(s: Setup, turn: ClaudeTurn, error: unknown): ClaudeResult {
+  const result = resultOf(turn);
+  const status = isApiError(error) ? error.status : undefined;
+  if (turn.usage === null && status !== undefined && refusedBeforeGeneration(status)) result.usage = zeroUsage();
+  if (s.context.signal.aborted) return { ...result, error: timedOut(s.context.signal) ? providerStatus(4, 'claude_deadline') : providerStatus(1, 'claude_cancelled') };
+  if (error instanceof APIConnectionTimeoutError) return { ...result, error: providerStatus(4, 'claude_headers_timeout') };
+  if (isApiError(error) && status !== undefined) return { ...result, error: apiErrorStatus(status, error.error, error.headers) };
+  if (error instanceof APIConnectionError) return { ...result, error: providerStatus(14, 'claude_connection') };
+  return { ...result, error: providerStatus(13, 'claude_invalid_response') };
+}
+
+async function submit(s: Setup, turn: ClaudeTurn): Promise<ClaudeBatchStep> {
+  const send = async (): Promise<ClaudeBatchStep> => {
+    try {
+      const batch = await batchClient(s.key, s.context).beta.messages.batches.create({
+        requests: [{ custom_id: BATCH_REQUEST_ID, params: body(s, turn) }],
+      }, { signal: s.context.signal });
+      return { batchId: batch.id, turn };
+    } catch (error) {
+      return { result: batchFailure(s, turn, error) };
+    }
+  };
+  const step = await send();
+  if ('result' in step && mayUnconstrain(s, turn, step.result, false)) {
+    turn.unconstrained = true;
+    return send();
+  }
+  return step;
+}
+
+/** Submits a context turn as a batch; its result comes from advanceClaudeBatch. */
+export async function submitClaudeBatch(request: GenerateRequest, context: ProviderContext, conversation: ClaudeConversation): Promise<ClaudeBatchStep> {
+  const s = setup(request, context, conversation);
+  if (!isSetup(s)) return { result: s };
+  return submit(s, newTurn(s));
+}
+
+/** Errors of a check that a later check may not meet again: the turn stays with the provider. */
+function transient(result: ClaudeResult): boolean {
+  const code = result.error?.code;
+  return code === 4 || code === 8 || code === 14;
+}
+
+/**
+ * Checks a submitted batch turn once: `running` while the provider has not ended its batch, else the turn's next step.
+ * A paused turn continues in a new batch, and so does a first turn whose JSON shape the API would not constrain.
+ */
+export async function advanceClaudeBatch(request: GenerateRequest, context: ProviderContext, conversation: ClaudeConversation,
+  batchId: string, turn: ClaudeTurn): Promise<ClaudeBatchStep | { running: true }> {
+  const s = setup(request, context, conversation);
+  if (!isSetup(s)) return { result: s };
+  const client = batchClient(s.key, context);
+  let entry: BetaMessageBatchIndividualResponse | undefined;
+  try {
+    const batch = await client.beta.messages.batches.retrieve(batchId, {}, { signal: context.signal });
+    if (batch.processing_status !== 'ended') return { running: true };
+    for await (const item of await client.beta.messages.batches.results(batchId, {}, { signal: context.signal }))
+      if (item.custom_id === BATCH_REQUEST_ID) entry = item;
+  } catch (error) {
+    const result = batchFailure(s, turn, error);
+    return transient(result) && !context.signal.aborted ? { running: true } : { result };
+  }
+  const outcome = entry?.result;
+  if (outcome === undefined) return { result: { ...resultOf(turn), error: providerStatus(13, 'claude_invalid_response') } };
+  if (outcome.type === 'canceled') return { result: { ...resultOf(turn), error: providerStatus(1, 'claude_cancelled') } };
+  if (outcome.type === 'expired') return { result: { ...resultOf(turn), error: providerStatus(4, 'claude_batch_expired') } };
+  if (outcome.type === 'errored') {
+    const type = record(record(outcome.error)?.['error'])?.['type'];
+    const status = (typeof type === 'string' ? BATCH_ERROR_STATUS[type] : undefined) ?? 500;
+    const failure: ClaudeResult = { ...resultOf(turn), error: apiErrorStatus(status, outcome.error) };
+    if (turn.usage === null && refusedBeforeGeneration(status)) failure.usage = zeroUsage();
+    if (mayUnconstrain(s, turn, failure, false)) {
+      turn.unconstrained = true;
+      return submit(s, turn);
+    }
+    return { result: failure };
+  }
+  const message = outcome.message;
+  if (record(message) === null || !Array.isArray(message.content)) return { result: { ...resultOf(turn), error: providerStatus(13, 'claude_invalid_response') } };
+  absorb(turn, message, claudeUsage(message.usage, context.route.upstreamModel, typeof message.model === 'string' ? message.model : '',
+    completedSearches(message), true));
+  if (message.stop_reason !== 'pause_turn') return { result: conclude(s, turn, message) };
+  if (!resumeAgain(s, turn)) return { result: { ...resultOf(turn), error: providerStatus(13, 'claude_incomplete') } };
+  return submit(s, turn);
+}
+
+/** Asks the provider to stop a submitted batch; one that already ended, or a failed call, is left as it is. */
+export async function cancelClaudeBatch(context: ProviderContext, batchId: string): Promise<void> {
+  const key = apiKey(context, 'ANTHROPIC');
+  if (key === null) return;
+  try {
+    await batchClient(key, context).beta.messages.batches.cancel(batchId, {}, { signal: context.signal });
+  } catch {
+    // The batch ends by itself; its context is gone either way.
   }
 }
