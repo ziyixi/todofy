@@ -42,7 +42,13 @@ The workflow holds the app's `*-production` concurrency group throughout these s
 3. `preflight` reads Cloudflare and reports `clean`, `repairable`, or `manual_required` using
    binding names and fixed reason codes. It compares public variables, service targets,
    schedules, exposure, routes, D1/R2 identity, and recorded Durable Object namespace IDs.
-4. When `required=true`, download and verify the compiled archive from its successful producer (on `main`, this
+4. On a normal release with `required=true`, `placeholders` gives each Worker this release's service bindings name
+   that the account does not have yet a placeholder ([`placeholders.py`](placeholders.py)): one module that exports
+   the bound entrypoints and answers 503, which the bound Worker's own release replaces. Cloudflare refuses a binding to
+   a missing Worker, so this is what lets a fresh account release in any job order and through binding cycles
+   ([rebuild plan](../../docs/rebuild.md#rebuild-plan)). It never touches a Worker the account has, never stands in
+   for a Durable Object host, and logs counts only. On an account that has every bound Worker it is one list request.
+5. When `required=true`, download and verify the compiled archive from its successful producer (on `main`, this
    run or the green branch run of the same code tree it reuses, [CI/CD](../../docs/ci-cd.md#checked-artifacts)); a
    repair rebuilds its recorded source with Bazel. A Worker archive is named by the code tree it was built from
    (`worker-<app>-<tree>`, the tree of `.release-source`). `artifact.py stage` requires its manifest to name the app,
@@ -59,7 +65,7 @@ The workflow holds the app's `*-production` concurrency group throughout these s
    upload session (HTTP 500, code 10013) before anything is uploaded, and wrangler does not retry
    that request, so the helper repeats the identical deploy after 60 s and 180 s on exactly that
    error. Any other failure fails the step at once. The website's own release does not use it.
-5. `record` reads the provider again, verifies the exact build SHA (and, for a Worker that declares
+6. `record` reads the provider again, verifies the exact build SHA (and, for a Worker that declares
    `BUILD_TREE`, the selected source's code tree), configuration, routes, and persistent resource
    identities, then writes a GitHub Deployment and a `success` status. Home's evidence also names the private commit
    its registration came from (`private_sha`, from `RELEASE_PRIVATE_SOURCE`, else `RELEASE_PRIVATE_SOURCE_INVALID`);
@@ -79,6 +85,8 @@ is the first step's selected output:
 python3 tools/cloud-release/control.py prepare --app watch --source-sha "$GITHUB_SHA"
 python3 tools/cloud-release/control.py preflight --app watch \
   --source-sha "$RELEASE_SOURCE" --source-root .release-source
+python3 tools/cloud-release/control.py placeholders --app watch \
+  --source-sha "$RELEASE_SOURCE" --source-root .release-source
 # After the app's deployment and production probes succeed:
 python3 tools/cloud-release/control.py record --app watch \
   --source-sha "$RELEASE_SOURCE" --source-root .release-source
@@ -92,7 +100,7 @@ pass `--check-only` to `preflight`. Use the workflow to execute the full sequenc
 The CLI runs only on `refs/heads/main`. It uses the runner's `GITHUB_REPOSITORY`, `GITHUB_SHA`,
 `GITHUB_RUN_ID`, `GITHUB_OUTPUT`, and `GITHUB_ENV`. `GH_TOKEN` authorizes GitHub requests;
 `CLOUDFLARE_API_TOKEN` (the production `CF_DEPLOY_TOKEN`) authorizes provider reads during preflight and
-recording. Deployment steps use their existing app-specific credentials. Tokens are environment inputs, never CLI
+recording, and a placeholder's upload. Deployment steps use their existing app-specific credentials. Tokens are environment inputs, never CLI
 arguments.
 The current owner pause and maintenance switches remain authoritative during repair.
 Normal releases apply the owner's GitHub operational variables. When changing a live switch manually,

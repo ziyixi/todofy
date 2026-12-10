@@ -35,6 +35,11 @@ class Api:
         self.opener = opener or urllib.request.build_opener(NoRedirect())
 
     def call(self, path, *, method="GET", body=None, include_metadata=False):
+        data = None if body is None else json.dumps(body).encode()
+        return self.send(path, method=method, data=data, include_metadata=include_metadata)
+
+    def send(self, path, *, method="GET", data=None, content_type="application/json", include_metadata=False):
+        """The same bounded request with a raw body (a Worker script upload's multipart form)."""
         comparison = self.provider == "github" and re.fullmatch(
             r"/repos/[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*/compare/[0-9a-f]{40}\.\.\.[0-9a-f]{40}",
             path,
@@ -45,7 +50,6 @@ class Api:
             or "\n" in path
         ):
             raise ReleaseError("PROVIDER_PATH_INVALID")
-        data = None if body is None else json.dumps(body).encode()
         request = urllib.request.Request(
             self.base + path,
             data=data,
@@ -53,7 +57,7 @@ class Api:
             headers={
                 "Authorization": "Bearer " + self.token,
                 "Accept": "application/json",
-                "Content-Type": "application/json",
+                "Content-Type": content_type,
                 "User-Agent": "TodofyPersonalCloud/1.0",
                 **(
                     {"X-GitHub-Api-Version": "2022-11-28"}

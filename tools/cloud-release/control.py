@@ -12,6 +12,7 @@ from pathlib import Path
 from api import Api, ReleaseError
 from cloudflare import digest, observe, routes_differences, verify, verify_resources
 from deployments import identity, last_good, receipt, record_success, release_units
+import placeholders
 
 ROOT = Path(__file__).resolve().parents[2]
 # The assets-only website has no Worker script: website-release.yml publishes it with its own recipe and receipt.
@@ -472,7 +473,7 @@ def record(source, app, sha, cloud, github, *, resume_id=None, private_sha=None)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("prepare", "preflight", "record"))
+    parser.add_argument("operation", choices=("prepare", "preflight", "placeholders", "record"))
     parser.add_argument("--app", required=True, choices=sorted(WORKERS))
     parser.add_argument("--source-sha", default="")
     parser.add_argument("--source-root", type=Path, default=ROOT)
@@ -495,6 +496,8 @@ def main():
             raise ReleaseError("RECORD_ONLY_MODE_INVALID")
         if args.require_ci_success and args.operation != "prepare":
             raise ReleaseError("RELEASE_MODE_INVALID")
+        if args.operation == "placeholders" and (args.repair or args.check_only or args.record_only):
+            raise ReleaseError("RELEASE_MODE_INVALID")
         github = Api("github", os.environ.get("GH_TOKEN", ""))
         if args.operation == "prepare":
             selected = select_source(
@@ -513,6 +516,12 @@ def main():
         else:
             identity(os.environ["GITHUB_REPOSITORY"], args.app, args.source_sha)
             cloud = Api("cloudflare", os.environ.get("CLOUDFLARE_API_TOKEN", ""))
+            if args.operation == "placeholders":
+                # Only a normal release: a repair redeploys a Worker whose bound Workers already exist.
+                _, resources, configs, _ = release_inputs(args.source_root.resolve(), args.app)
+                counts = placeholders.ensure(cloud, resources["account_id"], configs)
+                print(json.dumps({"event": "worker_placeholders", **counts}))
+                return 0
             if args.operation == "preflight":
                 required = preflight(
                     args.source_root.resolve(),

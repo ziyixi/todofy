@@ -322,6 +322,20 @@ with tempfile.TemporaryDirectory() as directory:
         self.assertLess(recipe.index(upload), recipe.index(gate))
         self.assertLess(recipe.index(gate), recipe.index(record))
 
+    def test_placeholders_stand_in_before_any_upload_of_a_normal_release(self):
+        # A fresh account has no bound Worker yet; a repair redeploys a Worker whose bound Workers exist.
+        recipe = self.release_data["jobs"]["release"]["steps"]
+        step = next(step for step in recipe if "control.py placeholders " in step.get("run", ""))
+        self.assertEqual(step["if"], "steps.preflight.outputs.required == 'true' && !inputs.repair")
+        self.assertEqual(step["env"]["CLOUDFLARE_API_TOKEN"], "${{ secrets.CF_DEPLOY_TOKEN }}")
+        self.assertEqual(set(step["env"]), {"GH_TOKEN", "CLOUDFLARE_API_TOKEN", "RELEASE_APP", "RELEASE_SOURCE"})
+        self.assertIn("--source-root .release-source", step["run"])
+        stage = next(step for step in recipe if "artifact.py stage " in step.get("run", ""))
+        uploads = [index for index, item in enumerate(recipe)
+                   if item.get("uses", "").startswith("./.github/actions/release-")]
+        self.assertLess(recipe.index(stage), recipe.index(step))
+        self.assertLess(recipe.index(step), min(uploads))
+
     def test_releases_hold_only_the_deploy_token_and_the_broad_token_stays_with_infrastructure(self):
         # A secret a job references reaches its runner, so a release job must not name the broad token
         # even as a fallback: only CF_DEPLOY_TOKEN (Workers, D1, R2 read, routes) reaches Worker and website releases.
@@ -332,7 +346,7 @@ with tempfile.TemporaryDirectory() as directory:
                 text = path.read_text()
                 self.assertNotRegex(text, r"secrets\.CF_API_TOKEN\b")
                 self.assertNotIn("toJSON(secrets)", text)
-        self.assertEqual(self.release_text.count("secrets.CF_DEPLOY_TOKEN }}"), 17)
+        self.assertEqual(self.release_text.count("secrets.CF_DEPLOY_TOKEN }}"), 18)
         reconcile = workflow_data(workflows / "personal-cloud-reconcile.yml")["jobs"]
         holders = sorted(
             name for name, job in reconcile.items()
