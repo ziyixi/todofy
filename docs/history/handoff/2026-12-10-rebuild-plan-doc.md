@@ -1,8 +1,8 @@
 # Fresh-account Worker releases and the generated rebuild plan
 
 Branch: claude/project-thread-x003io
-Status: in-progress
-Updated: 2026-12-10
+Status: merged
+Archived: 2026-12-10
 
 ## Done
 
