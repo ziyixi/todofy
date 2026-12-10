@@ -135,9 +135,28 @@ test_suite(
         ":test_release_test",
         ":test_vps_record_test",
         ":test_website_retirement_test",
+        ":test_worker_release_test",
     ],
 )
 
 source_audit_files(
     patterns = ["**"],
+)
+
+unittest_test(
+    name = "test_worker_release_test",
+    srcs = ["test_worker_release.py"],
+    data = [
+        "//tools:repository_test_data",
+        "//tools/cloud-release:python_sources",
+    ],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_worker_release"],
+    deps = [
+        "//tools/cloud-release:api",
+        "//tools/cloud-release:worker_release",
+    ],
 )

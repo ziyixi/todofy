@@ -25,6 +25,16 @@ A commit trailer `Release-All: true` releases every Worker instead; a recipe cha
 deploy, or touches a path the canary does not run, needs it in the commit that lands on `main`.
 [CI/CD](../../docs/ci-cd.md#what-runs) has the full rule and examples of those paths.
 
+## A Worker released outside the workflow
+
+A private application's Worker is released by its own release script, never by this workflow (its name stays out of
+public logs). [`worker_release.py`](worker_release.py) gives such a script the same three steps in one call,
+`release(run, wrangler, bundle=, config=, secrets_file=, variables=)`: cf-guard on the built config, `wrangler deploy`
+of the built bundle with secrets only from a 0600 file and each var (BUILD_SHA required) on the command line, and the
+read-back `production.sh` does (exactly one version at 100 %, whose BUILD_SHA is this source, read again after 5, 10
+and 15 s). It logs and fails with fixed codes only (`WORKER_*`). It is not part of the recipe facade: changing it
+releases no public Worker.
+
 ## Release sequence
 
 The workflow holds the app's `*-production` concurrency group throughout these steps:

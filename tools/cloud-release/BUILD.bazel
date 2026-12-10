@@ -67,6 +67,14 @@ py_library(
     deps = ["//tools/cloud-release:api"],
 )
 
+# One Worker's release from its built bundle for a release outside the shared workflow (a private application's).
+py_library(
+    name = "worker_release",
+    srcs = ["worker_release.py"],
+    imports = ["."],
+    deps = ["//tools/cloud-release:api"],
+)
+
 py_library(
     name = "vps_record",
     srcs = ["vps_record.py"],
