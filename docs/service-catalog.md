@@ -254,10 +254,10 @@ A capability that is not there says why, with a Chinese note of at most 40 chara
 `third_party_ui` (switcher only):
 
 ```toml
-[platform.second_copy]
+[platform.restore_drill]
 opt_out = "pending"
-handoff = "mail-hero-second-copy"
-note = "副本代码已写好，等滚动保留后再绑定"
+handoff = "mail-hero-copy-drill"
+note = "副本是原生快照格式，Storage 月度演练还读不了"
 ```
 
 | Profile | Backup, second copy, restore drill | Switcher |
@@ -272,7 +272,8 @@ Any other app whose data also lives on the VPS lists its volume claims the same 
 What each declaration needs in the repository: a `binding` is an R2 binding of the app's Workers; a `job` is a CronJob
 in `platform/k3s` whose `BACKUP_DATABASES` names the app; an `archive` is a contract under `contracts/`; a `process` backup reports `backup_stale` among the entry's signals; a second copy is
 exactly one Storage `BackupObjects` binding with that namespace, whose pair Storage's `BACKUP_OBJECT_CALLERS` holds; a
-drill `by = "storage"` needs a public second copy or the VPS backup job, `by = "self"` the entry's
+drill `by = "storage"` needs a public second copy the drill does not leave out (`storage/worker/src/drill.ts`
+`DRILL_EXCLUDED`) or the VPS backup job, `by = "self"` the entry's
 `restore_drill_failed` and `restore_drill_stale` signals or, with `job`, that CronJob; a switcher group, the app's row in that group. A `pending`
 opt-out names an open `handoff/<slug>.md`: archiving that handoff while the capability is still pending fails the
 check, so a gap is closed or stays tracked, without dates. `covered_by` names an app that declares the capability.

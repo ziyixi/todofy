@@ -4,7 +4,7 @@
  * (test/runtime/backup-objects.test.ts) calls the real entrypoint through bindings with props.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { callerNamespace, callers, MAX_CALLERS } from '../src/backup-callers.ts';
+import { callerNamespace, callers, MAX_CALLERS, retentionNamespaces } from '../src/backup-callers.ts';
 
 describe('the BackupObjects allowlist', () => {
   it('pairs each app with one namespace, and admits no caller for anything else', () => {
@@ -25,5 +25,18 @@ describe('the BackupObjects allowlist', () => {
     expect(callerNamespace(allowlist, { app: 'home', namespace: 'home-copies' })).toBe('home-copies');
     for (const props of [{ app: 'home', namespace: 'quant' }, { app: 'tasks', namespace: 'home-copies' }, { app: 'home' }, { namespace: 'home-copies' }, {},
       undefined, { app: ['home'], namespace: 'home-copies' }]) expect(callerNamespace(allowlist, props)).toBeNull();
+  });
+
+  it('puts under rolling retention only namespaces the allowlist gives a caller', () => {
+    const allowlist = callers('{"home":"home-copies","mail-hero":"mail-hero-copies"}');
+    expect([...retentionNamespaces('["mail-hero-copies"]', allowlist)]).toEqual(['mail-hero-copies']);
+    expect(retentionNamespaces(undefined, allowlist).size).toBe(0);
+    expect(retentionNamespaces('', allowlist).size).toBe(0);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const value of ['not json', '{}', '"mail-hero-copies"', '["quant"]', '["mail-hero-copies","mail-hero-copies"]', '[1]']) {
+      expect(retentionNamespaces(value, allowlist).size, value).toBe(0);
+    }
+    expect(error.mock.calls.every(([line]) => line === '{"event":"backup_objects_retention_invalid"}')).toBe(true);
+    error.mockRestore();
   });
 });

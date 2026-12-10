@@ -27,8 +27,11 @@ from catalog import CAPABILITIES, Catalog, CatalogError, load_catalog, platform_
 DATA_CAPABILITIES = ("backup", "second_copy", "restore_drill")
 SWITCHER_PROFILES = {"owner-app": "required", "service": "optional"}
 # Storage's monthly drill restores every second-copy caller's newest backup except the private apps' shared namespace
-# (storage/worker/src/drill.ts DRILL_EXCLUDED), and the VPS copy the platform backup job writes (vps-backup.ts).
+# and the other callers its DRILL_EXCLUDED names (storage/worker/src/drill.ts), and the VPS copy the platform backup job
+# writes (vps-backup.ts).
 PRIVATE_CALLER_PREFIX = "private-"
+DRILL_SOURCE = "storage/worker/src/drill.ts"
+DRILL_EXCLUDED_LINE = re.compile(r"DRILL_EXCLUDED: ReadonlySet<string> = new Set\(\[([^\]]*)\]\)")
 DRILL_SIGNALS = ("restore_drill_failed", "restore_drill_stale")
 SWITCHER_LINE = re.compile(r"\{ id: '([a-z0-9-]+)', name: '[^']*', group: '([a-z]+)',")
 K3S_ROOT = "platform/k3s"
@@ -83,6 +86,17 @@ def storage_callers(root: Path) -> dict[str, str]:
     if not isinstance(callers, dict):
         raise CatalogError("Invalid service catalog field: storage BACKUP_OBJECT_CALLERS")
     return callers
+
+
+def drill_excluded(root: Path) -> frozenset[str]:
+    """The second-copy callers Storage's monthly drill leaves out (drill.ts DRILL_EXCLUDED); none without the source."""
+    path = root / DRILL_SOURCE
+    if not path.is_file():
+        return frozenset()
+    match = DRILL_EXCLUDED_LINE.search(path.read_text(encoding="utf-8"))
+    if match is None:
+        raise CatalogError(f"Invalid service catalog field: {DRILL_SOURCE} DRILL_EXCLUDED")
+    return frozenset(re.findall(r"'([a-z0-9-]+)'", match.group(1)))
 
 
 def switcher_rows(root: Path) -> dict[str, str]:
@@ -211,6 +225,7 @@ def check(catalog: Catalog) -> list[Finding]:
         findings.append(Finding(code, app, capability, hint))
 
     callers = storage_callers(root)
+    excluded = drill_excluded(root)
     rows = switcher_rows(root)
     objects = k3s_objects(root)
     cronjobs = {o["name"]: o for o in objects if o["kind"] == "CronJob"}
@@ -243,11 +258,13 @@ def check(catalog: Catalog) -> list[Finding]:
             if drill["by"] == "storage":
                 drilled = copy is not None and any(props.get("namespace") == copy["namespace"]
                                                    and not str(props.get("app", "")).startswith(PRIVATE_CALLER_PREFIX)
+                                                   and props.get("app") not in excluded
                                                    for props in copy_bindings(configs))
                 vps_copy = backup is not None and backup["form"] == "job"
                 if not (drilled or vps_copy):
                     find("PLATFORM_EVIDENCE_MISSING", app, "restore_drill",
-                         "Storage 的月度演练只恢复它保管的第二份副本或 VPS 备份：先声明 second_copy，或改成 by = \"self\"")
+                         "Storage 的月度演练只恢复它保管且没有排除（drill.ts DRILL_EXCLUDED）的第二份副本或 VPS 备份："
+                         "先声明 second_copy，或改成 by = \"self\"")
             elif drill["job"] is None and not set(DRILL_SIGNALS) <= entry_signals(catalog, app):
                 find("PLATFORM_EVIDENCE_MISSING", app, "restore_drill",
                      f"by = \"self\" 要求条目的 app_only_signals 有 {', '.join(DRILL_SIGNALS)}，或写 job = \"<CronJob>\"")

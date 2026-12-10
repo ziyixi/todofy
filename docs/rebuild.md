@@ -259,10 +259,10 @@ Newsletter 状态及 daemon 发布账本。按对应手册恢复、验证，再�
 | Newsletter 与发布账本 | [每日 VPS 备份](../storage/docs/vps-backup.md)：两个 SQLite 的一致快照，按共享格式写进 Storage 的 `vps-copies` 命名空间（Dropbox）。新 VPS 安装时，安装器在任何服务启动前自动把最新一份恢复成 Newsletter 数据库（已有数据库则不动）；发布账本属于原主机，新安装另起，旧账本只按需离线恢复查看 |
 | Home | [每日完整 DO 备份](../dashboard/docs/backup.md)，最近 30 份，最新一份另有第二副本；只恢复空对象，提醒序号跳过 1,000,000，保留网站同步回执（备份后的请求可能再次派发），守护覆盖、配额套餐、用量历史和预期用量窗口回到备份时（之后的用量日从下一天重新记） |
 
-Tasks、Personal MCP、Links、Mailsort、Watch、Todofy 和 Home 的最新完整备份另有一份经 Storage 写到 Dropbox 的副本
+Tasks、Personal MCP、Links、Mailsort、Watch、Todofy、Home 和 Mail Hero 的最新完整备份另有一份经 Storage 写到 Dropbox 的副本
 （[第二副本](backup-second-copies.md)，键与 R2 中相同）：R2 丢失时，把对应命名空间里的 `backups/<job start>/`
 （Watch 另加清单列出的 `evidence/`）下载进新桶，再按各应用手册恢复（副本里没有 `latest.json`，Home 的恢复按名指定
-这份备份）。Mail Hero 的副本已实现、生产暂不绑定（等滚动保留）；绑定后对象文件在命名空间根目录的 `objects/` 下只存一次：把 `snapshots-v2/<日期>/<ID>/`
+这份备份）。Mail Hero 的副本只留最新 7 份快照（滚动保留），对象文件在命名空间根目录的 `objects/` 下只存一次：把 `snapshots-v2/<日期>/<ID>/`
 和它的 manifest 列出的 `objects/…` 放回同一快照目录，就是原快照，再按
 [Mail Hero 手册](../mail-hero/docs/native-backup.md#第二副本) 离线恢复。
 

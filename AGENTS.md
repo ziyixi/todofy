@@ -142,7 +142,9 @@
   现有 VPS 继续使用原镜像；切换必须符合任务授权并按 digest 验证。
 - Storage：[README](storage/README.md)。共享 Dropbox 对象接口按应用命名空间隔离；供应商授权只由 Storage 持有，消费者只持自己的应用权限。
   保留已有文件与独立 Recall 归档：对象只经所属应用发布、在 Home 上由 owner 批准执行的删除清单移出，先进命名空间回收站 14 天再删除，
-  从不按时间删除，也不碰 Recall 归档；不把 VPS 缓存当作远端持久确认。
+  从不按时间删除，也不碰 Recall 归档；不把 VPS 缓存当作远端持久确认。唯一不经 Home 逐次批准的是 `BACKUP_ROLLING_RETENTION`
+  列出的命名空间（owner 2026-12-10 决定，只有 Mail Hero 第二副本只留最新 7 份快照）：由应用自己经 BackupObjects `retire`
+  发起同一清理，检查、回收站和宽限期不变。
 
 长期边界与实现导航见 [architecture](docs/architecture.md)；迁移与回退背景见 [history](docs/history.md)。
 执行应用命令时进入它自己的目录，不把根导航、AGENTS 或 HANDOFF 当成重复的配置来源。

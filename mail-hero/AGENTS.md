@@ -34,7 +34,7 @@
 - 恢复到新空资源并保持隔离/停发，保留 event ID 和 payload，应用最新删除清单，再与消费者对账 unknown；不自动激活。具体文件合同由 `native-backup-format.ts` 和离线恢复器维护。
 - Ops 只经同账户 service binding，不新增公共路由。status 有界只读；shed 只推迟已登记的非关键维护，不能推迟收件、解析、投递、重试或备份。canary 带固定标记，不产生真实业务副作用。
 - Home 的 `retry_failed_deliveries`（ops.catalog.v1）把 owner 式单次重试（同一 event_id、冻结 payload 和 revision）无人值守地用到 30 天手动窗口内，超出自动的 7 天/48 次：每次运行每个事件最多一次，每次最多 20 封、每天最多 4 次；结构性、认证和策略错误不重试；遇 404/405/3xx 与 owner 重试相同，立即阻断目标直到 6 小时后的自动复查；与其他路由类阻断相同，8 次自动复查用完后保持阻断直到 owner 解除，操作不在最后一次复查上运行。
-- 第二副本（`cloudflare/src/native/second-copy.ts`，经 Storage 的 `BackupObjects`）已实现，但生产不绑定 `BACKUP_COPIES`：副本只增不删，会留住本应用保留或 owner 删除清理掉的邮件内容；等按清单的滚动保留做好、owner 确认后再绑。没有绑定就不复制、不报告。
+- 第二副本（`cloudflare/src/native/second-copy.ts`，经 Storage 的 `BackupObjects`，绑定 `BACKUP_COPIES`）只留最新 7 份完整快照：滚动保留按清单退役更早的快照和不再被引用的对象文件，经 Storage 的回收站和宽限期删除（只对 `mail-hero-copies` 开放，owner 2026-12-10 决定）。不要改成整份副本永久保留，也不要绕过回收站。
 
 ## 检查与发布
 

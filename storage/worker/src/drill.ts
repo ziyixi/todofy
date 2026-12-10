@@ -29,8 +29,11 @@ export const DRILL_INTERVAL_MS = 30 * DAY_MS;
 export const DRILL_RETRY_MS = DAY_MS;
 /** restore_drill_stale: no passed drill for this long (counted from the first drill state while there is none). */
 export const DRILL_STALE_MS = 35 * DAY_MS;
-/** The second copies that are not this layout: the private application drills its own repository every month. */
-export const DRILL_EXCLUDED: ReadonlySet<string> = new Set(['private-backup']);
+/**
+ * The second copies that are not this layout: the private application drills its own repository every month; Mail
+ * Hero's native snapshots (`snapshots-v2/`, shared `objects/`) wait for a drill of their own (handoff/mail-hero-copy-drill.md).
+ */
+export const DRILL_EXCLUDED: ReadonlySet<string> = new Set(['mail-hero', 'private-backup']);
 /** Storage's own backup, drilled from its R2 bucket. */
 export const SELF = 'storage';
 export const SCRATCH_NAME = 'restore-drill';

@@ -7,7 +7,7 @@ import { OpRunStore } from './ops-catalog.ts';
 import { retryFacts, retryFailedDeliveries, retryTarget } from './ops-retry.ts';
 import { DELEGATED_PREFIX, handleDelegated } from './api.ts';
 import { NativeBackupRunner } from './native-backup-runner.ts';
-import { recordNewest, runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
+import { recordNewest, retentionDue, runRetention, runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
 
 const DAY=86400000;
 const WAIT=30_000;
@@ -23,7 +23,8 @@ function validJob(value:unknown):value is Job {
  * Only alarms perform background work. fetch records intents or wakes it, creates the delivery a Worker request
  * asks for (/deliveries/create: building an event takes more CPU than a Worker request has on Workers Free), and answers
  * the owner API's two heavy reads and streams attachment downloads, for the same reason (api.ts).
- * The newest snapshot's second copy (second-copy.ts) takes an Alarm invocation only when nothing else is due. */
+ * The newest snapshot's second copy (second-copy.ts) takes an Alarm invocation only when nothing else is due, and its
+ * rolling retention one only when the copy has nothing to do either. */
 export class MailCoordinator {
   private readonly state:DurableObjectState;
   private readonly env:Env;
@@ -116,7 +117,7 @@ export class MailCoordinator {
     const pauseEnd=this.opRuns.pauseEnd() ?? Number.POSITIVE_INFINITY;
     const due=this.env.MAINTENANCE_MODE==='true' ? Date.now()+DAY
       : this.backup.paused() ? Math.min(this.backup.nextExpiry()!,nativeDue)
-        : Math.min(job.due ?? maintenance,maintenance,receiptRetry,nativeDue,pauseEnd,secondCopyDue(this.env,this.kv,this.copyHeld()));
+        : Math.min(job.due ?? maintenance,maintenance,receiptRetry,nativeDue,pauseEnd,secondCopyDue(this.env,this.kv,this.copyHeld()),retentionDue(this.env,this.kv,this.copyHeld()));
     await this.state.storage.setAlarm(Math.max(Date.now()+1000,due));
   }
   async fetch(request:Request):Promise<Response> {
@@ -303,6 +304,12 @@ export class MailCoordinator {
       if(secondCopyDue(this.env,this.kv,this.copyHeld())<=now && !this.businessDue(now)) {
         await this.state.storage.setAlarm(now+60_000);
         try { await runSecondCopy(this.env,this.kv,now,false); } catch { /* its state stays; the next step is due again */ }
+        await this.schedule(); return;
+      }
+      // A step of the copy's rolling retention, likewise, and only once the copy has nothing to do (second-copy.ts).
+      if(retentionDue(this.env,this.kv,this.copyHeld())<=now && !this.businessDue(now)) {
+        await this.state.storage.setAlarm(now+60_000);
+        try { await runRetention(this.env,this.kv,now); } catch { /* its state stays; the next step is due again */ }
         await this.schedule(); return;
       }
       this.businessRunning=true;
