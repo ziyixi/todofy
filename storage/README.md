@@ -280,6 +280,14 @@ namespace's card. The run reads `running` until the batch is in the trash, then 
 `bytes`, `moved`) or `failed` with its code. Every path stays under `/namespaces/<namespace>/`: Recall's archive and
 anything outside Storage's App folder are never touched.
 
+A namespace under rolling retention starts its own batches instead, with no approval per run: its app calls
+BackupObjects `retire` (below) with the id of a manifest it wrote there, and Storage takes it only for a namespace its
+deployment variable `BACKUP_ROLLING_RETENTION` (a JSON array of namespaces from `BACKUP_OBJECT_CALLERS`) lists. The
+call switches that namespace's cleanup on, so the variable is the switch; it answers `RETENTION_NOT_ALLOWED`,
+`MANIFEST_REUSED`, `BUSY` or `NOT_CONFIGURED` as above, and every later step, the trash, the grace period and
+`restore_trash` are the same. Today only `mail-hero-copies` is listed: Mail Hero keeps its newest seven snapshots there
+([rolling retention](../docs/backup-second-copies.md#rolling-retention)).
+
 ## BackupObjects
 
 The named entrypoint `BackupObjects` (`worker/src/backup-objects.ts`) lets an app in the same Cloudflare account keep a
@@ -288,10 +296,10 @@ second copy of its backups in Dropbox through a service binding, without an appl
 of app name to namespace (one namespace per app, one app per namespace, at most 16), names exactly that pair; any other
 caller, or a value that is not exactly such an object, is refused with `CALLER_NOT_ALLOWED` before a body is read. No
 argument can change the namespace. The allowlist in `wrangler.toml` names Tasks, Personal MCP, the links app, Mailsort,
-Watch, Todofy, Home and one private application (`private-backup`), each with its own `<app>-copies` namespace; each binds the entrypoint as `BACKUP_COPIES`
+Watch, Todofy, Home, Mail Hero and one private application (`private-backup`), each with its own `<app>-copies` namespace; each binds the entrypoint as `BACKUP_COPIES`
 with those props and copies its newest complete backup through it ([second copies](../docs/backup-second-copies.md));
-Todofy's Python Worker calls it over JS RPC like the others. Mail Hero's copy is not bound yet: it waits for a rolling
-retention, since its namespace would keep the mail Mail Hero's own retention deletes. Second copies are
+Todofy's Python Worker calls it over JS RPC like the others. Mail Hero's namespace is also under rolling retention
+(`retire`, below). Second copies are
 data nothing can produce again, so a namespace BackupObjects writes into starts at tier A the first time it does; the
 owner may set it to B in the console like any other, and that choice stays.
 
@@ -300,10 +308,12 @@ owner may set it to B in the console like any other, and that choice stays.
 | `create` | key, size in bytes, Dropbox content hash, the body as a stream | The created object's `ObjectMetadata` |
 | `stat` | key | Its `ObjectMetadata`, or null when it is absent |
 | `list` | prefix, continuation (empty for the first page), page size | `ListObjectsResponse`, as the list route answers |
+| `retire` | the id of a cleanup manifest in the namespace | `{manifest_id}` once its batch started ([manifest cleanup](#manifest-cleanup); a namespace under rolling retention only) |
 
 Answers are storage.objects.v1 wire JSON. A create is create-only, at most 32 MiB, its stream length and content hash
 checked as an application PUT's are; its bytes count in the namespace's quota total, and at the quota a tier-B
-namespace is refused with `QUOTA_EXCEEDED`. There is no replacement, no read of content and no delete. A refusal
+namespace is refused with `QUOTA_EXCEEDED`. There is no replacement, no read of content and no delete: `retire` only
+starts the manifest cleanup, which moves and later deletes what its own checks allow. A refusal
 rejects with the Storage reason the HTTP routes answer (`REVISION_CONFLICT`, `UPLOAD_LENGTH_MISMATCH`, ...), never with
 provider content. These requests are not in the per-key request counters. Each call is one request to `StorageState`;
 [docs/backup-second-copies.md](../docs/backup-second-copies.md) estimates what the apps' second copies add.

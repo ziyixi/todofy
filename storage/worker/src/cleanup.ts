@@ -3,8 +3,9 @@
  * owns a namespace publishes a deletion manifest there, at `.storage-cleanup/<manifest id>.json`: the objects its own
  * mark-and-sweep found unreachable from the considered roots, the pointers (in any namespace) its mark started from. Home
  * runs `cleanup_by_manifest` for the owner, on Home only (op catalog, via `owner_home`), while the owner has switched
- * cleanup on for that namespace in the console (off by default). StorageState's Alarm then runs one bounded step at a
- * time (schedule.ts):
+ * cleanup on for that namespace in the console (off by default); a namespace under rolling retention
+ * (BACKUP_ROLLING_RETENTION) starts its own through BackupObjects `retire`. StorageState's Alarm then runs one bounded
+ * step at a time (schedule.ts):
  *
  *   reading   the manifest, checked against its closed schema and bounds (MAX_ENTRIES, MAX_MANIFEST_BYTES, ...)
  *   checking  every considered root still has its stated revision; every entry still has its stated revision, size and

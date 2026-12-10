@@ -57,11 +57,7 @@ Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudf
 
 ## 第二副本
 
-生产暂不绑定 `BACKUP_COPIES`：副本只增不删，会一直留住 Mail Hero 自己的保留或 owner 删除清理掉的原件、正文和附件，
-所以等按清单的滚动保留做好、owner 确认后再绑（同时在存储应用的 `BACKUP_OBJECT_CALLERS` 加回这一对，并让
-`mail-hero-deploy` 等待 `storage-deploy`）。没有绑定就不复制、不报告。下面是绑定后的行为。
-
-绑定后，最新一份完整快照另有一份在 Dropbox：经存储应用的 `BackupObjects` 绑定 `BACKUP_COPIES`（props 为 `mail-hero`、
+最新一份完整快照另有一份在 Dropbox：经存储应用的 `BackupObjects` 绑定 `BACKUP_COPIES`（props 为 `mail-hero`、
 `mail-hero-copies`；`cloudflare/src/native/second-copy.ts`，共用 `@ziyixi/backup-copy`），账户的 R2 丢失时仍有一份在别处
 （[第二副本](../../docs/backup-second-copies.md)）。
 
@@ -81,8 +77,17 @@ Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudf
 - Home 的 Mail Hero 卡片在有完整复制后报 `second_copy_at_ms`、`second_copy_backup_at_ms`，并有两个告警：
   `second_copy_failed`（计入失败码）和 `second_copy_stale`（所复制的快照已超过 `backup_stale` 的 36 小时）。
   没有绑定就不复制、不报告。状态在 DO 的键值存储（`second_copy`、`second_copy_newest`），不在任何快照里。
-- 现在没有任何东西删除副本：Mail Hero 自己的保留或 owner 删除清理掉的原件和正文，仍留在命名空间的 `objects/` 里，
-  直到以后为它做滚动保留（按保留的 manifest 做可达性清理）。从副本恢复时，把快照目录和它的 manifest 列出的
+- 滚动保留（owner 2026-12-10）：命名空间只留最新 7 份完整快照。每天一次，在 Alarm 没有别的事、副本空闲且最新快照
+  已复制完时，列出 `snapshots-v2/`，留下最新 7 个 manifest（含刚复制的那份），更早快照目录下的文件全部退役；再列
+  `objects/`，退役没有任何保留 manifest 列出的对象文件（保留的 manifest 从 `BACKUP_STORE` 读，内容哈希须与命名空间
+  里的一致；缺一份当天就不退役对象文件，第二天再列）。退役写成一份 `storage-cleanup-v1` 清单
+  （`.storage-cleanup/retention-<UTC 时间>.json`，最多 1,000 条、256 KiB，根是保留的 manifest），再调
+  `BackupObjects.retire`：存储应用只对 `BACKUP_ROLLING_RETENTION` 列出的命名空间接受，每条重新核对后移进回收站，
+  14 天宽限期后才删，期间可在存储控制台还原。进行中有复制开始或完成就丢掉这一轮、下次重来；存储忙时一小时后用
+  同一份清单再问。状态在 DO 键值 `second_copy_retention`，日志只有错误码和条数
+  （[滚动保留](../../docs/backup-second-copies.md#rolling-retention)）。存储应用的月度演练还读不了这种快照格式
+  （`handoff/mail-hero-copy-drill.md`）。
+- 从副本恢复时，把快照目录和它的 manifest 列出的
   `objects/…` 放回同一快照目录的 `objects/` 下，就是 `BACKUP_STORE` 里的那份快照；完成记录可由 manifest 重建
   （哈希、大小、文件数）后按下面的离线恢复流程恢复，并照常应用最新删除清单。但这只核对文件与复制来的 manifest
   一致：它不是恢复要求独立保存的 `receipt_sha256`，`verified-v2/` 完成标记也不复制，所以仅凭 Dropbox 副本恢复
