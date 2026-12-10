@@ -14,14 +14,14 @@
  * Bounds: every tick makes at most outboundPerTick() outbound calls (registry.ts; within MAX_OUTBOUND_PER_TICK) and
  * writes a few dozen rows, and never runs the queue; an Alarm makes at most queueOutboundPerAlarm() calls (op-queue.ts;
  * within MAX_OUTBOUND_PER_ALARM) or one backup, verification, second-copy or restore step; a v2 view reads at most
- * VIEW_ROWS_READ[view] rows (api-types.ts; tested in workerd).
+ * viewRowsRead(view) rows (registry.ts; tested in workerd).
  */
 import { DurableObject } from 'cloudflare:workers';
 import type { CopyFacts } from '@ziyixi/backup-copy';
 import type { GuardLevel, GuardState, OpsReportItem, OpsStatus, SetGuardInput } from '@ziyixi/proto/ops/v1/ops_wire';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
 import { CANARY_MANUAL_PER_DAY, GUARD_CLEAR_PERCENT, GUARD_SHED_PERCENT, REFRESH_MIN_INTERVAL_SECONDS, type AppErrorCode, type CanaryRun, type CloudflareView, type OpsApp, type CanaryState, type Digest, type GuardAppView, type GuardView, type QuotaPlan, type QuotaRow, type Usage } from './api-types.ts';
-import { CLOUDFLARE_REFRESH_MIN_SECONDS, PROBE_MIN_INTERVAL_SECONDS, VIEW_BODY_BUDGET, type ShellFields, type ViewId } from './api-types.ts';
+import { CLOUDFLARE_REFRESH_MIN_SECONDS, PROBE_MIN_INTERVAL_SECONDS, type ShellFields, type ViewId } from './api-types.ts';
 import { CANARY_RECENT_RUNS } from './idl.ts';
 import {
   CANARY_RETENTION_MS,
@@ -123,7 +123,7 @@ import { asAnyStatus, OPS_APPS, opsCanaryDelivery, opsCanaryResult, opsSetGuard,
 import { callWebsiteRequest, callWebsiteSyncStatus, unconfirmedWebsiteRequest } from './website-sync.ts';
 import type { WebsiteSyncRequestResult } from './api-types.ts';
 import { PROBE_ERRORS, nextProbeDoc, probeDue, probeStatusDoc, probeUrl, type ProbeTarget } from './probe.ts';
-import { REGISTRY, entryProbe, ownedDoNamespaces } from './registry.ts';
+import { REGISTRY, entryProbe, ownedDoNamespaces, viewBodyBudget } from './registry.ts';
 import { homeCatalog, joinPrivateCatalog } from './private-catalog.ts';
 import type { RegistryDef } from './registry-types.ts';
 import type { DesiredState } from './drift.ts';
@@ -641,7 +641,7 @@ export class HomeState extends DurableObject<Env> {
         refreshed,
         status: result.body === null ? 304 : 200,
         bytes: result.bytes,
-        over_budget: result.bytes > VIEW_BODY_BUDGET[view],
+        over_budget: result.bytes > viewBodyBudget(view, this.registry),
         rows_read: this.rowsRead,
       }),
     );
@@ -649,7 +649,7 @@ export class HomeState extends DurableObject<Env> {
   }
 
   /**
-   * Rows the last v2 view build read (workerd tests: stays within VIEW_ROWS_READ). Diagnostic only; the
+   * Rows the last v2 view build read (workerd tests: stays within viewRowsRead). Diagnostic only; the
    * Worker never calls it.
    */
   lastRowsRead(): number {

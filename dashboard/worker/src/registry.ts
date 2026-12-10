@@ -24,7 +24,10 @@
  * to an `apps` or `sites` entry whose url is on one of its hosts (only `home` is exempt), so a newly deployed app
  * cannot stay off the dashboard.
  */
-import { ACTIONS_CALLS_PER_TICK, CHANGES_CALLS_PER_TICK, DRIFT_CALLS_PER_TICK, type EntryGroup, type FlowGroup, type Registry, type RegistryEntry, type Stage, type TileMetricDef } from './api-types.ts';
+import {
+  ACTIONS_CALLS_PER_TICK, CHANGES_CALLS_PER_TICK, DRIFT_CALLS_PER_TICK, VIEW_BODY_BUDGET, VIEW_BODY_PER_SOURCE, VIEW_BUDGET_SOURCES, VIEW_ROWS_READ,
+  type EntryGroup, type FlowGroup, type Registry, type RegistryEntry, type Stage, type TileMetricDef, type ViewId,
+} from './api-types.ts';
 import type { EntryDef, FlowDef, OperationDef, PublicProbe, RegistryDef, ResourceDef, WorkerDef } from './registry-types.ts';
 import { OWNER_ZONE, RESOURCE_IDENTITIES } from './resource-identities.ts';
 
@@ -1170,6 +1173,21 @@ export function workerCallsPerTick(registry: RegistryDef = REGISTRY): number {
 /** Calls of one owner refresh into other Workers: the status reads. */
 export function workerCallsPerRefresh(registry: RegistryDef = REGISTRY): number {
   return statusCalls(registry);
+}
+
+/** The sources a view reads per build: a status per ops_v1 entry and a probe document per probed entry. */
+export function viewSources(registry: RegistryDef = REGISTRY): number {
+  return registry.entries.filter((entry) => entry.status.type === 'ops_v1').length + probeCount(registry);
+}
+
+/** A view's body budget for `registry`: VIEW_BODY_BUDGET, plus VIEW_BODY_PER_SOURCE per source beyond VIEW_BUDGET_SOURCES. */
+export function viewBodyBudget(view: keyof typeof VIEW_BODY_BUDGET, registry: RegistryDef = REGISTRY): number {
+  return VIEW_BODY_BUDGET[view] + VIEW_BODY_PER_SOURCE[view] * Math.max(0, viewSources(registry) - VIEW_BUDGET_SOURCES);
+}
+
+/** The rows a view may read for `registry`: VIEW_ROWS_READ, plus one per source beyond VIEW_BUDGET_SOURCES. */
+export function viewRowsRead(view: ViewId, registry: RegistryDef = REGISTRY): number {
+  return VIEW_ROWS_READ[view] + Math.max(0, viewSources(registry) - VIEW_BUDGET_SOURCES);
 }
 
 /** status() per ops_v1 entry, plus the relay's sync evidence read with notion-publish's (website-sync.ts). */

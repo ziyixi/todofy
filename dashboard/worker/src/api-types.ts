@@ -373,6 +373,14 @@ export const VIEW_BODY_BUDGET = {
  */
 export const VIEW_ROWS_READ: Readonly<Record<ViewId, number>> = { home: 44, flows: 44, cloudflare: 44, ops: 44 };
 export const VIEW_ROWS_READ_MAX = 320;
+/**
+ * VIEW_BODY_BUDGET and VIEW_ROWS_READ hold for a registry of this many sources a view reads (a status per ops_v1 entry,
+ * a probe document per probed entry: 15 and 2 when they were measured). Each source beyond adds one row and
+ * VIEW_BODY_PER_SOURCE bytes (registry.ts viewBodyBudget, viewRowsRead): a new app's entry, tile, Worker row and status
+ * card measured 0.1 / 0.3 / 0.5 KiB on home / cloudflare / ops (2026-12-10), so a new app needs no budget edit.
+ */
+export const VIEW_BUDGET_SOURCES = 17;
+export const VIEW_BODY_PER_SOURCE: Readonly<Record<keyof typeof VIEW_BODY_BUDGET, number>> = { registry: 1024, home: 256, flows: 0, cloudflare: 512, ops: 1024 };
 
 /**
  * Outbound calls one tick may make. Home ran within Workers Free's 50 subrequests until the owner chose, on 2026-12-10,

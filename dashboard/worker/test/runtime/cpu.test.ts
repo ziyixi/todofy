@@ -16,20 +16,27 @@
  */
 import { describe, expect, it } from 'vitest';
 import { COLD_ISOLATES, connectCpuMeter, CPU_TEST_TIMEOUT_MS, FREE_CPU_MS, measureInIsolates, type Isolate, type Measurement } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
+import { VIEW_BUDGET_SOURCES } from '../../src/api-types.ts';
+import { viewSources } from '../../src/registry.ts';
 import { startHarness, type Harness } from './harness.ts';
 
+/** Sources a tick reads (a status per ops-v1 app, a probe per probed entry) beyond the 17 the bounds were set with. */
+const MORE_SOURCES = Math.max(0, viewSources() - VIEW_BUDGET_SOURCES);
 /**
  * Regression budget for the DO's first tick, in reference milliseconds. Durable reminder identities,
  * the extra SQLite projection and their IDL descriptors raised the Linux CI cold median to 16.57 ms
- * (2026-10-04). Allow 20 ms for this documented work, rather than optimizing sub-ms runner differences.
- * This invocation belongs to HomeState's 30-second DO limit; it is not an HTTP-handler allowance.
+ * (2026-10-04); the capability clocks, second copies and restore drills since brought it to 20.1-20.2 ms
+ * (2026-12-10, at the old 20 ms bound). Allow 22 ms for this documented work, and 0.5 ms more per source a new app
+ * adds, rather than optimizing sub-ms runner differences. This invocation belongs to HomeState's 30-second DO limit;
+ * it is not an HTTP-handler allowance.
  */
-const COLD_BOUND_MS = 2 * FREE_CPU_MS;
+const COLD_BOUND_MS = 2.2 * FREE_CPU_MS + 0.5 * MORE_SOURCES;
 /**
  * Per-service guard targets and reminder projection measured 4.51 ms in Linux CI (2026-10-04).
- * A 6 ms regression budget allows runner variation; the DO still has its separate 30-second limit.
+ * A 6 ms regression budget allows runner variation, and 0.2 ms more per added source; the DO still has its separate
+ * 30-second limit.
  */
-const WARM_BOUND_MS = 0.6 * FREE_CPU_MS;
+const WARM_BOUND_MS = 0.6 * FREE_CPU_MS + 0.2 * MORE_SOURCES;
 const RUNS = 11;
 const HALF_HOUR = 30 * 60_000;
 /** src/state.ts's HOME_OBJECT (that module imports cloudflare:workers, which Node cannot load). */

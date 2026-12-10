@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DRIFT_CALLS_PER_TICK, DRIFT_UTC_HOUR, type CloudflareView, type OpsView } from '../../src/api-types.ts';
-import { DESIRED, countFindings, type DriftDoc, type DriftRunDoc } from '../../src/drift.ts';
+import { DESIRED, SCRIPT_STEP_CALLS, accountStepCalls, countFindings, type DriftDoc, type DriftRunDoc } from '../../src/drift.ts';
 import type { DigestDoc } from '../../src/docs.ts';
 import { outboundPerTick } from '../../src/registry.ts';
 import { CF_API, SENTINEL_VALUE } from '../drift-fixture.ts';
@@ -25,6 +25,15 @@ afterEach(async () => {
 const MIN = 60_000;
 const DAY_MS = 86_400_000;
 const TOKEN = SYNTHETIC_BINDINGS.CF_ANALYTICS_TOKEN ?? '';
+/** The first step: the account step and the Workers that fit beside it within DRIFT_CALLS_PER_TICK. */
+const FIRST_WORKERS = Math.floor((DRIFT_CALLS_PER_TICK - accountStepCalls()) / SCRIPT_STEP_CALLS);
+const FIRST_CALLS = accountStepCalls() + FIRST_WORKERS * SCRIPT_STEP_CALLS;
+/** Every later step reads this many Workers but the last, which reads the rest (LAST_WORKERS). */
+const STEP_WORKERS = Math.floor(DRIFT_CALLS_PER_TICK / SCRIPT_STEP_CALLS);
+const LATER_STEPS = Math.ceil((Object.keys(DESIRED.workers).length - FIRST_WORKERS) / STEP_WORKERS);
+const LAST_WORKERS = Object.keys(DESIRED.workers).length - FIRST_WORKERS - (LATER_STEPS - 1) * STEP_WORKERS;
+/** The ticks a whole check takes: one step each. */
+const DRIFT_TICKS = 1 + LATER_STEPS;
 
 /** DRIFT_UTC_HOUR:00 UTC `daysAgo` days before NOW's day (hours before NOW, noon, even for 0). */
 function driftHour(daysAgo: number): number {
@@ -43,15 +52,15 @@ function driftRequests(harness: FlowHarness): number {
 }
 
 describe('the daily drift check', () => {
-  it('runs across five ticks within DRIFT_CALLS_PER_TICK calls each, with GETs only, and shows ok', async () => {
+  it('runs across ticks within DRIFT_CALLS_PER_TICK calls each, with GETs only, and shows ok', async () => {
     h = await startFlows();
     const start = driftHour(1);
     await h.tick(start - 30 * MIN);
     expect(driftRequests(h)).toBe(0);
     await h.tick(start);
     const first = h.cloudflare.requests.splice(0);
-    // The account step (scripts, domains, the audit log, one zone's routes) and two Workers.
-    expect(first).toHaveLength(10);
+    // The account step (scripts, domains, the audit log, one zone's routes) and the Workers that fit beside it.
+    expect(first).toHaveLength(FIRST_CALLS);
     for (const request of first) {
       expect(request.method).toBe('GET');
       expect(request.authorization).toBe(`Bearer ${TOKEN}`);
@@ -62,31 +71,28 @@ describe('the daily drift check', () => {
     expect(tick.length).toBeLessThanOrEqual(outboundPerTick());
     expect((await view<CloudflareView>(h, 'cloudflare')).drift).toMatchObject({ status: 'never_checked', checked_at: null });
 
-    // The remaining fourteen Workers fill three ticks and part of a fourth under the unchanged twelve-call drift bound.
-    await h.tick(start + 30 * MIN);
-    expect(driftRequests(h)).toBe(DRIFT_CALLS_PER_TICK);
-    expect((await view<CloudflareView>(h, 'cloudflare')).drift).toMatchObject({ status: 'never_checked', checked_at: null });
-    await h.tick(start + 60 * MIN);
-    const middle = h.cloudflare.requests.splice(0);
-    expect(middle).toHaveLength(DRIFT_CALLS_PER_TICK);
-    expect(middle.some((request) => request.url.endsWith('/scripts/storage/settings'))).toBe(true);
-    await h.tick(start + 90 * MIN);
-    expect(driftRequests(h)).toBe(DRIFT_CALLS_PER_TICK);
-    expect((await view<CloudflareView>(h, 'cloudflare')).drift).toMatchObject({ status: 'never_checked', checked_at: null });
-    await h.tick(start + 120 * MIN);
-    const last = h.cloudflare.requests.splice(0);
-    expect(last.map((request) => new URL(request.url).pathname.split('/').slice(-2).join('/')).sort()).toEqual([
-      'ziyixi-notion-publish/schedules', 'ziyixi-notion-publish/settings', 'ziyixi-notion-publish/subdomain',
-      'ziyixi-website/schedules', 'ziyixi-website/settings', 'ziyixi-website/subdomain',
-    ]);
+    // The remaining Workers fill full ticks and part of the last under the unchanged twelve-call drift bound.
+    const later: typeof first = [];
+    for (let k = 1; k <= LATER_STEPS; k++) {
+      await h.tick(start + k * 30 * MIN);
+      const requests = h.cloudflare.requests.splice(0);
+      expect(requests).toHaveLength(k < LATER_STEPS ? DRIFT_CALLS_PER_TICK : LAST_WORKERS * SCRIPT_STEP_CALLS);
+      if (k < LATER_STEPS) expect((await view<CloudflareView>(h, 'cloudflare')).drift).toMatchObject({ status: 'never_checked', checked_at: null });
+      later.push(...requests);
+    }
+    // Each Worker's schedules, settings and subdomain, read once, in name order.
+    const perWorker = [...first, ...later].map((request) => new URL(request.url).pathname.split('/').slice(-2).join('/'))
+      .filter((path) => /\/(schedules|settings|subdomain)$/.test(path) && !path.startsWith('workers/')).sort();
+    expect(perWorker).toEqual(Object.keys(DESIRED.workers).sort().flatMap((name) => [`${name}/schedules`, `${name}/settings`, `${name}/subdomain`]).sort());
+    const end = start + LATER_STEPS * 30 * MIN;
     const cloudflare = await view<CloudflareView>(h, 'cloudflare');
     expect(cloudflare.drift).toMatchObject({ status: 'ok', in_progress: false, desired_workers: Object.keys(DESIRED.workers).length, findings: [], findings_omitted: 0, last_error: null });
     expect(cloudflare.drift).not.toHaveProperty('audit_unchecked');
-    expect(cloudflare.drift.checked_at).toBe(new Date(start + 120 * MIN).toISOString());
+    expect(cloudflare.drift.checked_at).toBe(new Date(end).toISOString());
     const ops = await view<OpsView>(h, 'ops');
     expect(ops.digest.items.filter((item) => item.code === 'config_drift')).toEqual([]);
     // Once a day: later ticks of the same day make no drift call.
-    await h.tick(start + 150 * MIN);
+    await h.tick(end + 30 * MIN);
     expect(driftRequests(h)).toBe(0);
     // The GraphQL query still carries the same token; nothing else got it.
     expect(h.analytics.requests.every((r) => r.authorization === `Bearer ${TOKEN}`)).toBe(true);
@@ -107,7 +113,7 @@ describe('the daily drift check', () => {
       ],
     };
     const start = driftHour(1);
-    for (let k = 0; k < 5; k++) await h.tick(start + k * 30 * MIN);
+    for (let k = 0; k < DRIFT_TICKS; k++) await h.tick(start + k * 30 * MIN);
     const cloudflare = await view<CloudflareView>(h, 'cloudflare');
     expect(cloudflare.drift.status).toBe('drift');
     expect(cloudflare.drift.counts).toEqual({ scripts: 1, custom_domains: 1, routes: 0, crons: 0, bindings: 1, workers_dev: 0, personal: 0, account_changes: 1 });
@@ -146,7 +152,7 @@ describe('the daily drift check', () => {
       { context: 'dash', action: 'create', product: 'workers', type: 'durable_objects.namespaces.query' },
     ] };
     const start = driftHour(1);
-    for (let k = 0; k < 5; k++) await h.tick(start + k * 30 * MIN);
+    for (let k = 0; k < DRIFT_TICKS; k++) await h.tick(start + k * 30 * MIN);
     const cloudflare = await view<CloudflareView>(h, 'cloudflare');
     expect(cloudflare.drift).toMatchObject({ status: 'ok', counts: { account_changes: 2 }, findings: [
       { category: 'account_changes', script: 'api', name: 'user', kind: 'extra', actual: 'update 1' },
@@ -182,7 +188,7 @@ describe('the daily drift check', () => {
       h = await startFlows({ persist: dir });
       h.cloudflare.tweaks = { extraScripts: ['synthetic-orphan'] };
       const start = driftHour(1);
-      for (let k = 0; k < 5; k++) await h.tick(start + k * 30 * MIN);
+      for (let k = 0; k < DRIFT_TICKS; k++) await h.tick(start + k * 30 * MIN);
       expect((await view<CloudflareView>(h, 'cloudflare')).attention.items.some(item => item.code === 'config_drift')).toBe(true);
       await h.dispose();
       h = undefined;
@@ -242,12 +248,12 @@ describe('the daily drift check', () => {
     try {
       h = await startFlows({ persist: dir });
       const start = driftHour(0);
-      for (let k = 0; k < 5; k++) await h.tick(start + k * 30 * MIN);
+      for (let k = 0; k < DRIFT_TICKS; k++) await h.tick(start + k * 30 * MIN);
       const completed = (await view<CloudflareView>(h, 'cloudflare')).drift.checked_at;
       h.cloudflare.requests.splice(0);
       // An explicit refresh starts another check on the day already completed by cron.
       expect((await h.refresh<CloudflareView>('cloudflare')).body?.drift).toMatchObject({ in_progress: true, checked_at: completed });
-      expect(h.cloudflare.requests.splice(0)).toHaveLength(10);
+      expect(h.cloudflare.requests.splice(0)).toHaveLength(FIRST_CALLS);
       await h.dispose();
       h = undefined;
 
@@ -277,7 +283,7 @@ describe('the daily drift check', () => {
       const first = await h.refresh<CloudflareView>('cloudflare');
       expect(first.body?.drift).toMatchObject({ in_progress: true, checked_at: completed });
       const calls = h.cloudflare.requests.splice(0);
-      expect(calls).toHaveLength(10);
+      expect(calls).toHaveLength(FIRST_CALLS);
       expect(calls.some(call => call.url.endsWith('/workers/scripts'))).toBe(true);
       const audit = calls.find(call => call.url.includes('/logs/audit?'));
       expect(audit).toBeDefined();
@@ -291,15 +297,16 @@ describe('the daily drift check', () => {
 
       // A new isolate using the same desired hash continues the current run, not the discarded one.
       h = await startFlows({ persist: dir, bindings: { DEV_NOW: new Date(NOW + 2 * MIN).toISOString() } });
-      for (const minute of [2, 3, 4, 5]) {
+      const lastMinute = 1 + LATER_STEPS;
+      for (let minute = 2; minute <= lastMinute; minute++) {
         if (minute > 2) await h.redeploy({ DEV_NOW: new Date(NOW + minute * MIN).toISOString() });
         const refreshed = await h.refresh<CloudflareView>('cloudflare');
-        // Four Workers a step; the last step reads the remaining two Workers.
-        expect(h.cloudflare.requests.splice(0)).toHaveLength(minute < 5 ? DRIFT_CALLS_PER_TICK : 6);
-        expect(refreshed.body?.drift.in_progress).toBe(minute < 5);
+        // Four Workers a step; the last step reads the remaining Workers.
+        expect(h.cloudflare.requests.splice(0)).toHaveLength(minute < lastMinute ? DRIFT_CALLS_PER_TICK : LAST_WORKERS * SCRIPT_STEP_CALLS);
+        expect(refreshed.body?.drift.in_progress).toBe(minute < lastMinute);
       }
       const result = (await view<CloudflareView>(h, 'cloudflare')).drift;
-      expect(result).toMatchObject({ status: 'ok', findings: [], in_progress: false, checked_at: new Date(NOW + 5 * MIN).toISOString() });
+      expect(result).toMatchObject({ status: 'ok', findings: [], in_progress: false, checked_at: new Date(NOW + lastMinute * MIN).toISOString() });
     } finally {
       await h?.dispose();
       h = undefined;
@@ -312,7 +319,7 @@ describe('the daily drift check', () => {
     h.cloudflare.tweaks = { fail: { path: /\/settings$/, status: 403 } };
     for (const daysAgo of [2, 1]) {
       const start = driftHour(daysAgo);
-      for (let k = 0; k < 5; k++) await h.tick(start + k * 30 * MIN);
+      for (let k = 0; k < DRIFT_TICKS; k++) await h.tick(start + k * 30 * MIN);
       // Three attempts that day (the fourth tick makes no call).
       const cloudflare = await view<CloudflareView>(h, 'cloudflare');
       expect(cloudflare.drift).toMatchObject({ status: 'failing', last_error: 'http_403', last_error_step: 'script', consecutive_failed_days: daysAgo === 2 ? 1 : 2, in_progress: false });
@@ -324,7 +331,7 @@ describe('the daily drift check', () => {
     // The API answers again: the next day's check succeeds and both items clear.
     h.cloudflare.tweaks = {};
     const today = driftHour(0);
-    for (let k = 0; k < 5; k++) await h.tick(today + k * 30 * MIN);
+    for (let k = 0; k < DRIFT_TICKS; k++) await h.tick(today + k * 30 * MIN);
     const after = await view<OpsView>(h, 'ops');
     expect(after.digest.items.filter((item) => item.code === 'drift_unavailable' || item.code === 'config_drift')).toEqual([]);
     expect((await view<CloudflareView>(h, 'cloudflare')).drift).toMatchObject({ status: 'ok', consecutive_failed_days: 0 });
@@ -333,7 +340,7 @@ describe('the daily drift check', () => {
   it('drops a recheck still open at midnight without counting a failed day', async () => {
     h = await startFlows();
     const start = driftHour(0);
-    for (let k = 0; k < 5; k++) await h.tick(start + k * 30 * MIN);
+    for (let k = 0; k < DRIFT_TICKS; k++) await h.tick(start + k * 30 * MIN);
     const completed = (await view<CloudflareView>(h, 'cloudflare')).drift.checked_at;
     expect((await h.refresh<CloudflareView>('cloudflare')).body?.drift).toMatchObject({ in_progress: true, checked_at: completed });
     // The next day's first tick, before DRIFT_UTC_HOUR, abandons the recheck and starts nothing yet.

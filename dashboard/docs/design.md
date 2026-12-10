@@ -270,7 +270,10 @@ The ordinary-view regression budgets are documented separately from larger stres
 | `GET /api/v1/opsView` | HomeState, one object call | ≤ 24 KiB; ≤ 44 rows read |
 
 `views.test.ts` keeps this table and the `api-types.ts` header equal to `VIEW_BODY_BUDGET`; actual constructed
-answers remain subject to the existing body/read assertions and the separate stress bounds.
+answers remain subject to the existing body/read assertions and the separate stress bounds. The table holds for the
+17 sources a view read when it was measured (a status per ops-v1 app, a probe document per probed entry); each source
+beyond adds one row and `VIEW_BODY_PER_SOURCE` bytes (`viewBodyBudget`, `viewRowsRead` in `registry.ts`), so a new
+app needs no budget edit.
 
 `/health` and static CSRF compatibility are transport paths. Legacy owner paths retain the dates and reload behavior
 in the [compatibility table](../../docs/history.md#owner-api-compatibility); those deadlines are not advanced here.

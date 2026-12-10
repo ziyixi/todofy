@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import inventory from '../src/account-inventory.json';
 import { DRIFT_CALLS_PER_TICK, DRIFT_MAX_ATTEMPTS, DRIFT_UTC_HOUR } from '../src/api-types.ts';
 import { DRIFT_CATEGORIES, DRIFT_VIEW_FINDINGS_MAX } from '../src/idl.ts';
 import {
@@ -120,7 +121,8 @@ const SCRIPT_OK: Record<string, LiveScript> = {
 
 describe('the bundled desired state', () => {
   it('names every production Worker, and the fake API built from it shows no drift', async () => {
-    expect(Object.keys(DESIRED.workers).sort()).toEqual(['fleet', 'home', 'links', 'mail-hero', 'mailsort', 'model-router', 'newsletter-console', 'personal-mcp', 'recall', 'storage', 'tasks', 'todofy', 'todofy-core', 'watch', 'ziyixi-notion-publish', 'ziyixi-website']);
+    // The generated inventory's Workers (registry.test.ts holds them to the registry's).
+    expect(Object.keys(DESIRED.workers).sort()).toEqual([...inventory.workers].sort());
     expect(DESIRED.workers.home?.crons).toEqual(['*/30 * * * *']);
     const { doc, run, calls } = await fullCheck();
     expect(calls.filter(({ url }) => url.includes('/workers/scripts/storage/')).map(({ url }) => url.slice(url.lastIndexOf('/') + 1)).sort()).toEqual(['schedules', 'settings', 'subdomain']);
@@ -271,21 +273,26 @@ describe('reading the API', () => {
 describe('a run across ticks', () => {
   it(`never makes more than DRIFT_CALLS_PER_TICK = ${String(DRIFT_CALLS_PER_TICK)} calls in one tick`, async () => {
     const { perTick } = await fullCheck();
-    // The account step and two Workers, then three four-Worker batches and the last two Workers.
-    expect(perTick).toEqual([10, 12, 12, 12, 6]);
+    // The account step and the Workers that fit beside it, then full four-Worker batches and the rest.
+    const batch = Math.floor(DRIFT_CALLS_PER_TICK / SCRIPT_STEP_CALLS) * SCRIPT_STEP_CALLS;
+    expect(perTick[0]).toBe(accountStepCalls() + Math.floor((DRIFT_CALLS_PER_TICK - accountStepCalls()) / SCRIPT_STEP_CALLS) * SCRIPT_STEP_CALLS);
+    expect(perTick.slice(1, -1).every((calls) => calls === batch)).toBe(true);
+    expect(perTick.reduce((sum, calls) => sum + calls, 0)).toBe(accountStepCalls() + Object.keys(DESIRED.workers).length * SCRIPT_STEP_CALLS);
     expect(Math.max(...perTick)).toBeLessThanOrEqual(DRIFT_CALLS_PER_TICK);
     // The account step always leaves room for at least one Worker, so every tick makes progress.
     expect(accountStepCalls() + SCRIPT_STEP_CALLS).toBeLessThanOrEqual(DRIFT_CALLS_PER_TICK);
   });
 
   it('retries a failed step on the next tick, keeps what it read, and gives up after DRIFT_MAX_ATTEMPTS', async () => {
-    const flaky = api({ fail: { path: /\/fleet\/settings$/, status: 500 } });
+    // The first tick's Workers in name order (those that fit beside the account step): the first fails, the rest are kept.
+    const fit = Math.floor((DRIFT_CALLS_PER_TICK - accountStepCalls()) / SCRIPT_STEP_CALLS);
+    const [failing, ...kept] = Object.keys(DESIRED.workers).sort().slice(0, fit);
+    const flaky = api({ fail: { path: new RegExp(`/${String(failing)}/settings$`), status: 500 } });
     let run = newDriftRun(AT('02:00'), NO_DRIFT);
     const first = await advanceRun(run, TOKEN, SYNTHETIC_ACCOUNT, flaky.fetcher);
     expect(first.error).toMatchObject({ code: 'http_500', step: 'script' });
     expect(first.run.account).not.toBeNull();
-    // fleet failed; the other Worker of the batch (home, next in name order) is kept.
-    expect(Object.keys(first.run.scripts).sort()).toEqual(['home']);
+    expect(Object.keys(first.run.scripts).sort()).toEqual(kept);
     run = first.run;
     for (let attempt = 2; attempt <= DRIFT_MAX_ATTEMPTS; attempt++) {
       const next = await advanceRun(run, TOKEN, SYNTHETIC_ACCOUNT, flaky.fetcher);

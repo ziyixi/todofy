@@ -62,12 +62,14 @@ import {
   asStartCanaryResult,
   asStatus,
   callOps,
+  calledMethods,
   conform,
   opsCanaryDelivery,
   opsCanaryResult,
   opsSetGuard,
   opsStartCanary,
   opsStatus,
+  type Bindings,
   type OpsCall,
 } from '../src/ops-client.ts';
 
@@ -76,7 +78,7 @@ const EVENT_ID = '6d3b2f0e-4c1a-4b7e-8a52-0c9e7f1d2a31';
 type Calls = { app: OpsApp; method: string; args: unknown[] }[];
 
 /** A binding that records every property called on it and answers from `answers`. */
-function recordingEnv(answers: Record<string, () => unknown>): { env: Pick<Env, 'MAIL_HERO' | 'TODOFY' | 'WATCH' | 'FLEET' | 'NEWSLETTER' | 'CODEX_GATEWAY' | 'NOTION_PUBLISH' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'MODEL_ROUTER' | 'LINKS' | 'STORAGE' | 'NEWSLETTER_CONSOLE'>; calls: Calls } {
+function recordingEnv(answers: Record<string, () => unknown>): { env: Bindings; calls: Calls } {
   const calls: Calls = [];
   const binding = (app: OpsApp): unknown =>
     new Proxy(
@@ -92,7 +94,9 @@ function recordingEnv(answers: Record<string, () => unknown>): { env: Pick<Env, 
         },
       },
     );
-  return { env: { MAIL_HERO: binding('mail-hero'), TODOFY: binding('todofy'), WATCH: binding('watch'), FLEET: binding('fleet'), NEWSLETTER: binding('newsletter'), CODEX_GATEWAY: binding('codex-gateway'), NOTION_PUBLISH: binding('notion-publish'), MAILSORT: binding('mailsort'), RECALL: binding('recall'), TASKS: binding('tasks'), PERSONAL_MCP: binding('personal-mcp'), MODEL_ROUTER: binding('model-router'), LINKS: binding('links'), STORAGE: binding('storage'), NEWSLETTER_CONSOLE: binding('newsletter-console') } as Pick<Env, 'MAIL_HERO' | 'TODOFY' | 'WATCH' | 'FLEET' | 'NEWSLETTER' | 'CODEX_GATEWAY' | 'NOTION_PUBLISH' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'MODEL_ROUTER' | 'LINKS' | 'STORAGE' | 'NEWSLETTER_CONSOLE'>, calls };
+  // Each ops_v1 entry's binding, as its registry entry names it.
+  const env = Object.fromEntries(REGISTRY.entries.flatMap((entry) => (entry.status.type === 'ops_v1' ? [[entry.status.binding, binding(entry.id as OpsApp)]] : [])));
+  return { env: env as Bindings, calls };
 }
 
 const guardInput = { level: 'shed', reason: 'quota_d1_rows_read', until: '2026-09-30T00:10:00.000Z' } as const;
@@ -157,8 +161,9 @@ describe('only the methods of the services each app implements', () => {
   it('calls exactly the registry\'s ops_v1 entries (OpsStatus.app is open on the wire, OpsApp is this list)', () => {
     const entries = REGISTRY.entries.filter((entry) => entry.status.type === 'ops_v1').map((entry) => entry.id);
     expect(OPS_APPS).toEqual(entries);
-    expect([...OPS_APPS].sort()).toEqual(['codex-gateway', 'fleet', 'links', 'mail-hero', 'mailsort', 'model-router', 'newsletter', 'newsletter-console', 'notion-publish', 'personal-mcp', 'recall', 'storage', 'tasks', 'todofy', 'watch'] satisfies readonly OpsApp[]);
-    expect(Object.keys(CALLED_METHODS).sort()).toEqual([...OPS_APPS].sort());
+    expect(OPS_APPS).toEqual(expect.arrayContaining(['codex-gateway', 'fleet', 'links', 'mail-hero', 'mailsort', 'model-router', 'newsletter', 'newsletter-console', 'notion-publish', 'personal-mcp', 'recall', 'storage', 'tasks', 'todofy', 'watch'] satisfies readonly OpsApp[]));
+    // CALLED_METHODS lists no app Home does not call (one it omits has OpsService alone: calledMethods).
+    expect(Object.keys(CALLED_METHODS).filter((app) => !(OPS_APPS as readonly string[]).includes(app))).toEqual([]);
   });
 
   it('calls each app through the binding its registry entry names', async () => {
@@ -186,17 +191,7 @@ describe('only the methods of the services each app implements', () => {
   });
 
   it('lists exactly the declared methods per app', () => {
-    expect([...CALLED_METHODS['mail-hero']].sort()).toEqual(declaredMethods('mail-hero'));
-    expect([...CALLED_METHODS.todofy].sort()).toEqual(declaredMethods('todofy'));
-    expect([...CALLED_METHODS.watch].sort()).toEqual(declaredMethods('watch'));
-    expect([...CALLED_METHODS.tasks].sort()).toEqual(declaredMethods('tasks'));
-    expect([...CALLED_METHODS['model-router']].sort()).toEqual(declaredMethods('model-router'));
-    expect([...CALLED_METHODS.recall].sort()).toEqual(declaredMethods('recall'));
-    expect([...CALLED_METHODS.mailsort].sort()).toEqual(declaredMethods('mailsort'));
-    expect([...CALLED_METHODS['personal-mcp']].sort()).toEqual(declaredMethods('personal-mcp'));
-    expect([...CALLED_METHODS.links].sort()).toEqual(declaredMethods('links'));
-    expect([...CALLED_METHODS.storage].sort()).toEqual(declaredMethods('storage'));
-    expect([...CALLED_METHODS['newsletter-console']].sort()).toEqual(declaredMethods('newsletter-console'));
+    for (const app of OPS_APPS) expect([...calledMethods(app)].sort()).toEqual(declaredMethods(app));
   });
 
   it('calls each wrapper\'s declared method on the right app, with contract-valid input', async () => {
@@ -205,7 +200,7 @@ describe('only the methods of the services each app implements', () => {
       const result = await wrapper.call(env);
       expect(result).toEqual({ ok: true, value: wrapper.valid });
       expect(calls.map((c) => [c.app, c.method])).toEqual([[wrapper.app, wrapper.method]]);
-      expect((CALLED_METHODS[wrapper.app] as readonly string[]).includes(wrapper.method)).toBe(true);
+      expect(calledMethods(wrapper.app).includes(wrapper.method)).toBe(true);
       const [arg] = calls[0]?.args ?? [];
       if (wrapper.method === 'setGuard') expect(contractErrors('SetGuardInput', arg)).toEqual([]);
       if (wrapper.method === 'startCanary') expect(contractErrors('StartCanaryInput', arg)).toEqual([]);

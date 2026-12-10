@@ -43,8 +43,11 @@ export function contractErrors(name: ContractName, value: unknown): string[] {
   }
 }
 
-/** The generated services each app's Ops entrypoint implements. */
-const SERVICES = {
+/**
+ * The generated services each app's Ops entrypoint implements. An app not listed implements OpsService alone, as the
+ * one tools/new_app.py makes does.
+ */
+const SERVICES: { readonly [App in OpsApp]?: readonly { readonly method: object }[] } = {
   'mail-hero': [ops.OpsService, ops.CanaryProducerService, catalog.OpCatalogService],
   todofy: [ops.OpsService, ops.CanaryConsumerService, catalog.OpCatalogService],
   watch: [ops.OpsService, catalog.OpCatalogService],
@@ -60,9 +63,9 @@ const SERVICES = {
   links: [ops.OpsService, catalog.OpCatalogService],
   storage: [ops.OpsService, catalog.OpCatalogService],
   'newsletter-console': [ops.OpsService],
-} as const;
+};
 
 /** The methods of `app`'s Ops entrypoint, sorted: the dashboard calls only these, the stubs expose exactly these. */
 export function declaredMethods(app: OpsApp): string[] {
-  return SERVICES[app].flatMap((service) => Object.keys(service.method)).sort();
+  return (SERVICES[app] ?? [ops.OpsService]).flatMap((service) => Object.keys(service.method)).sort();
 }

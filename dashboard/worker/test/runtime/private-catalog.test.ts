@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import fixture from '../fixtures/private-catalog.json';
-import type { CloudflareView, HomeView, Registry } from '../../src/api-types.ts';
+import { DRIFT_CALLS_PER_TICK, type CloudflareView, type HomeView, type Registry } from '../../src/api-types.ts';
+import { SCRIPT_STEP_CALLS } from '../../src/drift.ts';
 import { homeCatalog } from '../../src/private-catalog.ts';
 import { outboundPerTick } from '../../src/registry.ts';
 import { NOW, PATHS, startFlows, type FlowHarness } from './flows.ts';
@@ -26,11 +27,13 @@ describe('private catalog in the owner runtime', () => {
     const registry = await h.view<Registry>('registry');
     expect(registry.body?.entries.find((entry) => entry.id === 'demo-one')).toMatchObject({ name: '演示one', scripts: ['demo-edge-one'] });
     expect(JSON.stringify(registry.body)).not.toContain('/healthz');
-    for (let step = 0; step < 5; step++) {
-      await h.tick(NOW - (4 - step) * 30 * 60_000);
+    // Enough ticks for the day's drift check of every Worker, public and private, at most DRIFT_CALLS_PER_TICK a tick.
+    const ticks = 2 + Math.ceil(Object.keys(catalog.desired.workers).length * SCRIPT_STEP_CALLS / DRIFT_CALLS_PER_TICK);
+    for (let step = 0; step < ticks; step++) {
+      await h.tick(NOW - (ticks - 1 - step) * 30 * 60_000);
       expect([...await h.called(), ...h.outboundLog.splice(0)].length).toBeLessThanOrEqual(outboundPerTick(catalog.registry));
     }
-    expect(probes).toBe(5);
+    expect(probes).toBe(ticks);
     const home = await h.view<HomeView>('home');
     expect(home.body?.entries.find((entry) => entry.id === 'demo-one')).toMatchObject({ level: 'ok', reason: null });
     const cloudflare = await h.view<CloudflareView>('cloudflare');

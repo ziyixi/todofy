@@ -58,8 +58,12 @@ export function withLinkOnly(registry: RegistryDef = REGISTRY): RegistryDef {
   return { ...registry, entries: [...registry.entries, LINK_ONLY_ENTRY] };
 }
 
+/** Each app's healthy status fixture. */
+const OK_STATUS: { readonly [App in OpsApp]?: unknown } = { 'mail-hero': mailHeroOk, todofy: todofyOk, watch: watchOk, fleet: fleetOk, newsletter: newsletterOk, 'codex-gateway': codexGatewayOk, 'notion-publish': notionPublishOk, mailsort: mailsortOk, recall: recallOk, tasks: tasksOk, 'personal-mcp': personalMcpOk, 'model-router': modelRouterOk, links: linksOk, storage: storageOk, 'newsletter-console': newsletterConsoleOk };
+
 export function status(app: OpsApp, patch: Partial<OpsStatus> = {}, at = NOW - 2 * MIN): StatusDoc {
-  const base = { 'mail-hero': mailHeroOk, todofy: todofyOk, watch: watchOk, fleet: fleetOk, newsletter: newsletterOk, 'codex-gateway': codexGatewayOk, 'notion-publish': notionPublishOk, mailsort: mailsortOk, recall: recallOk, tasks: tasksOk, 'personal-mcp': personalMcpOk, 'model-router': modelRouterOk, links: linksOk, storage: storageOk, 'newsletter-console': newsletterConsoleOk }[app] as OpsStatus;
+  // An app with no fixture of its own (one tools/new_app.py made): healthy, with nothing to report.
+  const base = (OK_STATUS[app] ?? { ...newsletterConsoleOk, app }) as OpsStatus;
   // notion-publish's sync evidence: read from the relay's WebsiteSync with its status (website-sync.ts).
   const checked = new Date(at).toISOString();
   const evidence = app !== 'notion-publish' ? {} : { website_sync: { observed_at: checked, next_check_at: new Date(at + DAY).toISOString(), last_check: { checked_at: checked, decision: 'unchanged' as const, run_id: '12001', run_url: 'https://github.com/example/cloud/actions/runs/12001' } } };
@@ -112,12 +116,25 @@ export function fortnight(latest: CanaryRecord | null = null): CanaryRecord[] {
   return latest === null ? runs.slice(0, 14) : [latest, ...runs.slice(0, 13)];
 }
 
+/**
+ * The design's ids among `ids`, in their order. A test pins the design's apps with it and lets an app added since
+ * (tools/new_app.py) join anywhere, so a new app needs no test edit.
+ */
+export function designed(ids: readonly string[], design: readonly string[]): string[] {
+  return ids.filter((id) => design.includes(id));
+}
+
+/** A healthy status of every ops_v1 entry of `registry`, a new app's included. */
+export function healthyStatuses(registry: RegistryDef = REGISTRY): Record<string, StatusDoc> {
+  return Object.fromEntries(registry.entries.flatMap((entry) => (entry.status.type === 'ops_v1' ? [[entry.id, status(entry.id as OpsApp)]] : [])));
+}
+
 export function input(patch: Partial<EvalInput> = {}): EvalInput {
   return {
     now: NOW,
     lastTickAt: NOW,
     analyticsConfigured: true,
-    statuses: { 'mail-hero': status('mail-hero'), todofy: status('todofy'), watch: status('watch'), fleet: status('fleet'), newsletter: status('newsletter'), 'codex-gateway': status('codex-gateway'), 'notion-publish': status('notion-publish'), mailsort: status('mailsort'), recall: status('recall'), tasks: status('tasks'), 'personal-mcp': status('personal-mcp'), 'model-router': status('model-router'), links: status('links'), storage: status('storage'), 'newsletter-console': status('newsletter-console') },
+    statuses: healthyStatuses(),
     probes: { website: probe(), links: probe({ latency_ms: 40 }) },
     scripts: scripts(),
     canaryRecent: fortnight(),
