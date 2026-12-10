@@ -317,7 +317,7 @@ async function session({ h, meter: worker, object }: SortIsolate, index: number)
   expect(copySteps.length).toBeGreaterThan(2);
   const tables = await h.sql<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\'`);
   for (const { name } of tables) await h.sql(`DELETE FROM "${name}"`);
-  await expectOk(`/api/v2/backupRestore:start`, { method: 'POST', headers: mutationHeaders, body: JSON.stringify({ name: 'backupRestore', backup: prefix, request_id: op() }) });
+  await expectOk(`/api/v1/backupStatus:restoreBackup`, { method: 'POST', headers: mutationHeaders, body: JSON.stringify({ name: 'backupStatus', backup: prefix }) });
   const restoreSteps = await steps('restore');
   expect(await h.kv('restore')).toMatchObject({ state: 'succeeded' });
   expect(await h.sql(`SELECT count(*) AS n FROM examples`)).toEqual([{ n: EXAMPLES }]);

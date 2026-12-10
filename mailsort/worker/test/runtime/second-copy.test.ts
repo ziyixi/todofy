@@ -9,10 +9,12 @@
  */
 import { OBJECTS_PER_STEP, type CopyState, type PullState } from '@ziyixi/backup-copy';
 import type { FakeState } from '@ziyixi/backup-copy/testing';
+import { SecondCopy_State } from '@ziyixi/proto/common/backup/v1/backup_pb';
+import { timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { afterEach, expect, it } from 'vitest';
 import { LATEST, MANIFEST, SELF_FILLED, type BackupManifest } from '../../src/backup.ts';
 import { DAY as DAY_MS } from '../../src/limits.ts';
-import { op, startHarness, T0, type Harness } from './harness.ts';
+import { startHarness, T0, type Harness } from './harness.ts';
 
 const SECOND = 1000;
 const AT = T0 + 2 * DAY_MS;
@@ -90,6 +92,11 @@ it("copies the backup once it completed, its parts in order and its manifest las
   const status = await h.opsStatus();
   expect(status.counters).toMatchObject({ second_copy_at_ms: state.copied?.copied_at, second_copy_backup_at_ms: backup.last_backup_at });
   expect((status.signals as { code: string }[]).map((signal) => signal.code).filter((code) => code.startsWith('second_copy'))).toEqual([]);
+  // The backup status (common.backup.v1) says the same.
+  const copy = (await h.backup.getBackupStatus({ name: 'backupStatus' })).secondCopy;
+  expect(copy).toMatchObject({ state: SecondCopy_State.SUCCEEDED, errorCode: '', stale: false });
+  expect(copy?.copyTime && timestampMs(copy.copyTime)).toBe(state.copied?.copied_at);
+  expect(copy?.backupTime && timestampMs(copy.backupTime)).toBe(backup.last_backup_at);
 }, 240_000);
 
 it('copies nothing while a restore runs, goes on with its job after it, then copies the backup the restored store makes', async () => {
@@ -108,7 +115,7 @@ it('copies nothing while a restore runs, goes on with its job after it, then cop
   // The owner's records deleted, as a new object holds none, and that backup restored into the store.
   const tables = await h.sql<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*'`);
   for (const { name } of tables) if (!SELF_FILLED.has(name)) await h.sql(`DELETE FROM "${name}"`);
-  await h.api.startBackupRestore({ name: 'backupRestore', backup: prefix, requestId: op() });
+  await h.backup.restoreBackup({ name: 'backupStatus', backup: prefix });
   const restoreEnded = async () => ((await h.kv('restore')) as { state?: string } | null)?.state !== 'running';
   const restored = await ticks(h, finished + 3 * SECOND, restoreEnded);
   expect(await h.kv('restore')).toMatchObject({ state: 'succeeded' });
@@ -157,7 +164,7 @@ it("on a new account puts the namespace's copy back into the empty bucket over t
     expect(stored, key).toEqual(new Uint8Array(await (await old.storage(`/object?key=${encodeURIComponent(key)}`)).arrayBuffer()));
   }
   // The owner's restore of that backup fills the new object with the old one's records.
-  await h.api.startBackupRestore({ name: 'backupRestore', backup: prefix, requestId: op() });
+  await h.backup.restoreBackup({ name: 'backupStatus', backup: prefix });
   await ticks(h, at + SECOND, async () => ((await h.kv('restore')) as { state?: string } | null)?.state !== 'running');
   expect(await h.kv('restore')).toMatchObject({ state: 'succeeded' });
   expect(await h.sql<{ n: number }>('SELECT count(*) AS n FROM flow')).toEqual(await old.sql<{ n: number }>('SELECT count(*) AS n FROM flow'));

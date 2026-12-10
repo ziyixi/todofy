@@ -1,7 +1,8 @@
 /**
  * Restoring a daily backup (backup.ts) into an empty store (../../docs/backup.md "Restore"). The owner starts it with
- * StartBackupRestore (api.ts), behind the Worker's Access, Origin and CSRF checks; MailsortState reads the named
- * backup from its own BACKUPS bucket and loads it in bounded Alarm steps a second apart (state.ts tick):
+ * BackupService's RestoreBackup (common.backup.v1, api.ts), behind the Worker's Access, Origin and CSRF checks;
+ * MailsortState reads the named backup (or the newest, latest.json) from its own BACKUPS bucket and loads it in bounded
+ * Alarm steps a second apart (state.ts tick):
  *
  * 1. schema: every table of the store is dropped and the backup's tables and indexes are created from its manifest,
  *    in one transaction. The store held none of the owner's records when the restore started (backup.ts storeEmpty;
@@ -10,15 +11,15 @@
  *    manifest's SHA-256 and row count before it is inserted; the inserts and the cursor's move are one transaction,
  *    so a failed step repeats nothing. At most RESTORE_ROWS_PER_DAY SQLite rows are written per UTC day: the
  *    account's free allowance is shared by every Durable Object;
- * 3. finish: every table's rows are counted against the manifest (the verification GetBackupRestore shows), the
+ * 3. finish: every table's rows are counted against the manifest (the verification GetBackupStatus shows), the
  *    store is migrated from the backup's schema version, and the restored state is made safe for the pipeline: ledger
  *    intents in flight become history (writes.ts abandonInFlight) and nothing is sent to Gmail again, an unfinished
  *    unread batch ends, and the Gmail history cursor is dropped, so intake resumes from the mailbox's current state
  *    and label changes made since the backup are never read as the owner's feedback. The daily backup then runs at once.
  *
- * Until it succeeds every other mutation is refused (RESTORE_ACTIVE), Ops answers no operation run (`unavailable`:
+ * Until it succeeds every other mutation is refused (RESTORE_RUNNING), Ops answers no operation run (`unavailable`:
  * `op_runs` is a table it drops, loads and counts), and neither the pipeline nor the backup runs.
- * BACKUP_MAX_ERRORS failed steps in a row fail it; StartBackupRestore starts a failed one again from step 1. Its state
+ * BACKUP_MAX_ERRORS failed steps in a row fail it; RestoreBackup starts a failed one again from step 1. Its state
  * lives in the object's key-value storage (`restore`), which no step drops. Table names, counts and codes are logged.
  *
  * A drill (startDrill: the monthly restore drill of @ziyixi/backup-kit drill.ts) is the same restore of the newest
@@ -27,11 +28,10 @@
  * day would only reach its deadline). Its end, passed or failed, drops every table and keeps only its state, which
  * stays unfinished for good: the scratch never runs the pipeline or a backup, and the next drill starts over it.
  */
-import { BackupRestore_State, BackupRestoreSchema, type BackupRestore } from '@ziyixi/proto/mailsort/ui/v2/backup_pb';
-import { create } from '@ziyixi/proto/protobuf';
-import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { RpcError } from '@ziyixi/proto/rpc-status';
-import { DRILL_OBJECT, drillDue, drillRecord, drillTick, type DrillRecord, type DrillState, type RestoreRefusal } from '@ziyixi/backup-kit';
+import {
+  DRILL_OBJECT, drillDue, drillRecord, drillTick, tableCount, wireTime, type DrillRecord, type DrillState, type RestoreRefusal, type RestoreView,
+} from '@ziyixi/backup-kit';
 import {
   BACKUP_FORMAT, BACKUP_PREFIX, backupLatest, LATEST, MANIFEST, resetBackup, sqlName, storeEmpty, storeTables, type BackupManifest, type Kv,
 } from './backup.ts';
@@ -143,31 +143,53 @@ async function readManifest(bucket: R2Bucket, prefix: string): Promise<BackupMan
   return manifest;
 }
 
-/** Answers whether a restore may start now: a store with none of the owner's records, or after a failed restore. */
-function refuseUnlessReady(deps: RestoreDeps): void {
+/**
+ * Whether a restore may start now: into a store with none of the owner's records, or after a failed restore. The restore
+ * that runs when the same backup, or none, is named again (its progress); another backup is RESTORE_RUNNING.
+ */
+function refuseUnlessReady(deps: RestoreDeps, prefix: string | null): RestoreState | null {
   const current = restoreState(deps.kv);
-  if (current?.state === 'running') throw sortError('RESTORE_ACTIVE');
-  if (current?.state === 'succeeded' || (current === null && !storeEmpty(deps.store))) throw sortError('RESTORE_TARGET_NOT_EMPTY');
+  if (current?.state === 'running') {
+    if (prefix === null || prefix === current.backup) return current;
+    throw sortError('RESTORE_RUNNING');
+  }
+  if (current?.state === 'succeeded' || (current === null && !storeEmpty(deps.store))) throw sortError('STORE_NOT_EMPTY');
+  return null;
 }
 
-/** StartBackupRestore: checks the target and the backup's manifest, then records the restore; the Alarm loads it. */
+/** The newest complete backup's prefix (latest.json), or null when there is none or it is not one. */
+async function latestPrefix(bucket: R2Bucket): Promise<string | null> {
+  const latest = await bucket.get(LATEST);
+  const prefix: unknown = latest === null ? null : await latest.json<{ key?: unknown }>().then((value) => value.key, () => null);
+  return typeof prefix === 'string' && BACKUP_PREFIX.test(prefix) ? prefix : null;
+}
+
+/**
+ * RestoreBackup: checks the target and the backup's manifest, then records the restore; the Alarm loads it. An empty
+ * `backup` is the newest complete one. A repeat while it runs answers the restore as it is.
+ */
 export async function startRestore(deps: RestoreDeps, backup: string, now: number): Promise<RestoreState> {
-  const prefix = backup.endsWith('/') ? backup : `${backup}/`;
-  if (!BACKUP_PREFIX.test(prefix)) throw new RpcError(REASONS.BAD_REQUEST.code, 'BAD_REQUEST', 'backup must be a prefix like backups/2026-10-28T114100Z/');
+  const named = backup.trim();
+  const requested = named === '' ? null : named.endsWith('/') ? named : `${named}/`;
+  if (requested !== null && !BACKUP_PREFIX.test(requested)) throw new RpcError(REASONS.BAD_REQUEST.code, 'BAD_REQUEST', 'backup must be a prefix like backups/2026-10-28T114100Z/');
   const bucket = deps.bucket;
-  if (bucket === undefined) throw sortError('BACKUP_NOT_RESTORABLE');
-  refuseUnlessReady(deps);
+  if (bucket === undefined) throw sortError('BACKUP_NOT_FOUND');
+  const running = refuseUnlessReady(deps, requested);
+  if (running !== null) return running;
+  const prefix = requested ?? (await latestPrefix(bucket));
+  if (prefix === null) throw sortError('BACKUP_NOT_FOUND');
   let manifest: BackupManifest;
   try {
     manifest = await readManifest(bucket, prefix);
   } catch (error) {
-    if (error instanceof RestoreFailure) throw sortError('BACKUP_NOT_RESTORABLE');
+    if (error instanceof RestoreFailure) throw sortError(error.code === 'manifest_missing' ? 'BACKUP_NOT_FOUND' : 'BACKUP_UNSUPPORTED');
     throw sortError('DEPENDENCY_UNAVAILABLE');
   }
   // A backup made by a newer release has a schema this one cannot migrate from.
-  if (manifest.schema_version > SCHEMA_VERSION) throw sortError('BACKUP_NOT_RESTORABLE');
+  if (manifest.schema_version > SCHEMA_VERSION) throw sortError('BACKUP_UNSUPPORTED');
   return deps.transact(() => {
-    refuseUnlessReady(deps);
+    const raced = refuseUnlessReady(deps, prefix);
+    if (raced !== null) return raced;
     const state: RestoreState = {
       state: 'running', backup: prefix, schema_version: manifest.schema_version, started_at: now, ended_at: null, step: 'schema', table: 0, part: 0,
       errors: 0, error_code: '', next_step: now, day: utcDay(now), day_rows: 0,
@@ -191,9 +213,8 @@ export async function startDrill(deps: RestoreDeps, now: number): Promise<Restor
   if (current === null && !storeEmpty(deps.store)) return 'store_not_empty';
   const bucket = deps.bucket;
   if (bucket === undefined) return 'backup_not_found';
-  const latest = await bucket.get(LATEST);
-  const prefix: unknown = latest === null ? null : await latest.json<{ key?: unknown }>().then((value) => value.key, () => null);
-  if (typeof prefix !== 'string' || !BACKUP_PREFIX.test(prefix)) return 'backup_not_found';
+  const prefix = await latestPrefix(bucket);
+  if (prefix === null) return 'backup_not_found';
   let manifest: BackupManifest;
   try {
     manifest = await readManifest(bucket, prefix);
@@ -397,23 +418,21 @@ export function drillView(state: RestoreState): DrillState {
   };
 }
 
-const STATES: Readonly<Record<RestoreState['state'], BackupRestore_State>> = {
-  running: BackupRestore_State.RUNNING,
-  succeeded: BackupRestore_State.SUCCEEDED,
-  failed: BackupRestore_State.FAILED,
-};
-
-export function restoreMessage(state: RestoreState, now: number): BackupRestore {
+/**
+ * The restore as common.backup.v1.BackupRestore: every table of the manifest with its rows loaded so far (counted in the
+ * store once it succeeded), the backup's schema version, and while it waits for the next UTC day's share of the free
+ * SQLite writes, when it goes on.
+ */
+export function restoreView(state: RestoreState, now: number): RestoreView {
   const waiting = state.state === 'running' && state.next_step > now + BACKUP_STEP_RETRY_MS;
-  return create(BackupRestoreSchema, {
-    name: 'backupRestore',
-    state: STATES[state.state],
+  return {
     backup: state.backup,
-    schemaVersion: state.schema_version,
-    startTime: timestampFromMs(state.started_at),
-    ...(state.ended_at === null ? {} : { endTime: timestampFromMs(state.ended_at) }),
-    ...(waiting ? { resumeTime: timestampFromMs(state.next_step) } : {}),
-    errorCode: state.error_code,
-    tables: state.tables.map((table) => ({ table: table.name, backupRows: table.backup_rows, restoredRows: table.restored_rows })),
-  });
+    state: state.state,
+    start_time: wireTime(state.started_at),
+    ...(state.ended_at === null ? {} : { end_time: wireTime(state.ended_at) }),
+    ...(state.error_code === '' ? {} : { error_code: state.error_code }),
+    ...(state.tables.length === 0 ? {} : { tables: state.tables.map((table) => tableCount({ name: table.name, expected: table.backup_rows, restored: table.restored_rows })) }),
+    ...(state.schema_version > 0 ? { schema_version: state.schema_version } : {}),
+    ...(waiting ? { resume_time: wireTime(state.next_step) } : {}),
+  };
 }

@@ -14,6 +14,7 @@ COMMON_TEST_DATA = [
 ]
 
 COMMON_TEST_DEPS = [
+    "//proto/common/backup/v1:ts",
     "//proto/mailsort/ui/v2:ts",
     "//proto/modelrouter/inference/v1:ts",
     "//proto/ops/v1:ts",
@@ -24,6 +25,7 @@ COMMON_TEST_DEPS = [
 ]
 
 COMMON_TEST_DEPS_2 = [
+    "//proto/common/backup/v1:ts",
     "//proto/mailsort/ui/v2:ts",
     "//proto/modelrouter/inference/v1:ts",
     "//proto/ts:http-client",
@@ -56,6 +58,7 @@ COMMON_TEST_DATA_3 = [
 ]
 
 COMMON_TEST_DEPS_3 = [
+    "//proto/common/backup/v1:ts",
     "//proto/mailsort/ui/v2:ts",
     "//proto/modelrouter/inference/v1:ts",
     "//proto/ts:http-client",

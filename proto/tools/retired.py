@@ -28,9 +28,10 @@ OUT_IMAGE is the base without the listed elements, which ``buf breaking`` and to
 head with: a listed deletion is the base's state, every other change is checked exactly as before. An element the base
 no longer has (the base is after the retirement) is left alone, so an entry does nothing once every base CI compares
 with is newer; it may then be removed. A kept base file that still imports a file of a retired package, or a retired
-file, is an error unless it used that file only for retired fields (the base then drops the import), and so is a kept
-field or method of the base that uses a retired message: a message is retired with everything that uses it. The files
-go first, so an entry for a method or message of a retired file does nothing.
+file, is an error unless it used that file only for retired fields, methods or messages (the base then drops the import:
+a kept service's retired rpc that answered a message of a retired file), and so is a kept field or method of the base
+that uses a retired message: a message is retired with everything that uses it. The files go first, so an entry for a
+method or message of a retired file does nothing.
 Output names elements only. Exit status 0 when every promise holds, 1 otherwise, 2 on bad usage.
 """
 
@@ -240,17 +241,6 @@ def without_retired(retired: dict[str, Any], base: dict[str, Any]) -> tuple[dict
         elif match:
             drop_field(message, match[0])
             removed.append(f"field {entry['field']}")
-    for file in kept:
-        still = imports_used(file)
-        for dependency in [name for name in file.get("dependency", []) if name in gone]:
-            if dependency in used_before[file["name"]] - still:
-                # Only retired fields used it: the base drops the import with them.
-                file["dependency"] = [name for name in file["dependency"] if name != dependency]
-                removed.append(f"import {dependency} of {file['name']}")
-            elif dependency in gone_packages:
-                problems.append(f"RETIRED_PACKAGE_IMPORTED {file['name']} imports the retired {dependency}")
-            else:
-                problems.append(f"RETIRED_FILE_IMPORTED {file['name']} imports the retired {dependency}")
     base_enums = dict(enums(image))
     for entry in retired.get("enum_values", []):
         enum = base_enums.get(entry["enum"])
@@ -293,6 +283,17 @@ def without_retired(retired: dict[str, Any], base: dict[str, Any]) -> tuple[dict
         if listed:
             file["messageType"] = [m for m in file["messageType"] if m not in listed]
             removed += [f"message {file.get('package', '')}.{m['name']}" for m in listed]
+    for file in kept:
+        still = imports_used(file)
+        for dependency in [name for name in file.get("dependency", []) if name in gone]:
+            if dependency in used_before[file["name"]] - still:
+                # Only retired fields, methods or messages used it: the base drops the import with them.
+                file["dependency"] = [name for name in file["dependency"] if name != dependency]
+                removed.append(f"import {dependency} of {file['name']}")
+            elif dependency in gone_packages:
+                problems.append(f"RETIRED_PACKAGE_IMPORTED {file['name']} imports the retired {dependency}")
+            else:
+                problems.append(f"RETIRED_FILE_IMPORTED {file['name']} imports the retired {dependency}")
     for name, field in fields(image):
         message = uses(field.get("typeName", ""), gone_messages)
         if message is not None:

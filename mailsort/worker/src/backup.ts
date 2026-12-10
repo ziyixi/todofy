@@ -46,6 +46,7 @@ import {
   partKey,
   storePart,
   timestamp,
+  type BackupFacts,
   type BackupPart,
 } from '@ziyixi/backup-kit';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
@@ -86,6 +87,9 @@ const utf8 = new TextEncoder();
 
 /** The object's synchronous key-value storage (ctx.storage.kv), as much of it as the backup and restore use. */
 export type Kv = Pick<SyncKvStorage, 'get' | 'put' | 'delete'>;
+
+/** What Ops (ops-status.ts) and the backup status (api.ts, the kit's backupStatusView) report: the kit's facts. */
+export type { BackupFacts };
 
 /** One table as the plan read it: `columns` start with `rowid` for a rowid table, whose `key` is then `rowid`. */
 export interface TableSchema {
@@ -153,12 +157,6 @@ export interface BackupState {
   job: Job | null;
 }
 
-/** What Ops reports (ops-status.ts). */
-export interface BackupFacts {
-  status: 'never' | 'ok' | 'failed' | 'running';
-  last_backup_at: number | null;
-  since: number | null;
-}
 
 /** The daily start after `now`; with `skipToday`, the next UTC day's (a job just finished). */
 export function nextRun(now: number, skipToday = false): number {
@@ -251,8 +249,13 @@ export function backupSchedule(bucket: R2Bucket | undefined, kv: Kv): { running:
 export function backupFacts(bucket: R2Bucket | undefined, kv: Kv): BackupFacts | null {
   if (bucket === undefined) return null;
   const state = readState(kv);
-  if (state === undefined) return { status: 'never', last_backup_at: null, since: null };
-  return { status: state.job !== null && state.status !== 'failed' ? 'running' : state.status, last_backup_at: state.last_backup_at, since: state.since };
+  if (state === undefined) return { status: 'never', last_backup_at: null, last_key: '', since: null };
+  return {
+    status: state.job !== null && state.status !== 'failed' ? 'running' : state.status,
+    last_backup_at: state.last_backup_at,
+    last_key: state.last_key,
+    since: state.since,
+  };
 }
 
 /** The newest complete backup, its prefix and when it completed (ms), or null before the first (second-copy.ts). */

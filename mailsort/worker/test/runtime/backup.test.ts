@@ -1,7 +1,7 @@
 /**
  * The daily backup (src/backup.ts) and its restore (src/restore.ts) in workerd with real SQLite Durable Objects and R2:
- * a populated MailsortState backs itself up from its alarm; a second, empty Miniflare restores that backup through the
- * owner API, and every table matches the first, row for row and value for value (its SQLite type included), with the
+ * a populated MailsortState backs itself up from its alarm; a second, empty Miniflare restores that backup through
+ * BackupService (common.backup.v1, /api/v1/backupStatus), and every table matches the first, row for row and value for value (its SQLite type included), with the
  * schema; the pipeline then resumes from the mailbox's current state without a Gmail write. Also: the refusals, a part
  * whose SHA-256 is wrong (the failed restore refuses the owner's writes and Ops' runs), the daily share of SQLite writes,
  * the Ops view, and tools/backup-restore.ts downloading and verifying the same backup with wrangler. All data is
@@ -16,7 +16,7 @@ import { gunzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampMs } from '@ziyixi/proto/protobuf/wkt';
-import { BackupRestore_State as State } from '@ziyixi/proto/mailsort/ui/v2/backup_pb';
+import { BackupRestore_State as State, BackupStatus_State, SecondCopy_State } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { Mode, SettingsSchema } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { BACKUP_FORMAT, LATEST, MANIFEST, type BackupManifest } from '../../src/backup.ts';
 import { BACKUP_PART_BYTES, BACKUP_STEP_BYTES, BACKUP_STEP_PARTS, DAY as DAY_MS, RESTORE_ROWS_PER_DAY } from '../../src/limits.ts';
@@ -207,29 +207,40 @@ describe('a populated store backs itself up and restores into an empty one', () 
     expect((await source.tick(AT + MINUTE)).code).not.toBe('backup');
   });
 
-  it('Ops reports the backup', async () => {
+  it('Ops and the backup status report the backup', async () => {
     const status = await source.opsStatus();
     expect(status).toMatchObject({ last_backup_at: new Date(finished).toISOString().replace('.000Z', 'Z') });
     expect((status.counters as Record<string, number>).backup_age_seconds).toBeGreaterThanOrEqual(0);
     expect((status.signals as { code: string }[]).map((signal) => signal.code)).not.toContain('backup_failed');
+    const backup = await source.backup.getBackupStatus({ name: 'backupStatus' });
+    expect(backup).toMatchObject({ name: 'backupStatus', state: BackupStatus_State.SUCCEEDED, lastBackup: prefix });
+    expect(backup.lastBackupTime && timestampMs(backup.lastBackupTime)).toBe(finished);
+    // No restore here, and no BackupObjects binding: nothing is copied.
+    expect(backup.restore).toBeUndefined();
+    expect(backup.secondCopy?.state).toBe(SecondCopy_State.NOT_CONFIGURED);
   });
 
   it('refuses a store that holds records, a malformed or missing backup, and a target without the backup', async () => {
-    expect(reasonOf(await rejection(source.api.startBackupRestore({ name: 'backupRestore', backup: prefix, requestId: op() })))).toBe('RESTORE_TARGET_NOT_EMPTY');
-    expect(reasonOf(await rejection(target.api.startBackupRestore({ name: 'backupRestore', backup: 'latest', requestId: op() })))).toBe('BAD_REQUEST');
-    expect(reasonOf(await rejection(target.api.startBackupRestore({ name: 'backupRestore', backup: prefix, requestId: op() })))).toBe('BACKUP_NOT_RESTORABLE');
-    expect(reasonOf(await rejection(target.api.getBackupRestore({ name: 'backupRestore' })))).toBe('NOT_FOUND');
+    expect(reasonOf(await rejection(source.backup.restoreBackup({ name: 'backupStatus', backup: prefix })))).toBe('STORE_NOT_EMPTY');
+    expect(reasonOf(await rejection(target.backup.restoreBackup({ name: 'backupStatus', backup: 'latest' })))).toBe('BAD_REQUEST');
+    expect(reasonOf(await rejection(target.backup.restoreBackup({ name: 'backupStatus', backup: prefix })))).toBe('BACKUP_NOT_FOUND');
+    // The newest of a bucket that holds none.
+    expect(reasonOf(await rejection(target.backup.restoreBackup({ name: 'backupStatus', backup: '' })))).toBe('BACKUP_NOT_FOUND');
+    const status = await target.backup.getBackupStatus({ name: 'backupStatus' });
+    expect([status.state, status.restore]).toEqual([BackupStatus_State.NEVER, undefined]);
   });
 
   it('restores into a new object row for row; every other write waits until it succeeded', async () => {
     // A new object fills a few tables by itself before the owner starts the restore (history registration).
     await target.step(AT);
     await copyBucket(source, target);
-    const started = await target.api.startBackupRestore({ name: 'backupRestore', backup: prefix.slice(0, -1), requestId: op() });
-    expect(started).toMatchObject({ state: State.RUNNING, backup: prefix, schemaVersion: SCHEMA_VERSION });
-    expect(reasonOf(await rejection(target.api.startBackupRestore({ name: 'backupRestore', backup: prefix, requestId: op() })))).toBe('RESTORE_ACTIVE');
+    const started = await target.backup.restoreBackup({ name: 'backupStatus', backup: prefix.slice(0, -1) });
+    expect(started.restore).toMatchObject({ state: State.RUNNING, backup: prefix, schemaVersion: SCHEMA_VERSION });
+    // Repeating it answers its progress; another backup waits until it ended.
+    expect((await target.backup.restoreBackup({ name: 'backupStatus', backup: prefix })).restore).toMatchObject({ state: State.RUNNING, backup: prefix });
+    expect(reasonOf(await rejection(target.backup.restoreBackup({ name: 'backupStatus', backup: 'backups/2026-10-01T000000Z/' })))).toBe('RESTORE_RUNNING');
     const settings = create(SettingsSchema, { name: 'settings', mode: Mode.OFF });
-    expect(reasonOf(await rejection(target.api.updateSettings({ settings, updateMask: { paths: ['mode'] }, requestId: op() })))).toBe('RESTORE_ACTIVE');
+    expect(reasonOf(await rejection(target.api.updateSettings({ settings, updateMask: { paths: ['mode'] }, requestId: op() })))).toBe('RESTORE_RUNNING');
     // Neither a pass nor a backup runs meanwhile, and Ops' normal guard request changes no restored row.
     expect(await target.step(AT)).toMatchObject({ code: 'restoring' });
     for (let tick = 0; tick < 3; tick++) await target.tick(AT + tick * SECOND);
@@ -239,10 +250,10 @@ describe('a populated store backs itself up and restores into an empty one', () 
     expect(ticks).toBeGreaterThan(2);
     // Its last step asks for the next alarm at once: the new backup and the pipeline start without waiting for a call.
     expect(last).toEqual({ next: 0, code: 'restore' });
-    const done = await target.api.getBackupRestore({ name: 'backupRestore' });
+    const done = (await target.backup.getBackupStatus({ name: 'backupStatus' })).restore;
     expect(done).toMatchObject({ state: State.SUCCEEDED, errorCode: '', backup: prefix });
-    expect(done.tables.map((table) => table.table).sort()).toEqual(await tables(source));
-    for (const table of done.tables) expect(table.restoredRows, table.table).toBe(table.backupRows);
+    expect(done?.tables.map((table) => table.table).sort()).toEqual(await tables(source));
+    for (const table of done?.tables ?? []) expect(table.restoredRowCount, table.table).toBe(table.expectedRowCount);
 
     expect(await schema(target)).toEqual(await schema(source));
     const after = await dump(target);
@@ -269,7 +280,7 @@ describe('a populated store backs itself up and restores into an empty one', () 
     expect(paths.some((path) => path.endsWith('/profile'))).toBe(true);
     expect(paths.some((path) => path.endsWith('/history'))).toBe(false);
     expect(modifies(target)).toEqual([]);
-    expect(reasonOf(await rejection(target.api.startBackupRestore({ name: 'backupRestore', backup: prefix, requestId: op() })))).toBe('RESTORE_TARGET_NOT_EMPTY');
+    expect(reasonOf(await rejection(target.backup.restoreBackup({ name: 'backupStatus', backup: prefix })))).toBe('STORE_NOT_EMPTY');
   });
 
   it('tools/backup-restore.ts downloads it with wrangler, checks every part and loads it into SQLite', async () => {
@@ -315,12 +326,12 @@ describe('a broken part, a restart and the daily share of writes', () => {
   it('fails on a part whose SHA-256 differs, keeps refusing writes, and a restart after the fix succeeds over two days', async () => {
     const broken = (await manifestOf(source)).tables.find((table) => table.name === 'flow')?.parts[1]?.key ?? '';
     await copyBucket(source, target, (key, data) => (key === broken ? data.map((byte, i) => (i === 20 ? byte ^ 1 : byte)) : data));
-    await target.api.startBackupRestore({ name: 'backupRestore', backup: prefix, requestId: op() });
+    await target.backup.restoreBackup({ name: 'backupStatus', backup: prefix });
     // Three failed steps, a minute apart, fail it.
     for (let minute = 0; minute < 8; minute++) await target.tick(AT + minute * MINUTE);
-    const failed = await target.api.getBackupRestore({ name: 'backupRestore' });
+    const failed = (await target.backup.getBackupStatus({ name: 'backupStatus' })).restore;
     expect(failed).toMatchObject({ state: State.FAILED, errorCode: 'part_checksum' });
-    expect(reasonOf(await rejection(target.api.initializePriorities({ requestId: op() })))).toBe('RESTORE_ACTIVE');
+    expect(reasonOf(await rejection(target.api.initializePriorities({ requestId: op() })))).toBe('RESTORE_RUNNING');
     // Ops' runOp and getOpRun answer unavailable as while it runs, and write nothing: the ledger may be partly loaded.
     const ledger = async () => ((await target.sql<{ n: number }>(`SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'op_runs'`))[0]?.n === 1
       ? await target.sql(`SELECT * FROM op_runs ORDER BY run_id`)
@@ -333,24 +344,24 @@ describe('a broken part, a restart and the daily share of writes', () => {
     expect((await target.tick(AT + 10 * MINUTE)).next).toBeNull();
 
     await copyBucket(source, target);
-    const restarted = await target.api.startBackupRestore({ name: 'backupRestore', backup: prefix, requestId: op() });
-    expect(restarted.state).toBe(State.RUNNING);
+    const restarted = await target.backup.restoreBackup({ name: 'backupStatus', backup: prefix });
+    expect(restarted.restore?.state).toBe(State.RUNNING);
     const day = AT + 20 * MINUTE;
     for (let ticks = 0; ticks < 100; ticks++) {
       const state = (await target.kv('restore')) as { next_step: number; state: string };
       if (state.next_step > day + MINUTE) break;
       await target.tick(day + ticks * SECOND);
     }
-    const waiting = await target.api.getBackupRestore({ name: 'backupRestore' });
-    expect(waiting.state).toBe(State.RUNNING);
-    expect(waiting.resumeTime && timestampMs(waiting.resumeTime)).toBe(AT + DAY_MS);
-    const flow = waiting.tables.find((table) => table.table === 'flow');
-    expect(flow?.restoredRows).toBeLessThan(flow?.backupRows ?? 0);
+    const waiting = (await target.backup.getBackupStatus({ name: 'backupStatus' })).restore;
+    expect(waiting?.state).toBe(State.RUNNING);
+    expect(waiting?.resumeTime && timestampMs(waiting.resumeTime)).toBe(AT + DAY_MS);
+    const flow = waiting?.tables.find((table) => table.table === 'flow');
+    expect(flow?.restoredRowCount).toBeLessThan(flow?.expectedRowCount ?? 0);
     expect(((await target.kv('restore')) as { day_rows: number }).day_rows).toBeGreaterThanOrEqual(RESTORE_ROWS_PER_DAY);
     await settle(target, AT + DAY_MS, 'restore');
-    const done = await target.api.getBackupRestore({ name: 'backupRestore' });
-    expect(done.state).toBe(State.SUCCEEDED);
-    for (const table of done.tables) expect(table.restoredRows, table.table).toBe(table.backupRows);
+    const done = (await target.backup.getBackupStatus({ name: 'backupStatus' })).restore;
+    expect(done?.state).toBe(State.SUCCEEDED);
+    for (const table of done?.tables ?? []) expect(table.restoredRowCount, table.table).toBe(table.expectedRowCount);
     expect((await target.sql<{ n: number }>(`SELECT count(*) AS n FROM flow`))[0]?.n).toBe(RESTORE_ROWS_PER_DAY + 10_000);
   });
 });
@@ -394,7 +405,8 @@ describe('a restored state is history: nothing in flight reaches Gmail again', (
   });
 
   it('turns intents into history, ends the unread batch and drops the history cursor', async () => {
-    await target.api.startBackupRestore({ name: 'backupRestore', backup: 'backups/2026-10-03T000000Z/', requestId: op() });
+    // No backup named: the newest complete one (latest.json), the one copied over.
+    expect((await target.backup.restoreBackup({ name: 'backupStatus', backup: '' })).restore?.backup).toBe('backups/2026-10-03T000000Z/');
     await settle(target, AT, 'restore');
     expect(await target.sql(`SELECT state, last_code FROM ledger WHERE id = '0000000aaintend'`)).toEqual([{ state: 'failed', last_code: 'restored' }]);
     expect(await target.sql(`SELECT outcome FROM decisions WHERE message_id = 'm-in1'`)).toEqual([{ outcome: 'suggested' }]);

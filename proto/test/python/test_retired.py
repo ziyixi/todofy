@@ -56,6 +56,20 @@ class FilesTest(unittest.TestCase):
         _, _, problems = tool.without_retired(RETIRED, image(importer=True))
         self.assertEqual(problems, [f"RETIRED_FILE_IMPORTED t/v1/importer.proto imports the retired {OLD}"])
 
+    def test_a_kept_file_whose_retired_rpc_used_it_drops_the_import(self) -> None:
+        base = image()
+        read = {"name": "Read", "outputType": ".t.v1.ReadRequest"}
+        service = {"name": "KeptService", "method": [read, {"name": "Get"}]}
+        kept_file = {"name": "t/v1/service.proto", "package": "t.v1", "dependency": [OLD], "service": [service]}
+        base["file"].append(kept_file)
+        retired = {**RETIRED, "methods": [*RETIRED["methods"], {"service": "t.v1.KeptService", "name": "Read"}]}
+        out, removed, problems = tool.without_retired(retired, base)
+        self.assertEqual(problems, [])
+        dropped = f"import {OLD} of t/v1/service.proto"
+        self.assertEqual(removed, [f"file {OLD}", "method t.v1.KeptService.Read", dropped])
+        kept = out["file"][1]
+        self.assertEqual((kept["dependency"], kept["service"][0]["method"]), ([], [{"name": "Get"}]))
+
     def test_a_base_without_the_file_is_left_alone(self) -> None:
         out, removed, problems = tool.without_retired(RETIRED, image(old=False))
         self.assertEqual((out, removed, problems), (image(old=False), [], []))

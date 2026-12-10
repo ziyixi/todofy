@@ -30,7 +30,7 @@ let forwarded: Request[];
 let clock: { set: number[]; steps: number[] };
 let logs: string[];
 
-function frontDoor(extra: Partial<FrontDoorOptions<Env>> = {}): (request: Request, env: Env) => Promise<Response> {
+function frontDoor(extra: Partial<FrontDoorOptions<Env>> = {}, mixins?: readonly string[]): (request: Request, env: Env) => Promise<Response> {
   return createFrontDoor<Env>({
     service: 'synthetic',
     build: () => 'abc123',
@@ -48,6 +48,7 @@ function frontDoor(extra: Partial<FrontDoorOptions<Env>> = {}): (request: Reques
       maxBodyBytes: 16,
       requestIdHeader: 'x-synthetic-request-id',
       dropHeaders: ['x-synthetic-private'],
+      ...(mixins === undefined ? {} : { mixins }),
       target: (e) => ({
         fetch: (request) => {
           if (e.objectFails === true) return Promise.reject(new Error('object down'));
@@ -197,6 +198,20 @@ describe('createFrontDoor', () => {
     const unauthenticatedOld = await handle(new Request('https://app.example.com/api/v1/items'), refused);
     expect(await reason(unauthenticatedOld)).toBe('UNAUTHORIZED');
     expect(logs.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual(['MACHINE', 'RELOAD_REQUIRED', 'UNAUTHORIZED']);
+  });
+
+  it("forwards a mixin's resource outside the prefix like the API, ahead of the app's own routes", async () => {
+    const retired = async ({ url, fail }: { url: URL; fail: (error: RpcError) => Routed }): Promise<Routed | undefined> =>
+      Promise.resolve(url.pathname.startsWith('/api/v1/') ? fail(new RpcError(Code.FAILED_PRECONDITION, 'RELOAD_REQUIRED', 'reload', { httpStatus: 410 })) : undefined);
+    const handle = frontDoor({ owner: retired }, ['/api/v1/backupStatus']);
+    expect(await (await handle(new Request('https://app.example.com/api/v1/backupStatus'), env())).json()).toEqual({ answered: true });
+    const post = (path: string, e: Env) =>
+      handle(new Request(`https://app.example.com${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }), e);
+    expect((await post('/api/v1/backupStatus:restoreBackup', env())).status).toBe(200);
+    expect(await reason(await post('/api/v1/backupStatus:restoreBackup', env({ csrf: 'failed' })))).toBe('CSRF_FAILED');
+    expect(forwarded.map((request) => new URL(request.url).pathname)).toEqual(['/api/v1/backupStatus', '/api/v1/backupStatus:restoreBackup']);
+    // Only the resource and its methods: a longer name or a child is the retired version's.
+    for (const path of ['/api/v1/backupStatuses', '/api/v1/backupStatus/x']) expect((await handle(new Request(`https://app.example.com${path}`), env())).status).toBe(410);
   });
 
   it('moves the development clock only for a bypassed request with manual alarms on', async () => {

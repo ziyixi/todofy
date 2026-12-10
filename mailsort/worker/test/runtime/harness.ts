@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { FAKE_BACKUP_OBJECTS_SCRIPT } from '@ziyixi/backup-copy/testing';
+import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import { createHttpClient, type HttpCall, type HttpClient } from '@ziyixi/proto/http-client';
 import type { ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { MailsortUiService } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
@@ -99,6 +100,8 @@ export interface Harness {
   opsGetOpRun(runId: unknown): Promise<Record<string, unknown>>;
   fetch(path: string, init?: RequestInit): Promise<Response>;
   readonly api: HttpClient<ShapeOf<typeof MailsortUiService>>;
+  /** common.backup.v1's BackupService on /api/v1/backupStatus. */
+  readonly backup: HttpClient<ShapeOf<typeof BackupService>>;
   mutate(method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<Response>;
   clock(now: number): Promise<void>;
   step(now: number): Promise<StepResult>;
@@ -223,6 +226,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     opsRunOp: async (input) => (await probe('ops_run', [input])) as Record<string, unknown>,
     opsGetOpRun: async (runId) => (await probe('ops_get', [runId])) as Record<string, unknown>,
     api: createHttpClient(MailsortUiService, send),
+    backup: createHttpClient(BackupService, send),
     async mutate(method, path, body) {
       const headers: Record<string, string> = ownerMutationHeaders(ORIGIN);
       if (body !== undefined) headers['content-type'] = 'application/json';

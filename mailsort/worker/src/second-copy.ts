@@ -55,3 +55,8 @@ export function secondCopyOps(facts: CopyFacts | null, now: number) {
   const { counters, warnings } = copyOps(facts, now, BACKUP_STALE_MS);
   return { counters, signals: warnings.map((warning) => ({ code: warning.code, severity: Severity.WARNING, metrics: warning.metrics })) };
 }
+
+/** `second_copy_stale` at `now` (secondCopyOps' warning): what the backup status (GetBackupStatus) says of the copy. */
+export function secondCopyStale(facts: CopyFacts, now: number): boolean {
+  return copyOps(facts, now, BACKUP_STALE_MS).warnings.some((warning) => warning.code === 'second_copy_stale');
+}
