@@ -177,6 +177,22 @@ class RepositoryTests(unittest.TestCase):
             self.assertNotIn(("dashboard", name), names)
         self.assertTrue(all(set(row) == {"app", "name", "held_in", "source"} for row in rows))
 
+    def test_the_coverage_table_shows_each_declaration_or_why_there_is_none(self):
+        table = catalog.platform_table_region(catalog.load_catalog())
+        rows = {line.split(" | ")[0].strip("| `"): line for line in table.splitlines()[2:]}
+        self.assertEqual(set(rows), {app for app, block in catalog.load_catalog().platform.items() if block is not None})
+        self.assertIn("| `mail-hero-copies` | pending (`mail-hero-copy-drill`) | daily 2 |", rows["mail-hero"])
+        self.assertIn("| one copy by design | by self | ops 4 |", rows["storage"])
+        self.assertTrue(rows["website"].endswith("| site | stateless | — | — | — | — | — |"))
+        self.assertIn("`newsletter-config`, `newsletter-data`", rows["newsletter"])
+
+    def test_the_coverage_table_in_the_doc_is_current(self):
+        loaded = catalog.load_catalog()
+        docs = catalog.generated_docs(loaded)
+        self.assertEqual(sorted(docs), sorted(catalog.GENERATED_DOCS))
+        for path, text in docs.items():
+            self.assertEqual((loaded.root / path).read_text(), text, f"{path}: run tools/service-catalog/catalog.py")
+
     def test_cli_reports_no_findings(self):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):

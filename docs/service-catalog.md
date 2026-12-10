@@ -35,7 +35,7 @@ python3 tools/service-catalog/catalog.py
 python3 tools/service-catalog/rebuild_order.py --write
 git diff -- dashboard/worker/src/registry.ts infra/access.tf storage/wrangler.toml packages/ui-shell/src/apps.ts \
   dashboard/wrangler.toml dashboard/worker/src/api-types.ts .github/workflows/ci.yml \
-  .github/workflows/personal-cloud-reconcile.yml docs/rebuild.md
+  .github/workflows/personal-cloud-reconcile.yml docs/service-catalog.md docs/rebuild.md
 python3 tools/service-catalog/catalog.py --check
 ```
 
@@ -280,6 +280,31 @@ note = "副本是原生快照格式，Storage 月度演练还读不了"
 | `vps-service` | required when stateful; also `[platform.vps] volumes` (its k3s volume claims) | not used |
 
 Any other app whose data also lives on the VPS lists its volume claims the same way.
+
+What every public app declares today (generated from the `[platform]` blocks by `catalog.py`; "—" is a capability its
+profile or state does not need):
+
+<!-- BEGIN service-catalog platform-table -->
+| App | Profile | State | Backup | Second copy | Restore drill | Switcher | VPS volume claims |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `codex-gateway` | vps-service | stateless | — | — | — | — | `newsletter-auth` |
+| `dashboard` | owner-app | stateful | binding `HOME_BACKUPS` | `home-copies` | by storage | ops 1 | — |
+| `fleet` | owner-app | stateless | — | — | — | ops 2 | — |
+| `links` | owner-app | stateful | binding `BACKUPS` | `links-copies` | by storage | daily 8 | — |
+| `mail-hero` | owner-app | stateful | binding `BACKUP_STORE` | `mail-hero-copies` | pending (`mail-hero-copy-drill`) | daily 2 | — |
+| `mailsort` | owner-app | stateful | binding `BACKUPS` | `mailsort-copies` | by storage | daily 4 | — |
+| `model-router` | owner-app | stateful | binding `BACKUPS` | one copy by design | pending (`platform-capability-gaps`) | ops 3 | — |
+| `newsletter` | vps-service | stateful | job `platform-backup` | pending (`platform-capability-gaps`) | by storage | — | `newsletter-config`, `newsletter-data` |
+| `newsletter-console` | owner-app | stateless | — | — | — | daily 5 | — |
+| `personal-mcp` | service | stateful | binding `BACKUPS` | `personal-mcp-copies` | by storage | — | — |
+| `platform` | vps-service | stateful | job `platform-backup` | pending (`platform-capability-gaps`) | by storage | — | `observer-state`, `platform-state` |
+| `recall` | owner-app | stateful | archive `recall-archive-v1` | one copy by design | pending (`platform-capability-gaps`) | daily 6 | — |
+| `storage` | owner-app | stateful | binding `STORAGE_BACKUPS` | one copy by design | by self | ops 4 | — |
+| `tasks` | owner-app | stateful | binding `BACKUPS` | `tasks-copies` | by storage | daily 1 | — |
+| `todofy` | owner-app | stateful | binding `BACKUPS` | `todofy-copies` | by storage | daily 3 | — |
+| `watch` | owner-app | stateful | binding `BACKUPS` | `watch-copies` | by storage | daily 7 | — |
+| `website` | site | stateless | — | — | — | — | — |
+<!-- END service-catalog platform-table -->
 
 What each declaration needs in the repository: a `binding` is an R2 binding of the app's Workers; a `job` is a CronJob
 in `platform/k3s` whose `BACKUP_DATABASES` names the app; an `archive` is a contract under `contracts/`; a `process` backup reports `backup_stale` among the entry's signals; a second copy is

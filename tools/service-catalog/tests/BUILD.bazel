@@ -56,6 +56,7 @@ unittest_test(
     name = "test_completeness",
     srcs = ["test_completeness.py"],
     data = [
+        "//:service_catalog_doc",
         "//contracts:recall-archive-v1/recall-archive-v1.schema.json",
         "//handoff:files",
         "//packages/ui-shell/src:lib",
