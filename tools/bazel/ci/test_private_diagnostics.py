@@ -241,6 +241,8 @@ class PrivateDiagnosticsTests(unittest.TestCase):
             "job_restore_pending",
             "job_workspace_diverged",
             "job_no_reason",
+            "job_still_copying",
+            "job_still_running",
         ):
             with self.subTest(step=step):
                 self.assertEqual(
