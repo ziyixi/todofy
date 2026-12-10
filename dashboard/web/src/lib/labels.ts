@@ -126,6 +126,9 @@ const SIGNALS: Readonly<Record<string, string>> = {
   deployment_pending: 'VPS 发布尚未就绪',
   disk_high: '服务器磁盘使用率偏高',
   memory_high: '服务器内存使用率偏高',
+  // A probed app's own status (body ops_v1): its runtime behind the edge, and encrypted content left unlocked.
+  runtime_unreachable: '服务运行时无法连接',
+  encrypted_unlocked_long: '加密内容解锁过久',
   maintenance_mode: '维护模式已开启',
   guard_shed: '降载中',
   op_paused: '运维暂停中',

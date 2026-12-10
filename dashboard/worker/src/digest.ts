@@ -58,6 +58,11 @@ export interface DigestInput {
   /** The last completed cron tick (a tick passes its own time). */
   readonly lastTickAt: number | null;
   readonly apps: Readonly<Record<OpsApp, AppHealthInput>>;
+  /**
+   * The statuses read from probe answers (registry-types.ts PublicProbe `body: 'ops_v1'`), by entry id: their signals
+   * are items as an app's are (a failed probe is the entry's own item); absent in tests that predate it.
+   */
+  readonly probed?: Readonly<Record<string, AppHealthInput>>;
   /** The drift check (design-v2.md §10): its last result; absent in tests that predate it. */
   readonly drift?: { readonly configured: boolean; readonly doc: DriftDoc };
   /** HomeState's own backup (backup.ts): null without its bucket; absent in tests that predate it. */
@@ -287,18 +292,26 @@ export function candidates(input: DigestInput): Candidate[] {
     const status = health.status;
     if (status === null || health.status_at === null || now - health.status_at > STATUS_SIGNAL_MAX_AGE_MS) continue;
     if (status.health === 'down' && !(app === 'notion-publish' && status.signals.some((signal) => signal.code === 'website_sync_provider_unavailable'))) out.push({ source: app, code: 'app_down', severity: 'critical', metrics: {} });
-    for (const signal of status.signals) {
-      if (signal.severity === 'info' || !isOpsCode(signal.code)) continue;
-      out.push({
-        source: app,
-        code: signal.code,
-        severity: signal.severity,
-        metrics: signal.metrics,
-        ...(isTimestamp(signal.since) ? { since: signal.since } : {}),
-      });
-    }
+    out.push(...signalItems(app, status));
+  }
+  for (const [entry, health] of Object.entries(input.probed ?? {})) {
+    const status = health.status;
+    if (status === null || health.status_at === null || now - health.status_at > STATUS_SIGNAL_MAX_AGE_MS) continue;
+    if (status.health === 'down') out.push({ source: entry, code: 'app_down', severity: 'critical', metrics: {} });
+    out.push(...signalItems(entry, status));
   }
   return out;
+}
+
+/** An app status's warning and critical signals as items of `source`. */
+function signalItems(source: string, status: OpsStatus): Candidate[] {
+  return status.signals.flatMap((signal): Candidate[] => signal.severity === 'info' || !isOpsCode(signal.code) ? [] : [{
+    source,
+    code: signal.code,
+    severity: signal.severity,
+    metrics: signal.metrics,
+    ...(isTimestamp(signal.since) ? { since: signal.since } : {}),
+  }]);
 }
 
 const RANK: Readonly<Record<OpsSeverity, number>> = { critical: 0, warning: 1, info: 2 };

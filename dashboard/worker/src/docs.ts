@@ -80,6 +80,8 @@ export interface ProbeDoc {
   readonly error: 'timeout' | 'network_error' | 'http_status' | 'content_type' | null;
   /** Optional machine code supplied by the probed endpoint on an `http_status` failure (`x-probe-reason`). */
   readonly reason?: string;
+  /** A probe with `body: 'ops_v1'` that passed: the answer's OpsStatus (probe.ts). */
+  readonly status?: OpsStatus;
   readonly consecutive_failures: number;
 }
 

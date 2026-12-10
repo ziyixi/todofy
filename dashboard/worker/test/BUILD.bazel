@@ -1057,6 +1057,7 @@ proto_vitest_test(
     tests = [":probe.test.ts"],
     deps = [
         "//dashboard/worker/src:api-types",
+        "//dashboard/worker/src:docs",
         "//dashboard/worker/src:probe",
         "//dashboard/worker/src:usage",
     ],

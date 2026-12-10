@@ -56,7 +56,13 @@ describe('optional private registration', () => {
       bad((value) => { value.desired.workers['demo-edge-one'].custom_domains = ['home.ziyixi.science']; }),
       bad((value) => { value.desired.zones = ['other.example']; }),
       bad((value) => { value.desired.workers['demo-edge-one'].bindings.push({ name: 'STORE', type: 'r2_bucket', source: 'config' }); }),
+      bad((value) => { Object.assign(first(value.registry.entries).status, { body: 'other' }); }),
+      // An OpsStatus body is JSON and 200 only.
+      bad((value) => { Object.assign(first(value.registry.entries).status, { body: 'ops_v1' }); }),
     ]) expect(() => parsePrivateCatalog(input)).toThrow(PRIVATE_CATALOG_ERROR);
+    // A probe whose answer is the app's OpsStatus: its signals then count as an ops_v1 app's.
+    const ops = bad((value) => { Object.assign(first(value.registry.entries).status, { body: 'ops_v1', content_type: 'application/json' }); });
+    expect(homeCatalog(ops).registry.entries.find((entry) => entry.id === 'demo-one')?.status).toMatchObject({ type: 'public_http', body: 'ops_v1' });
   });
 
   it('travels as Worker secrets of at most 4 KiB each, cut between characters, and reads back whole', () => {
