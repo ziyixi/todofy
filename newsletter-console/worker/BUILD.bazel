@@ -1,172 +1,16 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("@aspect_rules_ts//ts:defs.bzl", "ts_config", "ts_project")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//newsletter-console/worker:eslint/package_json.bzl", eslint = "bin")
 load("@npm//newsletter-console/worker:wrangler/package_json.bzl", wrangler = "bin")
-load("//proto/bazel:ts_package.bzl", "proto_package")
-load("//tools/bazel:js.bzl", "workspace_package_link")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
-load("//tools/bazel/lint:defs.bzl", "eslint_test")
+load("//tools/bazel:worker.bzl", "worker_package")
 
 package(default_visibility = ["//newsletter-console:__subpackages__"])
 
-exports_files(
-    [
-        "package.json",
-        "tsconfig.json",
-        "vitest.config.ts",
-        "vitest.runtime.config.ts",
-    ],
-    visibility = ["//newsletter-console:__subpackages__"],
-)
-
-alias(
-    name = "package_json",
-    actual = ":package_metadata",
-)
-
-js_library(
-    name = "test_config",
-    srcs = ["vitest.config.ts"],
-)
-
-js_library(
-    name = "runtime_test_config",
-    srcs = ["vitest.runtime.config.ts"],
-)
-
 npm_link_all_packages(name = "node_modules")
 
-proto_package(
-    name = "proto_types_package",
-    deps = [
-        "//newsletter-console/worker/src:lib",
-        "//proto/newsletter/ui/v1:ts",
-        "//proto/ops/v1:ts",
-        "//proto/ts:http-client",
-        "//proto/ts:http-transcoder",
-        "//proto/ts:protobuf",
-        "//proto/ts:rpc-status",
-        "//proto/ts:wire-json",
-    ],
-)
-
-workspace_package_link(
-    name = "proto_types_link",
-    src = ":proto_types_package",
-    runtime_dependencies = ["@bufbuild/protobuf"],
-)
-
-workspace_package_link(
-    name = "edge_auth_types_link",
-    src = "//packages/edge-auth:pkg",
-)
-
-ts_project(
-    name = "types",
-    srcs = [
-        ":vitest.config.ts",
-        ":vitest.runtime.config.ts",
-        "//newsletter-console/worker/src:types_srcs",
-        "//newsletter-console/worker/test:types_srcs",
-    ],
-    data = [
-        ":vitest.config.ts",
-        ":vitest.runtime.config.ts",
-    ],
-    no_emit = True,
-    resolve_json_module = True,
-    deps = [
-        ":edge_auth_types_link",
-        ":node_modules/@cloudflare/workers-types",
-        ":node_modules/@types/node",
-        ":node_modules/vitest",
-        ":proto_types_link",
-        "//newsletter-console/worker/src:lib",
-    ],
-)
-
-alias(
-    name = "typecheck",
-    actual = ":types_typecheck",
-)
-
-wrangler.wrangler_binary(name = "wrangler")
-
-js_library(
-    name = "application_sources",
-    srcs = ["//newsletter-console/worker/src:application_sources_srcs"] + glob([
-        "package.json",
-        "tsconfig.json",
-    ]),
-)
-
-test_suite(
-    name = "check",
-    tests = [
-        ":lint",
-        ":runtime_types_typecheck_test",
-        ":types_typecheck_test",
-        "//newsletter-console/worker/test:check",
-    ],
-)
-
-ts_config(
-    name = "worker_config",
-    src = ":tsconfig.json",
-)
-
-ts_config(
-    name = "runtime_config",
-    src = "//newsletter-console/worker/test:source_runtime_tsconfig_json",
-    deps = [":worker_config"],
-)
-
-ts_project(
-    name = "runtime_types",
-    srcs = [":proto_types_package_wire_types"] + ["//newsletter-console/worker/test:runtime_types_srcs"],
-    extends = ":runtime_config",
-    no_emit = True,
-    resolve_json_module = True,
-    tsconfig = {
-        "compilerOptions": {"noEmit": True},
-        "include": [],
-        "exclude": [],
-    },
-    deps = [
-        ":edge_auth_types_link",
-        ":node_modules/@cloudflare/workers-types",
-        ":node_modules/@types/node",
-        ":node_modules/esbuild",
-        ":node_modules/miniflare",
-        ":node_modules/vitest",
-        ":proto_types_link",
-        "//:node_modules/@cloudflare/workers-types",
-        "//newsletter-console/worker/src:lib",
-        "//newsletter-console/worker/test:test_support",
-        "//tools/workerd-cpu:types",
-    ],
-)
-
-eslint_test(
-    name = "lint",
-    data = [
-        ":application_sources",
-        ":edge_auth_types_link",
-        ":node_modules/@cloudflare/workers-types",
-        ":node_modules/@eslint/js",
-        ":node_modules/@types/node",
-        ":node_modules/esbuild",
-        ":node_modules/eslint",
-        ":node_modules/miniflare",
-        ":node_modules/typescript",
-        ":node_modules/typescript-eslint",
-        ":node_modules/vitest",
-        ":node_modules/wrangler",
-        ":package.json",
-        ":proto_types_link",
-        ":tsconfig.json",
-        "//:node_modules/@cloudflare/workers-types",
+worker_package(
+    app = "newsletter-console",
+    kits = ["edge-auth"],
+    lint_data = [
         "//contracts:newsletter-ui-v1/fixtures/backup-status.json_data",
         "//contracts:newsletter-ui-v1/fixtures/edition.json_data",
         "//contracts:newsletter-ui-v1/fixtures/edition-rendering.json_data",
@@ -178,60 +22,16 @@ eslint_test(
         "//contracts:newsletter-ui-v1/fixtures/run-ready.json_data",
         "//contracts:newsletter-ui-v1/fixtures/runs.json_data",
         "//contracts:newsletter-ui-v1/fixtures/source-catalog.json_data",
-        "//newsletter-console/worker/src:lib",
-        "//newsletter-console/worker/test:lint_data",
-        "//newsletter-console/worker/test:runtime_helpers",
-        "//newsletter-console/worker/test:test_support",
-        "//tools/workerd-cpu:types",
     ],
-    runner = eslint.eslint_binary,
-    sources = ["//newsletter-console/worker/src:lint_sources"] + ["//newsletter-console/worker/test:lint_sources"] + glob(
-        [
-            "scripts/**/*.mjs",
-            "*.js",
-            "*.ts",
-        ],
-        allow_empty = True,
-    ),
-)
-
-js_library(
-    name = "package_metadata",
-    srcs = [":package.json"],
-)
-
-test_suite(
-    name = "unit_tests",
-    tags = ["unit"],
-    tests = ["//newsletter-console/worker/test:unit_tests"],
-)
-
-test_suite(
-    name = "typecheck_tests",
-    tests = [
-        ":runtime_types_typecheck_test",
-        ":types_typecheck_test",
+    protos = [
+        "//proto/newsletter/ui/v1:ts",
+        "//proto/ops/v1:ts",
+        "//proto/ts:http-client",
+        "//proto/ts:http-transcoder",
+        "//proto/ts:protobuf",
+        "//proto/ts:rpc-status",
+        "//proto/ts:wire-json",
     ],
-)
-
-test_suite(
-    name = "runtime_tests",
-    tests = ["//newsletter-console/worker/test:runtime_tests"],
-)
-
-alias(
-    name = "lib",
-    actual = "//newsletter-console/worker/src:lib",
-)
-
-source_audit_files(
-    patterns = [
-        "*",
-        "src/**",
-        "test/**",
-    ],
-    deps = [
-        "//newsletter-console/worker/src:source_audit_files",
-        "//newsletter-console/worker/test:source_audit_files",
-    ],
+    eslint = eslint.eslint_binary,
+    wrangler = wrangler.wrangler_binary,
 )

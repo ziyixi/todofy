@@ -12,8 +12,9 @@ load("//tools/bazel:js.bzl", "workspace_package_link")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "eslint_test")
 
-# The proto libraries every owner-app Worker's API uses (errors, ops, the transcoder and its wire JSON).
-_PROTOS = [
+# The proto libraries most owner-app Workers' APIs use (errors, ops, the transcoder and its wire JSON): a starting point
+# for `protos`, as `WORKER_PROTOS + [...]`.
+WORKER_PROTOS = [
     "//proto/common/errors/v1:ts",
     "//proto/ops/catalog/v1:ts",
     "//proto/ops/v1:ts",
@@ -44,33 +45,40 @@ def worker_package(
         kits,
         deps = [],
         npm = [],
+        types_npm = [],
+        types_data = [],
         runtime_deps = [],
         lint_data = [],
         runtime_srcs = [],
         smoke_test = None,
         smoke_data = [],
-        web_limits = False):
+        web_limits = False,
+        checks = []):
     """Declare the shared targets of `<app>/worker`.
 
     Args:
       app: the app's directory, e.g. "mailsort".
       eslint: the package's `eslint.eslint_binary` (from its own `@npm//<app>/worker:eslint/package_json.bzl`).
       wrangler: the package's `wrangler.wrangler_binary`.
-      protos: the app's own proto libraries in `:proto_types_package`, besides the common ones and its `src:lib`.
+      protos: the proto libraries of `:proto_types_package` besides its `src:lib` (often `WORKER_PROTOS + [...]`).
       kits: the workspace packages under //packages the Worker imports (`edge-auth`, `ops-kit`, ...).
       deps: the app's own inputs of every type check and the lint (prompts, shared code, contracts).
       npm: npm packages beyond the common ones, in every type check and the lint (`@cloudflare/puppeteer`).
+      types_npm: npm packages only the unit type check and the lint read (`smol-toml`).
+      types_data: data of the unit type check beyond the Vitest configurations.
       runtime_deps: inputs only the runtime and smoke type checks need.
       lint_data: inputs only the lint needs.
       runtime_srcs: sources of the runtime type check beyond the test sources.
       smoke_test: the `tsx.tsx_test` rule when the app has a smoke test (test/smoke/smoke.mts) and its type check.
       smoke_data: the smoke test's inputs beyond the common ones.
       web_limits: declare `:web_limits_types`, the declarations of `src:web_limits_types_srcs` the web app imports.
+      checks: further tests of `:check` that the BUILD file declares itself.
     """
     worker = "//" + app + "/worker"
     lib = worker + "/src:lib"
     links = [kit_link(kit) for kit in kits]
     node_modules = [":node_modules/" + name for name in npm]
+    types_node_modules = [":node_modules/" + name for name in types_npm]
 
     native.exports_files(
         [
@@ -87,7 +95,7 @@ def worker_package(
     js_library(name = "runtime_test_config", srcs = ["vitest.runtime.config.ts"])
     native.alias(name = "lib", actual = lib)
 
-    proto_package(name = "proto_types_package", deps = [lib] + _PROTOS + protos)
+    proto_package(name = "proto_types_package", deps = [lib] + protos)
     workspace_package_link(
         name = "proto_types_link",
         src = ":proto_types_package",
@@ -104,16 +112,15 @@ def worker_package(
             worker + "/src:types_srcs",
             worker + "/test:types_srcs",
         ],
-        data = [
+        data = types_data + [
             ":vitest.config.ts",
             ":vitest.runtime.config.ts",
         ],
         no_emit = True,
         resolve_json_module = True,
-        deps = links + node_modules + deps + [
+        deps = links + node_modules + types_node_modules + deps + [
             ":node_modules/@cloudflare/workers-types",
             ":node_modules/@types/node",
-            ":node_modules/smol-toml",
             ":node_modules/vitest",
             ":proto_types_link",
             lib,
@@ -159,7 +166,7 @@ def worker_package(
 
     eslint_test(
         name = "lint",
-        data = links + node_modules + deps + lint_data + [
+        data = links + node_modules + types_node_modules + deps + lint_data + [
             ":application_sources",
             ":node_modules/@cloudflare/workers-types",
             ":node_modules/@eslint/js",
@@ -167,7 +174,6 @@ def worker_package(
             ":node_modules/esbuild",
             ":node_modules/eslint",
             ":node_modules/miniflare",
-            ":node_modules/smol-toml",
             ":node_modules/typescript",
             ":node_modules/typescript-eslint",
             ":node_modules/vitest",
@@ -236,7 +242,7 @@ def worker_package(
         typechecks.append(":smoke_types_typecheck_test")
         smoke = [":smoke_test"]
 
-    checks = []
+    checks = list(checks)
     if web_limits:
         ts_project(
             name = "web_limits_types",
