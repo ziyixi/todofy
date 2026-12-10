@@ -207,7 +207,8 @@ JOB_CODES = tuple(dict.fromkeys((*FAILURE_CODES, *PRIVATE_JOB_CODES, *OPERATION_
 # job_<code>, the fixed code it logged (no_reason when it logged none); one still running when the release stops waiting
 # adds job_still_<phase> (uploading, copying, downloading) or job_still_running. repo_key is the check of the data
 # repository key a new disk must not make again; restore is the release's restore job, run before any snapshot;
-# archive_layout is the gateway moving earlier archive notebooks into the one archive notebook, right after it.
+# archive_layout is the gateway moving earlier archive notebooks into the one archive notebook, right after it;
+# replica is the run that fills a gateway's read-only query copy after a release.
 STEPS = frozenset(
     {
         *("job_" + code for code in JOB_CODES),
@@ -228,6 +229,7 @@ STEPS = frozenset(
         "gateway_health",
         "restore",
         "archive_layout",
+        "replica",
         "snapshot",
         "copy",
         "drill",
