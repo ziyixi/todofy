@@ -432,6 +432,9 @@ describe("Home's own operations", () => {
   it("backup_verify: the queue's start only records it, the Alarm checks the backup in its own steps, a later read ends it", async () => {
     const { h: flows, home } = await start({ backups: true });
     const bucket = await flows.mf.getR2Bucket('HOME_BACKUPS', 'home');
+    // This month's restore drill passed (src/restore.ts): its call to the scratch is not due here.
+    await home.probeKv('own_restore_drill', { since: T, running: null, last_passed_at: T,
+      last: { started_at: T, finished_at: T, backup: '', code: '', rows: 1 } });
     // The first backup's steps (the store has rows and no backup yet).
     let at = T;
     for (let step = 0; step < 6 && (await bucket.get('latest.json')) === null; step++) await home.probeAlarm((at += 2000));

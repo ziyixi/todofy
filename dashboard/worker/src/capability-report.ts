@@ -44,7 +44,7 @@ export const CAPABILITY_REPORTS: readonly CapabilityReport[] = [
   { source: 'newsletter', capability: 'restore_drill', from: 'storage', counter: 'drill_vps_age_hours' },
   { source: 'personal-mcp', capability: 'backup', from: 'personal-mcp', counter: null },
   { source: 'personal-mcp', capability: 'second_copy', from: 'personal-mcp', counter: 'second_copy_at_ms' },
-  { source: 'personal-mcp', capability: 'restore_drill', from: 'storage', counter: 'drill_personal_mcp_age_hours' },
+  { source: 'personal-mcp', capability: 'restore_drill', from: 'personal-mcp', counter: 'restore_drill_age_hours' },
   { source: 'platform-runtime', capability: 'backup', from: 'storage', counter: 'vps_backup_age_hours' },
   { source: 'platform-runtime', capability: 'second_copy', from: 'storage', counter: 'vps_copy_age_hours' },
   { source: 'platform-runtime', capability: 'restore_drill', from: 'storage', counter: 'drill_vps_age_hours' },

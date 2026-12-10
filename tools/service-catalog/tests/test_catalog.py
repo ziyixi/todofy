@@ -191,8 +191,9 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(len(keyed), len(rows))
         self.assertEqual(keyed[("tasks", "backup")], ("tasks", None))
         self.assertEqual(keyed[("tasks", "second_copy")], ("tasks", "second_copy_at_ms"))
-        self.assertEqual(keyed[("personal-mcp", "restore_drill")], ("storage", "drill_personal_mcp_age_hours"))
+        self.assertEqual(keyed[("personal-mcp", "restore_drill")], ("personal-mcp", "restore_drill_age_hours"))
         self.assertEqual(keyed[("dashboard", "restore_drill")], ("storage", "drill_home_age_hours"))
+        self.assertEqual(keyed[("links", "restore_drill")], ("storage", "drill_links_age_hours"))
         self.assertEqual(keyed[("model-router", "restore_drill")], ("model-router", "restore_drill_age_hours"))
         self.assertEqual(keyed[("storage", "restore_drill")], ("storage", "drill_storage_age_hours"))
         # The VPS backup job's evidence is Storage's, for each app it backs up, under the app's status entry or first entry.

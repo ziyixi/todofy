@@ -232,7 +232,10 @@ ts_source_library(
 ts_source_library(
     name = "backup",
     srcs = [":backup.ts"],
-    deps = ["//proto/ops/v1:ts"],
+    deps = [
+        "//packages/backup-kit:lib",
+        "//proto/ops/v1:ts",
+    ],
 )
 
 ts_source_library(
@@ -293,6 +296,7 @@ ts_source_library(
     deps = [
         ":backup",
         ":events",
+        "//packages/backup-kit:lib",
     ],
 )
 

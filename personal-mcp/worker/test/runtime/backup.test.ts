@@ -2,7 +2,8 @@
  * The daily backup (src/backup.ts) and the restore (src/restore.ts) on the real SubscriptionStore schema, Durable Object
  * SQLite and KV, and R2 in workerd, stepped at fixed clocks through test-store.ts: every table and KV key backed up,
  * restored into an empty object and compared row for row; the step budgets, a failed step repeated without duplicates,
- * a failed job, a failed restore resumed, retention, refusals, the Ops view and a retired object. Synthetic rows only.
+ * a failed job, a failed restore resumed, retention, refusals, the Ops view, the monthly restore drill in its scratch
+ * object and a retired object. Synthetic rows only.
  */
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
@@ -13,7 +14,7 @@ import {
   BACKUP_FORMAT, CONTINUE_MS, ERROR_RETRY_MS, FAILED_RETRY_MS, KEEP, LATEST, MANIFEST, nextRun, SCHEMA_VERSION, STEP_BYTES,
   type BackupPart, type BackupState,
 } from '../../src/backup.ts';
-import { RESTORE_RETRY_MS, RESTORE_STEP_BYTES, WORK_SEQ_GAP, type RestoreState } from '../../src/restore.ts';
+import { DRILL_OBJECT, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, WORK_SEQ_GAP, type DrillRecord, type RestoreState } from '../../src/restore.ts';
 
 const DAY = 86_400_000;
 /** The last 05:23 UTC slot before the run, so Ops sees a backup less than a day old. */
@@ -166,7 +167,7 @@ it('backs up every table and KV key in bounded steps, then restores them row for
 
   const manifest = await json<Manifest>(rt.bucket, `${prefix}${MANIFEST}`);
   expect(manifest).toMatchObject({ format: BACKUP_FORMAT, schema_version: SCHEMA_VERSION, started_at: new Date(SLOT).toISOString().replace('.000', ''),
-    trigger: 'scheduled', excluded: { tables: ['delivery_totals'], kv: ['backup', 'restore', 'verify', 'second_copy', 'second_copy_pull', 'guard'] } });
+    trigger: 'scheduled', excluded: { tables: ['delivery_totals'], kv: ['backup', 'restore', 'verify', 'second_copy', 'second_copy_pull', 'own_restore_drill', 'guard'] } });
   expect((await rt.bucket.head(`${prefix}${MANIFEST}`))?.customMetadata).toEqual({ trigger: 'scheduled' });
   expect(manifest.tables.map(table => table.name)).toEqual(Object.keys(source).filter(name =>
     !['delivery_totals', 'sqlite_sequence', 'kv'].includes(name)));
@@ -334,6 +335,36 @@ it('keeps the newest complete backups and deletes older ones and incomplete left
   expect((await rt.bucket.list({ prefix: older[0] ?? '' })).objects).toEqual([]);
   expect(await json(rt.bucket, LATEST)).toEqual({ key: current });
 });
+
+it('drills the newest backup in its scratch object with its own restore, which empties itself, and reports the drill in Ops', async () => {
+  const rt = await start();
+  await rt.call('owner', 'seed', 0, 5);
+  const finished = (await backupJob(rt, 'owner', SLOT)).at(-1)?.at ?? 0;
+  expect(finished).toBeGreaterThan(SLOT);
+  expect(await rt.call('owner', 'drill')).toBeNull();
+  // The store's Alarm starts a drill in the scratch (after the backup's verification, which the job's steps ran).
+  for (let run = 0; run < 5 && await rt.call<DrillRecord | null>('owner', 'drill') === null; run++) await rt.call('owner', 'realAlarm');
+  expect(await rt.call<DrillRecord | null>('owner', 'drill')).toMatchObject({ last: null, running: { started_at: expect.any(Number) as number } });
+  expect(await rt.call<RestoreState | null>(DRILL_OBJECT, 'restore')).toMatchObject({ drill: true, phase: 'running' });
+  // The scratch's Alarm runs the restore's steps until it ends, then empties itself but for the drill's state.
+  let alarm: number | null = 0;
+  for (let run = 0; run < 40 && alarm !== null; run++) alarm = (await rt.call<{ alarm: number | null }>(DRILL_OBJECT, 'realAlarm')).alarm;
+  expect(alarm).toBeNull();
+  const state = await rt.call<RestoreState>(DRILL_OBJECT, 'restore');
+  expect(state).toMatchObject({ drill: true, phase: 'done', error_code: '' });
+  expect(state.verification?.length).toBeGreaterThan(1);
+  expect(state.verification?.every(check => check.ok)).toBe(true);
+  for (const [table, rows] of Object.entries(await rt.call<Dump>(DRILL_OBJECT, 'dump'))) expect(rows, table).toEqual([]);
+  // The store reads it back at its next poll and reports it: the drill's age, no drill signal.
+  await rt.call('owner', 'backdateDrill', 5 * 60_000);
+  await rt.call('owner', 'realAlarm');
+  const record = await rt.call<DrillRecord>('owner', 'drill');
+  expect(record).toMatchObject({ running: null, last: { code: '' } });
+  expect(record.last?.rows).toBe(state.verification?.filter(check => check.name !== 'delivery_totals').reduce((sum, check) => sum + check.restored, 0));
+  const ops = await rt.call<{ counters: Record<string, number>; signals: { code: string }[] }>('owner', 'getOpsStatus');
+  expect(ops.counters.restore_drill_age_hours).toBe(0);
+  expect(ops.signals.map(signal => signal.code)).not.toContain('restore_drill_failed');
+}, 60_000);
 
 it('reports the backup in Ops, and an object the Worker no longer routes to stays quiet', async () => {
   const rt = await start();

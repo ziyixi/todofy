@@ -32,7 +32,7 @@ import {
   RUN_RETENTION_MS, type BackupNowFacts,
 } from '../src/op-runs.ts';
 import { buildOpsStatus, Ops, PERSONAL_MCP_CAPABILITIES } from '../src/ops.ts';
-import { GUARD_KEY, STATE_KEYS } from '../src/backup.ts';
+import { DRILL_KEY, GUARD_KEY, STATE_KEYS } from '../src/backup.ts';
 import { activeShed, applyGuard, checkSpacing, DEFERRED_JOBS, readGuardInput, SHED_CHECK_SPACING_MS, type GuardKv, type Shed } from '../src/guard.ts';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
 
@@ -85,11 +85,11 @@ const input = (runId: string, extra: Record<string, unknown> = {}) => ({ run_id:
   reason: 'backup_stale', via: 'agent', ...extra });
 
 /** What SubscriptionStore.status() answers for an idle store, with `guard` the shed in force. */
-function storeStatus(guard: Shed | null = null): Parameters<typeof buildOpsStatus>[0] {
+function storeStatus(guard: Shed | null = null): NonNullable<Parameters<typeof buildOpsStatus>[0]> {
   return {
     stage: 'work_memory', build_sha: 'synthetic', subscriptions: 0, deliveries: {}, last_delivery: null, sources: [],
     work: { open: 0, waiting: 0, pending_reports: 0 }, last_tool_at: null, last_subscription_at: null,
-    last_subscription_request: null, backup: null, restore: null, verify: null, meaning: 'synthetic',
+    last_subscription_request: null, backup: null, restore: null, drill: null, verify: null, meaning: 'synthetic',
     second_copy: { status: 'not_configured', copied_at: null, backup_at: null, code: null, since: null }, guard,
   };
 }
@@ -333,6 +333,30 @@ describe('the guard', () => {
     const normal = buildOpsStatus(storeStatus(), NOW);
     expect(normal.guard).toEqual({ level: 'normal', reason: null, until: null, set_at: null, deferred: [] });
     expect(normal.signals).toEqual([]);
+  });
+});
+
+describe('the restore drill', () => {
+  it('is in the status: its age once one passed, the warnings restore_drill_failed and restore_drill_stale, and stays out of backups', () => {
+    const day = 24 * HOUR;
+    const passed = NOW - 5 * HOUR;
+    const backup = 'backups/2026-11-27T052300Z/';
+    const ok = buildOpsStatus({ ...storeStatus(), drill: { since: NOW - 40 * day, running: null, last_passed_at: passed,
+      last: { started_at: passed - 60_000, finished_at: passed, backup, code: '', rows: 12 } } }, NOW);
+    fromWire(OpsStatusSchema, ok as never, { strict: true });
+    expect(ok.health).toBe('ok');
+    expect(ok.counters).toMatchObject({ restore_drill_age_hours: 5 });
+    expect(ok.signals).toEqual([]);
+    const failed = buildOpsStatus({ ...storeStatus(), drill: { since: NOW - 36 * day, running: null, last_passed_at: null,
+      last: { started_at: NOW - HOUR, finished_at: NOW - HOUR, backup, code: 'part_missing', rows: 0 } } }, NOW);
+    fromWire(OpsStatusSchema, failed as never, { strict: true });
+    expect(failed.health).toBe('degraded');
+    expect(failed.counters).not.toHaveProperty('restore_drill_age_hours');
+    expect(failed.signals).toEqual([
+      { code: 'restore_drill_failed', severity: 'warning', metrics: { part_missing: 1, age_hours: 1 } },
+      { code: 'restore_drill_stale', severity: 'warning', metrics: { has_passed: 0 } },
+    ]);
+    expect(STATE_KEYS).toContain(DRILL_KEY);
   });
 });
 

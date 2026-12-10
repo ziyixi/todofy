@@ -52,6 +52,9 @@ import {
   backupOps as kitBackupOps,
   type BackupState as JobState,
   type BackupStorage,
+  DRILL_KEY,
+  drillOps,
+  type DrillRecord,
   type ManualEnd,
   type ManualFacts,
   sqlBackup,
@@ -107,8 +110,10 @@ export const SECOND_COPY_KEY = 'second_copy';
 export const SECOND_COPY_PULL_KEY = 'second_copy_pull';
 /** ops-v1's guard (guard.ts): Home's shed, which ops-v1 keeps out of backups. */
 export const GUARD_KEY = 'guard';
-/** KV keys about the backup, its verification, its second copy, the restore and the guard, not the app's data. */
-export const STATE_KEYS: readonly string[] = [BACKUP_KEY, RESTORE_KEY, VERIFY_KEY, SECOND_COPY_KEY, SECOND_COPY_PULL_KEY, GUARD_KEY];
+/** The monthly restore drill's record (restore.ts; @ziyixi/backup-kit drill.ts): this object's own, like the copy's. */
+export { DRILL_KEY };
+/** KV keys about the backup, its verification, its second copy, the restore, its drill and the guard, not the app's data. */
+export const STATE_KEYS: readonly string[] = [BACKUP_KEY, RESTORE_KEY, VERIFY_KEY, SECOND_COPY_KEY, SECOND_COPY_PULL_KEY, DRILL_KEY, GUARD_KEY];
 /** delivery_totals counts deliveries by state; the deliveries triggers rebuild it as a restore inserts them. */
 export const DERIVED_TABLES: readonly string[] = ['delivery_totals'];
 /**
@@ -166,3 +171,10 @@ export const runBackup = (storage: BackupStorage, bucket: R2Bucket | undefined, 
  */
 export const backupOps = (facts: BackupFacts | null, now: number) =>
   kitBackupOps(facts, now, { critical: Severity.CRITICAL, warning: Severity.WARNING });
+
+/**
+ * Ops' view of the monthly restore drill (restore.ts): the counter restore_drill_age_hours once one passed, and the
+ * warnings restore_drill_failed (the newest drill failed; its code is the metric) and restore_drill_stale (no passed
+ * drill for 35 days). Nothing before the first drill.
+ */
+export const restoreDrillOps = (record: DrillRecord | null, now: number) => drillOps(record, now, { warning: Severity.WARNING });

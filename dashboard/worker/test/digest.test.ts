@@ -203,6 +203,22 @@ describe('digest items', () => {
       .toEqual(['dashboard:second_copy_stale']);
   });
 
+  it("reports Home's own restore drill: the newest failed by its code, and none passed for 35 days (warnings)", () => {
+    const day = 86_400_000;
+    const passed = { started_at: NOW - 2 * day, finished_at: NOW - 2 * day + 60_000, backup: 'backups/2026-09-27T054700Z/', code: '', rows: 120 };
+    expect(items({ drill: null })).toEqual([]);
+    expect(items({ drill: { since: NOW - 40 * day, running: null, last: passed, last_passed_at: passed.finished_at } })).toEqual([]);
+    // Running for the first time: nothing until 35 days pass.
+    expect(items({ drill: { since: NOW - day, running: { started_at: NOW - day, checked_at: NOW }, last: null, last_passed_at: null } })).toEqual([]);
+    const failed = { ...passed, started_at: NOW - 3 * 3_600_000, finished_at: NOW - 3 * 3_600_000, code: 'part_missing', rows: 0 };
+    expect(items({ drill: { since: NOW - 40 * day, running: null, last: failed, last_passed_at: NOW - 36 * day } })).toEqual([
+      { source: 'dashboard', code: 'restore_drill_failed', severity: 'warning', since: '2026-09-29T14:00:00.000Z', metrics: { part_missing: 1, age_hours: 3 } },
+      { source: 'dashboard', code: 'restore_drill_stale', severity: 'warning', since: '2026-09-29T14:00:00.000Z', metrics: { age_hours: 36 * 24, has_passed: 1 } },
+    ]);
+    expect(items({ drill: { since: NOW - 36 * day, running: null, last: failed, last_passed_at: null } }).map((item) => [item.code, item.metrics]))
+      .toEqual([['restore_drill_failed', { part_missing: 1, age_hours: 3 }], ['restore_drill_stale', { has_passed: 0 }]]);
+  });
+
   it("compares the offline copy's fingerprints with Home's and each fresh status's credentials", () => {
     const home = [{ name: 'PLATFORM_OPS_TOKEN', fingerprint: '0123456789abcdef' }];
     const held = { ...(todofyOk as OpsStatus), credentials: [{ name: 'EXAMPLE_TOKEN', fingerprint: 'fedcba9876543210' }, { name: 'EXAMPLE_KEY', fingerprint: '00000000000000aa' }] };

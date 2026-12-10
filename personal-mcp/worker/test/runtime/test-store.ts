@@ -6,7 +6,8 @@
  */
 import { SubscriptionStore } from '../../src/store.ts';
 import { BACKUP_KEY, backupStatus, MANIFEST, SECOND_COPY_KEY, STATE_KEYS, storeTables } from '../../src/backup.ts';
-import { restoreState, restoreStep, startRestore } from '../../src/restore.ts';
+import { DRILL_KEY } from '@ziyixi/backup-kit';
+import { drillRecord, restoreState, restoreStep, startRestore, type DrillRecord } from '../../src/restore.ts';
 
 export { Ops } from '../../src/ops.ts';
 
@@ -172,6 +173,18 @@ export class TestStore extends SubscriptionStore {
   /** The restore's state, read only. */
   restore() {
     return restoreState(this.ctx.storage) ?? null;
+  }
+
+  /** The monthly restore drill's record (restore.ts), read only. */
+  drill() {
+    return drillRecord(this.ctx.storage.kv);
+  }
+
+  /** Moves the running drill's last read back by `ms`, so the next Alarm reads the scratch again at once. */
+  backdateDrill(ms: number): void {
+    const record = drillRecord(this.ctx.storage.kv);
+    if (record?.running == null) throw new Error('No drill running');
+    this.ctx.storage.kv.put(DRILL_KEY, { ...record, running: { ...record.running, checked_at: record.running.checked_at - ms } } satisfies DrillRecord);
   }
 
   /**

@@ -23,7 +23,8 @@
  */
 import type { CopyFacts } from '@ziyixi/backup-copy';
 import {
-  RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, RESTORE_STEP_PARTS, sqlRestore, type RestoreState, type Verification,
+  DRILL_OBJECT, drillDue, drillRecord, drillTick, RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, RESTORE_STEP_PARTS, sqlRestore,
+  startDrill, type DrillRecord, type DrillScratch, type RestoreState, type Verification,
 } from '@ziyixi/backup-kit';
 import type { BackupRestore, BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { ATTENTION_SEQUENCE_KEY } from './attention-state.ts';
@@ -34,6 +35,7 @@ import { ITEMS_TABLE } from './items/schema.ts';
 import { iso, isoOrNull } from './time.ts';
 
 export { RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, RESTORE_STEP_PARTS, type RestoreState, type Verification };
+export { DRILL_OBJECT, drillRecord, drillTick, type DrillRecord, type DrillScratch };
 /**
  * Attention occurrence numbers a restored store skips: far more new occurrences than Home records in years (a few a
  * day), and far below the sequence's 2^31 bound.
@@ -81,6 +83,21 @@ export async function startRestore(storage: BackupStorage, bucket: R2Bucket | un
   const started = await restore.startRestore(storage, bucket, named, now);
   if (started.ok) return { ok: true };
   return { ok: false, code: started.code === 'backup_unreadable' ? 'backup_unsupported' : started.code };
+}
+
+/**
+ * The monthly restore drill (docs/backup.md "Restore drill"; @ziyixi/backup-kit drill.ts), in the scratch object
+ * DRILL_OBJECT: starts (or resumes) a drill of the newest complete backup with this same restore, into that empty
+ * object; null, or the start's refusal. The caller arms the scratch's Alarm on null.
+ */
+export function startHomeDrill(storage: BackupStorage, bucket: R2Bucket | undefined, now: number): Promise<string | null> {
+  return startDrill(restore, storage, bucket, now);
+}
+
+/** When the main object's next drill call is due: never before its first complete backup (backup_stale says that). */
+export function homeDrillDue(storage: BackupStorage, bucket: R2Bucket | undefined, now: number): number {
+  if ((backupStatus(storage, bucket).facts?.last_backup_at ?? null) === null) return Infinity;
+  return drillDue(drillRecord(storage.kv), now);
 }
 
 function restoreView(state: RestoreState): BackupRestore {

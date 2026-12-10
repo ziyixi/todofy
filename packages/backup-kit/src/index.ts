@@ -74,3 +74,21 @@ export {
   type StartedRestore,
   type Verification,
 } from './restore.ts';
+export {
+  DRILL_DEADLINE_MS,
+  DRILL_INTERVAL_MS,
+  DRILL_KEY,
+  DRILL_OBJECT,
+  DRILL_POLL_MS,
+  DRILL_RETRY_MS,
+  DRILL_STALE_MS,
+  drillDue,
+  drillOps,
+  drillRecord,
+  drillTick,
+  startDrill,
+  type DrillCondition,
+  type DrillOutcome,
+  type DrillRecord,
+  type DrillScratch,
+} from './drill.ts';

@@ -44,6 +44,9 @@ import {
   type BackupFacts as JobFacts,
   type BackupState,
   type BackupStorage,
+  drillOps,
+  type DrillCondition,
+  type DrillRecord,
   sqlBackup,
 } from '@ziyixi/backup-kit';
 import type { OpsSeverity } from './api-types.ts';
@@ -158,6 +161,15 @@ export function backupStatus(storage: BackupStorage, bucket: R2Bucket | undefine
  * clears while one runs): a reminder that closed and opened again around each retry would take a new attention
  * occurrence number every time.
  */
+/**
+ * Home's own monthly restore drill (restore.ts drillStep; @ziyixi/backup-kit drill.ts), source `dashboard`: warnings
+ * restore_drill_failed (the newest drill failed; its code is the metric, with age_hours) and restore_drill_stale (no
+ * passed drill for 35 days, counted from the first drill while none has). Nothing before the first drill.
+ */
+export function drillConditions(record: DrillRecord | null, now: number): DrillCondition<OpsSeverity>[] {
+  return drillOps<OpsSeverity>(record, now, { warning: 'warning' }).signals;
+}
+
 export function backupConditions(facts: BackupFacts | null, now: number): BackupCondition[] {
   const out: BackupCondition[] = [];
   const last = facts?.last_backup_at ?? null;

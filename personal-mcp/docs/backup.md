@@ -21,7 +21,8 @@ secret, service or binding to another app; "Infra apply" created the bucket (`in
   `delivery_totals` (counts of deliveries by state, rebuilt by the deliveries triggers as rows go in),
   `sqlite_sequence` (SQLite's own; the restore sets the `work_entries` sequence, see below), Cloudflare's `_cf_*`
   tables, and the KV keys `backup`, `restore` and `verify` (this job's, a restore's and a verification's own state),
-  `second_copy` (below) and `guard` (Home's shed, which ops-v1 keeps out of backups). The Alarm is not data: a
+  `second_copy` (below), `own_restore_drill` (the [restore drill](#restore-drill)'s record) and `guard` (Home's shed,
+  which ops-v1 keeps out of backups). The Alarm is not data: a
   restored store sets its own.
 - **Layout.** Each job writes under its own prefix, named after the second it started:
   `backups/<job start>/tables/<table>/<n>.ndjson.gz` (one JSON array per row: rowid, then the columns; a blob as
@@ -123,6 +124,26 @@ account's R2 leaves a copy elsewhere ([second copies](../../docs/backup-second-c
   that copy back under the same keys, the manifest last, and points `latest.json` at it when the bucket has
   none, so the restore below finds it. On an account that has its bucket the check is one listing and ends
   `present`. Nothing deletes a copy yet; for an older copy, download its `backups/<job start>/` into a bucket and restore as below.
+
+## Restore drill
+
+Once a month the store restores its newest complete backup with the same restore (`worker/src/restore.ts`, the shared
+`sqlRestore` of `packages/backup-kit`) into a scratch object of its own class, `restore-drill-own`, so a broken restore
+shows long before a real one is needed. The store's Alarm (never while a restore is unfinished) starts the drill in
+the scratch; the scratch's own Alarm loads and reads back the backup a step at a time, checks every table, the KV keys
+and the delivery totals against the manifest, then empties itself, keeping only the outcome. The store reads that
+outcome back every 5 minutes while it runs and keeps the drill's record under the KV key `own_restore_drill`, which no
+backup holds.
+
+- The first drill starts after the first complete backup; a passed drill repeats 30 days later, a failed one (or a start
+  the scratch refused) a day later. A drill still running after 6 hours fails `drill_timeout`; a scratch that cannot be
+  reached is tried again 5 minutes later and never counts as a failed drill.
+- Home's status reports `restore_drill_age_hours` once a drill passed, and the warnings `restore_drill_failed` (the newest
+  drill failed; its code is the metric, such as `backup_not_found`, `part_missing` or `verification_failed`) and
+  `restore_drill_stale` (no passed drill for 35 days, counted from the first drill while none has passed).
+- The scratch is never routed to: it answers only the store's two drill calls, and refuses them on any other object.
+  Nothing is sent and no other app is called: the drill reads `BACKUPS` only. Storage's monthly drill keeps reading the
+  second copy in Dropbox as before.
 
 ## A recent mistake
 
@@ -236,6 +257,6 @@ Home's status, the tool downloads, verifies and uploads it with wrangler (`--loc
 `--remote`), and the owner call restores it into a new environment, which then serves the same Work, re-baselines its
 business source and replays the Watch feed. `worker/test/runtime/backup.test.ts` restores a larger synthetic store and
 compares every table and KV key row for row, and covers the step budgets, failed steps, a failed job, a resumed
-restore, retention, Ops and a retired object. `bazel test //personal-mcp/tools:check` covers the tool.
+restore, retention, Ops, the restore drill in its scratch object and a retired object. `bazel test //personal-mcp/tools:check` covers the tool.
 
 The committed synthetic build/test path is `bazel test //personal-mcp:check`. Runtime backup/restore tests and tool checks are selected as leaves from that facade; remote recovery commands above are separate authorized operator work.
