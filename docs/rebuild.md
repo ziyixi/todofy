@@ -319,4 +319,6 @@ Mailsort、Watch 首次复制前各查一次自己的命名空间，桶里没有
 的最新一份（含 VPS 备份）逐表恢复进临时库核对（[恢复演练](../storage/docs/restore-drill.md)），失败或超过 35 天未通过即在 Home 告警；
 它核对字节、行数和数据库完整性，不走各应用自己的恢复代码。Mailsort、MCP、Watch、Links、Home 按应用手册的完整恢复
 目前只有本地 workerd 证据，未在生产演练。其余 DO 的完整历史恢复也未完成。
+新 VPS 的安装与恢复路径由[干净主机演练](../tools/vps-bootstrap/drill/README.md)在 GitHub 的全新 Ubuntu 24.04 runner 上持续核对
+（安装路径变更时和每周；合成备份、本地镜像仓库和替身服务），main 上失败时 Home 报 `actions_vps_drill_failed`。
 PVC Retain、镜像和 Actions artifact 都不能替代业务数据备份。Codex 登录和外部授权由其原凭据所有者另行恢复。
