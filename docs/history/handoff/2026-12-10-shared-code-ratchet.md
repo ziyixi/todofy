@@ -1,8 +1,8 @@
 # Shared code stays shared: reuse rule, copy ratchet and BUILD layering
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
-Updated: 2026-12-10
+Status: merged
+Archived: 2026-12-10
 
 ## Done
 
@@ -23,6 +23,8 @@ Updated: 2026-12-10
   recall+watch, dashboard+storage.
 
 ## Next
+
+Carried by the next branch's own handoff:
 
 - Step 2 (separate PRs): `packages/ops-kit` replaces the nine run-ledger copies (mailsort and watch first), each PR
   lowering the baseline; then set `"enforce": true`.
