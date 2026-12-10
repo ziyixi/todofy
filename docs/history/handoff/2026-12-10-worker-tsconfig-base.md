@@ -1,8 +1,9 @@
 # One TypeScript base for the Workers
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -16,6 +17,8 @@ Updated: 2026-12-10
 - The release archives of Links, Storage and Watch built before and after the change are byte for byte the same.
 
 ## Next
+
+Carried by the next branch's own handoff:
 
 - Web UIs' tsconfig bases (plain Vite: Links, Mailsort, Recall, Watch; React: Home, Fleet, Newsletter console), then the
   workspace packages, then eslint and vitest bases.
