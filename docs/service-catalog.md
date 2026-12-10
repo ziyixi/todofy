@@ -341,7 +341,16 @@ must find again (`name`, `held_in` = `do_state` | `k8s_secret` | `k8s_volume` | 
 `vault`, and a `note` when it stays out of the vault). `completeness.py --vault-checklist` prints, by name only, those
 marked for the vault together with every `manual_secrets` and `owner_machine_secrets` entry, but the Worker's
 `release_secrets` (a subset of `manual_secrets` that every release writes again from its own inputs, such as Home's ops
-policy and private registration parts).
+policy and private registration parts) and its `derived_secrets` (a subset of `owner_machine_secrets` that the owner's
+machine writes from the vault itself, Home's `VAULT_FINGERPRINTS`).
+
+Each app's Ops status reports the fingerprints of the vaulted credentials it holds (contracts/ops-v1 `credentials`), and
+Home compares them with the vault's own (`vault_copy_stale`, `vault_copy_unchecked`). Their names are generated:
+`VAULT_CREDENTIALS` between `// BEGIN service-catalog vault-credentials` and its `END`, in the one source file of the app
+that reports them, holds the app's name and every vaulted Worker secret and `do_state` credential of its app.toml. Every
+public app with such credentials holds exactly one region, so a credential added to app.toml is reported or the check
+fails. `catalog.VAULT_REPORT_EXEMPT` names the apps that report none, each with its reason: the website, whose shared
+code is only proto/, so its relay's dispatch token stays unchecked.
 
 ## Generated outputs and consumers
 

@@ -171,6 +171,8 @@ class RepositoryTests(unittest.TestCase):
         self.assertIn(("dashboard", "PLATFORM_OPS_TOKEN"), names)
         for name in ("OPS_POLICY_00", "OPS_POLICY_14", "PRIVATE_CATALOG", "PRIVATE_CATALOG_07"):
             self.assertNotIn(("dashboard", name), names)
+        # And the vault's own fingerprints, which the owner's machine writes from the vault.
+        self.assertNotIn(("dashboard", "VAULT_FINGERPRINTS"), names)
         self.assertTrue(all(set(row) == {"app", "name", "held_in", "source"} for row in rows))
 
     def test_the_coverage_table_shows_each_declaration_or_why_there_is_none(self):

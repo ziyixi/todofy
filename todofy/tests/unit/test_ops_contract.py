@@ -31,7 +31,29 @@ LEGACY = json.loads((ROOT / "legacy" / "ops-v1.schema.json").read_text())
 # answers ops-v1, and no dashboard using the legacy schema binds an app that joined later, so compare as if its
 # App list had grown to every such name.
 LEGACY_APPS = LEGACY["$defs"]["App"]["enum"]
-LEGACY_GROWN = {**LEGACY, "$defs": {**LEGACY["$defs"], "App": SCHEMA["$defs"]["AppName"]}}
+# Optional fields the IDL added after the freeze, by message: the frozen reader refuses an answer that carries one,
+# as it refuses an app that joined later, and the dashboards that read with it predate them; compare as if it had
+# grown them too, with the generated rules (their own fixtures check those).
+ADDED = {"OpsStatus": ("credentials",)}
+ADDED_DEFS = ("CredentialFingerprint", "CredentialName", "Fingerprint")
+LEGACY_GROWN = {
+    **LEGACY,
+    "$defs": {
+        **LEGACY["$defs"],
+        "App": SCHEMA["$defs"]["AppName"],
+        **{name: SCHEMA["$defs"][name] for name in ADDED_DEFS},
+        **{
+            message: {
+                **LEGACY["$defs"][message],
+                "properties": {
+                    **LEGACY["$defs"][message]["properties"],
+                    **{field: SCHEMA["$defs"][message]["properties"][field] for field in fields},
+                },
+            }
+            for message, fields in ADDED.items()
+        },
+    },
+}
 # validate.mjs: KEYWORDS plus the annotations it skips.
 SUPPORTED = {
     *("$ref", "type", "enum", "const", "required", "properties", "additionalProperties", "propertyNames"),
@@ -100,8 +122,9 @@ def test_valid_fixture(name, path):
     assert _errors(name, path) == []
     value = json.loads(path.read_text())
     joined = name == "OpsStatus" and value["app"] not in LEGACY_APPS
-    # The frozen reader refuses exactly the apps that joined after it.
-    assert _validator(LEGACY, name).is_valid(value) != joined
+    added = any(field in value for field in ADDED.get(name, ()))
+    # The frozen reader refuses exactly the apps that joined, and the fields added, after it.
+    assert _validator(LEGACY, name).is_valid(value) != (joined or added)
     assert _validator(LEGACY_GROWN, name).is_valid(value)
 
 

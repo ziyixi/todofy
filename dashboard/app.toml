@@ -33,6 +33,10 @@ release_secrets = [
   "PRIVATE_CATALOG", "PRIVATE_CATALOG_01", "PRIVATE_CATALOG_02", "PRIVATE_CATALOG_03", "PRIVATE_CATALOG_04",
   "PRIVATE_CATALOG_05", "PRIVATE_CATALOG_06", "PRIVATE_CATALOG_07",
 ]
+# VAULT_FINGERPRINTS: the owner's offline copy's fingerprints (worker/src/vault-copy.ts), which only the owner's machine
+# writes, from the copy itself: a rebuild writes it again from there, so the copy holds no copy of it.
+owner_machine_secrets = ["VAULT_FINGERPRINTS"]
+derived_secrets = ["VAULT_FINGERPRINTS"]
 optional_secrets = [
   "ACCESS_OWNER_ALIASES",
   "OPS_POLICY_00", "OPS_POLICY_01", "OPS_POLICY_02", "OPS_POLICY_03", "OPS_POLICY_04",

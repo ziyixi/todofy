@@ -20,6 +20,7 @@
 | 固定节点地址与 DNS | 单元/上游 DNS 文件/K3s 配置/防火墙渲染、迁移与恢复流程、CoreDNS 替换、冲突与回退的合成测试；按固定 K3s 版本源码核对 node-ip、advertise-address、证书 SAN、flannel-iface，以及 resolv-conf 经 kubelet 进入新建 Pod、CoreDNS 只在启动时读取 | 本地检查通过；后续实际迁移状态以最新部署/Fleet 证据为准 |
 | 新账户首次计划 | 每日对账在从不写入的 state 键上从空状态计划同一份 HCL（`fresh_drill.py`），只接受全部 create | 持续演练；不查重名、不应用 |
 | 干净 VPS 安装与恢复 | GitHub 全新 Ubuntu 24.04 runner 用本提交的 bundle 与镜像运行安装器（本地只读镜像仓库、假 Storage、模型路由目录替身、合成备份）：从最新完整备份恢复 Newsletter（跳过较旧和缺清单的备份，行数与摘要一致），Newsletter 打开恢复库并启动，备份 Job 往返一致，再次安装无变更（[干净主机演练](../tools/vps-bootstrap/drill/README.md)） | 持续演练（安装路径变更时、每周）；main 上失败在 Home 告警 |
+| vault 与在用凭据一致 | 各应用的 Ops 状态报告 app.toml 列入 vault 的凭据指纹（只有指纹，不含值；名单由 `catalog.py` 生成，漏报即检查失败），Home 每次检查与 vault 自己的指纹比对（`vault_copy_stale`、`vault_copy_unchecked`）；指纹函数的合成用例由两端共同核对 | 持续核对；Website 按其共享代码边界不报告 |
 | 真实空账户、真实新 VPS | 独立环境端到端演练（真实隧道、Storage 与个人数据） | 留待后续 |
 | 全部历史数据跨账户恢复 | 数据、密钥、冻结副作用对账 | 留待后续 |
 

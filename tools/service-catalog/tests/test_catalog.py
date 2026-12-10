@@ -138,6 +138,51 @@ class CatalogTests(unittest.TestCase):
             with self.assertRaises(catalog.CatalogError):
                 catalog.operation_table_files(moved)
 
+    def test_vault_credentials_follow_the_vault_checklist(self):
+        loaded = catalog.load_catalog()
+        self.assertEqual(catalog.vault_credentials_region("mailsort", ["GMAIL_CLIENT_ID", "GMAIL_REFRESH_TOKEN"]).splitlines(), [
+            "export const VAULT_CREDENTIALS = {",
+            "  app: 'mailsort',",
+            "  names: [",
+            "    'GMAIL_CLIENT_ID',",
+            "    'GMAIL_REFRESH_TOKEN',",
+            "  ],",
+            "} as const;",
+        ])
+        files = catalog.vault_credentials_files(loaded)
+        # Every public app with a vaulted Worker secret or do_state credential reports them, but the exempt ones.
+        reporting = {path.split("/")[0] for path in files}
+        wanted = {row["app"] for row in catalog.vault_checklist(loaded) if row["held_in"] in catalog.VAULT_REPORTED}
+        self.assertEqual(reporting, wanted - set(catalog.VAULT_REPORT_EXEMPT))
+        self.assertLessEqual(set(catalog.VAULT_REPORT_EXEMPT), wanted)
+        self.assertIn("    'REPORT_BASIC_AUTH_SHA256',\n", files["todofy/gateway/src/ops.ts"])
+        self.assertIn("    'dropbox_refresh_token',\n", files["storage/worker/src/state.ts"])
+        home = files["dashboard/worker/src/vault-copy.ts"]
+        region = home[home.index("// BEGIN service-catalog vault-credentials"):home.index("// END service-catalog vault-credentials")]
+        self.assertIn("'PLATFORM_OPS_TOKEN'", region)
+        self.assertNotIn("VAULT_FINGERPRINTS", region)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "mailsort/worker/src/ops.ts"
+            source.parent.mkdir(parents=True)
+            source.write_text("// BEGIN service-catalog vault-credentials\nstale\n// END service-catalog vault-credentials\n")
+            (root / "mailsort/worker/test").mkdir()
+            (root / "mailsort/worker/test/ops.test.ts").write_text("// BEGIN service-catalog vault-credentials\n")
+            moved = catalog.Catalog(root, {"mailsort": loaded.apps["mailsort"]}, {}, [], [], [], loaded.operations,
+                                    platform={"mailsort": loaded.platform["mailsort"]})
+            generated = catalog.vault_credentials_files(moved)
+            self.assertEqual(list(generated), ["mailsort/worker/src/ops.ts"])
+            self.assertIn("'GMAIL_REFRESH_TOKEN'", generated["mailsort/worker/src/ops.ts"])
+            self.assertNotIn("stale", generated["mailsort/worker/src/ops.ts"])
+            # A second holder, or none for an app with vaulted credentials, is refused.
+            (root / "mailsort/worker/src/copy.ts").write_text(source.read_text())
+            with self.assertRaises(catalog.CatalogError):
+                catalog.vault_credentials_files(moved)
+            (root / "mailsort/worker/src/copy.ts").unlink()
+            source.unlink()
+            with self.assertRaises(catalog.CatalogError):
+                catalog.vault_credentials_files(moved)
+
     def test_generated_regions_are_fresh_and_deterministic(self):
         loaded = catalog.load_catalog()
         self.assertEqual(catalog.check_generated(loaded), [])
@@ -231,6 +276,14 @@ class CatalogTests(unittest.TestCase):
         catalog.load_catalog(self.fixture(DEMO.replace(worker, worker + 'manual_secrets = ["PART"]\nrelease_secrets = ["PART"]\n')))
         for extra in ['release_secrets = ["PART"]\n', 'manual_secrets = ["PART"]\nrelease_secrets = ["PART", "PART"]\n',
                       'manual_secrets = ["PART"]\nrelease_secrets = "PART"\n']:
+            with self.subTest(extra=extra), self.assertRaises(catalog.CatalogError):
+                catalog.load_catalog(self.fixture(DEMO.replace(worker, worker + extra)))
+
+    def test_derived_secrets_must_be_owner_machine_ones(self):
+        worker = 'role = "Synthetic Worker"\n'
+        catalog.load_catalog(self.fixture(DEMO.replace(worker, worker + 'owner_machine_secrets = ["COPY"]\nderived_secrets = ["COPY"]\n')))
+        for extra in ['derived_secrets = ["COPY"]\n', 'manual_secrets = ["COPY"]\nderived_secrets = ["COPY"]\n',
+                      'owner_machine_secrets = ["COPY"]\nderived_secrets = ["COPY", "COPY"]\n']:
             with self.subTest(extra=extra), self.assertRaises(catalog.CatalogError):
                 catalog.load_catalog(self.fixture(DEMO.replace(worker, worker + extra)))
 

@@ -147,6 +147,11 @@ export interface Env extends OpsPolicySecrets, PrivateCatalogSecrets {
   readonly PLATFORM_OPS_TOKEN?: string;
   readonly PLATFORM_OPS_ACCESS_CLIENT_ID?: string;
   readonly PLATFORM_OPS_ACCESS_CLIENT_SECRET?: string;
+  /**
+   * Optional: the owner's offline copy's fingerprints (vault-copy.ts), a JSON array of 16-hex-digit fingerprints that
+   * only the owner's machine writes; no name, no value. Without it the apps' credentials are not compared.
+   */
+  readonly VAULT_FINGERPRINTS?: string;
 
   // local development and the workerd tests only (.dev.vars, test/runtime); never in the production config
   readonly DEV_AUTH_BYPASS?: string;

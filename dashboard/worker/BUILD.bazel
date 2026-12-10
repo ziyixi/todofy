@@ -60,6 +60,7 @@ worker_package(
     kits = [
         "backup-copy",
         "edge-auth",
+        "ops-kit",
     ],
     lint_data = [
         "//contracts:ops-v1/fixtures",

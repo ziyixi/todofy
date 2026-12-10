@@ -37,12 +37,14 @@
 // 275.0 KiB: HomeState's second copy of its backup (worker/src/second-copy.ts with the shared @ziyixi/backup-copy, the
 // copy rules the apps' second copies use) took it from 267.7 KiB to 272.2 KiB gzip. Raised on 2026-12-04 from 275.0 KiB
 // to 285.0 KiB: the verification-due conditions and the inbox's recovered close (worker/src/verify-due.ts, the
-// projection's recovered time and HomeState's closable rule) took it to 275.1 KiB gzip. Raise it only in the commit that
-// needs it, saying why there.
+// projection's recovered time and HomeState's closable rule) took it to 275.1 KiB gzip. Raised on 2026-12-10 from
+// 285.0 KiB to 295.0 KiB: the offline vault copy's check (worker/src/vault-copy.ts with @ziyixi/ops-kit's credential
+// fingerprints, and ops.v1's CredentialFingerprint descriptor) took it from 283.6 KiB to 285.1 KiB gzip. Raise it only
+// in the commit that needs it, saying why there.
 //
 //   node ../deploy/bundle-size.mjs "$RUNNER_TEMP/home-bundle"     (from worker/, after the dry run's --outdir)
 import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.mjs'
 
-export const BUDGET_GZIP_BYTES = 285 * 1024
+export const BUDGET_GZIP_BYTES = 295 * 1024
 
 if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The dashboard', process.argv[2], BUDGET_GZIP_BYTES)

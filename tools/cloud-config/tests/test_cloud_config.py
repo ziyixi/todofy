@@ -431,14 +431,15 @@ SAFETY_BUDGET = "10"
                 cloud_profile.worker_secret_specs(root)
 
     def test_owner_machine_secrets_never_reach_the_github_maps_in_the_repository(self):
-        """Provider credentials, Gmail grants and machine-token digests stay owner-machine only."""
+        """Provider credentials, Gmail grants, machine-token digests and Home's copy of the vault's fingerprints stay
+        owner-machine only."""
         source = TOOL.parents[1]
         # Migrated callers retain only their external credentials; model connections belong to Router.
         grant = ['GMAIL_CLIENT_ID', 'GMAIL_CLIENT_SECRET', 'GMAIL_REFRESH_TOKEN']
         digests = ['EXPORT_TOKEN_SHA256', 'EXPORT_TOKEN_SHA256_PREVIOUS', 'INGEST_TOKEN_SHA256', 'INGEST_TOKEN_SHA256_PREVIOUS']
         router = sorted(['ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY', 'CODEX_ACCESS_CLIENT_ID', 'CODEX_ACCESS_CLIENT_SECRET',
                          'MODEL_ROUTER_NEWSLETTER_TOKEN'])
-        expected = {'mailsort': grant, 'recall': digests, 'model-router': router}
+        expected = {'home': ['VAULT_FINGERPRINTS'], 'mailsort': grant, 'recall': digests, 'model-router': router}
         self.assertEqual(cloud_profile.owner_machine_secrets(source), expected)
         for worker in ('todofy-core', 'mailsort'):
             spec = cloud_profile.worker_secret_specs(source)[worker]

@@ -462,13 +462,18 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
         platform[app] = platform_block(data, app)
         own = []
         for raw in data.get("workers", []):
-            worker = fields(raw, {"config", "hosts", "entry", "role", "position", "personal_secrets", "manual_secrets", "optional_secrets", "owner_machine_secrets", "release_secrets", "identity_from", "release"},
+            worker = fields(raw, {"config", "hosts", "entry", "role", "position", "personal_secrets", "manual_secrets", "optional_secrets", "owner_machine_secrets", "release_secrets", "derived_secrets", "identity_from", "release"},
                             {"config", "hosts", "entry", "role", "position"}, f"{app}.worker")
             # Secrets every release writes again from its own inputs (Home's private registration and ops policy): still
             # manual to the secrets map, but a rebuild makes them again, so the vault checklist leaves them out.
             written = worker.get("release_secrets", [])
             require(isinstance(written, list) and len(written) == len(set(written))
                     and set(written) <= set(worker.get("manual_secrets", [])), f"{app}.worker release_secrets")
+            # Secrets the owner's machine derives from the offline copy itself (Home's copy of the copy's fingerprints):
+            # a rebuild writes them again from it, so the vault checklist leaves them out too.
+            derived = worker.get("derived_secrets", [])
+            require(isinstance(derived, list) and len(derived) == len(set(derived))
+                    and set(derived) <= set(worker.get("owner_machine_secrets", [])), f"{app}.worker derived_secrets")
             # A Worker releases with its application unless it names its own release unit (the website's relay).
             release = identifier(worker.get("release", app), f"{app}.worker release")
             require(release == app or not (root / release / "app.toml").exists(), f"{app}.worker release")
@@ -782,6 +787,70 @@ def operation_table_files(catalog: Catalog) -> dict[str, str]:
     return files
 
 
+def vault_checklist(catalog: Catalog) -> list[dict]:
+    """What a rebuild must find outside the account: every Worker secret set by hand or from the owner's machine (but
+    the ones every release writes again, `release_secrets`, and the ones the owner's machine derives from the vault
+    itself, `derived_secrets`), and every held credential marked for the vault. Values never pass through here; only
+    names."""
+    rows = []
+    for app in sorted(catalog.apps):
+        for worker in catalog.apps[app].get("workers", []):
+            written = set(worker.get("release_secrets", [])) | set(worker.get("derived_secrets", []))
+            for kind in ("manual_secrets", "owner_machine_secrets"):
+                for name in worker.get(kind, []):
+                    if name not in written:
+                        rows.append({"app": app, "name": name, "held_in": "worker_secret", "source": kind})
+        for credential in (catalog.platform.get(app) or {}).get("held_credentials", []):
+            if credential["vault"]:
+                rows.append({"app": app, "name": credential["name"], "held_in": credential["held_in"], "source": "held_credentials"})
+    return sorted({(r["app"], r["name"]): r for r in rows}.values(), key=lambda r: (r["app"], r["name"]))
+
+
+# The credentials an app's app.toml marks for the offline copy that the app itself holds (vault_checklist's
+# Worker secrets and do_state credentials) are the ones its Ops status fingerprints (OpsStatus.credentials,
+# packages/ops-kit src/credentials.ts), for Home to compare with the copy's own fingerprints: VAULT_CREDENTIALS between
+# these markers, in the one TypeScript source of the app that reports them, is generated here. Every public app with
+# such credentials holds exactly one, so a credential added to app.toml is reported (its Env must declare it) or the
+# check fails.
+VAULT_CREDENTIALS_REGION = "vault-credentials"
+VAULT_REPORTED = ("worker_secret", "do_state")
+MAX_VAULT_CREDENTIALS = 16
+# Apps that hold vaulted credentials but report none, each with its reason; they hold no region.
+VAULT_REPORT_EXEMPT = {
+    "website": "of the shared code the website uses only proto/ (.github/scripts/test_shared_code.py SHARED_FOR)",
+}
+
+
+def vault_credentials_region(app: str, names: list[str]) -> str:
+    rows = "".join(f"    '{name}',\n" for name in names)
+    return f"export const VAULT_CREDENTIALS = {{\n  app: '{app}',\n  names: [\n{rows}  ],\n}} as const;"
+
+
+def vault_credentials_files(catalog: Catalog) -> dict[str, str]:
+    """Each app's TypeScript file holding its VAULT_CREDENTIALS region, regenerated from its vaulted credentials."""
+    wanted: dict[str, list[str]] = {}
+    for row in vault_checklist(catalog):
+        if row["held_in"] in VAULT_REPORTED:
+            wanted.setdefault(row["app"], []).append(row["name"])
+    marker = f"// BEGIN service-catalog {VAULT_CREDENTIALS_REGION}\n"
+    files = {}
+    for app in catalog.apps:
+        holders = []
+        for directory, dirs, names in os.walk(catalog.root / app, followlinks=False):
+            dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and d != "test" and not d.startswith("."))
+            holders += [Path(directory) / name for name in sorted(names)
+                        if name.endswith(".ts") and not name.endswith(".test.ts") and marker in (Path(directory) / name).read_text()]
+        require(app not in VAULT_REPORT_EXEMPT or app in wanted, f"{app} vault credentials (exempt, but none held)")
+        required = app in wanted and app not in VAULT_REPORT_EXEMPT
+        require(len(holders) == (1 if required else 0), f"{app} vault credentials (one {VAULT_CREDENTIALS_REGION} region)")
+        if not holders:
+            continue
+        require(len(wanted[app]) <= MAX_VAULT_CREDENTIALS, f"{app} vault credentials")
+        path = holders[0].relative_to(catalog.root).as_posix()
+        files[path] = replace_region(holders[0].read_text(), VAULT_CREDENTIALS_REGION, vault_credentials_region(app, wanted[app]), "//")
+    return files
+
+
 def replace_markdown_region(original: str, name: str, body: str) -> str:
     """replace_region for Markdown: the markers are whole HTML comments, so they render as nothing."""
     start, end = f"<!-- BEGIN service-catalog {name} -->", f"<!-- END service-catalog {name} -->"
@@ -926,7 +995,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         reconcile = replace_region(reconcile, region, ci_jobs.reconcile_region(catalog), "          #")
     return {registry_path: registry, "infra/access.tf": access_file(catalog), storage_path: storage, switcher_path: switcher,
             home_path: home, types_path: types, ci_path: ci, reconcile_path: reconcile,
-            **operation_table_files(catalog)}
+            **operation_table_files(catalog), **vault_credentials_files(catalog)}
 
 
 # The documents generated_docs writes regions of.

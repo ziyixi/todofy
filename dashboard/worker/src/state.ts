@@ -96,6 +96,7 @@ import {
 import { ItemStore } from './items/store.ts';
 import { GUARD_CODES, guardConditions, pruneGuardrails } from './guardrails/conditions.ts';
 import { VERIFY_DUE_CODE, verifyDueConditions } from './verify-due.ts';
+import { homeCredentials, vaultCopy, type ReportedCredential } from './vault-copy.ts';
 import { Guardrails } from './guardrails/gate.ts';
 import { withSelftest, withSelftestOps } from './guardrails/selftest.ts';
 import type { LedgerRow } from './guardrails/ledger.ts';
@@ -388,6 +389,8 @@ export class HomeState extends DurableObject<Env> {
   private readonly calls: OpsCalls;
   /** The ops policy as read from its secrets (ops-policy.ts), before the first serialized call null; its load once per instance. */
   private policyState: PolicyState | null = null;
+  /** The fingerprints of the credentials Home holds for the offline copy (vault-copy.ts); fixed per instance. */
+  private homeCredentials: readonly ReportedCredential[] = [];
   private policyBounds: InboxPolicy | null = null;
   private policyLoad: Promise<void> | null = null;
   /** The owner's passkeys (passkeys.ts): the registration window and the host are the deployment's, fixed per instance. */
@@ -466,6 +469,10 @@ export class HomeState extends DurableObject<Env> {
         this.deleteDoc('guard_override');
       }
       return Promise.resolve();
+    });
+    // Hashes only: no storage, no outbound call; a fingerprint that cannot be computed reports none.
+    void ctx.blockConcurrencyWhile(async () => {
+      this.homeCredentials = await homeCredentials(env).catch(() => []);
     });
   }
 
@@ -1610,6 +1617,7 @@ export class HomeState extends DurableObject<Env> {
       actions: storedActions(this.doc<unknown>('actions')),
       usageHistory: this.todaysForecast(now),
       secondCopy: this.secondCopyFacts(),
+      vault: { copy: vaultCopy(this.env.VAULT_FINGERPRINTS), home: this.homeCredentials },
     });
   }
 
