@@ -821,6 +821,111 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             all(resource["kind"] == "Secret" for resource in payload["items"])
         )
 
+    def test_restore_job_is_the_backup_pod_running_restore_for_newsletter_only(self):
+        runtime = prepare.render(ROOT, SHA, IMAGES)
+        backup = next(
+            item
+            for item in runtime["items"]
+            if item["kind"] == "CronJob"
+            and item["metadata"]["name"] == "platform-backup"
+        )
+        job = cluster.restore_job(runtime, "personal-cloud")
+        self.assertEqual(
+            (job["kind"], job["metadata"]["name"], job["metadata"]["namespace"]),
+            ("Job", "platform-restore", "personal-cloud"),
+        )
+        self.assertEqual(job["spec"]["backoffLimit"], 0)
+        pod = job["spec"]["template"]["spec"]
+        source = backup["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        (container,) = pod["containers"]
+        self.assertEqual(container["args"], ["restore"])
+        self.assertEqual(container["image"], source["containers"][0]["image"])
+        self.assertTrue(container["image"].endswith("@sha256:" + "c" * 64))
+        variables = {item["name"]: item for item in container["env"]}
+        self.assertEqual(variables["RESTORE_DATABASES"]["value"], "newsletter")
+        self.assertEqual(
+            variables["FLEET_REPORT_HMAC_KEY"]["valueFrom"],
+            {
+                "secretKeyRef": {
+                    "name": "fleet-observer-settings",
+                    "key": "FLEET_REPORT_HMAC_KEY",
+                }
+            },
+        )
+        self.assertIn(
+            "newsletter=/var/lib/newsletter/", variables["BACKUP_DATABASES"]["value"]
+        )
+        self.assertEqual(pod["volumes"], source["volumes"])
+        self.assertEqual(
+            job["spec"]["template"]["metadata"]["labels"], {"app": "platform-restore"}
+        )
+        # The rendered CronJob itself is unchanged.
+        self.assertEqual(
+            backup["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0][
+                "args"
+            ],
+            ["backup"],
+        )
+        with self.assertRaisesRegex(config.BootstrapError, "RESTORE_TEMPLATE_MISSING"):
+            cluster.restore_job({"items": []}, "personal-cloud")
+
+    def restore_run(self, statuses, log):
+        bundle = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, bundle)
+        (bundle / "runtime.json").write_text(
+            json.dumps(prepare.render(ROOT, SHA, IMAGES))
+        )
+        calls = []
+
+        def kubectl(args, *, data=None, timeout=60, check=True):
+            calls.append((args, data))
+            if args[2:4] == ["get", "job"]:
+                return CompletedProcess(
+                    args, 0, json.dumps({"status": statuses.pop(0)}).encode(), b""
+                )
+            if args[2] == "logs":
+                return CompletedProcess(args, 0, log.encode(), b"")
+            return CompletedProcess(args, 0, b"", b"")
+
+        with patch.object(cluster, "kubectl", side_effect=kubectl):
+            try:
+                return cluster.restore_state(
+                    bundle, "personal-cloud", sleep=lambda _: None
+                ), calls
+            except config.BootstrapError as error:
+                return str(error), calls
+
+    def test_restore_state_waits_for_the_job_and_answers_its_outcome(self):
+        line = json.dumps(
+            {"event": "vps_restore", "ok": True, "outcome": "restored", "rows": 3}
+        )
+        outcome, calls = self.restore_run(
+            [{}, {"active": 1}, {"succeeded": 1}], "starting\n" + line + "\n"
+        )
+        self.assertEqual(outcome, "restored")
+        self.assertEqual(calls[0][0][2:5], ["delete", "job", "platform-restore"])
+        self.assertEqual(calls[1][0], ["create", "-f", "-"])
+        self.assertEqual(
+            json.loads(calls[1][1])["metadata"]["name"], "platform-restore"
+        )
+        self.assertEqual(sum(1 for args, _ in calls if args[2:4] == ["get", "job"]), 3)
+
+    def test_a_failed_or_silent_restore_stops_the_install(self):
+        failed = json.dumps(
+            {"event": "vps_restore", "ok": False, "code": "list_refused"}
+        )
+        silent = "no line\n"
+        unknown = json.dumps({"event": "vps_restore", "ok": True, "outcome": "guessed"})
+        for statuses, log in (
+            ([{"failed": 1}], failed),
+            ([{"succeeded": 1}], silent),
+            ([{"succeeded": 1}], unknown),
+        ):
+            with self.subTest(log=log):
+                self.assertEqual(
+                    self.restore_run(statuses, log)[0], "STATE_RESTORE_FAILED"
+                )
+
     INSTALL_STEPS = (
         (install, "preflight", str(binaries.CONNECTOR)),
         (binaries, "install_connector", None),
@@ -834,6 +939,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         (node_address, "upstream_dns", False),
         (cluster, "apply", None),
         (cluster, "secrets", None),
+        (cluster, "restore_state", "nothing_recorded"),
         (cluster, "held_runtime", None),
         (node_address, "in_cluster_read", None),
         (node_address, "public_lookup", None),

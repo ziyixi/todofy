@@ -256,7 +256,7 @@ Newsletter 状态及 daemon 发布账本。按对应手册恢复、验证，再�
 | Watch | [每日 DO 与证据备份](../watch/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；恢复空对象，旧通知不重发 |
 | Links | [每日完整 D1 备份 / Time Travel](../links/docs/backup.md)，最近 30 份定时备份和最新 1 份手动备份；逐行核对后切换。JSONL 导出不含完整恢复状态 |
 | Model Router | [每日数据库与请求正文备份](../model-router/docs/backup.md)，代码保留最新 7 份完整的每日副本；不备份供应商凭据或恢复在途模型调用 |
-| Newsletter 与发布账本 | [每日 VPS 备份](../storage/docs/vps-backup.md)：两个 SQLite 的一致快照，按共享格式写进 Storage 的 `vps-copies` 命名空间（Dropbox）；离线恢复成新数据库文件，停服务后替换 |
+| Newsletter 与发布账本 | [每日 VPS 备份](../storage/docs/vps-backup.md)：两个 SQLite 的一致快照，按共享格式写进 Storage 的 `vps-copies` 命名空间（Dropbox）。新 VPS 安装时，安装器在任何服务启动前自动把最新一份恢复成 Newsletter 数据库（已有数据库则不动）；发布账本属于原主机，新安装另起，旧账本只按需离线恢复查看 |
 | Home | [每日完整 DO 备份](../dashboard/docs/backup.md)，最近 30 份，最新一份另有第二副本；只恢复空对象，提醒序号跳过 1,000,000，保留网站同步回执（备份后的请求可能再次派发），守护覆盖、配额套餐、用量历史和预期用量窗口回到备份时（之后的用量日从下一天重新记） |
 
 Tasks、Personal MCP、Links、Mailsort、Watch、Todofy 和 Home 的最新完整备份另有一份经 Storage 写到 Dropbox 的副本
