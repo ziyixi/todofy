@@ -1,8 +1,8 @@
 # Pin the private notes app's single archive notebook
 
 Branch: claude/project-thread-qz7fr8
-Status: ready-to-merge
-Updated: 2026-12-10
+Status: merged
+Archived: 2026-12-10
 
 ## Done
 
@@ -13,6 +13,10 @@ Updated: 2026-12-10
 - `tools/bazel/ci/private_diagnostics.py`: the release's new `archive_layout` step may leave the boundary as
   `STEP,ARCHIVE_LAYOUT,<OUTCOME>`.
 
-## Merge order
+## Evidence
 
-The private PR first, then re-pin its squash commit here, then the private notes release.
+- `tools/bazel/ci/test_private_diagnostics.py` passes; the private suite at the pinned commit passed (15 of 15 targets).
+
+## Next
+
+- The private notes release moves the earlier notebooks; its checks are in the private handoff.
