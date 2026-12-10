@@ -1,8 +1,9 @@
 # Pin a private batch application's source collection
 
 Branch: claude/project-thread-rai6va
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -12,7 +13,7 @@ Updated: 2026-12-10
 
 ## Remaining
 
-- Merge the private PR first, then move this gitlink to its merge commit and merge on a green `CI gate`.
+- None in this PR: the private PR merged first and the gitlink names its merge commit.
 
 ## Merge order
 
