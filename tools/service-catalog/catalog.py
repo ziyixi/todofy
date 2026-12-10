@@ -454,8 +454,13 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
         platform[app] = platform_block(data, app)
         own = []
         for raw in data.get("workers", []):
-            worker = fields(raw, {"config", "hosts", "entry", "role", "position", "personal_secrets", "manual_secrets", "optional_secrets", "owner_machine_secrets", "identity_from", "release"},
+            worker = fields(raw, {"config", "hosts", "entry", "role", "position", "personal_secrets", "manual_secrets", "optional_secrets", "owner_machine_secrets", "release_secrets", "identity_from", "release"},
                             {"config", "hosts", "entry", "role", "position"}, f"{app}.worker")
+            # Secrets every release writes again from its own inputs (Home's private registration and ops policy): still
+            # manual to the secrets map, but a rebuild makes them again, so the vault checklist leaves them out.
+            written = worker.get("release_secrets", [])
+            require(isinstance(written, list) and len(written) == len(set(written))
+                    and set(written) <= set(worker.get("manual_secrets", [])), f"{app}.worker release_secrets")
             # A Worker releases with its application unless it names its own release unit (the website's relay).
             release = identifier(worker.get("release", app), f"{app}.worker release")
             require(release == app or not (root / release / "app.toml").exists(), f"{app}.worker release")

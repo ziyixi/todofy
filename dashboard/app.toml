@@ -24,6 +24,15 @@ manual_secrets = [
   "PRIVATE_CATALOG_05", "PRIVATE_CATALOG_06", "PRIVATE_CATALOG_07",
   "PLATFORM_OPS_TOKEN", "PLATFORM_OPS_ACCESS_CLIENT_ID", "PLATFORM_OPS_ACCESS_CLIENT_SECRET",
 ]
+# The ops policy's and the private registration's parts: every Home release writes them again from the selected private
+# source (deploy/ops-policy.mjs, deploy/private-catalog.mjs), so a rebuild needs no vaulted copy.
+release_secrets = [
+  "OPS_POLICY_00", "OPS_POLICY_01", "OPS_POLICY_02", "OPS_POLICY_03", "OPS_POLICY_04",
+  "OPS_POLICY_05", "OPS_POLICY_06", "OPS_POLICY_07", "OPS_POLICY_08", "OPS_POLICY_09",
+  "OPS_POLICY_10", "OPS_POLICY_11", "OPS_POLICY_12", "OPS_POLICY_13", "OPS_POLICY_14",
+  "PRIVATE_CATALOG", "PRIVATE_CATALOG_01", "PRIVATE_CATALOG_02", "PRIVATE_CATALOG_03", "PRIVATE_CATALOG_04",
+  "PRIVATE_CATALOG_05", "PRIVATE_CATALOG_06", "PRIVATE_CATALOG_07",
+]
 optional_secrets = [
   "ACCESS_OWNER_ALIASES",
   "OPS_POLICY_00", "OPS_POLICY_01", "OPS_POLICY_02", "OPS_POLICY_03", "OPS_POLICY_04",
