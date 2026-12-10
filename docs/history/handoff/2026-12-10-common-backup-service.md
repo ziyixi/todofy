@@ -1,8 +1,9 @@
 # One backup service for every app
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -17,6 +18,8 @@ Updated: 2026-12-10
   `backup` (common.backup.v1.BackupStatus) and the console reads it. The JSON on the old paths is unchanged.
 
 ## Next
+
+Carried by the next branch's own handoff:
 
 - Home: its GetBackupStatus/RestoreBackup and backup messages onto BackupService (wire JSON changes: `job` is `state`,
   `*_at` strings are `*_time`, `ok` is `succeeded`), the web client and backup panels with it.
