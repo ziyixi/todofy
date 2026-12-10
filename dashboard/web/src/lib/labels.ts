@@ -138,6 +138,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   backup_verify_due: '该做备份校验了',
   second_copy_failed: '第二副本复制失败',
   second_copy_stale: '第二副本过旧',
+  second_copy_retention_held: '第二副本暂停滚动保留',
   restore_drill_failed: '恢复演练未通过',
   restore_drill_stale: '恢复演练过期',
   vps_backup_stale: 'VPS 备份过旧',
@@ -515,6 +516,10 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   part_mismatch: { label: '分片与清单不符', kind: 'count' },
   too_many_objects: { label: '对象过多', kind: 'count' },
   has_copy: { label: '有副本（1 是）', kind: 'count' },
+  // second_copy_retention_held's metrics: why Mail Hero's rolling retention holds, and for how long
+  lineage_changed: { label: '有另一条快照链（1 是）', kind: 'count' },
+  lineage_unchecked: { label: '无法核对快照来源（1 是）', kind: 'count' },
+  hold_days_left: { label: '暂停还剩', kind: 'days' },
   carryover_open: { label: '前几天仍待处理的邮件', kind: 'count' },
   // Tasks' GTD counts (its daily row, counts only)
   inbox_open: { label: '收件箱开放', kind: 'count' },

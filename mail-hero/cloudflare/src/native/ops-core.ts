@@ -90,6 +90,8 @@ export interface CoordinatorOpsStatus {
   pause?: { until: number; since: number } | null;
   /** The newest snapshot's second copy (second-copy.ts); not_configured without its binding. */
   second_copy?: CopyFacts;
+  /** The rolling retention's hold on another lineage's snapshots (second-copy.ts retentionHold): its code and end. */
+  second_copy_retention?: { code: string; until: number } | null;
 }
 
 export interface StatusInput {
@@ -146,6 +148,9 @@ export function buildStatus({ time, env, coordinator, snapshot, active }: Status
   }
   const copies = secondCopyOps(coordinator.second_copy, time);
   for (const warning of copies.warnings) add(warning.code, 'warning', warning.metrics);
+  // Another lineage's snapshots held from the rolling retention: restore or download them before it ends.
+  const hold = coordinator.second_copy_retention;
+  if (hold && hold.until > time) add('second_copy_retention_held', 'warning', { [hold.code]: 1, hold_days_left: Math.ceil((hold.until - time) / 86_400_000) });
   const rank = (signal: Signal) => RANK[SEVERITY.name(signal.severity) ?? 'info'];
   signals.sort((a, b) => rank(a) - rank(b) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
   const health = maintenance ? Health.DOWN : signals.some(signal => signal.severity !== Severity.INFO) ? Health.DEGRADED : Health.OK;

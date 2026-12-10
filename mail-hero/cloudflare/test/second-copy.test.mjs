@@ -11,15 +11,15 @@ import { contentHashOf, COPY_KEY } from '@ziyixi/backup-copy'
 import { MemoryKv } from '@ziyixi/backup-copy/testing'
 import { buildStatus } from '../src/native/ops-core.ts'
 import {
-  copyObjects, KEEP_SNAPSHOTS, MAX_CLEANUP_BYTES, MAX_RETIRED, NEWEST_KEY, newestSnapshot, OBJECTS_ROOT, plan, recordNewest,
-  RETENTION_INTERVAL_MS, RETENTION_KEY, RETENTION_RETRY_MS, retentionDue, retentionId, runRetention, SECOND_COPY_STALE_MS,
-  secondCopyFacts, sharedObjects,
+  copyObjects, cutSeq, KEEP_SNAPSHOTS, LINEAGE_HOLD_MS, MAX_CLEANUP_BYTES, MAX_RETIRED, NEWEST_KEY, newestSnapshot, OBJECTS_ROOT, plan,
+  recordNewest, RETENTION_INTERVAL_MS, RETENTION_KEY, RETENTION_RETRY_MS, retentionDue, retentionHold, retentionId, runRetention,
+  SECOND_COPY_STALE_MS, secondCopyFacts, sharedObjects,
 } from '../src/native/second-copy.ts'
 
 const PREFIX = 'snapshots-v2/2026-11-28/00000000-0000-4000-8000-000000000001/'
 const OBJECT_A = `objects/${'a'.repeat(64)}.bin`
 const OBJECT_B = `objects/${'b'.repeat(64)}.bin`
-const manifest = (files) => JSON.stringify({ version: 2, format: 'mailhero.native-backup.v2', encrypted: false, files })
+const manifest = (files, extra = {}) => JSON.stringify({ version: 2, format: 'mailhero.native-backup.v2', encrypted: false, ...extra, files })
 const FILES = [
   { path: 'control.json', bytes: 10, sha256: '0'.repeat(64), kind: 'control' },
   { path: 'database/messages/0.json', bytes: 20, sha256: '0'.repeat(64), kind: 'database' },
@@ -63,6 +63,7 @@ const NOW = Date.parse('2026-11-29T12:00:00.000Z')
 const iso = offset => new Date(NOW + offset).toISOString()
 const HOUR = 3_600_000
 const env = { MAINTENANCE_MODE: 'false', FORCE_SEND_PAUSED: 'false', INGEST_DAILY_MESSAGE_LIMIT: '300', INGEST_DAILY_BYTE_LIMIT: '268435456', PUBLIC_HOST: 'mail.example.org' }
+const statusEnv = env
 const coordinator = { jobs_pending: 0, jobs_failed: 0, backup_active: false, capacity: { used_bytes: 1000, limit_bytes: 5 * 1024 ** 3 },
   ingest_today: { messages: 4, bytes: 4096 }, guard: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] } }
 const snapshot = { logical_bytes: 900, logical_limit_bytes: 5 * 1024 ** 3, last_backup_at: iso(-HOUR), created_at: iso(-100 * HOUR),
@@ -109,7 +110,7 @@ class Namespace {
     this.objects = new Map()
     this.retired = []
     this.retireFaults = []
-    this.calls = { list: 0, create: 0 }
+    this.calls = { list: 0, create: 0, get: 0 }
     this.revisions = 0
     this.longRevisions = longRevisions
   }
@@ -138,6 +139,11 @@ class Namespace {
     const size = Math.min(pageSize, 100)
     return { objects: keys.slice(from, from + size).map((key) => this.metadata(key)), next_cursor: from + size < keys.length ? String(from + size) : '' }
   }
+  async get(key) {
+    this.calls.get += 1
+    const object = this.objects.get(key)
+    return object === undefined ? null : { metadata: this.metadata(key), body: new Response(object.bytes).body }
+  }
   async retire(manifestId) {
     const fault = this.retireFaults.shift()
     if (fault !== undefined) throw new Error(fault)
@@ -161,9 +167,10 @@ class Bucket {
 
 /**
  * Complete copies of `days` (each a manifest naming its own object file and the shared one, a control file and a
- * database page), copied the newest; in the namespace and, for the manifests, in BACKUP_STORE.
+ * database page, cut at the intake sequence `seq(day)`), copied the newest; in the namespace and, for the manifests,
+ * in BACKUP_STORE.
  */
-async function copies(days, { namespace = new Namespace(), extra = [] } = {}) {
+async function copies(days, { namespace = new Namespace(), extra = [], seq = (day) => 100 * day } = {}) {
   const bucket = new Bucket()
   const kv = new MemoryKv()
   for (const day of days) {
@@ -178,7 +185,7 @@ async function copies(days, { namespace = new Namespace(), extra = [] } = {}) {
       const key = file.kind === 'object' ? file.path : prefix + file.path
       if (!namespace.objects.has(key)) await namespace.put(key, encode('{}'))
     }
-    const bytes = encode(manifest(files))
+    const bytes = encode(manifest(files, { cut_seq: seq(day) }))
     await namespace.put(prefix + 'manifest.json', bytes)
     bucket.objects.set(prefix + 'manifest.json', bytes)
   }
@@ -327,4 +334,77 @@ test('seven or fewer complete snapshots: nothing is retired, and nothing is writ
   assert.equal(state.last.code, 'nothing')
   assert.equal(namespace.calls.create, 0)
   assert.deepEqual(namespace.retired, [])
+})
+
+// ---- Another lineage's snapshots ----
+
+test('a manifest\'s intake sequence, read strictly', () => {
+  assert.equal(cutSeq(manifest(FILES, { cut_seq: 42 })), 42)
+  assert.equal(cutSeq(manifest(FILES, { cut_seq: 0 })), 0)
+  for (const text of ['not json', manifest(FILES), manifest(FILES, { cut_seq: -1 }), manifest(FILES, { cut_seq: '42' }), manifest(FILES, { cut_seq: 1.5 }),
+    JSON.stringify({ version: 1, format: 'mailhero.native-backup.v2', cut_seq: 42, files: [] })]) assert.equal(cutSeq(text), null, text)
+})
+
+test('on a new account the old account\'s snapshots are held for 60 days while Ops warns, then retired as before', async () => {
+  // Days 1 to 7 from the old account (its intake sequence far higher); 8 and 9 from the new one, which starts again.
+  const { env, kv, namespace } = await copies([1, 2, 3, 4, 5, 6, 7, 8, 9], { seq: (day) => (day <= 7 ? 50_000 + day : day) })
+  let state = await runDue(env, kv)
+  assert.deepEqual(state.last, { at: NOW, code: 'lineage_changed' })
+  assert.deepEqual(state.held, { code: 'lineage_changed', since: NOW })
+  assert.equal(state.job, null)
+  assert.equal(state.next_at, NOW + RETENTION_INTERVAL_MS)
+  assert.deepEqual(namespace.retired, [])
+  assert.equal(namespace.calls.create, 0, 'no cleanup manifest')
+  assert.equal(namespace.calls.get, 1, 'the newest retired manifest only; the copied one is read from BACKUP_STORE')
+  assert.deepEqual(retentionHold(env, kv, NOW), { code: 'lineage_changed', until: NOW + LINEAGE_HOLD_MS })
+  assert.equal(retentionHold({ BACKUP_STORE: env.BACKUP_STORE }, kv, NOW), null, 'without the binding nothing is read')
+  assert.equal(LINEAGE_HOLD_MS, 60 * DAY)
+  // Ops warns with the reason and the days left, and stops once the hold ends.
+  const held = (time, hold) => {
+    const value = buildStatus({ time, env: statusEnv, coordinator: { ...coordinator, second_copy_retention: hold }, snapshot, active: [] })
+    fromWire(ops.OpsStatusSchema, value, { strict: true })
+    return value
+  }
+  const warning = held(NOW, retentionHold(env, kv, NOW))
+  assert.deepEqual(secondCopy(warning).signals, [['warning', 'second_copy_retention_held', { lineage_changed: 1, hold_days_left: 60 }]])
+  assert.equal(warning.health, 'degraded')
+  assert.deepEqual(secondCopy(held(NOW + LINEAGE_HOLD_MS, retentionHold(env, kv, NOW))).signals, [])
+  assert.deepEqual(secondCopy(held(NOW, null)).signals, [])
+  // The next day the hold keeps its start.
+  state = await runDue(env, kv, NOW + DAY)
+  assert.deepEqual(state.held, { code: 'lineage_changed', since: NOW })
+  assert.deepEqual(namespace.retired, [])
+  // Once it ends, the plan retires as before: the two oldest snapshots and the object files only they name.
+  state = await runDue(env, kv, NOW + LINEAGE_HOLD_MS)
+  assert.equal(state.last.code, 'retired')
+  assert.equal(retentionHold(env, kv, NOW + LINEAGE_HOLD_MS), null)
+  assert.deepEqual(namespace.cleanup(retentionId(NOW + LINEAGE_HOLD_MS)).entries.map((entry) => entry.key), [
+    ...[1, 2].flatMap((day) => ['control.json', 'database/messages/0.json', 'manifest.json'].map((path) => snapshotPrefix(day) + path)),
+    objectPath('1'), objectPath('2'),
+  ])
+  // Storage moved them; with nothing older left the hold is gone.
+  for (const entry of namespace.cleanup(retentionId(NOW + LINEAGE_HOLD_MS)).entries) namespace.objects.delete(entry.key)
+  state = await runDue(env, kv, NOW + LINEAGE_HOLD_MS + DAY)
+  assert.equal(state.last.code, 'nothing')
+  assert.equal(state.held, undefined)
+})
+
+test('a snapshot whose lineage cannot be read is held too; the same lineage cut at a higher sequence is not', async () => {
+  for (const [name, change] of [
+    ['without Storage\'s get', ({ namespace }) => { namespace.get = undefined }],
+    ['the copied manifest not in BACKUP_STORE', ({ bucket }) => bucket.objects.delete(snapshotPrefix(9) + 'manifest.json')],
+    ['the retired manifest not read back', ({ namespace }) => { namespace.get = async () => null }],
+  ]) {
+    const setup = await copies([1, 2, 3, 4, 5, 6, 7, 8, 9])
+    change(setup)
+    const state = await runDue(setup.env, setup.kv)
+    assert.deepEqual(state.held, { code: 'lineage_unchecked', since: NOW }, name)
+    assert.deepEqual(setup.namespace.retired, [], name)
+  }
+  const unread = await copies([1, 2, 3, 4, 5, 6, 7, 8, 9], { seq: (day) => (day === 2 ? undefined : 100 * day) })
+  assert.equal((await runDue(unread.env, unread.kv)).last.code, 'lineage_unchecked', 'a manifest without its sequence')
+  // A restored coordinator that carried its intake sequence over: its snapshots retire the old ones at once.
+  const restored = await copies([1, 2, 3, 4, 5, 6, 7, 8, 9], { seq: (day) => (day <= 7 ? 50_000 + day : 60_000 + day) })
+  assert.equal((await runDue(restored.env, restored.kv)).last.code, 'retired')
+  assert.equal(restored.kv.get(RETENTION_KEY).held, undefined)
 })

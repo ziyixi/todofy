@@ -138,7 +138,13 @@ export function secondCopyOps(facts: CopyFacts | null | undefined, now: number) 
  * most MAX_RETIRED entries, with the kept manifests as its roots, and asks Storage to `retire` it: Storage checks every
  * root and entry again, moves the entries into the namespace's trash and deletes them only after its grace period.
  * A copy that starts or completes while a job runs (its copied snapshot changes) drops the job: it plans again later.
- * Nothing here reads a mail's content: keys, revisions, sizes and hashes only.
+ * Nothing here reads a mail's content: keys, revisions, sizes, hashes and the manifests' intake sequence only.
+ *
+ * Another lineage's snapshots are held (`lineage`): on a new account, or after the coordinator lost its state, the
+ * namespace still holds the old snapshots, and the new account's first seven would otherwise retire them within a week,
+ * the only copy left of that mail. A plan that would retire a snapshot cut at a higher intake sequence (`cut_seq`) than
+ * the copied one, or one it cannot read, retires nothing for LINEAGE_HOLD_MS, while Ops warns
+ * second_copy_retention_held; after that it retires as before, into Storage's trash for its grace period.
  */
 export const KEEP_SNAPSHOTS = 7;
 export const RETENTION_KEY = 'second_copy_retention';
@@ -150,6 +156,10 @@ export const MAX_CLEANUP_BYTES = 256 * 1024;
 /** The snapshot listing is read in one step, at most this many pages; `objects/` at most OBJECT_PAGES_PER_STEP a step. */
 export const SNAPSHOT_PAGES = 40;
 export const OBJECT_PAGES_PER_STEP = 10;
+/** How long another lineage's snapshots are held before the retention retires them after all. */
+export const LINEAGE_HOLD_MS = 60 * 86_400_000;
+/** The largest manifest the lineage check reads back from the namespace. */
+export const MAX_LINEAGE_MANIFEST_BYTES = 64 * 1024 * 1024;
 const SNAPSHOTS_ROOT = 'snapshots-v2/';
 const CLEANUP_PREFIX = '.storage-cleanup/';
 const NAMESPACE = 'mail-hero-copies';
@@ -177,8 +187,11 @@ export interface RetentionState {
   job: RetentionJob | null;
   /** Object files no kept snapshot names may be left: the next job lists `objects/` with no snapshot to retire too. */
   objects_pending?: boolean;
+  /** Since when the retention holds another lineage's snapshots, and why; absent once it plans with none. */
+  held?: RetentionHold;
   last: { readonly at: number; readonly code: string; readonly manifest_id?: string; readonly entries?: number } | null;
 }
+export interface RetentionHold { readonly code: 'lineage_changed' | 'lineage_unchecked'; readonly since: number }
 /** BackupObjects with `retire`, which Storage gives a namespace under rolling retention. */
 interface Retiring extends BackupObjects { retire(manifestId: string): Promise<unknown> }
 
@@ -232,9 +245,48 @@ async function referenced(bucket: R2Bucket, kept: RetentionJob['kept']): Promise
   return names;
 }
 
+/** The intake sequence a v2 manifest was cut at, or null. */
+export function cutSeq(manifest: string): number | null {
+  const value = manifestJson(manifest, FORMAT);
+  return value !== null && value.version === 2 && isCount(value.cut_seq) ? value.cut_seq : null;
+}
+
+/**
+ * Whether the snapshots a plan retires are the copied one's lineage: null when the newest retired manifest was cut at
+ * an intake sequence no higher than the copied snapshot's (the coordinator's sequence only grows), or when no complete
+ * snapshot is retired; else what holds them. The copied manifest is read from BACKUP_STORE, the retired one from the
+ * namespace.
+ */
+async function lineage(copies: BackupObjects, bucket: R2Bucket, copied: string, retired: readonly Listed[]): Promise<RetentionHold['code'] | null> {
+  const newest = retired.filter((file) => MANIFEST_KEY.test(file.key)).at(-1);
+  if (newest === undefined) return null;
+  if (copies.get === undefined || newest.size_bytes > MAX_LINEAGE_MANIFEST_BYTES) return 'lineage_unchecked';
+  const own = await bucket.get(copied + 'manifest.json');
+  if (own === null) return 'lineage_unchecked';
+  const ownSeq = cutSeq(new TextDecoder().decode(await own.arrayBuffer()));
+  // Called on the binding itself: a service binding's stub would make a bound method a remote call.
+  const theirs = await copies.get(newest.key);
+  if (theirs === null) return 'lineage_unchecked';
+  const theirSeq = cutSeq(await new Response(theirs.body).text());
+  if (ownSeq === null || theirSeq === null) return 'lineage_unchecked';
+  return theirSeq <= ownSeq ? null : 'lineage_changed';
+}
+
 function retentionState(kv: CopyKv): RetentionState {
   const value = kv.get<RetentionState>(RETENTION_KEY);
   return isRecord(value) && Number.isSafeInteger(value.next_at) ? value : { next_at: 0, job: null, last: null };
+}
+
+/**
+ * The hold Ops warns about (second_copy_retention_held): its code and when it ends; null when none holds, and without
+ * the binding, which reads nothing.
+ */
+export function retentionHold(env: CopyEnv, kv: CopyKv, now: number): { code: RetentionHold['code']; until: number } | null {
+  if (env.BACKUP_COPIES === undefined) return null;
+  const held = retentionState(kv).held;
+  if (!isRecord(held) || !Number.isSafeInteger(held.since)) return null;
+  const until = held.since + LINEAGE_HOLD_MS;
+  return until > now ? { code: held.code, until } : null;
 }
 
 /** The snapshot the copy holds while it is idle with the newest one copied (status ok); null otherwise. */
@@ -279,14 +331,18 @@ export async function runRetention(env: CopyEnv, kv: CopyKv, now: number): Promi
   const copied = idleCopy(env, kv);
   if (!retiring(copies) || bucket === undefined || copied === null) return;
   const state = retentionState(kv);
+  // The hold as this step leaves it: the plan sets or clears it, every other step keeps it.
+  let held = state.held;
+  const holding = () => (held === undefined ? {} : { held });
   const save = (job: RetentionJob | null, nextAt = state.next_at, code?: string) => kv.put(RETENTION_KEY, {
-    ...state, next_at: nextAt, job, ...(code === undefined ? {} : { last: { at: now, code } }),
+    next_at: nextAt, job, ...(state.objects_pending === undefined ? {} : { objects_pending: state.objects_pending }), ...holding(),
+    last: code === undefined ? state.last : { at: now, code },
   } satisfies RetentionState);
   const end = (code: string, job: RetentionJob | null, nextIn: number) => {
     const entries = job?.manifest_id === undefined ? undefined : job.entries.length;
     kv.put(RETENTION_KEY, {
       next_at: now + nextIn, job: null, objects_pending: job === null ? state.objects_pending === true : job.cut || job.unchecked,
-      last: { at: now, code, ...(job?.manifest_id === undefined ? {} : { manifest_id: job.manifest_id, entries }) },
+      ...holding(), last: { at: now, code, ...(job?.manifest_id === undefined ? {} : { manifest_id: job.manifest_id, entries }) },
     } satisfies RetentionState);
     console.log(JSON.stringify({ second_copy_retention: { code, ...(entries === undefined ? {} : { entries }) } }));
   };
@@ -310,7 +366,14 @@ export async function runRetention(env: CopyEnv, kv: CopyKv, now: number): Promi
       }
       const { kept, retired } = plan(files);
       if (!kept.some((file) => file.key === copied + 'manifest.json')) { end('copied_not_kept', null, RETENTION_RETRY_MS); return; }
-      if (kept.length < KEEP_SNAPSHOTS || (retired.length === 0 && state.objects_pending !== true)) { end('nothing', null, RETENTION_INTERVAL_MS); return; }
+      if (kept.length < KEEP_SNAPSHOTS || (retired.length === 0 && state.objects_pending !== true)) {
+        held = undefined;
+        end('nothing', null, RETENTION_INTERVAL_MS);
+        return;
+      }
+      const hold = await lineage(copies, bucket, copied, retired);
+      held = hold === null ? undefined : { code: hold, since: state.held?.since ?? now };
+      if (held !== undefined && now - held.since < LINEAGE_HOLD_MS) { end(held.code, null, RETENTION_INTERVAL_MS); return; }
       const cut = retired.length > MAX_RETIRED;
       save({
         copied, kept: kept.map((file) => ({ key: file.key, revision: file.revision, content_hash: file.content_hash })),

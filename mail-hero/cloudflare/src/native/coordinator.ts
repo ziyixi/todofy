@@ -7,7 +7,7 @@ import { OpRunStore } from './ops-catalog.ts';
 import { retryFacts, retryFailedDeliveries, retryTarget } from './ops-retry.ts';
 import { DELEGATED_PREFIX, handleDelegated } from './api.ts';
 import { NativeBackupRunner } from './native-backup-runner.ts';
-import { recordNewest, retentionDue, runRetention, runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
+import { recordNewest, retentionDue, retentionHold, runRetention, runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
 
 const DAY=86400000;
 const WAIT=30_000;
@@ -281,7 +281,8 @@ export class MailCoordinator {
     return {jobs_pending:count(0),jobs_failed:count(1),backup_active:this.backup.paused(),
       capacity:capacity.initialized?{used_bytes:capacity.used_bytes,limit_bytes:capacity.limit_bytes}:null,
       ingest_today:{messages:ingest.messages,bytes:ingest.bytes},guard:this.ops.read(now),
-      pause:pause?{until:pause.until,since:pause.since}:null,second_copy:secondCopyFacts(this.env,this.kv)};
+      pause:pause?{until:pause.until,since:pause.since}:null,second_copy:secondCopyFacts(this.env,this.kv),
+      second_copy_retention:retentionHold(this.env,this.kv,now)};
   }
   async alarm():Promise<void> {
     if(this.running) { await this.state.storage.setAlarm(Date.now()+WAIT); return; }

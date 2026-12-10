@@ -556,8 +556,11 @@ and `second_copy_backup_at_ms` (when the backup it holds completed) once a copy 
 `copy_conflict`, `part_missing`, `part_mismatch`, `manifest_missing`, `manifest_invalid` or `too_many_objects`) and
 `second_copy_stale` (`age_seconds`, `has_copy`: the backup the newest complete copy holds completed more than the
 app's `backup_stale` bound ago, three days, Mail Hero's 36 hours; or there is none that long after the copy found its
-binding). Without the binding nothing is reported. Each reads only its object's copy state (the key-value key
-`second_copy`, Mail Hero's also `second_copy_newest`; Todofy's the SQLite row `second_copy_state`) and the backup
+binding). Mail Hero has a third, `second_copy_retention_held` (`lineage_changed` or `lineage_unchecked`, and
+`days_left`): its rolling retention holds snapshots of another lineage (a new account, or a coordinator that lost its
+state) for 60 days before retiring them. Without the binding nothing is reported. Each reads only its object's copy
+state (the key-value key `second_copy`, Mail Hero's also `second_copy_newest` and `second_copy_retention`; Todofy's
+the SQLite row `second_copy_state`) and the backup
 state the status already reads, no D1 and no R2; the links app's `status()` makes one more call to its backup object,
 which reads `state.json` once, and only with the binding. The copy runs from the app's own Alarm, never while a backup job or a restore runs, and never
 through an operation; a restore never reads it.

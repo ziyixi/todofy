@@ -83,6 +83,10 @@ describe('labels', () => {
     expect(signalLabel('second_copy_failed')).toBe('第二副本复制失败')
     expect(signalLabel('second_copy_stale')).toBe('第二副本过旧')
     for (const source of ['dashboard', 'tasks']) expect(alertGuidance('second_copy_failed', source)?.explanation).toContain('R2 里的备份不受影响')
+    // Mail Hero's rolling retention holding another lineage's snapshots, and its metrics.
+    expect(signalLabel('second_copy_retention_held')).toBe('第二副本暂停滚动保留')
+    expect(alertGuidance('second_copy_retention_held', 'mail-hero')?.explanation).toContain('暂停 60 天')
+    for (const metric of ['lineage_changed', 'lineage_unchecked', 'hold_days_left']) expect(isKnownCounter(metric), metric).toBe(true)
   })
   it("names every code a second copy's job fails with, its states and its warnings' metrics", () => {
     // @ziyixi/backup-copy COPY_FAILURES and COPY_STATUSES (but `ok`, which 备份 shows as the copy's time).
