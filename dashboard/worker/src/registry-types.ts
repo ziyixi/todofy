@@ -4,7 +4,7 @@
  * purpose, so the IDL cannot describe it: how an entry's status is obtained (binding names, probe URLs) and the
  * account identifier a storage resource matches. The UI never imports this file.
  */
-import type { CanaryDef, EntryGroup, Flow, FlowGroup, RegistryEntry, RegistryResource, RegistryWorker, Stage } from './api-types.ts';
+import type { CanaryDef, EntryGroup, Flow, FlowGroup, OpsBinding, RegistryEntry, RegistryResource, RegistryWorker, Stage } from './api-types.ts';
 
 /**
  * One GET per tick from the Durable Object to a public (not Access-protected) URL: status code, Content-Type header and
@@ -51,7 +51,7 @@ export type StatusSource =
    */
   | {
       readonly type: 'ops_v1';
-      readonly binding: 'MAIL_HERO' | 'TODOFY' | 'WATCH' | 'FLEET' | 'NEWSLETTER' | 'CODEX_GATEWAY' | 'NOTION_PUBLISH' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'MODEL_ROUTER' | 'LINKS' | 'STORAGE' | 'NEWSLETTER_CONSOLE';
+      readonly binding: OpsBinding;
       readonly guard: boolean;
       readonly provider?: 'fleet';
       readonly probe?: PublicProbe;

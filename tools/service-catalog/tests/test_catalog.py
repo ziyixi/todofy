@@ -975,7 +975,11 @@ class CiJobsTests(unittest.TestCase):
         """A new app's release needs no action written by hand: catalog.py writes the standard one from the app's files,
         and regenerates an action whose first line says it wrote it; an action without that line stays as it is."""
         loaded = catalog.load_catalog()
-        self.assertEqual(ci_jobs.standard_units(loaded), [])
+        # Every committed action is the release's own or one catalog.py wrote (its first line says so).
+        for unit in ci_jobs.released_units(loaded):
+            with self.subTest(unit=unit):
+                text = (loaded.root / ci_jobs.action_path(unit)).read_text()
+                self.assertEqual(unit in ci_jobs.standard_units(loaded), text.startswith(ci_jobs.GENERATED_ACTION + "\n"))
         text = ci_jobs.standard_action(loaded, "watch")
         self.assertTrue(text.startswith(ci_jobs.GENERATED_ACTION + "\nname: release-watch\n"))
         self.assertEqual(ci_jobs.release_action(loaded.root, "watch", text),

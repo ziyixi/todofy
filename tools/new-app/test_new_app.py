@@ -1,9 +1,10 @@
 """Acceptance of tools/new_app.py: a new app is its own directory plus files the generators write.
 
-On a staged copy of the public sources and documents (audit_workspace.stage), make the app `demo`, then:
+On a staged copy of the public sources and documents (audit_workspace.stage), make the app `demo` (or the next free
+name), then:
 
-- every changed file outside `demo/` is a generator's output: put back as it was, the generators write it again byte
-  for byte from `demo/` alone, and nothing else changes;
+- every changed file outside its directory is a generator's output: put back as it was, the generators write it again
+  byte for byte from that directory alone, and nothing else changes;
 - the release action, the CI release job, Home's binding and the registration lists name the app;
 - every check of those outputs passes (cloud-config, service catalog, inventory, rebuild plan, drift desired state,
   platform completeness).
@@ -20,10 +21,11 @@ from pathlib import Path
 
 from audit_workspace import stage
 
-APP = "demo"
+# The trial app's id: `demo`, or the next free one while a trial of that name is committed.
+NAMES = ("demo", "demo-2", "demo-3")
 # Outputs a new app must reach: if a generator stops writing one of them, the app would miss that platform feature.
 EXPECTED = (
-    ".github/actions/release-demo/action.yml",
+    ".github/actions/release-{app}/action.yml",
     ".github/workflows/ci.yml",
     ".github/workflows/personal-cloud-reconcile.yml",
     ".github/workflows/worker-release.yml",
@@ -33,7 +35,7 @@ EXPECTED = (
     "packages/ui-shell/src/apps.ts",
     "pnpm-workspace.yaml",
     "tools/BUILD.bazel",
-    "tools/cloud-config/secrets/demo.json",
+    "tools/cloud-config/secrets/{app}.json",
 )
 CHECKS = (
     ["tools/cloud-config/generate.py", "--check"],
@@ -56,6 +58,7 @@ def changed(before: dict[str, bytes], after: dict[str, bytes]) -> list[str]:
 
 def main(manifests: list[str]) -> int:
     root = stage(*manifests)
+    app = next(name for name in NAMES if not (root / name).exists())
     # The generators run as scripts that import their neighbours; rules_python's safe path would drop the script's own
     # directory from their import path.
     os.environ.pop("PYTHONSAFEPATH", None)
@@ -64,7 +67,7 @@ def main(manifests: list[str]) -> int:
     import new_app
 
     before = snapshot(root)
-    if new_app.main([APP, "--name", "示例", "--description", "tools/new_app.py 的示例应用", "--no-lock"], root=root):
+    if new_app.main([app, "--name", "示例", "--description", "tools/new_app.py 的示例应用", "--no-lock"], root=root):
         return 1
     after = snapshot(root)
     problems = []
@@ -72,8 +75,9 @@ def main(manifests: list[str]) -> int:
     removed = [path for path in diff if path not in after]
     if removed:
         problems.append(f"new_app.py removed {removed}")
-    outside = [path for path in diff if not path.startswith(APP + "/") and path in after]
-    problems += [f"{path} is not among the changed files" for path in EXPECTED if path not in outside]
+    outside = [path for path in diff if not path.startswith(app + "/") and path in after]
+    expected = [path.format(app=app) for path in EXPECTED]
+    problems += [f"{path} is not among the changed files" for path in expected if path not in outside]
 
     # Put every file outside the app's directory back, then let the generators write them again.
     for path in outside:
@@ -91,7 +95,7 @@ def main(manifests: list[str]) -> int:
         if result.returncode:
             problems.append(f"{' '.join(command)} failed:\n{result.stdout}{result.stderr}")
 
-    print(f"{APP}/ plus {len(outside)} generated files:", *outside, sep="\n  ")
+    print(f"{app}/ plus {len(outside)} generated files:", *outside, sep="\n  ")
     for problem in problems:
         print(f"FAIL: {problem}", file=sys.stderr)
     return 1 if problems else 0

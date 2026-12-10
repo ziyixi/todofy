@@ -1037,8 +1037,11 @@ def ops_bindings_region(catalog: Catalog) -> str:
 
 
 def ops_apps_region(catalog: Catalog) -> str:
-    """Home's OpsApp type (dashboard/worker/src/api-types.ts): every ops_v1 entry, in entry order."""
-    return "export type OpsApp = " + " | ".join(f"'{entry}'" for entry in catalog.ops_bindings) + ";"
+    """Home's OpsApp and OpsBinding types (dashboard/worker/src/api-types.ts): every ops_v1 entry and its binding, in
+    entry order."""
+    bindings = list(dict.fromkeys(binding["binding"] for binding in catalog.ops_bindings.values()))
+    return ("export type OpsApp = " + " | ".join(f"'{entry}'" for entry in catalog.ops_bindings) + ";\n"
+            + "export type OpsBinding = " + " | ".join(f"'{binding}'" for binding in bindings) + ";")
 
 
 def generated_files(catalog: Catalog) -> dict[str, str]:
