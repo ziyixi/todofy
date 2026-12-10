@@ -33,7 +33,7 @@ After reviewing a metadata change, regenerate with:
 ```sh
 python3 tools/service-catalog/catalog.py
 git diff -- dashboard/worker/src/registry.ts infra/access.tf storage/wrangler.toml packages/ui-shell/src/apps.ts \
-  dashboard/wrangler.toml dashboard/worker/src/api-types.ts
+  dashboard/wrangler.toml dashboard/worker/src/api-types.ts .github/workflows/ci.yml
 python3 tools/service-catalog/catalog.py --check
 ```
 
@@ -317,7 +317,10 @@ props, plus the private applications' pairs as the file holds them) and the swit
 ([`packages/ui-shell/src/apps.ts`](../packages/ui-shell/src/apps.ts), region `switcher`: group and order from
 `[platform.switcher]`, name, icon, accent, host and path from the app's page entry). A new app with a second copy or a
 switcher row edits only its own directory; regenerating writes both. Home's binding to each `ops_v1` entry's Ops
-entrypoint and its `OpsApp` type follow the entries the same way (regions `ops-bindings` and `ops-apps`).
+entrypoint and its `OpsApp` type follow the entries the same way (regions `ops-bindings` and `ops-apps`). CI's plain
+Worker release jobs follow the Workers and their bindings ([`ci.yml`](../.github/workflows/ci.yml), regions
+`worker-deploys` and `worker-deploy-outputs`, from [`ci_jobs.py`](../tools/service-catalog/ci_jobs.py)): each release
+unit's job waits for the units it binds; the jobs `ci_jobs.HAND_KEPT` names stay hand-written.
 
 [`dashboard/worker/src/registry.ts`](../dashboard/worker/src/registry.ts) receives the catalog's Home
 entries, Worker-to-entry mapping and operations (`REGISTRY.operations`, which Home's registry check validates

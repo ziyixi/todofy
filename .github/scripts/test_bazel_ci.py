@@ -2384,42 +2384,25 @@ exec "$SYNTHETIC_GIT" "$@"
         )
 
     def test_service_binding_predecessors_still_release_first(self):
-        for app, predecessors in {
-            # Storage's BackupObjects allowlist is live before the apps whose second copies bind it.
-            "todofy-deploy": {"model-router-deploy", "storage-deploy"},
-            "links-deploy": {"storage-deploy"},
-            "mail-hero-deploy": {"storage-deploy"},
-            "tasks-deploy": {"todofy-deploy", "storage-deploy"},
-            "watch-deploy": {"tasks-deploy", "storage-deploy"},
-            "mailsort-deploy": {"model-router-deploy", "storage-deploy"},
-            "personal-mcp-deploy": {
-                "tasks-deploy",
-                "todofy-deploy",
-                "watch-deploy",
-                "recall-deploy",
-                "storage-deploy",
-            },
-            "dashboard-deploy": {
-                "todofy-deploy",
-                "mail-hero-deploy",
-                "links-deploy",
-                "watch-deploy",
-                "tasks-deploy",
-                "mailsort-deploy",
-                "recall-deploy",
-                "fleet-deploy",
-                "personal-mcp-deploy",
-                "website-relay-deploy",
-                "storage-deploy",
-                "newsletter-console-deploy",
-            },
-        }.items():
-            with self.subTest(app=app):
-                self.assertLessEqual(predecessors, set(self.jobs[app]["needs"]))
-                self.assertIn("!cancelled()", self.jobs[app]["if"])
+        """Every Worker release unit's job, generated or hand-kept, waits for the units its Workers bind
+        (tools/service-catalog/ci_jobs.py): a callee's new entrypoint (Storage's BackupObjects allowlist, say) is live
+        before its caller releases, and Home releases after every app it binds."""
+        sys.path.insert(0, str(ROOT / "tools" / "service-catalog"))
+        import catalog
+        import ci_jobs
+
+        derived = ci_jobs.predecessors(catalog.load_catalog(ROOT))
+        self.assertEqual(set(derived["storage"]), set())
+        self.assertIn("storage", derived["todofy"])
+        self.assertIn("personal-mcp", derived["dashboard"])
+        for unit, predecessors in derived.items():
+            job = self.jobs[f"{unit}-deploy"]
+            with self.subTest(unit=unit):
+                self.assertLessEqual({f"{other}-deploy" for other in predecessors}, set(job["needs"]))
+                self.assertIn("!cancelled()", job["if"])
                 # !cancelled() alone would release after a failed predecessor.
-                for predecessor in predecessors:
-                    self.assertIn(f"needs.{predecessor}.result == 'success'", self.jobs[app]["if"])
+                for other in predecessors:
+                    self.assertIn(f"needs.{other}-deploy.result == 'success'", job["if"])
 
     def test_a_changed_shared_recipe_holds_every_worker_but_its_canary_on_the_recipe_check(self):
         """releases.py really releases a changed shared recipe's canary and lists its other users for a check_only
