@@ -1,8 +1,9 @@
 # Tasks, Links, Mailsort and Watch store their backup parts with the shared kit
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -24,6 +25,8 @@ Updated: 2026-12-10
   release artifacts' links). Docs: the kit README names the four apps; their backup docs name the kit.
 
 ## Next
+
+Carried by the next branch's own handoff:
 
 - C2 then continues with the remaining shared steps only where two apps do the same thing; after it, S2/S1/C8, then C7.
 
