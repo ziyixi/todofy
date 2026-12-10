@@ -774,6 +774,53 @@ def operation_table_files(catalog: Catalog) -> dict[str, str]:
     return files
 
 
+def replace_markdown_region(original: str, name: str, body: str) -> str:
+    """replace_region for Markdown: the markers are whole HTML comments, so they render as nothing."""
+    start, end = f"<!-- BEGIN service-catalog {name} -->", f"<!-- END service-catalog {name} -->"
+    require(original.count(start + "\n") == original.count(end + "\n") == 1, f"generated region {name}")
+    before, remaining = original.split(start + "\n", 1)
+    _, after = remaining.split(end + "\n", 1)
+    return before + start + "\n" + body + "\n" + end + "\n" + after
+
+
+OPT_OUT_LABELS = {"pending": "pending", "covered_by": "covered by", "single_copy_by_design": "one copy by design",
+                  "third_party_ui": "own UI"}
+
+
+def capability_cell(item: dict | None, kind: str) -> str:
+    """One capability as the coverage table shows it: what is declared, or the opt-out and what it names."""
+    if item is None:
+        return "—"
+    reason = item.get("opt_out")
+    if reason is not None:
+        label = OPT_OUT_LABELS.get(reason, reason)
+        detail = item.get("handoff") or item.get("app")
+        return f"{label} (`{detail}`)" if detail else label
+    if kind == "backup":
+        every = f", every {item['every_hours']} h" if item.get("every_hours") else ""
+        return f"{item['form']} `{item['name']}`{every}"
+    if kind == "second_copy":
+        return f"`{item['namespace']}`"
+    if kind == "restore_drill":
+        return f"by {item['by']}" + (f" (`{item['job']}`)" if item.get("job") else "")
+    return f"{item['group']} {item['order']}"
+
+
+def platform_table_region(catalog: Catalog) -> str:
+    """docs/service-catalog.md's coverage table: every public app's declared capabilities, from its `[platform]`."""
+    rows = ["| App | Profile | State | Backup | Second copy | Restore drill | Switcher | VPS volume claims |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for app, block in sorted(catalog.platform.items()):
+        if block is None:
+            continue
+        capabilities = block["capabilities"]
+        volumes = ", ".join(f"`{volume}`" for volume in (block["vps"] or {}).get("volumes", [])) or "—"
+        cells = [f"`{app}`", block["profile"], block["state"],
+                 *(capability_cell(capabilities.get(kind), kind) for kind in CAPABILITIES), volumes]
+        rows.append("| " + " | ".join(cells) + " |")
+    return "\n".join(rows)
+
+
 def replace_region(original: str, name: str, body: str, prefix: str) -> str:
     start, end = f"{prefix} BEGIN service-catalog {name}", f"{prefix} END service-catalog {name}"
     require(original.count(start + "\n") == original.count(end + "\n") == 1, f"generated region {name}")
@@ -874,8 +921,16 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
             **operation_table_files(catalog)}
 
 
-def check_generated(catalog: Catalog) -> list[str]:
-    return [path for path, content in generated_files(catalog).items() if (catalog.root / path).read_text() != content]
+def generated_docs(catalog: Catalog) -> dict[str, str]:
+    """The Markdown regions, apart from generated_files: the Markdown-free audit staging regenerates only those (its
+    check is //tools/service-catalog/tests:test_completeness, which has the documents)."""
+    path = "docs/service-catalog.md"
+    return {path: replace_markdown_region((catalog.root / path).read_text(), "platform-table", platform_table_region(catalog))}
+
+
+def check_generated(catalog: Catalog, docs: bool = False) -> list[str]:
+    outputs = {**generated_files(catalog), **(generated_docs(catalog) if docs else {})}
+    return [path for path, content in outputs.items() if (catalog.root / path).read_text() != content]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -884,8 +939,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         catalog = load_catalog()
-        outputs = generated_files(catalog)
-        stale = check_generated(catalog)
+        outputs = {**generated_files(catalog), **generated_docs(catalog)}
+        stale = check_generated(catalog, docs=True)
         if args.check and stale:
             raise CatalogError("Service catalog output is stale: " + ", ".join(stale))
         if not args.check:
