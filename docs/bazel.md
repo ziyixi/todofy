@@ -25,9 +25,18 @@ The shared definitions in `tools/bazel/` cover Python test runners, project-scop
 source copies and public source audits. BUILD files still declare business dependencies, fixtures and execution limits.
 Test helpers' `project` is the original runtime working directory, independent of the test target's owning package.
 An owner-app Worker's root package (`<app>/worker/BUILD.bazel`) is one `worker_package` call
-(`tools/bazel/worker.bzl`): it links the workspace packages the app imports (`kits`) and puts them, with the common npm
-and proto inputs, in every type check, the lint and the smoke test; the call lists only what differs per app. Converting
-a package to it keeps every expanded rule and the Worker archive byte for byte.
+(`tools/bazel/worker.bzl`): it links the workspace packages the app imports (`kits`, as `:<kit>_types_link`) and puts
+them, with the common npm and proto inputs, in every type check, the lint and the smoke test; the call lists only what
+differs per app. It reads the conventional targets of `<app>/worker/test`: `types_srcs`, `runtime_types_srcs`,
+`lint_sources`, `lint_data`, `test_support`, `runtime_helpers`, `source_runtime_tsconfig_json` and the suites `check`,
+`unit_tests` and `runtime_tests`. Converting a package keeps the Worker's code; a link that takes the conventional name
+changes only the source paths in the bundle's comments.
+
+A Vite web UI's root package (`<app>/web/BUILD.bazel`) is one `web_package` call (`tools/bazel/web.bzl`): the npm
+packages and labels it lists reach the bundle, the type check and the lint together, and it reads `<app>/web/src`'s
+`application_sources_srcs`, `typecheck_project_srcs`, `lint_sources`, `check` and `unit_tests` (and, with `scripts`,
+`<app>/web/scripts`' `build_checks`, `lint_sources` and `source_audit_files`). Converting a package leaves every bundle
+action's inputs unchanged. Tasks' web root keeps its own shape (browser tests, planning UI links).
 
 Cross-package JS inputs use owning libraries or `copied_source_files`; the latter retains declaration files as data.
 Compiler configs use owning `ts_config` providers. Public test aggregates use native `test_suite` targets. Every audit

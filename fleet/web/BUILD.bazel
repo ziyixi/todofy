@@ -1,209 +1,44 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//fleet/web:eslint/package_json.bzl", eslint = "bin")
 load("@npm//fleet/web:vite/package_json.bzl", vite = "bin")
-load("//proto/bazel:ts_package.bzl", "proto_package")
-load("//tools/bazel:js.bzl", "vite_bundle", "workspace_package_link")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
-load("//tools/bazel/lint:defs.bzl", "eslint_test")
+load("//tools/bazel:web.bzl", "web_package")
 
 package(default_visibility = ["//fleet:__subpackages__"])
 
-exports_files(
-    [
-        "package.json",
-        "tsconfig.json",
-        "vite.config.ts",
-    ],
-    visibility = ["//fleet:__subpackages__"],
-)
-
-js_library(
-    name = "package_json",
-    srcs = ["package.json"],
-)
-
-js_library(
-    name = "test_config",
-    srcs = ["vite.config.ts"],
-)
-
 npm_link_all_packages(name = "node_modules")
 
-js_library(
-    name = "application_sources",
-    srcs = ["//fleet/web/src:application_sources_srcs"] + glob(
-        [
-            "public/**",
-            "index.html",
-            "_headers",
-            "_redirects",
-        ],
-        allow_empty = True,
-    ),
-)
-
-proto_package(
-    name = "bundle_proto",
+web_package(
+    app = "fleet",
+    bundle_deps = ["//fleet/deploy:public-navigation"],
     deps = [
-        "//fleet/web/src:lib",
+        "//:node_modules/@types/react",
+        "//:node_modules/vitest",
+        "//contracts:fleet-report-v1/fixtures/healthy.json_data",
+        "//fleet/worker/src:newsletter_config_web",
+    ],
+    npm = [
+        "@tanstack/react-query",
+        "@vitejs/plugin-react",
+        "react",
+        "react-dom",
+    ],
+    protos = [
         "//proto/fleet/telemetry/v1:ts",
         "//proto/fleet/ui/v1:ts",
         "//proto/platform/runtime/v1:ts",
         "//proto/ts:http-client",
         "//proto/ts:wire-json",
     ],
-)
-
-workspace_package_link(
-    name = "bundle_proto_link",
-    src = ":bundle_proto",
-    runtime_dependencies = ["@bufbuild/protobuf"],
-)
-
-vite.vite_binary(name = "vite")
-
-vite_bundle(
-    name = "bundle",
-    out_dir = "dist",
-    tool = ":vite",
-    deps = [
-        ":application_sources",
-        ":bundle_proto_link",
-        ":node_modules/@tanstack/react-query",
-        ":node_modules/@vitejs/plugin-react",
-        ":node_modules/@ziyixi/ui-shell",
-        ":node_modules/@ziyixi/ui-tokens",
-        ":node_modules/react",
-        ":node_modules/react-dom",
-        ":node_modules/vite",
-        ":node_modules/vitest",
-        "//fleet/deploy:public-navigation",
-        "//fleet/web/src:lib",
+    scripts = False,
+    types_npm = [
+        "@testing-library/dom",
+        "@testing-library/jest-dom",
+        "@testing-library/react",
+        "@testing-library/user-event",
+        "@types/node",
+        "@types/react",
+        "@types/react-dom",
     ],
-)
-
-ts_project(
-    name = "typecheck_project",
-    srcs = [
-        ":bundle_proto_wire_types",
-        ":vite.config.ts",
-        "//fleet/web/src:typecheck_project_srcs",
-    ],
-    extends = ":tsconfig.json",
-    no_emit = True,
-    resolve_json_module = True,
-    tsconfig = {
-        "compilerOptions": {"noEmit": True},
-        "include": [],
-        "exclude": [],
-    },
-    deps = [
-        ":bundle_proto_link",
-        ":node_modules/@tanstack/react-query",
-        ":node_modules/@testing-library/dom",
-        ":node_modules/@testing-library/jest-dom",
-        ":node_modules/@testing-library/react",
-        ":node_modules/@testing-library/user-event",
-        ":node_modules/@types/node",
-        ":node_modules/@types/react",
-        ":node_modules/@types/react-dom",
-        ":node_modules/@vitejs/plugin-react",
-        ":node_modules/@ziyixi/ui-shell",
-        ":node_modules/@ziyixi/ui-tokens",
-        ":node_modules/react",
-        ":node_modules/react-dom",
-        ":node_modules/vite",
-        ":node_modules/vitest",
-        "//:node_modules/@types/react",
-        "//:node_modules/vitest",
-        "//contracts:fleet-report-v1/fixtures/healthy.json_data",
-        "//fleet/deploy:public-navigation",
-        "//fleet/worker/src:newsletter_config_web",
-    ],
-)
-
-alias(
-    name = "typecheck",
-    actual = ":typecheck_project_typecheck",
-)
-
-test_suite(
-    name = "check",
-    tests = [
-        ":lint",
-        ":typecheck_project_typecheck_test",
-        "//fleet/web/src:check",
-    ],
-)
-
-eslint_test(
-    name = "lint",
-    data = [
-        ":application_sources",
-        ":bundle_proto_link",
-        ":node_modules/@eslint/js",
-        ":node_modules/@tanstack/react-query",
-        ":node_modules/@testing-library/dom",
-        ":node_modules/@testing-library/jest-dom",
-        ":node_modules/@testing-library/react",
-        ":node_modules/@testing-library/user-event",
-        ":node_modules/@types/node",
-        ":node_modules/@types/react",
-        ":node_modules/@types/react-dom",
-        ":node_modules/@vitejs/plugin-react",
-        ":node_modules/@ziyixi/ui-shell",
-        ":node_modules/@ziyixi/ui-tokens",
-        ":node_modules/eslint",
-        ":node_modules/jsdom",
-        ":node_modules/react",
-        ":node_modules/react-dom",
-        ":node_modules/typescript",
-        ":node_modules/typescript-eslint",
-        ":node_modules/vite",
-        ":node_modules/vitest",
-        ":package.json",
-        ":tsconfig.json",
-        "//:node_modules/@types/react",
-        "//:node_modules/vitest",
-        "//contracts:fleet-report-v1/fixtures/healthy.json_data",
-        "//fleet/deploy:public-navigation",
-        "//fleet/worker/src:newsletter_config_web",
-    ],
-    runner = eslint.eslint_binary,
-    sources = ["//fleet/web/src:lint_sources"] + glob(
-        [
-            "test/**/*.ts",
-            "test/**/*.mts",
-            "scripts/**/*.mjs",
-            "*.js",
-            "*.ts",
-        ],
-        allow_empty = True,
-    ),
-)
-
-test_suite(
-    name = "unit_tests",
-    tags = ["unit"],
-    tests = ["//fleet/web/src:unit_tests"],
-)
-
-test_suite(
-    name = "typecheck_tests",
-    tests = [":typecheck_project_typecheck_test"],
-)
-
-alias(
-    name = "lib",
-    actual = "//fleet/web/src:lib",
-)
-
-source_audit_files(
-    patterns = [
-        "*",
-        "src/**",
-    ],
-    deps = ["//fleet/web/src:source_audit_files"],
+    eslint = eslint.eslint_binary,
+    vite = vite.vite_binary,
 )

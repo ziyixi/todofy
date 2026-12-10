@@ -46,6 +46,7 @@ def worker_package(
         deps = [],
         npm = [],
         types_npm = [],
+        types_srcs = [],
         types_data = [],
         runtime_deps = [],
         lint_data = [],
@@ -53,7 +54,9 @@ def worker_package(
         smoke_test = None,
         smoke_data = [],
         web_limits = False,
-        checks = []):
+        checks = [],
+        runtime_types = True,
+        resolve_json_module = True):
     """Declare the shared targets of `<app>/worker`.
 
     Args:
@@ -65,6 +68,7 @@ def worker_package(
       deps: the app's own inputs of every type check and the lint (prompts, shared code, contracts).
       npm: npm packages beyond the common ones, in every type check and the lint (`@cloudflare/puppeteer`).
       types_npm: npm packages only the unit type check and the lint read (`smol-toml`).
+      types_srcs: sources of the unit type check beyond the Vitest configurations and the source and test files.
       types_data: data of the unit type check beyond the Vitest configurations.
       runtime_deps: inputs only the runtime and smoke type checks need.
       lint_data: inputs only the lint needs.
@@ -73,6 +77,9 @@ def worker_package(
       smoke_data: the smoke test's inputs beyond the common ones.
       web_limits: declare `:web_limits_types`, the declarations of `src:web_limits_types_srcs` the web app imports.
       checks: further tests of `:check` that the BUILD file declares itself.
+      runtime_types: declare `:runtime_types`, the type check of test/runtime under its own tsconfig. False when the
+        unit type check already covers the runtime tests (the Worker's tsconfig includes them).
+      resolve_json_module: whether the Worker's tsconfig.json sets resolveJsonModule (the type checks must match it).
     """
     worker = "//" + app + "/worker"
     lib = worker + "/src:lib"
@@ -106,7 +113,7 @@ def worker_package(
 
     ts_project(
         name = "types",
-        srcs = [
+        srcs = types_srcs + [
             ":vitest.config.ts",
             ":vitest.runtime.config.ts",
             worker + "/src:types_srcs",
@@ -117,7 +124,7 @@ def worker_package(
             ":vitest.runtime.config.ts",
         ],
         no_emit = True,
-        resolve_json_module = True,
+        resolve_json_module = resolve_json_module,
         deps = links + node_modules + types_node_modules + deps + [
             ":node_modules/@cloudflare/workers-types",
             ":node_modules/@types/node",
@@ -137,11 +144,6 @@ def worker_package(
     )
 
     ts_config(name = "worker_config", src = ":tsconfig.json")
-    ts_config(
-        name = "runtime_config",
-        src = worker + "/test:source_runtime_tsconfig_json",
-        deps = [":worker_config"],
-    )
     runtime_types_deps = links + node_modules + deps + runtime_deps + [
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@types/node",
@@ -154,15 +156,23 @@ def worker_package(
         worker + "/test:test_support",
         "//tools/workerd-cpu:types",
     ]
-    ts_project(
-        name = "runtime_types",
-        srcs = [":proto_types_package_wire_types"] + runtime_srcs + [worker + "/test:runtime_types_srcs"],
-        extends = ":runtime_config",
-        no_emit = True,
-        resolve_json_module = True,
-        tsconfig = _NO_EMIT,
-        deps = runtime_types_deps,
-    )
+    typechecks = [":types_typecheck_test"]
+    if runtime_types:
+        ts_config(
+            name = "runtime_config",
+            src = worker + "/test:source_runtime_tsconfig_json",
+            deps = [":worker_config"],
+        )
+        ts_project(
+            name = "runtime_types",
+            srcs = [":proto_types_package_wire_types"] + runtime_srcs + [worker + "/test:runtime_types_srcs"],
+            extends = ":runtime_config",
+            no_emit = True,
+            resolve_json_module = resolve_json_module,
+            tsconfig = _NO_EMIT,
+            deps = runtime_types_deps,
+        )
+        typechecks = [":runtime_types_typecheck_test"] + typechecks
 
     eslint_test(
         name = "lint",
@@ -199,7 +209,6 @@ def worker_package(
         ),
     )
 
-    typechecks = [":runtime_types_typecheck_test", ":types_typecheck_test"]
     smoke = []
     if smoke_test:
         ts_config(
@@ -212,7 +221,7 @@ def worker_package(
             srcs = [":proto_types_package_wire_types", worker + "/test:smoke_types_srcs"],
             extends = ":smoke_config",
             no_emit = True,
-            resolve_json_module = True,
+            resolve_json_module = resolve_json_module,
             tsconfig = _NO_EMIT,
             deps = runtime_types_deps + [worker + "/test:runtime_helpers"],
         )
@@ -250,7 +259,7 @@ def worker_package(
             declaration = True,
             emit_declaration_only = True,
             extends = ":tsconfig.json",
-            resolve_json_module = True,
+            resolve_json_module = resolve_json_module,
             tsconfig = {
                 "compilerOptions": {"noEmit": False},
                 "include": [],

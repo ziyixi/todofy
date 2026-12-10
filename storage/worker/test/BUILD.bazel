@@ -48,7 +48,7 @@ workerd_vitest_test(
     ],
     project = "storage/worker",
     runner = vitest.vitest_test,
-    data = [":backup_fixture", "//contracts/storage-objects-v1:js_fixtures", "//storage/worker:ops_kit_types_link", "//storage/worker:ui_shell_link", "//storage/worker:ui_tokens_link"],
+    data = [":backup_fixture", "//contracts/storage-objects-v1:js_fixtures", "//storage/worker:ops_kit_types_link", "//storage/worker:ui_shell_types_link", "//storage/worker:ui_tokens_types_link"],
     tags = ["workerd", "exclusive"],
 )
 workerd_vitest_test(
@@ -56,8 +56,13 @@ workerd_vitest_test(
     tests = [":runtime/cpu.test.ts"],
     project = "storage/worker",
     runner = vitest.vitest_test,
-    data = [":backup_fixture", "//storage/worker:ops_kit_types_link", "//storage/worker:ui_shell_link", "//storage/worker:ui_tokens_link", "//tools/workerd-cpu:lib"],
+    data = [":backup_fixture", "//storage/worker:ops_kit_types_link", "//storage/worker:ui_shell_types_link", "//storage/worker:ui_tokens_types_link", "//tools/workerd-cpu:lib"],
     tags = ["cpu", "exclusive", "external", "workerd"],
 )
 test_suite(name = "check", tests = [":unit_test", ":runtime_test", ":runtime_cpu_test"])
+# The conventional targets of a Worker's test package, read by the root's worker_package.
+js_library(name = "test_support", srcs = ["backup-fixture.ts", "sqlite.ts"], types = ["backup-fixture.ts", "sqlite.ts"])
+alias(name = "lint_data", actual = ":source_runtime_tsconfig_json")
+test_suite(name = "unit_tests", tests = [":unit_test"])
+test_suite(name = "runtime_tests", tests = [":runtime_test"])
 source_audit_files(exclude = SOURCE_AUDIT_EXCLUDES, patterns = ["**"])

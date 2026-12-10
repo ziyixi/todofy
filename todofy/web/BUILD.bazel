@@ -1,50 +1,27 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//todofy/web:vite/package_json.bzl", vite = "bin")
-load("//proto/bazel:ts_package.bzl", "proto_package")
-load("//tools/bazel:js.bzl", "vite_bundle", "workspace_package_link")
-load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel:web.bzl", "web_package")
 
 package(default_visibility = ["//visibility:public"])
 
-exports_files(
-    [
-        "package.json",
-        "tsconfig.json",
-        "vite.config.ts",
-    ],
-    visibility = ["//todofy:__subpackages__"],
-)
-
-js_library(
-    name = "package_json",
-    srcs = ["package.json"],
-)
-
-js_library(
-    name = "test_config",
-    srcs = ["vite.config.ts"],
-)
-
 npm_link_all_packages(name = "node_modules")
 
-js_library(
-    name = "application_sources",
-    srcs = ["//todofy/web/src:application_sources_srcs"] + glob(
-        [
-            "public/**",
-            "index.html",
-            "_headers",
-            "_redirects",
-        ],
-        allow_empty = True,
-    ),
-)
-
-proto_package(
-    name = "bundle_proto",
+web_package(
+    app = "todofy",
     deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/vitest",
+    ],
+    npm = [
+        "@tanstack/react-query",
+        "@vitejs/plugin-react",
+        "lucide-react",
+        "react",
+        "react-dom",
+        "react-router",
+    ],
+    postbuild = "//todofy/web/scripts:js-budget.mjs",
+    protos = [
         "//proto/common/errors/v1:ts",
         "//proto/todofy/report/v1:ts",
         "//proto/todofy/ui/v1:ts",
@@ -53,122 +30,16 @@ proto_package(
         "//proto/ts:protobuf-wkt",
         "//proto/ts:rpc-status",
         "//proto/ts:wire-json",
-        "//todofy/web/src:lib",
     ],
-)
-
-workspace_package_link(
-    name = "bundle_proto_link",
-    src = ":bundle_proto",
-    runtime_dependencies = ["@bufbuild/protobuf"],
-)
-
-vite.vite_binary(name = "vite")
-
-vite_bundle(
-    name = "bundle",
-    out_dir = "dist",
-    postbuild = "//todofy/web/scripts:js-budget.mjs",
-    tool = ":vite",
-    deps = [
-        ":application_sources",
-        ":bundle_proto_link",
-        ":node_modules/@tanstack/react-query",
-        ":node_modules/@vitejs/plugin-react",
-        ":node_modules/@ziyixi/ui-shell",
-        ":node_modules/@ziyixi/ui-tokens",
-        ":node_modules/lucide-react",
-        ":node_modules/react",
-        ":node_modules/react-dom",
-        ":node_modules/react-router",
-        ":node_modules/vite",
-        ":node_modules/vitest",
-        "//todofy/web/scripts:build_checks",
-        "//todofy/web/src:lib",
+    script_tests = True,
+    types_npm = [
+        "@testing-library/dom",
+        "@testing-library/jest-dom",
+        "@testing-library/react",
+        "@testing-library/user-event",
+        "@types/node",
+        "@types/react",
+        "@types/react-dom",
     ],
-)
-
-ts_project(
-    name = "typecheck_project",
-    srcs = [
-        ":bundle_proto_wire_types",
-        ":vite.config.ts",
-        "//todofy/web/src:typecheck_project_srcs",
-    ],
-    extends = ":tsconfig.json",
-    no_emit = True,
-    resolve_json_module = True,
-    tsconfig = {
-        "compilerOptions": {"noEmit": True},
-        "include": [],
-        "exclude": [],
-    },
-    deps = [
-        ":bundle_proto_link",
-        ":node_modules/@tanstack/react-query",
-        ":node_modules/@testing-library/dom",
-        ":node_modules/@testing-library/jest-dom",
-        ":node_modules/@testing-library/react",
-        ":node_modules/@testing-library/user-event",
-        ":node_modules/@types/node",
-        ":node_modules/@types/react",
-        ":node_modules/@types/react-dom",
-        ":node_modules/@vitejs/plugin-react",
-        ":node_modules/@ziyixi/ui-shell",
-        ":node_modules/@ziyixi/ui-tokens",
-        ":node_modules/lucide-react",
-        ":node_modules/react",
-        ":node_modules/react-dom",
-        ":node_modules/react-router",
-        ":node_modules/vite",
-        ":node_modules/vitest",
-        "//:node_modules/@types/react",
-        "//:node_modules/vitest",
-    ],
-)
-
-alias(
-    name = "typecheck",
-    actual = ":typecheck_project_typecheck",
-)
-
-test_suite(
-    name = "check",
-    tests = [
-        ":typecheck_project_typecheck_test",
-        "//todofy/web/scripts:check",
-        "//todofy/web/src:check",
-    ],
-)
-
-test_suite(
-    name = "unit_tests",
-    tags = ["unit"],
-    tests = [
-        "//todofy/web/scripts:unit_tests",
-        "//todofy/web/src:unit_tests",
-    ],
-)
-
-test_suite(
-    name = "typecheck_tests",
-    tests = [":typecheck_project_typecheck_test"],
-)
-
-alias(
-    name = "lib",
-    actual = "//todofy/web/src:lib",
-)
-
-source_audit_files(
-    patterns = [
-        "*",
-        "public/**",
-        "scripts/**",
-        "src/**",
-    ],
-    deps = [
-        "//todofy/web/scripts:source_audit_files",
-        "//todofy/web/src:source_audit_files",
-    ],
+    vite = vite.vite_binary,
 )
