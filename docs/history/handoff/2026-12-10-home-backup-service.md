@@ -1,8 +1,9 @@
 # Home's own backup on the shared backup service
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -17,6 +18,8 @@ Updated: 2026-12-10
   app pages read the new shape; `verify-due.ts` reads the overview's.
 
 ## Next
+
+Carried by the next branch's own handoff:
 
 - Watch: ServiceStatus's backup fields and RestoreBackup onto BackupService (evidence counts as `objects`).
 - Mailsort: GetBackupRestore/StartBackupRestore (`/api/v2/backupRestore`) onto BackupService.
