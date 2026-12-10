@@ -18,6 +18,7 @@ packages:
   # BEGIN service-catalog app-packages
   - "dashboard/web"
   - "dashboard/worker"
+  - "demo/worker"
   - "fleet/web"
   - "fleet/worker"
   - "links/web"

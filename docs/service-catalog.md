@@ -290,6 +290,7 @@ profile or state does not need):
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `codex-gateway` | vps-service | stateless | — | — | — | — | `newsletter-auth` |
 | `dashboard` | owner-app | stateful | binding `HOME_BACKUPS` | `home-copies` | by storage | ops 1 | — |
+| `demo` | owner-app | stateless | — | — | — | daily 9 | — |
 | `fleet` | owner-app | stateless | — | — | — | ops 2 | — |
 | `links` | owner-app | stateful | binding `BACKUPS` | `links-copies` | by storage | daily 8 | — |
 | `mail-hero` | owner-app | stateful | binding `BACKUP_STORE` | `mail-hero-copies` | pending (`mail-hero-copy-drill`) | daily 2 | — |
