@@ -184,7 +184,18 @@ class RepositoryTests(unittest.TestCase):
         self.assertTrue(rows["website"].endswith("| site | stateless | — | — | — | — | — |"))
         self.assertIn("`newsletter-config`, `newsletter-data`", rows["newsletter"])
 
-    def test_the_coverage_table_in_the_doc_is_current(self):
+    def test_the_document_tables_name_every_app_and_release_unit(self):
+        import ci_jobs
+
+        loaded = catalog.load_catalog()
+        apps = [row.split("](", 1)[0].removeprefix("| [") for row in catalog.app_table_region(loaded).splitlines()[2:]]
+        self.assertEqual(apps, sorted(loaded.apps))
+        copies = {row.split(" | ")[0].strip("| `") for row in catalog.second_copy_table_region(loaded).splitlines()[2:]}
+        self.assertEqual(copies, {app for app, block in loaded.platform.items() if block and block["state"] == "stateful"})
+        units = [row.split(" | ")[0].strip("| `") for row in ci_jobs.release_table_region(loaded).splitlines()[2:]]
+        self.assertEqual(units, ci_jobs.units(loaded))
+
+    def test_the_generated_document_regions_are_current(self):
         loaded = catalog.load_catalog()
         docs = catalog.generated_docs(loaded)
         self.assertEqual(sorted(docs), sorted(catalog.GENERATED_DOCS))

@@ -32,6 +32,32 @@ GitHub Actions 发布受影响的服务，Home 和 Fleet 核对实际运行状�
 
 服务边界见[架构](docs/architecture.md)，完整开发入口见[服务目录](docs/service-catalog.md)。
 
+## 全部应用
+
+每个应用的名称、说明和运行位置由 `tools/service-catalog/catalog.py` 按各自的 `app.toml` 生成（名称和说明即 Home 上的卡片）：
+
+<!-- BEGIN service-catalog app-table -->
+| 应用 | 名称 | 说明 | 运行在 |
+| --- | --- | --- | --- |
+| [codex-gateway](codex-gateway/README.md) | Codex 推理 | VPS Codex 结构化推理服务 | VPS（k3s） |
+| [dashboard](dashboard/README.md) | 个人控制台 | 本页面：巡检、用量、金丝雀与摘要 | Cloudflare |
+| [fleet](fleet/README.md) | 服务器 | k3s、系统 daemon 与后台服务状态 | Cloudflare |
+| [links](links/README.md) | 短链接 | s.ziyixi.science 短链接与启动器 | Cloudflare |
+| [mail-hero](mail-hero/README.md) | 邮件 › 收件 | 固定地址收件、归档与 webhook 投递 | Cloudflare |
+| [mailsort](mailsort/README.md) | 邮件 › 分拣 | Gmail 按阅读时效分级与归档 | Cloudflare |
+| [model-router](model-router/README.md) | 模型路由 | 模型调用、请求记录与试运行 | Cloudflare |
+| [newsletter](newsletter/README.md) | Newsletter 引擎 | 每日中文简报引擎：采编与投递；Notion 为异步备份 | VPS（k3s） |
+| [newsletter-console](newsletter-console/README.md) | 每日简报 | 期刊正文、运行、来源、模型调用与 Notion 备份 | Cloudflare |
+| [personal-mcp](personal-mcp/README.md) | 个人 MCP | ChatGPT 私有工具与事件订阅 | Cloudflare |
+| [platform](platform/README.md) | 平台运行时 | k3s 发布与运行状态 API；由 Fleet 展示状态 | VPS（k3s） |
+| [recall](recall/README.md) | 浏览记录 | 浏览时间线、读过内容的全文搜索与 Dropbox 归档 | Cloudflare |
+| [storage](storage/README.md) | 存储 | 应用文件与 Dropbox 连接 | Cloudflare |
+| [tasks](tasks/README.md) | 任务 | 个人任务与规划 | Cloudflare |
+| [todofy](todofy/README.md) | 邮件 › 摘要 | 邮件摘要与每日报告 | Cloudflare |
+| [watch](watch/README.md) | 网页监视 | 网页、订阅与接口的变化收件箱 | Cloudflare |
+| [website](website/README.md) | 个人网站 | ziyixi.science，内容来自 Notion | Cloudflare |
+<!-- END service-catalog app-table -->
+
 ## 开发
 
 先读 [HANDOFF](HANDOFF.md) 与相关的 `handoff/` 文件、[协作规则](AGENTS.md) 和目标应用的 README；工具安装见[开发环境](docs/dependencies.md)。

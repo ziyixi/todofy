@@ -413,6 +413,13 @@ receipt bypass with independent HMAC authentication, the frozen Mail Hero backup
 maintained outside catalog regions. The catalog does not take over identity providers or secret values.
 An actual Access change requires the normal reviewed OpenTofu plan and gated apply; generation performs neither.
 
+Four documents carry generated tables (`catalog.GENERATED_DOCS`): the root [README](../README.md) every app's Home
+name, description and host (region `app-table`), [second copies](backup-second-copies.md) each stateful app's backup,
+second copy and restore drill (`second-copy-table`), [CI/CD](ci-cd.md) every release unit's job, predecessors and
+action (`release-table`), and this page's coverage table (`platform-table`); [rebuild.md](rebuild.md)'s plan and app
+table come from `rebuild_order.py`. The Markdown-free audit staging skips them; `test_completeness` and
+`//tools/new-app:new_app_test` check them with the documents.
+
 The Wrangler safety checks, desired-drift comparison and infrastructure output check read the same
 Worker-config map from the catalog. Their independent host, secret, resource and provider guards
 continue to validate the underlying configs and generated literals.
