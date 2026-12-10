@@ -28,6 +28,13 @@ Host installation and recovery require the owner's separate authorization and co
 
 The installer preserves the stopped source state, creates only its declared services/resources, and refuses foreign managed files or nonempty conflicting destinations. The existing SSH connector stays outside its scope. The runtime daemon uses namespace-scoped Kubernetes identities. The separately authorized native Actions identity manages cluster-scoped resources; its handoff belongs to the private runbook.
 
+On a new disk, before any workload starts, the installer runs the daily backup CronJob's pod once as the Job
+`platform-restore` (`personal-cloud restore`): when Newsletter's database is absent, the newest complete
+[off-site backup](../../storage/docs/vps-backup.md) is downloaded, checked and rebuilt in place (`state_restore`
+`restored`); with no backup recorded it starts empty (`nothing_recorded`); with a database present, migrated or kept, it
+reads nothing (`current`). A failure stops the install before Newsletter starts (`STATE_RESTORE_FAILED`). The release
+ledger is not restored: it belongs to the host it ran on, and the install starts its own.
+
 Initial Newsletter admission remains held and its daily trigger suspended. `complete_held` records completion of bootstrap only. The first verified Actions release must use the bootstrap source identity, check drain/freeze, actual digest/generation/process provenance, then resume admission and the trigger. Unknown business outcomes and frozen inputs stay intact.
 
 ## Fixed node address and DNS

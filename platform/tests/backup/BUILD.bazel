@@ -47,10 +47,31 @@ unittest_test(
     ],
 )
 
+unittest_test(
+    name = "backup_test_recovery",
+    size = "small",
+    srcs = ["test_recovery.py"],
+    imports = [
+        "..",
+        "../..",
+        "../../src",
+    ],
+    modules = ["tests.backup.test_recovery"],
+    deps = [
+        ":package",
+        "//platform/src/personal_cloud/backup:export",
+        "//platform/src/personal_cloud/backup:job",
+        "//platform/src/personal_cloud/backup:package",
+        "//platform/src/personal_cloud/backup:recovery",
+        "//platform/src/personal_cloud/backup:upload",
+    ],
+)
+
 test_suite(
     name = "tests",
     tests = [
         ":backup_test_export_restore",
+        ":backup_test_recovery",
         ":backup_test_upload_job",
     ],
 )

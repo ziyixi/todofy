@@ -31,8 +31,9 @@ HKDF-SHA256 of the Fleet report key, which the VPS already holds for the observe
 input and uploads only the result, as the Worker secret `VPS_BACKUP_KEY`; Storage never holds the Fleet key, and the
 Fleet key cannot be recovered from the derived one.
 
-The key reaches the namespace `vps-copies` only, and only to create objects in batches, stat and list them: a
-replacing PUT or a read is refused with 403. Like every write, nothing it does can delete or overwrite an object.
+The key reaches the namespace `vps-copies` only, and only to create objects in batches, stat, list and read them: a
+replacing PUT is refused with 403. Like every write, nothing it does can delete or overwrite an object. It reads so that
+a new server restores its own backups (below); the VPS holds that data anyway.
 The namespace starts in tier A, as BackupObjects' namespaces do. Without the secret, no such key exists.
 
 ## What Storage reports
@@ -45,7 +46,15 @@ The namespace starts in tier A, as BackupObjects' namespaces do. Without the sec
 
 ## Restore
 
-Download the newest complete `backups/<time>/` folder of `/namespaces/vps-copies/` from the Dropbox App folder, then
+**A new server restores itself.** The VPS installer (`tools/vps-bootstrap/install.py`) runs `personal-cloud restore`
+once, before any workload starts, as a Job made from this CronJob's own pod (image, derived key, volumes): when
+Newsletter's database is absent, it lists `vps-copies`, takes the newest `backups/<time>/` whose manifest is there,
+downloads the manifest and that database's parts (each checked by size and SHA-256), rebuilds the database next to its
+place and moves it in. A database that is there is never read or replaced; with no backup recorded the service starts
+empty; a WAL or journal without its database, or any failure, stops the install. The release ledger stays the new
+host's own (restore it offline below only to read its history).
+
+**By hand**, download the newest complete `backups/<time>/` folder of `/namespaces/vps-copies/` from the Dropbox App folder, then
 on any machine with the repository:
 
 ```sh

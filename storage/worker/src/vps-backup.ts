@@ -5,9 +5,11 @@
  * derives it from the Fleet report key the VPS already holds (HKDF-SHA256, deploy-vars.mjs), and puts only the derived
  * key here as the Worker secret VPS_BACKUP_KEY. Storage never holds the Fleet key itself.
  *
- * The client may only create objects (a batch), stat and list them: no replacing PUT and no reads. A batch that commits
- * a backup's `manifest.json` records the time; ops-v1 reports `vps_backup_age_hours` and the warning `vps_backup_stale`
- * once no backup committed for VPS_STALE_MS (counted from the first time the key was seen, before the first backup).
+ * The client may only create objects (a batch), stat, list and read them: no replacing PUT, and nothing deletes. It reads
+ * so that a new server's installer restores the newest backup (`personal-cloud restore`): the VPS holds that data anyway.
+ * A batch that commits a backup's `manifest.json` records the time; ops-v1 reports `vps_backup_age_hours` and the warning
+ * `vps_backup_stale` once no backup committed for VPS_STALE_MS (counted from the first time the key was seen, before the
+ * first backup).
  * Once one backup committed, the monthly restore drill (drill.ts) restores the newest like every other copy.
  * Kept free of `cloudflare:workers` so Node tests import it.
  */
@@ -28,7 +30,7 @@ export const VPS_STALE_MS = 36 * 3_600_000;
 export const VPS_KEY = 'vps_backup';
 const KEY = /^sto_[A-Za-z0-9_-]{43}$/;
 const MANIFEST = /^backups\/\d{4}-\d{2}-\d{2}T\d{6}Z\/manifest\.json$/;
-const OPERATIONS: ReadonlySet<Operation> = new Set(['batch_create', 'stat', 'list']);
+const OPERATIONS: ReadonlySet<Operation> = new Set(['batch_create', 'stat', 'list', 'get']);
 
 export interface VpsBackupState {
   /** When this object first saw the key: the stale clock's start before the first backup. */

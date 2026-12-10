@@ -1,4 +1,4 @@
-"""Commands for the deployment daemon, observer and backup job in the shared OCI image."""
+"""Commands for the deployment daemon, observer, backup job and new-disk restore in the shared OCI image."""
 
 import argparse
 
@@ -7,7 +7,14 @@ def main():
     parser = argparse.ArgumentParser(prog="personal-cloud")
     parser.add_argument(
         "command",
-        choices=("observer", "observer-systemd", "status-daemon", "identity", "backup"),
+        choices=(
+            "observer",
+            "observer-systemd",
+            "status-daemon",
+            "identity",
+            "backup",
+            "restore",
+        ),
     )
     args = parser.parse_args()
     if args.command == "identity":
@@ -22,6 +29,8 @@ def main():
         return 0
     if args.command == "backup":
         from .backup.job import main as run
+    elif args.command == "restore":
+        from .backup.recovery import main as run
     elif args.command == "observer":
         from .observer.cli import main as run
     elif args.command == "observer-systemd":

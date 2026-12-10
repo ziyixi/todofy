@@ -49,11 +49,25 @@ py_library(
 )
 
 py_library(
+    name = "recovery",
+    srcs = ["recovery.py"],
+    imports = ["../.."],
+    deps = [
+        ":export",
+        ":job",
+        ":package",
+        ":restore",
+        ":upload",
+    ],
+)
+
+py_library(
     name = "library",
     deps = [
         ":export",
         ":job",
         ":package",
+        ":recovery",
         ":restore",
         ":upload",
     ],
