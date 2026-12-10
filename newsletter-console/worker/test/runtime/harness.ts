@@ -9,6 +9,7 @@ import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import type { Response as MiniflareResponse } from 'miniflare';
 import { resolve } from 'node:path';
+import { workerBundler } from '../../../../tools/worker-test/worker-test.mts';
 
 export const HOST = 'news.example.test';
 export const ISSUER = 'https://synthetic.cloudflareaccess.com';
@@ -44,14 +45,10 @@ export interface Harness {
   dispose(): Promise<void>;
 }
 
+const workerBundle = workerBundler(build, resolve('.'), { mainFields: [], external: ['cloudflare:*'] });
+
 export async function startHarness(jwks: unknown, options: HarnessOptions = {}): Promise<Harness> {
-  const result = await build({
-    ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`] } : {}),
-    entryPoints: [resolve('src/index.ts')], bundle: true, format: 'esm', external: ['cloudflare:*'],
-    platform: 'neutral', target: 'es2024', conditions: ['workerd', 'worker', 'import'], write: false, logLevel: 'silent',
-  });
-  const output = result.outputFiles[0];
-  if (!output) throw new Error('esbuild produced no console bundle');
+  const script = await workerBundle();
   const outbound: Outbound[] = [];
   const newsletter = options.newsletter ?? (() => new Response('down', { status: 503 }));
   const deployed: Readonly<Record<string, string | null>> = {
@@ -64,7 +61,7 @@ export async function startHarness(jwks: unknown, options: HarnessOptions = {}):
     host: '127.0.0.1', port: 0,
     ...(options.inspectorPort === undefined ? {} : { inspectorPort: options.inspectorPort }),
     workers: [{
-      name: 'newsletter-console', modules: true, script: output.text, compatibilityDate: '2026-09-29',
+      name: 'newsletter-console', modules: true, script, compatibilityDate: '2026-09-29',
       bindings: vars,
       serviceBindings: { ASSETS: (request: Request) => assets(request) },
       outboundService: (request: Request) => {

@@ -9,14 +9,23 @@
  * owner is signed in over loopback http under /_/, and on a short link only a request carrying an Access token (any
  * CF_Authorization cookie: OWNER_COOKIE) is the owner. All data is synthetic; nothing leaves the process.
  */
-import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { FAKE_BACKUP_OBJECTS_SCRIPT } from '@ziyixi/backup-copy/testing';
+import {
+  applyMigrations,
+  COMPATIBILITY_DATE,
+  logCapture,
+  op,
+  ownerMutationHeaders,
+  workerBundler,
+} from '../../../../tools/worker-test/worker-test.mts';
+
+export { measuredReads, op, reasonOf } from '../../../../tools/worker-test/worker-test.mts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const APP = resolve(ROOT, '..');
@@ -40,51 +49,10 @@ export const TABLES = ['links', 'link_revisions', 'request_log'] as const;
 /** The page the fake ASSETS serves at /_/ (the real one is web/dist/_/index.html). */
 export const TEST_PAGE = '<!doctype html><html><head><script type="module" src="/_/assets/app.js"></script></head><body><div id="app"></div></body></html>';
 
-/** A fresh AIP-155 request ID. */
-export function op(): string {
-  return randomUUID();
-}
+const workerBundle = workerBundler(build, ROOT, { external: ['cloudflare:*'] });
 
-let bundle: Promise<string> | undefined;
-function workerBundle(): Promise<string> {
-  bundle ??= build({
-    ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`] } : {}),
-    entryPoints: [join(ROOT, 'src/index.ts')],
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
-    target: 'es2024',
-    mainFields: ['module', 'main'],
-    conditions: ['workerd', 'worker', 'import'],
-    external: ['cloudflare:*'],
-    write: false,
-    logLevel: 'silent',
-  }).then((result) => {
-    const output = result.outputFiles[0];
-    if (!output) throw new Error('esbuild produced no output');
-    return output.text;
-  });
-  return bundle;
-}
-
-/** The D1 migration files, in the order wrangler applies them. */
-export async function migrationFiles(): Promise<string[]> {
-  return (await readdir(join(APP, 'migrations'))).filter((file) => file.endsWith('.sql')).sort();
-}
-
-/** The D1 migrations as single statements (comments removed). */
-export async function migrationStatements(): Promise<string[]> {
-  const dir = join(APP, 'migrations');
-  const out: string[] = [];
-  for (const file of await migrationFiles()) {
-    const text = (await readFile(join(dir, file), 'utf8'))
-      .split('\n')
-      .map((line) => line.replace(/--.*$/, ''))
-      .join('\n');
-    for (const statement of text.split(/;\s*(?:\n|$)/)) if (statement.trim() !== '') out.push(statement.trim());
-  }
-  return out;
-}
+/** The D1 migrations directory. */
+const MIGRATIONS = join(APP, 'migrations');
 
 /** What one call of the Ops entrypoint answered: its value, or the message it rejected with. */
 export type OpsAnswer = { readonly ok: unknown } | { readonly error: string };
@@ -151,13 +119,10 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     if (pathname === '/_/') return new Response(TEST_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } });
     return new Response('not found', { status: 404 });
   };
-  const logs: string[] = [];
+  const { logs, handleStructuredLogs } = logCapture();
   const mf = new Miniflare(
     convertV4MiniflareOptions({
-      handleStructuredLogs: ({ level, message }) => {
-        logs.push(message);
-        if (level === 'warn' || level === 'error') process.stderr.write(`${message}\n`);
-      },
+      handleStructuredLogs,
       host: '127.0.0.1',
       port: 0,
       // wrangler's own layout, so `--local --persist-to <persistTo>` reads the same D1 and R2.
@@ -168,7 +133,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           name: 'links',
           modules: true,
           script,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: COMPATIBILITY_DATE,
           d1Databases: { DB: 'links-test' },
           durableObjects: { BACKUP_ALARM: { className: 'LinksBackup', useSQLite: true } },
           ...(options.backups ? { r2Buckets: { BACKUPS: 'links-backups' } } : {}),
@@ -186,16 +151,16 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
         {
           name: 'links-ops',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: COMPATIBILITY_DATE,
           script: `export default {async fetch(request,env){try{if(request.method==='POST'){const {method,args}=await request.json();try{return Response.json({ok:await env.OPS[method](...args)});}catch(error){return Response.json({error:error.message});}}return Response.json(await (new URL(request.url).pathname==='/guard'?env.OPS.setGuard({level:'shed'}):env.OPS.status()));}catch(error){return Response.json({error:error.message},{status:400});}}}`,
           serviceBindings: { OPS: { name: 'links', entrypoint: 'Ops' } },
         },
-        ...(options.copies ? [{ name: 'storage', modules: true, compatibilityDate: '2026-09-08', script: FAKE_BACKUP_OBJECTS_SCRIPT }] : []),
+        ...(options.copies ? [{ name: 'storage', modules: true, compatibilityDate: COMPATIBILITY_DATE, script: FAKE_BACKUP_OBJECTS_SCRIPT }] : []),
         // The backup's object, as the Worker reaches it: GET answers arm(), with ?due arm(true).
         {
           name: 'links-alarm',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: COMPATIBILITY_DATE,
           script: `export default {async fetch(request,env){const stub=env.BACKUP_ALARM.get(env.BACKUP_ALARM.idFromName('backup-v1'));return Response.json(await stub.arm(new URL(request.url).searchParams.has('due')));}}`,
           durableObjects: { BACKUP_ALARM: { className: 'LinksBackup', scriptName: 'links', useSQLite: true } },
         },
@@ -204,12 +169,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   );
   await mf.ready;
   const db = await mf.getD1Database('DB', 'links');
-  // wrangler's own record of the applied migrations, which the backup's plan reads.
-  await db
-    .prepare('CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)')
-    .run();
-  for (const statement of await migrationStatements()) await db.prepare(statement).run();
-  for (const file of await migrationFiles()) await db.prepare('INSERT INTO d1_migrations(name) VALUES(?)').bind(file).run();
+  await applyMigrations(db, MIGRATIONS);
 
   const fetchLinks = (path: string, init?: RequestInit) => mf.dispatchFetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init } as never) as unknown as Promise<Response>;
   const json = async <T>(response: Response): Promise<Answer<T>> => {
@@ -250,7 +210,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     async mutate<T>(method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown) {
       const response = await fetchLinks(path, {
         method,
-        headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-csrf-token': '1' },
+        headers: ownerMutationHeaders(ORIGIN),
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
       return json<T>(response);
@@ -295,35 +255,4 @@ export async function createLink(h: Harness, key: string, link: WireLink): Promi
   const answer = await h.mutate<WireLink>('POST', `/_/api/v1/links?link_id=${key}&request_id=${op()}`, link);
   if (answer.status !== 200) throw new Error(`create ${key}: ${String(answer.status)} ${JSON.stringify(answer.body)}`);
   return answer.body;
-}
-
-/** The ErrorInfo reason of a Status body. */
-export function reasonOf(body: unknown): string | undefined {
-  const details = (body as { error?: { details?: { '@type': string; reason?: string }[] } }).error?.details ?? [];
-  return details.find((detail) => detail['@type'] === 'type.googleapis.com/google.rpc.ErrorInfo')?.reason;
-}
-
-/** D1's own row metrics of every statement run through the returned binding, batches included. */
-export function measuredReads(binding: D1Database): { db: D1Database; metrics: { statements: number; rowsRead: number } } {
-  const metrics = { statements: 0, rowsRead: 0 };
-  const originals = new WeakMap<D1PreparedStatement, D1PreparedStatement>();
-  function record<T>(result: D1Result<T>): D1Result<T> {
-    metrics.statements++;
-    metrics.rowsRead += result.meta.rows_read;
-    return result;
-  }
-  function wrap(statement: D1PreparedStatement): D1PreparedStatement {
-    const counted = {
-      bind: (...values: unknown[]) => wrap(statement.bind(...values)),
-      all: async <T>() => record(await statement.all<T>()),
-    } as unknown as D1PreparedStatement;
-    originals.set(counted, statement);
-    return counted;
-  }
-  const db = {
-    prepare: (sql: string) => wrap(binding.prepare(sql)),
-    batch: async <T>(statements: D1PreparedStatement[]) =>
-      (await binding.batch<T>(statements.map((statement) => originals.get(statement) ?? statement))).map(record),
-  } as unknown as D1Database;
-  return { db, metrics };
 }

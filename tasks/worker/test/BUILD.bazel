@@ -350,7 +350,11 @@ workspace_link(
 js_library(
     name = "browser_server",
     srcs = [":runtime/dev-server.ts"],
-    deps = [":runtime_harness"],
+    # The harness's shared pieces stay off :runtime_harness, which the Worker's release graph reaches (:runtime_proto).
+    deps = [
+        ":runtime_harness",
+        "//tools/worker-test:lib",
+    ],
 )
 
 source_audit_files(
@@ -384,6 +388,7 @@ test_suite(
         "//tasks:migrations",
         "//tasks/worker:package_json",
         "//tasks/worker:runtime_test_config",
+        "//tools/worker-test:lib",
     ] + ([
         "//tasks/worker:wrangler",
         "//tasks/tools:backup_restore",

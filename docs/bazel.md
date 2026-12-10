@@ -122,7 +122,8 @@ only a run of the same commit can supply them. Ordinary local builds remain unst
 the default unconfigured input deliberately fails when someone tries to build a production site without content.
 
 Libraries follow actual imports. Existing circular imports stay together. Test files declare their source closure,
-fixtures, config and tools; whole-Worker runtime tests depend on the whole Worker they execute. Tests keep their
+fixtures, config and tools; whole-Worker runtime tests depend on the whole Worker they execute, and their harnesses
+share the bundle, log, migration and Status helpers of `tools/worker-test` (`workerd_vitest_test` adds it). Tests keep their
 original assertions and limits. Package-scoped proto providers preserve the wire profile and frozen contract bytes;
 raw developer materialization and Python wheels consume those providers rather than running another generator.
 

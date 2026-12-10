@@ -1,0 +1,61 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("@npm//:tsx/package_json.bzl", tsx = "bin")
+load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
+
+exports_files(
+    ["worker-test.mts"],
+    visibility = ["//visibility:public"],
+)
+
+js_library(
+    name = "lib",
+    srcs = ["worker-test.mts"],
+    visibility = ["//visibility:public"],
+)
+
+ts_project(
+    name = "types",
+    srcs = ["worker-test.mts"],
+    declaration = True,
+    emit_declaration_only = True,
+    tsconfig = {"compilerOptions": {
+        "target": "ES2024",
+        "lib": ["ES2024"],
+        "module": "ESNext",
+        "moduleResolution": "Bundler",
+        "strict": True,
+        "noUncheckedIndexedAccess": True,
+        "skipLibCheck": True,
+        "types": ["node"],
+        "typeRoots": ["../../proto/node_modules/@types"],
+    }},
+    visibility = ["//visibility:public"],
+    deps = ["//proto:node_modules/@types/node"],
+)
+
+source_audit_files(patterns = [
+    "*",
+    "test/**",
+])
+
+tsx.tsx_test(
+    name = "worker-test_test",
+    args = [
+        "--test",
+        "tools/worker-test/test/worker-test.test.mts",
+    ],
+    data = [
+        "test/worker-test.test.mts",
+        ":lib",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":types_typecheck_test",
+        ":worker-test_test",
+    ],
+    visibility = ["//visibility:public"],
+)

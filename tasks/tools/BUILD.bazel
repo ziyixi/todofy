@@ -48,6 +48,8 @@ _D1_DATA = [
     "//tasks/worker:node_modules/@ziyixi/backup-copy",
     "//tasks/worker:ops_kit_types_link",
     "//tasks:migrations",
+    # The harness's shared pieces (kept off :runtime_harness, which the Worker's release graph reaches).
+    "//tools/worker-test:lib",
 ]
 
 js_test(

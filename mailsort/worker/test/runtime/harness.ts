@@ -21,6 +21,15 @@ import type { ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { MailsortUiService } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
 import { MAILSORT_OBJECT } from '../../src/env.ts';
 import { FakeUpstream } from '../fakes/upstream.ts';
+import {
+  COMPATIBILITY_DATE,
+  logCapture,
+  ownerMutationHeaders,
+  probeCaller,
+  workerBundler,
+} from '../../../../tools/worker-test/worker-test.mts';
+
+export { op, reasonOf, rejection } from '../../../../tools/worker-test/worker-test.mts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -55,31 +64,7 @@ export const SYNTHETIC_BINDINGS: Readonly<Record<string, string>> = {
 
 export const TEST_PAGE = '<!doctype html><html><head><script type="module" src="/assets/app.js"></script></head><body><div id="app"></div></body></html>';
 
-const bundles = new Map<string, Promise<string>>();
-export function workerBundle(entry = 'src/index.ts'): Promise<string> {
-  const cached = bundles.get(entry);
-  if (cached !== undefined) return cached;
-  const bundle = build({
-    ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`] } : {}),
-    entryPoints: [join(ROOT, entry)],
-    bundle: true,
-    loader: { '.txt': 'text' },
-    format: 'esm',
-    platform: 'neutral',
-    target: 'es2024',
-    mainFields: ['module', 'main'],
-    conditions: ['workerd', 'worker', 'import'],
-    external: ['cloudflare:workers'],
-    write: false,
-    logLevel: 'silent',
-  }).then((result) => {
-    const output = result.outputFiles[0];
-    if (!output) throw new Error('esbuild produced no output');
-    return output.text;
-  });
-  bundles.set(entry, bundle);
-  return bundle;
-}
+export const workerBundle = workerBundler(build, ROOT, { loader: { '.txt': 'text' } });
 
 export interface HarnessOptions {
   readonly bindings?: Record<string, string | undefined>;
@@ -137,14 +122,14 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const up = new FakeUpstream();
   up.gmail.grants.set(REFRESH_TOKEN, SCOPE_MODIFY);
   up.gmail.clock = () => T0;
-  const logs: string[] = [];
+  const { logs, handleStructuredLogs } = logCapture();
   const outbound = async (request: Request) => options.routes?.get(request.url)?.() ?? up.handle(request);
   const bindings = Object.fromEntries(Object.entries({ ...SYNTHETIC_BINDINGS, ...options.bindings }).filter((entry): entry is [string, string] => entry[1] !== undefined));
   const mailsort = (name: string, split: boolean) => ({
     name,
     modules: true,
     script,
-    compatibilityDate: '2026-09-08',
+    compatibilityDate: COMPATIBILITY_DATE,
     durableObjects: { MAILSORT: { className: 'MailsortState', useSQLite: true, ...(split ? { scriptName: OBJECT_WORKER } : {}) } },
     ...(options.backups === true ? { r2Buckets: { BACKUPS: 'mailsort-backups' } } : {}),
     serviceBindings: {
@@ -157,10 +142,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   });
   const mf = new Miniflare(
     convertV4MiniflareOptions({
-      handleStructuredLogs: ({ level, message }) => {
-        logs.push(message);
-        if (level === 'warn' || level === 'error') process.stderr.write(`${message}\n`);
-      },
+      handleStructuredLogs,
       host: '127.0.0.1',
       port: 0,
       // wrangler's own layout, so `--local --persist-to <temp>` reads the same R2 (tools/backup-restore.ts).
@@ -169,11 +151,11 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       workers: [
         mailsort('mailsort', options.splitObject === true),
         ...(options.splitObject === true ? [{ ...mailsort(OBJECT_WORKER, false) }] : []),
-        ...(options.copies === true ? [{ name: 'storage', modules: true, compatibilityDate: '2026-09-08', script: FAKE_BACKUP_OBJECTS_SCRIPT }] : []),
+        ...(options.copies === true ? [{ name: 'storage', modules: true, compatibilityDate: COMPATIBILITY_DATE, script: FAKE_BACKUP_OBJECTS_SCRIPT }] : []),
         {
           name: 'probe',
           modules: true,
-          compatibilityDate: '2026-09-08',
+          compatibilityDate: COMPATIBILITY_DATE,
           durableObjects: { MAILSORT: { className: 'MailsortState', scriptName: options.splitObject === true ? OBJECT_WORKER : 'mailsort', useSQLite: true } },
           // The dashboard's view: the named entrypoint Ops of "mailsort" (ops-v1), as dashboard/wrangler.toml binds it.
           serviceBindings: { OPS: { name: 'mailsort', entrypoint: 'Ops' } },
@@ -204,13 +186,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     }),
   );
   await mf.ready;
-  const probe = async (op: string, args: unknown[]): Promise<unknown> => {
-    const worker = await mf.getWorker('probe');
-    const response = await worker.fetch('http://probe/', { method: 'POST', body: JSON.stringify({ op, args }) });
-    const result = (await response.json()) as { ok?: unknown; error?: string };
-    if (result.error !== undefined) throw new Error(`${op}: ${result.error}`);
-    return result.ok;
-  };
+  const probe = probeCaller(mf, 'probe');
   up.plannedPaths = async () => ((await probe('sql', ['SELECT display_name FROM labels'])) as { display_name: string }[]).map((row) => row.display_name);
   up.priorityDeletes = async () => {
     const rows = await probe('sql', ["SELECT value FROM meta WHERE key = 'priority_setup'"]) as { value: string }[];
@@ -227,7 +203,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const send = async (call: HttpCall) => {
     const headers: Record<string, string> = {};
     if (call.httpMethod !== 'GET') {
-      Object.assign(headers, { origin: ORIGIN, 'x-csrf-token': '1', 'content-type': 'application/json' });
+      Object.assign(headers, ownerMutationHeaders(ORIGIN));
     }
     if (call.body !== undefined) headers['content-type'] = 'application/json';
     return fetchSort(call.url, { method: call.httpMethod, headers, ...(call.body === undefined ? {} : { body: call.body }) });
@@ -243,7 +219,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     opsGetOpRun: async (runId) => (await probe('ops_get', [runId])) as Record<string, unknown>,
     api: createHttpClient(MailsortUiService, send),
     async mutate(method, path, body) {
-      const headers: Record<string, string> = { origin: ORIGIN, 'x-csrf-token': '1', 'content-type': 'application/json' };
+      const headers: Record<string, string> = ownerMutationHeaders(ORIGIN);
       if (body !== undefined) headers['content-type'] = 'application/json';
       return fetchSort(path, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     },
@@ -284,23 +260,4 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   // Most suites exercise the owner's explicit Claude choice; Codex suites select it through the API.
   if (options.provider !== 'none') await harness.sql(`INSERT INTO meta (key, value) VALUES ('settings', ?)`, JSON.stringify({ classificationProvider: 'claude', classificationIntervalMinutes: 15 }));
   return harness;
-}
-
-/** A fresh AIP-155 request ID. */
-export function op(): string {
-  return crypto.randomUUID();
-}
-
-/** The ErrorInfo reason of a thrown RpcStatusError. */
-export function reasonOf(error: unknown): string | undefined {
-  return (error as { status?: { reason?: string } }).status?.reason;
-}
-
-export async function rejection(promise: Promise<unknown>): Promise<unknown> {
-  try {
-    await promise;
-  } catch (error) {
-    return error;
-  }
-  throw new Error('expected a rejection');
 }

@@ -8,6 +8,7 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import { createHttpClient, type HttpCall } from '@ziyixi/proto/http-client'
 import { ModelService } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb'
 import { ConsoleService } from '@ziyixi/proto/modelrouter/inference/v1/console_pb'
+import { workerBundler } from '../../../tools/worker-test/worker-test.mts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const origin = 'http://127.0.0.1'
@@ -28,25 +29,8 @@ const signingKeys = generateKeyPair('RS256').then(async ({ privateKey, publicKey
   jwks: { keys: [{ ...await exportJWK(publicKey), alg: 'RS256', use: 'sig', kid: 'synthetic-owner-key' }] },
 }))
 
-let bundle: Promise<string> | undefined
-function script() {
-  bundle ??= build({
-    entryPoints: [join(root, 'test/runtime-entry.ts')],
-    ...(process.env.TEST_SRCDIR ? { nodePaths: [join(root, 'node_modules')] } : {}),
-    bundle: true,
-    format: 'esm',
-    platform: 'browser',
-    target: 'es2024',
-    conditions: ['workerd', 'worker', 'browser'],
-    external: ['cloudflare:workers'],
-    write: false,
-    logLevel: 'silent',
-  }).then((result) => {
-    if (!result.outputFiles[0]) throw new Error('No test bundle')
-    return result.outputFiles[0].text
-  })
-  return bundle
-}
+const script = workerBundler(build, root, { platform: 'browser', mainFields: [], conditions: ['workerd', 'worker', 'browser'] })
+  .bind(null, 'test/runtime-entry.ts')
 
 export async function startHarness({ ownerBypass = true, maintenance = false, anthropic = false }: { ownerBypass?: boolean; maintenance?: boolean; anthropic?: boolean } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'model-router-runtime-'))

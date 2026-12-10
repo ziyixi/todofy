@@ -15,6 +15,7 @@ COMMON_TEST_DATA = [
     "//model-router/worker:runtime_edge_auth_link",
     "//model-router/worker:runtime_ops_kit_link",
     "//model-router/migrations:all",
+    "//tools/worker-test:lib",
 ]
 
 exports_files(

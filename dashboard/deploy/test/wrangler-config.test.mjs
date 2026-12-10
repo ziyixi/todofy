@@ -98,7 +98,9 @@ test('the dev-only settings (the loopback login bypass, the pinned request clock
 
 test('the workerd runtime tests run the committed compatibility date', () => {
   const harness = readFileSync(new URL('worker/test/runtime/harness.ts', APP), 'utf8')
-  const dates = [...harness.matchAll(/compatibilityDate:\s*'([^']+)'/g)].map(([, date]) => date)
+  // The harness's Workers run tools/worker-test's shared date unless they name their own.
+  const shared = readFileSync(new URL('../tools/worker-test/worker-test.mts', APP), 'utf8').match(/COMPATIBILITY_DATE = '([^']+)'/)?.[1]
+  const dates = [...harness.matchAll(/compatibilityDate:\s*(?:'([^']+)'|COMPATIBILITY_DATE\b)/g)].map(([, date]) => date ?? shared)
   assert.ok(dates.length >= 3)
   for (const date of dates) assert.equal(date, config.compatibility_date)
 })

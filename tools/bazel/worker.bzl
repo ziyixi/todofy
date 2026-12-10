@@ -154,6 +154,7 @@ def worker_package(
         "//:node_modules/@cloudflare/workers-types",
         lib,
         worker + "/test:test_support",
+        "//tools/worker-test:types",
         "//tools/workerd-cpu:types",
     ]
     typechecks = [":types_typecheck_test"]
@@ -196,6 +197,7 @@ def worker_package(
             worker + "/test:lint_data",
             worker + "/test:runtime_helpers",
             worker + "/test:test_support",
+            "//tools/worker-test:types",
             "//tools/workerd-cpu:types",
         ],
         runner = eslint,
@@ -241,6 +243,7 @@ def worker_package(
                 worker + "/test:runtime_helpers",
                 worker + "/test:smoke_support",
                 worker + "/test:test_support",
+                "//tools/worker-test:lib",
             ],
             env = {"BAZEL_WRANGLER": "$(rootpath :wrangler)"},
             tags = [

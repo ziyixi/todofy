@@ -122,6 +122,7 @@ eslint_test(
         "//tasks/worker/src:index",
         "//tasks/worker/test:lint_data",
         "//tasks/worker/test:runtime_harness",
+        "//tools/worker-test:types",
         "//tools/workerd-cpu:lib",
     ],
     runner = eslint.eslint_binary,
@@ -167,6 +168,7 @@ ts_project(
         "//tasks/tools:backup_restore",
         "//tasks/worker/src:index",
         "//tasks/worker/test:runtime_harness",
+        "//tools/worker-test:types",
         "//tools/workerd-cpu:types",
     ],
 )
