@@ -81,7 +81,7 @@ documentation change as release-free.
 
 The shared Worker release recipe is a facade of its own, `//tools/cloud-release:worker_recipe` (tag `recipe:worker`):
 `worker-release.yml`, the setup, prepare and deploy actions, the release probes, cf-guard and the shared deploy and
-secret helpers. No Worker release depends on it; each of the 14 names it with a `recipe-user:worker` tag. When a `main`
+secret helpers. No Worker release depends on it; each names it with a `recipe-user:worker` tag. When a `main`
 push changes it, only its canary, Newsletter console (`recipe-canary:worker`), really releases for it. Every other
 user that is not releasing for its own change runs the recipe's read-only `check_only` preflight in
 `Recipe check (<app>)` after the gate, and every other Worker deploy of that run, Home included, waits for all of
@@ -542,10 +542,31 @@ a placeholder) does not order. The plain Worker release jobs and their Changes o
 ([ci_jobs.py](../tools/service-catalog/ci_jobs.py), `ci.yml` regions `worker-deploys` and `worker-deploy-outputs`):
 a new app's job appears when `catalog.py` runs. Home's job is generated too (region `home-deploy`): it waits for every
 unit it binds, each that releases in the run having to succeed first, and still holds for a pending private release.
-Model Router, the Newsletter console and the website keep hand-written jobs (`ci_jobs.HAND_KEPT` says why each). The recipe's step that runs a unit's own release action is
-generated the same way (`worker-release.yml` regions `release-steps` and `release-url`), from the inputs that action
-declares; a unit without an action of its own gets the standard one, which `catalog.py` writes from the app's files
-([service catalog](service-catalog.md#generated-outputs-and-consumers)).
+Model Router, the Newsletter console and the website keep hand-written jobs (`ci_jobs.HAND_KEPT` says why each). The
+recipe's step that runs a unit's own release action is generated the same way (`worker-release.yml` regions
+`release-steps` and `release-url`), from the inputs that action declares; a unit without an action of its own gets the
+standard one, which `catalog.py` writes from the app's files
+([service catalog](service-catalog.md#generated-outputs-and-consumers)). Every release unit, as generated:
+
+<!-- BEGIN service-catalog release-table -->
+| Release unit | CI job | Waits for | Release action |
+| --- | --- | --- | --- |
+| `mail-hero` | `mail-hero-deploy`, generated | `storage` | [`release-mail-hero`](../.github/actions/release-mail-hero/action.yml) |
+| `todofy` | `todofy-deploy`, generated | `model-router`, `storage` | [`release-todofy`](../.github/actions/release-todofy/action.yml) |
+| `dashboard` | `dashboard-deploy`, generated; held while a private release is pending | `mail-hero`, `todofy`, `links`, `watch`, `website-relay`, `fleet`, `mailsort`, `recall`, `tasks`, `personal-mcp`, `model-router`, `newsletter-console`, `storage` | [`release-dashboard`](../.github/actions/release-dashboard/action.yml) |
+| `links` | `links-deploy`, generated | `storage` | [`release-links`](../.github/actions/release-links/action.yml) |
+| `watch` | `watch-deploy`, generated | `tasks`, `storage` | [`release-watch`](../.github/actions/release-watch/action.yml) |
+| `website-relay` | `website-relay-deploy`, generated | — | [`release-website-relay`](../.github/actions/release-website-relay/action.yml) |
+| `website` | hand-written: a static site published by the website repository's workflow | — | — (its own workflow) |
+| `fleet` | `fleet-deploy`, generated | — | [`release-fleet`](../.github/actions/release-fleet/action.yml) |
+| `mailsort` | `mailsort-deploy`, generated | `model-router`, `storage` | [`release-mailsort`](../.github/actions/release-mailsort/action.yml) |
+| `recall` | `recall-deploy`, generated | — | [`release-recall`](../.github/actions/release-recall/action.yml) |
+| `tasks` | `tasks-deploy`, generated | `todofy`, `storage` | [`release-tasks`](../.github/actions/release-tasks/action.yml) |
+| `personal-mcp` | `personal-mcp-deploy`, generated | `todofy`, `watch`, `recall`, `tasks`, `storage` | [`release-personal-mcp`](../.github/actions/release-personal-mcp/action.yml) |
+| `model-router` | hand-written: waits for the Codex gateway's VPS release, which no binding names | — | [`release-model-router`](../.github/actions/release-model-router/action.yml) |
+| `newsletter-console` | hand-written: waits for the VPS release (its engine), which no binding names | — | [`release-newsletter-console`](../.github/actions/release-newsletter-console/action.yml) |
+| `storage` | `storage-deploy`, generated | — | [`release-storage`](../.github/actions/release-storage/action.yml) |
+<!-- END service-catalog release-table -->
 Newsletter's independent image and Platform's image finish before their paired VPS release. The Codex gateway can
 release independently. Website keeps its own content/publication lock.
 

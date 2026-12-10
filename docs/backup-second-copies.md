@@ -21,6 +21,27 @@ Storage restores the newest copy in each namespace into a scratch database every
 manifest ([restore drills](../storage/docs/restore-drill.md)); a finding or a month without a pass warns on Storage's
 Home tile.
 
+What each stateful public app declares (generated from its `[platform]` by
+[`catalog.py`](../tools/service-catalog/catalog.py); a pending capability names the handoff that tracks it):
+
+<!-- BEGIN service-catalog second-copy-table -->
+| App | Backup | Second copy | Restore drill |
+| --- | --- | --- | --- |
+| `dashboard` | binding `HOME_BACKUPS` | `home-copies` | by storage |
+| `links` | binding `BACKUPS` | `links-copies` | by storage |
+| `mail-hero` | binding `BACKUP_STORE` | `mail-hero-copies` | pending (`mail-hero-copy-drill`) |
+| `mailsort` | binding `BACKUPS` | `mailsort-copies` | by self |
+| `model-router` | binding `BACKUPS` | one copy by design | by self |
+| `newsletter` | job `platform-backup` | by storage | by storage |
+| `personal-mcp` | binding `BACKUPS` | `personal-mcp-copies` | by self |
+| `platform` | job `platform-backup` | by storage | by storage |
+| `recall` | archive `recall-archive-v1` | one copy by design | by self |
+| `storage` | binding `STORAGE_BACKUPS` | one copy by design | by self |
+| `tasks` | binding `BACKUPS` | `tasks-copies` | by storage |
+| `todofy` | binding `BACKUPS` | `todofy-copies` | by storage |
+| `watch` | binding `BACKUPS` | `watch-copies` | by self |
+<!-- END service-catalog second-copy-table -->
+
 ## Layout
 
 Each app's binding `BACKUP_COPIES` carries the props `{ app, namespace }` (`<app>` and `<app>-copies`, `<app>` its

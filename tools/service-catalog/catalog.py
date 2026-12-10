@@ -898,6 +898,37 @@ def platform_table_region(catalog: Catalog) -> str:
     return "\n".join(rows)
 
 
+def cell(value: str) -> str:
+    """Text for a Markdown table cell."""
+    return value.replace("|", "\\|")
+
+
+def app_table_region(catalog: Catalog) -> str:
+    """README.md's table of every public app: its first Home entry's name and description, and where it runs."""
+    entries = {entry["id"]: entry for entry in catalog.entries}
+    rows = ["| 应用 | 名称 | 说明 | 运行在 |", "| --- | --- | --- | --- |"]
+    for app, manifest in sorted(catalog.apps.items()):
+        first = entries[manifest["entries"][0]["id"]] if manifest.get("entries") else None
+        profile = (catalog.platform.get(app) or {}).get("profile")
+        where = "VPS（k3s）" if profile == "vps-service" else "Cloudflare"
+        name, description = (cell(first["name"]), cell(first["description"])) if first else ("—", "—")
+        rows.append(f"| [{app}]({app}/README.md) | {name} | {description} | {where} |")
+    return "\n".join(rows)
+
+
+def second_copy_table_region(catalog: Catalog) -> str:
+    """docs/backup-second-copies.md's table: each stateful public app's backup, second copy and restore drill."""
+    rows = ["| App | Backup | Second copy | Restore drill |", "| --- | --- | --- | --- |"]
+    for app, block in sorted(catalog.platform.items()):
+        if block is None or block["state"] != "stateful":
+            continue
+        capabilities = block["capabilities"]
+        cells = [f"`{app}`", *(capability_cell(capabilities.get(kind), kind)
+                                for kind in ("backup", "second_copy", "restore_drill"))]
+        rows.append("| " + " | ".join(cells) + " |")
+    return "\n".join(rows)
+
+
 def replace_region(original: str, name: str, body: str, prefix: str) -> str:
     start, end = f"{prefix} BEGIN service-catalog {name}", f"{prefix} END service-catalog {name}"
     require(original.count(start + "\n") == original.count(end + "\n") == 1, f"generated region {name}")
@@ -1082,14 +1113,21 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
 
 
 # The documents generated_docs writes regions of.
-GENERATED_DOCS = ("docs/service-catalog.md",)
+GENERATED_DOCS = ("README.md", "docs/backup-second-copies.md", "docs/ci-cd.md", "docs/service-catalog.md")
 
 
 def generated_docs(catalog: Catalog) -> dict[str, str]:
     """The Markdown regions, apart from generated_files: the Markdown-free audit staging regenerates only those (its
     check is //tools/service-catalog/tests:test_completeness, which has the documents)."""
-    path = GENERATED_DOCS[0]
-    return {path: replace_markdown_region((catalog.root / path).read_text(), "platform-table", platform_table_region(catalog))}
+    import ci_jobs  # here, not at the top: it imports this module
+
+    regions = {
+        "README.md": ("app-table", app_table_region(catalog)),
+        "docs/backup-second-copies.md": ("second-copy-table", second_copy_table_region(catalog)),
+        "docs/ci-cd.md": ("release-table", ci_jobs.release_table_region(catalog)),
+        "docs/service-catalog.md": ("platform-table", platform_table_region(catalog)),
+    }
+    return {path: replace_markdown_region((catalog.root / path).read_text(), *regions[path]) for path in GENERATED_DOCS}
 
 
 # The lists outside the apps' directories that name every app (docs/service-catalog.md "Generated outputs"): the pnpm

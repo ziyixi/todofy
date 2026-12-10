@@ -116,7 +116,7 @@
   Home 期望配置变更时，推进现有 Cloudflare 刷新直到新一轮检查完成；核对检查时间与实际差异，不能靠关闭提醒验收。
 - 发布只影响该应用及共享代码实际使用者，共享 Worker 发布配方（`//tools/cloud-release:worker_recipe`）除外：它变更时只真正发布
   金丝雀 Newsletter console，其余使用者先跑只读 check-only 预检，其他 Worker 部署等全部预检通过；提交 trailer 精确为
-  `Release-All: true` 时改为发布全部 14 个 Worker。预检不运行共享部署/密钥脚本、动作步骤和探针，
+  `Release-All: true` 时改为发布全部 Worker。预检不运行共享部署/密钥脚本、动作步骤和探针，
   配置有可由发布更新的差异也照样通过（需人工处理的差异仍失败，Model Router 另跑只读的 owner 连接检查）：
   配方变更若改变其他 Worker 的部署内容，或触及金丝雀不走的路径（D1 迁移、无静态资源、Todofy 与 Website relay 等，见
   [CI/CD](docs/ci-cd.md#what-runs)），必须带该 trailer，且写在落到 `main` 的提交（squash 合并即 squash 提交信息）的

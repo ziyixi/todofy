@@ -179,6 +179,29 @@ def home_region(catalog: Catalog) -> str:
     secrets: inherit"""
 
 
+def release_table_region(catalog: Catalog) -> str:
+    """docs/ci-cd.md's table of the Worker release units: each one's CI job, the units it waits for and its action."""
+    after = predecessors(catalog)
+    standard = set(standard_units(catalog))
+    rows = ["| Release unit | CI job | Waits for | Release action |", "| --- | --- | --- | --- |"]
+    for unit in units(catalog):
+        if unit == HOME:
+            job = f"`{unit}-deploy`, generated; held while a private release is pending"
+        elif unit in HAND_KEPT:
+            job = f"hand-written: {HAND_KEPT[unit]}"
+        else:
+            job = f"`{unit}-deploy`, generated"
+        waits = ", ".join(f"`{other}`" for other in after[unit]) or "—"
+        if unit == WEBSITE:
+            action = "— (its own workflow)"
+        elif unit in standard:
+            action = "standard, generated"
+        else:
+            action = f"[`release-{unit}`](../{action_path(unit)})"
+        rows.append(f"| `{unit}` | {job} | {waits} | {action} |")
+    return "\n".join(rows)
+
+
 # The inputs of a unit's release action that no GitHub secret of the same name holds.
 RELEASE_INPUTS = {
     "required": "${{ steps.preflight.outputs.required }}",
