@@ -63,6 +63,13 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# The rebuild plan's generated region, compared by //tools/service-catalog/tests:test_rebuild_order.
+filegroup(
+    name = "rebuild_doc",
+    srcs = ["docs/rebuild.md"],
+    visibility = ["//tools/service-catalog/tests:__pkg__"],
+)
+
 alias(
     name = "cloud_profile_inputs",
     actual = "//config:profile_inputs",

@@ -158,6 +158,20 @@ jobs:
         run: |
           python3 tools/cloud-release/artifact.py stage --app "$RELEASE_APP" --sha "$RELEASE_SOURCE" \
             --directory "$RUNNER_TEMP/worker-release" --source-root .release-source
+      # Cloudflare refuses a binding to a Worker the account does not have. On a fresh account each bound Worker that
+      # is missing gets a placeholder exporting the bound entrypoints; its own release replaces it (docs/rebuild.md).
+      # On an account that has them all, this is one read.
+      - name: Stand in for bound Workers the account does not have yet
+        if: steps.preflight.outputs.required == 'true' && !inputs.repair
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+          RELEASE_APP: ${{ inputs.app }}
+          RELEASE_SOURCE: ${{ steps.source.outputs.source_sha }}
+        run: |
+          python3 tools/cloud-release/control.py placeholders --app "$RELEASE_APP" --source-sha "$RELEASE_SOURCE" \
+            --source-root .release-source
       - name: Release todofy
         id: todofy
         if: inputs.app == 'todofy' && steps.preflight.outputs.required == 'true'

@@ -32,11 +32,16 @@ After reviewing a metadata change, regenerate with:
 
 ```sh
 python3 tools/service-catalog/catalog.py
+python3 tools/service-catalog/rebuild_order.py --write
 git diff -- dashboard/worker/src/registry.ts infra/access.tf storage/wrangler.toml packages/ui-shell/src/apps.ts \
   dashboard/wrangler.toml dashboard/worker/src/api-types.ts .github/workflows/ci.yml \
-  .github/workflows/personal-cloud-reconcile.yml
+  .github/workflows/personal-cloud-reconcile.yml docs/rebuild.md
 python3 tools/service-catalog/catalog.py --check
 ```
+
+`rebuild_order.py --write` rewrites the [rebuild plan](rebuild.md#rebuild-plan) between `<!-- BEGIN rebuild-plan -->`
+and `<!-- END rebuild-plan -->`: the deploy order from the bindings and one row per app from its `[platform]` block.
+`//tools/service-catalog:completeness_test` fails while that region is stale.
 
 Generation replaces only the explicit `BEGIN/END service-catalog` regions. It fails if a boundary is
 missing or ambiguous. Commit the manifests and generated literal regions together. `--check` writes
@@ -308,7 +313,9 @@ workload, backup or drill CronJob and volume claim that no application declares.
 `[[platform.held_credentials]]` lists credentials no Worker secret holds that a rebuild on another account or machine
 must find again (`name`, `held_in` = `do_state` | `k8s_secret` | `k8s_volume` | `owner_device` | `external`,
 `vault`, and a `note` when it stays out of the vault). `completeness.py --vault-checklist` prints, by name only, those
-marked for the vault together with every `manual_secrets` and `owner_machine_secrets` entry.
+marked for the vault together with every `manual_secrets` and `owner_machine_secrets` entry, but the Worker's
+`release_secrets` (a subset of `manual_secrets` that every release writes again from its own inputs, such as Home's ops
+policy and private registration parts).
 
 ## Generated outputs and consumers
 

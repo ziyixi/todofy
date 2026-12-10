@@ -225,6 +225,14 @@ class CatalogTests(unittest.TestCase):
             with self.subTest(field=old), self.assertRaises(catalog.CatalogError):
                 catalog.load_catalog(self.fixture(DEMO.replace(old, new)))
 
+    def test_release_written_secrets_must_be_manual_ones(self):
+        worker = 'role = "Synthetic Worker"\n'
+        catalog.load_catalog(self.fixture(DEMO.replace(worker, worker + 'manual_secrets = ["PART"]\nrelease_secrets = ["PART"]\n')))
+        for extra in ['release_secrets = ["PART"]\n', 'manual_secrets = ["PART"]\nrelease_secrets = ["PART", "PART"]\n',
+                      'manual_secrets = ["PART"]\nrelease_secrets = "PART"\n']:
+            with self.subTest(extra=extra), self.assertRaises(catalog.CatalogError):
+                catalog.load_catalog(self.fixture(DEMO.replace(worker, worker + extra)))
+
     def test_private_values_are_rejected_without_echoing_them(self):
         for value in ['owner@example.test', '192.168.1.20', 'a' * 32, '${var.owner}', '%{ if true }']:
             root = self.fixture(DEMO.replace('name = "Demo"', 'name = ' + json.dumps(value)))

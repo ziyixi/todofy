@@ -48,7 +48,16 @@ py_library(
         "//tools/cloud-release:api",
         "//tools/cloud-release:cloudflare",
         "//tools/cloud-release:deployments",
+        "//tools/cloud-release:placeholders",
     ],
+)
+
+# A fresh account's stand-ins for the Workers a release binds that do not exist yet (docs/rebuild.md).
+py_library(
+    name = "placeholders",
+    srcs = ["placeholders.py"],
+    imports = ["."],
+    deps = ["//tools/cloud-release:api"],
 )
 
 py_library(

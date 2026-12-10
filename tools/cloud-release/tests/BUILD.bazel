@@ -36,6 +36,26 @@ unittest_test(
 )
 
 unittest_test(
+    name = "test_placeholders_test",
+    srcs = ["test_placeholders.py"],
+    data = [
+        "//tools:repository_test_data",
+        "//tools/cloud-release:python_sources",
+    ],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_placeholders"],
+    deps = [
+        "//tools/cloud-release:api",
+        "//tools/cloud-release:deployments",
+        "//tools/cloud-release:placeholders",
+        "//tools/service-catalog:catalog",
+    ],
+)
+
+unittest_test(
     name = "test_release_test",
     srcs = ["test_release.py"],
     data = [
@@ -111,6 +131,7 @@ test_suite(
         ":test_artifact_test",
         ":test_assets_session_retry_test",
         ":test_drift_acceptance_test",
+        ":test_placeholders_test",
         ":test_release_test",
         ":test_vps_record_test",
         ":test_website_retirement_test",

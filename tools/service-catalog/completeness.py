@@ -414,14 +414,17 @@ def private_check(root: Path, public: dict[str, dict | None]) -> list[Finding]:
 
 
 def vault_checklist(catalog: Catalog) -> list[dict]:
-    """What a rebuild must find outside the account: every Worker secret set by hand or from the owner's machine, and
-    every held credential marked for the vault. Values never pass through here; only names."""
+    """What a rebuild must find outside the account: every Worker secret set by hand or from the owner's machine (but
+    the ones every release writes again, `release_secrets`), and every held credential marked for the vault. Values
+    never pass through here; only names."""
     rows = []
     for app in sorted(catalog.apps):
         for worker in catalog.apps[app].get("workers", []):
+            written = set(worker.get("release_secrets", []))
             for kind in ("manual_secrets", "owner_machine_secrets"):
                 for name in worker.get(kind, []):
-                    rows.append({"app": app, "name": name, "held_in": "worker_secret", "source": kind})
+                    if name not in written:
+                        rows.append({"app": app, "name": name, "held_in": "worker_secret", "source": kind})
         for credential in (catalog.platform.get(app) or {}).get("held_credentials", []):
             if credential["vault"]:
                 rows.append({"app": app, "name": credential["name"], "held_in": credential["held_in"], "source": "held_credentials"})

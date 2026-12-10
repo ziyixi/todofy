@@ -75,14 +75,17 @@ unittest_test(
 )
 
 # The rebuild order (docs/rebuild.md): every binding in the repository's wrangler configurations is satisfied when its
-# caller deploys on a fresh account, and synthetic graphs show the cycle and Durable Object rules.
+# caller deploys on a fresh account, synthetic graphs show the cycle and Durable Object rules, and the doc's generated
+# plan is current.
 unittest_test(
     name = "test_rebuild_order",
     srcs = ["test_rebuild_order.py"],
     data = [
+        "//:rebuild_doc",
         "//tools:repository_test_data",
         "//tools/service-catalog:python_sources",
     ],
+    env = {"REBUILD_DOC": "$(rootpath //:rebuild_doc)"},
     imports = [
         ".",
         "..",
