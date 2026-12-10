@@ -70,6 +70,18 @@ py_library(
 )
 
 py_library(
+    name = "fresh_drill",
+    srcs = ["fresh_drill.py"],
+    imports = ["."],
+    deps = [
+        ":private_input",
+        ":tofu_bootstrap",
+        "//infra/scripts:infra_state",
+        "//tools/cloud-config:generate",
+    ],
+)
+
+py_library(
     name = "github_config",
     srcs = ["github_config.py"],
     imports = ["."],

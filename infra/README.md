@@ -97,6 +97,13 @@ These production checks are separate from account-free source tests.
 Computed readback changes such as D1 `file_size` are informational. They do not by themselves constitute a planned
 action or fail the drift check. A successful source test is not a current Cloudflare observation.
 
+The same job then runs the fresh-account drill ([fresh_drill.py](../tools/cloud-bootstrap/fresh_drill.py)): the
+committed HCL, rendered as a fresh bootstrap renders it, planned from empty state under the key
+`fresh-drill/terraform.tfstate`, which nothing ever writes (the drill requires it absent before and after). Every
+managed change must be a create: an import, a change to an existing object, an empty plan or a type outside the apply's
+allowed types fails the step with a fixed code. It never applies and never checks name collisions, so it proves that a
+new account's first bootstrap can plan, not that its names are free.
+
 ## Apply (P4)
 
 There are two write paths for these resources, both on main and under the same infrastructure lock:

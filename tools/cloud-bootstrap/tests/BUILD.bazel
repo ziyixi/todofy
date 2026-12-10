@@ -33,6 +33,25 @@ unittest_test(
 )
 
 unittest_test(
+    name = "test_fresh_drill",
+    srcs = ["test_fresh_drill.py"],
+    data = [
+        "//tools:repository_test_data",
+        "//tools/cloud-bootstrap:python_sources",
+    ],
+    env = {"BAZEL_COPY_WORKSPACE": "1"},
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_fresh_drill"],
+    deps = [
+        "//infra/scripts:infra_state",
+        "//tools/cloud-bootstrap:fresh_drill",
+    ],
+)
+
+unittest_test(
     name = "test_fresh_collisions",
     srcs = ["test_fresh_collisions.py"],
     data = [
@@ -55,6 +74,7 @@ test_suite(
     tests = [
         ":test_bootstrap",
         ":test_fresh_collisions",
+        ":test_fresh_drill",
     ],
 )
 
