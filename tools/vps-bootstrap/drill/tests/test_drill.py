@@ -1,11 +1,14 @@
-"""The clean-host drill's parts, offline: its fakes speak the real backup clients' protocol, its bundle copy still
-loads, and its synthetic inputs pass the installer's own checks. The drill itself runs only on a disposable machine."""
+"""The clean-host drill's parts, offline: its fakes speak the real backup and Router clients' protocols, its bundle copy
+still loads, and its synthetic inputs pass the installer's own checks. The drill itself runs only on a disposable
+machine."""
 
+import asyncio
 import datetime as dt
 import gzip
 import hashlib
 import json
 import sqlite3
+import ssl
 import sys
 import tempfile
 import unittest
@@ -20,7 +23,10 @@ sys.path.insert(0, str(ROOT / "platform/src"))
 
 import clean_host
 import cluster
+import fake_router
 import fake_storage
+import model_router_client as models
+import node_address
 import prepare
 import prepare_drill
 import registry
@@ -174,18 +180,79 @@ class DrillTests(unittest.TestCase):
             self.assertEqual(get(origin + path)[0], 404, path)
         self.assertEqual(pulls, {"ziyixi/todofy-platform": 1})
 
-    def test_the_drill_bundle_still_loads_and_only_its_cronjobs_change(self):
+    def test_the_router_answers_the_real_model_client_through_the_runs_own_ca(self):
+        paths = fake_router.certificates(self.base / "router", "127.0.0.1")
+        router = fake_router.Router("drill-token", ["model-a", "model-b"])
+        server = fake_router.serve(router, "127.0.0.1", 0, paths["certificate"], paths["key"])
+        self.addCleanup(server.shutdown)
+        origin = "https://127.0.0.1:" + str(server.server_address[1])
+        # The default context, as Newsletter's client makes it from SSL_CERT_FILE: strict X.509 checks included.
+        context = ssl.create_default_context(cafile=paths["ca"])
+
+        def client(token: str) -> models.ModelClient:
+            async def transport(call: models.HttpCall) -> models.HttpResult:
+                request = urllib.request.Request(
+                    origin + call.path, method=call.method, headers={"authorization": "Bearer " + token}
+                )
+
+                def send() -> models.HttpResult:
+                    try:
+                        with urllib.request.urlopen(request, context=context, timeout=10) as response:
+                            return models.HttpResult(response.status, response.read())
+                    except urllib.error.HTTPError as error:
+                        with error:
+                            return models.HttpResult(error.code, error.read())
+
+                return await asyncio.to_thread(send)
+
+            return models.ModelClient(transport)
+
+        catalog = asyncio.run(client("drill-token").list_models())
+        self.assertEqual(
+            [(model.id, model.kind, model.configured) for model in catalog.models],
+            [("model-a", "text", True), ("model-b", "text", True)],
+        )
+        with self.assertRaises(models.ModelRouterError) as refused:
+            asyncio.run(client("other-token").list_models())
+        self.assertEqual(refused.exception.code, "UNAUTHENTICATED")
+        self.assertEqual(router.counts, {"lists": 1, "refused": 1})
+        # Nothing but the run's CA vouches for it.
+        with self.assertRaises(urllib.error.URLError):
+            urllib.request.urlopen(origin + fake_router.PATH, context=ssl.create_default_context(), timeout=10)
+        self.assertEqual((paths["key"].stat().st_mode & 0o777), 0o600)
+
+    def test_the_drill_bundle_still_loads_and_only_its_cronjobs_and_newsletters_trust_change(self):
         source = self.base / "bundle"
         prepare.prepare(ROOT, SHA, IMAGES, source)
         target = self.base / "drill-bundle"
         manifest = clean_host.patch_bundle(source, target, 8790)
         self.assertEqual(config.load_bundle(target), manifest)
-        original = config.read_json(source / "runtime.json")["items"]
-        patched = config.read_json(target / "runtime.json")["items"]
-        self.assertEqual(
-            [item for item in patched if item["kind"] != "CronJob"],
-            [item for item in original if item["kind"] != "CronJob"],
+        original = config.read_json(source / "runtime.json")
+        runtime = config.read_json(target / "runtime.json")
+        patched = runtime["items"]
+
+        def unchanged(items):
+            return [
+                item for item in items
+                if item["kind"] != "CronJob" and (item["kind"], item["metadata"]["name"]) != ("Deployment", "newsletter")
+            ]
+
+        self.assertEqual(unchanged(patched), unchanged(original["items"]))
+        before, after = clean_host.newsletter_pod(original), clean_host.newsletter_pod(runtime)
+        (container,) = after["containers"]
+        self.assertIn({"name": "SSL_CERT_FILE", "value": clean_host.CA_MOUNT + "/ca.pem"}, container["env"])
+        self.assertEqual(len(container["env"]), len(before["containers"][0]["env"]) + 1)
+        self.assertIn(
+            {"name": clean_host.CA_VOLUME, "mountPath": clean_host.CA_MOUNT, "readOnly": True}, container["volumeMounts"]
         )
+        self.assertIn(
+            {"name": clean_host.CA_VOLUME, "hostPath": {"path": str(clean_host.CA_DIRECTORY), "type": "Directory"}},
+            after["volumes"],
+        )
+        self.assertEqual(len(after["volumes"]), len(before["volumes"]) + 1)
+        models_wanted = clean_host.router_models(runtime)
+        self.assertEqual(len(models_wanted), 2)
+        self.assertTrue(all(model for model in models_wanted))
         cronjobs = [item for item in patched if item["kind"] == "CronJob"]
         self.assertGreaterEqual(len(cronjobs), 3)
         self.assertTrue(all(item["spec"]["suspend"] is True for item in cronjobs))
@@ -213,7 +280,9 @@ class DrillTests(unittest.TestCase):
         self.assertEqual((work / "storage.key").read_text(), storage_key(private["fleet_key"]))
         urls = [value for value in private["newsletter_env"].values() if value.startswith("https://")]
         self.assertEqual(len(urls), 2)
-        self.assertTrue(all(url.endswith(".invalid") for url in urls))
+        router = private["newsletter_env"]["NEWSLETTER_MODEL_ROUTER_URL"]
+        self.assertEqual(clean_host.router_origin(router), (node_address.ADDRESS, 8443))
+        self.assertTrue(all(url.endswith(".invalid") for url in urls if url != router))
         images = json.loads((work / "images.json").read_text())
         self.assertEqual(images["platform"]["repository"], "ghcr.io/ziyixi/todofy-platform")
         self.assertEqual(

@@ -8,6 +8,7 @@ py_library(
     name = "drill",
     srcs = [
         "clean_host.py",
+        "fake_router.py",
         "fake_storage.py",
         "registry.py",
         "rows.py",
@@ -24,7 +25,10 @@ py_library(
         "//tools/cloud-config:python_sources",
     ],
     imports = ["."],
-    deps = [":drill"],
+    deps = [
+        ":drill",
+        "//tools/vps-bootstrap:node_address",
+    ],
 )
 
 py_binary(

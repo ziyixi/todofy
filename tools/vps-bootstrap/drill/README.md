@@ -21,16 +21,22 @@ Newsletter, the bundle, its installer or release tools), weekly, and on demand; 
 Everything is synthetic and nothing reaches production:
 
 - [prepare_drill.py](prepare_drill.py) writes random credentials (every outbound address is a reserved `.invalid`
-  name), the synthetic backups in Storage's layout (written by the backup job's own exporter) and the image references.
+  name but the Router's, below), the synthetic backups in Storage's layout (written by the backup job's own exporter)
+  and the image references.
 - [registry.py](registry.py) serves Bazel's OCI layouts by digest on 127.0.0.1; K3s reaches it as a mirror of the
   images' registry, so the bundle keeps its real `@sha256` references. Nothing is pushed.
 - [fake_storage.py](fake_storage.py) answers the backup job's and the restore's Storage routes over a local directory,
   with the key derived from the synthetic Fleet key.
+- [fake_router.py](fake_router.py) answers the one Router call Newsletter makes before it starts (its startup check
+  lists the Router's models and needs both of its own), over HTTPS on the node address with a certificate from a CA
+  made for the run. No model runs; Todofy's `.invalid` address only degrades that startup check, as an outage would.
 - The connector unit runs a placeholder (a synthetic token opens no tunnel).
 
 The drill's copy of the bundle differs in `runtime.json` only: every CronJob is suspended (nothing reports to Fleet or
-backs up on a schedule) and the backup pod uses the host network, so its Storage origin can be the fake on 127.0.0.1,
-the only plain-HTTP origin the backup code accepts. Restore and backup use the same pod spec, as in production.
+backs up on a schedule), the backup pod uses the host network, so its Storage origin can be the fake on 127.0.0.1,
+the only plain-HTTP origin the backup code accepts, and Newsletter's pod trusts the run's CA file (`SSL_CERT_FILE`
+from a read-only host directory) instead of the public roots. Restore and backup use the same pod spec, as in
+production.
 
 ## Not covered
 

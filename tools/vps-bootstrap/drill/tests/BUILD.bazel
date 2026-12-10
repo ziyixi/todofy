@@ -22,8 +22,10 @@ unittest_test(
     modules = ["test_drill"],
     visibility = ["//tools/vps-bootstrap:__subpackages__"],
     deps = [
+        "//packages/model-router-client/python:library",
         "//tools/vps-bootstrap:cluster",
         "//tools/vps-bootstrap:config",
+        "//tools/vps-bootstrap:node_address",
         "//tools/vps-bootstrap:prepare",
         "//tools/vps-bootstrap/drill",
         "//tools/vps-bootstrap/drill:prepare_library",

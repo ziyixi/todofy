@@ -4,8 +4,9 @@ the image references the drill's bundle is rendered with.
 `bazel run //tools/vps-bootstrap/drill:prepare_drill -- --work DIR --newsletter-layout DIR --platform-layout DIR`
 writes into the new, empty DIR:
 
-- credentials.json (0600): the installer's private input with random synthetic values. Every token is new, every
-  outbound address is a reserved `.invalid` name and nothing is a production value.
+- credentials.json (0600): the installer's private input with random synthetic values. Every token is new, nothing is
+  a production value, and every outbound address is a reserved `.invalid` name but the Router's: the node address,
+  where clean_host.py serves its stand-in (fake_router.py).
 - storage/: what Storage's `vps-copies` namespace would hold, written by the backup job's own exporter: an older
   complete backup with other rows, the expected backup, and a newer one without its manifest (incomplete).
 - storage.key (0600): the Storage key derived from the synthetic Fleet key, which the fake Storage requires.
@@ -27,6 +28,7 @@ import uuid
 from pathlib import Path
 
 import rows
+from node_address import ADDRESS
 from registry import layout_digest
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -37,6 +39,8 @@ from personal_cloud.backup.upload import storage_key  # noqa: E402
 
 EXPECTED_ROWS = 240
 INVALID = ".invalid"
+# Newsletter's pod reaches the host at the node address the installer fixes; the drill's Router listens there.
+ROUTER_URL = "https://" + ADDRESS + ":8443"
 
 
 def token() -> str:
@@ -57,7 +61,7 @@ def credentials() -> dict:
         "NEWSLETTER_MONITOR_TOKEN": token(),
         "NEWSLETTER_MODE": "live",
         "NEWSLETTER_EDITOR": "codex",
-        "NEWSLETTER_MODEL_ROUTER_URL": "https://model-router" + INVALID,
+        "NEWSLETTER_MODEL_ROUTER_URL": ROUTER_URL,
         "NEWSLETTER_MODEL_ROUTER_TOKEN": token(),
         "NEWSLETTER_TODOFY": "todofy",
         "TODO_API_BASE": "https://todofy" + INVALID,

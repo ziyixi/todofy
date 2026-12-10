@@ -10,10 +10,15 @@ tunnel). Then:
 3. a backup Job made from the `platform-backup` CronJob must write a new complete backup whose drill rows match;
 4. installing again must change nothing (`already_initialized`).
 
+Newsletter starts only after its Router lists both of its models (its startup preflight), so a fourth stand-in answers
+that one route (fake_router.py) over HTTPS on the node address the synthetic settings name.
+
 The drill's copy of the bundle differs in runtime.json only: every CronJob suspended (nothing reports to the real
-Fleet or backs up on a schedule) and the backup pod on the host network, so its Storage origin can be the fake on
-127.0.0.1 (the only plain-HTTP origin the backup code accepts). Run it only on a disposable machine: it installs K3s,
-a firewall chain, a dummy interface and an AppArmor profile, and stops Docker, as the installer does on a new VPS.
+Fleet or backs up on a schedule), the backup pod on the host network, so its Storage origin can be the fake on
+127.0.0.1 (the only plain-HTTP origin the backup code accepts), and Newsletter's pod trusting the run's own CA file
+(SSL_CERT_FILE, from a read-only host directory) instead of the public roots. Run it only on a disposable machine: it
+installs K3s, a firewall chain, a dummy interface and an AppArmor profile, and stops Docker, as the installer does on a
+new VPS.
 
   sudo python3 -E -s clean_host.py --work DIR --bundle DIR
 
@@ -31,16 +36,22 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import fake_storage  # noqa: E402 - after the drill's own directory is importable
+import fake_router  # noqa: E402 - after the drill's own directory is importable
+import fake_storage  # noqa: E402
 import registry  # noqa: E402
 import rows  # noqa: E402
 
 REGISTRY_PORT = 5055
 STORAGE_PORT = 8790
+# Newsletter's pod reads the run's CA from this host directory, mounted read-only at CA_MOUNT.
+CA_DIRECTORY = Path("/var/lib/clean-host-drill")
+CA_MOUNT = "/etc/clean-host-drill"
+CA_VOLUME = "clean-host-drill-ca"
 K3S = Path("/etc/rancher/k3s")
 KUBECTL = ["/usr/local/bin/k3s", "kubectl", "--kubeconfig", str(K3S / "k3s.yaml")]
 CONNECTOR_UNIT = "cloudflared-platform.service"
@@ -87,6 +98,7 @@ def patch_bundle(source: Path, target: Path, storage_port: int) -> dict:
     origins[0]["value"] = "http://127.0.0.1:" + str(storage_port)
     pod["hostNetwork"] = True
     pod["dnsPolicy"] = "ClusterFirstWithHostNet"
+    trust_drill_ca(newsletter_pod(runtime))
     text = json.dumps(runtime, indent=2, sort_keys=True) + "\n"
     (target / "runtime.json").write_text(text)
     manifest = json.loads((target / "manifest.json").read_text())
@@ -94,6 +106,55 @@ def patch_bundle(source: Path, target: Path, storage_port: int) -> dict:
     manifest["files"]["runtime.json"] = hashlib.sha256(text.encode()).hexdigest()
     (target / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     return manifest
+
+
+def newsletter_pod(runtime: dict) -> dict:
+    deployments = [
+        item for item in runtime["items"] if item["kind"] == "Deployment" and item["metadata"]["name"] == "newsletter"
+    ]
+    require(len(deployments) == 1, "BUNDLE_NEWSLETTER_CHANGED")
+    pod = deployments[0]["spec"]["template"]["spec"]
+    require([item["name"] for item in pod["containers"]] == ["newsletter"], "BUNDLE_NEWSLETTER_CHANGED")
+    return pod
+
+
+def trust_drill_ca(pod: dict) -> None:
+    """Newsletter's container trusts the run's CA file only (its Router client reads SSL_CERT_FILE)."""
+    container = pod["containers"][0]
+    require(all(item["name"] != "SSL_CERT_FILE" for item in container.get("env", [])), "BUNDLE_NEWSLETTER_CHANGED")
+    container.setdefault("env", []).append({"name": "SSL_CERT_FILE", "value": CA_MOUNT + "/ca.pem"})
+    container.setdefault("volumeMounts", []).append({"name": CA_VOLUME, "mountPath": CA_MOUNT, "readOnly": True})
+    pod.setdefault("volumes", []).append(
+        {"name": CA_VOLUME, "hostPath": {"path": str(CA_DIRECTORY), "type": "Directory"}}
+    )
+
+
+def router_models(runtime: dict) -> list[str]:
+    """The two models Newsletter's preflight requires, from its Deployment's environment."""
+    environment = {item["name"]: item.get("value") for item in newsletter_pod(runtime)["containers"][0].get("env", [])}
+    models = [environment.get("NEWSLETTER_MODEL"), environment.get("NEWSLETTER_WRITING_MODEL")]
+    require(all(isinstance(model, str) and model for model in models), "BUNDLE_NEWSLETTER_MODELS_MISSING")
+    return models
+
+
+def router_origin(url: str) -> tuple[str, int]:
+    """The synthetic settings' Router: https on an address and port of this host."""
+    parts = urllib.parse.urlsplit(url)
+    require(parts.scheme == "https" and parts.hostname and parts.port and parts.path in ("", "/"), "ROUTER_URL_INVALID")
+    return parts.hostname, parts.port
+
+
+def start_router(work: Path, runtime: dict, settings: dict) -> tuple[fake_router.Router, object]:
+    """The run's CA and certificate, the CA in Newsletter's host directory, and the Router on every address."""
+    address, port = router_origin(settings["NEWSLETTER_MODEL_ROUTER_URL"])
+    paths = fake_router.certificates(work / "router", address)
+    CA_DIRECTORY.mkdir(mode=0o755, parents=True, exist_ok=True)
+    CA_DIRECTORY.chmod(0o755)
+    shutil.copyfile(paths["ca"], CA_DIRECTORY / "ca.pem")
+    (CA_DIRECTORY / "ca.pem").chmod(0o644)
+    router = fake_router.Router(settings["NEWSLETTER_MODEL_ROUTER_TOKEN"], router_models(runtime))
+    # Newsletter's pod reaches the node address, which the installer creates; listening on every address covers it.
+    return router, fake_router.serve(router, "0.0.0.0", port, paths["certificate"], paths["key"])
 
 
 def mirrors(references: list[str], port: int) -> str:
@@ -251,13 +312,17 @@ def drill(work: Path, source_bundle: Path) -> dict:
     layouts = registry.Layouts(
         {item["repository"].split("/", 1)[1]: Path(item["layout"]) for item in images.values()}
     )
-    servers = [registry.serve(layouts, REGISTRY_PORT, pulls), fake_storage.serve(storage, STORAGE_PORT)]
+    runtime = json.loads((bundle / "runtime.json").read_text())
+    settings = json.loads(credentials.read_text())["newsletter_env"]
+    router, router_server = start_router(work, runtime, settings)
+    servers = [registry.serve(layouts, REGISTRY_PORT, pulls), fake_storage.serve(storage, STORAGE_PORT), router_server]
     namespace = manifest["profile"]["namespace"]
     try:
         code, events = install(bundle, credentials)
         require(code == 0 and phase(events, "bootstrap") == "complete_held", "INSTALL_FAILED")
         require(phase(events, "state_restore") == "restored", "STATE_NOT_RESTORED")
-        log({"phase": "installed", "restore": "restored", "pulls": pulls, "storage": dict(storage.counts)})
+        require(router.counts["lists"] >= 1, "NEWSLETTER_DID_NOT_ASK_ITS_ROUTER")
+        log({"phase": "installed", "restore": "restored", "pulls": pulls, "storage": dict(storage.counts), "router": dict(router.counts)})
         restored_rows(Path(manifest["profile"]["state_root"]), expected)
         log({"phase": "restored_rows", "rows": expected["rows"]})
         round_trip = backup_round_trip(storage, namespace, expected)
@@ -276,6 +341,7 @@ def drill(work: Path, source_bundle: Path) -> dict:
         "rows": expected["rows"],
         "pulls": pulls,
         "storage": dict(storage.counts),
+        "router": dict(router.counts),
         "seconds": round(time.monotonic() - started),
     }
 
