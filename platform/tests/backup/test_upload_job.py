@@ -152,8 +152,12 @@ class JobTests(unittest.TestCase):
                     origin, key, transport=self.storage, sleep=lambda _: None
                 ),
                 now=lambda: STARTED,
+                clock=lambda: 0.0,
             )
-        return code, json.loads(output.getvalue())
+        started, *rest = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual(started, {"event": "started", "job": "platform-backup"})
+        self.assertEqual(len(rest), 1)
+        return code, rest[0]
 
     def test_a_backup_uploads_every_part_then_the_manifest_and_logs_counts_only(self):
         code, line = self.run_job()
@@ -161,8 +165,9 @@ class JobTests(unittest.TestCase):
         self.assertEqual(
             line,
             {
-                "event": "vps_backup",
-                "ok": True,
+                "event": "done",
+                "job": "platform-backup",
+                "duration_ms": 0,
                 "databases": 1,
                 "tables": 1,
                 "rows": 2,
@@ -201,12 +206,12 @@ class JobTests(unittest.TestCase):
             with self.subTest(code=code):
                 self.assertEqual(
                     self.run_job(**overrides),
-                    (1, {"event": "vps_backup", "ok": False, "code": code}),
+                    (1, {"event": "failed", "job": "platform-backup", "code": code, "duration_ms": 0}),
                 )
         self.storage.statuses = [401]
         self.assertEqual(
             self.run_job(),
-            (1, {"event": "vps_backup", "ok": False, "code": "upload_refused"}),
+            (1, {"event": "failed", "job": "platform-backup", "code": "upload_refused", "duration_ms": 0}),
         )
 
 

@@ -246,9 +246,10 @@ def backup_round_trip(storage: fake_storage.Storage, namespace: str, expected: d
             value = json.loads(line)
         except ValueError:
             continue
-        if isinstance(value, dict) and value.get("event") == "vps_backup":
+        # The job kit's last line (packages/py-jobkit `run`): `done` with counts, or `failed` with a code.
+        if isinstance(value, dict) and value.get("job") == "platform-backup" and value.get("event") in {"done", "failed"}:
             outcome = value
-    require(status.get("succeeded") and outcome is not None and outcome.get("ok") is True, "BACKUP_FAILED")
+    require(status.get("succeeded") and outcome is not None and outcome.get("event") == "done", "BACKUP_FAILED")
     added = sorted(manifests(storage) - before)
     require(len(added) == 1, "BACKUP_NOT_WRITTEN")
     manifest = json.loads(storage.read(added[0]) or b"{}")
