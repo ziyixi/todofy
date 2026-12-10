@@ -8,11 +8,17 @@ Worker one of its Workers binds (a service binding or a Durable Object another s
 callee's new entrypoint is live before its caller deploys. A binding that closes a cycle does not order (the members
 rebuild_order would deploy as placeholders on a fresh account), and Home binds every app, so it releases last in its own
 hand-kept job. The jobs in HAND_KEPT are written in ci.yml outside the regions, for the reason each names.
+
+It also writes the shared release recipe's call of each unit's own action, `.github/actions/release-<unit>`, into
+`.github/workflows/worker-release.yml` (regions `release-url`, the deployment's URL, and `release-steps`, one step per
+unit). Each input the action declares gets the GitHub secret of the same name in upper snake case, apart from
+RELEASE_INPUTS and an input `<name>-file`, which names the file `<name>.json` the recipe writes for it.
 """
 
 from __future__ import annotations
 
 import graphlib
+import re
 import sys
 from pathlib import Path
 
@@ -131,3 +137,60 @@ def job(unit: str, after: list[str]) -> str:
 def jobs_region(catalog: Catalog) -> str:
     after = predecessors(catalog)
     return "\n\n".join(job(unit, after[unit]) for unit in units(catalog) if unit not in HAND_KEPT)
+
+
+# The inputs of a unit's release action that no GitHub secret of the same name holds.
+RELEASE_INPUTS = {
+    "required": "${{ steps.preflight.outputs.required }}",
+    "cf-api-token": "${{ secrets.CF_DEPLOY_TOKEN }}",
+}
+INPUT = re.compile(r"[a-z][a-z0-9-]*")
+
+
+def release_action(root: Path, unit: str) -> tuple[list[str], bool]:
+    """The inputs a unit's release action declares, in order, and whether it outputs the deployment's URL."""
+    path = root / f".github/actions/release-{unit}/action.yml"
+    if not path.is_file():
+        raise CatalogError(f"release unit {unit} has no action {path.relative_to(root)}")
+    sections = dict(re.findall(r"^([a-z]+):\n((?:(?: .*)?\n)*)", path.read_text(), re.M))
+    inputs = re.findall(r"^  ([^ \n][^:\n]*):$", sections.get("inputs", ""), re.M)
+    if "required" not in inputs or any(not INPUT.fullmatch(name) for name in inputs):
+        raise CatalogError(f"release-{unit} inputs: lowercase names, one of them `required`")
+    outputs = re.findall(r"^  ([^ \n][^:\n]*):$", sections.get("outputs", ""), re.M)
+    return inputs, "url" in outputs
+
+
+def release_input(name: str) -> str:
+    if name in RELEASE_INPUTS:
+        return RELEASE_INPUTS[name]
+    if name.endswith("-file"):
+        return f"${{{{ runner.temp }}}}/{name.removesuffix('-file')}.json"
+    return f"${{{{ secrets.{name.upper().replace('-', '_')} }}}}"
+
+
+def step_id(unit: str) -> str:
+    return unit.replace("-", "_")
+
+
+def release_steps_region(catalog: Catalog) -> str:
+    """worker-release.yml's step that runs one unit's own release action, for every unit the recipe publishes."""
+    steps = []
+    for unit in released_units(catalog):
+        inputs, _ = release_action(catalog.root, unit)
+        lines = [
+            f"      - name: Release {unit}",
+            f"        id: {step_id(unit)}",
+            f"        if: inputs.app == '{unit}' && steps.preflight.outputs.required == 'true'",
+            f"        uses: ./.github/actions/release-{unit}",
+            "        with:",
+            *(f"          {name}: {release_input(name)}" for name in ["required", *(i for i in inputs if i != "required")]),
+        ]
+        steps.append("\n".join(lines))
+    return "\n".join(steps)
+
+
+def release_url_region(catalog: Catalog) -> str:
+    """The release environment's URL: the one unit release step that ran and outputs it."""
+    urls = [f"steps.{step_id(unit)}.outputs.url" for unit in released_units(catalog)
+            if release_action(catalog.root, unit)[1]]
+    return "      url: ${{ " + " || ".join(urls) + " }}"
