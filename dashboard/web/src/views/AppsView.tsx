@@ -13,7 +13,7 @@ import { Column, Columns, Empty, Pill, Section, Stats, Time, type StatItem } fro
 import { appBackup, homeBackup, NO_STATUS, NOT_REPORTED, type BackupState } from '../lib/backup'
 import { entryStates, metricLabel, metricValue, selfState, statusLine } from '../lib/entry-status'
 import { formatNumber, formatRelative } from '../lib/format'
-import { appGroups, entryOf, readIn, type Reg } from '../lib/registry'
+import { appGroups, entryOf, readIn, readsStatus, type Reg } from '../lib/registry'
 import { httpsUrl } from '../lib/url'
 import { routeHash } from '../router'
 
@@ -84,10 +84,10 @@ function headline(entry: RegistryEntry, home: HomeView | undefined, ops: OpsView
     label: '未关闭事项', value: open === undefined ? '—' : formatNumber(open),
     ...(record !== undefined && record.items_omitted > 0 ? { hint: `只数最近 ${String(record.items.length)} 条` } : {}),
   })
-  if ((entry.status_type === 'ops_v1' || entry.status_type === 'self') && backup.label !== NOT_REPORTED) {
+  if ((entry.status_type === 'self' || readsStatus(entry, ops)) && backup.label !== NOT_REPORTED) {
     out.push({ label: '上次备份', value: backup.at === null ? '—' : formatRelative(backup.at, now), hint: backup.label })
   }
-  if (entry.status_type === 'ops_v1') {
+  if (readsStatus(entry, ops)) {
     const card = ops?.apps.find((candidate) => candidate.entry === entry.id)
     out.push({ label: '活动信号', value: card?.status ? formatNumber(card.status.signals.filter((signal) => signal.severity !== 'info').length) : '—' })
   }
@@ -110,12 +110,12 @@ function AppPage({ reg, entry, home, ops, cloudflare, now }: {
   const self = entry.status_type === 'self'
   const ownBackup = useBackupStatus(self)
   // Its second copy and newest verification: Home's own and an ops-v1 app's (GetBackupOverview, shared with 备份).
-  const overview = useBackupOverview(self || entry.status_type === 'ops_v1')
+  const overview = useBackupOverview(self || readsStatus(entry, ops))
   const card = ops?.apps.find((candidate) => candidate.entry === entry.id)
   // Home's own entry is not in the home view: its level is judged from the view's tick, its signals are the strip's own.
   const state = self ? selfState(entry, home) : home?.entries.find((candidate) => candidate.id === entry.id)
   const own = self && home !== undefined ? [...home.attention.items, ...(home.attention.dismissed_items ?? [])].filter((item) => item.source === 'dashboard') : undefined
-  const backup = self ? homeBackup(ownBackup.data) : entry.status_type === 'ops_v1' ? appBackup(card) : NO_STATUS
+  const backup = self ? homeBackup(ownBackup.data) : readsStatus(entry, ops) ? appBackup(card) : NO_STATUS
   // The app's own word, only where it says something the entry's level does not (a probe failing beside an ok app).
   const health = card?.status ? healthOf(card.status) : null
   const word = statusLine(entry, state, now)?.word

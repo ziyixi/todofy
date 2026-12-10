@@ -64,6 +64,18 @@ describe('备份', () => {
     expect(within(numbers).getAllByRole('definition')[1]).toHaveTextContent('2')
   })
 
+  it("gives an app Home only probes a card when its probe answers an OpsStatus", async () => {
+    freezeClock()
+    const base = mixed()
+    const site: OpsStatus = { ...status.mailHeroOk, app: 'website', signals: [] }
+    const card = { entry: 'website', reachable: true, checked_at: site.generated_at, error: null, consecutive_failures: 0, status: site, status_at: site.generated_at }
+    serve({ ...base, ops: { ...base.ops, apps: [...base.ops.apps, card] } })
+    renderApp('#/backups')
+    const grid = await screen.findByRole('list', { name: '各应用的备份' })
+    expect(within(grid).getByRole('region', { name: '个人网站' })).toBeInTheDocument()
+    expect(screen.queryByText(/^Home 不读状态/)).toBeNull()
+  })
+
   it('claims no second copy or verification it has not been told about', async () => {
     freezeClock()
     serve(healthy())

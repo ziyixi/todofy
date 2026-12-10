@@ -136,8 +136,9 @@ checks the manifest itself.
 ## The backup overview
 
 `GET /api/v1/backupOverview` (GetBackupOverview) answers every backup Home can see, for the 备份 tab: one entry for
-Home (`home`) and one for each ops-v1 app, in the registry's order, each with its last complete backup, its second
-copy and its newest verification. An app's come from its last stored status (contracts/ops-v1: `last_backup_at`, the
+Home (`home`) and one for each app whose status Home reads (an ops-v1 app, or one whose public probe answers an
+OpsStatus: `body: 'ops_v1'`), in the registry's order, each with its last complete backup, its second copy and its
+newest verification; 备份 gives each of them a card. An app's come from its last stored status (contracts/ops-v1: `last_backup_at`, the
 counters `second_copy_at_ms`, `second_copy_backup_at_ms`, `backup_verify_at_ms`, `backup_verify_ok` and
 `backup_verify_backup_at_ms`, the warnings `second_copy_failed`, `second_copy_stale` and `backup_verify_failed`),
 with the time Home read it; what an app does not report is null, never guessed. Home's come from HomeState's own

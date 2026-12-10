@@ -239,6 +239,16 @@ describe('the views', () => {
     expect(ops.apps[0]).toMatchObject({ reachable: true, error: null, consecutive_failures: 0, status: { app: 'mail-hero' } });
     expect(ops.canary.id).toBe('mail-todofy');
     expect(ops.guard.apps).toHaveProperty('todofy');
+    // An entry Home only probes gets a card when its probe answers an OpsStatus (synthetic: the public registry has none).
+    const probed = { ...LINK_ONLY_ENTRY, id: 'probe-demo', status: { type: 'public_http' as const, url: 'https://probe-demo.ziyixi.science/healthz/ops', expect: [200], content_type: 'application/json', body: 'ops_v1' as const, enabled: true } };
+    const plain = { ...probed, id: 'plain-demo', status: { type: 'public_http' as const, url: 'https://plain-demo.ziyixi.science/', expect: [200], enabled: true } };
+    const registry = { ...withLinkOnly(), entries: [...withLinkOnly().entries, probed, plain] };
+    const answered = status('watch', { app: 'probe-demo' });
+    const cards = opsView(base(), GUARD, canaryView(ev), digestView([]), { ...ev.statuses, 'probe-demo': answered }, registry).apps;
+    expect(cards.map((card) => card.entry)).toContain('probe-demo');
+    expect(cards.map((card) => card.entry)).not.toContain('plain-demo');
+    expect(cards.map((card) => card.entry)).not.toContain(LINK_ONLY_ENTRY.id);
+    expect(cards.find((card) => card.entry === 'probe-demo')).toMatchObject({ reachable: true, error: null, status: { app: 'probe-demo' } });
   });
 
   it('stays within the body budgets on the mockup day (one warning, 14 runs, 5 Workers)', () => {
