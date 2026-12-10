@@ -78,6 +78,14 @@ service = "notes"
 entrypoint = "NotesApi"
 props = { source = "personal-mcp" }
 
+# A private application's read-only link graph entrypoint (proto graph.query.v1): it answers from its gateway's copy of
+# the graph; props.source names this caller for its policy and daily limit.
+[[services]]
+binding = "GRAPH"
+service = "graph"
+entrypoint = "GraphQueryApi"
+props = { source = "personal-mcp" }
+
 [[services]]
 binding = "WATCH"
 service = "watch"

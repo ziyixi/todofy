@@ -75,14 +75,34 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "contract-tools",
+    srcs = [":contract-tools.ts"],
+    deps = [
+        "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+        "//proto/ts:protobuf",
+        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
     name = "notes",
     srcs = [":notes.ts"],
     deps = [
+        ":contract-tools",
         "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
         "//personal-mcp/worker:node_modules/zod",
         "//proto/notes/v1:ts",
-        "//proto/ts:protobuf",
-        "//proto/ts:wire-json",
+    ],
+)
+
+ts_source_library(
+    name = "graph",
+    srcs = [":graph.ts"],
+    deps = [
+        ":contract-tools",
+        "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+        "//personal-mcp/worker:node_modules/zod",
+        "//proto/graph/query/v1:ts",
     ],
 )
 
@@ -207,6 +227,7 @@ ts_source_library(
         ":content",
         ":day-brief",
         ":events",
+        ":graph",
         ":newsletter-notes",
         ":notes",
         ":private-actions",
@@ -314,6 +335,7 @@ ts_source_library(
         ":connections",
         ":content",
         ":events",
+        ":graph",
         ":guard",
         ":newsletter-notes",
         ":notes",
@@ -431,7 +453,9 @@ js_library(
         ":backup-verify",
         ":connections",
         ":content",
+        ":contract-tools",
         ":events",
+        ":graph",
         ":guard",
         ":index",
         ":module_group_15",
