@@ -63,8 +63,10 @@ test('account, database, buckets and the Durable Object', () => {
   assert.deepEqual(config.migrations, [{ tag: 'v1', new_sqlite_classes: ['MailCoordinator'] }])
 })
 
-test("no service binding: the newest snapshot's second copy waits for a rolling retention", () => {
-  assert.equal(config.services, undefined)
+test("one service binding: the newest snapshot's second copy, into Storage's namespace for Mail Hero only", () => {
+  assert.deepEqual(config.services, [{
+    binding: 'BACKUP_COPIES', service: 'storage', entrypoint: 'BackupObjects', props: { app: 'mail-hero', namespace: 'mail-hero-copies' },
+  }])
 })
 
 test('Access, the owner host and the webhook hosts', () => {

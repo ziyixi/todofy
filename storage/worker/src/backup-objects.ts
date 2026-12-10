@@ -7,7 +7,9 @@
  *
  * It creates objects (create-only, a streamed body of at most 32 MiB whose length and Dropbox content hash Storage and
  * Dropbox both check), reads one object's metadata and lists a prefix; there is no replacement, no read of content and
- * no delete. Its writes count in the namespace's quota total and are refused at the quota like any write into a tier-B
+ * no delete. A namespace under rolling retention (BACKUP_ROLLING_RETENTION) may also `retire`: start the manifest
+ * cleanup of a deletion manifest it wrote, with no approval per run; the cleanup checks it like any other, and its
+ * objects wait the grace period in the trash (README "Manifest cleanup"). Its writes count in the namespace's quota total and are refused at the quota like any write into a tier-B
  * namespace. A refusal rejects with the Storage reason of the HTTP routes (QUOTA_EXCEEDED, REVISION_CONFLICT, ...), or
  * CALLER_NOT_ALLOWED; answers are storage.objects.v1 wire JSON written by the codec. Nothing binds it yet.
  */
@@ -54,6 +56,11 @@ export class BackupObjects extends WorkerEntrypoint<Env, CallerProps> {
       const answer = await this.state().backupObjectStat(this.namespace(), key);
       return answer === null ? null : JSON.parse(answer) as WireObject;
     });
+  }
+
+  /** Starts the cleanup of `.storage-cleanup/<manifestId>.json`, which the caller wrote; refused outside rolling retention. */
+  retire(manifestId: string): Promise<WireObject> {
+    return reasoned(async () => JSON.parse(await this.state().backupObjectRetire(this.namespace(), manifestId)) as WireObject);
   }
 
   /** One listing page under `prefix`, with the continuation of the HTTP list route. */

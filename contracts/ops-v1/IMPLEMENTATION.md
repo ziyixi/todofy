@@ -539,12 +539,12 @@ nothing; the engine is Fleet's `NewsletterOps`. No counters, capabilities or bac
 `maintenance` is false and `setGuard` is refused with `invalid_input`. Home binds the entrypoint as `NEWSLETTER_CONSOLE`.
 Unit and real-binding runtime tests cover the adapter.
 
-## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Todofy; Mail Hero once bound)
+## 3l. Second backup copies (Tasks, Personal MCP, Mailsort, Watch, Links, Todofy, Mail Hero)
 
 These apps copy their newest complete backup into their Dropbox namespace through Storage's `BackupObjects`
 (binding `BACKUP_COPIES`; `@ziyixi/backup-copy`, and Todofy's Python `core/second_copy.py` with the same rules;
-[docs/backup-second-copies.md](../../docs/backup-second-copies.md)). Mail Hero's copy is implemented but its binding
-waits for a rolling retention; without the binding it copies and reports nothing.
+[docs/backup-second-copies.md](../../docs/backup-second-copies.md)); Mail Hero's keeps only its newest seven snapshots
+there (rolling retention). Without the binding an app copies and reports nothing.
 With the binding, `status()` also carries `second_copy_at_ms` (when the newest complete copy's manifest was created)
 and `second_copy_backup_at_ms` (when the backup it holds completed) once a copy completed, and two app-only warnings:
 `second_copy_failed` (metrics: the code of the last copy job that ended failed, while none completed after it:

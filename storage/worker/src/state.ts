@@ -10,7 +10,7 @@ import { toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { batchCreate } from './batch.ts';
 import { Cleanup, cleanupProgress, parseTarget, trashRestoreProgress } from './cleanup.ts';
-import { callers } from './backup-callers.ts';
+import { callers, retentionNamespaces } from './backup-callers.ts';
 import { bucketSource, drillDue, drilledApps, drillState, drillStep, dropboxSource, MAX_WIDTH, SCRATCH_NAME, SELF, type Scratch } from './drill.ts';
 import { Dropbox, type ProviderError } from './dropbox.ts';
 import { DOMAIN, MACHINE_AUTHORIZATION, STATE_NAME, type Env } from './env.ts';
@@ -502,6 +502,33 @@ export class StorageState extends DurableObject<Env> {
       if (typeof prefix !== 'string' || typeof cursor !== 'string' || typeof pageSize !== 'number' || !Number.isSafeInteger(pageSize) || pageSize < 0) badRequest();
       return JSON.stringify(toWire(ListObjectsResponseSchema, await listObjects(namespace, { prefix, cursor, pageSize }, this.dropbox, this.cursorSecret)));
     } catch (error) {
+      throw reasonOnly(error);
+    }
+  }
+
+  /**
+   * BackupObjects `retire`: the manifest cleanup of a namespace under rolling retention (BACKUP_ROLLING_RETENTION), started
+   * by its own app with no approval per run. Its cleanup switch is on while it is listed: the deployment variable is the
+   * switch. Every later check, the trash and the grace period are the cleanup's own (cleanup.ts).
+   */
+  async backupObjectRetire(namespace: string, manifestId: unknown): Promise<string> {
+    try {
+      if (restoreUnfinished(this.ctx.storage)) restoreRunning();
+      if (typeof manifestId !== 'string' || parseTarget(namespace + ':' + manifestId) === null) badRequest();
+      if (!retentionNamespaces(this.env.BACKUP_ROLLING_RETENTION, callers(this.env.BACKUP_OBJECT_CALLERS)).has(namespace)) {
+        throw new Error('RETENTION_NOT_ALLOWED');
+      }
+      if (this.store.connection() === null) throw new Error('NOT_CONFIGURED');
+      if (this.cleanup.active() !== null) throw new Error('BUSY');
+      if (this.cleanup.batch(namespace, manifestId) !== null) throw new Error('MANIFEST_REUSED');
+      const now = Date.now();
+      this.quota.setCleanup(namespace, true);
+      this.cleanup.start(namespace, manifestId, 'retention', now);
+      console.log(JSON.stringify({ cleanup: { retention: namespace } }));
+      await this.arm(now);
+      return JSON.stringify({ manifest_id: manifestId });
+    } catch (error) {
+      if (error instanceof Error && /^[A-Z][A-Z_]{0,47}$/.test(error.message)) throw error;
       throw reasonOnly(error);
     }
   }

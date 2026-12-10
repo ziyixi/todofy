@@ -4,9 +4,10 @@ A-tier state (data nothing can regenerate) gets a second copy outside R2: each a
 Storage's [`BackupObjects`](../storage/README.md#backupobjects) entrypoint into the app's own Dropbox namespace. Tasks,
 Personal MCP, the links app, Mailsort, Watch and Home copy theirs with the shared
 [`@ziyixi/backup-copy`](../packages/backup-copy/README.md); Todofy's Python Worker with the same rules in
-`todofy/worker/todofy/core/second_copy.py`, calling BackupObjects over JS RPC. Mail Hero's copy is implemented with the
-shared library but not bound in production: its namespace would keep the mail Mail Hero's own retention deletes, so
-its binding waits for a rolling retention (below), and the Mail Hero terms here describe what binding it would add.
+`todofy/worker/todofy/core/second_copy.py`, calling BackupObjects over JS RPC. Mail Hero copies its snapshots with the
+shared library too, and its namespace keeps only the newest seven: a [rolling retention](#rolling-retention) retires
+older snapshots and the object files no kept snapshot names, so the copy does not keep mail Mail Hero's own retention
+deletes.
 This page describes the layout and estimates how many Storage and Durable Objects requests a day the copies add, against the
 1,000,000 Durable Objects requests a billing period includes. It uses only counts that follow from the code; a live
 size is a named placeholder, to be read from the newest manifest (its parts), from a `backup_now` or `backup_verify`
@@ -42,7 +43,8 @@ snapshots-v2/<date>/<id>/...               a snapshot's control files and databa
 
 A copy is complete only once its `manifest.json` is there, so a later retention can delete a whole snapshot by its
 manifest: the parts it names, then the manifest, and an `evidence/` copy or a Mail Hero object file once no kept
-manifest names it (as Watch's own retention does in R2). Nothing deletes a copy yet, and BackupObjects has no delete;
+manifest names it (as Watch's own retention does in R2). Only Mail Hero's copy has such a retention (below); the
+others are never deleted, and BackupObjects has no delete;
 `latest.json`, `state.json` and Mail Hero's `verified-v2/` markers are not copied (BackupObjects is create-only, and
 the newest manifest is the newest key under its prefix; a marker's facts are its manifest's hash, size and file
 count). To restore Mail Hero from the copy, put a snapshot's directory and the object files its manifest names (from
@@ -61,6 +63,7 @@ and one request to its Durable Object `StorageState`, which does the work (`stat
 | `create` (one object, at most 32 MiB, create-only) | 1 | 1 | one Dropbox upload |
 | `stat` (one key) | 1 | 1 | one Dropbox metadata read |
 | `list` (one page, at most 100 objects; only Mail Hero's copy lists) | 1 | 1 | one Dropbox listing read |
+| `retire` (one cleanup manifest; only a namespace under rolling retention) | 1 | 1 | none: Storage's own Alarm then checks, moves and purges |
 
 The copying app runs the copy from its own Alarm: each step is one Alarm invocation, one more Durable Objects request of
 the app's own object, and creates at most `K` = 10 objects or 32 MiB of them (at least one), so `O` objects take
@@ -107,7 +110,7 @@ manifest; an empty table writes no part.
 | Mailsort | parts per table and step (`mailsort/worker/src/backup.ts`) | `1 + P_mailsort` | at most 19 while each of the 18 tables fits one step |
 | Watch | parts per table and step, and each evidence copy its manifest names (`watch/worker/src/backup.ts`) | `1 + P_watch + E_watch_new` | at most 15 for the 14 tables it holds, plus the evidence copies the last complete copy did not name (all `E_watch` in an object's first copy) |
 | Todofy | one part per table and Alarm invocation (`todofy/worker/todofy/runtime/backup.py`) | `1 + P_todofy` | at most 11 while every one of the 10 tables fits one invocation |
-| Mail Hero (not bound yet) | a snapshot: five control files, the database pages, and one file per object of its mail store (`mail-hero/cloudflare/src/native/native-backup-*.ts`) | `5 + P_mh_db + N_mh_new` created, of `5 + P_mh_db + N_mh_objects` | the object files the namespace does not hold yet: raw originals, parsed bodies, attachments and frozen payloads of the new mail |
+| Mail Hero | a snapshot: five control files, the database pages, and one file per object of its mail store (`mail-hero/cloudflare/src/native/native-backup-*.ts`) | `5 + P_mh_db + N_mh_new` created, of `5 + P_mh_db + N_mh_objects` | the object files the namespace does not hold yet: raw originals, parsed bodies, attachments and frozen payloads of the new mail |
 | Home | one part per table and step of 4 MiB of rows (`dashboard/worker/src/backup.ts`) | `1 + P_home` | at most 15 while each of the 14 tables it backs up fits one step |
 
 Storage keeps its own backup in R2 only (a copy of it into itself would not survive the loss it guards against), and
@@ -143,8 +146,8 @@ new objects stay in the hundreds a day, at most `300 × (3 + A)` for `A` attachm
 there already comes from the last complete copy's manifest, an R2 read: its snapshot is yesterday's, which Mail Hero
 keeps for 7 days. Only when that manifest is gone (no copy completed for a week, or the object lost its state) or
 there is no copy yet does the copy list the namespace's `objects/`, once a job: `⌈N_ns / 100⌉` list calls in
-`⌈N_ns / 1000⌉` steps for the `N_ns` object files the namespace holds, which grows by `N_mh_new` a day while nothing
-deletes a copy.
+`⌈N_ns / 1000⌉` steps for the `N_ns` object files the namespace holds, about the object files of the newest seven
+snapshots under the rolling retention.
 
 ```text
 D_mail_hero (whole snapshot)   ≈ (5 + P_mh_db + N_mh_objects) × (1 + 1 / K)
@@ -160,12 +163,37 @@ files), and the period's own count of Durable Objects requests so far from Home'
 
 ## Growth without a retention
 
-Nothing deletes a copy yet, so each copied app's namespace grows by about one backup a day: `365 × B_app` a year for
-`B_app` the bytes of its newest backup (the sum of its manifest's parts), and Watch's also by its new evidence. A
-backup of 10 MB a day is 3.65 GB a year, under 1% of Storage's 500 GB quota, so until the apps' `B_app` together near
-a gigabyte no retention is needed for years. Mail Hero's namespace grows by its snapshot's database pages and control
-files a day and by the day's new object files, which its own retention would have deleted from R2 (the originals
-after 7 days, the other content after 30): the namespace keeps them, and a restore from its newest snapshot does not
-bring them back. Read `B_app` from each manifest and the namespaces' bytes from Storage's console (its scan) to check.
-A rolling retention (whole snapshots by manifest, and Mail Hero's object files no kept manifest names, through
-Storage's manifest cleanup) can come once that check says so.
+Nothing deletes the other apps' copies, so each of their namespaces grows by about one backup a day: `365 × B_app` a
+year for `B_app` the bytes of its newest backup (the sum of its manifest's parts), and Watch's also by its new
+evidence. A backup of 10 MB a day is 3.65 GB a year, under 1% of Storage's 500 GB quota, so until the apps' `B_app`
+together near a gigabyte no retention is needed for years. Read `B_app` from each manifest and the namespaces' bytes
+from Storage's console (its scan) to check.
+
+## Rolling retention
+
+Mail Hero's namespace would otherwise keep every snapshot's object files, the mail its own retention deletes from R2
+(the originals after 7 days, the other content after 30) included. So it keeps the newest seven complete snapshots
+(owner 2026-12-10; `mail-hero/cloudflare/src/native/second-copy.ts`):
+
+- Once a day, in an Alarm invocation with nothing else due and only while the copy is idle with the newest snapshot
+  copied, Mail Hero lists `snapshots-v2/`, keeps the newest seven manifests (the copied snapshot among them) and
+  retires every file under an older snapshot's prefix, complete or not. It then lists `objects/` and retires each
+  object file no kept manifest names; the kept manifests are read from `BACKUP_STORE` and must have the bytes the
+  namespace holds, or no object file is retired that day (and the next day lists `objects/` again). A copy that runs
+  meanwhile drops the job; it is planned again.
+- It writes one `storage-cleanup-v1` manifest (`.storage-cleanup/retention-<UTC time>.json`, at most 1,000 entries and
+  256 KiB, the kept manifests as its roots) and calls BackupObjects `retire`. Storage takes that call only for a
+  namespace its `BACKUP_ROLLING_RETENTION` lists, switches the namespace's cleanup on and runs its
+  [manifest cleanup](../storage/README.md#manifest-cleanup) with no approval per run: every root and entry checked
+  again, the entries moved into the namespace's trash, deleted after the 14-day grace period. A manifest cut at a
+  bound is followed within the hour; Storage busy with another batch, within the hour with the same manifest.
+- Its cost a day: the `snapshots-v2/` listing (`⌈8 × (5 + P_mh_db) / 100⌉` list calls), the `objects/` listing
+  (`⌈N_ns / 100⌉`, 10 pages a step) whenever a snapshot was retired, then one `create` and one `retire`.
+- Each of the seven kept snapshots restores from the copy as above; an older one stays in the trash for the grace
+  period, and the owner can restore its batch from Storage's console.
+- Left open: a key that reappears in a snapshot copied while Storage is still moving a batch that retires its object
+  file (the copy finds the file there and does not create it again). Mail Hero's keys are new for each mail, and a
+  batch moves within minutes, while the next copy waits for the next day's snapshot.
+
+Storage's monthly drill does not read Mail Hero's snapshot layout yet (`storage/worker/src/drill.ts`
+`DRILL_EXCLUDED`; `handoff/mail-hero-copy-drill.md`).

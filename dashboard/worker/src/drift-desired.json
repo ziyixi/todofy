@@ -514,6 +514,11 @@
           "source": "config"
         },
         {
+          "name": "BACKUP_COPIES",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "BACKUP_RECEIPT_KEY",
           "type": "secret_text",
           "source": "manual"
@@ -1158,6 +1163,11 @@
         },
         {
           "name": "BACKUP_OBJECT_CALLERS",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
+          "name": "BACKUP_ROLLING_RETENTION",
           "type": "plain_text",
           "source": "config"
         },
