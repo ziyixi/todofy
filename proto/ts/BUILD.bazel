@@ -115,6 +115,34 @@ ts_proto_library(
 )
 
 ts_proto_library(
+    name = "common_backup_v1_ts",
+    outs = [
+        "common/backup/v1/backup_pb.ts",
+        "common/backup/v1/backup_service_pb.ts",
+        "common/backup/v1/backup_service_wire.ts",
+        "common/backup/v1/backup_wire.ts",
+        "common/backup/v1/errors_pb.ts",
+        "common/backup/v1/errors_wire.ts",
+    ],
+    proto_package = "common.backup.v1",
+    protos = ["//proto/common/backup/v1:proto"],
+    sources = [
+        "common/backup/v1/backup.proto",
+        "common/backup/v1/backup_service.proto",
+        "common/backup/v1/errors.proto",
+    ],
+    deps = [
+        ":common_wire_v1_ts",
+        ":google_api_annotations_ts",
+        ":google_api_client_ts",
+        ":google_api_field_behavior_ts",
+        ":google_api_resource_ts",
+        ":node_modules/@bufbuild/protobuf",
+        ":wire-json",
+    ],
+)
+
+ts_proto_library(
     name = "common_errors_v1_ts",
     outs = ["common/errors/v1/errors_pb.ts"],
     proto_package = "common.errors.v1",
@@ -672,6 +700,7 @@ ts_proto_library(
         "storage/ui/v1/storage_ui_service.proto",
     ],
     deps = [
+        ":common_backup_v1_ts",
         ":common_wire_v1_ts",
         ":google_api_annotations_ts",
         ":google_api_client_ts",
@@ -974,6 +1003,7 @@ js_library(
 js_library(
     name = "all_ts",
     deps = [
+        ":common_backup_v1_ts",
         ":common_errors_v1_ts",
         ":common_wire_v1_ts",
         ":dashboard_mcp_v1_ts",

@@ -1,0 +1,208 @@
+// An app's own backup, as every app that keeps one answers it (packages/backup-kit, docs/backup-second-copies.md):
+// the daily job into the app's private bucket, the second copy of its newest backup, the newest verification of a
+// backup read back, and the last restore into the app's store. Codes, counts and times only: never a row.
+syntax = "proto3";
+
+package common.backup.v1;
+
+import "common/wire/v1/wire.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "BackupProto";
+option java_package = "science.ziyixi.common.backup.v1";
+
+// The app's own backup, a singleton of every app that serves BackupService.
+message BackupStatus {
+  option (google.api.resource) = {
+    type: "backup.ziyixi.science/BackupStatus"
+    pattern: "backupStatus"
+    singular: "backupStatus"
+    plural: "backupStatuses"
+  };
+
+  // The daily job.
+  enum State {
+    // Never written.
+    STATE_UNSPECIFIED = 0;
+    // The deployment binds no backup bucket: nothing is backed up.
+    STATE_UNCONFIGURED = 1;
+    // No job ended yet.
+    STATE_NEVER = 2;
+    // A job is running.
+    STATE_RUNNING = 3;
+    // The last job wrote its manifest.
+    STATE_SUCCEEDED = 4;
+    // The last job failed; it starts again later.
+    STATE_FAILED = 5;
+  }
+
+  // Always `backupStatus`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // The daily job.
+  State state = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the last complete backup was written; absent before the first.
+  google.protobuf.Timestamp last_backup_time = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The last complete backup, `backups/<job start>/`; empty before the first.
+  string last_backup = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The last restore into this store; absent when there was none.
+  BackupRestore restore = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The second copy of the newest backup in Storage (docs/backup-second-copies.md); absent for an app that keeps
+  // none (Storage itself), present with state `not_configured` for one whose deployment binds none.
+  SecondCopy second_copy = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The newest verification that ended; absent before the first, and for an app that runs none.
+  BackupVerification verification = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A restore of a backup into this store (RestoreBackup) and, once it ended, its verification.
+message BackupRestore {
+  // Where the restore is.
+  enum State {
+    // Never written.
+    STATE_UNSPECIFIED = 0;
+    // Loading: the app refuses every other write (RESTORE_RUNNING) and its own jobs wait.
+    STATE_RUNNING = 1;
+    // Every table's rows equal the manifest's; the app is open again.
+    STATE_SUCCEEDED = 2;
+    // Stopped at `error_code`; writes stay refused until a repeated RestoreBackup succeeds (the app's
+    // docs/backup.md says whether it resumes or starts again).
+    STATE_FAILED = 3;
+  }
+
+  // The backup restored, `backups/<job start>/`.
+  string backup = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Where the restore is.
+  State state = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it started.
+  google.protobuf.Timestamp start_time = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it succeeded or failed.
+  google.protobuf.Timestamp end_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the backup was written (its manifest's created_at); absent when the app's manifest has no such time.
+  google.protobuf.Timestamp backup_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Parts loaded and checked so far; 0 for an app that does not count parts.
+  int32 loaded_part_count = 6 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Parts in the backup; 0 for an app that does not count parts.
+  int32 part_count = 7 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Why it failed, as a code (`part_missing`, `part_hash_mismatch`, `row_mismatch`, `storage_error`, ...); empty
+  // otherwise.
+  string error_code = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Every table of the manifest, in its order, once the restore ended (an app that loads table by table may list
+  // them as it goes); empty before.
+  repeated BackupTableCount tables = 9 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).max_items = 64
+  ];
+  // The schema version the backup was made with, for an app whose store is migrated from it once loaded; 0
+  // otherwise.
+  int32 schema_version = 10 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // When a paused restore takes its next step (Mailsort waits for the next UTC day's share of its free SQLite
+  // writes); absent while it is not paused.
+  google.protobuf.Timestamp resume_time = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The objects the backup copies besides its rows (Watch's evidence objects), once the restore ended; absent for
+  // an app whose backup holds none.
+  BackupObjectCount objects = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// The rows of one table after a restore: what the backup's manifest lists, and what the store holds.
+message BackupTableCount {
+  // The table's name in the app's store.
+  string table = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Rows the manifest lists.
+  int32 expected_row_count = 2 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Rows in the store (loaded so far, while the restore runs).
+  int32 restored_row_count = 3 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
+
+// The objects a backup copies besides its rows, after a restore: copied back into the app's bucket, already there
+// with the same bytes, or not usable (their records then say the object is unavailable).
+message BackupObjectCount {
+  // Copied back from the backup.
+  int32 restored_count = 1 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Already in the app's bucket with the bytes the backup recorded.
+  int32 present_count = 2 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // The backup could not copy them or no longer holds them.
+  int32 missing_count = 3 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Their bytes differ from what the backup recorded.
+  int32 mismatched_count = 4 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
+
+// The second copy of the app's newest complete backup into its Storage namespace (docs/backup-second-copies.md).
+message SecondCopy {
+  // Where the copy is.
+  enum State {
+    // Never written.
+    STATE_UNSPECIFIED = 0;
+    // The deployment binds no BackupObjects or no backup bucket: nothing is copied.
+    STATE_NOT_CONFIGURED = 1;
+    // A backup waits to be copied, or there is none yet.
+    STATE_WAITING = 2;
+    // A copy job is running.
+    STATE_COPYING = 3;
+    // The newest complete backup is copied.
+    STATE_SUCCEEDED = 4;
+    // The last copy job failed (`error_code`) and none completed after it; it starts again later.
+    STATE_FAILED = 5;
+  }
+
+  // Where the copy is.
+  State state = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the newest complete copy completed; absent before the first.
+  google.protobuf.Timestamp copy_time = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the backup that copy holds completed; absent before the first.
+  google.protobuf.Timestamp backup_time = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The code the last copy job ended with while none completed after it (`caller_not_allowed`, `quota_exceeded`,
+  // `copy_conflict`, ...); empty otherwise.
+  string error_code = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The backup the newest complete copy holds completed longer ago than the app's bound, or there is no copy that
+  // long after the copy found its binding (ops-v1 `second_copy_stale`).
+  bool stale = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// The newest verification that ended: it read a backup back and checked every part against its manifest.
+message BackupVerification {
+  // What it found.
+  enum Result {
+    // Never written.
+    RESULT_UNSPECIFIED = 0;
+    // Every part matched its manifest.
+    RESULT_PASSED = 1;
+    // A problem was found, or it could not finish.
+    RESULT_FAILED = 2;
+  }
+
+  // What it found.
+  Result result = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When it ended.
+  google.protobuf.Timestamp end_time = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the backup it checked completed.
+  google.protobuf.Timestamp backup_time = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+}

@@ -48,7 +48,7 @@ exception described [below](#internal-model-router-changes); other APIs retain n
    `lower_snake_case`, versioned packages) and `COMMENTS` (every element documented); exceptions are written
    next to the element with `buf:lint:ignore` and a reason, and the AIP-shaped HTTP packages are excused only
    from the two response-name rules the AIPs contradict: `links/ui`,
-   `watch/ui`, `mailsort/ui`, `dashboard/ui`, `mailhero/ui`, `recall/ui` and `newsletter/ui` by those two `buf:lint:ignore` lines on each method that answers a resource (with the
+   `watch/ui`, `mailsort/ui`, `dashboard/ui`, `mailhero/ui`, `recall/ui`, `newsletter/ui` and `common/backup` by those two `buf:lint:ignore` lines on each method that answers a resource (with the
    reason in the file's header),
    because `buf.yaml` reaches every proto user's deploy (`proto_deploys` below) and a new package must not
    redeploy the other apps. Google's api-linter
@@ -378,7 +378,8 @@ recommendation-v1, mail-received-v1 and every app's UI API follow the same patte
   `common.errors.v1.CommonReason` (`common/errors/v1/errors.proto`: what the shared transcoder, `edge-auth` and
   any handler answer, `BAD_REQUEST`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `INTERNAL`, `UNAVAILABLE`,
   `UNAUTHORIZED`, `CSRF_FAILED`, `ACCESS_NOT_CONFIGURED`, `NOT_CONFIGURED`) or of the app's own `ErrorReason`
-  in its `errors.proto`, which lists only its domain reasons and never reuses a common name. Only a failed
+  in its `errors.proto`, which lists only its domain reasons and never reuses a common name (BackupService answers
+  `common.backup.v1.ErrorReason`'s, below). Only a failed
   dependency (D1, a Durable Object, the identity provider's keys) is `UNAVAILABLE`, which a client may repeat
   with the same `request_id`: the app wraps exactly those calls. Anything else unexpected is a bug,
   `INTERNAL` (the transcoder's default), which a client never repeats by itself.
@@ -435,11 +436,14 @@ recommendation-v1, mail-received-v1 and every app's UI API follow the same patte
   back): Mail Hero's `mail-hero/cloudflare/src/native/api-filter.ts`. Its IDL lists each filter's fields, comparators
   and values; any other is `INVALID_ARGUMENT`.
 - Counts end in `_count` (AIP-141: `card_count`, `created_task_count`, `liked_last_week_count`).
-- A backup panel (the app's own backup and its restores into the store) takes the shape of `storage.ui.v1`'s
-  `BackupStatus`, `BackupRestore` and `BackupTableCount` (`storage/ui/v1/overview.proto`: a `State` enum, Timestamps,
-  part and row counts, an `error_code`), which describe what `packages/backup-kit` records, and adds only what the
-  app's backup has besides (Watch's evidence copies). The existing UI APIs keep their own published shapes: FILE-level
-  `buf breaking` refuses another field type, so they move only with a new major version.
+- An app's own backup (its daily job, second copy, newest verification and the restores into its store) is not part of
+  its UI API: the app serves the shared `common.backup.v1.BackupService` (`common/backup/v1/`, a mixin like Google's
+  Locations and Operations) beside it, through a second transcoder on the same host and gates, so
+  `GET /api/v1/backupStatus` and `POST /api/v1/backupStatus:restoreBackup` answer the same shape and reasons
+  (`common.backup.v1.ErrorReason`, in the app's own error domain) on every app. `@ziyixi/backup-kit`'s `status.ts`
+  writes it from the kit's records; what an app's backup has besides rows goes in a field of the shared messages
+  (`BackupRestore.objects`, Watch's evidence), never in an app message. A UI view that shows the status with other
+  facts (Storage's overview) embeds `common.backup.v1.BackupStatus`.
 - An api-linter exception is written next to the element with its reason, `(-- api-linter: <rule>=disabled
   aip.dev/not-precedent: <why> --)`; file-wide ones go in the file's header comment. Never in a config file.
 

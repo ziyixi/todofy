@@ -93,3 +93,20 @@ export {
   type DrillScratch,
   type DrillState,
 } from './drill.ts';
+export {
+  backupStatusView,
+  restoreView,
+  RESTORE_REFUSALS,
+  secondCopyView,
+  tableCount,
+  verificationView,
+  wireTime,
+  type BackupStatusView,
+  type CopyFactsLike,
+  type ObjectCountView,
+  type RestoreReason,
+  type RestoreView,
+  type SecondCopyView,
+  type TableCountView,
+  type VerificationView,
+} from './status.ts';
