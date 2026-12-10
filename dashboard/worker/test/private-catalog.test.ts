@@ -8,6 +8,7 @@ import {
   PRIVATE_CATALOG_MAX_BYTES, PRIVATE_CATALOG_UNUSED, splitPrivateCatalog,
 } from '../src/private-catalog.ts';
 import { resourceRows, workerRows, mergeScripts } from '../src/discovery.ts';
+import { CAPABILITY_REPORTS } from '../src/capability-report.ts';
 
 const raw = JSON.stringify(fixture);
 
@@ -19,7 +20,7 @@ function first<T>(items: readonly T[]): T {
 
 describe('optional private registration', () => {
   it('preserves public defaults and joins private IDs consistently across owner views and drift', () => {
-    expect(homeCatalog()).toEqual({ registry: REGISTRY, desired: DESIRED });
+    expect(homeCatalog()).toEqual({ registry: REGISTRY, desired: DESIRED, capabilities: CAPABILITY_REPORTS });
     expect(homeCatalog('')).toEqual(homeCatalog());
     const catalog = homeCatalog(raw);
     expect(catalog.registry.entries).toHaveLength(REGISTRY.entries.length + 2);
@@ -63,6 +64,35 @@ describe('optional private registration', () => {
     // A probe whose answer is the app's OpsStatus: its signals then count as an ops_v1 app's.
     const ops = bad((value) => { Object.assign(first(value.registry.entries).status, { body: 'ops_v1', content_type: 'application/json' }); });
     expect(homeCatalog(ops).registry.entries.find((entry) => entry.id === 'demo-one')?.status).toMatchObject({ type: 'public_http', body: 'ops_v1' });
+  });
+
+  it('adds the private apps\' capability reports, each from one of its own entries read as an ops-v1 status', () => {
+    const edit = (change: (value: Record<string, unknown> & typeof fixture) => void): string => {
+      const value = structuredClone(fixture) as Record<string, unknown> & typeof fixture;
+      Object.assign(first(value.registry.entries).status, { body: 'ops_v1', content_type: 'application/json' });
+      change(value);
+      return JSON.stringify(value);
+    };
+    const reports = [
+      { source: 'demo-one', capability: 'backup', from: 'demo-one', counter: null },
+      { source: 'demo-one', capability: 'restore_drill', from: 'demo-one', counter: 'restore_drill_age_hours' },
+    ];
+    // Without the field the registration adds none (a release that predates it).
+    expect(homeCatalog(edit(() => undefined)).capabilities).toEqual(CAPABILITY_REPORTS);
+    expect(homeCatalog(edit((value) => { value.capabilities = reports; })).capabilities).toEqual([...CAPABILITY_REPORTS, ...reports]);
+    const one = reports[0];
+    for (const capabilities of [
+      'backup',
+      [{ ...one, source: 'tasks' }],
+      // demo-two's probe is not read as a status.
+      [{ ...one, from: 'demo-two' }],
+      [{ ...one, from: 'storage' }],
+      [{ ...one, capability: 'switcher' }],
+      [{ ...one, counter: 'Not a counter' }],
+      [{ ...one, extra: true }],
+      [one, one],
+      Array.from({ length: 25 }, (_, index) => ({ ...one, counter: `c${String(index)}` })),
+    ]) expect(() => parsePrivateCatalog(edit((value) => { value.capabilities = capabilities; }))).toThrow(PRIVATE_CATALOG_ERROR);
   });
 
   it('travels as Worker secrets of at most 4 KiB each, cut between characters, and reads back whole', () => {

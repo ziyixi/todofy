@@ -102,6 +102,44 @@ class PrivateCatalogue(unittest.TestCase):
                     private_catalog.generate(root, output)
             self.assertEqual(stdout.getvalue() + stderr.getvalue(), "")
 
+    def test_the_private_apps_capability_reports_join_the_written_catalogue(self):
+        status = {"type": "public_http", "enabled": True, "url": "https://synthetic.example/healthz", "expect": [200]}
+        catalogue = {"registry": {"entries": [
+            {"id": "synthetic", "status": {"type": "link_only"}},
+            {"id": "synthetic-ops", "status": {**status, "body": "ops_v1"}},
+        ]}, "desired": {}}
+        script = (
+            "import json, os, sys\n"
+            "fd = os.open(sys.argv[4], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)\n"
+            f"with os.fdopen(fd, 'w') as handle: json.dump({catalogue!r}, handle)\n"
+        )
+        manifest = (
+            'target = "cloudflare"\n[platform]\nprofile = "owner-app"\nstate = "stateful"\n'
+            '[platform.backup]\njob = "synthetic-snapshot"\n[platform.restore_drill]\nby = "self"\n'
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.source(directory, script)
+            (root / "private/synthetic").mkdir()
+            (root / "private/synthetic/app.toml").write_text(manifest)
+            output = Path(directory) / "catalogue.json"
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with self.pinned(root), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                private_catalog.generate(root, output)
+            self.assertEqual(json.loads(output.read_text())["capabilities"], [
+                {"source": "synthetic-ops", "capability": "backup", "from": "synthetic-ops", "counter": None},
+                {"source": "synthetic-ops", "capability": "restore_drill", "from": "synthetic-ops",
+                 "counter": "restore_drill_age_hours"},
+            ])
+            self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(sorted(path.name for path in output.parent.iterdir() if path.is_file()), ["catalogue.json"])
+            self.assertEqual(stdout.getvalue() + stderr.getvalue(), "")
+            # A status entry no application owns fails the generation and leaves no file.
+            output.unlink()
+            (root / "private/synthetic").rename(root / "private/other")
+            with self.pinned(root), self.assertRaisesRegex(ValueError, "^PRIVATE_CATALOG_GENERATION_FAILED$"):
+                private_catalog.generate(root, output)
+            self.assertFalse(output.exists())
+
     def test_a_mismatched_private_checkout_is_refused_before_the_entry_runs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = self.source(directory, "raise Exception('synthetic-private-value')")

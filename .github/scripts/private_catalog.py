@@ -1,11 +1,16 @@
 """Generate a private catalogue from the selected private revision, without public output.
 
+The parent then adds the private applications' capability reports (tools/service-catalog/completeness.py
+`private_capabilities`), from their app.toml `[platform]` and the catalogue's entries, which Home's
+`capability_unreported` follows.
+
 The revision is the selected parent's exact gitlink (`--source gitlink`, the default), the newest released private
 source on the parent's history (`--source released`, see private_source.py), or an exact `--revision` a repair
 restores from its receipt.
 """
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -13,6 +18,9 @@ import sys
 from pathlib import Path
 
 import private_source
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/service-catalog"))
+import completeness
 
 SOURCE_ERROR = "PRIVATE_CATALOG_SOURCE_INVALID"
 GENERATION_ERROR = "PRIVATE_CATALOG_GENERATION_FAILED"
@@ -90,9 +98,30 @@ def generate(root, output, expected=None):
             or (output.stat().st_mode & 0o777) != 0o600
         ):
             raise ValueError(GENERATION_ERROR)
+        add_capabilities(root / "private", output)
     except Exception:
         output.unlink(missing_ok=True)
         raise ValueError(GENERATION_ERROR) from None
+
+
+def add_capabilities(private_root, output):
+    """Adds the private applications' capability reports to the written catalogue, when it has any (a new 0600 file
+    replaces it; nothing is printed)."""
+    value = json.loads(output.read_text(encoding="utf-8"))
+    entries = value.get("registry", {}).get("entries") if isinstance(value, dict) else None
+    if not isinstance(entries, list):
+        return
+    rows = completeness.private_capabilities(private_root, entries)
+    if not rows:
+        return
+    staged = output.with_name(output.name + ".capabilities")
+    descriptor = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump({**value, "capabilities": rows}, handle, ensure_ascii=False, separators=(",", ":"))
+        os.replace(staged, output)
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def main():

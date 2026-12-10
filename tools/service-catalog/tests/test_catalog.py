@@ -224,6 +224,33 @@ class CatalogTests(unittest.TestCase):
                                                                          "restore_drill": {"opt_out": None, "by": "self", "job": None}}}}
         self.assertNotIn("dashboard", {row["source"] for row in catalog.capability_reports(dataclasses.replace(loaded, platform=own))})
 
+    def test_private_capability_reports_read_the_app_s_own_ops_status(self):
+        block = catalog.platform_block({"target": "cloudflare", "platform": {
+            "profile": "owner-app", "state": "stateful",
+            "backup": {"job": "demo-snapshot", "every_hours": 24},
+            "second_copy": {"namespace": "private-backup-copies"},
+            "restore_drill": {"by": "self", "job": "demo-drill"},
+        }}, "demo")
+        probe = {"type": "public_http", "enabled": True, "url": "https://demo.example/healthz", "expect": [200]}
+        tile = {"id": "demo", "status": {"type": "link_only"}}
+        ops = {"id": "demo-ops", "status": {**probe, "body": "ops_v1"}}
+        self.assertEqual(catalog.private_capability_reports(block, [tile, ops]), [
+            {"source": "demo-ops", "capability": "backup", "from": "demo-ops", "counter": None},
+            {"source": "demo-ops", "capability": "second_copy", "from": "demo-ops", "counter": "second_copy_at_ms"},
+            {"source": "demo-ops", "capability": "restore_drill", "from": "demo-ops", "counter": "restore_drill_age_hours"},
+        ])
+        # No entry Home reads as a status, or no declaration: nothing Home can watch.
+        self.assertEqual(catalog.private_capability_reports(block, [tile, {"id": "demo-ops", "status": probe}]), [])
+        self.assertEqual(catalog.private_capability_reports(None, [tile, ops]), [])
+        # An opt-out reports nothing; two status entries are refused.
+        single = catalog.platform_block({"target": "cloudflare", "platform": {
+            "profile": "owner-app", "state": "stateful", "backup": {"process": "demo-checkpoint"},
+            "second_copy": {"opt_out": "single_copy_by_design", "note": "检查点本身就写在账号外"},
+        }}, "demo")
+        self.assertEqual([row["capability"] for row in catalog.private_capability_reports(single, [ops])], ["backup"])
+        with self.assertRaisesRegex(catalog.CatalogError, "private platform status entry"):
+            catalog.private_capability_reports(block, [ops, {**ops, "id": "demo-two"}])
+
     def test_generated_regions_are_fresh_and_deterministic(self):
         loaded = catalog.load_catalog()
         self.assertEqual(catalog.check_generated(loaded), [])

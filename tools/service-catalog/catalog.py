@@ -1050,6 +1050,35 @@ def capability_reports(catalog: Catalog) -> list[dict]:
     return rows
 
 
+# A private app's status counters (dashboard private-catalog.ts `capabilities`): the same evidence as a public app's own.
+PRIVATE_COPY_COUNTER = "second_copy_at_ms"
+PRIVATE_DRILL_COUNTER = "restore_drill_age_hours"
+
+
+def private_capability_reports(block: dict | None, entries: list[dict]) -> list[dict]:
+    """A private app's declared capabilities as the private Home catalogue carries them: read from the one entry of its
+    registration whose probe answers an ops-v1 status (`body = "ops_v1"`), which is also the item's source. Its backup
+    (any form: Storage runs none for a private app) shows as `last_backup_at`, its second copy (its own namespace) as
+    `second_copy_at_ms`, its own drill as `restore_drill_age_hours`. An app without such an entry reports nothing Home
+    reads, so it has no rows."""
+    reporters = [entry["id"] for entry in entries
+                 if entry["status"]["type"] == "public_http" and entry["status"].get("body") == "ops_v1"]
+    require(len(reporters) <= 1, "private platform status entry")
+    if block is None or not reporters:
+        return []
+    source = reporters[0]
+    capabilities = {name: item for name, item in block["capabilities"].items() if item["opt_out"] is None}
+    rows = []
+    backup, copy, drill = (capabilities.get(name) for name in ("backup", "second_copy", "restore_drill"))
+    if backup is not None and backup["form"] != "archive":
+        rows.append({"source": source, "capability": "backup", "from": source, "counter": None})
+    if copy is not None and copy["by"] is None:
+        rows.append({"source": source, "capability": "second_copy", "from": source, "counter": PRIVATE_COPY_COUNTER})
+    if drill is not None and drill["by"] == "self":
+        rows.append({"source": source, "capability": "restore_drill", "from": source, "counter": PRIVATE_DRILL_COUNTER})
+    return rows
+
+
 def capability_reports_region(catalog: Catalog) -> str:
     return "\n".join("  { " + ", ".join(f"{key}: {ts(row[key])}" for key in ("source", "capability", "from", "counter")) + " },"
                      for row in capability_reports(catalog))

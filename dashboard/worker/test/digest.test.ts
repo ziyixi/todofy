@@ -246,6 +246,19 @@ describe('digest items', () => {
     expect(items({ apps: stale, capabilityWatch: watch })).toEqual([]);
   });
 
+  it("follows a private app's capability reports from the status its probe read", () => {
+    const hour = 3_600_000;
+    const status = { ...(todofyOk as OpsStatus), last_backup_at: null };
+    const probed = { 'private-demo': { consecutive_failures: 0, status, status_at: NOW - 60_000 } };
+    const capabilityWatch = { 'private-demo:backup': NOW - 30 * hour };
+    const capabilityReports = [{ source: 'private-demo', capability: 'backup' as const, from: 'private-demo', counter: null }];
+    // The public reports alone do not name it; the catalogue's do.
+    expect(items({ probed, capabilityWatch })).toEqual([]);
+    expect(items({ probed, capabilityWatch, capabilityReports })).toEqual([
+      { source: 'private-demo', code: 'capability_unreported', severity: 'warning', since: '2026-09-29T14:00:00.000Z', metrics: { backup_unreported_hours: 30 } },
+    ]);
+  });
+
   it('reports an active shed and repeated setGuard failures', () => {
     const list = items({
       desired: { level: 'shed', reason: 'owner_shed', until: NOW + 5_400_000, source: 'owner' },

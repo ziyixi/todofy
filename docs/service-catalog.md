@@ -396,7 +396,13 @@ copy's `BackupObjects` app, `vps` for the VPS backup's). Home's own backup, seco
 conditions, and an `archive` backup reports nothing Home reads. Generation refuses a declared capability whose evidence no status Home keeps
 can report. Home's digest raises `capability_unreported` for a source whose fresh status has not reported a declared
 capability for longer than its deadline (a backup 26 hours, a second copy 3 days, a drill 35 days;
-[design §5.5](../dashboard/docs/design.md)).
+[design §5.5](../dashboard/docs/design.md)). A private app's rows travel in Home's private catalogue (`capabilities`):
+`.github/scripts/private_catalog.py` adds them after the private revision writes its catalogue
+(`completeness.private_capabilities`), from each private app.toml's `[platform]` and the app's entries (those whose id
+is the app's directory name or starts with it and a hyphen), read from the one entry Home reads as an ops-v1 status
+(`body = "ops_v1"`): `last_backup_at` for any backup, `second_copy_at_ms` for its namespace copy,
+`restore_drill_age_hours` for its own drill. A private app without such an entry has nothing Home can watch; a status
+entry no app (or two) owns fails the generation.
 
 [`dashboard/worker/src/registry.ts`](../dashboard/worker/src/registry.ts) receives the catalog's Home
 entries, Worker-to-entry mapping and operations (`REGISTRY.operations`, which Home's registry check validates

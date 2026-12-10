@@ -1,6 +1,7 @@
 /** Optional private registration. Values stay in Home's secret and the authenticated owner API. */
 import { RegistrySchema } from '@ziyixi/proto/dashboard/ui/v1/registry_pb';
 import { fromWire } from '@ziyixi/proto/wire-json';
+import { CAPABILITY_REPORTS, REPORTED_CAPABILITIES, type CapabilityReport } from './capability-report.ts';
 import { DESIRED, type DesiredState } from './drift.ts';
 import { validateRegistry } from './registry-check.ts';
 import { OWNER_ZONE, REGISTRY, registryView } from './registry.ts';
@@ -25,14 +26,26 @@ export const PRIVATE_CATALOG_UNUSED = ' ';
 /** The registration's bound, all its parts together. */
 export const PRIVATE_CATALOG_MAX_BYTES = PRIVATE_CATALOG_CHUNK_BYTES * PRIVATE_CATALOG_CHUNK_NAMES.length;
 
+/** At most this many capability reports in a registration (three capabilities for each of its entries). */
+export const PRIVATE_CAPABILITY_REPORTS_MAX = 24;
+
 export interface PrivateCatalog {
   readonly registry: Pick<RegistryDef, 'entries' | 'workers' | 'resources'>;
   readonly desired: DesiredState;
+  /**
+   * The private apps' declared capabilities (their app.toml `[platform]`) and where their statuses report them, which
+   * the parent's .github/scripts/private_catalog.py adds after the private revision writes the registration
+   * (tools/service-catalog/completeness.py `private_capabilities`): each from one of the registration's own entries that
+   * Home reads as an ops-v1 status (`body: 'ops_v1'`).
+   */
+  readonly capabilities?: readonly CapabilityReport[];
 }
 
 export interface HomeCatalog {
   readonly registry: RegistryDef;
   readonly desired: DesiredState;
+  /** Every capability report Home watches: the public apps' (CAPABILITY_REPORTS), then the registration's. */
+  readonly capabilities: readonly CapabilityReport[];
 }
 
 function requireCatalog(valid: boolean): asserts valid {
@@ -63,7 +76,7 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
   try {
     requireCatalog(new TextEncoder().encode(raw).byteLength <= PRIVATE_CATALOG_MAX_BYTES);
     const value: unknown = JSON.parse(raw);
-    fields(value, ['registry', 'desired']);
+    fields(value, ['registry', 'desired'], ['capabilities']);
     fields(value.registry, ['entries', 'workers', 'resources']);
     const registration = value.registry;
     requireCatalog(Array.isArray(registration.entries) && registration.entries.length <= 8
@@ -85,6 +98,20 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
       requireCatalog(!REGISTRY.entries.some((publicEntry) => publicEntry.id === entry.id));
     }
     const entryIds = new Set(registration.entries.map((entry: Record<string, unknown>) => entry.id));
+    const reporters = new Set(registration.entries.filter((entry: Record<string, unknown>) =>
+      record(entry.status) && entry.status.body === 'ops_v1').map((entry: Record<string, unknown>) => entry.id));
+    if (value.capabilities !== undefined) {
+      requireCatalog(Array.isArray(value.capabilities) && value.capabilities.length <= PRIVATE_CAPABILITY_REPORTS_MAX);
+      const keys: string[] = [];
+      for (const report of value.capabilities) {
+        fields(report, ['source', 'capability', 'from', 'counter']);
+        requireCatalog(entryIds.has(report.source) && reporters.has(report.from)
+          && REPORTED_CAPABILITIES.includes(report.capability as CapabilityReport['capability'])
+          && (report.counter === null || (typeof report.counter === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(report.counter))));
+        keys.push(`${String(report.source)}:${String(report.capability)}`);
+      }
+      requireCatalog(new Set(keys).size === keys.length);
+    }
     for (const worker of registration.workers) {
       fields(worker, ['script', 'entry', 'role']);
       requireCatalog(entryIds.has(worker.entry) && !REGISTRY.workers.some((publicWorker) => publicWorker.script === worker.script));
@@ -204,10 +231,14 @@ let cachedCatalog: HomeCatalog | undefined;
 
 /** Empty means the public catalog. A malformed nonempty attachment always refuses configuration. */
 export function homeCatalog(raw?: string): HomeCatalog {
-  if (raw === undefined || raw === '') return { registry: REGISTRY, desired: DESIRED };
+  if (raw === undefined || raw === '') return { registry: REGISTRY, desired: DESIRED, capabilities: CAPABILITY_REPORTS };
   if (raw === cachedRaw && cachedCatalog !== undefined) return cachedCatalog;
   const extra = parsePrivateCatalog(raw);
-  const catalog = { registry: mergeRegistry(extra.registry), desired: { ...DESIRED, workers: { ...DESIRED.workers, ...extra.desired.workers } } };
+  const catalog = {
+    registry: mergeRegistry(extra.registry),
+    desired: { ...DESIRED, workers: { ...DESIRED.workers, ...extra.desired.workers } },
+    capabilities: [...CAPABILITY_REPORTS, ...(extra.capabilities ?? [])],
+  };
   cachedRaw = raw;
   cachedCatalog = catalog;
   return catalog;
