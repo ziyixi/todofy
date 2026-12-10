@@ -2,7 +2,8 @@
  * Model work and bounded backup steps run in the DO's execution budget. The object also keeps the run ledger of
  * ops.catalog.v1 (ops-catalog.ts): Home's backup_now runs a manual copy with the daily copy's steps from the same Alarm.
  * After a daily copy completes, the same Alarm deletes the copies the code no longer keeps (backup.ts planDailyPrune), a
- * bounded batch per step once no job is copying.
+ * bounded batch per step once no job is copying; once that is done too, it runs the monthly restore drill (backup.ts
+ * drillTurn) a page per step.
  */
 import { DurableObject } from 'cloudflare:workers';
 import { create } from '@ziyixi/proto/protobuf';
@@ -35,7 +36,9 @@ import { embedWorkersAI } from './providers/workers-ai.ts';
 import { estimateCostMicrousd } from './providers/pricing.ts';
 import { timedOut } from './providers/common.ts';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import { backupStep, newBackup, planDailyPrune, pruneManualStep, pruneStep, type BackupCursor } from './backup.ts';
+import {
+  backupStep, drillTurn, newBackup, newDrillState, planDailyPrune, pruneManualStep, pruneStep, type BackupCursor, type DrillState,
+} from './backup.ts';
 import { BACKGROUND_CALLERS, manualStep, OpRunStore, type CallerPause, type ManualStepHost } from './ops-catalog.ts';
 import { Code, RpcError, invalid, precondition, resourceId } from './errors.ts';
 import type { Env, ProviderResult } from './types.ts';
@@ -68,6 +71,8 @@ const DAILY_PRUNE_KEY = 'daily-prune';
 interface DailyPrune {
   doomed: string[] | null;
 }
+/** The restore drill's state (backup.ts DrillState), armed by the first daily job. */
+const DRILL_KEY = 'restore-drill';
 // The owner's console and the callers pause_background_callers holds: a caller in neither list gets a 403, so a new one
 // is never left outside the pause.
 const knownApps = new Set(['console', ...BACKGROUND_CALLERS, PRIVATE_INFERENCE_APP]);
@@ -572,7 +577,12 @@ export class RouterEngine extends DurableObject<Env> {
     const today = newBackup(Date.now());
     const pending = await this.ctx.storage.get<BackupCursor>('backup');
     if (!pending || pending.prefix !== today.prefix) await this.ctx.storage.put('backup', today);
+    if (!(await this.ctx.storage.get<DrillState>(DRILL_KEY))) await this.ctx.storage.put(DRILL_KEY, newDrillState(Date.now()));
     await this.wakeAt(Date.now() + 1000);
+  }
+  /** The restore drill's facts for Ops (backup.ts drillReport), or null before the first daily job armed it. */
+  async drillStatus(): Promise<DrillState | null> {
+    return (await this.ctx.storage.get<DrillState>(DRILL_KEY)) ?? null;
   }
   private async wakeAt(time: number): Promise<void> {
     const alarm = await this.ctx.storage.getAlarm();
@@ -623,7 +633,7 @@ export class RouterEngine extends DurableObject<Env> {
     if (await manualStep(this.runs, manual)) return;
     const cursor = await this.ctx.storage.get<BackupCursor>('backup');
     if (!cursor) {
-      await this.pruneDaily();
+      if (!(await this.pruneDaily())) await this.drill();
       return;
     }
     const step = await backupStep(this.env, cursor);
@@ -640,17 +650,28 @@ export class RouterEngine extends DurableObject<Env> {
   }
   /**
    * One step of the prune that follows a complete daily copy, while no job copies: its plan, or a bounded batch of it.
-   * A failed step throws, so the Alarm tries it again; the next complete daily copy plans the prune anew.
+   * A failed step throws, so the Alarm tries it again; the next complete daily copy plans the prune anew. Answers
+   * whether the prune has more to delete (the drill waits for it).
    */
-  private async pruneDaily(): Promise<void> {
+  private async pruneDaily(): Promise<boolean> {
     const prune = await this.ctx.storage.get<DailyPrune>(DAILY_PRUNE_KEY);
-    if (!prune) return;
+    if (!prune) return false;
     const doomed = prune.doomed === null ? await planDailyPrune(this.env.BACKUPS, null) : await pruneStep(this.env.BACKUPS, prune.doomed);
     if (!doomed.length) {
       await this.ctx.storage.delete(DAILY_PRUNE_KEY);
-      return;
+      return false;
     }
     await this.ctx.storage.put(DAILY_PRUNE_KEY, { doomed } satisfies DailyPrune);
     await this.wakeAt(Date.now() + 1000);
+    return true;
+  }
+  /** One turn of the restore drill while it is due (backup.ts drillTurn): never while a copy job or prune has a step. */
+  private async drill(): Promise<void> {
+    const state = await this.ctx.storage.get<DrillState>(DRILL_KEY);
+    if (!state) return;
+    const turn = await drillTurn(this.env, this.ctx.storage.sql, state, Date.now());
+    if (!turn) return;
+    await this.ctx.storage.put(DRILL_KEY, turn.state);
+    if (turn.wake !== null) await this.wakeAt(turn.wake);
   }
 }

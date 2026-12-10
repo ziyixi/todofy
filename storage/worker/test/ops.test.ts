@@ -186,27 +186,29 @@ describe('the op ledger', () => {
 });
 
 describe('the Alarm scheduler', () => {
-  it('runs the job due first, a tie in restore, backup, scan, cleanup, drill order, and arms for the earliest next one', () => {
-    expect(dueJob({ restore: Infinity, backup: NOW, scan: Infinity, cleanup: Infinity, drill: NOW - 1 }, NOW)).toBe('drill');
-    expect(dueJob({ restore: Infinity, backup: NOW + 5, scan: NOW + 1, cleanup: Infinity, drill: Infinity }, NOW)).toBeNull();
-    expect(dueJob({ restore: Infinity, backup: NOW - 10, scan: NOW - 20, cleanup: Infinity, drill: Infinity }, NOW)).toBe('scan');
-    expect(dueJob({ restore: Infinity, backup: NOW - 20, scan: NOW - 10, cleanup: Infinity, drill: Infinity }, NOW)).toBe('backup');
-    expect(dueJob({ restore: Infinity, backup: NOW, scan: NOW, cleanup: Infinity, drill: Infinity }, NOW)).toBe('backup');
-    expect(dueJob({ restore: NOW, backup: Infinity, scan: Infinity, cleanup: Infinity, drill: Infinity }, NOW)).toBe('restore');
-    expect(nextAlarm({ restore: Infinity, backup: NOW + 86_400_000, scan: NOW + 1000, cleanup: Infinity, drill: Infinity }, NOW)).toBe(NOW + 1000);
-    expect(nextAlarm({ restore: Infinity, backup: 0, scan: Infinity, cleanup: Infinity, drill: Infinity }, NOW + 1000)).toBe(NOW + 1000);
-    expect(nextAlarm({ restore: Infinity, backup: Infinity, scan: Infinity, cleanup: Infinity, drill: Infinity }, NOW)).toBeNull();
+  it('runs the job due first, a tie in restore, backup, scan, cleanup, drill, copy order, and arms for the earliest next one', () => {
+    expect(dueJob({ restore: Infinity, backup: NOW, scan: Infinity, cleanup: Infinity, drill: NOW - 1, copy: Infinity }, NOW)).toBe('drill');
+    expect(dueJob({ restore: Infinity, backup: NOW, scan: Infinity, cleanup: Infinity, drill: NOW, copy: NOW - 1 }, NOW)).toBe('copy');
+    expect(dueJob({ restore: Infinity, backup: Infinity, scan: Infinity, cleanup: Infinity, drill: NOW, copy: NOW }, NOW)).toBe('drill');
+    expect(dueJob({ restore: Infinity, backup: NOW + 5, scan: NOW + 1, cleanup: Infinity, drill: Infinity, copy: Infinity }, NOW)).toBeNull();
+    expect(dueJob({ restore: Infinity, backup: NOW - 10, scan: NOW - 20, cleanup: Infinity, drill: Infinity, copy: Infinity }, NOW)).toBe('scan');
+    expect(dueJob({ restore: Infinity, backup: NOW - 20, scan: NOW - 10, cleanup: Infinity, drill: Infinity, copy: Infinity }, NOW)).toBe('backup');
+    expect(dueJob({ restore: Infinity, backup: NOW, scan: NOW, cleanup: Infinity, drill: Infinity, copy: Infinity }, NOW)).toBe('backup');
+    expect(dueJob({ restore: NOW, backup: Infinity, scan: Infinity, cleanup: Infinity, drill: Infinity, copy: Infinity }, NOW)).toBe('restore');
+    expect(nextAlarm({ restore: Infinity, backup: NOW + 86_400_000, scan: NOW + 1000, cleanup: Infinity, drill: Infinity, copy: Infinity }, NOW)).toBe(NOW + 1000);
+    expect(nextAlarm({ restore: Infinity, backup: 0, scan: Infinity, cleanup: Infinity, drill: Infinity, copy: Infinity }, NOW + 1000)).toBe(NOW + 1000);
+    expect(nextAlarm({ restore: Infinity, backup: Infinity, scan: Infinity, cleanup: Infinity, drill: Infinity, copy: Infinity }, NOW)).toBeNull();
   });
 
-  it('interleaves a running scan, a backup job, a cleanup and a restore drill a run at a time, so none starves another', () => {
-    const dues = { restore: Infinity, backup: NOW, scan: NOW, cleanup: NOW, drill: NOW };
+  it('interleaves a running scan, a backup job, a cleanup, a restore drill and a copy a run at a time, so none starves another', () => {
+    const dues = { restore: Infinity, backup: NOW, scan: NOW, cleanup: NOW, drill: NOW, copy: NOW };
     const ran: string[] = [];
-    for (let at = NOW; ran.length < 8; at += 1000) {
+    for (let at = NOW; ran.length < 10; at += 1000) {
       const job = dueJob(dues, at);
       if (job === null) continue;
       ran.push(job);
       dues[job] = at + 1000;
     }
-    expect(ran).toEqual(['backup', 'scan', 'cleanup', 'drill', 'backup', 'scan', 'cleanup', 'drill']);
+    expect(ran).toEqual(['backup', 'scan', 'cleanup', 'drill', 'copy', 'backup', 'scan', 'cleanup', 'drill', 'copy']);
   });
 });

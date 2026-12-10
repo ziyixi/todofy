@@ -1,6 +1,6 @@
 /**
  * Ops (contracts/ops-v1): Home's view of Model Router through its service binding, never a public route: today's request
- * counts, RouterEngine's backup facts and pause_background_callers' pause; no guard. With capability `op_catalog` the
+ * counts, RouterEngine's backup and restore drill facts and pause_background_callers' pause; no guard. With capability `op_catalog` the
  * same entrypoint answers ops.catalog.v1 (proto/ops/catalog/v1; wire JSON in and out): runOp and getOpRun, read strictly
  * here and answered by RouterEngine's run ledger (ops-catalog.ts), which runs backup_now and pause_background_callers.
  */
@@ -10,6 +10,7 @@ import { toWire } from '@ziyixi/proto/wire-json';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { OpsStatusSchema, GuardStateSchema, GuardLevel, Health, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
+import { drillReport } from './backup.ts';
 import { DAY, Store } from './store.ts';
 import type { RouterEngine } from './engine.ts';
 import { MODEL_ROUTER_CAPABILITIES, OP_CATALOG_ERROR_CODES, opsCall, parseRunId, parseRunOpInput } from './ops-catalog.ts';
@@ -34,6 +35,7 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
       .bind(now - 2 * DAY, now - 15 * 60000)
       .first<{ stale: number }>();
     const backup = await engine(this.env).backupStatus();
+    const drill = drillReport(await engine(this.env).drillStatus(), now);
     // Router's own Anthropic estimate for the UTC month (design.md "Anthropic estimate"); a failed read leaves it out.
     const estimate = await new Store(this.env).monthlyCost('anthropic', now).catch(() => null);
     const pause = await engine(this.env).callerPause();
@@ -42,6 +44,9 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
     const signals = [];
     if (stuck?.stale) signals.push({ code: 'model_execution_unknown', severity: Severity.WARNING, metrics: { count: stuck.stale } });
     if (backupStale) signals.push({ code: 'backup_stale', severity: Severity.WARNING, metrics: { age_hours: Math.floor(backupAge / 3600) } });
+    // The monthly restore drill (docs/backup.md 恢复演练): a fault it found, or no pass for 35 days.
+    if (drill.failed) signals.push({ code: 'restore_drill_failed', severity: Severity.WARNING, metrics: {} });
+    if (drill.stale) signals.push({ code: 'restore_drill_stale', severity: Severity.WARNING, metrics: {} });
     // pause_background_callers (ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md §1): seconds left, since it began.
     if (pause) {
       signals.push({ code: 'op_paused', severity: Severity.INFO, metrics: { seconds_left: Math.ceil((pause.until - now) / 1000) }, since: new Date(pause.since).toISOString() });
@@ -65,6 +70,7 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
           failed_today: row?.failed ?? 0,
           interrupted: stuck?.stale ?? 0,
           ...(backup.completedMs ? { backup_age_seconds: backupAge } : {}),
+          ...(drill.passedAgeHours === null ? {} : { restore_drill_age_hours: drill.passedAgeHours }),
           ...(estimate === null ? {} : { anthropic_estimated_month_usd: Math.round(estimate / 10_000) / 100 }),
         },
         signals,

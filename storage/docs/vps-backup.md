@@ -3,8 +3,8 @@
 The VPS keeps two SQLite databases that nothing else holds: Newsletter's database (its runs, editions, feedback and
 delivery ledger; Notion holds only a replica of some of it) and the release ledger of the deployment daemon. Once a day
 the `platform-backup` CronJob (`platform/k3s/newsletter/backup.yaml`) writes both, in the shared backup format, into
-Storage's namespace `vps-copies`. Storage reports a missing backup and drills the newest one monthly, as it does for
-every other copy it holds.
+Storage's namespace `vps-copies`. Storage reports a missing backup, copies each one into its own R2 bucket (the second
+copy, below) and drills the newest one monthly, as it does for every other copy it holds.
 
 ## The job
 
@@ -44,6 +44,20 @@ The namespace starts in tier A, as BackupObjects' namespaces do. Without the sec
 - Once the first backup committed, the monthly [restore drill](restore-drill.md) restores the newest one as the app
   `vps` (`drill_vps_age_hours`).
 
+## The second copy
+
+Dropbox holds the backups; Storage keeps a second copy with another provider, in its own R2 bucket `storage-backups`
+(`worker/src/vps-copy.ts`). When a batch commits a backup's `manifest.json`, StorageState's Alarm copies the newest
+complete backup of `vps-copies` into the bucket under the same keys behind `vps-copies/`: the parts in bounded steps,
+each streamed from Dropbox into R2 with its size and SHA-256 checked against the manifest (R2 checks the SHA-256 too),
+then the manifest, so a prefix without it is incomplete. It keeps the newest 7 complete copies and deletes older and
+abandoned ones there; nothing in Dropbox is changed. A failed step is tried again from the same part, a minute later,
+waiting twice as long each time up to 6 hours; without a commit it looks again daily. Storage's own backups (`backups/`,
+`latest.json`) share the bucket and never see these keys.
+
+Ops reports `vps_copy_age_hours` (hours since the newest copy completed) and the warning `vps_copy_stale` (metric
+`has_copy`) once a newer backup has waited 3 days for its copy. Both need the VPS backup key and the bucket.
+
 ## Restore
 
 **A new server restores itself.** The VPS installer (`tools/vps-bootstrap/install.py`) runs `personal-cloud restore`
@@ -61,7 +75,11 @@ on any machine with the repository:
 cd platform && PYTHONPATH=src python3 -m personal_cloud.backup.restore <download> backups/<time>/ <target>
 ```
 
-It checks every part's size, SHA-256 and row count, rebuilds `<target>/<database>.sqlite3` (tables, rows with their
-rowids, sequences, indexes, triggers, views, `user_version`), checks the counts again and runs `PRAGMA
+Without Dropbox, download the same folder from the second copy instead: each key is `vps-copies/<key>` in the bucket
+`storage-backups` (`npx wrangler r2 object get storage-backups/vps-copies/<key> --remote --file <download>/<key>`, first
+for the manifest, then for each part it names).
+
+The restore checks every part's size, SHA-256 and row count, rebuilds `<target>/<database>.sqlite3` (tables, rows with
+their rowids, sequences, indexes, triggers, views, `user_version`), checks the counts again and runs `PRAGMA
 integrity_check`. It never replaces a file: put a restored database in place only with its service stopped
 ([rebuild](../../docs/rebuild.md)).

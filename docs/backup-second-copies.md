@@ -13,8 +13,9 @@ This page describes the layout and estimates how many Storage and Durable Object
 size is a named placeholder, to be read from the newest manifest (its parts), from a `backup_now` or `backup_verify`
 run's counters (`parts`), or from the account's own usage page.
 
-The VPS's two SQLite databases (Newsletter's and the release ledger) have no R2 backup; their daily backup goes
-straight into Storage's namespace `vps-copies` ([VPS backup](../storage/docs/vps-backup.md)).
+The VPS's two SQLite databases (Newsletter's and the release ledger) go the other way: their daily backup goes straight
+into Storage's namespace `vps-copies` in Dropbox, and Storage copies each one into its own R2 bucket `storage-backups`
+under `vps-copies/`, keeping the newest seven ([VPS backup](../storage/docs/vps-backup.md#the-second-copy)).
 
 Storage restores the newest copy in each namespace into a scratch database every month and checks it against its
 manifest ([restore drills](../storage/docs/restore-drill.md)); a finding or a month without a pass warns on Storage's

@@ -55,6 +55,27 @@ export const ARCHIVE_PASS_MS = 5 * MINUTE;
 /** The backoff after a failed pass: the first, doubled up to the last; Dropbox's Retry-After when it gives one. */
 export const ARCHIVE_RETRY_FIRST_MS = MINUTE;
 export const ARCHIVE_RETRY_MAX_MS = HOUR;
+/**
+ * The monthly read-back of the archive (backup.ts drillPass): a passed one is repeated this long after it ended, any
+ * other a day after; the first comes this long after the archive's first complete pass. No passed read-back for
+ * DRILL_STALE_MS (counted from that first pass while none passed) is ops-v1's restore_drill_stale.
+ */
+export const DRILL_INTERVAL_MS = 30 * DAY;
+export const DRILL_RETRY_MS = DAY;
+export const DRILL_FIRST_MS = 7 * DAY;
+export const DRILL_STALE_MS = 35 * DAY;
+/** What one read-back reads: the newest written days, as many older ones at random, and blobs at random. */
+export const DRILL_NEWEST_DAYS = 3;
+export const DRILL_SAMPLED_DAYS = 3;
+export const DRILL_SAMPLED_BLOBS = 4;
+/**
+ * Its subrequests (a token refresh, VERSION, state.json, the days and the blobs), taken from what the archive pass before
+ * it left of ARCHIVE_SUBREQUESTS, and its wall time.
+ */
+export const DRILL_SUBREQUESTS = 2 + 1 + DRILL_NEWEST_DAYS + DRILL_SAMPLED_DAYS + DRILL_SAMPLED_BLOBS;
+export const DRILL_PASS_MS = 2 * MINUTE;
+/** The largest day file or blob a read-back reads whole. */
+export const DRILL_FILE_MAX_BYTES = 32 * MIB;
 /** ops-v1's archive_behind: a change committed longer ago than this is not in Dropbox yet. */
 export const ARCHIVE_BEHIND_MS = DAY;
 /** A Dropbox call's timeout. */

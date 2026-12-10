@@ -292,6 +292,8 @@ OPT_OUT_NOTE_MAX = 40
 SWITCHER_GROUPS = ("daily", "research", "ops")
 SWITCHER_ORDER_MAX = 99
 DRILLS = {"storage", "self"}
+# Who copies a backup that already left the account's apps: Storage, for the VPS backup job's (into its R2 bucket).
+COPIERS = {"storage"}
 # Where a credential that no Worker secret holds is kept, for a rebuild on another account or machine: a Durable
 # Object's state, a k3s Secret or volume, the owner's own device, or an outside service.
 HELD_IN = {"do_state", "k8s_secret", "k8s_volume", "owner_device", "external"}
@@ -339,9 +341,15 @@ def capability(raw: object, name: str, app: str) -> dict:
             bounded(every, 1, 24 * 7, f"{field} every_hours")
         return {"opt_out": None, "form": form, "name": value, "every_hours": every}
     if name == "second_copy":
-        fields(raw, {"namespace"}, {"namespace"}, field)
+        # namespace: the app's Storage BackupObjects binding writes it into Dropbox. by = "storage": Storage copies the VPS
+        # backup job's backups from `vps-copies` (Dropbox) into its own R2 bucket (storage/docs/vps-backup.md).
+        fields(raw, {"namespace", "by"}, set(), field)
+        require(("namespace" in raw) != ("by" in raw), f"{field} form")
+        if "by" in raw:
+            require(raw["by"] in COPIERS, f"{field} by")
+            return {"opt_out": None, "namespace": None, "by": raw["by"]}
         require(isinstance(raw["namespace"], str) and COPY_NAMESPACE.fullmatch(raw["namespace"]) is not None, f"{field} namespace")
-        return {"opt_out": None, "namespace": raw["namespace"]}
+        return {"opt_out": None, "namespace": raw["namespace"], "by": None}
     if name == "restore_drill":
         fields(raw, {"by", "job"}, {"by"}, field)
         require(isinstance(raw["by"], str) and raw["by"] in DRILLS, f"{field} by")
@@ -800,7 +808,7 @@ def capability_cell(item: dict | None, kind: str) -> str:
         every = f", every {item['every_hours']} h" if item.get("every_hours") else ""
         return f"{item['form']} `{item['name']}`{every}"
     if kind == "second_copy":
-        return f"`{item['namespace']}`"
+        return f"by {item['by']}" if item.get("by") else f"`{item['namespace']}`"
     if kind == "restore_drill":
         return f"by {item['by']}" + (f" (`{item['job']}`)" if item.get("job") else "")
     return f"{item['group']} {item['order']}"
@@ -835,7 +843,7 @@ def second_copy_callers_region(catalog: Catalog) -> str:
     pairs = {}
     for app, block in sorted(catalog.platform.items()):
         copy = (block or {}).get("capabilities", {}).get("second_copy")
-        if copy is None or copy["opt_out"] is not None:
+        if copy is None or copy["opt_out"] is not None or copy["namespace"] is None:
             continue
         for worker in catalog.workers:
             if worker["app"] != app:

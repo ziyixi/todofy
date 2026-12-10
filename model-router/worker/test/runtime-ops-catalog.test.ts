@@ -2,7 +2,9 @@
  * ops.catalog.v1 in workerd, with real D1, R2 and the SQLite RouterEngine: backup_now through the Ops service binding
  * as Home calls it, run by RouterEngine's Alarm to its end. The manual copy, its cleanup of the other manual copies,
  * the cleared backup_stale, idempotency and the refusals; a daily job that advances keeps it out, a stalled one lets it
- * run first and continues after it. test/ops-catalog.test.ts covers the ledger's rules in Node.
+ * run first and continues after it. test/ops-catalog.test.ts covers the ledger's rules in Node. The monthly restore drill
+ * the same Alarm runs after a daily copy: a pass into the scratch table made from D1's own schema, and a copy that lost a
+ * body reported as restore_drill_failed (test/backup.test.ts covers each finding in Node).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { gunzipSync } from 'node:zlib'
@@ -186,4 +188,29 @@ describe('pause_background_callers through the Ops binding', () => {
     const tooFar = await runOp(h, pause('op-2026-11-28-0000c003', Date.now() + 25 * HOUR))
     expect([tooFar.body.state, tooFar.body.code]).toEqual(['refused', 'until_too_far'])
   })
+})
+
+describe('the restore drill after a daily copy', () => {
+  let h: Harness
+  beforeAll(async () => { h = await startHarness() })
+  afterAll(async () => { await h.dispose() })
+
+  it('restores the newest daily copy into a scratch table and passes, then reports a copy that lost a body', async () => {
+    const answer = await h.models.generate({ model: gemini, input: 'Synthetic drill input' })
+    // The daily cron starts the day's copy and arms the drill, which runs once the copy and its prune are done.
+    await hook(h, '/__test/cleanup', {})
+    await expect.poll(async () => (await status(h)).counters.restore_drill_age_hours, { timeout: 20000, interval: 200 }).toBe(0)
+    const passed = await status(h)
+    expect(passed.signals.map((signal) => signal.code)).not.toContain('restore_drill_failed')
+    expect(passed.signals.map((signal) => signal.code)).not.toContain('restore_drill_stale')
+
+    const prefix = newBackup(Date.now()).prefix
+    const body = `${prefix}bodies/requests/console/${answer.name.slice(9)}.json`
+    expect(await h.backups.head(body)).not.toBeNull()
+    await h.backups.delete(body)
+    await hook(h, '/__test/drill-due', {})
+    await expect.poll(async () => (await status(h)).signals.map((signal) => signal.code), { timeout: 20000, interval: 200 })
+      .toContain('restore_drill_failed')
+    expect(JSON.stringify(await status(h))).not.toContain('Synthetic drill input')
+  }, 45000)
 })

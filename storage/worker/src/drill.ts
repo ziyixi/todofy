@@ -246,7 +246,8 @@ export function planOf(manifest: unknown, backup: string): { tables: PlanTable[]
   return { tables, parts };
 }
 
-function manifestOf(bytes: Uint8Array, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
+/** A manifest's bytes, parsed and planned (planOf); DrillFailure `manifest_invalid` when they are no JSON. */
+export function manifestOf(bytes: Uint8Array, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
   let manifest: unknown;
   try {
     manifest = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes));

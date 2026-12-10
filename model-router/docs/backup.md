@@ -51,6 +51,27 @@ manual/YYYY-MM-DDTHHMMSSZ/complete.json
 - 运行账本（`op_runs`）在 `RouterEngine` 的 SQLite 里，与每日备份的 cursor 在一起：不在 D1、不进任何备份；
   恢复到新 D1 和新正文桶时它原样保留。已启动的运行保留 30 天、被拒绝的保留 1 天。
 
+## 恢复演练
+
+Router 的备份只在 R2（请求记录属 B 级数据，不做第二份），Storage 的月度演练够不到它，所以 Router 自己演练
+（`worker/src/backup.ts` 的 `drillTurn`）。每份每日副本完成、清理也做完后，同一个 Alarm 在演练到期时开始一次：
+
+1. 找最新一份有 `complete.json` 的每日副本，读它的计数；再从 D1 读 `requests` 表自己的建表语句，在 `RouterEngine`
+   自己的 SQLite 里建同结构的临时表 `drill_requests`（同样的列、主键和 NOT NULL）。
+2. 每一步读一页：gunzip、逐行检查（恢复工具会拒绝的行、正在执行的调用、列名或取值写不回去的行都算坏行），对
+   仍在保留期内的正文逐个 `head`，再把这页的行按恢复工具的列逐行写进临时表。
+3. 页读完后，记录数、正文数要等于 `complete.json`，正文总字节要相等，临时表行数也要等于记录数；然后删掉临时表。
+
+演练只读 R2 和 D1 的建表语句，不写备份桶、不碰 D1 的数据。结论是 `ok`，或一个原因：`no_backup`、`manifest_invalid`、
+`part_missing`、`gzip_invalid`、`row_invalid`、`count_mismatch`、`size_mismatch`；`provider_error`（R2 或 D1 连续三次
+失败，每次隔一分钟）和 `scratch_error`（临时表建不起来）表示演练没能跑，不是备份有错。读到一半副本被清理掉
+（期间又完成了 7 份更新的每日副本）就重新选最新一份。通过后 30 天再演练，其余结论一天后再来。日志只有结论和计数
+（`{"event":"restore_drill",…}`），没有正文。
+
+Ops 报 `restore_drill_failed`（警告：最近一次演练发现问题，`provider_error` 和 `scratch_error` 除外）和
+`restore_drill_stale`（警告：35 天没有通过的演练，从第一次每日任务启用演练算起），计数器
+`restore_drill_age_hours` 是距上次通过的小时数。演练状态在 `RouterEngine` 存储的 `restore-drill` 键里，不进备份。
+
 ## 恢复
 
 在本机完成正规的 Wrangler 登录，使用 Node 26。数据目录必须在 checkout 外。

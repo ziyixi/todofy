@@ -27,7 +27,7 @@ group = "apps"
 icon = "gauge"
 accent = "green"
 access = true
-app_only_signals = ["model_execution_unknown", "backup_stale"]
+app_only_signals = ["model_execution_unknown", "backup_stale", "restore_drill_failed", "restore_drill_stale"]
 order = 31
 worker = "model-router"
 url_path = "/"
@@ -84,9 +84,7 @@ opt_out = "single_copy_by_design"
 note = "请求日志属 B 级数据，不做第二份"
 
 [platform.restore_drill]
-opt_out = "pending"
-handoff = "platform-capability-gaps"
-note = "只有 R2 备份，还没有恢复演练"
+by = "self"
 
 [platform.switcher]
 group = "ops"

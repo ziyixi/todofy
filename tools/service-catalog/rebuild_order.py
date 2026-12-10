@@ -192,6 +192,12 @@ def backup_cell(item: dict) -> str:
     return text + (f"，每 {item['every_hours']} 小时" if item.get("every_hours") else "")
 
 
+def copy_cell(item: dict) -> str:
+    if item.get("by") == "storage":
+        return "Storage 的 R2 桶（`vps-copies/`）"
+    return f"Dropbox `{item['namespace']}`"
+
+
 def drill_cell(item: dict) -> str:
     if item["by"] == "storage":
         return "Storage 每月"
@@ -253,7 +259,7 @@ def doc_region(catalog: Catalog) -> str:
             TARGETS.get(catalog.apps[app]["target"], catalog.apps[app]["target"]),
             state_cell(block),
             capability(block, "backup", backup_cell),
-            capability(block, "second_copy", lambda item: f"Dropbox `{item['namespace']}`"),
+            capability(block, "second_copy", copy_cell),
             capability(block, "restore_drill", drill_cell),
         )) + " |")
     redo = [(app, item) for app, block in sorted(catalog.platform.items())

@@ -33,6 +33,8 @@ PRIVATE_CALLER_PREFIX = "private-"
 DRILL_SOURCE = "storage/worker/src/drill.ts"
 DRILL_EXCLUDED_LINE = re.compile(r"DRILL_EXCLUDED: ReadonlySet<string> = new Set\(\[([^\]]*)\]\)")
 DRILL_SIGNALS = ("restore_drill_failed", "restore_drill_stale")
+# Storage's copy of the VPS backup job's backups into its R2 bucket reports this when it falls behind (vps-copy.ts).
+VPS_COPY_SIGNAL = "vps_copy_stale"
 SWITCHER_LINE = re.compile(r"\{ id: '([a-z0-9-]+)', name: '[^']*', group: '([a-z]+)',")
 K3S_ROOT = "platform/k3s"
 
@@ -248,7 +250,14 @@ def check(catalog: Catalog) -> list[Finding]:
                 find("PLATFORM_EVIDENCE_MISSING", app, "backup", f"contracts/{backup['name']} 没有存档格式")
             if backup["form"] == "process" and "backup_stale" not in entry_signals(catalog, app):
                 find("PLATFORM_EVIDENCE_MISSING", app, "backup", "进程自己写的备份要在条目的 app_only_signals 报 backup_stale")
-        if copy is not None:
+        if copy is not None and copy["by"] == "storage":
+            if backup is None or backup["form"] != "job":
+                find("PLATFORM_EVIDENCE_MISSING", app, "second_copy",
+                     "by = \"storage\" 只复制 VPS 备份作业写进 vps-copies 的备份：[platform.backup] 要写 job")
+            if "storage" not in catalog.apps or VPS_COPY_SIGNAL not in entry_signals(catalog, "storage"):
+                find("PLATFORM_EVIDENCE_MISSING", app, "second_copy",
+                     f"Storage 的条目要在 app_only_signals 报 {VPS_COPY_SIGNAL}（它把 vps-copies 复制进自己的 R2 桶）")
+        elif copy is not None:
             matching = [props for props in copy_bindings(configs) if props.get("namespace") == copy["namespace"]]
             if len(matching) != 1 or callers.get(matching[0].get("app")) != copy["namespace"]:
                 find("PLATFORM_EVIDENCE_MISSING", app, "second_copy",
@@ -389,7 +398,9 @@ def private_check(root: Path, public: dict[str, dict | None]) -> list[Finding]:
                 findings.append(Finding("PLATFORM_EVIDENCE_MISSING", app, "backup", "进程自己写的备份要报 backup_stale"))
             if backup["form"] == "archive":
                 findings.append(Finding("PLATFORM_CAPABILITY_NOT_APPLICABLE", app, "backup", "私有应用没有公开的存档格式"))
-        if copy is not None and len([props for props in copy_bindings(configs[app]) if props.get("namespace") == copy["namespace"]
+        if copy is not None and copy["by"] is not None:
+            findings.append(Finding("PLATFORM_CAPABILITY_NOT_APPLICABLE", app, "second_copy", "Storage 只复制公开 VPS 备份作业的备份"))
+        elif copy is not None and len([props for props in copy_bindings(configs[app]) if props.get("namespace") == copy["namespace"]
                                      and str(props.get("app", "")).startswith(PRIVATE_CALLER_PREFIX)]) != 1:
             findings.append(Finding("PLATFORM_EVIDENCE_MISSING", app, "second_copy",
                                     f"要有一个 Storage BackupObjects 绑定（props.app 以 private- 开头，namespace = \"{copy['namespace']}\"）"))

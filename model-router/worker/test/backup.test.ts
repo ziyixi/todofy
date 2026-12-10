@@ -4,10 +4,12 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, onTestFinished } from 'vitest';
 import { URL } from 'node:url';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import {
-  backupStep, bodyKey, manualPrefix, newBackup, pageKey, planDailyPrune, pruneManualStep, pruneStep, BODIES_PER_STEP, DAILY_KEEP,
-  MANUAL_PREFIX, PRUNE_KEYS_PER_STEP, type BackupEnv, type BackupComplete, type RequestRow,
+  backupStep, bodyKey, drillDue, drillReport, drillTurn, manualPrefix, newBackup, newDrillState, pageKey, planDailyPrune, pruneManualStep,
+  pruneStep, scratchTableSql, BODIES_PER_STEP, DAILY_KEEP, DRILL_ATTEMPTS, DRILL_PASS_INTERVAL_MS, DRILL_RETRY_DELAY_MS,
+  DRILL_RETRY_INTERVAL_MS, DRILL_STALE_MS, DRILL_TABLE, MANUAL_PREFIX, PRUNE_KEYS_PER_STEP, type BackupEnv, type BackupComplete,
+  type DrillOutcome, type DrillState, type RequestRow,
 } from '../src/backup.ts';
 import { Store, monthlyCostSql } from '../src/store.ts';
 import { backupPrefix, readMetadata, restoreSql, verifyFiles } from '../../tools/backup-restore.ts';
@@ -76,7 +78,8 @@ class Bucket {
   heads: string[] = [];
   head(key: string) {
     this.heads.push(key);
-    return Promise.resolve(this.objects.has(key) ? { key } : null);
+    const object = this.objects.get(key);
+    return Promise.resolve(object ? { key, size: object.bytes.length } : null);
   }
   delete(keys: string[]) {
     this.deletes.push(keys);
@@ -471,4 +474,167 @@ test('monthlyCost uses each provider\'s partial index and preserves exact monthl
       .all(Date.UTC(2026, 10, 1), Date.UTC(2026, 11, 1)) as Array<{ detail: string }>;
     assert.ok(plan.some((step) => step.detail.includes(index)), JSON.stringify(plan));
   }
+});
+
+/** The object's SQLite as the drill uses it (`ctx.storage.sql`): exec with bindings, then `one()`. */
+class Scratch {
+  readonly db = new DatabaseSync(':memory:');
+  exec(query: string, ...bindings: (string | number | null)[]) {
+    const statement = this.db.prepare(query);
+    const rows = /^\s*SELECT/i.test(query) ? statement.all(...bindings) : (statement.run(...bindings), []);
+    return { one: () => rows[0] as Record<string, unknown>, toArray: () => rows };
+  }
+  tables(): string[] {
+    return this.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((table) => String(table.name));
+  }
+}
+
+/** Every drill turn from `state` until one leaves no hurry: the state then, and the turns taken. */
+async function drill(env: BackupEnv, scratch: Scratch, state: DrillState, now = NOW + DAY) {
+  let current = state;
+  for (let turn = 0; turn < 50; turn += 1) {
+    const result = await drillTurn(env, scratch as unknown as SqlStorage, current, now + turn * 1000);
+    assert.ok(result, 'a due drill takes a turn');
+    current = result.state;
+    if (result.wake === null) return { state: current, turns: turn + 1 };
+    assert.ok(result.wake === now + turn * 1000 + 1000 || result.wake === now + turn * 1000 + DRILL_RETRY_DELAY_MS);
+  }
+  throw new Error('synthetic_drill_did_not_end');
+}
+
+async function drilledBackup(rows = 205, bodies = 25) {
+  const fixture = environment();
+  const scratch = new Scratch();
+  onTestFinished(() => { fixture.db.sql.close(); scratch.db.close(); });
+  for (let index = 0; index < rows; index += 1) {
+    const saved = row(index, { content_expire_ms: index < bodies ? NOW + DAY : NOW - DAY });
+    fixture.db.insert(saved);
+    if (index < bodies) fixture.source.seed(saved.body_key, JSON.stringify({ input: `Synthetic drill input ${index}` }));
+  }
+  await finish(fixture.env);
+  return { ...fixture, scratch, prefix: newBackup(NOW).prefix };
+}
+
+test('a drill restores the newest complete daily copy into a scratch table made from the live schema, a page per turn', async () => {
+  const { env, backups, scratch, prefix } = await drilledBackup();
+  // An older complete copy and a newer one without its marker: the drill takes the newest complete one.
+  backups.seed('daily/2026-10-01/complete.json', '{}');
+  backups.seed('daily/2026-10-29/requests/00000.ndjson.gz', '');
+  const puts = backups.puts.length;
+  const heads = backups.heads.length;
+  const { state, turns } = await drill(env, scratch, newDrillState(NOW));
+  assert.deepEqual(state.last, { ended_ms: NOW + DAY + (turns - 1) * 1000, outcome: 'ok', requests: 205, bodies: 25 });
+  assert.equal(state.passed_ms, state.last.ended_ms);
+  assert.equal(state.run, null);
+  assert.equal(turns, 1 + 3 + 1, 'plan, one turn per page, check');
+  assert.equal(backups.puts.length, puts, 'a drill never writes the copy');
+  assert.ok(backups.heads.length - heads <= 3 + 25 + 1);
+  assert.ok(backups.gets.every((key) => !key.startsWith('daily/2026-10-01/')));
+  assert.deepEqual(scratch.tables(), [], 'the scratch table goes at the end');
+  assert.ok(prefix);
+  assert.deepEqual(drillReport(state, NOW + 2 * DAY), { failed: false, stale: false, passedAgeHours: 23 });
+});
+
+test('each fault of a copy ends the drill with its finding, and only those raise restore_drill_failed', async () => {
+  const cases: [string, (fixture: Awaited<ReturnType<typeof drilledBackup>>) => void, DrillOutcome][] = [
+    ['no copy', ({ backups }) => backups.objects.clear(), 'no_backup'],
+    ['a marker without its counts', ({ backups, prefix }) => backups.seed(`${prefix}complete.json`, '{"requests":1}'), 'manifest_invalid'],
+    ['a marker that is not JSON', ({ backups, prefix }) => backups.seed(`${prefix}complete.json`, 'not json'), 'manifest_invalid'],
+    ['a missing page', ({ backups, prefix }) => backups.objects.delete(pageKey(prefix, 1)), 'part_missing'],
+    ['a page that is not gzip', ({ backups, prefix }) => backups.seed(pageKey(prefix, 2), 'plain'), 'gzip_invalid'],
+    ['a missing body', ({ backups, prefix }) => backups.objects.delete(bodyKey(prefix, row(3).body_key)), 'part_missing'],
+    ['a truncated body', ({ backups, prefix }) => backups.seed(bodyKey(prefix, row(4).body_key), '{}'), 'size_mismatch'],
+    ['a marker with another count', ({ backups, prefix }) => backups.seed(`${prefix}complete.json`, JSON.stringify({ ...marker(backups), requests: 204 })), 'count_mismatch'],
+  ];
+  for (const [name, corrupt, outcome] of cases) {
+    const fixture = await drilledBackup(205, 5);
+    corrupt(fixture);
+    const { state } = await drill(fixture.env, fixture.scratch, newDrillState(NOW));
+    assert.equal(state.last?.outcome, outcome, name);
+    assert.equal(state.passed_ms, null, name);
+    assert.deepEqual(fixture.scratch.tables(), [], name);
+    assert.equal(drillReport(state, NOW + 2 * DAY).failed, true, name);
+  }
+});
+
+test('a line the restore would refuse or the live schema rejects is row_invalid, an id held twice a short count', async () => {
+  const expired = { content_expire_ms: NOW - DAY };
+  const lines: [string, string, DrillOutcome][] = [
+    ['a running call', JSON.stringify(row(1, { state: 'running' })), 'row_invalid'],
+    ['a missing log column', JSON.stringify({ id: 'synthetic-x', state: 'succeeded' }), 'row_invalid'],
+    ['a missing required column', JSON.stringify({ ...row(6, expired), model: null }), 'row_invalid'],
+    ['a column the restore cannot quote', JSON.stringify({ ...row(7, expired), 'bad-column': 1 }), 'row_invalid'],
+    ['a nested value', JSON.stringify({ ...row(8, expired), app: { nested: true } }), 'row_invalid'],
+    ['not JSON', '{', 'row_invalid'],
+    ['an id held twice', JSON.stringify(row(0, expired)), 'count_mismatch'],
+  ];
+  for (const [name, line, outcome] of lines) {
+    const fixture = await drilledBackup(3, 0);
+    const page = fixture.backups.objects.get(pageKey(fixture.prefix, 0))!;
+    const text = new TextDecoder().decode(gunzipSync(page.bytes));
+    fixture.backups.seed(pageKey(fixture.prefix, 0), '');
+    fixture.backups.objects.get(pageKey(fixture.prefix, 0))!.bytes = new Uint8Array(gzipSync(`${text}${line}\n`));
+    if (outcome === 'count_mismatch') fixture.backups.seed(`${fixture.prefix}complete.json`, JSON.stringify({ ...marker(fixture.backups), requests: 4 }));
+    const { state } = await drill(fixture.env, fixture.scratch, newDrillState(NOW));
+    assert.equal(state.last?.outcome, outcome, name);
+  }
+});
+
+test('a provider failure is tried again a minute later, and three in a row end the drill without a finding', async () => {
+  const { env, backups, scratch } = await drilledBackup(3, 1);
+  backups.failList = true;
+  let state = newDrillState(NOW);
+  for (let attempt = 1; attempt < DRILL_ATTEMPTS; attempt += 1) {
+    const turn = (await drillTurn(env, scratch as unknown as SqlStorage, state, NOW + attempt))!;
+    assert.equal(turn.wake, NOW + attempt + DRILL_RETRY_DELAY_MS);
+    assert.equal(turn.state.run?.failures, attempt);
+    state = turn.state;
+  }
+  const last = (await drillTurn(env, scratch as unknown as SqlStorage, state, NOW + DRILL_ATTEMPTS))!;
+  assert.equal(last.state.last?.outcome, 'provider_error');
+  assert.deepEqual(drillReport(last.state, NOW + DAY), { failed: false, stale: false, passedAgeHours: null });
+  // A recovered provider resets the count: the drill goes on from the same turn.
+  backups.failList = false;
+  const resumed = await drill(env, scratch, { ...newDrillState(NOW), run: { ...state.run!, failures: 2 } });
+  assert.equal(resumed.state.last?.outcome, 'ok');
+});
+
+test('a copy pruned while the drill reads it is planned again, not reported', async () => {
+  const { env, backups, scratch, prefix } = await drilledBackup(205, 0);
+  const planned = (await drillTurn(env, scratch as unknown as SqlStorage, newDrillState(NOW), NOW))!.state;
+  assert.equal(planned.run?.prefix, prefix);
+  // Seven newer daily copies completed meanwhile and the prune took this one, a newer one is there.
+  const newer = 'daily/2026-11-05/';
+  for (const [key, value] of [...backups.objects]) if (key.startsWith(prefix)) backups.objects.set(newer + key.slice(prefix.length), value);
+  for (const key of [...backups.objects.keys()]) if (key.startsWith(prefix)) backups.objects.delete(key);
+  const { state } = await drill(env, scratch, planned);
+  assert.equal(state.last?.outcome, 'ok');
+  assert.equal(state.last?.requests, 205);
+});
+
+test('drills are due monthly after a pass, daily after anything else, and go stale 35 days without a pass', () => {
+  const armed = newDrillState(NOW);
+  assert.equal(drillDue(armed, NOW), true);
+  const passed: DrillState = { ...armed, last: { ended_ms: NOW, outcome: 'ok', requests: 1, bodies: 0 }, passed_ms: NOW };
+  assert.equal(drillDue(passed, NOW + DRILL_PASS_INTERVAL_MS - 1), false);
+  assert.equal(drillDue(passed, NOW + DRILL_PASS_INTERVAL_MS), true);
+  const failed: DrillState = { ...passed, last: { ...passed.last!, outcome: 'part_missing' } };
+  assert.equal(drillDue(failed, NOW + DRILL_RETRY_INTERVAL_MS - 1), false);
+  assert.equal(drillDue(failed, NOW + DRILL_RETRY_INTERVAL_MS), true);
+  assert.equal(drillDue({ ...failed, run: { started_ms: NOW, prefix: null, complete: null, page: 0, requests: 0, bodies: 0, body_bytes: 0, failures: 0 } }, NOW), true);
+  assert.deepEqual(drillReport(null, NOW), { failed: false, stale: false, passedAgeHours: null });
+  assert.equal(drillReport(armed, NOW + DRILL_STALE_MS).stale, false);
+  assert.equal(drillReport(armed, NOW + DRILL_STALE_MS + 1).stale, true);
+  assert.equal(drillReport(passed, NOW + DRILL_STALE_MS + 1).stale, true);
+  assert.equal(drillReport({ ...passed, last: { ...passed.last!, outcome: 'scratch_error' } }, NOW).failed, false);
+  assert.equal(drillReport(failed, NOW).failed, true);
+});
+
+test('the scratch table takes the live CREATE statement under its own name, and refuses another statement', () => {
+  const live = new Database();
+  onTestFinished(() => live.sql.close());
+  const statement = live.sql.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'requests'").get()!.sql as string;
+  assert.match(scratchTableSql(statement), new RegExp(`^CREATE TABLE ${DRILL_TABLE} \\(`));
+  assert.equal(scratchTableSql('CREATE TABLE "requests"(id TEXT)'), `CREATE TABLE ${DRILL_TABLE} (id TEXT)`);
+  assert.throws(() => scratchTableSql('CREATE TABLE other (id TEXT)'));
 });

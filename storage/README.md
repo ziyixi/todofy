@@ -222,11 +222,12 @@ Dropbox:
 | `restore_drill_failed` | warning | An app's newest [restore drill](docs/restore-drill.md) found its backup wrong (metric `apps`) |
 | `restore_drill_stale` | warning | An app without a passed restore drill for 35 days (metric `apps`) |
 | `vps_backup_stale` | warning | With the [VPS backup](docs/vps-backup.md) key, no backup committed for 36 hours (metric `has_backup`) |
+| `vps_copy_stale` | warning | A newer VPS backup waited 3 days for its [second copy](docs/vps-backup.md#the-second-copy) in the bucket (metric `has_copy`) |
 
 A provider error still occurs while it is newer than the last success, for a full Dropbox the last successful write.
 Counters: `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`, `quota_limit_bytes` and
 `backup_age_seconds`; with restore drills on, `restore_drill_passed_apps`, `restore_drill_failed_apps` and
-`drill_<app>_age_hours` (hours since that app's last passed drill); with the VPS backup key, `vps_backup_age_hours`. `cleanup_by_manifest` and `restore_trash` are described with the manifest cleanup below. The
+`drill_<app>_age_hours` (hours since that app's last passed drill); with the VPS backup key, `vps_backup_age_hours`, and with the bucket too, `vps_copy_age_hours`. `cleanup_by_manifest` and `restore_trash` are described with the manifest cleanup below. The
 operation `scan_sizes` (no target, no until) starts the object scan, or joins a running one, at most once a UTC day;
 it is refused with `not_configured` while Dropbox is disconnected. Its run reads `running` until the scan ends, then
 `succeeded` with the scan's objects, bytes, pages and namespaces, or `failed` with the scan's reason in lower case

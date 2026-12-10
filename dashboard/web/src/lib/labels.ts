@@ -142,6 +142,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   restore_drill_failed: '恢复演练未通过',
   restore_drill_stale: '恢复演练过期',
   vps_backup_stale: 'VPS 备份过旧',
+  vps_copy_stale: 'VPS 备份副本过旧',
   cluster_degraded: 'k3s 集群降级',
   cluster_unavailable: 'k3s 集群不可用',
   cluster_unknown: 'k3s 集群状态未知',

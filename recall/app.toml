@@ -29,7 +29,7 @@ icon = "notebook-pen"
 accent = "violet"
 access = true
 # device_stale is pause_capture's expected signal too, so the registry places it here (recall is in no flow stage).
-app_only_signals = ["device_stale"]
+app_only_signals = ["device_stale", "restore_drill_failed", "restore_drill_stale"]
 order = 10
 worker = "recall"
 url_path = "/"
@@ -89,9 +89,7 @@ opt_out = "single_copy_by_design"
 note = "存档只写 Dropbox，由 NAS 自行同步一份"
 
 [platform.restore_drill]
-opt_out = "pending"
-handoff = "platform-capability-gaps"
-note = "存档还没有定期回读核对"
+by = "self"
 
 [platform.switcher]
 group = "daily"

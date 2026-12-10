@@ -154,11 +154,7 @@ class RepositoryTests(unittest.TestCase):
         loaded = catalog.load_catalog()
         pending = sorted((app, name, item["handoff"]) for app, platform in loaded.platform.items()
                          for name, item in platform["capabilities"].items() if item["opt_out"] == "pending")
-        self.assertEqual(pending, [
-            ("mail-hero", "restore_drill", "mail-hero-copy-drill"),
-            ("model-router", "restore_drill", "platform-capability-gaps"), ("newsletter", "second_copy", "platform-capability-gaps"),
-            ("platform", "second_copy", "platform-capability-gaps"), ("recall", "restore_drill", "platform-capability-gaps"),
-        ])
+        self.assertEqual(pending, [("mail-hero", "restore_drill", "mail-hero-copy-drill")])
 
     def test_the_drill_leaves_out_the_private_copy_and_mail_hero(self):
         self.assertEqual(completeness.drill_excluded(catalog.load_catalog().root), frozenset({"mail-hero", "private-backup"}))
@@ -335,6 +331,28 @@ metadata:
             {"kind": "PersistentVolumeClaim", "name": "demo-data", "databases": []},
         ])
 
+    def test_a_vps_backup_copied_by_storage(self):
+        """by = "storage": Storage copies the VPS backup job's backups into its R2 bucket; it says so by reporting
+        vps_copy_stale, and only a backup job's backups are copied."""
+        fixture = Fixture(self)
+        fixture.write("platform/k3s/demo.yaml", "kind: CronJob\nmetadata:\n  name: vps-backup\n")
+        platform = (DEMO_PLATFORM.replace('binding = "BACKUPS"', 'job = "vps-backup"')
+                    .replace('namespace = "demo-copies"', 'by = "storage"'))
+        fixture.demo(platform=platform, bindings="")
+        fixture.storage(callers={"private-backup": "private-backup-copies"})
+        self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "demo", "second_copy")])
+        fixture.storage(callers={"private-backup": "private-backup-copies"},
+                        signals='["restore_drill_failed", "restore_drill_stale", "vps_copy_stale"]')
+        self.assertEqual(fixture.findings(), [])
+        loaded = catalog.load_catalog(fixture.root)
+        self.assertEqual(loaded.platform["demo"]["capabilities"]["second_copy"], {"opt_out": None, "namespace": None, "by": "storage"})
+        self.assertIn("| `demo` | owner-app | stateful | job `vps-backup` | by storage | by storage |", catalog.platform_table_region(loaded))
+        # No copy binding comes from it: Storage's allowlist keeps only the private pair.
+        self.assertEqual(catalog.second_copy_callers_region(loaded), 'BACKUP_OBJECT_CALLERS = \'{"private-backup":"private-backup-copies"}\'')
+        fixture.demo(platform=platform.replace('job = "vps-backup"', 'binding = "BACKUPS"'),
+                     bindings='[[r2_buckets]]\nbinding = "BACKUPS"\nbucket_name = "demo-backups"\n')
+        self.assertIn(("PLATFORM_EVIDENCE_MISSING", "demo", "second_copy"), fixture.findings())
+
     def test_a_self_drill_run_by_a_cronjob(self):
         fixture = Fixture(self)
         platform = STORAGE_PLATFORM.replace('by = "self"', 'by = "self"\njob = "storage-drill"')
@@ -449,6 +467,8 @@ class ShapeTests(unittest.TestCase):
         self.refused(base + '[platform.backup]\nopt_out = "third_party_ui"\nnote = "第三方"\n', "demo.platform.backup opt_out")
         self.refused(base + '[platform.backup]\nopt_out = "pending"\nhandoff = "x"\nnote = "no chinese"\n', "demo.platform.backup note")
         self.refused(base + '[platform.second_copy]\nnamespace = "demo"\n', "demo.platform.second_copy namespace")
+        self.refused(base + '[platform.second_copy]\nnamespace = "demo-copies"\nby = "storage"\n', "demo.platform.second_copy form")
+        self.refused(base + '[platform.second_copy]\nby = "self"\n', "demo.platform.second_copy by")
         self.refused(base + '[platform.restore_drill]\nby = "nobody"\n', "demo.platform.restore_drill by")
         self.refused(base + '[platform.switcher]\ngroup = "misc"\norder = 1\n', "demo.platform.switcher group")
         self.refused(base + '[platform.switcher]\ngroup = "daily"\norder = 0\n', "demo.platform.switcher order")
@@ -488,7 +508,7 @@ class ShapeTests(unittest.TestCase):
             "profile": "owner-app", "state": "stateful", "note": None, "vps": None, "held_credentials": [],
             "capabilities": {
                 "backup": {"opt_out": None, "form": "binding", "name": "BACKUPS", "every_hours": None},
-                "second_copy": {"opt_out": None, "namespace": "demo-copies"},
+                "second_copy": {"opt_out": None, "namespace": "demo-copies", "by": None},
                 "restore_drill": {"opt_out": None, "by": "storage", "job": None},
                 "switcher": {"opt_out": None, "group": "daily", "order": 1},
             },

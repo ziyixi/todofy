@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterEach, expect, it } from 'vitest';
 import { HASH, harness } from './harness.ts';
 
@@ -52,4 +53,29 @@ it('admits no key when none is configured', async () => {
   const response = await current.machine('content', KEY, batch([{ key: PREFIX + 'manifest.json', data: bytes('{}') }]));
   expect(response.status).toBe(401);
   expect((await counters()).vps_backup_age_hours).toBeUndefined();
+});
+
+it('copies a committed backup into its bucket, the parts and then the manifest, and reports the copy', async () => {
+  current = await harness(false, { vpsKey: KEY });
+  await current.connect();
+  const parts = [1, 2].map((n) => ({ key: `${PREFIX}synthetic/items/0000${String(n)}.ndjson.gz`, data: bytes(`synthetic part ${String(n)}`) }));
+  const manifest = bytes(JSON.stringify({
+    format: 'vps-backup-v1', databases: [{ name: 'synthetic' }],
+    tables: [{ name: 'synthetic/items', database: 'synthetic', table: 'items', columns: ['rowid', 'body'], rows: 2,
+      parts: parts.map((part) => ({ key: part.key, rows: 1, bytes: part.data.byteLength, sha256: createHash('sha256').update(part.data).digest('hex') })) }],
+  }));
+  expect((await current.machine('content', KEY, batch(parts))).status).toBe(200);
+  current.provider.listPages = [{ entries: [{ '.tag': 'folder', name: PREFIX.slice('backups/'.length, -1) }], has_more: false, cursor: 'synthetic-backups' }];
+  expect((await current.machine('content', KEY, batch([{ key: PREFIX + 'manifest.json', data: manifest }]))).status).toBe(200);
+  const bucket = await current.backups();
+  for (let attempt = 0; attempt < 100 && (await bucket.head('vps-copies/' + PREFIX + 'manifest.json')) === null; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  for (const { key, data } of [...parts, { key: PREFIX + 'manifest.json', data: manifest }]) {
+    const object = await bucket.get('vps-copies/' + key);
+    expect(object === null ? null : new Uint8Array(await object.arrayBuffer())).toEqual(data);
+  }
+  expect((await counters()).vps_copy_age_hours).toBe(0);
+  // Dropbox keeps its backup as it was.
+  expect(current.provider.files.get('/namespaces/vps-copies/' + PREFIX + 'manifest.json')?.bytes).toEqual(manifest);
 });
