@@ -22,7 +22,7 @@ import {
 import { DRILL_KEY, DRILL_POLL_MS } from '@ziyixi/backup-kit';
 import { drillConditions } from '../src/backup.ts';
 import { runSecondCopy, secondCopyFacts } from '../src/second-copy.ts';
-import { HOME_OBJECT, HomeState } from '../src/state.ts';
+import { HOME_OBJECT, HomeState, SCHEMA } from '../src/state.ts';
 import { MemoryBucket, backupJob, closeStores, dump, homeStore, json, seed, type Manifest, type SqliteStore } from './backup-fixture.ts';
 import { expectWire } from './wire-conformance.ts';
 
@@ -241,6 +241,28 @@ describe('a restore', () => {
     const restored = dump(target.database);
     for (const table of guardrails) expect(restored[table], table).toEqual([]);
     expect(restored.ops_items).toEqual(dump(source.database).ops_items);
+  });
+
+  it('restores a backup of a store made before 2026-10-05, whose canary_runs still has the unused canary_id', async () => {
+    // Such a store's canary_runs, production's included: the earlier CREATE, then the v2 views' ALTER added the column last.
+    const current = SCHEMA.find((statement) => statement.includes('CREATE TABLE IF NOT EXISTS canary_runs')) ?? '';
+    const before = current.replace(/,\s*canary_id TEXT NOT NULL DEFAULT 'mail-todofy'/, '');
+    expect(before).not.toBe(current);
+    const source = homeStore();
+    source.database.exec('DROP TABLE canary_runs');
+    source.database.exec(before);
+    source.database.exec("ALTER TABLE canary_runs ADD COLUMN canary_id TEXT NOT NULL DEFAULT 'mail-todofy'");
+    seed(source.database, 5);
+    const bucket = new MemoryBucket();
+    expect((await backupJob(source, bucket, SLOT)).at(-1)?.state?.status).toBe('ok');
+    expect(json<Manifest>(bucket, `${PREFIX}${MANIFEST}`).tables.find((table) => table.name === 'canary_runs')?.columns.at(-1)).toBe('canary_id');
+    // A new store has the column too, so every backup of such a store restores into it.
+    const target = homeStore();
+    expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT)).toEqual({ ok: true });
+    await restoreAll(target, bucket);
+    expect(restoreState(target.storage)).toMatchObject({ phase: 'done', error_code: '' });
+    expect(restoreState(target.storage)?.verification?.every((item) => item.ok)).toBe(true);
+    expect(dump(target.database).canary_runs).toEqual(dump(source.database).canary_runs);
   });
 
   it("ends the operation queue's unfinished runs lost: the lost store may have sent or ended them since", async () => {
