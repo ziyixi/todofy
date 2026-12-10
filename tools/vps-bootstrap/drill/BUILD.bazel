@@ -21,6 +21,7 @@ py_library(
     srcs = ["prepare_drill.py"],
     data = [
         "//config:cloud.toml",
+        "//packages/py-jobkit:jobkit.py",
         "//platform/src/personal_cloud:python_sources",
         "//tools/cloud-config:python_sources",
     ],

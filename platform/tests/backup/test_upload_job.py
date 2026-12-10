@@ -11,6 +11,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
+import jobkit
 from personal_cloud.backup import job, upload
 from personal_cloud.backup.export import BackupError
 
@@ -27,7 +28,7 @@ class Storage:
         self.batches = []
         self.headers = []
 
-    def __call__(self, request):
+    def __call__(self, request, *, timeout, limit):
         status = self.statuses.pop(0) if self.statuses else 200
         self.headers.append(
             {name.lower(): value for name, value in request.header_items()}
@@ -38,15 +39,15 @@ class Storage:
             objects, offset = {}, 0
             for entry in manifest["objects"]:
                 data = body[offset : offset + entry["size_bytes"]]
-                assert upload.content_hash(data) == entry["content_hash"]
+                assert jobkit.content_hash(data) == entry["content_hash"]
                 objects[entry["key"]] = data
                 offset += entry["size_bytes"]
             assert (
                 offset == len(body)
-                and upload.content_hash(body) == manifest["content_hash"]
+                and jobkit.content_hash(body) == manifest["content_hash"]
             )
             self.batches.append(objects)
-        return status, ({"retry-after": "1"} if status == 429 else {})
+        return jobkit.Response(status, {"retry-after": "1"} if status == 429 else {})
 
 
 class UploadTests(unittest.TestCase):
@@ -60,27 +61,20 @@ class UploadTests(unittest.TestCase):
             with self.assertRaisesRegex(BackupError, "^report_key_invalid$"):
                 upload.storage_key(invalid)
 
-    def test_the_content_hash_is_dropboxs_block_hash(self):
-        import hashlib
-
-        data = b"a" * (upload.BLOCK + 3)
-        blocks = (
-            hashlib.sha256(data[: upload.BLOCK]).digest()
-            + hashlib.sha256(data[upload.BLOCK :]).digest()
-        )
-        self.assertEqual(upload.content_hash(data), hashlib.sha256(blocks).hexdigest())
-
     def test_batches_are_bounded_and_the_manifest_goes_last_alone(self):
         storage = Storage()
         store = upload.UploadStore(
-            ORIGIN, upload.storage_key(REPORT), send=storage, sleep=lambda _: None
+            ORIGIN, upload.storage_key(REPORT), transport=storage, sleep=lambda _: None
         )
         for index in range(40):
             store.put(
                 f"backups/2026-12-09T104000Z/db/t/{index:05d}.ndjson.gz",
                 b"part %d" % index,
             )
-        store.put("backups/2026-12-09T104000Z/big", b"x" * (upload.BATCH_BYTES - 10))
+        store.put(
+            "backups/2026-12-09T104000Z/big",
+            b"x" * (upload.UploadStore.BATCH_BYTES - 10),
+        )
         store.put("backups/2026-12-09T104000Z/manifest.json", b"{}")
         self.assertEqual([len(batch) for batch in storage.batches], [32, 8, 1, 1])
         self.assertEqual(
@@ -89,7 +83,7 @@ class UploadTests(unittest.TestCase):
         self.assertEqual((store.objects, store.batches), (42, 4))
         sent = storage.headers[0]
         self.assertEqual(sent["authorization"], "Bearer " + upload.storage_key(REPORT))
-        self.assertEqual(sent["user-agent"], upload.USER_AGENT)
+        self.assertEqual(sent["user-agent"], jobkit.USER_AGENT)
         self.assertEqual(sent["content-type"], "application/octet-stream")
 
     def test_retryable_answers_send_the_same_batch_again_a_bounded_number_of_times(
@@ -98,20 +92,20 @@ class UploadTests(unittest.TestCase):
         storage = Storage([503, 429, 0])
         slept = []
         store = upload.UploadStore(
-            ORIGIN, "sto_" + "k" * 43, send=storage, sleep=slept.append
+            ORIGIN, "sto_" + "k" * 43, transport=storage, sleep=slept.append
         )
         store.put("backups/2026-12-09T104000Z/manifest.json", b"{}")
         self.assertEqual((len(storage.batches), slept), (1, [4, 1, 16]))
         refused = upload.UploadStore(
             ORIGIN,
             "sto_" + "k" * 43,
-            send=Storage([503] * upload.ATTEMPTS),
+            transport=Storage([503] * 4),
             sleep=lambda _: None,
         )
         with self.assertRaisesRegex(BackupError, "^upload_refused$"):
             refused.put("backups/2026-12-09T104000Z/manifest.json", b"{}")
         unauthorized = upload.UploadStore(
-            ORIGIN, "sto_" + "k" * 43, send=Storage([401]), sleep=lambda _: None
+            ORIGIN, "sto_" + "k" * 43, transport=Storage([401]), sleep=lambda _: None
         )
         with self.assertRaisesRegex(BackupError, "^upload_refused$"):
             unauthorized.put("backups/2026-12-09T104000Z/manifest.json", b"{}")
@@ -155,7 +149,7 @@ class JobTests(unittest.TestCase):
             code = job.main(
                 environ,
                 store=lambda origin, key: upload.UploadStore(
-                    origin, key, send=self.storage, sleep=lambda _: None
+                    origin, key, transport=self.storage, sleep=lambda _: None
                 ),
                 now=lambda: STARTED,
             )

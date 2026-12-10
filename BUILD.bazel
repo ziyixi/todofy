@@ -112,6 +112,7 @@ AUDIT_ROOTS = [
     "//packages/ops-kit",
     "//packages/owner-client",
     "//packages/planning-ui",
+    "//packages/py-jobkit",
     "//packages/research-datasets",
     "//packages/task-dates",
     "//packages/ui-dom",

@@ -14,7 +14,10 @@ py_library(
     name = "export",
     srcs = ["export.py"],
     imports = ["../.."],
-    deps = [":package"],
+    deps = [
+        ":package",
+        "//packages/py-jobkit:library",
+    ],
 )
 
 py_library(
@@ -34,6 +37,7 @@ py_library(
     deps = [
         ":export",
         ":package",
+        "//packages/py-jobkit:library",
     ],
 )
 
@@ -58,6 +62,7 @@ py_library(
         ":package",
         ":restore",
         ":upload",
+        "//packages/py-jobkit:library",
     ],
 )
 

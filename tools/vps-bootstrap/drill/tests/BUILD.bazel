@@ -5,6 +5,7 @@ unittest_test(
     name = "test_drill",
     srcs = ["test_drill.py"],
     data = [
+        "//packages/py-jobkit:jobkit.py",
         "//platform/src/personal_cloud:python_sources",
         "//tools:repository_test_data",
         "//tools/bazel/python:test_cli_bin",

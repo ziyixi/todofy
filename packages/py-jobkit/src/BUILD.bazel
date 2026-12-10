@@ -1,0 +1,25 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//packages/py-jobkit:__subpackages__"])
+
+exports_files(
+    ["jobkit.py"],
+    visibility = ["//visibility:public"],
+)
+
+py_library(
+    name = "jobkit",
+    srcs = ["jobkit.py"],
+    imports = ["."],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "python_sources",
+    srcs = ["jobkit.py"],
+)
+
+source_audit_files(
+    patterns = ["**"],
+)

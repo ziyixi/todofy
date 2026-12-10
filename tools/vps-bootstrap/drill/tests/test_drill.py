@@ -20,6 +20,7 @@ ROOT = Path(__file__).absolute().parents[4]
 sys.path.insert(0, str(ROOT / "tools/vps-bootstrap"))
 sys.path.insert(0, str(ROOT / "tools/vps-bootstrap/drill"))
 sys.path.insert(0, str(ROOT / "platform/src"))
+sys.path.insert(0, str(ROOT / "packages/py-jobkit/src"))
 
 import clean_host
 import cluster
@@ -31,8 +32,9 @@ import prepare
 import prepare_drill
 import registry
 import rows
+from jobkit import StorageObjects
 from personal_cloud.backup.export import BackupError, PartStore, run_export
-from personal_cloud.backup.recovery import StorageReader, recover
+from personal_cloud.backup.recovery import recover
 from personal_cloud.backup.upload import UploadStore, storage_key
 
 import config
@@ -110,14 +112,14 @@ class DrillTests(unittest.TestCase):
         target = self.base / "disk" / "newsletter.sqlite3"
         target.parent.mkdir()
         (self.base / "restore-work").mkdir()
-        result = recover({"newsletter": target}, lambda: StorageReader(origin, key), self.base / "restore-work")
+        result = recover({"newsletter": target}, lambda: StorageObjects(origin, key), self.base / "restore-work")
         self.assertEqual(result["outcome"], "restored")
         self.assertEqual(result["backup"], expected["backup"])
         found = rows.database_rows(target)
         self.assertEqual((len(found), rows.digest(found)), (expected["rows"], expected["digest"]))
-        self.assertEqual(recover({"newsletter": target}, lambda: StorageReader(origin, key), self.base)["outcome"], "current")
+        self.assertEqual(recover({"newsletter": target}, lambda: StorageObjects(origin, key), self.base)["outcome"], "current")
         with self.assertRaisesRegex(BackupError, "list_refused"):
-            StorageReader(origin, "sto_" + "x" * 43).keys("backups/")
+            StorageObjects(origin, "sto_" + "x" * 43).keys("backups/")
         self.assertGreater(storage.counts["refused"], 0)
 
     def test_the_backup_job_writes_through_the_fake_storage_create_only(self):

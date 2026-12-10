@@ -1,0 +1,79 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "ruff_test")
+
+package(default_visibility = ["//packages/py-jobkit:__subpackages__"])
+
+# One standard-library module (src/jobkit.py): images put it next to their Python sources, and a job that runs from a
+# ConfigMap mounts the file itself (`:jobkit.py`).
+alias(
+    name = "py-jobkit",
+    actual = "//packages/py-jobkit/src:jobkit",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "library",
+    actual = "//packages/py-jobkit/src:jobkit",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "jobkit.py",
+    actual = "//packages/py-jobkit/src:jobkit.py",
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "python_lint_inputs",
+    srcs = [
+        "//packages/py-jobkit/src:python_sources",
+        "//packages/py-jobkit/tests:python_sources",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+ruff_test(
+    name = "ruff_check_test",
+    command = "check",
+    config = "//:pyproject.toml",
+    data = [
+        "//:cloud_profile_inputs",
+        "//packages/py-jobkit:python_lint_inputs",
+    ],
+    paths = [
+        "packages/py-jobkit/src",
+        "packages/py-jobkit/tests",
+    ],
+)
+
+ruff_test(
+    name = "ruff_format_test",
+    command = "format",
+    config = "//:pyproject.toml",
+    data = [
+        "//:cloud_profile_inputs",
+        "//packages/py-jobkit:python_lint_inputs",
+    ],
+    paths = [
+        "packages/py-jobkit/src",
+        "packages/py-jobkit/tests",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":ruff_check_test",
+        ":ruff_format_test",
+        "//packages/py-jobkit/tests:check",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+source_audit_files(
+    patterns = ["*"],
+    deps = [
+        "//packages/py-jobkit/src:source_audit_files",
+        "//packages/py-jobkit/tests:source_audit_files",
+    ],
+)
