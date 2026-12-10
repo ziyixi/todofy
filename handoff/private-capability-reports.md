@@ -23,10 +23,13 @@ Updated: 2026-12-10
   `second_copy_at_ms` and `restore_drill_age_hours` from the app's one ops-v1 status entry. Today that is one private
   service's three; the apps without such an entry have nothing Home can watch.
 
+- The private pin moves to the commit whose service status also reports `restore_drill_age_hours` (the parent's
+  convention for an app's own drill) beside its own drill counters.
+
 ## After merge
 
-- That private service's status reports `restore_drill_age_hours` beside its own drill counters (a private repository
-  PR, then the parent's pin and its release); until then Home's drill clock for it runs and would warn after 35 days.
+- That service's status ships with its own release dispatch (`Private operations`, after main's CI gate is green and
+  no Private lane runs); until then Home's drill clock for it runs and would warn after 35 days.
 - Check: Home's ops view keeps no `capability_unreported` for a private source while its status reports the evidence.
 
 ## Checks
