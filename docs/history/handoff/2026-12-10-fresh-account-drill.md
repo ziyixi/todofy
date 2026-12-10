@@ -1,8 +1,8 @@
 # Daily fresh-account drill
 
 Branch: claude/project-thread-x003io
-Status: in progress
-Updated: 2026-12-10
+Status: merged
+Archived: 2026-12-10
 
 ## Done
 
