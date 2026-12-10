@@ -1,8 +1,8 @@
 # Home watches the private apps' declared capabilities
 
 Branch: claude/project-thread-e2j4ib
-Status: in-progress
-Updated: 2026-12-10
+Status: merged
+Archived: 2026-12-10
 
 ## Why
 
