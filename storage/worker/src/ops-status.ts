@@ -23,6 +23,7 @@ import { drillOps, type DrillState } from './drill.ts';
 import type { ProviderError } from './dropbox.ts';
 import type { QuotaFacts } from './quota.ts';
 import { vpsOps, type VpsBackupState } from './vps-backup.ts';
+import { copyOps, type VpsCopyState } from './vps-copy.ts';
 
 /** scan_stale: no scan set the namespace totals for this long (a week). */
 export const SCAN_STALE_SIGNAL_MS = 7 * 86_400_000;
@@ -43,6 +44,8 @@ export interface StatusFacts {
   readonly drill?: { readonly state: DrillState | null; readonly apps: readonly string[] };
   /** The VPS backup job's copies (vps-backup.ts); absent without its key. */
   readonly vps?: VpsBackupState | null;
+  /** The second copy of the VPS's backups (vps-copy.ts); absent without the key or the bucket. */
+  readonly vpsCopy?: VpsCopyState | null;
 }
 
 type Item = { code: string; severity: Severity; metrics?: Record<string, number> };
@@ -90,6 +93,11 @@ export function buildOpsStatus(facts?: StatusFacts, now = Date.now()): wire.OpsS
       const vps = vpsOps(facts.vps, now);
       Object.assign(counters, vps.counters);
       signals.push(...vps.signals);
+    }
+    if (facts.vpsCopy !== undefined) {
+      const copy = copyOps(facts.vpsCopy, facts.vps?.at ?? null, now);
+      Object.assign(counters, copy.counters);
+      signals.push(...copy.signals);
     }
     if (facts.restoring) signals.push({ code: 'maintenance_mode', severity: Severity.CRITICAL });
     if (!facts.connected) signals.push({ code: 'provider_not_connected', severity: Severity.WARNING });

@@ -250,7 +250,8 @@ binding = "BACKUPS"            # an R2 binding of its Workers; or job = "<k3s Cr
                                # or process = "<name>": its own long-running process writes it
 
 [platform.second_copy]
-namespace = "watch-copies"     # its Storage BackupObjects binding's props, paired in BACKUP_OBJECT_CALLERS
+namespace = "watch-copies"     # its Storage BackupObjects binding's props, paired in BACKUP_OBJECT_CALLERS; or
+                               # by = "storage": Storage copies the VPS backup job's backups into its R2 bucket
 
 [platform.restore_drill]
 by = "storage"                 # Storage's monthly drill (needs that copy, or the VPS backup job); self: its own drill
@@ -294,10 +295,10 @@ profile or state does not need):
 | `mail-hero` | owner-app | stateful | binding `BACKUP_STORE` | `mail-hero-copies` | pending (`mail-hero-copy-drill`) | daily 2 | — |
 | `mailsort` | owner-app | stateful | binding `BACKUPS` | `mailsort-copies` | by storage | daily 4 | — |
 | `model-router` | owner-app | stateful | binding `BACKUPS` | one copy by design | by self | ops 3 | — |
-| `newsletter` | vps-service | stateful | job `platform-backup` | pending (`platform-capability-gaps`) | by storage | — | `newsletter-config`, `newsletter-data` |
+| `newsletter` | vps-service | stateful | job `platform-backup` | by storage | by storage | — | `newsletter-config`, `newsletter-data` |
 | `newsletter-console` | owner-app | stateless | — | — | — | daily 5 | — |
 | `personal-mcp` | service | stateful | binding `BACKUPS` | `personal-mcp-copies` | by storage | — | — |
-| `platform` | vps-service | stateful | job `platform-backup` | pending (`platform-capability-gaps`) | by storage | — | `observer-state`, `platform-state` |
+| `platform` | vps-service | stateful | job `platform-backup` | by storage | by storage | — | `observer-state`, `platform-state` |
 | `recall` | owner-app | stateful | archive `recall-archive-v1` | one copy by design | by self | daily 6 | — |
 | `storage` | owner-app | stateful | binding `STORAGE_BACKUPS` | one copy by design | by self | ops 4 | — |
 | `tasks` | owner-app | stateful | binding `BACKUPS` | `tasks-copies` | by storage | daily 1 | — |

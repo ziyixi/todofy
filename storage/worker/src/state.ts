@@ -27,6 +27,7 @@ import { dueJob, nextAlarm, type Dues } from './schedule.ts';
 import { Store, type ClientRow } from './store.ts';
 import { FLUSH_DELAY_MS, Usage, type Amounts, type Operation } from './usage.ts';
 import { manifestCommitted, VPS_APP, VPS_CLIENT_ID, VPS_NAMESPACE, vpsAllowed, vpsClient, vpsCommitted, vpsConfigured, vpsState } from './vps-backup.ts';
+import { copyDue, copyState, copyStep, copyWanted } from './vps-copy.ts';
 
 const ownerApi = new HttpTranscoder<typeof StorageUiService.method, OwnerContext>(StorageUiService, handlers, {
   domain: DOMAIN, maxBodyBytes: 16 * 1024,
@@ -92,6 +93,8 @@ export class StorageState extends DurableObject<Env> {
       this.cursorSecret = existing ?? hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
       if (existing === null) this.store.set('cursor_key', this.cursorSecret);
       vpsConfigured(ctx.storage.kv, env.VPS_BACKUP_KEY, Date.now());
+      // The VPS's backups get their second copy once one committed: the release that adds the copy starts it at once.
+      if (this.copies() && (vpsState(ctx.storage.kv)?.at ?? null) !== null && copyState(ctx.storage.kv) === null) copyWanted(ctx.storage.kv, Date.now());
       // A lost Alarm comes back with the next request: the first backup after the release that bound the bucket too. An
       // Alarm set later than a job already due (one a release turned on, as the restore drills) is moved up.
       if (this.routed()) {
@@ -149,6 +152,10 @@ export class StorageState extends DurableObject<Env> {
         this.quota.add(client.namespace, result.createdBytes);
         if (client.id === VPS_CLIENT_ID && result.response.ok && manifestCommitted(request.headers.get('x-storage-batch'))) {
           vpsCommitted(this.ctx.storage.kv, Date.now());
+          if (this.copies()) {
+            copyWanted(this.ctx.storage.kv, Date.now());
+            await this.arm(Date.now());
+          }
         }
         return { response: result.response, amounts: { objects: result.objectCount, uploadBytes: contentLength(request.headers) } };
       }
@@ -181,7 +188,7 @@ export class StorageState extends DurableObject<Env> {
     this.dropbox.flushRepeatedFailure();
   }
 
-  // ---- the Alarm's jobs (schedule.ts): a restore, the daily backup, the object scan and a manifest cleanup ---------
+  // ---- the Alarm's jobs (schedule.ts): a restore, the daily backup, the object scan, a cleanup, drills and the copy -
 
   /** Whether the Worker routes to this object; one it no longer does (left behind by a restore into a new object,
    * docs/backup.md) keeps its data and stays quiet. */
@@ -197,12 +204,18 @@ export class StorageState extends DurableObject<Env> {
   private dues(): Dues {
     if (restoreUnfinished(this.ctx.storage)) {
       return { restore: restoreState(this.ctx.storage)?.phase === 'running' ? Date.now() : Infinity, backup: Infinity, scan: Infinity, cleanup: Infinity,
-        drill: Infinity };
+        drill: Infinity, copy: Infinity };
     }
     const scanning = storedScan(this.store)?.state === 'running';
     return { restore: Infinity, backup: backupStatus(this.ctx.storage, this.env.STORAGE_BACKUPS).due, scan: this.scanDue(),
       cleanup: scanning ? Infinity : this.cleanup.due(),
-      drill: this.drills() ? drillDue(drillState(this.ctx.storage.kv), this.drillApps(), Date.now()) : Infinity };
+      drill: this.drills() ? drillDue(drillState(this.ctx.storage.kv), this.drillApps(), Date.now()) : Infinity,
+      copy: this.copies() ? copyDue(copyState(this.ctx.storage.kv)) : Infinity };
+  }
+
+  /** Whether the VPS's backups get a second copy in the bucket (vps-copy.ts): with the VPS backup key and the bucket. */
+  private copies(): boolean {
+    return this.env.VPS_BACKUP_KEY !== undefined && this.env.STORAGE_BACKUPS !== undefined;
   }
 
   /** Whether the monthly restore drills run (drill.ts): the deployment's RESTORE_DRILLS is `on`. */
@@ -327,6 +340,9 @@ export class StorageState extends DurableObject<Env> {
       else if (job === 'scan') await this.runScanJob();
       else if (job === 'cleanup') await this.cleanup.step(this.dropbox, this.quota, now);
       else if (job === 'drill') await this.runDrill(now);
+      else if (job === 'copy' && this.env.STORAGE_BACKUPS !== undefined) {
+        await copyStep({ kv: this.ctx.storage.kv, source: dropboxSource(this.dropbox, VPS_NAMESPACE), bucket: this.env.STORAGE_BACKUPS }, now);
+      }
     }
     await this.arm(now + CONTINUE_MS);
   }
@@ -438,6 +454,7 @@ export class StorageState extends DurableObject<Env> {
       uiUrl: this.env.PUBLIC_HOST === undefined ? null : 'https://' + this.env.PUBLIC_HOST + '/',
       ...(this.drills() ? { drill: { state: drillState(this.ctx.storage.kv), apps: this.drillApps() } } : {}),
       ...(this.env.VPS_BACKUP_KEY === undefined ? {} : { vps: vpsState(this.ctx.storage.kv) }),
+      ...(this.copies() ? { vpsCopy: copyState(this.ctx.storage.kv) } : {}),
     });
   }
 

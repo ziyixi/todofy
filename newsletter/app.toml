@@ -64,9 +64,7 @@ state = "stateful"
 job = "platform-backup"
 
 [platform.second_copy]
-opt_out = "pending"
-handoff = "platform-capability-gaps"
-note = "每日备份只进 Storage 一处"
+by = "storage"                 # Storage copies each daily backup from vps-copies into its R2 bucket
 
 [platform.restore_drill]
 by = "storage"

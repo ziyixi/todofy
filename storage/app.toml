@@ -24,12 +24,12 @@ icon = "database"
 accent = "slate"
 access = true
 url_path = "/"
-# Every code its Ops status reports (worker/src/ops-status.ts, backup.ts, drill.ts, vps-backup.ts): no flow stage claims
-# Storage's.
+# Every code its Ops status reports (worker/src/ops-status.ts, backup.ts, drill.ts, vps-backup.ts, vps-copy.ts): no flow
+# stage claims Storage's.
 app_only_signals = [
   "maintenance_mode", "backup_stale", "backup_failed", "provider_not_connected", "provider_connection_invalid",
   "provider_insufficient_space", "provider_unavailable", "provider_error", "quota_warning", "quota_exceeded", "scan_stale",
-  "restore_drill_failed", "restore_drill_stale", "vps_backup_stale",
+  "restore_drill_failed", "restore_drill_stale", "vps_backup_stale", "vps_copy_stale",
 ]
 order = 35
 worker = "storage"

@@ -28,7 +28,7 @@ proto_vitest_test(
     tests = [
         ":keys.test.ts", ":dropbox.test.ts", ":objects.test.ts", ":batch.test.ts", ":http.test.ts", ":usage.test.ts", ":scan.test.ts",
         ":backup.test.ts", ":restore.test.ts", ":quota.test.ts", ":ops.test.ts", ":cleanup.test.ts", ":backup-objects.test.ts", ":drill.test.ts",
-        ":vps-backup.test.ts",
+        ":vps-backup.test.ts", ":vps-copy.test.ts",
     ],
     deps = ["//storage/worker/src:lib"],
     data = [
