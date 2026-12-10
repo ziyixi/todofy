@@ -41,9 +41,12 @@ export async function startHarness({ ownerBypass = true, maintenance = false, an
   const openaiReplies: { body: unknown; status?: number; headers?: Record<string, string> }[] = []
   // Each entry is one streamed Claude response: its content blocks, sent whole the way server tool turns arrive.
   const claudeReplies: { content: Record<string, unknown>[]; stop?: string }[] = []
-  // Message Batches: each ended batch answers the next queued result (a default success when none is queued); a check
-  // answers in progress while claudeBatch.running is above zero, counting it down.
+  // Message Batches: each request of an ended batch answers the next queued result (a default success of its model when
+  // none is queued), and a batch's results stay the same on every later read; a check answers in progress while
+  // claudeBatch.running is above zero, counting it down.
   const claudeBatch = { results: [] as Record<string, unknown>[], running: 0, created: 0, cancelled: [] as string[] }
+  const batchRequests = new Map<string, { id: string; model: string }[]>()
+  const batchResults = new Map<string, string>()
   const conversations = new Map<string, string>()
   let generationFailureReason = ''
   let geminiDelayMs = 0
@@ -84,16 +87,23 @@ export async function startHarness({ ownerBypass = true, maintenance = false, an
         created_at: '2026-12-10T00:00:00Z', ended_at: null, expires_at: '2026-12-11T00:00:00Z', archived_at: null, cancel_initiated_at: null,
         results_url: status === 'ended' ? `https://api.anthropic.com/v1/messages/batches/${id}/results` : null })
       const [, id, action] = /^\/v1\/messages\/batches(?:\/([^/]+))?(?:\/(results|cancel))?$/.exec(url.pathname) ?? []
-      if (!id && request.method === 'POST') return Response.json(batch(`msgbatch_${String(++claudeBatch.created)}`, 'in_progress'))
+      if (!id && request.method === 'POST') {
+        const created = `msgbatch_${String(++claudeBatch.created)}`
+        batchRequests.set(created, (data.requests as { custom_id: string; params: { model: string } }[])
+          .map((entry) => ({ id: entry.custom_id, model: entry.params.model })))
+        return Response.json(batch(created, 'in_progress'))
+      }
       if (id && action === 'cancel') {
         claudeBatch.cancelled.push(id)
         return Response.json(batch(id, 'canceling'))
       }
       if (id && action === 'results') {
-        const result = claudeBatch.results.shift() ?? { type: 'succeeded', message: { id: 'msg_synthetic', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5',
-          content: [{ type: 'text', text: '{"answer":"synthetic batch result"}' }], stop_reason: 'end_turn', stop_sequence: null,
-          usage: { input_tokens: 1000, output_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }
-        return new Response(`${JSON.stringify({ custom_id: 'turn', result })}\n`, { headers: { 'content-type': 'application/binary' } })
+        const lines = batchResults.get(id) ?? (batchRequests.get(id) ?? []).map((entry) => `${JSON.stringify({ custom_id: entry.id,
+          result: claudeBatch.results.shift() ?? { type: 'succeeded', message: { id: 'msg_synthetic', type: 'message', role: 'assistant', model: entry.model,
+            content: [{ type: 'text', text: '{"answer":"synthetic batch result"}' }], stop_reason: 'end_turn', stop_sequence: null,
+            usage: { input_tokens: 1000, output_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } } })}\n`).join('')
+        batchResults.set(id, lines)
+        return new Response(lines, { headers: { 'content-type': 'application/binary' } })
       }
       if (id) {
         if (claudeBatch.running > 0) {

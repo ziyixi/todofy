@@ -64,6 +64,18 @@ export function reservationRates(model: string) {
   return {};
 }
 
+/**
+ * The most one Claude batch request of this size should cost, for reserving it against the spend limits before it
+ * runs: its input at the higher of the input and five-minute cache-write rates (Router cache hints are five-minute),
+ * its whole output cap at the output rate, at the batch API's half price. Undefined for a model without a price.
+ */
+export function batchReservationMicrousd(model: string, inputTokens: number, maxOutputTokens: number): number | undefined {
+  const price = tokenPrice(model, inputTokens);
+  if (!price || !model.startsWith('claude-')) return undefined;
+  const input = Math.max(price.input, price.cacheWrite5m ?? 0);
+  return Math.ceil((inputTokens * input + maxOutputTokens * price.output) / 2);
+}
+
 function tokenPrice(model: string, inputTokens: number): TokenPrice | undefined {
   // API calls have one known context size; Codex's cumulative reference totals do not.
   const openai = openaiTokenPrice(model, inputTokens > 272_000);

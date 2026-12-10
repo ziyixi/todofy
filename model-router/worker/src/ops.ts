@@ -12,7 +12,7 @@ import { OpsStatusSchema, GuardStateSchema, GuardLevel, Health, Severity } from 
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { withSecretFingerprints } from '@ziyixi/ops-kit';
 import { drillReport } from './backup.ts';
-import { BATCH_STUCK_MS, DAY, Store } from './store.ts';
+import { BATCH_STUCK_MS, DAY, PRIVATE_BATCH_STUCK_MS, Store, batchLostSql } from './store.ts';
 import type { RouterEngine } from './engine.ts';
 import { MODEL_ROUTER_CAPABILITIES, OP_CATALOG_ERROR_CODES, opsCall, parseRunId, parseRunOpInput } from './ops-catalog.ts';
 import type { Env } from './types.ts';
@@ -49,12 +49,13 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
       .bind(Math.floor(now / DAY) * DAY)
       .first<{ requests: number; succeeded: number; failed: number }>();
     // Two days keep a stuck call visible past UTC midnight until the daily sweep marks it interrupted. A batch turn may
-    // run for its context's lifetime (store.ts BATCH_STUCK_MS).
+    // run for its context's lifetime (store.ts BATCH_STUCK_MS), a private batch until its caller collects it
+    // (PRIVATE_BATCH_STUCK_MS).
     const stuck = await this.env.DB.prepare(
-      `SELECT count(*) AS stale FROM requests WHERE state = 'running' AND started_ms >= ? AND started_ms < ?
-        AND (json_extract(generation_json,'$.batch') IS NOT 1 OR started_ms < ?)`,
+      `SELECT count(*) AS stale FROM requests WHERE state = 'running' AND started_ms >= ?1 AND started_ms < ?2
+        AND ${batchLostSql('?3', '?4')}`,
     )
-      .bind(now - 2 * DAY, now - 15 * 60000, now - BATCH_STUCK_MS)
+      .bind(now - 2 * DAY, now - 15 * 60000, now - BATCH_STUCK_MS, now - PRIVATE_BATCH_STUCK_MS)
       .first<{ stale: number }>();
     const backup = await engine(this.env).backupStatus();
     const drill = drillReport(await engine(this.env).drillStatus(), now);

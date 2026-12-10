@@ -224,6 +224,7 @@ ts_source_library(
         "//proto/modelrouter/inference/v1:ts",
         "//proto/ops/catalog/v1:ts",
         "//proto/ts:http-client",
+        "//proto/ts:http-path",
         "//proto/ts:http-transcoder",
         "//proto/ts:protobuf",
         "//proto/ts:protobuf-wkt",
