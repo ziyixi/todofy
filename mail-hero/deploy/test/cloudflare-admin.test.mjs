@@ -21,6 +21,8 @@ function run(args) {
     mkdirSync(join(root, 'deploy'))
     mkdirSync(join(root, 'cloudflare/node_modules/.bin'), { recursive: true })
     copyFileSync(ADMIN, join(root, 'deploy/cloudflare-admin.py'))
+    // The account comes from the app's own generated configuration; this one is synthetic.
+    writeFileSync(join(root, 'wrangler.toml'), 'name = "mail-hero"\naccount_id = "0123456789abcdef0123456789abcdef"\n')
     const marker = join(root, 'ran')
     const stub = join(root, 'cloudflare/node_modules/.bin/wrangler')
     writeFileSync(stub, `#!/bin/sh\nprintf '%s ' "$@" > '${marker}'\n`)
