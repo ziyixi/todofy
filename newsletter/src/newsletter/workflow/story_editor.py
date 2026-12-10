@@ -68,6 +68,12 @@ _WRITING_GUIDANCE = (
     "交代新证据改变了什么判断。\n"
     "deep的增量是讲透原理、对照和证据链，而不是扩写"
     "摘要、增加数字、术语或段数。\n"
+    "篇幅宁短勿长：brief两段合计约200至350字，每段约"
+    "180字以内；deep约4至6段、合计约600至1000字，每段"
+    "约200字以内；signal一段约150字以内。超出时先删背"
+    "景铺垫、重复和次要数字，不删必要限制。\n"
+    "所有文字字段都是纯文本：不写<cite>等HTML或Markdo"
+    "wn标记，来源只放在citations字段。\n"
     "在证据支持时自然交代谁做了研究/发布了报告及作"
     "者、研究单位、刊会或发表状态；一处说清，不堆履"
     "历。\n"
@@ -91,6 +97,10 @@ _WRITING_GUIDANCE = (
     "这些是写作目标，不是新增字数、术语或背景的审校"
     "阻断条件，也不能把低价值选题改写成重大进展。\n"
 )
+# Hard bounds behind the writing guidance's length targets (about 180 and
+# 200 characters a paragraph): only an outlier costs a correction turn.
+PARAGRAPH_LIMITS = {"brief": 2, "deep": 8}
+PARAGRAPH_CHARS = {"brief": 300, "deep": 320}
 _CHART_GUIDANCE = (
     "只针对可选chart：把它作为不看正文也能读懂的小"
     "报道，不是正文的配图注脚。\n"
@@ -265,9 +275,7 @@ def story_writer_schema(
     for name, maximum in (("title", 300), ("limitations", 4000)):
         props[name].update(maxLength=maximum)
     props["title"].update(minLength=1, pattern=r"^[^\u0000-\u001f\u007f]*$")
-    props["paragraphs"].update(
-        minItems=1, maxItems=2 if mode == "brief" else 16
-    )
+    props["paragraphs"].update(minItems=1, maxItems=PARAGRAPH_LIMITS[mode])
     alternatives = []
     for packet in packets:
         source_ids = [
@@ -293,7 +301,7 @@ def story_writer_schema(
         ),
     }
     paragraph = props["paragraphs"]["items"]["properties"]
-    paragraph["text"].update(minLength=1, maxLength=8000)
+    paragraph["text"].update(minLength=1, maxLength=PARAGRAPH_CHARS[mode])
     paragraph["citations"].update(
         minItems=1, maxItems=32, items=copy.deepcopy(citation)
     )
@@ -949,12 +957,9 @@ class StoryEditor:
                     if key in raw
                 }
                 _rewrite_citations(raw, remap)
-                if name == "signal":
-                    limit = 1
-                elif context["mode"] == "brief":
-                    limit = 2
-                else:
-                    limit = 16
+                limit = (
+                    1 if name == "signal" else PARAGRAPH_LIMITS[context["mode"]]
+                )
                 content = validate_content(
                     raw, all_packets, context["story_id"], limit
                 )
