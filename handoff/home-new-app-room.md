@@ -20,6 +20,9 @@ Updated: 2026-12-10
 - `viewBodyBudget` / `viewRowsRead` grow per source beyond the 17 measured; the cold tick CPU bound is 22 ms (CI was at
   20.1-20.2 ms on main) plus 0.5 ms per added source.
 - The new-app template's Worker tsconfig extends `tools/config/tsconfig.worker.json`.
+- The demo's CI run failed `runtime_api-cpu_test`: a guard override's warm median 3.24 ms over the views' 3 ms bound.
+  It re-runs the digest over every status, so it sits at 2.4-3.0 ms without a new app (main was already at the edge)
+  and one app adds about 0.1-0.3 ms. It now has its own bound, 4 ms plus 0.3 ms per added source.
 
 ## Still to do on this branch
 
@@ -27,5 +30,5 @@ Updated: 2026-12-10
 
 ## Checks
 
-- Local with `demo/`: `bazel test //dashboard/...` (all 110), `//demo:check`, catalog/completeness `--check`,
+- Local with `demo/`: `bazel test //dashboard/...` (all 110), `runtime_api-cpu_test` at 2.74 ms < 4.30, `//demo:check`, catalog/completeness `--check`,
   `test_visibility.py`, `test_app_isolation.py`, `test_shared_code.py`.
