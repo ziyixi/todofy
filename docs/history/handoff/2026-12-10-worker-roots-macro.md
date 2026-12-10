@@ -1,8 +1,8 @@
 # More Worker root packages on the macro
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
-Updated: 2026-12-10
+Status: merged
+Archived: 2026-12-10
 
 ## Done
 
