@@ -1,8 +1,9 @@
 # Release read-back retry
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Why
 
@@ -24,4 +25,4 @@ No release graph changes: both scripts run from the workflow's checkout.
 
 ## Next
 
-- Merge on green.
+Nothing. Carried by the next branch's own handoff: none.
