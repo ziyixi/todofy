@@ -45,6 +45,7 @@
     "tools/cloud-bootstrap": 4,
     "tools/cloud-config": 5,
     "tools/cloud-release": 1,
+    "tools/config": 1,
     "tools/container-release": 2,
     "tools/handoff": 1,
     "tools/infra-plan-summary": 1,
