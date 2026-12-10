@@ -1,8 +1,9 @@
 # Watch's own backup on the shared backup service
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -15,6 +16,8 @@ Updated: 2026-12-10
   kit's `TableCount`. Watch's web client, health view and docs read the new shape.
 
 ## Next
+
+Carried by the next branch's own handoff:
 
 - Mailsort: GetBackupRestore/StartBackupRestore (`/api/v2/backupRestore`) onto BackupService.
 - Todofy (Python, weekly D1 export, no restore in the Worker): decide whether it serves BackupService.
