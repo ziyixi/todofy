@@ -1,0 +1,20 @@
+{
+  "name": "@ziyixi/backup-kit",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "The backup pieces the apps' Workers share: reading a backup back and checking it against its manifest, compiled into each app.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "bazel test //packages/backup-kit:typecheck_tests",
+    "test": "bazel test //packages/backup-kit:unit_tests",
+    "check": "bazel test //packages/backup-kit:check"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

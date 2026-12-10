@@ -1,0 +1,72 @@
+# `@ziyixi/backup-kit`
+
+The backup steps that several TypeScript apps take in the same way, compiled into each app that uses them. It is
+TypeScript source with no runtime dependency (Web Crypto and Streams only). It stays apart from
+[`@ziyixi/backup-copy`](../backup-copy/README.md) so that a change here re-releases only the apps that use it.
+
+## Writing the daily backup (`sqlBackup`)
+
+`src/write.ts` is the daily backup of a Durable Object's SQLite into the app's own private bucket, one bounded step per
+Alarm: the job Personal MCP wrote first and Home and Storage copied. Home, Personal MCP and Storage run it. The layout and
+the manifest's bytes are the ones those apps always wrote, so their restores, verification and second copies read old and
+new backups alike.
+
+    backups/<job start>/tables/<table>/<n:05d>.ndjson.gz   one gzip part per table and step
+    backups/<job start>/kv/<n:05d>.ndjson.gz               the KV keys (with kvSkip)
+    backups/<job start>/manifest.json                      after every part: a prefix without it is incomplete
+    latest.json                                            {"key": "backups/<job start>/"}, after the manifest
+
+`sqlBackup(config)` binds the job to one app. The config says what is the app's:
+- `format` and `schemaVersion`, written into every manifest, and `excluded`, the manifest's record of what a backup
+  leaves out;
+- `runMinute`, the UTC minute of the daily start;
+- `excludedTables`, which a backup leaves out and a restore does not fill;
+- `order`: `rowid` (Home, Personal MCP: each line starts with the rowid, read up to the max rowid the first step
+  planned) or `key` (Storage: read by primary key, for a WITHOUT ROWID table or rows a backup filters out);
+- `rowFilters` (by key), the rows a backup holds; `noDataRows`, rows that do not make a store non-empty;
+- `kvSkip` (Personal MCP), which turns on the KV family and names the keys it leaves out;
+- `manual` (Personal MCP), manual backups: `trigger` in the manifest and its R2 metadata, the newest manual backup kept
+  beside the scheduled ones, and the run's end reported in the step that stores it.
+
+Everything else is the same for every app: a job a day, steps of `BACKUP_STEP_BYTES` (4 MiB) of row JSON a step apart,
+a failed step again after a minute, a job failed after `BACKUP_MAX_ERRORS` (3) failed steps and started again an hour
+later (or at the next daily start after 3 failed jobs), the newest `BACKUP_KEEP` (30) complete backups kept, and the
+job's state in the object's KV under `backup` with the field names the apps always stored. `backupOps(facts, now,
+severity)` gives Ops' `backup_age_seconds`, `backup_stale` and `backup_failed`. The leaf steps (`storePart`,
+`timestamp`, `nextDaily`, `partKey`, `rowLine`, `applyRetention`) are exported for apps whose job differs.
+
+## Verification (`backup_verify`)
+
+`src/verify.ts` reads an app's newest complete backup back from its own bucket and checks every part against the
+manifest. Home, Personal MCP and Tasks run it. It creates and deletes nothing, and it reports only counts and codes,
+never content.
+
+- `readParts(bucket, prefix, format, families)` reads the manifest and checks its own sums. It reads at most
+  `MAX_MANIFEST_BYTES` (8 MiB). The manifest must be JSON of the app's `format`, and each family's rows and bytes must
+  equal the sums of its parts. It allows at most `MAX_PARTS` parts (10,000). The `families` argument says where the app
+  keeps its part lists:
+  - Home: its tables.
+  - Personal MCP: its tables and its KV keys.
+  - Tasks: its `tasks` section's tables.
+
+  `manifestParts` does the same for a manifest's text that the app has already read, such as its second copy.
+- `verifyStep(bucket, parts, progress)` checks the next parts: up to `PARTS_PER_STEP` (20) of them or `STEP_BYTES`
+  (16 MiB), and always at least one. A part must exist, have the manifest's size and SHA-256, and gunzip to the
+  manifest's number of rows, one line each. A part of another size is not read. Every part is checked even after a
+  problem. Problems are counted by code, and the first one becomes the run's code.
+- `startProgress()` gives a run's progress before its first step. `verifyEnd(progress, stopped)` gives its problems and
+  code at the end.
+- `verifyOps(last, severity)` gives the Ops view:
+  - the counters `backup_verify_at_ms`, `backup_verify_ok` and `backup_verify_backup_at_ms`;
+  - while the run failed, the signal `backup_verify_failed`.
+
+The app keeps the run itself:
+- which backup it checks, fixed when the run starts;
+- where its progress is stored;
+- when its steps run (its Alarm, a step every `CONTINUE_MS`, never while a backup job runs);
+- what happens after a failed read: try again `VERIFY_RETRY_MS` later, and end the run `storage_error` after
+  `VERIFY_ERRORS` failures in a row;
+- how the run's end reaches its run ledger or operation queue.
+
+Codes: `manifest_missing`, `manifest_invalid`, `too_many_parts`, `part_missing`, `sha256_mismatch`, `rows_mismatch`.
+The app adds `storage_error` and `backup_unconfigured`.

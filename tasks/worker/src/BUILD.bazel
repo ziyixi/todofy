@@ -582,6 +582,7 @@ ts_source_library(
         ":task-read",
         ":task-write",
         "//packages/backup-copy:lib",
+        "//packages/backup-kit:lib",
         "//packages/task-dates:lib",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",

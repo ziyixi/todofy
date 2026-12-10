@@ -10,6 +10,7 @@ js_library(
         "todoist-export.mjs",
     ],
     visibility = ["//tasks:__subpackages__"],
+    deps = ["//tools/backup-restore:lib"],
 )
 
 js_library(
@@ -46,6 +47,7 @@ _D1_DATA = [
     "//tasks/worker:node_modules/@ziyixi/edge-auth",
     "//tasks/worker:node_modules/@ziyixi/task-dates",
     "//tasks/worker:node_modules/@ziyixi/backup-copy",
+    "//tasks/worker:node_modules/@ziyixi/backup-kit",
     "//tasks/worker:ops_kit_types_link",
     "//tasks:migrations",
     # The harness's shared pieces (kept off :runtime_harness, which the Worker's release graph reaches).

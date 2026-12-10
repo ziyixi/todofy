@@ -4,8 +4,9 @@ StorageState (object `storage-v1`) holds Storage's own state in SQLite: the appl
 settings, the request counters and recent failures, the newest object scan, the quota, each namespace's tier and byte
 total, and the operation runs Home started. It backs itself up every day into its own private R2 bucket
 `storage-backups` (binding `STORAGE_BACKUPS`), and a restore loads a backup into a new, empty StorageState from inside
-the object. Format and rules are Personal MCP's ([its backup](../../personal-mcp/docs/backup.md)), copied into
-Storage's code because apps never import each other. File data lives in Dropbox and is not part of this backup.
+the object. Format and rules are Personal MCP's ([its backup](../../personal-mcp/docs/backup.md)); the job itself
+is `packages/backup-kit`'s `sqlBackup`, which Home and Personal MCP run too, and `worker/src/backup.ts` holds what is
+Storage's (format, filtered rows, schedule). File data lives in Dropbox and is not part of this backup.
 
 ## What the daily backup holds
 

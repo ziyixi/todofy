@@ -1,0 +1,58 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("@npm//:tsx/package_json.bzl", tsx = "bin")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+# The apps' owner-run backup tools (<app>/tools/backup-restore.ts) import restore-kit.mts by its relative path: their
+# tests carry :lib in their runfiles and their type checks read :types.
+js_library(
+    name = "lib",
+    srcs = ["restore-kit.mts"],
+    visibility = ["//visibility:public"],
+)
+
+ts_project(
+    name = "types",
+    srcs = ["restore-kit.mts"],
+    declaration = True,
+    emit_declaration_only = True,
+    tsconfig = {"compilerOptions": {
+        "target": "ES2024",
+        "lib": ["ES2024"],
+        "module": "ESNext",
+        "moduleResolution": "Bundler",
+        "strict": True,
+        "noUncheckedIndexedAccess": True,
+        "skipLibCheck": True,
+        "types": ["node"],
+        "typeRoots": ["../../proto/node_modules/@types"],
+    }},
+    visibility = ["//visibility:public"],
+    deps = ["//proto:node_modules/@types/node"],
+)
+
+source_audit_files(patterns = [
+    "*",
+    "test/**",
+])
+
+tsx.tsx_test(
+    name = "restore-kit_test",
+    args = [
+        "--test",
+        "tools/backup-restore/test/restore-kit.test.mts",
+    ],
+    data = [
+        "test/restore-kit.test.mts",
+        ":lib",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":restore-kit_test",
+        ":types_typecheck_test",
+    ],
+    visibility = ["//visibility:public"],
+)

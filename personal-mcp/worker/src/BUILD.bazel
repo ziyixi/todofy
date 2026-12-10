@@ -252,6 +252,7 @@ ts_source_library(
     srcs = [":backup-verify.ts"],
     deps = [
         ":backup",
+        "//packages/backup-kit:lib",
         "//proto/ops/v1:ts",
     ],
 )

@@ -20,13 +20,19 @@ ts_project(
         "types": ["node"],
         "typeRoots": ["../worker/node_modules/@types"],
     }},
-    deps = ["//mailsort/worker:node_modules/@types/node"],
+    deps = [
+        "//mailsort/worker:node_modules/@types/node",
+        "//tools/backup-restore:types",
+    ],
 )
 
 js_library(
     name = "backup-restore",
     srcs = ["backup-restore.ts"],
-    deps = [":restore_types"],
+    deps = [
+        ":restore_types",
+        "//tools/backup-restore:lib",
+    ],
 )
 
 tsx.tsx_test(
@@ -55,7 +61,7 @@ test_suite(
 js_library(
     name = "source_backup_restore_ts",
     srcs = ["backup-restore.ts"],
-    deps = [],
+    deps = ["//tools/backup-restore:lib"],
 )
 
 source_audit_files(patterns = [

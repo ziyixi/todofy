@@ -30,7 +30,7 @@ ts_source_library(name = "batch", srcs = [":batch.ts"], deps = [
 ])
 ts_source_library(name = "scan", srcs = [":scan.ts"], deps = [":dropbox", ":errors", ":keys", ":store", "//proto/storage/ui/v1:ts", "//proto/ts:rpc-status", "//proto/ts:wire-json"])
 ts_source_library(name = "schedule", srcs = [":schedule.ts"])
-ts_source_library(name = "backup", srcs = [":backup.ts"], deps = ["//proto/ops/v1:ts"])
+ts_source_library(name = "backup", srcs = [":backup.ts"], deps = ["//packages/backup-kit:lib", "//proto/ops/v1:ts"])
 ts_source_library(name = "restore", srcs = [":restore.ts"], deps = [":backup"])
 ts_source_library(name = "quota", srcs = [":quota.ts"], deps = [":errors", ":scan", ":store", "//proto/ts:rpc-status"])
 ts_source_library(name = "cleanup", srcs = [":cleanup.ts"], deps = [

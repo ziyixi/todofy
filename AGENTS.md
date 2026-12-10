@@ -37,7 +37,7 @@
   Brief 已于 2026-10-28 按 owner 决定退役（代码已删除，Cloudflare 资源按 HANDOFF 步骤下线）；它的来源采集并入 Newsletter 的研究员，
   Newsletter 是唯一的每日简报。
 - 应用从不互相导入代码、配置或测试工具。允许共享的只有 `contracts/`、`proto/`、`packages/`；
-  `tools/` 只供测试、构建和部署脚本使用，生产源码与包不得导入应用或这些工具。
+  `tools/` 只供测试、构建、部署脚本和应用自己 `tools/` 下的 owner 本机工具使用，生产源码与包不得导入应用或这些工具。
 - 第二个应用需要同一段代码时，把它移进 `packages/`（运行时）或 `tools/`（测试、构建、部署），不再复制；评审拒绝第三份副本。
   `.github/scripts/test_shared_code.py` 按应用统计与其他应用逐词相同的代码行，超过基线 `shared_code_baseline.json`
   20 行以上即失败，并要求 BUILD 标签不指向其他应用、共享代码不指向应用；去掉副本的改动用 `--write-baseline` 记下新基线。

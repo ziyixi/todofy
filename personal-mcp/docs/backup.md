@@ -7,7 +7,8 @@ empty store from inside the object.
 
 ## What the daily backup holds
 
-The object's Alarm runs the backup (`worker/src/backup.ts`) daily at 05:23 UTC, and at once when the object has no
+The object's Alarm runs the backup (`worker/src/backup.ts`, on `packages/backup-kit`'s shared `sqlBackup` job, which
+Home and Storage run too) daily at 05:23 UTC, and at once when the object has no
 backup state yet: right after the release that bound the bucket, and right after a restore. Home's status call arms
 the Alarm when a backup is due, so a quiet store gets its first backup within Home's next tick. There is no cron,
 secret, service or binding to another app; "Infra apply" created the bucket (`infra/storage.tf`).
@@ -75,7 +76,7 @@ repository.
 
 Home's operation `backup_verify` (`app.toml`, `worker/src/backup-verify.ts`) checks that the newest complete backup
 still reads back as its manifest says, without restoring it. It runs in the store, so no content leaves Personal MCP,
-and it creates and deletes nothing:
+and it creates and deletes nothing. Its steps and bounds are `packages/backup-kit`'s, which Home and Tasks run too:
 
 - The run fixes the backup it checks when it starts (the one `latest.json` names). The store's Alarm then takes a step
   a second apart, never while a backup job runs: each step reads the manifest and at most 20 parts (16 MiB) of its

@@ -20,13 +20,19 @@ ts_project(
         "types": ["node"],
         "typeRoots": ["../worker/node_modules/@types"],
     }},
-    deps = ["//personal-mcp/worker:node_modules/@types/node"],
+    deps = [
+        "//personal-mcp/worker:node_modules/@types/node",
+        "//tools/backup-restore:types",
+    ],
 )
 
 js_library(
     name = "backup-restore",
     srcs = ["backup-restore.ts"],
-    deps = [":restore_types"],
+    deps = [
+        ":restore_types",
+        "//tools/backup-restore:lib",
+    ],
 )
 
 tsx.tsx_test(
@@ -56,7 +62,7 @@ test_suite(
 js_library(
     name = "source_backup_restore_ts",
     srcs = ["backup-restore.ts"],
-    deps = [],
+    deps = ["//tools/backup-restore:lib"],
 )
 
 ts_project(
@@ -72,7 +78,10 @@ ts_project(
         "include": [],
         "exclude": [],
     },
-    deps = ["//personal-mcp/worker:node_modules/@types/node"],
+    deps = [
+        "//personal-mcp/worker:node_modules/@types/node",
+        "//tools/backup-restore:types",
+    ],
 )
 
 source_audit_files(patterns = [

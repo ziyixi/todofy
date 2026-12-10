@@ -15,6 +15,7 @@
     "check": "bazel test //storage:check"
   },
   "dependencies": {
+    "@ziyixi/backup-kit": "workspace:*",
     "@ziyixi/edge-auth": "workspace:*",
     "@ziyixi/ops-kit": "workspace:*",
     "@ziyixi/proto": "workspace:*",

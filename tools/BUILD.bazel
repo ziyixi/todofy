@@ -66,6 +66,7 @@ source_audit_files(
         "deploy-probes/**",
     ],
     deps = [
+        "//tools/backup-restore:source_audit_files",
         "//tools/bazel:source_audit_files",
         "//tools/bazel/audit:source_audit_files",
         "//tools/bazel/browser:source_audit_files",
