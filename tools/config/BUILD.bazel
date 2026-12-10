@@ -1,0 +1,33 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+# The Workers that extend tsconfig.worker.json: their packages and tests read it wherever they read their own
+# tsconfig.json (type checks, lint, vitest and the bundle all follow `extends`).
+WORKERS = [
+    "//dashboard:__subpackages__",
+    "//fleet:__subpackages__",
+    "//links:__subpackages__",
+    "//mailsort:__subpackages__",
+    "//newsletter-console:__subpackages__",
+    "//personal-mcp:__subpackages__",
+    "//recall:__subpackages__",
+    "//storage:__subpackages__",
+    "//tasks:__subpackages__",
+    "//watch:__subpackages__",
+]
+
+ts_config(
+    name = "worker_tsconfig",
+    src = "tsconfig.worker.json",
+    visibility = WORKERS,
+)
+
+# The same file for what reads it outside the type checks: the lint, the tests and the Worker's sources.
+js_library(
+    name = "worker_tsconfig_file",
+    srcs = ["tsconfig.worker.json"],
+    visibility = WORKERS,
+)
+
+source_audit_files(patterns = ["*"])
