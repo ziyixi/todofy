@@ -24,6 +24,41 @@ export const ROUTES: readonly CatalogRoute[] = [
   { upstreamModel: 'gemini-3.5-flash-lite', displayName: 'Gemini 3.5 Flash-Lite', provider: 'gemini', efforts: ['low', 'medium', 'high'] },
   { upstreamModel: '@cf/baai/bge-m3', displayName: 'BGE-M3', provider: 'workers_ai', efforts: [], quotaUnitsPerToken: 0.001075 },
 ];
+/**
+ * The binding callers that take the stateless private route (no Durable Object, no stored content, hourly usage
+ * rollups): the models each may generate with and embed with, and where each stops spending. `private-app` keeps its
+ * allowlist and only the provider limits. `private-jobs`, the second private caller, serves unattended batch jobs:
+ * Claude Haiku and the embedding model only, its own cap on its recorded estimate for the UTC month, and it yields once
+ * the whole account's recorded Anthropic estimate for the month reaches `yieldAnthropicUsd`, below the provider limit,
+ * so that the other apps keep their headroom.
+ */
+export interface PrivateCaller {
+  generateModels: ReadonlySet<string>;
+  embedModels: ReadonlySet<string>;
+  monthlyLimitUsd: number | null;
+  yieldAnthropicUsd: number | null;
+}
+export const PRIVATE_INFERENCE_APP = 'private-app';
+export const PRIVATE_JOBS_APP = 'private-jobs';
+const PRIVATE_CALLERS: Readonly<Record<string, PrivateCaller>> = {
+  [PRIVATE_INFERENCE_APP]: {
+    generateModels: new Set(['openai/gpt-6-luna', 'openai/gpt-6.1-terra', 'openai/gpt-6.1-sol', 'claude-haiku-5-5']),
+    embedModels: new Set(),
+    monthlyLimitUsd: null,
+    yieldAnthropicUsd: null,
+  },
+  [PRIVATE_JOBS_APP]: {
+    generateModels: new Set(['claude-haiku-5-5']),
+    embedModels: new Set(['@cf/baai/bge-m3']),
+    monthlyLimitUsd: 10,
+    yieldAnthropicUsd: 75,
+  },
+};
+export const PRIVATE_CALLER_APPS: readonly string[] = Object.keys(PRIVATE_CALLERS);
+/** The private caller's policy, or null for every other caller. */
+export function privateCaller(app: string): PrivateCaller | null {
+  return Object.hasOwn(PRIVATE_CALLERS, app) ? PRIVATE_CALLERS[app]! : null;
+}
 const providers = { codex: 'codex', openai: 'openai', anthropic: 'anthropic', gemini: 'google', workers_ai: 'cloudflare' } as const;
 function modelId(route: CatalogRoute): string {
   return route.provider === 'openai' ? `openai/${route.upstreamModel}` : route.upstreamModel;

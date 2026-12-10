@@ -7,6 +7,7 @@ import type { BetaMessageBatchIndividualResponse } from '@anthropic-ai/sdk/resou
 import type { BetaMessage, MessageCreateParamsBase } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { GenerateRequest } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import type { ProviderContext, ProviderResult } from '../types.ts';
+import { privateCaller } from '../catalog.ts';
 import { apiKey, deadlineSignal, httpError, parseSchema, providerStatus, refusedBeforeGeneration, timedOut } from './common.ts';
 import { addUsage, claudeUsage, record, unknownUsage, zeroUsage, type TokenUsage } from './usage.ts';
 
@@ -424,7 +425,7 @@ export async function generateClaude(request: GenerateRequest, context: Provider
     clearTimeout(stallTimer);
     stallTimer = setTimeout(() => { stalled = true; controller.abort(); }, STALL_MS);
   };
-  const useStream = conversation !== undefined || (context.caller !== 'private-app'
+  const useStream = conversation !== undefined || (privateCaller(context.caller) === null
     && (context.deadlineMs - Date.now() > HEADER_TIMEOUT_MS || s.parameters.maxOutputTokens > 16_384));
   const clientTimeoutMs = useStream
     ? HEADER_TIMEOUT_MS

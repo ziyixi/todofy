@@ -27,7 +27,7 @@ import {
 import { ConsoleService, RequestRecordSchema, type RequestRecord } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { Store, DAY, CONTENT_DAYS, pendingPrivateCost, timestamp, type SpendProvider } from './store.ts';
 import { validateConfig, outputProblem, providerOutputSchema, callerOutput, budget, lifetime, MAX_INPUT_BYTES } from './schema.ts';
-import { modelCatalog, providerFor, routeFor, type CatalogRoute } from './catalog.ts';
+import { modelCatalog, privateCaller, providerFor, routeFor, PRIVATE_INFERENCE_APP, type CatalogRoute } from './catalog.ts';
 import { executorClient } from './executor.ts';
 import {
   advanceClaudeBatch, cancelClaudeBatch, generateClaude, submitClaudeBatch, type ClaudeHistory, type ClaudeResult, type ClaudeTurn,
@@ -69,7 +69,7 @@ interface Context {
   request: CreateConversationRequest;
   expireMs: number;
 }
-export const PRIVATE_INFERENCE_APP = 'private-app';
+export { PRIVATE_INFERENCE_APP };
 /**
  * A batch context's submitted turn, under BATCH_PREFIX and the context's name. Its provider state (the turn's messages
  * and usage so far) waits in the body bucket (turnKey); once the turn ends, batchId is empty and the result is the
@@ -102,7 +102,6 @@ const DRILL_KEY = 'restore-drill';
 // The owner's console and the callers pause_background_callers holds: a caller in neither list gets a 403, so a new one
 // is never left outside the pause.
 const knownApps = new Set(['console', ...BACKGROUND_CALLERS, PRIVATE_INFERENCE_APP]);
-const privateModels = new Set(['openai/gpt-6-luna', 'openai/gpt-6.1-terra', 'openai/gpt-6.1-sol', 'claude-haiku-5-5']);
 
 /** The API providers whose recorded UTC-month estimate stops new calls at a configured amount. */
 const SPEND_LIMITS: Record<SpendProvider, { variable: 'OPENAI_MONTHLY_LIMIT_USD' | 'ANTHROPIC_MONTHLY_LIMIT_USD'; fallbackUsd: number; label: string }> = {
@@ -123,6 +122,8 @@ export function spendLimitMicrousd(env: Env, provider: SpendProvider): number {
 
 interface SpendHooks {
   readMonthCost(provider: SpendProvider, started: number, monthSuffix: string): Promise<number>;
+  /** The caller's own recorded estimate for the month (private callers with a monthly limit). */
+  readCallerMonthCost?(provider: SpendProvider, started: number, monthSuffix: string): Promise<number>;
   recordMonthCost(provider: SpendProvider, monthSuffix: string, cost: number, recordedInD1: boolean): Promise<void> | void;
 }
 
@@ -130,10 +131,11 @@ const privateSpendCache: Partial<Record<SpendProvider, { month: string; costMicr
 const PRIVATE_CACHE_SYNC_MS = 300_000;
 
 function validateStandaloneGenerate(req: GenerateRequest, app: string): void {
-  if (app === PRIVATE_INFERENCE_APP) {
+  const policy = privateCaller(app);
+  if (policy) {
     if (req.conversation || req.allowFallback || !Number.isInteger(req.maxOutputTokens) || req.maxOutputTokens < 128 || req.maxOutputTokens > 8192)
       invalid('INVALID_PARAMETER', 'Use one independent generation with an output token cap between 128 and 8192.');
-    if (!privateModels.has(req.model))
+    if (!policy.generateModels.has(req.model))
       throw new RpcError(Code.PERMISSION_DENIED, 'MODEL_NOT_ALLOWED', 'This caller may use only its allowlisted models.');
   }
   if (!req.input || new TextEncoder().encode(req.input).length > MAX_INPUT_BYTES)
@@ -163,10 +165,28 @@ function running(name: string, model: string, app: string, provider: string, sta
     state: 'running',
     startedAt: timestamp(started),
     contentExpireTime: timestamp(started + CONTENT_DAYS * DAY),
-    contentAvailable: app !== PRIVATE_INFERENCE_APP,
+    contentAvailable: privateCaller(app) === null,
     batch,
   });
   return { value, trace };
+}
+
+/**
+ * A private caller's own stops, after the provider limit: it yields once the account's recorded Anthropic estimate for
+ * the month reaches its yield level (the other apps keep the rest), and stops at its own monthly limit. Both are
+ * RESOURCE_EXHAUSTED until the UTC month ends; the caller's own budget and retries stay in the caller.
+ */
+async function checkCallerSpend(
+  policy: ReturnType<typeof privateCaller>,
+  provider: SpendProvider,
+  accountMonthCost: number,
+  callerMonthCost: () => Promise<number>,
+): Promise<void> {
+  if (!policy) return;
+  if (policy.yieldAnthropicUsd !== null && provider === 'anthropic' && accountMonthCost >= policy.yieldAnthropicUsd * 1_000_000)
+    throw new RpcError(Code.RESOURCE_EXHAUSTED, 'CALLER_YIELDED', 'This caller yields to the other apps for the rest of the UTC month.');
+  if (policy.monthlyLimitUsd !== null && (await callerMonthCost()) >= policy.monthlyLimitUsd * 1_000_000)
+    throw new RpcError(Code.RESOURCE_EXHAUSTED, 'CALLER_SPEND_LIMIT', 'This caller has reached its monthly usage limit.');
 }
 
 /** Checks the request and the monthly spend, then registers the running request. */
@@ -193,9 +213,12 @@ async function beginGeneration(
     const monthCost = await spendHooks.readMonthCost(limited, started, spendMonthSuffix);
     if (monthCost >= spendLimitMicrousd(env, limited))
       throw new RpcError(Code.RESOURCE_EXHAUSTED, 'MODEL_SPEND_LIMIT', `The Router monthly estimated ${SPEND_LIMITS[limited].label} usage limit has been reached.`);
+    const monthSuffix = spendMonthSuffix;
+    await checkCallerSpend(privateCaller(app), limited, monthCost, async () =>
+      (await spendHooks.readCallerMonthCost?.(limited, started, monthSuffix)) ?? 0);
   }
   const { value, trace } = running(`requests/${crypto.randomUUID()}`, effective.model, app, route.provider, started, context?.request.batch ?? false);
-  if (app !== PRIVATE_INFERENCE_APP) {
+  if (privateCaller(app) === null) {
     try {
       await store.start(trace, effective);
     } catch {
@@ -268,7 +291,7 @@ async function completeGeneration(begun: Begun, store: Store, spendHooks: SpendH
   trace.durationMs = Date.now() - begun.started;
   const cost = spendMonthSuffix !== null ? (value.usage?.estimatedCostMicrousd ?? 0) : 0;
   let recordedInD1 = true;
-  if (app === PRIVATE_INFERENCE_APP) {
+  if (privateCaller(app)) {
     recordedInD1 = await store.finishPrivate(trace);
   } else {
     await store.finish(trace, begun.effective);
@@ -336,10 +359,16 @@ async function executeGeneration(
   return completeGeneration(begun, store, spendHooks);
 }
 
-/** Stateless worker entrypoint for private-app generation: avoids Durable Object wall-clock duration while keeping the monthly API spend limits. */
-export async function handlePrivateInference(request: Request, env: Env): Promise<Response> {
-  if (!allowsPrivateRoute(request))
-    return modelApi.errorResponse(new RpcError(Code.PERMISSION_DENIED, 'METHOD_NOT_ALLOWED', 'This caller may only list models or generate text.'), crypto.randomUUID(), request.method === 'HEAD');
+/** Each private caller's recorded estimate per provider for the UTC month, cached like privateSpendCache. */
+const callerSpendCache = new Map<string, { month: string; costMicrousd: number; syncedAt: number; unrecorded: number }>();
+
+/**
+ * Stateless worker entrypoint for the private callers (catalog.ts privateCaller): no Durable Object wall-clock
+ * duration, no stored content, and the monthly API spend limits plus each caller's own stops.
+ */
+export async function handlePrivateInference(request: Request, env: Env, app: string): Promise<Response> {
+  if (!allowsPrivateRoute(request, app))
+    return modelApi.errorResponse(new RpcError(Code.PERMISSION_DENIED, 'METHOD_NOT_ALLOWED', 'This caller may only list models, generate text or embed when allowed.'), crypto.randomUUID(), request.method === 'HEAD');
   const store = new Store(env);
   const hooks: SpendHooks = {
     readMonthCost: async (provider, started, monthSuffix) => {
@@ -358,6 +387,23 @@ export async function handlePrivateInference(request: Request, env: Env): Promis
       }
       return privateSpendCache[provider]?.costMicrousd ?? 0;
     },
+    readCallerMonthCost: async (provider, started, monthSuffix) => {
+      const now = Date.now();
+      const key = `${app}:${provider}`;
+      const cache = callerSpendCache.get(key);
+      const unrecorded = cache?.month === monthSuffix ? cache.unrecorded : 0;
+      if (!cache || cache.month !== monthSuffix || now - cache.syncedAt >= PRIVATE_CACHE_SYNC_MS) {
+        const d1Cost = await store.monthlyCallerCost(app, provider, started).catch(() => cache?.costMicrousd ?? 0);
+        const prevCost = cache?.month === monthSuffix ? cache.costMicrousd : 0;
+        callerSpendCache.set(key, {
+          month: monthSuffix,
+          costMicrousd: Math.max(prevCost, d1Cost + pendingPrivateCost(provider, monthSuffix, app) + unrecorded),
+          syncedAt: now,
+          unrecorded,
+        });
+      }
+      return callerSpendCache.get(key)?.costMicrousd ?? 0;
+    },
     recordMonthCost: (provider, monthSuffix, cost, recordedInD1) => {
       const cache = privateSpendCache[provider];
       if (!cache || cache.month !== monthSuffix) {
@@ -369,21 +415,89 @@ export async function handlePrivateInference(request: Request, env: Env): Promis
           unrecorded: cache.unrecorded + (recordedInD1 ? 0 : cost),
         };
       }
+      const key = `${app}:${provider}`;
+      const own = callerSpendCache.get(key);
+      // Without a synced total the next read loads one from D1, which already holds this call or its unrecorded share.
+      if (own?.month === monthSuffix) {
+        callerSpendCache.set(key, {
+          ...own,
+          costMicrousd: own.costMicrousd + cost,
+          unrecorded: own.unrecorded + (recordedInD1 ? 0 : cost),
+        });
+      }
     },
   };
+  const notAllowed = () => Promise.reject(new RpcError(Code.PERMISSION_DENIED, 'METHOD_NOT_ALLOWED', 'Not allowed.'));
   const target: ModelEngine = {
     environment: env,
-    generate: async (req, app) => {
-      validateStandaloneGenerate(req, app);
-      return executeGeneration(req, req, undefined, app, env, store, new AbortController(), hooks);
+    generate: async (req, caller) => {
+      validateStandaloneGenerate(req, caller);
+      return executeGeneration(req, req, undefined, caller, env, store, new AbortController(), hooks);
     },
-    embed: () => Promise.reject(new RpcError(Code.PERMISSION_DENIED, 'METHOD_NOT_ALLOWED', 'Not allowed.')),
-    createConversation: () => Promise.reject(new RpcError(Code.PERMISSION_DENIED, 'METHOD_NOT_ALLOWED', 'Not allowed.')),
-    closeConversation: () => Promise.reject(new RpcError(Code.PERMISSION_DENIED, 'METHOD_NOT_ALLOWED', 'Not allowed.')),
-    awaitTurn: () => Promise.reject(new RpcError(Code.PERMISSION_DENIED, 'METHOD_NOT_ALLOWED', 'Not allowed.')),
+    embed: (req, caller) => embedTexts(req, caller, env, store),
+    createConversation: notAllowed,
+    closeConversation: notAllowed,
+    awaitTurn: notAllowed,
   };
-  const result = await modelApi.handle(request, { engine: target, app: PRIVATE_INFERENCE_APP, owner: false }, crypto.randomUUID());
+  const result = await modelApi.handle(request, { engine: target, app, owner: false }, crypto.randomUUID());
   return result?.response ?? new Response(null, { status: 404 });
+}
+
+/**
+ * One embedding call through Workers AI. Other callers keep the request and its vectors for the retention window like
+ * any request; a private caller (which must list the model) leaves only the record without content.
+ */
+async function embedTexts(req: EmbedRequest, app: string, env: Env, store: Store) {
+  const route = routeFor(req.model);
+  allowModel(app, route.provider);
+  const policy = privateCaller(app);
+  if (policy && !policy.embedModels.has(req.model))
+    throw new RpcError(Code.PERMISSION_DENIED, 'MODEL_NOT_ALLOWED', 'This caller may use only its allowlisted models.');
+  if (
+    route.provider !== 'workers_ai' || req.inputs.length < 1 || req.inputs.length > 50 ||
+    req.inputs.some((text) => !text || new TextEncoder().encode(text).length > 32768)
+  )
+    invalid('INVALID_EMBEDDING_REQUEST', 'Supply between 1 and 50 texts, each at most 32 KiB.');
+  const started = Date.now();
+  const request = create(GenerateRequestSchema, { model: req.model, input: JSON.stringify(req.inputs) });
+  const name = `requests/${crypto.randomUUID()}`;
+  const trace = create(RequestRecordSchema, {
+    generation: { name, model: req.model, usage: { billingKind: 'platform_quota' } },
+    app,
+    provider: providerFor(req.model),
+    state: 'running',
+    startedAt: timestamp(started),
+    contentExpireTime: timestamp(started + CONTENT_DAYS * DAY),
+    contentAvailable: policy === null,
+  });
+  if (policy === null) await store.start(trace, request);
+  const result = await embedWorkersAI(req.inputs, {
+    env,
+    caller: app,
+    route,
+    signal: AbortSignal.timeout(60000),
+    deadlineMs: started + 60000,
+    fetcher: (input, init) => fetch(input, init),
+  });
+  trace.generation = create(GenerationSchema, {
+    name,
+    model: req.model,
+    output: result.error ? '' : JSON.stringify(result.vectors),
+    usage: create(UsageSchema, result.usage),
+    ...(result.error ? { error: create(ModelErrorSchema, result.error) } : {}),
+  });
+  trace.state = result.error ? 'failed' : 'succeeded';
+  trace.completedAt = timestamp(Date.now());
+  trace.durationMs = Date.now() - started;
+  if (policy === null) await store.finish(trace, request);
+  else await store.finishPrivate(trace);
+  return create(EmbeddingSchema, {
+    name,
+    model: req.model,
+    vectors: result.vectors.map((values) => ({ values })),
+    usage: result.usage,
+    error: trace.generation.error,
+  });
 }
 
 /**
@@ -469,7 +583,7 @@ const modelApi = new HttpTranscoder(ModelService, {
   listModels: (_req, ctx: ModelContext) => {
     const models = modelCatalog(ctx.engine.environment);
     return Promise.resolve(create(ListModelsResponseSchema, {
-      models: ctx.app === PRIVATE_INFERENCE_APP ? models.filter((model) => privateModels.has(model.id)) : models,
+      models: privateModelsOf(ctx.app, models),
     }));
   },
   generate: (req, ctx) => ctx.engine.generate(req, ctx.app),
@@ -489,11 +603,18 @@ const consoleApi = new HttpTranscoder(ConsoleService, {
   },
 });
 
-function allowsPrivateRoute(request: Request): boolean {
+/** A private caller's catalog: only the models it may generate or embed with. */
+function privateModelsOf<T extends { id: string }>(app: string, models: T[]): T[] {
+  const policy = privateCaller(app);
+  return policy ? models.filter((model) => policy.generateModels.has(model.id) || policy.embedModels.has(model.id)) : models;
+}
+
+/** The methods a private caller may call: list and generate, and embed when it lists an embedding model. */
+function allowsPrivateRoute(request: Request, app: string): boolean {
   const path = new URL(request.url).pathname;
+  const methods = ['listModels', 'generate', ...(privateCaller(app)?.embedModels.size ? ['embed'] : [])];
   return modelApi.routes().some((route) =>
-    (route.method.localName === 'listModels' || route.method.localName === 'generate') &&
-    route.httpMethod === request.method && route.template.source === path,
+    methods.includes(route.method.localName) && route.httpMethod === request.method && route.template.source === path,
   );
 }
 
@@ -516,7 +637,7 @@ export class RouterEngine extends DurableObject<Env> {
     // pause_background_callers (ops-catalog.ts): a new call of a non-interactive caller waits for its end.
     const held = pausedCall(request, app, this.runs.pause(Date.now()));
     if (held) return modelApi.errorResponse(held, crypto.randomUUID(), request.method === 'HEAD');
-    if (app === PRIVATE_INFERENCE_APP && !allowsPrivateRoute(request))
+    if (privateCaller(app) && !allowsPrivateRoute(request, app))
       return modelApi.errorResponse(new RpcError(Code.PERMISSION_DENIED, 'METHOD_NOT_ALLOWED', 'This caller may only list models or generate text.'), crypto.randomUUID(), request.method === 'HEAD');
     const context = { engine: this, app, owner: request.headers.get('x-router-owner') === 'true' };
     const result =
@@ -795,52 +916,7 @@ export class RouterEngine extends DurableObject<Env> {
     return create(EmptySchema);
   }
   async embed(req: EmbedRequest, app: string) {
-    const route = routeFor(req.model);
-    allowModel(app, route.provider);
-    if (
-      route.provider !== 'workers_ai' || req.inputs.length < 1 || req.inputs.length > 50 ||
-      req.inputs.some((text) => !text || new TextEncoder().encode(text).length > 32768)
-    )
-      invalid('INVALID_EMBEDDING_REQUEST', 'Supply between 1 and 50 texts, each at most 32 KiB.');
-    const started = Date.now();
-    const request = create(GenerateRequestSchema, { model: req.model, input: JSON.stringify(req.inputs) });
-    const name = `requests/${crypto.randomUUID()}`;
-    const trace = create(RequestRecordSchema, {
-      generation: { name, model: req.model, usage: { billingKind: 'platform_quota' } },
-      app,
-      provider: providerFor(req.model),
-      state: 'running',
-      startedAt: timestamp(started),
-      contentExpireTime: timestamp(started + CONTENT_DAYS * DAY),
-      contentAvailable: true,
-    });
-    await this.store.start(trace, request);
-    const result = await embedWorkersAI(req.inputs, {
-      env: this.env,
-      caller: app,
-      route,
-      signal: AbortSignal.timeout(60000),
-      deadlineMs: started + 60000,
-      fetcher: (input, init) => fetch(input, init),
-    });
-    trace.generation = create(GenerationSchema, {
-      name,
-      model: req.model,
-      output: result.error ? '' : JSON.stringify(result.vectors),
-      usage: create(UsageSchema, result.usage),
-      ...(result.error ? { error: create(ModelErrorSchema, result.error) } : {}),
-    });
-    trace.state = result.error ? 'failed' : 'succeeded';
-    trace.completedAt = timestamp(Date.now());
-    trace.durationMs = Date.now() - started;
-    await this.store.finish(trace, request);
-    return create(EmbeddingSchema, {
-      name,
-      model: req.model,
-      vectors: result.vectors.map((values) => ({ values })),
-      usage: result.usage,
-      error: trace.generation.error,
-    });
+    return embedTexts(req, app, this.env, this.store);
   }
   async backupStatus(): Promise<{ completedMs: number; startedMs: number }> {
     const last = await this.ctx.storage.get<{ time: number }>('last-backup');

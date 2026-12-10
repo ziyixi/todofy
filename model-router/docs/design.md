@@ -39,6 +39,10 @@ Todofy 自己维护邮件与日报的 Gemini fallback 顺序。Gemini 3.7 已自
 Router 复用现有 HTTP、截止时间、Schema 和用量处理，直接调用非流式 Responses API，使用 `store: false`。
 当前目录提供 Astra、Sol 6.1、Terra 6.1 和 Luna；它们与 Codex 各自有独立的 Router ID、连接状态和统计。
 私有推理绑定可使用 Luna、Terra 6.1、Sol 6.1 与 Claude Haiku 5.5，并读取目录公布的预留费率。
+第二个私有调用方 `private-jobs` 服务无人值守的批处理作业：只能用 Claude Haiku 5.5 生成、用 BGE-M3 向量，同样走无状态路由、
+不存正文。它有两道自己的停止线，都按 UTC 月份计、到月底才恢复，答 `RESOURCE_EXHAUSTED`：自己本月的记录估价到 $10 即停
+（`CALLER_SPEND_LIMIT`）；全账户本月的 Anthropic 记录估价到 $75 即让路（`CALLER_YIELDED`），低于供应商上限，把余量留给
+其他应用。两道线是 Router 的护栏，不代替调用方自己的预算账本；数值在 `catalog.ts` 的私有调用方表里，改动走 PR。
 API 的实际响应模型记在 `reported_model`，请求索引保留目录 ID，按模型筛选不会因供应商版本名变化而丢失记录。
 历史 Codex 记录只在读取时纠正 provider 显示，原记录及正文不改写。
 
@@ -159,5 +163,5 @@ Home 经 owner 批准还可调 `pause_background_callers`（T2）：到 until（
 `MODEL_MAINTENANCE`，响应头带到期的 Retry-After）；owner 控制台、进行中的调用和关闭会话照常。各调用方按自己的方式
 重试：mailsort 读原因、整轮延后，不占邮件的尝试次数（5 分钟起翻倍，最长 1 小时，不读该响应头）；Python 客户端只保留
 错误码，Todofy 每封邮件按自己的退避重试（最长 256 分钟，24 小时的暂停不会让邮件放弃），被拒的每次尝试按预留额度
-计入当天 Gemini 预算，等待超过 6 小时的邮件报 `attention`；Newsletter 的这次编辑失败。暂停状态是 `RouterEngine` SQLite 的一行（`ops_pause`），不进 D1、不进备份。私有应用的无状态路由不受暂停：它不经任何
-Durable Object，暂停读数会让它在泵运行时每个 isolate 每 30 秒多一次引擎请求；私有应用按 Home 的用量自行限速。until 不晚于现在即提前结束。暂停期间 Ops 状态报告 `op_paused`（info）。
+计入当天 Gemini 预算，等待超过 6 小时的邮件报 `attention`；Newsletter 的这次编辑失败。暂停状态是 `RouterEngine` SQLite 的一行（`ops_pause`），不进 D1、不进备份。两个私有调用方的无状态路由不受暂停：它不经任何
+Durable Object，暂停读数会让它在泵运行时每个 isolate 每 30 秒多一次引擎请求；私有调用方按 Home 的用量和自己的停止线限速。until 不晚于现在即提前结束。暂停期间 Ops 状态报告 `op_paused`（info）。
