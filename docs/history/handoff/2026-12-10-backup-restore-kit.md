@@ -1,8 +1,9 @@
 # Shared restore engine with a drill mode for the Durable Object apps
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -34,6 +35,8 @@ Updated: 2026-12-10
   baseline 2,385 to 2,046 source lines.
 
 ## Next
+
+Carried by the next branch's own handoff:
 
 - No app runs a drill yet: wiring one (a scratch object per app that runs only restore steps in its Alarm, and the
   monthly operation that starts it and reads its state) is the migration work's per-app drill, which calls this mode.
