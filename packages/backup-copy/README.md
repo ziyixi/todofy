@@ -43,6 +43,28 @@ which the app keeps out of its own backups.
 `manifestJson` and `familyParts` read an app's manifest for its `CopySource.objects`: JSON of the app's format, and
 the parts its families (tables, the KV keys) name in order, each under the backup's prefix.
 
+## Pull-back
+
+A new account has empty buckets, while each app's Dropbox namespace still holds the copies of its backups. A source
+with a `pullRoot` (the apps' `backups/`), over a binding that has `get` (Storage's `BackupObjects` reads back only its
+caller's own namespace), checks once, before its first copy, for a copy the bucket lacks. The state lives under
+`PULL_KEY`, beside `COPY_KEY` and kept out of backups the same way.
+
+- The check lists the namespace's root (`LIST_PAGE` objects a page, `OBJECTS_PER_STEP` pages a step) for the newest
+  complete copy: the greatest `<root><name>/` holding a manifest. The copy direction waits only while it lists, so a
+  copy made meanwhile is never the one it finds. None ends it `none`; one whose manifest the bucket has ends it
+  `present`: on an account that has its buckets the check is one listing and one metadata read.
+- Otherwise it puts that copy back into the bucket under the same keys, in bounded steps like a copy's (at most
+  `OBJECTS_PER_STEP` objects or `STEP_BYTES`), the manifest last, and with a `pullLatest` key points the bucket's
+  `latest.json` at it when the bucket has none. Each object is read through `get`, its size checked against the
+  manifest and its Dropbox content hash against Storage's metadata; one the bucket holds with the same size counts as
+  pulled, one with another size is `copy_conflict`. The app's own restore then finds the backup as it would have on
+  the old account; starting it stays the owner's step.
+- A failed step is tried again `RETRY_MS` later from its object; three in a row end the check `list_failed` or the
+  pull `storage_error`. A pull that ended failed starts again from where it stopped `FAILED_RETRY_MS` later, three
+  times at most. Refusals end it at once. Either way the copies go on, and logs carry prefixes, counts and codes only.
+- One invocation takes at most one step, the check's or the copy's.
+
 ## Status
 
 `copyFacts` gives the closed status `not_configured`, `waiting`, `copying`, `ok` or `failed`, the newest complete
@@ -52,7 +74,7 @@ copy's time and its backup's, and the failed job's code (`COPY_FAILURES`). `copy
 binding came). Without the binding it reports nothing.
 
 `@ziyixi/backup-copy/testing` has the test doubles: an in-memory `FakeBackupObjects` and `MemoryKv` for Node, and a
-Worker module with the entrypoint `BackupObjects` for Miniflare; both create, stat and list.
+Worker module with the entrypoint `BackupObjects` for Miniflare; both create, stat, list and get.
 
 ## Checks
 

@@ -7,7 +7,7 @@
  * answer. The workerd suite (test/runtime/backup.test.ts) restores through the real Worker.
  */
 import { gzipSync } from 'node:zlib';
-import { FAILED_RETRY_MS, type BackupObjects, type CopyState } from '@ziyixi/backup-copy';
+import { FAILED_RETRY_MS, PULL_KEY, type BackupObjects, type CopyState, type PullState } from '@ziyixi/backup-copy';
 import { FakeBackupObjects } from '@ziyixi/backup-copy/testing';
 import { BackupStatusSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -408,14 +408,14 @@ describe('HomeState ticks', () => {
     try {
       expect(await home.tick(SLOT)).toEqual({ ran: true });
       expect(storeIsEmpty(target.storage.sql)).toBe(false);
-      expect(bucket.calls).toEqual({ put: 0, get: 0, list: 0, delete: 0 });
+      expect(bucket.calls).toEqual({ put: 0, get: 0, head: 0, list: 0, delete: 0 });
       // No backup state yet: the first job is due at once, on the Alarm.
       expect(alarm.at).toBe(SLOT + CONTINUE_MS);
       // An armed Alarm stays as it is.
       alarm.at = SLOT + 5 * CONTINUE_MS;
       expect(await home.tick(SLOT + 30 * 60_000)).toEqual({ ran: true });
       expect(alarm.at).toBe(SLOT + 5 * CONTINUE_MS);
-      expect(bucket.calls).toEqual({ put: 0, get: 0, list: 0, delete: 0 });
+      expect(bucket.calls).toEqual({ put: 0, get: 0, head: 0, list: 0, delete: 0 });
     } finally {
       vi.useRealTimers();
     }
@@ -452,15 +452,21 @@ describe('HomeState ticks', () => {
       return alarm.at;
     };
     try {
-      // As the release that binds BACKUP_COPIES finds the object: rows (a tick wrote them), a complete backup, no copy
-      // state yet, and the Alarm armed for the next daily slot. The next tick arms it for the copy's first step.
-      expect(await tickWith(SLOT - 30 * 60_000, SLOT)).toBe(SLOT);
+      // As the release that binds BACKUP_COPIES finds the object: rows (a tick wrote them), no copy state yet, and the
+      // Alarm armed for the next daily slot. A tick arms it for the pull-back's check a second later, which lists the
+      // namespace once and finds no copy; after it a tick leaves the slot's Alarm as it is.
+      expect(await tickWith(SLOT - 30 * 60_000, SLOT)).toBe(SLOT - 30 * 60_000 + CONTINUE_MS);
+      await runSecondCopy(target.storage, bucket.bucket, copies, SLOT - 30 * 60_000 + CONTINUE_MS);
+      expect(target.storage.kv.get<PullState>(PULL_KEY)).toMatchObject({ phase: 'done', outcome: 'none' });
+      expect(copies.calls.map((call) => call.method)).toEqual(['list']);
+      expect(await tickWith(SLOT - 20 * 60_000, SLOT)).toBe(SLOT);
+      // A complete backup: the next tick arms the Alarm for the copy's first step.
       const done = (await backupJob(target, bucket, SLOT)).at(-1)?.at ?? 0;
       expect(done).toBeGreaterThan(SLOT);
       const next = backupState()?.next_run ?? 0;
       expect(next).toBe(SLOT + 86_400_000);
       expect(await tickWith(done + 60_000, next)).toBe(done + 60_000 + CONTINUE_MS);
-      expect(copyState()).toBeUndefined();
+      expect(copyState()?.job ?? null).toBeNull();
       // Copied: a tick leaves the next slot's Alarm as it is.
       await copyAll(done + 60_000 + CONTINUE_MS);
       expect(copyState()?.copied?.prefix).toBe(PREFIX);

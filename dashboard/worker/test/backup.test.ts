@@ -207,10 +207,10 @@ describe('the daily job', () => {
     const incomplete = 'backups/2020-01-05T120000Z/';
     await bucket.put(`${incomplete}tables/state/00001.ndjson.gz`, 'x');
     seed(store.database, 5);
-    Object.assign(bucket.calls, { put: 0, get: 0, list: 0, delete: 0 });
+    Object.assign(bucket.calls, { put: 0, get: 0, head: 0, list: 0, delete: 0 });
     await backupJob(store, bucket, SLOT);
     // One part per table, the manifest and latest.json, then one listing and one delete: well inside the subrequest limit.
-    expect(bucket.calls).toEqual({ put: 8 + 2, get: 0, list: 1, delete: 1 });
+    expect(bucket.calls).toEqual({ put: 8 + 2, get: 0, head: 0, list: 1, delete: 1 });
     const prefixes = [...new Set([...bucket.objects.keys()].filter((key) => key.startsWith('backups/')).map((key) => key.slice(0, 27)))].sort();
     expect(prefixes).toEqual([...older.slice(-(KEEP - 1)), PREFIX]);
     expect(json(bucket, LATEST)).toEqual({ key: PREFIX });

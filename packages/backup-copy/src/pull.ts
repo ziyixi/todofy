@@ -3,8 +3,9 @@
  * holds the copies of its backups. Once, before its first copy job, an object whose source names a `pullRoot` looks
  * for the namespace's newest complete copy under that root (the greatest prefix `<root><name>/` holding a manifest); when
  * the bucket lacks that copy's manifest, it puts the copy back into the bucket under the same keys, the manifest last,
- * so the app's own restore, which reads the bucket, finds it as it would have on the old account. The restore itself
- * stays the owner's step.
+ * so the app's own restore, which reads the bucket, finds it as it would have on the old account; with a `pullLatest`
+ * key it also points the bucket's latest.json at the copy when the bucket has none, for a restore that names no backup.
+ * The restore itself stays the owner's step.
  *
  * On an account that has its buckets the newest copy is a backup the bucket still holds (a copy is always of the newest
  * complete backup, and the bucket keeps several): the check lists the namespace's root once, reads one manifest's
@@ -19,7 +20,7 @@
  */
 import { contentHashOf } from './content-hash.ts';
 import {
-  CONTINUE_MS, copyOnlyDue, FAILED_RETRY_MS, LIST_PAGE, MANIFEST, MAX_ERRORS, MAX_FAILED_JOBS, MAX_MANIFEST_BYTES,
+  CONTINUE_MS, copyOnlyDue, FAILED_RETRY_MS, foundCopy, LIST_PAGE, MANIFEST, MAX_ERRORS, MAX_FAILED_JOBS, MAX_MANIFEST_BYTES,
   MAX_OBJECT_BYTES, MAX_OBJECTS, OBJECTS_PER_STEP, RETRY_MS, runCopyOnly, STEP_BYTES, validKey, type BackupObjects,
   type CopyDeps, type SourceObject,
 } from './copy.ts';
@@ -67,12 +68,15 @@ function log(fields: Record<string, unknown>): void {
   console.log(JSON.stringify({ second_copy: fields }));
 }
 
-/** The source's root and the binding's `get`, when this object pulls back at all. */
+/**
+ * The source's root and the binding's `get`, when this object pulls back at all. `get` is called as the binding's own
+ * method: a service binding's stub answers every property, `bind` and `call` too, as a remote method.
+ */
 function pullOf(deps: CopyDeps): { root: string; get: PullGet; bucket: R2Bucket } | null {
   const root = deps.source.pullRoot;
-  const get = deps.copies?.get;
-  if (root === undefined || typeof get !== 'function' || deps.copies === undefined || deps.source.bucket === undefined) return null;
-  return { root, get: get.bind(deps.copies), bucket: deps.source.bucket };
+  const copies = deps.copies as (BackupObjects & { get: PullGet }) | undefined;
+  if (root === undefined || copies === undefined || typeof copies.get !== 'function' || deps.source.bucket === undefined) return null;
+  return { root, get: (key) => copies.get(key), bucket: deps.source.bucket };
 }
 
 function newState(now: number): PullState {
@@ -108,6 +112,11 @@ class StepFailed extends Error {
 
 /** One listing step: 'more', 'listed', or a refusal's code. */
 async function listStep(state: PullState, copies: BackupObjects, root: string): Promise<string> {
+  // A listing from its first page (again, after a failed step or a lost cursor) starts its findings over.
+  if (state.cursor === '') {
+    state.pages = 0;
+    state.prefix = null;
+  }
   for (let calls = 0; calls < OBJECTS_PER_STEP; calls++) {
     let answer: unknown;
     try { answer = await copies.list(root, state.cursor, LIST_PAGE); }
@@ -188,6 +197,11 @@ async function pullStep(state: PullState, deps: CopyDeps, get: PullGet, bucket: 
     state.bytes += entry.bytes;
     state.offset += 1;
   }
+  // After the manifest, as a backup writes it; never over a pointer the bucket has (to a backup made here since).
+  const latest = deps.source.pullLatest;
+  if (latest !== undefined && await bucket.head(latest) === null) {
+    await bucket.put(latest, JSON.stringify({ key: prefix }), { httpMetadata: { contentType: 'application/json' } });
+  }
   return 'done';
 }
 
@@ -226,7 +240,6 @@ export async function runPull(deps: CopyDeps, now: number): Promise<{ stepped: b
   try {
     if (state.phase === 'listing') {
       const outcome = await listStep(state, deps.copies, pull.root);
-      state.errors = 0;
       if (outcome === 'more') state.next_at = now + CONTINUE_MS;
       else if (outcome !== 'listed') end(state, outcome, now);
       else if (state.prefix === null) end(state, 'none', now);
@@ -236,6 +249,8 @@ export async function runPull(deps: CopyDeps, now: number): Promise<{ stepped: b
         state.next_at = now + CONTINUE_MS;
         log({ pulling: state.prefix, pages: state.pages });
       }
+      // Only a whole step, the bucket's answer included, clears the count: a listing that succeeds again does not.
+      state.errors = 0;
     } else {
       const outcome = await pullStep(state, deps, pull.get, pull.bucket);
       state.errors = 0;
@@ -270,6 +285,8 @@ export function copyDue(deps: CopyDeps, held = false): number {
  */
 export async function runCopy(deps: CopyDeps, now: number, held = false): Promise<number> {
   if (held) return runCopyOnly(deps, now, true);
+  // The copy counts from the invocation that found the binding, even when the pull-back's check takes it.
+  foundCopy(deps, now);
   const pulled = await runPull(deps, now);
   if (pullHolds(deps)) return pulled.next;
   if (!pulled.stepped) return Math.min(pulled.next, await runCopyOnly(deps, now, false));

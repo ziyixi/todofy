@@ -51,7 +51,10 @@ async function newest(h: Harness): Promise<{ prefix: string; manifest: Manifest 
   return { prefix, manifest: (await (await bucket.get(prefix + MANIFEST))?.json()) as Manifest };
 }
 
-/** Steps from `now` to the step that starts a copy's job, which calls nothing; answers its clock. */
+/**
+ * Steps from `now` to the step that starts a copy's job, which calls nothing; answers its clock. The pull-back's check
+ * (one listing of the namespace, once in an object) is a copy step of its own before the first job.
+ */
 async function untilCopyJob(h: Harness, now: number): Promise<number> {
   let at = now;
   for (let steps = 0; steps < 100; steps++) {
@@ -59,8 +62,9 @@ async function untilCopyJob(h: Harness, now: number): Promise<number> {
     const before = (await (await h.storage('/state')).json<FakeState>()).calls.length;
     const result = await h.step(at);
     if (result.job === 'second_copy') {
-      expect((await (await h.storage('/state')).json<FakeState>()).calls.length).toBe(before);
-      return at;
+      const made = (await (await h.storage('/state')).json<FakeState>()).calls.slice(before).map((call) => call.method);
+      if (made.length === 0) return at;
+      expect(made).toEqual(['list']);
     }
     at = Math.max(at + 1000, result.next);
   }

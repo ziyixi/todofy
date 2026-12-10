@@ -6,10 +6,10 @@
  * and nothing at all without the binding; the calls a step makes; and Home's own conditions. The workerd suite
  * (test/runtime/second-copy.test.ts) copies from HomeState's Alarm. Synthetic rows only.
  */
-import { COPY_KEY, OBJECTS_PER_STEP, RETRY_MS, type CopyState } from '@ziyixi/backup-copy';
+import { COPY_KEY, OBJECTS_PER_STEP, PULL_KEY, RETRY_MS, type CopyState, type PullState } from '@ziyixi/backup-copy';
 import { FakeBackupObjects } from '@ziyixi/backup-copy/testing';
 import { afterEach, describe, expect, it } from 'vitest';
-import { BACKUP_KEY, BACKUP_STALE_MS, LATEST, MANIFEST, runBackup, SECOND_COPY_KEY, type BackupState } from '../src/backup.ts';
+import { BACKUP_KEY, BACKUP_ROOT, BACKUP_STALE_MS, LATEST, MANIFEST, runBackup, SECOND_COPY_KEY, type BackupState } from '../src/backup.ts';
 import { MAX_OUTBOUND_PER_ALARM } from '../src/op-queue.ts';
 import {
   COPY_CALLS_PER_STEP, copyObjects, runSecondCopy, secondCopyConditions, secondCopyDue, secondCopyFacts,
@@ -33,6 +33,15 @@ async function backedUp(runs = 3500): Promise<{ store: SqliteStore; bucket: Memo
 }
 const partKeys = (manifest: Manifest) => manifest.tables.flatMap((table) => table.parts.map((part) => part.key));
 const copyState = (store: SqliteStore) => store.storage.kv.get<CopyState>(SECOND_COPY_KEY);
+const pullState = (store: SqliteStore) => store.storage.kv.get<PullState>(PULL_KEY);
+
+/** The pull-back's check, the first step with the binding: one listing of the namespace; answers the next step's time. */
+async function checked(store: SqliteStore, bucket: MemoryBucket, copies: FakeBackupObjects, at: number): Promise<number> {
+  const next = await runSecondCopy(store.storage, bucket.bucket, copies, at);
+  expect(pullState(store)?.phase).toBe('done');
+  expect(copies.calls.filter((call) => call.method === 'list').map((call) => call.key)).toEqual([BACKUP_ROOT]);
+  return next;
+}
 
 /** Steps the copy from its job's next step to its end: the calls (R2 reads and BackupObjects calls) and creates of each. */
 async function copy(store: SqliteStore, bucket: MemoryBucket, copies: FakeBackupObjects): Promise<{ calls: number[]; creates: number[]; at: number }> {
@@ -65,10 +74,13 @@ describe("Home's second copy", () => {
   it('copies the newest backup after it completes: its parts, then its manifest, byte for byte, a bounded number a step', async () => {
     const { store, bucket, manifest, done } = await backedUp();
     const copies = new FakeBackupObjects();
-    // The step after the backup's last starts the job and calls nothing; its first step comes a second later.
+    // After the backup's last step the pull-back's check finds no copy; the step after it starts the job and calls
+    // nothing; its first step comes a second later.
     expect(secondCopyDue(store.storage, bucket.bucket, copies)).toBe(0);
+    expect(await checked(store, bucket, copies, done + 1000)).toBe(done + 2000);
+    expect(pullState(store)).toMatchObject({ outcome: 'none', prefix: null });
     const calls = copies.calls.length;
-    expect(await runSecondCopy(store.storage, bucket.bucket, copies, done + 1000)).toBe(done + 2000);
+    expect(await runSecondCopy(store.storage, bucket.bucket, copies, done + 2000)).toBe(done + 3000);
     expect(copies.calls).toHaveLength(calls);
     expect(secondCopyFacts(store.storage, bucket.bucket, copies).status).toBe('copying');
 
@@ -78,7 +90,7 @@ describe("Home's second copy", () => {
     expect(creates).toEqual(Array.from({ length: Math.ceil(expected.length / OBJECTS_PER_STEP) }, (_, step) =>
       Math.min(OBJECTS_PER_STEP, expected.length - step * OBJECTS_PER_STEP)));
     for (const count of perStep) expect(count).toBeLessThanOrEqual(COPY_CALLS_PER_STEP);
-    expect(copies.calls.map((call) => call.key)).toEqual(expected);
+    expect(copies.calls.slice(calls).map((call) => call.key)).toEqual(expected);
     for (const key of expected) expect(copies.objects.get(key)?.bytes, key).toEqual(bucket.objects.get(key)?.data);
     // The backup as it is: nothing else, not latest.json, and no part of a table a backup leaves out.
     expect([...copies.objects.keys()].sort()).toEqual([...expected].sort());
@@ -104,7 +116,9 @@ describe("Home's second copy", () => {
     await copies.preload(`${PREFIX}${MANIFEST}`, other);
     // The first create lands but its answer is lost: the step is tried again a minute later, its metadata read first.
     copies.fault = { create: 1, land: true };
-    await runSecondCopy(store.storage, bucket.bucket, copies, done + 1000);
+    // The pull-back's check finds the namespace's newest copy (the manifest's key) in the bucket and reads nothing.
+    await runSecondCopy(store.storage, bucket.bucket, copies, await checked(store, bucket, copies, done + 1000));
+    expect(pullState(store)).toMatchObject({ outcome: 'present', prefix: PREFIX });
     const at = copyState(store)?.job?.next_at ?? 0;
     await runSecondCopy(store.storage, bucket.bucket, copies, at);
     expect(copyState(store)?.job).toMatchObject({ errors: 1, stat_first: true, offset: 0, next_at: at + RETRY_MS });
@@ -135,13 +149,14 @@ describe("Home's second copy", () => {
 
     // The next day's job has started (its first step planned and stored the parts) before the copy's first step.
     const copies = new FakeBackupObjects();
-    await runSecondCopy(store.storage, bucket.bucket, copies, done + 1000);
+    await runSecondCopy(store.storage, bucket.bucket, copies, await checked(store, bucket, copies, done + 1000));
+    const made = copies.calls.length;
     const next = (store.storage.kv.get<BackupState>(BACKUP_KEY)?.next_run ?? 0);
     await runBackup(store.storage, bucket.bucket, next);
     expect(store.storage.kv.get<BackupState>(BACKUP_KEY)?.job).not.toBeNull();
     expect(secondCopyDue(store.storage, bucket.bucket, copies)).toBe(Infinity);
     expect(await runSecondCopy(store.storage, bucket.bucket, copies, next + 500)).toBe(Infinity);
-    expect(copies.calls).toEqual([]);
+    expect(copies.calls).toHaveLength(made);
     expect(copyState(store)?.job).toMatchObject({ prefix: PREFIX, steps: 0 });
   });
 
@@ -149,13 +164,39 @@ describe("Home's second copy", () => {
     const { store, bucket, manifest, done } = await backedUp();
     const copies = new FakeBackupObjects();
     for (const key of [...partKeys(manifest), `${PREFIX}${MANIFEST}`]) await copies.preload(key, new Uint8Array(bucket.objects.get(key)?.data ?? []));
-    await runSecondCopy(store.storage, bucket.bucket, copies, done + 1000);
+    await runSecondCopy(store.storage, bucket.bucket, copies, await checked(store, bucket, copies, done + 1000));
     const { calls } = await copy(store, bucket, copies);
     // The manifest, and per object its read, its create and the metadata read after the conflict.
     expect(calls[0]).toBe(1 + 3 * OBJECTS_PER_STEP);
     for (const count of calls) expect(count).toBeLessThanOrEqual(COPY_CALLS_PER_STEP);
     expect(copyState(store)).toMatchObject({ job: null, copied: { prefix: PREFIX } });
     expect(COPY_CALLS_PER_STEP).toBeLessThanOrEqual(MAX_OUTBOUND_PER_ALARM);
+  });
+
+  it("pulls the namespace's newest copy back into a new account's empty bucket, byte for byte, within an Alarm's bound", async () => {
+    const { bucket: old, manifest } = await backedUp();
+    const copies = new FakeBackupObjects();
+    const keys = [...partKeys(manifest), `${PREFIX}${MANIFEST}`];
+    for (const key of keys) await copies.preload(key, new Uint8Array(old.objects.get(key)?.data ?? []));
+    // A new object over a new, empty bucket: no backup, no copy state.
+    const store = homeStore();
+    const bucket = new MemoryBucket();
+    const calls: number[] = [];
+    let at = SLOT + DAY;
+    for (let step = 0; step < 30 && pullState(store)?.phase !== 'done'; step++) {
+      const before = bucket.calls.get + bucket.calls.head + bucket.calls.put + bucket.calls.list, made = copies.calls.length;
+      at = Math.max(await runSecondCopy(store.storage, bucket.bucket, copies, at), at);
+      calls.push(bucket.calls.get + bucket.calls.head + bucket.calls.put + bucket.calls.list - before + copies.calls.length - made);
+    }
+    expect(pullState(store)).toMatchObject({ phase: 'done', outcome: 'pulled', prefix: PREFIX, created: keys.length, existing: 0 });
+    for (const count of calls) expect(count).toBeLessThanOrEqual(COPY_CALLS_PER_STEP);
+    // The backup as it was, the manifest after its parts and latest.json last, so the restore that names no backup finds it.
+    expect([...bucket.objects.keys()]).toEqual([...keys, LATEST]);
+    for (const key of keys) expect(bucket.objects.get(key)?.data, key).toEqual(old.objects.get(key)?.data);
+    expect(json<{ key: string }>(bucket, LATEST)).toEqual({ key: PREFIX });
+    // Nothing written into the namespace, and no copy of its own until a backup completes here.
+    expect(copies.calls.filter((call) => call.method === 'create')).toEqual([]);
+    expect(copyState(store)?.copied ?? null).toBeNull();
   });
 
   it("raises Home's own warnings: a failed job by its code, a copy older than backup_stale's bound, none that long after the binding", () => {

@@ -72,6 +72,24 @@ describe('pull-back', () => {
     expect(pullDue(deps())).toBe(Infinity);
   });
 
+  it("points the bucket's latest.json at the pulled copy after its manifest, never over one the bucket has", async () => {
+    await copied(OLD, [10, 20]);
+    const latest = () => ({ source: { ...pulling(), pullLatest: 'latest.json' } });
+    let at = T0;
+    for (let step = 0; step < 10 && pull()?.phase !== 'done'; step++) at = Math.max(await runCopy(deps(null, latest()), at), at);
+    expect(pull()).toMatchObject({ outcome: 'pulled', prefix: OLD });
+    expect([...bucket.objects.keys()].slice(-2)).toEqual([OLD + 'manifest.json', 'latest.json']);
+    expect(JSON.parse(new TextDecoder().decode(bucket.objects.get('latest.json')?.bytes))).toEqual({ key: OLD });
+
+    // A bucket that points at a backup of its own keeps its pointer.
+    bucket = new MemoryBucket();
+    kv = new MemoryKv();
+    bucket.put('latest.json', JSON.stringify({ key: FRESH }));
+    for (let step = 0; step < 10 && pull()?.phase !== 'done'; step++) at = Math.max(await runCopy(deps(null, latest()), at), at);
+    expect(pull()).toMatchObject({ outcome: 'pulled', prefix: OLD });
+    expect(JSON.parse(new TextDecoder().decode(bucket.objects.get('latest.json')?.bytes))).toEqual({ key: FRESH });
+  });
+
   it('takes at most OBJECTS_PER_STEP objects a step', async () => {
     await copied(OLD, Array.from({ length: 23 }, () => 10));
     const perStep: number[] = [];
@@ -153,6 +171,26 @@ describe('pull-back', () => {
     let at = T0;
     for (let step = 0; step < MAX_ERRORS; step++) at = Math.max(await runCopy(deps({ prefix: FRESH, backup_at: T0 }), at), at);
     expect(pull()).toMatchObject({ phase: 'done', outcome: 'list_failed' });
+    await drive({ prefix: FRESH, backup_at: T0 });
+    expect(copyState()).toMatchObject({ copied: { prefix: FRESH } });
+  });
+
+  it("counts a bucket that keeps failing its check after a listing that succeeds, and ends the check", async () => {
+    await copied(OLD, [10]);
+    putBackup(bucket, FRESH, [4]);
+    const head = bucket.head.bind(bucket);
+    let failures = 0;
+    bucket.head = (key: string) => {
+      if (key === OLD + 'manifest.json') {
+        failures += 1;
+        return Promise.reject(new TypeError('synthetic'));
+      }
+      return head(key);
+    };
+    let at = T0;
+    for (let step = 0; step < MAX_ERRORS; step++) at = Math.max(await runCopy(deps({ prefix: FRESH, backup_at: T0 }), at), at);
+    expect(failures).toBe(MAX_ERRORS);
+    expect(pull()).toMatchObject({ phase: 'done', outcome: 'list_failed', pages: 1, prefix: OLD });
     await drive({ prefix: FRESH, backup_at: T0 });
     expect(copyState()).toMatchObject({ copied: { prefix: FRESH } });
   });

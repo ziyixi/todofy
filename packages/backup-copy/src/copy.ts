@@ -96,6 +96,11 @@ export interface CopySource {
    * newest complete copy there and puts it back into an empty bucket (pull.ts). Without it nothing is pulled back.
    */
   readonly pullRoot?: string;
+  /**
+   * The bucket's pointer to its newest backup (`latest.json`, `{"key": "<prefix>"}`), which the app's restore reads when
+   * it names none: a pull writes it after the manifest when the bucket has none.
+   */
+  readonly pullLatest?: string;
 }
 /** The app's newest complete backup: its prefix (`backups/<job start>/`) and when it completed (ms). */
 export interface Newest {
@@ -426,13 +431,24 @@ function end(state: CopyState, job: CopyJob, code: string, newest: Newest | null
  * copying, a newer complete backup starts a job, whose first step comes CONTINUE_MS later; so does one waiting when a job
  * ends. `held` takes no step and starts none. `runCopy` (pull.ts) runs the pull-back's step first.
  */
+/**
+ * The copy's state, stored the first time an invocation finds the binding and the bucket (its `since`, which
+ * second_copy_stale counts from while there is no copy); null without them.
+ */
+export function foundCopy(deps: CopyDeps, now: number): CopyState | null {
+  if (deps.copies === undefined || deps.source.bucket === undefined) return null;
+  const stored = deps.kv.get<CopyState>(COPY_KEY);
+  if (stored) return stored;
+  const state = newState(now);
+  deps.kv.put(COPY_KEY, state);
+  return state;
+}
+
 export async function runCopyOnly(deps: CopyDeps, now: number, held = false): Promise<number> {
   const { kv, copies, source, newest } = deps;
   const bucket = source.bucket;
-  if (copies === undefined || bucket === undefined) return Infinity;
-  const stored = kv.get<CopyState>(COPY_KEY);
-  const state = stored ?? newState(now);
-  if (!stored) kv.put(COPY_KEY, state);
+  const state = foundCopy(deps, now);
+  if (copies === undefined || bucket === undefined || state === null) return Infinity;
   if (held) return Infinity;
   if (!state.job) {
     const at = startAt(state, newest);

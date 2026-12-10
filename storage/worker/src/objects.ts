@@ -41,7 +41,7 @@ export async function readObject(clientNamespace: string, key: string, dropbox: 
   const response = result.response;
   try {
     if (response.status !== 200 || response.body === null) throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
-    return { object: objectMetadata(result.metadata, clientNamespace, key), body: response.body };
+    return { object: objectMetadata(result.metadata, clientNamespace, key), body: response.body as ReadableStream<Uint8Array> };
   } catch (error) {
     await response.body?.cancel();
     throw error;

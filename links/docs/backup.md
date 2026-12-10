@@ -128,8 +128,12 @@ leaves a copy elsewhere ([second copies](../../docs/backup-second-copies.md)):
   `second_copy_failed` (its code counted) and `second_copy_stale` (no copy of a backup from the last three days).
   Without the binding nothing is copied or reported. Its state is the object's key `second_copy`, beside the run
   ledger: never in D1 or the bucket.
-- Nothing deletes a copy yet. To restore from it, download the namespace's `backups/<job start>/` into a bucket and
-  restore as below.
+- **New account.** Before its first copy the object checks the namespace once (the package's
+  [pull-back](../../packages/backup-copy/README.md#pull-back), state key `second_copy_pull`, kept out of backups
+  like the copy's): when the bucket lacks the newest complete copy, as a new account's empty bucket does, it puts
+  that copy back under the same keys, the manifest last, and points `latest.json` at it when the bucket has
+  none, so the restore below finds it. On an account that has its bucket the check is one listing and ends
+  `present`. Nothing deletes a copy yet; for an older copy, download its `backups/<job start>/` into a bucket and restore as below.
 
 ## Recent mistake: Time Travel (within 7 days)
 
