@@ -25,6 +25,8 @@ Archived: 2026-12-10
   5, 10 and 15 s when either read fails, as it already did for a version not built from this source (#405). The
   Newsletter console job on 2187a895 deployed and then failed its check on `versions view` of the new version, 15 s
   after the deploy.
+- CI fix: Storage's 50,000-row restore test (`worker/test/restore.test.ts`) gets 30 s in place of vitest's 5 s default;
+  it failed main's CI on d5326484 at 5.09 s (and earlier runs the same way).
 
 ## Next
 
