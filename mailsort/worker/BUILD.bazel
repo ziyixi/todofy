@@ -75,6 +75,11 @@ workspace_package_link(
 )
 
 workspace_package_link(
+    name = "worker_kit_types_link",
+    src = "//packages/worker-kit:pkg",
+)
+
+workspace_package_link(
     name = "backup_copy_types_link",
     src = "//packages/backup-copy:pkg",
 )
@@ -100,6 +105,7 @@ ts_project(
     resolve_json_module = True,
     deps = [
         ":edge_auth_types_link",
+        ":worker_kit_types_link",
         ":backup_copy_types_link",
         ":ops_kit_types_link",
         ":model_router_client_types_link",
@@ -169,6 +175,7 @@ ts_project(
     },
     deps = [
         ":edge_auth_types_link",
+        ":worker_kit_types_link",
         ":backup_copy_types_link",
         ":ops_kit_types_link",
         ":model_router_client_types_link",
@@ -207,6 +214,7 @@ ts_project(
     },
     deps = [
         ":edge_auth_types_link",
+        ":worker_kit_types_link",
         ":backup_copy_types_link",
         ":ops_kit_types_link",
         ":model_router_client_types_link",
@@ -232,6 +240,7 @@ eslint_test(
     data = [
         ":application_sources",
         ":edge_auth_types_link",
+        ":worker_kit_types_link",
         ":backup_copy_types_link",
         ":ops_kit_types_link",
         ":model_router_client_types_link",
@@ -279,6 +288,7 @@ tsx.tsx_test(
     data = [
         ":application_sources",
         ":edge_auth_types_link",
+        ":worker_kit_types_link",
         ":backup_copy_types_link",
         ":ops_kit_types_link",
         ":model_router_client_types_link",

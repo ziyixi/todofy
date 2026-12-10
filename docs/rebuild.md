@@ -305,14 +305,16 @@ Newsletter 状态及 daemon 发布账本。按对应手册恢复、验证，再�
 | Home | [每日完整 DO 备份](../dashboard/docs/backup.md)，最近 30 份，最新一份另有第二副本；只恢复空对象，提醒序号跳过 1,000,000，保留网站同步回执（备份后的请求可能再次派发），守护覆盖、配额套餐、用量历史和预期用量窗口回到备份时（之后的用量日从下一天重新记） |
 
 [重建计划](#rebuild-plan)表里有账户外副本的应用，最新完整备份另有一份经 Storage 写到 Dropbox 的副本
-（[第二副本](backup-second-copies.md)，键与 R2 中相同）：R2 丢失时，把对应命名空间里的 `backups/<job start>/`
-（Watch 另加清单列出的 `evidence/`）下载进新桶，再按各应用手册恢复（副本里没有 `latest.json`，Home 的恢复按名指定
-这份备份）。Mail Hero 的副本只留最新 7 份快照（滚动保留），对象文件在命名空间根目录的 `objects/` 下只存一次：把 `snapshots-v2/<日期>/<ID>/`
+（[第二副本](backup-second-copies.md)，键与 R2 中相同）。新账户上不用手动搬：Home、Tasks、Personal MCP、Links、
+Mailsort、Watch 首次复制前各查一次自己的命名空间，桶里没有最新完整副本时自动把它拉回空桶（同样的键，清单最后写，
+没有 `latest.json` 时补上指向它的一份；[拉回](backup-second-copies.md#pull-back-on-a-new-account)），owner 只需按各应用手册
+启动恢复。旧账户上这次检查只列一次目录，结果是 `present`。Todofy 还没有自动拉回：把 `todofy-copies` 里的
+`backups/<job start>/` 下载进新桶再恢复。Mail Hero 的副本只留最新 7 份快照（滚动保留），对象文件在命名空间根目录的 `objects/` 下只存一次：把 `snapshots-v2/<日期>/<ID>/`
 和它的 manifest 列出的 `objects/…` 放回同一快照目录，就是原快照，再按
 [Mail Hero 手册](../mail-hero/docs/native-backup.md#第二副本) 离线恢复。
 
 备份桶由 infra 管理存在性；恢复工具只填空对象或新数据库，Time Travel 的原地恢复另按应用手册操作。
-已下载的备份可按原布局转入新账户，但跨账户完整演练仍未进行。Storage 每月把每个第二副本（以及它自己的备份）
+拉回并恢复的整条路径有 Mailsort 的 workerd 测试（真实服务绑定，拉回后恢复进新对象、行数一致），跨账户的生产演练仍未进行。Storage 每月把每个第二副本（以及它自己的备份）
 的最新一份（含 VPS 备份）逐表恢复进临时库核对（[恢复演练](../storage/docs/restore-drill.md)），失败或超过 35 天未通过即在 Home 告警；
 它核对字节、行数和数据库完整性，不走各应用自己的恢复代码。Mailsort、MCP、Watch、Links、Home 按应用手册的完整恢复
 目前只有本地 workerd 证据，未在生产演练。其余 DO 的完整历史恢复也未完成。

@@ -16,7 +16,7 @@ Archived: 2026-12-10
 - Catalog: `[platform.second_copy] by = "storage"` (Storage copies the VPS backup job's backups; evidence: the app's
   backup is a `job` and Storage reports `vps_copy_stale`). Newsletter and platform declare it; the gaps handoff is
   archived (2026-12-10-platform-capability-gaps.md). The coverage table and rebuild plan are regenerated.
-- Storage's Worker bundle budget 139 → 144 KiB gzip (140.2 KiB measured with the copy).
+- Storage's Worker bundle budget → 146 KiB gzip (140.2 KiB measured with the copy before the pull-back merged, about 142 KiB with both).
 
 ## After merge
 

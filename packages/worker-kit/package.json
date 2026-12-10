@@ -1,0 +1,26 @@
+{
+  "name": "@ziyixi/worker-kit",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "The front door of an owner-app Worker (health, Access login and re-login, CSRF, body limit, the API forwarded to its Durable Object, static files, private headers, one log line per refusal), compiled into each app that uses it.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ziyixi/edge-auth": "workspace:*",
+    "@ziyixi/proto": "workspace:*"
+  },
+  "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
+    "typecheck": "bazel test //packages/worker-kit:typecheck_tests",
+    "test": "bazel test //packages/worker-kit:unit_tests",
+    "check": "bazel test //packages/worker-kit:check"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

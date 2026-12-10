@@ -65,6 +65,7 @@ and one request to its Durable Object `StorageState`, which does the work (`stat
 | `stat` (one key) | 1 | 1 | one Dropbox metadata read |
 | `list` (one page, at most 100 objects; only Mail Hero's copy lists) | 1 | 1 | one Dropbox listing read |
 | `retire` (one cleanup manifest; only a namespace under rolling retention) | 1 | 1 | none: Storage's own Alarm then checks, moves and purges |
+| `get` (one key of the caller's own namespace; only a pull-back) | 1 | 1 | one Dropbox download |
 
 The copying app runs the copy from its own Alarm: each step is one Alarm invocation, one more Durable Objects request of
 the app's own object, and creates at most `K` = 10 objects or 32 MiB of them (at least one), so `O` objects take
@@ -76,7 +77,8 @@ due work: a job, snapshot or summary that comes due during a step waits at most 
 manifest from the app's bucket once, and each object once when it fits one 4 MiB content-hash block, else twice (its
 hash, then the stream it creates from); Watch's step also reads the manifest of the last complete copy. Those are R2
 reads, not Durable Objects requests. Only Mail Hero's copy lists, and only when the last complete copy's manifest is not
-in its bucket to say which object files are there (below). A copy reads an object's metadata (`stat`) only after a
+in its bucket to say which object files are there (below); besides, each app that pulls back lists its namespace's
+`backups/` once (next section). A copy reads an object's metadata (`stat`) only after a
 create found the key there, or before retrying the object a failed step stopped at. These requests are not in Storage's
 per-key request counters, so Storage's own request budget does not see them; the Durable Objects request count does.
 
@@ -97,6 +99,17 @@ Durable Objects requests = O + S + ⌈O / K⌉ + J        (the links app: + T_li
 `stat` and one more step (a failed listing call one more `list` call: the listing goes on from the page it stopped at);
 a copy that ended failed and is tried again (an hour later, at most three times for a backup) resumes where it stopped
 with one `stat`, and an unfinished listing from its first page.
+
+## Pull-back on a new account
+
+Before its first copy, each TypeScript app but Mail Hero checks its namespace once for a copy its bucket lacks
+([`@ziyixi/backup-copy`'s pull-back](../packages/backup-copy/README.md#pull-back)): it lists `backups/` (one `list` per
+100 objects, at most 10 a step) for the newest complete copy and reads nothing more when the bucket holds that copy's
+manifest, which is the case on an account that has its buckets. On a new account the bucket is empty: the app reads
+that copy back (`get`: one per object, its size and Dropbox content hash checked) and puts it into the bucket under
+the same keys, the manifest last, then `latest.json` when the bucket has none. So after a move the restore finds the
+backup in R2 as it did on the old account, and the owner only starts it. Mail Hero (its snapshots keep their object
+files under `objects/`) and Todofy (Python) have no pull-back yet; download their copy by hand.
 
 ## Objects per daily backup, by app
 

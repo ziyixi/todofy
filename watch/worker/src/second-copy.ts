@@ -14,7 +14,7 @@ import {
   type CopyKv, type SourceObject,
 } from '@ziyixi/backup-copy';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
-import { BACKUP_FORMAT, BACKUP_STALE_MS, backupFacts, EVIDENCE_ROOT } from './backup.ts';
+import { BACKUP_FORMAT, BACKUP_ROOT, BACKUP_STALE_MS, EVIDENCE_ROOT, LATEST, backupFacts } from './backup.ts';
 import type { Store } from './store.ts';
 
 /** The bindings the copy reads. */
@@ -57,7 +57,7 @@ export function sharedEvidence(manifest: string): ReadonlySet<string> {
 function deps(env: CopyEnv, kv: CopyKv, store: Store): CopyDeps {
   const backup = backupFacts(store);
   const newest = backup.last_key !== '' && backup.last_backup_at !== null ? { prefix: backup.last_key, backup_at: backup.last_backup_at } : null;
-  return { kv, copies: env.BACKUP_COPIES, source: { bucket: env.BACKUPS, objects: copyObjects, shared: sharedEvidence }, newest };
+  return { kv, copies: env.BACKUP_COPIES, source: { bucket: env.BACKUPS, objects: copyObjects, shared: sharedEvidence, pullRoot: BACKUP_ROOT, pullLatest: LATEST }, newest };
 }
 
 /** One copy step due at `now`; answers when the next is due. `held`: a backup job or a restore runs. */

@@ -1,0 +1,214 @@
+/**
+ * The pull-back (src/pull.ts) over an in-memory bucket and BackupObjects namespace: a new account's empty bucket gets
+ * the namespace's newest complete copy back, key for key and the manifest last, in bounded steps; an account that has
+ * its buckets finds the copy present after one listing; the copy direction waits only while the listing runs; content
+ * that does not match the copy's metadata, refusals and failures end it with a code, and the copies go on. Synthetic
+ * only.
+ */
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  CONTINUE_MS, COPY_KEY, copyDue, FAILED_RETRY_MS, MAX_ERRORS, OBJECTS_PER_STEP, PULL_KEY, pullDue, RETRY_MS, runCopy,
+  type CopyDeps, type CopyState, type Newest, type PullState,
+} from '../src/index.ts';
+import { FakeBackupObjects, MemoryKv } from '../src/testing.ts';
+import { MemoryBucket, putBackup, source } from './helpers.ts';
+
+const T0 = Date.parse('2026-12-10T10:00:00Z');
+const OLD = 'backups/2026-12-01T100000Z/';
+const OLDER = 'backups/2026-11-30T100000Z/';
+const FRESH = 'backups/2026-12-10T100000Z/';
+
+let bucket: MemoryBucket;
+let copies: FakeBackupObjects;
+let kv: MemoryKv;
+beforeEach(() => {
+  bucket = new MemoryBucket();
+  copies = new FakeBackupObjects();
+  kv = new MemoryKv();
+});
+
+const pulling = () => ({ ...source(bucket), pullRoot: 'backups/' });
+const deps = (latest: Newest | null = null, overrides: Partial<CopyDeps> = {}): CopyDeps =>
+  ({ kv, copies, source: pulling(), newest: latest, ...overrides });
+const pull = () => kv.get<PullState>(PULL_KEY);
+const copyState = () => kv.get<CopyState>(COPY_KEY);
+const calls = (method: string) => copies.calls.filter((call) => call.method === method).map((call) => call.key);
+
+/** Puts a backup into a scratch bucket and preloads its objects into the namespace, as earlier copies made them. */
+async function copied(prefix: string, sizes: number[], seed = 1): Promise<void> {
+  const scratch = new MemoryBucket();
+  putBackup(scratch, prefix, sizes, [], seed);
+  for (const [key, object] of scratch.objects) await copies.preload(key, object.bytes);
+}
+
+/** Runs the copy at each due time until the pull-back is done; answers the invocations and the last time. */
+async function drive(latest: Newest | null = null, limit = 100): Promise<{ steps: number; now: number }> {
+  let at = T0;
+  for (let step = 0; step < limit; step++) {
+    const due = await runCopy(deps(latest), at);
+    if (pull()?.phase === 'done' && !copyState()?.job) return { steps: step + 1, now: at };
+    if (due === Infinity) return { steps: step + 1, now: at };
+    at = Math.max(due, at);
+  }
+  throw new Error('the pull-back did not end');
+}
+
+describe('pull-back', () => {
+  it('puts the newest complete copy back into an empty bucket, the manifest last, in bounded steps', async () => {
+    await copied(OLDER, [5, 6], 7);
+    await copied(OLD, Array.from({ length: 23 }, (_, index) => 100 + index), 3);
+    // An incomplete copy (no manifest) is never chosen.
+    await copies.preload('backups/2026-12-02T100000Z/t/00001.ndjson.gz', new Uint8Array([1, 2, 3]));
+    await drive();
+    expect(pull()).toMatchObject({ phase: 'done', outcome: 'pulled', prefix: OLD, created: 24, existing: 0 });
+    const expected = [...copies.objects.keys()].filter((key) => key.startsWith(OLD));
+    expect([...bucket.objects.keys()].sort()).toEqual(expected.sort());
+    for (const key of expected) expect(bucket.objects.get(key)?.bytes, key).toEqual(copies.objects.get(key)?.bytes);
+    // The manifest is the last object written.
+    expect([...bucket.objects.keys()].at(-1)).toBe(OLD + 'manifest.json');
+    // Nothing of the older copy, and nothing is written into the namespace.
+    expect([...bucket.objects.keys()].some((key) => key.startsWith(OLDER))).toBe(false);
+    expect(calls('create')).toEqual([]);
+    expect(pullDue(deps())).toBe(Infinity);
+  });
+
+  it("points the bucket's latest.json at the pulled copy after its manifest, never over one the bucket has", async () => {
+    await copied(OLD, [10, 20]);
+    const latest = () => ({ source: { ...pulling(), pullLatest: 'latest.json' } });
+    let at = T0;
+    for (let step = 0; step < 10 && pull()?.phase !== 'done'; step++) at = Math.max(await runCopy(deps(null, latest()), at), at);
+    expect(pull()).toMatchObject({ outcome: 'pulled', prefix: OLD });
+    expect([...bucket.objects.keys()].slice(-2)).toEqual([OLD + 'manifest.json', 'latest.json']);
+    expect(JSON.parse(new TextDecoder().decode(bucket.objects.get('latest.json')?.bytes))).toEqual({ key: OLD });
+
+    // A bucket that points at a backup of its own keeps its pointer.
+    bucket = new MemoryBucket();
+    kv = new MemoryKv();
+    bucket.put('latest.json', JSON.stringify({ key: FRESH }));
+    for (let step = 0; step < 10 && pull()?.phase !== 'done'; step++) at = Math.max(await runCopy(deps(null, latest()), at), at);
+    expect(pull()).toMatchObject({ outcome: 'pulled', prefix: OLD });
+    expect(JSON.parse(new TextDecoder().decode(bucket.objects.get('latest.json')?.bytes))).toEqual({ key: FRESH });
+  });
+
+  it('takes at most OBJECTS_PER_STEP objects a step', async () => {
+    await copied(OLD, Array.from({ length: 23 }, () => 10));
+    const perStep: number[] = [];
+    let at = T0;
+    while (pull()?.phase !== 'done') {
+      const before = bucket.objects.size;
+      at = Math.max(await runCopy(deps(), at), at);
+      perStep.push(bucket.objects.size - before);
+    }
+    expect(Math.max(...perStep)).toBeLessThanOrEqual(OBJECTS_PER_STEP);
+    expect(bucket.objects.size).toBe(24);
+  });
+
+  it('on an account that has its buckets, finds the copy present after one listing and reads no content', async () => {
+    putBackup(bucket, OLD, [10, 20]);
+    await copied(OLD, [10, 20]);
+    const { steps } = await drive({ prefix: OLD, backup_at: T0 });
+    expect(steps).toBeLessThanOrEqual(2);
+    expect(pull()).toMatchObject({ phase: 'done', outcome: 'present', prefix: OLD, created: 0 });
+    expect(calls('get')).toEqual([]);
+    expect(calls('list')).toEqual(['backups/']);
+  });
+
+  it('ends `none` when the namespace holds no complete copy', async () => {
+    await drive();
+    expect(pull()).toMatchObject({ phase: 'done', outcome: 'none', prefix: null });
+    expect(bucket.objects.size).toBe(0);
+  });
+
+  it('holds the copy direction while it lists, so a fresh backup copied meanwhile is never the one it chooses', async () => {
+    await copied(OLD, [10]);
+    putBackup(bucket, FRESH, [4]);
+    const fresh = { prefix: FRESH, backup_at: T0 };
+    // The first call lists (one page) and finds OLD; no copy job has started before it.
+    expect(copyDue(deps(fresh))).toBe(0);
+    await runCopy(deps(fresh), T0);
+    expect(copyState()?.job ?? null).toBeNull();
+    expect(pull()).toMatchObject({ phase: 'pulling', prefix: OLD });
+    await drive(fresh);
+    expect(pull()).toMatchObject({ outcome: 'pulled', prefix: OLD });
+    expect(bucket.objects.has(OLD + 'manifest.json')).toBe(true);
+    // The fresh backup is copied as usual once the listing is over.
+    expect(copyState()).toMatchObject({ copied: { prefix: FRESH } });
+  });
+
+  it('refuses content that does not match the copy and writes nothing of it', async () => {
+    await copied(OLD, [10, 20]);
+    const part = [...copies.objects.keys()].find((key) => key.endsWith('00001.ndjson.gz')) ?? '';
+    const stored = copies.objects.get(part);
+    if (stored === undefined) throw new Error('fixture');
+    copies.objects.set(part, { ...stored, hash: 'f'.repeat(64) });
+    let at = T0;
+    let stepped = T0;
+    for (let step = 0; step < 20 && pull()?.phase !== 'failed'; step++) {
+      stepped = at;
+      at = Math.max(await runCopy(deps(), at), at);
+    }
+    expect(pull()).toMatchObject({ phase: 'failed', outcome: 'part_mismatch', jobs: 1 });
+    expect(bucket.objects.has(part)).toBe(false);
+    expect(bucket.objects.has(OLD + 'manifest.json')).toBe(false);
+    // Tried again FAILED_RETRY_MS later from where it stopped.
+    expect(pullDue(deps())).toBe(stepped + FAILED_RETRY_MS);
+  });
+
+  it('retries a failed read and goes on from the object it stopped at', async () => {
+    await copied(OLD, [10, 20, 30]);
+    await runCopy(deps(), T0);
+    copies.fault = { get: 1 };
+    const failed = await runCopy(deps(), T0 + CONTINUE_MS);
+    expect(failed).toBe(T0 + CONTINUE_MS + RETRY_MS);
+    expect(pull()).toMatchObject({ phase: 'pulling', errors: 1 });
+    await drive();
+    expect(pull()).toMatchObject({ outcome: 'pulled', created: 4 });
+  });
+
+  it('ends a listing that keeps failing, and the copies go on', async () => {
+    putBackup(bucket, FRESH, [4]);
+    copies.fault = { list: MAX_ERRORS };
+    let at = T0;
+    for (let step = 0; step < MAX_ERRORS; step++) at = Math.max(await runCopy(deps({ prefix: FRESH, backup_at: T0 }), at), at);
+    expect(pull()).toMatchObject({ phase: 'done', outcome: 'list_failed' });
+    await drive({ prefix: FRESH, backup_at: T0 });
+    expect(copyState()).toMatchObject({ copied: { prefix: FRESH } });
+  });
+
+  it("counts a bucket that keeps failing its check after a listing that succeeds, and ends the check", async () => {
+    await copied(OLD, [10]);
+    putBackup(bucket, FRESH, [4]);
+    const head = bucket.head.bind(bucket);
+    let failures = 0;
+    bucket.head = (key: string) => {
+      if (key === OLD + 'manifest.json') {
+        failures += 1;
+        return Promise.reject(new TypeError('synthetic'));
+      }
+      return head(key);
+    };
+    let at = T0;
+    for (let step = 0; step < MAX_ERRORS; step++) at = Math.max(await runCopy(deps({ prefix: FRESH, backup_at: T0 }), at), at);
+    expect(failures).toBe(MAX_ERRORS);
+    expect(pull()).toMatchObject({ phase: 'done', outcome: 'list_failed', pages: 1, prefix: OLD });
+    await drive({ prefix: FRESH, backup_at: T0 });
+    expect(copyState()).toMatchObject({ copied: { prefix: FRESH } });
+  });
+
+  it('does nothing without a pull root or a binding that reads back', async () => {
+    await copied(OLD, [10]);
+    await runCopy({ kv, copies, source: source(bucket), newest: null }, T0);
+    expect(kv.values.has(PULL_KEY)).toBe(false);
+    const writeOnly = { create: copies.create.bind(copies), stat: copies.stat.bind(copies), list: copies.list.bind(copies) };
+    await runCopy({ kv, copies: writeOnly, source: pulling(), newest: null }, T0);
+    expect(kv.values.has(PULL_KEY)).toBe(false);
+    expect(bucket.objects.size).toBe(0);
+  });
+
+  it('takes no step while held', async () => {
+    await copied(OLD, [10]);
+    expect(await runCopy(deps(), T0, true)).toBe(Infinity);
+    expect(copyDue(deps(), true)).toBe(Infinity);
+    expect(kv.values.has(PULL_KEY)).toBe(false);
+  });
+});

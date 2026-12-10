@@ -163,6 +163,18 @@ describe('service tokens', () => {
     expect(await mh(await service({ iss: 'https://evil.cloudflareaccess.com' }), listing(SERVICE))).toEqual(failure('invalid_token'));
   });
 
+  it('a machine-only policy (no owner, no aliases) accepts only the listed service tokens', async () => {
+    const machine = (extra: Partial<AccessPolicy> = {}): AccessPolicy =>
+      mailHeroPolicy({ owner: undefined, aliases: undefined, serviceTokens: SERVICE, ...extra });
+    expect(await mh(await service(), machine())).toEqual({ ok: true, owner: '', bypassed: false, serviceToken: SERVICE });
+    expect(await mh(await jwt(MAIL_HERO_OWNER), machine())).toEqual(failure('invalid_token'));
+    expect(await mh(await service({ common_name: 'other.access' }), machine())).toEqual(failure('invalid_token'));
+    expect(await mh(await service({ exp: NOW - 1 }), machine())).toEqual(failure('invalid_token'));
+    // Without a listed token, or with an alias but no owner, an empty owner is still a misconfiguration.
+    expect(await mh(await service(), machine({ serviceTokens: '' }))).toEqual(failure('not_configured'));
+    expect(await mh(await service(), machine({ aliases: MAIL_HERO_OWNER }))).toEqual(failure('not_configured'));
+  });
+
   it('a malformed or oversized list fails closed', async () => {
     expect(await mh(await service(), listing('has space.access'))).toEqual(failure('not_configured'));
     expect(await mh(await service(), listing(Array.from({ length: 9 }, (_, i) => `t${i}.access`).join(',')))).toEqual(

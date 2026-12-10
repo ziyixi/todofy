@@ -219,6 +219,9 @@ it('copies nothing while a backup job runs, then the older backup and the newer 
   const rt = await start();
   await rt.call('owner', 'seed', 30, 20);
   const first = await backup(rt, SLOT);
+  // The step that finished it ran the pull-back's check (one listing; the namespace is empty); the next starts the copy.
+  expect((await rt.fake.state()).calls.map(call => call.method)).toEqual(['list']);
+  await rt.call<Step>('owner', 'backupStep', first);
   const older = (await copyState(rt))?.job?.prefix;
   // The next day's job starts before the copy's first step: every step of it is held.
   let at = SLOT + DAY;
@@ -259,7 +262,8 @@ it('takes no copy step while a restore is unfinished, then goes on with its job 
     await rt.call('owner', 'realAlarm');
   }
   expect(await rt.call('owner', 'restore')).toMatchObject({ phase: 'done' });
-  expect((await rt.fake.state()).calls).toEqual([]);
+  // Nothing but the pull-back's check, which the step that finished the backup ran.
+  expect((await rt.fake.state()).calls.map(call => call.method)).toEqual(['list']);
   expect((await copyState(rt))?.job).toEqual(job);
   // The restored store backs itself up; the job goes on from its first object, and the new backup's copy after it.
   await backup(rt, Date.now());

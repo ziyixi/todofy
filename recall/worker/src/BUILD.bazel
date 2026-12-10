@@ -434,13 +434,11 @@ ts_source_library(
         ":answers",
         ":auth",
         ":backup",
-        ":ids",
         ":limits",
         ":machine",
         ":module_group_23",
         ":reasons",
-        "//packages/edge-auth:lib",
-        "//proto/ts:rpc-status",
+        "//packages/worker-kit:lib",
     ],
 )
 

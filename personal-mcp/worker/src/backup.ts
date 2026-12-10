@@ -75,10 +75,12 @@ export const RESTORE_KEY = 'restore';
 export const VERIFY_KEY = 'verify';
 /** The second copy's state (second-copy.ts; @ziyixi/backup-copy's COPY_KEY). */
 export const SECOND_COPY_KEY = 'second_copy';
+/** The second copy's pull-back check (@ziyixi/backup-copy's PULL_KEY): the store's own, like the copy's. */
+export const SECOND_COPY_PULL_KEY = 'second_copy_pull';
 /** ops-v1's guard (guard.ts): Home's shed, which ops-v1 keeps out of backups. */
 export const GUARD_KEY = 'guard';
 /** KV keys about the backup, its verification, its second copy, the restore and the guard, not the app's data. */
-export const STATE_KEYS: readonly string[] = [BACKUP_KEY, RESTORE_KEY, VERIFY_KEY, SECOND_COPY_KEY, GUARD_KEY];
+export const STATE_KEYS: readonly string[] = [BACKUP_KEY, RESTORE_KEY, VERIFY_KEY, SECOND_COPY_KEY, SECOND_COPY_PULL_KEY, GUARD_KEY];
 /** delivery_totals counts deliveries by state; the deliveries triggers rebuild it as a restore inserts them. */
 export const DERIVED_TABLES: readonly string[] = ['delivery_totals'];
 /**

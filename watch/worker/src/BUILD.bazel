@@ -582,8 +582,7 @@ ts_source_library(
         ":limits",
         ":module_group_39",
         ":reasons",
-        "//packages/edge-auth:lib",
-        "//proto/ts:rpc-status",
+        "//packages/worker-kit:lib",
     ],
 )
 

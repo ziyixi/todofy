@@ -3,10 +3,11 @@
  * binding with Mailsort's props into a fake BackupObjects entrypoint: nothing while the backup job runs, then its parts
  * in the manifest's order and the manifest last, byte for byte, at most OBJECTS_PER_STEP a tick; the status and Ops
  * report it. A store with a copy's job pending copies nothing while a restore runs into it; the job goes on after it,
- * then the backup the restored store makes at once is copied. Without the binding nothing is copied or reported. All
- * data is synthetic.
+ * then the backup the restored store makes at once is copied. On a new account the object puts the namespace's copy
+ * back into its empty bucket (the pull-back), and the restore finds it. Without the binding nothing is copied or
+ * reported. All data is synthetic.
  */
-import { OBJECTS_PER_STEP, type CopyState } from '@ziyixi/backup-copy';
+import { OBJECTS_PER_STEP, type CopyState, type PullState } from '@ziyixi/backup-copy';
 import type { FakeState } from '@ziyixi/backup-copy/testing';
 import { afterEach, expect, it } from 'vitest';
 import { LATEST, MANIFEST, SELF_FILLED, type BackupManifest } from '../../src/backup.ts';
@@ -97,8 +98,11 @@ it('copies nothing while a restore runs, goes on with its job after it, then cop
   const finished = await ticks(h, AT, backupDone(h));
   const bucket = await h.mf.getR2Bucket('BACKUPS');
   const prefix = ((await (await bucket.get(LATEST))?.json()) as { key: string }).key;
-  // The tick after the backup's last starts the copy's job, which calls nothing; its first step is due a second later.
+  // The tick after the backup's last runs the pull-back's check (one listing: no copy there yet); the next starts the
+  // copy's job, which calls nothing; its first step is due a second later.
   await h.tick(finished + SECOND);
+  expect((await fake(h)).calls.map((call) => call.method)).toEqual(['list']);
+  await h.tick(finished + 2 * SECOND);
   const job = ((await h.kv('second_copy')) as CopyState | null)?.job;
   expect(job).toMatchObject({ prefix, offset: 0 });
   // The owner's records deleted, as a new object holds none, and that backup restored into the store.
@@ -106,10 +110,10 @@ it('copies nothing while a restore runs, goes on with its job after it, then cop
   for (const { name } of tables) if (!SELF_FILLED.has(name)) await h.sql(`DELETE FROM "${name}"`);
   await h.api.startBackupRestore({ name: 'backupRestore', backup: prefix, requestId: op() });
   const restoreEnded = async () => ((await h.kv('restore')) as { state?: string } | null)?.state !== 'running';
-  const restored = await ticks(h, finished + 2 * SECOND, restoreEnded);
+  const restored = await ticks(h, finished + 3 * SECOND, restoreEnded);
   expect(await h.kv('restore')).toMatchObject({ state: 'succeeded' });
-  // Every tick of it was due for the job's step, and took none.
-  expect((await fake(h)).calls).toEqual([]);
+  // Every tick of it was due for the job's step, and took none: the check's listing is the only call.
+  expect((await fake(h)).calls.map((call) => call.method)).toEqual(['list']);
   expect(((await h.kv('second_copy')) as CopyState).job).toEqual(job);
   // The restored store's own backup comes at once; the job then copies that backup, and the new backup's copy follows.
   const backedUp = await ticks(h, restored + SECOND, backupDone(h));
@@ -121,6 +125,42 @@ it('copies nothing while a restore runs, goes on with its job after it, then cop
   const keys = (await creates(h)).map((call) => call.key);
   expect(keys.filter((key) => key.startsWith(prefix))).toEqual([...manifest.tables.flatMap((table) => table.parts.map((part) => part.key)), prefix + MANIFEST]);
   expect(keys.filter((key) => key.endsWith(MANIFEST))).toEqual([prefix + MANIFEST, newest + MANIFEST]);
+}, 240_000);
+
+it("on a new account puts the namespace's copy back into the empty bucket over the binding, and the restore finds it", async () => {
+  // The old account: a backup and its complete copy in the namespace.
+  const old = await start(true);
+  await populate(old, 100);
+  const finished = await ticks(old, AT, backupDone(old));
+  await ticks(old, finished + SECOND, copied(old));
+  const prefix = ((await old.kv('backup')) as { last_key: string }).last_key;
+  const { objects } = await fake(old);
+  expect(objects.map((object) => object.key).at(-1)).toBe(prefix + MANIFEST);
+  // The new account a day later: an empty bucket and a new object, its namespace the same Dropbox folder.
+  const h = await start(true);
+  for (const { key } of objects) {
+    const body = await (await old.storage(`/object?key=${encodeURIComponent(key)}`)).arrayBuffer();
+    await h.storage(`/preload?key=${encodeURIComponent(key)}`, { method: 'POST', body });
+  }
+  await h.step(AT + DAY_MS);
+  // Ended either way (a failed pull waits an hour), so a failure shows its code below.
+  const pulled = async () => ['done', 'failed'].includes(((await h.kv('second_copy_pull')) as PullState | null)?.phase ?? '');
+  const at = await ticks(h, AT + DAY_MS + SECOND, pulled);
+  expect(await h.kv('second_copy_pull')).toMatchObject({ outcome: 'pulled', prefix, created: objects.length });
+  // Read back through `get` only, nothing created in the namespace; the bucket holds the copy byte for byte.
+  const state = await fake(h);
+  expect(state.calls.filter((call) => call.method === 'get').map((call) => call.key).sort()).toEqual(objects.map((object) => object.key).sort());
+  expect(state.calls.filter((call) => call.method === 'create').filter((call) => call.key.startsWith(prefix))).toEqual([]);
+  const bucket = await h.mf.getR2Bucket('BACKUPS');
+  for (const { key } of objects) {
+    const stored = new Uint8Array(await (await bucket.get(key))?.arrayBuffer() ?? new ArrayBuffer(0));
+    expect(stored, key).toEqual(new Uint8Array(await (await old.storage(`/object?key=${encodeURIComponent(key)}`)).arrayBuffer()));
+  }
+  // The owner's restore of that backup fills the new object with the old one's records.
+  await h.api.startBackupRestore({ name: 'backupRestore', backup: prefix, requestId: op() });
+  await ticks(h, at + SECOND, async () => ((await h.kv('restore')) as { state?: string } | null)?.state !== 'running');
+  expect(await h.kv('restore')).toMatchObject({ state: 'succeeded' });
+  expect(await h.sql<{ n: number }>('SELECT count(*) AS n FROM flow')).toEqual(await old.sql<{ n: number }>('SELECT count(*) AS n FROM flow'));
 }, 240_000);
 
 it('without the binding copies nothing, keeps no state and raises no signal', async () => {

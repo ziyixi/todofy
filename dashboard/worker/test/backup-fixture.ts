@@ -98,11 +98,11 @@ export interface MemoryObject {
   readonly customMetadata: Record<string, string>;
 }
 
-/** An R2 bucket in memory: put, get, list (prefix, limit, cursor) and delete, each counted; `fail` makes calls throw. */
+/** An R2 bucket in memory: put, get, head, list (prefix, limit, cursor) and delete, each counted; `fail` makes calls throw. */
 export class MemoryBucket {
   readonly objects = new Map<string, MemoryObject>();
   /** Calls made, by method. */
-  readonly calls: Record<'put' | 'get' | 'list' | 'delete', number> = { put: 0, get: 0, list: 0, delete: 0 };
+  readonly calls: Record<'put' | 'get' | 'head' | 'list' | 'delete', number> = { put: 0, get: 0, head: 0, list: 0, delete: 0 };
   /** Calls of each method to let through, then the number to fail. */
   private readonly failures: Partial<Record<'put' | 'get', { after: number; count: number }>> = {};
 
@@ -138,6 +138,12 @@ export class MemoryBucket {
       json: () => Promise.resolve(JSON.parse(new TextDecoder().decode(bytes)) as unknown),
       customMetadata: object.customMetadata,
     } as unknown as R2ObjectBody);
+  }
+
+  head(key: string): Promise<R2Object | null> {
+    this.calls.head++;
+    const object = this.objects.get(key);
+    return Promise.resolve(object === undefined ? null : { key, size: object.data.byteLength, customMetadata: object.customMetadata } as unknown as R2Object);
   }
 
   list(options: R2ListOptions = {}): Promise<R2Objects> {

@@ -10,43 +10,30 @@
 import {
   ACCESS_TOKEN_COOKIE,
   ACCESS_TOKEN_HEADER,
-  asciiLowerCase,
   createAccessVerifier,
+  OWNER_APP_JWKS_REFRESH_COOLDOWN_MS,
+  OWNER_APP_JWKS_TTL_MS,
+  OWNER_APP_NBF_LEEWAY_SECONDS,
+  ownerAppOrigins,
+  ownerAppPolicy,
   readCookie,
   verifyCsrf,
-  type AccessFailure,
-  type AccessFailureDetail,
   type AccessPolicy,
+  type OwnerAuthentication,
 } from '@ziyixi/edge-auth';
 import { publicHost, type Env } from './env.ts';
 
-export const JWKS_TTL_MS = 600_000;
-export const JWKS_REFRESH_COOLDOWN_MS = 60_000;
-export const NBF_LEEWAY_SECONDS = 60;
+// The owner-app preset of packages/edge-auth (SPEC §5.4, the dashboard's parameters).
+export const JWKS_TTL_MS = OWNER_APP_JWKS_TTL_MS;
+export const JWKS_REFRESH_COOLDOWN_MS = OWNER_APP_JWKS_REFRESH_COOLDOWN_MS;
+export const NBF_LEEWAY_SECONDS = OWNER_APP_NBF_LEEWAY_SECONDS;
 
 /** One verifier per isolate: it caches the issuer's signing keys (JWKS_TTL_MS). */
 const verifier = createAccessVerifier();
 
-export function accessPolicy(env: Env): AccessPolicy {
-  return {
-    issuer: env.ACCESS_ISSUER,
-    audience: env.ACCESS_AUDIENCE,
-    owner: env.ACCESS_OWNER,
-    aliases: env.ACCESS_OWNER_ALIASES,
-    emailMatch: 'case-insensitive',
-    nbfLeewaySeconds: NBF_LEEWAY_SECONDS,
-    tokenSource: { emptyHeader: 'use-cookie', cookie: 'last' },
-    jwks: { ttlMs: JWKS_TTL_MS, refreshCooldownMs: JWKS_REFRESH_COOLDOWN_MS },
-    devBypass: {
-      enabled: env.DEV_AUTH_BYPASS === 'true',
-      hosts: 'loopback-http',
-      principal: asciiLowerCase((env.ACCESS_OWNER ?? '').trim()),
-      whenNotLocal: 'refuse',
-    },
-  };
-}
+export const accessPolicy: (env: Env) => AccessPolicy = ownerAppPolicy;
 
-export type Authenticated = { readonly ok: true; readonly owner: string; readonly bypassed: boolean } | { readonly ok: false; readonly failure: AccessFailure; readonly detail?: AccessFailureDetail | undefined };
+export type Authenticated = OwnerAuthentication;
 
 /** The owner of a request under /_/, or why not (the caller maps the failure to its answer). */
 export async function authenticate(request: Request, env: Env): Promise<Authenticated> {
@@ -71,10 +58,7 @@ export async function isOwner(request: Request, env: Env): Promise<boolean> {
 
 /** The origins a mutation may come from: the public host, plus the request's own when the dev bypass let it in. */
 export function allowedOrigins(env: Env, url: URL, bypassed: boolean): string[] {
-  const host = publicHost(env);
-  const origins = host === null ? [] : [`https://${host}`];
-  if (bypassed) origins.push(url.origin.toLowerCase());
-  return origins;
+  return ownerAppOrigins(publicHost(env), url, bypassed);
 }
 
 /** Require an allowed Origin, custom header and JSON media type before body parsing. */

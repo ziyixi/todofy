@@ -1,30 +1,12 @@
-import { asciiLowerCase, createAccessVerifier, verifyCsrf } from '@ziyixi/edge-auth';
+import { createAccessVerifier, ownerAppOrigins, ownerAppPolicy, verifyCsrf } from '@ziyixi/edge-auth';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import type { Env } from './env.ts';
 const verifier = createAccessVerifier();
+// The owner-app preset of packages/edge-auth (SPEC §5.4, the dashboard's parameters).
 export function authenticate(request: Request, env: Env) {
-  return verifier.verify(request, {
-    issuer: env.ACCESS_ISSUER,
-    audience: env.ACCESS_AUDIENCE,
-    owner: env.ACCESS_OWNER,
-    aliases: env.ACCESS_OWNER_ALIASES,
-    emailMatch: 'case-insensitive',
-    nbfLeewaySeconds: 60,
-    tokenSource: { emptyHeader: 'use-cookie', cookie: 'last' },
-    jwks: { ttlMs: 600000, refreshCooldownMs: 60000 },
-    devBypass: {
-      enabled: env.DEV_AUTH_BYPASS === 'true',
-      hosts: 'loopback-http',
-      principal: asciiLowerCase((env.ACCESS_OWNER ?? '').trim()),
-      whenNotLocal: 'refuse',
-    },
-  });
+  return verifier.verify(request, ownerAppPolicy(env));
 }
 export async function checkCsrf(request: Request, env: Env, bypassed: boolean): Promise<void> {
-  const origins = [`https://${env.PUBLIC_HOST}`];
-  if (bypassed) origins.push(new URL(request.url).origin);
-  const result = await verifyCsrf(request, {
-    allowedOrigins: origins,
-  });
+  const result = await verifyCsrf(request, { allowedOrigins: ownerAppOrigins(env.PUBLIC_HOST, new URL(request.url), bypassed) });
   if (!result.ok) throw new RpcError(Code.PERMISSION_DENIED, 'CSRF_FAILED', 'Refresh the page before making changes');
 }

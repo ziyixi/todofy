@@ -116,8 +116,14 @@ loss of the account's R2 leaves a copy elsewhere ([second copies](../../docs/bac
   answers `second_copy` (its status `not_configured`, `waiting`, `copying`, `ok` or `failed`, when the newest copy
   completed and which backup it holds) and the newest `verification`.
 
-The copy's state is the KV key `second_copy`, which no backup holds and no restore writes. Nothing deletes a copy yet,
-and `BackupObjects` has no delete.
+- **New account.** Before its first copy the object checks the namespace once (the package's
+  [pull-back](../../packages/backup-copy/README.md#pull-back)): when the bucket lacks the newest complete copy, as a
+  new account's empty bucket does, it puts that copy back under the same keys, the manifest last, and points
+  `latest.json` at it when the bucket has none, so a restore that names no backup finds it. Its steps keep the copy's
+  bounds (at most 33 calls). On an account that has its bucket the check is one listing and ends `present`.
+
+The copy's state is the KV key `second_copy`, and the check's `second_copy_pull`; no backup holds them and no restore
+writes them. Nothing deletes a copy yet, and `BackupObjects` has no delete.
 
 To restore from the copy after R2 is lost: download a `backups/<job start>/` prefix from the namespace (Storage's
 console or its API), put its parts and then its manifest into the new bucket under the same keys, and name that

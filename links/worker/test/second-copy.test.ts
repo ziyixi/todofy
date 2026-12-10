@@ -4,10 +4,10 @@
  * metadata, an existing key, a different one refused), held while a job runs, nothing unbound, and the Ops view
  * (src/ops-status.ts). test/runtime/second-copy.test.ts runs it from the real Alarm in workerd. Synthetic values only.
  */
-import { COPY_KEY, OBJECTS_PER_STEP, type CopyState } from '@ziyixi/backup-copy';
+import { COPY_KEY, OBJECTS_PER_STEP, PULL_KEY, type CopyState, type PullState } from '@ziyixi/backup-copy';
 import { FakeBackupObjects, MemoryKv } from '@ziyixi/backup-copy/testing';
 import { describe, expect, it } from 'vitest';
-import { BACKUP_FORMAT, BACKUP_STALE_MS, MANIFEST } from '../src/backup-runner.ts';
+import { BACKUP_FORMAT, BACKUP_ROOT, BACKUP_STALE_MS, MANIFEST } from '../src/backup-runner.ts';
 import { linksStatus } from '../src/ops-status.ts';
 import { copyObjects, runSecondCopy, secondCopyDue, secondCopyFacts } from '../src/second-copy.ts';
 
@@ -36,6 +36,10 @@ function backup(parts: number) {
       const data = objects.get(key);
       return Promise.resolve(data === undefined ? null : { size: data.byteLength, etag: 'e', body: new Blob([data.slice()]).stream(),
         arrayBuffer: () => Promise.resolve(data.slice().buffer), text: () => Promise.resolve(new TextDecoder().decode(data)) });
+    },
+    head: (key: string) => {
+      const data = objects.get(key);
+      return Promise.resolve(data === undefined ? null : { size: data.byteLength, etag: 'e' });
     },
   } as unknown as R2Bucket;
   return { manifest, keys, bucket };
@@ -73,8 +77,10 @@ describe('the copy', () => {
     const env = { BACKUPS: bucket, BACKUP_COPIES: copies };
     expect(await runSecondCopy(env, kv, NEWEST, NOW, true)).toBe(Infinity);
     expect(secondCopyDue(env, kv, NEWEST, true)).toBe(Infinity);
-    expect(await drive(env, kv, copies, NOW)).toEqual([OBJECTS_PER_STEP, keys.length - OBJECTS_PER_STEP]);
-    expect(copies.calls.map((call) => call.key)).toEqual(keys);
+    // The pull-back's check lists the namespace once, before the copy starts its job (a step that calls nothing).
+    expect(await drive(env, kv, copies, NOW)).toEqual([0, OBJECTS_PER_STEP, keys.length - OBJECTS_PER_STEP]);
+    expect(copies.calls.map((call) => call.key)).toEqual([BACKUP_ROOT, ...keys]);
+    expect(kv.get<PullState>(PULL_KEY)).toMatchObject({ phase: 'done', outcome: 'none' });
     expect(secondCopyFacts(env, kv, NEWEST)).toMatchObject({ status: 'ok', backup_at: NOW, code: null, since: NOW });
   });
 

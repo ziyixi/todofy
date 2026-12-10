@@ -22,7 +22,7 @@ import {
   type SourceObject,
 } from '@ziyixi/backup-copy';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
-import { BACKUP_FORMAT, BACKUP_STALE_MS } from './backup-runner.ts';
+import { BACKUP_FORMAT, BACKUP_ROOT, BACKUP_STALE_MS, LATEST } from './backup-runner.ts';
 
 /** The bindings the copy reads. */
 export interface CopyEnv {
@@ -37,7 +37,7 @@ export function copyObjects(manifest: string, prefix: string): SourceObject[] | 
 }
 
 function deps(env: CopyEnv, kv: CopyKv, newest: Newest | null): CopyDeps {
-  return { kv, copies: env.BACKUP_COPIES, source: { bucket: env.BACKUPS, objects: copyObjects }, newest };
+  return { kv, copies: env.BACKUP_COPIES, source: { bucket: env.BACKUPS, objects: copyObjects, pullRoot: BACKUP_ROOT, pullLatest: LATEST }, newest };
 }
 
 /** One copy step due at `now`; answers when the next is due. `held`: a backup job runs. */

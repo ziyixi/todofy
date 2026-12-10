@@ -219,6 +219,12 @@ workspace_link(
 )
 
 workspace_link(
+    name = "core_test_worker_kit_link",
+    src = "//packages/worker-kit:pkg",
+    project = "mailsort/worker",
+)
+
+workspace_link(
     name = "core_test_model_router_client_link",
     src = "//packages/model-router-client:pkg",
     project = "mailsort/worker",
@@ -229,6 +235,7 @@ proto_vitest_test(
     config = "//mailsort/worker:test_config",
     data = [
         ":core_test_edge_auth_link",
+        ":core_test_worker_kit_link",
         ":backup_copy_link",
         ":ops_kit_link",
         ":core_test_model_router_client_link",
@@ -476,6 +483,8 @@ proto_vitest_test(
 
 js_library(
     name = "runtime_helpers",
+    # The harness bundles src/index.ts, which imports the shared kits: their links must be in every runtime test's inputs.
+    data = ["//mailsort/worker:worker_kit_types_link"],
     srcs = [
         ":runtime/harness.ts",
         ":runtime/helpers.ts",

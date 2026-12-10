@@ -38,6 +38,7 @@ test_suite(
         ":access_test",
         ":csrf_test",
         ":headers_test",
+        ":owner-app_test",
         ":primitives_test",
         ":relogin_test",
     ],

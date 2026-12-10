@@ -16,7 +16,7 @@ import { Dropbox, type ProviderError } from './dropbox.ts';
 import { DOMAIN, MACHINE_AUTHORIZATION, STATE_NAME, type Env } from './env.ts';
 import { badRequest, errorResponse, failure } from './errors.ts';
 import { digest, hex, objectKey } from './keys.ts';
-import { list, listObjects, readContent, stat, statObject, writeContent, writeObject } from './objects.ts';
+import { list, listObjects, readContent, readObject, stat, statObject, writeContent, writeObject } from './objects.ts';
 import { OPERATION_TABLE, OpRunStore, opsError, parseRunOpInput, type OperationId, type OpHost } from './op-runs.ts';
 import { buildOpsStatus } from './ops-status.ts';
 import { handlers, type OwnerContext } from './owner.ts';
@@ -506,6 +506,19 @@ export class StorageState extends DurableObject<Env> {
       if (restoreUnfinished(this.ctx.storage)) restoreRunning();
       if (typeof key !== 'string') badRequest();
       return JSON.stringify(toWire(ObjectMetadataSchema, await statObject(namespace, objectKey(key), this.dropbox)));
+    } catch (error) {
+      if (error instanceof RpcError && error.reason === 'NOT_FOUND') return null;
+      throw reasonOnly(error);
+    }
+  }
+
+  /** One object's metadata (wire JSON text) and content in `namespace`; null when it is absent. */
+  async backupObjectGet(namespace: string, key: unknown): Promise<{ metadata: string; body: ReadableStream<Uint8Array> } | null> {
+    try {
+      if (restoreUnfinished(this.ctx.storage)) restoreRunning();
+      if (typeof key !== 'string') badRequest();
+      const read = await readObject(namespace, objectKey(key), this.dropbox);
+      return { metadata: JSON.stringify(toWire(ObjectMetadataSchema, read.object)), body: read.body };
     } catch (error) {
       if (error instanceof RpcError && error.reason === 'NOT_FOUND') return null;
       throw reasonOnly(error);

@@ -411,7 +411,7 @@ ts_source_library(
         ":limits",
         ":module_group_17",
         ":reasons",
-        "//packages/edge-auth:lib",
+        "//packages/worker-kit:lib",
         "//proto/ts:rpc-status",
     ],
 )

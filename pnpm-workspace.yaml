@@ -21,6 +21,7 @@ packages:
   - "packages/task-dates"
   - "packages/ui-shell"
   - "packages/ui-tokens"
+  - "packages/worker-kit"
   - "personal-mcp/worker"
   - "proto"
   - "proto/ts"

@@ -45,7 +45,9 @@ their failure mappings and production acceptance.
   token the app lists (`common_name` in `serviceTokens`, `sub` absent or a string) (#37, #38).
 - **Configuration fails closed** (`not_configured`): the issuer pattern, a non-empty audience, owner
   and aliases shaped as e-mail addresses **and printable ASCII** (#36), ≤ 8 aliases, ≤ 2048
-  characters, policy numbers in range.
+  characters, policy numbers in range. The one policy without an owner is machine-only: no owner, no
+  aliases and at least one listed service token; it accepts only those tokens (a hostname only machines
+  reach, such as a backup endpoint behind a service-token Access policy).
 - **Dev bypass** never applies to a request carrying `cf-ray` or to a hostname other than
   `localhost`, `127.0.0.1`, `[::1]` or `*.localhost`.
 - **Owner mutations.** Authenticate the Access JWT first. Before reading the body, require an exact
@@ -200,7 +202,8 @@ export const ACCESS_MAX_TOKEN_CHARS = 16_000, ACCESS_MAX_ALIASES = 8, ACCESS_MAX
    `dev_bypass_refused`, `verify` → continue.
 2. **Config.** Issuer trimmed, trailing `/` stripped, matching `^https://[a-z0-9-]+\.cloudflareaccess\.com$`
    (or `^http://127\.0\.0\.1:\d{1,5}$` with `loopbackIssuer`); audience trimmed, non-empty; owner and
-   each alias e-mail shaped and printable ASCII; aliases ≤ 2048 characters (after trim), ≤ 8 after
+   each alias e-mail shaped and printable ASCII, except a machine-only policy (empty owner, no aliases, at
+   least one service token), which matches no `email`; aliases ≤ 2048 characters (after trim), ≤ 8 after
    split/trim/drop-empty. `case-insensitive` folds owner and aliases with `asciiLowerCase`.
    `audienceMatch` is `member` or `exact`; `serviceTokens` ≤ 2048 characters, ≤ 8 client IDs after
    split/trim/drop-empty, each `^[A-Za-z0-9._-]{1,128}$`.
@@ -216,7 +219,7 @@ export const ACCESS_MAX_TOKEN_CHARS = 16_000, ACCESS_MAX_ALIASES = 8, ACCESS_MAX
 6. **Signature** over the ASCII `<header>.<payload>`.
 7. **Claims** as in §2; the email compared with `===` after the fold of step 2.
 8. `{ok, owner: <canonical owner from step 2>, bypassed: false}`, plus `serviceToken: <common_name>` when a
-   listed service token authenticated.
+   listed service token authenticated (a machine-only policy's `owner` is `''`).
 
 ### 5.2 Owner mutations and signing primitives
 
@@ -310,6 +313,14 @@ verify against their own Access application's audience with `audienceMatch: 'exa
 the other, and only the agent's connection (`mcp-ops`) passes `serviceTokens` (`OPS_ACCESS_SERVICE_TOKENS`): a listed
 service token authenticates as the owner's machine identity there and nowhere else (#37, #38).
 Each adapter retains its own development principal, Origin list, route gates and error mapping.
+
+The dashboard's parameters are also the owner-app preset (`src/owner-app.ts`): `ownerAppPolicy(settings)` builds the
+policy from the app's own `ACCESS_*` and `DEV_AUTH_BYPASS` variables, `ownerAppOrigins(publicHost, url, bypassed)` the
+Origin list, and `createOwnerAppAuth(publicHost)` both checks with one verifier per isolate. The dashboard, the links
+app, the watch app, Tasks, Mailsort and Recall use it; an adapter whose values differ (Mail Hero, Todofy, Personal MCP,
+the Newsletter console's default key cache) keeps its own policy, and every adapter keeps its own error mapping
+(Mailsort, Watch and Recall map failures through the shared owner-app front door, `packages/worker-kit`, into their
+own reason tables).
 
 ### 5.5 Bounds and edge cases
 
