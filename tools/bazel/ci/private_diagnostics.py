@@ -147,7 +147,8 @@ K3S_REASONS = frozenset(
 )
 
 
-# The fixed codes a private operation's backup jobs log when they fail; the operation reports one as job_<code>.
+# The fixed codes a private operation's batch jobs log when they fail (their declared failure codes, the job kit's
+# deadline and internal among them); the operation reports one as job_<code>.
 JOB_CODES = (
     "snapshot_failed",
     "snapshot_unreadable",
@@ -177,6 +178,14 @@ JOB_CODES = (
     "copy_record_refused",
     "restore_pending",
     "workspace_diverged",
+    "object_refused",
+    "store_newer_than_engine",
+    "chain_broken",
+    "digest_mismatch",
+    "secret_missing",
+    "gateway_url_invalid",
+    "deadline",
+    "internal",
     "no_reason",
     "still_uploading",
     "still_copying",

@@ -275,6 +275,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "notes-infra-plan",
             "notes-infra-apply",
             "notes-release",
+            "graph-infra-plan",
+            "graph-infra-apply",
+            "graph-release",
             "data-check",
             "private-migration-cutover",
             "private-migration-rollback",
@@ -509,6 +512,12 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             ("notes-infra-apply", 7, plan,
              "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::error::PRIVATE_OPERATION_FAILED\n"),
             ("notes-release", 0, plan, "::notice::PRIVATE_OPERATION_COMPLETE\n"),
+            # And the third's.
+            ("graph-infra-plan", 0, plan,
+             "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::notice::PRIVATE_OPERATION_COMPLETE\n"),
+            ("graph-infra-apply", 7, plan,
+             "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::error::PRIVATE_OPERATION_FAILED\n"),
+            ("graph-release", 0, plan, "::notice::PRIVATE_OPERATION_COMPLETE\n"),
         ]
         with tempfile.TemporaryDirectory() as directory:
             for operation, status, output, expected in cases:
