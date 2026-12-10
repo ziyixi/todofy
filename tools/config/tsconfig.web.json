@@ -1,0 +1,25 @@
+{
+  // The web UIs' flag set (lib ES2023 with the DOM, Vite and Vitest types, erasableSyntaxOnly), and
+  // allowImportingTsExtensions because the UIs import their modules, the generated *.ui.v1 code (@ziyixi/proto) and
+  // their Worker's value rules by their .ts names. Each plain Vite UI's tsconfig.json extends it and adds only what it
+  // includes; tsconfig.web-react.json adds React's parts.
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "erasableSyntaxOnly": true,
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["vite/client", "vitest/globals", "node"]
+  }
+}

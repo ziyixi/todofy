@@ -40,7 +40,9 @@ A Vite web UI's root package (`<app>/web/BUILD.bazel`) is one `web_package` call
 packages and labels it lists reach the bundle, the type check and the lint together, and it reads `<app>/web/src`'s
 `application_sources_srcs`, `typecheck_project_srcs`, `lint_sources`, `check` and `unit_tests` (and, with `scripts`,
 `<app>/web/scripts`' `build_checks`, `lint_sources` and `source_audit_files`). Converting a package leaves every bundle
-action's inputs unchanged. Tasks' web root keeps its own shape (browser tests, planning UI links).
+action's inputs unchanged. Tasks' web root keeps its own shape (browser tests, planning UI links). A UI's
+`tsconfig.json` may extend `tools/config/tsconfig.web.json` (plain Vite) or `tsconfig.web-react.json` (React);
+`web_package` gives both to the type check (`:web_config`) and the lint.
 
 Visibility follows the same ownership. Each app's packages default to `//<app>:__subpackages__`; a target that other
 packages need grants exactly those (`//packages:__subpackages__`, `//<app>:__subpackages__`, `:__pkg__`).

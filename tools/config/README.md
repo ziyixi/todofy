@@ -8,9 +8,15 @@ One base configuration per tool, which the apps extend and add only their own pa
   in turn. Bazel gives the base to everything that reads a Worker's `tsconfig.json`: `:worker_tsconfig` to the type
   checks (`ts_config` deps in `tools/bazel/worker.bzl`), `:worker_tsconfig_file` to the lint, the tests and the
   Worker's `application_sources`.
+- [`tsconfig.web.json`](tsconfig.web.json): the web UIs' TypeScript flags (DOM, Vite and Vitest types). The plain Vite
+  UIs of Links, Mailsort, Recall and Watch extend it.
+- [`tsconfig.web-react.json`](tsconfig.web-react.json): those flags plus React's JSX and Testing Library's matchers.
+  The React UIs of Home, Fleet and Newsletter console extend it. `tools/bazel/web.bzl` gives both bases to the type
+  check (`:web_config`) and the lint; the bundle reads no tsconfig, so a change here leaves every web bundle the same.
 
-Personal MCP and Model Router keep their own flags. Personal MCP's package still sees the base, because
-`worker_package` gives it to every Worker it builds; it does not change that Worker's bundle.
+Personal MCP and Model Router keep their own Worker flags; Tasks', Mail Hero's, Model Router's and Todofy's web UIs keep
+their own web flags (they differ). Those packages still see the bases, because `worker_package` and `web_package` give
+them to every package they build; nothing of them reaches a bundle that does not extend them.
 
-A change here re-checks and re-releases every Worker that extends it. Moving the flags here left each Worker's release
+A change to `tsconfig.worker.json` re-checks and re-releases every Worker that extends it. Moving the flags here left each Worker's release
 archive byte for byte the same (esbuild follows `extends`).
