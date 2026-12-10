@@ -114,6 +114,19 @@ describe('the backup overview', () => {
     expectWire(BackupOverviewSchema, unread);
     expect(unread.apps.filter((app) => app.entry !== 'home').every((app) => app.status_at === null && app.second_copy === null)).toBe(true);
   });
+
+  it('lists an entry whose probe reads an OpsStatus (body ops_v1, a private app), and no other probed one', () => {
+    const probed = (id: string, body: boolean): (typeof REGISTRY.entries)[number] => ({
+      id, name: id, description: '合成私人服务', group: 'services', icon: 'server', accent: 'teal', url: `https://${id}.ziyixi.science/`, access: true,
+      status: { type: 'public_http', enabled: true, url: `https://${id}.ziyixi.science/healthz/ops`, expect: [200], content_type: 'application/json',
+        outside_access: true, ...(body ? { body: 'ops_v1' as const } : {}) },
+      tile_metric: null, app_only_signals: [], order: 95,
+    });
+    const registry = { ...REGISTRY, entries: [...REGISTRY.entries, probed('demo-ops', true), probed('demo-plain', false)] };
+    const overview = backupOverview(registry, { 'demo-ops': FULL }, { last_backup_at: null, second_copy: null, verification: null });
+    expect(overview.apps.at(-1)).toEqual(appBackup('demo-ops', FULL));
+    expect(overview.apps.map((app) => app.entry)).not.toContain('demo-plain');
+  });
 });
 
 describe('verification due (src/verify-due.ts)', () => {

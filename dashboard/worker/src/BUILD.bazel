@@ -687,6 +687,7 @@ ts_source_library(
         ":api-types",
         ":docs",
         ":usage",
+        "//proto/ops/v1:ts",
     ],
 )
 

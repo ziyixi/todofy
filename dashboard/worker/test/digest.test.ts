@@ -269,6 +269,18 @@ describe('digest items', () => {
     expect(old.filter((i) => i.source === 'mail-hero')).toEqual([]);
   });
 
+  it("passes on the signals of a status a probe read (body ops_v1), but no unreachable item: the probe's failure is its own", () => {
+    const degraded = mailHeroDegraded as OpsStatus;
+    const list = items({ probed: { 'private-demo': { consecutive_failures: 3, status: { ...degraded, health: 'down' }, status_at: NOW - 60_000 } } });
+    const keys = list.map((i) => `${itemKey(i)}:${i.severity}`);
+    expect(keys).toContain('private-demo:app_down:critical');
+    for (const signal of degraded.signals) expect(keys.includes(`private-demo:${signal.code}:${signal.severity}`)).toBe(signal.severity !== 'info');
+    expect(keys).not.toContain('private-demo:app_unreachable:critical');
+    // Older than an hour, or none read: nothing.
+    expect(items({ probed: { 'private-demo': { consecutive_failures: 0, status: degraded, status_at: NOW - 61 * 60_000 } } })).toEqual([]);
+    expect(items({ probed: { 'private-demo': { consecutive_failures: 2, status: null, status_at: null } } })).toEqual([]);
+  });
+
   it('orders critical first, deduplicates, keeps 20 and uses first-seen times', () => {
     const list = finalizeItems(
       [

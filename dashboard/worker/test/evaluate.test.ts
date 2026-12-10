@@ -144,6 +144,25 @@ describe('entry health (the tile: the entry\'s own health, Q2)', () => {
     expect(entryState(entry('website', off), input(), off)).toMatchObject({ level: 'unmonitored', reason: null });
   });
 
+  it('judges an entry whose probe reads an OpsStatus (body ops_v1, a private app) by the probe and then its signals', () => {
+    const demo: EntryDef = {
+      id: 'demo-ops', name: 'Demo', description: '合成私人服务', group: 'services', icon: 'server', accent: 'teal', url: 'https://demo-ops.ziyixi.science/', access: true,
+      status: { type: 'public_http', enabled: true, url: 'https://demo-ops.ziyixi.science/healthz/ops', expect: [200], content_type: 'application/json', outside_access: true, body: 'ops_v1' },
+      tile_metric: { kind: 'counter', name: 'backup_age_hours' }, app_only_signals: ['backup_stale'], order: 95,
+    };
+    const registry: RegistryDef = { ...REGISTRY, entries: [...REGISTRY.entries, demo] };
+    const read = (patch: Partial<OpsStatus>) => ({ ...status('links', { app: 'demo-ops', counters: { backup_age_hours: 30 }, ...patch }) });
+    const judged = (doc: ReturnType<typeof read> | undefined, probeDoc = probe()) =>
+      entryState(demo, input({ probes: { ...input().probes, 'demo-ops': probeDoc }, statuses: { ...input().statuses, ...(doc === undefined ? {} : { 'demo-ops': doc }) } }), registry);
+    expect(judged(read({}))).toMatchObject({ level: 'ok', reason: null, top_signals: [], metric: { kind: 'counter', name: 'backup_age_hours', value: 30 } });
+    expect(judged(read({ health: 'degraded', signals: [signal('backup_stale', 'warning', {}, '2026-09-29T10:00:00Z')] }))).toMatchObject({
+      level: 'warning', reason: 'backup_stale', top_signals: [{ code: 'backup_stale', severity: 'warning', since: '2026-09-29T10:00:00Z' }],
+    });
+    expect(judged(read({ health: 'degraded', signals: [] }))).toMatchObject({ level: 'warning', reason: 'app_degraded' });
+    // A failed probe keeps no status: its failure is the reason.
+    expect(judged(undefined, probe({ ok: false, error: 'http_status', http_status: 503, consecutive_failures: 2 }))).toMatchObject({ level: 'critical', reason: 'http_status', top_signals: [] });
+  });
+
   it('judges the links app by its Ops status and its probe together: the worse of the two on its tile', () => {
     expect(entry('links').app_only_signals).toEqual(['backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale']);
     expect(state('links', { statuses: {} })).toMatchObject({ level: 'unknown', reason: 'never_checked', metric: null });

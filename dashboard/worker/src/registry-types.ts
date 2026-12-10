@@ -27,6 +27,12 @@ export interface PublicProbe {
   readonly outside_access?: true;
   /** Also judge the error rate of the entry's Workers today (fresh GraphQL only), as an `analytics` stage does. */
   readonly error_rate?: true;
+  /**
+   * `ops_v1`: the answer is the app's contracts/ops-v1 OpsStatus as wire JSON, for an app Home cannot bind (a private
+   * one): its signals and counters count as an ops_v1 entry's (the tile, the attention items, the backup overview).
+   * Requires `content_type` `application/json` and `expect` [200]; only on a `public_http` status.
+   */
+  readonly body?: 'ops_v1';
 }
 
 /**

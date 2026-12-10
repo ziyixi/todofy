@@ -114,10 +114,10 @@ import { ReadHomeResponseSchema, ReadUsageResponseSchema } from '@ziyixi/proto/d
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type { HomeView } from './api-types.ts';
 import type { Attention, AttentionItem, Badges } from './api-types.ts';
-import { OPS_APPS, opsCanaryDelivery, opsCanaryResult, opsSetGuard, opsStartCanary, opsStatus } from './ops-client.ts';
+import { asAnyStatus, OPS_APPS, opsCanaryDelivery, opsCanaryResult, opsSetGuard, opsStartCanary, opsStatus } from './ops-client.ts';
 import { callWebsiteRequest, callWebsiteSyncStatus, unconfirmedWebsiteRequest } from './website-sync.ts';
 import type { WebsiteSyncRequestResult } from './api-types.ts';
-import { PROBE_ERRORS, nextProbeDoc, probeDue, probeUrl, type ProbeTarget } from './probe.ts';
+import { PROBE_ERRORS, nextProbeDoc, probeDue, probeStatusDoc, probeUrl, type ProbeTarget } from './probe.ts';
 import { REGISTRY, entryProbe, ownedDoNamespaces } from './registry.ts';
 import { homeCatalog, joinPrivateCatalog } from './private-catalog.ts';
 import type { RegistryDef } from './registry-types.ts';
@@ -202,8 +202,8 @@ function probeTargets(registry: RegistryDef): readonly (ProbeTarget & { readonly
   return registry.entries.flatMap((entry) => {
     const probe = entryProbe(entry);
     if (probe === null) return [];
-    const { url, expect, content_type } = probe;
-    return [content_type === undefined ? { id: entry.id, url, expect } : { id: entry.id, url, expect, content_type }];
+    const { url, expect, content_type, body } = probe;
+    return [{ id: entry.id, url, expect, ...(content_type === undefined ? {} : { content_type }), ...(body === undefined ? {} : { body }) }];
   });
 }
 
@@ -1604,6 +1604,7 @@ export class HomeState extends DurableObject<Env> {
       latestFinished: this.latestFinished(),
       lastTickAt,
       apps: perApp((app) => this.statusDoc(app)),
+      probed: this.probedStatuses(),
       drift: { configured: analyticsConfigured(this.env), doc: storedDrift(this.doc<DriftDoc>('drift')) },
       backup: backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).facts,
       actions: storedActions(this.doc<unknown>('actions')),
@@ -1696,7 +1697,7 @@ export class HomeState extends DurableObject<Env> {
    */
   private async pollProbes(now: number): Promise<Record<string, string>> {
     const due = this.probed.filter((probe) => probeDue(this.doc<ProbeDoc>(`probe:${probe.id}`), now));
-    const results = await Promise.all(due.map(async (probe) => [probe, await probeUrl(probe)] as const));
+    const results = await Promise.all(due.map(async (probe) => [probe, await probeUrl(probe, undefined, undefined, asAnyStatus)] as const));
     const summary: Record<string, string> = {};
     for (const [probe, result] of results) {
       this.putDoc(`probe:${probe.id}`, nextProbeDoc(this.doc<ProbeDoc>(`probe:${probe.id}`), result, now), now);
@@ -1769,8 +1770,15 @@ export class HomeState extends DurableObject<Env> {
     };
   }
 
+  /** Every app status Home keeps, by entry id: each ops_v1 app's, and each `body: 'ops_v1'` probe's (probedStatuses). */
   private statusDocs(): Record<string, StatusDoc> {
-    return Object.fromEntries(OPS_APPS.map((app) => [app, this.statusDoc(app)]));
+    return { ...this.probedStatuses(), ...Object.fromEntries(OPS_APPS.map((app) => [app, this.statusDoc(app)])) };
+  }
+
+  /** The statuses read from probe answers (`body: 'ops_v1'`, an app Home cannot bind), by entry id. */
+  private probedStatuses(): Record<string, StatusDoc> {
+    return Object.fromEntries(this.probed.flatMap((probe) =>
+      probe.body === 'ops_v1' ? [[probe.id, probeStatusDoc(this.doc<ProbeDoc>(`probe:${probe.id}`))] as const] : []));
   }
 
   /** Full cached conditions before the Ops view's 20-item bound. No provider call. */

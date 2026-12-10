@@ -27,7 +27,7 @@ export interface EvalInput {
   readonly now: number;
   readonly lastTickAt: number | null;
   readonly analyticsConfigured: boolean;
-  /** By entry id (ops_v1 entries; the id is the OpsApp). */
+  /** By entry id (ops_v1 entries, the id is the OpsApp; and public_http ones whose probe answers an OpsStatus). */
   readonly statuses: Readonly<Record<string, StatusDoc>>;
   /** By entry id (public_http entries). */
   readonly probes: Readonly<Record<string, ProbeDoc>>;
@@ -196,8 +196,12 @@ function entryVerdict(entry: EntryDef, input: EvalInput, registry: RegistryDef):
       if (input.lastTickAt === null) return { level: 'unknown', reason: 'never_checked' };
       return now - input.lastTickAt > TICK_STALE_MS ? { level: 'critical', reason: 'tick_stale' } : OK;
     }
-    case 'public_http':
-      return status.enabled ? probeVerdict(entry, status, input, registry) : { level: 'unmonitored', reason: null };
+    case 'public_http': {
+      if (!status.enabled) return { level: 'unmonitored', reason: null };
+      const verdict = probeVerdict(entry, status, input, registry);
+      // An answer that is an OpsStatus (`body: 'ops_v1'`): its signals judge the tile as an ops_v1 entry's do.
+      return status.body === 'ops_v1' ? statusVerdict(entry.id, input.statuses[entry.id], verdict, now, registry) : verdict;
+    }
     case 'analytics': {
       const doc = input.scripts;
       if (!input.analyticsConfigured || doc === null) return { level: 'unknown', reason: 'never_checked' };
@@ -217,26 +221,31 @@ function entryVerdict(entry: EntryDef, input: EvalInput, registry: RegistryDef):
     }
     case 'ops_v1': {
       const doc = input.statuses[entry.id];
-      let verdict = reachability(doc, now);
-      const fresh = freshStatus(doc, now);
-      if (fresh !== null) {
-        const holds = holdCodes(entry.id, registry);
-        let alarm = false;
-        let held = false;
-        for (const signal of fresh.signals) {
-          const v = signalVerdict(signal, holds);
-          if (v === null) continue;
-          if (v.level === 'held') held = true;
-          else alarm = true;
-          verdict = worse(verdict, v);
-        }
-        // `degraded` without a signal to show (or only holds): the app still says something is off.
-        if (fresh.health === 'degraded' && !alarm && !held) verdict = worse(verdict, { level: 'warning', reason: 'app_degraded' });
-      }
+      const verdict = statusVerdict(entry.id, doc, reachability(doc, now), now, registry);
       // The probe beside the status: what only an anonymous request sees (the app's host and route).
       return status.probe === undefined ? verdict : worse(verdict, probeVerdict(entry, status.probe, input, registry));
     }
   }
+}
+
+/** `base` made worse by an app status's signals (fresh only), as an ops_v1 entry's: its holds, `degraded` alone. */
+function statusVerdict(id: string, doc: StatusDoc | undefined, base: Verdict, now: number, registry: RegistryDef): Verdict {
+  let verdict = base;
+  const fresh = freshStatus(doc, now);
+  if (fresh === null) return verdict;
+  const holds = holdCodes(id, registry);
+  let alarm = false;
+  let held = false;
+  for (const signal of fresh.signals) {
+    const v = signalVerdict(signal, holds);
+    if (v === null) continue;
+    if (v.level === 'held') held = true;
+    else alarm = true;
+    verdict = worse(verdict, v);
+  }
+  // `degraded` without a signal to show (or only holds): the app still says something is off.
+  if (fresh.health === 'degraded' && !alarm && !held) verdict = worse(verdict, { level: 'warning', reason: 'app_degraded' });
+  return verdict;
 }
 
 function tileMetric(entry: EntryDef, level: Level, input: EvalInput, registry: RegistryDef): TileMetric | null {
@@ -261,6 +270,16 @@ function tileMetric(entry: EntryDef, level: Level, input: EvalInput, registry: R
 
 const SEVERITY_RANK = { critical: 0, warning: 1, info: 2 } as const;
 
+/** The tile's signals from an app status (fresh only): warning and critical, and info ones the registry holds. */
+function topSignalsOf(id: string, doc: StatusDoc | undefined, now: number, registry: RegistryDef): EntryState['top_signals'] {
+  const holds = holdCodes(id, registry);
+  return (freshStatus(doc, now)?.signals ?? [])
+    .filter((signal) => signal.severity !== 'info' || holds.has(signal.code))
+    .sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity])
+    .slice(0, TOP_SIGNALS_MAX)
+    .map((signal) => ({ code: signal.code, severity: signal.severity, since: signal.since ?? null }));
+}
+
 export function entryState(entry: EntryDef, input: EvalInput, registry: RegistryDef = REGISTRY): EntryState {
   const verdict = entryVerdict(entry, input, registry);
   let checkedAt: number | null = null;
@@ -271,18 +290,14 @@ export function entryState(entry: EntryDef, input: EvalInput, registry: Registry
       const doc = input.statuses[entry.id];
       checkedAt = doc?.checked_at ?? null;
       failures = Math.max(doc?.consecutive_failures ?? 0, entry.status.probe === undefined ? 0 : (input.probes[entry.id]?.consecutive_failures ?? 0));
-      const holds = holdCodes(entry.id, registry);
-      topSignals = (freshStatus(doc, input.now)?.signals ?? [])
-        .filter((signal) => signal.severity !== 'info' || holds.has(signal.code))
-        .sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity])
-        .slice(0, TOP_SIGNALS_MAX)
-        .map((signal) => ({ code: signal.code, severity: signal.severity, since: signal.since ?? null }));
+      topSignals = topSignalsOf(entry.id, doc, input.now, registry);
       break;
     }
     case 'public_http': {
       const probe = input.probes[entry.id];
       checkedAt = probe?.checked_at ?? null;
       failures = probe?.consecutive_failures ?? 0;
+      if (entry.status.body === 'ops_v1') topSignals = topSignalsOf(entry.id, input.statuses[entry.id], input.now, registry);
       break;
     }
     case 'analytics':

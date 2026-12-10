@@ -113,6 +113,12 @@ function probeProblems(where: string, entry: EntryDef, probe: PublicProbe, scrip
     add(probe.outside_access === undefined, `${where}: outside_access is only for an Access-protected host`);
   }
   if (probe.error_rate === true) add(scripts > 0, `${where}: error_rate needs a worker`);
+  if (probe.body !== undefined) {
+    add(probe.body === 'ops_v1', `${where}: body is ops_v1`);
+    add(probe.content_type === 'application/json', `${where}: an ops_v1 body needs content_type application/json`);
+    add(probe.expect.length === 1 && probe.expect[0] === 200, `${where}: an ops_v1 body expects 200 only`);
+    add(entry.status.type === 'public_http', `${where}: an ops_v1 body is only for a public_http status`);
+  }
   return problems;
 }
 
@@ -255,11 +261,13 @@ export function validateRegistry(registry: RegistryDef, options: ValidationOptio
           && !/[\p{Cc}\p{Cf}]/u.test(status.note), `${where}: none needs a short Chinese note`);
         break;
     }
-    if (status.type !== 'ops_v1') add(entry.app_only_signals.length === 0, `${where}: signals need an ops_v1 status`);
+    // An app status: an ops_v1 one, or the OpsStatus a public_http probe reads (`body: 'ops_v1'`).
+    const reports = status.type === 'ops_v1' || (status.type === 'public_http' && status.body === 'ops_v1');
+    if (!reports) add(entry.app_only_signals.length === 0, `${where}: signals need an ops_v1 status`);
     const metric = entry.tile_metric;
     if (metric !== null) {
       const fits =
-        (metric.kind === 'counter' && status.type === 'ops_v1' && isOpsCode(metric.name)) ||
+        (metric.kind === 'counter' && reports && isOpsCode(metric.name)) ||
         (metric.kind === 'latency' && (status.type === 'public_http' || (status.type === 'ops_v1' && status.probe !== undefined))) ||
         (metric.kind === 'last_active' && scripts.length > 0);
       add(fits, `${where}: tile_metric ${metric.kind} does not fit status ${status.type}`);

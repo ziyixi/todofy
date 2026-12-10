@@ -393,6 +393,34 @@ describe('validateRegistry', () => {
     expect(found).toContain('entry website: error_rate needs a worker');
   });
 
+  it('reads an OpsStatus body only from a public_http probe that answers JSON with 200, whose entry may then name its signals', () => {
+    type Probe = Mutable<PublicProbe>;
+    type Ops = Extract<Mutable<EntryDef>['status'], { type: 'ops_v1' }>;
+    const PROBE: Probe = { url: 'https://probe-demo.ziyixi.science/healthz/ops', expect: [200], content_type: 'application/json', outside_access: true, body: 'ops_v1' };
+    const asStatus = (change: (probe: Probe) => void): Mutable<RegistryDef> => {
+      const r = copy();
+      const probe: Probe = { ...PROBE, expect: [...PROBE.expect] };
+      change(probe);
+      r.entries.push({
+        ...entry(r, 'link-demo'), id: 'probe-demo', url: 'https://probe-demo.ziyixi.science/', order: 8,
+        status: { type: 'public_http', ...probe, enabled: true }, tile_metric: { kind: 'counter', name: 'backup_age_hours' }, app_only_signals: ['backup_stale'],
+      });
+      return r;
+    };
+    expect(problems(asStatus(() => undefined))).toEqual([]);
+    expect(problems(asStatus((p) => (p.content_type = 'text/plain')))).toContain('entry probe-demo: an ops_v1 body needs content_type application/json');
+    expect(problems(asStatus((p) => (p.expect = [200, 204])))).toContain('entry probe-demo: an ops_v1 body expects 200 only');
+    // Beside an ops_v1 status the app answers itself: a probe there never reads a body.
+    const beside = copy();
+    const ops = entry(beside, 'links').status as Ops;
+    ops.probe = { ...(ops.probe as Probe), content_type: 'application/json', body: 'ops_v1' };
+    expect(problems(beside)).toContain('entry links: an ops_v1 body is only for a public_http status');
+    // Without a body, a probe's entry names no signals and shows no counter.
+    const found = problems(asStatus((p) => delete p.body));
+    expect(found).toContain('entry probe-demo: signals need an ops_v1 status');
+    expect(found).toContain('entry probe-demo: tile_metric counter does not fit status public_http');
+  });
+
   it('checks stages: entries, workers, holds, notes and each code once per flow', () => {
     const r = copy();
     const mail = flow(r, 'mail-to-task');

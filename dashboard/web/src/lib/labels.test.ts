@@ -79,6 +79,10 @@ describe('labels', () => {
     expect(counterInfo('workflow_id')).toEqual({ label: '工作流编号', kind: 'id' })
     expect(alertGuidance('actions_ci_failed', 'dashboard')?.explanation).toContain('手动触发的运行不计入')
   })
+  it("names a probed app's own runtime and unlock warnings (its status read from the probe's answer)", () => {
+    expect(signalLabel('runtime_unreachable')).toBe('服务运行时无法连接')
+    expect(signalLabel('encrypted_unlocked_long')).toBe('加密内容解锁过久')
+  })
   it('names the second copy warnings and says the backup in R2 stands', () => {
     expect(signalLabel('second_copy_failed')).toBe('第二副本复制失败')
     expect(signalLabel('second_copy_stale')).toBe('第二副本过旧')

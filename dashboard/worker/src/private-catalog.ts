@@ -72,7 +72,7 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
     for (const entry of registration.entries) {
       fields(entry, ['id', 'name', 'description', 'group', 'icon', 'accent', 'url', 'access', 'status', 'tile_metric', 'app_only_signals', 'order']);
       requireCatalog(typeof entry.id === 'string' && typeof entry.access === 'boolean' && Number.isInteger(entry.order));
-      fields(entry.status, ['type'], ['enabled', 'url', 'expect', 'content_type', 'outside_access', 'error_rate']);
+      fields(entry.status, ['type'], ['enabled', 'url', 'expect', 'content_type', 'outside_access', 'error_rate', 'body']);
       const status = entry.status;
       requireCatalog(status.type === 'public_http' || status.type === 'link_only');
       if (status.type === 'link_only') requireCatalog(Object.keys(status).length === 1);
@@ -80,6 +80,7 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
         requireCatalog(typeof status.enabled === 'boolean' && typeof status.url === 'string' && Array.isArray(status.expect));
         requireCatalog(status.outside_access === undefined || status.outside_access === true);
         requireCatalog(status.error_rate === undefined || status.error_rate === true);
+        requireCatalog(status.body === undefined || status.body === 'ops_v1');
       }
       requireCatalog(!REGISTRY.entries.some((publicEntry) => publicEntry.id === entry.id));
     }
