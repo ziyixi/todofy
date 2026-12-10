@@ -47,6 +47,9 @@ function withRecord(): Scenario {
   }
 }
 
+/** A time as the wire profile writes it (the client writes every answer back so). */
+const wireTime = (ms: number): string => new Date(ms).toISOString().replace('.000Z', 'Z')
+
 describe('应用', () => {
   it('lists every app by group as a card opening the app (详情 opens its page), Home itself under 平台, from the home view only', async () => {
     freezeClock()
@@ -207,14 +210,14 @@ describe('应用', () => {
       ...base,
       ops: { ...base.ops, apps },
       overview: backupOverview([{
-        entry: 'mail-hero', status_at: NOW.toISOString(), last_backup_at: mail,
-        second_copy: { status: null, copied_at: new Date(copied).toISOString(), backup_at: mail, failure: '', stale: false }, verification: null,
+        entry: 'mail-hero', status_at: NOW.toISOString(),
+        backup: { name: 'backupStatus', last_backup_time: mail, second_copy: { copy_time: wireTime(copied), backup_time: mail } },
       }]),
     })
     renderApp('#/apps/mail-hero')
     const backups = within(await screen.findByRole('region', { name: '备份' }))
     const copy = (await backups.findByText('第二副本')).closest('.fact') as HTMLElement
-    expect(copy.querySelector('time')).toHaveAttribute('dateTime', new Date(copied).toISOString())
+    expect(copy.querySelector('time')).toHaveAttribute('dateTime', wireTime(copied))
     expect(copy).not.toHaveTextContent(/失败|过旧/)
     expect(backups.queryByText('备份校验')).toBeNull()
     // Its counters are that fact, not numbers among 全部计数 (named or raw).
@@ -224,7 +227,7 @@ describe('应用', () => {
 
   it("shows Home's own page: the canary run, where its other operations are done, its backup and the passkeys", async () => {
     freezeClock()
-    serve({ ...healthy(), backup: backupStatus({ job: 'failed' }) })
+    serve({ ...healthy(), backup: backupStatus({ state: 'failed' }) })
     renderApp('#/apps/home')
     expect(await screen.findByRole('heading', { level: 1, name: '个人控制台' })).toBeInTheDocument()
     const operations = within(await screen.findByRole('region', { name: '操作' }))
@@ -287,7 +290,7 @@ describe('应用', () => {
 
   it("shows Home's own conditions on its page: its stopped ticks as its level, its failed backup under 信号", async () => {
     freezeClock()
-    serve(withStrip({ ...healthy(), backup: backupStatus({ job: 'failed' }) }, [
+    serve(withStrip({ ...healthy(), backup: backupStatus({ state: 'failed' }) }, [
       reminder(1, 'dashboard', 'tick_stale', { view: 'ops' }, { since: '2026-09-29T15:00:00.000Z', metrics: { minutes_since: 120 } }),
       reminder(2, 'dashboard', 'backup_failed', { view: 'ops' }),
     ], '2026-09-29T15:00:00.000Z'))

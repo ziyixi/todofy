@@ -6,7 +6,8 @@
  * guards: the guard's shed (OverrideGuard), the canary (RunCanary) and the website sync (RequestWebsiteSync); every other
  * operation runs through an item's fix plan.
  */
-import type { AppBackup, AppRecord, AppOperation, SecondCopy } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
+import type { SecondCopy } from '@ziyixi/proto/common/backup/v1/backup_wire'
+import type { AppBackup, AppRecord, AppOperation } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
 import type { AppDetail, AttentionItem, CloudflareView, EntryState, OpsSeverity, OpsStatus, OpsView, RegistryEntry, ResourceRow, WebsiteSyncStatus } from '../../../worker/src/api-types.ts'
 import { toApiError } from '../api/client'
 import { BACKUP_FACT_COUNTERS, type BackupState } from '../lib/backup'
@@ -310,14 +311,17 @@ export function BackupSection({ backup, extra, now }: { backup: BackupState; ext
 }
 
 /**
- * A backup's second copy and newest verification as facts (GetBackupOverview's AppBackup), each only when reported: an
- * app's copy once it made one or failed, Home's own always (未配置 without the binding), a verification once one ended.
- * A passed verification is 已校验，未演练: it read the backup back, no restore was drilled.
+ * A backup's second copy and newest verification as facts (GetBackupOverview's AppBackup, common.backup.v1's
+ * BackupStatus), each only when reported: an app's copy once it made one or failed, Home's own always (未配置 without
+ * the binding), a verification once one ended. A passed verification is 已校验，未演练: it read the backup back, no
+ * restore was drilled.
  */
 export function BackupExtraFacts({ extra, lastBackupAt, now }: { extra: AppBackup | undefined; lastBackupAt: string | null; now: Date }) {
-  const copy = extra?.second_copy ?? null
-  const verification = extra?.verification ?? null
-  const older = verification !== null && lastBackupAt !== null && Date.parse(verification.backup_at) < Date.parse(lastBackupAt)
+  const copy = extra?.backup?.second_copy ?? null
+  const verification = extra?.backup?.verification ?? null
+  const ended = verification?.end_time
+  const checked = verification?.backup_time
+  const older = checked !== undefined && lastBackupAt !== null && Date.parse(checked) < Date.parse(lastBackupAt)
   return (
     <>
       {copy !== null ? (
@@ -325,9 +329,9 @@ export function BackupExtraFacts({ extra, lastBackupAt, now }: { extra: AppBacku
           <CopyWords copy={copy} now={now} />
         </Fact>
       ) : null}
-      {verification !== null ? (
+      {verification !== null && ended !== undefined ? (
         <Fact label="备份校验">
-          {verification.result === 'passed' ? '已校验，未演练' : <span className="text-warn">校验未通过</span>} · <Time iso={verification.finished_at} now={now} />
+          {verification.result === 'passed' ? '已校验，未演练' : <span className="text-warn">校验未通过</span>} · <Time iso={ended} now={now} />
           {older ? <span className="muted"> · 校验的不是最新一份</span> : null}
         </Fact>
       ) : null}
@@ -337,19 +341,20 @@ export function BackupExtraFacts({ extra, lastBackupAt, now }: { extra: AppBacku
 
 /** A second copy in words: a failure or a state other than done first, then when its newest complete copy was made. */
 function CopyWords({ copy, now }: { copy: SecondCopy; now: Date }) {
-  const failed = copy.failure !== '' ? `复制失败：${copyFailureLabel(copy.failure)}` : null
-  const state = failed ?? (copy.status !== null && copy.status !== 'ok' ? COPY_STATUS[copy.status] ?? copy.status : null)
-  const warn = failed !== null || copy.status === 'failed'
+  const failed = copy.error_code !== undefined && copy.error_code !== '' ? `复制失败：${copyFailureLabel(copy.error_code)}` : null
+  const state = failed ?? (copy.state !== undefined && copy.state !== 'succeeded' ? COPY_STATUS[copy.state] ?? copy.state : null)
+  const warn = failed !== null || copy.state === 'failed'
+  const copied = copy.copy_time ?? null
   return (
     <>
       {state !== null ? <span className={warn ? 'text-warn' : undefined}>{state}</span> : null}
-      {copy.copied_at !== null ? (
+      {copied !== null ? (
         <>
           {state !== null ? ' · 上一份 ' : null}
-          <Time iso={copy.copied_at} now={now} />
+          <Time iso={copied} now={now} />
         </>
       ) : state === null ? '还没有完整的副本' : null}
-      {copy.stale ? <span className="text-warn">{copy.copied_at !== null ? ' · 过旧' : '（已超过时限）'}</span> : null}
+      {copy.stale === true ? <span className="text-warn">{copied !== null ? ' · 过旧' : '（已超过时限）'}</span> : null}
     </>
   )
 }

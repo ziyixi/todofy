@@ -46,12 +46,13 @@ import { nextWatch, storedWatch, type CapabilityWatch } from './capability-repor
 import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { backupVerifyOutcome, runVerify, startBackupVerify, verifyDue } from './backup-verify.ts';
 import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
-import { backupOverview, homeSecondCopy, homeVerification } from './backup-overview.ts';
+import { backupOverview } from './backup-overview.ts';
 import {
   backupStatusView, DRILL_OBJECT, drillRecord, drillTick, homeDrillDue, RESTORE_RUNNING, restoreDue, restoreState, restoreStep, restoreUnfinished,
   startHomeDrill, startRestore, type RestoreRefusal, type RestoreState,
 } from './restore.ts';
-import type { BackupOverview, BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
+import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { NO_DIGEST, NO_META, NO_STATUS, NO_USAGE, type DigestDoc, type MetaDoc, type ProbeDoc, type StatusDoc, type UsageDoc } from './docs.ts';
 import type { Env } from './env.ts';
 import {
@@ -1013,12 +1014,8 @@ export class HomeState extends DurableObject<Env> {
   backupOverview(at: number | null = null): BackupOverview {
     this.refuseWhileRestoring();
     const now = at ?? Date.now();
-    const own = backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).facts;
-    return backupOverview(this.registry, this.statusDocs(), {
-      last_backup_at: isoOrNull(own?.last_backup_at),
-      second_copy: homeSecondCopy(this.secondCopyFacts(), now),
-      verification: homeVerification(own?.verify),
-    });
+    return backupOverview(this.registry, this.statusDocs(),
+      backupStatusView(this.ctx.storage, this.env.HOME_BACKUPS, this.secondCopyFacts(), now, { restore: false }));
   }
 
   /**
@@ -1745,9 +1742,8 @@ export class HomeState extends DurableObject<Env> {
    */
   private verifyDue(now: number): InboxCondition[] {
     try {
-      const own = backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).facts;
       const overview = backupOverview(this.registry, this.statusDocs(),
-        { last_backup_at: isoOrNull(own?.last_backup_at), second_copy: null, verification: homeVerification(own?.verify) });
+        backupStatusView(this.ctx.storage, this.env.HOME_BACKUPS, null, now, { restore: false }));
       return verifyDueConditions(this.registry, overview, now);
     } catch {
       return [];

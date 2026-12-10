@@ -1,12 +1,12 @@
 /**
  * An app's backup as 备份 and its page show it (docs/design.md "Home's pages"), from what the app itself reports:
  * ops-v1's `last_backup_at` and its backup signals (`backup_active`, `backup_failed`, `backup_stale`,
- * `backup_disabled`), and for Home its own GetBackupStatus; its second copy and newest verification as GetBackupOverview
+ * `backup_disabled`), and for Home its own GetBackupStatus (common.backup.v1); its second copy and newest verification as GetBackupOverview
  * answers them (components/AppSections.tsx BackupExtraFacts). Nothing is inferred: an app that reports no backup is
  * 没有报告, not 正常.
  */
 import type { AppDetail } from '../../../worker/src/api-types.ts'
-import type { BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
+import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire'
 import type { Tone } from './labels'
 
 /** The state of an app that reports no backup. */
@@ -50,9 +50,9 @@ export const NO_STATUS: BackupState = { label: NOT_REPORTED, tone: 'neutral', at
 /** Home's own daily backup (GetBackupStatus); undefined while it loads. */
 export function homeBackup(status: BackupStatus | undefined): BackupState {
   if (status === undefined) return { label: '读取中', tone: 'neutral', at: null, note: null }
-  const at = status.last_backup_at
-  switch (status.job) {
-    case null:
+  const at = status.last_backup_time ?? null
+  switch (status.state) {
+    case 'unconfigured':
       return { label: '未配置', tone: 'neutral', at, note: '这个部署没有绑定备份桶，不做备份。' }
     case 'running':
       return { label: '正在备份', tone: 'info', at, note: null }
@@ -60,7 +60,10 @@ export function homeBackup(status: BackupStatus | undefined): BackupState {
       return { label: '上次失败', tone: 'warn', at, note: '失败后每小时自动重试，最多 3 次。' }
     case 'never':
       return { label: '还没有备份', tone: 'neutral', at: null, note: null }
-    case 'ok':
+    case 'succeeded':
       return { label: '正常', tone: 'ok', at, note: null }
+    case undefined:
+      // A state this build does not know (read leniently): nothing is inferred.
+      return { label: NOT_REPORTED, tone: 'neutral', at, note: null }
   }
 }

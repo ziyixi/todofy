@@ -1,8 +1,8 @@
 /**
  * The owner surface (docs/design.md §6, docs/design-v2.md §5): Access (edge-auth) on every path except /health, then
  *
- * - /api/v1/*: the owner API, DashboardUiService (proto/dashboard/ui/v1), served by the shared transcoder with the
- *   handlers of api.ts; every method but GET also needs the same-origin Origin, a nonempty X-CSRF-Token header and the
+ * - /api/v1/*: the owner API, DashboardUiService (proto/dashboard/ui/v1) and Home's own backup, common.backup.v1's
+ *   BackupService, each served by the shared transcoder with the handlers of api.ts; every method but GET also needs the same-origin Origin, a nonempty X-CSRF-Token header and the
  *   JSON media type (the transcoder's `authorize` hook runs before the body is read);
  * - GET /api/csrf: static compatibility token `1`, without a cookie, for tabs still running a UI that fetched a token
  *   first (transport, not part of the service; until 2026-11-02, with the routes below);
@@ -34,10 +34,11 @@ import {
   type AccessPolicy,
   type AccessRefusal,
 } from '@ziyixi/edge-auth';
+import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import { DashboardUiService } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
-import { HttpTranscoder, type RouteInfo } from '@ziyixi/proto/http-transcoder';
+import { HttpTranscoder, type RouteInfo, type TranscoderOptions } from '@ziyixi/proto/http-transcoder';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
-import { dashboardError, handlers, isReason, REASONS, type ApiContext } from './api.ts';
+import { backupHandlers, dashboardError, handlers, isReason, REASONS, type ApiContext } from './api.ts';
 import type { CsrfResponse, HealthResponse, LegacyApiError } from './api-types.ts';
 import { buildSha, devNow, publicHost } from './config.ts';
 import type { Env } from './env.ts';
@@ -163,8 +164,8 @@ function csrfResponse(): Response {
 
 // ---- routes ---------------------------------------------------------------------------------------
 
-/** Built at global scope: the route table is read from the descriptors during startup, outside any request. */
-const api = new HttpTranscoder(DashboardUiService, handlers, {
+/** Both services' options: one host, one set of gates and one copy of every reason. */
+const API_OPTIONS: TranscoderOptions<OwnerContext> = {
   domain: API_DOMAIN,
   maxBodyBytes: MAX_BODY_BYTES,
   authorize,
@@ -172,7 +173,14 @@ const api = new HttpTranscoder(DashboardUiService, handlers, {
     : reason === PRIVATE_CATALOG_ERROR ? { locale: 'zh-CN', message: '私人服务清单配置无效，请检查 PRIVATE_CATALOG' } : undefined),
   // A bug (api.ts wraps its HomeState calls as UNAVAILABLE itself): never answered as retryable.
   onUnexpected: () => dashboardError('INTERNAL'),
-});
+};
+
+/**
+ * Built at global scope: the route table is read from the descriptors during startup, outside any request. Home's own
+ * backup is common.backup.v1's BackupService (proto/README.md), served beside DashboardUiService under the same prefix.
+ */
+const api = new HttpTranscoder(DashboardUiService, handlers, API_OPTIONS);
+const backupApi = new HttpTranscoder(BackupService, backupHandlers, API_OPTIONS);
 
 function methodNotAllowed(allow: string): RpcError {
   return dashboardError('METHOD_NOT_ALLOWED', { allow });
@@ -242,7 +250,7 @@ async function route(base: Context): Promise<Routed> {
     try { homeCatalog(joinPrivateCatalog(env)); } catch {
       return fail(new RpcError(Code.FAILED_PRECONDITION, PRIVATE_CATALOG_ERROR, 'private service catalog configuration is invalid; check PRIVATE_CATALOG'));
     }
-    const result = await api.handle(request, ctx, ctx.requestId);
+    const result = await backupApi.handle(request, ctx, ctx.requestId) ?? await api.handle(request, ctx, ctx.requestId);
     if (result === null) return fail(dashboardError('NOT_FOUND'));
     return { response: result.response, asset: false, reason: result.error?.reason };
   }

@@ -9,7 +9,7 @@
 import { gzipSync } from 'node:zlib';
 import { FAILED_RETRY_MS, PULL_KEY, type BackupObjects, type CopyState, type PullState } from '@ziyixi/backup-copy';
 import { FakeBackupObjects } from '@ziyixi/backup-copy/testing';
-import { BackupStatusSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
+import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BACKUP_FORMAT, BACKUP_KEY, CONTINUE_MS, LATEST, MANIFEST, SCHEMA_VERSION, SECOND_COPY_KEY, sha256Hex, storeIsEmpty, type BackupState,
@@ -394,7 +394,7 @@ describe('HomeState while a restore is unfinished', () => {
     vi.useFakeTimers({ now: SLOT, toFake: ['Date'] });
     try {
       const started = await home.restoreBackup('');
-      expect(started).toMatchObject({ ok: true, status: { job: 'never', restore: { backup: PREFIX, phase: 'running' } } });
+      expect(started).toMatchObject({ ok: true, status: { state: 'never', restore: { backup: PREFIX, state: 'running' } } });
       expect(alarm.at).toBe(SLOT);
       const request = '00000000-0000-4000-8000-000000000002';
       for (const call of [() => home.readHome(0, SLOT), () => home.readUsage(SLOT), () => home.view('home', false, null, SLOT),
@@ -410,7 +410,7 @@ describe('HomeState while a restore is unfinished', () => {
       expect(await home.tick(SLOT)).toEqual({ ran: false });
       expect(alarm.at).toBe(SLOT + CONTINUE_MS);
       expect(target.database.prepare('SELECT count(*) AS n FROM state').get()).toEqual({ n: 0 });
-      expect(home.backupStatus().restore?.phase).toBe('running');
+      expect(home.backupStatus().restore?.state).toBe('running');
       expect(await home.restoreBackup(PREFIX)).toMatchObject({ ok: true });
       expect(await home.restoreBackup('backups/2020-01-01T000000Z/')).toEqual({ ok: false, code: 'restore_running' });
     } finally {
@@ -598,29 +598,31 @@ describe('GetBackupStatus', () => {
   /** The status without a second copy's binding (test/second-copy.test.ts and backup-overview.test.ts have one). */
   const statusOf = (storage: SqliteStore['storage'], bucket: R2Bucket | undefined) =>
     backupStatusView(storage, bucket, secondCopyFacts(storage, bucket, undefined), SLOT);
-  const NO_COPY = { status: 'not_configured', copied_at: null, backup_at: null, failure: '', stale: false };
+  const NO_COPY = { state: 'not_configured' };
+  /** A time as the wire profile writes it. */
+  const wire = (ms: number): string => new Date(ms).toISOString().replace('.000Z', 'Z');
 
-  it('answers the job and the last restore as dashboard.ui.v1 says, and no job without the bucket', async () => {
+  it('answers the job and the last restore as common.backup.v1 says, and no job without the bucket', async () => {
     const store = homeStore();
     expect(expectWire(BackupStatusSchema, statusOf(store.storage, undefined)))
-      .toEqual({ name: 'backupStatus', job: null, last_backup_at: null, last_backup: '', restore: null, second_copy: NO_COPY });
+      .toEqual({ name: 'backupStatus', state: 'unconfigured', second_copy: NO_COPY });
     const bucket = new MemoryBucket();
-    expect(statusOf(store.storage, bucket.bucket)).toMatchObject({ job: 'never', last_backup_at: null });
+    expect(statusOf(store.storage, bucket.bucket)).toEqual({ name: 'backupStatus', state: 'never', second_copy: NO_COPY });
 
     const backed = await backedUp(5);
     expect(expectWire(BackupStatusSchema, statusOf(backed.source.storage, backed.bucket.bucket))).toEqual({
-      name: 'backupStatus', job: 'ok', last_backup_at: new Date(SLOT + 1000).toISOString(), last_backup: PREFIX, restore: null, second_copy: NO_COPY,
+      name: 'backupStatus', state: 'succeeded', last_backup_time: wire(SLOT + 1000), last_backup: PREFIX, second_copy: NO_COPY,
     });
-
+    // The backup overview's entry: the same without the restore.
     const target = homeStore();
     await startRestore(target.storage, backed.bucket.bucket, '', SLOT);
+    expect(backupStatusView(target.storage, backed.bucket.bucket, null, SLOT, { restore: false })).toEqual({ name: 'backupStatus', state: 'never' });
     const running = expectWire(BackupStatusSchema, statusOf(target.storage, backed.bucket.bucket));
-    expect(running.restore).toEqual({ backup: PREFIX, phase: 'running', started_at: new Date(SLOT).toISOString(), finished_at: null,
-      backup_created_at: '2026-11-28T05:47:01Z', loaded_part_count: 0, part_count: 8, error_code: '', tables: [] });
+    expect(running.restore).toEqual({ backup: PREFIX, state: 'running', start_time: wire(SLOT), backup_time: '2026-11-28T05:47:01Z', part_count: 8 });
     await restoreAll(target, backed.bucket);
     const done = expectWire(BackupStatusSchema, statusOf(target.storage, backed.bucket.bucket));
-    expect(done).toMatchObject({ job: 'never', restore: { phase: 'done', loaded_part_count: 8, part_count: 8, finished_at: new Date(SLOT).toISOString() } });
-    expect(done.restore?.tables.map((table) => [table.table, table.expected_row_count === table.restored_row_count])).toEqual([
+    expect(done).toMatchObject({ state: 'never', restore: { state: 'succeeded', loaded_part_count: 8, part_count: 8, end_time: wire(SLOT) } });
+    expect(done.restore?.tables?.map((table) => [table.table, table.expected_row_count === table.restored_row_count])).toEqual([
       ['attention_occurrences', true], ['canary_runs', true], ['guard_applied', true], ['item_since', true], ['ops_audit', true], ['ops_fix_locks', true],
       ['ops_items', true], ['ops_requests', true], ['ops_rounds', true], ['ops_runs', true], ['state', true], ['usage_days', true], ['usage_windows', true],
       ['website_sync_requests', true],

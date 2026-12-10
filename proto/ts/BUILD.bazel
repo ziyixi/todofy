@@ -238,6 +238,7 @@ ts_proto_library(
         "dashboard/ui/v1/usage.proto",
     ],
     deps = [
+        ":common_backup_v1_ts",
         ":common_wire_v1_ts",
         ":google_api_annotations_ts",
         ":google_api_client_ts",

@@ -5,10 +5,12 @@
  * against the real HomeState.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
+import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import {
-  BackupOverviewSchema, BackupStatusSchema, OverrideGuardResponseSchema, PlatformOpsKeySchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema,
+  BackupOverviewSchema, OverrideGuardResponseSchema, PlatformOpsKeySchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
-import type { BackupOverview, BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
 import type { AttentionItem, CanaryRun, CsrfResponse, GuardView, HealthResponse, LegacyApiError, Registry } from '../src/api-types.ts';
@@ -51,26 +53,25 @@ const PATHS = {
   csrf: '/api/csrf',
 } as const;
 
-/** HomeState's backup status (a valid dashboard.ui.v1 BackupStatus): a restore just started. */
+/** HomeState's backup status (a valid common.backup.v1 BackupStatus): a restore just started. */
 const BACKUP_STATUS: BackupStatus = {
   name: 'backupStatus',
-  job: 'never',
-  last_backup_at: null,
-  last_backup: '',
-  restore: { backup: 'backups/2026-11-28T054700Z/', phase: 'running', started_at: '2026-11-28T06:00:00.000Z', finished_at: null,
-    backup_created_at: '2026-11-28T05:47:01Z', loaded_part_count: 0, part_count: 6, error_code: '', tables: [] },
-  second_copy: { status: 'not_configured', copied_at: null, backup_at: null, failure: '', stale: false },
+  state: 'never',
+  restore: { backup: 'backups/2026-11-28T054700Z/', state: 'running', start_time: '2026-11-28T06:00:00Z', backup_time: '2026-11-28T05:47:01Z',
+    part_count: 6 },
+  second_copy: { state: 'not_configured' },
 };
 
 /** Every backup Home can see (a valid dashboard.ui.v1 BackupOverview): Home's own copied and verified, an app's failed copy. */
 const BACKUP_OVERVIEW: BackupOverview = {
   name: 'backupOverview',
   apps: [
-    { entry: 'mail-hero', status_at: '2026-11-28T06:00:00.000Z', last_backup_at: '2026-11-28T03:00:00Z',
-      second_copy: { status: null, copied_at: null, backup_at: null, failure: 'quota_exceeded', stale: false }, verification: null },
-    { entry: 'home', status_at: null, last_backup_at: '2026-11-28T05:47:01.000Z',
-      second_copy: { status: 'ok', copied_at: '2026-11-28T05:47:09.000Z', backup_at: '2026-11-28T05:47:01.000Z', failure: '', stale: false },
-      verification: { result: 'passed', finished_at: '2026-11-28T06:10:00.000Z', backup_at: '2026-11-28T05:47:01.000Z' } },
+    { entry: 'mail-hero', status_at: '2026-11-28T06:00:00.000Z',
+      backup: { name: 'backupStatus', last_backup_time: '2026-11-28T03:00:00Z', second_copy: { error_code: 'quota_exceeded' } } },
+    { entry: 'home', status_at: null,
+      backup: { name: 'backupStatus', state: 'succeeded', last_backup_time: '2026-11-28T05:47:01Z', last_backup: 'backups/2026-11-28T054700Z/',
+        second_copy: { state: 'succeeded', copy_time: '2026-11-28T05:47:09Z', backup_time: '2026-11-28T05:47:01Z' },
+        verification: { result: 'passed', end_time: '2026-11-28T06:10:00Z', backup_time: '2026-11-28T05:47:01Z' } } },
   ],
 };
 

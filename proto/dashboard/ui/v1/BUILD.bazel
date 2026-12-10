@@ -20,6 +20,7 @@ proto_library(
     ],
     strip_import_prefix = "/proto",
     deps = [
+        "//proto/common/backup/v1:proto",
         "//proto/common/wire/v1:proto",
         "//proto/ops/v1:proto",
         "//proto/website/sync/v1:proto",

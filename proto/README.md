@@ -443,7 +443,7 @@ recommendation-v1, mail-received-v1 and every app's UI API follow the same patte
   (`common.backup.v1.ErrorReason`, in the app's own error domain) on every app. `@ziyixi/backup-kit`'s `status.ts`
   writes it from the kit's records; what an app's backup has besides rows goes in a field of the shared messages
   (`BackupRestore.objects`, Watch's evidence), never in an app message. A UI view that shows the status with other
-  facts (Storage's overview) embeds `common.backup.v1.BackupStatus`.
+  facts (Storage's overview, Home's backup overview of every app) embeds `common.backup.v1.BackupStatus`.
 - An api-linter exception is written next to the element with its reason, `(-- api-linter: <rule>=disabled
   aip.dev/not-precedent: <why> --)`; file-wide ones go in the file's header comment. Never in a config file.
 

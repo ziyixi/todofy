@@ -23,16 +23,16 @@
  */
 import type { CopyFacts } from '@ziyixi/backup-copy';
 import {
-  DRILL_OBJECT, drillDue, drillRecord, drillTick, RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, RESTORE_STEP_PARTS, sqlRestore,
-  startDrill, type DrillRecord, type DrillScratch, type RestoreState, type Verification,
+  backupStatusView as statusView, DRILL_OBJECT, drillDue, drillRecord, drillTick, RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES,
+  RESTORE_STEP_PARTS, restoreView, secondCopyView, sqlRestore, startDrill, verificationView, type DrillRecord, type DrillScratch,
+  type RestoreState, type Verification,
 } from '@ziyixi/backup-kit';
-import type { BackupRestore, BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import { ATTENTION_SEQUENCE_KEY } from './attention-state.ts';
-import { homeSecondCopy, homeVerification } from './backup-overview.ts';
 import { backupJob, backupStatus, type BackupStorage } from './backup.ts';
 import { endRestoredRuns } from './guardrails/ledger.ts';
 import { ITEMS_TABLE } from './items/schema.ts';
-import { iso, isoOrNull } from './time.ts';
+import { secondCopyStale } from './second-copy.ts';
 
 export { RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, RESTORE_STEP_PARTS, type RestoreState, type Verification };
 export { DRILL_OBJECT, drillRecord, drillTick, type DrillRecord, type DrillScratch };
@@ -100,32 +100,18 @@ export function homeDrillDue(storage: BackupStorage, bucket: R2Bucket | undefine
   return drillDue(drillRecord(storage.kv), now);
 }
 
-function restoreView(state: RestoreState): BackupRestore {
-  const parts = restore.restoreProgress(state);
-  return {
-    backup: state.backup, phase: state.phase, started_at: iso(state.started_at), finished_at: isoOrNull(state.finished_at),
-    backup_created_at: state.backup_created_at, loaded_part_count: parts.loaded, part_count: parts.total,
-    error_code: state.error_code,
-    tables: (state.verification ?? []).map((item) => ({ table: item.name, expected_row_count: item.expected, restored_row_count: item.restored })),
-  };
-}
-
 /**
- * GetBackupStatus: the daily job's facts, its second copy (`copy`, second-copy.ts, at `now`), its last verification and
- * the last restore into this store.
+ * GetBackupStatus (common.backup.v1 BackupService): the daily job's facts, its second copy (`copy`, second-copy.ts, at
+ * `now`; left out when null), its newest verification and, unless `restore` is false (the backup overview), the last
+ * restore into this store, as @ziyixi/backup-kit's status.ts writes them.
  */
-export function backupStatusView(storage: BackupStorage, bucket: R2Bucket | undefined, copy: CopyFacts, now: number): BackupStatus {
+export function backupStatusView(storage: BackupStorage, bucket: R2Bucket | undefined, copy: CopyFacts | null, now: number,
+  options: { readonly restore?: boolean } = {}): BackupStatus {
   const facts = backupStatus(storage, bucket).facts;
-  const state = restoreState(storage);
-  // OPTIONAL fields added to a published message: written when known, left out otherwise (never null).
-  const verification = homeVerification(facts?.verify);
-  return {
-    name: 'backupStatus',
-    job: facts?.status ?? null,
-    last_backup_at: isoOrNull(facts?.last_backup_at),
-    last_backup: facts?.last_key ?? '',
-    restore: state === undefined ? null : restoreView(state),
-    second_copy: homeSecondCopy(copy, now),
-    ...(verification === null ? {} : { verification }),
-  };
+  const state = options.restore === false ? undefined : restoreState(storage);
+  return statusView(facts, {
+    restore: state === undefined ? null : restoreView(state, restore.restoreProgress(state)),
+    second_copy: copy === null ? null : secondCopyView(copy, secondCopyStale(copy, now)),
+    verification: verificationView(facts?.verify),
+  });
 }

@@ -145,8 +145,8 @@ export function secondCopyView(copy: CopyFactsLike, stale: boolean): SecondCopyV
 }
 
 /** The newest verification that ended (`verifyEnd`'s record); null before the first. */
-export function verificationView(last: VerifiedBackup | null): VerificationView | null {
-  if (last === null) return null;
+export function verificationView(last: Pick<VerifiedBackup, 'finished_at' | 'backup_at' | 'code'> | null | undefined): VerificationView | null {
+  if (last === null || last === undefined) return null;
   return { result: last.code === null ? 'passed' : 'failed', end_time: wireTime(last.finished_at), backup_time: wireTime(last.backup_at) };
 }
 

@@ -252,12 +252,12 @@ key is involved. Details and per-app policy are in [edge-auth](../../packages/ed
 | Guard override and canary run | Serialized, UUID-identified actions with explicit receipts |
 | Attention dismiss/restore | Occurrence etag plus UUID; stale conditions return `ATTENTION_CHANGED` |
 | Website sync request | Permanent first receipt; repeat looks up the same request, never dispatches twice |
-| Backup status and restore | GetBackupStatus reads HomeState's own state (its second copy and last verification too); RestoreBackup fills only an empty HomeState ([backup](backup.md)) |
+| Backup status and restore | common.backup.v1's BackupService, beside DashboardUiService on the same paths: GetBackupStatus reads HomeState's own state (its second copy and last verification too); RestoreBackup fills only an empty HomeState ([backup](backup.md)) |
 | Passkeys | GetPasskeyStatus; registration only in the deployment's window; an assertion answers a single-use proof for one purpose (§18) |
 | Inbox pages | GetOpsInbox, ListOpsItems, GetOpsItem; DecideOpsItem, SetOpsSwitch, UndoOpsChange, ClearOpsIncident through the guardrails as `home`, each with its request id, an approval, a switch raised and an incident cleared with a passkey proof (§19) |
 | Usage history | GetUsageHistory (one line's days, the windows, today's forecasts and anomalies); AddUsageWindow and EndUsageWindow, each with its request id (§20) |
 | App record | GetAppRecord: an app's catalog operations with their latest runs, and its items in any state (§19) |
-| Backup overview | GetBackupOverview answers Home's own backup and each ops-v1 app's as its last stored status reported it: one entry per app, no app call; refused while a restore is unfinished ([backup](backup.md#the-backup-overview)) |
+| Backup overview | GetBackupOverview answers Home's own backup and each ops-v1 app's as its last stored status reported it, each as common.backup.v1's BackupStatus: one entry per app, no app call; refused while a restore is unfinished ([backup](backup.md#the-backup-overview)) |
 
 The ordinary-view regression budgets are documented separately from larger stress cases and platform limits:
 
