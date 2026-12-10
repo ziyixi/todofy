@@ -1,0 +1,45 @@
+# Clean-host drill
+
+A fresh Ubuntu 24.04 GitHub runner stands in for a new VPS. The [Clean VPS drill](../../../.github/workflows/vps-drill.yml)
+workflow builds this commit's Newsletter and Platform images and the [bootstrap bundle](../README.md) for them, then runs
+the bundle's own installer on the runner, as on a new server. It runs when the install path changes (platform,
+Newsletter, the bundle, its installer or release tools), weekly, and on demand; Home reports a failed run on `main`.
+
+## What it proves
+
+1. The installer completes on a clean host: K3s, firewall chain, fixed node address, AppArmor profile, foundation,
+   Secrets, the state restore Job, the held runtime rollout (every Deployment ready), the in-cluster and DNS checks,
+   and the connector unit.
+2. The restore Job takes the newest complete backup, skipping an older complete one and a newer one without its
+   manifest, and the restored Newsletter database holds exactly the expected rows (count and digest). Newsletter then
+   opens that file (its own tables appear beside the drill table).
+3. A backup Job made from the `platform-backup` CronJob writes one new complete backup whose drill rows match.
+4. A second install changes nothing (`already_initialized`).
+
+## Stand-ins
+
+Everything is synthetic and nothing reaches production:
+
+- [prepare_drill.py](prepare_drill.py) writes random credentials (every outbound address is a reserved `.invalid`
+  name), the synthetic backups in Storage's layout (written by the backup job's own exporter) and the image references.
+- [registry.py](registry.py) serves Bazel's OCI layouts by digest on 127.0.0.1; K3s reaches it as a mirror of the
+  images' registry, so the bundle keeps its real `@sha256` references. Nothing is pushed.
+- [fake_storage.py](fake_storage.py) answers the backup job's and the restore's Storage routes over a local directory,
+  with the key derived from the synthetic Fleet key.
+- The connector unit runs a placeholder (a synthetic token opens no tunnel).
+
+The drill's copy of the bundle differs in `runtime.json` only: every CronJob is suspended (nothing reports to Fleet or
+backs up on a schedule) and the backup pod uses the host network, so its Storage origin can be the fake on 127.0.0.1,
+the only plain-HTTP origin the backup code accepts. Restore and backup use the same pod spec, as in production.
+
+## Not covered
+
+The tunnel and its public routes, the real Storage and Dropbox, Fleet reports, the release daemon's releases, the
+owner's private inputs and a migration from an old host (`old_paths`). [rebuild](../../../docs/rebuild.md) lists the
+remaining manual steps.
+
+## Run it
+
+Only on a disposable machine: the installer changes the host as on a new VPS (and stops Docker). The workflow's steps
+are the procedure; [clean_host.py](clean_host.py) prints its phases and one final JSON line, and after a failure the
+cluster's state and logs (all synthetic). The offline parts are checked by `bazel test //tools/vps-bootstrap/drill:check`.

@@ -1,0 +1,25 @@
+# Clean VPS drill: install a fresh runner and restore
+
+Branch: claude/project-thread-x003io
+Status: in-progress
+Updated: 2026-12-10
+
+## Done
+
+- `tools/vps-bootstrap/drill/` (README.md): a fresh Ubuntu 24.04 runner installed by this commit's bundle and
+  images, with a local read-only registry (`registry.py`), a fake Storage over synthetic backups (`fake_storage.py`),
+  synthetic inputs (`prepare_drill.py`) and the orchestration (`clean_host.py`: install, restored rows, backup round
+  trip, idempotent second install). Offline tests (`//tools/vps-bootstrap/drill:check`, in `//tools/vps-bootstrap:check`)
+  drive the fakes with the real backup and restore clients and load the drill's copy of a real rendered bundle.
+- Workflow `.github/workflows/vps-drill.yml`: on pushes that touch the install path, weekly, on demand.
+
+## Remaining
+
+- First green run on the branch; fix what the clean host finds.
+- Home reports a failed run on `main` (`ACTIONS_WORKFLOWS` in `dashboard/worker/src/github-actions.ts`), with its
+  label and guidance.
+- `docs/rebuild-verification.md`: the clean-VPS row with the evidence once green.
+
+## Evidence
+
+- Local: `bazel test //tools/vps-bootstrap/drill:check` (6 tests).

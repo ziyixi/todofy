@@ -1,0 +1,300 @@
+"""The clean-host drill (README.md): a fresh Ubuntu 24.04 machine stands in for a new VPS.
+
+The real bootstrap bundle's installer runs on it as root, exactly as on a new server, with three stand-ins: images
+come from a local read-only registry (registry.py, a mirror of the images' registry), Storage is a local fake over
+the synthetic backups (fake_storage.py), and the connector unit runs a placeholder (a synthetic token opens no
+tunnel). Then:
+
+1. the install must restore Newsletter's database from the newest complete backup (`restored`), and finish held;
+2. the restored file must hold exactly the expected backup's drill rows, and Newsletter must have opened it;
+3. a backup Job made from the `platform-backup` CronJob must write a new complete backup whose drill rows match;
+4. installing again must change nothing (`already_initialized`).
+
+The drill's copy of the bundle differs in runtime.json only: every CronJob suspended (nothing reports to the real
+Fleet or backs up on a schedule) and the backup pod on the host network, so its Storage origin can be the fake on
+127.0.0.1 (the only plain-HTTP origin the backup code accepts). Run it only on a disposable machine: it installs K3s,
+a firewall chain, a dummy interface and an AppArmor profile, and stops Docker, as the installer does on a new VPS.
+
+  sudo python3 -E -s clean_host.py --work DIR --bundle DIR
+
+DIR is prepare_drill.py's output. One JSON line ends the run: {"event": "clean_host_drill", "status": "ok", ...}, or
+"failed" with a fixed code, after diagnostics (cluster state and logs; every value in them is synthetic).
+"""
+
+import argparse
+import gzip
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import fake_storage  # noqa: E402 - after the drill's own directory is importable
+import registry  # noqa: E402
+import rows  # noqa: E402
+
+REGISTRY_PORT = 5055
+STORAGE_PORT = 8790
+K3S = Path("/etc/rancher/k3s")
+KUBECTL = ["/usr/local/bin/k3s", "kubectl", "--kubeconfig", str(K3S / "k3s.yaml")]
+CONNECTOR_UNIT = "cloudflared-platform.service"
+DROP_IN = Path("/etc/systemd/system") / (CONNECTOR_UNIT + ".d") / "clean-host-drill.conf"
+DROP_IN_TEXT = """# Clean-host drill only: a synthetic connector token opens no tunnel, so the unit runs a placeholder.
+[Service]
+Type=simple
+ExecStart=
+ExecStart=/usr/bin/sleep infinity
+"""
+BACKUP_JOB = "clean-host-drill-backup"
+INSTALL_TIMEOUT = 75 * 60
+BACKUP_TIMEOUT = 15 * 60
+
+
+class DrillError(Exception):
+    """A fixed code."""
+
+
+def require(condition: object, code: str) -> None:
+    if not condition:
+        raise DrillError(code)
+
+
+def log(value: dict) -> None:
+    print(json.dumps({"event": "clean_host_drill", **value}, separators=(",", ":")), flush=True)
+
+
+def patch_bundle(source: Path, target: Path, storage_port: int) -> dict:
+    """The drill's copy of the bundle: runtime.json changed as the module says, its checksum updated in the manifest."""
+    shutil.copytree(source, target)
+    for path in (target, *target.rglob("*")):
+        path.chmod(0o755 if path.is_dir() else 0o644)
+    runtime = json.loads((target / "runtime.json").read_text())
+    cronjobs = {item["metadata"]["name"]: item for item in runtime["items"] if item["kind"] == "CronJob"}
+    require({"platform-backup", "newsletter-daily"} <= set(cronjobs), "BUNDLE_CRONJOBS_CHANGED")
+    require(cronjobs["newsletter-daily"]["spec"].get("suspend") is True, "BUNDLE_DAILY_NOT_SUSPENDED")
+    for item in cronjobs.values():
+        item["spec"]["suspend"] = True
+    pod = cronjobs["platform-backup"]["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    require(len(pod["containers"]) == 1, "BUNDLE_BACKUP_POD_CHANGED")
+    origins = [item for item in pod["containers"][0]["env"] if item["name"] == "STORAGE_ORIGIN"]
+    require(len(origins) == 1 and "value" in origins[0], "BUNDLE_BACKUP_POD_CHANGED")
+    origins[0]["value"] = "http://127.0.0.1:" + str(storage_port)
+    pod["hostNetwork"] = True
+    pod["dnsPolicy"] = "ClusterFirstWithHostNet"
+    text = json.dumps(runtime, indent=2, sort_keys=True) + "\n"
+    (target / "runtime.json").write_text(text)
+    manifest = json.loads((target / "manifest.json").read_text())
+    require("runtime.json" in manifest["files"], "BUNDLE_FILES_CHANGED")
+    manifest["files"]["runtime.json"] = hashlib.sha256(text.encode()).hexdigest()
+    (target / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    return manifest
+
+
+def mirrors(references: list[str], port: int) -> str:
+    """registries.yaml (JSON is YAML): each image's registry mirrored by the local registry."""
+    hosts = sorted({reference.split("/", 1)[0] for reference in references})
+    endpoint = "http://127.0.0.1:" + str(port)
+    return json.dumps({"mirrors": {host: {"endpoint": [endpoint]} for host in hosts}}, indent=2) + "\n"
+
+
+def prepare_host(references: list[str]) -> None:
+    K3S.mkdir(parents=True, exist_ok=True)
+    K3S.chmod(0o700)
+    (K3S / "registries.yaml").write_text(mirrors(references, REGISTRY_PORT))
+    DROP_IN.parent.mkdir(parents=True, exist_ok=True)
+    DROP_IN.write_text(DROP_IN_TEXT)
+
+
+def kubectl(*args: str, timeout: int = 120, check: bool = True) -> subprocess.CompletedProcess:
+    result = subprocess.run([*KUBECTL, *args], capture_output=True, timeout=timeout, check=False)
+    require(not check or result.returncode == 0, "KUBECTL_FAILED")
+    return result
+
+
+def install(bundle: Path, credentials: Path) -> tuple[int, list[dict]]:
+    """Runs the bundle's own installer as the README says, echoing its lines (phases and codes only)."""
+    process = subprocess.Popen(
+        ["/usr/bin/python3", "-E", "-s", str(bundle / "installer/install.py"), "--bundle", str(bundle), "--credentials", str(credentials)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    events = []
+    deadline = time.monotonic() + INSTALL_TIMEOUT
+    assert process.stdout is not None
+    for line in process.stdout:
+        print(line.rstrip(), flush=True)
+        try:
+            value = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(value, dict):
+            events.append(value)
+        if time.monotonic() > deadline:
+            process.kill()
+            raise DrillError("INSTALL_TIMEOUT")
+    return process.wait(timeout=60), events
+
+
+def phase(events: list[dict], name: str) -> str | None:
+    found = [item.get("status") for item in events if item.get("event") == "vps_bootstrap" and item.get("phase") == name]
+    return found[-1] if found else None
+
+
+def restored_rows(state_root: Path, expected: dict) -> None:
+    """The restored database holds the expected drill rows, and Newsletter opened it (its own tables are there)."""
+    source = state_root / "newsletter/data/newsletter.sqlite3"
+    require(source.is_file(), "RESTORED_DATABASE_MISSING")
+    with tempfile.TemporaryDirectory() as scratch:
+        # A copy with its WAL (Newsletter is idle): reading the live file as root could leave root-owned companions.
+        copy = Path(scratch) / source.name
+        for suffix in ("", "-wal"):
+            if source.with_name(source.name + suffix).exists():
+                shutil.copyfile(source.with_name(source.name + suffix), copy.with_name(copy.name + suffix))
+        found = rows.database_rows(copy)
+        names = rows.tables(copy)
+    require(len(found) == expected["rows"] and rows.digest(found) == expected["digest"], "RESTORED_ROWS_MISMATCH")
+    require("packets" in names, "NEWSLETTER_DID_NOT_OPEN_RESTORED_DATABASE")
+
+
+def manifests(storage: fake_storage.Storage) -> set[str]:
+    return {key for key in storage.keys() if key.endswith("/manifest.json")}
+
+
+def backup_round_trip(storage: fake_storage.Storage, namespace: str, expected: dict) -> dict:
+    """A backup Job from the CronJob writes one new complete backup whose drill rows are the restored ones."""
+    before = manifests(storage)
+    kubectl("-n", namespace, "create", "job", BACKUP_JOB, "--from=cronjob/platform-backup")
+    deadline = time.monotonic() + BACKUP_TIMEOUT
+    while True:
+        status = json.loads(kubectl("-n", namespace, "get", "job", BACKUP_JOB, "-o", "json").stdout).get("status", {})
+        if status.get("succeeded") or status.get("failed"):
+            break
+        require(time.monotonic() < deadline, "BACKUP_TIMEOUT")
+        time.sleep(5)
+    logs = kubectl("-n", namespace, "logs", "job/" + BACKUP_JOB, "--tail=20", check=False).stdout.decode(errors="replace")
+    outcome = None
+    for line in logs.splitlines():
+        try:
+            value = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(value, dict) and value.get("event") == "vps_backup":
+            outcome = value
+    require(status.get("succeeded") and outcome is not None and outcome.get("ok") is True, "BACKUP_FAILED")
+    added = sorted(manifests(storage) - before)
+    require(len(added) == 1, "BACKUP_NOT_WRITTEN")
+    manifest = json.loads(storage.read(added[0]) or b"{}")
+    tables = {table["name"]: table for table in manifest.get("tables", [])}
+    require("newsletter/packets" in tables, "BACKUP_WITHOUT_NEWSLETTER_TABLES")
+    table = tables.get("newsletter/" + rows.TABLE)
+    require(table is not None, "BACKUP_WITHOUT_DRILL_TABLE")
+    found = []
+    for part in table["parts"]:
+        data = storage.read(part["key"]) or b""
+        require(hashlib.sha256(data).hexdigest() == part["sha256"], "BACKUP_PART_MISMATCH")
+        found.extend(json.loads(line) for line in gzip.decompress(data).splitlines())
+    require(len(found) == expected["rows"] and rows.digest(found) == expected["digest"], "BACKUP_ROWS_MISMATCH")
+    return {"tables": len(tables), "objects": outcome.get("objects")}
+
+
+def diagnostics(namespace: str) -> None:
+    """Cluster state and logs after a failure; every value in them is synthetic."""
+    commands = [
+        [*KUBECTL, "get", "nodes", "-o", "wide"],
+        [*KUBECTL, "get", "pods", "-A", "-o", "wide"],
+        [*KUBECTL, "-n", namespace, "get", "events", "--sort-by=.lastTimestamp"],
+        [*KUBECTL, "-n", namespace, "describe", "pods"],
+        [*KUBECTL, "-n", namespace, "logs", "job/platform-restore", "--tail=40"],
+        [*KUBECTL, "-n", namespace, "logs", "job/" + BACKUP_JOB, "--tail=40"],
+        [*KUBECTL, "-n", namespace, "logs", "deployment/newsletter", "--all-containers", "--tail=60"],
+        [*KUBECTL, "-n", namespace, "logs", "deployment/platform-runtime", "--tail=40"],
+        [*KUBECTL, "-n", namespace, "logs", "deployment/newsletter-config-sync", "--all-containers", "--tail=40"],
+        ["journalctl", "-u", "k3s", "--no-pager", "-n", "80"],
+        ["systemctl", "status", "--no-pager", CONNECTOR_UNIT, "k3s.service", "personal-cloud-node-address.service"],
+    ]
+    for argv in commands:
+        print("::group::" + " ".join(argv[len(KUBECTL) :] if argv[: len(KUBECTL)] == KUBECTL else argv), flush=True)
+        try:
+            result = subprocess.run(argv, capture_output=True, timeout=60, check=False)
+            text = (result.stdout + result.stderr).decode(errors="replace").splitlines()
+            print("\n".join(text[-300:]), flush=True)
+        except (OSError, subprocess.SubprocessError):
+            print("unavailable", flush=True)
+        print("::endgroup::", flush=True)
+
+
+def drill(work: Path, source_bundle: Path) -> dict:
+    require(os.geteuid() == 0, "ROOT_REQUIRED")
+    started = time.monotonic()
+    expected = json.loads((work / "expected.json").read_text())
+    images = json.loads((work / "images.json").read_text())
+    bundle = work / "bundle"
+    manifest = patch_bundle(source_bundle, bundle, STORAGE_PORT)
+    references = {service: item["reference"] for service, item in images.items()}
+    require(
+        {service: manifest["images"].get(service) for service in references} == references,
+        "BUNDLE_IMAGES_NOT_THE_LAYOUTS",
+    )
+    credentials = work / "credentials.root.json"
+    shutil.copyfile(work / "credentials.json", credentials)
+    credentials.chmod(0o600)
+    prepare_host(list(references.values()))
+    storage = fake_storage.Storage(work / "storage", (work / "storage.key").read_text().strip())
+    pulls: dict[str, int] = {}
+    layouts = registry.Layouts(
+        {item["repository"].split("/", 1)[1]: Path(item["layout"]) for item in images.values()}
+    )
+    servers = [registry.serve(layouts, REGISTRY_PORT, pulls), fake_storage.serve(storage, STORAGE_PORT)]
+    namespace = manifest["profile"]["namespace"]
+    try:
+        code, events = install(bundle, credentials)
+        require(code == 0 and phase(events, "bootstrap") == "complete_held", "INSTALL_FAILED")
+        require(phase(events, "state_restore") == "restored", "STATE_NOT_RESTORED")
+        log({"phase": "installed", "restore": "restored", "pulls": pulls, "storage": dict(storage.counts)})
+        restored_rows(Path(manifest["profile"]["state_root"]), expected)
+        log({"phase": "restored_rows", "rows": expected["rows"]})
+        round_trip = backup_round_trip(storage, namespace, expected)
+        log({"phase": "backup_round_trip", **round_trip})
+        code, events = install(bundle, credentials)
+        require(code == 0 and phase(events, "bootstrap") == "already_initialized", "REINSTALL_NOT_IDEMPOTENT")
+    except BaseException:
+        diagnostics(namespace)
+        raise
+    finally:
+        for server in servers:
+            server.shutdown()
+    return {
+        "status": "ok",
+        "backup": expected["backup"],
+        "rows": expected["rows"],
+        "pulls": pulls,
+        "storage": dict(storage.counts),
+        "seconds": round(time.monotonic() - started),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--work", type=Path, required=True)
+    parser.add_argument("--bundle", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        log(drill(args.work, args.bundle))
+    except DrillError as error:
+        log({"status": "failed", "code": str(error)})
+        return 1
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        log({"status": "failed", "code": "DRILL_INPUT_OR_HOST_INVALID"})
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

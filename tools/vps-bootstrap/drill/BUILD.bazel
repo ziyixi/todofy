@@ -1,0 +1,45 @@
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+# The clean-host drill (README.md). Its own package: the bundle ships //tools/vps-bootstrap's files only, never these.
+package(default_visibility = ["//tools/vps-bootstrap:__subpackages__"])
+
+py_library(
+    name = "drill",
+    srcs = [
+        "clean_host.py",
+        "fake_storage.py",
+        "registry.py",
+        "rows.py",
+    ],
+    imports = ["."],
+)
+
+py_library(
+    name = "prepare_library",
+    srcs = ["prepare_drill.py"],
+    data = [
+        "//config:cloud.toml",
+        "//platform/src/personal_cloud:python_sources",
+        "//tools/cloud-config:python_sources",
+    ],
+    imports = ["."],
+    deps = [":drill"],
+)
+
+py_binary(
+    name = "prepare_drill",
+    srcs = ["prepare_drill.py"],
+    main = "prepare_drill.py",
+    deps = [":prepare_library"],
+)
+
+test_suite(
+    name = "check",
+    tests = ["//tools/vps-bootstrap/drill/tests:test_drill"],
+)
+
+source_audit_files(
+    patterns = ["*"],
+    deps = ["//tools/vps-bootstrap/drill/tests:source_audit_files"],
+)

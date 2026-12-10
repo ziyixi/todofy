@@ -198,7 +198,13 @@ filegroup(
 
 test_suite(
     name = "check",
-    tests = ["//tools/vps-bootstrap/tests:check"],
+    tests = [
+        "//tools/vps-bootstrap/drill:check",
+        "//tools/vps-bootstrap/tests:check",
+    ],
 )
 
-source_audit_files(deps = ["//tools/vps-bootstrap/tests:source_audit_files"])
+source_audit_files(deps = [
+    "//tools/vps-bootstrap/drill:source_audit_files",
+    "//tools/vps-bootstrap/tests:source_audit_files",
+])

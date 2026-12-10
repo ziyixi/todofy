@@ -1,0 +1,35 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+unittest_test(
+    name = "test_drill",
+    srcs = ["test_drill.py"],
+    data = [
+        "//platform/src/personal_cloud:python_sources",
+        "//tools:repository_test_data",
+        "//tools/bazel/python:test_cli_bin",
+        "//tools/cloud-config:python_sources",
+        "//tools/vps-bootstrap:python_sources",
+    ],
+    env = {
+        "BAZEL_COPY_WORKSPACE": "1",
+        "BAZEL_TEST_BIN": "$(rootpath //tools/bazel/python:test_cli_bin)",
+    },
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_drill"],
+    visibility = ["//tools/vps-bootstrap:__subpackages__"],
+    deps = [
+        "//tools/vps-bootstrap:cluster",
+        "//tools/vps-bootstrap:config",
+        "//tools/vps-bootstrap:prepare",
+        "//tools/vps-bootstrap/drill",
+        "//tools/vps-bootstrap/drill:prepare_library",
+    ],
+)
+
+source_audit_files(
+    patterns = ["**"],
+)
