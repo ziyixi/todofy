@@ -13,7 +13,6 @@ remove its line here, and archive this file once no app.toml names it
 
 - Newsletter and the platform's release ledger: one off-site copy only. The daily `platform-backup` job writes both
   SQLite databases into Storage's `vps-copies`; there is no second copy outside Storage.
-- Model Router: its daily R2 backup has no restore drill (no second copy, so Storage's monthly drill does not reach it).
 - Recall: its Dropbox archive (`recall-archive-v1`) is never read back and checked against the change feed.
 
 ## Evidence

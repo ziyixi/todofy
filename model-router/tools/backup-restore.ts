@@ -8,7 +8,9 @@ import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'nod
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
-import { bodyKey, hasRetainedBody, MANUAL_PREFIX, pageKey, type BackupComplete, type RequestRow } from '../worker/src/backup.ts';
+import {
+  bodyKey, hasRetainedBody, isCount, MANUAL_PREFIX, pageKey, restorableRow, validCompletion, type BackupComplete, type RequestRow,
+} from '../worker/src/backup.ts';
 
 const APP = resolve(import.meta.dirname, '..');
 const REPO = dirname(APP);
@@ -23,21 +25,15 @@ export interface LocalBackup {
   bodyKeys: string[];
 }
 
-function count(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-}
-
 export function readMetadata(directory: string): LocalBackup {
-  const complete = JSON.parse(readFileSync(resolve(directory, 'complete.json'), 'utf8')) as BackupComplete;
-  if (![complete.page_count, complete.requests, complete.bodies, complete.body_bytes, complete.started_ms, complete.completed_ms].every(count))
-    throw new RestoreError('invalid_backup_completion');
+  const complete = JSON.parse(readFileSync(resolve(directory, 'complete.json'), 'utf8')) as unknown;
+  if (!validCompletion(complete)) throw new RestoreError('invalid_backup_completion');
   const rows: RequestRow[] = [];
   for (let page = 0; page < complete.page_count; page += 1) {
     const data = new TextDecoder().decode(gunzipSync(readFileSync(resolve(directory, pageKey('', page)))));
     for (const line of data.split('\n').filter(Boolean)) {
-      const row = JSON.parse(line) as RequestRow;
-      if (!row || typeof row !== 'object' || Array.isArray(row) || typeof row.id !== 'string' || row.state === 'running')
-        throw new RestoreError('invalid_backup_request');
+      const row = JSON.parse(line) as unknown;
+      if (!restorableRow(row)) throw new RestoreError('invalid_backup_request');
       rows.push(row);
     }
   }
@@ -119,7 +115,7 @@ function download(prefix: string, directory: string): void {
   }
   get('complete.json', 'complete.json');
   const marker = JSON.parse(readFileSync(resolve(directory, 'complete.json'), 'utf8')) as BackupComplete;
-  if (!count(marker.page_count)) throw new RestoreError('invalid_backup_completion');
+  if (!isCount(marker.page_count)) throw new RestoreError('invalid_backup_completion');
   for (let page = 0; page < marker.page_count; page += 1) get(pageKey('', page), pageKey('', page));
   const backup = readMetadata(directory);
   for (const key of backup.bodyKeys) get(`bodies/${key}`, `bodies/${key}`);
@@ -130,7 +126,7 @@ function download(prefix: string, directory: string): void {
 function databaseCount(config: string): number {
   const result = JSON.parse(wrangler(['d1', 'execute', 'DB', '--config', config, '--command', 'SELECT count(*) AS n FROM requests', '--json', '--remote'])) as { results?: { n?: number }[] }[];
   const found = result[0]?.results?.[0]?.n;
-  if (!count(found)) throw new RestoreError('invalid_restore_count_response');
+  if (!isCount(found)) throw new RestoreError('invalid_restore_count_response');
   return found;
 }
 

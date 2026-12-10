@@ -582,8 +582,9 @@ a rejected latest send reports `newsletter_delivery_rejected`. These observation
 ## Model Router
 
 `model-router/worker/src/ops.ts` reads today's indexed request counts, running requests older than 15 minutes in a
-bounded two-day window, and RouterEngine backup facts. Counters are `requests_today`, `succeeded_today`,
-`failed_today`, `interrupted` (the still-running count), known `backup_age_seconds` and Router's own
+bounded two-day window, and RouterEngine backup and restore drill facts. Counters are `requests_today`,
+`succeeded_today`, `failed_today`, `interrupted` (the still-running count), known `backup_age_seconds`,
+`restore_drill_age_hours` once a drill passed (model-router/docs/backup.md 恢复演练) and Router's own
 `anthropic_estimated_month_usd` (model-router/docs/design.md "Anthropic estimate"). The capability is
 `op_catalog`; shed is refused and normal returns normal. The maintenance/health mismatch is documented in the contract
 README and tracked in HANDOFF; this reference does not change that implementation.
