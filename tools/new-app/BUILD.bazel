@@ -1,0 +1,32 @@
+load("@rules_python//python:defs.bzl", "py_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//tools:__pkg__"])
+
+# tools/new_app.py on a staged copy of the public sources and documents: the new app is its own directory plus files
+# the generators write again byte for byte, and every check of those files passes.
+py_test(
+    name = "new_app_test",
+    size = "medium",
+    srcs = ["test_new_app.py"],
+    args = [
+        "$(rootpath //.github/scripts:repository_sources)",
+        "$(rootpath //.github/scripts:repository_docs)",
+    ],
+    data = [
+        "//.github/scripts:repository_docs",
+        "//.github/scripts:repository_sources",
+        "//tools/bazel/python:node_binary",
+    ],
+    env = {"BAZEL_NODE": "$(rootpath //tools/bazel/python:node_binary)"},
+    legacy_create_init = False,
+    main = "test_new_app.py",
+    deps = ["//.github/scripts:audit_workspace"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":new_app_test"],
+)
+
+source_audit_files(patterns = ["**"])

@@ -31,7 +31,8 @@ def view(build):
 
 
 class FakeRun:
-    """Answers `deployments status` and `versions view` from queues; records every command."""
+    """Answers `deployments status` and `versions view` from queues (an exception in one is raised, as the caller's run
+    raises on a failed command); records every command."""
 
     def __init__(self, builds, statuses=None):
         self.builds, self.statuses, self.calls = list(builds), list(statuses or []), []
@@ -39,10 +40,15 @@ class FakeRun:
     def __call__(self, arguments, capture=False):
         self.calls.append(list(arguments))
         if "status" in arguments:
-            return self.statuses.pop(0) if self.statuses else status(("v-1", 100))
-        if "view" in arguments:
-            return view(self.builds.pop(0))
-        return None
+            answer = self.statuses.pop(0) if self.statuses else status(("v-1", 100))
+        elif "view" in arguments:
+            answer = self.builds.pop(0)
+            answer = answer if isinstance(answer, Exception) else view(answer)
+        else:
+            return None
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
 
 class WorkerReleaseTest(unittest.TestCase):
@@ -83,14 +89,29 @@ class WorkerReleaseTest(unittest.TestCase):
             self.release(FakeRun([OTHER] * 4), sleeps=sleeps)
         self.assertEqual(sleeps, [5, 10, 15])
 
-    def test_refuses_a_split_or_unreadable_deployment(self):
+    def test_refuses_a_split_deployment_at_once(self):
         for answer, code in [(status(("v-1", 50), ("v-2", 50)), "WORKER_VERSION_SPLIT"),
                              (status(("v-1", 90)), "WORKER_VERSION_SPLIT"),
-                             (status(("v 1; rm", 100)), "WORKER_VERSION_INVALID"),
-                             ("not json", "WORKER_DEPLOYMENT_UNREADABLE"),
-                             ("[]", "WORKER_DEPLOYMENT_UNREADABLE")]:
+                             (status(("v 1; rm", 100)), "WORKER_VERSION_INVALID")]:
+            sleeps = []
             with self.subTest(code=code), self.assertRaisesRegex(ReleaseError, f"^{code}$"):
-                self.release(FakeRun([SHA], statuses=[answer]))
+                self.release(FakeRun([SHA], statuses=[answer]), sleeps=sleeps)
+            self.assertEqual(sleeps, [])
+
+    def test_reads_again_after_a_failed_read(self):
+        """Right after a deploy a read can fail outright (production.sh): it is read again like a mismatch, and only the
+        last failure refuses, with its own code and nothing of the command's message."""
+        failed = RuntimeError("Command failed: account 0123")
+        sleeps = []
+        self.release(FakeRun([failed, SHA], statuses=["not json"]), sleeps=sleeps)
+        self.assertEqual(sleeps, [5, 10])
+        for statuses, builds, code in [(["not json", "[]", failed, failed], [], "WORKER_DEPLOYMENT_UNREADABLE"),
+                                       ([], [failed] * 4, "WORKER_VERSION_UNREADABLE"),
+                                       ([failed], [OTHER, OTHER, OTHER], "WORKER_NOT_BUILT_FROM_SOURCE")]:
+            sleeps = []
+            with self.subTest(code=code), self.assertRaisesRegex(ReleaseError, f"^{code}$"):
+                self.release(FakeRun(builds, statuses=statuses), sleeps=sleeps)
+            self.assertEqual(sleeps, [5, 10, 15])
 
     def test_refuses_bad_inputs_before_any_command(self):
         for variables, code in [({}, "WORKER_BUILD_SHA_INVALID"), ({"BUILD_SHA": "main"}, "WORKER_BUILD_SHA_INVALID"),

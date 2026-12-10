@@ -988,27 +988,28 @@ jobs:
       - name: Leave Home's deploy to the private lane
         run: echo "PRIVATE_LANE_HOME deferred=true"
 
+  # BEGIN service-catalog home-deploy
   dashboard-deploy:
     name: Dashboard deploy
-    needs: [changes, gate, worker-recipe-check, todofy-deploy, mail-hero-deploy, links-deploy, watch-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, website-relay-deploy, personal-mcp-deploy, model-router-deploy, storage-deploy, newsletter-console-deploy]
+    needs: [changes, gate, worker-recipe-check, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, model-router-deploy, newsletter-console-deploy, storage-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
-      && (needs.model-router-deploy.result == 'success' || needs.changes.outputs.model_router_deploy != 'true')
       && needs.gate.result == 'success'
       && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
-      && (needs.todofy-deploy.result == 'success' || needs.todofy-deploy.result == 'skipped')
-      && (needs.mail-hero-deploy.result == 'success' || needs.mail-hero-deploy.result == 'skipped')
-      && (needs.links-deploy.result == 'success' || needs.links-deploy.result == 'skipped')
-      && (needs.watch-deploy.result == 'success' || needs.watch-deploy.result == 'skipped')
-      && (needs.fleet-deploy.result == 'success' || needs.fleet-deploy.result == 'skipped')
-      && (needs.mailsort-deploy.result == 'success' || needs.mailsort-deploy.result == 'skipped')
-      && (needs.recall-deploy.result == 'success' || needs.recall-deploy.result == 'skipped')
-      && (needs.tasks-deploy.result == 'success' || needs.tasks-deploy.result == 'skipped')
-      && (needs.personal-mcp-deploy.result == 'success' || needs.personal-mcp-deploy.result == 'skipped')
-      && (needs.website-relay-deploy.result == 'success' || needs.website-relay-deploy.result == 'skipped')
-      && (needs.storage-deploy.result == 'success' || needs.storage-deploy.result == 'skipped')
-      && (needs.newsletter-console-deploy.result == 'success' || needs.newsletter-console-deploy.result == 'skipped')
+      && (needs.mail-hero-deploy.result == 'success' || needs.changes.outputs.mail_hero_deploy != 'true')
+      && (needs.todofy-deploy.result == 'success' || needs.changes.outputs.todofy_deploy != 'true')
+      && (needs.links-deploy.result == 'success' || needs.changes.outputs.links_deploy != 'true')
+      && (needs.watch-deploy.result == 'success' || needs.changes.outputs.watch_deploy != 'true')
+      && (needs.website-relay-deploy.result == 'success' || needs.changes.outputs.website_relay_deploy != 'true')
+      && (needs.fleet-deploy.result == 'success' || needs.changes.outputs.fleet_deploy != 'true')
+      && (needs.mailsort-deploy.result == 'success' || needs.changes.outputs.mailsort_deploy != 'true')
+      && (needs.recall-deploy.result == 'success' || needs.changes.outputs.recall_deploy != 'true')
+      && (needs.tasks-deploy.result == 'success' || needs.changes.outputs.tasks_deploy != 'true')
+      && (needs.personal-mcp-deploy.result == 'success' || needs.changes.outputs.personal_mcp_deploy != 'true')
+      && (needs.model-router-deploy.result == 'success' || needs.changes.outputs.model_router_deploy != 'true')
+      && (needs.newsletter-console-deploy.result == 'success' || needs.changes.outputs.newsletter_console_deploy != 'true')
+      && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.dashboard_deploy == 'true'
       && !(needs.changes.outputs.private_pending == 'true' && github.event_name == 'push') }}
@@ -1022,6 +1023,7 @@ jobs:
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
     secrets: inherit
+  # END service-catalog home-deploy
 
   recall-extension-release:
     name: Recall extension release

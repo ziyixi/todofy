@@ -90,22 +90,36 @@ source_audit_files(
     ],
 )
 
-# Every public package root. Each root's source_audit_files names its subpackages, and the macro gives every
-# package a companion doc_audit_files, so the two aggregates below cover the same packages.
-AUDIT_ROOTS = [
-    "//",
+# The apps' directories: tools/service-catalog/catalog.py writes them from each app.toml.
+# BEGIN service-catalog app-roots
+APP_ROOTS = [
     "//codex-gateway",
-    "//contracts",
     "//dashboard",
     "//fleet",
-    "//handoff",
-    "//infra",
     "//links",
     "//mail-hero",
     "//mailsort",
     "//model-router",
     "//newsletter",
     "//newsletter-console",
+    "//personal-mcp",
+    "//platform",
+    "//recall",
+    "//storage",
+    "//tasks",
+    "//todofy",
+    "//watch",
+    "//website",
+]
+# END service-catalog app-roots
+
+# Every public package root. Each root's source_audit_files names its subpackages, and the macro gives every
+# package a companion doc_audit_files, so the two aggregates below cover the same packages.
+AUDIT_ROOTS = [
+    "//",
+    "//contracts",
+    "//handoff",
+    "//infra",
     "//packages/backup-copy",
     "//packages/backup-kit",
     "//packages/edge-auth",
@@ -121,17 +135,9 @@ AUDIT_ROOTS = [
     "//packages/ui-shell",
     "//packages/ui-tokens",
     "//packages/worker-kit",
-    "//personal-mcp",
-    "//platform",
     "//proto",
-    "//recall",
-    "//tasks",
-    "//storage",
-    "//todofy",
     "//tools",
-    "//watch",
-    "//website",
-]
+] + APP_ROOTS
 
 filegroup(
     name = "repository_audit_files",

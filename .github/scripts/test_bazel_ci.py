@@ -2407,8 +2407,8 @@ exec "$SYNTHETIC_GIT" "$@"
 
     def test_a_changed_shared_recipe_holds_every_worker_but_its_canary_on_the_recipe_check(self):
         """releases.py really releases a changed shared recipe's canary and lists its other users for a check_only
-        preflight. The check is post-gate and main-only; the canary, named by its BUILD tag, does not wait for it, the
-        other 13 Worker deploys (Home included) do, and neither the gate nor the private publisher waits for it."""
+        preflight. The check is post-gate and main-only; the canary, named by its BUILD tag, does not wait for it, every
+        other Worker deploy the recipe releases (Home included) does, and neither the gate nor the private publisher waits for it."""
         canaries = sorted(
             path.parent.name
             for path in ROOT.glob("*/BUILD.bazel")
@@ -2439,7 +2439,11 @@ exec "$SYNTHETIC_GIT" "$@"
             if job.get("uses") == "./.github/workflows/worker-release.yml"
             and name != "worker-recipe-check"
         }
-        self.assertEqual(len(deploys), 14)
+        sys.path.insert(0, str(ROOT / "tools" / "service-catalog"))
+        import catalog
+        import ci_jobs
+
+        self.assertEqual(len(deploys), len(ci_jobs.released_units(catalog.load_catalog(ROOT))))
         waiting = {
             name
             for name, job in self.jobs.items()

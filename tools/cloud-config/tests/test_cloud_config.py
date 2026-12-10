@@ -523,11 +523,11 @@ SAFETY_BUDGET = "10"
         source = TOOL.parents[1]
         specs = cloud_profile.worker_secret_specs(source)
         manifests = generate.worker_secret_manifests(source)
-        # Every Worker with a deploy-vars wrapper (.github/scripts/drift_desired.py WRAPPERS); the assets-only website
-        # has none.
-        self.assertEqual(set(manifests), {
+        # Every Worker with a deploy-vars wrapper (.github/scripts/drift_desired.py WRAPPERS), a new app's too; the
+        # assets-only website has none.
+        self.assertLessEqual({
             'fleet', 'home', 'links', 'mail-hero', 'mailsort', 'model-router', 'newsletter-console', 'personal-mcp',
-            'recall', 'storage', 'tasks', 'todofy', 'todofy-core', 'watch', 'ziyixi-notion-publish'})
+            'recall', 'storage', 'tasks', 'todofy', 'todofy-core', 'watch', 'ziyixi-notion-publish'}, set(manifests))
         self.assertEqual(set(specs) - set(manifests), {'ziyixi-website'})
         owner_machine = cloud_profile.owner_machine_secrets(source)
         for worker, manifest in manifests.items():

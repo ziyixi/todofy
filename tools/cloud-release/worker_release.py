@@ -22,9 +22,12 @@ VAR_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 VERSION_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 # A var value is a single printable line: Wrangler takes NAME:value as one argument.
 VAR_VALUE = re.compile(r"[\x21-\x7e][\x20-\x7e]{0,1023}")
-# Cloudflare can answer with the version it served before for a few seconds after a deploy (production.sh): a mismatch
-# is read again after each of these waits.
+# Cloudflare can answer with the version it served before for a few seconds after a deploy, and a read can fail outright
+# in that time (production.sh): a mismatch or a failed read is read again after each of these waits.
 READ_BACK_WAITS = (5, 10, 15)
+# The reads that failed rather than answered: read again, as a mismatch is. A split or an invalid version id is an
+# answer, and refuses at once.
+UNREADABLE = frozenset({"WORKER_DEPLOYMENT_UNREADABLE", "WORKER_VERSION_UNREADABLE"})
 GUARD = ("node", "tools/cf-guard/cf-guard.mjs")
 
 
@@ -47,6 +50,16 @@ def deploy_command(wrangler, bundle, config, secrets_file, variables):
     return [*wrangler, "deploy", str(bundle), "--no-bundle", "--config", str(config), "--secrets-file", str(secrets), *pairs]
 
 
+def _read(run, command, code):
+    """One read's JSON object; a failed command (the caller's run raises, with a message that may name the account) or
+    an answer that is not an object is `code`."""
+    try:
+        text = run(command, capture=True)
+    except Exception:  # noqa: BLE001 (any failed command is this read failing)
+        raise ReleaseError(code) from None
+    return _json(text, code)
+
+
 def _json(text, code):
     try:
         value = json.loads(text or "")
@@ -59,7 +72,7 @@ def _json(text, code):
 
 def served_build(run, wrangler, config):
     """The BUILD_SHA of the one version production serves at 100 % (None when that version has none)."""
-    status = _json(run([*wrangler, "deployments", "status", "--json", "--config", str(config)], capture=True),
+    status = _read(run, [*wrangler, "deployments", "status", "--json", "--config", str(config)],
                    "WORKER_DEPLOYMENT_UNREADABLE")
     versions = status.get("versions")
     if not isinstance(versions, list) or len(versions) != 1 or not isinstance(versions[0], dict) \
@@ -69,7 +82,7 @@ def served_build(run, wrangler, config):
     # An API answer never becomes a Wrangler argument unchecked.
     if not isinstance(version, str) or not VERSION_ID.fullmatch(version):
         raise ReleaseError("WORKER_VERSION_INVALID")
-    details = _json(run([*wrangler, "versions", "view", version, "--json", "--config", str(config)], capture=True),
+    details = _read(run, [*wrangler, "versions", "view", version, "--json", "--config", str(config)],
                     "WORKER_VERSION_UNREADABLE")
     bindings = (details.get("resources") or {}).get("bindings") if isinstance(details.get("resources"), dict) else None
     builds = [binding.get("text") for binding in bindings or []
@@ -78,13 +91,20 @@ def served_build(run, wrangler, config):
 
 
 def verify_build(run, wrangler, config, sha, *, waits=READ_BACK_WAITS, sleep=time.sleep):
-    """Production serves one version at 100 %, built from `sha`; a mismatch is read again after each wait."""
+    """Production serves one version at 100 %, built from `sha`; a mismatch or a failed read is read again after each
+    wait, and the last one's code is the refusal."""
     for wait in (*waits, None):
-        if served_build(run, wrangler, config) == sha:
-            _log("verified")
-            return
+        try:
+            if served_build(run, wrangler, config) == sha:
+                _log("verified")
+                return
+            failure = "WORKER_NOT_BUILT_FROM_SOURCE"
+        except ReleaseError as error:
+            if str(error) not in UNREADABLE:
+                raise
+            failure = str(error)
         if wait is None:
-            raise ReleaseError("WORKER_NOT_BUILT_FROM_SOURCE")
+            raise ReleaseError(failure)
         sleep(wait)
 
 

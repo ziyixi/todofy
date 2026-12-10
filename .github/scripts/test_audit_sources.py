@@ -18,8 +18,14 @@ def root_build() -> str:
 
 
 def roots():
-    block = root_build().split("AUDIT_ROOTS = [", 1)[1].split("\n]\n", 1)[0]
-    return re.findall(r'"//([^"]*)"', block)
+    """AUDIT_ROOTS: its own members and APP_ROOTS, the apps' directories catalog.py writes."""
+    build = root_build()
+    names = []
+    for name in ("APP_ROOTS", "AUDIT_ROOTS"):
+        block = build.split(f"\n{name} = [", 1)[1].split("\n]", 1)[0]
+        names += re.findall(r'"//([^"]*)"', block)
+    assert "\n] + APP_ROOTS\n" in build.split("\nAUDIT_ROOTS = [", 1)[1]
+    return names
 
 
 def aggregate(name: str) -> str:

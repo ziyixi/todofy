@@ -973,5 +973,65 @@ class CiJobsTests(unittest.TestCase):
             self.assertEqual(ci_jobs.release_action(root, "demo"), (["cf-api-token", "required"], True))
 
 
+    def test_a_unit_without_its_own_action_gets_the_standard_one(self):
+        """A new app's release needs no action written by hand: catalog.py writes the standard one from the app's files,
+        and regenerates an action whose first line says it wrote it; an action without that line stays as it is."""
+        loaded = catalog.load_catalog()
+        # Every committed action is the release's own or one catalog.py wrote (its first line says so).
+        for unit in ci_jobs.released_units(loaded):
+            with self.subTest(unit=unit):
+                text = (loaded.root / ci_jobs.action_path(unit)).read_text()
+                self.assertEqual(unit in ci_jobs.standard_units(loaded), text.startswith(ci_jobs.GENERATED_ACTION + "\n"))
+        text = ci_jobs.standard_action(loaded, "watch")
+        self.assertTrue(text.startswith(ci_jobs.GENERATED_ACTION + "\nname: release-watch\n"))
+        self.assertEqual(ci_jobs.release_action(loaded.root, "watch", text),
+                         (["cf-api-token", "dashboard-access-owner", "dashboard-access-owner-aliases", "required",
+                           "watch-worker-secrets"], True))
+        for line in ("        filters: 'watch-worker... watch-web...'",
+                     "        WATCH_ACCESS_OWNER: ${{ inputs.dashboard-access-owner }}",
+                     "        WATCH_WORKER_SECRETS: ${{ inputs.watch-worker-secrets }}",
+                     "        bundle-size: 'true'", "        d1: 'false'", "        assets: 'true'",
+                     "        access-paths: /"):
+            self.assertIn("\n" + line + "\n", text)
+        # A Worker that borrows Home's identity takes Home's map; one whose Access application is not created yet
+        # has no Access answer to check.
+        console = ci_jobs.standard_action(dataclasses.replace(loaded, access=[]), "newsletter-console")
+        self.assertIn("\n        DASHBOARD_WORKER_SECRETS: ${{ inputs.dashboard-worker-secrets }}\n", console)
+        self.assertIn("\n        access-paths: ''\n", console)
+        for unit, reason in (("todofy", "one Worker"), ("model-router", "deploy/deploy-vars.mjs"), ("links", "whole-host")):
+            with self.subTest(unit=unit), self.assertRaisesRegex(catalog.CatalogError, reason + ".*needs its own"):
+                ci_jobs.standard_action(loaded, unit)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            moved = dataclasses.replace(loaded, root=root)
+            self.assertEqual(ci_jobs.standard_units(moved), ci_jobs.released_units(loaded))
+            kept, written = root / ci_jobs.action_path("watch"), root / ci_jobs.action_path("tasks")
+            for path, first in ((kept, "name: release-watch"), (written, ci_jobs.GENERATED_ACTION)):
+                path.parent.mkdir(parents=True)
+                path.write_text(first + "\n")
+            self.assertNotIn("watch", ci_jobs.standard_units(moved))
+            self.assertIn("tasks", ci_jobs.standard_units(moved))
+
+    def test_the_registration_lists_name_each_app(self):
+        """The workspace, audit roots and tests' data list every app's directory; the rest of each file stays."""
+        loaded = catalog.load_catalog()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for path, name, prefix in (("pnpm-workspace.yaml", "app-packages", "  #"), ("BUILD.bazel", "app-roots", "#"),
+                                       ("tools/BUILD.bazel", "app-test-data", "#")):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(f"kept\n{prefix} BEGIN service-catalog {name}\nstale\n{prefix} END service-catalog {name}\n")
+            for package in ("watch/worker", "watch/web", "todofy", "watch/worker/node_modules/x", "watch/.cache"):
+                (root / package).mkdir(parents=True, exist_ok=True)
+                (root / package / "package.json").write_text("{}")
+            outputs = catalog.registration_files(dataclasses.replace(loaded, root=root))
+        self.assertEqual(outputs["pnpm-workspace.yaml"], 'kept\n  # BEGIN service-catalog app-packages\n  - "todofy"\n'
+                         '  - "watch/web"\n  - "watch/worker"\n  # END service-catalog app-packages\n')
+        apps = sorted(loaded.apps)
+        self.assertIn("APP_ROOTS = [\n" + "".join(f'    "//{app}",\n' for app in apps) + "]", outputs["BUILD.bazel"])
+        self.assertIn('    "//platform:static_deployment_inputs",\n    "//recall:config",\n', outputs["tools/BUILD.bazel"])
+        self.assertTrue(outputs["tools/BUILD.bazel"].startswith("kept\n"))
+
+
 if __name__ == '__main__':
     unittest.main()

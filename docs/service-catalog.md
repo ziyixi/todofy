@@ -363,14 +363,28 @@ switcher row edits only its own directory; regenerating writes both. Home's bind
 entrypoint and its `OpsApp` type follow the entries the same way (regions `ops-bindings` and `ops-apps`). CI's plain
 Worker release jobs follow the Workers and their bindings ([`ci.yml`](../.github/workflows/ci.yml), regions
 `worker-deploys` and `worker-deploy-outputs`, from [`ci_jobs.py`](../tools/service-catalog/ci_jobs.py)): each release
-unit's job waits for the units it binds; the jobs `ci_jobs.HAND_KEPT` names stay hand-written. The reconcile's Worker
+unit's job waits for the units it binds, and Home's job (region `home-deploy`) waits for every unit it binds; the other
+jobs `ci_jobs.HAND_KEPT` names stay hand-written. The reconcile's Worker
 list (its comparison matrix and the `record_app` choices,
 [`personal-cloud-reconcile.yml`](../.github/workflows/personal-cloud-reconcile.yml) regions `reconcile-matrix` and
 `reconcile-record-options`) is every unit the shared release recipe publishes. That recipe's call of each unit's own
 action `.github/actions/release-<unit>` is generated too ([`worker-release.yml`](../.github/workflows/worker-release.yml)
 regions `release-steps` and `release-url`): each input the action declares gets the GitHub secret of the same name in
 upper snake case, `cf-api-token` the deploy token, `required` the preflight's answer and an input `<name>-file` the file
-`<name>.json` the recipe writes.
+`<name>.json` the recipe writes. A unit with no action of its own gets the standard one
+(`ci_jobs.standard_action`, first line `GENERATED_ACTION`): one Worker at `<app>/wrangler.toml` with `worker/` and
+`deploy/deploy-vars.mjs`, the owner's identity from Home's secrets, the Worker's secrets map, and worker-deploy's
+literal inputs from the app's files (bundle budget, D1, assets, `/` when a whole-host Access application gates it).
+Regenerating rewrites an action that starts with that line; remove the line to keep the action by hand.
+
+Three lists outside the apps' directories name every app, each around a region with its other members kept by hand:
+the pnpm workspace's app packages ([`pnpm-workspace.yaml`](../pnpm-workspace.yaml) region `app-packages`: every
+directory under an app's own that holds a `package.json`), the repository audits' roots
+([`BUILD.bazel`](../BUILD.bazel) `APP_ROOTS`, region `app-roots`) and the catalog tests' data
+([`tools/BUILD.bazel`](../tools/BUILD.bazel) `APP_TEST_DATA`, region `app-test-data`: each app's `config`, or the
+target `catalog.TEST_DATA_TARGETS` names). They are checked where those files are, a checkout and the audit staging of
+`//.github/scripts:generated_config_test`; `test_dependency_workspaces` and `test_audit_sources` still compare the
+whole lists with the tracked files. After a new `package.json`, `pnpm install` writes its lock importer.
 
 The check above proves the repository consistent, not that a declared capability runs. Home closes that loop at run
 time: [`capability-report.ts`](../dashboard/worker/src/capability-report.ts) (region `capability-reports`) lists, for
@@ -425,6 +439,14 @@ another dependency map. Newsletter/Platform/Codex gateway keep independent image
 gateway-only rollout rules. A metadata edit is published only where actual build/release dependencies consume it.
 
 ## Adding or changing a service
+
+A new owner app starts from the template: `python3 tools/new_app.py <id> --name 名称 --description "一句话"` writes
+`<id>/` (one Worker on `<id>.<zone>` behind Access with an `Ops` entrypoint, its tests, deploy wrapper and bundle
+budget) from [tools/new-app/template](../tools/new-app/template), then runs every generator and
+`pnpm install --lockfile-only`. Nothing outside `<id>/` is edited by hand: `//tools/new-app:new_app_test` makes an app
+on a staged copy of the repository and fails when a file outside its directory is not one the generators write again
+from it, or when a check of those files fails. The app's README lists what follows (its Access application, then its
+`[platform]` capabilities once it holds data). For any other service:
 
 1. Add an application-owned manifest and, for Cloudflare, the committed production config and its
    normal deploy wrapper, declared on the shared core `tools/cloud-config/worker-deploy.mjs` (as Watch's
