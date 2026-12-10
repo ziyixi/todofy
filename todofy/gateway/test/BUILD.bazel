@@ -349,6 +349,7 @@ workerd_vitest_test(
     data = [
         ":test_support",
         "//todofy/gateway:config",
+        "//todofy/gateway:ops_kit_types_link",
         "//tools/workerd-cpu:lib",
     ],
     project = "todofy/gateway",
