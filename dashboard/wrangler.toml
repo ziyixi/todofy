@@ -126,11 +126,6 @@ entrypoint = "Ops"
 binding = "STORAGE"
 service = "storage"
 entrypoint = "Ops"
-
-[[services]]
-binding = "DEMO"
-service = "demo"
-entrypoint = "Ops"
 # END service-catalog ops-bindings
 
 # The website relay's own sync contract (proto/website/sync/v1): its evidence and the owner's sync requests.

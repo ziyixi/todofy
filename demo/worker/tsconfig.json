@@ -1,5 +1,0 @@
-{
-  // The Workers' shared flags: ../../tools/config/tsconfig.worker.json.
-  "extends": "../../tools/config/tsconfig.worker.json",
-  "include": ["src", "test", "vitest.config.ts", "vitest.runtime.config.ts"]
-}
