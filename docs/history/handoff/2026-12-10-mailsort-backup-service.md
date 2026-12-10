@@ -1,8 +1,9 @@
 # Mailsort's own backup on the shared backup service
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
