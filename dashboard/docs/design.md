@@ -220,7 +220,8 @@ only (worker/src/vault-copy.ts). `capability_unreported` (warning, one per sourc
 copy 3 days, a restore drill 35 days. The evidence is generated from the declarations (worker/src/capability-report.ts,
 region `capability-reports` of tools/service-catalog/catalog.py): the app's `last_backup_at`, `second_copy_at_ms` and
 `restore_drill_age_hours`, or Storage's counters for what it runs for the app (`vps_backup_age_hours`,
-`vps_copy_age_hours`, `drill_<caller>_age_hours`). Each digest run keeps a clock per declared capability in `state`
+`vps_copy_age_hours`, `drill_<caller>_age_hours`); a private catalogue adds its apps' rows (`capabilities`, each from
+one of its own entries whose probe Home reads as an ops-v1 status). Each digest run keeps a clock per declared capability in `state`
 (`capability_watch`): it starts when a fresh status first lacks the evidence and stops when one reports it, and a status
 older than an hour neither starts nor stops it, so a new declaration or a Home release waits a whole deadline before its
 first item.

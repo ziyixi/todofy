@@ -42,7 +42,7 @@ import {
 } from './canary.ts';
 import { analyticsConfigured, buildSha, canaryEnabled, canaryHour, publicHost } from './config.ts';
 import { candidates, configurationDrift, finalizeItems, itemKey, STATUS_SIGNAL_MAX_AGE_MS, TICK_STALE_MS, type Candidate } from './digest.ts';
-import { nextWatch, storedWatch, type CapabilityWatch } from './capability-report.ts';
+import { nextWatch, storedWatch, type CapabilityReport, type CapabilityWatch } from './capability-report.ts';
 import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { backupVerifyOutcome, runVerify, startBackupVerify, verifyDue } from './backup-verify.ts';
 import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
@@ -412,6 +412,8 @@ export class HomeState extends DurableObject<Env> {
   private readonly usageHistory: UsageStore;
   private readonly registry: RegistryDef;
   private readonly desired: DesiredState;
+  /** The capability reports Home watches: the public apps' and the private registration's. */
+  private readonly capabilities: readonly CapabilityReport[];
   private readonly desiredHash: string;
   private readonly probed: readonly (ProbeTarget & { readonly id: string })[];
   private readonly ownedDo: ReadonlyMap<string, string>;
@@ -421,6 +423,7 @@ export class HomeState extends DurableObject<Env> {
     const catalog = homeCatalog(joinPrivateCatalog(env));
     this.registry = catalog.registry;
     this.desired = catalog.desired;
+    this.capabilities = catalog.capabilities;
     this.desiredHash = fnv1a(JSON.stringify(this.desired));
     this.probed = probeTargets(this.registry);
     this.ownedDo = ownedDoNamespaces(this.registry);
@@ -1686,6 +1689,7 @@ export class HomeState extends DurableObject<Env> {
       drill: drillRecord(this.ctx.storage.kv),
       vault: { copy: vaultCopy(this.env.VAULT_FINGERPRINTS), home: this.homeCredentials },
       capabilityWatch: refreshWatch ? this.refreshCapabilityWatch(stored, { ...probed, ...apps }, now) : stored,
+      capabilityReports: this.capabilities,
     });
   }
 
@@ -1695,7 +1699,7 @@ export class HomeState extends DurableObject<Env> {
    * of one it reports.
    */
   private refreshCapabilityWatch(watch: CapabilityWatch, statuses: Readonly<Record<string, StatusDoc>>, now: number): CapabilityWatch {
-    const next = nextWatch(watch, statuses, now, STATUS_SIGNAL_MAX_AGE_MS);
+    const next = nextWatch(watch, statuses, now, STATUS_SIGNAL_MAX_AGE_MS, this.capabilities);
     if (JSON.stringify(next) !== JSON.stringify(watch)) this.putDoc(CAPABILITY_WATCH_KEY, next, now);
     return next;
   }

@@ -8,7 +8,7 @@ import { DRIFT_UNAVAILABLE_AFTER_DAYS } from './api-types.ts';
 import type { CopyFacts } from '@ziyixi/backup-copy';
 import { backupConditions, drillConditions, type BackupFacts } from './backup.ts';
 import type { DrillRecord } from '@ziyixi/backup-kit';
-import { capabilityConditions, type CapabilityWatch } from './capability-report.ts';
+import { CAPABILITY_REPORTS, capabilityConditions, type CapabilityReport, type CapabilityWatch } from './capability-report.ts';
 import { actionsConditions, type ActionsDoc } from './github-actions.ts';
 import { CANARY_DISABLED_CODE, type CanaryRecord } from './canary.ts';
 import { CONFIG_DRIFT_CATEGORIES, configurationFindings, type DriftDoc } from './drift.ts';
@@ -91,6 +91,8 @@ export interface DigestInput {
    * absent in tests that predate it.
    */
   readonly capabilityWatch?: CapabilityWatch;
+  /** The capability reports the clocks follow (HomeCatalog `capabilities`); CAPABILITY_REPORTS when absent. */
+  readonly capabilityReports?: readonly CapabilityReport[];
 }
 
 /** Numbers only, named by codes, at most 12 keys. */
@@ -329,7 +331,8 @@ export function candidates(input: DigestInput): Candidate[] {
   }
   // A declared capability that a fresh status has not reported past its deadline (warning, one per source).
   if (input.capabilityWatch !== undefined) {
-    out.push(...capabilityConditions(input.capabilityWatch, { ...input.probed, ...input.apps }, now, STATUS_SIGNAL_MAX_AGE_MS));
+    out.push(...capabilityConditions(input.capabilityWatch, { ...input.probed, ...input.apps }, now, STATUS_SIGNAL_MAX_AGE_MS,
+      input.capabilityReports ?? CAPABILITY_REPORTS));
   }
   return out;
 }
