@@ -97,8 +97,8 @@ export async function probeUrl(
 
 /** The body as an OpsStatus, read up to PROBE_BODY_MAX_BYTES (a larger, unreadable or other one is null). */
 async function readStatus(response: Response, conform: (value: unknown) => OpsStatus | null): Promise<OpsStatus | null> {
-  const reader = response.body?.getReader();
-  if (reader === undefined) return null;
+  if (response.body === null) return null;
+  const reader = (response.body as ReadableStream<Uint8Array>).getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
   try {
@@ -118,7 +118,7 @@ async function readStatus(response: Response, conform: (value: unknown) => OpsSt
       bytes.set(chunk, offset);
       offset += chunk.byteLength;
     }
-    return conform(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
+    return conform(JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)));
   } catch {
     return null;
   }

@@ -402,7 +402,7 @@ describe('validateRegistry', () => {
       const probe: Probe = { ...PROBE, expect: [...PROBE.expect] };
       change(probe);
       r.entries.push({
-        ...entry(r, 'link-demo'), id: 'probe-demo', url: 'https://probe-demo.ziyixi.science/', order: 8,
+        ...entry(r, 'link-demo'), id: 'probe-demo', url: 'https://probe-demo.ziyixi.science/', order: 99,
         status: { type: 'public_http', ...probe, enabled: true }, tile_metric: { kind: 'counter', name: 'backup_age_hours' }, app_only_signals: ['backup_stale'],
       });
       return r;

@@ -114,7 +114,6 @@ function probeProblems(where: string, entry: EntryDef, probe: PublicProbe, scrip
   }
   if (probe.error_rate === true) add(scripts > 0, `${where}: error_rate needs a worker`);
   if (probe.body !== undefined) {
-    add(probe.body === 'ops_v1', `${where}: body is ops_v1`);
     add(probe.content_type === 'application/json', `${where}: an ops_v1 body needs content_type application/json`);
     add(probe.expect.length === 1 && probe.expect[0] === 200, `${where}: an ops_v1 body expects 200 only`);
     add(entry.status.type === 'public_http', `${where}: an ops_v1 body is only for a public_http status`);

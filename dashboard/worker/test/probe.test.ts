@@ -137,7 +137,7 @@ describe('a probe that reads an OpsStatus (body ops_v1)', () => {
     expect(doc.status).toEqual(STATUS);
     expect(probeStatusDoc(doc)).toEqual({ checked_at: NOW, ok: true, error: null, consecutive_failures: 0, status: STATUS, status_at: NOW });
     // Without body the same answer is never read.
-    expect(await probeUrl({ ...OPS, body: undefined }, answer(JSON.stringify(STATUS)), clock(0, 25), conform)).not.toHaveProperty('status');
+    expect(await probeUrl({ url: OPS.url, expect: OPS.expect, content_type: 'application/json' }, answer(JSON.stringify(STATUS)), clock(0, 25), conform)).not.toHaveProperty('status');
   });
 
   it("fails as content_type when the answer is not an OpsStatus, too large or not JSON, and never reads a failed one", async () => {
