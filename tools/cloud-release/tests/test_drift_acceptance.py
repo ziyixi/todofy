@@ -151,6 +151,8 @@ class ProviderFixture:
         if parsed.hostname == "api.cloudflare.com":
             if method != "GET":
                 raise AssertionError("Acceptance checks must never mutate Cloudflare")
+            if path not in self.values:
+                self.raise_status(request.full_url, 404)
             value = {"success": True, "result": deepcopy(self.values[path])}
         elif method == "GET" and path.endswith("/deployments"):
             value = list(reversed(self.deployments))
@@ -184,9 +186,12 @@ class ProviderFixture:
         return io.BytesIO(json.dumps(value).encode())
 
     def raise_500(self, url):
+        self.raise_status(url, 500)
+
+    def raise_status(self, url, status):
         error = urllib.error.HTTPError(
             url,
-            500,
+            status,
             "synthetic-private-token /private/key 192.0.2.19",
             {},
             io.BytesIO(b"{}"),
@@ -758,6 +763,44 @@ class DriftAcceptance(unittest.TestCase):
             "deployments": [{"versions": [{"version_id": previous, "percentage": 100}]}]
         }
         with self.assertRaisesRegex(ReleaseError, "WORKER_CONFIGURATION_NOT_VERIFIED"):
+            record(ROOT, fixture.app, SHA, fixture.cloud, fixture.github)
+        self.assertEqual(
+            [call.args for call in self.sleep.call_args_list], [(5,), (10,), (15,)]
+        )
+        self.assertEqual(len(fixture.deployments), recorded)
+
+    def test_a_new_version_that_answers_404_is_read_again_before_it_fails(self):
+        """Right after a deploy Cloudflare can answer the read of the new version, or of the bucket, with 404 (12-10:
+        Home's receipt): the record reads again after 5 s and passes once it answers; a 404 that stays fails after the
+        last wait with the provider's code, and nothing is recorded."""
+        fixture = self.fixture()
+        base = (
+            "/accounts/"
+            + fixture.configs[0]["account_id"]
+            + "/workers/scripts/"
+            + fixture.configs[0]["name"]
+        )
+        bucket = next(
+            path for path in fixture.values if "/r2/buckets/" in path
+        )
+        held = {
+            path: fixture.values.pop(path) for path in (base + "/versions/" + VERSION, bucket)
+        }
+
+        def settle(seconds):
+            fixture.values.update(held)
+
+        self.sleep.side_effect = settle
+        proof = record(ROOT, fixture.app, SHA, fixture.cloud, fixture.github)
+        self.assertTrue(proof["verified"])
+        self.assertEqual([call.args for call in self.sleep.call_args_list], [(5,)])
+        recorded = len(fixture.deployments)
+        self.sleep.reset_mock(side_effect=True)
+        del fixture.values[base + "/versions/" + VERSION]
+        with (
+            redirect_stdout(io.StringIO()),
+            self.assertRaisesRegex(ReleaseError, "PROVIDER_HTTP_404"),
+        ):
             record(ROOT, fixture.app, SHA, fixture.cloud, fixture.github)
         self.assertEqual(
             [call.args for call in self.sleep.call_args_list], [(5,), (10,), (15,)]
