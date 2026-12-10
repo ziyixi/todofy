@@ -85,6 +85,7 @@ unittest_test(
         "//tools:repository_test_data",
         "//tools/service-catalog:python_sources",
     ],
+    env = {"REBUILD_DOC": "$(rootpath //:rebuild_doc)"},
     imports = [
         ".",
         "..",

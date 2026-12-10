@@ -1,6 +1,7 @@
 """Rebuild order: the repository's bindings give a complete callee-first plan; synthetic graphs show each rule; and
 docs/rebuild.md shows the current plan and every app's declared recovery capabilities."""
 
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -64,8 +65,12 @@ class RebuildDocTest(unittest.TestCase):
         cls.region = rebuild_order.doc_region(cls.catalog)
 
     def test_the_doc_shows_the_current_plan(self) -> None:
-        current = (self.catalog.root / rebuild_order.DOC).read_text()
-        self.assertEqual(rebuild_order.doc_file(self.catalog), current,
+        # The Bazel target names the doc (//:rebuild_doc); the whole-repository audit, which stages no Markdown, skips.
+        path = os.environ.get("REBUILD_DOC")
+        if not path:
+            self.skipTest("docs/rebuild.md is not staged in this run")
+        current = Path(path).read_text()
+        self.assertEqual(rebuild_order.replace_doc_region(current, self.region), current,
                          "run python3 tools/service-catalog/rebuild_order.py --write")
 
     def test_every_app_has_one_row_in_deploy_order_first(self) -> None:
