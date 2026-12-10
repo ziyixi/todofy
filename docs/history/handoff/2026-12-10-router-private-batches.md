@@ -1,8 +1,9 @@
 # Model Router batches for the private callers
 
 Branch: claude/project-thread-rai6va
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 Owner decision 2026-12-10: the private batch application gets a larger monthly budget and runs its model calls through
 the Batch API (half the token price), and the other private caller's bulk extraction moves to the same route. Mailsort
@@ -28,9 +29,9 @@ the private callers, which must leave no content behind, get their own stateless
   these batches: its gateway forwards CreateBatch, GetBatch and CancelBatch, and its jobs submit their calls
   together, read them until the provider ends the batch and reserve at the batch price.
 
-## Remaining
+## After release
 
-1. Branch CI green, merge, Router release on `main`.
+1. The Router release on `main` applies migration `0007_private_batches.sql` and serves the batch routes.
 2. Then the private application's release operation, so its jobs use the batches; its next scheduled run is the live
    check: the caller's request rows settle at half-price usage and no call falls back.
 3. The other private caller's switch is tracked in the private repository's own handoff files.
