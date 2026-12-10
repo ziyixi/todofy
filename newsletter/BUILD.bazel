@@ -199,10 +199,14 @@ pkg_files(
 
 pkg_tar(
     name = "image_client_layer",
-    srcs = [
-        ":image_access_files",
-        ":image_client_files",
-    ],
+    srcs = [":image_client_files"],
+    tags = ["manual"],
+)
+
+# Its own layer: two unpacked wheels mapped onto the same site-packages directory in one pkg_tar keep only one of them.
+pkg_tar(
+    name = "image_access_layer",
+    srcs = [":image_access_files"],
     tags = ["manual"],
 )
 
@@ -331,6 +335,7 @@ oci_image(
         ":image_dependency_layer",
         ":image_proto_layer",
         ":image_client_layer",
+        ":image_access_layer",
         ":image_source_layer",
         ":image_identity_layer",
     ],
