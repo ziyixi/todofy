@@ -2,7 +2,8 @@
 unit, after the units its Workers bind.
 
 Python 3.11+. catalog.py writes the output into `.github/workflows/ci.yml` (regions `worker-deploy-outputs`, the Changes
-job's outputs, and `worker-deploys`, the jobs). A release unit's job waits for the release of every other unit whose
+job's outputs, and `worker-deploys`, the jobs) and the list of Workers the reconcile compares into
+`.github/workflows/personal-cloud-reconcile.yml` (regions `reconcile-matrix` and `reconcile-record-options`). A release unit's job waits for the release of every other unit whose
 Worker one of its Workers binds (a service binding or a Durable Object another script hosts: rebuild_order.edges), so a
 callee's new entrypoint is live before its caller deploys. A binding that closes a cycle does not order (the members
 rebuild_order would deploy as placeholders on a fresh account), and Home binds every app, so it releases last in its own
@@ -27,6 +28,7 @@ HAND_KEPT = {
     "website": "a static site published by the website repository's workflow",
 }
 HOME = "dashboard"
+WEBSITE = "website"
 
 
 def units(catalog: Catalog) -> list[str]:
@@ -74,6 +76,16 @@ def reaches(graph: dict[str, set[str]], start: str, goal: str) -> bool:
             seen.add(unit)
             stack.extend(graph[unit])
     return False
+
+
+def released_units(catalog: Catalog) -> list[str]:
+    """The units the shared Worker release recipe publishes (worker-release.yml): all but the static website."""
+    return [unit for unit in units(catalog) if unit != WEBSITE]
+
+
+def reconcile_region(catalog: Catalog) -> str:
+    """The reconcile's Worker list (its comparison matrix, and the Workers a record dispatch may name)."""
+    return "          [" + ", ".join(released_units(catalog)) + "]"
 
 
 def output_name(unit: str) -> str:

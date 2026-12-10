@@ -33,7 +33,8 @@ After reviewing a metadata change, regenerate with:
 ```sh
 python3 tools/service-catalog/catalog.py
 git diff -- dashboard/worker/src/registry.ts infra/access.tf storage/wrangler.toml packages/ui-shell/src/apps.ts \
-  dashboard/wrangler.toml dashboard/worker/src/api-types.ts .github/workflows/ci.yml
+  dashboard/wrangler.toml dashboard/worker/src/api-types.ts .github/workflows/ci.yml \
+  .github/workflows/personal-cloud-reconcile.yml
 python3 tools/service-catalog/catalog.py --check
 ```
 
@@ -320,7 +321,10 @@ switcher row edits only its own directory; regenerating writes both. Home's bind
 entrypoint and its `OpsApp` type follow the entries the same way (regions `ops-bindings` and `ops-apps`). CI's plain
 Worker release jobs follow the Workers and their bindings ([`ci.yml`](../.github/workflows/ci.yml), regions
 `worker-deploys` and `worker-deploy-outputs`, from [`ci_jobs.py`](../tools/service-catalog/ci_jobs.py)): each release
-unit's job waits for the units it binds; the jobs `ci_jobs.HAND_KEPT` names stay hand-written.
+unit's job waits for the units it binds; the jobs `ci_jobs.HAND_KEPT` names stay hand-written. The reconcile's Worker
+list (its comparison matrix and the `record_app` choices,
+[`personal-cloud-reconcile.yml`](../.github/workflows/personal-cloud-reconcile.yml) regions `reconcile-matrix` and
+`reconcile-record-options`) is every unit the shared release recipe publishes.
 
 [`dashboard/worker/src/registry.ts`](../dashboard/worker/src/registry.ts) receives the catalog's Home
 entries, Worker-to-entry mapping and operations (`REGISTRY.operations`, which Home's registry check validates
