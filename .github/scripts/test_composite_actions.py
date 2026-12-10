@@ -514,11 +514,16 @@ class CompositeActions(unittest.TestCase):
 
 
     def test_worker_smokes_declare_the_built_ui_and_run_in_workerd_group(self):
+        # The Worker's root package declares its smoke test through worker_package (tools/bazel/worker.bzl).
+        macro = (ROOT / "tools/bazel/worker.bzl").read_text()
+        smoke = macro[macro.index('name = "smoke_test"'):]
+        smoke = smoke[:smoke.index("\n        )\n")]
+        self.assertIn('"//" + app + "/web:bundle"', smoke)
+        self.assertIn('"workerd"', smoke)
         for app in ("recall", "mailsort"):
             build = (ROOT / app / "worker/BUILD.bazel").read_text()
-            self.assertIn('name = "smoke_test"', build)
-            self.assertIn(f'"//{app}/web:bundle"', build)
-            self.assertIn('"workerd"', build)
+            self.assertIn("worker_package(", build)
+            self.assertIn("smoke_test = tsx.tsx_test", build)
 
 
     def test_reader_follows_real_action_commands_and_refuses_missing_inputs(self):
