@@ -6,10 +6,10 @@
  * workerd. Synthetic values only.
  */
 import { createHash } from 'node:crypto';
-import { COPY_KEY, OBJECTS_PER_STEP, RETRY_MS, type CopyState } from '@ziyixi/backup-copy';
+import { COPY_KEY, OBJECTS_PER_STEP, PULL_KEY, RETRY_MS, type CopyState, type PullState } from '@ziyixi/backup-copy';
 import { FakeBackupObjects, MemoryKv } from '@ziyixi/backup-copy/testing';
 import { expect, test } from 'vitest';
-import { BACKUP_FORMAT, MANIFEST, STATE_KEY } from '../src/backup-runner.ts';
+import { BACKUP_FORMAT, BACKUP_ROOT, MANIFEST, STATE_KEY } from '../src/backup-runner.ts';
 import { copyObjects, runSecondCopy, secondCopyDue, secondCopyFacts } from '../src/second-copy.ts';
 
 const NOW = Date.parse('2026-11-28T10:05:00Z');
@@ -62,6 +62,10 @@ function bucketOf(...backups: { objects: Map<string, Uint8Array> }[]): R2Bucket 
             },
       );
     },
+    head: (key: string) => {
+      const data = objects.get(key);
+      return Promise.resolve(data === undefined ? null : { size: data.byteLength, etag: 'e' });
+    },
   } as unknown as R2Bucket;
 }
 
@@ -103,15 +107,17 @@ test('copies the newest backup, daily or manual, a bounded number a step and the
   expect(await runSecondCopy(env, kv, NOW, true)).toBe(Infinity);
   expect(secondCopyDue(env, kv, true)).toBe(Infinity);
   expect(secondCopyDue(env, kv, false)).toBe(0);
+  // The pull-back's check lists the daily root once, before the copy starts its job (a step that calls nothing).
   const first = await drive(env, kv, copies, NOW);
-  expect(first.perStep).toEqual([OBJECTS_PER_STEP, daily.keys.length - OBJECTS_PER_STEP]);
-  expect(copies.calls.map((call) => call.key)).toEqual(daily.keys);
+  expect(first.perStep).toEqual([0, OBJECTS_PER_STEP, daily.keys.length - OBJECTS_PER_STEP]);
+  expect(copies.calls.map((call) => call.key)).toEqual([BACKUP_ROOT, ...daily.keys]);
+  expect(kv.get<PullState>(PULL_KEY)).toMatchObject({ phase: 'done', outcome: 'none' });
   expect(secondCopyFacts(env, kv)).toEqual({ status: 'ok', copied_at: first.at, backup_at: NOW, code: null, since: NOW });
   // A manual backup completes: it is the newest, and is copied under manual/.
   kv.put(STATE_KEY, { last_key: MANUAL, last_backup_at: NOW + 4 * 3_600_000, job: null });
   expect(secondCopyFacts(env, kv).status).toBe('waiting');
   await drive(env, kv, copies, NOW + 4 * 3_600_000);
-  expect(copies.calls.slice(daily.keys.length).map((call) => call.key)).toEqual(manual.keys);
+  expect(copies.calls.slice(1 + daily.keys.length).map((call) => call.key)).toEqual(manual.keys);
   expect(kv.get<CopyState>(COPY_KEY)?.copied).toMatchObject({ prefix: MANUAL, backup_at: NOW + 4 * 3_600_000 });
 });
 
@@ -125,7 +131,10 @@ test('finds a create whose answer was lost by its metadata, takes an existing ke
   await copies.preload(second, Uint8Array.from(daily.objects.get(second) ?? []));
   await copies.preload(manifest, Uint8Array.from(new TextEncoder().encode('{"synthetic": "other"}')));
   copies.fault = { create: 1, land: true };
-  const started = await runSecondCopy(env, kv, NOW, false);
+  // The pull-back's check finds the namespace's newest copy in the bucket; the copy's job starts a step later.
+  const checked = await runSecondCopy(env, kv, NOW, false);
+  expect(kv.get<PullState>(PULL_KEY)).toMatchObject({ phase: 'done', outcome: 'present', prefix: DAILY });
+  const started = await runSecondCopy(env, kv, checked, false);
   expect(await runSecondCopy(env, kv, started, false)).toBe(started + RETRY_MS);
   await drive(env, kv, copies, started + RETRY_MS);
   expect(copies.calls.filter((call) => call.key === first).map((call) => call.method)).toEqual(['create', 'stat']);

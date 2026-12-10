@@ -308,12 +308,15 @@ owner may set it to B in the console like any other, and that choice stays.
 | `create` | key, size in bytes, Dropbox content hash, the body as a stream | The created object's `ObjectMetadata` |
 | `stat` | key | Its `ObjectMetadata`, or null when it is absent |
 | `list` | prefix, continuation (empty for the first page), page size | `ListObjectsResponse`, as the list route answers |
+| `get` | key | `{metadata, body}`: its `ObjectMetadata` and its content as a stream, or null when it is absent |
 | `retire` | the id of a cleanup manifest in the namespace | `{manifest_id}` once its batch started ([manifest cleanup](#manifest-cleanup); a namespace under rolling retention only) |
 
 Answers are storage.objects.v1 wire JSON. A create is create-only, at most 32 MiB, its stream length and content hash
 checked as an application PUT's are; its bytes count in the namespace's quota total, and at the quota a tier-B
-namespace is refused with `QUOTA_EXCEEDED`. There is no replacement, no read of content and no delete: `retire` only
-starts the manifest cleanup, which moves and later deletes what its own checks allow. A refusal
+namespace is refused with `QUOTA_EXCEEDED`. `get` reads back only what the caller's own namespace holds, which is what
+the app copied from its own bucket: on a new account, whose buckets are empty, an app fetches its copy from there
+before a restore. There is no replacement and no delete: `retire` only starts the manifest cleanup, which moves and
+later deletes what its own checks allow. A refusal
 rejects with the Storage reason the HTTP routes answer (`REVISION_CONFLICT`, `UPLOAD_LENGTH_MISMATCH`, ...), never with
 provider content. These requests are not in the per-key request counters. Each call is one request to `StorageState`;
 [docs/backup-second-copies.md](../docs/backup-second-copies.md) estimates what the apps' second copies add.

@@ -34,7 +34,7 @@ export function chunked(bytes: Uint8Array<ArrayBuffer>, chunk: number): Readable
   });
 }
 
-/** R2's get as the copy uses it: size, etag, body, arrayBuffer, text, and onlyIf etagMatches. */
+/** R2's get as the copy uses it (size, etag, body, arrayBuffer, text, and onlyIf etagMatches), head, and put. */
 export class MemoryBucket {
   readonly objects = new Map<string, { bytes: Uint8Array<ArrayBuffer>; etag: string }>();
   readonly reads: string[] = [];
@@ -45,6 +45,12 @@ export class MemoryBucket {
   put(key: string, value: Uint8Array<ArrayBuffer> | string): void {
     this.etags += 1;
     this.objects.set(key, { bytes: typeof value === 'string' ? new Uint8Array(new TextEncoder().encode(value)) : value, etag: 'e' + String(this.etags) });
+  }
+
+  /** R2's head: the object's size and etag, or null. */
+  head(key: string): Promise<unknown> {
+    const object = this.objects.get(key);
+    return Promise.resolve(object ? { key, size: object.bytes.byteLength, etag: object.etag } : null);
   }
 
   get(key: string, options?: { onlyIf?: { etagMatches?: string } }): Promise<unknown> {

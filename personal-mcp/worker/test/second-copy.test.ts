@@ -5,11 +5,13 @@
  * Synthetic values only.
  */
 import { createHash } from 'node:crypto';
-import { COPY_KEY, OBJECTS_PER_STEP, type CopyState } from '@ziyixi/backup-copy';
+import { COPY_KEY, OBJECTS_PER_STEP, PULL_KEY, type CopyState, type PullState } from '@ziyixi/backup-copy';
 import { FakeBackupObjects } from '@ziyixi/backup-copy/testing';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { expect, it, vi } from 'vitest';
-import { BACKUP_FORMAT, BACKUP_KEY, BACKUP_STALE_MS, MANIFEST, SECOND_COPY_KEY, STATE_KEYS, type BackupStorage } from '../src/backup.ts';
+import {
+  BACKUP_FORMAT, BACKUP_KEY, BACKUP_ROOT, BACKUP_STALE_MS, MANIFEST, SECOND_COPY_KEY, SECOND_COPY_PULL_KEY, STATE_KEYS, type BackupStorage,
+} from '../src/backup.ts';
 import { buildOpsStatus } from '../src/ops.ts';
 import { copyObjects, runSecondCopy, secondCopyDue, secondCopyFacts, secondCopyOps } from '../src/second-copy.ts';
 
@@ -58,6 +60,9 @@ function bucketOf(objects: ReadonlyMap<string, Uint8Array>): R2Bucket {
     const data = objects.get(key);
     return Promise.resolve(data === undefined ? null : { size: data.byteLength, etag: 'e', body: new Blob([data.slice()]).stream(),
       arrayBuffer: () => Promise.resolve(data.slice().buffer), text: () => Promise.resolve(new TextDecoder().decode(data)) });
+  }, head: (key: string) => {
+    const data = objects.get(key);
+    return Promise.resolve(data === undefined ? null : { size: data.byteLength, etag: 'e' });
   } } as unknown as R2Bucket;
 }
 
@@ -73,6 +78,8 @@ it("lists a manifest's table parts, then its KV part, and names what is wrong wi
   // Its state is the store's own: no backup holds it and no restore writes it.
   expect(SECOND_COPY_KEY).toBe(COPY_KEY);
   expect(STATE_KEYS).toContain(SECOND_COPY_KEY);
+  expect(SECOND_COPY_PULL_KEY).toBe(PULL_KEY);
+  expect(STATE_KEYS).toContain(SECOND_COPY_PULL_KEY);
 });
 
 it('copies the newest backup in bounded steps, waits while a backup job runs, and does nothing without the binding', async () => {
@@ -84,8 +91,10 @@ it('copies the newest backup in bounded steps, waits while a backup job runs, an
   expect(await runSecondCopy(storage, bucket, undefined, NOW, false)).toBe(Infinity);
   expect(storage.kv.get(SECOND_COPY_KEY)).toBeUndefined();
   expect(secondCopyFacts(storage, bucket, undefined).status).toBe('not_configured');
-  // No backup yet: nothing to copy.
+  // No backup yet: nothing to copy, after the pull-back's check found no copy in the namespace either.
   expect(await runSecondCopy(storage, bucket, copies, NOW, false)).toBe(Infinity);
+  expect(copies.calls.map(call => [call.method, call.key])).toEqual([['list', BACKUP_ROOT]]);
+  expect(storage.kv.get<PullState>(SECOND_COPY_PULL_KEY)).toMatchObject({ phase: 'done', outcome: 'none' });
   storage.kv.put(BACKUP_KEY, { last_key: PREFIX, last_backup_at: NOW + 1, job: null });
   // Held by a backup job: no job starts.
   expect(await runSecondCopy(storage, bucket, copies, NOW + 1, true)).toBe(Infinity);
@@ -101,7 +110,7 @@ it('copies the newest backup in bounded steps, waits while a backup job runs, an
     at = next;
   }
   expect(perStep).toEqual([OBJECTS_PER_STEP, keys.length - OBJECTS_PER_STEP]);
-  expect(copies.calls.map(call => call.key)).toEqual(keys);
+  expect(copies.calls.map(call => call.key)).toEqual([BACKUP_ROOT, ...keys]);
   expect(storage.kv.get<CopyState>(SECOND_COPY_KEY)?.copied).toMatchObject({ prefix: PREFIX, backup_at: NOW + 1, copied_at: at });
   expect(secondCopyFacts(storage, bucket, copies)).toEqual({ status: 'ok', copied_at: at, backup_at: NOW + 1, code: null, since: NOW });
 });

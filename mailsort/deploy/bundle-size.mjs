@@ -26,6 +26,8 @@ import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.m
 // the same modest build headroom.
 // December 8: edge-auth's page-load re-login (its fixed sign-in-again page) and the refusal detail bring it to 160.9 KiB
 // in Linux CI. 164 KiB keeps the same modest build headroom.
-export const BUDGET_GZIP_BYTES = 164 * 1024
+// December 10: the second copy's pull-back into an empty bucket (packages/backup-copy pull.ts) brings it to 164.2 KiB
+// in Linux CI. 168 KiB keeps the same modest build headroom.
+export const BUDGET_GZIP_BYTES = 168 * 1024
 
 if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The mailsort app', process.argv[2], BUDGET_GZIP_BYTES)

@@ -7,12 +7,16 @@
  * restore is unfinished (the Alarm runs only the restore then). The copy's state is the KV key `second_copy`, one of
  * backup.ts's STATE_KEYS: no backup holds it and no restore writes it. Without the binding nothing is copied and Ops
  * hears nothing.
+ *
+ * Before its first copy the store checks the namespace once for a copy its bucket lacks (the package's pull-back,
+ * docs/backup.md "Second copy"): on a new account it puts the newest complete copy back into the empty bucket, for the
+ * owner's restore to find. The check's state is the KV key `second_copy_pull`, also one of STATE_KEYS.
  */
 import {
   copyDue, copyFacts, copyOps, runCopy, type BackupObjects, type CopyDeps, type CopyFacts, type SourceObject,
 } from '@ziyixi/backup-copy';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
-import { BACKUP_KEY, BACKUP_STALE_MS, type BackupState, type BackupStorage } from './backup.ts';
+import { BACKUP_KEY, BACKUP_ROOT, BACKUP_STALE_MS, LATEST, type BackupState, type BackupStorage } from './backup.ts';
 import { manifestParts } from './backup-verify.ts';
 
 /** A complete backup's objects before its manifest, from the manifest's text, or what is wrong with it. */
@@ -25,7 +29,7 @@ export function copyObjects(manifest: string, prefix: string): SourceObject[] | 
 function deps(storage: BackupStorage, bucket: R2Bucket | undefined, copies: BackupObjects | undefined): CopyDeps {
   const backup = storage.kv.get<BackupState>(BACKUP_KEY);
   const newest = backup?.last_key && backup.last_backup_at !== null ? { prefix: backup.last_key, backup_at: backup.last_backup_at } : null;
-  return { kv: storage.kv, copies, source: { bucket, objects: copyObjects }, newest };
+  return { kv: storage.kv, copies, source: { bucket, objects: copyObjects, pullRoot: BACKUP_ROOT, pullLatest: LATEST }, newest };
 }
 
 /** One copy step due at `now`; answers when the next is due. `held`: a backup job runs. */

@@ -6,12 +6,12 @@
  * can neither choose another namespace nor reach one it was not given. No argument can change the namespace.
  *
  * It creates objects (create-only, a streamed body of at most 32 MiB whose length and Dropbox content hash Storage and
- * Dropbox both check), reads one object's metadata and lists a prefix; there is no replacement, no read of content and
- * no delete. A namespace under rolling retention (BACKUP_ROLLING_RETENTION) may also `retire`: start the manifest
+ * Dropbox both check), reads one object's metadata, lists a prefix and reads an object back (a restore on a new account,
+ * whose own bucket is empty, fetches its copy: only what the app itself wrote); there is no replacement and no delete. A namespace under rolling retention (BACKUP_ROLLING_RETENTION) may also `retire`: start the manifest
  * cleanup of a deletion manifest it wrote, with no approval per run; the cleanup checks it like any other, and its
  * objects wait the grace period in the trash (README "Manifest cleanup"). Its writes count in the namespace's quota total and are refused at the quota like any write into a tier-B
  * namespace. A refusal rejects with the Storage reason of the HTTP routes (QUOTA_EXCEEDED, REVISION_CONFLICT, ...), or
- * CALLER_NOT_ALLOWED; answers are storage.objects.v1 wire JSON written by the codec. Nothing binds it yet.
+ * CALLER_NOT_ALLOWED; answers are storage.objects.v1 wire JSON written by the codec.
  */
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { callerNamespace, callers, type CallerProps } from './backup-callers.ts';
@@ -55,6 +55,14 @@ export class BackupObjects extends WorkerEntrypoint<Env, CallerProps> {
     return reasoned(async () => {
       const answer = await this.state().backupObjectStat(this.namespace(), key);
       return answer === null ? null : JSON.parse(answer) as WireObject;
+    });
+  }
+
+  /** `key`'s metadata and content, or null when it is absent: the caller reads back what it copied. */
+  get(key: string): Promise<{ metadata: WireObject; body: ReadableStream<Uint8Array> } | null> {
+    return reasoned(async () => {
+      const answer = await this.state().backupObjectGet(this.namespace(), key);
+      return answer === null ? null : { metadata: JSON.parse(answer.metadata) as WireObject, body: answer.body };
     });
   }
 

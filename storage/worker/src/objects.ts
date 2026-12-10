@@ -35,6 +35,19 @@ export async function statObject(clientNamespace: string, key: string, dropbox: 
   return objectMetadata(await dropbox.json('files/get_metadata', { path: providerPath(clientNamespace, key), include_deleted: false }), clientNamespace, key);
 }
 
+/** One object's metadata and content in a namespace; NOT_FOUND when it is absent. BackupObjects' read. */
+export async function readObject(clientNamespace: string, key: string, dropbox: Dropbox): Promise<{ object: ObjectMetadata; body: ReadableStream<Uint8Array> }> {
+  const result = await dropbox.download(providerPath(clientNamespace, key), null);
+  const response = result.response;
+  try {
+    if (response.status !== 200 || response.body === null) throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
+    return { object: objectMetadata(result.metadata, clientNamespace, key), body: response.body as ReadableStream<Uint8Array> };
+  } catch (error) {
+    await response.body?.cancel();
+    throw error;
+  }
+}
+
 export async function stat(request: Request, client: ClientRow, dropbox: Dropbox): Promise<Response> {
   const input = fromWire(StatObjectRequestSchema, await readJson(request) as never, { strict: true }).message;
   return json(ObjectMetadataSchema, await statObject(client.namespace, input.key, dropbox));

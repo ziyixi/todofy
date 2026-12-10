@@ -20,7 +20,7 @@ import {
   type SourceObject,
 } from '@ziyixi/backup-copy';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
-import { BACKUP_STALE_MS, STATE_KEY, type BackupState } from './backup-runner.ts';
+import { BACKUP_ROOT, BACKUP_STALE_MS, LATEST, STATE_KEY, type BackupState } from './backup-runner.ts';
 import { manifestParts } from './backup-verify.ts';
 
 /** The bindings the copy reads. */
@@ -42,7 +42,7 @@ function deps(env: CopyEnv, kv: CopyKv): CopyDeps {
     backup?.last_key && backup.last_backup_at !== null
       ? { prefix: backup.last_key, backup_at: backup.last_backup_at }
       : null;
-  return { kv, copies: env.BACKUP_COPIES, source: { bucket: env.BACKUPS, objects: copyObjects }, newest };
+  return { kv, copies: env.BACKUP_COPIES, source: { bucket: env.BACKUPS, objects: copyObjects, pullRoot: BACKUP_ROOT, pullLatest: LATEST }, newest };
 }
 
 /** One copy step due at `now`; answers when the next is due. `held`: a backup job runs. */

@@ -12,7 +12,7 @@ import {
   type SourceObject,
 } from '@ziyixi/backup-copy';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
-import { BACKUP_FORMAT, backupLatest, type Kv } from './backup.ts';
+import { BACKUP_FORMAT, BACKUP_ROOT, backupLatest, LATEST, type Kv } from './backup.ts';
 import { BACKUP_STALE_MS } from './limits.ts';
 
 /** The bindings the copy reads. */
@@ -27,7 +27,7 @@ export function copyObjects(manifest: string, prefix: string): SourceObject[] | 
 }
 
 function deps(env: CopyEnv, kv: Kv): CopyDeps {
-  return { kv, copies: env.BACKUP_COPIES, source: { bucket: env.BACKUPS, objects: copyObjects }, newest: backupLatest(kv) };
+  return { kv, copies: env.BACKUP_COPIES, source: { bucket: env.BACKUPS, objects: copyObjects, pullRoot: BACKUP_ROOT, pullLatest: LATEST }, newest: backupLatest(kv) };
 }
 
 /** One copy step due at `now`; answers when the next is due. `held`: a backup job runs. */

@@ -38,6 +38,7 @@ test_suite(
         ":content-hash_test",
         ":copy_test",
         ":manifest_test",
+        ":pull_test",
         ":status_test",
     ],
 )
