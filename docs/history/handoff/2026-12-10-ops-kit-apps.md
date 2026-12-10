@@ -14,7 +14,7 @@ Archived: 2026-12-10
   transaction and the retry pass after commit), Storage's `ref`, Links' and Model Router's `job`, Recall's `phase` and
   `passes`. Same tables, same answers.
 - Copy baseline: source lines in copies 4,733 → 4,386 on this branch's base; re-recorded on the current main at
-  4,480 source and 3,175 test lines (configs copied between Fleet and the Newsletter console, and backup code in
+  4,499 source and 3,205 test lines (after the token-hash fix below) (configs copied between Fleet and the Newsletter console, and backup code in
   Storage and Tasks, rose with other branches' merges; the backup kit, step 7, removes most of them).
 
 - Each TypeScript ledger's `OPERATION_TABLE` rows are generated from the app's `run_op` operations in app.toml
@@ -23,6 +23,9 @@ Archived: 2026-12-10
   hand-kept with its test.
 - The copy ratchet is enforced (`"enforce": true`): an app whose copied lines rise more than 20 lines (`SLACK`) above
   its baseline fails the audit, so an edit inside an already copied stretch does not block another branch.
+- The ratchet's token numbers are a CRC-32 of the token text instead of the order tokens were first seen in, so which
+  windows are sampled no longer depends on which other files exist or their order: before, adding one file moved
+  unrelated apps' counts by up to 40 lines (the audit's staged checkout and a working tree with new files disagreed).
 
 ## Next
 

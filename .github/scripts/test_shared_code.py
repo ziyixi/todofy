@@ -33,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from array import array
 from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
@@ -64,6 +65,8 @@ WINDOW = 70
 SLACK = 20
 # One window in SAMPLE is remembered (chosen by its hash, so the choice is the same in every copy). A copied stretch
 # of WINDOW tokens or more still has a sampled window every few tokens; this keeps the table a quarter of the size.
+# A token's number is a hash of its text, never its place in a shared vocabulary, so which windows are sampled does not
+# depend on which other files exist or the order they are read in (otherwise an unrelated change moves the counts).
 SAMPLE = 4
 SUFFIXES = frozenset({".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".py"})
 TEST_DIRS = frozenset({"test", "tests", "__tests__", "testdata"})
@@ -114,7 +117,7 @@ class Source:
 
 
 def read_sources(files: list[PurePosixPath], root: Path) -> list[Source]:
-    vocabulary: dict[str, int] = {}
+    numbers: dict[str, int] = {}
     power = pow(BASE, WINDOW, MOD)
     sources = []
     for path in files:
@@ -131,7 +134,11 @@ def read_sources(files: list[PurePosixPath], root: Path) -> list[Source]:
         for match in TOKEN.finditer(text):
             line += text.count("\n", last, match.start())
             last = match.start()
-            tokens.append(vocabulary.setdefault(match.group(0), len(vocabulary)) + 1)
+            word = match.group(0)
+            number = numbers.get(word)
+            if number is None:
+                number = numbers[word] = zlib.crc32(word.encode("utf-8"))
+            tokens.append(number)
             lines.append(line)
         if len(tokens) < WINDOW:
             continue
@@ -363,12 +370,29 @@ class SharedCodeTest(unittest.TestCase):
                 (Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
                 (Path(tmp) / name).write_text(text)
             counts, pairs, by_file = measure([PurePosixPath(name) for name in files], Path(tmp))
-        self.assertEqual(counts["source"]["mailsort"], body.count("\n") + 1)
+        # One window in SAMPLE is sampled, so a stretch's first or last few tokens may fall outside every sampled window.
+        self.assertIn(counts["source"]["mailsort"], range(body.count("\n") - 1, body.count("\n") + 2))
         self.assertGreater(counts["source"]["watch"], 0)
         self.assertGreater(counts["test"]["watch"], 0)
         self.assertNotIn("links", counts["source"])
         self.assertEqual(set(pairs), {("mailsort", "watch")})
         self.assertEqual(set(by_file["mailsort/worker/src/a.ts"]), {"watch"})
+
+    def test_counts_do_not_depend_on_other_files_or_order(self):
+        body = "\n".join(f"export function g{i}(x, y) {{\n  return x * y - {i};\n}}" for i in range(12))
+        files = {
+            "mailsort/worker/src/a.ts": body,
+            "watch/worker/src/b.ts": body,
+            "links/worker/src/unrelated.ts": "\n".join(f"const z{i} = [{i}, 'w{i}', q{i}];" for i in range(60)),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text in files.items():
+                (Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
+                (Path(tmp) / name).write_text(text)
+            pair = [PurePosixPath("mailsort/worker/src/a.ts"), PurePosixPath("watch/worker/src/b.ts")]
+            alone = measure(pair, Path(tmp))
+            first = measure([PurePosixPath("links/worker/src/unrelated.ts"), *reversed(pair)], Path(tmp))
+        self.assertEqual(alone, first)
 
     def test_a_rise_within_the_slack_passes(self):
         baseline = {"enforce": True, "window_tokens": WINDOW, "lines": {"source": {"watch": 100}, "test": {}}}
