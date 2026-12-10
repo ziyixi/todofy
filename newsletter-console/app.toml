@@ -54,3 +54,4 @@ state = "stateless"
 
 [platform.switcher]
 group = "daily"
+order = 5

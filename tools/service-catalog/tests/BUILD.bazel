@@ -13,6 +13,7 @@ unittest_test(
         "//mailsort:operations_test",
         "//model-router:operations_test",
         "//newsletter:operations_test",
+        "//packages/ui-shell/src:lib",
         "//personal-mcp:operations_test",
         "//recall:operations_test",
         "//storage:operations_test",

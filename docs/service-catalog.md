@@ -32,13 +32,13 @@ After reviewing a metadata change, regenerate with:
 
 ```sh
 python3 tools/service-catalog/catalog.py
-git diff -- dashboard/worker/src/registry.ts infra/access.tf
+git diff -- dashboard/worker/src/registry.ts infra/access.tf storage/wrangler.toml packages/ui-shell/src/apps.ts
 python3 tools/service-catalog/catalog.py --check
 ```
 
 Generation replaces only the explicit `BEGIN/END service-catalog` regions. It fails if a boundary is
 missing or ambiguous. Commit the manifests and generated literal regions together. `--check` writes
-nothing and fails when either output is stale. Production code imports the generated TypeScript
+nothing and fails when any output is stale. Production code imports the generated TypeScript
 literals, never Python tooling or another application's package.
 
 The committed manifests are the inventory of Cloudflare and VPS applications; `--check` prints its
@@ -243,7 +243,8 @@ namespace = "watch-copies"     # its Storage BackupObjects binding's props, pair
 by = "storage"                 # Storage's monthly drill (needs that copy, or the VPS backup job); self: its own drill
 
 [platform.switcher]
-group = "daily"                # its row in packages/ui-shell/src/apps.ts
+group = "daily"                # daily | research | ops
+order = 7                      # its place inside the group
 ```
 
 A capability that is not there says why, with a Chinese note of at most 40 characters. The reasons are `pending` (with
@@ -283,6 +284,13 @@ must find again (`name`, `held_in` = `do_state` | `k8s_secret` | `k8s_volume` | 
 marked for the vault together with every `manual_secrets` and `owner_machine_secrets` entry.
 
 ## Generated outputs and consumers
+
+Two lists other apps read follow the `[platform]` declarations: Storage's `BACKUP_OBJECT_CALLERS`
+([`storage/wrangler.toml`](../storage/wrangler.toml), region `second-copy-callers`: each declared second copy's binding
+props, plus the private applications' pairs as the file holds them) and the switcher's rows
+([`packages/ui-shell/src/apps.ts`](../packages/ui-shell/src/apps.ts), region `switcher`: group and order from
+`[platform.switcher]`, name, icon, accent, host and path from the app's page entry). A new app with a second copy or a
+switcher row edits only its own directory; regenerating writes both.
 
 [`dashboard/worker/src/registry.ts`](../dashboard/worker/src/registry.ts) receives the catalog's Home
 entries, Worker-to-entry mapping and operations (`REGISTRY.operations`, which Home's registry check validates

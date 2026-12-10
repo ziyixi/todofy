@@ -87,3 +87,4 @@ note = "只存最近一次上报和指标，下次上报即重建"
 
 [platform.switcher]
 group = "ops"
+order = 2
