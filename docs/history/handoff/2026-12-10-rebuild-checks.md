@@ -20,7 +20,7 @@ Archived: 2026-12-10
   host) first get a placeholder exporting the bound entrypoints. Today: one cycle (Home, Personal MCP, Tasks, Todofy,
   Watch), placeholders for Personal MCP and the private notes Worker.
 - Both are cases of `//tools/service-catalog:completeness_test`.
-- Pins the private account-identity check: the private Workers' account, Access issuer and audiences come from the
+- Pins the private account-identity check (merged): the private Workers' account, Access issuer and audiences come from the
   parent's `config/`, and its CI refuses a stale copy.
 
 ## Next

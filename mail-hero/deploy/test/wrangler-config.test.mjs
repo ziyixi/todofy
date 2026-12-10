@@ -98,8 +98,11 @@ test('the workerd tests run the committed compatibility date', () => {
   assert.ok(files >= 1, 'every Miniflare runtime test names the date')
 })
 
-test('the admin helper targets the committed account', () => {
+test('the admin helper targets the generated account, never a copy of it', () => {
   const admin = readFileSync(new URL('deploy/cloudflare-admin.py', APP), 'utf8')
-  assert.equal(admin.match(/^ACCOUNT = "([0-9a-f]{32})"$/m)?.[1], config.account_id)
+  // It reads `account_id` from the generated wrangler.toml (a new account is a regeneration, docs/rebuild.md).
+  assert.match(admin, /\(ROOT \/ "wrangler\.toml"\)\.read_text\(\)\)\.get\("account_id"\)/)
+  assert.doesNotMatch(admin, /[0-9a-f]{32}/)
+  assert.match(config.account_id, /^[0-9a-f]{32}$/)
   assert.equal(fileURLToPath(new URL('wrangler.toml', APP)), CONFIG)
 })
