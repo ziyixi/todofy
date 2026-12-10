@@ -1,8 +1,9 @@
 # Pin a private batch application's weekly check
 
 Branch: claude/project-thread-rai6va
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -18,7 +19,7 @@ Updated: 2026-12-10
 
 ## Remaining
 
-- Point the gitlink at the private merge commit once the private PR merges, then merge this PR.
+- None in this PR: the private PR merged first and the gitlink names its merge commit.
 
 ## Merge order
 
