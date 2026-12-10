@@ -698,6 +698,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -1120,6 +1123,28 @@ importers:
         specifier: 'catalog:'
         version: 5.0.1(@types/node@26.6.3)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@8.3.4(@types/node@26.6.3)(esbuild@0.28.2)(tsx@4.23.15))
 
+  packages/worker-kit:
+    dependencies:
+      '@ziyixi/edge-auth':
+        specifier: workspace:*
+        version: link:../edge-auth
+      '@ziyixi/proto':
+        specifier: workspace:*
+        version: link:../../proto/ts
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20260929.1
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.3
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.1(@types/node@26.6.3)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@8.3.4(@types/node@26.6.3)(esbuild@0.28.2)(tsx@4.23.15))
+
   personal-mcp/worker:
     dependencies:
       '@modelcontextprotocol/server':
@@ -1297,6 +1322,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -1763,6 +1791,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/worker-kit':
+        specifier: workspace:*
+        version: link:../../packages/worker-kit
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'

@@ -23,8 +23,11 @@
 import {
   STRICT_CSP,
   accessRelogin,
-  asciiLowerCase,
   createAccessVerifier,
+  OWNER_APP_JWKS_REFRESH_COOLDOWN_MS,
+  OWNER_APP_JWKS_TTL_MS,
+  OWNER_APP_NBF_LEEWAY_SECONDS,
+  ownerAppPolicy,
   verifyCsrf,
   withPrivateHeaders,
   type AccessFailureDetail,
@@ -46,9 +49,10 @@ import { homeCatalog, joinPrivateCatalog, PRIVATE_CATALOG_ERROR } from './privat
  */
 export const MAX_BODY_BYTES = 2048;
 /** Access signing keys are cached for 10 minutes (the SPEC's stricter default; Todofy uses 1 h). */
-export const JWKS_TTL_MS = 600_000;
-export const JWKS_REFRESH_COOLDOWN_MS = 60_000;
-export const NBF_LEEWAY_SECONDS = 60;
+// The owner-app preset of packages/edge-auth (SPEC §5.4: these are the dashboard's parameters).
+export const JWKS_TTL_MS = OWNER_APP_JWKS_TTL_MS;
+export const JWKS_REFRESH_COOLDOWN_MS = OWNER_APP_JWKS_REFRESH_COOLDOWN_MS;
+export const NBF_LEEWAY_SECONDS = OWNER_APP_NBF_LEEWAY_SECONDS;
 /** ErrorInfo.domain: the API's name (DashboardUiService's default_host), whatever host serves it. */
 export const API_DOMAIN = 'home.ziyixi.science';
 export const API_PREFIX = '/api/v1/';
@@ -103,24 +107,7 @@ export function newRequestId(): string {
 const verifier = createAccessVerifier();
 
 export function accessPolicy(env: Env): AccessPolicy {
-  return {
-    issuer: env.ACCESS_ISSUER,
-    audience: env.ACCESS_AUDIENCE,
-    owner: env.ACCESS_OWNER,
-    aliases: env.ACCESS_OWNER_ALIASES,
-    emailMatch: 'case-insensitive',
-    nbfLeewaySeconds: NBF_LEEWAY_SECONDS,
-    tokenSource: { emptyHeader: 'use-cookie', cookie: 'last' },
-    jwks: { ttlMs: JWKS_TTL_MS, refreshCooldownMs: JWKS_REFRESH_COOLDOWN_MS },
-    // Local development only: http://localhost|127.0.0.1|[::1] without cf-ray. Anywhere else an enabled
-    // bypass refuses every request (503) instead of silently verifying.
-    devBypass: {
-      enabled: env.DEV_AUTH_BYPASS === 'true',
-      hosts: 'loopback-http',
-      principal: asciiLowerCase((env.ACCESS_OWNER ?? '').trim()),
-      whenNotLocal: 'refuse',
-    },
-  };
+  return ownerAppPolicy(env);
 }
 
 /** A missing or refused Access token: UNAUTHORIZED, or for a page load the re-login of edge-auth (SPEC.md §5.6). */

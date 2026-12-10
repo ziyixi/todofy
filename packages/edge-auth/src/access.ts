@@ -111,7 +111,8 @@ export interface AccessPolicy {
   /**
    * Comma-separated Access service-token client IDs (the token's `common_name`) accepted as the owner's
    * machine identity. Such a token carries no `email`; the result names it in `serviceToken`. Absent or
-   * empty (the default): every token must carry the owner's or an alias's `email`.
+   * empty (the default): every token must carry the owner's or an alias's `email`. With no `owner` and no
+   * `aliases` the policy is machine-only: it accepts these tokens alone and the result's `owner` is ''.
    */
   readonly serviceTokens?: string | undefined;
 }
@@ -226,7 +227,7 @@ function normaliseConfig(policy: AccessPolicy): Config | null {
 
   const audience = trimmed(policy.audience);
   const owner = fold(trimmed(policy.owner));
-  if (audience === '' || !validEmail(owner)) return null;
+  if (audience === '') return null;
 
   const rawAliases = trimmed(policy.aliases);
   if (rawAliases.length > ACCESS_MAX_ALIASES_CHARS) return null;
@@ -253,12 +254,15 @@ function normaliseConfig(policy: AccessPolicy): Config | null {
     .map((id) => id.trim())
     .filter((id) => id !== '');
   if (serviceTokens.length > ACCESS_MAX_SERVICE_TOKENS || !serviceTokens.every((id) => SERVICE_TOKEN_ID.test(id))) return null;
+  // A machine-only policy (no owner, no aliases, at least one service token) accepts only those tokens.
+  const machineOnly = owner === '' && aliases.length === 0 && serviceTokens.length > 0;
+  if (!machineOnly && !validEmail(owner)) return null;
 
   return {
     issuer,
     audience,
     owner,
-    emails: new Set([owner, ...aliases]),
+    emails: new Set(machineOnly ? [] : [owner, ...aliases]),
     caseInsensitive,
     exactAudience: audienceMatch === 'exact',
     serviceTokens: new Set(serviceTokens),

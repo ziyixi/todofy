@@ -1,0 +1,117 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_js//npm:defs.bzl", "npm_package")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config", "ts_project")
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("//proto/bazel:ts_package.bzl", "proto_package")
+load("//tools/bazel:js.bzl", "workspace_package_link")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//packages/worker-kit:__subpackages__"])
+
+exports_files(
+    [
+        "package.json",
+        "tsconfig.json",
+    ],
+    visibility = ["//packages/worker-kit:__subpackages__"],
+)
+
+npm_link_all_packages(name = "node_modules")
+
+npm_package(
+    name = "pkg",
+    srcs = [
+        ":package.json",
+        "//packages/worker-kit/src:lib",
+    ],
+    package = "@ziyixi/worker-kit",
+    visibility = ["//visibility:public"],
+)
+
+proto_package(
+    name = "proto_package",
+    deps = ["//packages/worker-kit/src:lib"],
+)
+
+workspace_package_link(
+    name = "proto_typecheck_link",
+    src = ":proto_package",
+    runtime_dependencies = ["@bufbuild/protobuf"],
+)
+
+workspace_package_link(
+    name = "edge_auth_typecheck_link",
+    src = "//packages/edge-auth:pkg",
+)
+
+alias(
+    name = "worker-kit",
+    actual = "//packages/worker-kit/src:lib",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "lib",
+    actual = "//packages/worker-kit/src:lib",
+    visibility = ["//visibility:public"],
+)
+
+test_suite(
+    name = "check",
+    tests = ["//packages/worker-kit/test:check"],
+    visibility = ["//visibility:public"],
+)
+
+source_audit_files(
+    patterns = [
+        "*",
+        "docs/**",
+    ],
+    deps = [
+        "//packages/worker-kit/src:source_audit_files",
+        "//packages/worker-kit/test:source_audit_files",
+    ],
+)
+
+js_library(
+    name = "package_metadata",
+    srcs = ["package.json"],
+)
+
+ts_config(
+    name = "compiler_config",
+    src = "tsconfig.json",
+)
+
+test_suite(
+    name = "unit_tests",
+    tags = ["unit"],
+    tests = ["//packages/worker-kit/test:unit_tests"],
+)
+
+test_suite(
+    name = "typecheck_tests",
+    tests = ["//packages/worker-kit/test:typecheck_tests"],
+)
+
+ts_project(
+    name = "types",
+    srcs = [
+        "//packages/worker-kit/src:typecheck_sources",
+        "//packages/worker-kit/test:typecheck_sources",
+    ],
+    no_emit = True,
+    tsconfig = "//packages/worker-kit:compiler_config",
+    deps = [
+        "//packages/worker-kit:node_modules/@cloudflare/workers-types",
+        "//packages/worker-kit:node_modules/@types/node",
+        "//packages/worker-kit:node_modules/vitest",
+        "//packages/worker-kit:edge_auth_typecheck_link",
+        "//packages/worker-kit:proto_typecheck_link",
+    ],
+)
+
+alias(
+    name = "typecheck",
+    actual = ":types_typecheck",
+)
