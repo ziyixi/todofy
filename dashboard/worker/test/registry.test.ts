@@ -20,6 +20,7 @@ import {
   viewBodyBudget,
   workerCallsPerTick,
 } from '../src/registry.ts';
+import { PRIVATE_CATALOG_ENTRIES_MAX } from '../src/private-catalog.ts';
 import { validateRegistry } from '../src/registry-check.ts';
 import { LINK_ONLY_ENTRY, withLinkOnly } from './v2-fixtures.ts';
 import { expectWire, VIEW_SCHEMAS } from './wire-conformance.ts';
@@ -226,12 +227,12 @@ describe('the registry', () => {
     const probes = REGISTRY.entries.filter((entry) => entryProbe(entry) !== null);
     // Each Ops entry, the relay's sync evidence and each probe (the website's, and the links app's beside its status).
     expect(outboundPerRefresh()).toBe(ops.length + 1 + probes.length);
-    // A private catalog's probes join every refresh: keep room for six of them.
-    expect(MAX_OUTBOUND_PER_REFRESH - outboundPerRefresh()).toBeGreaterThanOrEqual(6);
+    // A private catalog's probes join every refresh and tick: keep room for the most entries Home accepts, one probe each.
+    expect(outboundPerRefresh() + PRIVATE_CATALOG_ENTRIES_MAX).toBeLessThanOrEqual(MAX_OUTBOUND_PER_REFRESH);
     // Those, GraphQL, each guarded entry's setGuard, one canary's 2 calls, 12 drift calls, 1 GitHub Actions read and 1
     // read of the CI and infrastructure merges.
     expect(outboundPerTick()).toBe(outboundPerRefresh() + 1 + guarded.length + 2 + 12 + 1 + 1);
-    expect(outboundPerTick()).toBeLessThanOrEqual(MAX_OUTBOUND_PER_TICK);
+    expect(outboundPerTick() + PRIVATE_CATALOG_ENTRIES_MAX).toBeLessThanOrEqual(MAX_OUTBOUND_PER_TICK);
     // Into other Workers: the status reads, setGuard and the canary's 2. Cloudflare runs at most 32 Workers for one request.
     expect(workerCallsPerTick()).toBe(ops.length + 1 + guarded.length + 2);
     expect(workerCallsPerTick()).toBeLessThanOrEqual(MAX_WORKER_CALLS);

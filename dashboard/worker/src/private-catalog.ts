@@ -26,6 +26,11 @@ export const PRIVATE_CATALOG_UNUSED = ' ';
 /** The registration's bound, all its parts together. */
 export const PRIVATE_CATALOG_MAX_BYTES = PRIVATE_CATALOG_CHUNK_BYTES * PRIVATE_CATALOG_CHUNK_NAMES.length;
 
+/**
+ * At most this many entries in a registration, each with at most one probe: Home's public registry keeps room for them in
+ * every refresh and tick (test/registry.test.ts), so a public change never leaves a private catalogue over budget.
+ */
+export const PRIVATE_CATALOG_ENTRIES_MAX = 8;
 /** At most this many capability reports in a registration (three capabilities for each of its entries). */
 export const PRIVATE_CAPABILITY_REPORTS_MAX = 24;
 
@@ -79,7 +84,7 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
     fields(value, ['registry', 'desired'], ['capabilities']);
     fields(value.registry, ['entries', 'workers', 'resources']);
     const registration = value.registry;
-    requireCatalog(Array.isArray(registration.entries) && registration.entries.length <= 8
+    requireCatalog(Array.isArray(registration.entries) && registration.entries.length <= PRIVATE_CATALOG_ENTRIES_MAX
       && Array.isArray(registration.workers) && registration.workers.length <= 8
       && Array.isArray(registration.resources) && registration.resources.length <= 24);
     for (const entry of registration.entries) {
