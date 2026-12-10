@@ -107,6 +107,9 @@ export interface Harness {
   kv(key: string): Promise<unknown>;
   /** What an alarm at `now` does in the object named `name`; and whether a pass ran there. */
   tickOf(name: string, now: number): Promise<{ result: StepResult; passed: boolean }>;
+  /** The restore drill's scratch (src/restore.ts DRILL_OBJECT): what an alarm at `now` does there, and its drill's state. */
+  drillTick(now: number): Promise<StepResult>;
+  drillState(): Promise<Record<string, unknown> | null>;
   /** wrangler's `--persist-to` for this Miniflare's local R2 (tools/backup-restore.ts). */
   readonly persistTo: string;
   sql<T = Record<string, unknown>>(query: string, ...params: (string | number | null)[]): Promise<T[]>;
@@ -171,6 +174,8 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
                 const result = await other.tick(args[1])
                 return Response.json({ ok: { result, rows: await other.sqlForTests("SELECT count(*) AS n FROM meta WHERE key = 'last_alarm_at'") } })
               }
+              if (op === 'drill_tick') return Response.json({ ok: await env.MAILSORT.get(env.MAILSORT.idFromName('restore-drill-own')).tick(args[0]) })
+              if (op === 'drill_state') return Response.json({ ok: await env.MAILSORT.get(env.MAILSORT.idFromName('restore-drill-own')).drillState() })
               if (op === 'clock') return Response.json({ ok: await stub.setClock(args[0]) ?? null })
               if (op === 'sql') return Response.json({ ok: await stub.sqlForTests(...args) })
               if (op === 'meter') return Response.json({ ok: await stub.takeRowMeter() })
@@ -236,6 +241,8 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       return (await probe('tick', [now])) as StepResult;
     },
     kv: (key) => probe('kv', [key]),
+    drillTick: async (now) => (await probe('drill_tick', [now])) as StepResult,
+    drillState: async () => (await probe('drill_state', [])) as Record<string, unknown> | null,
     async tickOf(name, now) {
       const answer = (await probe('tick_of', [name, now])) as { result: StepResult; rows: { n: number }[] };
       return { result: answer.result, passed: answer.rows[0]?.n === 1 };

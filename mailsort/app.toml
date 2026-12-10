@@ -28,7 +28,8 @@ group = "apps"
 icon = "mail"
 accent = "teal"
 access = true
-app_only_signals = ["backup_stale", "backup_failed", "second_copy_failed", "second_copy_stale"]
+app_only_signals = ["backup_stale", "backup_failed", "second_copy_failed", "second_copy_stale", "restore_drill_failed",
+  "restore_drill_stale"]
 order = 9
 worker = "mailsort"
 url_path = "/"
@@ -97,7 +98,7 @@ binding = "BACKUPS"
 namespace = "mailsort-copies"
 
 [platform.restore_drill]
-by = "storage"
+by = "self"                    # worker/src/restore.ts: its own restore, monthly, into the scratch object (docs/backup.md)
 
 [platform.switcher]
 group = "daily"

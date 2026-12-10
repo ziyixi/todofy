@@ -1,7 +1,8 @@
 /**
  * workerd harness (../../../docs/design.md §10): bundles src/index.ts with esbuild and runs it in Miniflare as the Worker
  * "watch" with a real SQLite WatchState, next to
- *   - "probe": calls WatchState.step(now), setClock(now), alarmAt() and sqlForTests() over the object binding, and the
+ *   - "probe": calls WatchState.step(now), setClock(now), alarmAt() and sqlForTests() over the object binding (step,
+ *     setClock and drillState of the restore drill's scratch object too), and the
  *     named entrypoint Ops of "watch" over a service binding (ops-v1 and ops.catalog.v1, as the dashboard does);
  *   - the outbound service "fake-net": every request the Worker makes goes to FakeSites (../fake-sites.ts), the
  *     synthetic websites, through ./fake-net.ts, which streams each body to the reader as it reads (never ahead of it);
@@ -142,6 +143,13 @@ export interface Harness {
   clock(now: number): Promise<void>;
   /** One scheduler pass at `now`. */
   step(now: number): Promise<{ next: number; outcomes?: Record<string, number>; requests?: number; left?: number; error?: string; job?: string }>;
+  /**
+   * The restore drill's scratch object (src/restore.ts DRILL_OBJECT, a WatchState the Worker never addresses): one of its
+   * steps (`next` null once its drill ended: no alarm), its drill's state (drillState) and its clock.
+   */
+  drillStep(now: number): Promise<{ next: number | null; job?: string }>;
+  drillState(): Promise<unknown>;
+  drillClock(now: number): Promise<void>;
   /** Steps from `now` while the next pass is due within `horizon` (a minute: what a budget left); returns the last clock. */
   run(now: number, horizon?: number, max?: number): Promise<number>;
   alarmAt(): Promise<number | null>;
@@ -241,7 +249,11 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
               return binding.fetch(args[1], args[2])
             }
             const stub = env.WATCH.get(env.WATCH.idFromName('watch-v1'))
+            const drill = env.WATCH.get(env.WATCH.idFromName('restore-drill-own'))
             try {
+              if (op === 'drill_step') return Response.json({ ok: await drill.step(args[0]) })
+              if (op === 'drill_state') return Response.json({ ok: await drill.drillState() })
+              if (op === 'drill_clock') return Response.json({ ok: await drill.setClock(args[0]) ?? null })
               if (op === 'step') return Response.json({ ok: await stub.step(args[0]) })
               if (op === 'clock') return Response.json({ ok: await stub.setClock(args[0]) ?? null })
               if (op === 'alarm') return Response.json({ ok: await stub.alarmAt() })
@@ -314,6 +326,13 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     },
     async step(now) {
       return (await probe('step', [now])) as Awaited<ReturnType<Harness['step']>>;
+    },
+    async drillStep(now) {
+      return (await probe('drill_step', [now])) as Awaited<ReturnType<Harness['drillStep']>>;
+    },
+    drillState: () => probe('drill_state', []),
+    async drillClock(now) {
+      await probe('drill_clock', [now]);
     },
     async run(now, horizon = MINUTE, max = 50) {
       let at = now;

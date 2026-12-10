@@ -293,7 +293,7 @@ profile or state does not need):
 | `fleet` | owner-app | stateless | — | — | — | ops 2 | — |
 | `links` | owner-app | stateful | binding `BACKUPS` | `links-copies` | by storage | daily 8 | — |
 | `mail-hero` | owner-app | stateful | binding `BACKUP_STORE` | `mail-hero-copies` | pending (`mail-hero-copy-drill`) | daily 2 | — |
-| `mailsort` | owner-app | stateful | binding `BACKUPS` | `mailsort-copies` | by storage | daily 4 | — |
+| `mailsort` | owner-app | stateful | binding `BACKUPS` | `mailsort-copies` | by self | daily 4 | — |
 | `model-router` | owner-app | stateful | binding `BACKUPS` | one copy by design | by self | ops 3 | — |
 | `newsletter` | vps-service | stateful | job `platform-backup` | by storage | by storage | — | `newsletter-config`, `newsletter-data` |
 | `newsletter-console` | owner-app | stateless | — | — | — | daily 5 | — |
@@ -303,7 +303,7 @@ profile or state does not need):
 | `storage` | owner-app | stateful | binding `STORAGE_BACKUPS` | one copy by design | by self | ops 4 | — |
 | `tasks` | owner-app | stateful | binding `BACKUPS` | `tasks-copies` | by storage | daily 1 | — |
 | `todofy` | owner-app | stateful | binding `BACKUPS` | `todofy-copies` | by storage | daily 3 | — |
-| `watch` | owner-app | stateful | binding `BACKUPS` | `watch-copies` | by storage | daily 7 | — |
+| `watch` | owner-app | stateful | binding `BACKUPS` | `watch-copies` | by self | daily 7 | — |
 | `website` | site | stateless | — | — | — | — | — |
 <!-- END service-catalog platform-table -->
 

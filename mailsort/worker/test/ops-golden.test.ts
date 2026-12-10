@@ -231,6 +231,22 @@ test("the daily backup's age, a stale backup (critical) and a failed job are the
   expect(unbound.counters).not.toHaveProperty('backup_age_seconds');
 });
 
+test("the monthly restore drill: its age once one passed, a failed drill's code, and none passed for 35 days", () => {
+  const target = store();
+  writeSettings(target, { ...DEFAULTS, mode: 'off' }, NOW - HOUR);
+  const drill = { since: NOW - 40 * 24 * HOUR, running: null, last_passed_at: NOW - 3 * HOUR,
+    last: { started_at: NOW - 2 * HOUR, finished_at: NOW - HOUR, backup: 'backups/2026-10-06T114100Z/', code: 'part_sha256', rows: 0 } };
+  const failed = sortStatus(target, { ...env, MODE: 'off' }, NOW, null, null, drill);
+  expect(validate(SCHEMA, 'OpsStatus', failed)).toEqual([]);
+  expect(failed.signals).toMatchObject([{ code: 'restore_drill_failed', severity: 'warning', metrics: { part_sha256: 1, age_hours: 1 } }]);
+  expect(failed.counters.restore_drill_age_hours).toBe(3);
+  const never = sortStatus(target, { ...env, MODE: 'off' }, NOW, null, null, { ...drill, last: null, last_passed_at: null });
+  expect(never.signals).toMatchObject([{ code: 'restore_drill_stale', severity: 'warning', metrics: { has_passed: 0 } }]);
+  expect(never.counters).not.toHaveProperty('restore_drill_age_hours');
+  // Before the first drill: nothing.
+  expect(sortStatus(target, { ...env, MODE: 'off' }, NOW).signals).toEqual([]);
+});
+
 test('the owner UI URL keeps the contract format, else it is left out', () => {
   expect(uiUrl('sort.example.com')).toBe('https://sort.example.com/');
   expect(uiUrl(null)).toBeUndefined();

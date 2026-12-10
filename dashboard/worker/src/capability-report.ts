@@ -36,7 +36,7 @@ export const CAPABILITY_REPORTS: readonly CapabilityReport[] = [
   { source: 'mail-hero', capability: 'second_copy', from: 'mail-hero', counter: 'second_copy_at_ms' },
   { source: 'mailsort', capability: 'backup', from: 'mailsort', counter: null },
   { source: 'mailsort', capability: 'second_copy', from: 'mailsort', counter: 'second_copy_at_ms' },
-  { source: 'mailsort', capability: 'restore_drill', from: 'storage', counter: 'drill_mailsort_age_hours' },
+  { source: 'mailsort', capability: 'restore_drill', from: 'mailsort', counter: 'restore_drill_age_hours' },
   { source: 'model-router', capability: 'backup', from: 'model-router', counter: null },
   { source: 'model-router', capability: 'restore_drill', from: 'model-router', counter: 'restore_drill_age_hours' },
   { source: 'newsletter', capability: 'backup', from: 'storage', counter: 'vps_backup_age_hours' },
@@ -59,7 +59,7 @@ export const CAPABILITY_REPORTS: readonly CapabilityReport[] = [
   { source: 'todofy', capability: 'restore_drill', from: 'storage', counter: 'drill_todofy_age_hours' },
   { source: 'watch', capability: 'backup', from: 'watch', counter: null },
   { source: 'watch', capability: 'second_copy', from: 'watch', counter: 'second_copy_at_ms' },
-  { source: 'watch', capability: 'restore_drill', from: 'storage', counter: 'drill_watch_age_hours' },
+  { source: 'watch', capability: 'restore_drill', from: 'watch', counter: 'restore_drill_age_hours' },
   // END service-catalog capability-reports
 ];
 

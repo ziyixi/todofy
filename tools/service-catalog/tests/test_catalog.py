@@ -98,8 +98,10 @@ class CatalogTests(unittest.TestCase):
         copies = ["second_copy_failed", "second_copy_stale"]
         monitored = {"links": {"status": {"type": "ops_v1", "binding": "LINKS", "guard": False, "probe": probe},
                                "app_only_signals": ["backup_stale", "backup_failed", *copies]},
-                     # Watch's own daily backup adds its two signals to the app-only list (2026-10-28).
-                     "watch": {"app_only_signals": ["maintenance_mode", "backup_stale", "backup_failed", *copies]},
+                     # Watch's own daily backup adds its two signals to the app-only list (2026-10-28), and its
+                     # monthly restore drill two more (2026-12-10).
+                     "watch": {"app_only_signals": ["maintenance_mode", "backup_stale", "backup_failed", *copies,
+                                                    "restore_drill_failed", "restore_drill_stale"]},
                      # Mail Hero's snapshots and Todofy's backups have their second copies too (2026-11-29); Mail
                      # Hero's rolling retention also says when it holds another lineage's snapshots (2026-12-10).
                      "mail-hero": {"app_only_signals": ["backup_stale", "backup_active", *copies, "second_copy_retention_held"]},
