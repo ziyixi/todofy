@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { CONFIG, INJECTED, SECRETS } from '../deploy-vars.mjs'
+import { CONFIG, INJECTED } from '../deploy-vars.mjs'
 
 const APP = new URL('../../', import.meta.url)
 const CLOUDFLARE = new URL('cloudflare/', APP)
@@ -40,8 +40,9 @@ test('entry, migrations and assets resolve from the app root', () => {
 })
 
 test('personal values, operational switches and the build are never committed', () => {
-  const injected = [...INJECTED, ...SECRETS].map(({ name }) => name)
+  const injected = INJECTED.map(({ name }) => name)
   assert.deepEqual(Object.keys(config.vars).filter((name) => injected.includes(name)), [])
+  // The deploy's secrets (RECEIVE_ADDRESS and the owner values) and the owner's own.
   for (const name of ['RECEIVE_ADDRESS', 'ACCESS_OWNER', 'ACCESS_OWNER_ALIASES', 'CREDENTIAL_KEY', 'BACKUP_TOKEN']) {
     assert.equal(name in config.vars, false, name)
   }

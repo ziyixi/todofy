@@ -2,7 +2,8 @@
  * The deploy-vars core of the standard Workers. An app's deploy/deploy-vars.mjs built on it declares only what differs
  * (its inputs, switches and committed-resource guard) and re-exports what workerDeploy returns, so ci.yml, the app's
  * tests and .github/scripts/drift_desired.py keep importing and running the app's own wrapper. Deploy tooling only: no
- * Worker imports it. A wrapper that needs more than these declarations stays the app's own (Mail Hero's, Home's).
+ * Worker imports it. Every JavaScript wrapper uses it (Todofy's is Python), so the refusals below (--env, --keep-vars,
+ * the caller's own --var, another config) are written once.
  *
  * A wrapper adds at deploy time the values never committed to the app's wrangler.toml:
  * - with `wrangler deploy --var NAME:value` (a plain_text var, exactly like a [vars] entry): the commit (BUILD_SHA), for
@@ -18,7 +19,7 @@
  *   node ../deploy/deploy-vars.mjs exec -- npx --no-install wrangler deploy [--dry-run] \
  *     --config ../wrangler.toml --secrets-file "$RUNNER_TEMP/<app>-secrets.json"     (from worker/)
  */
-import { mergeWorkerSecrets, workerSecretSpec } from './worker-secrets.mjs'
+import { mergeWorkerSecrets, validWorkerSecrets, workerSecretSpec } from './worker-secrets.mjs'
 import { spawnSync } from 'node:child_process'
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -83,6 +84,13 @@ function aliases(env, name, optional) {
   return items
 }
 
+/** Whether a secrets file's alias list is as `aliases` writes it: normalized, within the bounds, no duplicate. */
+function validAliases(value) {
+  const items = value.split(',').map((item) => item.trim()).filter(Boolean)
+  return value === items.join(',') && items.length <= MAX_ALIASES && new Set(items).size === items.length
+    && value.length <= MAX_LIST_CHARS && items.every((item) => ACCESS_EMAIL.test(item))
+}
+
 const uncommented = (text) => text.split('\n').filter((line) => !line.trimStart().startsWith('#')).join('\n')
 const assignment = (key, value) => new RegExp(`^\\s*${key}\\s*=${value === undefined ? '' : `\\s*"${value}"`}`, 'm')
 
@@ -91,40 +99,69 @@ const assignment = (key, value) => new RegExp(`^\\s*${key}\\s*=${value === undef
  * wrangler.toml beside deploy/):
  * - worker: its manifest, secrets/<worker>.json (the <APP>_WORKER_SECRETS map and the bindings it may hold), which
  *   the app's deploy library depends on (//tools/cloud-config/secrets:<worker>);
- * - injected: the --var rows {name, from, kind, pattern} in flag order, BUILD_SHA (and any BUILD_TREE) among them;
- * - owner: the input holding the owner's address, whose aliases are `<owner>_ALIASES`; or null when the owner and the
- *   optional aliases come from the app's own map, which is then required;
- * - secrets: every other personal input, a {name, from, pattern} row like the injected ones;
+ * - injected: the --var rows in flag order, BUILD_SHA (and any BUILD_TREE) among them: {name, from, kind, pattern}, or
+ *   {name, from, kind, read} whose `read(value, now)` returns the value to send (or throws SettingError), for a value
+ *   that depends on the deploy's time;
+ * - owner: the input holding the owner's address, whose aliases are `<owner>_ALIASES`; null when the owner and the
+ *   optional aliases come from the app's own map, which is then required; false for a Worker without an owner login,
+ *   whose secrets are the map's and the `secrets` rows';
+ * - secrets: every other personal input, a {name, from, pattern} row like the injected ones. An `optional` row is sent
+ *   only when its input is set (absent or empty sends nothing, so a value the map or an earlier deploy put stays); the
+ *   optional rows of one `group` are sent all or none: when any is set, each must be valid;
  * - derived: Worker secrets computed from a checked input by the row's `derive(value)` (a one-way derivation, so the
  *   Worker never holds the input itself), {name, from, pattern, derive}; they are written beside the map's bindings
  *   and never come from a map, so a Worker that borrows its identity (identity_from) may have them too;
  * - ownerOnly: secrets the owner puts from their own machine, never by a deploy: a map that names one is refused;
- * - guard: {identifier: rule} (IDENTIFIERS, RULES), checked in this order.
+ * - guard: {identifier: rule} (IDENTIFIERS, RULES), checked in this order;
+ * - secretsFile: whether `exec` needs exactly one --secrets-file that holds the owner values and every required
+ *   `secrets` row, valid, and only bindings the manifest declares (a deploy without it would drop them);
+ * - fits: a check every value of the secrets file must pass (a bound the upload would otherwise refuse), or null;
+ * - notes: (env) => lines `secrets` prints after writing the file (warnings that do not refuse the deploy).
  */
-export function workerDeploy(url, { worker, injected, owner, secrets = [], derived = [], ownerOnly = [], guard }) {
+export function workerDeploy(url, {
+  worker, injected, owner, secrets = [], derived = [], ownerOnly = [], guard = {}, secretsFile = false, fits = null,
+  notes = () => [],
+}) {
   const CONFIG = fileURLToPath(new URL('../wrangler.toml', url))
   const map = workerSecretSpec(worker).github_secret
+  if (owner === undefined) throw new Error('workerDeploy needs owner: an input name, null or false')
+  if (secretsFile && typeof owner !== 'string') throw new Error('secretsFile needs an owner input')
   for (const [key, rule] of Object.entries(guard)) {
     if (identifier(key) === undefined || !RULES.includes(rule)) throw new Error(`Unknown deploy guard: ${key} ${rule}`)
   }
 
-  /** {NAME: value} for every injected var. */
-  function injectedVars(env) {
-    return Object.fromEntries(injected.map(({ name, from, pattern }) => {
+  /** {NAME: value} for every injected var, at `now` (a `read` row's value may depend on it). */
+  function injectedVars(env, now = Date.now()) {
+    return Object.fromEntries(injected.map(({ name, from, pattern, read }) => {
+      if (read) return [name, read(env[from], now)]
       const source = from === 'GITHUB_SHA' && env.BUILD_SOURCE_SHA ? 'BUILD_SOURCE_SHA' : from
       return [name, checked(env, source, pattern)]
     }))
   }
 
   /** The flags appended to the wrangler command: --var NAME:value (wrangler splits at the first colon). */
-  function wranglerArgs(env) {
-    return Object.entries(injectedVars(env)).flatMap(([name, value]) => ['--var', `${name}:${value}`])
+  function wranglerArgs(env, now = Date.now()) {
+    return Object.entries(injectedVars(env, now)).flatMap(([name, value]) => ['--var', `${name}:${value}`])
+  }
+
+  const given = (env, from) => typeof env[from] === 'string' && env[from] !== ''
+  /** The `secrets` rows' values: required rows always, optional rows (and their group) only when set. */
+  function personal(env) {
+    const found = {}
+    for (const row of secrets) {
+      const rows = row.group === undefined ? [row] : secrets.filter(({ group }) => group === row.group)
+      if (row.optional && !rows.some(({ from }) => given(env, from))) continue
+      found[row.name] = checked(env, row.from, row.pattern)
+    }
+    return found
   }
 
   /** Worker secrets for `wrangler deploy --secrets-file`. */
   function generateSecrets(env) {
     let merged
-    if (owner === null) {
+    if (owner === false) {
+      merged = mergeWorkerSecrets(worker, env, personal(env), SettingError)
+    } else if (owner === null) {
       if (!env[map]) throw new SettingError(map)
       const complete = mergeWorkerSecrets(worker, env, {}, SettingError)
       checked(complete, 'ACCESS_OWNER', ACCESS_EMAIL)
@@ -136,7 +173,7 @@ export function workerDeploy(url, { worker, injected, owner, secrets = [], deriv
         // --secrets-file only adds or replaces secrets: an emptied list is uploaded as one space (read as no
         // aliases) rather than left out, which would keep the previous aliases working.
         ACCESS_OWNER_ALIASES: list.join(',') || ' ',
-        ...Object.fromEntries(secrets.map(({ name, from, pattern }) => [name, checked(env, from, pattern)])),
+        ...personal(env),
       }, SettingError)
     }
     if (ownerOnly.some((name) => Object.hasOwn(merged, name))) throw new SettingError(map)
@@ -144,7 +181,29 @@ export function workerDeploy(url, { worker, injected, owner, secrets = [], deriv
       if (Object.hasOwn(merged, name)) throw new SettingError(map)
       merged[name] = derive(checked(env, from, pattern))
     }
+    if (fits && !Object.values(merged).every(fits)) throw new SettingError(map)
     return merged
+  }
+
+  /**
+   * Why the --secrets-file at `path` would drop or break a personal binding, or null: it must be a JSON object holding
+   * the owner values and every required `secrets` row, each valid, and only bindings the manifest declares.
+   */
+  function secretsFileProblem(path) {
+    let content
+    try { content = JSON.parse(readFileSync(path, 'utf8')) } catch { return 'the --secrets-file is missing or not JSON' }
+    if (!content || typeof content !== 'object' || Array.isArray(content)) return 'the --secrets-file is not a JSON object'
+    const rows = [
+      { name: 'ACCESS_OWNER', valid: (value) => ACCESS_EMAIL.test(value) },
+      { name: 'ACCESS_OWNER_ALIASES', valid: (value) => value === ' ' || validAliases(value) },
+      ...secrets.filter(({ optional }) => !optional).map(({ name, pattern }) => ({ name, valid: (value) => pattern.test(value) })),
+    ]
+    const names = rows.map(({ name }) => name)
+    if (!names.every((name) => Object.hasOwn(content, name)) || !validWorkerSecrets(worker, content, false)) {
+      return `the --secrets-file must hold ${names.join(', ')} and only declared bindings`
+    }
+    const invalid = rows.find(({ name, valid }) => typeof content[name] !== 'string' || !valid(content[name]))
+    return invalid ? `${invalid.name} in the --secrets-file is invalid` : null
   }
 
   /** Which guarded identifier the committed config does not hold for real yet, or null (a text scan of the TOML). */
@@ -170,6 +229,7 @@ export function workerDeploy(url, { worker, injected, owner, secrets = [], deriv
   function refusal(argv, cwd = process.cwd(), readConfig = () => readFileSync(CONFIG, 'utf8')) {
     if (argv.length === 0) return 'no command given'
     let config = null
+    const files = []
     for (let index = 0; index < argv.length; index += 1) {
       const arg = argv[index]
       if (arg === '--env' || arg === '-e' || arg.startsWith('--env=') || /^-e./.test(arg)) return '--env is not allowed: the top level is production'
@@ -177,6 +237,8 @@ export function workerDeploy(url, { worker, injected, owner, secrets = [], deriv
       if (arg === '--var' || arg.startsWith('--var=')) return '--var is added by this wrapper only'
       if (arg === '--config' || arg === '-c') config = argv[index + 1] ?? ''
       else if (arg.startsWith('--config=')) config = arg.slice('--config='.length)
+      else if (arg === '--secrets-file') files.push(argv[index + 1] ?? '')
+      else if (arg.startsWith('--secrets-file=')) files.push(arg.slice('--secrets-file='.length))
     }
     if (!argv.includes('deploy')) return 'only a deploy (or a --dry-run deploy) runs through this wrapper'
     if (!config) return `--config must name ${CONFIG}`
@@ -187,13 +249,19 @@ export function workerDeploy(url, { worker, injected, owner, secrets = [], deriv
     const dryRun = argv.includes('--dry-run')
     const blocked = Object.keys(guard).find((key) => unready(key, lines)
       && (!dryRun || (guard[key] === 'strict' && assignment(key).test(lines))))
-    if (!blocked) return null
+    if (!blocked) {
+      if (!secretsFile) return null
+      if (files.length !== 1 || !files[0]) return 'exactly one --secrets-file (written by `secrets`) is required'
+      return secretsFileProblem(resolve(cwd, files[0]))
+    }
     return guard[blocked] === 'zeros'
       ? `${blocked} in the committed config is the all-zeros placeholder (a real deploy needs the real resource)`
       : `${blocked} is missing from the committed config, malformed or all zeros (a deploy needs the real resource)`
   }
 
-  const written = ['ACCESS_OWNER', 'ACCESS_OWNER_ALIASES', ...secrets.map(({ name }) => name), ...derived.map(({ name }) => name)]
+  // The names `secrets` reports: the owner values and the rows always written (an optional row may be left out).
+  const written = [...(owner === false ? [] : ['ACCESS_OWNER', 'ACCESS_OWNER_ALIASES']),
+    ...secrets.filter(({ optional }) => !optional).map(({ name }) => name), ...derived.map(({ name }) => name)]
   function run(argv, env = process.env) {
     const [command, ...rest] = argv
     if (command === 'check' && rest.length === 0) {
@@ -204,7 +272,8 @@ export function workerDeploy(url, { worker, injected, owner, secrets = [], deriv
     }
     if (command === 'secrets' && rest.length === 1) {
       writeSecrets(rest[0], env)
-      console.log(`Wrote the secrets file: ${written.join(', ')} (values not printed).`)
+      console.log(`Wrote the secrets file${written.length ? `: ${written.join(', ')}` : ''} (values not printed).`)
+      for (const line of notes(env)) console.log(line)
       return 0
     }
     if (command === 'exec' && rest[0] === '--') {
@@ -242,6 +311,6 @@ export function workerDeploy(url, { worker, injected, owner, secrets = [], deriv
 
   return {
     CONFIG, INJECTED: injected, OWNER_ONLY_SECRETS: ownerOnly, SettingError,
-    injectedVars, wranglerArgs, generateSecrets, placeholderIn, writeSecrets, refusal, run, main,
+    injectedVars, wranglerArgs, generateSecrets, placeholderIn, writeSecrets, secretsFileProblem, refusal, run, main,
   }
 }
