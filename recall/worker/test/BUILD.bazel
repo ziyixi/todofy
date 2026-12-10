@@ -685,6 +685,8 @@ js_library(
 js_library(
     name = "runtime_metadata",
     srcs = [":runtime/harness.ts"],
+    # The shared compatibility date of the harness's Workers.
+    deps = ["//tools/worker-test:lib"],
 )
 
 source_audit_files(

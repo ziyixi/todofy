@@ -15,11 +15,13 @@ Updated: 2026-12-10
 - Harnesses of Home, Fleet, Links, Mailsort, Model Router, Newsletter console, Recall, Storage, Tasks and Watch use it.
   Each keeps its own Workers, bindings, fakes and test-facing methods; Tasks keeps its trigger-aware migration splitter,
   Fleet and the Newsletter console keep their own compatibility date.
-- Runfiles: each app's `test:runtime_helpers` (Tasks: the runtime tests and the browser server, Model Router: its
-  runtime test data) depends on `//tools/worker-test:lib`; `worker_package` adds `//tools/worker-test:types` to the
+- Runfiles: each app's `test:runtime_helpers` (Tasks: the runtime tests, the browser server and the import tools'
+  D1 tests; Model Router: its runtime test data) depends on `//tools/worker-test:lib`; `worker_package` adds `//tools/worker-test:types` to the
   runtime type check and lint, and the lib to the smoke test. Nothing in a release graph depends on it
   (`bazel query 'attr(tags, "release:", //...) intersect rdeps(//..., //tools/worker-test:lib + //tools/worker-test:types)'`
   is empty), so no Worker re-releases.
+- The deploy checks that the harness runs the committed compatibility date (Home, Links, Mailsort, Recall, Watch) read
+  the shared date where a harness names `COMPATIBILITY_DATE`; their `test:runtime_metadata` carries the tool.
 - The shared-code baseline's test count drops from 3205 to 3018 copied lines.
 
 ## Evidence
