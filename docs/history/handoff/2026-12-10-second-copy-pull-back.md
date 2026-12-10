@@ -1,8 +1,8 @@
 # Second-copy pull-back on a new account
 
 Branch: claude/project-thread-x003io
-Status: in-progress
-Updated: 2026-12-10
+Status: merged
+Archived: 2026-12-10
 
 ## Done
 
@@ -21,7 +21,7 @@ Updated: 2026-12-10
   service binding and restores it into a new object (row counts equal). The app tests now expect the check's one
   listing before the first copy.
 - Docs: package README, `docs/backup-second-copies.md` (cost table `get`, "Pull-back on a new account"), each app's
-  `docs/backup.md` second-copy section, Storage README.
+  `docs/backup.md` second-copy section, Storage README, `docs/rebuild.md` data section.
 
 ## Remaining
 
@@ -29,6 +29,8 @@ Updated: 2026-12-10
 - After merge: each app's next Alarm logs one `{"second_copy":{"pull":"present",...}}` (or `none` for an app with no
   copy yet); no `pull_failed`.
 
-## Merge order
+## Evidence
 
-- After the rebuild plan PR (shares `docs/rebuild.md`); no private change.
+- Local, before the rebase onto main: `//packages/backup-copy/...`, `//storage/worker/...` and the six apps'
+  `worker/...` tests (244 targets) pass, the five that failed first rerun after their fixes. After it:
+  `test_shared_code.py` within its baseline, docs audit and handoff check pass; the rest is the branch CI's.
