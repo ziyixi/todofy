@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import jobkit
 import private_diagnostics as diagnostics
 
 
@@ -255,6 +256,16 @@ class PrivateDiagnosticsTests(unittest.TestCase):
                     diagnostics.observations({"event": "private_step", "step": step, "outcome": "failed"}),
                     {("STEP", step.upper(), "FAILED")},
                 )
+        # Every code of the job kit leaves the boundary as a step at once (a code the kit adds is known here); the
+        # private jobs' own list repeats none of them.
+        for code in jobkit.FAILURE_CODES:
+            with self.subTest(code=code):
+                self.assertEqual(
+                    diagnostics.observations({"event": "private_step", "step": "job_" + code, "outcome": "failed"}),
+                    {("STEP", "JOB_" + code.upper(), "FAILED")},
+                )
+        self.assertFalse(set(diagnostics.PRIVATE_JOB_CODES) & set(jobkit.FAILURE_CODES))
+        self.assertEqual(len(diagnostics.JOB_CODES), len(set(diagnostics.JOB_CODES)))
         for changes in (
             {"step": "synthetic-private-name"},
             {"step": "job_synthetic"},

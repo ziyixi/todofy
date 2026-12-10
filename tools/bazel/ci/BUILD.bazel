@@ -68,6 +68,7 @@ py_library(
     name = "private_diagnostics",
     srcs = ["private_diagnostics.py"],
     imports = ["."],
+    deps = ["//packages/py-jobkit:library"],
 )
 
 py_test(

@@ -246,7 +246,10 @@ A run prints each distinct notice once however often it retried, so measure retr
 retries. The private cluster session reports the fixed scope it ran with as `PRIVATE_DIAGNOSTIC=K3S,SCOPE,<SCOPE>`
 (`ADMINISTRATOR`, `REHEARSAL` or `RELEASE`, described in the private repository's K3s README) and each failed cluster
 command as `PRIVATE_DIAGNOSTIC=K3S,FAILURE,<OPERATION>_<REASON>`, again from fixed words only (for example
-`PATCH_PERMISSION`); nothing appears until the pinned private revision reports them.
+`PATCH_PERMISSION`); nothing appears until the pinned private revision reports them. A private batch job's failure
+code shows as the step `JOB_<CODE>`: every code of the shared job kit (`packages/py-jobkit` `FAILURE_CODES`) is
+accepted as the kit defines it, and a private job's own code only once it is listed in the script's
+`PRIVATE_JOB_CODES`.
 
 Home's release and resource reconciliation generate their private catalogue (Home also its compiled ops policy) from
 the newest released private source on the selected source's history: the private commit of the newest successful

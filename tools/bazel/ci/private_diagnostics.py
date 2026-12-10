@@ -2,6 +2,13 @@
 
 import json
 import sys
+from pathlib import Path
+
+try:
+    from jobkit import FAILURE_CODES
+except ImportError:  # run as a script from the checkout (the private workflows): the kit is one stdlib file
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "packages" / "py-jobkit" / "src"))
+    from jobkit import FAILURE_CODES
 
 PHASES = {"before_rollout": "BEFORE_ROLLOUT", "verification": "VERIFICATION"}
 CAUSES = {
@@ -147,13 +154,14 @@ K3S_REASONS = frozenset(
 )
 
 
-# The fixed codes a private operation's batch jobs log when they fail (their declared failure codes, the job kit's
-# deadline and internal among them); the operation reports one as job_<code>.
-JOB_CODES = (
+# The fixed codes a private operation's batch jobs log when they fail; the operation reports one as job_<code>. The job
+# kit's own (packages/py-jobkit FAILURE_CODES: deadline, internal and its Storage codes) come from the kit, so a code it
+# adds is known here at once; the private jobs' own are listed, because a code leaves the private boundary only once it
+# is reviewed here.
+PRIVATE_JOB_CODES = (
     "snapshot_failed",
     "snapshot_unreadable",
     "notebooks_unreadable",
-    "upload_refused",
     "snapshot_index_missing",
     "manifest_refused",
     "configuration_missing",
@@ -182,16 +190,17 @@ JOB_CODES = (
     "store_newer_than_engine",
     "chain_broken",
     "digest_mismatch",
-    "secret_missing",
     "gateway_url_invalid",
-    "deadline",
-    "internal",
+)
+# What the operation adds itself: no_reason (the job logged no code) and still_<phase> (it was still running).
+OPERATION_JOB_CODES = (
     "no_reason",
     "still_uploading",
     "still_copying",
     "still_downloading",
     "still_running",
 )
+JOB_CODES = tuple(dict.fromkeys((*FAILURE_CODES, *PRIVATE_JOB_CODES, *OPERATION_JOB_CODES)))
 # A private operation's fixed steps, so a failed run shows how far it got: PRIVATE_DIAGNOSTIC=STEP,<STEP>,<OUTCOME>.
 # oidc_client, oidc_secret, owner and service_tokens are the checks of the edge configuration before any Secret is
 # written; each fails alone, so a run names the value that is wrong without showing it. A failed backup job adds
