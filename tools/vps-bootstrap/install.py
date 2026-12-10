@@ -112,6 +112,7 @@ def install(bundle, private_file):
     event("cluster", "ready")
     cluster.apply(read_json(Path(bundle) / "foundation.json"))
     cluster.secrets(profile, private)
+    event("state_restore", cluster.restore_state(bundle, profile["namespace"]))
     cluster.held_runtime(bundle, profile["namespace"])
     node_address.in_cluster_read(profile["namespace"])
     node_address.public_lookup(profile["namespace"], profile["fleet_host"])

@@ -108,7 +108,7 @@ export class StorageState extends DurableObject<Env> {
     // While a restore loads the keys, none is answered: a half-restored key list would refuse some callers wrongly.
     if (restoreUnfinished(this.ctx.storage)) restoreRunning();
     const hash = await digest(authorization.slice('Bearer '.length));
-    // The VPS backup job's fixed key (vps-backup.ts) creates, stats and lists in its namespace only.
+    // The VPS backup job's fixed key (vps-backup.ts) creates, stats, lists and reads in its namespace only.
     const client = this.store.authenticate(hash) ?? await vpsClient(this.env.VPS_BACKUP_KEY, hash);
     if (client === null) throw failure(Code.UNAUTHENTICATED, 'UNAUTHORIZED');
     const operation = operationOf(request, new URL(request.url).pathname);

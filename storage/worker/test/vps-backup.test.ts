@@ -30,9 +30,9 @@ describe('the VPS backup key', () => {
     expect(await vpsClient('sto_short', await digest('sto_short'))).toBeNull();
   });
 
-  it('creates, stats and lists, and never reads or replaces', () => {
-    expect(['batch_create', 'stat', 'list'].every((operation) => vpsAllowed(operation as never))).toBe(true);
-    expect(['get', 'head', 'put'].some((operation) => vpsAllowed(operation as never))).toBe(false);
+  it('creates, stats, lists and reads, and never replaces', () => {
+    expect(['batch_create', 'stat', 'list', 'get'].every((operation) => vpsAllowed(operation as never))).toBe(true);
+    expect(['head', 'put'].some((operation) => vpsAllowed(operation as never))).toBe(false);
   });
 });
 

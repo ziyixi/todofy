@@ -33,7 +33,7 @@ with 401 before waking the Durable Object. The three machine paths are:
 | `POST /api/storage/v1/content` | Binary concatenation and `X-Storage-Batch` manifest | Complete object metadata in manifest order |
 
 Application keys come from the owner console, except one: the [VPS backup](docs/vps-backup.md) job's key, which the
-deployment derives and which may only create objects in batches, stat and list them in the namespace `vps-copies`.
+deployment derives and which may only create objects in batches, stat, list and read them in the namespace `vps-copies`.
 
 Control JSON uses the repository wire profile in `storage.objects.v1`; failures use `google.rpc.Status`.
 Keys are relative, at most 1,024 ASCII characters. Segments cannot be empty, `.` or `..`; absolute paths,

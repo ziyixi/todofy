@@ -35,12 +35,14 @@ it('lets the VPS backup key create in its namespace only, and counts its newest 
   const manifest = await current.machine('content', KEY, batch([{ key: PREFIX + 'manifest.json', data: bytes('{"format":"vps-backup-v1"}') }]));
   expect(manifest.status).toBe(200);
   expect((await counters()).vps_backup_age_hours).toBe(0);
-  // No replacing PUT and no reads, whatever the key otherwise reaches; another key shape is no key at all.
+  // No replacing PUT, whatever the key otherwise reaches; another key shape is no key at all.
   const put = await current.machine(`content?key=${encodeURIComponent(PREFIX + 'manifest.json')}`, KEY,
     { method: 'PUT', body: 'x', headers: { 'content-length': '1', 'if-none-match': '*' } });
   expect(put.status).toBe(403);
+  // It reads its own backups back: a new server's installer restores the newest (personal-cloud restore).
   const read = await current.machine(`content?key=${encodeURIComponent(PREFIX + 'manifest.json')}`, KEY, { method: 'GET' });
-  expect(read.status).toBe(403);
+  expect(read.status).toBe(200);
+  expect(new TextDecoder().decode(await read.arrayBuffer())).toBe('{"format":"vps-backup-v1"}');
   expect((await current.machine('content', 'sto_' + 'w'.repeat(43), batch([part]))).status).toBe(401);
 });
 
