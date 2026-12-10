@@ -9,7 +9,7 @@
  */
 import { OBJECTS_PER_STEP } from '@ziyixi/backup-copy';
 import type { FakeState } from '@ziyixi/backup-copy/testing';
-import { BackupRestore_State } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
+import { BackupRestore_State, SecondCopy_State } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { afterEach, expect, it } from 'vitest';
 import { LATEST, MANIFEST, type Manifest } from '../../src/backup.ts';
 import { page } from '../fake-sites.ts';
@@ -123,6 +123,11 @@ it("copies each day's backup, its evidence once, the manifest last, and never in
   expect(status.counters.second_copy_at_ms).toBeGreaterThan(0);
   expect(status.counters.second_copy_backup_at_ms).toBeGreaterThan(SLOT + 2 * DAY - MINUTE);
   expect(status.signals.map((signal) => signal.code).filter((code) => code.startsWith('second_copy'))).toEqual([]);
+  // BackupService answers the same copy.
+  const copy = (await h.backup.getBackupStatus({ name: 'backupStatus' })).secondCopy;
+  expect(copy?.state).toBe(SecondCopy_State.SUCCEEDED);
+  expect(Number(copy?.copyTime?.seconds) * 1000).toBe(Math.floor((status.counters.second_copy_at_ms ?? 0) / 1000) * 1000);
+  expect(copy?.stale).toBe(false);
 }, 240_000);
 
 it('finds a create whose answer was lost by its metadata, takes an existing key as copied, refuses a different one', async () => {
@@ -151,6 +156,7 @@ it('finds a create whose answer was lost by its metadata, takes an existing key 
   const status = await h.opsStatus() as { counters: Record<string, number>; signals: { code: string; metrics: Record<string, number> }[] };
   expect(status.signals.find((signal) => signal.code === 'second_copy_failed')?.metrics).toEqual({ copy_conflict: 1 });
   expect(status.counters.second_copy_at_ms).toBeUndefined();
+  expect((await h.backup.getBackupStatus({ name: 'backupStatus' })).secondCopy?.errorCode).toBe('copy_conflict');
 }, 240_000);
 
 it('copies nothing while a restore runs, then goes on with its job from where it was', async () => {
@@ -168,16 +174,16 @@ it('copies nothing while a restore runs, then goes on with its job from where it
   const copied = (await creates(h)).length;
   // The store emptied, as a new object is, and that backup restored into it; the copy's job is due all along.
   for (const table of ['evidence_snapshots', 'intents', 'notifications', 'changes', 'snapshots', 'watches']) await h.sql(`DELETE FROM ${table}`);
-  expect((await h.api.restoreBackup({ name: 'serviceStatus', backup: prefix })).restore?.state).toBe(BackupRestore_State.RUNNING);
+  expect((await h.backup.restoreBackup({ name: 'backupStatus', backup: prefix })).restore?.state).toBe(BackupRestore_State.RUNNING);
   let now = at + 1000;
-  for (let steps = 0; (await h.api.getServiceStatus({ name: 'serviceStatus' })).restore?.state === BackupRestore_State.RUNNING; steps++) {
+  for (let steps = 0; (await h.backup.getBackupStatus({ name: 'backupStatus' })).restore?.state === BackupRestore_State.RUNNING; steps++) {
     expect(steps).toBeLessThan(50);
     await h.clock(now);
     const result = await h.step(now);
     expect(result.job).toBe('restore');
     now = Math.max(now + 1000, result.next);
   }
-  expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).restore?.state).toBe(BackupRestore_State.SUCCEEDED);
+  expect((await h.backup.getBackupStatus({ name: 'backupStatus' })).restore?.state).toBe(BackupRestore_State.SUCCEEDED);
   expect(await calls()).toBe(before);
   // The restored store backs itself up, then the job copies this backup from its first object, its evidence included.
   await drive(h, now);
@@ -200,4 +206,5 @@ it('without the binding copies nothing and Ops hears nothing of a copy', async (
   expect(status.last_backup_at).not.toBeNull();
   expect(Object.keys(status.counters).filter((name) => name.startsWith('second_copy'))).toEqual([]);
   expect(status.signals.map((signal) => signal.code).filter((code) => code.startsWith('second_copy'))).toEqual([]);
+  expect((await h.backup.getBackupStatus({ name: 'backupStatus' })).secondCopy?.state).toBe(SecondCopy_State.NOT_CONFIGURED);
 }, 240_000);

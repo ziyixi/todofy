@@ -22,9 +22,10 @@
  * `takeRowMeter` through the binding (never reachable over HTTP).
  */
 import { DurableObject } from 'cloudflare:workers';
-import { HttpTranscoder } from '@ziyixi/proto/http-transcoder';
+import { HttpTranscoder, type TranscoderOptions } from '@ziyixi/proto/http-transcoder';
+import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import { WatchUiService } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
-import { handlers, type ApiContext } from './api.ts';
+import { backupHandlers, handlers, type ApiContext } from './api.ts';
 import type { DrillState } from '@ziyixi/backup-kit';
 import { backupDue, backupRunning, dropManual, manualFacts, manualProgress, queueManual, runBackup } from './backup.ts';
 import { puppeteerRenderer, type BrowserRenderer } from './browser.ts';
@@ -71,13 +72,17 @@ export type OpRunOutcome = { readonly ok: catalog.OpRun } | { readonly error: 'i
 /** What a step of the alarm did: a scheduler pass, a backup's or a restore's step, or a caught failure. */
 export type StepResult = AlarmResult | { next: number; error: string } | { next: number; job: 'backup' | 'restore' | 'second_copy' | 'restore_drill' };
 
-const api = new HttpTranscoder(WatchUiService, handlers, {
+/** Both services' options: one host, one set of gates and one copy of every reason. */
+const API_OPTIONS: TranscoderOptions<ApiContext> = {
   domain: API_DOMAIN,
   maxBodyBytes: MAX_BODY_BYTES,
   authorize,
   localize,
   onUnexpected: () => new RpcError(REASONS.INTERNAL.code, 'INTERNAL', REASONS.INTERNAL.message),
-});
+};
+const api = new HttpTranscoder(WatchUiService, handlers, API_OPTIONS);
+/** WatchState's own backup: common.backup.v1's BackupService (proto/README.md), beside the owner API. */
+const backupApi = new HttpTranscoder(BackupService, backupHandlers, API_OPTIONS);
 
 export class WatchState extends DurableObject<Env> {
   private readonly store: Store;
@@ -469,6 +474,7 @@ export class WatchState extends DurableObject<Env> {
       }),
       writable,
       backups: this.env.BACKUPS !== undefined,
+      secondCopy: () => secondCopyFacts(this.env, this.ctx.storage.kv, this.store),
       restore: (backup) => startRestore(this.restoreDeps(), backup, now),
       wake: () => this.wake(),
       alarmAt: () => this.ctx.storage.getAlarm(),
@@ -489,7 +495,7 @@ export class WatchState extends DurableObject<Env> {
           comparison,
         ),
     };
-    const result = await api.handle(request, ctx, requestId);
+    const result = await backupApi.handle(request, ctx, requestId) ?? await api.handle(request, ctx, requestId);
     if (result === null) return api.errorResponse(new RpcError(REASONS.NOT_FOUND.code, 'NOT_FOUND', REASONS.NOT_FOUND.message), requestId, request.method === 'HEAD');
     if (result.error !== undefined) {
       // One line per refused request: the request ID, status and reason only (never a path, query or body).

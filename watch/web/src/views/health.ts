@@ -5,9 +5,10 @@
  * check. On an empty store (a new object after a disaster) it offers the restore of a backup (docs/backup.md), and it
  * shows a restore's progress and its verification.
  */
-import { BackupRestore_State, type ServiceStatus } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb'
+import { BackupRestore_State, BackupStatus_State, type BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_pb'
+import type { ServiceStatus } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb'
 import type { Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb'
-import { api, errorMessage, listAllWatches } from '../api.ts'
+import { api, backupApi, errorMessage, listAllWatches } from '../api.ts'
 import { button, el, fill, toast } from '@ziyixi/ui-dom'
 import { HEALTH_GROUPS, healthGroup, relative, when, type HealthGroup } from '../format.ts'
 import type { ViewContext } from '../app.ts'
@@ -15,15 +16,17 @@ import { watchRow } from './watches.ts'
 
 const ORDER: readonly HealthGroup[] = ['broken', 'blocked', 'robots', 'rate_limited', 'js_quota', 'failing']
 
-function backupText(status: ServiceStatus, now: number): string {
-  const failed = status.backupFailed ? '上次失败，稍后自动重试' : ''
-  if (status.lastBackupTime === undefined) return failed === '' ? '尚无备份' : failed
-  return failed === '' ? relative(status.lastBackupTime, now) : `${relative(status.lastBackupTime, now)}（${failed}）`
+/** The daily backup as the status embeds it (common.backup.v1's BackupStatus): its last one, and a failed last job. */
+function backupText(backup: BackupStatus | undefined, now: number): string {
+  const failed = backup?.state === BackupStatus_State.FAILED ? '上次失败，稍后自动重试' : ''
+  const last = backup?.lastBackupTime
+  if (last === undefined) return failed === '' ? '尚无备份' : failed
+  return failed === '' ? relative(last, now) : `${relative(last, now)}（${failed}）`
 }
 
 /** A restore's progress and verification, and on an empty store (or after a failed restore) the way to start one. */
 function restoreSection(ctx: ViewContext, status: ServiceStatus, watches: readonly Watch[], reload: () => void): HTMLElement | null {
-  const restore = status.restore
+  const restore = status.backup?.restore
   const running = restore?.state === BackupRestore_State.RUNNING
   const canStart = restore?.state === BackupRestore_State.FAILED || (!running && watches.length === 0)
   if (restore === undefined && !canStart) return null
@@ -37,7 +40,8 @@ function restoreSection(ctx: ViewContext, status: ServiceStatus, watches: readon
     lines.push(el('p', {}, state))
     if (restore.tables.length > 0) {
       lines.push(el('ul', { class: 'restore-check' }, ...restore.tables.map((table) => el('li', {}, `${table.table} ${String(table.restoredRowCount)} / ${String(table.expectedRowCount)} 行`))))
-      lines.push(el('p', {}, `页面证据：恢复 ${String(restore.evidenceRestoredCount)} · 已有 ${String(restore.evidencePresentCount)} · 缺失 ${String(restore.evidenceMissingCount)} · 校验不符 ${String(restore.evidenceMismatchedCount)}`))
+      const objects = restore.objects
+      lines.push(el('p', {}, `页面证据：恢复 ${String(objects?.restoredCount ?? 0)} · 已有 ${String(objects?.presentCount ?? 0)} · 缺失 ${String(objects?.missingCount ?? 0)} · 校验不符 ${String(objects?.mismatchedCount ?? 0)}`))
     }
   }
   if (canStart) {
@@ -45,7 +49,7 @@ function restoreSection(ctx: ViewContext, status: ServiceStatus, watches: readon
     const start = button('从备份恢复', () => {
       if (!ctx.host.confirm('把备份恢复到这个空的存储？恢复完成前不能修改。')) return
       start.disabled = true
-      api.restoreBackup({ name: 'serviceStatus', backup: input.value.trim() }).then(reload, (error: unknown) => {
+      backupApi.restoreBackup({ name: 'backupStatus', backup: input.value.trim() }).then(reload, (error: unknown) => {
         start.disabled = false
         toast(errorMessage(error))
       })
@@ -74,7 +78,7 @@ export async function renderHealth(ctx: ViewContext): Promise<void> {
         ['下次调度', status.nextAlarmTime === undefined ? '未设定（打开页面即会设定）' : relative(status.nextAlarmTime, now)],
         ['今日请求', String(status.fetchCountToday)],
         ['浏览器（JS）', browser],
-        ['备份', backupText(status, now)],
+        ['备份', backupText(status.backup, now)],
         ['版本', status.build],
       ]
       const groups = new Map<HealthGroup, typeof watches>()

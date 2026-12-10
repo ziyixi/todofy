@@ -116,7 +116,9 @@ since included.
 ## Status and alerts
 
 - The 运行 page (formerly 健康) shows 备份 (the newest complete backup's age, or that the last job failed) and, after a restore, its
-  verification.
+  verification. `GET /api/v1/backupStatus` (GetBackupStatus of common.backup.v1's BackupService, which every app with
+  its own backup serves alike; proto/README.md) answers the same facts: the job's `state`, the newest backup, its
+  second copy and the last restore with its evidence counts as `objects`; GetServiceStatus embeds it as `backup`.
 - Home's tile (ops-v1): the counter `backup_age_seconds` and `last_backup_at`; `backup_stale` (critical: no complete
   backup, scheduled or manual, for 3 days, counted from the first step while there is none) and `backup_failed`
   (warning: the last job failed, and no job has succeeded since). Both are app-only signals (`app.toml`).
@@ -210,8 +212,10 @@ path today: a recent mistake is restored from the daily backup like anything els
 2. Make the store empty (above) and open `https://watch.ziyixi.science/status` signed in. On an empty store the page
    offers 从备份恢复: leave the name empty for the newest backup (`latest.json`), or type one
    (`backups/2026-10-28T112300Z/`; the R2 dashboard or `download` lists them). The API call is the same:
-   `POST /api/v1/serviceStatus:restoreBackup` with `{"name": "serviceStatus", "backup": ""}`, behind Access, the exact
-   Origin and `X-CSRF-Token: 1` like every owner write. The private `WatchApi` binding may not call it.
+   `POST /api/v1/backupStatus:restoreBackup` (BackupService's RestoreBackup) with `{"backup": ""}`, behind Access, the
+   exact Origin and `X-CSRF-Token: 1` like every owner write. The private `WatchApi` binding may not call it. Its
+   refusals are common.backup.v1's reasons (`STORE_NOT_EMPTY`, `BACKUP_NOT_FOUND`, `BACKUP_UNSUPPORTED`) and Watch's
+   own `RESTORE_RUNNING` and `BACKUP_RUNNING`.
 3. Refresh the page until it says 已从 … 恢复, then compare the verification: every table `n / n 行`, evidence
    缺失 0 and 校验不符 0. A failed restore names its code; start it again (the same name or another backup).
 4. Check a watch and its evidence (查看截图); the first checks then run as after any downtime. A pending change of the

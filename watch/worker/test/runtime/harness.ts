@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { FAKE_BACKUP_OBJECTS_SCRIPT } from '@ziyixi/backup-copy/testing';
+import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import { createHttpClient, type HttpCall, type HttpClient } from '@ziyixi/proto/http-client';
 import type { ShapeOf } from '@ziyixi/proto/http-transcoder';
 import { WatchUiService } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
@@ -136,6 +137,8 @@ export interface Harness {
   fetch(path: string, init?: RequestInit): Promise<Response>;
   /** WatchUiService through the shared typed client, exactly as the UI calls it (CSRF and Origin on mutations). */
   readonly api: HttpClient<ShapeOf<typeof WatchUiService>>;
+  /** The app's own backup, common.backup.v1's BackupService, through the same client and gates. */
+  readonly backup: HttpClient<ShapeOf<typeof BackupService>>;
   serviceFetch(path: string, init?: RequestInit, access?: string): Promise<Response>;
   /** A raw request with the CSRF token and the loopback Origin. */
   mutate(method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<Response>;
@@ -312,6 +315,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       return (await response.json()) as Awaited<ReturnType<Harness['tasksState']>>;
     },
     api: createHttpClient(WatchUiService, send),
+    backup: createHttpClient(BackupService, send),
     async serviceFetch(path, init = {}, access = 'read-write') {
       const worker = await mf.getWorker('probe');
       return worker.fetch('http://probe/', { method: 'POST', body: JSON.stringify({ op: 'watch_api', args: [access, `https://watch.internal${path}`, init] }) }) as unknown as Promise<Response>;

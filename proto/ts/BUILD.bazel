@@ -850,6 +850,7 @@ ts_proto_library(
         "watch/ui/v1/watch_ui_service.proto",
     ],
     deps = [
+        ":common_backup_v1_ts",
         ":google_api_annotations_ts",
         ":google_api_client_ts",
         ":google_api_field_behavior_ts",

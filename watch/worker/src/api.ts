@@ -18,20 +18,22 @@ import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { ChangeSchema } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { WatchSchema, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import {
-  BackupRestore_State,
-  BackupRestoreSchema,
   ListChangesResponseSchema,
   PollWatchEventsResponseSchema,
   WatchEvent_Kind,
   ListWatchesResponseSchema,
   ServiceStatusSchema,
-  type BackupRestore,
   type PreviewWatchResponse,
   type ServiceStatus,
   type WatchUiService,
 } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
+import { backupStatusView, secondCopyView, tableCount, wireTime, type RestoreView } from '@ziyixi/backup-kit';
+import type { CopyFacts } from '@ziyixi/backup-copy';
+import { BackupStatusSchema, type BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_pb';
+import type { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import { backupFacts } from './backup.ts';
+import { secondCopyStale } from './second-copy.ts';
 import { browserAllowed } from './browser.ts';
 import { checkHash, readConfig, readHash, SETTINGS_FIELDS, settingsWire, type ConfigEnv, type WatchConfig } from './config.ts';
 import { earliestFetch, nextCheckAt, nextUtcMidnight, utcDay } from './etiquette.ts';
@@ -58,6 +60,8 @@ export interface ApiContext {
   readonly writable: () => void;
   /** The deployment has a backup bucket (BACKUPS). */
   readonly backups: boolean;
+  /** The second copy's facts (second-copy.ts): not_configured without the binding. */
+  readonly secondCopy: () => CopyFacts;
   /** Starts a restore of `backup` (empty: the newest) into this empty store (restore.ts). */
   readonly restore: (backup: string) => Promise<void>;
   /** Brings the alarm forward (a new watch, a resume, a check). */
@@ -492,10 +496,20 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
     if (request.name !== 'serviceStatus') notFound();
     return serviceStatus(ctx);
   },
+};
 
-  /** The owner's restore of a backup into this empty store (restore.ts; the private binding is refused in state.ts). */
+/**
+ * BackupService (common.backup.v1): WatchState's own backup and the owner's restore of one into this empty store
+ * (restore.ts; the private binding is refused in state.ts), beside WatchUiService on the same host and gates.
+ */
+export const backupHandlers: ServiceHandlers<ShapeOf<typeof BackupService>, ApiContext> = {
+  getBackupStatus(request, ctx) {
+    if (request.name !== 'backupStatus') notFound();
+    return Promise.resolve(backupStatusMessage(ctx));
+  },
+
   async restoreBackup(request, ctx) {
-    if (request.name !== 'serviceStatus') notFound();
+    if (request.name !== 'backupStatus') notFound();
     try {
       await ctx.restore(request.backup);
     } catch (error) {
@@ -504,41 +518,51 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
       throw watchError('UNAVAILABLE');
     }
     await ctx.wake();
-    return serviceStatus(ctx);
+    return backupStatusMessage(ctx);
   },
 };
 
-const RESTORE_STATES: Readonly<Record<RestoreState['state'], BackupRestore_State>> = {
-  running: BackupRestore_State.RUNNING,
-  succeeded: BackupRestore_State.SUCCEEDED,
-  failed: BackupRestore_State.FAILED,
-};
-
-/** The last restore and its verification, counts and codes only. */
-function restoreMessage(state: RestoreState | null): BackupRestore | undefined {
-  if (state === null) return undefined;
-  return create(BackupRestoreSchema, {
+/**
+ * The last restore as common.backup.v1.BackupRestore: its rows by table once it ended, and the evidence objects it
+ * copied back as `objects`; counts of 0 left out, as the wire profile writes them.
+ */
+export function restoreView(state: RestoreState): RestoreView {
+  const { restored, present, missing, mismatched } = state.evidence;
+  const objects = {
+    ...(restored > 0 ? { restored_count: restored } : {}),
+    ...(present > 0 ? { present_count: present } : {}),
+    ...(missing > 0 ? { missing_count: missing } : {}),
+    ...(mismatched > 0 ? { mismatched_count: mismatched } : {}),
+  };
+  return {
     backup: state.backup,
-    state: RESTORE_STATES[state.state],
-    startTime: timestampFromMs(state.started_at),
-    endTime: state.finished_at === null ? undefined : timestampFromMs(state.finished_at),
-    errorCode: state.error_code,
-    tables: state.tables.map((table) => ({ table: table.table, restoredRowCount: table.restored, expectedRowCount: table.expected })),
-    evidenceRestoredCount: state.evidence.restored,
-    evidencePresentCount: state.evidence.present,
-    evidenceMissingCount: state.evidence.missing,
-    evidenceMismatchedCount: state.evidence.mismatched,
-  });
+    state: state.state,
+    start_time: wireTime(state.started_at),
+    ...(state.finished_at === null ? {} : { end_time: wireTime(state.finished_at) }),
+    ...(state.error_code === '' ? {} : { error_code: state.error_code }),
+    ...(state.tables.length === 0 ? {} : { tables: state.tables.map((table) => tableCount({ name: table.table, expected: table.expected, restored: table.restored })) }),
+    ...(Object.keys(objects).length === 0 ? {} : { objects }),
+  };
 }
 
-/** The health view's facts (GetServiceStatus, and RestoreBackup's answer). */
+/** WatchState's backup (GetBackupStatus, RestoreBackup's answer and the health view's `backup`). */
+function backupStatusMessage(ctx: ApiContext): BackupStatus {
+  const restore = restoreState(ctx.store);
+  const copy = ctx.secondCopy();
+  const view = backupStatusView(ctx.backups ? backupFacts(ctx.store) : null, {
+    restore: restore === null ? null : restoreView(restore),
+    second_copy: secondCopyView(copy, secondCopyStale(copy, ctx.now)),
+  });
+  return fromWire(BackupStatusSchema, view).message;
+}
+
+/** The health view's facts (GetServiceStatus), its backup's status among them. */
 async function serviceStatus(ctx: ApiContext): Promise<ServiceStatus> {
   const rows = ctx.store.watches();
   const counts = ctx.store.openCounts();
   const ledger = ctx.store.ledger(utcDay(ctx.now));
   const alarm = await ctx.alarmAt();
   const lastAlarm = ctx.store.getMeta('last_alarm_at');
-  const backup = ctx.backups ? backupFacts(ctx.store) : null;
   return create(ServiceStatusSchema, {
     name: 'serviceStatus',
     activeWatchCount: rows.filter((row) => row.state === 'active').length,
@@ -556,9 +580,6 @@ async function serviceStatus(ctx: ApiContext): Promise<ServiceStatus> {
     lastAlarmTime: lastAlarm === null ? undefined : timestampFromMs(Number(lastAlarm)),
     fetchCountToday: ledger.fetches,
     build: ctx.build,
-    lastBackupTime: backup?.last_backup_at == null ? undefined : timestampFromMs(backup.last_backup_at),
-    lastBackup: backup?.last_key ?? '',
-    backupFailed: backup?.status === 'failed',
-    restore: restoreMessage(restoreState(ctx.store)),
+    backup: backupStatusMessage(ctx),
   });
 }

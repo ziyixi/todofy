@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { BackupRestore_State } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
+import { BackupRestore_State, BackupStatus_State } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { Watch_Fetcher, Watch_NotifyPolicy } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import type { Manifest } from '../../src/backup.ts';
 import { RESTORE_SEQUENCE_GAP } from '../../src/restore.ts';
@@ -71,7 +71,7 @@ describe('backup and restore of the real WatchState', () => {
     await a.api.createWatch({ watchId: 'spa', requestId: op(), watch: { displayName: '合成：应用', uri: SPA, fetcher: Watch_Fetcher.BROWSER } });
     // The first alarm after the release backs the store up at once (it has no backup state), then checks.
     await a.run(T0 + HOUR);
-    expect((await a.api.getServiceStatus({ name: 'serviceStatus' })).lastBackup).toBe('backups/2026-10-01T010000Z/');
+    expect((await a.backup.getBackupStatus({ name: 'backupStatus' })).lastBackup).toBe('backups/2026-10-01T010000Z/');
     a.sites.html(SHOP, shop(1));
     a.sites.html(ALERT, alert(1));
     await a.clock(T0 + 3 * HOUR);
@@ -101,8 +101,10 @@ describe('backup and restore of the real WatchState', () => {
     for (let steps = 0; (await backupJobOpen(a)) && steps < 50; steps++) at = (await a.step(at + 1000)).next;
     expect(await backupJobOpen(a)).toBe(false);
     const status = await a.api.getServiceStatus({ name: 'serviceStatus' });
-    expect(status.lastBackup).toBe('backups/2026-10-02T112300Z/');
-    expect(status.backupFailed).toBe(false);
+    // The health view embeds the backup's status as BackupService answers it.
+    expect(status.backup?.lastBackup).toBe('backups/2026-10-02T112300Z/');
+    expect(status.backup?.state).toBe(BackupStatus_State.SUCCEEDED);
+    expect(status.backup).toEqual(await a.backup.getBackupStatus({ name: 'backupStatus' }));
     const ops = (await a.opsStatus()) as { counters: Record<string, number>; last_backup_at: string | null; signals: { code: string }[] };
     expect(ops.last_backup_at).toMatch(/^2026-10-02T11:23:0\dZ$/);
     expect(ops.counters.backup_age_seconds).toBeGreaterThanOrEqual(0);
@@ -132,14 +134,14 @@ describe('backup and restore of the real WatchState', () => {
     expect((await b.step(restoredAt)) as unknown).toMatchObject({ outcomes: {} });
     expect(await b.mf.getR2Bucket('BACKUPS').then((bucket) => bucket.get('latest.json'))).toBeNull();
     // An upload writes no latest.json: the restore names the backup.
-    expect(reasonOf(await rejection(b.api.restoreBackup({ name: 'serviceStatus', backup: '' })))).toBe('BACKUP_NOT_FOUND');
-    const forbidden = await b.serviceFetch('/api/v1/serviceStatus:restoreBackup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }, 'read-write');
+    expect(reasonOf(await rejection(b.backup.restoreBackup({ name: 'backupStatus', backup: '' })))).toBe('BACKUP_NOT_FOUND');
+    const forbidden = await b.serviceFetch('/api/v1/backupStatus:restoreBackup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }, 'read-write');
     expect(forbidden.status).toBe(403);
-    const started = await b.api.restoreBackup({ name: 'serviceStatus', backup: 'backups/2026-10-02T112300Z' });
+    const started = await b.backup.restoreBackup({ name: 'backupStatus', backup: 'backups/2026-10-02T112300Z' });
     expect(started.restore?.state).toBe(BackupRestore_State.RUNNING);
     expect(started.restore?.backup).toBe('backups/2026-10-02T112300Z/');
     // Repeating it while it runs answers its progress; another backup or a write is refused.
-    expect((await b.api.restoreBackup({ name: 'serviceStatus', backup: '' })).restore?.state).toBe(BackupRestore_State.RUNNING);
+    expect((await b.backup.restoreBackup({ name: 'backupStatus', backup: '' })).restore?.state).toBe(BackupRestore_State.RUNNING);
     expect(reasonOf(await rejection(b.api.createWatch({ watchId: 'early', requestId: op(), watch: { displayName: 'early', uri: SHOP } })))).toBe('RESTORE_RUNNING');
     // Home's guard waits too (the restore counts the meta rows against the manifest).
     await expect(b.opsSetGuard({ level: 'shed', reason: 'do_rows_read_high', until: new Date(restoredAt + HOUR).toISOString() })).rejects.toThrow('unavailable');
@@ -147,20 +149,20 @@ describe('backup and restore of the real WatchState', () => {
     at = restoredAt;
     for (let steps = 0; steps < 50; steps++) {
       at = (await b.step(at)).next;
-      if ((await b.api.getServiceStatus({ name: 'serviceStatus' })).restore?.state !== BackupRestore_State.RUNNING) break;
+      if ((await b.backup.getBackupStatus({ name: 'backupStatus' })).restore?.state !== BackupRestore_State.RUNNING) break;
     }
-    const done = (await b.api.getServiceStatus({ name: 'serviceStatus' })).restore;
+    const done = (await b.backup.getBackupStatus({ name: 'backupStatus' })).restore;
     expect(done?.state).toBe(BackupRestore_State.SUCCEEDED);
     const manifest = (await (await b.mf.getR2Bucket('BACKUPS')).get('backups/2026-10-02T112300Z/manifest.json').then((object) => object?.json())) as Manifest;
     expect(done?.tables.map((table) => [table.table, table.restoredRowCount, table.expectedRowCount])).toEqual(manifest.tables.map((table) => [table.name, table.rows, table.rows]));
     expect(manifest.evidence.objects.filter((object) => object.key.startsWith('captures/')).length).toBeGreaterThanOrEqual(5);
     expect(manifest.evidence.objects.filter((object) => object.key.startsWith('images/')).length).toBe(1);
-    expect(done?.evidenceRestoredCount).toBe(manifest.evidence.objects.length);
-    expect(done?.evidenceMissingCount).toBe(0);
+    expect(done?.objects?.restoredCount).toBe(manifest.evidence.objects.length);
+    expect(done?.objects?.missingCount).toBe(0);
     // The next alarm backs the restored store up: Home sees a fresh age.
     expect((await b.step(at)) as unknown).toMatchObject({ job: 'backup' });
     for (let steps = 0; (await backupJobOpen(b)) && steps < 50; steps++) at = (await b.step(at + 1000)).next;
-    expect((await b.api.getServiceStatus({ name: 'serviceStatus' })).lastBackup).toMatch(/^backups\/2026-10-02T1323\d\dZ\/$/);
+    expect((await b.backup.getBackupStatus({ name: 'backupStatus' })).lastBackup).toMatch(/^backups\/2026-10-02T1323\d\dZ\/$/);
 
     // Row for row, but for what keeps the old state from acting again.
     const restored = await dump(b);
@@ -245,7 +247,7 @@ describe('the monthly restore drill', () => {
         else at = Math.max(at + 1000, result.next);
       }
       if (drillAt === undefined) throw new Error('no drill call');
-      expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).lastBackup).toBe('backups/2026-10-01T010000Z/');
+      expect((await h.backup.getBackupStatus({ name: 'backupStatus' })).lastBackup).toBe('backups/2026-10-01T010000Z/');
       expect(await h.drillState()).toMatchObject({ backup: 'backups/2026-10-01T010000Z/', phase: 'running', drill: true });
       // Nothing to report before the drill's end.
       const before = (await h.opsStatus()) as { counters: Record<string, number>; signals: { code: string }[] };

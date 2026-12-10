@@ -12,7 +12,8 @@
 //                {"@type": "type.googleapis.com/watch.ui.v1.Watch", ...}]}}
 //
 // The UI branches on ErrorInfo.reason only: a value name without its prefix, of ErrorReason below (the watch
-// app's own reasons) or of common.errors.v1.CommonReason (the reasons every API shares). A reason the UI does
+// app's own reasons), of common.errors.v1.CommonReason (the reasons every API shares) or, from BackupService, of
+// common.backup.v1.ErrorReason. A reason the UI does
 // not know is shown with the LocalizedMessage, never read as success.
 
 syntax = "proto3";
@@ -57,13 +58,10 @@ enum ErrorReason {
   // wait for it. Repeat the request.
   ERROR_REASON_BACKUP_RUNNING = 13;
   // FAILED_PRECONDITION (400): a restore from a backup is running or did not finish; every write waits until
-  // a restore succeeds (RestoreBackup may be repeated).
+  // a restore succeeds (BackupService's RestoreBackup, common.backup.v1, whose own reasons it answers, may be
+  // repeated).
   ERROR_REASON_RESTORE_RUNNING = 14;
-  // FAILED_PRECONDITION (400): RestoreBackup into a store that holds watches or anything they made.
-  ERROR_REASON_STORE_NOT_EMPTY = 15;
-  // NOT_FOUND (404): no complete backup by that name, or no backup bucket is bound.
-  ERROR_REASON_BACKUP_NOT_FOUND = 16;
-  // FAILED_PRECONDITION (400): the backup's format, schema version or tables are not ones this release can
-  // restore.
-  ERROR_REASON_BACKUP_UNSUPPORTED = 17;
+
+  reserved 15, 16, 17;
+  reserved "ERROR_REASON_STORE_NOT_EMPTY", "ERROR_REASON_BACKUP_NOT_FOUND", "ERROR_REASON_BACKUP_UNSUPPORTED";
 }

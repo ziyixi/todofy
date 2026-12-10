@@ -14,6 +14,7 @@ proto_library(
     ],
     strip_import_prefix = "/proto",
     deps = [
+        "//proto/common/backup/v1:proto",
         "@googleapis//:google_api_annotations_proto",
         "@googleapis//:google_api_client_proto",
         "@googleapis//:google_api_field_behavior_proto",

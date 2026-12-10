@@ -18,7 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import { OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
-import { BackupRestore_State } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
+import { BackupRestore_State } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { STATUS_ROWS_MAX } from '../../src/ops-status.ts';
 import { page } from '../fake-sites.ts';
 import { DAY, HOUR, MINUTE, op, reasonOf, rejection, resetWatches, startHarness, T0, type Harness } from './harness.ts';
@@ -326,13 +326,13 @@ describe('backup_now over ops.catalog.v1 (manual alarms, the backup buckets boun
     // An empty store (as after a loss): nothing a backup keeps.
     for (const table of ['watches', 'snapshots', 'changes', 'notifications', 'intents', 'evidence_snapshots']) await h.sql(`DELETE FROM ${table}`);
     expect(strict(await h.opsRunOp(runInput('op-2026-10-02-00000006')))).toMatchObject({ state: 'refused', code: 'store_empty' });
-    await h.api.restoreBackup({ name: 'serviceStatus', backup: '' });
+    await h.backup.restoreBackup({ name: 'backupStatus', backup: '' });
     const before = await h.sql<{ n: number }>(`SELECT count(*) AS n FROM op_runs`);
     await expect(h.opsRunOp(runInput('op-2026-10-02-00000007'))).rejects.toThrow('unavailable');
     await expect(h.opsGetOpRun('op-2026-10-01-00000003')).rejects.toThrow('unavailable');
     expect(await h.sql<{ n: number }>(`SELECT count(*) AS n FROM op_runs`)).toEqual(before);
     await h.run(at);
-    expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).restore?.state).toBe(BackupRestore_State.SUCCEEDED);
+    expect((await h.backup.getBackupStatus({ name: 'backupStatus' })).restore?.state).toBe(BackupRestore_State.SUCCEEDED);
     // The newest backup was the manual one, copied while its run was running: the restored run has no end and no job.
     expect(strict(await h.opsGetOpRun('op-2026-10-01-00000003'))).toMatchObject({ state: 'failed', code: 'run_lost' });
     expect(strict(await h.opsGetOpRun('op-2026-10-01-00000002'))).toMatchObject({ state: 'refused', code: 'recent_backup' });
