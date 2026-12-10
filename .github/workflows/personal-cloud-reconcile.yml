@@ -29,7 +29,11 @@ on:
       record_app:
         description: Worker whose existing receipt needs verification, only for record
         type: choice
-        options: [todofy, mail-hero, dashboard, links, watch, fleet, mailsort, recall, storage, tasks, personal-mcp, model-router, newsletter-console, website-relay]
+        # Generated: run tools/service-catalog/catalog.py (ci_jobs.reconcile_region).
+        options:
+          # BEGIN service-catalog reconcile-record-options
+          [mail-hero, todofy, dashboard, links, watch, website-relay, fleet, mailsort, recall, tasks, personal-mcp, model-router, newsletter-console, storage]
+          # END service-catalog reconcile-record-options
         default: tasks
       record_deployment_id:
         description: Existing GitHub deployment ID, required only for record
@@ -237,7 +241,11 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        app: [todofy, mail-hero, dashboard, links, watch, fleet, mailsort, recall, storage, tasks, personal-mcp, model-router, newsletter-console, website-relay]
+        # Every Worker the release recipe publishes. Generated: run tools/service-catalog/catalog.py.
+        app:
+          # BEGIN service-catalog reconcile-matrix
+          [mail-hero, todofy, dashboard, links, watch, website-relay, fleet, mailsort, recall, tasks, personal-mcp, model-router, newsletter-console, storage]
+          # END service-catalog reconcile-matrix
     permissions:
       contents: read
       actions: read
