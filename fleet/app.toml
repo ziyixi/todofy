@@ -77,3 +77,13 @@ worker = "fleet"
 name = "Fleet"
 paths = [""]
 session = "24h"
+
+# Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
+# needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.
+[platform]
+profile = "owner-app"
+state = "stateless"
+note = "只存最近一次上报和指标，下次上报即重建"
+
+[platform.switcher]
+group = "ops"

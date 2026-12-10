@@ -48,10 +48,35 @@ unittest_test(
     ],
 )
 
+# The platform completeness gate (docs/service-catalog.md "Platform capabilities"): every app's `[platform]` against
+# the files that wire each capability up. A pending capability names an open handoff, so the handoffs are data too;
+# a declared archive names its contract.
+unittest_test(
+    name = "test_completeness",
+    srcs = ["test_completeness.py"],
+    data = [
+        "//contracts:recall-archive-v1/recall-archive-v1.schema.json",
+        "//handoff:files",
+        "//packages/ui-shell/src:lib",
+        "//tools:repository_test_data",
+        "//tools/service-catalog:python_sources",
+    ],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_completeness"],
+    deps = [
+        "//tools/service-catalog:catalog",
+        "//tools/service-catalog:completeness",
+    ],
+)
+
 test_suite(
     name = "check",
     tests = [
         ":test_catalog",
+        ":test_completeness",
         ":test_inventory",
     ],
 )

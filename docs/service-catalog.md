@@ -5,7 +5,7 @@ index of those files, not a runtime service or a second infrastructure controlle
 
 | Source | Owns |
 | --- | --- |
-| `<app>/app.toml` | Application identity, Cloudflare or VPS target, Home labels and ordering, probe paths, Access paths and session duration, and the runtime operations its Ops entrypoint offers Home ([Operations](#operations)) |
+| `<app>/app.toml` | Application identity, Cloudflare or VPS target, Home labels and ordering, probe paths, Access paths and session duration, the runtime operations its Ops entrypoint offers Home ([Operations](#operations)), and its cross-cutting platform capabilities ([Platform capabilities](#platform-capabilities)) |
 | The application's committed `wrangler.toml` | Worker name, Custom Domains, resources, bindings, ordinary configuration |
 | `infra/*.tf` outside the marked catalog regions | Resource identities, policy attachment, `prevent_destroy`, storage existence, outputs, encrypted state and provider configuration |
 | GitHub's production environment and application deploy wrappers | Secret values and operational switches |
@@ -25,6 +25,8 @@ bazel test //tools/service-catalog:check //.github/scripts:generated_config_test
 ```
 
 Regeneration remains an explicit source update; it performs no provider call or deployment.
+`python3 tools/service-catalog/completeness.py` prints every missing or unbacked platform capability (it is what
+`//tools/service-catalog:completeness_test` asserts empty).
 
 After reviewing a metadata change, regenerate with:
 
@@ -218,6 +220,68 @@ table its operation queue runs, and Newsletter's its daemon operations with the 
 Mail Hero, Mailsort, Model Router, Newsletter, Personal MCP, Storage, Tasks, Todofy, Watch, recall, the links app and the
 dashboard have one.
 
+## Platform capabilities
+
+Backups, second copies, restore drills and the app switcher are parallel to every application, so a new app must not
+depend on someone remembering each of them. Every `app.toml` carries one `[platform]` block that declares each
+capability its profile needs, or says why it has none; [`completeness.py`](../tools/service-catalog/completeness.py)
+checks the declarations against the files that wire the capabilities up, and `//tools/service-catalog:completeness_test`
+fails CI on any finding.
+
+```toml
+[platform]
+profile = "owner-app"          # owner-app | service | site | vps-service (the one profile of a VPS app)
+state = "stateful"             # stateless: no backup, second copy or drill; a stateless app with storage adds `note`
+
+[platform.backup]
+binding = "BACKUPS"            # an R2 binding of its Workers; or job = "<k3s CronJob>"; or archive = "<contract>"
+
+[platform.second_copy]
+namespace = "watch-copies"     # its Storage BackupObjects binding's props, paired in BACKUP_OBJECT_CALLERS
+
+[platform.restore_drill]
+by = "storage"                 # Storage's monthly drill (needs that copy, or the VPS backup job); self: its own drill
+
+[platform.switcher]
+group = "daily"                # its row in packages/ui-shell/src/apps.ts
+```
+
+A capability that is not there says why, with a Chinese note of at most 40 characters. The reasons are `pending` (with
+`handoff = "<slug>"`), `covered_by` (with `app = "<id>"`), `single_copy_by_design` (second copy only) and
+`third_party_ui` (switcher only):
+
+```toml
+[platform.second_copy]
+opt_out = "pending"
+handoff = "mail-hero-second-copy"
+note = "副本代码已写好，等滚动保留后再绑定"
+```
+
+| Profile | Backup, second copy, restore drill | Switcher |
+| --- | --- | --- |
+| `owner-app` (a page in the switcher) | required when stateful | required |
+| `service` | required when stateful | optional |
+| `site` | required when stateful | not used |
+| `vps-service` | required when stateful; also `[platform.vps] volumes` (its k3s volume claims) | not used |
+
+What each declaration needs in the repository: a `binding` is an R2 binding of the app's Workers; a `job` is a CronJob
+in `platform/k3s` whose `BACKUP_DATABASES` names the app; an `archive` is a contract under `contracts/`; a second copy is
+exactly one Storage `BackupObjects` binding with that namespace, whose pair Storage's `BACKUP_OBJECT_CALLERS` holds; a
+drill `by = "storage"` needs a public second copy or the VPS backup job, `by = "self"` the entry's
+`restore_drill_failed` and `restore_drill_stale` signals; a switcher group, the app's row in that group. A `pending`
+opt-out names an open `handoff/<slug>.md`: archiving that handoff while the capability is still pending fails the
+check, so a gap is closed or stays tracked, without dates. `covered_by` names an app that declares the capability.
+
+The reverse holds too, so nothing deployable is unowned: an R2 binding whose name contains `BACKUP` is its app's declared
+backup; a `BackupObjects` binding is a declared second copy; every public `BACKUP_OBJECT_CALLERS` pair, every switcher
+row, every k3s CronJob named for a backup, drill or snapshot, every database a backup job names and every k3s volume
+claim belongs to exactly one declaration.
+
+`[[platform.held_credentials]]` lists credentials no Worker secret holds that a rebuild on another account or machine
+must find again (`name`, `held_in` = `do_state` | `k8s_secret` | `k8s_volume` | `owner_device` | `external`,
+`vault`, and a `note` when it stays out of the vault). `completeness.py --vault-checklist` prints, by name only, those
+marked for the vault together with every `manual_secrets` and `owner_machine_secrets` entry.
+
 ## Generated outputs and consumers
 
 [`dashboard/worker/src/registry.ts`](../dashboard/worker/src/registry.ts) receives the catalog's Home
@@ -251,6 +315,7 @@ catalog.entries                # normalized public Home metadata, in position or
 catalog.workers                # normalized Worker mapping, in position order
 catalog.access                 # public paths plus Wrangler-derived destinations
 catalog.operations             # normalized operations with their entry, in entry order
+catalog.platform               # app ID -> normalized [platform] (completeness.py checks it)
 ```
 
 CI discovers check/release facades in native Bazel metadata. The catalog owns service identity/presentation, not
@@ -270,7 +335,9 @@ gateway-only rollout rules. A metadata edit is published only where actual build
    `<NAME>_ACCESS_AUDIENCE` its connection.
 3. Regenerate, inspect both output diffs and run the catalog, Wrangler and infrastructure checks.
    Resource creation, identities and secrets remain explicit work in their existing owning files.
-4. Add the application's public root `:check` and tagged `:release` facades with actual dependencies. The static
+4. Declare its `[platform]` block ([Platform capabilities](#platform-capabilities)) and run
+   `python3 tools/service-catalog/completeness.py`: each finding names the capability and the file to change.
+5. Add the application's public root `:check` and tagged `:release` facades with actual dependencies. The static
    publication job and ordering must also match its real release contract. Metadata alone never authorizes billing,
    data import or access to another service.
 

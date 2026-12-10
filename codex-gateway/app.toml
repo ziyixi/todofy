@@ -19,3 +19,19 @@ type = "ops_v1"
 provider = "fleet"
 binding = "CODEX_GATEWAY"
 guard = false
+
+# Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
+# needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.
+[platform]
+profile = "vps-service"
+state = "stateless"
+note = "只存 Codex 登录，丢了重新登录即可"
+
+[platform.vps]
+volumes = ["newsletter-auth"]
+
+[[platform.held_credentials]]
+name = "codex_login"
+held_in = "k8s_volume"
+vault = false
+note = "换服务器后重新登录 Codex"

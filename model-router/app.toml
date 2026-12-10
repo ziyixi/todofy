@@ -68,3 +68,24 @@ undo = "expires"
 until_max_hours = 24
 cost = { source_requests = 0, storage_requests = 0, model_microusd = 0 }
 expected_signals = [{ source = "model-router", code = "op_paused" }]
+
+# Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
+# needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.
+[platform]
+profile = "owner-app"
+state = "stateful"
+
+[platform.backup]
+binding = "BACKUPS"
+
+[platform.second_copy]
+opt_out = "single_copy_by_design"
+note = "请求日志属 B 级数据，不做第二份"
+
+[platform.restore_drill]
+opt_out = "pending"
+handoff = "platform-capability-gaps"
+note = "只有 R2 备份，还没有恢复演练"
+
+[platform.switcher]
+group = "ops"

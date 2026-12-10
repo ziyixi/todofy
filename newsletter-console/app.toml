@@ -45,3 +45,12 @@ name = "Newsletter"
 paths = [""]
 runtime_paths = ["/api/newsletter/v1/*"]
 session = "24h"
+
+# Its place on the platform (docs/service-catalog.md "Platform capabilities"): each cross-cutting capability its profile
+# needs, declared or not there for a stated reason. tools/service-catalog/completeness.py checks it against the wiring.
+[platform]
+profile = "owner-app"
+state = "stateless"
+
+[platform.switcher]
+group = "daily"
