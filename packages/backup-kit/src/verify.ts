@@ -19,9 +19,9 @@ export const MANIFEST = 'manifest.json';
 export const MAX_PARTS = 10_000;
 /** Parts a step reads at most, and their bytes (by the manifest; a step reads at least one part). */
 export const PARTS_PER_STEP = 20;
-export const STEP_BYTES = 16 << 20;
+export const STEP_BYTES = 16_777_216; // 16 MiB (literals: write.ts's constants say why)
 /** A manifest larger than this is not read: 10,000 parts take about 2 MiB. */
-export const MAX_MANIFEST_BYTES = 8 << 20;
+export const MAX_MANIFEST_BYTES = 8_388_608; // 8 MiB
 /** While a run checks, the next step comes this soon; after a failed step, VERIFY_RETRY_MS. */
 export const CONTINUE_MS = 1000;
 export const VERIFY_RETRY_MS = 60_000;

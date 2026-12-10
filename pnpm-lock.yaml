@@ -499,6 +499,9 @@ importers:
       '@ziyixi/backup-copy':
         specifier: workspace:*
         version: link:../../packages/backup-copy
+      '@ziyixi/backup-kit':
+        specifier: workspace:*
+        version: link:../../packages/backup-kit
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
@@ -701,6 +704,9 @@ importers:
       '@ziyixi/backup-copy':
         specifier: workspace:*
         version: link:../../packages/backup-copy
+      '@ziyixi/backup-kit':
+        specifier: workspace:*
+        version: link:../../packages/backup-kit
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
@@ -1864,6 +1870,9 @@ importers:
       '@ziyixi/backup-copy':
         specifier: workspace:*
         version: link:../../packages/backup-copy
+      '@ziyixi/backup-kit':
+        specifier: workspace:*
+        version: link:../../packages/backup-kit
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth

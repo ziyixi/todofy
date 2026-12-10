@@ -155,6 +155,7 @@ ts_source_library(
     deps = [
         ":limits",
         ":module_group_6",
+        "//packages/backup-kit:lib",
         "//proto/ops/v1:ts",
     ],
 )

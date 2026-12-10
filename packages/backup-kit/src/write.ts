@@ -261,7 +261,7 @@ export async function applyRetention(bucket: R2Bucket, current: string, keep: nu
  * Ops' view of a backup: the counter backup_age_seconds and the last backup's time once there is one, the signals
  * backup_stale (critical) and backup_failed (warning, the last job failed). Nothing without the binding.
  */
-export function backupOps<S>(facts: BackupFacts | null, now: number, severity: { critical: S; warning: S }) {
+export function backupOps<S>(facts: Pick<BackupFacts, 'status' | 'last_backup_at' | 'since'> | null, now: number, severity: { critical: S; warning: S }) {
   const counters: Record<string, number> = {};
   const signals: { code: string; severity: S; metrics: Record<string, number> }[] = [];
   const last = facts?.last_backup_at ?? null;

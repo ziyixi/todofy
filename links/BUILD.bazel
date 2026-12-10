@@ -54,6 +54,7 @@ worker_artifact(
         "//links/web:bundle",
         "//links/worker:application_sources",
         "//links/worker:backup_copy_types_link",
+        "//links/worker:backup_kit_types_link",
         "//links/worker:ops_kit_types_link",
         "//links/worker:edge_auth_types_link",
         "//links/worker:proto_types_link",

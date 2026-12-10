@@ -40,10 +40,18 @@
  *
  * Logs carry keys' counts, step names and codes only: never a row, a URL or page text.
  */
+import {
+  backupLog as log,
+  backupOps as kitBackupOps,
+  nextDaily,
+  partKey,
+  storePart,
+  timestamp,
+  type BackupPart,
+} from '@ziyixi/backup-kit';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { sha256Hex } from './config.ts';
 import { DAY, HOUR } from './limits.ts';
-import { gzip } from './snapshot.ts';
 import { SCHEMA_VERSION, type Store } from './store.ts';
 
 export const BACKUP_FORMAT = 'watch-backup-v1';
@@ -88,12 +96,6 @@ export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
 /** The meta rows that are the store's own bookkeeping of a backup, a restore or its schema, never data. */
 export const OWN_META = ['backup', 'restore', 'schema_version'] as const;
 
-export interface BackupPart {
-  key: string;
-  rows: number;
-  bytes: number;
-  sha256: string;
-}
 export interface ManifestTable {
   name: string;
   columns: string[];
@@ -184,16 +186,6 @@ export interface BackupDeps {
   readonly ended?: (end: ManualEnd) => void;
 }
 
-/** Keys' counts, steps and codes only: never row content. */
-function log(fields: Record<string, unknown>): void {
-  console.log(JSON.stringify({ backup: fields }));
-}
-
-/** `2026-10-28T11:23:00Z`: the manifest's times. */
-export function timestamp(ms: number): string {
-  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
-
 /** A short code for a log line or the status (never a message that could carry data). */
 export function failureCode(error: unknown): string {
   return error instanceof Error && /^[a-z_]{1,40}$/.test(error.message) ? error.message : 'storage_error';
@@ -201,11 +193,7 @@ export function failureCode(error: unknown): string {
 
 /** The first RUN_UTC after `now`; with `skipToday`, not on `now`'s UTC day (a backup finished earlier that day). */
 export function nextRun(now: number, skipToday = false): number {
-  const today = new Date(now);
-  today.setUTCHours(RUN_UTC.hour, RUN_UTC.minute, 0, 0);
-  let at = today.getTime();
-  if (at <= now || skipToday) at += DAY;
-  return at;
+  return nextDaily(now, RUN_UTC.hour * 60 + RUN_UTC.minute, skipToday);
 }
 
 // ---- the store's tables -------------------------------------------------------------------------------------------
@@ -371,15 +359,8 @@ export function dropManual(store: Store, runId: string): void {
  * one, the signals backup_stale (critical) and backup_failed (warning: the last job failed). Nothing without the binding.
  */
 export function backupOps(facts: BackupFacts | null, now: number) {
-  const counters: Record<string, number> = {};
-  const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
+  const { counters, signals } = kitBackupOps<Severity>(facts, now, { critical: Severity.CRITICAL, warning: Severity.WARNING });
   const last = facts?.last_backup_at ?? null;
-  const age = last === null ? null : Math.max(Math.floor((now - last) / 1000), 0);
-  if (age !== null) counters.backup_age_seconds = age;
-  const since = last ?? facts?.since ?? null;
-  if (since !== null && now - since > BACKUP_STALE_MS)
-    signals.push({ code: 'backup_stale', severity: Severity.CRITICAL, metrics: age === null ? { has_backup: 0 } : { age_seconds: age, has_backup: 1 } });
-  if (facts?.status === 'failed') signals.push({ code: 'backup_failed', severity: Severity.WARNING, metrics: {} });
   return { counters, signals, lastBackupAt: last === null ? null : timestamp(last) };
 }
 
@@ -492,10 +473,7 @@ async function tablesStep({ store, bucket }: BackupDeps, job: Job): Promise<void
         if (read === rows.length && rows.length < PAGE_ROWS) done = true;
       }
       // The cursor moves only once its part is stored: a failed put repeats this part under the same key.
-      if (lines.length) {
-        const key = `${job.prefix}${cursor.table}/${String(cursor.parts.length + 1).padStart(5, '0')}.ndjson.gz`;
-        cursor.parts.push(await storePart(bucket, key, lines));
-      }
+      if (lines.length) cursor.parts.push(await storePart(bucket, partKey(job.prefix, cursor.table, cursor.parts.length + 1), lines));
       cursor.last = last;
       cursor.done = done;
       budget -= bytes;
@@ -503,13 +481,6 @@ async function tablesStep({ store, bucket }: BackupDeps, job: Job): Promise<void
     if (budget <= 0) break;
   }
   if (job.tables.every((cursor) => cursor.done)) job.phase = 'evidence';
-}
-
-async function storePart(bucket: R2Bucket, key: string, lines: string[]): Promise<BackupPart> {
-  const data = await gzip(new TextEncoder().encode(`${lines.join('\n')}\n`));
-  const sha256 = await sha256Hex(data);
-  await bucket.put(key, data, { httpMetadata: { contentType: 'application/gzip' }, customMetadata: { sha256 } });
-  return { key, rows: lines.length, bytes: data.byteLength, sha256 };
 }
 
 /**

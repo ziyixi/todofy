@@ -55,6 +55,7 @@ worker_artifact(
         "//mailsort/web:bundle",
         "//mailsort/worker:application_sources",
         "//mailsort/worker:backup_copy_types_link",
+        "//mailsort/worker:backup_kit_types_link",
         "//mailsort/worker:ops_kit_types_link",
         "//mailsort/worker:edge_auth_types_link",
         "//mailsort/worker:worker_kit_types_link",

@@ -75,6 +75,7 @@ proto_vitest_test(
     config = "//links/worker:test_config",
     data = [
         "//links/worker:backup_copy_types_link",
+        "//links/worker:backup_kit_types_link",
         "//links/worker:ops_kit_types_link",
         "//links/worker:node_modules/vitest",
         "//links/worker:package_json",
@@ -94,6 +95,7 @@ proto_vitest_test(
     config = "//links/worker:test_config",
     data = [
         "//links/worker:backup_copy_types_link",
+        "//links/worker:backup_kit_types_link",
         "//links/worker:ops_kit_types_link",
         "//links/worker:node_modules/vitest",
         "//links/worker:package_json",
@@ -114,6 +116,7 @@ proto_vitest_test(
     config = "//links/worker:test_config",
     data = [
         "//links/worker:backup_copy_types_link",
+        "//links/worker:backup_kit_types_link",
         "//links/worker:ops_kit_types_link",
         "//links/worker:node_modules/smol-toml",
         "//links/worker:node_modules/vitest",
@@ -138,6 +141,7 @@ proto_vitest_test(
     config = "//links/worker:test_config",
     data = [
         "//links/worker:backup_copy_types_link",
+        "//links/worker:backup_kit_types_link",
         "//links/worker:ops_kit_types_link",
         "//links/worker:node_modules/vitest",
         "//links/worker:package_json",
@@ -163,6 +167,7 @@ proto_vitest_test(
         "//contracts:ops-v1/fixtures/OpsStatus/links-ok.json_data",
         "//contracts:ops-v1/ops-v1.schema.json_data",
         "//links/worker:backup_copy_types_link",
+        "//links/worker:backup_kit_types_link",
         "//links/worker:ops_kit_types_link",
         "//links/worker:edge_auth_types_link",
         "//links/worker:node_modules/vitest",
@@ -187,6 +192,7 @@ proto_vitest_test(
     config = "//links/worker:test_config",
     data = [
         "//links/worker:backup_copy_types_link",
+        "//links/worker:backup_kit_types_link",
         "//links/worker:ops_kit_types_link",
         "//links/worker:node_modules/vitest",
         "//links/worker:package_json",
@@ -203,6 +209,7 @@ proto_vitest_test(
     config = "//links/worker:test_config",
     data = [
         "//links/worker:backup_copy_types_link",
+        "//links/worker:backup_kit_types_link",
         "//links/worker:ops_kit_types_link",
         "//links/worker:node_modules/vitest",
         "//links/worker:package_json",
@@ -222,6 +229,7 @@ proto_vitest_test(
     config = "//links/worker:test_config",
     data = [
         "//links/worker:backup_copy_types_link",
+        "//links/worker:backup_kit_types_link",
         "//links/worker:ops_kit_types_link",
         "//links/worker:node_modules/vitest",
         "//links/worker:package_json",
@@ -258,6 +266,7 @@ workerd_vitest_test(
         ":jwt.ts",
         ":test_support",
         "//links/worker:backup_copy_types_link",
+        "//links/worker:backup_kit_types_link",
         "//links/worker:ops_kit_types_link",
         "//links:config",
     ],
@@ -271,6 +280,7 @@ workerd_vitest_test(
     data = [
         ":test_support",
         "//links/worker:backup_copy_types_link",
+        "//links/worker:backup_kit_types_link",
         "//links/worker:ops_kit_types_link",
         "//links:config",
     ],
@@ -286,6 +296,7 @@ workerd_vitest_test(
         ":test_support",
         "//links/tools:backup-restore",
         "//links/worker:backup_copy_types_link",
+        "//links/worker:backup_kit_types_link",
         "//links/worker:ops_kit_types_link",
         "//links/worker:wrangler",
         "//links:config",
@@ -302,6 +313,7 @@ workerd_vitest_test(
     data = [
         ":test_support",
         "//links/worker:backup_copy_types_link",
+        "//links/worker:backup_kit_types_link",
         "//links/worker:ops_kit_types_link",
         "//links:config",
     ],
@@ -317,6 +329,7 @@ workerd_vitest_test(
         ":jwt.ts",
         ":test_support",
         "//links/worker:backup_copy_types_link",
+        "//links/worker:backup_kit_types_link",
         "//links/worker:ops_kit_types_link",
         "//links:config",
         "//tools/workerd-cpu:lib",
@@ -338,6 +351,7 @@ workerd_vitest_test(
     data = [
         ":test_support",
         "//links/worker:backup_copy_types_link",
+        "//links/worker:backup_kit_types_link",
         "//links/worker:ops_kit_types_link",
         "//links:config",
     ],
@@ -355,6 +369,7 @@ workerd_vitest_test(
     data = [
         ":test_support",
         "//links/worker:backup_copy_types_link",
+        "//links/worker:backup_kit_types_link",
         "//links/worker:ops_kit_types_link",
         "//links:config",
     ],
@@ -369,6 +384,7 @@ workerd_vitest_test(
     data = [
         ":test_support",
         "//links/worker:backup_copy_types_link",
+        "//links/worker:backup_kit_types_link",
         "//links/worker:ops_kit_types_link",
         "//links:config",
     ],
