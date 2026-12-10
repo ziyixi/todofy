@@ -38,6 +38,13 @@ packages and labels it lists reach the bundle, the type check and the lint toget
 `<app>/web/scripts`' `build_checks`, `lint_sources` and `source_audit_files`). Converting a package leaves every bundle
 action's inputs unchanged. Tasks' web root keeps its own shape (browser tests, planning UI links).
 
+Visibility follows the same ownership. Each app's packages default to `//<app>:__subpackages__`; a target that other
+packages need grants exactly those (`//packages:__subpackages__`, `//<app>:__subpackages__`, `:__pkg__`).
+`//visibility:public` is kept for labels the private repository names (a `package_group` cannot name another
+repository) and for targets every package uses. `.github/scripts/test_visibility.py` counts the public grants of
+each owner's BUILD and `.bzl` files against `.github/scripts/visibility_baseline.json` and fails on any difference: a new
+public grant needs its reason in the PR; a narrowed one is kept with `--write-baseline`.
+
 Cross-package JS inputs use owning libraries or `copied_source_files`; the latter retains declaration files as data.
 Compiler configs use owning `ts_config` providers. Public test aggregates use native `test_suite` targets. Every audit
 group comes from the `source_audit_files` macro in `tools/bazel/audit/audit_files.bzl` (Website packages reach it
