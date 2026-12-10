@@ -41,7 +41,8 @@ import {
   type CanaryRecord,
 } from './canary.ts';
 import { analyticsConfigured, buildSha, canaryEnabled, canaryHour, publicHost } from './config.ts';
-import { candidates, configurationDrift, finalizeItems, itemKey, TICK_STALE_MS, type Candidate } from './digest.ts';
+import { candidates, configurationDrift, finalizeItems, itemKey, STATUS_SIGNAL_MAX_AGE_MS, TICK_STALE_MS, type Candidate } from './digest.ts';
+import { nextWatch, storedWatch } from './capability-report.ts';
 import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { backupVerifyOutcome, runVerify, startBackupVerify, verifyDue } from './backup-verify.ts';
 import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
@@ -297,6 +298,8 @@ export type UsageWindowOutcome = { readonly ok: true; readonly body: string }
   | { readonly ok: false; readonly code: 'invalid_window' | 'window_limit' | 'window_not_found' | 'request_id_reused' };
 /** The usage history's key in `state`: the last forecasts and anomalies (usage-history.ts ForecastDoc). */
 export const USAGE_FORECAST_KEY = 'usage_forecast';
+/** The declared capabilities' clocks' key in `state` (capability-report.ts CapabilityWatch). */
+export const CAPABILITY_WATCH_KEY = 'capability_watch';
 
 /**
  * AIP-155: the answers of the owner's mutations by request_id (RunCanary, OverrideGuard, SwitchQuotaPlan), so a repeated request
@@ -1618,7 +1621,19 @@ export class HomeState extends DurableObject<Env> {
       usageHistory: this.todaysForecast(now),
       secondCopy: this.secondCopyFacts(),
       vault: { copy: vaultCopy(this.env.VAULT_FINGERPRINTS), home: this.homeCredentials },
+      capabilityWatch: storedWatch(this.doc<unknown>(CAPABILITY_WATCH_KEY)),
     });
+  }
+
+  /**
+   * The declared capabilities' clocks after the statuses Home now keeps (capability-report.ts nextWatch), stored when
+   * they change: each digest run starts the clock of a capability a fresh status does not report and drops the clock
+   * of one it reports.
+   */
+  private refreshCapabilityWatch(now: number): void {
+    const watch = storedWatch(this.doc<unknown>(CAPABILITY_WATCH_KEY));
+    const next = nextWatch(watch, this.statusDocs(), now, STATUS_SIGNAL_MAX_AGE_MS);
+    if (JSON.stringify(next) !== JSON.stringify(watch)) this.putDoc(CAPABILITY_WATCH_KEY, next, now);
   }
 
   /**
@@ -1643,6 +1658,7 @@ export class HomeState extends DurableObject<Env> {
    * through the attention sequence (readHome).
    */
   private runDigest(now: number, lastTickAt: number | null): { items: number } {
+    this.refreshCapabilityWatch(now);
     const list = this.digestCandidates(now, lastTickAt);
     const firstSeen = this.syncSince(list.map(itemKey), now);
     const rawItems = finalizeItems(list, firstSeen, now, ATTENTION_ROW_LIMIT);

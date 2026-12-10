@@ -148,6 +148,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   restore_drill_stale: '恢复演练过期',
   vps_backup_stale: 'VPS 备份过旧',
   vps_copy_stale: 'VPS 备份副本过旧',
+  capability_unreported: '声明的能力没有上报',
   cluster_degraded: 'k3s 集群降级',
   cluster_unavailable: 'k3s 集群不可用',
   cluster_unknown: 'k3s 集群状态未知',
@@ -532,6 +533,10 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   credentials_unmatched: { label: '副本里没有当前值的凭据', kind: 'count' },
   credentials_reported: { label: '报告指纹的凭据', kind: 'count' },
   fingerprints_invalid: { label: '副本指纹读不出（1 是）', kind: 'count' },
+  // capability_unreported's metrics: how long each declared capability has gone unreported
+  backup_unreported_hours: { label: '备份未上报（小时）', kind: 'count' },
+  second_copy_unreported_hours: { label: '第二副本未上报（小时）', kind: 'count' },
+  restore_drill_unreported_days: { label: '恢复演练未上报', kind: 'days' },
   // Tasks' GTD counts (its daily row, counts only)
   inbox_open: { label: '收件箱开放', kind: 'count' },
   inbox_oldest_days: { label: '收件箱最老', kind: 'days' },

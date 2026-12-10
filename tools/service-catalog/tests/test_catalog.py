@@ -1,5 +1,6 @@
 """Catalog invariants, synthetic failure cases, and the pre-P5 public metadata contract."""
 
+import dataclasses
 import json
 import sys
 import tempfile
@@ -182,6 +183,35 @@ class CatalogTests(unittest.TestCase):
             source.unlink()
             with self.assertRaises(catalog.CatalogError):
                 catalog.vault_credentials_files(moved)
+
+    def test_capability_reports_name_each_declared_capability_evidence(self):
+        loaded = catalog.load_catalog()
+        rows = catalog.capability_reports(loaded)
+        keyed = {(row["source"], row["capability"]): (row["from"], row["counter"]) for row in rows}
+        self.assertEqual(len(keyed), len(rows))
+        self.assertEqual(keyed[("tasks", "backup")], ("tasks", None))
+        self.assertEqual(keyed[("tasks", "second_copy")], ("tasks", "second_copy_at_ms"))
+        self.assertEqual(keyed[("personal-mcp", "restore_drill")], ("storage", "drill_personal_mcp_age_hours"))
+        self.assertEqual(keyed[("dashboard", "restore_drill")], ("storage", "drill_home_age_hours"))
+        self.assertEqual(keyed[("model-router", "restore_drill")], ("model-router", "restore_drill_age_hours"))
+        self.assertEqual(keyed[("storage", "restore_drill")], ("storage", "drill_storage_age_hours"))
+        # The VPS backup job's evidence is Storage's, for each app it backs up, under the app's status entry or first entry.
+        for source in ("newsletter", "platform-runtime"):
+            self.assertEqual(keyed[(source, "backup")], ("storage", "vps_backup_age_hours"))
+            self.assertEqual(keyed[(source, "second_copy")], ("storage", "vps_copy_age_hours"))
+            self.assertEqual(keyed[(source, "restore_drill")], ("storage", "drill_vps_age_hours"))
+        # Home's own backup and second copy are its own conditions; an archive and an opt-out report nothing.
+        self.assertEqual({capability for source, capability in keyed if source == "dashboard"}, {"restore_drill"})
+        self.assertNotIn(("recall", "backup"), keyed)
+        self.assertNotIn(("mail-hero", "restore_drill"), keyed)
+        self.assertNotIn(("model-router", "second_copy"), keyed)
+        # A declared capability whose evidence no status Home keeps can report is refused.
+        platform = dict(loaded.platform)
+        block = platform["platform"]
+        platform["platform"] = {**block, "capabilities": {**block["capabilities"],
+                                                          "backup": {"opt_out": None, "form": "binding", "name": "X", "every_hours": None}}}
+        with self.assertRaisesRegex(catalog.CatalogError, "platform.platform backup report"):
+            catalog.capability_reports(dataclasses.replace(loaded, platform=platform))
 
     def test_generated_regions_are_fresh_and_deterministic(self):
         loaded = catalog.load_catalog()

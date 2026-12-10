@@ -906,9 +906,9 @@ def replace_region(original: str, name: str, body: str, prefix: str) -> str:
     return before + start + "\n" + body + "\n" + end + "\n" + after
 
 
-def second_copy_callers_region(catalog: Catalog) -> str:
-    """Storage's BackupObjects allowlist: each declared second copy's binding props (app -> namespace), and the private
-    applications' pairs as the file already holds them (their declarations live in the private repository)."""
+def copy_callers(catalog: Catalog) -> dict[str, str]:
+    """Each declared second copy's BackupObjects binding props, caller -> namespace (the caller is the name Storage keeps
+    the copy and its drill under)."""
     pairs = {}
     for app, block in sorted(catalog.platform.items()):
         copy = (block or {}).get("capabilities", {}).get("second_copy")
@@ -922,6 +922,13 @@ def second_copy_callers_region(catalog: Catalog) -> str:
                 if service.get("entrypoint") == "BackupObjects" and props.get("namespace") == copy["namespace"]:
                     require(isinstance(props.get("app"), str) and props["app"] not in pairs, f"{app}.second_copy caller")
                     pairs[props["app"]] = copy["namespace"]
+    return pairs
+
+
+def second_copy_callers_region(catalog: Catalog) -> str:
+    """Storage's BackupObjects allowlist: each declared second copy's binding props (app -> namespace), and the private
+    applications' pairs as the file already holds them (their declarations live in the private repository)."""
+    pairs = copy_callers(catalog)
     current = json.loads(catalog.configs["storage"].get("vars", {}).get("BACKUP_OBJECT_CALLERS", "{}"))
     require(isinstance(current, dict), "storage BACKUP_OBJECT_CALLERS")
     pairs.update({name: value for name, value in current.items() if name.startswith("private-")})
@@ -951,6 +958,70 @@ def switcher_region(catalog: Catalog) -> str:
         rows.append(((SWITCHER_GROUPS.index(item["group"]), item["order"]),
                      "  {{ id: '{}', name: '{}', group: '{}', icon: '{}', hue: '{}', host: '{}', path: '{}' }},".format(*values)))
     return "\n".join(row for _, row in sorted(rows))
+
+
+# The counters that show a declared capability runs, which Home reads from the statuses it keeps
+# (dashboard/worker/src/capability-report.ts `capability_unreported`). An app's own: `last_backup_at` (a binding or a
+# process backup), its second copy's `second_copy_at_ms`, its own drill's `restore_drill_age_hours`. Storage's: the VPS
+# backup job's `vps_backup_age_hours` and its copy's `vps_copy_age_hours`, and `drill_<caller>_age_hours` of each drill it
+# runs (storage/worker/src/drill.ts drillOps; `vps` for the VPS backup's). An archive reports nothing Home reads.
+CAPABILITY_REPORT_REGION = "capability-reports"
+STORAGE_APP = "storage"
+VPS_DRILL_CALLER = "vps"
+SELF_DRILL_COUNTERS = {STORAGE_APP: "drill_storage_age_hours"}
+
+
+def drill_counter(caller: str) -> str:
+    return f"drill_{caller.replace('-', '_')}_age_hours"
+
+
+def capability_reports(catalog: Catalog) -> list[dict]:
+    """What Home expects each declared capability's status to report: the item's source (the app's status entry, Home's
+    own `dashboard`), the entry whose status holds the evidence, and the counter (None: `last_backup_at`). Home's own
+    backup and second copy are its own conditions (digest.ts), not a report."""
+    storage = [e["id"] for e in catalog.entries if e["id"] in {x["id"] for x in catalog.apps.get(STORAGE_APP, {}).get("entries", [])}
+               and e["status"]["type"] == "ops_v1"]
+    callers = {namespace: caller for caller, namespace in copy_callers(catalog).items()}
+    rows = []
+    for app, block in sorted(catalog.platform.items()):
+        if block is None:
+            continue
+        own = {entry["id"] for entry in catalog.apps[app]["entries"]}
+        statuses = [e for e in catalog.entries if e["id"] in own and e["status"]["type"] in {"ops_v1", "self"}]
+        require(len(statuses) <= 1, f"{app}.platform status entry")
+        home = bool(statuses) and statuses[0]["status"]["type"] == "self"
+        reporter = None if not statuses or home else statuses[0]["id"]
+        source = HOME_SOURCE if home else reporter or next(e["id"] for e in catalog.entries if e["id"] in own)
+
+        def expect(capability: str, origin: str | None, counter: str | None) -> None:
+            require(origin is not None, f"{app}.platform {capability} report")
+            rows.append({"source": source, "capability": capability, "from": origin, "counter": counter})
+
+        capabilities = {name: item for name, item in block["capabilities"].items() if item["opt_out"] is None}
+        backup, copy, drill = (capabilities.get(name) for name in ("backup", "second_copy", "restore_drill"))
+        if backup is not None and not home:
+            if backup["form"] == "job":
+                expect("backup", storage[0] if storage else None, "vps_backup_age_hours")
+            elif backup["form"] in {"binding", "process"}:
+                expect("backup", reporter, None)
+        if copy is not None and not home:
+            if copy["by"] == STORAGE_APP:
+                expect("second_copy", storage[0] if storage else None, "vps_copy_age_hours")
+            else:
+                expect("second_copy", reporter, "second_copy_at_ms")
+        if drill is not None:
+            if drill["by"] == STORAGE_APP:
+                caller = VPS_DRILL_CALLER if copy is not None and copy["by"] == STORAGE_APP else callers.get(copy["namespace"]) if copy else None
+                require(caller is not None, f"{app}.restore_drill caller")
+                expect("restore_drill", storage[0] if storage else None, drill_counter(caller))
+            else:
+                expect("restore_drill", reporter, SELF_DRILL_COUNTERS.get(app, "restore_drill_age_hours"))
+    return rows
+
+
+def capability_reports_region(catalog: Catalog) -> str:
+    return "\n".join("  { " + ", ".join(f"{key}: {ts(row[key])}" for key in ("source", "capability", "from", "counter")) + " },"
+                     for row in capability_reports(catalog))
 
 
 def access_file(catalog: Catalog) -> str:
@@ -983,6 +1054,9 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     home_path, types_path = "dashboard/wrangler.toml", "dashboard/worker/src/api-types.ts"
     home = replace_region((catalog.root / home_path).read_text(), "ops-bindings", ops_bindings_region(catalog), "#")
     types = replace_region((catalog.root / types_path).read_text(), "ops-apps", ops_apps_region(catalog), "//")
+    reports_path = "dashboard/worker/src/capability-report.ts"
+    reports = replace_region((catalog.root / reports_path).read_text(), CAPABILITY_REPORT_REGION,
+                             capability_reports_region(catalog), "  //")
     import ci_jobs  # here, not at the top: it imports this module
 
     ci_path = ".github/workflows/ci.yml"
@@ -994,7 +1068,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     for region in ("reconcile-record-options", "reconcile-matrix"):
         reconcile = replace_region(reconcile, region, ci_jobs.reconcile_region(catalog), "          #")
     return {registry_path: registry, "infra/access.tf": access_file(catalog), storage_path: storage, switcher_path: switcher,
-            home_path: home, types_path: types, ci_path: ci, reconcile_path: reconcile,
+            home_path: home, types_path: types, reports_path: reports, ci_path: ci, reconcile_path: reconcile,
             **operation_table_files(catalog), **vault_credentials_files(catalog)}
 
 
