@@ -119,7 +119,7 @@ import { callWebsiteRequest, callWebsiteSyncStatus, unconfirmedWebsiteRequest } 
 import type { WebsiteSyncRequestResult } from './api-types.ts';
 import { PROBE_ERRORS, nextProbeDoc, probeDue, probeUrl, type ProbeTarget } from './probe.ts';
 import { REGISTRY, entryProbe, ownedDoNamespaces } from './registry.ts';
-import { homeCatalog } from './private-catalog.ts';
+import { homeCatalog, joinPrivateCatalog } from './private-catalog.ts';
 import type { RegistryDef } from './registry-types.ts';
 import type { DesiredState } from './drift.ts';
 import { HOUR_MS, MINUTE_MS, PAID_BILLING_ANCHOR_DAY, billingPeriod, iso, isoOrNull, utcDay, utcMonthStart } from './time.ts';
@@ -404,7 +404,7 @@ export class HomeState extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    const catalog = homeCatalog(env.PRIVATE_CATALOG);
+    const catalog = homeCatalog(joinPrivateCatalog(env));
     this.registry = catalog.registry;
     this.desired = catalog.desired;
     this.desiredHash = fnv1a(JSON.stringify(this.desired));

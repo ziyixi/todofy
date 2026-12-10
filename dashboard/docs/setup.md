@@ -67,8 +67,10 @@ set it back to `closed` and release again (the window also closes by itself at i
 `GET /api/v1/passkeyStatus` lists only the passkeys you registered.
 Removing a passkey takes a proof by a registered passkey, or an open window.
 
-Private services register in Home through the optional `PRIVATE_CATALOG` Worker secret, without publishing their
-names or configuration in this repository. The Home release and the production reconciliation job each generate it on
+Private services register in Home through the optional Worker secrets `PRIVATE_CATALOG` and `PRIVATE_CATALOG_01` to
+`PRIVATE_CATALOG_07`, without publishing their names or configuration in this repository: the release writes the
+registration in parts of at most 4 KiB (Cloudflare caps each variable at 5 KB; the unused parts are a single space; at
+most 32 KiB in all), and Home joins them in order. The Home release and the production reconciliation job each generate it on
 the runner from the newest released private source on the selected source's history (a repair from the private commit
 its receipt recorded; [CI/CD](../../docs/ci-cd.md)) and delete the file afterwards; no workflow reads a
 GitHub secret for it, and the Home release's generated value replaces any older value in the Worker secrets map. Its

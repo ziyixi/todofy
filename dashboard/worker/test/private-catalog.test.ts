@@ -3,7 +3,10 @@ import fixture from './fixtures/private-catalog.json';
 import inventory from '../src/account-inventory.json';
 import { REGISTRY, registryView, outboundPerTick, outboundPerRefresh } from '../src/registry.ts';
 import { DESIRED, compareDrift } from '../src/drift.ts';
-import { homeCatalog, parsePrivateCatalog, PRIVATE_CATALOG_ERROR } from '../src/private-catalog.ts';
+import {
+  homeCatalog, joinPrivateCatalog, parsePrivateCatalog, PRIVATE_CATALOG_CHUNK_BYTES, PRIVATE_CATALOG_CHUNK_NAMES, PRIVATE_CATALOG_ERROR,
+  PRIVATE_CATALOG_MAX_BYTES, PRIVATE_CATALOG_UNUSED, splitPrivateCatalog,
+} from '../src/private-catalog.ts';
 import { resourceRows, workerRows, mergeScripts } from '../src/discovery.ts';
 
 const raw = JSON.stringify(fixture);
@@ -54,5 +57,34 @@ describe('optional private registration', () => {
       bad((value) => { value.desired.zones = ['other.example']; }),
       bad((value) => { value.desired.workers['demo-edge-one'].bindings.push({ name: 'STORE', type: 'r2_bucket', source: 'config' }); }),
     ]) expect(() => parsePrivateCatalog(input)).toThrow(PRIVATE_CATALOG_ERROR);
+  });
+
+  it('travels as Worker secrets of at most 4 KiB each, cut between characters, and reads back whole', () => {
+    expect(PRIVATE_CATALOG_CHUNK_NAMES[0]).toBe('PRIVATE_CATALOG');
+    expect(PRIVATE_CATALOG_MAX_BYTES).toBe(32_768);
+    const one = splitPrivateCatalog(raw);
+    expect(one.PRIVATE_CATALOG).toBe(raw);
+    expect(PRIVATE_CATALOG_CHUNK_NAMES.slice(1).map((name) => one[name])).toEqual(Array(7).fill(PRIVATE_CATALOG_UNUSED));
+    // A multi-byte text whose 4 KiB boundary falls inside a character keeps that character whole in the next part.
+    const text = 'a' + '演'.repeat(3000);
+    const parts = splitPrivateCatalog(text);
+    const used = PRIVATE_CATALOG_CHUNK_NAMES.map((name) => parts[name]).filter((part) => part !== PRIVATE_CATALOG_UNUSED);
+    expect(used).toHaveLength(3);
+    for (const part of used) expect(new TextEncoder().encode(part).byteLength).toBeLessThanOrEqual(PRIVATE_CATALOG_CHUNK_BYTES);
+    expect(joinPrivateCatalog(parts)).toBe(text);
+    // The name the registration had as one secret still reads.
+    expect(joinPrivateCatalog({ PRIVATE_CATALOG: raw })).toBe(raw);
+    expect(joinPrivateCatalog({})).toBeUndefined();
+    expect(joinPrivateCatalog({ PRIVATE_CATALOG: PRIVATE_CATALOG_UNUSED })).toBeUndefined();
+    expect(homeCatalog(joinPrivateCatalog(splitPrivateCatalog(raw)))).toEqual(homeCatalog(raw));
+  });
+
+  it('refuses a part after an unused one, a part over 4 KiB, and a text no parts can hold', () => {
+    expect(() => joinPrivateCatalog({ PRIVATE_CATALOG: 'a', PRIVATE_CATALOG_02: 'b' })).toThrow(PRIVATE_CATALOG_ERROR);
+    expect(() => joinPrivateCatalog({ PRIVATE_CATALOG: 'x'.repeat(PRIVATE_CATALOG_CHUNK_BYTES + 1) })).toThrow(PRIVATE_CATALOG_ERROR);
+    expect(joinPrivateCatalog({ PRIVATE_CATALOG: 'x'.repeat(5000) }, 5120)).toHaveLength(5000);
+    expect(() => splitPrivateCatalog('')).toThrow(PRIVATE_CATALOG_ERROR);
+    expect(() => splitPrivateCatalog('x'.repeat(PRIVATE_CATALOG_MAX_BYTES + 1))).toThrow(PRIVATE_CATALOG_ERROR);
+    expect(Object.keys(splitPrivateCatalog('x'.repeat(PRIVATE_CATALOG_MAX_BYTES)))).toEqual([...PRIVATE_CATALOG_CHUNK_NAMES]);
   });
 });

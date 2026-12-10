@@ -13,12 +13,13 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import home from '../../tools/cloud-config/secrets/home.json' with { type: 'json' }
 import { joinOpsPolicy, OPS_POLICY_CHUNK_NAMES, OPS_POLICY_ERROR, parseOpsPolicy, splitOpsPolicy } from '../worker/src/ops-policy.ts'
-import { homeCatalog } from '../worker/src/private-catalog.ts'
+import { homeCatalog, joinPrivateCatalog } from '../worker/src/private-catalog.ts'
 import { fitsWorkerSecret } from './worker-secret-size.mjs'
 
 /** Home's materialized secrets with the policy added, or null when there is none to add. */
 async function attach(secrets, raw) {
-  const registry = homeCatalog(secrets?.PRIVATE_CATALOG).registry
+  // The registration the previous step wrote in its parts.
+  const registry = homeCatalog(secrets !== null && typeof secrets === 'object' ? joinPrivateCatalog(secrets) : undefined).registry
   if (raw === undefined || raw === '') {
     const carried = secrets !== null && typeof secrets === 'object' ? joinOpsPolicy(secrets) : undefined
     if (carried !== undefined) await parseOpsPolicy(carried, registry)
