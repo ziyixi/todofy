@@ -49,7 +49,9 @@ new_sqlite_classes = ["HomeState"]
 binding = "HOME_BACKUPS"
 bucket_name = "home-backups"
 
-# contracts/ops-v1: each app's named WorkerEntrypoint "Ops" (same account only).
+# contracts/ops-v1: each app's named WorkerEntrypoint "Ops" (same account only), and Fleet's adapters for the VPS
+# apps. Generated from each ops_v1 entry's app.toml status (tools/service-catalog/catalog.py): run it after adding one.
+# BEGIN service-catalog ops-bindings
 [[services]]
 binding = "MAIL_HERO"
 service = "mail-hero"
@@ -61,13 +63,18 @@ service = "todofy"
 entrypoint = "Ops"
 
 [[services]]
+binding = "LINKS"
+service = "links"
+entrypoint = "Ops"
+
+[[services]]
 binding = "WATCH"
 service = "watch"
 entrypoint = "Ops"
 
 [[services]]
-binding = "FLEET"
-service = "fleet"
+binding = "NOTION_PUBLISH"
+service = "ziyixi-notion-publish"
 entrypoint = "Ops"
 
 [[services]]
@@ -76,20 +83,9 @@ service = "fleet"
 entrypoint = "NewsletterOps"
 
 [[services]]
-binding = "CODEX_GATEWAY"
+binding = "FLEET"
 service = "fleet"
-entrypoint = "CodexGatewayOps"
-
-[[services]]
-binding = "NOTION_PUBLISH"
-service = "ziyixi-notion-publish"
 entrypoint = "Ops"
-
-# The website relay's own sync contract (proto/website/sync/v1): its evidence and the owner's sync requests.
-[[services]]
-binding = "WEBSITE_SYNC"
-service = "ziyixi-notion-publish"
-entrypoint = "WebsiteSync"
 
 [[services]]
 binding = "MAILSORT"
@@ -112,24 +108,31 @@ service = "personal-mcp"
 entrypoint = "Ops"
 
 [[services]]
+binding = "CODEX_GATEWAY"
+service = "fleet"
+entrypoint = "CodexGatewayOps"
+
+[[services]]
 binding = "MODEL_ROUTER"
 service = "model-router"
-entrypoint = "Ops"
-
-[[services]]
-binding = "LINKS"
-service = "links"
-entrypoint = "Ops"
-
-[[services]]
-binding = "STORAGE"
-service = "storage"
 entrypoint = "Ops"
 
 [[services]]
 binding = "NEWSLETTER_CONSOLE"
 service = "newsletter-console"
 entrypoint = "Ops"
+
+[[services]]
+binding = "STORAGE"
+service = "storage"
+entrypoint = "Ops"
+# END service-catalog ops-bindings
+
+# The website relay's own sync contract (proto/website/sync/v1): its evidence and the owner's sync requests.
+[[services]]
+binding = "WEBSITE_SYNC"
+service = "ziyixi-notion-publish"
+entrypoint = "WebsiteSync"
 
 # The second copy of HomeState's newest backup (docs/backup.md "Second copy"), into Storage's namespace that these props
 # name (Storage's BACKUP_OBJECT_CALLERS pairs them): create-only, no read of content, no delete.

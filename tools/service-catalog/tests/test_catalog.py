@@ -474,9 +474,11 @@ guard = false
                 with self.assertRaises(catalog.CatalogError):
                     catalog.load_catalog(root)
             path.write_text(manifest)
-            (root / 'dashboard/bindings.toml').write_text('[[services]]\nbinding = "NEWSLETTER"\nservice = "fleet"\nentrypoint = "Ops"\n')
-            with self.assertRaises(catalog.CatalogError):
-                catalog.load_catalog(root)
+            # Home's binding is generated from the status: Fleet's adapter for the VPS app, never its Ops.
+            self.assertEqual(catalog.load_catalog(root).ops_bindings,
+                             {"newsletter": {"binding": "NEWSLETTER", "service": "fleet", "entrypoint": "NewsletterOps"}})
+            self.assertEqual(catalog.ops_bindings_region(catalog.load_catalog(root)),
+                             '[[services]]\nbinding = "NEWSLETTER"\nservice = "fleet"\nentrypoint = "NewsletterOps"')
 
     def test_a_status_none_declares_why_it_is_not_monitored(self):
         """Not monitored is declared, never a silent default: a reason Home knows and a short Chinese note."""
