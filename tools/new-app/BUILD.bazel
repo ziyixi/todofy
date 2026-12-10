@@ -1,7 +1,7 @@
 load("@rules_python//python:defs.bzl", "py_test")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
-package(default_visibility = ["//visibility:public"])
+package(default_visibility = ["//tools:__pkg__"])
 
 # tools/new_app.py on a staged copy of the public sources and documents: the new app is its own directory plus files
 # the generators write again byte for byte, and every check of those files passes.
