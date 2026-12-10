@@ -277,15 +277,17 @@ class ReconcileWorkflow(unittest.TestCase):
         remain FIRST_DEPLOY_PENDING through the first release; it does not disable that app's reconciliation."""
         block = job(self.text, "workers")
         matrix = block.split("      matrix:\n", 1)[1].split("\n    permissions:\n", 1)[0]
-        apps = re.search(r"^        app: \[([^\]]+)\]$", matrix, re.MULTILINE).group(1).split(", ")
+        workflow = workflow_data(WORKFLOW)
+        apps = workflow["jobs"]["workers"]["strategy"]["matrix"]["app"]
+        self.assertEqual(set(workflow["jobs"]["workers"]["strategy"]["matrix"]), {"app"})
         # The Worker release units: the catalog's, without the assets-only website and its own release workflow.
         workers = {}
         for worker in load_catalog(REPO).workers:
             workers.setdefault(worker["release"], []).append(worker["config"])
         workers.pop("website")
         self.assertEqual(sorted(apps), sorted(workers))
-        options = re.search(r"^        options: \[([^\]]+)\]$", self.text.split("      record_app:\n", 1)[1], re.MULTILINE)
-        self.assertEqual(options.group(1).split(", "), apps)
+        # Both lists are generated (tools/service-catalog/ci_jobs.py reconcile_region): a new Worker joins both.
+        self.assertEqual(workflow["on"]["workflow_dispatch"]["inputs"]["record_app"]["options"], apps)
         pending = constant("tools/service-catalog/inventory.py", "FIRST_DEPLOY_PENDING")
         scripts = {app: {tomllib.loads((REPO / path).read_text())["name"] for path in paths}
                    for app, paths in workers.items()}

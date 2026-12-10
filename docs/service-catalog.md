@@ -33,7 +33,9 @@ After reviewing a metadata change, regenerate with:
 ```sh
 python3 tools/service-catalog/catalog.py
 python3 tools/service-catalog/rebuild_order.py --write
-git diff -- dashboard/worker/src/registry.ts infra/access.tf storage/wrangler.toml packages/ui-shell/src/apps.ts docs/rebuild.md
+git diff -- dashboard/worker/src/registry.ts infra/access.tf storage/wrangler.toml packages/ui-shell/src/apps.ts \
+  dashboard/wrangler.toml dashboard/worker/src/api-types.ts .github/workflows/ci.yml \
+  .github/workflows/personal-cloud-reconcile.yml docs/rebuild.md
 python3 tools/service-catalog/catalog.py --check
 ```
 
@@ -139,7 +141,7 @@ Each entry has one status kind:
 
 | Kind | Fields and meaning |
 | --- | --- |
-| `ops_v1` | `binding`, `guard`; binding must name the same Worker's `Ops` entrypoint in Home's Wrangler config. The explicit VPS Fleet adapters use `NEWSLETTER`/`NewsletterOps` or `CODEX_GATEWAY`/`CodexGatewayOps`. Optional `[entries.status.probe]` with `public_http`'s fields but `enabled`: a probe of the app's own Worker beside its Ops answer; the tile shows the worse of the two. |
+| `ops_v1` | `binding`, `guard`; Home's binding to the same Worker's `Ops` entrypoint is generated from it (`dashboard/wrangler.toml` region `ops-bindings`, and Home's `OpsApp` type, `dashboard/worker/src/api-types.ts` region `ops-apps`). The explicit VPS Fleet adapters use `NEWSLETTER`/`NewsletterOps` or `CODEX_GATEWAY`/`CodexGatewayOps`. Optional `[entries.status.probe]` with `public_http`'s fields but `enabled`: a probe of the app's own Worker beside its Ops answer; the tile shows the worse of the two. |
 | `public_http` | `path`, nonempty 2xx `expect`, boolean `enabled`; optional `content_type`, `outside_access`, `error_rate` |
 | `analytics` | `max_idle_hours`, an integer from 1 to 168; existing traffic-based activity signal |
 | `self` | Home's own status |
@@ -315,7 +317,14 @@ Two lists other apps read follow the `[platform]` declarations: Storage's `BACKU
 props, plus the private applications' pairs as the file holds them) and the switcher's rows
 ([`packages/ui-shell/src/apps.ts`](../packages/ui-shell/src/apps.ts), region `switcher`: group and order from
 `[platform.switcher]`, name, icon, accent, host and path from the app's page entry). A new app with a second copy or a
-switcher row edits only its own directory; regenerating writes both.
+switcher row edits only its own directory; regenerating writes both. Home's binding to each `ops_v1` entry's Ops
+entrypoint and its `OpsApp` type follow the entries the same way (regions `ops-bindings` and `ops-apps`). CI's plain
+Worker release jobs follow the Workers and their bindings ([`ci.yml`](../.github/workflows/ci.yml), regions
+`worker-deploys` and `worker-deploy-outputs`, from [`ci_jobs.py`](../tools/service-catalog/ci_jobs.py)): each release
+unit's job waits for the units it binds; the jobs `ci_jobs.HAND_KEPT` names stay hand-written. The reconcile's Worker
+list (its comparison matrix and the `record_app` choices,
+[`personal-cloud-reconcile.yml`](../.github/workflows/personal-cloud-reconcile.yml) regions `reconcile-matrix` and
+`reconcile-record-options`) is every unit the shared release recipe publishes.
 
 [`dashboard/worker/src/registry.ts`](../dashboard/worker/src/registry.ts) receives the catalog's Home
 entries, Worker-to-entry mapping and operations (`REGISTRY.operations`, which Home's registry check validates

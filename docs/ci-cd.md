@@ -530,9 +530,15 @@ that workflow. Its component code SHA follows the source/build closure declared 
 
 ## Production ordering and recovery
 
-Publishing is restricted to `main`, after the gate, under each application's existing production lock. Model Router
-precedes its callers; Todofy precedes Tasks; Tasks precedes Watch; Storage precedes the apps that bind its
-`BackupObjects`; Home waits for the Ops/service entrypoints it binds.
+Publishing is restricted to `main`, after the gate, under each application's existing production lock. A Worker
+release waits for the release of every other unit one of its Workers binds (a service binding or a Durable Object
+another script hosts), so a callee's new entrypoint is live first: Model Router precedes its callers, Todofy precedes
+Tasks, Tasks precedes Watch, Storage precedes the apps that bind its `BackupObjects`, and Home waits for every app it
+binds. A binding that closes a cycle (one [rebuild_order.py](../tools/service-catalog/rebuild_order.py) would deploy as
+a placeholder) does not order. The plain Worker release jobs and their Changes outputs are generated from the bindings
+([ci_jobs.py](../tools/service-catalog/ci_jobs.py), `ci.yml` regions `worker-deploys` and `worker-deploy-outputs`):
+a new app's job appears when `catalog.py` runs. Home, Model Router, the Newsletter console and the website keep
+hand-written jobs (`ci_jobs.HAND_KEPT` says why each).
 Newsletter's independent image and Platform's image finish before their paired VPS release. The Codex gateway can
 release independently. Website keeps its own content/publication lock.
 
