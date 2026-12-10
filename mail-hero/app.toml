@@ -114,3 +114,4 @@ note = "副本是原生快照格式，Storage 月度演练还读不了"
 
 [platform.switcher]
 group = "daily"
+order = 2

@@ -108,3 +108,4 @@ by = "storage"
 
 [platform.switcher]
 group = "daily"
+order = 3

@@ -138,6 +138,12 @@ const SIGNALS: Readonly<Record<string, string>> = {
   backup_verify_due: '该做备份校验了',
   second_copy_failed: '第二副本复制失败',
   second_copy_stale: '第二副本过旧',
+  restore_drill_failed: '恢复演练未通过',
+  restore_drill_stale: '恢复演练过期',
+  vps_backup_stale: 'VPS 备份过旧',
+  cluster_degraded: 'k3s 集群降级',
+  cluster_unavailable: 'k3s 集群不可用',
+  cluster_unknown: 'k3s 集群状态未知',
   // Mail Hero
   capacity_70: '存储容量超过 70%',
   capacity_85: '存储容量超过 85%',
@@ -231,12 +237,19 @@ const SIGNALS: Readonly<Record<string, string>> = {
   do_namespace_duration_high: '单个 Durable Object 命名空间时长偏高',
 }
 
+const DAEMON_STATES: Readonly<Record<string, string>> = {
+  inactive: '未运行', failed: '失败', missing: '缺失', unknown: '状态未知', activating: '启动中', deactivating: '停止中',
+}
+
 /**
  * Signal, digest item or banner code → Chinese; `<quota id>_high` / `_projected_high` / `_anomaly` / `_exhaustion`
  * (Home's usage history) → Chinese.
  */
 export function signalLabel(code: string): string {
   if (Object.hasOwn(SIGNALS, code)) return SIGNALS[code] as string
+  // Fleet's daemon_<service>_<state>: a systemd service on the host, by name.
+  const daemon = /^daemon_([a-z0-9_]+)_(inactive|failed|missing|unknown|activating|deactivating)$/.exec(code)
+  if (daemon) return `系统服务 ${daemon[1]} ${DAEMON_STATES[daemon[2] as string]}`
   const offTrack = /^collector_off_track(?:_([a-z0-9_]+))?$/.exec(code)
   if (offTrack) return offTrack[1] ? `collector off track (${offTrack[1]})` : 'collector off track'
   const history = /^(.+)_(anomaly|exhaustion)$/.exec(code)

@@ -89,3 +89,4 @@ note = "只有 R2 备份，还没有恢复演练"
 
 [platform.switcher]
 group = "ops"
+order = 3
