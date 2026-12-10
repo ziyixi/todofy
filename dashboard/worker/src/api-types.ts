@@ -264,10 +264,13 @@ export type CanaryState = Omit<CanaryView, 'id'>;
 
 /**
  * An app of ops-v1 that this dashboard calls: an ops_v1 entry of the registry (OPS_APPS reads them; ops-client.test.ts
- * holds them equal). OpsStatus.app is open on the wire (any app may answer ops-v1), so its generated type is a string;
- * this dashboard knows exactly the apps it binds.
+ * holds them equal), generated with Home's bindings from the app.toml files (tools/service-catalog/catalog.py).
+ * OpsStatus.app is open on the wire (any app may answer ops-v1), so its generated type is a string; this dashboard knows
+ * exactly the apps it binds.
  */
-export type OpsApp = 'mail-hero' | 'todofy' | 'watch' | 'fleet' | 'newsletter' | 'codex-gateway' | 'notion-publish' | 'mailsort' | 'recall' | 'tasks' | 'personal-mcp' | 'model-router' | 'links' | 'storage' | 'newsletter-console';
+// BEGIN service-catalog ops-apps
+export type OpsApp = 'mail-hero' | 'todofy' | 'links' | 'watch' | 'notion-publish' | 'newsletter' | 'fleet' | 'mailsort' | 'recall' | 'tasks' | 'personal-mcp' | 'codex-gateway' | 'model-router' | 'newsletter-console' | 'storage';
+// END service-catalog ops-apps
 
 // ---- transport outside the service --------------------------------------------------------------------------
 

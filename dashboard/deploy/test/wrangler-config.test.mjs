@@ -38,23 +38,17 @@ test('the Durable Object, its backup bucket, the Ops service bindings, its secon
   assert.deepEqual(config.migrations, [{ tag: 'v1', new_sqlite_classes: ['HomeState'] }])
   // HomeState's own backup bucket (docs/backup.md), and no other: Home reads no app's storage.
   assert.deepEqual(config.r2_buckets, [{ binding: 'HOME_BACKUPS', bucket_name: 'home-backups' }])
-  assert.deepEqual(config.services, [
-    { binding: 'MAIL_HERO', service: 'mail-hero', entrypoint: 'Ops' },
-    { binding: 'TODOFY', service: 'todofy', entrypoint: 'Ops' },
-    { binding: 'WATCH', service: 'watch', entrypoint: 'Ops' },
-    { binding: 'FLEET', service: 'fleet', entrypoint: 'Ops' },
-    { binding: 'NEWSLETTER', service: 'fleet', entrypoint: 'NewsletterOps' },
-    { binding: 'CODEX_GATEWAY', service: 'fleet', entrypoint: 'CodexGatewayOps' },
-    { binding: 'NOTION_PUBLISH', service: 'ziyixi-notion-publish', entrypoint: 'Ops' },
+  // Each app's Ops binding is generated from its app.toml (tools/service-catalog/catalog.py, region `ops-bindings`):
+  // its own Worker's Ops, or Fleet's adapter for a VPS app; each binding once. The catalog's check holds the list.
+  const ops = config.services.slice(0, -2)
+  assert.ok(ops.length > 0)
+  assert.equal(new Set(ops.map((service) => service.binding)).size, ops.length)
+  for (const service of ops) {
+    const adapter = { NEWSLETTER: 'NewsletterOps', CODEX_GATEWAY: 'CodexGatewayOps' }[service.binding]
+    assert.deepEqual(service, { binding: service.binding, service: adapter ? 'fleet' : service.service, entrypoint: adapter ?? 'Ops' })
+  }
+  assert.deepEqual(config.services.slice(-2), [
     { binding: 'WEBSITE_SYNC', service: 'ziyixi-notion-publish', entrypoint: 'WebsiteSync' },
-    { binding: 'MAILSORT', service: 'mailsort', entrypoint: 'Ops' },
-    { binding: 'RECALL', service: 'recall', entrypoint: 'Ops' },
-    { binding: 'TASKS', service: 'tasks', entrypoint: 'Ops' },
-    { binding: 'PERSONAL_MCP', service: 'personal-mcp', entrypoint: 'Ops' },
-    { binding: 'MODEL_ROUTER', service: 'model-router', entrypoint: 'Ops' },
-    { binding: 'LINKS', service: 'links', entrypoint: 'Ops' },
-    { binding: 'STORAGE', service: 'storage', entrypoint: 'Ops' },
-    { binding: 'NEWSLETTER_CONSOLE', service: 'newsletter-console', entrypoint: 'Ops' },
     // Storage's create-only BackupObjects: HomeState's backup's second copy (docs/backup.md "Second copy").
     { binding: 'BACKUP_COPIES', service: 'storage', entrypoint: 'BackupObjects', props: { app: 'home', namespace: 'home-copies' } },
   ])

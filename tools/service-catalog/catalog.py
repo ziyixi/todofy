@@ -409,6 +409,8 @@ class Catalog:
     operations: list[dict]
     # Each app's normalized `[platform]` (platform_block), None where it has none yet.
     platform: dict[str, dict | None] = dataclass_field(default_factory=dict)
+    # Each ops_v1 entry's binding in Home (entry id → binding, service, entrypoint), in entry order.
+    ops_bindings: dict[str, dict] = dataclass_field(default_factory=dict)
 
     def worker_configs(self) -> dict[str, str]:
         return {worker["script"]: worker["config"] for worker in self.workers}
@@ -426,6 +428,7 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
     require(bool(manifests), "manifests")
     apps, configs, workers, entries, access, ops, platform = {}, {}, [], [], [], [], {}
     paths, positions, entry_positions = set(), set(), set()
+    ops_bindings: dict[str, dict] = {}
     for manifest in manifests:
         require(not manifest.is_symlink() and not manifest.parent.is_symlink(), "manifest path")
         app = manifest.parent.name
@@ -560,8 +563,8 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
                 else:
                     require(provider is None, f"{app}.Ops provider")
                     service, entrypoint = worker, "Ops"
-                require(any(s.get("binding") == status["binding"] and s.get("service") == service and s.get("entrypoint") == entrypoint
-                            for s in read_toml(root / "dashboard/wrangler.toml").get("services", [])), f"{app}.ops binding")
+                # Home's binding to it is generated (dashboard/wrangler.toml region `ops-bindings`).
+                ops_bindings[entry_id] = {"binding": status["binding"], "service": service, "entrypoint": entrypoint}
             if kind == "analytics":
                 require(type(status["max_idle_hours"]) is int and 1 <= status["max_idle_hours"] <= 168, f"{app}.idle")
             if data["target"] == "vps":
@@ -651,8 +654,10 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
     except ProfileError as error:
         raise CatalogError(str(error)) from error
     position = {entry["id"]: entry["position"] for entry in entries}
+    require(len({b["binding"] for b in ops_bindings.values()}) == len(ops_bindings), "ops binding")
     return Catalog(root, apps, configs, sorted(workers, key=lambda w: w["position"]), sorted(entries, key=lambda e: e["position"]), access,
-                   sorted(ops, key=lambda op: position[op["entry"]]), platform)
+                   sorted(ops, key=lambda op: position[op["entry"]]), platform,
+                   {entry: ops_bindings[entry] for entry in sorted(ops_bindings, key=lambda e: position[e])})
 
 
 def connection(rule: dict, worker: dict, config: dict, zone: str, bootstrap: bool, app: str) -> dict:
@@ -792,6 +797,17 @@ def access_file(catalog: Catalog) -> str:
     return replace_region(code, "connections", connections_region(catalog), "    #")
 
 
+def ops_bindings_region(catalog: Catalog) -> str:
+    """Home's binding to each ops_v1 entry's Ops entrypoint (dashboard/wrangler.toml), in entry order."""
+    return "\n".join(f'[[services]]\nbinding = "{b["binding"]}"\nservice = "{b["service"]}"\nentrypoint = "{b["entrypoint"]}"\n'
+                     for b in catalog.ops_bindings.values()).rstrip("\n")
+
+
+def ops_apps_region(catalog: Catalog) -> str:
+    """Home's OpsApp type (dashboard/worker/src/api-types.ts): every ops_v1 entry, in entry order."""
+    return "export type OpsApp = " + " | ".join(f"'{entry}'" for entry in catalog.ops_bindings) + ";"
+
+
 def generated_files(catalog: Catalog) -> dict[str, str]:
     registry_path = "dashboard/worker/src/registry.ts"
     registry = (catalog.root / registry_path).read_text()
@@ -802,7 +818,11 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     storage = replace_region((catalog.root / storage_path).read_text(), "second-copy-callers",
                              second_copy_callers_region(catalog), "#")
     switcher = replace_region((catalog.root / switcher_path).read_text(), "switcher", switcher_region(catalog), "  //")
-    return {registry_path: registry, "infra/access.tf": access_file(catalog), storage_path: storage, switcher_path: switcher}
+    home_path, types_path = "dashboard/wrangler.toml", "dashboard/worker/src/api-types.ts"
+    home = replace_region((catalog.root / home_path).read_text(), "ops-bindings", ops_bindings_region(catalog), "#")
+    types = replace_region((catalog.root / types_path).read_text(), "ops-apps", ops_apps_region(catalog), "//")
+    return {registry_path: registry, "infra/access.tf": access_file(catalog), storage_path: storage, switcher_path: switcher,
+            home_path: home, types_path: types}
 
 
 def check_generated(catalog: Catalog) -> list[str]:
