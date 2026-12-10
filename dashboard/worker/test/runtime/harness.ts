@@ -110,8 +110,11 @@ export async function storeAgentMode(home: QueueProbe, value: 'off' | 'read_only
     'ops_switches', JSON.stringify({ agent_mode: { value, at, via, reason: value === 'allow_t1' ? 'synthetic' : 'command' } }), at);
 }
 
-/** Default answers of each stub: healthy apps and a queued/delivered/ok canary. */
-async function defaults(app: StubApp): Promise<Record<string, unknown>> {
+/**
+ * Default answers of each stub: healthy apps and a queued/delivered/ok canary. `app` is a plain string so the branches
+ * below never exhaust the registry's apps: a new app falls through to the last answer.
+ */
+async function defaults(app: string): Promise<Record<string, unknown>> {
   if (app === 'mail-hero') {
     return {
       status: await fixture('OpsStatus/mail-hero-ok.json'),
