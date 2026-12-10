@@ -8,7 +8,7 @@
  */
 import type { Timestamp } from '@ziyixi/proto/protobuf/wkt'
 import type { ServiceStatus } from '@ziyixi/proto/recall/ui/v1/status_pb'
-import { el } from './dom.ts'
+import { el } from '@ziyixi/ui-dom'
 import { ago, ms, span } from './format.ts'
 
 const WATCHED_MS = 30 * 86_400_000

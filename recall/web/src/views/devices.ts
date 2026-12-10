@@ -4,7 +4,7 @@ import type { DeviceStatus, ServiceStatus } from '@ziyixi/proto/recall/ui/v1/sta
 import type { ViewContext } from '../app.ts'
 import { api } from '../api.ts'
 import { card, disclosure } from '../components.ts'
-import { button, el } from '../dom.ts'
+import { button, el } from '@ziyixi/ui-dom'
 import { ago, count, ms, span } from '../format.ts'
 import { act } from './common.ts'
 

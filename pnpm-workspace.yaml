@@ -20,6 +20,7 @@ packages:
   - "packages/owner-client"
   - "packages/planning-ui"
   - "packages/task-dates"
+  - "packages/ui-dom"
   - "packages/ui-shell"
   - "packages/ui-tokens"
   - "packages/worker-kit"

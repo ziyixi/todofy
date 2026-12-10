@@ -18,7 +18,7 @@ COMMON_TEST_DEPS = [
     "//watch/web:node_modules/vitest",
     ":src__api",
     ":src__app",
-    ":src__dom",
+    "//watch/web:node_modules/@ziyixi/ui-dom",
     ":src__evidence",
     ":src__format",
     ":src__settings",
@@ -55,7 +55,6 @@ copied_source_files(
         "api.ts",
         "app.test.ts",
         "app.ts",
-        "dom.ts",
         "evidence.test.ts",
         "evidence.ts",
         "format.test.ts",
@@ -103,11 +102,6 @@ ts_source_library(
 )
 
 ts_source_library(
-    name = "src__dom",
-    srcs = [":dom.ts"],
-)
-
-ts_source_library(
     name = "src__format",
     srcs = [":format.ts"],
     deps = [
@@ -120,7 +114,7 @@ ts_source_library(
     name = "src__settings",
     srcs = [":settings.ts"],
     deps = [
-        ":src__dom",
+        "//watch/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         "//proto/ts:protobuf",
         "//proto/watch/ui/v1:ts",
@@ -132,7 +126,7 @@ ts_source_library(
     srcs = [":evidence.ts"],
     deps = [
         ":src__api",
-        ":src__dom",
+        "//watch/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         "//proto/watch/ui/v1:ts",
     ],
@@ -151,7 +145,7 @@ ts_source_library(
     ],
     deps = [
         ":src__api",
-        ":src__dom",
+        "//watch/web:node_modules/@ziyixi/ui-dom",
         ":src__evidence",
         ":src__format",
         ":src__settings",
@@ -180,7 +174,7 @@ js_library(
     deps = [
         ":src__api",
         ":src__app",
-        ":src__dom",
+        "//watch/web:node_modules/@ziyixi/ui-dom",
         ":src__evidence",
         ":src__format",
         ":src__main",

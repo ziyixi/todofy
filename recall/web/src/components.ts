@@ -1,40 +1,16 @@
 /**
- * The UI's components (styles.css draws them), copied from mailsort's UI with the same names (../../docs/design.md
- * §8.2): a card, a KPI number, a meter, a segmented control, a disclosure, a small ⋯ menu, an empty state, the
- * keys hint, skeleton rows, the error line with 重试 and the searchable picker. New in recall: the site badge. Plain
- * DOM, text only ever as text.
+ * The UI's components (styles.css draws them, ../../docs/design.md §8.2): the shared ones (@ziyixi/ui-dom: a card, a
+ * KPI number, a segmented control, an empty state) and the meter announcing a rounded value, then its own: a
+ * disclosure, a small ⋯ menu, the keys hint, skeleton rows, the error line with 重试, the site badge and the
+ * searchable picker. Plain DOM, text only ever as text.
  */
-import { button, el, type Child } from './dom.ts'
+import { button, el, meter as sharedMeter, type Child } from '@ziyixi/ui-dom'
 
-/** A card: one section of a page, its title and an optional figure or note on the right. */
-export function card(title: string, meta: string, ...children: Child[]): HTMLElement {
-  return el('section', { class: 'card' }, el('div', { class: 'card-head' }, el('h2', {}, title), meta === '' ? null : el('span', { class: 'meta' }, meta)), ...children)
-}
+export { card, emptyState, kpi, segmented } from '@ziyixi/ui-dom'
 
-/** One KPI: a short label over its number. */
-export function kpi(label: string, value: string): HTMLElement {
-  return el('div', { class: 'kpi' }, el('span', { class: 'kpi-label' }, label), el('span', { class: 'kpi-value' }, value))
-}
-
-/** The share of `value` in `max` as a CSS width, within 0-100 %. */
-function width(value: number, max: number): string {
-  return `${String(max <= 0 ? 0 : Math.round(Math.min(1, Math.max(0, value / max)) * 100))}%`
-}
-
-/** A thin meter of `value` out of `max`, named for assistive technology. */
+/** A thin meter of `value` out of `max` (MiB or rows), announcing the value rounded. */
 export function meter(value: number, max: number, label: string, tone: '' | 'warn' | 'danger' = ''): HTMLElement {
-  const fill = el('span')
-  fill.style.width = width(value, max)
-  return el('span', { class: tone === '' ? 'meter' : `meter ${tone}`, role: 'meter', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': String(max), 'aria-valuenow': String(Math.round(value)) }, fill)
-}
-
-/** One choice of a few: buttons in a group, the current one pressed. */
-export function segmented<T>(label: string, options: readonly (readonly [T, string])[], current: T | null, choose: (value: T) => void): HTMLElement {
-  return el(
-    'div',
-    { class: 'segmented', role: 'group', 'aria-label': label },
-    ...options.map(([value, text]) => button(text, () => choose(value), { 'aria-pressed': value === current ? 'true' : 'false' })),
-  )
+  return sharedMeter(value, max, label, tone, String(Math.round(value)))
 }
 
 /** A disclosure: `summary` opens the rest. */
@@ -100,11 +76,6 @@ export function menu(name: string, actions: readonly MenuAction[]): HTMLElement 
     opener.focus()
   })
   return box
-}
-
-/** The empty state: one line, an optional hint under it, and what follows (its actions). */
-export function emptyState(title: string, hint = '', ...children: Child[]): HTMLElement {
-  return el('div', { class: 'empty' }, el('strong', {}, title), hint === '' ? null : el('span', {}, hint), ...children)
 }
 
 /** The keyboard hint, shown where there is a keyboard (styles.css .keys): pairs of keys and what they do. */

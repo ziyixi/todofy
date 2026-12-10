@@ -5,21 +5,22 @@
     "source": {
       "dashboard": 601,
       "fleet": 95,
-      "links": 318,
+      "links": 293,
       "mail-hero": 73,
-      "mailsort": 529,
+      "mailsort": 429,
       "model-router": 138,
       "newsletter-console": 66,
       "packages/owner-client": 6,
+      "packages/ui-dom": 7,
       "packages/worker-kit": 6,
       "personal-mcp": 455,
       "proto": 6,
-      "recall": 277,
+      "recall": 199,
       "storage": 349,
       "tasks": 372,
       "todofy": 72,
       "tools/cloud-config": 39,
-      "watch": 468
+      "watch": 391
     },
     "test": {
       "dashboard": 361,

@@ -1,6 +1,6 @@
 /**
- * Plain DOM helpers (copied from mailsort's UI): elements built from tags, attributes and children (text is only ever
- * set as text, never HTML), and the toast.
+ * Plain DOM helpers: elements built from tags, attributes and children (text is only ever set as text, never HTML),
+ * the toast with its optional action (撤销), and whether a key was typed into a field.
  */
 
 export type Attributes = Readonly<Record<string, string | boolean>>
@@ -30,16 +30,24 @@ export function button(label: string | Node, onClick: () => void, attributes: At
 }
 
 /** How long a toast stays. */
-const TOAST_MS = 8000
+export const TOAST_MS = 8000
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 
-/** Shows `message` in the page's toast (#toast). */
-export function toast(message: string): void {
+/** Shows `message` in the page's toast (#toast), with an action button when given (撤销). */
+export function toast(message: string, action?: { readonly label: string; readonly run: () => void }): void {
   const box = document.getElementById('toast')
   if (box === null) return
   clearTimeout(toastTimer)
   box.replaceChildren(el('span', {}, message))
+  if (action !== undefined) {
+    box.append(
+      button(action.label, () => {
+        box.hidden = true
+        action.run()
+      }, { class: 'link' }),
+    )
+  }
   box.hidden = false
   toastTimer = setTimeout(() => {
     box.hidden = true

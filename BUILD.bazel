@@ -114,6 +114,7 @@ AUDIT_ROOTS = [
     "//packages/planning-ui",
     "//packages/research-datasets",
     "//packages/task-dates",
+    "//packages/ui-dom",
     "//packages/ui-shell",
     "//packages/ui-tokens",
     "//packages/worker-kit",

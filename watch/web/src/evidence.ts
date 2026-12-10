@@ -1,7 +1,7 @@
 /** Owner-only evidence readers. Page text, links and metadata are always literal text. */
 import type { Change } from '@ziyixi/proto/watch/ui/v1/change_pb'
 import { api, ApiError, errorMessage } from './api.ts'
-import { button, el } from './dom.ts'
+import { button, el } from '@ziyixi/ui-dom'
 import { when } from './format.ts'
 
 type Snapshot = Awaited<ReturnType<typeof api.getSnapshot>>

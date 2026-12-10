@@ -21,7 +21,7 @@ COMMON_TEST_DEPS = [
     ":src__app",
     ":src__components",
     ":src__day",
-    ":src__dom",
+    "//recall/web:node_modules/@ziyixi/ui-dom",
     ":src__format",
     ":src__health",
     ":src__marks",
@@ -76,7 +76,6 @@ copied_source_files(
         "check-layout.test.ts",
         "components.ts",
         "day.ts",
-        "dom.ts",
         "format.ts",
         "health.ts",
         "main.ts",
@@ -131,14 +130,9 @@ ts_source_library(
 )
 
 ts_source_library(
-    name = "src__dom",
-    srcs = [":dom.ts"],
-)
-
-ts_source_library(
     name = "src__components",
     srcs = [":components.ts"],
-    deps = [":src__dom"],
+    deps = ["//recall/web:node_modules/@ziyixi/ui-dom"],
 )
 
 ts_source_library(
@@ -159,7 +153,7 @@ ts_source_library(
     name = "src__health",
     srcs = [":health.ts"],
     deps = [
-        ":src__dom",
+        "//recall/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         "//proto/recall/ui/v1:ts",
         "//proto/ts:protobuf-wkt",
@@ -170,7 +164,7 @@ ts_source_library(
     name = "src__marks",
     srcs = [":marks.ts"],
     deps = [
-        ":src__dom",
+        "//recall/web:node_modules/@ziyixi/ui-dom",
         "//recall/shared:segment",
     ],
 )
@@ -181,7 +175,7 @@ ts_source_library(
     deps = [
         ":src__api",
         ":src__components",
-        ":src__dom",
+        "//recall/web:node_modules/@ziyixi/ui-dom",
     ],
 )
 
@@ -212,7 +206,7 @@ ts_source_library(
     srcs = [":views/diagnostic.ts"],
     deps = [
         ":src__components",
-        ":src__dom",
+        "//recall/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         "//proto/recall/ingest/v1:ts",
         "//proto/recall/ui/v1:ts",
@@ -237,7 +231,7 @@ ts_source_library(
         ":src__api",
         ":src__components",
         ":src__day",
-        ":src__dom",
+        "//recall/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         ":src__health",
         ":src__marks",
@@ -275,7 +269,7 @@ js_library(
         ":src__app",
         ":src__components",
         ":src__day",
-        ":src__dom",
+        "//recall/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         ":src__health",
         ":src__main",
@@ -339,7 +333,7 @@ proto_vitest_test(
     tests = [":query.test.ts"],
     deps = [
         ":src__day",
-        ":src__dom",
+        "//recall/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         ":src__marks",
         ":src__query",
@@ -376,7 +370,7 @@ proto_vitest_test(
     tests = [":sessions.test.ts"],
     deps = [
         ":src__day",
-        ":src__dom",
+        "//recall/web:node_modules/@ziyixi/ui-dom",
         ":src__format",
         ":src__marks",
         ":src__sessions",

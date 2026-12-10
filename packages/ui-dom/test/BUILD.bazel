@@ -1,0 +1,54 @@
+load("@npm//packages/ui-dom:vitest/package_json.bzl", vitest = "bin")
+load("//tools/bazel:js.bzl", "copied_source_files", "vitest_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//packages/ui-dom:__subpackages__"])
+
+exports_files(
+    glob(
+        ["*.ts"],
+        allow_empty = True,
+    ),
+    visibility = ["//packages/ui-dom:__subpackages__"],
+)
+
+vitest_test(
+    name = "ui-dom_test",
+    data = [
+        "//packages/ui-dom:node_modules/jsdom",
+        "//packages/ui-dom:package_metadata",
+        "//packages/ui-dom/src:lib",
+    ],
+    project = "packages/ui-dom",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":ui-dom.test.ts"],
+)
+
+test_suite(
+    name = "unit_tests",
+    tags = ["unit"],
+    tests = [":ui-dom_test"],
+)
+
+test_suite(
+    name = "typecheck_tests",
+    tests = ["//packages/ui-dom:types_typecheck_test"],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":typecheck_tests",
+        ":unit_tests",
+    ],
+)
+
+source_audit_files(
+    patterns = ["**"],
+)
+
+copied_source_files(
+    name = "typecheck_sources",
+    srcs = [":ui-dom.test.ts"],
+)

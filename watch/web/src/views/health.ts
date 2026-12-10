@@ -8,7 +8,7 @@
 import { BackupRestore_State, type ServiceStatus } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb'
 import type { Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb'
 import { api, errorMessage, listAllWatches } from '../api.ts'
-import { button, el, fill, toast } from '../dom.ts'
+import { button, el, fill, toast } from '@ziyixi/ui-dom'
 import { HEALTH_GROUPS, healthGroup, relative, when, type HealthGroup } from '../format.ts'
 import type { ViewContext } from '../app.ts'
 import { watchRow } from './watches.ts'

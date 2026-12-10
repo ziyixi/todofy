@@ -3,7 +3,7 @@ import { Mode, ServiceStatus_AuthState, type ServiceStatus } from '@ziyixi/proto
 import { appName, mailSuite, mountAppSwitcher, type SuiteLink } from '@ziyixi/ui-shell'
 import { api } from './api.ts'
 import { chip, emptyState } from './components.ts'
-import { el } from './dom.ts'
+import { el } from '@ziyixi/ui-dom'
 import { MODE_NAMES, relative } from './format.ts'
 import { renderLabels } from './views/labels.ts'
 import { renderOverview } from './views/overview.ts'

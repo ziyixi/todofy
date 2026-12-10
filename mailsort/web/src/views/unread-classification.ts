@@ -2,7 +2,7 @@
 import { ClassificationProvider, Mode, ServiceStatus_AuthState, UnreadClassification_State, type ServiceStatus } from '@ziyixi/proto/mailsort/ui/v2/status_pb'
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts'
 import type { ViewContext } from '../app.ts'
-import { button, el, fill } from '../dom.ts'
+import { button, el, fill } from '@ziyixi/ui-dom'
 import { classificationProvider, classificationProviderName, classifierErrorMessage, ms, relative, when } from '../format.ts'
 
 const PROGRESS_REFRESH_MS = 30_000

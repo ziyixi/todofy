@@ -4,7 +4,7 @@ import type { CaptureDiagnosticReport, DeviceStatus } from '@ziyixi/proto/recall
 import { toWire } from '@ziyixi/proto/wire-json'
 import { diagnosticStepSummary } from '../../../shared/diagnostic.ts'
 import { card, disclosure } from '../components.ts'
-import { el } from '../dom.ts'
+import { el } from '@ziyixi/ui-dom'
 import { ago, ms } from '../format.ts'
 
 export function captureDiagnosticCard(report: CaptureDiagnosticReport | undefined, devices: readonly DeviceStatus[], now: number): HTMLElement | null {

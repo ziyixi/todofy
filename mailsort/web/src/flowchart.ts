@@ -3,7 +3,7 @@ import { sankey, sankeyLeft, sankeyLinkHorizontal, type SankeyLink, type SankeyN
 import { MailFlow_Outcome, MailFlow_Stage, type MailFlow_Count } from '@ziyixi/proto/mailsort/ui/v2/flow_pb'
 import type { Label } from '@ziyixi/proto/mailsort/ui/v2/label_pb'
 import { ClassificationProvider } from '@ziyixi/proto/mailsort/ui/v2/status_pb'
-import { el } from './dom.ts'
+import { el } from '@ziyixi/ui-dom'
 import { PRIORITIES } from './priorities.ts'
 
 /** The categorical slots of styles.css (--series-1 to --series-8). */
