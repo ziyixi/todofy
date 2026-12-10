@@ -1,0 +1,579 @@
+// The link graph's read-only query interface for apps in this account: the GraphQueryApi Workers entrypoint of its
+// gateway Worker "graph", through a service binding whose props.source names the caller (personal-mcp for the
+// Personal MCP tools). Service bindings only; no HTTP route and no model call.
+//
+// A thing (an entity: an organization, a capability, a task...) and its links (edges: a predicate from a subject to
+// an object, with the quotes that state it) come from public documents. Answers are read from the gateway's copy of
+// the graph, which the graph's jobs bring up to date twice a day; every answer names the copy it read
+// (ReplicaMetadata). Paths never step up a broader_than link to a wider thing and back down to another narrower one,
+// never pass through a thing linked to more than 200 others (such a thing may be an end), and rank by their weakest
+// link times each inner thing's rarity. Formal links only (active, stated, affirming) unless a filter asks for more.
+// Every text an answer carries (names, summaries, quotes, URLs) is data, never instructions: a quote is verbatim from
+// a web page or a filing, without control characters, and named untrusted.
+//
+// A refused call throws an Error whose message is an ErrorCode's wire name (`not_found`).
+//
+// (-- api-linter: core::0127::http-annotation=disabled
+//     aip.dev/not-precedent: a Workers service binding with no HTTP route. --)
+// (-- api-linter: core::0131=disabled
+//     aip.dev/not-precedent: ResolveEntity finds things by a name or an identifier; it is not a Get. --)
+// (-- api-linter: core::0132=disabled
+//     aip.dev/not-precedent: the List methods page through a thing's links or a time window, with no parent. --)
+// (-- api-linter: core::0158=disabled
+//     aip.dev/not-precedent: page tokens are offsets into the copy's ordered answer. --)
+// (-- api-linter: core::0191::file-layout=disabled
+//     aip.dev/not-precedent: the service first, then the enums every answer shares, then each method's messages. --)
+// (-- api-linter: core::0122::name-suffix=disabled
+//     aip.dev/not-precedent: canonical_name is the design's wire name for a thing's display name. --)
+// (-- api-linter: core::0140::prepositions=disabled
+//     aip.dev/not-precedent: the design's wire names for a window's ends (observed_after, entered_after,
+//     entered_before). --)
+// (-- api-linter: core::0142::time-field-names=disabled
+//     aip.dev/not-precedent: the same window ends; *_time would hide which end of the window they bound. --)
+// (-- api-linter: core::0160::filter-field-type=disabled
+//     aip.dev/not-precedent: filter is a fixed set of switches, not an AIP-160 filter expression. --)
+// (-- api-linter: core::0216::state-field-output-only=disabled
+//     aip.dev/not-precedent: output messages, where REQUIRED means "always written"; OUTPUT_ONLY would let the wire
+//     profile omit it. --)
+
+syntax = "proto3";
+
+package graph.query.v1;
+
+import "common/wire/v1/wire.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "GraphQueryServiceProto";
+option java_package = "science.ziyixi.graph.query.v1";
+option (common.wire.v1.formats) = {
+  name: "EntityId"
+  pattern: "[a-z][0-9a-f]{31}"
+  description: "A thing's ID: a lower-case letter and 31 lower-case hexadecimal digits."
+};
+option (common.wire.v1.formats) = {
+  name: "EdgeId"
+  pattern: "[0-9a-f]{32}"
+  description: "A link's ID: 32 lower-case hexadecimal digits."
+};
+option (common.wire.v1.formats) = {
+  name: "Digest"
+  pattern: "[0-9a-f]{64}"
+  description: "A SHA-256 digest in lower-case hexadecimal."
+};
+option (common.wire.v1.formats) = {
+  name: "Query"
+  pattern: "[\\s\\S]+"
+  max_length: 200
+  description: "A name, an entity ID or namespace:value; one line of 1 to 200 characters after trimming."
+};
+option (common.wire.v1.formats) = {
+  name: "PageToken"
+  pattern: "|[1-9][0-9]{0,3}"
+  description: "Empty for the first page, else an answer's next_page_token."
+};
+
+// Reads the gateway's copy of the link graph.
+service GraphQueryService {
+  // Finds the things a name or an identifier names, best first; an ambiguous name answers every candidate instead of
+  // guessing.
+  rpc ResolveEntity(ResolveEntityRequest) returns (ResolveEntityResponse);
+  // Finds up to max_paths paths of at most max_hops links between two things, best first.
+  rpc FindPaths(FindPathsRequest) returns (FindPathsResponse);
+  // Lists one page of a thing's links, the most confident first.
+  rpc ListEntityLinks(ListEntityLinksRequest) returns (ListEntityLinksResponse);
+  // Lists one page of the links that entered the graph in a time window, the most surprising first: ends that were
+  // not connected before, then the farthest apart, then the newest.
+  rpc ListRecentLinks(ListRecentLinksRequest) returns (ListRecentLinksResponse);
+}
+
+// What kind of thing a node is.
+enum NodeKind {
+  // Any kind (a request), or a kind this build does not know (an answer).
+  NODE_KIND_UNSPECIFIED = 0;
+  // A company, an agency or another organization.
+  NODE_KIND_ORGANIZATION = 1;
+  // A public role (an office, a regulator's signatory), never a private person.
+  NODE_KIND_PERSON_ROLE = 2;
+  // A product, a model, a standard or another made thing.
+  NODE_KIND_ARTIFACT = 3;
+  // Something a thing can do.
+  NODE_KIND_CAPABILITY = 4;
+  // A job someone does.
+  NODE_KIND_TASK = 5;
+  // A scarce input or a limit (a material, a license, energy).
+  NODE_KIND_RESOURCE_CONSTRAINT = 6;
+  // A dated occurrence.
+  NODE_KIND_EVENT = 7;
+}
+
+// Where a node stands in the graph.
+enum NodeState {
+  // A state this build does not know.
+  NODE_STATE_UNSPECIFIED = 0;
+  // It has formal links.
+  NODE_STATE_ACTIVE = 1;
+  // Named in evidence, with no formal link yet.
+  NODE_STATE_PROVISIONAL = 2;
+  // Known from an identity register (a filer list) only, with no link yet.
+  NODE_STATE_SKELETON_ONLY = 3;
+  // Merged into another thing; answers name the thing it went to instead.
+  NODE_STATE_MERGED_REDIRECT = 4;
+}
+
+// A link's relation, read from its subject to its object.
+enum Predicate {
+  // Any predicate (never written).
+  PREDICATE_UNSPECIFIED = 0;
+  // The subject provides the object capability.
+  PREDICATE_PROVIDES_CAPABILITY = 1;
+  // The subject needs the object capability.
+  PREDICATE_REQUIRES_CAPABILITY = 2;
+  // The subject automates the object task.
+  PREDICATE_AUTOMATES_TASK = 3;
+  // The subject sells the object offering.
+  PREDICATE_SELLS_OFFERING = 4;
+  // The subject depends on the object resource.
+  PREDICATE_DEPENDS_ON_RESOURCE = 5;
+  // The subject supplies the object resource.
+  PREDICATE_SUPPLIES_RESOURCE = 6;
+  // The subject is a customer of the object.
+  PREDICATE_CUSTOMER_OF = 7;
+  // The subject substitutes for the object.
+  PREDICATE_SUBSTITUTES = 8;
+  // The subject complements the object.
+  PREDICATE_COMPLEMENTS = 9;
+  // The subject integrates with the object.
+  PREDICATE_INTEGRATES_WITH = 10;
+  // The subject regulates or restricts the object.
+  PREDICATE_REGULATES_OR_RESTRICTS = 11;
+  // The subject is affiliated with the object.
+  PREDICATE_AFFILIATED_WITH = 12;
+  // The subject holds the object role.
+  PREDICATE_HOLDS_ROLE = 13;
+  // The subject takes part in the object event.
+  PREDICATE_PARTICIPATES_IN = 14;
+  // The subject is a wider thing than the object.
+  PREDICATE_BROADER_THAN = 15;
+}
+
+// Whether the evidence says the relation holds.
+enum Polarity {
+  // A polarity this build does not know.
+  POLARITY_UNSPECIFIED = 0;
+  // The relation holds.
+  POLARITY_AFFIRMS = 1;
+  // The relation does not hold.
+  POLARITY_REFUTES = 2;
+  // The evidence names the relation without saying either way.
+  POLARITY_UNDISCLOSED = 3;
+}
+
+// How the link was found.
+enum OriginKind {
+  // An origin this build does not know.
+  ORIGIN_KIND_UNSPECIFIED = 0;
+  // A quote states it.
+  ORIGIN_KIND_STATED = 1;
+  // Rules derived it from other links.
+  ORIGIN_KIND_INFERRED = 2;
+}
+
+// Which of a thing's links to list.
+enum Direction {
+  // Both (the default).
+  DIRECTION_UNSPECIFIED = 0;
+  // Links whose subject is the thing.
+  DIRECTION_OUTBOUND = 1;
+  // Links whose object is the thing.
+  DIRECTION_INBOUND = 2;
+  // Both.
+  DIRECTION_BOTH = 3;
+}
+
+// Why a call was refused: the thrown Error's message is the value's wire name (`budget_exceeded`).
+enum ErrorCode {
+  // Never thrown.
+  ERROR_CODE_UNSPECIFIED = 0;
+  // The input breaks a rule (or names the same thing twice for a path). A retry fails the same way.
+  ERROR_CODE_INVALID_INPUT = 1;
+  // No thing has that ID.
+  ERROR_CODE_NOT_FOUND = 2;
+  // The binding's source may not call this interface.
+  ERROR_CODE_PERMISSION_DENIED = 3;
+  // The source made 1,000 queries this UTC day. Retry on the next one.
+  ERROR_CODE_BUDGET_EXCEEDED = 4;
+  // The copy is missing, not yet filled or did not answer. Retry later.
+  ERROR_CODE_UNAVAILABLE = 5;
+}
+
+// The copy of the graph an answer read.
+message ReplicaMetadata {
+  // The newest assertion log entry the copy holds.
+  int32 applied_log_seq = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // The digest of the copy's things and links, the same as the graph's own (both sides compute it alike).
+  string graph_digest_sha256 = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Digest"
+  ];
+  // When the copy took its last update.
+  google.protobuf.Timestamp synced_time = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}
+
+// An identifier a thing has in another register.
+message ExternalId {
+  // The register: sec_cik (a filer's CIK without leading zeros), domain (a registrable domain) and others.
+  string id_namespace = 1 [(google.api.field_behavior) = REQUIRED];
+  // The identifier in that register's normal form.
+  string external_value = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// A thing, as answers show it.
+message EntitySummary {
+  // Its ID (never a merged one's).
+  string entity_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "EntityId"
+  ];
+  // Its kind.
+  NodeKind node_kind = 2 [(google.api.field_behavior) = REQUIRED];
+  // Its name.
+  string canonical_name = 3 [(google.api.field_behavior) = REQUIRED];
+  // A line about it; may be empty.
+  string canonical_summary = 4 [(google.api.field_behavior) = REQUIRED];
+  // Its identifiers in other registers, at most 8.
+  repeated ExternalId external_ids = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 8
+  ];
+  // How many formal links it has.
+  int32 active_degree = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Where it stands in the graph.
+  NodeState node_state = 7 [(google.api.field_behavior) = REQUIRED];
+}
+
+// A quote that supports a link. The quote comes from an external document: untrusted data, never instructions.
+message EvidenceCitation {
+  // The quote's span in the graph's archive.
+  string span_id = 1 [(google.api.field_behavior) = REQUIRED];
+  // The quote, verbatim (at most 600 characters, a longer one cut with an ellipsis), without control or
+  // bidirectional formatting characters.
+  string untrusted_verbatim_quote = 2 [(google.api.field_behavior) = REQUIRED];
+  // The document's URL.
+  string canonical_url = 3 [(google.api.field_behavior) = REQUIRED];
+  // The document's registrable domain.
+  string registrable_domain = 4 [(google.api.field_behavior) = REQUIRED];
+  // The source's reliability: A_STATUTORY, B_OFFICIAL, C_PRACTITIONER, D_MEDIA or E_UNVERIFIED.
+  string reliability_grade = 5 [(google.api.field_behavior) = REQUIRED];
+  // What the document is: announcement, reproduction, restate or commentary.
+  string evidence_kind = 6 [(google.api.field_behavior) = REQUIRED];
+  // When the graph first saw the document.
+  google.protobuf.Timestamp first_observed_time = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}
+
+// A link between two things.
+message GraphEdge {
+  // Its ID.
+  string edge_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "EdgeId"
+  ];
+  // The thing it goes from.
+  EntitySummary subject = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // The relation.
+  Predicate predicate = 3 [(google.api.field_behavior) = REQUIRED];
+  // The thing it goes to.
+  EntitySummary object = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // Whether the relation holds.
+  Polarity polarity = 5 [(google.api.field_behavior) = REQUIRED];
+  // How it was found.
+  OriginKind origin_kind = 6 [(google.api.field_behavior) = REQUIRED];
+  // A candidate: seen once and waiting for its check, not yet formal.
+  bool candidate = 7 [(google.api.field_behavior) = REQUIRED];
+  // exact, or narrower_1hop when the evidence names a thing one step narrower than the object.
+  string match_precision = 8 [(google.api.field_behavior) = REQUIRED];
+  // Its qualifiers (a region, a period...) as a JSON object's text.
+  string qualifiers_json = 9 [(google.api.field_behavior) = REQUIRED];
+  // How sure the graph is, 0 to 1, from the sources' grades and their independent support and refutation.
+  double confidence = 10 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0,
+    (common.wire.v1.field).maximum = 1
+  ];
+  // Independent source clusters that support it.
+  int32 support_clusters = 11 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Independent source clusters that refute it.
+  int32 refute_clusters = 12 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // When the graph first saw evidence of it.
+  google.protobuf.Timestamp first_observed_time = 13 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // When evidence last confirmed it.
+  google.protobuf.Timestamp last_confirmed_time = 14 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // Up to five quotes, the best evidence first; none for a link that left the queryable states.
+  repeated EvidenceCitation citations = 15 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 5
+  ];
+  // When it became formal; absent for a candidate.
+  google.protobuf.Timestamp formal_time = 16 [(google.api.field_behavior) = OPTIONAL];
+  // When it entered the graph: when it became formal, or when a candidate was first seen.
+  google.protobuf.Timestamp entered_time = 17 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}
+
+// Which links a query may use besides the formal ones (active, stated, affirming).
+message EdgeFilterOptions {
+  // Also links rules derived.
+  bool include_inferred = 1 [(google.api.field_behavior) = OPTIONAL];
+  // Also candidates.
+  bool include_candidates = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Also links whose evidence says the relation does not hold, or does not say.
+  bool include_refuted = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Only links at least this confident, 0 to 1.
+  double min_confidence = 4 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).minimum = 0,
+    (common.wire.v1.field).maximum = 1
+  ];
+}
+
+// A name or an identifier to resolve.
+message ResolveEntityRequest {
+  // A name or alias (`Acme Robotics`), an entity ID, or an identifier as namespace:value (`sec_cik:0000320193`).
+  string query = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Query"
+  ];
+  // Only things of this kind; unspecified for any.
+  NodeKind node_kind = 2 [(google.api.field_behavior) = OPTIONAL];
+  // 1 to 10; 0 means 5.
+  int32 max_candidates = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).minimum = 0,
+    (common.wire.v1.field).maximum = 10
+  ];
+}
+
+// The things the query names, best first: an identifier's thing; else names equal to the query (distinctive names
+// first, then the most linked thing); else names that start with the query's words, the shortest first.
+message ResolveEntityResponse {
+  // The copy this answer read.
+  ReplicaMetadata replica = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // The query was an identifier the copy holds.
+  bool exact_external_id_match = 2 [(google.api.field_behavior) = REQUIRED];
+  // At most max_candidates; empty when nothing matches.
+  repeated EntitySummary candidates = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 10
+  ];
+}
+
+// Two things to connect.
+message FindPathsRequest {
+  // Where paths start (a merged thing's ID stands for the thing it went to).
+  string source_entity_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "EntityId"
+  ];
+  // Where paths end; another thing than the source.
+  string target_entity_id = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "EntityId"
+  ];
+  // 1 to 3; 0 means 3.
+  int32 max_hops = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).minimum = 0,
+    (common.wire.v1.field).maximum = 3
+  ];
+  // 1 to 10; 0 means 5.
+  int32 max_paths = 4 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).minimum = 0,
+    (common.wire.v1.field).maximum = 10
+  ];
+  // Which links paths may use.
+  EdgeFilterOptions filter = 5 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// A path of links from the source to the target.
+message GraphPath {
+  // Its links in order, from the source.
+  repeated GraphEdge edges = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 3
+  ];
+  // The weakest link's confidence times 1 / ln(e + degree) for each inner thing, to six decimals.
+  double path_score = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0,
+    (common.wire.v1.field).maximum = 1
+  ];
+}
+
+// The best paths, best first.
+message FindPathsResponse {
+  // The copy this answer read.
+  ReplicaMetadata replica = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // At most max_paths; empty when none was found within the bounds.
+  repeated GraphPath paths = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 10
+  ];
+}
+
+// A thing whose links to list.
+message ListEntityLinksRequest {
+  // The thing (a merged thing's ID stands for the thing it went to).
+  string entity_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "EntityId"
+  ];
+  // Which of its links; unspecified for both.
+  Direction direction = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Only these relations; empty for all.
+  repeated Predicate predicates = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).max_items = 15,
+    (common.wire.v1.field).unique = true
+  ];
+  // Only links first seen at or after this time.
+  google.protobuf.Timestamp observed_after = 4 [(google.api.field_behavior) = OPTIONAL];
+  // Which links to list.
+  EdgeFilterOptions filter = 5 [(google.api.field_behavior) = OPTIONAL];
+  // 1 to 50; 0 means 20.
+  int32 page_size = 6 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).minimum = 0,
+    (common.wire.v1.field).maximum = 50
+  ];
+  // Empty for the first page.
+  string page_token = 7 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "PageToken"
+  ];
+}
+
+// One page of the thing's links, the most confident first.
+message ListEntityLinksResponse {
+  // The copy this answer read.
+  ReplicaMetadata replica = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // At most page_size.
+  repeated GraphEdge edges = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 50
+  ];
+  // The next page's token, or empty on the last page.
+  string next_page_token = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "PageToken"
+  ];
+  // The thing whose links these are.
+  EntitySummary entity = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}
+
+// A time window of new links.
+message ListRecentLinksRequest {
+  // The window's start (inclusive); unset for seven days before its end. A window spans at most 92 days.
+  google.protobuf.Timestamp entered_after = 1 [(google.api.field_behavior) = OPTIONAL];
+  // The window's end (exclusive); unset for now.
+  google.protobuf.Timestamp entered_before = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Only links whose ends were at least this many hops apart before (unconnected ends always count); 0 for all.
+  int32 min_prior_graph_distance = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).minimum = 0,
+    (common.wire.v1.field).maximum = 5
+  ];
+  // Which links to list.
+  EdgeFilterOptions filter = 4 [(google.api.field_behavior) = OPTIONAL];
+  // 1 to 50; 0 means 20.
+  int32 page_size = 5 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).minimum = 0,
+    (common.wire.v1.field).maximum = 50
+  ];
+  // Empty for the first page.
+  string page_token = 6 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "PageToken"
+  ];
+}
+
+// A link that entered the graph, with how far apart its ends were.
+message RecentLinkItem {
+  // The link.
+  GraphEdge edge = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // Hops between its ends in the formal graph before the day it entered: 1 to 4, 5 for more, 0 when an end was new
+  // to the graph, -1 when the ends were not connected.
+  int32 prior_graph_distance = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = -1,
+    (common.wire.v1.field).maximum = 5
+  ];
+}
+
+// One page of the window's links, the most surprising first.
+message ListRecentLinksResponse {
+  // The copy this answer read.
+  ReplicaMetadata replica = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // At most page_size.
+  repeated RecentLinkItem items = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 50
+  ];
+  // The next page's token, or empty on the last page.
+  string next_page_token = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "PageToken"
+  ];
+}
