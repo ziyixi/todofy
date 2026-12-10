@@ -257,6 +257,7 @@ ts_source_library(
     name = "reasons",
     srcs = [":reasons.ts"],
     deps = [
+        "//proto/common/backup/v1:ts",
         "//proto/common/errors/v1:ts",
         "//proto/mailsort/ui/v2:ts",
         "//proto/ts:rpc-status",
@@ -312,6 +313,7 @@ ts_source_library(
         "//packages/backup-copy:lib",
         "//packages/backup-kit:lib",
         "//packages/model-router-client:lib",
+        "//proto/common/backup/v1:ts",
         "//proto/mailsort/ui/v2:ts",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",

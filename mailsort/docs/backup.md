@@ -102,6 +102,9 @@ Home's mailsort tile reports `backup_age_seconds` and `last_backup_at`, and two 
 `backup_failed` (warning: the last job failed). The status names the capability `op_catalog`: Home may start
 `backup_now`.
 
+The owner reads the same facts at `GET /api/v1/backupStatus` (common.backup.v1's BackupService, beside the v2 API):
+the job's `state`, `last_backup_time` and `last_backup`, the second copy and the last restore (step 5 below).
+
 ## Second copy
 
 The newest complete backup also goes to Dropbox, through Storage's `BackupObjects` binding `BACKUP_COPIES` (props
@@ -171,27 +174,30 @@ The files written there hold the owner's mail metadata; delete them afterwards.
    counts as scheduled).
 4. Start the restore. On `https://sort.ziyixi.science/`, signed in through Access, open the browser console and run
    ```js
-   await (await fetch('/api/v2/backupRestore:start', {
+   await (await fetch('/api/v1/backupStatus:restoreBackup', {
      method: 'POST',
      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': '1' },
-     body: JSON.stringify({ name: 'backupRestore', backup: 'backups/<job start>/', request_id: crypto.randomUUID() }),
+     body: JSON.stringify({ name: 'backupStatus', backup: 'backups/<job start>/' }),
    })).json()
    ```
-   It answers `state: "running"`, or a refusal: `RESTORE_TARGET_NOT_EMPTY` (the store holds records: nothing was
-   changed), `BACKUP_NOT_RESTORABLE` (missing, incomplete, unreadable or newer than this release), `RESTORE_ACTIVE`
-   (one runs). It is an ordinary owner mutation: Access, the same-origin check and the CSRF header apply.
-5. Watch it with `await (await fetch('/api/v2/backupRestore')).json()`. The object drops the new store's tables,
-   creates the backup's schema, then loads the parts in steps a second apart, checking each part's SHA-256 and row
-   count before inserting it. It writes at most 50,000 SQLite rows (indexes included) per UTC day, half the account's
-   free allowance, which every Durable Object shares: a larger store continues at `resume_time`. A decision or ledger
-   row costs about five of them (its indexes), so a store with 30,000 decisions and as many ledger rows takes about six
-   days; the manifest's row counts give the estimate before step 4. Until it succeeds
-   every other mutation answers `RESTORE_ACTIVE`, and neither the pipeline nor the backup runs.
-6. When `state` is `succeeded`, `tables` is the verification: every table's rows counted in the store against the
-   manifest. The store is migrated from the backup's schema version, then a new backup of it runs at once and Home
-   shows its age. Check the UI's queues and settings.
+   This is common.backup.v1's BackupService (proto/common/backup/v1), which the Worker serves beside the v2 API; an
+   empty `backup` restores the newest complete one (`latest.json`). It answers the backup status with
+   `restore.state: "running"`, or a refusal: `STORE_NOT_EMPTY` (the store holds records: nothing was changed),
+   `BACKUP_NOT_FOUND` (no complete backup by that name, none, or no bucket), `BACKUP_UNSUPPORTED` (unreadable or newer
+   than this release), `RESTORE_RUNNING` (another backup is being restored; the same one answers its progress). It is an
+   ordinary owner mutation: Access, the same-origin check and the CSRF header apply.
+5. Watch it with `await (await fetch('/api/v1/backupStatus')).json()`: its `restore`. The object drops the new store's
+   tables, creates the backup's schema, then loads the parts in steps a second apart, checking each part's SHA-256 and
+   row count before inserting it. It writes at most 50,000 SQLite rows (indexes included) per UTC day, half the
+   account's free allowance, which every Durable Object shares: a larger store continues at `resume_time`. A decision or
+   ledger row costs about five of them (its indexes), so a store with 30,000 decisions and as many ledger rows takes
+   about six days; the manifest's row counts give the estimate before step 4. Until it succeeds every other mutation
+   answers `RESTORE_RUNNING`, and neither the pipeline nor the backup runs.
+6. When `restore.state` is `succeeded`, `restore.tables` is the verification: every table's rows counted in the store
+   (`restored_row_count`) against the manifest (`expected_row_count`). The store is migrated from the backup's schema
+   version, then a new backup of it runs at once and Home shows its age. Check the UI's queues and settings.
 
-A failed restore shows `state: "failed"` and an `error_code` (`part_checksum`, `part_missing`, `part_rows`,
+A failed restore shows `restore.state: "failed"` and an `error_code` (`part_checksum`, `part_missing`, `part_rows`,
 `manifest_missing`, `manifest_invalid`, `count_mismatch`, `storage_error`); mutations stay refused. Fix the cause (step
 3 puts back a damaged backup) and run step 4 again: it starts over from an empty schema.
 

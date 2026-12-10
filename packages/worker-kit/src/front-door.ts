@@ -9,6 +9,8 @@
  *   re-login answer (edge-auth SPEC.md §5.6), any other refusal the app's UNAUTHORIZED, UNAVAILABLE (keys unavailable)
  *   or ACCESS_NOT_CONFIGURED Status;
  * - GET /api/csrf: static compatibility token `1`, without a cookie;
+ * - the API's mixin resources outside its prefix (common.backup.v1's `/api/v1/backupStatus` for an API on `/api/v2/`),
+ *   when the app has them: as the API below, ahead of the `owner` paths (a retired version's prefix may hold them);
  * - `owner` paths (a retired API version, an OAuth callback), when the app has them;
  * - the API (`/api/v1` or `/api/v1/*`, the app's prefix): every method but GET, HEAD and OPTIONS needs the same-origin
  *   Origin, the custom CSRF header and JSON media type and a body within the limit, checked here before the body is
@@ -103,6 +105,11 @@ export interface FrontDoorOptions<E> {
     readonly requestIdHeader: string;
     /** Headers the object must never receive from outside (removed before forwarding). */
     readonly dropHeaders?: readonly string[];
+    /**
+     * Resources of a mixin the object serves outside the prefix, e.g. `/api/v1/backupStatus`: the path and its custom
+     * methods (`/api/v1/backupStatus:restoreBackup`) are the API's too, checked and forwarded the same way.
+     */
+    readonly mixins?: readonly string[];
   };
   readonly assets: (env: E) => Fetcher;
   /** Paths answered before the owner login; undefined when the path is not theirs. */
@@ -171,10 +178,7 @@ async function route<E>(options: FrontDoorOptions<E>, context: RouteContext<E>):
     if (request.method !== 'GET') return methodNotAllowed('GET');
     return { response: Response.json({ token: '1' }) };
   }
-  const owned = await options.owner?.({ ...context, bypassed: auth.bypassed });
-  if (owned !== undefined) return owned;
-  const { prefix } = options.api;
-  if (url.pathname === prefix.slice(0, -1) || url.pathname.startsWith(prefix)) {
+  const api = async (): Promise<Routed> => {
     if (!SAFE.has(request.method)) {
       if ((await options.checkCsrf(request, env, auth.bypassed)) === 'failed') return refuse('CSRF_FAILED');
       const length = Number(request.headers.get('content-length') ?? '0');
@@ -186,7 +190,12 @@ async function route<E>(options: FrontDoorOptions<E>, context: RouteContext<E>):
     } catch {
       return refuse('UNAVAILABLE');
     }
-  }
+  };
+  if (options.api.mixins?.some((path) => url.pathname === path || url.pathname.startsWith(`${path}:`)) === true) return api();
+  const owned = await options.owner?.({ ...context, bypassed: auth.bypassed });
+  if (owned !== undefined) return owned;
+  const { prefix } = options.api;
+  if (url.pathname === prefix.slice(0, -1) || url.pathname.startsWith(prefix)) return api();
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return refuse('NOT_FOUND');
   if (url.pathname.startsWith('/__dev/') && auth.bypassed) {
     const clock = options.devClock?.(env) ?? null;

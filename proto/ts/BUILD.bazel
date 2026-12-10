@@ -382,7 +382,6 @@ ts_proto_library(
 ts_proto_library(
     name = "mailsort_ui_v2_ts",
     outs = [
-        "mailsort/ui/v2/backup_pb.ts",
         "mailsort/ui/v2/consolidation_pb.ts",
         "mailsort/ui/v2/errors_pb.ts",
         "mailsort/ui/v2/flow_pb.ts",
@@ -396,7 +395,6 @@ ts_proto_library(
     proto_package = "mailsort.ui.v2",
     protos = ["//proto/mailsort/ui/v2:proto"],
     sources = [
-        "mailsort/ui/v2/backup.proto",
         "mailsort/ui/v2/consolidation.proto",
         "mailsort/ui/v2/errors.proto",
         "mailsort/ui/v2/flow.proto",

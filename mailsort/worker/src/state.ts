@@ -21,12 +21,13 @@
  * `sqlForTests`, `kvForTests` and `takeRowMeter` exist for the workerd suite only (never reachable over HTTP).
  */
 import { DurableObject } from 'cloudflare:workers';
-import { HttpTranscoder } from '@ziyixi/proto/http-transcoder';
+import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
+import { HttpTranscoder, type TranscoderOptions } from '@ziyixi/proto/http-transcoder';
 import { MailsortUiService } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { RpcError } from '@ziyixi/proto/rpc-status';
-import { handlers, type ApiContext } from './api.ts';
+import { backupHandlers, handlers, type ApiContext } from './api.ts';
 import { backupFacts, backupSchedule, dropManual, manualFacts, manualProgress, queueManual, runBackup, type Kv } from './backup.ts';
 import { buildSha, MAILSORT_OBJECT, modeCeiling, REQUEST_ID_HEADER, upstreamFetch, type Env } from './env.ts';
 import type { DrillState } from '@ziyixi/backup-kit';
@@ -50,13 +51,16 @@ function authorize(): void {
   // Checked by http.ts before forwarding.
 }
 
-const api = new HttpTranscoder(MailsortUiService, handlers, {
+const API_OPTIONS: TranscoderOptions<ApiContext> = {
   domain: API_DOMAIN,
   maxBodyBytes: MAX_BODY_BYTES,
   authorize,
   localize,
   onUnexpected: () => new RpcError(REASONS.INTERNAL.code, 'INTERNAL', REASONS.INTERNAL.message),
-});
+};
+const api = new HttpTranscoder(MailsortUiService, handlers, API_OPTIONS);
+/** common.backup.v1's BackupService beside it (/api/v1/backupStatus): the same context, domain and reasons. */
+const backupApi = new HttpTranscoder(BackupService, backupHandlers, API_OPTIONS);
 
 /** An ops.catalog.v1 answer of MailsortState to Ops (ops.ts): the run, or the code Ops rejects with. */
 export type OpRunOutcome = { readonly ok: catalog.OpRun } | { readonly error: 'invalid_input' | 'unavailable' | 'not_found' };
@@ -412,6 +416,7 @@ export class MailsortState extends DurableObject<Env> {
       budget,
       kv: this.kv,
       backups: this.env.BACKUPS,
+      secondCopy: () => secondCopyFacts(this.env, this.kv),
       // This Start request is itself one mutation. Reads and emergency settings stay responsive.
       busy: () => this.passRunning || this.mutationsInFlight > 1,
       gmail: async () => {
@@ -430,7 +435,7 @@ export class MailsortState extends DurableObject<Env> {
     if (mutation) this.mutationsInFlight++;
     let result;
     try {
-      result = await api.handle(request, ctx, requestId);
+      result = (await backupApi.handle(request, ctx, requestId)) ?? (await api.handle(request, ctx, requestId));
     } finally {
       if (mutation) this.mutationsInFlight--;
     }

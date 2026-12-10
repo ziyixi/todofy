@@ -6,7 +6,6 @@ package(default_visibility = ["//visibility:public"])
 proto_library(
     name = "proto",
     srcs = [
-        "backup.proto",
         "consolidation.proto",
         "errors.proto",
         "flow.proto",
@@ -37,7 +36,6 @@ alias(
 )
 
 exports_files([
-    "backup.proto",
     "consolidation.proto",
     "errors.proto",
     "flow.proto",

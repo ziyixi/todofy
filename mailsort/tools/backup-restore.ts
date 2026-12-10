@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Mailsort's daily backups (worker/src/backup.ts; docs/backup.md) on the owner's machine. The restore itself runs inside
- * MailsortState (StartBackupRestore, worker/src/restore.ts), which reads the backup from its own bucket; this tool
- * fetches, checks and keeps a copy, and puts one back into a bucket that lacks it.
+ * MailsortState (BackupService's RestoreBackup, worker/src/restore.ts), which reads the backup from its own bucket; this
+ * tool fetches, checks and keeps a copy, and puts one back into a bucket that lacks it.
  *
  *   download  fetch a backup's manifest and parts with `wrangler r2 object get` into a private directory outside the
  *             repository, and check every part: the newest (latest.json) unless `--backup backups/<job start>/`.

@@ -9,9 +9,12 @@
  * Errors are RpcErrors with a reason of mailsort.ui.v2.ErrorReason or common.errors.v1.CommonReason (reasons.ts). A
  * Gmail failure is DEPENDENCY_UNAVAILABLE (repeat it) or GMAIL_NOT_AUTHORIZED; anything else unexpected is INTERNAL.
  */
+import { backupStatusView, secondCopyView } from '@ziyixi/backup-kit';
+import type { CopyFacts } from '@ziyixi/backup-copy';
+import { BackupStatusSchema, type BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_pb';
+import type { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import { FieldMaskError, updatePaths } from '@ziyixi/proto/field-mask';
 import type { ServiceHandlers, ShapeOf } from '@ziyixi/proto/http-transcoder';
-import { BackupRestoreSchema } from '@ziyixi/proto/mailsort/ui/v2/backup_pb';
 import { LabelSchema, type Label } from '@ziyixi/proto/mailsort/ui/v2/label_pb';
 import {
   ListExamplesResponseSchema,
@@ -30,7 +33,7 @@ import { create, type DescMessage, type JsonValue, type MessageShape } from '@zi
 import { EmptySchema, timestampFromMs, timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
-import type { Kv } from './backup.ts';
+import { backupFacts, type Kv } from './backup.ts';
 import { modelRouterBinding, type ModeName } from './env.ts';
 import { ClassificationPromptSchema } from '@ziyixi/proto/mailsort/ui/v2/prompt_pb';
 import { classificationPromptMessage, readClassificationPrompt, saveClassificationPrompt, validClassificationPrompt } from './classification-prompt.ts';
@@ -60,7 +63,8 @@ import { exampleMessage, flowMessage, labelMessage, labelName, ledgerMessage, MO
 import { labelIdFor, ownerPath, pathOfGmailName, treeConflict } from './paths.ts';
 import { REASONS, sortError } from './reasons.ts';
 import { replaySummary } from './replay.ts';
-import { restoreMessage, restoreState, restoreUnfinished, startRestore } from './restore.ts';
+import { restoreState, restoreUnfinished, restoreView, startRestore } from './restore.ts';
+import { secondCopyStale } from './second-copy.ts';
 import { initializePriorities } from './priority-setup.ts';
 import { prioritySetup, priorityStartedAt } from './priority.ts';
 import { authState, type Budget, writeScope } from './session.ts';
@@ -94,6 +98,8 @@ export interface ApiContext {
   readonly kv: Kv;
   /** The private bucket of the daily backups (BACKUPS), when bound. */
   readonly backups: R2Bucket | undefined;
+  /** The second copy's facts (second-copy.ts): not_configured without its binding. */
+  readonly secondCopy: () => CopyFacts;
 }
 
 function bad(message = REASONS.BAD_REQUEST.message): never {
@@ -166,12 +172,12 @@ async function onceAsync<Desc extends DescMessage>(ctx: ApiContext, requestId: s
 }
 
 /**
- * Mutations wait for a restore until it succeeds and for an unfinished priority setup, and leave the fixed P1-P4 labels
- * alone; settings stay available, except during a restore. A restore checks its own target (restore.ts).
+ * Mutations wait for a restore until it succeeds (common.backup.v1's RESTORE_RUNNING) and for an unfinished priority
+ * setup, and leave the fixed P1-P4 labels alone; settings stay available, except during a restore. A restore
+ * (BackupService's RestoreBackup) checks its own target (restore.ts).
  */
 function checkMutation(ctx: ApiContext, rpc: string): void {
-  if (rpc === 'StartBackupRestore') return;
-  if (restoreUnfinished(ctx.kv)) throw sortError('RESTORE_ACTIVE');
+  if (restoreUnfinished(ctx.kv)) throw sortError('RESTORE_RUNNING');
   if (rpc === 'UpdateSettings') return;
   // The label consolidation code is retired (2026-10-11); a state restored from its run must not be written over.
   if (ctx.store.one(`SELECT 1 AS x FROM label_merge_jobs WHERE state != 'succeeded' LIMIT 1`) !== undefined) throw sortError('CONSOLIDATION_ACTIVE');
@@ -904,21 +910,6 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
     return Promise.reject(sortError('MODEL_FEATURE_RETIRED'));
   },
 
-  getBackupRestore(request, ctx) {
-    if (request.name !== 'backupRestore') notFound();
-    const state = restoreState(ctx.kv);
-    return Promise.resolve(restoreMessage(state ?? notFound(), ctx.now));
-  },
-
-  async startBackupRestore(request, ctx) {
-    if (request.name !== 'backupRestore') notFound();
-    return onceAsync(ctx, request.requestId, 'StartBackupRestore', 'backupRestore', BackupRestoreSchema, async () => {
-      const state = await startRestore({ store: ctx.store, kv: ctx.kv, bucket: ctx.backups, transact: ctx.transact }, request.backup, ctx.now);
-      await ctx.wake();
-      return restoreMessage(state, ctx.now);
-    });
-  },
-
   async getServiceStatus(request, ctx) {
     if (request.name !== 'serviceStatus') notFound();
     const { store } = ctx;
@@ -1082,3 +1073,33 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
     return answer;
   },
 };
+
+/**
+ * BackupService (common.backup.v1), served beside MailsortUiService on /api/v1/backupStatus: the daily backup, its
+ * second copy and the last restore into this store. RestoreBackup takes no request_id: repeating it while the restore
+ * runs answers its progress, and a restore that succeeded leaves a store that holds rows (STORE_NOT_EMPTY).
+ */
+export const backupHandlers: ServiceHandlers<ShapeOf<typeof BackupService>, ApiContext> = {
+  getBackupStatus(request, ctx) {
+    if (request.name !== 'backupStatus') notFound();
+    return Promise.resolve(backupStatusMessage(ctx));
+  },
+
+  async restoreBackup(request, ctx) {
+    if (request.name !== 'backupStatus') notFound();
+    await startRestore({ store: ctx.store, kv: ctx.kv, bucket: ctx.backups, transact: ctx.transact }, request.backup, ctx.now);
+    await ctx.wake();
+    return backupStatusMessage(ctx);
+  },
+};
+
+/** MailsortState's backup status (GetBackupStatus, and RestoreBackup's answer). */
+function backupStatusMessage(ctx: ApiContext): BackupStatus {
+  const restore = restoreState(ctx.kv);
+  const copy = ctx.secondCopy();
+  const view = backupStatusView(backupFacts(ctx.backups, ctx.kv), {
+    restore: restore === null ? null : restoreView(restore, ctx.now),
+    second_copy: secondCopyView(copy, secondCopyStale(copy, ctx.now)),
+  });
+  return fromWire(BackupStatusSchema, view).message;
+}

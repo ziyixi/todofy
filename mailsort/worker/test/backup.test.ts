@@ -331,15 +331,15 @@ it('the next daily start, and Ops: the age of the last backup, a stale one and a
   expect(new Date(nextRun(Date.parse('2026-10-28T09:00:00Z'), true)).toISOString()).toBe('2026-10-29T11:41:00.000Z');
   const now = T0 + 10 * DAY;
   expect(backupOps(null, now)).toEqual({ counters: {}, signals: [], lastBackupAt: null });
-  expect(backupOps({ status: 'never', last_backup_at: null, since: null }, now).signals).toEqual([]);
-  expect(backupOps({ status: 'ok', last_backup_at: now - DAY, since: T0 }, now)).toEqual({ counters: { backup_age_seconds: 86_400 }, signals: [], lastBackupAt: now - DAY });
-  expect(backupOps({ status: 'failed', last_backup_at: now - BACKUP_STALE_MS - 1000, since: T0 }, now).signals).toEqual([
+  expect(backupOps({ status: 'never', last_backup_at: null, last_key: '', since: null }, now).signals).toEqual([]);
+  expect(backupOps({ status: 'ok', last_backup_at: now - DAY, last_key: 'backups/2026-10-01T000000Z/', since: T0 }, now)).toEqual({ counters: { backup_age_seconds: 86_400 }, signals: [], lastBackupAt: now - DAY });
+  expect(backupOps({ status: 'failed', last_backup_at: now - BACKUP_STALE_MS - 1000, last_key: 'backups/2026-10-01T000000Z/', since: T0 }, now).signals).toEqual([
     { code: 'backup_stale', severity: Severity.CRITICAL, metrics: { age_seconds: 3 * 86_400 + 1, has_backup: 1 } },
     { code: 'backup_failed', severity: Severity.WARNING, metrics: {} },
   ]);
   // Before a first complete backup, from the first job on.
-  expect(backupOps({ status: 'running', last_backup_at: null, since: now - HOUR }, now).signals).toEqual([]);
-  expect(backupOps({ status: 'failed', last_backup_at: null, since: now - 4 * DAY }, now).signals).toEqual([
+  expect(backupOps({ status: 'running', last_backup_at: null, last_key: '', since: now - HOUR }, now).signals).toEqual([]);
+  expect(backupOps({ status: 'failed', last_backup_at: null, last_key: '', since: now - 4 * DAY }, now).signals).toEqual([
     { code: 'backup_stale', severity: Severity.CRITICAL, metrics: { has_backup: 0 } },
     { code: 'backup_failed', severity: Severity.WARNING, metrics: {} },
   ]);

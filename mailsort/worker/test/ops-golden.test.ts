@@ -212,7 +212,7 @@ function backupStale(): unknown {
   writeSettings(target, { ...DEFAULTS, mode: 'live' }, NOW - HOUR);
   target.setMeta('auth_state', 'ok');
   target.setMeta('last_sync_at', String(NOW - 4 * MINUTE));
-  return sortStatus(target, env, NOW, { status: 'failed', last_backup_at: NOW - 4 * 24 * HOUR - MINUTE, since: NOW - 40 * 24 * HOUR });
+  return sortStatus(target, env, NOW, { status: 'failed', last_backup_at: NOW - 4 * 24 * HOUR - MINUTE, last_key: 'backups/2026-10-01T000000Z/', since: NOW - 40 * 24 * HOUR });
 }
 
 test("the daily backup's age, a stale backup (critical) and a failed job are the contract's fixture, byte for byte", () => {

@@ -440,7 +440,8 @@ recommendation-v1, mail-received-v1 and every app's UI API follow the same patte
   its UI API: the app serves the shared `common.backup.v1.BackupService` (`common/backup/v1/`, a mixin like Google's
   Locations and Operations) beside it, through a second transcoder on the same host and gates, so
   `GET /api/v1/backupStatus` and `POST /api/v1/backupStatus:restoreBackup` answer the same shape and reasons
-  (`common.backup.v1.ErrorReason`, in the app's own error domain) on every app. `@ziyixi/backup-kit`'s `status.ts`
+  (`common.backup.v1.ErrorReason`, in the app's own error domain) on every app; an app whose UI API has another
+  version prefix routes that resource too (`@ziyixi/worker-kit`'s `api.mixins`, Mailsort). `@ziyixi/backup-kit`'s `status.ts`
   writes it from the kit's records; what an app's backup has besides rows goes in a field of the shared messages
   (`BackupRestore.objects`, Watch's evidence), never in an app message. A UI view that shows the status with other
   facts (Storage's overview, Home's backup overview of every app) embeds `common.backup.v1.BackupStatus`.

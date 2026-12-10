@@ -15,7 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { fromWire } from '@ziyixi/proto/wire-json';
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
-import { BackupRestore_State as State } from '@ziyixi/proto/mailsort/ui/v2/backup_pb';
+import { BackupRestore_State as State } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { Mode, SettingsSchema } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { LATEST, MANIFEST } from '../../src/backup.ts';
 import { MAILS, type SyntheticMail } from '../fakes/fixtures.ts';
@@ -175,19 +175,19 @@ describe('backup_now over ops.catalog.v1 (manual alarms, the backup bucket bound
       for (const object of (await from.list({ prefix: 'backups/2026-10-01T210000Z/', limit: 1000 })).objects) {
         await to.put(object.key, await (await from.get(object.key))?.arrayBuffer() ?? new ArrayBuffer(0));
       }
-      const started = await target.api.startBackupRestore({ name: 'backupRestore', backup: 'backups/2026-10-01T210000Z/', requestId: op() });
-      expect(started.state).toBe(State.RUNNING);
+      const started = await target.backup.restoreBackup({ name: 'backupStatus', backup: 'backups/2026-10-01T210000Z/' });
+      expect(started.restore?.state).toBe(State.RUNNING);
       const before = await target.sql<{ n: number }>(`SELECT count(*) AS n FROM op_runs`);
       await expect(target.opsRunOp(runInput('op-2026-10-02-00000008'))).rejects.toThrow('unavailable');
       await expect(target.opsGetOpRun('op-2026-10-01-00000004')).rejects.toThrow('unavailable');
       expect(await target.sql<{ n: number }>(`SELECT count(*) AS n FROM op_runs`)).toEqual(before);
       await settle(target, at, 'restore');
-      const restored = await target.api.getBackupRestore({ name: 'backupRestore' });
-      expect(restored.state).toBe(State.SUCCEEDED);
+      const restored = (await target.backup.getBackupStatus({ name: 'backupStatus' })).restore;
+      expect(restored?.state).toBe(State.SUCCEEDED);
       // The ledger is a table the backup held and the restore counted, as every table.
-      const ledger = restored.tables.find((table) => table.table === 'op_runs');
-      expect(ledger?.backupRows).toBeGreaterThan(0);
-      expect(ledger?.restoredRows).toBe(ledger?.backupRows);
+      const ledger = restored?.tables.find((table) => table.table === 'op_runs');
+      expect(ledger?.expectedRowCount).toBeGreaterThan(0);
+      expect(ledger?.restoredRowCount).toBe(ledger?.expectedRowCount);
       // The backup copied the run while it was running: restored, it has no end and no job.
       expect(strict(await target.opsGetOpRun('op-2026-10-01-00000004'))).toMatchObject({ state: 'failed', code: 'run_lost' });
       expect(strict(await target.opsGetOpRun('op-2026-10-01-00000003'))).toMatchObject({ state: 'refused', code: 'recent_backup' });

@@ -3,11 +3,12 @@
  * comment has the full order) with Mailsort's pieces. The whole host is behind Cloudflare Access, and the Worker
  * verifies the owner's Access JWT itself on every path but /health:
  *
- * - /api/v2/*: MailsortUiService (proto/mailsort/ui/v2). Every method but GET, HEAD and OPTIONS needs the same-origin
- *   Origin and the custom CSRF header and JSON media type, checked before the body is read; the request then goes to
- *   MailsortState (state.ts), whose transcoder answers it. This handler stays thin (Workers Free: 10 ms of CPU): the
- *   JWT, the CSRF token and one call to the object;
- * - /api/v1/*: the API before 2026-10-10 (mailsort.ui.v1), which only a page loaded before the update calls: 410
+ * - /api/v2/*: MailsortUiService (proto/mailsort/ui/v2), and /api/v1/backupStatus with its :restoreBackup:
+ *   common.backup.v1's BackupService. Every method but GET, HEAD and OPTIONS needs the same-origin Origin and the custom
+ *   CSRF header and JSON media type, checked before the body is read; the request then goes to MailsortState
+ *   (state.ts), whose transcoders answer it. This handler stays thin (Workers Free: 10 ms of CPU): the JWT, the CSRF
+ *   token and one call to the object;
+ * - every other /api/v1 path: the API before 2026-10-10 (mailsort.ui.v1), which only a page loaded before the update calls: 410
  *   RELOAD_REQUIRED in the same google.rpc.Status, whose LocalizedMessage that page shows (刷新页面), for one release
  *   (until 2026-11-10, ../../../docs/history.md); answered before the CSRF check, since an old page's token may be
  *   stale too;
@@ -31,6 +32,8 @@ import { errorResponse, REASONS } from './reasons.ts';
 export { newRequestId } from '@ziyixi/worker-kit';
 
 export const API_PREFIX = '/api/v2/';
+/** common.backup.v1's BackupService resource, outside the prefix: ahead of the retired version's answer below. */
+export const BACKUP_STATUS_PATH = '/api/v1/backupStatus';
 /** The paths of mailsort.ui.v1: 410 RELOAD_REQUIRED for one release. */
 const OLD_API_PREFIX = '/api/v1/';
 
@@ -43,7 +46,7 @@ export const handleRequest = createFrontDoor<Env>({
   checkCsrf,
   reasons: REASONS,
   errorResponse,
-  api: { prefix: API_PREFIX, maxBodyBytes: MAX_BODY_BYTES, target: mailsort, requestIdHeader: REQUEST_ID_HEADER },
+  api: { prefix: API_PREFIX, mixins: [BACKUP_STATUS_PATH], maxBodyBytes: MAX_BODY_BYTES, target: mailsort, requestIdHeader: REQUEST_ID_HEADER },
   assets: (env) => env.ASSETS,
   owner: ({ url, fail }) => {
     if (url.pathname !== '/api/v1' && !url.pathname.startsWith(OLD_API_PREFIX)) return Promise.resolve(undefined);

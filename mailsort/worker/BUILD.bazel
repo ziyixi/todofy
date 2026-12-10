@@ -25,6 +25,7 @@ worker_package(
     ],
     lint_data = ["//contracts:ops-v1/fixtures"],
     protos = WORKER_PROTOS + [
+        "//proto/common/backup/v1:ts",
         "//proto/mailsort/ui/v2:ts",
         "//proto/modelrouter/inference/v1:ts",
         "//proto/ts:http-client",

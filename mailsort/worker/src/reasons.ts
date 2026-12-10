@@ -1,9 +1,11 @@
 /**
- * The error reasons of the owner API (proto/mailsort/ui/v2/errors.proto and common/errors/v1): each reason's
+ * The error reasons of the owner API (proto/mailsort/ui/v2/errors.proto, common/errors/v1 and, for BackupService and
+ * every write during a restore, common/backup/v1): each reason's
  * google.rpc.Code, its developer message and its user-facing copy (the LocalizedMessage). Shared by the Worker's front
  * (authentication, CSRF: http.ts) and MailsortState's transcoder (api.ts). Exhaustive: a new ErrorReason fails the
  * typecheck until it is mapped here.
  */
+import type { ErrorReason as BackupReason } from '@ziyixi/proto/common/backup/v1/errors_pb';
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
 import type { ErrorReason } from '@ziyixi/proto/mailsort/ui/v2/errors_pb';
 import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status';
@@ -11,7 +13,7 @@ import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status';
 /** ErrorInfo.domain: the API's name (MailsortUiService's default_host). */
 export const API_DOMAIN = 'sort.ziyixi.science';
 
-export type Reason = Exclude<keyof typeof ErrorReason | keyof typeof CommonReason, 'UNSPECIFIED'>;
+export type Reason = Exclude<keyof typeof ErrorReason | keyof typeof CommonReason | keyof typeof BackupReason, 'UNSPECIFIED'>;
 
 export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly message: string; readonly zh: string }>> = {
   MODEL_FEATURE_RETIRED: { code: Code.FAILED_PRECONDITION, message: 'this former model feature is retired; historical results remain readable', zh: '旧模型回放和嵌入已停用，历史结果仍可查看' },
@@ -43,9 +45,10 @@ export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly me
   CONSOLIDATION_NOT_BLOCKED: { code: Code.FAILED_PRECONDITION, message: 'only a blocked consolidation can resume', zh: '这次标签整理没有暂停，无需恢复' },
   REPLAY_ACTIVE: { code: Code.FAILED_PRECONDITION, message: 'a replay evaluation is already running', zh: '回放评估正在运行，请等待它完成' },
   CONSOLIDATION_PENDING_WRITES: { code: Code.FAILED_PRECONDITION, message: 'existing mail processing and Gmail writes must finish first', zh: '当前邮件处理或 Gmail 写入还未结束，请稍后重新开始整理' },
-  RESTORE_ACTIVE: { code: Code.FAILED_PRECONDITION, message: 'a backup restore is running or did not finish', zh: '正在从备份恢复（或恢复未完成），其他修改已暂停' },
-  RESTORE_TARGET_NOT_EMPTY: { code: Code.FAILED_PRECONDITION, message: 'a restore only loads into an empty store', zh: '只能恢复到空的存储；当前存储已有数据，未做任何修改' },
-  BACKUP_NOT_RESTORABLE: { code: Code.FAILED_PRECONDITION, message: 'the backup is missing, incomplete, unreadable or newer than this release', zh: '找不到这份备份，或它不完整、无法读取、比当前版本新' },
+  RESTORE_RUNNING: { code: Code.FAILED_PRECONDITION, message: 'a backup restore is running or did not finish', zh: '正在从备份恢复（或恢复未完成），其他修改已暂停' },
+  STORE_NOT_EMPTY: { code: Code.FAILED_PRECONDITION, message: 'a restore only loads into an empty store', zh: '只能恢复到空的存储；当前存储已有数据，未做任何修改' },
+  BACKUP_NOT_FOUND: { code: Code.NOT_FOUND, message: 'no complete backup by that name, none yet, or no backup bucket', zh: '找不到这份完整备份（或还没有备份、未配置备份桶）' },
+  BACKUP_UNSUPPORTED: { code: Code.FAILED_PRECONDITION, message: 'the backup is unreadable or newer than this release', zh: '这份备份无法读取，或比当前版本新' },
 };
 
 export function isReason(value: string): value is Reason {
