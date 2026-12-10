@@ -1,8 +1,8 @@
 # BUILD macros for owner-app Workers
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
-Updated: 2026-12-10
+Status: merged
+Archived: 2026-12-10
 
 ## Done
 
@@ -22,5 +22,6 @@ Updated: 2026-12-10
 
 ## Next
 
-- The other Worker root packages (Home, Personal MCP, Newsletter console, Fleet, Storage; Tasks and Model Router have
-  a different shape), then the test packages (`worker_tests`), then the web packages.
+- Each carried by its own branch handoff: the other Worker root packages (Home, Personal MCP, Newsletter console,
+  Fleet, Storage; Tasks and Model Router have a different shape), then the test packages (`worker_tests`), then the
+  web packages.
