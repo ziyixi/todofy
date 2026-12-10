@@ -123,7 +123,7 @@ type Job = NonNullable<JobState['job']>;
 /** The job's state: Personal MCP's job always carries the KV family's cursor. */
 export type BackupState = Omit<JobState, 'job'> & { job: (Job & { kv: NonNullable<Job['kv']> }) | null };
 
-const backup = sqlBackup({
+export const backupJob = sqlBackup({
   format: BACKUP_FORMAT,
   schemaVersion: SCHEMA_VERSION,
   runMinute: RUN_MINUTE,
@@ -135,30 +135,30 @@ const backup = sqlBackup({
   manual: true,
 });
 /** Every table of the store but SQLite's, Cloudflare's and DERIVED_TABLES, by name. */
-export const storeTables = backup.storeTables;
+export const storeTables = backupJob.storeTables;
 /** No row in any table a backup holds but NO_DATA_ROWS: a new object, which a restore may fill. */
-export const storeIsEmpty = backup.storeIsEmpty;
+export const storeIsEmpty = backupJob.storeIsEmpty;
 /** Deletes the NO_DATA_ROWS of an empty store, before a restore fills it. */
-export const deleteNoDataRows = backup.deleteNoDataRows;
+export const deleteNoDataRows = backupJob.deleteNoDataRows;
 /** The first 05:23 UTC after `now`; with `skipToday`, not on `now`'s UTC day (a backup finished early). */
-export const nextRun = backup.nextRun;
+export const nextRun = backupJob.nextRun;
 /** The facts status and Ops report, and when the next step is due: Infinity without the binding. */
-export const backupStatus = backup.backupStatus;
+export const backupStatus = backupJob.backupStatus;
 /** What backup_now (op-runs.ts) decides by, read at the moment of the decision. */
-export const manualFacts = (storage: BackupStorage, bucket: R2Bucket | undefined): ManualFacts => backup.manualFacts(storage, bucket);
+export const manualFacts = (storage: BackupStorage, bucket: R2Bucket | undefined): ManualFacts => backupJob.manualFacts(storage, bucket);
 /**
  * Starts the manual job of the backup_now run `runId` at once. Its caller (op-runs.ts) found no job running and the
  * store not empty in the same synchronous transaction, and arms the Alarm.
  */
-export const startManual = backup.startManual;
+export const startManual = backupJob.startManual;
 /** The manual job of `runId` while it is the current job: queued until its first step plans the tables, then running. */
-export const manualProgress = backup.manualProgress;
+export const manualProgress = backupJob.manualProgress;
 /**
  * Runs the step due at `now`, if any. The caller arms the Alarm for backupStatus().due; `ended` records a manual job's
  * end in the transaction that stores it.
  */
 export const runBackup = (storage: BackupStorage, bucket: R2Bucket | undefined, now: number,
-  ended?: (end: ManualEnd) => void): Promise<void> => backup.runBackup(storage, bucket, now, ended);
+  ended?: (end: ManualEnd) => void): Promise<void> => backupJob.runBackup(storage, bucket, now, ended);
 
 /**
  * Ops' view (ops.ts): the counter backup_age_seconds and the last backup's time once there is one, the signals

@@ -134,7 +134,8 @@ old object keeps its data for comparison.
 
 ## Restore
 
-A restore runs inside the object (`worker/src/restore.ts`), from its own `BACKUPS` bucket, and only into an empty
+A restore runs inside the object (`worker/src/restore.ts`, on the apps' shared `sqlRestore` in
+[`@ziyixi/backup-kit`](../../packages/backup-kit/README.md)), from its own `BACKUPS` bucket, and only into an empty
 store; operation runs Ops refused there (`store_empty`) are no data, and the start deletes them. The owner starts it with one call; the object then loads the backup in steps a second apart, each up to 4 MiB of
 rows from at most 20 parts. Every part is read, checked against the manifest's SHA-256 and row count, inserted with its rowids, read back and
 compared byte for byte, and the cursor moves, in one transaction: a failed step repeats the part without duplicates.

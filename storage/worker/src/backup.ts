@@ -103,7 +103,7 @@ const NO_DATA_ROWS: Readonly<Record<string, string>> = { op_runs: "outcome IS 'r
 /** A table of the store, with its primary key: a backup reads it in key order. */
 export type StoreTable = KitStoreTable & { key: string[] };
 
-const backup = sqlBackup({
+export const backupJob = sqlBackup({
   format: BACKUP_FORMAT,
   schemaVersion: SCHEMA_VERSION,
   runMinute: RUN_MINUTE,
@@ -114,25 +114,25 @@ const backup = sqlBackup({
   noDataRows: NO_DATA_ROWS,
 });
 /** The SQL a table's rows must match to be in a backup; TRUE for every row. */
-export const rowFilter = backup.rowFilter;
+export const rowFilter = backupJob.rowFilter;
 /** Every table of the store but SQLite's, Cloudflare's and EXCLUDED_TABLES, by name, with its primary key. */
-export const storeTables = (sql: SqlStorage): StoreTable[] => backup.storeTables(sql) as StoreTable[];
+export const storeTables = (sql: SqlStorage): StoreTable[] => backupJob.storeTables(sql) as StoreTable[];
 /** No row in any table a backup holds but NO_DATA_ROWS: a new object (its own cursor-signing key aside), which a restore
  * may fill. */
-export const storeIsEmpty = backup.storeIsEmpty;
+export const storeIsEmpty = backupJob.storeIsEmpty;
 /** Deletes the NO_DATA_ROWS of an empty store, before a restore fills it. */
-export const deleteNoDataRows = backup.deleteNoDataRows;
+export const deleteNoDataRows = backupJob.deleteNoDataRows;
 /** The rows of `table` a backup holds, in primary-key order, within `range`. */
-export const tableRows = backup.tableRows;
+export const tableRows = backupJob.tableRows;
 /** The primary key of a row as tableRows reads it. */
-export const rowKey = backup.rowKey;
+export const rowKey = backupJob.rowKey;
 /** The first 06:13 UTC after `now`; with `skipToday`, not on `now`'s UTC day (a backup finished early). */
-export const nextRun = backup.nextRun;
+export const nextRun = backupJob.nextRun;
 /** The facts Ops and GetBackupStatus report, and when the next step is due: Infinity without the binding. */
-export const backupStatus = backup.backupStatus;
+export const backupStatus = backupJob.backupStatus;
 /** Runs the step due at `now`, if any. The caller arms the Alarm for backupStatus().due. */
 export const runBackup = (storage: BackupStorage, bucket: R2Bucket | undefined, now: number): Promise<void> =>
-  backup.runBackup(storage, bucket, now);
+  backupJob.runBackup(storage, bucket, now);
 
 /**
  * Ops' view (ops-status.ts): the counter backup_age_seconds and the last backup's time once there is one, the signals
