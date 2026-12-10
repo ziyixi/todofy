@@ -94,3 +94,4 @@ note = "存档还没有定期回读核对"
 
 [platform.switcher]
 group = "daily"
+order = 6

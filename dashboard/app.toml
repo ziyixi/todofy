@@ -137,3 +137,4 @@ by = "storage"
 
 [platform.switcher]
 group = "ops"
+order = 1

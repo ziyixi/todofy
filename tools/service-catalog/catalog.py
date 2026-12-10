@@ -288,7 +288,9 @@ CAPABILITIES = ("backup", "second_copy", "restore_drill", "switcher")
 OPT_OUTS = {"pending": set(CAPABILITIES), "covered_by": set(CAPABILITIES), "single_copy_by_design": {"second_copy"},
             "third_party_ui": {"switcher"}}
 OPT_OUT_NOTE_MAX = 40
-SWITCHER_GROUPS = {"daily", "research", "ops"}
+# The switcher's groups in its order (packages/ui-shell/src/apps.ts GROUPS); `order` places an app inside its group.
+SWITCHER_GROUPS = ("daily", "research", "ops")
+SWITCHER_ORDER_MAX = 99
 DRILLS = {"storage", "self"}
 # Where a credential that no Worker secret holds is kept, for a rebuild on another account or machine: a Durable
 # Object's state, a k3s Secret or volume, the owner's own device, or an outside service.
@@ -342,9 +344,9 @@ def capability(raw: object, name: str, app: str) -> dict:
         fields(raw, {"by"}, {"by"}, field)
         require(isinstance(raw["by"], str) and raw["by"] in DRILLS, f"{field} by")
         return {"opt_out": None, "by": raw["by"]}
-    fields(raw, {"group"}, {"group"}, field)
+    fields(raw, {"group", "order"}, {"group", "order"}, field)
     require(isinstance(raw["group"], str) and raw["group"] in SWITCHER_GROUPS, f"{field} group")
-    return {"opt_out": None, "group": raw["group"]}
+    return {"opt_out": None, "group": raw["group"], "order": bounded(raw["order"], 1, SWITCHER_ORDER_MAX, f"{field} order")}
 
 
 def platform_block(data: dict, app: str) -> dict | None:
@@ -603,6 +605,9 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
                 rule["destinations"].append(profile["vps"]["platform_runtime_host"] + path)
             access.append(rule)
     require(paths == production_configs(root), "production config coverage")
+    places = [(item["group"], item["order"]) for block in platform.values() if block is not None
+              for item in [block["capabilities"].get("switcher")] if item is not None and item["opt_out"] is None]
+    require(len(places) == len(set(places)), "switcher order")
     entry_ids = {entry["id"] for entry in entries}
     require(all(worker["entry"] in entry_ids for worker in workers), "worker entry coverage")
     for worker in workers:
@@ -728,6 +733,53 @@ def replace_region(original: str, name: str, body: str, prefix: str) -> str:
     return before + start + "\n" + body + "\n" + end + "\n" + after
 
 
+def second_copy_callers_region(catalog: Catalog) -> str:
+    """Storage's BackupObjects allowlist: each declared second copy's binding props (app -> namespace), and the private
+    applications' pairs as the file already holds them (their declarations live in the private repository)."""
+    pairs = {}
+    for app, block in sorted(catalog.platform.items()):
+        copy = (block or {}).get("capabilities", {}).get("second_copy")
+        if copy is None or copy["opt_out"] is not None:
+            continue
+        for worker in catalog.workers:
+            if worker["app"] != app:
+                continue
+            for service in catalog.configs[worker["script"]].get("services", []):
+                props = service.get("props", {})
+                if service.get("entrypoint") == "BackupObjects" and props.get("namespace") == copy["namespace"]:
+                    require(isinstance(props.get("app"), str) and props["app"] not in pairs, f"{app}.second_copy caller")
+                    pairs[props["app"]] = copy["namespace"]
+    current = json.loads(catalog.configs["storage"].get("vars", {}).get("BACKUP_OBJECT_CALLERS", "{}"))
+    require(isinstance(current, dict), "storage BACKUP_OBJECT_CALLERS")
+    pairs.update({name: value for name, value in current.items() if name.startswith("private-")})
+    value = json.dumps(dict(sorted(pairs.items())), separators=(",", ":"))
+    require("'" not in value, "storage BACKUP_OBJECT_CALLERS")
+    return f"BACKUP_OBJECT_CALLERS = '{value}'"
+
+
+def switcher_region(catalog: Catalog) -> str:
+    """The app switcher's rows (packages/ui-shell/src/apps.ts APPS): each app that declares `[platform.switcher]`, by
+    group and order, with its page entry's name, icon and accent, and its host label and path in the owner zone."""
+    zone = load_profile(catalog.root)["zone"]
+    rows = []
+    for app, block in catalog.platform.items():
+        item = (block or {}).get("capabilities", {}).get("switcher")
+        if item is None or item["opt_out"] is not None:
+            continue
+        own = {entry["id"] for entry in catalog.apps[app]["entries"]}
+        pages = [e for e in catalog.entries if e["id"] in own and e.get("worker") is not None and e["group"] in {"apps", "hidden"}]
+        require(len(pages) == 1, f"{app}.switcher entry")
+        entry = pages[0]
+        url = entry["url"] or f"https://{primary_host(catalog.configs[entry['worker']], f'{app}.switcher host', zone)}/"
+        host, path = url.removeprefix("https://").split("/", 1)
+        require(host.endswith("." + zone), f"{app}.switcher host")
+        values = [entry["id"], entry["name"], item["group"], entry["icon"], entry["accent"], host.removesuffix("." + zone), "/" + path]
+        require(all("'" not in v and "\\" not in v for v in values), f"{app}.switcher text")
+        rows.append(((SWITCHER_GROUPS.index(item["group"]), item["order"]),
+                     "  {{ id: '{}', name: '{}', group: '{}', icon: '{}', hue: '{}', host: '{}', path: '{}' }},".format(*values)))
+    return "\n".join(row for _, row in sorted(rows))
+
+
 def access_file(catalog: Catalog) -> str:
     """Render the same Access HCL for normal generation and private initial bootstrap."""
     code = replace_region((catalog.root / "infra/access.tf").read_text(), "owner", owner_region(catalog), "    #")
@@ -740,7 +792,11 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     registry = replace_region(registry, "entries", entries_region(catalog), "  //")
     registry = replace_region(registry, "workers", workers_region(catalog), "  //")
     registry = replace_region(registry, "operations", operations_region(catalog), "  //")
-    return {registry_path: registry, "infra/access.tf": access_file(catalog)}
+    storage_path, switcher_path = "storage/wrangler.toml", "packages/ui-shell/src/apps.ts"
+    storage = replace_region((catalog.root / storage_path).read_text(), "second-copy-callers",
+                             second_copy_callers_region(catalog), "#")
+    switcher = replace_region((catalog.root / switcher_path).read_text(), "switcher", switcher_region(catalog), "  //")
+    return {registry_path: registry, "infra/access.tf": access_file(catalog), storage_path: storage, switcher_path: switcher}
 
 
 def check_generated(catalog: Catalog) -> list[str]:

@@ -100,6 +100,7 @@ by = "self"
 
 [platform.switcher]
 group = "ops"
+order = 4
 
 [[platform.held_credentials]]
 name = "dropbox_refresh_token"
