@@ -1,8 +1,8 @@
 # Home has room for a new app, and its tests take one
 
 Branch: claude/project-thread-e2j4ib
-Status: in-progress
-Updated: 2026-12-10
+Status: merged
+Archived: 2026-12-10
 
 ## Why
 
@@ -24,9 +24,12 @@ Updated: 2026-12-10
   It re-runs the digest over every status, so it sits at 2.4-3.0 ms without a new app (main was already at the edge)
   and one app adds about 0.1-0.3 ms. It now has its own bound, 4 ms plus 0.3 ms per added source.
 
-## Still to do on this branch
+## Trial
 
-- One CI run with `demo/` committed (private gate included), then remove it and archive this file.
+- `demo/` from `tools/new_app.py demo` was committed for CI runs (8cf4797), then reverted. The first run found the guard
+  override's CPU bound above; with it fixed (897ce8e) every check passed with 18 apps, the private gate included
+  (registry check, private catalogue, Home's budgets), so the next app needs no edit outside its own directory and the
+  generated files.
 
 ## Checks
 
