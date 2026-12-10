@@ -85,7 +85,13 @@ Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudf
   `BackupObjects.retire`：存储应用只对 `BACKUP_ROLLING_RETENTION` 列出的命名空间接受，每条重新核对后移进回收站，
   14 天宽限期后才删，期间可在存储控制台还原。进行中有复制开始或完成就丢掉这一轮、下次重来；存储忙时一小时后用
   同一份清单再问。状态在 DO 键值 `second_copy_retention`，日志只有错误码和条数
-  （[滚动保留](../../docs/backup-second-copies.md#rolling-retention)）。存储应用的月度演练还读不了这种快照格式
+  （[滚动保留](../../docs/backup-second-copies.md#rolling-retention)）。
+- 另一条快照链暂缓 60 天：迁到新账户（或协调器丢了状态）后，命名空间里还是旧账户的快照，可能是那些邮件仅存的
+  一份。计划要退役的最新快照的 `cut_seq`（协调器的收件序号，只增不减）比刚复制的那份高，或读不出（存储应用还没有
+  `get`、manifest 不在或没有序号），这一轮就什么都不退役，从第一次发现起暂缓 60 天，Home 报
+  `second_copy_retention_held`（`lineage_changed` 或 `lineage_unchecked`、`hold_days_left`）。期间按下面的方法从副本
+  下载恢复；60 天后照常退役（再进回收站 14 天）。恢复时带回了收件序号的新快照会让它提前恢复。每次计划多读两份
+  manifest：刚复制的那份从 `BACKUP_STORE`，要退役的最新一份经 `BackupObjects.get` 从命名空间。存储应用的月度演练还读不了这种快照格式
   （`handoff/mail-hero-copy-drill.md`）。
 - 从副本恢复时，把快照目录和它的 manifest 列出的
   `objects/…` 放回同一快照目录的 `objects/` 下，就是 `BACKUP_STORE` 里的那份快照；完成记录可由 manifest 重建

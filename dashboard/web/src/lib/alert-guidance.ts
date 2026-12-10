@@ -89,6 +89,8 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
     case 'second_copy_failed':
     case 'second_copy_stale':
       return { explanation: 'R2 里最新的完整备份没有按时复制到 Dropbox 的第二副本，或最近一次复制失败；R2 里的备份不受影响。', next: '按提醒里的结果码查看（caller_not_allowed：Storage 还没有发布允许名单；quota_exceeded：Dropbox 配额已满；copy_conflict：Dropbox 里同名对象内容不同，不会覆盖），失败的复制一小时后从停下处重试（每份备份最多 3 次），之后等下一份备份；复制完成后该问题恢复。' }
+    case 'second_copy_retention_held':
+      return { explanation: 'Dropbox 第二副本里有比当前快照更早的另一条快照链（迁到新账户，或邮件协调器丢了状态），可能是那些邮件仅存的一份；滚动保留为此暂停 60 天，不退役它们。', next: '需要旧邮件就在「暂停还剩」的天数内按 Mail Hero 原生备份文档从第二副本下载并恢复；不需要就等暂停结束，之后照常退役（先进回收站 14 天）。无法核对快照来源时先查 Storage 是否已发布读取接口。' }
     case 'backup_verify_failed':
       return { explanation: '最近一次备份校验没有通过：有分片缺失、大小或 SHA-256 与清单不符、行数不符，或校验没能读完。备份存在不等于能恢复。', next: '按状态里各问题的计数和运行记录的结果码查看应用的备份；有新的完整备份后再校验一次，通过后该问题恢复。' }
     case 'parse_failed':

@@ -202,6 +202,13 @@ Mail Hero's namespace would otherwise keep every snapshot's object files, the ma
   bound is followed within the hour; Storage busy with another batch, within the hour with the same manifest.
 - Its cost a day: the `snapshots-v2/` listing (`⌈8 × (5 + P_mh_db) / 100⌉` list calls), the `objects/` listing
   (`⌈N_ns / 100⌉`, 10 pages a step) whenever a snapshot was retired, then one `create` and one `retire`.
+- Another lineage's snapshots are held for 60 days. After a move to a new account (or a coordinator that lost its
+  state) the namespace still holds the old account's snapshots, perhaps the only copy left of that mail, and the new
+  account's first seven would retire them within a week. So a plan reads the intake sequence (`cut_seq`, which only
+  grows) of the copied manifest (from `BACKUP_STORE`) and of the newest manifest it would retire (through BackupObjects
+  `get`); when the retired one's is higher, or either cannot be read, it retires nothing that day, and Mail Hero
+  reports `second_copy_retention_held` (`lineage_changed` or `lineage_unchecked`, `hold_days_left`) until 60 days after
+  the hold began. Then it retires as before. Two manifest reads a day, only while a snapshot is to be retired.
 - Each of the seven kept snapshots restores from the copy as above; an older one stays in the trash for the grace
   period, and the owner can restore its batch from Storage's console.
 - Left open: a key that reappears in a snapshot copied while Storage is still moving a batch that retires its object

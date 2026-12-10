@@ -311,7 +311,8 @@ Mailsort、Watch 首次复制前各查一次自己的命名空间，桶里没有
 启动恢复。旧账户上这次检查只列一次目录，结果是 `present`。Todofy 还没有自动拉回：把 `todofy-copies` 里的
 `backups/<job start>/` 下载进新桶再恢复。Mail Hero 的副本只留最新 7 份快照（滚动保留），对象文件在命名空间根目录的 `objects/` 下只存一次：把 `snapshots-v2/<日期>/<ID>/`
 和它的 manifest 列出的 `objects/…` 放回同一快照目录，就是原快照，再按
-[Mail Hero 手册](../mail-hero/docs/native-backup.md#第二副本) 离线恢复。
+[Mail Hero 手册](../mail-hero/docs/native-backup.md#第二副本) 离线恢复。新账户的快照收件序号从头开始，滚动保留认出
+旧账户的快照后暂缓退役 60 天，Home 报 `second_copy_retention_held` 并显示剩余天数：在此之前下载恢复。
 
 备份桶由 infra 管理存在性；恢复工具只填空对象或新数据库，Time Travel 的原地恢复另按应用手册操作。
 拉回并恢复的整条路径有 Mailsort 的 workerd 测试（真实服务绑定，拉回后恢复进新对象、行数一致），跨账户的生产演练仍未进行。Storage 每月把每个第二副本（以及它自己的备份）
