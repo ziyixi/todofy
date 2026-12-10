@@ -1,8 +1,9 @@
 # Pin a private application's extraction rounds on Router private batches
 
 Branch: claude/project-thread-m1hsgw
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -14,7 +15,7 @@ Updated: 2026-12-10
 
 ## Remaining
 
-- Merge the private PR, move the gitlink to its merge commit, archive this file.
+- None. The private PR merged as `f89f110d`; the gitlink points at that commit.
 
 ## Merge order
 
