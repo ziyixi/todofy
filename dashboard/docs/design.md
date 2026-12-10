@@ -741,7 +741,8 @@ that was refused or failed leaves its change in effect.
 **Bounds.** An Alarm reads at most 16 due rows, makes at most four calls of `runOp`, `getOpRun`, `setGuard` and the
 daemon's RunOperation and GetOperation, and starts
 at most one of Home's operations (a refresh costs what an owner refresh does): `queueOutboundPerAlarm()`, within the
-tick's own bound of 45 (Workers Free: 50 subrequests per invocation). The rest waits for the next Alarm. An Alarm runs
+tick's own bound of 60, of them `queueWorkerCallsPerAlarm()` into other Workers, within `MAX_WORKER_CALLS` (30:
+Cloudflare runs at most 32 Workers for one request). The rest waits for the next Alarm. An Alarm runs
 the queue only when no backup step or verification step is due and no restore is unfinished: one invocation's calls
 are one of their bounds, never two (a verification's start reads only Home's state; its R2 reads are its own steps).
 A tick runs none of it, so `outboundPerTick()` is unchanged; it only arms the Alarm for a run waiting before the one

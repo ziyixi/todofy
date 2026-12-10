@@ -1157,6 +1157,21 @@ export function outboundPerRefresh(registry: RegistryDef = REGISTRY): number {
   return Math.max(statusCalls(registry) + probeCount(registry), 1 + DRIFT_CALLS_PER_TICK);
 }
 
+/**
+ * Calls of one tick into other Workers through service bindings, within MAX_WORKER_CALLS: status() per ops_v1 entry (and
+ * the relay's getSyncStatus), setGuard per guarded entry, the canary's two. Probes, GraphQL, drift and GitHub are fetches.
+ */
+export function workerCallsPerTick(registry: RegistryDef = REGISTRY): number {
+  const guarded = registry.entries.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard).length;
+  const canaries = registry.flows.filter((flow) => flow.canary !== null).length;
+  return statusCalls(registry) + guarded + 2 * canaries;
+}
+
+/** Calls of one owner refresh into other Workers: the status reads. */
+export function workerCallsPerRefresh(registry: RegistryDef = REGISTRY): number {
+  return statusCalls(registry);
+}
+
 /** status() per ops_v1 entry, plus the relay's sync evidence read with notion-publish's (website-sync.ts). */
 function statusCalls(registry: RegistryDef): number {
   const ops = registry.entries.filter((entry) => entry.status.type === 'ops_v1');

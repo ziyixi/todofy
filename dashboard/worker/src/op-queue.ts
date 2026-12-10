@@ -34,7 +34,8 @@
  *
  * Bounds: an Alarm reads at most QUEUE_ROWS_PER_ALARM due rows, makes at most QUEUE_CALLS_PER_ALARM calls of runOp,
  * getOpRun and setGuard and starts at most HOME_OPS_PER_ALARM of Home's own operations, each within its own bound
- * (homeOperationCalls): queueOutboundPerAlarm() calls in all, within MAX_OUTBOUND_PER_ALARM. A run that does not fit
+ * (homeOperationCalls): queueOutboundPerAlarm() calls in all, within MAX_OUTBOUND_PER_ALARM, of them
+ * queueWorkerCallsPerAlarm() into other Workers, within MAX_WORKER_CALLS. A run that does not fit
  * waits for the next Alarm. A tick runs none of it, so its own bound (registry.ts outboundPerTick) is unchanged.
  */
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
@@ -52,7 +53,7 @@ import { getOpRun, runOp } from './op-catalog-client.ts';
 import type { Bindings } from './ops-client.ts';
 import type { PlatformOps } from './platform-ops-client.ts';
 import type { PolicyState } from './ops-policy.ts';
-import { outboundPerRefresh, REGISTRY } from './registry.ts';
+import { outboundPerRefresh, REGISTRY, workerCallsPerRefresh } from './registry.ts';
 import type { OperationDef, OpVia, RegistryDef } from './registry-types.ts';
 import { HOUR_MS, iso, MINUTE_MS, parseTimestamp } from './time.ts';
 
@@ -62,7 +63,7 @@ export const QUEUE_CALLS_PER_ALARM = 4;
 export const HOME_OPS_PER_ALARM = 1;
 /** Due rows one Alarm reads at most; those that need no call (a refusal, a read of Home's own state) cost none. */
 export const QUEUE_ROWS_PER_ALARM = 16;
-/** An Alarm's outbound calls at most, as a tick's (Workers Free: 50 subrequests per invocation). */
+/** An Alarm's outbound calls at most, as a tick's; its calls into other Workers stay within MAX_WORKER_CALLS. */
 export const MAX_OUTBOUND_PER_ALARM = MAX_OUTBOUND_PER_TICK;
 /**
  * A run not started at its app within this of its acceptance (a first send, or a send again after the app answered that
@@ -153,6 +154,15 @@ const RESUME_CALLS: Readonly<Record<HomeOperation, number>> = { refresh: 0, cana
 /** The outbound calls one Alarm's queue step makes at most. */
 export function queueOutboundPerAlarm(registry: RegistryDef = REGISTRY): number {
   const home = Math.max(...(Object.keys(HOME_OPERATIONS) as HomeOperation[]).map((op) => homeOperationCalls(op, registry)));
+  return QUEUE_CALLS_PER_ALARM + HOME_OPS_PER_ALARM * home;
+}
+
+/**
+ * The calls into other Workers one Alarm's queue step makes at most (within MAX_WORKER_CALLS): each runOp, getOpRun and
+ * setGuard, and a Home operation's calls but a refresh's probes, which are fetches.
+ */
+export function queueWorkerCallsPerAlarm(registry: RegistryDef = REGISTRY): number {
+  const home = Math.max(...(Object.keys(HOME_OPERATIONS) as HomeOperation[]).map((op) => (op === 'refresh' ? workerCallsPerRefresh(registry) : homeOperationCalls(op, registry))));
   return QUEUE_CALLS_PER_ALARM + HOME_OPS_PER_ALARM * home;
 }
 

@@ -89,10 +89,15 @@ The UI labels this a straight-line estimate.
 - The edge handler authenticates/routes; aggregate work runs in HomeState. CPU regression thresholds live in
   `worker/test/runtime/cpu.test.ts` and `api-cpu.test.ts` and run without cached CPU results.
 - `outboundPerTick()` derives the allowed call count from registered statuses/probes, guarded producers, the canary,
-  bounded drift steps and the one GitHub Actions read (`ACTIONS_CALLS_PER_TICK`); the digest makes no call. Tests pin
-  it below `MAX_OUTBOUND_PER_TICK` (37 of 45: Workers Free's 50 subrequests, nothing of Paid's); adding an app must
-  preserve that bound. The operation queue's calls (an app's runOp and getOpRun, the deployment daemon's RunOperation
-  and GetOperation) happen in the Alarm, at most `queueOutboundPerAlarm()` an invocation, never in a tick.
+  bounded drift steps and the one GitHub Actions read (`ACTIONS_CALLS_PER_TICK`); the digest makes no call. The
+  registry check holds it within `MAX_OUTBOUND_PER_TICK` (60) and an owner refresh within `MAX_OUTBOUND_PER_REFRESH`
+  (32), the private catalog's probes included. Home ran within Workers Free's 50 subrequests until the owner sized it
+  for the account's Workers Paid plan on 2026-12-10, so a new app needs no other app's room. Calls into other Workers
+  (status reads, `setGuard`, the canary) are held apart within `MAX_WORKER_CALLS` (30) by `workerCallsPerTick()`:
+  Cloudflare runs at most 32 Workers for one request on any plan, each service binding call counting as one. The
+  operation queue's calls (an app's runOp and getOpRun, the deployment daemon's RunOperation and GetOperation) happen
+  in the Alarm, at most `queueOutboundPerAlarm()` an invocation (`queueWorkerCallsPerAlarm()` of them into other
+  Workers), never in a tick.
 - GraphQL responses are capped at one megabyte; fetches have deadlines. Usage refresh attempts are at most one per
   minute. Scheduled ticks are half-hourly; every producer status is attempted at most once per ten minutes.
 - View sizes and actual SQLite reads are checked separately for ordinary fixtures and retained-decision stress.

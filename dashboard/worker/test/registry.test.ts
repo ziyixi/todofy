@@ -3,12 +3,13 @@ import { RESOURCE_IDENTITIES } from '../src/resource-identities.ts';
 import opsReadme from '../../../contracts/ops-v1/README.md?raw';
 import { describe, expect, it } from 'vitest';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
-import { MAX_OUTBOUND_PER_REFRESH, MAX_OUTBOUND_PER_TICK, VIEW_BODY_BUDGET } from '../src/api-types.ts';
+import { MAX_OUTBOUND_PER_REFRESH, MAX_OUTBOUND_PER_TICK, MAX_WORKER_CALLS, VIEW_BODY_BUDGET } from '../src/api-types.ts';
 import type { EntryDef, FlowDef, OperationDef, PublicProbe, RegistryDef, ResourceDef } from '../src/registry-types.ts';
 import { ICON_KEYS } from '../src/idl.ts';
 import {
   REGISTRY,
   entryOfScript,
+  entryProbe,
   flowsOfScript,
   operationOf,
   outboundPerRefresh,
@@ -16,6 +17,7 @@ import {
   registryBody,
   registryView,
   resourceByMatch,
+  workerCallsPerTick,
 } from '../src/registry.ts';
 import { validateRegistry } from '../src/registry-check.ts';
 import { LINK_ONLY_ENTRY, withLinkOnly } from './v2-fixtures.ts';
@@ -209,17 +211,22 @@ describe('the registry', () => {
     expect(operationOf('mail-hero', 'unknown')).toBeUndefined();
   });
 
-  it('keeps the tick within the Workers Free subrequest budget', () => {
-    expect(outboundPerTick()).toBeLessThanOrEqual(MAX_OUTBOUND_PER_TICK);
-    expect(MAX_OUTBOUND_PER_TICK).toBeLessThan(50);
-    // 15 Ops entries, the relay's sync evidence and 2 probes (the website's and the links app's beside its status).
-    expect(outboundPerRefresh()).toBe(18);
+  it('keeps the tick within its outbound and Worker call budgets', () => {
+    const ops = REGISTRY.entries.filter((entry) => entry.status.type === 'ops_v1');
+    const guarded = ops.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard);
+    const probes = REGISTRY.entries.filter((entry) => entryProbe(entry) !== null);
+    // Each Ops entry, the relay's sync evidence and each probe (the website's, and the links app's beside its status).
+    expect(outboundPerRefresh()).toBe(ops.length + 1 + probes.length);
     // A private catalog's probes join every refresh: keep room for six of them.
     expect(MAX_OUTBOUND_PER_REFRESH - outboundPerRefresh()).toBeGreaterThanOrEqual(6);
-    expect(MAX_OUTBOUND_PER_REFRESH).toBeLessThan(50);
-    // Those, GraphQL, 4 guarded entries' setGuard, one canary's 2 calls, 12 drift calls, 1 GitHub Actions read and 1
+    // Those, GraphQL, each guarded entry's setGuard, one canary's 2 calls, 12 drift calls, 1 GitHub Actions read and 1
     // read of the CI and infrastructure merges.
-    expect(outboundPerTick()).toBe(39);
+    expect(outboundPerTick()).toBe(outboundPerRefresh() + 1 + guarded.length + 2 + 12 + 1 + 1);
+    expect(outboundPerTick()).toBeLessThanOrEqual(MAX_OUTBOUND_PER_TICK);
+    // Into other Workers: the status reads, setGuard and the canary's 2. Cloudflare runs at most 32 Workers for one request.
+    expect(workerCallsPerTick()).toBe(ops.length + 1 + guarded.length + 2);
+    expect(workerCallsPerTick()).toBeLessThanOrEqual(MAX_WORKER_CALLS);
+    expect(MAX_WORKER_CALLS).toBeLessThan(32);
   });
 
   it('serves a public view without bindings or probe URLs, within its budget', () => {
@@ -535,6 +542,10 @@ describe('validateRegistry', () => {
       r.entries.push({ ...entry(r, 'website'), id: `site-${String(i)}`, order: 10 + i });
     }
     expect(problems(r).some((p) => p.startsWith('budget:'))).toBe(true);
+    // Ops entries are calls into other Workers too.
+    const w = copy();
+    for (let i = 0; i < 10; i++) w.entries.push({ ...entry(w, 'tasks'), id: `ops-${String(i)}`, order: 40 + i });
+    expect(problems(w)).toContain(`budget: ${String(workerCallsPerTick(w))} Worker calls per tick > ${String(MAX_WORKER_CALLS)}`);
   });
 });
 

@@ -375,15 +375,24 @@ export const VIEW_ROWS_READ: Readonly<Record<ViewId, number>> = { home: 44, flow
 export const VIEW_ROWS_READ_MAX = 320;
 
 /**
- * Outbound calls one tick may make: a fixed margin under Free's 50 subrequests. What a tick makes is computed from the
- * registry (outboundPerTick() in registry.ts, tested against this bound), so a new app does not change it.
+ * Outbound calls one tick may make. Home ran within Workers Free's 50 subrequests until the owner chose, on 2026-12-10,
+ * to size it for the account's Workers Paid plan (10,000 subrequests per invocation by default), so that a new app does
+ * not need another's room. What a tick makes is computed from the registry (outboundPerTick() in registry.ts, tested
+ * against this bound); MAX_WORKER_CALLS bounds the calls into other Workers.
  */
-export const MAX_OUTBOUND_PER_TICK = 45;
+export const MAX_OUTBOUND_PER_TICK = 60;
 /**
- * Outbound calls one owner refresh may make (tested), under Free's 50 subrequests. The public registry's own refresh is
- * pinned in its test; the rest is room for a private catalog's probes, which join every refresh.
+ * Outbound calls one owner refresh may make (tested). The public registry's own refresh is pinned in its test; the rest
+ * is room for a private catalog's probes, which join every refresh, and new apps.
  */
-export const MAX_OUTBOUND_PER_REFRESH = 24;
+export const MAX_OUTBOUND_PER_REFRESH = 32;
+/**
+ * Calls into other Workers through service bindings that one tick, refresh or Alarm makes at most (registry.ts
+ * workerCallsPerTick, op-queue.ts queueWorkerCallsPerAlarm). Cloudflare allows one request 32 Worker invocations on
+ * any plan, each service binding call counting as one (Service bindings docs); two stay for Home's own Worker and
+ * HomeState. A private catalog adds none: its entries are probes and links.
+ */
+export const MAX_WORKER_CALLS = 30;
 
 /** A Worker's error rate is judged only with at least this many requests today (UTC). */
 export const ERROR_RATE_MIN_REQUESTS = 20;
@@ -418,7 +427,7 @@ export const DRIFT_UTC_HOUR = 2;
 export const DRIFT_CALLS_PER_TICK = 12;
 /**
  * GitHub Actions on main (github-actions.ts): at most this many REST requests per tick, one workflow's runs. Counted in
- * outboundPerTick() within MAX_OUTBOUND_PER_TICK, so it fits Workers Free's 50 subrequests and needs nothing of Paid.
+ * outboundPerTick() within MAX_OUTBOUND_PER_TICK.
  */
 export const ACTIONS_CALLS_PER_TICK = 1;
 /**
