@@ -1,8 +1,9 @@
 # Shared Worker test harness pieces
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -27,7 +28,9 @@ Updated: 2026-12-10
 ## Evidence
 
 - Local Bazel: lint, type checks and every runtime test of the ten apps, `//tools/worker-test:check`,
-  `//.github/scripts:check` and `//handoff:check` pass.
+  `//.github/scripts:check` and `//handoff:check` pass; each runtime test's runfiles list the tool.
+- Branch CI green (the first run found the deploy compatibility-date checks and Tasks' import tests, fixed in the
+  second commit; Mailsort's backup runtime test failed once on a local `wrangler r2 object get` and passed on re-run).
 
 ## Open
 
