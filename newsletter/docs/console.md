@@ -16,7 +16,7 @@ Worker 上；所有数据都由本服务从自己的 SQLite 读出并回答。�
   引擎接口，主端口也没有这些路由。
 - 每个请求先核对恰好一个 `Cf-Access-Jwt-Assertion`，再解码或读取：RS256 与密钥 ID、团队 Access 证书、精确的 issuer 与
   控制台应用的 AUD、过期与签发时间（容许 60 秒偏差）、大小上限，以及 owner 身份断言的形状（有 email 和 subject；
-  service token 的断言被拒绝）。实现只是配置 PyJWT，与 Codex 网关相同（`console_access.py`）。不比对邮箱：镜像公开、
+  service token 的断言被拒绝）。实现是与 Codex 网关共用的 [packages/py-access](../../packages/py-access/README.md)（配置 PyJWT，调用方 `identity`），`console_access.py` 只烘焙和读取策略。不比对邮箱：镜像公开、
   主机不保存个人值；谁能登录由 Access 的 owner 策略决定。
 - issuer 与 AUD 都是公开值，镜像构建时从 `config/cloud.toml` 和 `config/resources.toml` 的
   `access_audiences["newsletter-console"]` 烘焙到 `/opt/newsletter/console-access.json`。还没有记录 AUD 时不写这个文件，

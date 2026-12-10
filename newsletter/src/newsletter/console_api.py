@@ -4,7 +4,7 @@ A separate application on a separate port from the engine's API (app.py): its
 routes are exactly the generated HTTP_BINDINGS, each ``/api/v1/`` served as
 ``/api/newsletter/v1/``, all GET, and nothing else (no docs, OpenAPI, health
 or engine route). Every request is authenticated before anything is decoded or
-read: exactly one Access assertion, verified by console_access.py, whatever
+read: exactly one Access assertion, verified by ziyixi_access, whatever
 address the request came from. A request is then decoded strictly with the
 shared route helpers and answered from one read-only snapshot
 (console_read.py) in a worker thread, at most two at a time.
@@ -29,12 +29,12 @@ import fastapi.responses as responses
 import starlette.exceptions as starlette_exceptions
 import starlette.middleware.base as base
 import starlette.responses as starlette_responses
+import ziyixi_access as access
 import ziyixi_proto.http_routes as http_routes
 import ziyixi_proto.newsletter.ui.v1.newsletter_ui_service_pb as service_pb
 import ziyixi_proto.rpc_status as rpc_status
 import ziyixi_proto.wire_json as wire_json
 
-import newsletter.console_access as console_access
 import newsletter.console_read as console_read
 import newsletter.diagnostics as diagnostics
 
@@ -162,7 +162,7 @@ class _Console:
     def __init__(
         self,
         reader: console_read.ConsoleReader,
-        verifier: console_access.ConsoleAccessVerifier | None,
+        verifier: access.AccessVerifier | None,
         healthy: Callable[[], bool],
     ) -> None:
         self.reader, self.verifier, self.healthy = reader, verifier, healthy
@@ -177,9 +177,9 @@ class _Console:
             return "UNAUTHORIZED"
         try:
             await asyncio.to_thread(self.verifier.verify, assertions[0])
-        except console_access.InvalidAccessTokenError:
+        except access.InvalidAccessTokenError:
             return "UNAUTHORIZED"
-        except console_access.AccessKeysUnavailableError:
+        except access.AccessKeysUnavailableError:
             return "UNAVAILABLE"
         return None
 
@@ -224,7 +224,7 @@ class _Console:
 
 def create_console_app(
     reader: console_read.ConsoleReader,
-    verifier: console_access.ConsoleAccessVerifier | None,
+    verifier: access.AccessVerifier | None,
     healthy: Callable[[], bool],
 ) -> fastapi.FastAPI:
     """The read-only console listener's application.

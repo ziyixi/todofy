@@ -41,12 +41,13 @@ constraint-dependencies = [
 build-constraint-dependencies = ["setuptools==84.0.0"]
 
 [tool.uv.workspace]
-members = ["newsletter", "codex-gateway", "platform", "todofy", "proto/python", "packages/model-router-client/python", "packages/research-datasets"]
+members = ["newsletter", "codex-gateway", "platform", "todofy", "proto/python", "packages/model-router-client/python", "packages/py-access", "packages/research-datasets"]
 
 [tool.uv.sources]
 # Workers vendor real package files, rather than an editable .pth reference.
 ziyixi-proto = { workspace = true, editable = false }
 ziyixi-model-router-client = { workspace = true, editable = false }
+ziyixi-access = { workspace = true, editable = false }
 ziyixi-protos = { url = "https://github.com/ziyixi/protos/releases/download/python-v0.1.0.dev7/ziyixi_protos-0.1.0.dev7-py3-none-any.whl" }
 
 [tool.ruff]

@@ -1,0 +1,105 @@
+load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "ruff_test")
+
+package(default_visibility = ["//packages/py-access:__subpackages__"])
+
+# `ziyixi_access`: the VPS services' Access assertion check. The Codex gateway's image puts it beside its sources;
+# Newsletter's image installs the wheel.
+alias(
+    name = "py-access",
+    actual = "//packages/py-access/src/ziyixi_access:package",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "library",
+    actual = "//packages/py-access/src/ziyixi_access:package",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "testing",
+    actual = "//packages/py-access/testing/ziyixi_access_testing:package",
+    testonly = True,
+    visibility = ["//visibility:public"],
+)
+
+py_package(
+    name = "wheel_files",
+    packages = ["packages/py-access/src"],
+    tags = ["manual"],
+    deps = ["//packages/py-access/src/ziyixi_access:package"],
+)
+
+py_wheel(
+    name = "wheel",
+    distribution = "ziyixi-access",
+    python_requires = ">=3.14",
+    requires = ["PyJWT[crypto]"],
+    stamp = 0,
+    strip_path_prefixes = ["packages/py-access/src"],
+    tags = ["manual"],
+    version = "0.1.0",
+    visibility = ["//visibility:public"],
+    deps = [":wheel_files"],
+)
+
+filegroup(
+    name = "python_lint_inputs",
+    srcs = [
+        "//packages/py-access/src/ziyixi_access:python_sources",
+        "//packages/py-access/testing/ziyixi_access_testing:python_sources",
+        "//packages/py-access/tests:python_sources",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+ruff_test(
+    name = "ruff_check_test",
+    command = "check",
+    config = "//:pyproject.toml",
+    data = [
+        "//:cloud_profile_inputs",
+        "//packages/py-access:python_lint_inputs",
+    ],
+    paths = [
+        "packages/py-access/src",
+        "packages/py-access/testing",
+        "packages/py-access/tests",
+    ],
+)
+
+ruff_test(
+    name = "ruff_format_test",
+    command = "format",
+    config = "//:pyproject.toml",
+    data = [
+        "//:cloud_profile_inputs",
+        "//packages/py-access:python_lint_inputs",
+    ],
+    paths = [
+        "packages/py-access/src",
+        "packages/py-access/testing",
+        "packages/py-access/tests",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":ruff_check_test",
+        ":ruff_format_test",
+        "//packages/py-access/tests:check",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+source_audit_files(
+    patterns = ["*"],
+    deps = [
+        "//packages/py-access/src/ziyixi_access:source_audit_files",
+        "//packages/py-access/testing/ziyixi_access_testing:source_audit_files",
+        "//packages/py-access/tests:source_audit_files",
+    ],
+)

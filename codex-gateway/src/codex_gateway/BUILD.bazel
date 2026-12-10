@@ -25,21 +25,6 @@ py_library(
 )
 
 py_library(
-    name = "access",
-    srcs = ["access.py"],
-    imports = [".."],
-    visibility = [
-        "//codex-gateway:__subpackages__",
-        "//tools/bazel/images:__pkg__",
-    ],
-    deps = [
-        ":package",
-        "@python_deps//cryptography",
-        "@python_deps//pyjwt",
-    ],
-)
-
-py_library(
     name = "app",
     srcs = [
         "app.py",
@@ -47,9 +32,9 @@ py_library(
     ],
     imports = [".."],
     deps = [
-        ":access",
         ":modelrouter",
         ":package",
+        "//packages/py-access:library",
         "//proto:python_runtime",
         "//proto/modelrouter/inference/v1:python",
         "@python_deps//fastapi",
@@ -105,7 +90,6 @@ py_library(
     deps = [
         ":__main__",
         ":_launch",
-        ":access",
         ":app",
         ":model_events",
         ":modelrouter",

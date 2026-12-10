@@ -45,7 +45,11 @@ def test_uv_is_the_only_lock_and_direct_pins_match_resolution():
     )
     for name in declared:
         assert re.fullmatch(r"[A-Za-z0-9_.-]+", name)
-        if name in {"ziyixi-proto", "ziyixi-model-router-client"}:
+        if name in {
+            "ziyixi-proto",
+            "ziyixi-model-router-client",
+            "ziyixi-access",
+        }:
             assert workspace["tool"]["uv"]["sources"][name]["workspace"]
             assert any(package["name"] == name for package in lock["package"])
             continue
