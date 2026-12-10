@@ -111,8 +111,11 @@ class CatalogTests(unittest.TestCase):
         sync = next(entry for entry in loaded.entries if entry["id"] == "notion-publish")
         self.assertEqual(sync["name"], "网站同步")
         self.assertEqual(sync["status"], {"type": "ops_v1", "binding": "NOTION_PUBLISH", "guard": False})
-        workers = [{key: worker[key] for key in ("script", "entry", "role")} for worker in loaded.workers]
-        self.assertEqual([worker for worker in workers if worker["script"] not in {"fleet", "mailsort", "recall", "storage", "tasks", "personal-mcp", "model-router", "newsletter-console"}], before["workers"])
+        # The Workers of the snapshot keep their metadata and order; a Worker added since is not in it.
+        recorded = {worker["script"] for worker in before["workers"]}
+        workers = [{key: worker[key] for key in ("script", "entry", "role")} for worker in loaded.workers
+                   if worker["script"] in recorded]
+        self.assertEqual(workers, before["workers"])
 
     def test_operation_table_rows_follow_the_declarations(self):
         loaded = catalog.load_catalog()
@@ -258,9 +261,10 @@ class CatalogTests(unittest.TestCase):
         loaded = catalog.load_catalog()
         self.assertEqual(set(loaded.worker_configs().values()), catalog.production_configs(catalog.REPO))
         self.assertGreaterEqual(len(loaded.workers), 10)
-        self.assertEqual({app for app, data in loaded.apps.items() if data["target"] == "cloudflare"},
-                         {"todofy", "mail-hero", "dashboard", "website", "links", "watch", "mailsort", "recall", "storage", "tasks", "personal-mcp", "model-router", "newsletter-console"}
-                         | ({"fleet"} if "fleet" in loaded.apps else set()))
+        # Every app this catalog started with is still a Cloudflare app; a new one (tools/new_app.py) may join them.
+        self.assertLessEqual({"todofy", "mail-hero", "dashboard", "website", "links", "watch", "mailsort", "recall",
+                              "storage", "tasks", "personal-mcp", "model-router", "newsletter-console", "fleet"},
+                             {app for app, data in loaded.apps.items() if data["target"] == "cloudflare"})
         self.assertEqual(loaded.apps["newsletter"]["image"], "ghcr.io/ziyixi/todofy-newsletter")
         self.assertEqual(loaded.apps["newsletter"]["target"], "vps")
         self.assertNotIn("newsletter", loaded.worker_configs())

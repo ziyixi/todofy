@@ -262,7 +262,9 @@ class MatchesTheApps(unittest.TestCase):
             + re.findall(r'"([^"]+)"', re.search(r"more\s*=\s*\[(.*?)\]", value).group(1))
             for key, value in owner.items()
         }
-        self.assertEqual(set(owner), {"mail-hero", "todofy", "home", "links", "watch", "fleet", "mailsort", "recall", "storage", "tasks", "personal-mcp", "model-router", "newsletter-console"})
+        # Every app's application stays; a new app's (generated from its [[access]]) may join them.
+        self.assertLessEqual({"mail-hero", "todofy", "home", "links", "watch", "fleet", "mailsort", "recall", "storage",
+                              "tasks", "personal-mcp", "model-router", "newsletter-console"}, set(owner))
         for worker, uris in destinations.items():
             hosts = {route["pattern"] for route in config(worker).get("routes", []) if route.get("custom_domain")}
             with self.subTest(app=worker):

@@ -44,7 +44,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 REPO = Path(__file__).absolute().parents[2]
 OUTPUT = REPO / "dashboard" / "worker" / "src" / "drift-desired.json"
@@ -62,21 +62,11 @@ from cloud_profile import load_profile, owner_machine_secrets, read_public, work
 ZONES = (load_profile(REPO)["zone"],)
 
 # Each deploy-vars wrapper: language, file, and which Worker gets its vars and its secrets (per mode for Todofy). The
-# one list of wrappers: test_wrangler_configs.py checks how CI calls each of them.
-WRAPPERS = {
+# one list of wrappers: test_wrangler_configs.py checks how CI calls each of them. A release unit of one Worker has its
+# wrapper beside that Worker's config, at `<config directory>/deploy/deploy-vars.mjs`, so a new app's wrapper is found
+# there; WRAPPER_EXCEPTIONS names the units whose wrapper is elsewhere or serves two Workers.
+WRAPPER_EXCEPTIONS = {
     "model-router": {"language": "js", "file": "model-router/tools/deploy-vars.mjs", "vars": "model-router", "secrets": "model-router"},
-    "mail-hero": {"language": "js", "file": "mail-hero/deploy/deploy-vars.mjs", "vars": "mail-hero", "secrets": "mail-hero"},
-    "dashboard": {"language": "js", "file": "dashboard/deploy/deploy-vars.mjs", "vars": "home", "secrets": "home"},
-    "links": {"language": "js", "file": "links/deploy/deploy-vars.mjs", "vars": "links", "secrets": "links"},
-    "tasks": {"language": "js", "file": "tasks/deploy/deploy-vars.mjs", "vars": "tasks", "secrets": "tasks"},
-    "watch": {"language": "js", "file": "watch/deploy/deploy-vars.mjs", "vars": "watch", "secrets": "watch"},
-    "fleet": {"language": "js", "file": "fleet/deploy/deploy-vars.mjs", "vars": "fleet", "secrets": "fleet"},
-    "mailsort": {"language": "js", "file": "mailsort/deploy/deploy-vars.mjs", "vars": "mailsort", "secrets": "mailsort"},
-    "recall": {"language": "js", "file": "recall/deploy/deploy-vars.mjs", "vars": "recall", "secrets": "recall"},
-    "storage": {"language": "js", "file": "storage/deploy/deploy-vars.mjs", "vars": "storage", "secrets": "storage"},
-    "personal-mcp": {"language": "js", "file": "personal-mcp/deploy/deploy-vars.mjs", "vars": "personal-mcp", "secrets": "personal-mcp"},
-    "newsletter-console": {"language": "js", "file": "newsletter-console/deploy/deploy-vars.mjs", "vars": "newsletter-console", "secrets": "newsletter-console"},
-    "website-relay": {"language": "js", "file": "website/relay/deploy/deploy-vars.mjs", "vars": "ziyixi-notion-publish", "secrets": "ziyixi-notion-publish"},
     "todofy": {
         "language": "py",
         "file": "todofy/deploy/deploy_vars.py",
@@ -84,6 +74,28 @@ WRAPPERS = {
         "secrets": {"core": "todofy-core", "gateway": "todofy"},
     },
 }
+
+
+def wrappers(catalog) -> dict:
+    """Every Worker release unit's wrapper, in release-unit order; the static website, released by its own workflow,
+    has none."""
+    import ci_jobs  # here: ci_jobs imports catalog, which this module loads first
+
+    result = {}
+    for unit in ci_jobs.released_units(catalog):
+        if unit in WRAPPER_EXCEPTIONS:
+            result[unit] = WRAPPER_EXCEPTIONS[unit]
+            continue
+        workers = [worker for worker in catalog.workers if worker["release"] == unit]
+        if len(workers) != 1:
+            raise ValueError(f"release unit {unit} has {len(workers)} Workers: name its wrapper in WRAPPER_EXCEPTIONS")
+        script = workers[0]["script"]
+        wrapper = PurePosixPath(workers[0]["config"]).parent / "deploy/deploy-vars.mjs"
+        result[unit] = {"language": "js", "file": wrapper.as_posix(), "vars": script, "secrets": script}
+    return result
+
+
+WRAPPERS = wrappers(load_catalog(REPO))
 
 # Manual binding names come from the same public declarations used by cold bootstrap and release wrappers.
 SECRET_SPECS = worker_secret_specs(REPO)
