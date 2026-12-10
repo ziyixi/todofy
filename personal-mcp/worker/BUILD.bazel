@@ -16,6 +16,7 @@ worker_package(
     ],
     kits = [
         "backup-copy",
+        "backup-kit",
         "edge-auth",
         "ops-kit",
     ],

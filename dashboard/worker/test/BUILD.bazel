@@ -7,6 +7,7 @@ package(default_visibility = ["//dashboard:__subpackages__"])
 
 COMMON_TEST_DATA = [
     ":backup_copy_link",
+    ":backup_kit_link",
     ":ops_kit_link",
     "//dashboard/worker:package_json",
     ":cloudflare-workers.ts",
@@ -15,6 +16,7 @@ COMMON_TEST_DATA = [
 
 COMMON_TEST_DATA_2 = [
     ":backup_copy_link",
+    ":backup_kit_link",
     ":ops_kit_link",
     "//dashboard/worker:package_json",
     ":cloudflare-workers.ts",
@@ -38,6 +40,7 @@ COMMON_TEST_DEPS = [
 
 COMMON_TEST_DATA_3 = [
     ":backup_copy_link",
+    ":backup_kit_link",
     ":ops_kit_link",
     ":contract.ts",
     ":drift-fixture.ts",
@@ -55,6 +58,7 @@ COMMON_TEST_DATA_3 = [
 
 COMMON_TEST_DATA_4 = [
     ":backup_copy_link",
+    ":backup_kit_link",
     ":ops_kit_link",
     ":contract.ts",
     ":drift-fixture.ts",
@@ -223,6 +227,13 @@ workspace_link(
     project = "dashboard/worker",
 )
 
+# @ziyixi/backup-kit likewise: backup_verify's steps (src/backup-verify.ts), loaded through backup.ts's users.
+workspace_link(
+    name = "backup_kit_link",
+    src = "//packages/backup-kit:pkg",
+    project = "dashboard/worker",
+)
+
 # @ziyixi/ops-kit likewise: the offline copy's check (src/vault-copy.ts), which state.ts and digest.ts import.
 workspace_link(
     name = "ops_kit_link",
@@ -314,6 +325,7 @@ proto_vitest_test(
     config = "//dashboard/worker:test_config",
     data = [
         ":backup_copy_link",
+        ":backup_kit_link",
         ":ops_kit_link",
         ":cloudflare-workers.ts",
         ":contract.ts",
@@ -429,6 +441,7 @@ proto_vitest_test(
     config = "//dashboard/worker:test_config",
     data = [
         ":backup_copy_link",
+        ":backup_kit_link",
         ":ops_kit_link",
         ":cloudflare-workers.ts",
         ":fixtures/model-router-ok.json",
@@ -550,6 +563,7 @@ proto_vitest_test(
     config = "//dashboard/worker:test_config",
     data = [
         ":backup_copy_link",
+        ":backup_kit_link",
         ":ops_kit_link",
         ":cloudflare-workers.ts",
         ":http_test_edge_auth_link",
@@ -843,6 +857,7 @@ proto_vitest_test(
     config = "//dashboard/worker:test_config",
     data = [
         ":backup_copy_link",
+        ":backup_kit_link",
         ":ops_kit_link",
         ":cloudflare-workers.ts",
         ":contract.ts",
@@ -937,6 +952,7 @@ proto_vitest_test(
     config = "//dashboard/worker:test_config",
     data = [
         ":backup_copy_link",
+        ":backup_kit_link",
         ":ops_kit_link",
         ":cloudflare-workers.ts",
         ":contract.ts",
@@ -1006,6 +1022,7 @@ proto_vitest_test(
     config = "//dashboard/worker:test_config",
     data = [
         ":backup_copy_link",
+        ":backup_kit_link",
         ":ops_kit_link",
         ":cloudflare-workers.ts",
         ":golden/ops-v1.json",
@@ -1338,6 +1355,7 @@ workerd_vitest_test(
     name = "runtime_api-cpu_test",
     data = [
         ":backup_copy_link",
+        ":backup_kit_link",
         ":ops_kit_link",
         ":contract.ts",
         ":drift-fixture.ts",
@@ -1466,6 +1484,7 @@ workerd_vitest_test(
     name = "runtime_cpu_test",
     data = [
         ":backup_copy_link",
+        ":backup_kit_link",
         ":ops_kit_link",
         ":contract.ts",
         ":runtime_fixture_data",
@@ -1555,6 +1574,7 @@ workerd_vitest_test(
     name = "runtime_op-queue-cpu_test",
     data = [
         ":backup_copy_link",
+        ":backup_kit_link",
         ":ops_kit_link",
         ":contract.ts",
         ":runtime_fixture_data",
@@ -1578,6 +1598,7 @@ workerd_vitest_test(
     name = "runtime_harness_test",
     data = [
         ":backup_copy_link",
+        ":backup_kit_link",
         ":ops_kit_link",
         ":contract.ts",
         ":runtime_fixture_data",

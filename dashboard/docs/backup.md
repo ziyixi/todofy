@@ -59,7 +59,8 @@ keep downloads outside the repository.
 restoring it, in HomeState: no content leaves Home, and it creates and deletes nothing. It is Home's own operation
 `backup_verify` (T1, idempotent, once a UTC day), declared in `dashboard/app.toml` (method `home`): Home's operation
 queue starts it (`startBackupVerify`) and reads its run (`backupVerifyOutcome`) on later Alarms, as its other own
-operations ([design](design.md) §15).
+operations ([design](design.md) §15). Its steps and bounds are `packages/backup-kit`'s, which Personal MCP and Tasks
+run too.
 
 - A run fixes the backup it checks when it starts (the one `latest.json` names). The Alarm then takes a step a second
   apart, in place of the queue's step and never while a backup job or a restore runs: each step reads the manifest

@@ -9,6 +9,7 @@ COMMON_TEST_DATA = [
     "//tasks/worker:package_json",
     "//tasks/worker:test_config",
     ":backup-copy_link",
+    ":backup-kit_link",
     ":ops-kit_link",
     ":cloudflare-workers.ts",
     ":task-dates_link",
@@ -304,6 +305,12 @@ workspace_link(
 )
 
 workspace_link(
+    name = "backup-kit_link",
+    src = "//packages/backup-kit:pkg",
+    project = "tasks/worker",
+)
+
+workspace_link(
     name = "ops-kit_link",
     src = "//packages/ops-kit:pkg",
     project = "tasks/worker",
@@ -380,6 +387,7 @@ test_suite(
     config = "//tasks/worker:runtime_test_config",
     data = [
         ":backup-copy_link",
+        ":backup-kit_link",
         ":ops-kit_link",
         ":edge-auth_link",
         ":runtime_harness",

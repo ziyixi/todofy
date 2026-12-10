@@ -1,9 +1,9 @@
 /**
  * Home's own operation `backup_verify` (docs/backup.md "Verification"): HomeState reads its newest complete backup back
  * from its own bucket and checks every part against the manifest, in this Worker. It creates and deletes nothing, and no
- * content leaves it: its outcome and conditions carry counts and codes only. Personal MCP's
- * (personal-mcp/worker/src/backup-verify.ts) does the same over the same format, copied because apps never import each
- * other.
+ * content leaves it: its outcome and conditions carry counts and codes only. The steps themselves (reading the manifest,
+ * checking parts, the bounds) are packages/backup-kit's, which Personal MCP and Tasks run too; this module keeps the run:
+ * its state in HomeState's KV, its refusals, its Alarm steps and its outcome for the operation queue.
  *
  * Home's operation queue runs it as one of Home's own operations (op-queue.ts HOME_OPERATIONS, docs/design.md §15):
  * its start is `startBackupVerify`, its later reads `backupVerifyOutcome`. A run fixes the backup it checks when it
@@ -23,19 +23,17 @@
  * the next one ends; while it failed, Home's own condition `backup_verify_failed` (warning) counts each problem by its
  * code (backup.ts backupConditions).
  */
-import { BACKUP_FORMAT, BACKUP_KEY, MANIFEST, sha256Hex, VERIFY_KEY, type BackupState, type BackupStorage } from './backup.ts';
+import {
+  CONTINUE_MS, manifestParts as kitManifestParts, readParts, startProgress, verifyEnd, VERIFY_ERRORS, VERIFY_RETRY_MS, verifyStep,
+  type CheckedPart, type VerifyCounters,
+} from '@ziyixi/backup-kit';
+import { BACKUP_FORMAT, BACKUP_KEY, VERIFY_KEY, type BackupState, type BackupStorage } from './backup.ts';
 
-/** A manifest of more parts than this is not checked part by part. */
-export const MAX_PARTS = 10_000;
-/** Parts a step reads at most, and their bytes (by the manifest; a step reads at least one part). */
-export const PARTS_PER_STEP = 20;
-export const STEP_BYTES = 16 << 20;
-/** A manifest larger than this is not read: 10,000 parts take about 2 MiB. */
-export const MAX_MANIFEST_BYTES = 8 << 20;
-/** While a run checks, the next step comes this soon; after a failed step, VERIFY_RETRY_MS. */
-export const CONTINUE_MS = 1000;
-export const VERIFY_RETRY_MS = 60_000;
-export const VERIFY_ERRORS = 3;
+export {
+  checkPart, CONTINUE_MS, MAX_MANIFEST_BYTES, MAX_PARTS, PARTS_PER_STEP, STEP_BYTES, VERIFY_ERRORS, VERIFY_RETRY_MS,
+  type VerifyCounters,
+} from '@ziyixi/backup-kit';
+export type ManifestPart = CheckedPart;
 /**
  * The operation as Home's own operations table holds it (op-queue.ts HOME_OPERATIONS; dashboard/app.toml declares it):
  * T1, idempotent (it changes nothing), no target or until, once a UTC day, any caller.
@@ -44,12 +42,6 @@ export const BACKUP_VERIFY_OPERATION = {
   tier: 'T1', undo: 'idempotent', until_max_hours: null, target: null, per_utc_day: 1, via: null,
 } as const;
 
-export interface VerifyCounters {
-  parts: number;
-  rows: number;
-  bytes: number;
-  failed_parts: number;
-}
 /** The backup a run checks, fixed when it starts. */
 interface Checked {
   run_id: string;
@@ -79,12 +71,6 @@ export interface VerifyState {
   /** The UTC day (`2026-11-28`) the newest run started on: one a day. */
   started_on: string | null;
 }
-export interface ManifestPart {
-  key: string;
-  rows: number;
-  bytes: number;
-  sha256: string;
-}
 /** A run as Home's operation queue reads it: running until it ended, refused (never started) or lost. */
 export interface VerifyOutcome {
   readonly state: 'running' | 'succeeded' | 'failed' | 'refused' | 'lost';
@@ -99,62 +85,14 @@ function log(fields: Record<string, unknown>): void {
   console.log(JSON.stringify({ verify: fields }));
 }
 
-const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 const utcDay = (time: number) => new Date(time).toISOString().slice(0, 10);
 
-function readJson(text: string): unknown {
-  try { return JSON.parse(text); } catch { return null; }
-}
+/** The families of a manifest: its tables. */
+const families = (manifest: Record<string, unknown>) => manifest.tables;
 
 /** The parts of a manifest under `prefix`, in order, or the code of what is wrong with it. */
 export function manifestParts(text: string, prefix: string): ManifestPart[] | string {
-  const manifest = readJson(text);
-  if (!isRecord(manifest) || manifest.format !== BACKUP_FORMAT || !Array.isArray(manifest.tables)) return 'manifest_invalid';
-  const parts: ManifestPart[] = [];
-  for (const table of manifest.tables as unknown[]) {
-    if (!isRecord(table) || !isCount(table.rows) || !isCount(table.bytes) || !Array.isArray(table.parts)) return 'manifest_invalid';
-    let rows = 0;
-    let bytes = 0;
-    for (const part of table.parts as unknown[]) {
-      if (!isRecord(part) || typeof part.key !== 'string' || !part.key.startsWith(prefix)) return 'manifest_invalid';
-      if (!isCount(part.rows) || !isCount(part.bytes)) return 'manifest_invalid';
-      if (typeof part.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(part.sha256)) return 'manifest_invalid';
-      if (parts.length === MAX_PARTS) return 'too_many_parts';
-      parts.push({ key: part.key, rows: part.rows, bytes: part.bytes, sha256: part.sha256 });
-      rows += part.rows;
-      bytes += part.bytes;
-    }
-    if (rows !== table.rows || bytes !== table.bytes) return 'manifest_invalid';
-  }
-  return parts;
-}
-
-/** The lines of a gzip part (one row each: a row's JSON never holds a raw newline). */
-async function gzipLines(data: Uint8Array<ArrayBuffer>): Promise<number> {
-  const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
-  let lines = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return lines;
-    for (let index = value.indexOf(10); index !== -1; index = value.indexOf(10, index + 1)) lines += 1;
-  }
-}
-
-/**
- * What is wrong with a stored part, or null. A failed read rejects (the step is tried again). A part of another size
- * than the manifest's is not read: it could be far larger than the step's bound.
- */
-export async function checkPart(bucket: R2Bucket, part: ManifestPart): Promise<string | null> {
-  const object = await bucket.get(part.key);
-  if (!object) return 'part_missing';
-  if (object.size !== part.bytes) {
-    await object.body.cancel();
-    return 'sha256_mismatch';
-  }
-  const data = new Uint8Array(await object.arrayBuffer());
-  if ((await sha256Hex(data)) !== part.sha256) return 'sha256_mismatch';
-  try { return (await gzipLines(data)) === part.rows ? null : 'rows_mismatch'; } catch { return 'rows_mismatch'; }
+  return kitManifestParts(text, prefix, BACKUP_FORMAT, families);
 }
 
 function verifyState(storage: BackupStorage): VerifyState {
@@ -188,7 +126,7 @@ export function startBackupVerify(storage: BackupStorage, bucket: R2Bucket | und
     started_on: utcDay(now),
     job: {
       run_id: runId, prefix: backup.last_key, backup_at: backup.last_backup_at ?? 0, started_at: now,
-      counters: { parts: 0, rows: 0, bytes: 0, failed_parts: 0 }, failures: {}, code: null, next_at: now, errors: 0, offset: 0,
+      ...startProgress(), next_at: now, errors: 0,
     },
   } satisfies VerifyState);
   return { state: 'running', code: null, counters: {}, started_at: now, finished_at: null };
@@ -206,9 +144,8 @@ export function backupVerifyOutcome(storage: BackupStorage, runId: string): Veri
 
 /** Ends the run of `job`: with `code` (a problem that stopped it), or as its parts were found when null. */
 function end(state: VerifyState, job: VerifyJob, code: string | null, now: number): void {
-  const failures = code === null ? job.failures : { ...job.failures, [code]: (job.failures[code] ?? 0) + 1 };
   state.last = { run_id: job.run_id, prefix: job.prefix, backup_at: job.backup_at, started_at: job.started_at, counters: job.counters,
-    failures, code: job.code ?? code, finished_at: now };
+    ...verifyEnd(job, code), finished_at: now };
   state.job = null;
   log({ verified: job.prefix, code: state.last.code, parts: job.counters.parts, failed: job.counters.failed_parts });
 }
@@ -225,29 +162,9 @@ export async function runVerify(storage: BackupStorage, bucket: R2Bucket | undef
   if (!bucket) end(state, job, 'backup_unconfigured', now);
   else {
     try {
-      const manifest = await bucket.get(job.prefix + MANIFEST);
-      let parts: ManifestPart[] | string = 'manifest_missing';
-      if (manifest !== null) parts = manifest.size > MAX_MANIFEST_BYTES ? 'manifest_invalid' : manifestParts(await manifest.text(), job.prefix);
+      const parts = await readParts(bucket, job.prefix, BACKUP_FORMAT, families);
       if (typeof parts === 'string') end(state, job, parts, now);
-      else {
-        let budget = STEP_BYTES;
-        for (let checked = 0; checked < PARTS_PER_STEP; checked += 1) {
-          const part = parts[job.offset];
-          if (part === undefined || (checked > 0 && part.bytes > budget)) break;
-          const problem = await checkPart(bucket, part);
-          job.counters.parts += 1;
-          job.counters.rows += part.rows;
-          job.counters.bytes += part.bytes;
-          if (problem !== null) {
-            job.counters.failed_parts += 1;
-            job.failures[problem] = (job.failures[problem] ?? 0) + 1;
-            job.code ??= problem;
-          }
-          budget -= part.bytes;
-          job.offset += 1;
-        }
-        if (job.offset >= parts.length) end(state, job, null, now);
-      }
+      else if (await verifyStep(bucket, parts, job)) end(state, job, null, now);
       job.errors = 0;
       job.next_at = now + CONTINUE_MS;
     } catch (error) {

@@ -328,6 +328,7 @@ ts_source_library(
         ":guardrails/schema",
         ":passkeys",
         ":platform-ops-key",
+        "//packages/backup-kit:lib",
     ],
 )
 

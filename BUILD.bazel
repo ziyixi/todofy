@@ -107,6 +107,7 @@ AUDIT_ROOTS = [
     "//newsletter",
     "//newsletter-console",
     "//packages/backup-copy",
+    "//packages/backup-kit",
     "//packages/edge-auth",
     "//packages/model-router-client",
     "//packages/ops-kit",

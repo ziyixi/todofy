@@ -303,6 +303,9 @@ importers:
       '@ziyixi/backup-copy':
         specifier: workspace:*
         version: link:../../packages/backup-copy
+      '@ziyixi/backup-kit':
+        specifier: workspace:*
+        version: link:../../packages/backup-kit
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
@@ -989,6 +992,18 @@ importers:
         specifier: 'catalog:'
         version: 5.0.1(@types/node@26.6.3)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@8.3.4(@types/node@26.6.3)(esbuild@0.28.2)(tsx@4.23.15))
 
+  packages/backup-kit:
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20260929.1
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.1(@types/node@26.6.3)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@8.3.4(@types/node@26.6.3)(esbuild@0.28.2)(tsx@4.23.15))
+
   packages/edge-auth:
     devDependencies:
       '@cloudflare/workers-types':
@@ -1196,6 +1211,9 @@ importers:
       '@ziyixi/backup-copy':
         specifier: workspace:*
         version: link:../../packages/backup-copy
+      '@ziyixi/backup-kit':
+        specifier: workspace:*
+        version: link:../../packages/backup-kit
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
@@ -1551,6 +1569,9 @@ importers:
       '@ziyixi/backup-copy':
         specifier: workspace:*
         version: link:../../packages/backup-copy
+      '@ziyixi/backup-kit':
+        specifier: workspace:*
+        version: link:../../packages/backup-kit
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
