@@ -41,6 +41,9 @@ export async function startHarness({ ownerBypass = true, maintenance = false, an
   const openaiReplies: { body: unknown; status?: number; headers?: Record<string, string> }[] = []
   // Each entry is one streamed Claude response: its content blocks, sent whole the way server tool turns arrive.
   const claudeReplies: { content: Record<string, unknown>[]; stop?: string }[] = []
+  // Message Batches: each ended batch answers the next queued result (a default success when none is queued); a check
+  // answers in progress while claudeBatch.running is above zero, counting it down.
+  const claudeBatch = { results: [] as Record<string, unknown>[], running: 0, created: 0, cancelled: [] as string[] }
   const conversations = new Map<string, string>()
   let generationFailureReason = ''
   let geminiDelayMs = 0
@@ -48,7 +51,8 @@ export async function startHarness({ ownerBypass = true, maintenance = false, an
   async function outbound(request: Request): Promise<Response> {
     const url = new URL(request.url)
     if (url.href === `${issuer}/cdn-cgi/access/certs`) return Response.json((await signingKeys).jwks)
-    const body: unknown = request.method === 'POST' ? await request.json() : {}
+    const text = request.method === 'POST' ? await request.text() : ''
+    const body: unknown = text ? JSON.parse(text) : {}
     if (body === null || typeof body !== 'object' || Array.isArray(body))
       throw new Error('Synthetic body is not an object')
     const data = body as Record<string, unknown>
@@ -72,6 +76,32 @@ export async function startHarness({ ownerBypass = true, maintenance = false, an
         usage: { input_tokens: 100, output_tokens: 50, total_tokens: 150,
           input_tokens_details: { cached_tokens: 20, cache_write_tokens: 0 }, output_tokens_details: { reasoning_tokens: 30 } },
       })
+    }
+    if (url.hostname === 'api.anthropic.com' && url.pathname.startsWith('/v1/messages/batches')) {
+      if (request.headers.get('x-api-key') !== 'synthetic-claude-key')
+        return Response.json({ type: 'error', error: { type: 'authentication_error', message: 'synthetic' } }, { status: 401 })
+      const batch = (id: string, status: string) => ({ id, type: 'message_batch', processing_status: status, request_counts: {},
+        created_at: '2026-12-10T00:00:00Z', ended_at: null, expires_at: '2026-12-11T00:00:00Z', archived_at: null, cancel_initiated_at: null,
+        results_url: status === 'ended' ? `https://api.anthropic.com/v1/messages/batches/${id}/results` : null })
+      const [, id, action] = /^\/v1\/messages\/batches(?:\/([^/]+))?(?:\/(results|cancel))?$/.exec(url.pathname) ?? []
+      if (!id && request.method === 'POST') return Response.json(batch(`msgbatch_${String(++claudeBatch.created)}`, 'in_progress'))
+      if (id && action === 'cancel') {
+        claudeBatch.cancelled.push(id)
+        return Response.json(batch(id, 'canceling'))
+      }
+      if (id && action === 'results') {
+        const result = claudeBatch.results.shift() ?? { type: 'succeeded', message: { id: 'msg_synthetic', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5',
+          content: [{ type: 'text', text: '{"answer":"synthetic batch result"}' }], stop_reason: 'end_turn', stop_sequence: null,
+          usage: { input_tokens: 1000, output_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }
+        return new Response(`${JSON.stringify({ custom_id: 'turn', result })}\n`, { headers: { 'content-type': 'application/binary' } })
+      }
+      if (id) {
+        if (claudeBatch.running > 0) {
+          claudeBatch.running -= 1
+          return Response.json(batch(id, 'in_progress'))
+        }
+        return Response.json(batch(id, 'ended'))
+      }
     }
     if (url.hostname === 'api.anthropic.com') {
       if (url.pathname !== '/v1/messages' || request.headers.get('x-api-key') !== 'synthetic-claude-key' || data.stream !== true)
@@ -265,6 +295,7 @@ export async function startHarness({ ownerBypass = true, maintenance = false, an
     openaiOutputs,
     openaiReplies,
     claudeReplies,
+    claudeBatch,
     failNextGeneration(reason: string) { generationFailureReason = reason },
     delayNextGemini(ms: number) { geminiDelayMs = ms },
     delayNextExecutor(ms: number) { executorDelayMs = ms },

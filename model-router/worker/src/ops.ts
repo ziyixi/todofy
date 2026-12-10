@@ -11,7 +11,7 @@ import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { OpsStatusSchema, GuardStateSchema, GuardLevel, Health, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { drillReport } from './backup.ts';
-import { DAY, Store } from './store.ts';
+import { BATCH_STUCK_MS, DAY, Store } from './store.ts';
 import type { RouterEngine } from './engine.ts';
 import { MODEL_ROUTER_CAPABILITIES, OP_CATALOG_ERROR_CODES, opsCall, parseRunId, parseRunOpInput } from './ops-catalog.ts';
 import type { Env } from './types.ts';
@@ -28,11 +28,13 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
     )
       .bind(Math.floor(now / DAY) * DAY)
       .first<{ requests: number; succeeded: number; failed: number }>();
-    // Two days keep a stuck call visible past UTC midnight until the daily sweep marks it interrupted.
+    // Two days keep a stuck call visible past UTC midnight until the daily sweep marks it interrupted. A batch turn may
+    // run for its context's lifetime (store.ts BATCH_STUCK_MS).
     const stuck = await this.env.DB.prepare(
-      "SELECT count(*) AS stale FROM requests WHERE state = 'running' AND started_ms >= ? AND started_ms < ?",
+      `SELECT count(*) AS stale FROM requests WHERE state = 'running' AND started_ms >= ? AND started_ms < ?
+        AND (json_extract(generation_json,'$.batch') IS NOT 1 OR started_ms < ?)`,
     )
-      .bind(now - 2 * DAY, now - 15 * 60000)
+      .bind(now - 2 * DAY, now - 15 * 60000, now - BATCH_STUCK_MS)
       .first<{ stale: number }>();
     const backup = await engine(this.env).backupStatus();
     const drill = drillReport(await engine(this.env).drillStatus(), now);

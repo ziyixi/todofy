@@ -9,6 +9,7 @@ from urllib.parse import quote, urlencode
 
 from ziyixi_proto.modelrouter.inference.v1.inference_pb import (
     HTTP_BINDINGS,
+    AwaitTurnRequest,
     CloseConversationRequest,
     CreateConversationRequest,
     Embedding,
@@ -27,6 +28,7 @@ from ziyixi_proto.rpc_status import CODE
 from ziyixi_proto.wire_json import WireJsonError, from_wire, to_wire
 
 __all__ = [
+    "AwaitTurnRequest",
     "CloseConversationRequest",
     "CreateConversationRequest",
     "EmbedRequest",
@@ -176,3 +178,11 @@ class ModelClient:
     async def close_conversation(self, request: CloseConversationRequest) -> None:
         """Wait for remote SDK/process/workspace cleanup acknowledgement."""
         await self._call("CloseConversation", request, None, 30)
+
+    async def await_turn(self, request: AwaitTurnRequest) -> Generation:
+        """Read a batch context's submitted turn: pending while it runs, else its result.
+
+        One call checks the provider once (a few calls at most within a short while);
+        the caller polls at its own pace until the result or its own deadline.
+        """
+        return await self._call("AwaitTurn", request, Generation, 150)

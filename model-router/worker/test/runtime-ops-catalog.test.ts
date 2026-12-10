@@ -177,6 +177,10 @@ describe('pause_background_callers through the Ops binding', () => {
     const newsletter = await h.mf.dispatchFetch(origin + generate, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${machineToken}` },
       body: JSON.stringify({ model: 'gpt-5.3-codex', input: 'Synthetic paused input' }) })
     expect([newsletter.status, await reason(newsletter)]).toEqual([503, 'MODEL_MAINTENANCE'])
+    // Awaiting a submitted batch turn finishes work already under way, so the pause lets it through.
+    const awaited = await h.mf.dispatchFetch(`${origin}/api/model/v1/conversations/${crypto.randomUUID()}:awaitTurn`, { method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${machineToken}` }, body: '{}' })
+    expect(await reason(awaited)).toBe('CONVERSATION_CLOSED')
     // The owner's console is interactive: it goes on.
     expect((await h.models.generate({ model: gemini, input: 'Synthetic owner input' })).output).toBeTruthy()
 

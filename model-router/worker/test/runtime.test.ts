@@ -474,14 +474,16 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
 
   it('marks calls cut off before finish() interrupted in the daily sweep and keeps Ops aware until then', async () => {
     const answers = []
-    for (let index = 0; index < 3; index++) answers.push(await harness.models.generate({ model: gemini, input: 'Synthetic cut-off call' }))
+    for (let index = 0; index < 4; index++) answers.push(await harness.models.generate({ model: gemini, input: 'Synthetic cut-off call' }))
     const ids = answers.map((answer) => answer.name.slice(9))
     const yesterday = Date.now() - 86400000
-    for (const [id, started] of [[ids[0], yesterday], [ids[1], Date.now() - 5 * 60000]] as const) {
+    // The fourth is a batch turn two hours in: within its context's lifetime, so neither stuck nor swept.
+    for (const [id, started, batch] of [[ids[0], yesterday, false], [ids[1], Date.now() - 5 * 60000, false], [ids[3], Date.now() - 2 * 3600000, true]] as const) {
       const row = await harness.db.prepare('SELECT generation_json FROM requests WHERE id = ?').bind(id).first<{ generation_json: string }>()
       const record = JSON.parse(row!.generation_json) as Record<string, unknown>
       delete record.completed_at
       record.state = 'running'
+      if (batch) record.batch = true
       await harness.db.prepare("UPDATE requests SET state = 'running', completed_ms = NULL, started_ms = ?, generation_json = ? WHERE id = ?").bind(started, JSON.stringify(record), id).run()
     }
     const ops = await harness.mf.getWorker('router-ops-probe')
@@ -490,7 +492,7 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     expect(before.signals.map((signal) => signal.code)).toContain('model_execution_unknown')
     await harness.mf.dispatchFetch(origin + '/__test/cleanup')
     const states = Object.fromEntries((await harness.db.prepare('SELECT id, state FROM requests').all<{ id: string; state: string }>()).results.map((row) => [row.id, row.state]))
-    expect(states).toEqual({ [ids[0]!]: 'interrupted', [ids[1]!]: 'running', [ids[2]!]: 'succeeded' })
+    expect(states).toEqual({ [ids[0]!]: 'interrupted', [ids[1]!]: 'running', [ids[2]!]: 'succeeded', [ids[3]!]: 'running' })
     const detail = await harness.owner.getRequest({ name: answers[0]!.name })
     expect(detail.state).toBe('interrupted')
     expect(detail.completedAt).toBeDefined()
@@ -688,6 +690,11 @@ it('maintenance returns standard UNAVAILABLE before parsing while history, healt
     })
     expect(close.status).toBe(200)
     expect(await close.json()).toEqual({})
+    // A submitted batch turn may still be awaited: it finishes work already under way.
+    const awaited = await harness.mf.dispatchFetch(`${origin}/api/model/v1/conversations/${crypto.randomUUID()}:awaitTurn`, {
+      method: 'POST', headers: { authorization: `Bearer ${machineToken}`, 'content-type': 'application/json' }, body: '{}',
+    })
+    expect(parseStatus(awaited.status, await awaited.json())?.reason).toBe('CONVERSATION_CLOSED')
     expect((await harness.owner.getUsage({ days: 1 })).buckets).toEqual([])
     expect((await harness.mf.dispatchFetch(`${origin}/health`)).status).toBe(200)
     const ops = await harness.mf.getWorker('router-ops-probe')
@@ -762,6 +769,83 @@ describe('Claude research contexts', () => {
     expect(await harness.bucket.head(key)).toBeNull()
     expect(harness.calls.some((call) => call.path.endsWith(':close'))).toBe(false)
     await expect(harness.newsletter.generate({ conversation: name, input: 'After close' })).rejects.toMatchObject({ status: { reason: 'CONVERSATION_CLOSED' } })
+  })
+
+  it('runs a batch context: each turn submitted, awaited once ended, readable again, at half the token price', async () => {
+    harness.calls.length = 0
+    const sonnet = 'claude-sonnet-5-5'
+    await expect(harness.newsletter.createConversation({ name: `conversations/${crypto.randomUUID()}`, model: 'gpt-6.1-sol', batch: true }))
+      .rejects.toMatchObject({ status: { reason: 'MODEL_CAPABILITY_UNSUPPORTED' } })
+    await expect(harness.newsletter.createConversation({ name: `conversations/${crypto.randomUUID()}`, model: sonnet, batch: true, timeoutMs: 21_600_001 }))
+      .rejects.toMatchObject({ status: { reason: 'INVALID_DEADLINE' } })
+    const name = `conversations/${crypto.randomUUID()}`
+    await harness.newsletter.createConversation({ name, model: sonnet, instructions: [{ text: 'Synthetic instructions', cache: true }], webResearch: true,
+      outputSchemaJson: schema, batch: true, timeoutMs: 3_600_000 })
+    harness.claudeBatch.results.push({ type: 'succeeded', message: { id: 'msg_synthetic', type: 'message', role: 'assistant', model: sonnet, stop_reason: 'end_turn', stop_sequence: null,
+      content: [
+        { type: 'server_tool_use', id: 'srvtoolu_search', name: 'web_search', input: { query: 'synthetic' } },
+        { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_search', content: [{ type: 'web_search_result', url: 'https://example.test/listed', title: 'Synthetic', encrypted_content: 'synthetic' }] },
+        { type: 'text', text: '{"answer":"synthetic batch first"}' },
+      ],
+      usage: { input_tokens: 1000, output_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, server_tool_use: { web_search_requests: 1 } } } })
+    const submitted = await harness.newsletter.generate({ conversation: name, input: 'Synthetic batch turn' })
+    expect(submitted).toMatchObject({ pending: true, output: '', model: sonnet })
+    await expect(harness.newsletter.generate({ conversation: name, input: 'Synthetic second submission' }))
+      .rejects.toMatchObject({ status: { reason: 'CONVERSATION_BUSY' } })
+    const first = await harness.newsletter.awaitTurn({ name })
+    expect(first).toMatchObject({ name: submitted.name, pending: false, output: '{"answer":"synthetic batch first"}', observations: { searched: true },
+      usage: { billingKind: 'api', inputTokens: 1000, outputTokens: 100, estimatedCostMicrousd: (2000 + 1000) / 2 + 10_000 } })
+    // A lost answer can be read again until the next turn.
+    expect(await harness.newsletter.awaitTurn({ name })).toMatchObject({ name: submitted.name, output: '{"answer":"synthetic batch first"}' })
+    const record = await harness.owner.getRequest({ name: submitted.name })
+    expect(record).toMatchObject({ batch: true, state: 'succeeded', app: 'newsletter' })
+    const second = await harness.newsletter.generate({ conversation: name, input: 'Synthetic batch correction' })
+    expect(second.pending).toBe(true)
+    expect((await harness.newsletter.awaitTurn({ name })).output).toBe('{"answer":"synthetic batch result"}')
+    const created = harness.calls.filter((call) => call.path === '/v1/messages/batches')
+    expect(created).toHaveLength(2)
+    const params = (created[1]?.body.requests as { params: Record<string, unknown> }[])[0]!.params
+    expect((params.messages as { role: string }[]).map((message) => message.role)).toEqual(['user', 'assistant', 'user'])
+    expect(params.stream).toBeUndefined()
+    expect(harness.calls.some((call) => call.path === '/v1/messages')).toBe(false)
+    await harness.newsletter.closeConversation({ name })
+    expect(harness.claudeBatch.cancelled).toEqual([])
+    expect(await harness.bucket.head(`${name}.json`)).toBeNull()
+    await expect(harness.newsletter.awaitTurn({ name })).rejects.toMatchObject({ status: { reason: 'CONVERSATION_CLOSED' } })
+  })
+
+  it('cancels a batch still running when its context closes and keeps the record', async () => {
+    const name = `conversations/${crypto.randomUUID()}`
+    await harness.newsletter.createConversation({ name, model: 'claude-sonnet-5-5', outputSchemaJson: schema, batch: true })
+    await expect(harness.newsletter.awaitTurn({ name })).rejects.toMatchObject({ status: { reason: 'TURN_NOT_FOUND' } })
+    harness.claudeBatch.running = 1
+    const submitted = await harness.newsletter.generate({ conversation: name, input: 'Synthetic long batch turn' })
+    expect(await harness.newsletter.awaitTurn({ name })).toMatchObject({ pending: true, name: submitted.name })
+    // A quick second poll is answered from storage.
+    expect(await harness.newsletter.awaitTurn({ name })).toMatchObject({ pending: true })
+    expect(await harness.bucket.head(`${name}.turn.json`)).not.toBeNull()
+    await harness.newsletter.closeConversation({ name })
+    expect(harness.claudeBatch.cancelled).toHaveLength(1)
+    expect(await harness.bucket.head(`${name}.turn.json`)).toBeNull()
+    expect(await harness.owner.getRequest({ name: submitted.name })).toMatchObject({ batch: true, state: 'cancelled', generation: { error: { reason: 'MODEL_CANCELLED' } } })
+  })
+
+  it('ends a batch turn as timed out when its context expires', async () => {
+    const name = `conversations/${crypto.randomUUID()}`
+    await harness.newsletter.createConversation({ name, model: 'claude-sonnet-5-5', batch: true, timeoutMs: 1500 })
+    harness.claudeBatch.running = 100
+    harness.claudeBatch.cancelled.length = 0
+    const submitted = await harness.newsletter.generate({ conversation: name, input: 'Synthetic slow batch turn' })
+    expect(submitted.pending).toBe(true)
+    let state = 'running'
+    for (let attempt = 0; attempt < 40 && state === 'running'; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      state = (await harness.owner.getRequest({ name: submitted.name })).state
+    }
+    harness.claudeBatch.running = 0
+    expect(await harness.owner.getRequest({ name: submitted.name })).toMatchObject({ state: 'failed', generation: { error: { reason: 'MODEL_TIMEOUT' } } })
+    expect(harness.claudeBatch.cancelled).toHaveLength(1)
+    await expect(harness.newsletter.awaitTurn({ name })).rejects.toMatchObject({ status: { reason: 'CONVERSATION_CLOSED' } })
   })
 
   it('stops new Claude calls at the monthly estimated Anthropic limit and leaves OpenAI on its own limit', async () => {
