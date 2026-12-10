@@ -103,7 +103,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'WATCH', guard: true },
     tile_metric: { kind: 'counter', name: 'changes_new' },
-    app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale'],
+    app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale', 'restore_drill_failed', 'restore_drill_stale'],
     order: 7,
   },
   {
@@ -206,7 +206,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'MAILSORT', guard: false },
     tile_metric: { kind: 'counter', name: 'pending' },
-    app_only_signals: ['backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale'],
+    app_only_signals: ['backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale', 'restore_drill_failed', 'restore_drill_stale'],
     order: 9,
   },
   {

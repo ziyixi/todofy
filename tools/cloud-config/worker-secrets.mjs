@@ -6,9 +6,13 @@ import { pathToFileURL } from 'node:url'
 // holds a path separator or a dot.
 const WORKER_NAME = /^[a-z][a-z0-9-]{0,63}$/
 const specs = new Map()
-// The core's retired secrets, as todofy/deploy/deploy_vars.py RETIRED_CORE_SECRETS: older maps may retain them.
-const RETIRED_CORE_SECRETS = ['GEMINI_API_KEY', 'TODOIST_API_KEY', 'TODOIST_DEFAULT_PROJECT_ID', 'TODOIST_OPS_PROJECT_ID',
-  'TODOIST_REVIEW_PROJECT_ID']
+// Retired secrets older maps may still hold, by Worker: dropped before the map is checked, never uploaded. The core's
+// are todofy/deploy/deploy_vars.py RETIRED_CORE_SECRETS; the website relay's are the Notion inputs it no longer reads.
+const RETIRED = {
+  'todofy-core': ['GEMINI_API_KEY', 'TODOIST_API_KEY', 'TODOIST_DEFAULT_PROJECT_ID', 'TODOIST_OPS_PROJECT_ID',
+    'TODOIST_REVIEW_PROJECT_ID'],
+  'ziyixi-notion-publish': ['NOTION_TOKEN', 'NOTION_DATA_SOURCE_ID', 'NOTION_WEBHOOK_SECRET'],
+}
 // The keyless owner apps whose older maps may still hold the retired CSRF key.
 const KEYLESS = ['home', 'links', 'watch', 'mailsort', 'recall', 'tasks', 'todofy', 'model-router']
 
@@ -52,8 +56,8 @@ export function mergeWorkerSecrets(worker, env, personal, SettingError) {
     parsed = Object.fromEntries([...spec.required, ...spec.optional]
       .filter((name) => Object.hasOwn(parsed, name)).map((name) => [name, parsed[name]]))
   }
-  if (worker === 'todofy-core' && parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-    for (const name of RETIRED_CORE_SECRETS) delete parsed[name]
+  if (Object.hasOwn(RETIRED, worker) && parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    for (const name of RETIRED[worker]) delete parsed[name]
   }
   if (!validWorkerSecrets(worker, parsed, false)) throw new SettingError(spec.github_secret)
   const merged = { ...parsed, ...personal }

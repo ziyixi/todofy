@@ -203,6 +203,24 @@ test('new changes are counted up to a bound (one index row each)', () => {
   expect(status.counters['changes_new']).toBe(NEW_CHANGES_COUNTED);
 });
 
+test("the monthly restore drill: its age once one passed, a failed drill's code, and none passed for 35 days", () => {
+  const target = store();
+  watch(target, 'w', 'active');
+  const drillCodes = (status: { signals: readonly { code: string }[] }) => status.signals.filter((item) => item.code.startsWith('restore_drill'));
+  const drill = { since: NOW - 40 * DAY, running: null, last_passed_at: NOW - 3 * HOUR,
+    last: { started_at: NOW - 2 * HOUR, finished_at: NOW - HOUR, backup: 'backups/2026-10-01T112300Z/', code: 'evidence_mismatch', rows: 0 } };
+  const failed = watchStatus(target, env, NOW, null, drill);
+  expect(validate(SCHEMA, 'OpsStatus', failed)).toEqual([]);
+  expect(drillCodes(failed)).toMatchObject([{ code: 'restore_drill_failed', severity: 'warning', metrics: { evidence_mismatch: 1, age_hours: 1 } }]);
+  expect((failed as unknown as { counters: Record<string, number> }).counters['restore_drill_age_hours']).toBe(3);
+  const never = watchStatus(target, env, NOW, null, { ...drill, last: null, last_passed_at: null });
+  expect(validate(SCHEMA, 'OpsStatus', never)).toEqual([]);
+  expect(drillCodes(never)).toMatchObject([{ code: 'restore_drill_stale', severity: 'warning', metrics: { has_passed: 0 } }]);
+  expect((never as unknown as { counters: Record<string, number> }).counters).not.toHaveProperty('restore_drill_age_hours');
+  // Before the first drill: nothing.
+  expect(drillCodes(watchStatus(target, env, NOW))).toEqual([]);
+});
+
 // ui_url is written only when the URL keeps the contract's HttpsUrl format (read from the IDL).
 test('the owner UI URL keeps the contract format, else it is left out', () => {
   expect(uiUrl('watch.example.com')).toBe('https://watch.example.com/');

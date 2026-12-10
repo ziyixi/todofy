@@ -244,8 +244,12 @@ export const SCHEMA = [
     created_at INTEGER NOT NULL,
     queued_at INTEGER, delivered_at INTEGER, completed_at INTEGER, finished_at INTEGER,
     deadline_at INTEGER NOT NULL,
-    doc TEXT NOT NULL
+    doc TEXT NOT NULL,
+    canary_id TEXT NOT NULL DEFAULT 'mail-todofy'
   )`,
+  // canary_id is unused (2026-10-05), but every store made before then has it (an ALTER of the v2 views added it
+  // last), production's included, and so does each of its backups: a restore needs every column a backup names, so a
+  // new store keeps it too (restore.ts; docs/backup.md "Restore drill").
   'CREATE INDEX IF NOT EXISTS canary_runs_by_created ON canary_runs (created_at)',
   'CREATE INDEX IF NOT EXISTS canary_runs_by_day ON canary_runs (day, kind)',
   'CREATE INDEX IF NOT EXISTS canary_runs_by_finished ON canary_runs (finished_at)',

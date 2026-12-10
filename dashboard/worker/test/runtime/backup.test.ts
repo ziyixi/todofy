@@ -125,7 +125,7 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
   expect(manifest.tables.map((table) => [table.name, table.columns])).toEqual([
     ['attention_occurrences', ['rowid', 'key', 'name', 'source', 'code', 'target', 'signature', 'etag', 'dismissed_at', 'occurrence_seq']],
     ['canary_runs', ['rowid', 'run_id', 'kind', 'day', 'phase', 'outcome', 'stage', 'code', 'event_id', 'created_at', 'queued_at', 'delivered_at',
-      'completed_at', 'finished_at', 'deadline_at', 'doc']],
+      'completed_at', 'finished_at', 'deadline_at', 'doc', 'canary_id']],
     ['guard_applied', ['rowid', 'app', 'input', 'state', 'last_call_at', 'last_error', 'consecutive_failures']],
     ['item_since', ['rowid', 'key', 'since']],
     ['ops_audit', ['rowid', 'at', 'via', 'lease_id', 'request_id', 'item', 'rule_id', 'op', 'params', 'result', 'verify']],

@@ -11,7 +11,7 @@ exports_files(
     visibility = ["//website:__subpackages__"],
 )
 
-# The shared recipe code (//tools/cloud-config:worker-secrets) is not a dependency: it belongs to
+# The shared recipe code (//tools/cloud-config:worker-deploy) is not a dependency: it belongs to
 # //tools/cloud-release:worker_recipe, which this release names by its recipe-user:worker tag. Tests that load
 # this wrapper list it as data.
 js_library(

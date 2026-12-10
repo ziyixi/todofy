@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import pathlib
+import re
 import time
 from typing import Any, Protocol
 import urllib.parse as parse
@@ -445,6 +446,21 @@ def _provenance_correction(
     )
 
 
+# Inline citation tags a model sometimes copies from search-tool habits into
+# its text (``<cite index="packet/source">``...``</cite>``). Answers are JSON,
+# so the tag's quotes arrive escaped; a tag holds no other ``<`` or ``>``.
+_CITATION_MARKUP = re.compile(r"</?cite\b[^<>]*>")
+
+
+def strip_citation_markup(text: str) -> str:
+    """Drop inline cite tags from an answer, keeping the text they wrap.
+
+    Citations travel in their own JSON fields; a tag inside a string would
+    reach readers as literal markup.
+    """
+    return _CITATION_MARKUP.sub("", text)
+
+
 # The Router's longest batch context lifetime, in seconds.
 _BATCH_LIFETIME_LIMIT = 21600
 # Room after a batch context's patience for the last check and the close.
@@ -637,7 +653,7 @@ class ModelEditor:
                                 }.get(result.error.code, "UNAVAILABLE")
                             )
                         )
-                    text = result.output
+                    text = strip_citation_markup(result.output)
                     unopened = _unopened_sources(text, opened)
                     missing = sorted(
                         set(unopened)

@@ -30,13 +30,26 @@ them, with the common npm and proto inputs, in every type check, the lint and th
 differs per app. It reads the conventional targets of `<app>/worker/test`: `types_srcs`, `runtime_types_srcs`,
 `lint_sources`, `lint_data`, `test_support`, `runtime_helpers`, `source_runtime_tsconfig_json` and the suites `check`,
 `unit_tests` and `runtime_tests`. Converting a package keeps the Worker's code; a link that takes the conventional name
-changes only the source paths in the bundle's comments.
+changes only the source paths in the bundle's comments. A Worker's `tsconfig.json` extends the shared flags in
+`tools/config/tsconfig.worker.json` and lists only what it includes; `worker_package` gives that base to the type checks
+(as a `ts_config` dependency of `:worker_config`), the lint and `application_sources`, so every action that reads the
+Worker's `tsconfig.json` also has the file it extends. A Worker whose flags differ (Personal MCP, Model Router) keeps its
+own.
 
 A Vite web UI's root package (`<app>/web/BUILD.bazel`) is one `web_package` call (`tools/bazel/web.bzl`): the npm
 packages and labels it lists reach the bundle, the type check and the lint together, and it reads `<app>/web/src`'s
 `application_sources_srcs`, `typecheck_project_srcs`, `lint_sources`, `check` and `unit_tests` (and, with `scripts`,
 `<app>/web/scripts`' `build_checks`, `lint_sources` and `source_audit_files`). Converting a package leaves every bundle
-action's inputs unchanged. Tasks' web root keeps its own shape (browser tests, planning UI links).
+action's inputs unchanged. Tasks' web root keeps its own shape (browser tests, planning UI links). A UI's
+`tsconfig.json` may extend `tools/config/tsconfig.web.json` (plain Vite) or `tsconfig.web-react.json` (React);
+`web_package` gives both to the type check (`:web_config`) and the lint.
+
+Visibility follows the same ownership. Each app's packages default to `//<app>:__subpackages__`; a target that other
+packages need grants exactly those (`//packages:__subpackages__`, `//<app>:__subpackages__`, `:__pkg__`).
+`//visibility:public` is kept for labels the private repository names (a `package_group` cannot name another
+repository) and for targets every package uses. `.github/scripts/test_visibility.py` counts the public grants of
+each owner's BUILD and `.bzl` files against `.github/scripts/visibility_baseline.json` and fails on any difference: a new
+public grant needs its reason in the PR; a narrowed one is kept with `--write-baseline`.
 
 Cross-package JS inputs use owning libraries or `copied_source_files`; the latter retains declaration files as data.
 Compiler configs use owning `ts_config` providers. Public test aggregates use native `test_suite` targets. Every audit

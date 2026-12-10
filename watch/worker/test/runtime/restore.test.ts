@@ -5,7 +5,8 @@
  * checks it and uploads it into the bucket of a new namespace; the owner restores it there through the API (the private
  * binding may not, other writes wait); the new store then equals the old one row for row, its empty evidence bucket
  * holds every object byte for byte, and nothing old acts again: no task, no Work report (the event feed's positions
- * expire). An object the Worker no longer addresses stops its alarm. Synthetic pages only.
+ * expire). An object the Worker no longer addresses stops its alarm. The monthly restore drill restores the newest backup
+ * into the scratch object with this same restore and the store keeps its end. Synthetic pages only.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -220,6 +221,62 @@ describe('backup and restore of the real WatchState', () => {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       expect(await h.alarmAt()).not.toBeNull();
+    } finally {
+      await h.dispose();
+    }
+  });
+});
+
+describe('the monthly restore drill', () => {
+  it("restores the newest backup with Watch's own restore into the scratch object, and the store keeps the drill's end", async () => {
+    const h = await startHarness({ backups: true });
+    try {
+      h.sites.html(SHOP, shop(0));
+      await h.clock(T0 + HOUR);
+      await h.api.createWatch({ watchId: 'shop', requestId: op(), watch: { displayName: '合成：水壶', uri: SHOP, checkIntervalMinutes: 60, stability: { skipConfirmation: true } } });
+      // The first alarm backs the store up at once; the drill's first call comes only after that backup completed.
+      let at = T0 + HOUR;
+      let drillAt: number | undefined;
+      for (let steps = 0; steps < 50 && drillAt === undefined; steps++) {
+        await h.clock(at);
+        await h.drillClock(at);
+        const result = await h.step(at);
+        if (result.job === 'restore_drill') drillAt = at;
+        else at = Math.max(at + 1000, result.next);
+      }
+      if (drillAt === undefined) throw new Error('no drill call');
+      expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).lastBackup).toBe('backups/2026-10-01T010000Z/');
+      expect(await h.drillState()).toMatchObject({ backup: 'backups/2026-10-01T010000Z/', phase: 'running', drill: true });
+      // Nothing to report before the drill's end.
+      const before = (await h.opsStatus()) as { counters: Record<string, number>; signals: { code: string }[] };
+      expect(before.counters.restore_drill_age_hours).toBeUndefined();
+      expect(before.signals.map((signal) => signal.code).filter((code) => code.startsWith('restore_drill'))).toEqual([]);
+
+      // The scratch runs the restore's steps in its own alarm, then arms nothing.
+      let scratchAt = drillAt;
+      for (let steps = 0; steps < 50 && ((await h.drillState()) as { phase: string }).phase === 'running'; steps++) {
+        await h.drillClock(scratchAt);
+        const { next, job } = await h.drillStep(scratchAt);
+        expect(job).toBe('restore_drill');
+        scratchAt = Math.max(scratchAt + 1000, next ?? scratchAt);
+      }
+      const state = (await h.drillState()) as { phase: string; drill: boolean; error_code: string; verification: { name: string; ok: boolean }[] };
+      expect(state).toMatchObject({ backup: 'backups/2026-10-01T010000Z/', phase: 'done', drill: true, error_code: '' });
+      expect(state.verification.map((check) => check.name)).toContain('watches');
+      expect(state.verification.every((check) => check.ok)).toBe(true);
+      expect((await h.drillStep(scratchAt + 1000)).next).toBeNull();
+
+      // The store reads the scratch back DRILL_POLL_MS later and keeps a passed drill; Ops reports its age.
+      const read = drillAt + 5 * MINUTE;
+      await h.clock(read);
+      expect(await h.step(read)).toMatchObject({ job: 'restore_drill' });
+      const after = (await h.opsStatus()) as { counters: Record<string, number>; signals: { code: string }[] };
+      expect(after.counters.restore_drill_age_hours).toBe(0);
+      expect(after.signals.map((signal) => signal.code).filter((code) => code.startsWith('restore_drill'))).toEqual([]);
+      // The next drill is a month away: the store's next step is a scheduler pass again, its data untouched.
+      await h.clock(read + 1000);
+      expect((await h.step(read + 1000)).job).toBeUndefined();
+      expect((await h.api.getWatch({ name: 'watches/shop' })).displayName).toBe('合成：水壶');
     } finally {
       await h.dispose();
     }

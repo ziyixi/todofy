@@ -70,6 +70,7 @@ ts_project(
         ":vitest.runtime.config.ts",
     ],
     no_emit = True,
+    tsconfig = ":worker_compiler_profile",
     deps = [
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@ziyixi/backup-copy",
@@ -118,6 +119,7 @@ eslint_test(
         ":package.json",
         ":tsconfig.json",
         ":typecheck_proto_link",
+        "//tools/config:worker_tsconfig_file",
         "//:node_modules/@cloudflare/workers-types",
         "//tasks/shared:colors",
         "//tasks/tools:backup_restore",
@@ -137,6 +139,7 @@ eslint_test(
 ts_config(
     name = "worker_compiler_profile",
     src = ":tsconfig.json",
+    deps = ["//tools/config:worker_tsconfig"],
 )
 
 ts_config(

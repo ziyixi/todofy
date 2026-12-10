@@ -412,3 +412,58 @@ describe('a restored state is history: nothing in flight reaches Gmail again', (
     expect(await target.sql(`SELECT count(*) AS n FROM meta WHERE key = 'history_cursor'`)).toEqual([{ n: 1 }]);
   });
 });
+
+describe('the monthly restore drill restores the newest backup with this restore into the scratch object', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await startHarness({ backups: true });
+    await h.step(T0);
+    await setMode(h, Mode.LIVE);
+    await h.api.initializePriorities({ requestId: op() });
+    deliver(h, mail(1), T0 + MINUTE);
+    await h.step(T0 + 2 * MINUTE);
+  });
+  afterAll(async () => {
+    checkGoogleCalls(h);
+    await h.dispose();
+  });
+
+  it('starts after the first complete backup, runs only in the scratch, empties it and reports the pass', async () => {
+    // Nothing to drill before the first complete backup.
+    expect(await h.kv('own_restore_drill')).toBeNull();
+    await settle(h, AT, 'backup');
+    const prefix = ((await (await (await h.mf.getR2Bucket('BACKUPS')).get(LATEST))?.json()) as { key: string }).key;
+    // The scratch reads the tests' clock once a tick there set it (DEV_MANUAL_ALARMS); with no drill it does nothing.
+    expect(await h.drillTick(AT + MINUTE)).toEqual({ next: null, code: 'restore_drill' });
+    // The store's call comes between its passes: a pass due goes first.
+    const call = async (from: number): Promise<number> => {
+      let at = from;
+      for (let tick = 0; tick < 20; tick++) {
+        const { next, code } = await h.tick(at);
+        if (code === 'restore_drill') return at;
+        at = Math.max(at + SECOND, next);
+      }
+      throw new Error('no drill call');
+    };
+    const started = await call(AT + MINUTE);
+    expect(await h.kv('own_restore_drill')).toMatchObject({ running: { started_at: started }, last: null });
+    // The scratch's alarm runs the drill's restore steps until it ended.
+    let at = started;
+    for (let tick = 0; tick < 50 && (await h.drillState())?.phase === 'running'; tick++) {
+      await h.drillTick(at);
+      at += SECOND;
+    }
+    expect(await h.drillState()).toMatchObject({ drill: true, phase: 'done', backup: prefix, error_code: '' });
+    const verification = (await h.drillState())?.verification as { ok: boolean }[];
+    expect(verification.length).toBeGreaterThan(0);
+    expect(verification.every((check) => check.ok)).toBe(true);
+    // The store reads it back at its next call, five minutes later, and Ops reports the pass.
+    const read = await call(started + 5 * MINUTE);
+    expect(await h.kv('own_restore_drill')).toMatchObject({ running: null, last: { code: '', backup: prefix }, last_passed_at: read });
+    const status = await h.opsStatus();
+    expect((status.counters as Record<string, number>).restore_drill_age_hours).toBe(0);
+    expect((status.signals as { code: string }[]).map((signal) => signal.code).filter((code) => code.startsWith('restore_drill'))).toEqual([]);
+    // The next drill is a month later: until then the store's ticks run its passes.
+    expect((await h.tick(read + SECOND)).code).not.toBe('restore_drill');
+  });
+});

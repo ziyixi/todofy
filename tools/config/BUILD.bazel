@@ -1,0 +1,41 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+# Every app's Worker or web root (tools/bazel/worker.bzl, web.bzl) gives these bases to each action that reads its
+# tsconfig.json (type checks, lint, vitest and the bundle all follow `extends`), so every app's packages see them: a new
+# app's root must not have to edit this file. They are flags, not code.
+package(default_visibility = ["//visibility:public"])
+
+ts_config(
+    name = "worker_tsconfig",
+    src = "tsconfig.worker.json",
+)
+
+# The same file for what reads it outside the type checks: the lint, the tests and the Worker's sources.
+js_library(
+    name = "worker_tsconfig_file",
+    srcs = ["tsconfig.worker.json"],
+)
+
+ts_config(
+    name = "web_tsconfig",
+    src = "tsconfig.web.json",
+)
+
+ts_config(
+    name = "web_react_tsconfig",
+    src = "tsconfig.web-react.json",
+    deps = [":web_tsconfig"],
+)
+
+# Both web bases as plain files, for the lint.
+js_library(
+    name = "web_tsconfig_files",
+    srcs = [
+        "tsconfig.web.json",
+        "tsconfig.web-react.json",
+    ],
+)
+
+source_audit_files(patterns = ["*"])

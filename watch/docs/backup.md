@@ -255,8 +255,17 @@ the settling above on real rows. It writes nothing into the evidence bucket: the
 manifest names from the backup bucket and checks its size and SHA-256, and a copy that is gone or differs fails the
 drill (`evidence_mismatch`) once the rows were counted. Its end, passed or failed, deletes every row but the schema
 version and keeps only the restore's state, which stays unfinished, so the scratch never checks a page, notifies or
-backs itself up, and the next drill starts over it. `drillView` gives the shared drill its outcome. WatchState does not
-start drills yet.
+backs itself up, and the next drill starts over it. `drillView` gives the shared drill its outcome.
+
+WatchState runs it every month (`worker/src/state.ts`): once the store's first complete backup exists, the
+main object's Alarm calls the kit's `drillTick` whenever `drillDue` comes (a drill every 30 days, a day after one that
+failed or was refused, the running one read back every 5 minutes, failing `drill_timeout` after 6 hours). The drill
+runs in the object named `restore-drill-own`, which the Worker never addresses: `drillStart` and `drillState` answer
+only there, and its Alarm runs only the restore's steps and arms nothing once the drill ended. The main object keeps
+the drill's record under the key-value key `own_restore_drill` (not in any backup); its Ops reports
+`restore_drill_age_hours` once one passed and two warnings, `restore_drill_failed` (the newest drill failed, its code
+as a metric) and `restore_drill_stale` (no passed drill for 35 days), as `app.toml` declares
+(`[platform.restore_drill] by = "self"`).
 
 ## Tested
 
@@ -273,6 +282,9 @@ start drills yet.
   next job, one beside the 30 scheduled ones that the next manual one replaces, one whose store emptied); the restore
   drill's scratch (every table checked and emptied with no call to the evidence bucket, started over, a changed
   evidence copy failing `evidence_mismatch`, an owner's restore and a drill never over each other).
+- `worker/test/runtime/restore.test.ts` also runs the monthly drill: the store's first call right after its first
+  backup, the scratch's own steps to a passed drill with every table verified and no alarm after, the store reading it
+  back 5 minutes later and Ops reporting `restore_drill_age_hours`; `worker/test/ops-golden.test.ts` its two warnings.
 - `worker/test/runtime/ops.test.ts` (the real `WatchState` through the `Ops` entrypoint): `backup_now` refused without
   the bucket, on an empty store, after a recent backup and past its daily run; queued without holding a write, then
   copying with writes refused, succeeded with its counters and a manual manifest, the daily slot unchanged;

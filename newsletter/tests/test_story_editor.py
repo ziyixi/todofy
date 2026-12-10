@@ -652,8 +652,8 @@ def test_story_schema_derives_fields_and_reading_sources():
     [
         ("brief", False, 2),
         ("brief", True, 2),
-        ("deep", False, 16),
-        ("deep", True, 16),
+        ("deep", False, 8),
+        ("deep", True, 8),
     ],
 )
 def test_writer_schema_matches_runtime_mode_and_signal_bounds(
@@ -1154,7 +1154,7 @@ def test_schema_text_and_chart_bounds_match_runtime_contract(rig):
         and props["limitations"]["maxLength"] == 4000
     )
     paragraph = props["paragraphs"]["items"]["properties"]
-    assert paragraph["text"]["maxLength"] == 8000
+    assert paragraph["text"]["maxLength"] == 300
     assert paragraph["citations"]["minItems"] == 1
     assert "uniqueItems" not in paragraph["citations"]
     reading = props["recommended_reading"]["anyOf"][0]["properties"]
@@ -1692,7 +1692,7 @@ async def test_reader_first_guidance_reaches_writer_without_new_review_gate(
         "properties"
     ]["paragraphs"]
     assert paragraphs["minItems"] == 1
-    assert paragraphs["maxItems"] == (2 if mode == "brief" else 16)
+    assert paragraphs["maxItems"] == (2 if mode == "brief" else 8)
     publication.validate_result(result)
 
 

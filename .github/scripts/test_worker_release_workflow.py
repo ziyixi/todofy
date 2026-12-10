@@ -392,7 +392,9 @@ with tempfile.TemporaryDirectory() as directory:
                 if app == "todofy":
                     self.assertIn('"$BUILD_SOURCE_SHA"', block)
                 elif app == "website-relay":
-                    self.assertIn("BUILD_SOURCE_SHA", (ROOT / "website/relay/deploy/deploy-vars.mjs").read_text())
+                    # The relay's wrapper injects the core's BUILD_SHA row, which reads the repair's BUILD_SOURCE_SHA.
+                    self.assertIn("injected: [BUILD_SHA]", (ROOT / "website/relay/deploy/deploy-vars.mjs").read_text())
+                    self.assertIn("BUILD_SOURCE_SHA", (ROOT / "tools/cloud-config/worker-deploy.mjs").read_text())
                 elif app == "dashboard":
                     self.assertIn('.release-source/tools/deploy-probes/access.sh"', block)
                 else:

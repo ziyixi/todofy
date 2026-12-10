@@ -435,6 +435,11 @@ recommendation-v1, mail-received-v1 and every app's UI API follow the same patte
   back): Mail Hero's `mail-hero/cloudflare/src/native/api-filter.ts`. Its IDL lists each filter's fields, comparators
   and values; any other is `INVALID_ARGUMENT`.
 - Counts end in `_count` (AIP-141: `card_count`, `created_task_count`, `liked_last_week_count`).
+- A backup panel (the app's own backup and its restores into the store) takes the shape of `storage.ui.v1`'s
+  `BackupStatus`, `BackupRestore` and `BackupTableCount` (`storage/ui/v1/overview.proto`: a `State` enum, Timestamps,
+  part and row counts, an `error_code`), which describe what `packages/backup-kit` records, and adds only what the
+  app's backup has besides (Watch's evidence copies). The existing UI APIs keep their own published shapes: FILE-level
+  `buf breaking` refuses another field type, so they move only with a new major version.
 - An api-linter exception is written next to the element with its reason, `(-- api-linter: <rule>=disabled
   aip.dev/not-precedent: <why> --)`; file-wide ones go in the file's header comment. Never in a config file.
 

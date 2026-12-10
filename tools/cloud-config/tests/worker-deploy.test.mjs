@@ -242,6 +242,98 @@ test('only a deploy of the committed config, without --env, --keep-vars or its o
   }, `ACCESS_AUDIENCE = "${AUD}"\n`)
 })
 
+test('an owner must be declared: an input, null (from the map) or false (a Worker without an owner login)', () => {
+  scratch((dir, url) => {
+    assert.throws(() => workerDeploy(url, { worker: 'watch', injected: [BUILD_SHA] }), /owner/)
+    assert.throws(() => workerDeploy(url, { worker: 'watch', injected: [BUILD_SHA], owner: null, secretsFile: true }), /secretsFile/)
+    const relay = workerDeploy(url, { worker: 'ziyixi-notion-publish', injected: [BUILD_SHA], owner: false })
+    assert.deepEqual(relay.generateSecrets({}), {})
+    const map = { WEBSITE_RELAY_WORKER_SECRETS: JSON.stringify({ GITHUB_DISPATCH_TOKEN: 'synthetic-token' }) }
+    assert.deepEqual(relay.generateSecrets(map), { GITHUB_DISPATCH_TOKEN: 'synthetic-token' })
+  })
+})
+
+test('a read row gets the deploy time and decides its own value', () => {
+  scratch((dir, url) => {
+    const read = (value, now) => {
+      if (value === undefined || value === '') return 'closed'
+      if (value !== 'soon') throw new SettingError('APP_WINDOW')
+      return String(now + 1)
+    }
+    const deploy = standard(url, { injected: [{ name: 'WINDOW', from: 'APP_WINDOW', kind: 'window', read }, BUILD_SHA] })
+    assert.deepEqual(deploy.injectedVars(owner, 5), { WINDOW: 'closed', BUILD_SHA: 'c'.repeat(40) })
+    assert.deepEqual(deploy.wranglerArgs({ ...owner, APP_WINDOW: 'soon' }, 5), ['--var', 'WINDOW:6', '--var', `BUILD_SHA:${'c'.repeat(40)}`])
+    assert.throws(() => deploy.injectedVars({ ...owner, APP_WINDOW: 'later' }, 5), (error) => error.setting === 'APP_WINDOW')
+  })
+})
+
+test('an optional secret row is sent only when set; a group is sent all or none; fits bounds every value', () => {
+  scratch((dir, url) => {
+    const home = { GITHUB_SHA: 'c'.repeat(40), HOME_OWNER: 'owner@example.org', HOME_OWNER_ALIASES: '', HOME_TOKEN: 't'.repeat(20) }
+    const deploy = workerDeploy(url, {
+      worker: 'home', injected: [BUILD_SHA], owner: 'HOME_OWNER', fits: (value) => value.length <= 40,
+      secrets: [
+        { name: 'CF_ANALYTICS_TOKEN', from: 'HOME_TOKEN', pattern: /^t{20,}$/ },
+        { name: 'GITHUB_ACTIONS_TOKEN', from: 'HOME_GITHUB', pattern: /^g{20}$/, optional: true },
+        { name: 'ALERT_MAIL_API_KEY', from: 'HOME_MAIL_KEY', pattern: /^re_k+$/, optional: true, group: 'mail' },
+        { name: 'ALERT_MAIL_FROM', from: 'HOME_MAIL_FROM', pattern: /^[a-z]+@example\.org$/, optional: true, group: 'mail' },
+      ],
+    })
+    const base = { ACCESS_OWNER: 'owner@example.org', ACCESS_OWNER_ALIASES: ' ', CF_ANALYTICS_TOKEN: 't'.repeat(20) }
+    assert.deepEqual(deploy.generateSecrets(home), base)
+    assert.deepEqual(deploy.generateSecrets({ ...home, HOME_GITHUB: '', HOME_MAIL_KEY: '', HOME_MAIL_FROM: '' }), base)
+    assert.deepEqual(deploy.generateSecrets({ ...home, HOME_GITHUB: 'g'.repeat(20) }), { ...base, GITHUB_ACTIONS_TOKEN: 'g'.repeat(20) })
+    assert.deepEqual(deploy.generateSecrets({ ...home, HOME_MAIL_KEY: 're_kk', HOME_MAIL_FROM: 'me@example.org' }),
+      { ...base, ALERT_MAIL_API_KEY: 're_kk', ALERT_MAIL_FROM: 'me@example.org' })
+    for (const [input, extra] of [['HOME_GITHUB', { HOME_GITHUB: 'nope' }], ['HOME_MAIL_FROM', { HOME_MAIL_KEY: 're_kk' }],
+      ['HOME_MAIL_KEY', { HOME_MAIL_FROM: 'me@example.org' }], ['HOME_TOKEN', { HOME_TOKEN: '' }]]) {
+      assert.throws(() => deploy.generateSecrets({ ...home, ...extra }), (error) => error.setting === input, input)
+    }
+    assert.throws(() => deploy.generateSecrets({ ...home, HOME_TOKEN: 't'.repeat(41) }), (error) => error.setting === 'DASHBOARD_WORKER_SECRETS')
+    // The report names the rows always written, never an optional one.
+    const notes = workerDeploy(url, { worker: 'home', injected: [BUILD_SHA], owner: 'HOME_OWNER', notes: (env) => env.WARN ? ['::warning::careful'] : [],
+      secrets: [{ name: 'CF_ANALYTICS_TOKEN', from: 'HOME_TOKEN', pattern: /^t{20,}$/ },
+        { name: 'GITHUB_ACTIONS_TOKEN', from: 'HOME_GITHUB', pattern: /^g{20}$/, optional: true }] })
+    const path = join(dir, 'secrets.json')
+    const log = []
+    const original = console.log
+    console.log = (line) => log.push(line)
+    try { notes.run(['secrets', path], { ...home, WARN: '1' }) } finally { console.log = original }
+    assert.deepEqual(log, ['Wrote the secrets file: ACCESS_OWNER, ACCESS_OWNER_ALIASES, CF_ANALYTICS_TOKEN (values not printed).', '::warning::careful'])
+  })
+})
+
+test('with secretsFile, exec needs exactly one --secrets-file holding the owner values and every required row, valid', () => {
+  scratch((dir, url) => {
+    const deploy = workerDeploy(url, {
+      worker: 'mail-hero', injected: [BUILD_SHA], owner: 'HERO_OWNER', secretsFile: true,
+      secrets: [{ name: 'RECEIVE_ADDRESS', from: 'HERO_RECEIVE', pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/ }],
+    })
+    const env = { GITHUB_SHA: 'c'.repeat(40), HERO_OWNER: 'owner@example.org', HERO_OWNER_ALIASES: 'b@example.org, a@example.org', HERO_RECEIVE: 'in@example.org' }
+    const path = join(dir, 'secrets.json')
+    deploy.writeSecrets(path, env)
+    assert.equal(deploy.secretsFileProblem(path), null)
+    const argv = ['wrangler', 'deploy', '--config', '../wrangler.toml']
+    const worker = join(dir, 'worker')
+    assert.equal(deploy.refusal([...argv, '--secrets-file', path], worker), null)
+    assert.equal(deploy.refusal([...argv, `--secrets-file=${path}`, '--dry-run'], worker), null)
+    for (const extra of [[], ['--secrets-file'], ['--secrets-file', path, '--secrets-file', path], ['--secrets-file', join(dir, 'absent.json')]]) {
+      assert.notEqual(deploy.refusal([...argv, ...extra], worker), null, extra.join(' '))
+    }
+    const good = JSON.parse(readFileSync(path, 'utf8'))
+    const problem = (content) => {
+      writeFileSync(path, JSON.stringify(content))
+      return deploy.secretsFileProblem(path)
+    }
+    assert.equal(problem({ ...good, ACCESS_OWNER_ALIASES: ' ' }), null)
+    for (const content of [{ ...good, RECEIVE_ADDRESS: 'nobody' }, { ACCESS_OWNER: good.ACCESS_OWNER, RECEIVE_ADDRESS: good.RECEIVE_ADDRESS },
+      { ...good, UNKNOWN: 'x' }, { ...good, ACCESS_OWNER_ALIASES: 'a@example.org,a@example.org' }, { ...good, ACCESS_OWNER_ALIASES: ' a@example.org' }]) {
+      assert.notEqual(problem(content), null, JSON.stringify(content))
+    }
+    assert.match(problem({ ...good, RECEIVE_ADDRESS: 'secret-looking-value' }), /^RECEIVE_ADDRESS in the --secrets-file is invalid$/)
+  })
+})
+
 test('as a script the wrapper runs its commands, printing names only; imported, it runs nothing', () => {
   scratch((dir) => {
     const wrapper = join(dir, 'deploy', 'deploy-vars.mjs')

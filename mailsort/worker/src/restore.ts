@@ -31,8 +31,10 @@ import { BackupRestore_State, BackupRestoreSchema, type BackupRestore } from '@z
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { RpcError } from '@ziyixi/proto/rpc-status';
-import type { DrillState, RestoreRefusal } from '@ziyixi/backup-kit';
-import { BACKUP_FORMAT, BACKUP_PREFIX, LATEST, MANIFEST, resetBackup, sqlName, storeEmpty, storeTables, type BackupManifest, type Kv } from './backup.ts';
+import { DRILL_OBJECT, drillDue, drillRecord, drillTick, type DrillRecord, type DrillState, type RestoreRefusal } from '@ziyixi/backup-kit';
+import {
+  BACKUP_FORMAT, BACKUP_PREFIX, backupLatest, LATEST, MANIFEST, resetBackup, sqlName, storeEmpty, storeTables, type BackupManifest, type Kv,
+} from './backup.ts';
 import { BACKUP_CONTINUE_MS, BACKUP_MAX_ERRORS, BACKUP_STEP_RETRY_MS, DAY, RESTORE_ROWS_PER_DAY, RESTORE_STEP_BYTES, RESTORE_STEP_PARTS } from './limits.ts';
 import { REASONS, sortError } from './reasons.ts';
 import { SCHEMA_VERSION, senderHashesToBackfill, utcDay, type Store, type Value } from './store.ts';
@@ -40,6 +42,18 @@ import { endUnread } from './unread.ts';
 import { abandonInFlight } from './writes.ts';
 
 const STATE_KEY = 'restore';
+
+/**
+ * The monthly restore drill (../../docs/backup.md "Restore drill"; @ziyixi/backup-kit drill.ts): the scratch object's
+ * name, the store's record of its drills in the KV, and its call to the scratch.
+ */
+export { DRILL_OBJECT, drillRecord, drillTick, type DrillRecord };
+
+/** When the store's next call to its drill's scratch is due: never without the bucket or before its first complete backup. */
+export function storeDrillDue(bucket: R2Bucket | undefined, kv: Kv, now: number): number {
+  if (bucket === undefined || backupLatest(kv) === null) return Infinity;
+  return drillDue(drillRecord(kv), now);
+}
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 
