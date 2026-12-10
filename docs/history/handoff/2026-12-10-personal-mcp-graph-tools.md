@@ -1,8 +1,9 @@
 # Give Personal MCP read-only tools for a private batch application's link graph
 
 Branch: claude/project-thread-rai6va
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -20,12 +21,10 @@ Updated: 2026-12-10
   response, refusal mapping).
 - The binding in `wrangler.toml`, Home's desired configuration (`drift-desired.json`) and the integration test's
   binding list; the runtime gates count 52 tools; the README and the Claude skill copy name the tools.
-- The private gitlink moves to the private PR that releases the batch application's gateway through the shared
-  Worker release call and records the Durable Object namespace its query copy lives in.
-
-## Remaining
-
-- Before merging: the private PR merges first, then the gitlink names its merge commit.
+- The private gitlink moves to the merged private PR that releases the batch application's gateway through the
+  shared Worker release call and records the Durable Object namespace its query copy lives in.
+- `tools/bazel/ci/private_diagnostics.py` lets the release step that fills the query copy through as
+  `STEP,REPLICA,<outcome>`, so a failed fill shows in the public operation log.
 
 ## Merge order
 
@@ -36,7 +35,7 @@ so the binding can deploy.
 
 - `bazel test //personal-mcp:check`: 31 of 31 pass locally (graph and notes tool tests, runtime gates, tsc, lint).
   `.github/scripts` `test_personal_mcp_integration` and `test_wrangler_configs`: 54 pass; `drift_desired.py --check`
-  is current.
+  is current. `test_private_diagnostics`: 12 pass.
 
 ## After release
 
