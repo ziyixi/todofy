@@ -26,6 +26,8 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from jobkit import JobError, declare_codes
+
 FORMAT = "vps-backup-v1"
 MANIFEST = "manifest.json"
 # A part closes once its uncompressed rows reach this size; Storage takes at most 32 MiB an object.
@@ -37,8 +39,32 @@ NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 DATABASE = re.compile(r"[a-z][a-z0-9-]{0,31}")
 
 
-class BackupError(Exception):
-    """A fixed code, safe to log."""
+# A failure is a fixed code, safe to log (jobkit's JobError); jobkit declares the Storage transport's codes.
+BackupError = JobError
+CODES = declare_codes(
+    {
+        "column_name_invalid": "a column name is not a plain identifier",
+        "count_mismatch": "a restored table's row count differs from the manifest",
+        "database_missing": "a named database is not on disk, or not in the backup",
+        "database_name_invalid": "a database name is not lowercase with dashes",
+        "databases_invalid": "BACKUP_DATABASES is not name=/absolute/path pairs",
+        "format_unsupported": "the backup's manifest is another format",
+        "integrity_failed": "a restored database fails PRAGMA integrity_check",
+        "manifest_invalid": "the backup's manifest is not the documented shape",
+        "part_mismatch": "a part's size or SHA-256 differs from the manifest",
+        "part_missing": "a part the manifest lists is not there",
+        "part_too_large": "a compressed part is over Storage's 32 MiB object bound",
+        "report_key_invalid": "the Fleet report key is not 64 hex digits",
+        "restore_databases_invalid": "RESTORE_DATABASES names a database BACKUP_DATABASES does not",
+        "row_invalid": "a backed-up row is not the documented shape",
+        "rows_mismatch": "a part holds another number of rows than the manifest",
+        "snapshot_failed": "SQLite's online backup of a live database failed",
+        "table_name_invalid": "a table name is not a plain identifier",
+        "target_exists": "a restore target database is already there",
+        "virtual_table_unsupported": "a virtual table cannot be backed up row by row",
+        "workspace_diverged": "a WAL or journal is there without its database",
+    }
+)
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,27 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+package(default_visibility = ["//packages/py-jobkit:__subpackages__"])
+
+unittest_test(
+    name = "test_jobkit",
+    size = "small",
+    srcs = ["test_jobkit.py"],
+    imports = ["."],
+    modules = ["test_jobkit"],
+    deps = ["//packages/py-jobkit/src:jobkit"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":test_jobkit"],
+)
+
+filegroup(
+    name = "python_sources",
+    srcs = ["test_jobkit.py"],
+)
+
+source_audit_files(
+    patterns = ["**"],
+)

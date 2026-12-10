@@ -92,6 +92,22 @@ pkg_files(
     tags = ["manual"],
 )
 
+# jobkit (packages/py-jobkit) is one standard-library module the backup jobs import; it sits beside personal_cloud.
+py_package(
+    name = "image_jobkit",
+    packages = ["packages/py-jobkit/src"],
+    tags = ["manual"],
+    deps = ["//platform/src/personal_cloud:library"],
+)
+
+pkg_files(
+    name = "image_jobkit_files",
+    srcs = [":image_jobkit"],
+    prefix = "opt/personal-cloud/app",
+    strip_prefix = strip_prefix.from_root("packages/py-jobkit/src"),
+    tags = ["manual"],
+)
+
 platform_image_resources(
     name = "image_resources",
     kubectl = "//tools/bazel/images:kubectl",
@@ -110,6 +126,7 @@ pkg_files(
 pkg_tar(
     name = "image_source_layer",
     srcs = [
+        ":image_jobkit_files",
         ":image_proto_files",
         ":image_resource_file",
         ":image_source_files",

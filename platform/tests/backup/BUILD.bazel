@@ -44,6 +44,7 @@ unittest_test(
         "//platform/src/personal_cloud/backup:job",
         "//platform/src/personal_cloud/backup:package",
         "//platform/src/personal_cloud/backup:upload",
+        "//packages/py-jobkit:library",
     ],
 )
 
@@ -64,6 +65,7 @@ unittest_test(
         "//platform/src/personal_cloud/backup:package",
         "//platform/src/personal_cloud/backup:recovery",
         "//platform/src/personal_cloud/backup:upload",
+        "//packages/py-jobkit:library",
     ],
 )
 

@@ -12,6 +12,7 @@ import urllib.parse
 from contextlib import redirect_stdout
 from pathlib import Path
 
+import jobkit
 from personal_cloud.backup import job, recovery, upload
 from personal_cloud.backup.export import BackupError
 
@@ -21,47 +22,51 @@ STARTED = dt.datetime(2026, 12, 9, 10, 40, tzinfo=dt.UTC)
 
 
 class Storage:
-    """Keeps every batch's objects; answers list pages (`page` objects each) and reads, counting both."""
+    """Keeps every batch's objects; answers list pages (`page` objects each) and reads, counting both. While `refuse`
+    is set, every request gets that status."""
 
     def __init__(self, page=3):
         self.objects: dict[str, bytes] = {}
         self.page = page
         self.lists = 0
         self.reads = 0
+        self.refuse: int | None = None
 
-    def send(self, request):
-        manifest = json.loads(request.get_header("X-storage-batch"))
-        offset = 0
-        for entry in manifest["objects"]:
-            self.objects[entry["key"]] = request.data[
-                offset : offset + entry["size_bytes"]
-            ]
-            offset += entry["size_bytes"]
-        return 200, {}
-
-    def fetch(self, method, path, body, limit):
-        if method == "POST" and path == "/api/storage/v1/list":
+    def __call__(self, request, *, timeout, limit):
+        if self.refuse is not None:
+            return jobkit.Response(self.refuse)
+        url = urllib.parse.urlsplit(request.full_url)
+        method = request.get_method()
+        if method == "POST" and url.path == "/api/storage/v1/content":
+            manifest = json.loads(request.get_header("X-storage-batch"))
+            offset = 0
+            for entry in manifest["objects"]:
+                self.objects[entry["key"]] = request.data[
+                    offset : offset + entry["size_bytes"]
+                ]
+                offset += entry["size_bytes"]
+            return jobkit.Response(200)
+        if method == "POST" and url.path == "/api/storage/v1/list":
             self.lists += 1
-            query = json.loads(body)
+            query = json.loads(request.data)
             keys = sorted(
                 key for key in self.objects if key.startswith(query["prefix"])
             )
             start = int(query["cursor"] or 0)
             page = keys[start : start + self.page]
             following = start + self.page
-            return 200, json.dumps(
-                {
-                    "objects": [{"key": key} for key in page],
-                    "next_cursor": str(following) if following < len(keys) else "",
-                }
-            ).encode()
-        if method == "GET" and path.startswith("/api/storage/v1/content?"):
+            body = {
+                "objects": [{"key": key} for key in page],
+                "next_cursor": str(following) if following < len(keys) else "",
+            }
+            return jobkit.Response(200, {}, json.dumps(body).encode())
+        if method == "GET" and url.path == "/api/storage/v1/content":
             self.reads += 1
-            key = urllib.parse.parse_qs(path.split("?", 1)[1])["key"][0]
+            key = urllib.parse.parse_qs(url.query)["key"][0]
             if key not in self.objects:
-                return 404, b""
-            return 200, self.objects[key][: limit + 1]
-        return 405, b""
+                return jobkit.Response(404)
+            return jobkit.Response(200, {}, self.objects[key][: limit + 1])
+        return jobkit.Response(405)
 
 
 def seed(path: Path, titles: list[str]) -> None:
@@ -108,7 +113,7 @@ class RecoveryTests(unittest.TestCase):
             code = job.main(
                 self.environ,
                 store=lambda origin, key: upload.UploadStore(
-                    origin, key, send=self.storage.send
+                    origin, key, transport=self.storage
                 ),
                 now=lambda: started,
             )
@@ -119,7 +124,9 @@ class RecoveryTests(unittest.TestCase):
 
         def reader(origin, key):
             keys.append(key)
-            return recovery.StorageReader(origin, key, fetch=self.storage.fetch)
+            return jobkit.StorageObjects(
+                origin, key, transport=self.storage, sleep=lambda _: None
+            )
 
         output = io.StringIO()
         with redirect_stdout(output):
@@ -261,7 +268,7 @@ class RecoveryTests(unittest.TestCase):
     def test_an_unreachable_or_refusing_storage_is_a_failure_not_an_empty_start(self):
         for status, code in ((0, "storage_unreachable"), (403, "list_refused")):
             with self.subTest(code=code):
-                self.storage.fetch = lambda *_args, status=status: (status, b"")
+                self.storage.refuse = status
                 self.assertEqual(
                     self.restore(),
                     (1, {"event": "vps_restore", "ok": False, "code": code}),
@@ -287,8 +294,10 @@ class RecoveryTests(unittest.TestCase):
         )
 
     def test_the_reader_refuses_an_oversized_object(self):
-        reader = recovery.StorageReader(
-            ORIGIN, "sto_" + "k" * 43, fetch=lambda *_: (200, b"x" * 11)
+        reader = jobkit.StorageObjects(
+            ORIGIN,
+            "sto_" + "k" * 43,
+            transport=lambda _request, **_: jobkit.Response(200, {}, b"x" * 11),
         )
         with self.assertRaisesRegex(BackupError, "^object_too_large$"):
             reader.read("backups/2026-12-09T104000Z/manifest.json", 10)

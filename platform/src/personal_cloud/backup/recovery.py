@@ -21,103 +21,20 @@ import os
 import re
 import shutil
 import sys
-import urllib.error
-import urllib.parse
-import urllib.request
 from collections.abc import Callable, Mapping
 from pathlib import Path
+
+from jobkit import StorageObjects
 
 from .export import DATABASE, FORMAT, MANIFEST, MAX_PART_BYTES, BackupError
 from .job import databases
 from .restore import restore
-from .upload import TIMEOUT_SECONDS, USER_AGENT, storage_key
+from .upload import storage_key
 
 BACKUP = re.compile(r"backups/\d{4}-\d{2}-\d{2}T\d{6}Z/")
 PART_KEY = re.compile(r"backups/\d{4}-\d{2}-\d{2}T\d{6}Z/[A-Za-z0-9_./-]{1,900}")
 MAX_MANIFEST_BYTES = 8 << 20
-MAX_LIST_PAGES = 2_000
-PAGE_SIZE = 100
 COMPANIONS = ("-wal", "-journal")
-
-# (method, path and query, JSON body or None, byte limit) -> (status, body read up to one byte past the limit)
-Fetch = Callable[[str, str, bytes | None, int], tuple[int, bytes]]
-
-
-def _fetch(url: str, key: str) -> Fetch:
-    def fetch(
-        method: str, path: str, body: bytes | None, limit: int
-    ) -> tuple[int, bytes]:
-        request = urllib.request.Request(
-            url + path,
-            data=body,
-            method=method,
-            headers={
-                "Authorization": "Bearer " + key,
-                **({"Content-Type": "application/json"} if body is not None else {}),
-                # Cloudflare refuses urllib's default agent before the Worker sees the request.
-                "User-Agent": USER_AGENT,
-            },
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-                data = response.read(limit + 1)
-                return response.status, data
-        except urllib.error.HTTPError as error:
-            with error:
-                error.read(1 << 16)
-                return error.code, b""
-        except (OSError, TimeoutError):
-            return 0, b""
-
-    return fetch
-
-
-class StorageReader:
-    """The VPS key's reads of `vps-copies`: list the backups, read one object (bounded)."""
-
-    def __init__(self, origin: str, key: str, *, fetch: Fetch | None = None) -> None:
-        if re.fullmatch(r"https://[a-z0-9.-]+|http://127\.0\.0\.1:\d+", origin) is None:
-            raise BackupError("storage_origin_invalid")
-        self.fetch = fetch or _fetch(origin, key)
-        self.reads = 0
-        self.bytes = 0
-
-    def keys(self, prefix: str) -> list[str]:
-        found: list[str] = []
-        cursor = ""
-        for _ in range(MAX_LIST_PAGES):
-            body = json.dumps(
-                {"prefix": prefix, "cursor": cursor, "page_size": PAGE_SIZE}
-            ).encode()
-            status, data = self.fetch("POST", "/api/storage/v1/list", body, 1 << 20)
-            if status != 200 or len(data) > 1 << 20:
-                raise BackupError("list_refused" if status else "storage_unreachable")
-            try:
-                page = json.loads(data)
-                found.extend(str(item["key"]) for item in page["objects"])
-                cursor = page["next_cursor"]
-            except (ValueError, KeyError, TypeError):
-                raise BackupError("list_invalid") from None
-            if not isinstance(cursor, str):
-                raise BackupError("list_invalid")
-            if cursor == "":
-                return found
-        raise BackupError("list_too_long")
-
-    def read(self, key: str, limit: int) -> bytes:
-        status, data = self.fetch(
-            "GET",
-            "/api/storage/v1/content?" + urllib.parse.urlencode({"key": key}),
-            None,
-            limit,
-        )
-        if status != 200:
-            raise BackupError("read_refused" if status else "storage_unreachable")
-        if len(data) > limit:
-            raise BackupError("object_too_large")
-        self.reads += 1
-        self.bytes += len(data)
-        return data
 
 
 def newest(keys: list[str]) -> str | None:
@@ -131,7 +48,7 @@ def newest(keys: list[str]) -> str | None:
 
 
 def download(
-    reader: StorageReader, backup: str, names: frozenset[str], root: Path
+    reader: StorageObjects, backup: str, names: frozenset[str], root: Path
 ) -> dict:
     """The manifest and the parts of the named databases' tables under `root`, each checked against the manifest."""
     raw = reader.read(backup + MANIFEST, MAX_MANIFEST_BYTES)
@@ -183,7 +100,7 @@ def selected(environ: Mapping[str, str]) -> dict[str, Path]:
 
 
 def recover(
-    targets: Mapping[str, Path], reader_for: Callable[[], StorageReader], work: Path
+    targets: Mapping[str, Path], reader_for: Callable[[], StorageObjects], work: Path
 ) -> dict:
     missing = {name: path for name, path in targets.items() if not path.exists()}
     for path in missing.values():
@@ -219,7 +136,7 @@ def recover(
         "databases": sorted(missing),
         "rows": rows,
         "objects": reader.reads,
-        "bytes": reader.bytes,
+        "bytes": reader.read_bytes,
     }
 
 
@@ -232,7 +149,7 @@ def _log(value: dict) -> None:
 def main(
     environ: Mapping[str, str] = os.environ,
     *,
-    reader: Callable[[str, str], StorageReader] = StorageReader,
+    reader: Callable[[str, str], StorageObjects] = StorageObjects,
 ) -> int:
     try:
         targets = selected(environ)

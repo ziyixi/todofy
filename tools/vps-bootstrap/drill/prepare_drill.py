@@ -34,6 +34,7 @@ from registry import layout_digest
 ROOT = Path(__file__).resolve().parents[3]
 # The backup job's own exporter and key derivation, from the platform's source (standard library only).
 sys.path.insert(0, str(ROOT / "platform/src"))
+sys.path.insert(0, str(ROOT / "packages/py-jobkit/src"))
 from personal_cloud.backup.export import MANIFEST, PartStore, prefix_of, run_export  # noqa: E402
 from personal_cloud.backup.upload import storage_key  # noqa: E402
 

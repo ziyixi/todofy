@@ -72,7 +72,7 @@ host's own (restore it offline below only to read its history).
 on any machine with the repository:
 
 ```sh
-cd platform && PYTHONPATH=src python3 -m personal_cloud.backup.restore <download> backups/<time>/ <target>
+cd platform && PYTHONPATH=src:../packages/py-jobkit/src python3 -m personal_cloud.backup.restore <download> backups/<time>/ <target>
 ```
 
 Without Dropbox, download the same folder from the second copy instead: each key is `vps-copies/<key>` in the bucket
