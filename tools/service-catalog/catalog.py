@@ -815,7 +815,7 @@ def vault_checklist(catalog: Catalog) -> list[dict]:
 VAULT_CREDENTIALS_REGION = "vault-credentials"
 VAULT_REPORTED = ("worker_secret", "do_state")
 MAX_VAULT_CREDENTIALS = 16
-# Apps whose Ops status does not report its vaulted credentials yet (handoff/vault-fingerprints.md): they hold no
+# Apps whose Ops status does not report its vaulted credentials yet (handoff/vault-fingerprints-followup.md): they hold no
 # region until they do, and the set only shrinks.
 VAULT_REPORT_PENDING = frozenset({"todofy", "website"})
 

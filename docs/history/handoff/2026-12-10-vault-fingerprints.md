@@ -1,8 +1,8 @@
 # Vault fingerprints: each app reports what it holds, Home compares with the vault
 
 Branch: claude/project-thread-x003io
-Status: in-progress
-Updated: 2026-12-10
+Status: merged
+Archived: 2026-12-10
 
 ## Done
 
@@ -21,9 +21,10 @@ Updated: 2026-12-10
 
 ## Remaining
 
-- Todofy (gateway Worker) and Website (relay Worker) report too, then leave `VAULT_REPORT_PENDING`: both need
-  `@ziyixi/ops-kit` wired into their packages first.
-- The private tool writes `VAULT_FINGERPRINTS` from the vault (private repository's own handoff).
+- Todofy and Website reporting, and the first check after release, moved to
+  [the follow-up](../../../handoff/vault-fingerprints-followup.md).
+- The private tool that writes `VAULT_FINGERPRINTS` merged in the private repository first (its own handoff).
+- Home's bundle budget went from 285.0 to 295.0 KiB gzip (283.6 → 285.1 KiB measured).
 
 ## Merge order
 
