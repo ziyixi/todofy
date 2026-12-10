@@ -150,11 +150,12 @@ class CatalogTests(unittest.TestCase):
             "} as const;",
         ])
         files = catalog.vault_credentials_files(loaded)
-        # Every public app with a vaulted Worker secret or do_state credential reports them, but the pending ones.
+        # Every public app with a vaulted Worker secret or do_state credential reports them, but the exempt ones.
         reporting = {path.split("/")[0] for path in files}
         wanted = {row["app"] for row in catalog.vault_checklist(loaded) if row["held_in"] in catalog.VAULT_REPORTED}
-        self.assertEqual(reporting, wanted - catalog.VAULT_REPORT_PENDING)
-        self.assertLessEqual(catalog.VAULT_REPORT_PENDING, wanted)
+        self.assertEqual(reporting, wanted - set(catalog.VAULT_REPORT_EXEMPT))
+        self.assertLessEqual(set(catalog.VAULT_REPORT_EXEMPT), wanted)
+        self.assertIn("    'REPORT_BASIC_AUTH_SHA256',\n", files["todofy/gateway/src/ops.ts"])
         self.assertIn("    'dropbox_refresh_token',\n", files["storage/worker/src/state.ts"])
         home = files["dashboard/worker/src/vault-copy.ts"]
         region = home[home.index("// BEGIN service-catalog vault-credentials"):home.index("// END service-catalog vault-credentials")]

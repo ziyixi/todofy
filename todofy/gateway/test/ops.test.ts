@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { credentialFingerprint } from '@ziyixi/ops-kit';
 import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
 import { CanaryResultSchema, GuardStateSchema, OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
@@ -56,6 +57,19 @@ describe('the Ops entrypoint (contracts/ops-v1)', () => {
     expect(status).toEqual(degraded);
     expect(valid(OpsStatusSchema, status)).toBe(true);
     expect(core.map((call) => [call.instance, call.method, call.args])).toEqual([['inbox-v1', 'ops_status', []]]);
+  });
+
+  it("adds the fingerprints of the vaulted secrets it holds to the core's status, never a value", async () => {
+    const secrets = { MAIL_WEBHOOK_TOKEN_SHA256: 'synthetic-webhook-digest', REPORT_BASIC_AUTH_SHA256: 'synthetic-report-digest' };
+    const { env } = fakes(secrets, () => ({ ok: degraded }));
+    const status = await new Ops({} as ExecutionContext, env).status();
+    expect(status.credentials).toEqual([
+      { name: 'MAIL_WEBHOOK_TOKEN_SHA256', fingerprint: await credentialFingerprint('todofy', 'MAIL_WEBHOOK_TOKEN_SHA256', secrets.MAIL_WEBHOOK_TOKEN_SHA256) },
+      { name: 'REPORT_BASIC_AUTH_SHA256', fingerprint: await credentialFingerprint('todofy', 'REPORT_BASIC_AUTH_SHA256', secrets.REPORT_BASIC_AUTH_SHA256) },
+    ]);
+    expect({ ...status, credentials: undefined }).toEqual({ ...degraded, credentials: undefined });
+    expect(valid(OpsStatusSchema, status)).toBe(true);
+    expect(JSON.stringify(status)).not.toContain('synthetic-');
   });
 
   it('passes setGuard input on as JSON text and returns the GuardState', async () => {

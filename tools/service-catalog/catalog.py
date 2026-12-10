@@ -815,9 +815,10 @@ def vault_checklist(catalog: Catalog) -> list[dict]:
 VAULT_CREDENTIALS_REGION = "vault-credentials"
 VAULT_REPORTED = ("worker_secret", "do_state")
 MAX_VAULT_CREDENTIALS = 16
-# Apps whose Ops status does not report its vaulted credentials yet (handoff/vault-fingerprints-followup.md): they hold no
-# region until they do, and the set only shrinks.
-VAULT_REPORT_PENDING = frozenset({"todofy", "website"})
+# Apps that hold vaulted credentials but report none, each with its reason; they hold no region.
+VAULT_REPORT_EXEMPT = {
+    "website": "of the shared code the website uses only proto/ (.github/scripts/test_shared_code.py SHARED_FOR)",
+}
 
 
 def vault_credentials_region(app: str, names: list[str]) -> str:
@@ -839,8 +840,8 @@ def vault_credentials_files(catalog: Catalog) -> dict[str, str]:
             dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and d != "test" and not d.startswith("."))
             holders += [Path(directory) / name for name in sorted(names)
                         if name.endswith(".ts") and not name.endswith(".test.ts") and marker in (Path(directory) / name).read_text()]
-        require(app not in VAULT_REPORT_PENDING or app in wanted, f"{app} vault credentials (pending, but none to report)")
-        required = app in wanted and app not in VAULT_REPORT_PENDING
+        require(app not in VAULT_REPORT_EXEMPT or app in wanted, f"{app} vault credentials (exempt, but none held)")
+        required = app in wanted and app not in VAULT_REPORT_EXEMPT
         require(len(holders) == (1 if required else 0), f"{app} vault credentials (one {VAULT_CREDENTIALS_REGION} region)")
         if not holders:
             continue

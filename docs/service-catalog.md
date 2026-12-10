@@ -349,7 +349,8 @@ Home compares them with the vault's own (`vault_copy_stale`, `vault_copy_uncheck
 `VAULT_CREDENTIALS` between `// BEGIN service-catalog vault-credentials` and its `END`, in the one source file of the app
 that reports them, holds the app's name and every vaulted Worker secret and `do_state` credential of its app.toml. Every
 public app with such credentials holds exactly one region, so a credential added to app.toml is reported or the check
-fails; `catalog.VAULT_REPORT_PENDING` names the apps that do not report yet, and only shrinks.
+fails. `catalog.VAULT_REPORT_EXEMPT` names the apps that report none, each with its reason: the website, whose shared
+code is only proto/, so its relay's dispatch token stays unchecked.
 
 ## Generated outputs and consumers
 
