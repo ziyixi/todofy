@@ -1,12 +1,12 @@
 /**
  * StorageState's one Alarm runs several jobs (state.ts): a restore, the daily backup, the owner's or an operation's
- * object scan, a manifest cleanup's steps (cleanup.ts), the monthly restore drills (drill.ts) and the second copy of the
- * VPS's backups (vps-copy.ts). Each job keeps its
+ * object scan, a manifest cleanup's steps (cleanup.ts), the monthly restore drills of the copies it holds (drill.ts) and
+ * of its own backup (restore.ts, `own_drill`) and the second copy of the VPS's backups (vps-copy.ts). Each job keeps its
  * own next due time; every invocation runs only the job due first, so one invocation never adds a backup step's R2
  * calls to a scan run's 41 subrequests, and arms the Alarm for the earliest due time again.
  * A restore runs alone: while one is unfinished no other job is due.
  */
-export const JOBS = ['restore', 'backup', 'scan', 'cleanup', 'drill', 'copy'] as const;
+export const JOBS = ['restore', 'backup', 'scan', 'cleanup', 'drill', 'own_drill', 'copy'] as const;
 export type Job = (typeof JOBS)[number];
 export type Dues = Readonly<Record<Job, number>>;
 

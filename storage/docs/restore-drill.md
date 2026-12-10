@@ -1,8 +1,9 @@
 # Restore drills
 
 A backup that was never restored is a guess. Once a month Storage restores the newest backup of every app whose second
-copy it holds, and its own, into an empty scratch database and checks it against the backup's manifest
-(`worker/src/drill.ts`). Ops reports the outcome per app, and Home shows a failed or overdue drill as a warning on
+copy it holds into an empty scratch database and checks it against the backup's manifest (`worker/src/drill.ts`), and
+restores its own newest backup with its own restore code into an empty scratch StorageState
+(`worker/src/restore.ts`). Ops reports the outcome per app, and Home shows a failed or overdue drill as a warning on
 Storage's tile.
 
 ## What is drilled
@@ -13,7 +14,8 @@ Storage's tile.
   folder whose `manifest.json` is there (a copy writes its manifest last).
 - **The VPS's backup.** Once its first backup committed, the newest in `vps-copies` as the app `vps`
   ([VPS backup](vps-backup.md)).
-- **Storage's own backup.** From its bucket `storage-backups`, the backup `latest.json` names.
+- **Storage's own backup.** From its bucket `storage-backups`, the backup `latest.json` names, by Storage's own restore
+  (below), once Storage made its first backup.
 
 The apps' backup formats share one shape, which is all a drill relies on: a manifest with a `format` of the form
 `<name>-v<n>`, a `tables` list (at the top, or under the one key that holds it, as Tasks' `tasks` and the links app's
@@ -44,6 +46,19 @@ A provider failure is tried again a minute later from the same part (a part brok
 scratch), three in a row end the drill as `provider_error`. A passed drill is repeated 30 days later, any other a day
 later. Logs carry the app, counts and codes (`{"event":"restore_drill",…}`), never row content.
 
+## Storage's own backup
+
+Storage's own backup is drilled by the code that would restore it after a disaster, not by the generic load above: the
+apps' shared drill (`@ziyixi/backup-kit` `drill.ts`) on Storage's restore (`worker/src/restore.ts`, the same
+`RestoreBackup` runs). StorageState's Alarm job `own_drill` starts a drill in a second StorageState named
+`restore-drill-own`, which restores the newest complete backup into its real tables (every part's SHA-256 and row count
+against the manifest, every row read back, every table's count verified, as a restore does), then empties itself. That
+object answers only the drill's two calls and runs only the restore's steps from its Alarm. The routed object reads it
+back every 5 minutes while it runs and keeps the outcome under the KV key `own_restore_drill`: a passed drill is
+repeated 30 days later, a failed one (the restore's error code, its start's refusal, or `drill_timeout` after 6 hours)
+a day later. A scratch that cannot be reached is asked again 5 minutes later without a failed drill. Logs carry codes,
+counts and times (`{"event":"own_restore_drill",…}`).
+
 ## Findings and Ops
 
 A drill ends `ok`, or with one reason: `no_backup`, `manifest_invalid`, `manifest_changed`, `format_unsupported`,
@@ -51,15 +66,18 @@ A drill ends `ok`, or with one reason: `no_backup`, `manifest_invalid`, `manifes
 `count_mismatch`, `integrity_failed`, or `provider_error` and `scratch_error`, which say the drill could not run rather
 than that the backup is wrong. Ops reports:
 
-- `restore_drill_failed` (warning, metric `apps`): an app's newest drill ended with a finding other than those two.
+- `restore_drill_failed` (warning, metric `apps`): an app's newest drill ended with a finding other than those two, or
+  Storage's own drill failed.
 - `restore_drill_stale` (warning, metric `apps`): an app without a passed drill for 35 days, counted from the first
   drill while it has none.
 - Counters `restore_drill_passed_apps`, `restore_drill_failed_apps` and `drill_<app>_age_hours`.
 
-The drill state is the KV key `restore_drill` of StorageState, which its backup leaves out with the rest of the KV.
+The drill state is the KV key `restore_drill` of StorageState (Storage's own drill: `own_restore_drill`), which its
+backup leaves out with the rest of the KV.
 
 ## Turning it off
 
-`RESTORE_DRILLS = "on"` in `wrangler.toml` turns the drills on; any other value stops them and their Ops part. A drill
+`RESTORE_DRILLS = "on"` in `wrangler.toml` turns the drills on, Storage's own included; any other value stops them and
+their Ops part. A drill
 writes each restored row once into the scratch (a Durable Object's rows written), about the total row count of every
 drilled backup a month.

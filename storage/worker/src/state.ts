@@ -12,7 +12,7 @@ import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { batchCreate } from './batch.ts';
 import { Cleanup, cleanupProgress, parseTarget, trashRestoreProgress } from './cleanup.ts';
 import { callers, retentionNamespaces } from './backup-callers.ts';
-import { bucketSource, drillDue, drilledApps, drillState, drillStep, dropboxSource, MAX_WIDTH, SCRATCH_NAME, SELF, type Scratch } from './drill.ts';
+import { drillDue, drilledApps, drillState, drillStep, dropboxSource, MAX_WIDTH, SCRATCH_NAME, type Scratch } from './drill.ts';
 import { Dropbox, type ProviderError } from './dropbox.ts';
 import { DOMAIN, MACHINE_AUTHORIZATION, STATE_NAME, type Env } from './env.ts';
 import { badRequest, errorResponse, failure } from './errors.ts';
@@ -22,7 +22,10 @@ import { OPERATION_TABLE, OpRunStore, opsError, parseRunOpInput, type OperationI
 import { buildOpsStatus } from './ops-status.ts';
 import { handlers, type OwnerContext } from './owner.ts';
 import { Quota } from './quota.ts';
-import { restoreState, restoreStep, restoreUnfinished, startRestore, type StartedRestore } from './restore.ts';
+import {
+  OWN_DRILL_OBJECT, ownDrillDue, ownDrillRecord, ownDrillTick, restoreState, restoreStep, restoreUnfinished, startOwnDrill, startRestore,
+  type OwnDrillScratch, type RestoreState, type StartedRestore,
+} from './restore.ts';
 import { beginScan, runScan, SCAN_STALE_MS, storedScan, type Scan } from './scan.ts';
 import { dueJob, nextAlarm, type Dues } from './schedule.ts';
 import { Store, type ClientRow } from './store.ts';
@@ -218,12 +221,13 @@ export class StorageState extends DurableObject<Env> {
   private dues(): Dues {
     if (restoreUnfinished(this.ctx.storage)) {
       return { restore: restoreState(this.ctx.storage)?.phase === 'running' ? Date.now() : Infinity, backup: Infinity, scan: Infinity, cleanup: Infinity,
-        drill: Infinity, copy: Infinity };
+        drill: Infinity, own_drill: Infinity, copy: Infinity };
     }
     const scanning = storedScan(this.store)?.state === 'running';
     return { restore: Infinity, backup: backupStatus(this.ctx.storage, this.env.STORAGE_BACKUPS).due, scan: this.scanDue(),
       cleanup: scanning ? Infinity : this.cleanup.due(),
       drill: this.drills() ? drillDue(drillState(this.ctx.storage.kv), this.drillApps(), Date.now()) : Infinity,
+      own_drill: this.drills() ? ownDrillDue(this.ctx.storage, this.env.STORAGE_BACKUPS, Date.now()) : Infinity,
       copy: this.copies() ? copyDue(copyState(this.ctx.storage.kv)) : Infinity };
   }
 
@@ -237,11 +241,11 @@ export class StorageState extends DurableObject<Env> {
     return this.env.RESTORE_DRILLS === 'on';
   }
 
-  /** The apps the restore drills cover (drill.ts): every second copy Storage holds but the excluded, and itself. */
+  /** The apps the copies' restore drills cover (drill.ts): every second copy Storage holds but the excluded. */
   private drillApps(): string[] {
     // The VPS's copies join once its first backup committed: before that, there is nothing to restore yet.
     const vps = this.env.VPS_BACKUP_KEY !== undefined && (vpsState(this.ctx.storage.kv)?.at ?? null) !== null;
-    return drilledApps(callers(this.env.BACKUP_OBJECT_CALLERS), this.env.STORAGE_BACKUPS !== undefined, vps ? [VPS_APP] : []);
+    return drilledApps(callers(this.env.BACKUP_OBJECT_CALLERS), vps ? [VPS_APP] : []);
   }
 
   /** One restore drill step (drill.ts): the scratch is a second StorageState, which runs no Alarm. */
@@ -251,11 +255,45 @@ export class StorageState extends DurableObject<Env> {
     await drillStep({
       kv: this.ctx.storage.kv,
       apps: this.drillApps(),
-      source: (app) => app === SELF && this.env.STORAGE_BACKUPS !== undefined
-        ? bucketSource(this.env.STORAGE_BACKUPS)
-        : dropboxSource(this.dropbox, app === VPS_APP ? VPS_NAMESPACE : allowlist.get(app) ?? ''),
+      source: (app) => dropboxSource(this.dropbox, app === VPS_APP ? VPS_NAMESPACE : allowlist.get(app) ?? ''),
       scratch,
     }, now);
+  }
+
+  /**
+   * Storage's own drill (restore.ts; docs/restore-drill.md): the routed object's call to the scratch OWN_DRILL_OBJECT
+   * (@ziyixi/backup-kit drillTick), which starts a drill there or reads the running one back.
+   */
+  private async runOwnDrill(now: number): Promise<void> {
+    const scratch = this.env.STORAGE.get(this.env.STORAGE.idFromName(OWN_DRILL_OBJECT)) as unknown as OwnDrillScratch;
+    await ownDrillTick(this.ctx.storage.kv, {
+      drillStart: () => scratch.drillStart(),
+      drillState: () => scratch.drillState(),
+    }, now);
+  }
+
+  /** Whether this is the scratch of Storage's own drill, never the routed object. */
+  private ownDrillScratch(): boolean {
+    return !this.routed() && this.ctx.id.equals(this.env.STORAGE.idFromName(OWN_DRILL_OBJECT));
+  }
+
+  /**
+   * Own drill's scratch only: starts (or resumes) a drill of the newest complete backup, restored by Storage's own
+   * restore into this empty object, and arms its Alarm, which runs the restore's steps and empties the object at the
+   * drill's end; null, or the start's refusal. The scratch answers no other request while the drill's state is kept.
+   */
+  async drillStart(): Promise<string | null> {
+    if (!this.ownDrillScratch()) throw new Error('NOT_SCRATCH');
+    const now = Date.now();
+    const refused = await startOwnDrill(this.ctx.storage, this.env.STORAGE_BACKUPS, now);
+    if (refused === null) await this.ctx.storage.setAlarm(now);
+    return refused;
+  }
+
+  /** Own drill's scratch only: its restore's state (with its verification once it ended), or null before a drill. */
+  drillState(): RestoreState | null {
+    if (!this.ownDrillScratch()) throw new Error('NOT_SCRATCH');
+    return restoreState(this.ctx.storage) ?? null;
   }
 
   /** The drill's scratch calls answer only on the scratch object, never on the routed one. */
@@ -337,7 +375,10 @@ export class StorageState extends DurableObject<Env> {
   /** One job per invocation, the one due first, then the Alarm for the next one. */
   override async alarm(): Promise<void> {
     if (!this.routed()) {
-      await this.ctx.storage.deleteAlarm();
+      // Own drill's scratch runs only the drill's restore steps (drillStart); any other object stays quiet.
+      const next = this.ownDrillScratch() ? await restoreStep(this.ctx.storage, this.env.STORAGE_BACKUPS, Date.now()) : null;
+      if (next !== null) await this.ctx.storage.setAlarm(next);
+      else await this.ctx.storage.deleteAlarm();
       return;
     }
     const now = Date.now();
@@ -354,6 +395,7 @@ export class StorageState extends DurableObject<Env> {
       else if (job === 'scan') await this.runScanJob();
       else if (job === 'cleanup') await this.cleanup.step(this.dropbox, this.quota, now);
       else if (job === 'drill') await this.runDrill(now);
+      else if (job === 'own_drill') await this.runOwnDrill(now);
       else if (job === 'copy' && this.env.STORAGE_BACKUPS !== undefined) {
         await copyStep({ kv: this.ctx.storage.kv, source: dropboxSource(this.dropbox, VPS_NAMESPACE), bucket: this.env.STORAGE_BACKUPS }, now);
       }
@@ -470,7 +512,8 @@ export class StorageState extends DurableObject<Env> {
       providerError: this.store.get('provider_error') as ProviderError | null, lastSuccess: time('last_success'),
       lastWriteSuccess: time('last_write_success'), quota: this.quota.facts(),
       uiUrl: this.env.PUBLIC_HOST === undefined ? null : 'https://' + this.env.PUBLIC_HOST + '/',
-      ...(this.drills() ? { drill: { state: drillState(this.ctx.storage.kv), apps: this.drillApps() } } : {}),
+      ...(this.drills() ? { drill: { state: drillState(this.ctx.storage.kv), apps: this.drillApps(),
+        ...(this.env.STORAGE_BACKUPS !== undefined ? { own: ownDrillRecord(this.ctx.storage.kv) } : {}) } } : {}),
       ...(this.env.VPS_BACKUP_KEY === undefined ? {} : { vps: vpsState(this.ctx.storage.kv) }),
       ...(this.copies() ? { vpsCopy: copyState(this.ctx.storage.kv) } : {}),
     });

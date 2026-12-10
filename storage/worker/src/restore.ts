@@ -18,13 +18,22 @@
  * afterwards, and the application keys, tiers, the quota, the counters and the newest scan are as the backup holds them.
  */
 import {
-  RESTORE_CONTINUE_MS, RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, RESTORE_STEP_PARTS, sqlRestore, type RestoreState,
-  type Verification,
+  DRILL_OBJECT, drillDue, drillRecord, drillTick, RESTORE_CONTINUE_MS, RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES,
+  RESTORE_STEP_PARTS, sqlRestore, startDrill, type DrillRecord, type DrillScratch, type RestoreState, type Verification,
 } from '@ziyixi/backup-kit';
-import { backupJob, type BackupStorage } from './backup.ts';
+import { backupJob, backupStatus, type BackupStorage } from './backup.ts';
 
 export {
   RESTORE_CONTINUE_MS, RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, RESTORE_STEP_PARTS, type RestoreState, type Verification,
+};
+/**
+ * Storage's own monthly drill (@ziyixi/backup-kit drill.ts; docs/restore-drill.md "Storage's own backup"), under names
+ * that keep it apart from drill.ts, the drill of the copies Storage holds: its scratch object, its record in the KV and
+ * the routed object's call to the scratch.
+ */
+export {
+  DRILL_OBJECT as OWN_DRILL_OBJECT, drillRecord as ownDrillRecord, drillTick as ownDrillTick, type DrillRecord as OwnDrillRecord,
+  type DrillScratch as OwnDrillScratch,
 };
 
 /** RestoreBackup's refusals; owner.ts maps each to its reason. */
@@ -48,4 +57,18 @@ export async function startRestore(storage: BackupStorage, bucket: R2Bucket | un
   const started = await restore.startRestore(storage, bucket, named, now);
   if (started.ok) return { ok: true };
   return { ok: false, code: started.code === 'backup_unreadable' ? 'backup_unsupported' : started.code };
+}
+
+/**
+ * In the scratch object OWN_DRILL_OBJECT only: starts (or resumes) a drill of the newest complete backup, restored by
+ * this same restore into that empty object; null, or the start's refusal. The caller arms the scratch's Alarm on null.
+ */
+export function startOwnDrill(storage: BackupStorage, bucket: R2Bucket | undefined, now: number): Promise<string | null> {
+  return startDrill(restore, storage, bucket, now);
+}
+
+/** When the routed object's next call to its drill's scratch is due: never before its first complete backup. */
+export function ownDrillDue(storage: BackupStorage, bucket: R2Bucket | undefined, now: number): number {
+  if ((backupStatus(storage, bucket).facts?.last_backup_at ?? null) === null) return Infinity;
+  return drillDue(drillRecord(storage.kv), now);
 }

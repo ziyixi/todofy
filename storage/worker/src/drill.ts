@@ -1,7 +1,8 @@
 /**
  * Restore drills (docs/restore-drill.md): once every DRILL_INTERVAL_MS per app, StorageState's Alarm restores the newest
- * complete backup of each app whose second copy it holds (BACKUP_OBJECT_CALLERS, `<app>-copies` in Dropbox), and of
- * Storage itself (its own R2 bucket), into an empty scratch database and checks it against the backup's manifest.
+ * complete backup of each app whose second copy it holds (BACKUP_OBJECT_CALLERS, `<app>-copies` in Dropbox) into an
+ * empty scratch database and checks it against the backup's manifest. Storage's own backup is drilled by its own restore
+ * instead (restore.ts, @ziyixi/backup-kit drill.ts); drillOps reports both.
  *
  * A drill reads the newest `backups/<job start>/` whose manifest is there and plans every table the manifest names (the
  * apps' formats share one shape: a `tables` list, at the top or under the one key that holds it, each with its columns
@@ -34,7 +35,7 @@ export const DRILL_STALE_MS = 35 * DAY_MS;
  * Hero's native snapshots (`snapshots-v2/`, shared `objects/`) wait for a drill of their own (handoff/mail-hero-copy-drill.md).
  */
 export const DRILL_EXCLUDED: ReadonlySet<string> = new Set(['mail-hero', 'private-backup']);
-/** Storage's own backup, drilled from its R2 bucket. */
+/** Storage itself: its own backup's drill (restore.ts) counts as this app in drillOps. */
 export const SELF = 'storage';
 export const SCRATCH_NAME = 'restore-drill';
 export const DRILL_KEY = 'restore_drill';
@@ -159,13 +160,9 @@ export function drillState(kv: Pick<DurableObjectStorage['kv'], 'get'>): DrillSt
   return kv.get<DrillState>(DRILL_KEY) ?? null;
 }
 
-/**
- * The apps drilled: every second copy but the excluded ones, any `extra` copy (the VPS's, vps-backup.ts), and Storage
- * itself when its bucket is bound.
- */
-export function drilledApps(callers: ReadonlyMap<string, string>, self: boolean, extra: readonly string[] = []): string[] {
-  const apps = [...new Set([...callers.keys(), ...extra])].filter((app) => !DRILL_EXCLUDED.has(app) && app !== SELF).sort();
-  return self ? [...apps, SELF] : apps;
+/** The apps drilled here: every second copy but the excluded ones, and any `extra` copy (the VPS's, vps-backup.ts). */
+export function drilledApps(callers: ReadonlyMap<string, string>, extra: readonly string[] = []): string[] {
+  return [...new Set([...callers.keys(), ...extra])].filter((app) => !DRILL_EXCLUDED.has(app) && app !== SELF).sort();
 }
 
 const nextAt = (result: DrillResult | undefined): number =>
@@ -582,26 +579,38 @@ async function wipe(scratch: Scratch): Promise<void> {
   }
 }
 
+/** Storage's own drill as drillOps reads it: @ziyixi/backup-kit's DrillRecord (restore.ts), whose last code '' passed. */
+export interface OwnDrill {
+  readonly since: number;
+  readonly last: { readonly code: string } | null;
+  readonly last_passed_at: number | null;
+}
+
 /**
  * The Ops status's part (ops-status.ts): `drill_<app>_age_hours` since each app's last passed drill (absent before
  * one), `restore_drill_passed_apps` and `restore_drill_failed_apps`, and two warnings: restore_drill_failed (an app's
  * newest drill found its backup wrong) and restore_drill_stale (an app without a passed drill for DRILL_STALE_MS).
+ * Storage's own drill (`own`, null before its first; absent while it does not run) counts as the app SELF.
  */
-export function drillOps(state: DrillState | null, apps: readonly string[], now: number) {
+export function drillOps(state: DrillState | null, apps: readonly string[], now: number, own?: OwnDrill | null) {
   const counters: Record<string, number> = {};
   const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
-  if (state === null || apps.length === 0) return { counters, signals };
+  const results = state === null ? [] : apps.map((app) => {
+    const result = state.apps[app];
+    return { app, okAt: result?.ok_at ?? null, since: state.since,
+      failed: result !== undefined && result.reason !== null && !INCONCLUSIVE.has(result.reason) };
+  });
+  if (own) results.push({ app: SELF, okAt: own.last_passed_at, since: own.since, failed: own.last !== null && own.last.code !== '' });
+  if (results.length === 0) return { counters, signals };
   let failed = 0;
   let stale = 0;
   let passed = 0;
-  for (const app of apps) {
-    const result = state.apps[app];
-    const okAt = result?.ok_at ?? null;
-    if (okAt !== null && apps.length <= MAX_APP_COUNTERS) {
+  for (const { app, okAt, since, failed: hasFailed } of results) {
+    if (okAt !== null && results.length <= MAX_APP_COUNTERS) {
       counters[`drill_${app.replace(/-/g, '_')}_age_hours`] = Math.max(Math.floor((now - okAt) / 3_600_000), 0);
     }
-    if (result !== undefined && result.reason !== null && !INCONCLUSIVE.has(result.reason)) failed += 1;
-    if (now - (okAt ?? state.since) > DRILL_STALE_MS) stale += 1;
+    if (hasFailed) failed += 1;
+    if (now - (okAt ?? since) > DRILL_STALE_MS) stale += 1;
     else if (okAt !== null) passed += 1;
   }
   counters.restore_drill_passed_apps = passed;
@@ -641,30 +650,6 @@ export async function readBounded(body: ReadableStream<Uint8Array>, maxBytes: nu
 }
 
 const emptyBody = (): ReadableStream<Uint8Array> => new ReadableStream({ start(controller) { controller.close(); } });
-
-/** Storage's own backups, from its R2 bucket: `latest.json` names the newest complete one. */
-export function bucketSource(bucket: Pick<R2Bucket, 'get'>): DrillSource {
-  return {
-    async newest() {
-      const latest = await bucket.get('latest.json');
-      if (latest === null) return null;
-      let backup: string | null;
-      try {
-        backup = backupPrefix((JSON.parse(await latest.text()) as { key?: unknown }).key);
-      } catch {
-        backup = null;
-      }
-      if (backup === null) throw new DrillFailure('manifest_invalid');
-      const manifest = await bucket.get(backup + MANIFEST);
-      if (manifest === null) return null;
-      return { backup, manifest: await readBounded(manifest.body as ReadableStream<Uint8Array>, MAX_MANIFEST_BYTES) };
-    },
-    async open(key) {
-      const object = await bucket.get(key);
-      return object === null ? null : object.body as ReadableStream<Uint8Array>;
-    },
-  };
-}
 
 const notFound = (error: unknown) => error instanceof RpcError && error.code === Code.NOT_FOUND;
 
