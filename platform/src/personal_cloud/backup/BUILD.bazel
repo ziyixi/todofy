@@ -49,6 +49,7 @@ py_library(
         ":export",
         ":package",
         ":upload",
+        "//packages/py-jobkit:library",
     ],
 )
 
