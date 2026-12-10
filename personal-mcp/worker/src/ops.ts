@@ -5,7 +5,7 @@ import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { toWire } from '@ziyixi/proto/wire-json';
 import { OP_CATALOG_ERROR_CODES, opsCall, withSecretFingerprints } from '@ziyixi/ops-kit';
-import { backupOps } from './backup.ts';
+import { backupOps, restoreDrillOps } from './backup.ts';
 import { verifyOps } from './backup-verify.ts';
 import { secondCopyOps } from './second-copy.ts';
 import { STORE_OBJECT, type Env } from './env.ts';
@@ -56,6 +56,9 @@ export function buildOpsStatus(status?: ConnectionStatus, now = Date.now()): wir
   const copy = secondCopyOps(status?.second_copy ?? null, now);
   Object.assign(counters, copy.counters);
   signals.push(...copy.signals);
+  const drill = restoreDrillOps(status?.drill ?? null, now);
+  Object.assign(counters, drill.counters);
+  signals.push(...drill.signals);
   const guard = guardOps(status?.guard ?? null, now);
   signals.push(...guard.signals);
   // A restore that has not finished refuses every request: the app is in maintenance until it is done.

@@ -47,7 +47,10 @@ import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { backupVerifyOutcome, runVerify, startBackupVerify, verifyDue } from './backup-verify.ts';
 import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
 import { backupOverview, homeSecondCopy, homeVerification } from './backup-overview.ts';
-import { backupStatusView, RESTORE_RUNNING, restoreDue, restoreStep, restoreUnfinished, startRestore, type RestoreRefusal } from './restore.ts';
+import {
+  backupStatusView, DRILL_OBJECT, drillRecord, drillTick, homeDrillDue, RESTORE_RUNNING, restoreDue, restoreState, restoreStep, restoreUnfinished,
+  startHomeDrill, startRestore, type RestoreRefusal, type RestoreState,
+} from './restore.ts';
 import type { BackupOverview, BackupStatus } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { NO_DIGEST, NO_META, NO_STATUS, NO_USAGE, type DigestDoc, type MetaDoc, type ProbeDoc, type StatusDoc, type UsageDoc } from './docs.ts';
 import type { Env } from './env.ts';
@@ -542,13 +545,14 @@ export class HomeState extends DurableObject<Env> {
   /**
    * One cron tick at `scheduledTime` (§5): status and probes, usage, drift, GitHub Actions, the CI and infrastructure
    * merges, guard, canary, digest, cleanup. It arms a lost Alarm again (the backup's, a restore's or the queue's), and one
-   * armed later than a run waiting in the queue or a second copy due (the first after the release that bound it), never
-   * runs the queue, calls R2 or copies itself, and does nothing while a restore is unfinished.
+   * armed later than a run waiting in the queue, a second copy due (the first after the release that bound it) or a
+   * restore drill due (the first after the first backup), never runs the queue, calls R2 or copies itself, and does
+   * nothing while a restore is unfinished.
    */
   tick(scheduledTime: number): Promise<{ ran: boolean }> {
     return this.serialize(async () => {
       const armed = await this.ctx.storage.getAlarm();
-      if (armed === null || Math.min(this.queue.nextDue(), this.secondCopyDue()) < armed) await this.scheduleAlarm();
+      if (armed === null || Math.min(this.queue.nextDue(), this.secondCopyDue(), this.drillDue(Date.now())) < armed) await this.scheduleAlarm();
       if (restoreUnfinished(this.ctx.storage)) {
         console.log(JSON.stringify({ event: 'tick', ran: false, restore: 'unfinished' }));
         return { ran: false };
@@ -1026,6 +1030,54 @@ export class HomeState extends DurableObject<Env> {
     });
   }
 
+  /**
+   * The monthly restore drill's scratch (restore.ts; docs/backup.md "Restore drill"), in the object named DRILL_OBJECT
+   * only: starts (or resumes) a drill of the newest complete backup, restored by Home's own restore into this empty
+   * object, and arms its Alarm, which runs the restore's steps and empties the object at the drill's end; null, or the
+   * start's refusal. The main object calls it from its Alarm (drillStep); every other call is refused here while the
+   * drill's state is kept (restoreUnfinished).
+   */
+  drillStart(): Promise<string | null> {
+    return this.serialize(async () => {
+      this.onlyDrillScratch();
+      const now = Date.now();
+      const refused = await startHomeDrill(this.ctx.storage, this.env.HOME_BACKUPS, now);
+      if (refused === null) await this.ctx.storage.setAlarm(now);
+      return refused;
+    });
+  }
+
+  /** The drill's scratch only: its restore's state (with its verification once it ended), or null before a drill. */
+  drillState(): Promise<RestoreState | null> {
+    return this.serialize(() => {
+      this.onlyDrillScratch();
+      return restoreState(this.ctx.storage) ?? null;
+    });
+  }
+
+  /** Whether this is the drill's scratch object, not Home's own. */
+  private isDrillScratch(): boolean {
+    return this.ctx.id.equals(this.env.HOME.idFromName(DRILL_OBJECT));
+  }
+
+  private onlyDrillScratch(): void {
+    if (!this.isDrillScratch()) throw new Error('not_drill_scratch');
+  }
+
+  /** When the main object's next drill call is due (restore.ts homeDrillDue): Infinity before its first backup. */
+  private drillDue(now: number): number {
+    return homeDrillDue(this.ctx.storage, this.env.HOME_BACKUPS, now);
+  }
+
+  /** The main object's drill call (@ziyixi/backup-kit drillTick): start a drill in the scratch, or read it back. */
+  private async drillStep(now: number): Promise<void> {
+    const scratch = this.env.HOME.get(this.env.HOME.idFromName(DRILL_OBJECT));
+    await drillTick(this.ctx.storage.kv, {
+      drillStart: () => scratch.drillStart(),
+      drillState: () => scratch.drillState(),
+    }, now);
+  }
+
   // ---- the key of the VPS operations method (platform-ops-key.ts) ---------------------------------------------
 
   /**
@@ -1066,15 +1118,22 @@ export class HomeState extends DurableObject<Env> {
   }
 
   /**
-   * The Alarm runs the backup, its verification (backup-verify.ts), its second copy (second-copy.ts), a restore and the
-   * operation queue, one bounded step per invocation, through the serialized chain, so it never interleaves with a tick
-   * or a write; it arms itself for the next step, the next daily job or the next run due, whichever comes first. An
-   * object the Worker no longer routes to (left behind by a restore into a new one, docs/backup.md) keeps its data and
-   * stays quiet.
+   * The Alarm runs the backup, its verification (backup-verify.ts), its second copy (second-copy.ts), its restore drill,
+   * a restore and the operation queue, one bounded step per invocation, through the serialized chain, so it never
+   * interleaves with a tick or a write; it arms itself for the next step, the next daily job or the next run due,
+   * whichever comes first. The drill's scratch (DRILL_OBJECT) runs only the drill's restore steps. An object the Worker
+   * no longer routes to (left behind by a restore into a new one, docs/backup.md) keeps its data and stays quiet.
    */
   override async alarm(): Promise<void> {
     if (!this.ctx.id.equals(this.env.HOME.idFromName(HOME_OBJECT))) {
-      await this.ctx.storage.deleteAlarm();
+      if (this.isDrillScratch()) {
+        await this.serialize(async () => {
+          const next = await restoreStep(this.ctx.storage, this.env.HOME_BACKUPS, Date.now());
+          if (next !== null) await this.ctx.storage.setAlarm(next);
+        });
+      } else {
+        await this.ctx.storage.deleteAlarm();
+      }
       return;
     }
     await this.runAlarm(Date.now());
@@ -1089,8 +1148,8 @@ export class HomeState extends DurableObject<Env> {
    * One Alarm's work: while a restore is unfinished only its step (the queue waits: nothing it would call may act on a
    * store being filled); else the retention, then a backup step when one is due, or else a step of its verification
    * when one is due (never while a backup job runs: backup-verify.ts verifyDue), or else a step of its second copy when
-   * one is due (never while a backup job runs: second-copy.ts), or else the queue's step, so an invocation's calls are
-   * one of their bounds, never two.
+   * one is due (never while a backup job runs: second-copy.ts), or else the restore drill's call to its scratch when one
+   * is due, or else the queue's step, so an invocation's calls are one of their bounds, never two.
    */
   private async alarmStep(now: number): Promise<void> {
     if (restoreUnfinished(this.ctx.storage)) {
@@ -1109,6 +1168,7 @@ export class HomeState extends DurableObject<Env> {
       if (backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due <= now) await runBackup(this.ctx.storage, this.env.HOME_BACKUPS, now);
       else if (verifyDue(this.ctx.storage, this.env.HOME_BACKUPS) <= now) await runVerify(this.ctx.storage, this.env.HOME_BACKUPS, now);
       else if (this.secondCopyDue() <= now) await runSecondCopy(this.ctx.storage, this.env.HOME_BACKUPS, this.env.BACKUP_COPIES, now);
+      else if (this.drillDue(now) <= now) await this.drillStep(now);
       else {
         const step = await this.queue.step(now);
         if (step.due > 0) console.log(JSON.stringify({ event: 'op_queue', ...step }));
@@ -1118,13 +1178,13 @@ export class HomeState extends DurableObject<Env> {
   }
 
   /**
-   * Arms the Alarm for the next backup, verification, second-copy or restore step or the next run due, the only work it
-   * does; without one, disarms it. While a restore is unfinished no run is due.
+   * Arms the Alarm for the next backup, verification, second-copy, drill or restore step or the next run due, the only
+   * work it does; without one, disarms it. While a restore is unfinished no run is due.
    */
   private async scheduleAlarm(): Promise<void> {
     const due = restoreDue(this.ctx.storage, Date.now())
       ?? Math.min(backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due, verifyDue(this.ctx.storage, this.env.HOME_BACKUPS),
-        this.secondCopyDue(), this.queue.nextDue());
+        this.secondCopyDue(), this.drillDue(Date.now()), this.queue.nextDue());
     if (Number.isFinite(due)) await this.ctx.storage.setAlarm(Math.max(due, Date.now() + CONTINUE_MS));
     else await this.ctx.storage.deleteAlarm();
   }
@@ -1622,6 +1682,7 @@ export class HomeState extends DurableObject<Env> {
       actions: storedActions(this.doc<unknown>('actions')),
       usageHistory: this.todaysForecast(now),
       secondCopy: this.secondCopyFacts(),
+      drill: drillRecord(this.ctx.storage.kv),
       vault: { copy: vaultCopy(this.env.VAULT_FINGERPRINTS), home: this.homeCredentials },
       capabilityWatch: refreshWatch ? this.refreshCapabilityWatch(stored, { ...probed, ...apps }, now) : stored,
     });

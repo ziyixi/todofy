@@ -408,6 +408,7 @@ ts_source_library(
         ":guardrails/ledger",
         ":items/schema",
         ":time",
+        "//packages/backup-kit:lib",
         "//proto/dashboard/ui/v1:ts",
     ],
 )
@@ -788,6 +789,7 @@ ts_source_library(
         ":view-body",
         "//contracts:ops-v1/runtime",
         "//packages/backup-copy:lib",
+        "//packages/backup-kit:lib",
         "//proto/dashboard/mcp/v1:ts",
         "//proto/dashboard/ui/v1:ts",
         "//proto/ops/catalog/v1:ts",

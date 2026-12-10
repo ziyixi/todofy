@@ -24,7 +24,8 @@ group = "services"
 icon = "server"
 accent = "slate"
 access = true
-app_only_signals = ["backup_stale", "backup_failed", "backup_verify_failed", "maintenance_mode", "second_copy_failed", "second_copy_stale"]
+app_only_signals = ["backup_stale", "backup_failed", "backup_verify_failed", "maintenance_mode", "second_copy_failed", "second_copy_stale",
+  "restore_drill_failed", "restore_drill_stale"]
 order = 4
 worker = "personal-mcp"
 position = 31
@@ -109,4 +110,4 @@ binding = "BACKUPS"
 namespace = "personal-mcp-copies"
 
 [platform.restore_drill]
-by = "storage"
+by = "self"                    # worker/src/restore.ts: its own restore, monthly, into the scratch object (docs/backup.md)

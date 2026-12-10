@@ -35,6 +35,7 @@ test_suite(
     name = "unit_tests",
     tags = ["unit"],
     tests = [
+        ":drill_test",
         ":restore_test",
         ":verify_test",
         ":write_test",

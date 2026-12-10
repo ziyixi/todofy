@@ -19,12 +19,14 @@
  * replays from its cursor unless Watch no longer accepts it (watch-events.ts). Then the store backs itself up at once.
  */
 import {
-  RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, RESTORE_STEP_PARTS, sqlRestore, type RestoreState, type Verification,
+  DRILL_OBJECT, drillDue, drillRecord, drillTick, RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, RESTORE_STEP_PARTS, sqlRestore,
+  startDrill, type DrillRecord, type RestoreState, type Verification,
 } from '@ziyixi/backup-kit';
-import { BACKUP_FORMAT, backupJob, MANIFEST, type BackupStorage } from './backup.ts';
+import { BACKUP_FORMAT, backupJob, backupStatus, MANIFEST, type BackupStorage } from './backup.ts';
 import { RESTORED } from './events.ts';
 
 export { RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, RESTORE_STEP_PARTS, type RestoreState, type Verification };
+export { DRILL_OBJECT, drillRecord, drillTick, type DrillRecord };
 /**
  * Work entry numbers and etags a restored store skips. A Work notice's event ID holds its entry's number, and a Dot may
  * hold an etag of the lost store, which went on after the backup: new entries start this far past the backup's sequence,
@@ -77,6 +79,21 @@ const restore = sqlRestore(backupJob, { unbound: 'backups_not_bound', verify: de
 
 /** restoreUnfinished: a restore that has not finished, failed included; the store refuses other requests until it is done. */
 export const { restoreState, restoreUnfinished, restoreDue, restoreStep } = restore;
+
+/**
+ * The monthly restore drill (docs/backup.md "Restore drill"; @ziyixi/backup-kit drill.ts), in the scratch object
+ * DRILL_OBJECT: starts (or resumes) a drill of the newest complete backup with this same restore, into that empty
+ * object; null, or the start's refusal. The caller arms the scratch's Alarm on null.
+ */
+export function startStoreDrill(storage: BackupStorage, bucket: R2Bucket | undefined, now: number): Promise<string | null> {
+  return startDrill(restore, storage, bucket, now);
+}
+
+/** When the store's next drill call is due: never before its first complete backup (backup_stale says that). */
+export function storeDrillDue(storage: BackupStorage, bucket: R2Bucket | undefined, now: number): number {
+  if ((backupStatus(storage, bucket).facts?.last_backup_at ?? null) === null) return Infinity;
+  return drillDue(drillRecord(storage.kv), now);
+}
 
 export function restoreView(state: RestoreState | undefined): RestoreView | null {
   if (!state) return null;

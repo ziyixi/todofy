@@ -297,7 +297,7 @@ profile or state does not need):
 | `model-router` | owner-app | stateful | binding `BACKUPS` | one copy by design | by self | ops 3 | — |
 | `newsletter` | vps-service | stateful | job `platform-backup` | by storage | by storage | — | `newsletter-config`, `newsletter-data` |
 | `newsletter-console` | owner-app | stateless | — | — | — | daily 5 | — |
-| `personal-mcp` | service | stateful | binding `BACKUPS` | `personal-mcp-copies` | by storage | — | — |
+| `personal-mcp` | service | stateful | binding `BACKUPS` | `personal-mcp-copies` | by self | — | — |
 | `platform` | vps-service | stateful | job `platform-backup` | by storage | by storage | — | `observer-state`, `platform-state` |
 | `recall` | owner-app | stateful | archive `recall-archive-v1` | one copy by design | by self | daily 6 | — |
 | `storage` | owner-app | stateful | binding `STORAGE_BACKUPS` | one copy by design | by self | ops 4 | — |

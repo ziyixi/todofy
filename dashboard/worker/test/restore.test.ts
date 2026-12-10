@@ -16,11 +16,13 @@ import {
 } from '../src/backup.ts';
 import type { Env } from '../src/env.ts';
 import {
-  ATTENTION_SEQUENCE_GAP, ITEM_NUMBER_GAP, RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_RUNNING, backupStatusView, restoreState, restoreStep, restoreUnfinished,
-  startRestore,
+  ATTENTION_SEQUENCE_GAP, DRILL_OBJECT, ITEM_NUMBER_GAP, RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_RUNNING, backupStatusView, drillRecord,
+  restoreState, restoreStep, restoreUnfinished, startRestore, type DrillRecord,
 } from '../src/restore.ts';
+import { DRILL_KEY, DRILL_POLL_MS } from '@ziyixi/backup-kit';
+import { drillConditions } from '../src/backup.ts';
 import { runSecondCopy, secondCopyFacts } from '../src/second-copy.ts';
-import { HomeState } from '../src/state.ts';
+import { HOME_OBJECT, HomeState } from '../src/state.ts';
 import { MemoryBucket, backupJob, closeStores, dump, homeStore, json, seed, type Manifest, type SqliteStore } from './backup-fixture.ts';
 import { expectWire } from './wire-conformance.ts';
 
@@ -328,7 +330,22 @@ describe('a restore', () => {
  * A HomeState on `store` with `bucket` bound, `copies` as BACKUP_COPIES when given and an Alarm in memory; no other
  * binding (an app call fails, no outbound).
  */
-function homeOn(store: SqliteStore, bucket: MemoryBucket, copies?: BackupObjects): { home: HomeState; alarm: { at: number | null } } {
+/** HomeState's namespace as its objects reach each other (the restore drill's scratch): ids by name, objects by id. */
+class Objects {
+  readonly homes = new Map<string, HomeState>();
+  idFromName(name: string) {
+    return { name, equals: (other: { name: string }) => other.name === name };
+  }
+  get(id: { name: string }): HomeState {
+    const home = this.homes.get(id.name);
+    if (home === undefined) throw new Error(`No object ${id.name}`);
+    return home;
+  }
+}
+
+/** A HomeState on `store` with its Alarm in memory; with `objects`, named `name` in that namespace. */
+function homeOn(store: SqliteStore, bucket: MemoryBucket, copies?: BackupObjects, objects?: { namespace: Objects; name: string }):
+  { home: HomeState; alarm: { at: number | null } } {
   const alarm = { at: null as number | null };
   const storage = {
     ...store.storage,
@@ -336,11 +353,15 @@ function homeOn(store: SqliteStore, bucket: MemoryBucket, copies?: BackupObjects
     setAlarm: (at: number) => { alarm.at = at; return Promise.resolve(); },
     deleteAlarm: () => { alarm.at = null; return Promise.resolve(); },
   } as unknown as DurableObjectStorage;
-  const ctx = { storage, blockConcurrencyWhile: <T>(fn: () => Promise<T>): Promise<T> => fn() } as unknown as DurableObjectState;
+  const ctx = { storage, blockConcurrencyWhile: <T>(fn: () => Promise<T>): Promise<T> => fn(),
+    ...(objects ? { id: objects.namespace.idFromName(objects.name) } : {}) } as unknown as DurableObjectState;
   const env = {
     ACCOUNT_ID: '0'.repeat(32), CF_ANALYTICS_TOKEN: '', BUILD_SHA: 'unittest', HOME_BACKUPS: bucket.bucket, ...(copies ? { BACKUP_COPIES: copies } : {}),
+    ...(objects ? { HOME: objects.namespace } : {}),
   } as unknown as Env;
-  return { home: new HomeState(ctx, env), alarm };
+  const home = new HomeState(ctx, env);
+  if (objects) objects.namespace.homes.set(objects.name, home);
+  return { home, alarm };
 }
 
 describe('HomeState while a restore is unfinished', () => {
@@ -451,6 +472,9 @@ describe('HomeState ticks', () => {
       expect(copies.calls).toHaveLength(calls);
       return alarm.at;
     };
+    // This month's restore drill passed (restore.ts): not due here.
+    target.storage.kv.put(DRILL_KEY, { since: SLOT, running: null, last_passed_at: SLOT,
+      last: { started_at: SLOT, finished_at: SLOT, backup: PREFIX, code: '', rows: 1 } } satisfies DrillRecord);
     try {
       // As the release that binds BACKUP_COPIES finds the object: rows (a tick wrote them), no copy state yet, and the
       // Alarm armed for the next daily slot. A tick arms it for the pull-back's check a second later, which lists the
@@ -485,6 +509,65 @@ describe('HomeState ticks', () => {
       expect(await tickWith(failedAt + 30 * 60_000, failedAt + FAILED_RETRY_MS)).toBe(failedAt + FAILED_RETRY_MS);
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe('the monthly restore drill', () => {
+  it("restores the newest backup into its scratch object with Home's own restore, which empties itself, and keeps the outcome", async () => {
+    const { source, bucket } = await backedUp(5);
+    const namespace = new Objects();
+    const main = homeOn(source, bucket, undefined, { namespace, name: HOME_OBJECT });
+    const scratchStore = homeStore();
+    const scratch = homeOn(scratchStore, bucket, undefined, { namespace, name: DRILL_OBJECT });
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('', { status: 503 })));
+    vi.useFakeTimers({ now: SLOT + 3_600_000, toFake: ['Date'] });
+    /** Fires `of`'s Alarm while it is armed (at most `limit` times) or until `done`, each at its armed time. */
+    const alarms = async (of: { home: HomeState; alarm: { at: number | null } }, done: () => boolean, limit = 40) => {
+      for (let run = 0; run < limit && of.alarm.at !== null && !done(); run++) {
+        vi.setSystemTime(Math.max(of.alarm.at, Date.now()));
+        of.alarm.at = null;
+        await of.home.alarm();
+      }
+    };
+    try {
+      // Only the scratch answers the drill's calls.
+      await expect(main.home.drillStart()).rejects.toThrow('not_drill_scratch');
+      await expect(main.home.drillState()).rejects.toThrow('not_drill_scratch');
+      expect(drillRecord(source.storage.kv)).toBeNull();
+
+      // The main object's Alarm (after the backup's verification) starts a drill in the scratch.
+      main.alarm.at = Date.now();
+      await alarms(main, () => drillRecord(source.storage.kv) !== null);
+      const started = drillRecord(source.storage.kv);
+      expect(started).toMatchObject({ last: null, running: { started_at: Date.now() } });
+      expect(main.alarm.at).toBe((started?.running?.checked_at ?? 0) + DRILL_POLL_MS);
+      expect(restoreState(scratchStore.storage)).toMatchObject({ drill: true, phase: 'running', backup: PREFIX });
+
+      // The scratch's Alarm runs the restore's steps, then empties the object but for the drill's state.
+      await alarms(scratch, () => false);
+      expect(scratch.alarm.at).toBeNull();
+      const state = restoreState(scratchStore.storage);
+      expect(state).toMatchObject({ drill: true, phase: 'done', error_code: '' });
+      expect(state?.verification?.length).toBeGreaterThan(0);
+      expect(state?.verification?.every((check) => check.ok)).toBe(true);
+      expect(storeIsEmpty(scratchStore.storage.sql)).toBe(true);
+      expect([...scratchStore.storage.kv.list()].map(([key]) => key)).toEqual(['restore']);
+      // It refuses every other call: it is no Home.
+      await expect(scratch.home.readHome(0, Date.now())).rejects.toThrow(RESTORE_RUNNING);
+
+      // The main object reads it back at its next poll and keeps a passed drill: no condition.
+      await alarms(main, () => drillRecord(source.storage.kv)?.running === null);
+      const record = drillRecord(source.storage.kv);
+      expect(record).toMatchObject({ running: null, last: { backup: PREFIX, code: '' } });
+      expect(record?.last?.rows).toBe(state?.verification?.reduce((sum, check) => sum + check.restored, 0));
+      expect(record?.last_passed_at).toBe(record?.last?.finished_at);
+      expect(drillConditions(record ?? null, Date.now())).toEqual([]);
+      // The next one is a month on.
+      expect(main.alarm.at).toBeLessThan((record?.last?.finished_at ?? 0) + 30 * 86_400_000 + 1);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
     }
   });
 });

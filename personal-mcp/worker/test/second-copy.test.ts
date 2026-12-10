@@ -126,7 +126,7 @@ it('reports the copy to Ops: two counters, and warnings with the severity of a w
   const status = buildOpsStatus({
     stage: 'work_memory', build_sha: 'synthetic', subscriptions: 0, deliveries: {}, last_delivery: null, sources: [],
     work: { open: 0, waiting: 0, pending_reports: 0 }, last_tool_at: null, last_subscription_at: null,
-    last_subscription_request: null, backup: null, restore: null, verify: null, meaning: 'synthetic', second_copy: failed,
+    last_subscription_request: null, backup: null, restore: null, drill: null, verify: null, meaning: 'synthetic', second_copy: failed,
     guard: null,
   }, NOW);
   expect(status).toMatchObject({ health: 'degraded', counters: { second_copy_at_ms: NOW - 1000, second_copy_backup_at_ms: NOW - 2000 } });

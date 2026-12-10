@@ -21,7 +21,10 @@ import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts'
 import { OpRunStore, opsError, parseRunOpInput } from './op-runs.ts';
 import { NewsletterNotesStore, type NewsletterFeedback } from './newsletter-notes.ts';
 import { ActionNoticeStore, type PrivateActionSource, type PrivateActionSyncResult } from './private-actions.ts';
-import { restoreDue, restoreState, restoreStep, restoreUnfinished, restoreView, startRestore } from './restore.ts';
+import {
+  DRILL_OBJECT, drillRecord, drillTick, restoreDue, restoreState, restoreStep, restoreUnfinished, restoreView, startRestore, startStoreDrill,
+  storeDrillDue, type RestoreState,
+} from './restore.ts';
 
 type Subscription = {
   id: string; owner: string; name: EventName; arguments: string; url: string; secret: string; expires_at: number | null; verified_at: number;
@@ -182,6 +185,45 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
 
   private backupView() {
     return { backup: backupStatus(this.ctx.storage, this.env.BACKUPS).facts, restore: restoreView(restoreState(this.ctx.storage)) };
+  }
+
+  /**
+   * The monthly restore drill's scratch (restore.ts; docs/backup.md "Restore drill"), in the object named DRILL_OBJECT
+   * only: starts (or resumes) a drill of the newest complete backup, restored by this store's own restore into this
+   * empty object, and arms its Alarm, which runs the restore's steps and empties the object at the drill's end; null, or
+   * the start's refusal. The store calls it from its Alarm (drillStep); the scratch answers no request while the
+   * drill's state is kept (restoreUnfinished).
+   */
+  async drillStart(): Promise<string | null> {
+    this.onlyDrillScratch();
+    const now = Date.now();
+    const refused = await startStoreDrill(this.ctx.storage, this.env.BACKUPS, now);
+    if (refused === null) await this.ctx.storage.setAlarm(now);
+    return refused;
+  }
+
+  /** The drill's scratch only: its restore's state (with its verification once it ended), or null before a drill. */
+  drillState(): RestoreState | null {
+    this.onlyDrillScratch();
+    return restoreState(this.ctx.storage) ?? null;
+  }
+
+  /** Whether this is the drill's scratch object, not the store. */
+  private isDrillScratch(): boolean {
+    return this.ctx.id.equals(this.env.SUBSCRIPTIONS.idFromName(DRILL_OBJECT));
+  }
+
+  private onlyDrillScratch(): void {
+    if (!this.isDrillScratch()) throw new Error('not_drill_scratch');
+  }
+
+  /** The store's drill call (@ziyixi/backup-kit drillTick): start a drill in the scratch, or read it back. */
+  private async drillStep(now: number): Promise<void> {
+    const scratch = this.env.SUBSCRIPTIONS.get(this.env.SUBSCRIPTIONS.idFromName(DRILL_OBJECT));
+    await drillTick(this.ctx.storage.kv, {
+      drillStart: () => scratch.drillStart(),
+      drillState: () => scratch.drillState(),
+    }, now);
   }
 
   /** The newsletter's edition through Todofy's relay (NewsletterBridge): refuses while a restore is unfinished. */
@@ -351,6 +393,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       last_subscription_at: await this.ctx.storage.get<number>('last_subscription_at') ?? null,
       last_subscription_request: await this.ctx.storage.get<SubscriptionRequest>('last_subscription_request') ?? null,
       ...this.backupView(),
+      drill: drillRecord(this.ctx.storage.kv),
       verify: lastVerify(this.ctx.storage, this.env.BACKUPS),
       second_copy: secondCopyFacts(this.ctx.storage, this.env.BACKUPS, this.env.BACKUP_COPIES),
       guard: activeShed(this.ctx.storage.kv, now),
@@ -416,11 +459,11 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     await runSecondCopy(this.ctx.storage, bucket, this.env.BACKUP_COPIES, now, held);
   }
 
-  /** When the backup, a verification or the second copy is next due (Infinity: none). */
+  /** When the backup, a verification, the second copy or the restore drill's call is next due (Infinity: none). */
   private backupDue(): number {
     const held = backupStatus(this.ctx.storage, this.env.BACKUPS).facts?.status === 'running';
     return Math.min(backupStatus(this.ctx.storage, this.env.BACKUPS).due, verifyDue(this.ctx.storage, this.env.BACKUPS),
-      secondCopyDue(this.ctx.storage, this.env.BACKUPS, this.env.BACKUP_COPIES, held));
+      secondCopyDue(this.ctx.storage, this.env.BACKUPS, this.env.BACKUP_COPIES, held), storeDrillDue(this.ctx.storage, this.env.BACKUPS, Date.now()));
   }
 
   /** Whether this is the object the Worker routes to; one a release moved away from (docs/backup.md) stays quiet. */
@@ -462,7 +505,10 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
 
   override async alarm(): Promise<void> {
     if (!this.serving()) {
-      await this.ctx.storage.deleteAlarm();
+      // The drill's scratch runs only the drill's restore steps (drillStart); any other object stays quiet.
+      const next = this.isDrillScratch() ? await restoreStep(this.ctx.storage, this.env.BACKUPS, Date.now()) : null;
+      if (next !== null) await this.ctx.storage.setAlarm(next);
+      else await this.ctx.storage.deleteAlarm();
       return;
     }
     if (restoreUnfinished(this.ctx.storage)) {
@@ -506,6 +552,8 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
       code || null, sub.id, delivery.event_id);
     }
     await this.runBackupStep(Date.now());
+    // The monthly restore drill's call to its scratch (restore.ts), when due.
+    if (storeDrillDue(this.ctx.storage, this.env.BACKUPS, Date.now()) <= Date.now()) await this.drillStep(Date.now());
     await this.schedulePending();
   }
 

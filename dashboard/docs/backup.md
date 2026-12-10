@@ -255,14 +255,35 @@ their states and its audit (a decision after the backup is gone; the next tick p
 - The VPS signing key: a new one, whose public key goes onto the VPS again (above).
 - The owner's passkeys, which the owner registers again (step 5).
 
+## Restore drill
+
+Once a month HomeState restores its newest complete backup with the same restore (`worker/src/restore.ts`, the shared
+`sqlRestore` of `packages/backup-kit`) into a scratch object of its own class, `restore-drill-own`, so a broken restore
+shows long before a real one is needed. The Alarm's drill call (after the backup, its verification and its second copy,
+never with a restore unfinished) starts the drill in the scratch; the scratch's own Alarm loads and reads back the
+backup a step at a time and checks every table's rows against the manifest, then empties itself, keeping only the
+outcome. Home reads that outcome back every 5 minutes while it runs and keeps the drill's record in its KV
+(`own_restore_drill`, not in its backups).
+
+- The first drill starts after the first complete backup; a passed drill repeats 30 days later, a failed one (or a start
+  the scratch refused) a day later. A drill still running after 6 hours fails `drill_timeout`; a scratch that cannot be
+  reached is tried again 5 minutes later and never counts as a failed drill.
+- `restore_drill_failed` (warning, source `dashboard`): the newest drill failed; its code is the metric (a start's
+  refusal such as `backup_not_found`, a step's failure such as `part_missing`, `verification_failed` or `drill_timeout`).
+- `restore_drill_stale` (warning): no passed drill for 35 days, counted from the first drill while none has passed.
+- The scratch answers only the drill's two calls (`drillStart`, `drillState`) and refuses every other call; Home's own
+  object refuses those two. Nothing is sent and no other app is called: the drill reads `HOME_BACKUPS` only.
+- Storage's monthly drill keeps reading Home's second copy in Dropbox as before; this one checks Home's own restore.
+
 ## Rehearse locally
 
 `worker/test/runtime/backup.test.ts` runs this page in workerd through the real Worker: a tick arms the Alarm, which
 backs every table up to the local bucket; a restore into a store with rows is refused; the backup's objects restore into
 an empty Home in another environment, which refuses other calls until it is done, verifies every table, moves its
-attention sequence and its item numbers and backs itself up row for row; and an object the Worker does not route to keeps its Alarm off.
+attention sequence and its item numbers and backs itself up row for row; its monthly drill restores the newest backup
+into the scratch object from the Alarm; and an object the Worker does not route to keeps its Alarm off.
 `worker/test/backup.test.ts` and `worker/test/restore.test.ts` cover the step budgets, failed steps, a failed job,
-retention, a failed and resumed restore, a failed verification, the refusals and the tick that arms the copy's next
-step. `worker/test/second-copy.test.ts` and `worker/test/runtime/second-copy.test.ts` copy a backup (in Node, and from
+retention, a failed and resumed restore, a failed verification, the refusals, the tick that arms the copy's next
+step and the drill's scratch from start to the kept outcome. `worker/test/second-copy.test.ts` and `worker/test/runtime/second-copy.test.ts` copy a backup (in Node, and from
 the Alarm in workerd into a fake `BackupObjects`), and `worker/test/backup-overview.test.ts` covers the overview's
 facts. `bazel test //dashboard:check` runs them all; the remote commands above are separate, authorized operator work.

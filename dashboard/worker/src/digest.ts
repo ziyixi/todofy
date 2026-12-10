@@ -6,7 +6,8 @@ import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import { GUARD_SHED_PERCENT, QUOTA_CRITICAL_PERCENT, type CanaryStage, type OpsApp, type OpsSeverity, type OpsStatus, type QuotaPlan, type QuotaRow } from './api-types.ts';
 import { DRIFT_UNAVAILABLE_AFTER_DAYS } from './api-types.ts';
 import type { CopyFacts } from '@ziyixi/backup-copy';
-import { backupConditions, type BackupFacts } from './backup.ts';
+import { backupConditions, drillConditions, type BackupFacts } from './backup.ts';
+import type { DrillRecord } from '@ziyixi/backup-kit';
 import { capabilityConditions, type CapabilityWatch } from './capability-report.ts';
 import { actionsConditions, type ActionsDoc } from './github-actions.ts';
 import { CANARY_DISABLED_CODE, type CanaryRecord } from './canary.ts';
@@ -78,6 +79,8 @@ export interface DigestInput {
   readonly usageHistory?: Pick<ForecastDoc, 'anomalies' | 'forecasts'> | null;
   /** Its second copy (second-copy.ts): `not_configured` without the binding; absent in tests that predate it. */
   readonly secondCopy?: CopyFacts | null;
+  /** Its monthly restore drill's record (restore.ts): null before the first drill; absent in tests that predate it. */
+  readonly drill?: DrillRecord | null;
   /**
    * The owner's offline copy (vault-copy.ts): its fingerprints (VAULT_FINGERPRINTS) and Home's own credentials'; absent
    * in tests that predate it.
@@ -252,6 +255,8 @@ export function candidates(input: DigestInput): Candidate[] {
   // stale (warnings).
   for (const condition of backupConditions(input.backup ?? null, now)) out.push({ source: 'dashboard', ...condition });
   for (const condition of secondCopyConditions(input.secondCopy ?? null, now)) out.push({ source: 'dashboard', ...condition });
+  // Its monthly restore drill (restore.ts): the newest drill failed, or none passed for 35 days (warnings).
+  for (const condition of drillConditions(input.drill ?? null, now)) out.push({ source: 'dashboard', ...condition });
 
   // A workflow on main whose latest decisive run failed, and reads of them that keep failing (warnings).
   if (input.actions !== undefined) out.push(...actionsConditions(input.actions));

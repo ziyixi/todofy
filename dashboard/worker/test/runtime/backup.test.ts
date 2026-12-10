@@ -3,8 +3,8 @@
  * bound: a tick arms the Alarm, which backs every table up to the local bucket on the wall clock; GetBackupStatus reports
  * it; a restore into a store with rows is refused; the backup's objects restore into an empty Home (another environment,
  * as after a disaster), which refuses every other call until it is done, verifies every table, moves its attention
- * sequence and its item numbers past the backup's and backs itself up at once; and an object the Worker does not route
- * to keeps its Alarm off. Ticks and owner requests keep their pinned instants (flows.ts); only the Alarm runs on the
+ * sequence and its item numbers past the backup's and backs itself up at once; its monthly drill restores the newest
+ * backup into the scratch object, which empties itself; and an object the Worker does not route to keeps its Alarm off. Ticks and owner requests keep their pinned instants (flows.ts); only the Alarm runs on the
  * wall clock, so these tests wait for it. Synthetic data only.
  */
 import { createHash } from 'node:crypto';
@@ -31,6 +31,8 @@ const LATEST = 'latest.json';
 const MANIFEST = 'manifest.json';
 const ATTENTION_SEQUENCE_GAP = 1_000_000;
 const ITEM_NUMBER_GAP = 10_000;
+// The restore drill's scratch object (@ziyixi/backup-kit drill.ts DRILL_OBJECT).
+const DRILL_OBJECT = 'restore-drill-own';
 const harnesses: FlowHarness[] = [];
 afterEach(async () => {
   await Promise.all(harnesses.splice(0).map((harness) => harness.dispose()));
@@ -198,6 +200,27 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
   expect(read.head_seq).toBeGreaterThanOrEqual(head + ATTENTION_SEQUENCE_GAP);
   for (const occurrence of read.attention) expect(occurrence.occurrence_seq).toBeGreaterThan(head + 5);
   expect((await target.home.view('home')).status).toBe(200);
+}, 120_000);
+
+it("drills its newest backup in the scratch object with Home's own restore, which empties itself", async () => {
+  const { home } = await start();
+  await home.tick(NOW - HOUR);
+  const backed = await until(home, (status) => status.job === 'ok');
+  const namespace = await home.mf.getDurableObjectNamespace('HOME', 'home');
+  // Its refusals (only the scratch answers the drill's calls, which answers no other) are in test/restore.test.ts: the
+  // test's own stubs cannot read a rejected call.
+  type Drill = { drillState(): Promise<{ drill?: true; phase: string; backup: string; error_code: string;
+    verification: { name: string; ok: boolean }[] | null } | null> };
+  const scratch = namespace.get(namespace.idFromName(DRILL_OBJECT)) as unknown as Drill;
+  // After the backup's verification, Home's Alarm starts a drill there; the scratch's own Alarm restores and verifies.
+  let state = null as Awaited<ReturnType<Drill['drillState']>>;
+  for (let attempt = 0; attempt < 150 && state?.phase !== 'done'; attempt++) {
+    state = await scratch.drillState();
+    if (state?.phase !== 'done') await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  expect(state).toMatchObject({ drill: true, phase: 'done', backup: backed.last_backup, error_code: '' });
+  expect(state?.verification?.length).toBeGreaterThan(0);
+  expect(state?.verification?.map((check) => check.ok).every(Boolean)).toBe(true);
 }, 120_000);
 
 it('keeps the Alarm of an object the Worker does not route to off', async () => {

@@ -321,4 +321,18 @@ describe('labels', () => {
     expect(runCodeLabel('sha256_mismatch')).toBe('SHA-256 与清单不符')
     expect(counterInfo('part_missing').label).toBe('缺失的分片')
   })
+
+  it("names the restore drill's warnings, every code a drill ends with and their metrics", () => {
+    for (const code of ['restore_drill_failed', 'restore_drill_stale']) {
+      expect(signalLabel(code), code).not.toBe(code)
+      expect(guide(code).explanation).toMatch(/恢复演练/)
+    }
+    // @ziyixi/backup-kit drill.ts: a start's refusals, a restore step's failures, its verification and the drill's own.
+    for (const metric of [
+      'invalid_backup', 'backup_not_found', 'backup_unreadable', 'backup_unsupported', 'store_not_empty', 'restore_running', 'part_missing',
+      'part_hash_mismatch', 'part_unreadable', 'part_rows_mismatch', 'row_mismatch', 'insert_failed', 'storage_error', 'backups_not_bound',
+      'verification_failed', 'drill_timeout', 'restore_failed', 'age_hours', 'has_passed',
+    ]) expect(isKnownCounter(metric), metric).toBe(true)
+    expect(counterInfo('drill_timeout').label).toBe('演练超时')
+  })
 })

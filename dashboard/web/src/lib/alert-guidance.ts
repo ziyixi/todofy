@@ -98,6 +98,9 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
       return { explanation: 'Home 没有离线副本的指纹（或读不出来），无法核对各应用在用的凭据是否都有离线副本。', next: '按私有仓库里离线副本的说明刷新 Home 的指纹；之后每次检查自动核对。' }
     case 'capability_unreported':
       return { explanation: '应用在 app.toml 声明了这项能力，但它的状态过了期限（备份 26 小时、第二副本 3 天、恢复演练 35 天）仍没有对应记录：没接上，或从没成功运行过。', next: '按指标里的能力查看应用（或 Storage）的状态和运行记录，修好后第一次上报即恢复；不再需要就在 app.toml 写明豁免。' }
+    case 'restore_drill_failed':
+    case 'restore_drill_stale':
+      return { explanation: '每月的恢复演练把最新的完整备份恢复进一个临时对象、逐行读回核对，然后清空它；最近一次没有通过，或 35 天没有通过的演练。备份校验通过不等于能恢复。', next: '按提醒里的结果码查看（backup_not_found：没有完整备份；分片或核对不符：备份与清单不一致；演练超时：6 小时没恢复完）；修复后演练一天后自动重试，通过后该问题恢复。' }
     case 'backup_verify_failed':
       return { explanation: '最近一次备份校验没有通过：有分片缺失、大小或 SHA-256 与清单不符、行数不符，或校验没能读完。备份存在不等于能恢复。', next: '按状态里各问题的计数和运行记录的结果码查看应用的备份；有新的完整备份后再校验一次，通过后该问题恢复。' }
     case 'parse_failed':
