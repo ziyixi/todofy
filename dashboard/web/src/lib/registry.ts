@@ -2,7 +2,7 @@
  * Lookups over the public registry (GetRegistry, `GET /api/v1/registry`). The UI never hard-codes an entry, a
  * Worker or a flow: names, order, groups and links all come from the registry the Worker serves.
  */
-import type { EntryGroup, Flow as FlowDef, GuardView, RegistryEntry, Registry, StorageKind, Stage as StageDef, Target } from '../../../worker/src/api-types.ts'
+import type { EntryGroup, Flow as FlowDef, GuardView, OpsView, RegistryEntry, Registry, StorageKind, Stage as StageDef, Target } from '../../../worker/src/api-types.ts'
 import { routeHash } from '../router'
 import { PLATFORM_SOURCES } from './labels'
 import { httpsUrl } from './url'
@@ -140,6 +140,14 @@ export function readIn(reg: Reg, entry: RegistryEntry | undefined): { url: strin
   const app = entryOf(reg, target?.app)
   const url = httpsUrl(app?.url)
   return target && app && url ? { url, name: app.name, what: target.what } : null
+}
+
+/**
+ * Whether Home reads the entry's own status: an ops_v1 entry's, or one whose public probe answers an OpsStatus (the ops
+ * view then has its card).
+ */
+export function readsStatus(entry: RegistryEntry, ops: OpsView | undefined): boolean {
+  return entry.status_type === 'ops_v1' || (ops?.apps.some((card) => card.entry === entry.id) ?? false)
 }
 
 /**

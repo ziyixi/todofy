@@ -169,6 +169,10 @@ export function cloudflareResponse(
   };
 }
 
+/**
+ * The ops view: the guard, the canary, the digest and one card per app whose status Home reads, an ops_v1 entry's (its
+ * Ops entrypoint) and a public_http entry's whose probe answers an OpsStatus (`body: 'ops_v1'`).
+ */
 export function opsResponse(
   base: ShellFields,
   guard: GuardView,
@@ -179,7 +183,7 @@ export function opsResponse(
 ): OpsView {
   const flow = registry.flows.find((f) => f.canary !== null);
   const apps = registry.entries
-    .filter((entry) => entry.status.type === 'ops_v1')
+    .filter((entry) => entry.status.type === 'ops_v1' || (entry.status.type === 'public_http' && entry.status.body === 'ops_v1'))
     .map((entry): AppDetail => {
       const doc = statuses[entry.id];
       return {

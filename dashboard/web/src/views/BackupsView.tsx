@@ -6,7 +6,7 @@ import { EntryIcon } from '../components/status'
 import { Card, Fact, Facts, Grid, Pill, Section, Stats, Time } from '../components/ui'
 import { appBackup, homeBackup, NOT_REPORTED, type BackupState } from '../lib/backup'
 import { formatNumber } from '../lib/format'
-import { appGroups, appHash, type Reg } from '../lib/registry'
+import { appGroups, appHash, readsStatus, type Reg } from '../lib/registry'
 
 /**
  * 备份 `#/backups` (DESIGN 4.10; docs/design.md "Home's pages"): every app's backup as it reports it (its last complete
@@ -16,10 +16,11 @@ import { appGroups, appHash, type Reg } from '../lib/registry'
 export function BackupsView({ registry, ops, now }: { registry: Reg; ops: OpsView; now: Date }) {
   const own = useBackupStatus(true)
   const overview = useBackupOverview(true)
-  // The apps in 应用's order (Home itself last, under 平台): those Home reads a status of, and Home's own.
+  // The apps in 应用's order (Home itself last, under 平台): those Home reads a status of (through their Ops entrypoint or
+  // their probe's answer), and Home's own.
   const rows: { entry: RegistryEntry; backup: BackupState; extra: AppBackup | undefined }[] = appGroups(registry)
     .flatMap(({ entries }) => entries)
-    .filter((entry) => entry.status_type === 'ops_v1' || entry.status_type === 'self')
+    .filter((entry) => entry.status_type === 'self' || readsStatus(entry, ops))
     .map((entry) => ({
       entry,
       backup: entry.status_type === 'self' ? homeBackup(own.data) : appBackup(ops.apps.find((card) => card.entry === entry.id)),
@@ -30,7 +31,7 @@ export function BackupsView({ registry, ops, now }: { registry: Reg; ops: OpsVie
   const silent = rows.filter((row) => row.backup.label === NOT_REPORTED)
   const unread = appGroups(registry)
     .flatMap(({ entries }) => entries)
-    .filter((entry) => entry.status_type !== 'ops_v1' && entry.status_type !== 'self')
+    .filter((entry) => entry.status_type !== 'self' && !readsStatus(entry, ops))
   const unlisted = [
     { why: '不报告备份', names: silent.map((row) => row.entry.name) },
     { why: '未接入监控', names: unread.filter((entry) => entry.status_type === 'none').map((entry) => entry.name) },
