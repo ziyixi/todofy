@@ -23,6 +23,7 @@ service ModelService {
   }
   // Waits for the completed text or JSON result.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   // (-- api-linter: core::0136::response-message-name=disabled
   //     aip.dev/not-precedent: This inference operation returns its small typed result or cleanup acknowledgement. --)
   // (-- api-linter: core::0136::verb-noun=disabled
@@ -69,6 +70,18 @@ service ModelService {
   rpc CloseConversation(CloseConversationRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {
       post: "/api/model/v1/{name=conversations/*}:close"
+      body: "*"
+    };
+    option (google.api.method_signature) = "name";
+  }
+  // Returns a batch context's submitted turn: its final result, or pending while the provider still runs it.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  // (-- api-linter: core::0136::response-message-name=disabled
+  //     aip.dev/not-precedent: A turn's result is the same Generation that Generate returns. --)
+  rpc AwaitTurn(AwaitTurnRequest) returns (Generation) {
+    option (google.api.http) = {
+      post: "/api/model/v1/{name=conversations/*}:awaitTurn"
       body: "*"
     };
     option (google.api.method_signature) = "name";
@@ -175,6 +188,9 @@ message Generation {
   ModelError error = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Observed text writers when native fallback uses more than one model.
   repeated string contributing_models = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // A batch context's turn is submitted and still running; AwaitTurn returns its result. Output, usage and
+  // observations are empty until then.
+  bool pending = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Fixed-lifetime Codex context; its name is saved by Newsletter before creation.
@@ -213,12 +229,23 @@ message CreateConversationRequest {
   // (-- api-linter: core::0133::request-unknown-fields=disabled
   //     aip.dev/not-precedent: These are the flat settings actually used by Newsletter. --)
   bool web_research = 6 [(google.api.field_behavior) = OPTIONAL];
-  // Total lifetime in milliseconds, at most 840000; zero selects 840000.
+  // Total lifetime in milliseconds, at most 840000 (21600000 for a batch context); zero selects 840000.
   // (-- api-linter: core::0133::request-unknown-fields=disabled
   //     aip.dev/not-precedent: These are the flat settings actually used by Newsletter. --)
   // (-- api-linter: core::0142::time-field-type=disabled
   //     aip.dev/not-precedent: This numeric field is a bounded relative duration with an explicit unit. --)
   int32 timeout_ms = 7 [(google.api.field_behavior) = OPTIONAL];
+  // Run each turn through the provider's batch API at half the token price (Claude only). Generate then submits
+  // the turn and answers pending; AwaitTurn returns its result. Each turn's deadline is the context's lifetime.
+  // (-- api-linter: core::0133::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: These are the flat settings actually used by Newsletter. --)
+  bool batch = 8 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The context whose submitted turn to return.
+message AwaitTurnRequest {
+  // conversations/{UUID} with a submitted batch turn.
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
 // Safe repeated close of a context; no separate operation identity is needed.

@@ -13,7 +13,7 @@ import type { Env } from './types.ts';
 
 const verifier = createAccessVerifier();
 const machinePath =
-  /^\/api\/model\/v1\/(models|generations:generate|embeddings:embed|conversations|conversations\/[0-9a-f-]+:close)$/;
+  /^\/api\/model\/v1\/(models|generations:generate|embeddings:embed|conversations|conversations\/[0-9a-f-]+:(?:close|awaitTurn))$/;
 export function errorResponse(error: RpcError): Response {
   const response = Response.json(statusBody(error, { domain: 'modelrouter.inference.v1' }), { status: error.httpStatus });
   for (const [name, value] of Object.entries(error.headers)) response.headers.set(name, value);
@@ -21,7 +21,9 @@ export function errorResponse(error: RpcError): Response {
 }
 export async function forward(request: Request, env: Env, app: string, owner = false): Promise<Response> {
   const path = new URL(request.url).pathname;
-  if (env.MAINTENANCE_MODE === 'true' && request.method === 'POST' && !path.endsWith(':close') && machinePath.test(path))
+  // Maintenance refuses new work; closing a context and awaiting a submitted turn finish work already under way.
+  const ongoing = path.endsWith(':close') || path.endsWith(':awaitTurn');
+  if (env.MAINTENANCE_MODE === 'true' && request.method === 'POST' && !ongoing && machinePath.test(path))
     return withPrivateHeaders(
       errorResponse(new RpcError(Code.UNAVAILABLE, 'MODEL_MAINTENANCE', 'Model Router is temporarily under maintenance.')),
     );

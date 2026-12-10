@@ -3,7 +3,7 @@ import { GenerateRequestSchema, type GenerateRequest } from '@ziyixi/proto/model
 import { describe, expect, it, vi } from 'vitest';
 import type { ProviderContext } from '../src/types.ts';
 import { modelCatalog, routeFor } from '../src/catalog.ts';
-import { claudeSchema, generateClaude as invokeClaude, type ClaudeHistory } from '../src/providers/claude.ts';
+import { advanceClaudeBatch, cancelClaudeBatch, claudeSchema, generateClaude as invokeClaude, submitClaudeBatch, type ClaudeHistory, type ClaudeTurn } from '../src/providers/claude.ts';
 import { apiKey, parseRetryAfter } from '../src/providers/common.ts';
 import { generateGemini as invokeGemini } from '../src/providers/gemini.ts';
 import { claudeUsage, estimateTokens, geminiUsage } from '../src/providers/usage.ts';
@@ -505,6 +505,153 @@ describe('Claude conversations', () => {
     expect(result.error?.message).toBe('claude_incomplete');
     expect(fetcher).toHaveBeenCalledTimes(8);
     expect(result.usage.inputTokens).toBe(8000);
+  });
+});
+
+/** A synthetic Message Batches API: each ended batch answers the next queued result, the others stay in progress. */
+function batchApi(results: Record<string, unknown>[], options: { inProgress?: number; failCheck?: number } = {}) {
+  const created: Record<string, unknown>[] = [];
+  const cancelled: string[] = [];
+  let checksInProgress = options.inProgress ?? 0;
+  let failedChecks = options.failCheck ?? 0;
+  const batch = (id: string, status: string) => ({ id, type: 'message_batch', processing_status: status, request_counts: {}, created_at: '2026-12-10T00:00:00Z',
+    ended_at: null, expires_at: '2026-12-11T00:00:00Z', archived_at: null, cancel_initiated_at: null,
+    results_url: status === 'ended' ? `https://api.anthropic.com/v1/messages/batches/${id}/results` : null });
+  const fetcher = vi.fn<typeof fetch>().mockImplementation((input, init) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    if (new Headers(init?.headers).get('x-api-key') !== 'synthetic-claude-key') return Promise.resolve(Response.json({ type: 'error', error: { type: 'authentication_error', message: 'synthetic' } }, { status: 401 }));
+    const path = url.pathname;
+    if (init?.method === 'POST' && path === '/v1/messages/batches') {
+      created.push(JSON.parse(init.body as string) as Record<string, unknown>);
+      return Promise.resolve(Response.json(batch(`msgbatch_${String(created.length)}`, 'in_progress')));
+    }
+    const cancel = /^\/v1\/messages\/batches\/([^/]+)\/cancel$/.exec(path);
+    if (cancel?.[1]) {
+      cancelled.push(cancel[1]);
+      return Promise.resolve(Response.json(batch(cancel[1], 'canceling')));
+    }
+    const resultsPath = /^\/v1\/messages\/batches\/([^/]+)\/results$/.exec(path);
+    if (resultsPath) {
+      const result = results.shift();
+      return Promise.resolve(new Response(result ? `${JSON.stringify({ custom_id: 'turn', result })}\n` : '', { headers: { 'content-type': 'application/binary' } }));
+    }
+    const retrieve = /^\/v1\/messages\/batches\/([^/]+)$/.exec(path);
+    if (retrieve?.[1]) {
+      if (failedChecks > 0) {
+        failedChecks -= 1;
+        return Promise.resolve(Response.json({ type: 'error', error: { type: 'api_error', message: 'synthetic' } }, { status: 500 }));
+      }
+      if (checksInProgress > 0) {
+        checksInProgress -= 1;
+        return Promise.resolve(Response.json(batch(retrieve[1], 'in_progress')));
+      }
+      return Promise.resolve(Response.json(batch(retrieve[1], 'ended')));
+    }
+    return Promise.resolve(Response.json({ type: 'error', error: { type: 'not_found_error', message: 'synthetic' } }, { status: 404 }));
+  });
+  return { fetcher, created, cancelled };
+}
+
+function batchMessage(content: Record<string, unknown>[], stop = 'end_turn', usage: Record<string, unknown> = {}) {
+  return { type: 'succeeded', message: { id: 'msg_batch_synthetic', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', content, stop_reason: stop, stop_sequence: null,
+    usage: { input_tokens: 1000, output_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, ...usage } } };
+}
+
+const batchRequest = () => ({ ...config({ model: 'claude-sonnet-5-5', instructions: [createInstruction('stable synthetic instructions', true)], outputSchemaJson: JSON.stringify(schema) }), input: 'synthetic task' });
+function paramsOf(created: Record<string, unknown>[], index: number): { custom_id: string; params: Record<string, unknown> } {
+  const request = (created[index]?.['requests'] as { custom_id: string; params: Record<string, unknown> }[] | undefined)?.[0];
+  if (request === undefined) throw new Error('expected a synthetic batch request');
+  return request;
+}
+
+async function runBatch(fetcher: typeof fetch, conversation = { history: { messages: [] } as ClaudeHistory, webResearch: true }) {
+  let step = await submitClaudeBatch(batchRequest(), sonnet(fetcher), conversation);
+  for (let check = 0; check < 20; check++) {
+    if ('result' in step) return step.result;
+    const next = await advanceClaudeBatch(batchRequest(), sonnet(fetcher), conversation, 'batchId' in step ? step.batchId : '', step.turn);
+    if (!('running' in next)) step = next;
+  }
+  throw new Error('the synthetic batch did not end');
+}
+
+describe('Claude batch turns', () => {
+  it('submits the streamed request body as one batch request and reads its result at half the token price', async () => {
+    const api = batchApi([batchMessage([search, searchResult, fetchUse, fetchResult, { type: 'text', text: '[{"value":"synthetic"}]' }], 'end_turn',
+      { server_tool_use: { web_search_requests: 1 } })], { inProgress: 1 });
+    const step = await submitClaudeBatch(batchRequest(), sonnet(api.fetcher), { history: { messages: [] }, webResearch: true });
+    expect(step).toMatchObject({ batchId: 'msgbatch_1' });
+    const request = paramsOf(api.created, 0);
+    expect(request.custom_id).toBe('turn');
+    expect(request.params['stream']).toBeUndefined();
+    expect(request.params['cache_control']).toEqual({ type: 'ephemeral' });
+    expect((request.params['tools'] as { name: string }[]).map(tool => tool.name)).toEqual(['web_search', 'web_fetch']);
+    expect(request.params['output_config']).toMatchObject({ effort: 'medium', format: { type: 'json_schema' } });
+    expect(request.params['messages']).toEqual([{ role: 'user', content: 'synthetic task' }]);
+    if (!('turn' in step)) throw new Error('expected a submitted turn');
+    // The turn is kept between checks as plain data.
+    const kept = JSON.parse(JSON.stringify(step.turn)) as ClaudeTurn;
+    expect(await advanceClaudeBatch(batchRequest(), sonnet(api.fetcher), { history: { messages: [] }, webResearch: true }, step.batchId, kept)).toEqual({ running: true });
+    const ended = await advanceClaudeBatch(batchRequest(), sonnet(api.fetcher), { history: { messages: [] }, webResearch: true }, step.batchId, kept);
+    if (!('result' in ended)) throw new Error('expected an ended turn');
+    expect(ended.result.error).toBeUndefined();
+    expect(ended.result.output).toBe('[{"value":"synthetic"}]');
+    expect(ended.result.observations).toEqual({ searched: true, openedUrls: ['https://synthetic.example/listed', 'https://synthetic.example/final'] });
+    // Half of $2/M input and $10/M output; the $10 per thousand search fee stays whole.
+    expect(ended.result.usage.estimatedCostMicrousd).toBe((2000 + 1000) / 2 + 10_000);
+    expect(ended.result.history?.messages.map(message => message.role)).toEqual(['user', 'assistant']);
+  });
+
+  it('continues a paused turn in a new batch with the paused blocks', async () => {
+    const api = batchApi([batchMessage([search, searchResult], 'pause_turn'), batchMessage([{ type: 'text', text: '[]' }])]);
+    const result = await runBatch(api.fetcher);
+    expect(api.created).toHaveLength(2);
+    expect((paramsOf(api.created, 1).params['messages'] as { role: string }[]).map(message => message.role)).toEqual(['user', 'assistant']);
+    expect(result.output).toBe('[]');
+    expect(result.usage).toMatchObject({ inputTokens: 2000, outputTokens: 200 });
+    expect((result.history?.messages[1]?.content as { type: string }[]).map(block => block.type)).toEqual(['server_tool_use', 'web_search_tool_result', 'text']);
+  });
+
+  it('asks for JSON in the instructions when the batch request could not constrain a first turn', async () => {
+    const api = batchApi([{ type: 'errored', error: { type: 'error', error: { type: 'invalid_request_error', message: 'synthetic incompatible format' } } },
+      batchMessage([{ type: 'text', text: '[]' }])]);
+    const result = await runBatch(api.fetcher);
+    expect(api.created).toHaveLength(2);
+    expect(paramsOf(api.created, 0).params['output_config']).toMatchObject({ format: { type: 'json_schema' } });
+    expect(paramsOf(api.created, 1).params['output_config']).toEqual({ effort: 'medium' });
+    expect(JSON.stringify(paramsOf(api.created, 1).params['system'])).toContain('exactly one JSON value');
+    expect(result.output).toBe('[]');
+    expect(result.history?.unconstrained).toBe(true);
+  });
+
+  it.each([
+    [{ type: 'canceled' }, 1, 'claude_cancelled'],
+    [{ type: 'expired' }, 4, 'claude_batch_expired'],
+    [{ type: 'errored', error: { type: 'error', error: { type: 'overloaded_error', message: 'synthetic' } } }, 14, 'claude_http_529'],
+    [{ type: 'errored', error: { type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the API.' } } }, 8, 'claude_spend_limit'],
+  ])('maps an ended request that did not succeed: %j', async (outcome, code, message) => {
+    const api = batchApi([outcome]);
+    const result = await runBatch(api.fetcher, { history: { messages: [{ role: 'user', content: 'earlier' }, { role: 'assistant', content: [] }] }, webResearch: true });
+    expect(result.error).toMatchObject({ code, message });
+    expect(result.history).toBeUndefined();
+    expect(api.created).toHaveLength(1);
+  });
+
+  it('keeps the turn with the provider when a check fails for a while', async () => {
+    const api = batchApi([batchMessage([{ type: 'text', text: '[]' }])], { failCheck: 1 });
+    const step = await submitClaudeBatch(batchRequest(), sonnet(api.fetcher), { history: { messages: [] }, webResearch: false });
+    if (!('turn' in step)) throw new Error('expected a submitted turn');
+    expect(await advanceClaudeBatch(batchRequest(), sonnet(api.fetcher), { history: { messages: [] }, webResearch: false }, step.batchId, step.turn)).toEqual({ running: true });
+    const ended = await advanceClaudeBatch(batchRequest(), sonnet(api.fetcher), { history: { messages: [] }, webResearch: false }, step.batchId, step.turn);
+    expect(ended).toMatchObject({ result: { output: '[]' } });
+  });
+
+  it('reports a refused submission without a batch and cancels a submitted one', async () => {
+    const refused = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the API.' } }, { status: 400 }));
+    const step = await submitClaudeBatch(batchRequest(), sonnet(refused), { history: { messages: [{ role: 'user', content: 'earlier' }, { role: 'assistant', content: [] }] }, webResearch: true });
+    expect(step).toMatchObject({ result: { error: { code: 8, reason: 'MODEL_SPEND_LIMIT' }, usage: { available: true, estimatedCostMicrousd: 0 } } });
+    const api = batchApi([]);
+    await cancelClaudeBatch(sonnet(api.fetcher), 'msgbatch_synthetic');
+    expect(api.cancelled).toEqual(['msgbatch_synthetic']);
   });
 });
 

@@ -53,6 +53,30 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls[1].path, "/api/model/v1/conversations/fixture:close")
         self.assertEqual(json.loads(calls[1].body), {})
 
+    async def test_batch_context_turn_is_awaited_by_name(self):
+        calls = []
+        replies = [
+            b'{"name":"requests/fixture","pending":true}',
+            b'{"name":"requests/fixture","output":"{}","usage":{"available":true}}',
+        ]
+
+        async def transport(call):
+            calls.append(call)
+            return models.HttpResult(200, replies[len(calls) - 1])
+
+        client = models.ModelClient(transport)
+        first = await client.await_turn(
+            models.AwaitTurnRequest(name="conversations/fixture")
+        )
+        self.assertTrue(first.pending)
+        second = await client.await_turn(
+            models.AwaitTurnRequest(name="conversations/fixture")
+        )
+        self.assertFalse(second.pending)
+        self.assertEqual(second.output, "{}")
+        self.assertEqual(calls[0].path, "/api/model/v1/conversations/fixture:awaitTurn")
+        self.assertEqual(json.loads(calls[0].body), {})
+
     async def test_cleanup_rejects_a_nonempty_success_response(self):
         async def transport(call):
             return models.HttpResult(200, b'{"state":"open"}')

@@ -151,3 +151,15 @@ export function budget(value: number): number {
     invalid('INVALID_DEADLINE', 'Timeout must be between 1000 and 840000 ms.');
   return result;
 }
+
+/** A batch context's longest lifetime: six hours, well inside the provider's own 24-hour batch expiry. */
+export const BATCH_LIFETIME_MS = 21_600_000;
+
+/** A context's lifetime: up to 840000 ms (zero selects that), or up to BATCH_LIFETIME_MS for a batch context. */
+export function lifetime(value: number, batch: boolean): number {
+  if (!batch) return budget(value || 840000);
+  const result = value || BATCH_LIFETIME_MS;
+  if (!Number.isInteger(result) || result < 1000 || result > BATCH_LIFETIME_MS)
+    invalid('INVALID_DEADLINE', `A batch context's lifetime must be between 1000 and ${String(BATCH_LIFETIME_MS)} ms.`);
+  return result;
+}
