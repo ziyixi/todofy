@@ -1,8 +1,9 @@
 # Mailsort and Watch restores get a drill mode
 
 Branch: claude/project-thread-b2kqyz
-Status: in-progress
+Status: merged
 Updated: 2026-12-10
+Archived: 2026-12-10
 
 ## Done
 
@@ -26,6 +27,8 @@ Updated: 2026-12-10
   after the deploy.
 
 ## Next
+
+Carried by the next branch's own handoff:
 
 - Wiring the drills into MailsortState and WatchState (the scratch's calls and Alarm, the main object's `drillTick`,
   Ops and `app.toml`) is the restore-drill work's, told when this merges.
