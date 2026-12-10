@@ -346,7 +346,12 @@ with tempfile.TemporaryDirectory() as directory:
                 text = path.read_text()
                 self.assertNotRegex(text, r"secrets\.CF_API_TOKEN\b")
                 self.assertNotIn("toJSON(secrets)", text)
-        self.assertEqual(self.release_text.count("secrets.CF_DEPLOY_TOKEN }}"), 18)
+        # The deploy token reaches the recipe's own steps as CLOUDFLARE_API_TOKEN and a unit's release action as its
+        # cf-api-token input (one per generated release step that declares it), and nowhere else.
+        uses = [line.strip() for line in self.release_text.splitlines() if "secrets.CF_DEPLOY_TOKEN }}" in line]
+        self.assertEqual(set(uses), {"CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}",
+                                     "cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}"})
+        self.assertEqual(uses.count("CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}"), 5)
         reconcile = workflow_data(workflows / "personal-cloud-reconcile.yml")["jobs"]
         holders = sorted(
             name for name, job in reconcile.items()
