@@ -15,7 +15,8 @@ Archived: 2026-12-10
   callers, switcher rows, backup CronJobs, backed-up databases and volumes. `--vault-checklist` prints the names a
   rebuild needs from outside the account.
 - `//tools/service-catalog:completeness_test` (in `:check`) runs it on the repository and on synthetic apps for each
-  finding and each refused shape.
+  finding and each refused shape. The repository audit's bridge (`.github/scripts/test_service_catalog.py`) leaves this
+  module out: its staging holds no Markdown, and the pending rule reads the open handoffs.
 - All 17 public app.toml files declare `[platform]`; the six known gaps are `pending` on
   `handoff/mail-hero-second-copy.md` and `handoff/platform-capability-gaps.md`.
 - docs/service-catalog.md "Platform capabilities".
