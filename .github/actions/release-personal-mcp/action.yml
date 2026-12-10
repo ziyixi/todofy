@@ -5,11 +5,11 @@ inputs:
     description: "cf api token"
     required: false
     default: ''
-  personal-mcp-access-owner:
+  dashboard-access-owner:
     description: "owner identity"
     required: false
     default: ''
-  personal-mcp-access-owner-aliases:
+  dashboard-access-owner-aliases:
     description: "owner aliases"
     required: false
     default: ''
@@ -40,8 +40,8 @@ runs:
       working-directory: .release-source/personal-mcp/worker
       env:
         PERSONAL_MCP_WORKER_SECRETS: ${{ inputs.personal-mcp-worker-secrets }}
-        PERSONAL_MCP_ACCESS_OWNER: ${{ inputs.personal-mcp-access-owner }}
-        PERSONAL_MCP_ACCESS_OWNER_ALIASES: ${{ inputs.personal-mcp-access-owner-aliases }}
+        PERSONAL_MCP_ACCESS_OWNER: ${{ inputs.dashboard-access-owner }}
+        PERSONAL_MCP_ACCESS_OWNER_ALIASES: ${{ inputs.dashboard-access-owner-aliases }}
       shell: bash -e {0}
       run: node ../deploy/deploy-vars.mjs secrets "$RUNNER_TEMP/personal-mcp-secrets.json"
     # An anonymous MCP request gets Access's managed OAuth challenge, not a login redirect: the step after the

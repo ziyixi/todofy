@@ -939,5 +939,33 @@ class CiJobsTests(unittest.TestCase):
         self.assertIn("needs.changes.outputs.tasks_deploy == 'true' }}", job)
 
 
+    def test_the_release_recipe_passes_each_input_the_secret_of_its_name(self):
+        self.assertEqual(ci_jobs.release_input("required"), "${{ steps.preflight.outputs.required }}")
+        self.assertEqual(ci_jobs.release_input("cf-api-token"), "${{ secrets.CF_DEPLOY_TOKEN }}")
+        self.assertEqual(ci_jobs.release_input("demo-worker-secrets"), "${{ secrets.DEMO_WORKER_SECRETS }}")
+        self.assertEqual(ci_jobs.release_input("ops-policy-file"), "${{ runner.temp }}/ops-policy.json")
+        loaded = catalog.load_catalog()
+        steps = ci_jobs.release_steps_region(loaded)
+        for unit in ci_jobs.released_units(loaded):
+            with self.subTest(unit=unit):
+                self.assertIn(f"        uses: ./.github/actions/release-{unit}\n        with:\n"
+                              "          required: ${{ steps.preflight.outputs.required }}\n", steps)
+
+    def test_a_release_action_must_take_required_and_lowercase_inputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            action = root / ".github/actions/release-demo/action.yml"
+            with self.assertRaisesRegex(catalog.CatalogError, "no action"):
+                ci_jobs.release_action(root, "demo")
+            action.parent.mkdir(parents=True)
+            for inputs in ("  token:\n    default: ''\n", "  required:\n  Bad_Name:\n"):
+                action.write_text("name: release-demo\ninputs:\n" + inputs + "runs:\n  using: composite\n")
+                with self.subTest(inputs=inputs), self.assertRaisesRegex(catalog.CatalogError, "inputs"):
+                    ci_jobs.release_action(root, "demo")
+            action.write_text("name: release-demo\ninputs:\n  cf-api-token:\n    default: ''\n  required:\n"
+                              "outputs:\n  url:\n    value: x\nruns:\n  using: composite\n")
+            self.assertEqual(ci_jobs.release_action(root, "demo"), (["cf-api-token", "required"], True))
+
+
 if __name__ == '__main__':
     unittest.main()

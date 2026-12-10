@@ -1067,8 +1067,13 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     reconcile = (catalog.root / reconcile_path).read_text()
     for region in ("reconcile-record-options", "reconcile-matrix"):
         reconcile = replace_region(reconcile, region, ci_jobs.reconcile_region(catalog), "          #")
+    recipe_path = ".github/workflows/worker-release.yml"
+    recipe = replace_region((catalog.root / recipe_path).read_text(), "release-url", ci_jobs.release_url_region(catalog),
+                            "      #")
+    recipe = replace_region(recipe, "release-steps", ci_jobs.release_steps_region(catalog), "      #")
     return {registry_path: registry, "infra/access.tf": access_file(catalog), storage_path: storage, switcher_path: switcher,
             home_path: home, types_path: types, reports_path: reports, ci_path: ci, reconcile_path: reconcile,
+            recipe_path: recipe,
             **operation_table_files(catalog), **vault_credentials_files(catalog)}
 
 

@@ -541,7 +541,9 @@ binds. A binding that closes a cycle (one [rebuild_order.py](../tools/service-ca
 a placeholder) does not order. The plain Worker release jobs and their Changes outputs are generated from the bindings
 ([ci_jobs.py](../tools/service-catalog/ci_jobs.py), `ci.yml` regions `worker-deploys` and `worker-deploy-outputs`):
 a new app's job appears when `catalog.py` runs. Home, Model Router, the Newsletter console and the website keep
-hand-written jobs (`ci_jobs.HAND_KEPT` says why each).
+hand-written jobs (`ci_jobs.HAND_KEPT` says why each). The recipe's step that runs a unit's own release action is
+generated the same way (`worker-release.yml` regions `release-steps` and `release-url`), from the inputs that action
+declares.
 Newsletter's independent image and Platform's image finish before their paired VPS release. The Codex gateway can
 release independently. Website keeps its own content/publication lock.
 
