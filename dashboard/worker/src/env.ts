@@ -8,6 +8,7 @@ import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import type { WebsiteSyncService } from '@ziyixi/proto/website/sync/v1/sync_wire';
 import type { OpsPolicySecrets } from './ops-policy.ts';
+import type { PrivateCatalogSecrets } from './private-catalog.ts';
 import type { HomeState } from './state.ts';
 
 /** Mail Hero's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
@@ -34,11 +35,13 @@ export interface StorageOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.O
 export interface WebsiteSyncEntrypoint extends Rpc.WorkerEntrypointBranded, WebsiteSyncService {}
 
 /**
+ * The optional private registration and desired configuration arrive as the secrets PRIVATE_CATALOG and
+ * PRIVATE_CATALOG_01 to PRIVATE_CATALOG_07 (private-catalog.ts PrivateCatalogSecrets), never exposed anonymously.
  * The ops agent's policy arrives as the secrets OPS_POLICY_00 to OPS_POLICY_14 (ops-policy.ts OpsPolicySecrets), the
  * private generator's compiled text in parts, injected by the release; never logged, served or sent. Without a valid one
  * the agent is off and the owner's commands read-only.
  */
-export interface Env extends OpsPolicySecrets {
+export interface Env extends OpsPolicySecrets, PrivateCatalogSecrets {
   readonly MAIL_HERO: Service<MailHeroOpsEntrypoint>;
   readonly TODOFY: Service<TodofyOpsEntrypoint>;
   readonly WATCH: Service<WatchCatalogOpsEntrypoint>;
@@ -124,8 +127,6 @@ export interface Env extends OpsPolicySecrets {
    * read-only GETs under the same API (drift.ts); never logged or sent elsewhere.
    */
   readonly CF_ANALYTICS_TOKEN?: string;
-  /** Optional private registration and desired configuration; never exposed anonymously. */
-  readonly PRIVATE_CATALOG?: string;
   /**
    * Optional read-only GitHub token (Actions read on GITHUB_REPOSITORY only), sent only with github-actions.ts's GETs of
    * the allowlisted workflows' runs at api.github.com; never logged, served or sent elsewhere. Without it nothing is read.

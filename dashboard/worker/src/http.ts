@@ -38,7 +38,7 @@ import { dashboardError, handlers, isReason, REASONS, type ApiContext } from './
 import type { CsrfResponse, HealthResponse, LegacyApiError } from './api-types.ts';
 import { buildSha, devNow, publicHost } from './config.ts';
 import type { Env } from './env.ts';
-import { homeCatalog, PRIVATE_CATALOG_ERROR } from './private-catalog.ts';
+import { homeCatalog, joinPrivateCatalog, PRIVATE_CATALOG_ERROR } from './private-catalog.ts';
 
 /**
  * The largest request body: 1 KiB until the passkey ceremonies, whose answers are base64url bytes within passkeys.ts'
@@ -252,7 +252,7 @@ async function route(base: Context): Promise<Routed> {
     return { response: csrfResponse(), asset: false };
   }
   if (url.pathname === '/api/v1' || url.pathname.startsWith(API_PREFIX)) {
-    try { homeCatalog(env.PRIVATE_CATALOG); } catch {
+    try { homeCatalog(joinPrivateCatalog(env)); } catch {
       return fail(new RpcError(Code.FAILED_PRECONDITION, PRIVATE_CATALOG_ERROR, 'private service catalog configuration is invalid; check PRIVATE_CATALOG'));
     }
     const result = await api.handle(request, ctx, ctx.requestId);

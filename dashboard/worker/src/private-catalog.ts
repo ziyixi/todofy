@@ -6,8 +6,24 @@ import { validateRegistry } from './registry-check.ts';
 import { OWNER_ZONE, REGISTRY, registryView } from './registry.ts';
 import type { RegistryDef } from './registry-types.ts';
 
-export const PRIVATE_CATALOG_MAX_BYTES = 32_768;
 export const PRIVATE_CATALOG_ERROR = 'PRIVATE_CATALOG_INVALID';
+/** One part's bound, in UTF-8 bytes: below Cloudflare's 5 KB per variable however its KB is counted (as the ops policy's). */
+export const PRIVATE_CATALOG_CHUNK_BYTES = 4096;
+/**
+ * The secrets the registration is split into, in order (8 of the Worker's variables). The first keeps the name the
+ * registration had while it was one secret.
+ */
+export const PRIVATE_CATALOG_CHUNK_NAMES = [
+  'PRIVATE_CATALOG', 'PRIVATE_CATALOG_01', 'PRIVATE_CATALOG_02', 'PRIVATE_CATALOG_03', 'PRIVATE_CATALOG_04',
+  'PRIVATE_CATALOG_05', 'PRIVATE_CATALOG_06', 'PRIVATE_CATALOG_07',
+] as const;
+export type PrivateCatalogChunkName = (typeof PRIVATE_CATALOG_CHUNK_NAMES)[number];
+/** The registration's secrets as the Worker gets them. */
+export type PrivateCatalogSecrets = { readonly [K in PrivateCatalogChunkName]?: string };
+/** An unused part: one space, since a deploy cannot remove a secret it leaves out. */
+export const PRIVATE_CATALOG_UNUSED = ' ';
+/** The registration's bound, all its parts together. */
+export const PRIVATE_CATALOG_MAX_BYTES = PRIVATE_CATALOG_CHUNK_BYTES * PRIVATE_CATALOG_CHUNK_NAMES.length;
 
 export interface PrivateCatalog {
   readonly registry: Pick<RegistryDef, 'entries' | 'workers' | 'resources'>;
@@ -130,6 +146,56 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
 function mergeRegistry(extra: PrivateCatalog['registry']): RegistryDef {
   return { ...REGISTRY, entries: [...REGISTRY.entries, ...extra.entries], workers: [...REGISTRY.workers, ...extra.workers],
     resources: [...REGISTRY.resources, ...extra.resources] };
+}
+
+function utf8Size(codePoint: number): number {
+  return codePoint < 0x80 ? 1 : codePoint < 0x800 ? 2 : codePoint < 0x10000 ? 3 : 4;
+}
+
+/**
+ * The registration as its secrets: parts of at most PRIVATE_CATALOG_CHUNK_BYTES, cut between characters, then
+ * PRIVATE_CATALOG_UNUSED for every name left, so no older part survives the deploy. Throws PRIVATE_CATALOG_INVALID for
+ * an empty text or one over PRIVATE_CATALOG_MAX_BYTES.
+ */
+export function splitPrivateCatalog(raw: string): Record<PrivateCatalogChunkName, string> {
+  const parts: string[] = [];
+  let part = '';
+  let bytes = 0;
+  for (const char of raw) {
+    const size = utf8Size(char.codePointAt(0) ?? 0);
+    if (bytes + size > PRIVATE_CATALOG_CHUNK_BYTES) {
+      parts.push(part);
+      part = '';
+      bytes = 0;
+    }
+    part += char;
+    bytes += size;
+  }
+  if (part !== '') parts.push(part);
+  requireCatalog(parts.length >= 1 && parts.length <= PRIVATE_CATALOG_CHUNK_NAMES.length);
+  return Object.fromEntries(PRIVATE_CATALOG_CHUNK_NAMES.map((name, index) => [name, parts[index] ?? PRIVATE_CATALOG_UNUSED])) as
+    Record<PrivateCatalogChunkName, string>;
+}
+
+/**
+ * The registration from its secrets: the parts up to the first unused one (absent, empty or PRIVATE_CATALOG_UNUSED)
+ * joined; undefined when there is none. Throws PRIVATE_CATALOG_INVALID for a part after an unused one or over
+ * `partBytes` (PRIVATE_CATALOG_CHUNK_BYTES; a release reading a carried map allows a whole Worker secret). A part
+ * missing at the end fails the registration's own parse.
+ */
+export function joinPrivateCatalog(secrets: PrivateCatalogSecrets, partBytes: number = PRIVATE_CATALOG_CHUNK_BYTES): string | undefined {
+  const parts: string[] = [];
+  let ended = false;
+  for (const name of PRIVATE_CATALOG_CHUNK_NAMES) {
+    const value: unknown = secrets[name];
+    if (value === undefined || value === '' || value === PRIVATE_CATALOG_UNUSED) {
+      ended = true;
+      continue;
+    }
+    requireCatalog(!ended && typeof value === 'string' && new TextEncoder().encode(value).byteLength <= partBytes);
+    parts.push(value);
+  }
+  return parts.length === 0 ? undefined : parts.join('');
 }
 
 let cachedRaw: string | undefined;

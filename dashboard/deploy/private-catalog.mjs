@@ -1,32 +1,41 @@
 #!/usr/bin/env node
-// Home validates the catalogue generated from its selected private source before deployment. The file replaces any
-// older value in the secrets map. The optional environment input remains available to standalone callers.
-// Bazel bundles this script with Home's parser into the checked release archive.
+// Home validates the catalogue generated from its selected private source before deployment and adds it to the
+// secrets map as the ordered parts PRIVATE_CATALOG and PRIVATE_CATALOG_01 to PRIVATE_CATALOG_07 (Cloudflare caps each
+// variable at 5 KB), every one of them so that no older part survives the deploy. The file replaces any older value in
+// the secrets map; a registration the map carried is checked and cut the same way. The optional environment input
+// remains available to standalone callers. Bazel bundles this script with Home's parser into the checked release
+// archive.
 //
 //   node ../.compiled/tools/private-catalog.mjs "$RUNNER_TEMP/home-secrets.json" "$RUNNER_TEMP/private-catalog.json"
 //
 // Diagnostics are the fixed PRIVATE_CATALOG_INVALID; no supplied value or secret is ever printed.
 import { readFileSync, writeFileSync } from 'node:fs'
 import home from '../../tools/cloud-config/secrets/home.json' with { type: 'json' }
-import { parsePrivateCatalog, PRIVATE_CATALOG_ERROR } from '../worker/src/private-catalog.ts'
-import { fitsWorkerSecret } from './worker-secret-size.mjs'
+import {
+  joinPrivateCatalog, parsePrivateCatalog, PRIVATE_CATALOG_CHUNK_NAMES, PRIVATE_CATALOG_ERROR, splitPrivateCatalog,
+} from '../worker/src/private-catalog.ts'
+import { fitsWorkerSecret, WORKER_SECRET_MAX_BYTES } from './worker-secret-size.mjs'
 
 /** Home's materialized secrets with the registration added, or null when there is none to add. */
 function attach(secrets, raw) {
   if (raw === undefined || raw === '') {
-    if (secrets?.PRIVATE_CATALOG !== undefined) parsePrivateCatalog(secrets.PRIVATE_CATALOG)
-    return null
+    // A registration the map carried (a part may fill a whole Worker secret there), deployed in the same parts.
+    const carried = secrets !== null && typeof secrets === 'object' && !Array.isArray(secrets)
+      ? joinPrivateCatalog(secrets, WORKER_SECRET_MAX_BYTES) : undefined
+    if (carried === undefined) return null
+    raw = carried
   }
   parsePrivateCatalog(raw)
-  // Only the file deploy-vars.mjs wrote for Home: its declared names, each a value one Worker secret holds; the
-  // registration too (the parser's own bound is larger than Cloudflare's).
+  // Only the file deploy-vars.mjs wrote for Home: its declared names, each a value one Worker secret holds.
   const { required, optional } = home
   const valid = secrets !== null && typeof secrets === 'object' && !Array.isArray(secrets)
     && required.every((name) => Object.hasOwn(secrets, name))
     && Object.entries(secrets).every(([name, value]) => (required.includes(name) || optional.includes(name)) && fitsWorkerSecret(value))
-    && fitsWorkerSecret(raw)
   if (!valid) throw new Error(PRIVATE_CATALOG_ERROR)
-  return { ...secrets, PRIVATE_CATALOG: raw }
+  const parts = splitPrivateCatalog(raw)
+  if (!Object.values(parts).every(fitsWorkerSecret)) throw new Error(PRIVATE_CATALOG_ERROR)
+  const others = Object.fromEntries(Object.entries(secrets).filter(([name]) => !PRIVATE_CATALOG_CHUNK_NAMES.includes(name)))
+  return { ...others, ...parts }
 }
 
 const [path, catalogPath, ...extra] = process.argv.slice(2)
