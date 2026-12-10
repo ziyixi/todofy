@@ -15,6 +15,7 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
+import cloudflare
 import control
 from api import Api, ReleaseError
 from control import ROOT, preflight, record, release_inputs
@@ -224,6 +225,10 @@ class DriftAcceptance(unittest.TestCase):
         tree = patch.object(control, "source_tree", return_value=TREE)
         self.source_tree = tree.start()
         self.addCleanup(tree.stop)
+        # A mismatch is read again after cloudflare.READBACK_WAITS; no test waits for them.
+        sleep = patch.object(cloudflare.time, "sleep")
+        self.sleep = sleep.start()
+        self.addCleanup(sleep.stop)
 
     def test_tasks_answers_the_selected_sources_code_tree(self):
         fixture = self.fixture("tasks")
@@ -708,6 +713,56 @@ class DriftAcceptance(unittest.TestCase):
         self.assertEqual(
             fixture.statuses[proof["deployment_id"]][0]["state"], "success"
         )
+
+    def test_a_deployment_read_that_lags_is_read_again_before_it_fails(self):
+        """For a few seconds after a deploy Cloudflare can still answer with the version it served before: the record
+        reads again after 5 and 10 s and passes once this commit's version answers; a mismatch that stays fails after
+        the last wait, and nothing is recorded."""
+        fixture = self.fixture()
+        base = (
+            "/accounts/"
+            + fixture.configs[0]["account_id"]
+            + "/workers/scripts/"
+            + fixture.configs[0]["name"]
+        )
+        previous = "b1234567-1234-4234-8234-123456789abc"
+        fixture.values[base + "/versions/" + previous] = deepcopy(
+            fixture.values[base + "/versions/" + VERSION]
+        )
+        next(
+            item
+            for item in fixture.values[base + "/versions/" + previous]["resources"][
+                "bindings"
+            ]
+            if item["name"] == "BUILD_SHA"
+        )["text"] = "b" * 40
+        served = fixture.values[base + "/deployments"]
+        fixture.values[base + "/deployments"] = {
+            "deployments": [{"versions": [{"version_id": previous, "percentage": 100}]}]
+        }
+
+        def settle(seconds):
+            if self.sleep.call_count == 2:
+                fixture.values[base + "/deployments"] = served
+
+        self.sleep.side_effect = settle
+        proof = record(ROOT, fixture.app, SHA, fixture.cloud, fixture.github)
+        self.assertTrue(proof["verified"])
+        self.assertEqual([call.args for call in self.sleep.call_args_list], [(5,), (10,)])
+        self.assertEqual(
+            fixture.deployments[-1]["payload"]["workers"][0]["version_id"], VERSION
+        )
+        recorded = len(fixture.deployments)
+        self.sleep.reset_mock(side_effect=True)
+        fixture.values[base + "/deployments"] = {
+            "deployments": [{"versions": [{"version_id": previous, "percentage": 100}]}]
+        }
+        with self.assertRaisesRegex(ReleaseError, "WORKER_CONFIGURATION_NOT_VERIFIED"):
+            record(ROOT, fixture.app, SHA, fixture.cloud, fixture.github)
+        self.assertEqual(
+            [call.args for call in self.sleep.call_args_list], [(5,), (10,), (15,)]
+        )
+        self.assertEqual(len(fixture.deployments), recorded)
 
     def test_bad_physical_readback_cannot_create_a_successful_deployment(self):
         fixture = self.fixture()
