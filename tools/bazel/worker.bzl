@@ -1,0 +1,272 @@
+"""The root package of an owner-app Worker (<app>/worker): its links, type checks, lint, smoke test and suites.
+
+One call replaces the ~300 lines every Worker used to repeat. The workspace packages an app imports (`kits`) are
+linked once and reach every type check, the lint and the smoke test, so a new kit cannot be missing from one of them.
+What differs between apps is passed in: the proto libraries, the app's own extra inputs, and its optional smoke test.
+"""
+
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config", "ts_project")
+load("//proto/bazel:ts_package.bzl", "proto_package")
+load("//tools/bazel:js.bzl", "workspace_package_link")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "eslint_test")
+
+# The proto libraries every owner-app Worker's API uses (errors, ops, the transcoder and its wire JSON).
+_PROTOS = [
+    "//proto/common/errors/v1:ts",
+    "//proto/ops/catalog/v1:ts",
+    "//proto/ops/v1:ts",
+    "//proto/ts:field-mask",
+    "//proto/ts:http-transcoder",
+    "//proto/ts:page-token",
+    "//proto/ts:protobuf",
+    "//proto/ts:protobuf-wkt",
+    "//proto/ts:rpc-status",
+    "//proto/ts:wire-json",
+]
+
+_NO_EMIT = {
+    "compilerOptions": {"noEmit": True},
+    "include": [],
+    "exclude": [],
+}
+
+def kit_link(kit):
+    """The label of a workspace package's link in a Worker's root package: `edge-auth` -> `:edge_auth_types_link`."""
+    return ":" + kit.replace("-", "_") + "_types_link"
+
+def worker_package(
+        app,
+        eslint,
+        wrangler,
+        protos,
+        kits,
+        deps = [],
+        npm = [],
+        runtime_deps = [],
+        lint_data = [],
+        runtime_srcs = [],
+        smoke_test = None,
+        smoke_data = [],
+        web_limits = False):
+    """Declare the shared targets of `<app>/worker`.
+
+    Args:
+      app: the app's directory, e.g. "mailsort".
+      eslint: the package's `eslint.eslint_binary` (from its own `@npm//<app>/worker:eslint/package_json.bzl`).
+      wrangler: the package's `wrangler.wrangler_binary`.
+      protos: the app's own proto libraries in `:proto_types_package`, besides the common ones and its `src:lib`.
+      kits: the workspace packages under //packages the Worker imports (`edge-auth`, `ops-kit`, ...).
+      deps: the app's own inputs of every type check and the lint (prompts, shared code, contracts).
+      npm: npm packages beyond the common ones, in every type check and the lint (`@cloudflare/puppeteer`).
+      runtime_deps: inputs only the runtime and smoke type checks need.
+      lint_data: inputs only the lint needs.
+      runtime_srcs: sources of the runtime type check beyond the test sources.
+      smoke_test: the `tsx.tsx_test` rule when the app has a smoke test (test/smoke/smoke.mts) and its type check.
+      smoke_data: the smoke test's inputs beyond the common ones.
+      web_limits: declare `:web_limits_types`, the declarations of `src:web_limits_types_srcs` the web app imports.
+    """
+    worker = "//" + app + "/worker"
+    lib = worker + "/src:lib"
+    links = [kit_link(kit) for kit in kits]
+    node_modules = [":node_modules/" + name for name in npm]
+
+    native.exports_files(
+        [
+            "package.json",
+            "tsconfig.json",
+            "vitest.config.ts",
+            "vitest.runtime.config.ts",
+        ],
+        visibility = ["//" + app + ":__subpackages__"],
+    )
+    native.alias(name = "package_json", actual = ":package_metadata")
+    js_library(name = "package_metadata", srcs = [":package.json"])
+    js_library(name = "test_config", srcs = ["vitest.config.ts"])
+    js_library(name = "runtime_test_config", srcs = ["vitest.runtime.config.ts"])
+    native.alias(name = "lib", actual = lib)
+
+    proto_package(name = "proto_types_package", deps = [lib] + _PROTOS + protos)
+    workspace_package_link(
+        name = "proto_types_link",
+        src = ":proto_types_package",
+        runtime_dependencies = ["@bufbuild/protobuf"],
+    )
+    for kit in kits:
+        workspace_package_link(name = kit_link(kit)[1:], src = "//packages/" + kit + ":pkg")
+
+    ts_project(
+        name = "types",
+        srcs = [
+            ":vitest.config.ts",
+            ":vitest.runtime.config.ts",
+            worker + "/src:types_srcs",
+            worker + "/test:types_srcs",
+        ],
+        data = [
+            ":vitest.config.ts",
+            ":vitest.runtime.config.ts",
+        ],
+        no_emit = True,
+        resolve_json_module = True,
+        deps = links + node_modules + deps + [
+            ":node_modules/@cloudflare/workers-types",
+            ":node_modules/@types/node",
+            ":node_modules/smol-toml",
+            ":node_modules/vitest",
+            ":proto_types_link",
+            lib,
+        ],
+    )
+    native.alias(name = "typecheck", actual = ":types_typecheck")
+    wrangler(name = "wrangler")
+    js_library(
+        name = "application_sources",
+        srcs = [worker + "/src:application_sources_srcs"] + native.glob([
+            "package.json",
+            "tsconfig.json",
+        ]),
+    )
+
+    ts_config(name = "worker_config", src = ":tsconfig.json")
+    ts_config(
+        name = "runtime_config",
+        src = worker + "/test:source_runtime_tsconfig_json",
+        deps = [":worker_config"],
+    )
+    runtime_types_deps = links + node_modules + deps + runtime_deps + [
+        ":node_modules/@cloudflare/workers-types",
+        ":node_modules/@types/node",
+        ":node_modules/esbuild",
+        ":node_modules/miniflare",
+        ":node_modules/vitest",
+        ":proto_types_link",
+        "//:node_modules/@cloudflare/workers-types",
+        lib,
+        worker + "/test:test_support",
+        "//tools/workerd-cpu:types",
+    ]
+    ts_project(
+        name = "runtime_types",
+        srcs = [":proto_types_package_wire_types"] + runtime_srcs + [worker + "/test:runtime_types_srcs"],
+        extends = ":runtime_config",
+        no_emit = True,
+        resolve_json_module = True,
+        tsconfig = _NO_EMIT,
+        deps = runtime_types_deps,
+    )
+
+    eslint_test(
+        name = "lint",
+        data = links + node_modules + deps + lint_data + [
+            ":application_sources",
+            ":node_modules/@cloudflare/workers-types",
+            ":node_modules/@eslint/js",
+            ":node_modules/@types/node",
+            ":node_modules/esbuild",
+            ":node_modules/eslint",
+            ":node_modules/miniflare",
+            ":node_modules/smol-toml",
+            ":node_modules/typescript",
+            ":node_modules/typescript-eslint",
+            ":node_modules/vitest",
+            ":node_modules/wrangler",
+            ":package.json",
+            ":proto_types_link",
+            ":tsconfig.json",
+            "//:node_modules/@cloudflare/workers-types",
+            lib,
+            worker + "/test:lint_data",
+            worker + "/test:runtime_helpers",
+            worker + "/test:test_support",
+            "//tools/workerd-cpu:types",
+        ],
+        runner = eslint,
+        sources = [worker + "/src:lint_sources", worker + "/test:lint_sources"] + native.glob(
+            [
+                "scripts/**/*.mjs",
+                "*.js",
+                "*.ts",
+            ],
+            allow_empty = True,
+        ),
+    )
+
+    typechecks = [":runtime_types_typecheck_test", ":types_typecheck_test"]
+    smoke = []
+    if smoke_test:
+        ts_config(
+            name = "smoke_config",
+            src = worker + "/test:source_smoke_tsconfig_json",
+            deps = [":worker_config"],
+        )
+        ts_project(
+            name = "smoke_types",
+            srcs = [":proto_types_package_wire_types", worker + "/test:smoke_types_srcs"],
+            extends = ":smoke_config",
+            no_emit = True,
+            resolve_json_module = True,
+            tsconfig = _NO_EMIT,
+            deps = runtime_types_deps + [worker + "/test:runtime_helpers"],
+        )
+        smoke_test(
+            name = "smoke_test",
+            size = "large",
+            args = ["test/smoke/smoke.mts"],
+            chdir = app + "/worker",
+            data = links + smoke_data + [
+                ":application_sources",
+                ":package.json",
+                ":proto_types_link",
+                ":wrangler",
+                "//" + app + ":test_config",
+                "//" + app + "/web:bundle",
+                lib,
+                worker + "/test:runtime_helpers",
+                worker + "/test:smoke_support",
+                worker + "/test:test_support",
+            ],
+            env = {"BAZEL_WRANGLER": "$(rootpath :wrangler)"},
+            tags = [
+                "smoke",
+                "workerd",
+            ],
+        )
+        typechecks.append(":smoke_types_typecheck_test")
+        smoke = [":smoke_test"]
+
+    checks = []
+    if web_limits:
+        ts_project(
+            name = "web_limits_types",
+            srcs = [worker + "/src:web_limits_types_srcs"],
+            declaration = True,
+            emit_declaration_only = True,
+            extends = ":tsconfig.json",
+            resolve_json_module = True,
+            tsconfig = {
+                "compilerOptions": {"noEmit": False},
+                "include": [],
+                "exclude": [],
+            },
+            deps = [":node_modules/@cloudflare/workers-types"],
+        )
+        checks.append(":web_limits_types_typecheck_test")
+
+    native.test_suite(name = "typecheck_tests", tests = typechecks)
+    native.test_suite(name = "check", tests = [":lint", worker + "/test:check"] + typechecks + smoke + checks)
+    native.test_suite(name = "unit_tests", tags = ["unit"], tests = [worker + "/test:unit_tests"])
+    native.test_suite(name = "runtime_tests", tests = [worker + "/test:runtime_tests"])
+
+    source_audit_files(
+        patterns = [
+            "*",
+            "src/**",
+            "test/**",
+        ],
+        deps = [
+            worker + "/src:source_audit_files",
+            worker + "/test:source_audit_files",
+        ],
+    )

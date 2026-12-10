@@ -24,6 +24,10 @@ source packages. Existing public build and operator entrypoints stay available.
 The shared definitions in `tools/bazel/` cover Python test runners, project-scoped JS/browser tests, Wrangler archives,
 source copies and public source audits. BUILD files still declare business dependencies, fixtures and execution limits.
 Test helpers' `project` is the original runtime working directory, independent of the test target's owning package.
+An owner-app Worker's root package (`<app>/worker/BUILD.bazel`) is one `worker_package` call
+(`tools/bazel/worker.bzl`): it links the workspace packages the app imports (`kits`) and puts them, with the common npm
+and proto inputs, in every type check, the lint and the smoke test; the call lists only what differs per app. Converting
+a package to it keeps every expanded rule and the Worker archive byte for byte.
 
 Cross-package JS inputs use owning libraries or `copied_source_files`; the latter retains declaration files as data.
 Compiler configs use owning `ts_config` providers. Public test aggregates use native `test_suite` targets. Every audit
