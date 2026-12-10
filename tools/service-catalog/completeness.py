@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from catalog import CAPABILITIES, Catalog, CatalogError, load_catalog, read_toml  # noqa: E402
+from catalog import CAPABILITIES, Catalog, CatalogError, load_catalog, platform_block, read_toml  # noqa: E402
 
 # The capabilities each kind of app needs (docs/service-catalog.md "Platform capabilities"). A stateless app needs none
 # of the three data capabilities; an owner app has a page the switcher lists; a service may have one.
@@ -106,10 +106,15 @@ def switcher_rows(root: Path) -> dict[str, str]:
 
 
 def k3s_objects(root: Path) -> list[dict]:
-    """Each object in the VPS manifests, as kind, name and the BACKUP_DATABASES it names (a plain line reader: the
-    manifests keep `kind:` and the metadata name at fixed indents)."""
+    """Each object in the VPS manifests (platform/k3s)."""
+    return manifest_objects(sorted((root / K3S_ROOT).rglob("*.yaml")))
+
+
+def manifest_objects(paths: list[Path]) -> list[dict]:
+    """Each object in these k3s manifests, as kind, name and the BACKUP_DATABASES it names (a plain line reader: the
+    manifests keep `kind:` and the metadata name at fixed indents). The private repository reads its own with it."""
     objects = []
-    for path in sorted((root / K3S_ROOT).rglob("*.yaml")):
+    for path in paths:
         for document in re.split(r"(?m)^---\s*$", path.read_text(encoding="utf-8")):
             kind = re.search(r"(?m)^kind:\s*(\S+)", document)
             name = re.search(r"(?m)^metadata:\s*\n(?:[ ]{2}\S.*\n)*?[ ]{2}name:\s*(\S+)", document)
@@ -133,6 +138,85 @@ def declared(platform: dict | None, name: str) -> dict | None:
     return item if item is not None and item["opt_out"] is None else None
 
 
+def declaration_findings(app: str, platform: dict | None, manifest: str, handoffs: Path,
+                         platforms: dict[str, dict | None]) -> list[Finding]:
+    """What the declaration itself leaves out, whatever the repository holds: a capability the profile needs and does
+    not declare or opt out of, one it does not use, a pending gap whose handoff is gone, a cover by an app that has no
+    such capability, a VPS service without its volumes. `platforms` holds every app's declaration, for `covered_by`;
+    `handoffs` is the repository's handoff/ directory. The private repository runs the same rules on its own apps."""
+    if platform is None:
+        return [Finding("PLATFORM_DECLARATION_MISSING", app, "",
+                        f"在 {manifest} 写 [platform]：profile、state，以及该 profile 需要的每项能力（或 opt_out 和理由）")]
+    findings = []
+    needs = required(platform)
+    for name in CAPABILITIES:
+        item = platform["capabilities"].get(name)
+        if item is None:
+            if needs.get(name) == "required":
+                findings.append(Finding("PLATFORM_CAPABILITY_MISSING", app, name,
+                                        f"在 {manifest} 写 [platform.{name}]，或写 opt_out = \"pending\" 和 handoff = \"<slug>\""))
+        elif name not in needs:
+            findings.append(Finding("PLATFORM_CAPABILITY_NOT_APPLICABLE", app, name,
+                                    f"{platform['profile']}（{platform['state']}）不用 {name}：从 {manifest} 删掉 [platform.{name}]"))
+        elif item["opt_out"] == "pending" and not (handoffs / f"{item['handoff']}.md").is_file():
+            findings.append(Finding("PLATFORM_PENDING_WITHOUT_HANDOFF", app, name,
+                                    f"handoff/{item['handoff']}.md 不在（已归档或没建）：补上 {name}，或把它记在一个未归档的 handoff 里"))
+        elif item["opt_out"] == "covered_by" and declared(platforms.get(item["app"]), name) is None:
+            findings.append(Finding("PLATFORM_COVER_INVALID", app, name, f"{item['app']} 自己没有声明 {name}，不能代管"))
+    if platform["profile"] == "vps-service" and platform["vps"] is None:
+        findings.append(Finding("PLATFORM_CAPABILITY_MISSING", app, "vps", f"在 {manifest} 写 [platform.vps] volumes = [...]（可以为空）"))
+    return findings
+
+
+def active(platform: dict | None, name: str) -> dict | None:
+    """The capability's declaration where its profile uses it and it is not opted out (what needs evidence)."""
+    item = declared(platform, name)
+    return item if item is not None and name in required(platform) else None
+
+
+def job_findings(app: str, platform: dict, cronjobs: dict[str, dict], volumes: set[str], where: str) -> list[Finding]:
+    """The k3s side of a declaration: its backup job, its drill job and its volume claims exist in `where`'s manifests."""
+    findings = []
+    backup, drill = active(platform, "backup"), active(platform, "restore_drill")
+    if backup is not None and backup["form"] == "job":
+        job = cronjobs.get(backup["name"])
+        if job is None:
+            findings.append(Finding("PLATFORM_EVIDENCE_MISSING", app, "backup", f"{where} 里没有 CronJob {backup['name']}"))
+        elif job["databases"] and app not in job["databases"]:
+            findings.append(Finding("PLATFORM_EVIDENCE_MISSING", app, "backup", f"CronJob {backup['name']} 的 BACKUP_DATABASES 没有 {app}"))
+    if drill is not None and drill["job"] is not None and drill["job"] not in cronjobs:
+        findings.append(Finding("PLATFORM_EVIDENCE_MISSING", app, "restore_drill", f"{where} 里没有 CronJob {drill['job']}"))
+    for volume in (platform["vps"] or {"volumes": []})["volumes"]:
+        if volume not in volumes:
+            findings.append(Finding("PLATFORM_EVIDENCE_MISSING", app, "vps", f"{where} 里没有 PersistentVolumeClaim {volume}"))
+    return findings
+
+
+def ownership_findings(cronjobs: dict[str, dict], volumes: set[str], platforms: dict[str, dict | None], where: str) -> list[Finding]:
+    """No unowned k3s unit in `where`: every CronJob named for a backup, drill or snapshot is an app's declared backup or
+    drill job, every database a backup job names declares that job, and every volume claim belongs to exactly one app."""
+    findings = []
+    backups = {app: active(platforms[app], "backup") for app in platforms}
+    jobs = {app: item["name"] for app, item in backups.items() if item is not None and item["form"] == "job"}
+    drills = {item["job"] for app in platforms if (item := active(platforms[app], "restore_drill")) is not None and item["job"]}
+    for name, job in sorted(cronjobs.items()):
+        if re.search(r"backup|drill|snapshot", name) and name not in jobs.values() and name not in drills:
+            findings.append(Finding("PLATFORM_UNOWNED", "", "backup",
+                                    f"{where} 的 CronJob {name} 没有应用在 [platform.backup] job 或 [platform.restore_drill] job 里认领"))
+        for database in job["databases"]:
+            if jobs.get(database) != name:
+                findings.append(Finding("PLATFORM_UNOWNED", "", "backup", f"CronJob {name} 备份 {database}，但这个应用没有声明 job = \"{name}\""))
+    claimed: dict[str, list[str]] = {}
+    for app in sorted(platforms):
+        for volume in ((platforms[app] or {}).get("vps") or {"volumes": []})["volumes"]:
+            claimed.setdefault(volume, []).append(app)
+    for volume in sorted(volumes):
+        if len(claimed.get(volume, [])) != 1:
+            findings.append(Finding("PLATFORM_UNOWNED", "", "vps",
+                                    f"{where} 的卷 {volume} 要正好属于一个应用的 [platform.vps] volumes（现在：{len(claimed.get(volume, []))} 个）"))
+    return findings
+
+
 def check(catalog: Catalog) -> list[Finding]:
     root = catalog.root
     findings: list[Finding] = []
@@ -149,76 +233,48 @@ def check(catalog: Catalog) -> list[Finding]:
 
     for app in sorted(catalog.apps):
         platform = catalog.platform.get(app)
-        manifest = f"{app}/app.toml"
+        findings.extend(declaration_findings(app, platform, f"{app}/app.toml", root / "handoff", catalog.platform))
         if platform is None:
-            find("PLATFORM_DECLARATION_MISSING", app, "",
-                 f"在 {manifest} 写 [platform]：profile、state，以及该 profile 需要的每项能力（或 opt_out 和理由）")
             continue
         configs = app_configs(catalog, app)
-        needs = required(platform)
         entry_ids = {entry["id"] for entry in catalog.apps[app]["entries"]}
-        for name in CAPABILITIES:
-            item = platform["capabilities"].get(name)
-            if item is None:
-                if needs.get(name) == "required":
-                    find("PLATFORM_CAPABILITY_MISSING", app, name,
-                         f"在 {manifest} 写 [platform.{name}]，或写 opt_out = \"pending\" 和 handoff = \"<slug>\"")
-                continue
-            if name not in needs:
-                find("PLATFORM_CAPABILITY_NOT_APPLICABLE", app, name,
-                     f"{platform['profile']}（{platform['state']}）不用 {name}：从 {manifest} 删掉 [platform.{name}]")
-                continue
-            if item["opt_out"] == "pending":
-                if not (root / "handoff" / f"{item['handoff']}.md").is_file():
-                    find("PLATFORM_PENDING_WITHOUT_HANDOFF", app, name,
-                         f"handoff/{item['handoff']}.md 不在（已归档或没建）：补上 {name}，或把它记在一个未归档的 handoff 里")
-                continue
-            if item["opt_out"] == "covered_by":
-                if declared(catalog.platform.get(item["app"]), name) is None:
-                    find("PLATFORM_COVER_INVALID", app, name, f"{item['app']} 自己没有声明 {name}，不能代管")
-                continue
-            if item["opt_out"] is not None:
-                continue
-            if name == "backup":
-                if item["form"] == "binding" and item["name"] not in r2_bindings(configs):
-                    find("PLATFORM_EVIDENCE_MISSING", app, name, f"{app} 的 wrangler.toml 没有 R2 绑定 {item['name']}")
-                if item["form"] == "job":
-                    job = cronjobs.get(item["name"])
-                    if job is None:
-                        find("PLATFORM_EVIDENCE_MISSING", app, name, f"{K3S_ROOT} 里没有 CronJob {item['name']}")
-                    elif job["databases"] and app not in job["databases"]:
-                        find("PLATFORM_EVIDENCE_MISSING", app, name, f"CronJob {item['name']} 的 BACKUP_DATABASES 没有 {app}")
-                if item["form"] == "archive" and not (root / "contracts" / item["name"] / f"{item['name']}.schema.json").is_file():
-                    find("PLATFORM_EVIDENCE_MISSING", app, name, f"contracts/{item['name']} 没有存档格式")
-            if name == "second_copy":
-                matching = [props for props in copy_bindings(configs) if props.get("namespace") == item["namespace"]]
-                if len(matching) != 1 or callers.get(matching[0].get("app")) != item["namespace"]:
-                    find("PLATFORM_EVIDENCE_MISSING", app, name,
-                         f"要有一个 Storage BackupObjects 绑定（props.namespace = \"{item['namespace']}\"），"
-                         f"并在 storage/wrangler.toml 的 BACKUP_OBJECT_CALLERS 里登记同一对")
-            if name == "restore_drill":
-                backup, copy = declared(platform, "backup"), declared(platform, "second_copy")
-                if item["by"] == "storage":
-                    drilled = copy is not None and any(props.get("namespace") == copy["namespace"]
-                                                       and not str(props.get("app", "")).startswith(PRIVATE_CALLER_PREFIX)
-                                                       and props.get("app") not in excluded
-                                                       for props in copy_bindings(configs))
-                    vps_copy = backup is not None and backup["form"] == "job"
-                    if not (drilled or vps_copy):
-                        find("PLATFORM_EVIDENCE_MISSING", app, name,
-                             "Storage 的月度演练只恢复它保管且没有排除（drill.ts DRILL_EXCLUDED）的第二份副本或 VPS 备份："
-                             "先声明 second_copy，或改成 by = \"self\"")
-                elif not set(DRILL_SIGNALS) <= entry_signals(catalog, app):
-                    find("PLATFORM_EVIDENCE_MISSING", app, name, f"by = \"self\" 要求条目的 app_only_signals 有 {', '.join(DRILL_SIGNALS)}")
-            if name == "switcher" and not any(rows.get(entry) == item["group"] for entry in entry_ids):
-                find("PLATFORM_EVIDENCE_MISSING", app, name,
-                     f"packages/ui-shell/src/apps.ts 要有 {app} 的条目，group 为 '{item['group']}'")
+        findings.extend(job_findings(app, platform, cronjobs, volumes, K3S_ROOT))
+        backup, copy = active(platform, "backup"), active(platform, "second_copy")
+        drill, switcher = active(platform, "restore_drill"), active(platform, "switcher")
+        if backup is not None:
+            if backup["form"] == "binding" and backup["name"] not in r2_bindings(configs):
+                find("PLATFORM_EVIDENCE_MISSING", app, "backup", f"{app} 的 wrangler.toml 没有 R2 绑定 {backup['name']}")
+            if backup["form"] == "archive" and not (root / "contracts" / backup["name"] / f"{backup['name']}.schema.json").is_file():
+                find("PLATFORM_EVIDENCE_MISSING", app, "backup", f"contracts/{backup['name']} 没有存档格式")
+            if backup["form"] == "process" and "backup_stale" not in entry_signals(catalog, app):
+                find("PLATFORM_EVIDENCE_MISSING", app, "backup", "进程自己写的备份要在条目的 app_only_signals 报 backup_stale")
+        if copy is not None:
+            matching = [props for props in copy_bindings(configs) if props.get("namespace") == copy["namespace"]]
+            if len(matching) != 1 or callers.get(matching[0].get("app")) != copy["namespace"]:
+                find("PLATFORM_EVIDENCE_MISSING", app, "second_copy",
+                     f"要有一个 Storage BackupObjects 绑定（props.namespace = \"{copy['namespace']}\"），"
+                     f"并在 storage/wrangler.toml 的 BACKUP_OBJECT_CALLERS 里登记同一对")
+        if drill is not None:
+            if drill["by"] == "storage":
+                drilled = copy is not None and any(props.get("namespace") == copy["namespace"]
+                                                   and not str(props.get("app", "")).startswith(PRIVATE_CALLER_PREFIX)
+                                                   and props.get("app") not in excluded
+                                                   for props in copy_bindings(configs))
+                vps_copy = backup is not None and backup["form"] == "job"
+                if not (drilled or vps_copy):
+                    find("PLATFORM_EVIDENCE_MISSING", app, "restore_drill",
+                         "Storage 的月度演练只恢复它保管且没有排除（drill.ts DRILL_EXCLUDED）的第二份副本或 VPS 备份："
+                         "先声明 second_copy，或改成 by = \"self\"")
+            elif drill["job"] is None and not set(DRILL_SIGNALS) <= entry_signals(catalog, app):
+                find("PLATFORM_EVIDENCE_MISSING", app, "restore_drill",
+                     f"by = \"self\" 要求条目的 app_only_signals 有 {', '.join(DRILL_SIGNALS)}，或写 job = \"<CronJob>\"")
+        if switcher is not None and not any(rows.get(entry) == switcher["group"] for entry in entry_ids):
+            find("PLATFORM_EVIDENCE_MISSING", app, "switcher",
+                 f"packages/ui-shell/src/apps.ts 要有 {app} 的条目，group 为 '{switcher['group']}'")
         # What the declarations cannot leave out: a backup bucket and a Storage copy binding are declared capabilities.
-        backup = declared(platform, "backup")
         for binding in sorted(b for b in r2_bindings(configs) if b and "BACKUP" in b):
             if backup is None or backup["form"] != "binding" or backup["name"] != binding:
                 find("PLATFORM_UNDECLARED", app, "backup", f"R2 绑定 {binding} 是备份桶：在 [platform.backup] 写 binding = \"{binding}\"")
-        copy = declared(platform, "second_copy")
         for props in copy_bindings(configs):
             if copy is None or props.get("namespace") != copy["namespace"]:
                 find("PLATFORM_UNDECLARED", app, "second_copy",
@@ -226,13 +282,6 @@ def check(catalog: Catalog) -> list[Finding]:
         if platform["state"] == "stateless" and platform["note"] is None and (stores(configs) or platform["vps"]):
             find("PLATFORM_STATE_NOTE_MISSING", app, "",
                  f"{app} 绑定了存储却声明 stateless：在 [platform] 写 note，说明丢了也能自己重建的理由")
-        if platform["profile"] == "vps-service":
-            if platform["vps"] is None:
-                find("PLATFORM_CAPABILITY_MISSING", app, "vps", f"在 {manifest} 写 [platform.vps] volumes = [...]（可以为空）")
-            else:
-                for volume in platform["vps"]["volumes"]:
-                    if volume not in volumes:
-                        find("PLATFORM_EVIDENCE_MISSING", app, "vps", f"{K3S_ROOT} 里没有 PersistentVolumeClaim {volume}")
         credentials = {secret.lower() for worker in catalog.apps[app].get("workers", [])
                        for kind in ("manual_secrets", "owner_machine_secrets") for secret in worker.get(kind, [])}
         for credential in platform["held_credentials"]:
@@ -252,23 +301,115 @@ def check(catalog: Catalog) -> list[Finding]:
         if owner is None or declared(catalog.platform.get(owner), "switcher") is None:
             find("PLATFORM_UNOWNED", owner or "", "switcher",
                  f"切换器列出 {entry}（{group}），但它的 app.toml 没有 [platform.switcher]")
-    backups = {app: declared(catalog.platform.get(app), "backup") for app in catalog.apps}
-    jobs = {app: item["name"] for app, item in backups.items() if item is not None and item["form"] == "job"}
-    for name, job in sorted(cronjobs.items()):
-        if re.search(r"backup|drill|snapshot", name) and name not in jobs.values():
-            find("PLATFORM_UNOWNED", "", "backup", f"CronJob {name} 没有应用在 [platform.backup] job 里认领")
-        for database in job["databases"]:
-            if jobs.get(database) != name:
-                find("PLATFORM_UNOWNED", "", "backup", f"CronJob {name} 备份 {database}，但这个应用没有声明 job = \"{name}\"")
-    claimed: dict[str, list[str]] = {}
-    for app in sorted(catalog.apps):
-        vps = (catalog.platform.get(app) or {}).get("vps") or {"volumes": []}
-        for volume in vps["volumes"]:
-            claimed.setdefault(volume, []).append(app)
-    for volume in sorted(volumes):
-        if len(claimed.get(volume, [])) != 1:
-            find("PLATFORM_UNOWNED", "", "vps",
-                 f"VPS 卷 {volume} 要正好属于一个应用的 [platform.vps] volumes（现在：{len(claimed.get(volume, []))} 个）")
+    findings.extend(ownership_findings(cronjobs, volumes, catalog.platform, K3S_ROOT))
+    return sorted(set(findings))
+
+
+# The private checkout's own files (the parent's private-check job runs `--private private`): an application is a
+# directory with an app.toml (a top-level `target` and the same `[platform]` block); its Worker configs, k3s manifests
+# and sources are the files under it. Test data and dependencies are not deployable.
+PRIVATE_SKIPPED = {"node_modules", ".git", "tests", "test", "testdata", "fixtures", "docs"}
+PRIVATE_SOURCES = (".py", ".ts", ".tsx", ".mjs", ".js")
+# A volume claim a Python installer creates: resource("PersistentVolumeClaim", "<name>", ...) and the like.
+GENERATED_CLAIM = re.compile(r"[\"']PersistentVolumeClaim[\"'],\s*[\"']([a-z0-9-]+)[\"'](?!\s*:)")
+SWITCHER_EXTRA = re.compile(r"mountAppSwitcher\(.*extra:", re.S)
+
+
+TEST_FILE = re.compile(r"(?:^test_.*|.*_test\.py|.*\.test\.[jt]sx?)$")
+
+
+def private_files(root: Path, pattern: str) -> list[Path]:
+    return [path for path in sorted(root.rglob(pattern))
+            if not PRIVATE_SKIPPED & set(path.relative_to(root).parts[:-1]) and not TEST_FILE.match(path.name)]
+
+
+def private_check(root: Path, public: dict[str, dict | None]) -> list[Finding]:
+    """The private applications' declarations under the same rules, against the private checkout's own files.
+    `public` holds the public apps' declarations, which a private `covered_by` may name."""
+    findings: list[Finding] = []
+    homes: dict[Path, str] = {}
+    platforms: dict[str, dict | None] = {}
+    for path in private_files(root, "app.toml"):
+        app = path.parent.name
+        data = read_toml(path)
+        if not isinstance(data.get("target"), str) or data["target"] not in {"cloudflare", "vps"}:
+            raise CatalogError(f"Invalid service catalog field: {app}.target")
+        if app in platforms or app in public:
+            raise CatalogError(f"Invalid service catalog field: {app}.id")
+        homes[path.parent] = app
+        platforms[app] = platform_block(data, app)
+
+    def owner(path: Path) -> str | None:
+        return next((homes[parent] for parent in path.parents if parent in homes), None)
+
+    configs: dict[str, list[dict]] = {app: [] for app in platforms}
+    for path in private_files(root, "wrangler*.toml"):
+        if owner(path) is None:
+            findings.append(Finding("PLATFORM_UNOWNED", "", "", f"{path.relative_to(root)}：Worker 配置不在任何有 app.toml 的目录下"))
+        else:
+            configs[owner(path)].append(read_toml(path))
+    objects: dict[str, list[dict]] = {app: [] for app in platforms}
+    every: list[dict] = []
+    for path in private_files(root, "*.yaml"):
+        found = manifest_objects([path])
+        every.extend(found)
+        units = [o for o in found if o["kind"] in {"CronJob", "PersistentVolumeClaim", "Deployment", "StatefulSet"}]
+        if units and owner(path) is None:
+            findings.append(Finding("PLATFORM_UNOWNED", "", "", f"{path.relative_to(root)}：k3s 工作负载不在任何有 app.toml 的目录下"))
+        elif units:
+            objects[owner(path)].extend(found)
+    sources: dict[str, str] = {app: "" for app in platforms}
+    unowned_claims: set[str] = set()
+    for suffix in PRIVATE_SOURCES:
+        for path in private_files(root, f"*{suffix}"):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if owner(path) is not None:
+                sources[owner(path)] += text + "\n"
+            else:
+                unowned_claims |= set(GENERATED_CLAIM.findall(text))
+    generated = {app: set(GENERATED_CLAIM.findall(sources[app])) for app in platforms}
+    cronjobs = {o["name"]: o for o in every if o["kind"] == "CronJob"}
+    volumes = {o["name"] for o in every if o["kind"] == "PersistentVolumeClaim"} | unowned_claims | set().union(set(), *generated.values())
+
+    everyone = {**public, **platforms}
+    for app, platform in sorted(platforms.items()):
+        manifest = f"{next(p for p, a in homes.items() if a == app).relative_to(root)}/app.toml"
+        findings.extend(declaration_findings(app, platform, manifest, root / "handoff", everyone))
+        if platform is None:
+            continue
+        own_jobs = {o["name"]: o for o in objects[app] if o["kind"] == "CronJob"}
+        own_volumes = {o["name"] for o in objects[app] if o["kind"] == "PersistentVolumeClaim"} | generated[app]
+        findings.extend(job_findings(app, platform, own_jobs, own_volumes, "它的目录"))
+        backup, copy = active(platform, "backup"), active(platform, "second_copy")
+        drill, switcher = active(platform, "restore_drill"), active(platform, "switcher")
+        if backup is not None:
+            if backup["form"] == "binding" and backup["name"] not in r2_bindings(configs[app]):
+                findings.append(Finding("PLATFORM_EVIDENCE_MISSING", app, "backup", f"它的 Worker 配置没有 R2 绑定 {backup['name']}"))
+            if backup["form"] == "process" and "backup_stale" not in sources[app]:
+                findings.append(Finding("PLATFORM_EVIDENCE_MISSING", app, "backup", "进程自己写的备份要报 backup_stale"))
+            if backup["form"] == "archive":
+                findings.append(Finding("PLATFORM_CAPABILITY_NOT_APPLICABLE", app, "backup", "私有应用没有公开的存档格式"))
+        if copy is not None and len([props for props in copy_bindings(configs[app]) if props.get("namespace") == copy["namespace"]
+                                     and str(props.get("app", "")).startswith(PRIVATE_CALLER_PREFIX)]) != 1:
+            findings.append(Finding("PLATFORM_EVIDENCE_MISSING", app, "second_copy",
+                                    f"要有一个 Storage BackupObjects 绑定（props.app 以 private- 开头，namespace = \"{copy['namespace']}\"）"))
+        if drill is not None and drill["by"] == "storage":
+            findings.append(Finding("PLATFORM_EVIDENCE_MISSING", app, "restore_drill", "Storage 的月度演练不恢复私有应用的副本：改成 by = \"self\""))
+        elif drill is not None and drill["job"] is None and not re.search(r"restore_(?:drill|check)_stale", sources[app]):
+            findings.append(Finding("PLATFORM_EVIDENCE_MISSING", app, "restore_drill", "自己的演练要报 restore_drill_stale（或写 job）"))
+        if switcher is not None and not (SWITCHER_EXTRA.search(sources[app]) and f"group: '{switcher['group']}'" in sources[app]):
+            findings.append(Finding("PLATFORM_EVIDENCE_MISSING", app, "switcher",
+                                    f"页面要用 mountAppSwitcher 的 extra 把自己加进 '{switcher['group']}' 组"))
+        for binding in sorted(b for b in r2_bindings(configs[app]) if b and "BACKUP" in b):
+            if backup is None:
+                findings.append(Finding("PLATFORM_UNDECLARED", app, "backup", f"R2 绑定 {binding} 是备份桶：声明 [platform.backup]"))
+        for props in copy_bindings(configs[app]):
+            if copy is None or props.get("namespace") != copy["namespace"]:
+                findings.append(Finding("PLATFORM_UNDECLARED", app, "second_copy",
+                                        f"有 Storage BackupObjects 绑定（{props.get('namespace')}）：在 [platform.second_copy] 写 namespace"))
+        if platform["state"] == "stateless" and platform["note"] is None and (stores(configs[app]) or platform["vps"]):
+            findings.append(Finding("PLATFORM_STATE_NOTE_MISSING", app, "", "绑定了存储却声明 stateless：在 [platform] 写 note"))
+    findings.extend(ownership_findings(cronjobs, volumes, platforms, "私有仓库"))
     return sorted(set(findings))
 
 
@@ -291,9 +432,34 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=None)
     parser.add_argument("--vault-checklist", action="store_true", help="print the names a rebuild needs from the vault, as JSON")
+    parser.add_argument("--private", type=Path, default=None,
+                        help="check the private checkout's applications instead; prints only finding codes (CI logs are public)")
+    parser.add_argument("--names", action="store_true", help="with --private: print each finding in full (a local run only)")
     args = parser.parse_args(argv)
     try:
         catalog = load_catalog(args.root) if args.root is not None else load_catalog()
+        if args.private is not None:
+            if not args.private.is_dir():
+                print("::error::PRIVATE_PLATFORM_UNREADABLE")
+                return 1
+            # A refused declaration's message and a traceback name private paths: CI prints a fixed code only.
+            try:
+                findings = private_check(args.private.resolve(), catalog.platform)
+            except CatalogError as error:
+                print(error if args.names else "::error::PRIVATE_PLATFORM_INVALID")
+                return 1
+            except Exception:  # noqa: BLE001
+                if args.names:
+                    raise
+                print("::error::PRIVATE_PLATFORM_UNREADABLE")
+                return 1
+            for finding in findings:
+                print(finding.render() if args.names else finding.code)
+            if findings:
+                print("::error::PRIVATE_PLATFORM_INCOMPLETE")
+                return 1
+            print("PRIVATE_PLATFORM_COMPLETE")
+            return 0
         if args.vault_checklist:
             print(json.dumps(vault_checklist(catalog), ensure_ascii=False, indent=2))
             return 0

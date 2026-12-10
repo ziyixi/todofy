@@ -186,6 +186,12 @@ jobs:
       - name: Check the private Workers' bindings of Home
         if: ${{ !inputs.verified }}
         run: python3 .github/scripts/ops_bindings.py --private private
+      # The private applications' platform capabilities (tools/service-catalog/completeness.py, the public apps' rules):
+      # every Worker config, workload, backup or drill job and volume claim belongs to a declaring app.toml, and each
+      # declaration is backed by the files under that app's directory. The log prints finding codes only.
+      - name: Check the private applications' platform capabilities
+        if: ${{ !inputs.verified }}
+        run: python3 tools/service-catalog/completeness.py --private private
       - uses: ./.github/actions/setup-bazel
       # Bounded retry of every HTTP error (GitHub's release download has answered 618, which plain --retry
       # never retries); only a verified download is installed, and exhaustion fails the job.
