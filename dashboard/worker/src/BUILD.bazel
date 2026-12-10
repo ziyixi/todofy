@@ -126,6 +126,7 @@ copied_source_files(
     name = "catalog_inputs",
     srcs = [
         ":account-inventory.json",
+        ":api-types.ts",
         ":registry.ts",
         ":resource-identities.ts",
     ],
