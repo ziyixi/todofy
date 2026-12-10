@@ -1,7 +1,7 @@
 /**
  * The restore drills (src/drill.ts) in Node: planning every app's manifest shape, decoding rows, the step machine over
  * a synthetic source and an in-memory scratch (passes, each finding, provider retries, a part that fails mid-read),
- * the Ops counters and warnings, and both sources' reads. The workerd suite (test/runtime/drill.test.ts) runs a drill
+ * the Ops counters and warnings, and the Dropbox source's reads. The workerd suite (test/runtime/drill.test.ts) runs a drill
  * through the real Alarm into the real scratch object. Synthetic backups only.
  */
 import { createHash } from 'node:crypto';
@@ -9,9 +9,9 @@ import { gzipSync } from 'node:zlib';
 import { Code } from '@ziyixi/proto/rpc-status';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  backupPrefix, bucketSource, CONTINUE_MS, DRILL_INTERVAL_MS, DRILL_KEY, DRILL_RETRY_MS, DRILL_STALE_MS, drillDue, drilledApps,
+  backupPrefix, CONTINUE_MS, DRILL_INTERVAL_MS, DRILL_KEY, DRILL_RETRY_MS, DRILL_STALE_MS, drillDue, drilledApps,
   drillOps, drillState, drillStep, dropboxSource, ERROR_RETRY_MS, MAX_PARTS, MAX_WIDTH, planOf, rowOf, STEP_PARTS,
-  type DrillDeps, type DrillResult, type DrillSource, type DrillState, type Scratch,
+  type DrillDeps, type DrillResult, type DrillSource, type DrillState, type OwnDrill, type Scratch,
 } from '../src/drill.ts';
 import type { Dropbox } from '../src/dropbox.ts';
 import { failure } from '../src/errors.ts';
@@ -337,11 +337,11 @@ describe('a drill', () => {
 });
 
 describe('which apps, and when', () => {
-  it('drills every second copy but the private one and Mail Hero\'s, and Storage itself last when its bucket is bound', () => {
+  it('drills every second copy but the private one and Mail Hero\'s, never Storage itself (its own restore drills it)', () => {
     const callers = new Map([['tasks', 'tasks-copies'], ['private-backup', 'private-backup-copies'], ['home', 'home-copies'],
-      ['mail-hero', 'mail-hero-copies']]);
-    expect(drilledApps(callers, true)).toEqual(['home', 'tasks', 'storage']);
-    expect(drilledApps(callers, false)).toEqual(['home', 'tasks']);
+      ['mail-hero', 'mail-hero-copies'], ['storage', 'storage-copies']]);
+    expect(drilledApps(callers)).toEqual(['home', 'tasks']);
+    expect(drilledApps(callers, ['vps'])).toEqual(['home', 'tasks', 'vps']);
     expect(drillDue(null, [], NOW)).toBe(Infinity);
     expect(drillDue(null, ['tasks'], NOW)).toBe(NOW);
   });
@@ -368,23 +368,24 @@ describe('the Ops part', () => {
     expect(drillOps({ since: NOW - DAY, job: null, apps: {} }, ['tasks'], NOW).signals).toEqual([]);
     expect(drillOps({ since: NOW - DRILL_STALE_MS - 1, job: null, apps: {} }, ['tasks'], NOW).signals.map((signal) => signal.code)).toEqual(['restore_drill_stale']);
   });
+
+  it('counts Storage\'s own drill as the app storage: its age, a failed one, and none passed for 35 days', () => {
+    const own = (fields: Partial<OwnDrill>): OwnDrill => ({ since: NOW - 40 * DAY, last: null, last_passed_at: null, ...fields });
+    // Before its first drill nothing, as for the copies.
+    expect(drillOps(null, ['tasks'], NOW, null)).toEqual({ counters: {}, signals: [] });
+    const fine = drillOps(null, [], NOW, own({ last: { code: '' }, last_passed_at: NOW - 3 * DAY }));
+    expect(fine).toEqual({ counters: { drill_storage_age_hours: 72, restore_drill_passed_apps: 1, restore_drill_failed_apps: 0 }, signals: [] });
+    const state: DrillState = { since: NOW - DAY, job: null, apps: { tasks: passed(NOW - DAY) } };
+    const failed = drillOps(state, ['tasks'], NOW, own({ last: { code: 'part_hash_mismatch' }, last_passed_at: NOW - 10 * DAY }));
+    expect(failed.counters).toEqual({ drill_tasks_age_hours: 24, drill_storage_age_hours: 240, restore_drill_passed_apps: 2, restore_drill_failed_apps: 1 });
+    expect(failed.signals.map((signal) => [signal.code, signal.metrics])).toEqual([['restore_drill_failed', { apps: 1 }]]);
+    const never = drillOps(state, ['tasks'], NOW, own({ last: { code: 'backup_not_found' } }));
+    expect(never.signals.map((signal) => [signal.code, signal.metrics])).toEqual([['restore_drill_failed', { apps: 1 }], ['restore_drill_stale', { apps: 1 }]]);
+  });
 });
 
 describe('the sources', () => {
-  it('reads Storage\'s own bucket through latest.json', async () => {
-    const backup = fixture();
-    const bucket = {
-      get(key: string) {
-        const text = key === 'latest.json' ? JSON.stringify({ key: PREFIX }) : undefined;
-        const data = text === undefined ? backup.objects.get(key) : bytes(text);
-        if (data === undefined) return Promise.resolve(null);
-        return Promise.resolve({ body: new Blob([data]).stream(), text: () => Promise.resolve(new TextDecoder().decode(data)) });
-      },
-    } as unknown as Pick<R2Bucket, 'get'>;
-    const newest = await bucketSource(bucket).newest();
-    expect(newest?.backup).toBe(PREFIX);
-    expect(JSON.parse(new TextDecoder().decode(newest?.manifest))).toEqual(backup.manifest);
-    expect(await bucketSource(bucket).open('backups/none')).toBeNull();
+  it('takes only a backup folder\'s own prefix', () => {
     expect(backupPrefix('backups/2026-12-09T052300Z/')).toBe(PREFIX);
     expect(backupPrefix('backups/../')).toBeNull();
   });

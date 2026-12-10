@@ -19,7 +19,7 @@ export interface Env {
   readonly BACKUP_OBJECT_CALLERS?: string;
   /** The copy namespaces whose app may start its own manifest cleanup (BackupObjects `retire`): a JSON array; absent, none. */
   readonly BACKUP_ROLLING_RETENTION?: string;
-  /** `on`: the Alarm restores each second copy's and its own newest backup into a scratch object monthly (drill.ts). */
+  /** `on`: the Alarm restores each second copy's (drill.ts) and its own (restore.ts) newest backup into a scratch object monthly. */
   readonly RESTORE_DRILLS?: string;
   /** The VPS backup job's machine key (vps-backup.ts), derived at deploy from the Fleet report key; absent, no such key. */
   readonly VPS_BACKUP_KEY?: string;
