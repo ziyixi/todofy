@@ -103,6 +103,7 @@ jobs:
       PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
       PRIVATE_DEPLOY_VARS: ${{ secrets.PRIVATE_DEPLOY_VARS }}
       K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
+      PRIVATE_RECOVERY_SECRETS: ${{ secrets.PRIVATE_RECOVERY_SECRETS }}
     permissions:
       contents: read
       checks: read

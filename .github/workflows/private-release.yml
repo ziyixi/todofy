@@ -36,6 +36,10 @@ on:
         required: true
       K3S_CLUSTER_CA:
         required: true
+      # The owner's vault copies of values a new server cannot make again (JSON). Optional: the private entry point
+      # keeps it only for the operation that needs it, and a caller that never runs that operation passes none.
+      PRIVATE_RECOVERY_SECRETS:
+        required: false
 
 permissions:
   contents: read
@@ -123,6 +127,7 @@ jobs:
           PRIVATE_K3S_MANIFESTS: ${{ inputs.manifests }}
           PRIVATE_DEPLOY_VARS: ${{ secrets.PRIVATE_DEPLOY_VARS }}
           K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
+          PRIVATE_RECOVERY_SECRETS: ${{ secrets.PRIVATE_RECOVERY_SECRETS }}
           PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
           GITHUB_TOKEN: ${{ github.token }}

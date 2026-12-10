@@ -175,12 +175,15 @@ JOB_CODES = (
     "copy_refused",
     "copy_failed",
     "copy_record_refused",
+    "restore_pending",
+    "workspace_diverged",
     "no_reason",
 )
 # A private operation's fixed steps, so a failed run shows how far it got: PRIVATE_DIAGNOSTIC=STEP,<STEP>,<OUTCOME>.
 # oidc_client, oidc_secret, owner and service_tokens are the checks of the edge configuration before any Secret is
 # written; each fails alone, so a run names the value that is wrong without showing it. A failed backup job adds
-# job_<code>, the fixed code it logged (no_reason when it logged none).
+# job_<code>, the fixed code it logged (no_reason when it logged none). repo_key is the check of the data repository key
+# a new disk must not make again; restore is the release's restore job, run before any snapshot.
 STEPS = frozenset(
     {
         *("job_" + code for code in JOB_CODES),
@@ -191,6 +194,7 @@ STEPS = frozenset(
         "owner",
         "service_tokens",
         "tunnel_token",
+        "repo_key",
         "namespace",
         "secrets",
         "apply",
@@ -198,6 +202,7 @@ STEPS = frozenset(
         "access_boundary",
         "gateway",
         "gateway_health",
+        "restore",
         "snapshot",
         "copy",
         "drill",
