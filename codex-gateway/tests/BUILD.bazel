@@ -8,10 +8,10 @@ py_library(
     name = "auth_fixtures",
     srcs = ["auth_fixtures.py"],
     imports = [".."],
+    testonly = True,
     deps = [
-        "//codex-gateway/src/codex_gateway:access",
-        "@python_deps//cryptography",
-        "@python_deps//pyjwt",
+        "//packages/py-access:library",
+        "//packages/py-access:testing",
     ],
 )
 

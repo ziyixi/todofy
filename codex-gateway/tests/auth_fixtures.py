@@ -1,43 +1,22 @@
-"""Synthetic Access issuer, real signatures and local JWKS transport for tests."""
+"""The shared synthetic Access issuer (packages/py-access/testing), as the gateway's service-token caller."""
 
-import io
-import json
-import time
-from unittest.mock import patch
+import ziyixi_access_testing as access_fixtures
+from ziyixi_access import AccessVerifier
+from ziyixi_access_testing import AUDIENCE, ISSUER, JWK, KEY
 
-import jwt
-from cryptography.hazmat.primitives.asymmetric import rsa
-
-from codex_gateway.access import AccessServiceVerifier
-
-ISSUER = "https://synthetic.cloudflareaccess.com"
-AUDIENCE = "a" * 64
-KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-JWK = {
-    **jwt.algorithms.RSAAlgorithm.to_jwk(KEY.public_key(), as_dict=True),
-    "kid": "synthetic-key",
-    "alg": "RS256",
-    "use": "sig",
-}
+__all__ = [
+    "AUDIENCE",
+    "ISSUER",
+    "JWK",
+    "access_headers",
+    "assertion",
+    "local_jwks",
+    "verifier",
+]
 
 
 def assertion(*, signing_key=KEY, **changes):
-    now = int(time.time())
-    return jwt.encode(
-        {
-            "iss": ISSUER,
-            "aud": [AUDIENCE],
-            "iat": now,
-            "exp": now + 3600,
-            "type": "app",
-            "common_name": "synthetic-client.access",
-            "sub": "",
-            **changes,
-        },
-        signing_key,
-        algorithm="RS256",
-        headers={"kid": JWK["kid"]},
-    )
+    return access_fixtures.assertion(caller="service", key=signing_key, **changes)
 
 
 def access_headers(**changes):
@@ -45,11 +24,10 @@ def access_headers(**changes):
 
 
 def local_jwks():
-    def read(_request, **_kwargs):
-        return io.BytesIO(json.dumps({"keys": [JWK]}).encode())
-
-    return patch("jwt.jwks_client.urllib.request.OpenerDirector.open", side_effect=read)
+    """PyJWT's certificate fetch answering the synthetic key set."""
+    return access_fixtures.patched_jwks()
 
 
 def verifier():
-    return AccessServiceVerifier(ISSUER, AUDIENCE)
+    """A verifier that fetches the synthetic key set through PyJWT (patch it with local_jwks)."""
+    return AccessVerifier(ISSUER, AUDIENCE, caller="service")

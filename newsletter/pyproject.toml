@@ -10,11 +10,11 @@ requires-python = ">=3.14"
 dependencies = [
   "fastapi", "uvicorn", "httpx",
   "protobuf", "jinja2", "pillow", "pyyaml",
-  # The console listener's Access check (console_access.py): RS256 needs
-  # cryptography, which PyJWT's crypto extra would add.
+  # The console listener's Access check (ziyixi-access, packages/py-access)
+  # and its tests sign RS256: PyJWT with cryptography.
   "PyJWT", "cryptography",
   "ziyixi-protos",
-  "ziyixi-proto", "ziyixi-model-router-client",
+  "ziyixi-proto", "ziyixi-model-router-client", "ziyixi-access",
 ]
 
 [dependency-groups]

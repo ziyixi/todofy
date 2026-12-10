@@ -48,7 +48,8 @@ cache and thinking consumption; cache counters are subsets. Missing or invalid s
 
 ## Authentication and runtime
 
-Every inference/control route requires one `Cf-Access-Jwt-Assertion`. PyJWT verifies RS256 signatures against
+Every inference/control route requires one `Cf-Access-Jwt-Assertion`. The shared check
+([packages/py-access](../packages/py-access/README.md), caller `service`) uses PyJWT to verify RS256 signatures against
 the fixed issuer's cached JWKS, exact issuer/audience, expiry and issuance time (60 seconds of clock-skew leeway),
 then the documented service-token claims (`type=app`, nonempty `common_name`, empty `sub`). Header presence or an
 old Bearer cannot authorize a localhost request. See [JWT validation](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)

@@ -10,6 +10,7 @@ members = [
     "todofy-personal-cloud",
     "todofy-research-datasets",
     "todofy-workspace",
+    "ziyixi-access",
     "ziyixi-model-router-client",
     "ziyixi-proto",
 ]
@@ -1142,6 +1143,7 @@ dependencies = [
     { name = "openai-codex" },
     { name = "pyjwt", extra = ["crypto"] },
     { name = "uvicorn" },
+    { name = "ziyixi-access" },
     { name = "ziyixi-proto" },
 ]
 
@@ -1158,6 +1160,7 @@ requires-dist = [
     { name = "openai-codex" },
     { name = "pyjwt", extras = ["crypto"] },
     { name = "uvicorn" },
+    { name = "ziyixi-access", directory = "packages/py-access" },
     { name = "ziyixi-proto", directory = "proto/python" },
 ]
 
@@ -1181,6 +1184,7 @@ dependencies = [
     { name = "pyjwt" },
     { name = "pyyaml" },
     { name = "uvicorn" },
+    { name = "ziyixi-access" },
     { name = "ziyixi-model-router-client" },
     { name = "ziyixi-proto" },
     { name = "ziyixi-protos" },
@@ -1207,6 +1211,7 @@ requires-dist = [
     { name = "pyjwt" },
     { name = "pyyaml" },
     { name = "uvicorn" },
+    { name = "ziyixi-access", directory = "packages/py-access" },
     { name = "ziyixi-model-router-client", directory = "packages/model-router-client/python" },
     { name = "ziyixi-proto", directory = "proto/python" },
     { name = "ziyixi-protos", url = "https://github.com/ziyixi/protos/releases/download/python-v0.1.0.dev7/ziyixi_protos-0.1.0.dev7-py3-none-any.whl" },
@@ -2203,6 +2208,17 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/2a/99/f6431c8968e89be608d74b28ae2d024521b2953f27dd44e0dece5e04f67a/yarl-1.25.1-cp314-cp314t-win_arm64.whl", hash = "sha256:287e99ff5aa4dc1c7630bfc683ded6f106d756c99dec432a2d7f197a784f51c6", size = 102094, upload-time = "2026-09-15T19:33:31.151Z" },
     { url = "https://files.pythonhosted.org/packages/54/22/318c7980066769c6bcd9221ed2248294f5698811da099013098c670565ed/yarl-1.25.1-py3-none-any.whl", hash = "sha256:681c758b0490f9e96b78e5fa8e8dc6e648e9185bb6eaebe73183c33ea0c445f3", size = 63617, upload-time = "2026-09-15T19:34:59.616Z" },
 ]
+
+[[package]]
+name = "ziyixi-access"
+version = "0.1.0"
+source = { directory = "packages/py-access" }
+dependencies = [
+    { name = "pyjwt", extra = ["crypto"] },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pyjwt", extras = ["crypto"] }]
 
 [[package]]
 name = "ziyixi-model-router-client"

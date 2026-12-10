@@ -1,0 +1,24 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//visibility:public"])
+
+py_library(
+    name = "package",
+    srcs = ["__init__.py"],
+    data = ["py.typed"],
+    imports = [".."],
+    deps = [
+        "@python_deps//cryptography",
+        "@python_deps//pyjwt",
+    ],
+)
+
+filegroup(
+    name = "python_sources",
+    srcs = glob(["**/*.py"]),
+)
+
+source_audit_files(
+    patterns = ["**"],
+)

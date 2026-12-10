@@ -98,6 +98,22 @@ pkg_files(
     tags = ["manual"],
 )
 
+# ziyixi_access (packages/py-access): the Access assertion check, beside the gateway's own sources.
+py_package(
+    name = "image_access",
+    packages = ["packages/py-access/src"],
+    tags = ["manual"],
+    deps = ["//codex-gateway/src/codex_gateway:library"],
+)
+
+pkg_files(
+    name = "image_access_files",
+    srcs = [":image_access"],
+    prefix = "opt/codex-gateway/app",
+    strip_prefix = strip_prefix.from_root("packages/py-access/src"),
+    tags = ["manual"],
+)
+
 pkg_files(
     name = "image_public_config",
     srcs = [
@@ -112,6 +128,7 @@ pkg_files(
 pkg_tar(
     name = "image_source_layer",
     srcs = [
+        ":image_access_files",
         ":image_proto_files",
         ":image_public_config",
         ":image_source_files",

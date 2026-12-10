@@ -201,7 +201,7 @@ pytest_test(
         "//newsletter/tests/support:editor",
         "//newsletter/tests/support:story_editor",
         "//newsletter/tests/support:story_pipeline",
-        "@python_deps//cryptography",
+        "//packages/py-access:library",
         "@python_deps//fastapi",
         "@python_deps//pyjwt",
         "@python_deps//pytest_asyncio",

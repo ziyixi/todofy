@@ -53,7 +53,7 @@ py_binary(
     name = "gateway_identity",
     srcs = ["gateway_identity.py"],
     legacy_create_init = False,
-    deps = ["//codex-gateway/src/codex_gateway:access"],
+    deps = ["//packages/py-access:library"],
 )
 
 py_binary(

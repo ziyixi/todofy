@@ -43,7 +43,7 @@
   20 行以上即失败，并要求 BUILD 标签不指向其他应用、共享代码不指向应用；去掉副本的改动用 `--write-baseline` 记下新基线。
 - `packages/<name>` 以 `workspace:*` 写进使用者的 package.json，依赖由根 `pnpm-lock.yaml` 锁定，编译进各应用；不是独立服务。
   `edge-auth` 保持零运行时依赖，不在应用里复制 JWT、CSRF 或私有响应头实现。VPS 上的 Python 服务核对 Access 断言只是配置
-  维护中的 PyJWT（Codex 网关核对机器断言，Newsletter 控制台监听核对 owner 身份断言，都不比对邮箱）；owner 邮箱匹配只在 edge-auth。
+  维护中的 PyJWT，两者共用 `packages/py-access`（Codex 网关核对机器断言，Newsletter 控制台监听核对 owner 身份断言，都不比对邮箱）；owner 邮箱匹配只在 edge-auth。
 - Cookie、token 来源、邮箱匹配、nbf、开发绕过、密钥派生和错误映射属于应用行为；改前核对
   [edge-auth SPEC §4、§5.4](packages/edge-auth/SPEC.md)。
 - 包、生成代码和使用者在 `BUILD.bazel` 声明实际依赖；CI 通过 Bazel 图选择受影响检查和发布，不维护另一份路径映射。

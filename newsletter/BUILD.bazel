@@ -105,6 +105,7 @@ py_wheel(
         "ziyixi-protos",
         "ziyixi-proto",
         "ziyixi-model-router-client",
+        "ziyixi-access",
     ],
     stamp = 0,
     strip_path_prefixes = ["newsletter/src"],
@@ -181,9 +182,27 @@ pkg_tar(
     tags = ["manual"],
 )
 
+# ziyixi_access (packages/py-access): the console listener's Access check.
+whl_filegroup(
+    name = "image_access",
+    tags = ["manual"],
+    whl = "//packages/py-access:wheel",
+)
+
+pkg_files(
+    name = "image_access_files",
+    srcs = [":image_access"],
+    prefix = "opt/newsletter/.venv/lib/python3.14/site-packages",
+    renames = {":image_access": REMOVE_BASE_DIRECTORY},
+    tags = ["manual"],
+)
+
 pkg_tar(
     name = "image_client_layer",
-    srcs = [":image_client_files"],
+    srcs = [
+        ":image_access_files",
+        ":image_client_files",
+    ],
     tags = ["manual"],
 )
 

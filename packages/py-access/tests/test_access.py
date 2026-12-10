@@ -1,0 +1,171 @@
+"""The Access assertion check for both callers: what is admitted, what is refused, key outages and policy files."""
+
+import json
+import pathlib
+import tempfile
+import time
+import unittest
+import urllib.error
+
+import jwt
+import ziyixi_access as access
+import ziyixi_access_testing as fx
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+OTHER = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+CALLERS = ("service", "identity")
+
+
+def refused(caller):
+    """Assertions neither caller admits."""
+    now = int(time.time())
+    return {
+        "audience": fx.assertion(caller=caller, aud=["d" * 64]),
+        "issuer": fx.assertion(caller=caller, iss="https://other.cloudflareaccess.com"),
+        "signature": fx.assertion(caller=caller, key=OTHER),
+        "algorithm": fx.assertion(caller=caller, key="s" * 32, algorithm="HS256"),
+        "unsigned": jwt.encode({"aud": [fx.AUDIENCE]}, None, algorithm="none"),
+        "no key id": fx.assertion(caller=caller, headers={}),
+        "empty key id": fx.assertion(caller=caller, headers={"kid": ""}),
+        "unknown key id": fx.assertion(caller=caller, headers={"kid": "rotated-away"}),
+        "expired": fx.assertion(caller=caller, exp=now - 120),
+        "not yet valid": fx.assertion(caller=caller, nbf=now + 600),
+        "issued in the future": fx.assertion(caller=caller, iat=now + 600),
+        "not an app": fx.assertion(caller=caller, type="org"),
+        "no expiry": fx.assertion(caller=caller, drop=("exp",)),
+        "no type": fx.assertion(caller=caller, drop=("type",)),
+        "malformed": "not.a.jwt",
+        "empty": "",
+        "oversize": fx.assertion(caller=caller, padding="x" * 20_000),
+    }
+
+
+class VerifyTests(unittest.TestCase):
+    def test_each_caller_admits_its_own_shape(self):
+        for caller in CALLERS:
+            with self.subTest(caller=caller):
+                fx.verifier(caller=caller).verify(fx.assertion(caller=caller))
+
+    def test_anything_else_is_refused(self):
+        for caller in CALLERS:
+            for name, token in refused(caller).items():
+                with (
+                    self.subTest(caller=caller, case=name),
+                    self.assertRaises(access.InvalidAccessTokenError),
+                ):
+                    fx.verifier(caller=caller).verify(token)
+
+    def test_a_service_token_is_no_login_and_a_login_is_no_service_token(self):
+        service, identity = fx.verifier(caller="service"), fx.verifier()
+        cases = [
+            (identity, fx.assertion(caller="service")),
+            (service, fx.assertion(caller="identity")),
+            (service, fx.assertion(caller="service", sub="synthetic-human")),
+            (service, fx.assertion(caller="service", common_name="")),
+            (service, fx.assertion(caller="service", drop=("common_name",))),
+            (identity, fx.assertion(email="")),
+            (identity, fx.assertion(sub=" ")),
+            (identity, fx.assertion(drop=("email",))),
+            (identity, fx.assertion(common_name="client.access")),
+        ]
+        for verifier, token in cases:
+            with (
+                self.subTest(caller=verifier.caller),
+                self.assertRaises(access.InvalidAccessTokenError),
+            ):
+                verifier.verify(token)
+
+    def test_a_minute_of_clock_skew_is_tolerated(self):
+        now = int(time.time())
+        for caller in CALLERS:
+            verifier = fx.verifier(caller=caller)
+            verifier.verify(fx.assertion(caller=caller, iat=now + 30, nbf=now + 30))
+            verifier.verify(fx.assertion(caller=caller, exp=now - 30))
+
+    def test_unreachable_keys_are_not_a_refusal(self):
+        with self.assertRaises(access.AccessKeysUnavailableError):
+            fx.verifier(down=True).verify(fx.assertion())
+
+    def test_the_maintained_jwks_client_reads_and_reuses_the_team_certificates(self):
+        verifier = access.AccessVerifier(fx.ISSUER, fx.AUDIENCE, caller="identity")
+        patch = fx.patched_jwks()
+        fetch = patch.start()
+        try:
+            verifier.verify(fx.assertion())
+            verifier.verify(fx.assertion())
+            self.assertEqual(fetch.call_count, 1)
+            self.assertEqual(fetch.call_args.args[0].full_url, fx.CERTS)
+            fetch.side_effect = urllib.error.URLError("synthetic-private-upstream")
+            fresh = access.AccessVerifier(fx.ISSUER, fx.AUDIENCE, caller="identity")
+            with self.assertRaises(access.AccessKeysUnavailableError) as raised:
+                fresh.verify(fx.assertion())
+            self.assertNotIn("synthetic-private-upstream", repr(raised.exception))
+        finally:
+            patch.stop()
+
+    def test_the_policy_itself_is_checked(self):
+        cases = [
+            ("http://synthetic.cloudflareaccess.com", fx.AUDIENCE, "identity"),
+            ("https://synthetic.example.com", fx.AUDIENCE, "identity"),
+            (fx.ISSUER, "c" * 63, "identity"),
+            (fx.ISSUER, "C" * 64, "identity"),
+            (fx.ISSUER, "", "identity"),
+            (fx.ISSUER, fx.AUDIENCE, "owner"),
+        ]
+        for issuer, audience, caller in cases:
+            with (
+                self.subTest(issuer=issuer, audience=audience, caller=caller),
+                self.assertRaisesRegex(ValueError, "Invalid Access"),
+            ):
+                access.AccessVerifier(issuer, audience, caller=caller)
+
+
+class PolicyFileTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="access-policy-test-")
+        self.path = pathlib.Path(self.temp.name) / "policy.json"
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_a_baked_policy_gives_its_verifier(self):
+        self.path.write_text(
+            json.dumps(
+                {
+                    "source_sha": "a" * 40,
+                    "access_issuer": fx.ISSUER,
+                    "access_audience": fx.AUDIENCE,
+                }
+            )
+        )
+        verifier = access.policy_verifier(self.path, caller="service")
+        self.assertIsNotNone(verifier)
+        self.assertEqual(
+            (verifier.issuer, verifier.audience, verifier.caller),
+            (fx.ISSUER, fx.AUDIENCE, "service"),
+        )
+
+    def test_a_missing_invalid_or_oversized_file_is_no_policy(self):
+        self.assertIsNone(access.policy_verifier(self.path, caller="identity"))
+        oversized = json.dumps(
+            {
+                "access_issuer": fx.ISSUER,
+                "access_audience": fx.AUDIENCE,
+                "padding": "x" * access.MAX_POLICY_BYTES,
+            }
+        ).encode()
+        for content in (
+            b"",
+            b"{}",
+            b"[]",
+            b'{"access_issuer": 1, "access_audience": 2}',
+            json.dumps({"access_issuer": fx.ISSUER}).encode(),
+            oversized,
+        ):
+            with self.subTest(content=content[:40]):
+                self.path.write_bytes(content)
+                self.assertIsNone(access.policy_verifier(self.path, caller="identity"))
+
+
+if __name__ == "__main__":
+    unittest.main()

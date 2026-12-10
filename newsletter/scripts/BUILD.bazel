@@ -171,6 +171,7 @@ pytest_test(
         "//newsletter:wheel",
         "//newsletter:wheel_files",
         "//packages/model-router-client/python:wheel",
+        "//packages/py-access:wheel",
         "//proto:python_wheel",
         "//tools/bazel/python:noto_cjk_font",
     ],
@@ -181,6 +182,7 @@ pytest_test(
         "NEWSLETTER_DEPENDENCIES": "$(rootpath //newsletter:image_dependency_layer)",
         "NEWSLETTER_PROTO_WHEEL": "$(rootpath //proto:python_wheel)",
         "NEWSLETTER_CLIENT_WHEEL": "$(rootpath //packages/model-router-client/python:wheel)",
+        "NEWSLETTER_ACCESS_WHEEL": "$(rootpath //packages/py-access:wheel)",
         "NEWSLETTER_CHART_FONT": "$(rootpath //tools/bazel/python:noto_cjk_font)",
     },
     deps = [

@@ -44,7 +44,8 @@ shared owner policies and identity providers, so one owner login, and one audien
    it. Redirects are not followed, and a request that takes longer than 15 seconds is abandoned.
 3. Access admits that path only with an assertion of the same application, and the tunnel's rule for the path
    requires that application's audience as well.
-4. Newsletter verifies the assertion again before it reads anything, with PyJWT, as the Codex gateway does: RS256,
+4. Newsletter verifies the assertion again before it reads anything, with the check the Codex gateway shares
+   (`packages/py-access`, PyJWT): RS256,
    a non-empty key ID, the team's Access certificates, the exact issuer, the console's audience (baked into the
    image at build time from `config/resources.toml`), expiry, issue and not-before times with a small leeway, a size
    cap, and an identity assertion with an email (a service token's assertion is refused). It does not compare the

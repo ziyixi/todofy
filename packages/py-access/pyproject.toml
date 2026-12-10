@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ziyixi-access"
+version = "0.1.0"
+description = "Cloudflare Access assertion check for the VPS services"
+requires-python = ">=3.14"
+dependencies = ["PyJWT[crypto]"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ziyixi_access = ["py.typed"]

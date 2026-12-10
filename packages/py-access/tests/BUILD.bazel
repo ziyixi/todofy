@@ -1,0 +1,32 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+package(default_visibility = ["//packages/py-access:__subpackages__"])
+
+unittest_test(
+    name = "test_access",
+    size = "small",
+    srcs = ["test_access.py"],
+    imports = ["."],
+    modules = ["test_access"],
+    deps = [
+        "//packages/py-access/src/ziyixi_access:package",
+        "//packages/py-access/testing/ziyixi_access_testing:package",
+        "@python_deps//cryptography",
+        "@python_deps//pyjwt",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [":test_access"],
+)
+
+filegroup(
+    name = "python_sources",
+    srcs = ["test_access.py"],
+)
+
+source_audit_files(
+    patterns = ["**"],
+)

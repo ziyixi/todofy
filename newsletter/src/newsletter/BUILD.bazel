@@ -131,8 +131,7 @@ py_library(
     ],
     deps = [
         ":package",
-        "@python_deps//cryptography",
-        "@python_deps//pyjwt",
+        "//packages/py-access:library",
     ],
 )
 
@@ -141,10 +140,10 @@ py_library(
     srcs = ["console_api.py"],
     imports = [".."],
     deps = [
-        ":console_access",
         ":console_read",
         ":diagnostics",
         ":package",
+        "//packages/py-access:library",
         "//proto:python_runtime",
         "//proto/newsletter/ui/v1:python",
         "@python_deps//fastapi",

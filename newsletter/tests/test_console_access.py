@@ -1,14 +1,11 @@
 """The console listener admits only the owner's Access login, verified here."""
 
-import io
 import json
-import time
-import unittest.mock as mock
 
-import cryptography.hazmat.primitives.asymmetric.rsa as rsa
 import fastapi.testclient as testclient
 import jwt
 import pytest
+import ziyixi_access as access
 
 import newsletter.console_access as console_access
 import newsletter.console_api as console_api
@@ -16,111 +13,17 @@ import newsletter.console_read as console_read
 import newsletter.settings as newsletter_settings
 import tests.support.console_auth as auth
 
-OTHER = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-
 
 def test_the_owner_identity_assertion_is_accepted():
     auth.verifier().verify(auth.assertion())
 
 
-@pytest.mark.parametrize(
-    "token",
-    [
-        pytest.param(lambda: auth.assertion(aud=["d" * 64]), id="audience"),
-        pytest.param(
-            lambda: auth.assertion(iss="https://other.cloudflareaccess.com"),
-            id="issuer",
-        ),
-        pytest.param(lambda: auth.assertion(key=OTHER), id="signature"),
-        pytest.param(
-            lambda: auth.assertion(key="s" * 32, algorithm="HS256"),
-            id="algorithm",
-        ),
-        pytest.param(lambda: auth.assertion(headers={}), id="no key id"),
-        pytest.param(
-            lambda: auth.assertion(headers={"kid": ""}), id="empty key id"
-        ),
-        pytest.param(
-            lambda: auth.assertion(headers={"kid": "rotated-away"}),
-            id="unknown key id",
-        ),
-        pytest.param(
-            lambda: auth.assertion(exp=int(time.time()) - 120), id="expired"
-        ),
-        pytest.param(
-            lambda: auth.assertion(nbf=int(time.time()) + 600),
-            id="not yet valid",
-        ),
-        pytest.param(
-            lambda: auth.assertion(iat=int(time.time()) + 600),
-            id="issued in the future",
-        ),
-        pytest.param(lambda: auth.assertion(type="org"), id="not an app"),
-        # A service token's application assertion: no subject or email.
-        pytest.param(
-            lambda: auth.assertion(
-                sub="", common_name="client.access", drop=("email",)
-            ),
-            id="service token",
-        ),
-        pytest.param(lambda: auth.assertion(email=""), id="empty email"),
-        pytest.param(lambda: auth.assertion(sub=" "), id="blank subject"),
-        pytest.param(
-            lambda: auth.assertion(common_name="client.access"),
-            id="identity with a client name",
-        ),
-        pytest.param(lambda: auth.assertion(drop=("exp",)), id="no expiry"),
-        pytest.param(lambda: "not.a.jwt", id="malformed"),
-        pytest.param(lambda: "", id="empty"),
-        pytest.param(
-            lambda: auth.assertion(padding="x" * 20_000), id="oversize"
-        ),
-    ],
-)
-def test_anything_else_is_refused(token):
-    with pytest.raises(console_access.InvalidAccessTokenError):
-        auth.verifier().verify(token())
-
-
-def test_small_clock_skew_is_tolerated():
-    now = int(time.time())
-    auth.verifier().verify(auth.assertion(iat=now + 30, nbf=now + 30))
-    auth.verifier().verify(auth.assertion(exp=now - 30))
-
-
-def test_unreachable_keys_are_not_a_refusal():
-    with pytest.raises(console_access.AccessKeysUnavailableError):
-        auth.verifier(down=True).verify(auth.assertion())
-
-
-def test_the_maintained_jwks_client_reads_the_team_certificates():
-    requested = []
-
-    def read(request, **_kwargs):
-        requested.append(request.full_url)
-        return io.BytesIO(json.dumps({"keys": [auth.JWK]}).encode())
-
-    verifier = console_access.ConsoleAccessVerifier(auth.ISSUER, auth.AUDIENCE)
-    with mock.patch(
-        "jwt.jwks_client.urllib.request.OpenerDirector.open", side_effect=read
-    ):
-        verifier.verify(auth.assertion())
-    assert requested == [auth.ISSUER + "/cdn-cgi/access/certs"]
-
-
-@pytest.mark.parametrize(
-    ("issuer", "audience"),
-    [
-        ("http://synthetic.cloudflareaccess.com", "c" * 64),
-        ("https://synthetic.example.com", "c" * 64),
-        (auth.ISSUER, "c" * 63),
-        (auth.ISSUER, "C" * 64),
-        (auth.ISSUER, ""),
-    ],
-)
-def test_the_baked_policy_is_checked(issuer, audience):
-    with pytest.raises(ValueError, match="Invalid Access"):
-        console_access.ConsoleAccessVerifier(issuer, audience)
+def test_a_service_token_is_no_owner_login():
+    # The shared check's other caller (packages/py-access): every other refusal
+    # is tested there.
+    token = auth.assertion(sub="", common_name="client.access", drop=("email",))
+    with pytest.raises(access.InvalidAccessTokenError):
+        auth.verifier().verify(token)
 
 
 def _config(tmp_path, audiences):
@@ -144,7 +47,11 @@ def test_the_image_bakes_the_console_audience(tmp_path):
     }
     loaded = console_access.load_policy(output)
     assert loaded is not None
-    assert (loaded.issuer, loaded.audience) == (auth.ISSUER, auth.AUDIENCE)
+    assert (loaded.issuer, loaded.audience, loaded.caller) == (
+        auth.ISSUER,
+        auth.AUDIENCE,
+        "identity",
+    )
 
 
 def test_without_a_recorded_audience_nothing_is_baked(tmp_path):

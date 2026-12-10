@@ -23,13 +23,13 @@ py_library(
 
 py_library(
     name = "console_auth",
+    testonly = True,
     srcs = ["console_auth.py"],
     imports = ["../.."],
     deps = [
         ":package",
-        "//newsletter/src/newsletter:console_access",
-        "@python_deps//cryptography",
-        "@python_deps//pyjwt",
+        "//packages/py-access:library",
+        "//packages/py-access:testing",
     ],
 )
 

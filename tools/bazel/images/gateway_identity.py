@@ -6,7 +6,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from codex_gateway.access import AccessServiceVerifier
+from ziyixi_access import AccessVerifier
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -24,7 +24,7 @@ if __name__ == "__main__":
     resources = tomllib.loads(args.resources.read_text())
     issuer = profile["access_issuer"]
     audience = resources["access_audiences"]["codex-gateway"]
-    AccessServiceVerifier(issuer, audience)
+    AccessVerifier(issuer, audience, caller="service")
     output = args.out / "opt/codex-gateway/app/codex_gateway/build-info.json"
     output.parent.mkdir(parents=True)
     output.write_text(

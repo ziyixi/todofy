@@ -1,0 +1,34 @@
+# py-access
+
+`ziyixi_access` (wheel `ziyixi-access`): the Cloudflare Access assertion check the VPS's Python services run before
+they read a request. It configures the maintained PyJWT library and nothing else; the Workers' owner check, with its
+email match, stays in [edge-auth](../edge-auth/README.md).
+
+## What it holds
+
+- `AccessVerifier(issuer, audience, caller=...)`: RS256 with a non-empty key ID, the team's certificates through
+  PyJWT's cached, rotating JWKS client (5 s timeout), the exact issuer (`https://<team>.cloudflareaccess.com`) and
+  audience (an application's 64-hex AUD tag), `exp`/`iat`/`nbf` with 60 s leeway, a 16 KiB cap, and the caller's
+  shape:
+  - `service`: an Access service token (`type=app`, a non-empty `common_name`, an empty `sub`);
+  - `identity`: a person's login (`type=app`, a non-empty `sub` and `email`, no `common_name`).
+- `verify(assertion)` raises `InvalidAccessTokenError` (not this application or caller) or
+  `AccessKeysUnavailableError` (the certificates could not be fetched). Neither carries the token, a claim or the
+  upstream's text.
+- `policy_verifier(path, caller=...)`: the verifier of a policy file an image baked from `config/` (JSON with
+  `access_issuer` and `access_audience`, at most 1 KiB), or None when it is absent or invalid.
+
+No email comparison: an image is public and a host keeps no personal value. Access's own policy decides who may log
+in.
+
+## Users
+
+- Codex gateway: `service`, from its baked `build-info.json`; the image puts `ziyixi_access` beside its sources.
+- Newsletter console listener: `identity`, from `/opt/newsletter/console-access.json`; the image installs the wheel.
+
+Their tests sign with the synthetic issuer in `ziyixi_access_testing` (`testing/`, `//packages/py-access:testing`; typed, so mypy follows it).
+
+## Checks
+
+`bazel test //packages/py-access:check`: ruff, and both callers' admitted and refused assertions (audience, issuer,
+signature, algorithm, key IDs, lifetimes, shapes, size), a key outage, the JWKS fetch through PyJWT, and policy files.

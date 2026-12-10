@@ -69,5 +69,7 @@ def test_packaged_wheel_smoke():
         os.environ["NEWSLETTER_PROTO_WHEEL"],
         "--shared-wheel",
         os.environ["NEWSLETTER_CLIENT_WHEEL"],
+        "--shared-wheel",
+        os.environ["NEWSLETTER_ACCESS_WHEEL"],
     ]
     smoke_wheel.main(install_runtime=install_bazel_runtime)

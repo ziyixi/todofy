@@ -58,6 +58,7 @@ py_console_script_binary(
     script = "mypy",
     deps = [
         "//newsletter/src/newsletter:library",
+        "//packages/py-access:testing",
         "@python_deps//pytest",
         "@python_deps//types_protobuf",
         "@python_deps//types_pyyaml",

@@ -10,13 +10,13 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from ziyixi_proto.rpc_status import RpcError, status_body
-
-from codex_gateway.access import (
-    AccessKeysUnavailable,
-    AccessServiceVerifier,
-    InvalidAccessToken,
+from ziyixi_access import (
+    AccessKeysUnavailableError,
+    AccessVerifier,
+    InvalidAccessTokenError,
+    policy_verifier,
 )
+from ziyixi_proto.rpc_status import RpcError, status_body
 
 MAX_BODY_BYTES = 3 * 1024 * 1024
 BUILD_INFO_FILE = pathlib.Path(__file__).with_name("build-info.json")
@@ -49,14 +49,14 @@ def _baked_source_sha() -> str | None:
     return sha if isinstance(sha, str) and re.fullmatch(r"[a-f0-9]{40}", sha) else None
 
 
-def _baked_access_verifier() -> AccessServiceVerifier:
-    try:
-        value = json.loads(BUILD_INFO_FILE.read_text())
-        return AccessServiceVerifier(value["access_issuer"], value["access_audience"])
-    except (OSError, ValueError, TypeError, KeyError):
+def _baked_access_verifier() -> AccessVerifier:
+    # Only an Access service token's assertion (packages/py-access, caller "service").
+    verifier = policy_verifier(BUILD_INFO_FILE, caller="service")
+    if verifier is None:
         raise RpcError(
             "UNAVAILABLE", "GATEWAY_NOT_CONFIGURED", "Inference is not configured"
-        ) from None
+        )
+    return verifier
 
 
 async def authorized_home(request: Request) -> pathlib.Path:
@@ -73,13 +73,13 @@ async def authorized_home(request: Request) -> pathlib.Path:
         request.app.state.access_verifier = verifier
     try:
         await asyncio.to_thread(verifier.verify, headers[0])
-    except InvalidAccessToken:
+    except InvalidAccessTokenError:
         raise RpcError(
             "UNAUTHENTICATED",
             "INFERENCE_NOT_AUTHORIZED",
             "Inference authorization required",
         ) from None
-    except AccessKeysUnavailable:
+    except AccessKeysUnavailableError:
         raise RpcError(
             "UNAVAILABLE", "ACCESS_KEYS_UNAVAILABLE", "Access signing keys unavailable"
         ) from None
@@ -113,7 +113,7 @@ async def request_bytes(
 def create_app(
     *,
     model_executor: Any = None,
-    access_verifier: AccessServiceVerifier | None = None,
+    access_verifier: AccessVerifier | None = None,
 ) -> FastAPI:
     from codex_gateway.model_api import install_model_routes
     from codex_gateway.modelrouter import ModelExecutor
