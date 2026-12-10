@@ -124,7 +124,7 @@ export interface BackupCondition {
   readonly metrics: Readonly<Record<string, number>>;
 }
 
-const backup = sqlBackup({
+export const backupJob = sqlBackup({
   format: BACKUP_FORMAT,
   schemaVersion: SCHEMA_VERSION,
   runMinute: RUN_MINUTE,
@@ -133,18 +133,18 @@ const backup = sqlBackup({
   order: 'rowid',
 });
 /** Every table of the store but SQLite's, Cloudflare's and EXCLUDED_TABLES, by name. */
-export const storeTables = backup.storeTables;
+export const storeTables = backupJob.storeTables;
 /** No row in any table a backup holds: a new object, which a restore may fill. */
-export const storeIsEmpty = backup.storeIsEmpty;
+export const storeIsEmpty = backupJob.storeIsEmpty;
 /** The first 05:47 UTC after `now`; with `skipToday`, not on `now`'s UTC day (a backup finished early). */
-export const nextRun = backup.nextRun;
+export const nextRun = backupJob.nextRun;
 /** Runs the step due at `now`, if any. The caller arms the Alarm for backupStatus().due. */
 export const runBackup = (storage: BackupStorage, bucket: R2Bucket | undefined, now: number): Promise<void> =>
-  backup.runBackup(storage, bucket, now);
+  backupJob.runBackup(storage, bucket, now);
 
 /** The facts the digest and GetBackupStatus report, and when the next step is due: Infinity without the binding. */
 export function backupStatus(storage: BackupStorage, bucket: R2Bucket | undefined): { facts: BackupFacts | null; due: number } {
-  const { facts, due } = backup.backupStatus(storage, bucket);
+  const { facts, due } = backupJob.backupStatus(storage, bucket);
   if (!facts) return { facts, due };
   const last = storage.kv.get<{ last: VerifyResult | null }>(VERIFY_KEY)?.last ?? null;
   const failed = storage.kv.get<BackupState>(BACKUP_KEY)?.failed_jobs ?? 0;

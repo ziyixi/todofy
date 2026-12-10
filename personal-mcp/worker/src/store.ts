@@ -21,7 +21,7 @@ import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts'
 import { OpRunStore, opsError, parseRunOpInput } from './op-runs.ts';
 import { NewsletterNotesStore, type NewsletterFeedback } from './newsletter-notes.ts';
 import { ActionNoticeStore, type PrivateActionSource, type PrivateActionSyncResult } from './private-actions.ts';
-import { restoreState, restoreStep, restoreUnfinished, restoreView, startRestore } from './restore.ts';
+import { restoreDue, restoreState, restoreStep, restoreUnfinished, restoreView, startRestore } from './restore.ts';
 
 type Subscription = {
   id: string; owner: string; name: EventName; arguments: string; url: string; secret: string; expires_at: number | null; verified_at: number;
@@ -600,9 +600,8 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   }
 
   private async schedulePending(): Promise<void> {
-    const restore = restoreState(this.ctx.storage);
-    if (restore?.phase === 'running') return this.ctx.storage.setAlarm(Date.now() + CONTINUE_MS);
-    if (restore?.phase === 'failed') return this.ctx.storage.deleteAlarm();
+    const restore = restoreDue(this.ctx.storage, Date.now());
+    if (restore !== null) return Number.isFinite(restore) ? this.ctx.storage.setAlarm(restore + CONTINUE_MS) : this.ctx.storage.deleteAlarm();
     const row = this.ctx.storage.sql.exec<{ next_at: number | null }>("SELECT min(next_at) AS next_at FROM deliveries WHERE state = 'pending'").one();
     const checks = this.activeSources().map(name => this.source(name)?.checked_at ?? Date.now());
     if (this.hasWorkSubscription() && this.workWatches.hasLinks()) checks.push(this.workWatches.status().checked_at ?? Date.now());

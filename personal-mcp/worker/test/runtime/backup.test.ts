@@ -203,13 +203,13 @@ it('backs up every table and KV key in bounded steps, then restores them row for
   // The restore: bounded steps, each part checked and read back, then its verification.
   const started = await rt.call<{ status: number; restore: { phase: string; parts: { total: number } } }>('target', 'beginRestore', prefix, SLOT);
   expect(started).toMatchObject({ status: 202, restore: { phase: 'running', parts: { loaded: 0 } } });
-  const partsOf = (state: RestoreState) => state.families.flatMap(family => family.parts);
+  const partsOf = (state: RestoreState) => state.tables.flatMap(table => table.parts);
   let previous = 0;
   for (let index = 0; ; index++) {
     expect(index).toBeLessThan(20);
     const step = await rt.call<{ next: number | null; state: RestoreState }>('target', 'restoreStep', SLOT);
     const all = partsOf(step.state);
-    const loaded = step.state.families.slice(0, step.state.next.family).reduce((sum, family) => sum + family.parts.length, 0) + step.state.next.part;
+    const loaded = step.state.tables.slice(0, step.state.next.table).reduce((sum, table) => sum + table.parts.length, 0) + step.state.next.part;
     let bytes = 0;
     for (const part of all.slice(previous, loaded - 1)) bytes += (await partLines(rt.bucket, part)).reduce((sum, line) => sum + line.length + 1, 0);
     expect(bytes).toBeLessThan(RESTORE_STEP_BYTES);
@@ -287,7 +287,7 @@ it('repeats a failed restore step without duplicates, fails after three, refuses
   await rt.call('target', 'exec', 'INSERT INTO deliveries (rowid, subscription_id, event_id, body, next_at) VALUES (?, ?, ?, ?, ?)',
     blocking, 'sub_blocking', 'blocking', '{"timestamp":"2026-10-20T00:00:00Z"}', 1);
   const blocked = await rt.call<{ next: number | null; state: RestoreState }>('target', 'restoreStep', SLOT);
-  expect(blocked).toMatchObject({ next: SLOT + RESTORE_RETRY_MS, state: { phase: 'running', errors: 1, error_code: 'insert_failed', next: { family: 0, part: 0 } } });
+  expect(blocked).toMatchObject({ next: SLOT + RESTORE_RETRY_MS, state: { phase: 'running', errors: 1, error_code: 'insert_failed', next: { table: 0, part: 0 } } });
   expect(await rt.call('target', 'exec', 'SELECT count(*) AS n FROM deliveries')).toEqual([{ n: 1 }]);
   // While it is unfinished, Ops reports maintenance.
   const ops = await rt.call<{ health: string; modes: { maintenance: boolean }; signals: { code: string }[] }>('target', 'getOpsStatus');

@@ -51,7 +51,7 @@ describe('a restore', () => {
     expect(target.database.prepare('SELECT count(*) AS n FROM op_runs').get()).toEqual({ n: 0 });
     expect(restoreUnfinished(target.storage)).toBe(true);
     const state = restoreState(target.storage);
-    expect(state).toMatchObject({ backup: PREFIX, phase: 'running', backup_created_at: expect.any(Number) as number });
+    expect(state).toMatchObject({ backup: PREFIX, phase: 'running', backup_created_at: expect.any(String) as string });
     expect(state && restoreProgress(state)).toMatchObject({ loaded: 0 });
     const times = await run(target, bucket, SLOT);
     expect(times.length).toBeGreaterThan(1);

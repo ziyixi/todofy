@@ -43,12 +43,14 @@ export const TRIGGER = 'trigger';
 /** The KV key of the job's state. */
 export const BACKUP_KEY = 'backup';
 
+// Plain literals, not `24 * HOUR_MS` or `4 << 20`: the Workers' bundler keeps a computed top-level constant even when an
+// app uses none of this file, and every app that only verifies would carry it (Tasks' bundle sits at its budget).
 const HOUR_MS = 3_600_000;
-const DAY_MS = 24 * HOUR_MS;
+const DAY_MS = 86_400_000;
 /** Complete scheduled backups kept, the new one included. */
 export const BACKUP_KEEP = 30;
 /** Row JSON a step reads before it stores its parts (at least one row per table it reaches). */
-export const BACKUP_STEP_BYTES = 4 << 20;
+export const BACKUP_STEP_BYTES = 4_194_304; // 4 MiB
 /** While a job runs, the next step comes this soon; after a failed step, BACKUP_ERROR_RETRY_MS. */
 export const BACKUP_CONTINUE_MS = 1000;
 export const BACKUP_ERROR_RETRY_MS = 60_000;
@@ -56,7 +58,7 @@ export const BACKUP_MAX_ERRORS = 3;
 export const BACKUP_FAILED_RETRY_MS = HOUR_MS;
 export const BACKUP_MAX_FAILED_JOBS = 3;
 /** backup_stale: no complete backup for this long, or since the first step while there is none. */
-export const BACKUP_STALE_MS = 72 * HOUR_MS;
+export const BACKUP_STALE_MS = 259_200_000; // 72 hours
 const MAX_LIST_PAGES = 10;
 
 export type BackupPart = CheckedPart;

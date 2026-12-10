@@ -145,7 +145,8 @@ function backupStatusMessage(context: OwnerContext): MessageShape<typeof BackupS
     ...(facts?.last_backup_at == null ? {} : { lastBackupTime: timestamp(facts.last_backup_at) }),
     ...(restore === undefined ? {} : { restore: create(BackupRestoreSchema, {
       backup: restore.backup, state: RESTORE_STATES[restore.phase], startTime: timestamp(restore.started_at),
-      ...(restore.finished_at === null ? {} : { endTime: timestamp(restore.finished_at) }), backupTime: timestamp(restore.backup_created_at),
+      ...(restore.finished_at === null ? {} : { endTime: timestamp(restore.finished_at) }),
+      backupTime: timestamp(Date.parse(restore.backup_created_at)),
       loadedPartCount: restoreProgress(restore).loaded, partCount: restoreProgress(restore).total, errorCode: restore.error_code,
       tables: (restore.verification ?? []).map((item) => create(BackupTableCountSchema, {
         table: item.name, expectedRowCount: item.expected, restoredRowCount: item.restored,
