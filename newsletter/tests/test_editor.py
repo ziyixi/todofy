@@ -380,6 +380,30 @@ async def test_model_error_categories_are_sanitized(
     assert error.value.code == code
 
 
+def test_inline_cite_tags_are_dropped_and_their_text_kept():
+    # In a JSON answer the tag's attribute quotes arrive escaped.
+    tag = chr(60) + 'cite index="supplement-2/toi-vote-day">'
+    raw = json.dumps({"text": "前文" + tag + "核心事实" + chr(60) + "/cite>。"})
+    assert '\\"supplement-2' in raw
+    assert json.loads(newsletter_editor.strip_citation_markup(raw)) == {
+        "text": "前文核心事实。"
+    }
+    plain = json.dumps({"text": "a < b > c, <citation> stays"})
+    assert newsletter_editor.strip_citation_markup(plain) == plain
+
+
+async def test_answers_reach_callers_without_cite_tags(tmp_path, fake_router):
+    bundle = copy.deepcopy(fake_router.turn.bundle)
+    bundle["note"] = chr(60) + 'cite index="p/s">事实' + chr(60) + "/cite>"
+    fake_router.turn.bundle = bundle
+    workspace = tmp_path / "job"
+    workspace.mkdir()
+    text, _, _ = await editor.live_editor(tmp_path).execute(
+        "{}", {}, "fixture", workspace
+    )
+    assert json.loads(text)["note"] == "事实"
+
+
 async def test_batch_context_polls_until_its_result(tmp_path, fake_router):
     fake_router.batch_polls = 2
     workspace = tmp_path / "job"
