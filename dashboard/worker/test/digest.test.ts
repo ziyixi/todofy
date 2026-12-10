@@ -203,6 +203,28 @@ describe('digest items', () => {
       .toEqual(['dashboard:second_copy_stale']);
   });
 
+  it("compares the offline copy's fingerprints with Home's and each fresh status's credentials", () => {
+    const home = [{ name: 'PLATFORM_OPS_TOKEN', fingerprint: '0123456789abcdef' }];
+    const held = { ...(todofyOk as OpsStatus), credentials: [{ name: 'EXAMPLE_TOKEN', fingerprint: 'fedcba9876543210' }, { name: 'EXAMPLE_KEY', fingerprint: '00000000000000aa' }] };
+    const apps = { ...input().apps, todofy: { consecutive_failures: 0, status: held, status_at: NOW - 60_000 } };
+    // No credential reported anywhere: nothing to compare, nothing reported.
+    expect(items({ vault: { copy: 'unset', home: [] } })).toEqual([]);
+    // Without the copy's fingerprints (or unreadable ones): one warning of Home's.
+    expect(items({ apps, vault: { copy: 'unset', home } })).toEqual([
+      { source: 'dashboard', code: 'vault_copy_unchecked', severity: 'warning', since: '2026-09-29T14:00:00.000Z', metrics: { credentials_reported: 3, fingerprints_invalid: 0 } },
+    ]);
+    expect(items({ apps, vault: { copy: 'invalid', home } })[0]?.metrics).toEqual({ credentials_reported: 3, fingerprints_invalid: 1 });
+    // Every held one in the copy: nothing; one the copy lacks: the app's warning.
+    expect(items({ apps, vault: { copy: new Set(['0123456789abcdef', 'fedcba9876543210', '00000000000000aa']), home } })).toEqual([]);
+    expect(items({ apps, vault: { copy: new Set(['fedcba9876543210']), home } })).toEqual([
+      { source: 'dashboard', code: 'vault_copy_stale', severity: 'warning', since: '2026-09-29T14:00:00.000Z', metrics: { credentials_unmatched: 1, credentials_reported: 1 } },
+      { source: 'todofy', code: 'vault_copy_stale', severity: 'warning', since: '2026-09-29T14:00:00.000Z', metrics: { credentials_unmatched: 1, credentials_reported: 2 } },
+    ]);
+    // A status older than an hour is not compared.
+    const stale = { ...apps, todofy: { ...apps.todofy, status_at: NOW - 2 * 3_600_000 } };
+    expect(items({ apps: stale, vault: { copy: new Set(['0123456789abcdef']), home } })).toEqual([]);
+  });
+
   it('reports an active shed and repeated setGuard failures', () => {
     const list = items({
       desired: { level: 'shed', reason: 'owner_shed', until: NOW + 5_400_000, source: 'owner' },

@@ -84,6 +84,7 @@ copied_source_files(
         "time.ts",
         "usage.ts",
         "usage-history.ts",
+        "vault-copy.ts",
         "view-body.ts",
         "views.ts",
         "webauthn.ts",
@@ -358,6 +359,12 @@ ts_source_library(
         "//proto/dashboard/ui/v1:ts",
         "//proto/ops/v1:ts",
     ],
+)
+
+ts_source_library(
+    name = "vault-copy",
+    srcs = [":vault-copy.ts"],
+    deps = ["//packages/ops-kit:lib"],
 )
 
 ts_source_library(
@@ -764,6 +771,7 @@ ts_source_library(
         ":time",
         ":usage",
         ":usage-history",
+        ":vault-copy",
         ":view-body",
         "//contracts:ops-v1/runtime",
         "//packages/backup-copy:lib",

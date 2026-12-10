@@ -93,6 +93,16 @@ option (common.wire.v1.formats) = {
   pattern: "[a-z][a-z0-9-]{0,31}"
   description: "Where a report item comes from: an app (mail-hero, todofy, watch), dashboard, cloudflare."
 };
+option (common.wire.v1.formats) = {
+  name: "CredentialName"
+  pattern: "[A-Za-z][A-Za-z0-9_]{0,63}"
+  description: "The name of a credential an app holds, as its app.toml declares it (a Worker secret's name, or a held credential's)."
+};
+option (common.wire.v1.formats) = {
+  name: "Fingerprint"
+  pattern: "[0-9a-f]{16}"
+  description: "A credential's fingerprint: the first 64 bits of a domain-separated SHA-256 of its value, in lowercase hex."
+};
 
 // What every app's "Ops" entrypoint answers.
 service OpsService {
@@ -227,6 +237,26 @@ message OpsStatus {
   // The retired Codex gateway telemetry (codex.monitor.v1); the Model Router's request records replace it.
   reserved 13;
   reserved "codex_inference";
+  // The fingerprints of the credentials the app holds that a rebuild takes from the owner's offline copy (its
+  // app.toml's vaulted credentials), each name once; a credential the app does not hold now is left out. The dashboard
+  // compares them with the copy's own fingerprints. Never a value.
+  repeated CredentialFingerprint credentials = 14 [(common.wire.v1.field).max_items = 16];
+}
+
+// One held credential's fingerprint (OpsStatus.credentials).
+// (-- api-linter: core::0123::resource-annotation=disabled
+//     aip.dev/not-precedent: a credential's name within one app's status has no address of its own. --)
+message CredentialFingerprint {
+  // The credential's name.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "CredentialName"
+  ];
+  // Its value's fingerprint (packages/ops-kit credentialFingerprint).
+  string fingerprint = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Fingerprint"
+  ];
 }
 
 // An app's health.

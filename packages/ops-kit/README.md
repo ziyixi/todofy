@@ -21,6 +21,14 @@ its own SQLite and its own operations.
   once), reports `progress` for a job-backed run and, for a pause, `effectUntil`. `finish` records a job's end once.
   `OP_RUNS_SCHEMA` is the table the app creates in its own migrations.
 
+- **Credentials** (`src/credentials.ts`): OpsStatus.credentials, the fingerprints of the credentials an app holds
+  that its app.toml marks for the offline copy (`VAULT_CREDENTIALS`, generated into the app's status source by
+  `tools/service-catalog/catalog.py`, region `vault-credentials`). `credentialFingerprint` is the first 64 bits of
+  SHA-256 over the label `todofy-credential-fingerprint-v1`, the app, the name and the value, one per line, in hex
+  (async: `crypto.subtle`); `credentialFingerprints` leaves out a credential without a value; `heldSecrets` reads the
+  named Worker secrets from the app's env. Home compares them with the offline copy's own fingerprints. The synthetic
+  cases in `contracts/ops-v1/credential-fingerprints.json` hold this code and the offline copy's tool to one function.
+
 ## What stays in the app
 
 The operation table (its rows generated from app.toml), each operation's own reasons and side effects, the backup job,
@@ -38,4 +46,4 @@ from its app.toml `run_op` operations (`tools/service-catalog/catalog.py`, regio
 ## Checks
 
 `bazel test //packages/ops-kit:check`: the ledger on real SQLite (`node:sqlite`) with synthetic operations, the
-refusal orders, the pause rows and the strict wire reading.
+refusal orders, the pause rows, the strict wire reading and the credentials' fingerprints against the contract's cases.

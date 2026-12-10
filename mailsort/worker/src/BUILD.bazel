@@ -422,6 +422,7 @@ ts_source_library(
     deps = [
         ":module_group_17",
         ":op-runs",
+        "//packages/ops-kit:lib",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",
     ],

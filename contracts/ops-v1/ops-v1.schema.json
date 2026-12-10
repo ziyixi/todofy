@@ -40,6 +40,16 @@
       "type": "string",
       "pattern": "^(?:[a-z][a-z0-9-]{0,31})$(?!\\n)"
     },
+    "CredentialName": {
+      "description": "The name of a credential an app holds, as its app.toml declares it (a Worker secret's name, or a held credential's).",
+      "type": "string",
+      "pattern": "^(?:[A-Za-z][A-Za-z0-9_]{0,63})$(?!\\n)"
+    },
+    "Fingerprint": {
+      "description": "A credential's fingerprint: the first 64 bits of a domain-separated SHA-256 of its value, in lowercase hex.",
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{16})$(?!\\n)"
+    },
     "Health": {
       "enum": [
         "ok",
@@ -184,6 +194,29 @@
           "items": {
             "$ref": "#/$defs/Code"
           }
+        },
+        "credentials": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/CredentialFingerprint"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "CredentialFingerprint": {
+      "type": "object",
+      "required": [
+        "name",
+        "fingerprint"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/CredentialName"
+        },
+        "fingerprint": {
+          "$ref": "#/$defs/Fingerprint"
         }
       },
       "additionalProperties": false

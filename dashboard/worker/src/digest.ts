@@ -15,6 +15,7 @@ import { DIGEST_ITEMS_MAX } from './idl.ts';
 import { DO_NAMESPACE_WARN_PERCENT } from './limits.ts';
 import { isOpsCode, isOpsSource, METRICS_MAX_KEYS, OPS_APPS } from './ops-client.ts';
 import { secondCopyConditions } from './second-copy.ts';
+import { vaultCopyConditions, type CredentialReport, type ReportedCredential, type VaultCopy } from './vault-copy.ts';
 import { HOUR_MS, MINUTE_MS, iso, isTimestamp } from './time.ts';
 import type { ForecastDoc } from './usage-history.ts';
 
@@ -71,6 +72,11 @@ export interface DigestInput {
   readonly usageHistory?: Pick<ForecastDoc, 'anomalies' | 'forecasts'> | null;
   /** Its second copy (second-copy.ts): `not_configured` without the binding; absent in tests that predate it. */
   readonly secondCopy?: CopyFacts | null;
+  /**
+   * The owner's offline copy (vault-copy.ts): its fingerprints (VAULT_FINGERPRINTS) and Home's own credentials'; absent
+   * in tests that predate it.
+   */
+  readonly vault?: { readonly copy: VaultCopy; readonly home: readonly ReportedCredential[] };
 }
 
 /** Numbers only, named by codes, at most 12 keys. */
@@ -297,6 +303,16 @@ export function candidates(input: DigestInput): Candidate[] {
         ...(isTimestamp(signal.since) ? { since: signal.since } : {}),
       });
     }
+  }
+  // The offline copy against the credentials Home and each app with a fresh status hold (warnings).
+  if (input.vault !== undefined) {
+    const reports: CredentialReport[] = [{ source: 'dashboard', credentials: input.vault.home }];
+    for (const app of OPS_APPS) {
+      const health = input.apps[app];
+      if (health.status === null || health.status_at === null || now - health.status_at > STATUS_SIGNAL_MAX_AGE_MS) continue;
+      reports.push({ source: app, credentials: health.status.credentials ?? [] });
+    }
+    out.push(...vaultCopyConditions(input.vault.copy, reports));
   }
   return out;
 }

@@ -88,6 +88,13 @@ describe('labels', () => {
     expect(alertGuidance('second_copy_retention_held', 'mail-hero')?.explanation).toContain('暂停 60 天')
     for (const metric of ['lineage_changed', 'lineage_unchecked', 'hold_days_left']) expect(isKnownCounter(metric), metric).toBe(true)
   })
+  it('names the offline copy warnings and their metrics, and says only fingerprints are compared', () => {
+    expect(signalLabel('vault_copy_stale')).toBe('离线副本与在用凭据不一致')
+    expect(signalLabel('vault_copy_unchecked')).toBe('离线副本无法核对')
+    expect(alertGuidance('vault_copy_stale', 'model-router')?.explanation).toContain('只比较指纹')
+    expect(alertGuidance('vault_copy_unchecked', 'dashboard')?.next).toContain('刷新 Home 的指纹')
+    for (const metric of ['credentials_unmatched', 'credentials_reported', 'fingerprints_invalid']) expect(isKnownCounter(metric), metric).toBe(true)
+  })
   it("names every code a second copy's job fails with, its states and its warnings' metrics", () => {
     // @ziyixi/backup-copy COPY_FAILURES and COPY_STATUSES (but `ok`, which 备份 shows as the copy's time).
     for (const code of [
