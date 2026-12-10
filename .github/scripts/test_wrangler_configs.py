@@ -567,7 +567,9 @@ class Files(unittest.TestCase):
                     self.assertEqual(service["props"]["app"], app)
                     self.assertEqual(service["props"]["namespace"], app + "-copies")
                     bound[service["props"]["app"]] = service["props"]["namespace"]
-        self.assertEqual(set(bound), {"tasks", "personal-mcp", "links", "mailsort", "watch", "todofy", "home"})
+        # Which apps copy is each app's own [platform.second_copy] (tools/service-catalog/completeness.py checks it, and
+        # catalog.py generates the allowlist from it); here only that the allowlist and the bindings agree.
+        self.assertTrue(bound)
         allowlist = json.loads(load(PRODUCTION["storage"])["vars"]["BACKUP_OBJECT_CALLERS"])
         self.assertEqual(allowlist.pop("private-backup"), "private-backup-copies")
         self.assertEqual(allowlist, bound)

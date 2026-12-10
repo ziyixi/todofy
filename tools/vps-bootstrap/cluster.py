@@ -1,6 +1,7 @@
 """Pinned K3s bootstrap and bounded admin-only setup; routine releases never use this identity."""
 
 import base64
+import copy
 import json
 import time
 from pathlib import Path
@@ -104,6 +105,94 @@ def secrets(profile, private):
             }
         )
     apply({"apiVersion": "v1", "kind": "List", "items": items})
+
+
+# A new disk's state from the newest off-site backup (storage/docs/vps-backup.md), before any workload starts: the
+# daily backup CronJob's own pod (image, derived Storage key, volumes) as a one-shot Job running `restore`. Only the
+# Newsletter database: the release ledger belongs to the host it ran on, and this install starts its own.
+RESTORE_JOB = "platform-restore"
+RESTORE_DATABASES = "newsletter"
+RESTORE_OUTCOMES = {"current", "nothing_recorded", "restored"}
+RESTORE_DEADLINE_SECONDS = 3600
+
+
+def restore_job(runtime, namespace):
+    cronjobs = [
+        item
+        for item in runtime["items"]
+        if item["kind"] == "CronJob" and item["metadata"]["name"] == "platform-backup"
+    ]
+    require(len(cronjobs) == 1, "RESTORE_TEMPLATE_MISSING")
+    spec = copy.deepcopy(cronjobs[0]["spec"]["jobTemplate"]["spec"])
+    spec["backoffLimit"] = 0
+    spec["activeDeadlineSeconds"] = RESTORE_DEADLINE_SECONDS
+    template = spec["template"]
+    # Not a backup run: Fleet's discovery label stays off, so nothing counts it as one.
+    template["metadata"]["labels"] = {"app": RESTORE_JOB}
+    containers = template["spec"]["containers"]
+    require(len(containers) == 1, "RESTORE_TEMPLATE_MISSING")
+    containers[0]["name"] = "restore"
+    containers[0]["args"] = ["restore"]
+    containers[0]["env"] = [
+        *[item for item in containers[0]["env"] if item["name"] != "RESTORE_DATABASES"],
+        {"name": "RESTORE_DATABASES", "value": RESTORE_DATABASES},
+    ]
+    return {
+        "apiVersion": "batch/v1",
+        "kind": "Job",
+        "metadata": {
+            "name": RESTORE_JOB,
+            "namespace": namespace,
+            "labels": {"app": RESTORE_JOB},
+        },
+        "spec": spec,
+    }
+
+
+def restore_state(bundle, namespace, *, sleep=time.sleep, clock=time.monotonic):
+    """Runs the restore Job once and answers its outcome; a failure stops the install before Newsletter starts."""
+    job = restore_job(read_json(Path(bundle) / "runtime.json"), namespace)
+    kubectl(
+        [
+            "-n",
+            namespace,
+            "delete",
+            "job",
+            RESTORE_JOB,
+            "--ignore-not-found",
+            "--wait=true",
+        ],
+        timeout=120,
+    )
+    kubectl(["create", "-f", "-"], data=json.dumps(job).encode(), timeout=60)
+    deadline = clock() + RESTORE_DEADLINE_SECONDS + 120
+    while True:
+        status = json.loads(
+            kubectl(["-n", namespace, "get", "job", RESTORE_JOB, "-o", "json"]).stdout
+        ).get("status", {})
+        if status.get("succeeded") or status.get("failed"):
+            break
+        require(clock() < deadline, "STATE_RESTORE_TIMEOUT")
+        sleep(5)
+    logs = kubectl(
+        ["-n", namespace, "logs", "job/" + RESTORE_JOB, "--tail=20"], check=False
+    )
+    result = None
+    for line in logs.stdout.decode(errors="replace").splitlines():
+        try:
+            value = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(value, dict) and value.get("event") == "vps_restore":
+            result = value
+    require(
+        bool(status.get("succeeded"))
+        and result is not None
+        and result.get("ok") is True
+        and result.get("outcome") in RESTORE_OUTCOMES,
+        "STATE_RESTORE_FAILED",
+    )
+    return result["outcome"]
 
 
 def held_runtime(bundle, namespace):

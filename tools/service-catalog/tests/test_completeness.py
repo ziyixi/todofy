@@ -79,6 +79,7 @@ namespace = "demo-copies"
 by = "storage"
 [platform.switcher]
 group = "daily"
+order = 1
 '''
 DEMO_BINDINGS = '''[[r2_buckets]]
 binding = "BACKUPS"
@@ -101,6 +102,7 @@ note = "副本存回自己护不住自己"
 by = "self"
 [platform.switcher]
 group = "ops"
+order = 1
 '''
 CALLERS = {"demo": "demo-copies", "private-backup": "private-backup-copies"}
 APPS_TS = '''export const APPS: readonly ShellApp[] = [
@@ -186,7 +188,7 @@ class FindingTests(unittest.TestCase):
 
     def test_a_required_capability_left_out(self):
         fixture = Fixture(self)
-        fixture.demo(platform=DEMO_PLATFORM.replace('[platform.switcher]\ngroup = "daily"\n', ""))
+        fixture.demo(platform=DEMO_PLATFORM.replace('[platform.switcher]\ngroup = "daily"\norder = 1\n', ""))
         self.assertIn(("PLATFORM_CAPABILITY_MISSING", "demo", "switcher"), fixture.findings())
 
     def test_a_backup_bucket_the_declaration_does_not_name(self):
@@ -237,7 +239,7 @@ class FindingTests(unittest.TestCase):
         fixture = Fixture(self)
         fixture.demo(platform=DEMO_PLATFORM.replace('by = "storage"', 'opt_out = "covered_by"\napp = "storage"\nnote = "由存储代管"'))
         self.assertEqual(fixture.findings(), [])
-        fixture.demo(platform=DEMO_PLATFORM.replace('group = "daily"', 'opt_out = "covered_by"\napp = "storage"\nnote = "由存储代管"')
+        fixture.demo(platform=DEMO_PLATFORM.replace('group = "daily"\norder = 1', 'opt_out = "covered_by"\napp = "storage"\nnote = "由存储代管"')
                      .replace('[platform.restore_drill]\nby = "storage"\n', '[platform.restore_drill]\nopt_out = "covered_by"\napp = "storage"\nnote = "由存储代管"\n'))
         self.assertIn(("PLATFORM_UNOWNED", "demo", "switcher"), fixture.findings())
 
@@ -251,19 +253,19 @@ class FindingTests(unittest.TestCase):
 
     def test_a_stateless_app_with_storage_states_why(self):
         fixture = Fixture(self)
-        fixture.demo(platform='[platform]\nprofile = "owner-app"\nstate = "stateless"\n[platform.switcher]\ngroup = "daily"\n',
+        fixture.demo(platform='[platform]\nprofile = "owner-app"\nstate = "stateless"\n[platform.switcher]\ngroup = "daily"\norder = 1\n',
                      bindings='[[d1_databases]]\nbinding = "DB"\ndatabase_name = "demo"\ndatabase_id = "00000000-0000-0000-0000-000000000000"\n')
         self.assertEqual(fixture.findings(), [("PLATFORM_STATE_NOTE_MISSING", "demo", ""), ("PLATFORM_UNOWNED", "", "second_copy")])
         fixture.storage(callers={"private-backup": "private-backup-copies"})
         fixture.demo(platform='[platform]\nprofile = "owner-app"\nstate = "stateless"\nnote = "只是缓存，可以重建"\n'
-                              '[platform.switcher]\ngroup = "daily"\n',
+                              '[platform.switcher]\ngroup = "daily"\norder = 1\n',
                      bindings='[[d1_databases]]\nbinding = "DB"\ndatabase_name = "demo"\ndatabase_id = "00000000-0000-0000-0000-000000000000"\n')
         self.assertEqual(fixture.findings(), [])
 
     def test_a_capability_the_profile_does_not_use(self):
         fixture = Fixture(self)
         fixture.storage(callers={"private-backup": "private-backup-copies"})
-        fixture.demo(platform='[platform]\nprofile = "site"\nstate = "stateless"\n[platform.switcher]\ngroup = "daily"\n', bindings="")
+        fixture.demo(platform='[platform]\nprofile = "site"\nstate = "stateless"\n[platform.switcher]\ngroup = "daily"\norder = 1\n', bindings="")
         fixture.write("packages/ui-shell/src/apps.ts", APPS_TS)
         self.assertIn(("PLATFORM_CAPABILITY_NOT_APPLICABLE", "demo", "switcher"), fixture.findings())
 
@@ -327,13 +329,34 @@ class ShapeTests(unittest.TestCase):
         self.refused(base + '[platform.backup]\nopt_out = "pending"\nhandoff = "x"\nnote = "no chinese"\n', "demo.platform.backup note")
         self.refused(base + '[platform.second_copy]\nnamespace = "demo"\n', "demo.platform.second_copy namespace")
         self.refused(base + '[platform.restore_drill]\nby = "nobody"\n', "demo.platform.restore_drill by")
-        self.refused(base + '[platform.switcher]\ngroup = "misc"\n', "demo.platform.switcher group")
+        self.refused(base + '[platform.switcher]\ngroup = "misc"\norder = 1\n', "demo.platform.switcher group")
+        self.refused(base + '[platform.switcher]\ngroup = "daily"\norder = 0\n', "demo.platform.switcher order")
         self.refused(base + '[platform.vps]\nvolumes = []\n', "demo.platform.vps")
         self.refused(base + '[[platform.held_credentials]]\nname = "x"\nheld_in = "do_state"\nvault = false\n',
                      "demo.platform.held_credentials note")
         self.refused(base + '[[platform.held_credentials]]\nname = "x"\nheld_in = "drawer"\nvault = true\n',
                      "demo.platform.held_credentials held_in")
         self.refused(base + 'extra = 1\n', "demo.platform")
+
+    def test_two_apps_in_one_switcher_place(self):
+        fixture = Fixture(self)
+        fixture.storage(platform=STORAGE_PLATFORM.replace('group = "ops"', 'group = "daily"'))
+        with self.assertRaisesRegex(catalog.CatalogError, "switcher order"):
+            catalog.load_catalog(fixture.root)
+
+    def test_generated_switcher_rows_and_storage_callers(self):
+        fixture = Fixture(self)
+        loaded = catalog.load_catalog(fixture.root)
+        self.assertEqual(catalog.switcher_region(loaded).splitlines(), [
+            "  { id: 'demo', name: 'Demo', group: 'daily', icon: 'mail', hue: 'blue', host: 'demo', path: '/' },",
+            "  { id: 'storage', name: 'Demo', group: 'ops', icon: 'mail', hue: 'blue', host: 'storage', path: '/' },",
+        ])
+        # The private pairs stay as the file holds them; the public ones follow the declarations.
+        self.assertEqual(catalog.second_copy_callers_region(loaded),
+                         'BACKUP_OBJECT_CALLERS = \'{"demo":"demo-copies","private-backup":"private-backup-copies"}\'')
+        fixture.storage(callers={"private-backup": "private-backup-copies", "stale": "stale-copies"})
+        self.assertEqual(catalog.second_copy_callers_region(catalog.load_catalog(fixture.root)),
+                         'BACKUP_OBJECT_CALLERS = \'{"demo":"demo-copies","private-backup":"private-backup-copies"}\'')
 
     def test_normalized_block(self):
         fixture = Fixture(self)
@@ -344,7 +367,7 @@ class ShapeTests(unittest.TestCase):
                 "backup": {"opt_out": None, "form": "binding", "name": "BACKUPS", "every_hours": None},
                 "second_copy": {"opt_out": None, "namespace": "demo-copies"},
                 "restore_drill": {"opt_out": None, "by": "storage"},
-                "switcher": {"opt_out": None, "group": "daily"},
+                "switcher": {"opt_out": None, "group": "daily", "order": 1},
             },
         })
 

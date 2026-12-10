@@ -52,8 +52,11 @@ def _rows(root: Path, part: dict, width: int) -> list[list[object]]:
     return rows
 
 
-def restore(root: Path, prefix: str, target: Path) -> dict[str, int]:
-    """Restores every database of the backup into `target`; answers the rows restored by `<database>/<table>`."""
+def restore(
+    root: Path, prefix: str, target: Path, databases: frozenset[str] | None = None
+) -> dict[str, int]:
+    """Restores every database of the backup (or only the named ones) into `target`; answers the rows restored by
+    `<database>/<table>`."""
     manifest = json.loads((root / prefix / MANIFEST).read_text())
     if manifest.get("format") != FORMAT:
         raise BackupError("format_unsupported")
@@ -62,6 +65,8 @@ def restore(root: Path, prefix: str, target: Path) -> dict[str, int]:
         name = entry["name"]
         if DATABASE.fullmatch(name) is None:
             raise BackupError("database_name_invalid")
+        if databases is not None and name not in databases:
+            continue
         path = target / f"{name}.sqlite3"
         if path.exists():
             raise BackupError("target_exists")

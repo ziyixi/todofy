@@ -116,3 +116,4 @@ note = "绑定第二份副本后进入 Storage 月度演练"
 
 [platform.switcher]
 group = "daily"
+order = 2
