@@ -16,6 +16,7 @@
     "check": "bazel test //mailsort:check"
   },
   "dependencies": {
+    "@ziyixi/owner-client": "workspace:*",
     "@ziyixi/proto": "workspace:*",
     "@ziyixi/ui-shell": "workspace:*",
     "@ziyixi/ui-tokens": "workspace:*",

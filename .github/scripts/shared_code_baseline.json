@@ -5,36 +5,38 @@
     "source": {
       "dashboard": 601,
       "fleet": 95,
-      "links": 372,
-      "mail-hero": 82,
-      "mailsort": 605,
+      "links": 318,
+      "mail-hero": 73,
+      "mailsort": 529,
       "model-router": 138,
       "newsletter-console": 66,
+      "packages/owner-client": 6,
       "packages/worker-kit": 6,
       "personal-mcp": 455,
       "proto": 6,
-      "recall": 349,
+      "recall": 277,
       "storage": 349,
       "tasks": 372,
-      "todofy": 77,
+      "todofy": 72,
       "tools/cloud-config": 39,
-      "watch": 522
+      "watch": 468
     },
     "test": {
       "dashboard": 361,
       "fleet": 63,
-      "links": 376,
+      "links": 379,
       "mail-hero": 28,
-      "mailsort": 608,
+      "mailsort": 610,
       "model-router": 104,
-      "newsletter-console": 113,
+      "newsletter-console": 105,
+      "packages/owner-client": 5,
       "personal-mcp": 70,
       "proto": 3,
-      "recall": 355,
+      "recall": 367,
       "storage": 219,
       "tasks": 113,
       "todofy": 61,
-      "watch": 544
+      "watch": 546
     }
   }
 }

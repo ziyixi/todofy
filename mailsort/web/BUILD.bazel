@@ -31,5 +31,6 @@ web_package(
         "@types/node",
     ],
     eslint = eslint.eslint_binary,
+    kits = ["owner-client"],
     vite = vite.vite_binary,
 )

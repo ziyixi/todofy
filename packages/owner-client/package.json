@@ -1,0 +1,24 @@
+{
+  "name": "@ziyixi/owner-client",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "The owner's same-origin browser transport to an app's own UI API: CSRF header, ApiError copy, request IDs, bounded lists and one retry.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ziyixi/proto": "workspace:*"
+  },
+  "scripts": {
+    "postinstall": "node ../../proto/tools/ensure.mjs",
+    "typecheck": "bazel test //packages/owner-client:typecheck_tests",
+    "test": "bazel test //packages/owner-client:unit_tests",
+    "check": "bazel test //packages/owner-client:check"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
