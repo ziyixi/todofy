@@ -291,9 +291,13 @@ class CompositeActions(unittest.TestCase):
         self.assertEqual(set(found), {path.parent.name.removeprefix("release-")
                                       for path in (ROOT / ".github/actions").glob("release-*/action.yml")}
                          - {"todofy", "website-relay"})
-        # Home is the one without a production-version step, Personal MCP the one with its own Access check.
+        # Home is the one without a production-version step, Personal MCP the one with its own Access check, and an app
+        # whose Access application "Infra apply" has not created yet has none to check (ci_jobs.standard_action).
         self.assertEqual({app for app, values in found.items() if values["production"] != "true"}, {"dashboard"})
-        self.assertEqual({app for app, values in found.items() if not values["access-paths"]}, {"personal-mcp"})
+        manifests = [tomllib.loads(path.read_text()) for path in sorted(ROOT.glob("*/app.toml"))]
+        gated = {rule["worker"] for manifest in manifests for rule in manifest.get("access", []) if rule["kind"] == "owner"}
+        self.assertEqual({app for app, values in found.items() if not values["access-paths"]},
+                         {"personal-mcp"} | {app for app, values in found.items() if values["worker"] not in gated})
 
     def test_home_checks_the_private_registration_it_deploys_before_the_deploy(self):
         """A registration Home's parser refuses fails the release, not Home's API: the step runs the bundle the archive

@@ -1037,8 +1037,11 @@ def ops_bindings_region(catalog: Catalog) -> str:
 
 
 def ops_apps_region(catalog: Catalog) -> str:
-    """Home's OpsApp type (dashboard/worker/src/api-types.ts): every ops_v1 entry, in entry order."""
-    return "export type OpsApp = " + " | ".join(f"'{entry}'" for entry in catalog.ops_bindings) + ";"
+    """Home's OpsApp and OpsBinding types (dashboard/worker/src/api-types.ts): every ops_v1 entry and its binding, in
+    entry order."""
+    bindings = list(dict.fromkeys(binding["binding"] for binding in catalog.ops_bindings.values()))
+    return ("export type OpsApp = " + " | ".join(f"'{entry}'" for entry in catalog.ops_bindings) + ";\n"
+            + "export type OpsBinding = " + " | ".join(f"'{binding}'" for binding in bindings) + ";")
 
 
 def generated_files(catalog: Catalog) -> dict[str, str]:
@@ -1063,6 +1066,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     ci = replace_region((catalog.root / ci_path).read_text(), "worker-deploy-outputs", ci_jobs.outputs_region(catalog),
                         "      #")
     ci = replace_region(ci, "worker-deploys", ci_jobs.jobs_region(catalog), "  #")
+    ci = replace_region(ci, "home-deploy", ci_jobs.home_region(catalog), "  #")
     reconcile_path = ".github/workflows/personal-cloud-reconcile.yml"
     reconcile = (catalog.root / reconcile_path).read_text()
     for region in ("reconcile-record-options", "reconcile-matrix"):
@@ -1073,7 +1077,7 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     recipe = replace_region(recipe, "release-steps", ci_jobs.release_steps_region(catalog), "      #")
     return {registry_path: registry, "infra/access.tf": access_file(catalog), storage_path: storage, switcher_path: switcher,
             home_path: home, types_path: types, reports_path: reports, ci_path: ci, reconcile_path: reconcile,
-            recipe_path: recipe,
+            recipe_path: recipe, **ci_jobs.action_files(catalog),
             **operation_table_files(catalog), **vault_credentials_files(catalog)}
 
 
@@ -1088,9 +1092,48 @@ def generated_docs(catalog: Catalog) -> dict[str, str]:
     return {path: replace_markdown_region((catalog.root / path).read_text(), "platform-table", platform_table_region(catalog))}
 
 
-def check_generated(catalog: Catalog, docs: bool = False) -> list[str]:
-    outputs = {**generated_files(catalog), **(generated_docs(catalog) if docs else {})}
-    return [path for path, content in outputs.items() if (catalog.root / path).read_text() != content]
+# The lists outside the apps' directories that name every app (docs/service-catalog.md "Generated outputs"): the pnpm
+# workspace's app packages, the audit roots and the catalog tests' data, each kept around its region by hand for the
+# members that are not apps. They are checked where the files are (a checkout, the audit staging of
+# //.github/scripts:generated_config_test), not in the catalog tests' runfiles, which hold no BUILD file and not every
+# package.json; test_dependency_workspaces and test_audit_sources still compare the whole lists with the tracked files.
+REGISTRATION_FILES = ("pnpm-workspace.yaml", "BUILD.bazel", "tools/BUILD.bazel")
+# An app's target in the catalog tests' data is its `config`, unless named here (the platform's holds no app.toml).
+TEST_DATA_TARGETS = {"platform": "static_deployment_inputs"}
+# Directories no package.json of an app's workspace is under.
+UNPACKAGED = re.compile(r"node_modules|bazel-.*|\..*|__pycache__")
+
+
+def app_packages(catalog: Catalog) -> list[str]:
+    """Every directory under an app's own directory that holds a package.json, as the workspace names it."""
+    found = []
+    for app in sorted(catalog.apps):
+        for directory, children, files in os.walk(catalog.root / app):
+            children[:] = sorted(child for child in children if not UNPACKAGED.fullmatch(child))
+            if "package.json" in files:
+                found.append(Path(directory).relative_to(catalog.root).as_posix())
+    return sorted(found)
+
+
+def registration_files(catalog: Catalog) -> dict[str, str]:
+    workspace, build, tools = REGISTRATION_FILES
+    apps = sorted(catalog.apps)
+    targets = [f"//{app}:{TEST_DATA_TARGETS.get(app, 'config')}" for app in apps]
+    return {
+        workspace: replace_region((catalog.root / workspace).read_text(), "app-packages",
+                                  "\n".join(f'  - "{path}"' for path in app_packages(catalog)), "  #"),
+        build: replace_region((catalog.root / build).read_text(), "app-roots",
+                              "APP_ROOTS = [\n" + "".join(f'    "//{app}",\n' for app in apps) + "]", "#"),
+        tools: replace_region((catalog.root / tools).read_text(), "app-test-data",
+                              "APP_TEST_DATA = [\n" + "".join(f'    "{target}",\n' for target in targets) + "]", "#"),
+    }
+
+
+def check_generated(catalog: Catalog, docs: bool = False, registrations: bool = False) -> list[str]:
+    outputs = {**generated_files(catalog), **(generated_docs(catalog) if docs else {}),
+               **(registration_files(catalog) if registrations else {})}
+    return [path for path, content in outputs.items()
+            if not (catalog.root / path).is_file() or (catalog.root / path).read_text() != content]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1098,17 +1141,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="Refuse stale generated regions without writing")
     args = parser.parse_args(argv)
     try:
-        catalog = load_catalog()
-        # The Markdown-free audit staging (.github/scripts/check_generated.py) holds no documents; their regions are
-        # checked by //tools/service-catalog/tests:test_completeness, which has them.
-        docs = all((catalog.root / path).is_file() for path in GENERATED_DOCS)
-        outputs = {**generated_files(catalog), **(generated_docs(catalog) if docs else {})}
-        stale = check_generated(catalog, docs=docs)
-        if args.check and stale:
-            raise CatalogError("Service catalog output is stale: " + ", ".join(stale))
-        if not args.check:
+        # A written output can be another's input (Home's wrangler.toml binds each app's Ops, and CI orders Home's
+        # release after every Worker it binds), so writing loads the catalog again until nothing is stale.
+        for attempt in range(4):
+            catalog = load_catalog()
+            # The Markdown-free audit staging (.github/scripts/check_generated.py) holds no documents; their regions
+            # are checked by //tools/service-catalog/tests:test_completeness, which has them.
+            docs = all((catalog.root / path).is_file() for path in GENERATED_DOCS)
+            registrations = all((catalog.root / path).is_file() for path in REGISTRATION_FILES)
+            outputs = {**generated_files(catalog), **(generated_docs(catalog) if docs else {}),
+                       **(registration_files(catalog) if registrations else {})}
+            stale = check_generated(catalog, docs=docs, registrations=registrations)
+            if args.check and stale:
+                raise CatalogError("Service catalog output is stale: " + ", ".join(stale))
+            if not stale:
+                break
+            if attempt == 3:
+                raise CatalogError("Service catalog output does not settle: " + ", ".join(stale))
             for path in stale:
-                (REPO / path).write_text(outputs[path])
+                (catalog.root / path).parent.mkdir(parents=True, exist_ok=True)
+                (catalog.root / path).write_text(outputs[path])
         print(f"Service catalog: {len(catalog.apps)} apps, {len(catalog.workers)} Workers, {len(catalog.operations)} operations; "
               "generated regions current.")
         return 0

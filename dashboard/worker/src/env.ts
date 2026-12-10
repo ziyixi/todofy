@@ -7,6 +7,7 @@ import type { BackupObjects } from '@ziyixi/backup-copy';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import type { WebsiteSyncService } from '@ziyixi/proto/website/sync/v1/sync_wire';
+import type { OpsBinding } from './api-types.ts';
 import type { OpsPolicySecrets } from './ops-policy.ts';
 import type { PrivateCatalogSecrets } from './private-catalog.ts';
 import type { HomeState } from './state.ts';
@@ -41,7 +42,13 @@ export interface WebsiteSyncEntrypoint extends Rpc.WorkerEntrypointBranded, Webs
  * private generator's compiled text in parts, injected by the release; never logged, served or sent. Without a valid one
  * the agent is off and the owner's commands read-only.
  */
-export interface Env extends OpsPolicySecrets, PrivateCatalogSecrets {
+/**
+ * Every ops_v1 entry's binding (api-types.ts OpsBinding, generated from the app.toml files) as a plain Ops entrypoint:
+ * a new app's binding is typed without an edit here; Env names a richer entrypoint for the apps that have one.
+ */
+type OpsBindings = { readonly [Binding in OpsBinding]?: Service<WatchOpsEntrypoint> };
+
+export interface Env extends OpsPolicySecrets, PrivateCatalogSecrets, OpsBindings {
   readonly MAIL_HERO: Service<MailHeroOpsEntrypoint>;
   readonly TODOFY: Service<TodofyOpsEntrypoint>;
   readonly WATCH: Service<WatchCatalogOpsEntrypoint>;

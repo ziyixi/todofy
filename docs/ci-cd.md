@@ -540,10 +540,12 @@ Tasks, Tasks precedes Watch, Storage precedes the apps that bind its `BackupObje
 binds. A binding that closes a cycle (one [rebuild_order.py](../tools/service-catalog/rebuild_order.py) would deploy as
 a placeholder) does not order. The plain Worker release jobs and their Changes outputs are generated from the bindings
 ([ci_jobs.py](../tools/service-catalog/ci_jobs.py), `ci.yml` regions `worker-deploys` and `worker-deploy-outputs`):
-a new app's job appears when `catalog.py` runs. Home, Model Router, the Newsletter console and the website keep
-hand-written jobs (`ci_jobs.HAND_KEPT` says why each). The recipe's step that runs a unit's own release action is
+a new app's job appears when `catalog.py` runs. Home's job is generated too (region `home-deploy`): it waits for every
+unit it binds, each that releases in the run having to succeed first, and still holds for a pending private release.
+Model Router, the Newsletter console and the website keep hand-written jobs (`ci_jobs.HAND_KEPT` says why each). The recipe's step that runs a unit's own release action is
 generated the same way (`worker-release.yml` regions `release-steps` and `release-url`), from the inputs that action
-declares.
+declares; a unit without an action of its own gets the standard one, which `catalog.py` writes from the app's files
+([service catalog](service-catalog.md#generated-outputs-and-consumers)).
 Newsletter's independent image and Platform's image finish before their paired VPS release. The Codex gateway can
 release independently. Website keeps its own content/publication lock.
 

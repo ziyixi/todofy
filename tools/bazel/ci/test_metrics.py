@@ -240,7 +240,8 @@ class WorkflowContract(unittest.TestCase):
             self.assertIn(exact, names)
         self.assertTrue(any(name.startswith(metrics.PRIVATE_SHARD) for name in names))
         releases = {name for name in names if metrics.WORKER_RELEASE_JOB.match(name)}
-        self.assertEqual(len(releases - {metrics.HOME_RELEASE}), metrics.FULL_FLEET)
+        # FULL_FLEET stays the threshold the recorded runs were judged by; a new app's release job only adds to it.
+        self.assertGreaterEqual(len(releases - {metrics.HOME_RELEASE}), metrics.FULL_FLEET)
         # A shared recipe's check_only preflight is its own category and never a Worker release, by template or by
         # the name a run gives each matrix leg.
         checks = {name for name in names if name.startswith("Recipe check (")}

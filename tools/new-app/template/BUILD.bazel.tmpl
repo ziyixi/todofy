@@ -1,0 +1,57 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//tools/bazel:cloudflare.bzl", "worker_artifact")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//visibility:private"])
+
+# The release unit (ci_jobs.py): the Worker, its standard release action (catalog.py writes it) and its deploy wrapper.
+filegroup(
+    name = "release",
+    srcs = [
+        ":{{app}}",
+        "//.github/actions:release-{{app}}/action.yml",
+        "//{{app}}/deploy:source_deploy_vars_mjs",
+    ],
+    tags = [
+        "artifact://{{app}}:{{app}}",
+        "recipe-user:worker",
+        "release:worker:{{app}}",
+    ],
+)
+
+# //tools reads the app's files as test data (APP_TEST_DATA); the rest is built or queried by label, so nothing here is
+# public.
+js_library(
+    name = "config",
+    srcs = [
+        "app.toml",
+        "wrangler.toml",
+    ],
+    visibility = ["//tools:__pkg__"],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        "//{{app}}/deploy:check",
+        "//{{app}}/worker:check",
+    ],
+)
+
+worker_artifact(
+    name = "{{app}}",
+    srcs = [
+        ":config",
+        "//{{app}}/worker:application_sources",
+        "//{{app}}/worker:edge_auth_types_link",
+        "//{{app}}/worker:proto_types_link",
+        "//{{app}}/worker/src:lib",
+    ],
+    bundle_visibility = ["//{{app}}:__subpackages__"],
+    tool = "//{{app}}/worker:wrangler",
+)
+
+source_audit_files(deps = [
+    "//{{app}}/deploy:source_audit_files",
+    "//{{app}}/worker:source_audit_files",
+])
