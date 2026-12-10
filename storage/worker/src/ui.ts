@@ -306,7 +306,7 @@ const fact=(k,v)=>facts.push(h('div',{},h('dt',{text:k}),h('dd',{},v)));
 fact('状态',s.connected?mark('ok','已连接'):mark('unknown','未连接'));
 fact('App key',s.app_key?h('code',{text:s.app_key}):'—');fact('应用文件夹','应用/Todofy Shared Storage');
 if(s.connected){fact('连接时间',when(s.connect_time));fact('最近成功',when(s.last_success_time));}
-const b=state.backup_status;const BACKUP={never:['unknown','尚未备份'],running:['unknown','正在备份'],succeeded:['ok','正常'],failed:['warn','上次失败']};
+const b=state.backup;const BACKUP={never:['unknown','尚未备份'],running:['unknown','正在备份'],succeeded:['ok','正常'],failed:['warn','上次失败']};
 fact('状态备份',!b||b.state==='unconfigured'?'未配置':h('span',{},mark(...(BACKUP[b.state]??['unknown',b.state])),b.last_backup_time?h('span',{class:'muted',text:' · 最近 '+when(b.last_backup_time)}):null));
 const r=s.last_provider_error?reason(s.last_provider_error):null;
 fact('最近错误',r?h('span',{},mark(r.tone,r.title),h('span',{class:'muted',text:' · '+when(s.last_provider_error_time)})):'无');

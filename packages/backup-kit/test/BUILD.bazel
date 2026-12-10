@@ -37,6 +37,7 @@ test_suite(
     tests = [
         ":drill_test",
         ":restore_test",
+        ":status_test",
         ":verify_test",
         ":write_test",
     ],

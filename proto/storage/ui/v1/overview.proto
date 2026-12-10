@@ -1,5 +1,5 @@
 // The owner console's single read: connection status, active credentials, the application requests of the
-// last 14 UTC days, the Dropbox account's space, the newest object scan, the quota and the state backup. Counters accumulate in the Durable
+// last 14 UTC days, the Dropbox account's space, the newest object scan, the quota and the state backup (common.backup.v1). Counters accumulate in the Durable
 // Object's memory and are written about every 30 seconds; reading the overview writes the pending counts first,
 // so a restart or deploy loses at most those 30 seconds. Only requests that present a known credential are
 // counted; malformed keys refused at the edge, the console itself and /health are not.
@@ -7,6 +7,7 @@ syntax = "proto3";
 
 package storage.ui.v1;
 
+import "common/backup/v1/backup.proto";
 import "common/wire/v1/wire.proto";
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
@@ -77,15 +78,20 @@ message Overview {
   // (-- api-linter: core::0122::embedded-resource=disabled
   //     aip.dev/not-precedent: read with the counters in one call, so the console opens with one API request. --)
   Quota quota = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The Durable Object's own backup, as GetBackupStatus answers it.
-  // (-- api-linter: core::0122::embedded-resource=disabled
-  //     aip.dev/not-precedent: read with the counters in one call, so the console opens with one API request. --)
-  BackupStatus backup_status = 13 [(google.api.field_behavior) = OUTPUT_ONLY];
   // The newest manifest cleanups, the newest first: at most 32.
   repeated CleanupBatch cleanup_batches = 14 [
     (google.api.field_behavior) = OUTPUT_ONLY,
     (common.wire.v1.field).max_items = 32
   ];
+  // The Durable Object's own backup, as BackupService's GetBackupStatus answers it (common.backup.v1).
+  // (-- api-linter: core::0122::embedded-resource=disabled
+  //     aip.dev/not-precedent: read with the counters in one call, so the console opens with one API request. --)
+  // (-- api-linter: core::0215::foreign-type-reference=disabled
+  //     aip.dev/not-precedent: the backup status every app answers alike is common.backup.v1's own (AIP-213). --)
+  common.backup.v1.BackupStatus backup = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  reserved 13;
+  reserved "backup_status";
 }
 
 // The quota over the sum of every namespace's bytes (a singleton, storage/README.md "Quota"). Each write adds its
@@ -238,104 +244,6 @@ message CleanupBatch {
   google.protobuf.Timestamp purge_time = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Why the cleanup failed or was undone, or why a restore could not finish, as a code; empty otherwise.
   string failure_reason = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
-}
-
-// The Durable Object's own daily backup into its private bucket and the last restore into it
-// (storage/docs/backup.md), a singleton: codes, counts and times only.
-message BackupStatus {
-  option (google.api.resource) = {
-    type: "storage.ziyixi.science/BackupStatus"
-    pattern: "backupStatus"
-    singular: "backupStatus"
-    plural: "backupStatuses"
-  };
-
-  // The daily job.
-  enum State {
-    // Never written.
-    STATE_UNSPECIFIED = 0;
-    // The deployment binds no backup bucket: nothing is backed up.
-    STATE_UNCONFIGURED = 1;
-    // No job ended yet.
-    STATE_NEVER = 2;
-    // A job is running.
-    STATE_RUNNING = 3;
-    // The last job wrote its manifest.
-    STATE_SUCCEEDED = 4;
-    // The last job failed; it starts again later.
-    STATE_FAILED = 5;
-  }
-
-  // Always backupStatus.
-  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
-  // The daily job.
-  State state = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // When the last complete backup was written; absent before the first.
-  google.protobuf.Timestamp last_backup_time = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The last complete backup, `backups/<job start>/`; empty before the first.
-  string last_backup = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // The last restore into this store; absent when there was none.
-  BackupRestore restore = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-}
-
-// A restore of a backup into this store (RestoreBackup) and, once it ended, its verification.
-message BackupRestore {
-  // Where the restore is.
-  enum State {
-    // Never written.
-    STATE_UNSPECIFIED = 0;
-    // Loading: every other request is refused.
-    STATE_RUNNING = 1;
-    // Every table's rows equal the manifest's; requests are open again.
-    STATE_SUCCEEDED = 2;
-    // Stopped at error_code; repeating RestoreBackup resumes it, unless the verification failed.
-    STATE_FAILED = 3;
-  }
-
-  // The backup restored, `backups/<job start>/`.
-  string backup = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Where the restore is.
-  State state = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // When it started.
-  google.protobuf.Timestamp start_time = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // When it succeeded or failed.
-  google.protobuf.Timestamp end_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // When the backup was written (its manifest's created_at).
-  google.protobuf.Timestamp backup_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Parts loaded and checked so far.
-  int32 loaded_part_count = 6 [
-    (google.api.field_behavior) = OUTPUT_ONLY,
-    (common.wire.v1.field).minimum = 0
-  ];
-  // Parts in the backup.
-  int32 part_count = 7 [
-    (google.api.field_behavior) = OUTPUT_ONLY,
-    (common.wire.v1.field).minimum = 0
-  ];
-  // Why it failed, as a code (part_missing, part_hash_mismatch, part_rows_mismatch, part_unreadable,
-  // insert_failed, row_mismatch, verification_failed, backup_not_found, storage_error); empty otherwise.
-  string error_code = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Every table of the manifest, once the restore ended; empty before.
-  repeated BackupTableCount tables = 9 [
-    (google.api.field_behavior) = OUTPUT_ONLY,
-    (common.wire.v1.field).max_items = 64
-  ];
-}
-
-// The rows of one table after a restore: what the backup's manifest lists, and what the store holds.
-message BackupTableCount {
-  // The table's name in the Durable Object's SQLite.
-  string table = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // Rows the manifest lists.
-  int32 expected_row_count = 2 [
-    (google.api.field_behavior) = OUTPUT_ONLY,
-    (common.wire.v1.field).minimum = 0
-  ];
-  // Rows in the store after the restore.
-  int32 restored_row_count = 3 [
-    (google.api.field_behavior) = OUTPUT_ONLY,
-    (common.wire.v1.field).minimum = 0
-  ];
 }
 
 // The space of the whole Dropbox account behind the connection: Dropbox reports no App-folder size. Read when the

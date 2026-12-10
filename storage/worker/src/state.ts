@@ -4,6 +4,7 @@ import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { Client_Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
+import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import { StorageUiService } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
 import { ListObjectsResponseSchema, ObjectMetadataSchema } from '@ziyixi/proto/storage/objects/v1/objects_pb';
 import { toWire, WireJsonError } from '@ziyixi/proto/wire-json';
@@ -20,7 +21,7 @@ import { digest, hex, objectKey } from './keys.ts';
 import { list, listObjects, readContent, readObject, stat, statObject, writeContent, writeObject } from './objects.ts';
 import { OPERATION_TABLE, OpRunStore, opsError, parseRunOpInput, type OperationId, type OpHost } from './op-runs.ts';
 import { buildOpsStatus } from './ops-status.ts';
-import { handlers, type OwnerContext } from './owner.ts';
+import { backupHandlers, handlers, type OwnerContext } from './owner.ts';
 import { Quota } from './quota.ts';
 import {
   OWN_DRILL_OBJECT, ownDrillDue, ownDrillRecord, ownDrillTick, restoreState, restoreStep, restoreUnfinished, startOwnDrill, startRestore,
@@ -33,11 +34,14 @@ import { FLUSH_DELAY_MS, Usage, type Amounts, type Operation } from './usage.ts'
 import { manifestCommitted, VPS_APP, VPS_CLIENT_ID, VPS_NAMESPACE, vpsAllowed, vpsClient, vpsCommitted, vpsConfigured, vpsState } from './vps-backup.ts';
 import { copyDue, copyState, copyStep, copyWanted } from './vps-copy.ts';
 
-const ownerApi = new HttpTranscoder<typeof StorageUiService.method, OwnerContext>(StorageUiService, handlers, {
+const OWNER_OPTIONS = {
   domain: DOMAIN, maxBodyBytes: 16 * 1024,
   // Only the outer Worker's Access/CSRF gates can forward an owner request here.
   authorize: () => undefined,
-});
+};
+const ownerApi = new HttpTranscoder<typeof StorageUiService.method, OwnerContext>(StorageUiService, handlers, OWNER_OPTIONS);
+/** The shared backup methods (common.backup.v1), on the owner API's host and gates. */
+const backupApi = new HttpTranscoder<typeof BackupService.method, OwnerContext>(BackupService, backupHandlers, OWNER_OPTIONS);
 
 const CONTENT_OPERATIONS: Readonly<Record<string, Operation>> = { GET: 'get', HEAD: 'head', PUT: 'put', POST: 'batch_create' };
 /** The KV key of the running object scan's next run (the Alarm's scan job). */
@@ -643,7 +647,7 @@ export class StorageState extends DurableObject<Env> {
         await this.dropbox.callback(url.searchParams);
         return new Response(null, { status: 303, headers: { location: '/' } });
       }
-      const result = await ownerApi.handle(request, {
+      const context: OwnerContext = {
         store: this.store, dropbox: this.dropbox, quota: this.quota, redirectUri: url.origin + '/api/dropbox/callback',
         flushUsage: () => { this.flushUsage(); }, buildSha: this.env.BUILD_SHA ?? 'dev',
         stateSizeBytes: () => this.ctx.storage.sql.databaseSize, cleanup: this.cleanup,
@@ -654,7 +658,8 @@ export class StorageState extends DurableObject<Env> {
         },
         backup: { storage: this.ctx.storage, bucket: this.env.STORAGE_BACKUPS },
         restoreBackup: (backup) => this.restoreBackup(backup),
-      }, id);
+      };
+      const result = await backupApi.handle(request, context, id) ?? await ownerApi.handle(request, context, id);
       return result?.response ?? errorResponse(failure(Code.NOT_FOUND, 'NOT_FOUND'), id, request.method === 'HEAD');
     } catch (error) {
       return errorResponse(error instanceof WireJsonError ? failure(Code.INVALID_ARGUMENT, 'BAD_REQUEST') : error, id, request.method === 'HEAD');

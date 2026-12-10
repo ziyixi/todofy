@@ -1,0 +1,23 @@
+syntax = "proto3";
+
+package common.backup.v1;
+
+option java_multiple_files = true;
+option java_outer_classname = "ErrorsProto";
+option java_package = "science.ziyixi.common.backup.v1";
+
+// The domain reasons BackupService answers (AIP-193 `ErrorInfo.reason`, the name without its prefix), in the
+// serving app's error domain. A request that is not `backupStatus` or names no valid backup is
+// common.errors.v1's BAD_REQUEST or NOT_FOUND.
+enum ErrorReason {
+  // Never emitted.
+  ERROR_REASON_UNSPECIFIED = 0;
+  // A restore runs or did not finish: another backup is refused (the app's own other writes answer the same reason).
+  ERROR_REASON_RESTORE_RUNNING = 1;
+  // RestoreBackup into a store that holds rows.
+  ERROR_REASON_STORE_NOT_EMPTY = 2;
+  // No complete backup by that name, none yet, or no backup bucket is bound.
+  ERROR_REASON_BACKUP_NOT_FOUND = 3;
+  // The backup's format, schema version or tables are not ones this release can restore.
+  ERROR_REASON_BACKUP_UNSUPPORTED = 4;
+}

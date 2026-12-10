@@ -42,12 +42,9 @@ enum ErrorReason {
   // the owner raises the quota (up to its fixed maximum) or the bytes go down; tier-A namespaces keep writing.
   ERROR_REASON_QUOTA_EXCEEDED = 15;
   // A restore from a backup is running or did not finish (storage/docs/backup.md): every request but
-  // GetBackupStatus and RestoreBackup waits until it is done.
+  // BackupService's (common.backup.v1, whose own reasons RestoreBackup answers) waits until it is done.
   ERROR_REASON_RESTORE_RUNNING = 16;
-  // RestoreBackup into a store that holds rows.
-  ERROR_REASON_STORE_NOT_EMPTY = 17;
-  // No complete backup by that name, none yet, or no backup bucket is bound.
-  ERROR_REASON_BACKUP_NOT_FOUND = 18;
-  // The backup's format, schema version or tables are not ones this release can restore.
-  ERROR_REASON_BACKUP_UNSUPPORTED = 19;
+
+  reserved 17, 18, 19;
+  reserved "ERROR_REASON_STORE_NOT_EMPTY", "ERROR_REASON_BACKUP_NOT_FOUND", "ERROR_REASON_BACKUP_UNSUPPORTED";
 }

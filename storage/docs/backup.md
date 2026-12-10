@@ -45,8 +45,9 @@ app; "Infra apply" creates the bucket (`infra/storage.tf`).
   data) writes no backup, so `latest.json` keeps naming real data. There is no R2 lifecycle rule.
 - **Ops.** Storage's Ops entrypoint reports `backup_stale` (critical: no complete backup for 3 days, counted from the
   first job while there is none) and `backup_failed` (warning: the last job failed), with `backup_age_seconds` and the
-  last backup's time. `GET /api/v1/backupStatus` (GetBackupStatus) answers the job, the last complete backup and the
-  last restore; the console shows the job beside the Dropbox connection.
+  last backup's time. `GET /api/v1/backupStatus` (GetBackupStatus of the shared `common.backup.v1.BackupService`, which
+  every app with its own backup serves on its host) answers the job, the last complete backup and the last restore; the
+  overview carries the same status as `backup`, and the console shows the job beside the Dropbox connection.
 
 The bucket holds key hashes, labels, namespaces, counts and times: no file content, no provider token. Keep it private
 and keep downloads outside the repository.
@@ -70,7 +71,7 @@ against the manifest) to the status and lets the store back itself up at once.
 
 ### The owner call
 
-`POST /api/v1/backupStatus:restoreBackup` (RestoreBackup) with `{"backup": ""}` restores the newest complete backup
+`POST /api/v1/backupStatus:restoreBackup` (BackupService's RestoreBackup) with `{"backup": ""}` restores the newest complete backup
 (`latest.json`); `{"backup": "backups/<job start>/"}` names one. Repeating it resumes an unfinished restore of the same
 backup. It is an owner write like every other: Access, the exact Origin, `X-CSRF-Token: 1` and a JSON body. It answers
 the backup status, or `STORE_NOT_EMPTY` (a store with rows), `RESTORE_RUNNING` (another backup while one is
