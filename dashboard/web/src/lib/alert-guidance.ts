@@ -184,15 +184,13 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
       };
     case 'second_copy_missing':
       return {
-        explanation:
-          '复制下一份备份前，核对上一份完整第二副本时发现 Dropbox 里它的清单或抽查的文件不见了或大小变了；R2 里的备份不受影响。',
-        next: '在 Storage 控制台和 Dropbox 的已删除文件里查这个命名空间，能还原就还原；下一份副本复制完成且再次核对通过后该问题恢复。',
+        explanation: '核对上一份完整第二副本时，Dropbox 里有文件不见了或大小变了；R2 里的备份不受影响。',
+        next: '在 Dropbox 的已删除文件里还原；下次核对通过后恢复。',
       };
     case 'machine_auth_refused':
       return {
-        explanation:
-          '一天内有很多带着格式正确、但不是任何在用密钥的请求打到 Storage 的机器接口，都在进入存储对象之前被拒绝；可能是已撤销的密钥仍在使用，也可能是有人在试密钥。',
-        next: '查看各应用是否用着已撤销的 Storage 密钥并换成新的；没有这样的应用就保持不动，拒绝不会触达数据。',
+        explanation: '一天内很多请求带着不在用的 Storage 密钥，都在进入存储对象前被拒绝。',
+        next: '把仍用已撤销密钥的应用换成新密钥；拒绝不会触达数据。',
       };
     case 'second_copy_retention_held':
       return {
