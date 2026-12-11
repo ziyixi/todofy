@@ -481,6 +481,37 @@ def _reconstructed(
     return EventMatrices(counts, missing, np.zeros(shape, dtype=bool), undatable)
 
 
+def _blind_marks(
+    b: np.ndarray,
+    *,
+    keep: np.ndarray,
+    available: np.ndarray,
+    recorded: np.ndarray,
+    chain: np.ndarray,
+    pair_row: np.ndarray,
+    pair_asset: np.ndarray,
+) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """The unresolved windows of _observed's kept versions that have no capture clock (none or one entry)."""
+    # A later version without a capture clock leaves the decision unresolved until a
+    # still later version becomes available.
+    blind = np.flatnonzero(keep & (available == NAT))
+    if not blind.size:
+        return []
+    later = pd.Series(np.where(available != NAT, available, NEVER)[::-1])
+    suffix = later.groupby(chain[::-1]).cummin().to_numpy()[::-1]
+    after = np.r_[suffix[1:], NEVER]
+    after[np.r_[chain[1:] != chain[:-1], True]] = NEVER
+    members = pd.DataFrame({"chain": chain[pair_row], "asset": pair_asset})
+    members = members.drop_duplicates().sort_values(["chain", "asset"])
+    member_chain = members["chain"].to_numpy()
+    member_asset = members["asset"].to_numpy()
+    lo = np.searchsorted(member_chain, chain[blind], "left")
+    hi = np.searchsorted(member_chain, chain[blind], "right")
+    which_blind, member = _expand(lo, hi - lo)
+    start = np.where(recorded[blind] != NAT, recorded[blind] - GRACE_NS, NAT)[which_blind]
+    return [(member_asset[member], *_decisions_in(b, start, after[blind][which_blind]))]
+
+
 def _observed(
     rows: _Rows,
     span: tuple[int, int],
@@ -551,23 +582,11 @@ def _observed(
             *_decisions_in(b, seg_low[which][unknown], seg_high[which][unknown]),
         )
     ]
-    # A later version without a capture clock leaves the decision unresolved until a
-    # still later version becomes available.
-    blind = np.flatnonzero(keep & (available == NAT))
-    if blind.size:
-        later = pd.Series(np.where(available != NAT, available, NEVER)[::-1])
-        suffix = later.groupby(chain[::-1]).cummin().to_numpy()[::-1]
-        after = np.r_[suffix[1:], NEVER]
-        after[np.r_[chain[1:] != chain[:-1], True]] = NEVER
-        members = pd.DataFrame({"chain": chain[pair_row], "asset": pair_asset})
-        members = members.drop_duplicates().sort_values(["chain", "asset"])
-        member_chain = members["chain"].to_numpy()
-        member_asset = members["asset"].to_numpy()
-        lo = np.searchsorted(member_chain, chain[blind], "left")
-        hi = np.searchsorted(member_chain, chain[blind], "right")
-        which_blind, member = _expand(lo, hi - lo)
-        start = np.where(recorded[blind] != NAT, recorded[blind] - GRACE_NS, NAT)[which_blind]
-        marks.append((member_asset[member], *_decisions_in(b, start, after[blind][which_blind])))
+    marks.extend(
+        _blind_marks(
+            b, keep=keep, available=available, recorded=recorded, chain=chain, pair_row=pair_row, pair_asset=pair_asset
+        )
+    )
     for asset_marks, first_window, last_window in marks:
         missing |= _mark(shape, asset_marks, first_window, last_window)
     public_missing = _mark(
