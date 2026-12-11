@@ -137,6 +137,31 @@ def source_zone(source: str, zones: Mapping[str, str]) -> ZoneInfo:
 SEC_ACCEPTANCE_CUTOFF = time(17, 30)
 NYSE_EARLY_CLOSE = "13:00"
 
+# Closures no holiday rule produces. contracts/research-clock-v1/calendar.txt is the
+# source (with the SEC announcements); its cases test fails until these agree with it.
+# Days of mourning close both; executive orders close federal agencies (EDGAR), not NYSE.
+_EDGAR_CLOSURES = frozenset(
+    {
+        date(2014, 12, 26),  # executive order 13682
+        date(2018, 12, 5),  # national day of mourning
+        date(2018, 12, 24),  # executive order
+        date(2019, 12, 24),  # executive order
+        date(2020, 12, 24),  # executive order
+        date(2024, 12, 24),  # executive order
+        date(2025, 1, 9),  # national day of mourning
+        date(2025, 12, 24),  # executive order
+        date(2025, 12, 26),  # executive order
+    }
+)
+_NYSE_CLOSURES = frozenset(
+    {
+        date(2012, 10, 29),  # Hurricane Sandy (EDGAR stayed open)
+        date(2012, 10, 30),  # Hurricane Sandy
+        date(2018, 12, 5),  # national day of mourning
+        date(2025, 1, 9),  # national day of mourning
+    }
+)
+
 
 def _observed_holiday(fixed: date) -> date:
     if fixed.weekday() == 5:
@@ -175,7 +200,8 @@ def _easter_sunday(year: int) -> date:
 
 @lru_cache(maxsize=256)
 def us_federal_holidays(year: int) -> frozenset[date]:
-    """US federal holidays (SEC EDGAR closed schedule) falling in ``year``."""
+    """Weekdays EDGAR is closed in ``year``: US federal holidays, days of mourning and
+    closures by executive order (contract research-clock-v1)."""
     found = {
         _nth_weekday(year, 1, 0, 3),  # Martin Luther King Jr. Day
         _nth_weekday(year, 2, 0, 3),  # Washington's Birthday
@@ -195,12 +221,14 @@ def us_federal_holidays(year: int) -> frozenset[date]:
         found.add(next_nyd)
     if year >= 2021:
         found.add(_observed_holiday(date(year, 6, 19)))  # Juneteenth
+    found.update(value for value in _EDGAR_CLOSURES if value.year == year)
     return frozenset(found)
 
 
 @lru_cache(maxsize=256)
 def nyse_holidays(year: int) -> frozenset[date]:
-    """Regular NYSE full-day holiday closures in ``year``."""
+    """NYSE full-day closures in ``year``: holidays and unscheduled closures
+    (contract research-clock-v1)."""
     found = {
         _nth_weekday(year, 1, 0, 3),  # Martin Luther King Jr. Day
         _nth_weekday(year, 2, 0, 3),  # Washington's Birthday
@@ -218,6 +246,7 @@ def nyse_holidays(year: int) -> frozenset[date]:
         found.add(date(year, 1, 2))
     if year >= 2022:
         found.add(_observed_holiday(date(year, 6, 19)))  # Juneteenth
+    found.update(value for value in _NYSE_CLOSURES if value.year == year)
     return frozenset(found)
 
 

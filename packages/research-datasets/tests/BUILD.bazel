@@ -68,6 +68,23 @@ unittest_test(
 )
 
 unittest_test(
+    name = "test_clock_contract",
+    size = "small",
+    srcs = ["test_clock_contract.py"],
+    data = ["//contracts/research-clock-v1:cases"],
+    env = {"RESEARCH_CLOCK_CASES": "$(rootpath //contracts/research-clock-v1:cases)"},
+    imports = [".", "..", "../src"],
+    modules = ["tests.test_clock_contract"],
+    # The contract lists this test among the implementations it holds to its cases.
+    visibility = ["//contracts/research-clock-v1:__pkg__"],
+    deps = [
+        "//packages/research-datasets/src/research_datasets:library",
+        "@python_deps//numpy",
+        "@python_deps//pandas",
+    ],
+)
+
+unittest_test(
     name = "test_labels",
     size = "small",
     srcs = [
@@ -451,6 +468,7 @@ test_suite(
     name = "tests",
     tests = [
         ":test_candidates",
+        ":test_clock_contract",
         ":test_clocks",
         ":test_events",
         ":test_extra_features",

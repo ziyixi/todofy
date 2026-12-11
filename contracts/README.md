@@ -13,6 +13,7 @@ IDL and codecs live in [proto](../proto/README.md); shared authentication lives 
 | [recall-archive-v1](recall-archive-v1/README.md) | Recall → archive stores and change-feed readers | Recall |
 | [newsletter-ui-v1](newsletter-ui-v1/README.md) | Newsletter → console Worker → owner UI | Newsletter |
 | [storage-objects-v1](storage-objects-v1/README.md) | Storage ↔ namespace-scoped application clients | Storage |
+| [research-clock-v1](research-clock-v1/README.md) | A private application's collector → research datasets SDK and the private application's model code | Research datasets SDK |
 | [platform.ops.v1](../platform/src/personal_cloud/deployment/README.md#operations-channel) | Home's signed client → deployment daemon → the VPS application's own route | Platform |
 
 ## Sources and changes
@@ -44,6 +45,10 @@ evidence: do not regenerate, reformat or delete them. Each contract states its u
   Its writer and workerd/smoke tests rebuild the archive using a loopback fake store.
 - Newsletter fixtures are reader output from a synthetic SQLite world. Python and TypeScript round-trip the same
   answers; records omitted before instrumentation remain unknown, rather than becoming zero.
+
+Lean contracts ([research-clock-v1](research-clock-v1/README.md)) state rules and prove what they guarantee in one
+Lean file; `lean_contract` (`tools/bazel/lean/defs.bzl`) checks the proofs and exports cases that each hand-written
+implementation's test runs. The calendar such a contract reads is external fact, sourced in its own file.
 
 A schema or fixture check does not establish external business success. Mail's 2xx means durable consumer takeover;
 provider acceptance, a verified release and an archived blob each retain their own documented meaning.
