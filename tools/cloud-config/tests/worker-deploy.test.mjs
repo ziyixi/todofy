@@ -659,3 +659,77 @@ test('as a script the wrapper runs its commands, printing names only; imported, 
     assert.deepEqual([imported.status, imported.stdout, imported.stderr], [0, '', '']);
   });
 });
+
+test('exec starts no deploy while an injected var is missing or invalid, since wrangler would delete it', () => {
+  scratch((dir) => {
+    const wrapper = join(dir, 'deploy', 'deploy-vars.mjs');
+    writeFileSync(
+      wrapper,
+      `import { BUILD_SHA, workerDeploy } from ${JSON.stringify(CORE)}\n` +
+        "const MODE = { name: 'MAINTENANCE_MODE', from: 'APP_MAINTENANCE_MODE', kind: 'toggle', pattern: /^(?:true|false)$/ }\n" +
+        "const deploy = workerDeploy(import.meta.url, { worker: 'watch', injected: [MODE, BUILD_SHA], owner: 'WATCH_ACCESS_OWNER',\n" +
+        "  guard: { ACCESS_AUDIENCE: 'zeros' } })\n" +
+        'export const { run } = deploy\ndeploy.main()\n',
+    );
+    const stub = join(dir, 'stub.mjs');
+    const recorded = join(dir, 'argv.json');
+    writeFileSync(
+      stub,
+      `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(recorded)}, JSON.stringify(process.argv.slice(2)))\n`,
+    );
+    const env = { PATH: process.env.PATH, GITHUB_SHA: 'c'.repeat(40), APP_MAINTENANCE_MODE: 'false' };
+    const deploy = (overrides) =>
+      spawnSync(
+        NODE_EXECUTABLE,
+        [
+          '--preserve-symlinks-main',
+          wrapper,
+          'exec',
+          '--',
+          NODE_EXECUTABLE,
+          stub,
+          'deploy',
+          '--config',
+          '../wrangler.toml',
+        ],
+        {
+          cwd: join(dir, 'worker'),
+          env: Object.fromEntries(Object.entries({ ...env, ...overrides }).filter(([, value]) => value !== undefined)),
+          encoding: 'utf8',
+        },
+      );
+
+    // Every value present and valid: the real deploy runs with both vars, in the declared order.
+    const ok = deploy({});
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.deepEqual(JSON.parse(readFileSync(recorded, 'utf8')).slice(-4), [
+      '--var',
+      'MAINTENANCE_MODE:false',
+      '--var',
+      `BUILD_SHA:${'c'.repeat(40)}`,
+    ]);
+    rmSync(recorded);
+
+    for (const [overrides, setting] of [
+      [{ GITHUB_SHA: undefined }, 'GITHUB_SHA'],
+      [{ GITHUB_SHA: '' }, 'GITHUB_SHA'],
+      [{ GITHUB_SHA: 'C'.repeat(40) }, 'GITHUB_SHA'],
+      [{ GITHUB_SHA: 'c'.repeat(39) }, 'GITHUB_SHA'],
+      // A repair's source, once set, is the only commit used: an invalid one never falls back to GITHUB_SHA.
+      [{ BUILD_SOURCE_SHA: 'main' }, 'BUILD_SOURCE_SHA'],
+      [{ BUILD_SOURCE_SHA: `${'d'.repeat(40)}\n` }, 'BUILD_SOURCE_SHA'],
+      [{ APP_MAINTENANCE_MODE: undefined }, 'APP_MAINTENANCE_MODE'],
+      [{ APP_MAINTENANCE_MODE: '' }, 'APP_MAINTENANCE_MODE'],
+      [{ APP_MAINTENANCE_MODE: 'secret-looking-value' }, 'APP_MAINTENANCE_MODE'],
+    ]) {
+      const refused = deploy(overrides);
+      const label = JSON.stringify(overrides);
+      assert.equal(refused.status, 1, label);
+      assert.equal(refused.stderr, `Invalid or missing deploy setting: ${setting}\n`, label);
+      assert.ok(!existsSync(recorded), `${label} started the deploy`);
+      for (const value of ['c'.repeat(39), 'C'.repeat(40), 'd'.repeat(40), 'secret-looking-value']) {
+        assert.ok(!(refused.stdout + refused.stderr).includes(value), `${label} printed a value`);
+      }
+    }
+  }, `ACCESS_AUDIENCE = "${AUD}"\n`);
+});

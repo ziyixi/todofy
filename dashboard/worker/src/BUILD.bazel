@@ -379,6 +379,16 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "connection-renewal",
+    srcs = [":connection-renewal.ts"],
+    deps = [
+        ":items/project",
+        ":ops-policy",
+        ":time",
+    ],
+)
+
+ts_source_library(
     name = "verify-due",
     srcs = [":verify-due.ts"],
     deps = [
@@ -670,9 +680,11 @@ ts_source_library(
     name = "ops-calls",
     srcs = [":ops-calls.ts"],
     deps = [
+        ":connection-renewal",
         ":guardrails/gate",
         ":guardrails/rules",
         ":guardrails/switches",
+        ":guardrails/windows",
         ":infra-changes",
         ":items/audit",
         ":items/brief",
@@ -780,6 +792,7 @@ ts_source_library(
         ":registry",
         ":registry-types",
         ":backup-overview",
+        ":connection-renewal",
         ":verify-due",
         ":restore",
         ":second-copy",

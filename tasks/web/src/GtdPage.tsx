@@ -16,6 +16,7 @@ const TITLES: Record<GtdTab, string> = {
   time: 'Time',
 };
 
+// feature: gtd.report
 /** Execution review. Changing tabs reuses the same bounded period read. */
 export default function GtdPage({
   selectedTab,

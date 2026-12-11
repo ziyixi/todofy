@@ -37,10 +37,7 @@ py_library(
     name = "runtime_harness",
     srcs = glob(
         ["**/*.py"],
-        exclude = [
-            "**/test_*.py",
-            "warm_up.py",
-        ],
+        exclude = ["**/test_*.py"],
     ),
     imports = [
         "../..",

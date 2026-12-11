@@ -28,8 +28,6 @@ export type OwnerCommand =
   | { readonly kind: 'owner_question'; readonly app: string; readonly note: string }
   | { readonly kind: 'usage_window'; readonly until: { readonly hours: number } | { readonly at: number } };
 
-export type CommandKind = OwnerCommand['kind'];
-
 function plain(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' &&
     value !== null &&

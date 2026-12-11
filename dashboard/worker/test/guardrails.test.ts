@@ -249,9 +249,24 @@ describe('the round and its lease', () => {
     expect(code(await h.guard.checkin('ops', { action: 'start' }, close))).toBe('ok');
   });
 
-  it('refuses a check-in outside its windows, opens its critical item and lowers the agent mode', async () => {
+  it('only refuses and audits a lone check-in outside its windows, leaving the mode and opening no item', async () => {
+    const h = await ready();
+    const late = ROUND + 2 * HOUR;
+    expect(code(await h.guard.checkin('ops', { action: 'start' }, late))).toBe('out_of_window');
+    expect(switches(h).agent_mode?.value).toBe('allow_t1');
+    expect(h.guard.switches.incidents()).toEqual({});
+    expect(guardConditions(h.guard.switches, h.readRows, h.state, late)).toEqual([]);
+    expect(audit(h).at(-1)).toMatchObject({ via: 'ops', op: 'checkin_start', result: 'out_of_window' });
+    // A round in the next window still checks in; one more stray check-in a day after the first is again lone.
+    expect(code(await h.guard.checkin('ops', { action: 'start' }, late + DAY + MINUTE))).toBe('out_of_window');
+    expect(switches(h).agent_mode?.value).toBe('allow_t1');
+    expect(h.guard.switches.incidents()).toEqual({});
+  });
+
+  it('refuses a second check-in outside its windows within a day, opens its critical item and lowers the agent mode', async () => {
     const h = await ready();
     const outside = ROUND + 3 * HOUR;
+    expect(code(await h.guard.checkin('ops', { action: 'start' }, outside - HOUR))).toBe('out_of_window');
     expect(code(await h.guard.checkin('ops', { action: 'start' }, outside))).toBe('out_of_window');
     expect(switches(h).agent_mode).toMatchObject({ value: 'read_only', via: 'system', reason: 'out_of_window' });
     expect(guardConditions(h.guard.switches, h.readRows, h.state, outside)).toEqual([
@@ -262,6 +277,7 @@ describe('the round and its lease', () => {
     const quiet = await ready((value) => {
       policyOf(value).auto_read_only = { agent_mode: ['cap_exhausted'], mcp_command: ['forbidden_request'] };
     });
+    expect(code(await quiet.guard.checkin('ops', { action: 'start' }, outside - HOUR))).toBe('out_of_window');
     expect(code(await quiet.guard.checkin('ops', { action: 'start' }, outside))).toBe('out_of_window');
     expect(switches(quiet).agent_mode?.value).toBe('allow_t1');
     expect(
@@ -2530,6 +2546,7 @@ describe('the owner on Home', () => {
 
   it('keeps a switch down while an incident that lowered it is open, until the owner clears it with a proof', async () => {
     const h = await ready();
+    expect(code(await h.guard.checkin('ops', { action: 'start' }, ROUND + 2 * HOUR))).toBe('out_of_window');
     expect(code(await h.guard.checkin('ops', { action: 'start' }, ROUND + 3 * HOUR))).toBe('out_of_window');
     expect(switches(h).agent_mode).toMatchObject({ value: 'read_only', via: 'system' });
     const now = ROUND + 4 * HOUR;
@@ -2798,6 +2815,92 @@ describe("the owner's commands", () => {
     ).toEqual([
       ['synthetic_pause', ROUND + 20 * HOUR, 'expires'],
       ['synthetic_hold', ROUND + MINUTE + 2 * HOUR, 'expires'],
+    ]);
+  });
+
+  it('never shortens the pause in force: a sooner end of the same operation is refused, a later one replaces it', async () => {
+    const h = await ready();
+    const hold = (n: number, hours: number, now: number) =>
+      command(h, n, { kind: 'tighten', app: 'mail-hero', op: 'synthetic_hold', hours }, now);
+    const first = await hold(1, 9, ROUND);
+    expect(first).toMatchObject({ ok: true, until: ROUND + 9 * HOUR });
+    // Queued: the app would take the sooner end in place of the pause, a loosening only Home's undo makes.
+    expect(code(await hold(2, 2, ROUND + MINUTE))).toBe('pause_in_force');
+    // Ended at the app, which answered its own end of the pause: in force until then.
+    h.guard.ledger.dispatch(first.ok ? (first.run_id ?? '') : '', {
+      state: 'succeeded',
+      next_at: null,
+      calls: 1,
+      sends: 1,
+      code: null,
+      started_at: ROUND + 2 * MINUTE,
+      finished_at: ROUND + 2 * MINUTE,
+      effect_until: ROUND + 9 * HOUR,
+      counters: {},
+    });
+    expect(code(await hold(3, 2, ROUND + HOUR))).toBe('pause_in_force');
+    expect(h.readRows("SELECT count(*) AS n FROM ops_runs WHERE kind = 'run'")).toEqual([{ n: 1 }]);
+    // A later end of the same operation lengthens it.
+    expect(await hold(4, 12, ROUND + HOUR)).toMatchObject({ ok: true, until: ROUND + 13 * HOUR });
+    // Once no pause of it is in force, any end tightens again (on the next UTC day: the app's cap is spent).
+    const next = Date.parse('2026-11-29T00:10:00Z');
+    expect(await hold(5, 1, next)).toMatchObject({ ok: true, until: next + HOUR });
+    expect(
+      audit(h)
+        .filter((row) => row.op === 'synthetic_hold')
+        .map((row) => row.result),
+    ).toEqual(['ok', 'pause_in_force', 'pause_in_force', 'ok', 'ok']);
+  });
+
+  it("refuses an approval or an agent's run that would end a pause in force sooner", async () => {
+    const h = await ready((value) => {
+      at(policyOf(value), 'agent_caps').ops_per_app_per_day = 6;
+      listAt(value, 'rules').push({
+        app: 'mail-hero',
+        disposition: {
+          hours: 3,
+          kind: 't1_op',
+          max_attempts: 2,
+          op: 'synthetic_hold',
+          then: { hint: 'Synthetic: read the step that failed.', plan: 'code_change' },
+          verify: { expect: 'cleared' },
+        },
+        id: 'R-mail-hero-48',
+        security: false,
+        signals: ['synthetic_lag'],
+        source: 'mail-hero',
+      });
+    });
+    const lease = await checkIn(h);
+    const slow = await escalate(
+      h,
+      lease,
+      newItem(h, 'synthetic_slow'),
+      draft({ type: 'runtime_op', op: 'synthetic_pause', target: 'mail-hero', params: { hours: 3 } }, [{}]),
+      'R-mail-hero-47',
+    );
+    // The owner already paused both operations for longer through the connection.
+    for (const [n, op] of [
+      [1, 'synthetic_pause'],
+      [2, 'synthetic_hold'],
+    ] as const) {
+      const paused = await command(h, n, { kind: 'tighten', app: 'mail-hero', op, hours: 8 }, ROUND + 2 * MINUTE);
+      expect(paused).toMatchObject({ ok: true });
+    }
+    // The agent's three-hour hold would end the owner's eight-hour one early.
+    const lag = newItem(h, 'synthetic_lag');
+    expect(code(await run(h, lease, lag, 'R-mail-hero-48', 'synthetic_hold', ROUND + 3 * MINUTE))).toBe(
+      'pause_in_force',
+    );
+    expect(fresh(h, lag.number).state).toBe('new');
+    await end(h, lease, ROUND + 4 * MINUTE);
+    // So would the approved three-hour pause: the approval is not recorded and the item still needs the owner.
+    const { plan_id, fingerprint } = planOf(slow).recommendation;
+    expect(code(await approve(h, slow, plan_id, fingerprint, 3))).toBe('pause_in_force');
+    expect(fresh(h, slow.number).state).toBe('needs_owner');
+    expect(h.readRows("SELECT op, until FROM ops_runs WHERE kind = 'run' ORDER BY op")).toEqual([
+      { op: 'synthetic_hold', until: ROUND + 2 * MINUTE + 8 * HOUR },
+      { op: 'synthetic_pause', until: ROUND + 2 * MINUTE + 8 * HOUR },
     ]);
   });
 
@@ -3440,6 +3543,7 @@ const ALL_CODES = [
   'attempts_exhausted',
   'cap_exhausted',
   'opposite_op',
+  'pause_in_force',
   'token_invalid',
   'token_expired',
   'token_used',

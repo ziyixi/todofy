@@ -12,7 +12,7 @@
  * An event carries IDs, a kind and a policy: never a URL, page text or a diff. Delivery is two steps. `take` runs in
  * one transaction with marking the events delivered: the sink freezes what it will send in its own durable inbox (the
  * same SQLite), so an event is never lost and never sent twice whatever fails afterwards. `flush` then does the
- * network part, retrying from that inbox. `pendingCounts` is what ops-v1 reports.
+ * network part, retrying from that inbox.
  */
 import type { Store } from './store.ts';
 
@@ -114,24 +114,6 @@ export function urgentWaiting(store: Store): boolean {
       `SELECT id FROM notifications WHERE delivered_at IS NULL AND policy = 'urgent' LIMIT 1`,
     ) !== undefined
   );
-}
-
-/** Counts of undelivered events by kind and policy (ops-v1). */
-export function pendingCounts(store: Store): Record<`${WatchEventKind}_${NotifyPolicy}`, number> {
-  const out = {
-    change_confirmed_digest: 0,
-    change_confirmed_urgent: 0,
-    watch_broken_digest: 0,
-    watch_broken_urgent: 0,
-    watch_paused_digest: 0,
-    watch_paused_urgent: 0,
-  };
-  for (const row of store.all<{ kind: WatchEventKind; policy: NotifyPolicy; n: number }>(
-    `SELECT kind, policy, count(*) AS n FROM notifications WHERE delivered_at IS NULL GROUP BY kind, policy`,
-  )) {
-    out[`${row.kind}_${row.policy}`] = row.n;
-  }
-  return out;
 }
 
 /**

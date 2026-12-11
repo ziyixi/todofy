@@ -15,11 +15,6 @@ export const DAY = 24 * HOUR;
 export const ALARM_IDLE_MS = 5 * MINUTE;
 /** The next alarm while a backlog waits (pending mails, intended writes). */
 export const ALARM_BACKLOG_MS = 30 * SECOND;
-/**
- * Mail received this long before the install-time cursor was stored is never decided (no backfill), even when a lost
- * cursor's resync lists it. The grace covers the clocks of Google and the Worker.
- */
-export const INSTALL_GRACE_MS = 5 * MINUTE;
 /** How soon an API call that needs the pipeline (a new mode, a review choice) brings the alarm forward. */
 export const WAKE_MS = SECOND;
 /** After an alarm that threw: try again this much later. */
@@ -66,8 +61,6 @@ export const MESSAGE_MAX_BYTES = 512 * 1024;
 export const RESPONSE_MAX_BYTES = 1024 * 1024;
 /** A Google request's timeout. */
 export const GOOGLE_TIMEOUT_MS = 15 * SECOND;
-/** The access token is reused this long (Google's last an hour). */
-export const ACCESS_TOKEN_TTL_MS = 55 * MINUTE;
 /** Consecutive refusals of the grant (invalid_grant, 401) before the Worker stops calling Google. */
 export const AUTH_FAILURES_STOP = 3;
 

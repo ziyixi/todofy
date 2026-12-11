@@ -1,0 +1,20 @@
+{
+  "about": "Pasted lines become task titles in both clients (web pasted-tasks.ts, Mac PastedTasks.swift). Never parsed for dates or projects.",
+  "max": 50,
+  "cases": [
+    {
+      "text": "- Synthetic one\r\n\n* Synthetic two\n• Synthetic three\n1. Synthetic four\n2) Synthetic five\n- [ ] Synthetic six\n[x] Synthetic seven\n   \n",
+      "expect": [
+        "Synthetic one",
+        "Synthetic two",
+        "Synthetic three",
+        "Synthetic four",
+        "Synthetic five",
+        "Synthetic six",
+        "Synthetic seven"
+      ]
+    },
+    { "text": "Synthetic single line", "expect": ["Synthetic single line"] },
+    { "text": "2026 plan\n3 books", "expect": ["2026 plan", "3 books"] }
+  ]
+}

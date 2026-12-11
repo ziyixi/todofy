@@ -146,15 +146,24 @@ interface RollupEntry {
 const privateRollups = new Map<string, RollupEntry>();
 let privateCallCount = 0;
 
-/** A provider whose API spend the Router limits per UTC month. */
-export type SpendProvider = 'openai' | 'anthropic';
-const SPEND_PREFIX: Record<SpendProvider, string> = { openai: 'openai/', anthropic: 'claude-' };
-// Each total names its provider's partial index (migrations 0005 and 0006): the GLOB must stay a literal that
+import type { PremiseBreach, PremiseKind, SpendProvider } from './budget.ts';
+
+export type { SpendProvider };
+const SPEND_PREFIX: Record<SpendProvider, string> = { openai: 'openai/', anthropic: 'claude-', gemini: 'gemini-' };
+// Each total names its provider's partial index (migrations 0005, 0006 and 0008): the GLOB must stay a literal that
 // matches the index's WHERE clause, or SQLite scans requests_started instead.
 const MONTHLY_COST: Record<SpendProvider, string> = {
   openai: monthlyCostSql("model GLOB 'openai/*'"),
   anthropic: monthlyCostSql("model GLOB 'claude-*'"),
+  gemini: monthlyCostSql("model GLOB 'gemini-*'"),
 };
+/** One breach of a budget premise into its month's row (migration 0009): count it, keep the largest estimate. */
+export const PREMISE_BREACH_UPSERT = `INSERT INTO budget_breaches (month,app,kind,count,max_microusd,bound_microusd,last_ms)
+  VALUES (?1,?2,?3,1,?4,?5,?6)
+  ON CONFLICT (month,app,kind) DO UPDATE SET count = count + 1, max_microusd = max(max_microusd, excluded.max_microusd),
+    bound_microusd = excluded.bound_microusd, last_ms = max(last_ms, excluded.last_ms)`;
+export const PREMISE_BREACHES_SELECT = `SELECT app, kind, count, max_microusd, last_ms FROM budget_breaches
+  WHERE month = ?1 OR (kind = 'batch' AND last_ms >= ?2) ORDER BY month, app, kind`;
 export function monthlyCostSql(models: string): string {
   return `SELECT COALESCE(sum(json_extract(
       COALESCE(json_extract(generation_json,'$.generation'),generation_json),
@@ -200,6 +209,68 @@ export class Store {
     return (
       (await this.env.DB.prepare(`${MONTHLY_COST[provider]} AND app = ?`)
         .bind(start, end, app)
+        .first<number>('cost')) ?? 0
+    );
+  }
+
+  /**
+   * A binding caller's limited-provider calls running now (contracts/model-budget-v1's in-flight count): its running
+   * request rows of OpenAI, Claude and Gemini models not past
+   * their time, a batch turn's context lifetime or an ordinary call's STUCK_MS (the daily cleanup's bounds), so a row a
+   * deploy cut off stops counting once it could no longer be running. Private callers' rows are batches, reserved in
+   * their spend instead; engine.ts counts their ordinary calls in the isolate.
+   */
+  async runningCount(app: string, now = Date.now()): Promise<number> {
+    return (
+      (await this.env.DB.prepare(
+        `SELECT count(*) AS running FROM requests WHERE app = ?1 AND state = 'running' AND started_ms >= ?2
+        AND (json_extract(generation_json,'$.batch') IS 1 OR started_ms >= ?3)
+        AND (model GLOB 'openai/*' OR model GLOB 'claude-*' OR model GLOB 'gemini-*')`,
+      )
+        .bind(app, now - BATCH_STUCK_MS, now - STUCK_MS)
+        .first<number>('running')) ?? 0
+    );
+  }
+
+  /** Records one breach of a budget premise (budget.ts PremiseKind) in its UTC month (migration 0009). */
+  async recordPremiseBreach(
+    breach: { month: string; app: string; kind: PremiseKind; costMicrousd: number; boundMicrousd: number },
+    now = Date.now(),
+  ): Promise<void> {
+    const { month, app, kind, costMicrousd, boundMicrousd } = breach;
+    await this.env.DB.prepare(PREMISE_BREACH_UPSERT)
+      .bind(month, app, kind, Math.round(costMicrousd), Math.round(boundMicrousd), now)
+      .run();
+  }
+  /**
+   * The breaches recorded in one UTC month (`YYYY-MM`), at most one row per caller and kind, and an earlier month's batch
+   * breaches since `batchSinceMs` (a batch is booked in the month it started, so one may settle in the next).
+   */
+  async premiseBreaches(month: string, batchSinceMs: number): Promise<PremiseBreach[]> {
+    const { results } = await this.env.DB.prepare(PREMISE_BREACHES_SELECT)
+      .bind(month, batchSinceMs)
+      .all<{ app: string; kind: PremiseKind; count: number; max_microusd: number; last_ms: number }>();
+    return results.map((row) => ({
+      app: row.app,
+      kind: row.kind,
+      count: row.count,
+      maxMicrousd: row.max_microusd,
+      lastMs: row.last_ms,
+    }));
+  }
+  /**
+   * One caller's recorded estimate for the UTC month of `now` over every limited provider, in microusd: its budget.json
+   * cap's spend. Read through requests_app_started, the caller's own rows of the month.
+   */
+  async monthlyCallerTotal(app: string, now = Date.now()): Promise<number> {
+    const date = new Date(now);
+    const start = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+    const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+    return (
+      (await this.env.DB.prepare(
+        monthlyCostSql(`app = ? AND (model GLOB 'openai/*' OR model GLOB 'claude-*' OR model GLOB 'gemini-*')`),
+      )
+        .bind(app, start, end)
         .first<number>('cost')) ?? 0
     );
   }
@@ -635,5 +706,10 @@ export class Store {
     )
       .bind(now - METADATA_DAYS * DAY)
       .run();
+    // Budget premise breaches (migration 0009) as old as the metadata; last, so a missing table stops nothing else.
+    await this.env.DB.prepare('DELETE FROM budget_breaches WHERE last_ms < ?')
+      .bind(now - METADATA_DAYS * DAY)
+      .run()
+      .catch(() => undefined);
   }
 }

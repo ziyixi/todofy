@@ -13,6 +13,7 @@ from model_router_client import (
     ModelClient,
     ModelRouterError,
 )
+from pyodide.ffi import JsException
 
 from todofy.core import model_input
 from todofy.core.vocab import Code
@@ -42,7 +43,9 @@ def client(env: Any, deadline_ms: int | None = None) -> ModelClient:
                 body = await read_capped(response.body, 3 << 20)
         except TimeoutError:
             raise ModelRouterError("DEADLINE_EXCEEDED") from None
-        except (OSError, AttributeError) as exc:
+        except (OSError, AttributeError, JsException) as exc:
+            # A failed binding call or body stream (the Router's answer cut off mid-body, say) reaches Python as a
+            # JsException: the call is unavailable, a summary failure the ledger retries, never an escaped exception.
             raise ModelRouterError("UNAVAILABLE") from exc
         finally:
             controller.abort()

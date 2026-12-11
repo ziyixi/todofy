@@ -10,12 +10,15 @@ import {
   BACKUP_CONTINUE_MS,
   BACKUP_ERROR_RETRY_MS,
   BACKUP_FAILED_RETRY_MS,
+  BACKUP_KEEP,
   BACKUP_KEY,
   BACKUP_MAX_FAILED_JOBS,
   BACKUP_STALE_MS,
   BACKUP_STEP_BYTES,
   backupOps,
   type BackupState,
+  DRILL_KEY,
+  type DrillRecord,
   LATEST,
   MANIFEST,
   nextDaily,
@@ -337,4 +340,27 @@ it('keeps the newest scheduled backups and the newest manual one, and deletes ol
   // Without manual backups the metadata is never read: only the newest keep - 1 complete ones stay beside `current`.
   expect([...plain.objects.keys()]).toEqual([day(3) + MANIFEST]);
   expect(plain.lists[0]?.include).toBeUndefined();
+});
+
+it('keeps the backup the newest passed restore drill proved after it leaves the newest BACKUP_KEEP', async () => {
+  const { storage } = objectStorage(ROWID);
+  const bucket = new Bucket();
+  const day = (n: number) => `backups/2026-10-${String(n).padStart(2, '0')}T052300Z/`;
+  for (let n = 1; n <= BACKUP_KEEP + 1; n++) await bucket.put(day(n) + MANIFEST, '{}');
+  const proven: DrillRecord = {
+    since: NOW,
+    running: null,
+    last: { started_at: NOW, finished_at: NOW, backup: day(5), code: 'verification_failed', rows: 0 },
+    last_passed_at: NOW,
+    passed_backup: day(1),
+  };
+  storage.kv.put(DRILL_KEY, proven);
+  await runJob(sqlBackup(rowidConfig), storage, bucket, NOW);
+  const left = new Set(
+    [...bucket.objects.keys()].filter((key) => key !== LATEST).map((key) => key.slice(0, key.indexOf('/', 8) + 1)),
+  );
+  // The new backup and the newest BACKUP_KEEP - 1 older ones stay; of the two older, the proven one stays too.
+  expect(left.has(day(1))).toBe(true);
+  expect(left.has(day(2))).toBe(false);
+  expect(left.size).toBe(BACKUP_KEEP + 1);
 });

@@ -9,15 +9,9 @@ import { readDetail, type Status } from '@ziyixi/proto/rpc-status';
 import type { ErrorReason } from '@ziyixi/proto/watch/ui/v1/errors_pb';
 import { WatchSchema, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { WatchUiService } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
-import {
-  ApiError,
-  sameOriginSend,
-  toApiError as toOwnerError,
-  withApiErrors,
-  type ErrorCopy,
-} from '@ziyixi/owner-client';
+import { ApiError, sameOriginSend, withApiErrors, type ErrorCopy } from '@ziyixi/owner-client';
 
-export { ApiError, CSRF_HEADER, NETWORK_MESSAGE, errorMessage, newRequestId, withRetry } from '@ziyixi/owner-client';
+export { ApiError, errorMessage, newRequestId, withRetry } from '@ziyixi/owner-client';
 
 /**
  * An ErrorInfo reason the API answers: watch.ui.v1's own (errors.proto), one every API shares (CommonReason) or
@@ -41,11 +35,6 @@ const COPY: ErrorCopy<Watch> = {
 /** The watch a failure carries (an ETAG_MISMATCH's or WATCH_EXISTS's current watch), or null. */
 export function conflictWatch(error: unknown): Watch | null {
   return error instanceof ApiError ? (error as ApiError<Watch>).detail : null;
-}
-
-/** Any failure of a call as an ApiError with the UI's copy. */
-export function toApiError(error: unknown): ApiError<Watch> {
-  return toOwnerError(error, COPY);
 }
 
 /** WatchUiService: `api.getWatch({ name: 'watches/kettle' })` resolves to a Watch. */

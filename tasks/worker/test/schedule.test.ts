@@ -1,7 +1,8 @@
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import * as taskDates from '@ziyixi/task-dates';
 import type { Env } from '../src/env.ts';
 import * as gtdModule from '../src/gtd.ts';
+import { TaskJobs } from '../src/jobs.ts';
 import { COLLECT_HOUR, RETRY_MS, runJobs } from '../src/schedule.ts';
 
 vi.mock('@ziyixi/task-dates', async (importOriginal) => {
@@ -41,6 +42,93 @@ function fakeEnv(counted: boolean, zone = 'America/Los_Angeles'): Env {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.mocked(gtdModule.collectDay).mockReset();
+});
+
+/** The jobs object (jobs.ts) without its buckets, over a storage of one map, its key-value face and one Alarm. */
+function jobsObject(db: Partial<D1Database>) {
+  const values = new Map<string, unknown>();
+  let alarm: number | null = null;
+  const storage = {
+    kv: {
+      get: (key: string) => structuredClone(values.get(key)),
+      put: (key: string, value: unknown) => {
+        values.set(key, structuredClone(value));
+      },
+    },
+    get: (key: string) => Promise.resolve(structuredClone(values.get(key))),
+    put: (key: string, value: unknown) => {
+      values.set(key, structuredClone(value));
+      return Promise.resolve();
+    },
+    getAlarm: () => Promise.resolve(alarm),
+    setAlarm: (at: number) => {
+      alarm = at;
+      return Promise.resolve();
+    },
+    // The run ledger's tables (op-runs.ts), which these wakes never read.
+    sql: { exec: () => undefined },
+    transactionSync: <T>(closure: () => T) => closure(),
+  };
+  const env = { DB: db, TIME_ZONE: 'America/Los_Angeles' } as unknown as Env;
+  return { jobs: new TaskJobs({ storage } as unknown as DurableObjectState, env), alarm: () => alarm };
+}
+/** A D1 whose day-count read answers `counted`, or fails while `down` says so. */
+function dayCountDb(state: { down: boolean; counted: boolean }): Partial<D1Database> {
+  return {
+    prepare: () =>
+      ({
+        bind: () => ({
+          first: () =>
+            state.down ? Promise.reject(new Error('synthetic D1 outage')) : Promise.resolve(state.counted ? {} : null),
+        }),
+      }) as unknown as D1PreparedStatement,
+  };
+}
+
+test("a wake whose jobs fail still arms the next one; Home's status arms a lost Alarm and keeps a set one", async () => {
+  vi.mocked(taskDates.zonedInstant).mockImplementation(
+    (await vi.importActual<typeof import('@ziyixi/task-dates')>('@ziyixi/task-dates')).zonedInstant,
+  );
+  // Wednesday 07:00 PDT; the next day's counts are due Thursday 06:00 PDT.
+  const now = Date.parse('2030-04-17T14:00:00Z');
+  const tomorrow = Date.parse('2030-04-18T13:00:00Z');
+  vi.useFakeTimers({ now, toFake: ['Date'] });
+  const d1 = { down: true, counted: false };
+  const { jobs, alarm } = jobsObject(dayCountDb(d1));
+
+  // A lost Alarm comes back at Home's next tick, due at once; a later tick keeps it and the first run's time.
+  const first = await jobs.status();
+  expect([first.since, first.backup, first.verify, first.second_copy.status]).toEqual([
+    now,
+    null,
+    null,
+    'not_configured',
+  ]);
+  expect(alarm()).toBe(now);
+  vi.setSystemTime(now + 60_000);
+  expect((await jobs.status()).since).toBe(now);
+  expect(alarm()).toBe(now);
+
+  // D1 is down: the wake neither throws nor drops its Alarm, which comes back ten minutes on.
+  vi.mocked(gtdModule.collectDay).mockReset().mockResolvedValue('2030-04-17');
+  await expect(jobs.alarm()).resolves.toBeUndefined();
+  expect(alarm()).toBe(now + 60_000 + RETRY_MS);
+  expect(gtdModule.collectDay).not.toHaveBeenCalled();
+
+  // The retry counts the day once and sleeps until tomorrow; a repeated wake the same day counts nothing more.
+  d1.down = false;
+  vi.setSystemTime(now + 60_000 + RETRY_MS);
+  await jobs.alarm();
+  expect(gtdModule.collectDay).toHaveBeenCalledOnce();
+  expect(alarm()).toBe(tomorrow);
+  d1.counted = true;
+  await jobs.alarm();
+  expect(gtdModule.collectDay).toHaveBeenCalledOnce();
+  expect(alarm()).toBe(tomorrow);
 });
 
 test('atLocal falls back to hour + 1 when a DST transition skips the target local hour', async () => {

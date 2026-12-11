@@ -62,66 +62,35 @@ import type {
   CanaryOutcome,
   CanaryPhase,
   CanaryRun,
-  CanaryRunConsumer,
-  CanaryRunDelivery,
   CanaryStage,
   CanaryView,
-  FlowCanaryView,
 } from '@ziyixi/proto/dashboard/ui/v1/canary_wire';
 import type {
   CloudflareView,
   Drift,
   Drift_State,
   DriftCategory,
-  DriftCounts,
   DriftFinding,
   ResourceRow,
   WorkerRow,
 } from '@ziyixi/proto/dashboard/ui/v1/cloudflare_view_wire';
 import type {
-  OverrideGuardRequest,
   OverrideGuardResponse,
   PlatformOpsKey,
   RequestWebsiteSyncResponse,
-  RunCanaryRequest,
   RunCanaryResponse,
-  SwitchQuotaPlanRequest,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import type { CanaryBadge, FlowState, FlowsView, StageState } from '@ziyixi/proto/dashboard/ui/v1/flows_view_wire';
+import type { GuardAppView, GuardSource, GuardView } from '@ziyixi/proto/dashboard/ui/v1/guard_wire';
 import type {
-  CanaryBadge,
-  FlowState,
-  FlowsView,
-  StageAnalytics,
-  StageCounter,
-  StageProbe,
-  StageSignal,
-  StageState,
-  UnclassifiedSignal,
-} from '@ziyixi/proto/dashboard/ui/v1/flows_view_wire';
-import type {
-  GuardAppView,
-  GuardDesired,
-  GuardOverride,
-  GuardSource,
-  GuardThresholds,
-  GuardView,
-} from '@ziyixi/proto/dashboard/ui/v1/guard_wire';
-import type {
-  CloudflareSummary,
-  Coverage,
   EntryState,
-  FirstIssue,
   FlowSummary,
   Freshness,
-  HomeDigest,
   HomeView,
   TileMetric,
-  TopSignal,
 } from '@ziyixi/proto/dashboard/ui/v1/home_view_wire';
 import type { AppDetail, Digest, OpsView } from '@ziyixi/proto/dashboard/ui/v1/ops_view_wire';
 import type {
-  CanaryDef,
-  CanaryStageMap,
   EntryGroup,
   Flow,
   FlowGroup,
@@ -131,7 +100,6 @@ import type {
   RegistryWorker,
   Stage,
   TileMetricDef,
-  TileMetricKind,
 } from '@ziyixi/proto/dashboard/ui/v1/registry_wire';
 import type {
   QuotaBreakdownItem,
@@ -150,15 +118,7 @@ import type {
   UsageWindow,
 } from '@ziyixi/proto/dashboard/ui/v1/usage_wire';
 import type { UsageHistory } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
-import type {
-  GuardLevel,
-  GuardState,
-  OpsReportItem,
-  OpsReportReceipt,
-  OpsStatus,
-  Severity,
-  Signal,
-} from '@ziyixi/proto/ops/v1/ops_wire';
+import type { GuardLevel, GuardState, OpsReportItem, OpsStatus, Severity, Signal } from '@ziyixi/proto/ops/v1/ops_wire';
 import type { WebsiteSyncRequestResult, WebsiteSyncStatus } from '@ziyixi/proto/website/sync/v1/sync_wire';
 
 // ---- the messages of dashboard.ui.v1 (generated) -------------------------------------------------------------
@@ -169,46 +129,32 @@ export type {
   AttentionItem,
   Badges,
   CanaryBadge,
-  CanaryDef,
   CanaryKind,
   CanaryOutcome,
   CanaryPhase,
   CanaryRun,
-  CanaryRunConsumer,
-  CanaryRunDelivery,
   CanaryStage,
-  CanaryStageMap,
   CanaryView,
-  CloudflareSummary,
   CloudflareView,
-  Coverage,
   Digest,
   Drift,
   DriftCategory,
-  DriftCounts,
   DriftFinding,
   EntryGroup,
   EntryState,
-  FirstIssue,
   Flow,
-  FlowCanaryView,
   FlowGroup,
   FlowState,
   FlowSummary,
   FlowsView,
   Freshness,
   GuardAppView,
-  GuardDesired,
-  GuardOverride,
   GuardSource,
-  GuardThresholds,
   GuardView,
   HeldItem,
-  HomeDigest,
   HomeView,
   Level,
   OpsView,
-  OverrideGuardRequest,
   OverrideGuardResponse,
   PlatformOpsKey,
   QuotaBreakdownItem,
@@ -224,22 +170,13 @@ export type {
   RegistryWorker,
   RequestWebsiteSyncResponse,
   ResourceRow,
-  RunCanaryRequest,
   RunCanaryResponse,
   Stage,
-  StageAnalytics,
-  StageCounter,
-  StageProbe,
-  StageSignal,
   StageState,
   StorageKind,
-  SwitchQuotaPlanRequest,
   Target,
   TileMetric,
   TileMetricDef,
-  TileMetricKind,
-  TopSignal,
-  UnclassifiedSignal,
   Usage,
   UsageAnomaly,
   UsageConsumer,
@@ -249,15 +186,7 @@ export type {
   UsageWindow,
   WorkerRow,
 };
-export type {
-  GuardLevel,
-  GuardState,
-  OpsReportItem,
-  OpsReportReceipt,
-  OpsStatus,
-  WebsiteSyncRequestResult,
-  WebsiteSyncStatus,
-};
+export type { GuardLevel, GuardState, OpsReportItem, OpsStatus, WebsiteSyncRequestResult, WebsiteSyncStatus };
 
 /** The state of the usage read (Usage.State). */
 export type UsageState = Usage_State;
@@ -275,19 +204,13 @@ export type OpsSeverity = Severity;
 export type OpsSignal = Signal;
 /** An ops-v1 rejection code (invalid_input, busy, unavailable), or what the dashboard observed itself. */
 export type AppErrorCode = NonNullable<AppDetail['error']>;
-/** RFC 3339 UTC (the format `Timestamp` of dashboard.ui.v1 and ops-v1). */
-export type Iso = string;
 /** The parts of a registry entry the IDL restricts. */
 export type IconKey = RegistryEntry['icon'];
 export type Accent = RegistryEntry['accent'];
-export type EntryGroupId = EntryGroup['id'];
-export type FlowGroupId = FlowGroup['id'];
 export type StatusSourceType = RegistryEntry['status_type'];
 
 /** The fields every view shares, as HomeState's shell() fills them in (each view adds its `name` first). */
 export type ShellFields = Pick<HomeView, 'generated_at' | 'rev' | 'build' | 'attention' | 'badges' | 'refresh'>;
-/** An app's status as HomeState keeps it (AppDetail without the entry it belongs to). */
-export type AppStatusView = Omit<AppDetail, 'entry'>;
 /** The canary as HomeState builds it, before a view adds its ID (CanaryView without `id`). */
 export type CanaryState = Omit<CanaryView, 'id'>;
 

@@ -872,6 +872,7 @@ class DriftAcceptance(unittest.TestCase):
             {
                 "todofy": {"TASKS", "GEMINI_API_BASE", "GEMINI_EMAIL_MODELS", "GEMINI_MODELS"},
                 "mailsort": {"AI", "CODEX_ENDPOINT_URL", "COMPARISON_MODEL"},
+                "model-router": {"ANTHROPIC_MONTHLY_LIMIT_USD", "OPENAI_MONTHLY_LIMIT_USD"},
             },
         )
         for app, names in control.RETIRED_BINDINGS.items():

@@ -802,11 +802,6 @@
           "optional": true
         },
         {
-          "name": "ANTHROPIC_MONTHLY_LIMIT_USD",
-          "type": "plain_text",
-          "source": "config"
-        },
-        {
           "name": "ASSETS",
           "type": "assets",
           "source": "config"
@@ -870,11 +865,6 @@
           "type": "secret_text",
           "source": "manual",
           "optional": true
-        },
-        {
-          "name": "OPENAI_MONTHLY_LIMIT_USD",
-          "type": "plain_text",
-          "source": "config"
         },
         {
           "name": "PUBLIC_HOST",
@@ -1018,6 +1008,11 @@
         },
         {
           "name": "GRAPH",
+          "type": "service",
+          "source": "config"
+        },
+        {
+          "name": "GRAPH_REVIEW",
           "type": "service",
           "source": "config"
         },
@@ -1227,6 +1222,11 @@
         {
           "name": "BUILD_SHA",
           "type": "plain_text",
+          "source": "deploy"
+        },
+        {
+          "name": "CODE_BACKUP_KEY",
+          "type": "secret_text",
           "source": "deploy"
         },
         {

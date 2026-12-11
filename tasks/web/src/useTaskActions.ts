@@ -80,6 +80,9 @@ function restoreCompletion(before: Task, after: Task) {
   });
 }
 
+// feature: task.complete
+// feature: task.delete
+// feature: task.undo
 export function useTaskActions(
   route: Route,
   orderBy: string,

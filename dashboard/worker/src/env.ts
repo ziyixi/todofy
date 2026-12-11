@@ -58,8 +58,6 @@ export interface Env extends OpsPolicySecrets, PrivateCatalogSecrets, OpsBinding
   readonly TODOFY: Service<TodofyOpsEntrypoint>;
   readonly WATCH: Service<WatchCatalogOpsEntrypoint>;
   readonly FLEET: Service<WatchOpsEntrypoint>;
-  readonly NEWSLETTER: Service<WatchOpsEntrypoint>;
-  readonly CODEX_GATEWAY: Service<WatchOpsEntrypoint>;
   /** The website relay's Ops entrypoint: status() (the sync signals). */
   readonly NOTION_PUBLISH: Service<WatchOpsEntrypoint>;
   /** The relay's WebsiteSync entrypoint: the sync evidence each status poll reads, and the owner's sync requests. */

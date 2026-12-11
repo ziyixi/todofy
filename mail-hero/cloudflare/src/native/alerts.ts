@@ -2,7 +2,6 @@ import type { Env } from './types.ts';
 import { capacitySnapshot } from './capacity.ts';
 
 type Row = Record<string, any>;
-export const ALERT_INTERVAL_MS = 10 * 60_000;
 interface Signal {
   code: string;
   active: boolean;

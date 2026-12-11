@@ -1,8 +1,7 @@
 /** How flows are phrased in one line (流程 cards). */
 import type { Freshness, FlowSummary, Level } from '../../../worker/src/api-types.ts';
 import { formatDayHour, formatDayTime } from './format';
-import { LEVEL, reasonLabel } from './labels';
-import { flowOf, stageOf, type Reg } from './registry';
+import { LEVEL } from './labels';
 
 /** The freshness of a flow in one phrase: "端到端成功 今天 09:06", "内容检查 今天 07:00". */
 export function freshnessText(freshness: Freshness, now: Date): string | null {
@@ -28,23 +27,4 @@ export function freshnessText(freshness: Freshness, now: Date): string | null {
 export function flowMark(summary: Pick<FlowSummary, 'level' | 'partial'>): { level: Level; word: string } {
   if (summary.partial && summary.level === 'ok') return { level: 'unmonitored', word: '部分接入' };
   return { level: summary.level, word: LEVEL[summary.level].word };
-}
-
-/** One line per flow: its first problem, else its freshness; coverage when some stages are unseen. */
-export function flowLine(reg: Reg, summary: FlowSummary, now: Date): { word: string; detail: string; aside: string } {
-  const flow = flowOf(reg, summary.id);
-  const stage = stageOf(flow, summary.first_issue?.stage);
-  const issue = summary.first_issue
-    ? `${stage?.name ?? summary.first_issue.stage}：${summary.first_issue.code ? reasonLabel(summary.first_issue.code) : LEVEL[summary.level].word}`
-    : null;
-  const fresh = freshnessText(summary.freshness, now);
-  const { word } = flowMark(summary);
-  const coverage =
-    summary.coverage.monitored < summary.coverage.total
-      ? `已监测 ${summary.coverage.monitored}/${summary.coverage.total}`
-      : '';
-  const detail = issue ?? fresh ?? (summary.partial ? '部分阶段尚未接入' : '—');
-  // With a problem, the freshness is the useful aside ("端到端成功 …"); otherwise how much is seen.
-  const aside = issue && fresh ? fresh : coverage;
-  return { word, detail, aside };
 }

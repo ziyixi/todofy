@@ -7,6 +7,8 @@ import { Dialog } from './Dialog';
 import { SchedulePicker } from './SchedulePicker';
 import './task-selection.css';
 
+// feature: task.select
+// feature: task.bulk
 /**
  * The bulk actions over the selected tasks: complete, date, deadline, priority, label, move, duplicate and delete.
  * Each runs once over the whole selection (see `useTaskActions.batch`); Select all takes every row the view shows,

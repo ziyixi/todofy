@@ -106,6 +106,12 @@
   只有依赖失败是可重试 UNAVAILABLE，意外代码错误是 INTERNAL。
 - 合同包含语义、生成 Schema、无依赖规则与 golden fixture，不放应用实现。[contracts README](contracts/README.md) 列明所有权。
   生成 Schema 不手改，legacy Schema/fixture 和冻结字节不改写；历史证据不是可随手删除的重复代码。
+- Lean 合同（`contracts/*-v1/*.lean`，共用 `tools/bazel/lean/defs.bzl` 的 `lean_contract`）只写接口规则与证明、导出用例，
+  不生成代码；实现手写，各自的测试读导出的用例。删旧备份的代码都登记在
+  [backup-retention-v1](contracts/backup-retention-v1/README.md) 的 `implementations.json`，其 `gate_test` 每次由各 app.toml
+  生成事实证明前提成立；`exceptions.toml` 只减不增，修好缺口同提交删掉例外，不靠加例外放过新缺口。
+  模型预算只在 Model Router 的 `worker/src/budget.json`，[model-budget-v1](contracts/model-budget-v1/README.md) 的 gate
+  证明各调用方的上界之和不超过总额。
 - Mail Hero 拥有 `mail.received.v1`。改 IDL 后运行 `proto` 的 `npm run schema`；改 payload 构建器后运行
   `mail-hero/cloudflare` 的 `npm run contract:update`，同提交更新合同并让消费者检查通过。
   所有 fixture 的 event_id/message.id（含 legacy）唯一；重试复用冻结事件身份、目标与字节。

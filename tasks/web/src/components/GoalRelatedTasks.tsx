@@ -6,6 +6,7 @@ import { api, describeError, type Task } from '../api';
 
 type Completion = (task: Task) => Promise<string | undefined>;
 
+// feature: goals.related-tasks
 export function GoalRelatedTasks({
   keyResultId,
   keyResultTitle,

@@ -2,8 +2,8 @@
 
 Tasks is the owner's desktop task application and installable PWA. It keeps the familiar Todoist layout:
 sidebar navigation, compact task lists and a centered task editor. Plan and Focus reuse the shared planning
-components; Mail has its own taskless inbox. Comments, files, reminders, collaboration, external calendars and voice are
-outside the approved scope.
+components; Mail has its own taskless inbox. Reminders are Web Push notifications (owner, 2026-12-11; see
+[Reminders](#reminders)). Comments, files, collaboration, external calendars and voice are outside the approved scope.
 
 ## Service boundaries
 
@@ -107,12 +107,14 @@ sends the same one etag-checked write as task details. Enter in the name saves, 
 full editor; clicking a row still opens task details.
 
 A list's completion, row-menu edit (date, deadline, priority, label, move), drag, detach, deletion and batch action
-leaves a notice with Undo for ten seconds; the next notice or Dismiss withdraws it. Undo writes the earlier values
-over the action's result etag, reopens a completed task, moves a recurring task's dates back (the occurrence stays in
-its history), and restores a deletion with `UndeleteTask`. A delete only stamps `deleted_at` on the subtree, its Focus
-queue rows and dependencies, all with one time; Undelete clears exactly that stamp, parents first, and the reference
-triggers refuse it when the project, section, parent or a label is gone. A batch's Undo reverses the writes that ran,
-newest first, also after a failure part way. Plan, Focus and task-details saves keep their own flows without Undo.
+leaves a notice with Undo for ten seconds; the next notice or Dismiss withdraws it. Undo writes the earlier values over
+the action's result etag, reopens a completed task (with the subtasks and Focus queue rows its completion closed, which
+carry its completion time; the dependencies a completion removed stay removed), moves a recurring task's dates back (the
+occurrence stays in its history), and restores a deletion with `UndeleteTask`. A delete only stamps `deleted_at` on the
+subtree, its Focus queue rows and dependencies, all with one time; Undelete clears exactly that stamp, parents first (a
+dependency only once both its tasks are live, and never to a task completed since), and the reference triggers refuse it
+when the project, section, parent or a label is gone. A batch's Undo reverses the writes that ran, newest first, also
+after a failure part way. Plan, Focus and task-details saves keep their own flows without Undo.
 
 Upcoming shows its seven days as a dated list or as a board with one column per day (List/Board above the week;
 the choice stays in this browser, and without one a window at least 1200 px wide starts on the board). A board
@@ -427,6 +429,29 @@ secret. The dated compatibility route is separate from the current write path.
 API responses, HTML, manifest and service worker use private no-store headers. Hashed JS/CSS can use the
 browser's private immutable cache. The service worker only supplies a clear offline page; it does not cache
 private tasks, credentials or writes. The installed PWA needs a connection to use task data.
+
+## Reminders
+
+Tasks sends Web Push itself, with no other service (worker `web-push.ts`, `reminders.ts`, `reminder-api.ts`). A device
+opts in from More › Notifications: the browser asks for permission, subscribes with Tasks' VAPID key and saves the
+subscription (`CreatePushDevice`; its ID comes from the endpoint, so saving it again keeps one device). An iPhone or
+iPad can subscribe only from the Home Screen app (iOS 16.4 and later); a Safari tab explains that step instead.
+Opening Tasks saves the subscription again on a device that turned notifications on, with a new subscription when the
+key changed. Endpoints must be HTTPS on a known push service (Apple, Google, Mozilla, Windows); at most 10 devices.
+
+What is pushed (`ReminderSettings`, defaults in brackets): each open task with a time, the lead before it [at the
+time]; and a summary of Today [09:00, account-local], skipped when Today is empty. More due tasks than one wake may
+push go out as one push that names them. Each push carries Today's count for the app's badge; the service worker
+shows every push as a notification (iOS requires it) and a tap opens the task (`?task=`) or Today.
+
+The jobs object (`TaskJobs`) keeps the settings, its self-made VAPID key pair (non-expiring; a 12-hour token signs each
+push), the devices, the cursor and the next time, never in D1 and never in a backup. Its Alarm runs reminders after the
+jobs; with no device nothing reads D1. A due wake reads one D1 batch (three statements) and pushes to at most 20
+endpoints; a wake that pushed leaves the backup's steps to the next wake a second later. A task write through the owner
+API or TasksApi clears the cached next time and wakes the object when a device listens, so an edited time is read
+again. A timed reminder more than 30 minutes late and a summary more than three hours late are skipped. A push service
+that answers 404 or 410 deletes the device; another failure is kept as the device's last error. Task titles travel
+only inside the encrypted push; logs carry none.
 
 A tab opened before a release keeps its old bundle. Every authenticated answer names the Worker's build
 (`BUILD_TREE`, the code tree, or `BUILD_SHA` from a release before it) in `x-tasks-build`, and the release stamps the

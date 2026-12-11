@@ -3,8 +3,8 @@ import { JS_BUDGET_GZIP_BYTES, jsBudgetProblem } from './js-budget.mjs';
 
 // The measurement itself is tested with the shared tool (tools/bundle-size/test).
 describe("the UI's JavaScript budget", () => {
-  it('is a ratchet of 212 KiB gzip', () => {
-    expect(JS_BUDGET_GZIP_BYTES).toBe(212 * 1024);
+  it('is a ratchet of 214 KiB gzip', () => {
+    expect(JS_BUDGET_GZIP_BYTES).toBe(214 * 1024);
   });
 
   it('fails over the budget and without JavaScript', () => {

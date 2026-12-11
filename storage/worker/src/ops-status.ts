@@ -10,15 +10,18 @@
  * provider_error (warning, any other reason), quota_warning (warning, from 80% of the quota) and quota_exceeded
  * (critical, at the quota: tier-B writes are refused), scan_stale (warning: no object scan set the namespace totals
  * for SCAN_STALE_SIGNAL_MS while Dropbox is connected), and restore_drill_failed and restore_drill_stale (warning,
- * drill.ts with Storage's own drill from restore.ts; metric `apps`), and vps_backup_stale (warning, vps-backup.ts; metric `has_backup`). Counters: total_bytes,
- * tier_a_bytes, tier_b_bytes, namespace_count, quota_limit_bytes, backup_age_seconds, restore_drill_passed_apps,
- * restore_drill_failed_apps, `drill_<app>_age_hours` per app and vps_backup_age_hours.
+ * drill.ts with Storage's own drill from restore.ts; metric `apps`), vps_backup_stale (warning, vps-backup.ts; metric `has_backup`),
+ * vps_copy_stale (warning, vps-copy.ts), and code_backup_stale and code_drill_stale (warning, code-backup.ts; metrics
+ * `has_backup`, `has_drill`). Counters: total_bytes, tier_a_bytes, tier_b_bytes, namespace_count, quota_limit_bytes,
+ * backup_age_seconds, restore_drill_passed_apps, restore_drill_failed_apps, `drill_<app>_age_hours` per app,
+ * vps_backup_age_hours, vps_copy_age_hours, code_backup_age_hours and code_drill_age_hours.
  */
 import { create } from '@ziyixi/proto/protobuf';
 import { GuardLevel, Health, OpsStatusSchema, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { toWire } from '@ziyixi/proto/wire-json';
 import { backupOps, type BackupFacts } from './backup.ts';
+import { codeOps, type CodeBackupState } from './code-backup.ts';
 import { drillOps, type DrillState, type OwnDrill } from './drill.ts';
 import type { ProviderError } from './dropbox.ts';
 import type { QuotaFacts } from './quota.ts';
@@ -53,6 +56,8 @@ export interface StatusFacts {
   readonly vps?: VpsBackupState | null;
   /** The second copy of the VPS's backups (vps-copy.ts); absent without the key or the bucket. */
   readonly vpsCopy?: VpsCopyState | null;
+  /** The code backup's runs and drills (code-backup.ts); absent without its key. */
+  readonly code?: CodeBackupState | null;
 }
 
 type Item = { code: string; severity: Severity; metrics?: Record<string, number> };
@@ -110,6 +115,11 @@ export function buildOpsStatus(facts?: StatusFacts, now = Date.now()): wire.OpsS
       const copy = copyOps(facts.vpsCopy, facts.vps?.at ?? null, now);
       Object.assign(counters, copy.counters);
       signals.push(...copy.signals);
+    }
+    if (facts.code !== undefined) {
+      const code = codeOps(facts.code, now);
+      Object.assign(counters, code.counters);
+      signals.push(...code.signals);
     }
     if (facts.restoring) signals.push({ code: 'maintenance_mode', severity: Severity.CRITICAL });
     if (!facts.connected) signals.push({ code: 'provider_not_connected', severity: Severity.WARNING });

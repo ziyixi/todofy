@@ -89,6 +89,7 @@ function merge(n: number, overrides: Partial<InfraChangeEntry> = {}): InfraChang
     commit: n.toString(16).padStart(40, 'a'),
     pull_request: 100 + n,
     areas: ['workflows'],
+    more_areas: [],
     ...overrides,
   };
 }
@@ -720,9 +721,10 @@ describe("the window's CI and infrastructure merges", () => {
       merge(3, { areas: [] }),
       merge(4, { at: 'yesterday' }),
       merge(5),
+      merge(6, { areas: [], more_areas: ['private'] }),
     ];
     const brief = buildBrief(input({ infra_changes: merges(bad) }));
-    expect(brief.infra_changes.entries).toEqual([merge(5)]);
+    expect(brief.infra_changes.entries).toEqual([merge(5), merge(6, { areas: [], more_areas: ['private'] })]);
     expect(brief.infra_changes.omitted).toBe(4);
     const many = Array.from({ length: CHANGES_ENTRIES_MAX + 3 }, (_unused, n) => merge(n + 1));
     expect(buildBrief(input({ infra_changes: merges(many) })).infra_changes).toMatchObject({

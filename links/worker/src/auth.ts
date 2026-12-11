@@ -11,9 +11,6 @@ import {
   ACCESS_TOKEN_COOKIE,
   ACCESS_TOKEN_HEADER,
   createAccessVerifier,
-  OWNER_APP_JWKS_REFRESH_COOLDOWN_MS,
-  OWNER_APP_JWKS_TTL_MS,
-  OWNER_APP_NBF_LEEWAY_SECONDS,
   ownerAppOrigins,
   ownerAppPolicy,
   readCookie,
@@ -22,11 +19,6 @@ import {
   type OwnerAuthentication,
 } from '@ziyixi/edge-auth';
 import { publicHost, type Env } from './env.ts';
-
-// The owner-app preset of packages/edge-auth (SPEC §5.4, the dashboard's parameters).
-export const JWKS_TTL_MS = OWNER_APP_JWKS_TTL_MS;
-export const JWKS_REFRESH_COOLDOWN_MS = OWNER_APP_JWKS_REFRESH_COOLDOWN_MS;
-export const NBF_LEEWAY_SECONDS = OWNER_APP_NBF_LEEWAY_SECONDS;
 
 /** One verifier per isolate: it caches the issuer's signing keys (JWKS_TTL_MS). */
 const verifier = createAccessVerifier();

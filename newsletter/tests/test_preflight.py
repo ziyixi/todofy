@@ -13,6 +13,7 @@ import newsletter.model_client as model_client
 import newsletter.notion_api as notion_api
 import newsletter.preflight as preflight
 import newsletter.schema_compat as schema_compat
+import newsletter.settings as newsletter_settings
 import newsletter.store as newsletter_store
 import newsletter.workflow.story_editor as story_editor
 
@@ -470,6 +471,44 @@ async def test_mail_header_injection_fails_before_any_email_request(
     )
     with pytest.raises(preflight.PreflightError, match="MAIL_CHECK_FAILED"):
         await preflight.preflight(settings, model_router=module)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"allow_send": False},
+        {"resend_api_key": ""},
+        {"from_email": ""},
+        {"recipient_email": ""},
+    ],
+)
+def test_resend_requires_explicit_send_enablement_and_every_address(
+    providers, change
+):
+    # The same settings with sending switched on are accepted, so only the
+    # one missing switch or value refuses the real mail backend.
+    providers.validate()
+    with pytest.raises(ValueError, match="explicit send enablement"):
+        dataclasses.replace(providers, **change).validate()
+
+
+@pytest.mark.parametrize(
+    "value,enabled",
+    [
+        (None, False),
+        ("", False),
+        ("false", False),
+        ("1", False),
+        ("yes", False),
+        ("on", False),
+        ("true", True),
+        ("TRUE", True),
+    ],
+)
+def test_only_an_explicit_true_turns_sending_on(monkeypatch, value, enabled):
+    environment = {} if value is None else {"NEWSLETTER_ALLOW_SEND": value}
+    monkeypatch.setattr(newsletter_settings.os, "environ", environment)
+    assert newsletter_settings.Settings.from_env().allow_send is enabled
 
 
 @pytest.mark.parametrize(

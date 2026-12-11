@@ -333,6 +333,49 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(control.main(), 1)
             self.assertEqual(output.getvalue(), json.dumps({"error_code": "RELEASE_MODE_INVALID"}) + "\n")
 
+    def test_the_cli_refuses_another_ref_and_contradictory_modes_before_any_provider_client(self):
+        """Off main, or with modes that contradict each other, the CLI stops with its fixed code before it builds a
+        GitHub or Cloudflare client, and writes no step output a later deploy step could read as a decision."""
+        cases = [
+            ("refs/heads/feature", ["prepare", "--source-sha", SHA], "MAIN_REQUIRED"),
+            ("refs/pull/1/merge", ["preflight", "--source-sha", SHA, "--check-only"], "MAIN_REQUIRED"),
+            ("refs/tags/v1", ["record", "--source-sha", SHA], "MAIN_REQUIRED"),
+            (None, ["placeholders", "--source-sha", SHA], "MAIN_REQUIRED"),
+            ("refs/heads/main", ["record", "--record-only", "--repair"], "RECORD_ONLY_MODE_INVALID"),
+            ("refs/heads/main", ["prepare", "--record-only", "--check-only"], "RECORD_ONLY_MODE_INVALID"),
+            ("refs/heads/main", ["preflight", "--record-only", "--source-sha", SHA], "RECORD_ONLY_MODE_INVALID"),
+            ("refs/heads/main", ["record", "--source-sha", SHA, "--deployment-id", "5"], "RECORD_ONLY_MODE_INVALID"),
+            ("refs/heads/main", ["placeholders", "--source-sha", SHA, "--repair"], "RELEASE_MODE_INVALID"),
+            ("refs/heads/main", ["placeholders", "--source-sha", SHA, "--check-only"], "RELEASE_MODE_INVALID"),
+            ("refs/heads/main", ["placeholders", "--source-sha", SHA, "--record-only"], "RELEASE_MODE_INVALID"),
+        ]
+        for ref, arguments, code in cases:
+            with tempfile.TemporaryDirectory() as directory:
+                outputs = Path(directory) / "output"
+                environment = Path(directory) / "environment"
+                env = {
+                    "GITHUB_REPOSITORY": "example/cloud",
+                    "GITHUB_SHA": SHA,
+                    "GITHUB_OUTPUT": str(outputs),
+                    "GITHUB_ENV": str(environment),
+                    "GH_TOKEN": "synthetic-github-token",
+                    "CLOUDFLARE_API_TOKEN": "synthetic-cloudflare-token",
+                }
+                if ref is not None:
+                    env["GITHUB_REF"] = ref
+                output = io.StringIO()
+                with (
+                    self.subTest(ref=ref, arguments=arguments),
+                    patch.dict(os.environ, env, clear=True),
+                    patch.object(sys, "argv", ["control.py", arguments[0], "--app", "watch", *arguments[1:]]),
+                    patch("control.Api", side_effect=AssertionError("no provider client")),
+                    redirect_stdout(output),
+                ):
+                    self.assertEqual(control.main(), 1)
+                self.assertEqual(output.getvalue(), json.dumps({"error_code": code}) + "\n")
+                self.assertFalse(outputs.exists())
+                self.assertFalse(environment.exists())
+
     def test_record_only_reads_every_job_page_of_a_rerun_main_run(self):
         saved = {
             "id": 1,

@@ -8,12 +8,40 @@ import {
   connectCpuMeter,
   CPU_TEST_TIMEOUT_MS,
   measureInIsolates,
+  type Measurement,
 } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
 import { localDate } from '@ziyixi/task-dates';
 import { betWeeks, LANES, planningWeekId } from '../../src/planning.ts';
 import { fakeMail, mailEtag } from './fake-mail.ts';
 import { seedWorstWeek, WEEK_ENTRIES, WEEK_STEPS } from './focus-week.ts';
 import { startHarness } from './harness.ts';
+
+/**
+ * The request bounds, in reference milliseconds. An isolate's first authenticated request (the Access key import, the
+ * codec's and the handlers' first run) is one number per isolate, and GitHub runners read such cold runs up to about
+ * 1.3 times the reference once scaled (tools/workerd-cpu/README.md). Against the old bound of Free's 10 ms, the medians
+ * read 9.88-10.47 for the GTD month and 9.64-10.03 for the annual goal catalog on runners between 2026-12-03 and
+ * 2026-12-10 (four failures of unchanged code), 7.85-9.75 for the fullest Focus week, 8.30-8.66 for a page of planned
+ * tasks, 7.74-8.21 for Home's Ops.status() and 6.39-6.99 for the task page. So that first request gets 12 ms: room for
+ * the runners' cold readings, while 5 ms more work still fails the heaviest first requests and every warm median's
+ * 8 ms. The account is on Workers Paid since 2026-11-24 and the apps keep Free-level budgets: every other first run
+ * stays below Free's 10 ms and every warm median below 8.
+ */
+const FIRST_REQUEST_BOUND_MS = 12;
+const COLD_BOUND_MS = 10;
+const WARM_BOUND_MS = 8;
+
+/** Holds a test's measurements to the request bounds; `firstRequest` labels the isolate's first request (one run). */
+function expectRequestBounds(measurements: Iterable<Measurement>, firstRequest: string): void {
+  for (const measurement of measurements) {
+    if (measurement.label === firstRequest) {
+      expect(measurement.first, measurement.label).toBeLessThan(FIRST_REQUEST_BOUND_MS);
+    } else {
+      expect(measurement.first, measurement.label).toBeLessThan(COLD_BOUND_MS);
+      expect(measurement.median, measurement.label).toBeLessThan(WARM_BOUND_MS);
+    }
+  }
+}
 
 async function syntheticOwner() {
   const generated = await crypto.subtle.generateKey(
@@ -165,12 +193,9 @@ test(
         ];
       },
     );
-    for (const measurement of result.reference.values()) {
+    for (const measurement of result.reference.values())
       console.log(JSON.stringify({ event: 'tasks_goals_cpu', ...measurement }));
-      expect(measurement.first, measurement.label).toBeLessThan(10);
-      if (measurement.label !== 'first authenticated annual goal catalog')
-        expect(measurement.median, measurement.label).toBeLessThan(8);
-    }
+    expectRequestBounds(result.reference.values(), 'first authenticated annual goal catalog');
   },
   CPU_TEST_TIMEOUT_MS,
 );
@@ -310,12 +335,9 @@ test(
         return measurements;
       },
     );
-    for (const measurement of result.reference.values()) {
+    for (const measurement of result.reference.values())
       console.log(JSON.stringify({ event: 'tasks_cpu', ...measurement }));
-      expect(measurement.first, measurement.label).toBeLessThan(10);
-      if (measurement.label !== 'first authenticated task page')
-        expect(measurement.median, measurement.label).toBeLessThan(8);
-    }
+    expectRequestBounds(result.reference.values(), 'first authenticated task page');
   },
   CPU_TEST_TIMEOUT_MS,
 );
@@ -360,10 +382,7 @@ test(
     );
     for (const measurement of result.reference.values())
       console.log(JSON.stringify({ event: 'tasks_cpu', ...measurement }));
-    for (const measurement of result.reference.values()) {
-      expect(measurement.first, measurement.label).toBeLessThan(10);
-      if (measurement.label !== FIRST_WEEK_READ) expect(measurement.median, measurement.label).toBeLessThan(8);
-    }
+    expectRequestBounds(result.reference.values(), FIRST_WEEK_READ);
   },
   CPU_TEST_TIMEOUT_MS,
 );
@@ -515,10 +534,7 @@ test(
     );
     for (const measurement of result.reference.values())
       console.log(JSON.stringify({ event: 'tasks_cpu', ...measurement }));
-    for (const measurement of result.reference.values()) {
-      expect(measurement.first, measurement.label).toBeLessThan(10);
-      if (measurement.label !== FIRST_PLANNING_PAGE) expect(measurement.median, measurement.label).toBeLessThan(8);
-    }
+    expectRequestBounds(result.reference.values(), FIRST_PLANNING_PAGE);
   },
   CPU_TEST_TIMEOUT_MS,
 );
@@ -527,8 +543,8 @@ test(
  * The isolate's one-time start (src/startup.ts): the global scope's warm-up, run here in a request so the meter sees
  * it, in an isolate whose first request did nothing else. Its first run is what a fresh isolate's start costs: about
  * 11 reference ms of first Intl initialization and 9 of warming the task page's and the Focus week's code and codec
- * (2026-10-20). No request these tests measure reaches 10 reference ms even as an isolate's first request (above and
- * below), so a CPU p99 near 20 ms in production matches isolates' starts, not a heavy request. Startup has its own
+ * (2026-10-20). No request these tests measure reached 10 ms on the reference machine even as an isolate's first
+ * request (above and below), so a CPU p99 near 20 ms in production matches isolates' starts, not a heavy request. Startup has its own
  * limit (1 s), not Free's 10 ms; the bound keeps the warm-up from growing unnoticed.
  */
 const FIRST_WARM_UP = 'the startup warm-up, on its first run in an isolate';
@@ -747,10 +763,7 @@ test(
     );
     for (const measurement of result.reference.values())
       console.log(JSON.stringify({ event: 'tasks_cpu', ...measurement }));
-    for (const measurement of result.reference.values()) {
-      expect(measurement.first, measurement.label).toBeLessThan(10);
-      if (measurement.label !== FIRST_OPS_STATUS) expect(measurement.median, measurement.label).toBeLessThan(8);
-    }
+    expectRequestBounds(result.reference.values(), FIRST_OPS_STATUS);
   },
   CPU_TEST_TIMEOUT_MS,
 );
@@ -829,12 +842,9 @@ test(
         ];
       },
     );
-    for (const measurement of result.reference.values()) {
+    for (const measurement of result.reference.values())
       console.log(JSON.stringify({ event: 'tasks_gtd_report_cpu', ...measurement }));
-      expect(measurement.first, measurement.label).toBeLessThan(10);
-      if (measurement.label !== 'first authenticated GTD month')
-        expect(measurement.median, measurement.label).toBeLessThan(8);
-    }
+    expectRequestBounds(result.reference.values(), 'first authenticated GTD month');
   },
   CPU_TEST_TIMEOUT_MS,
 );

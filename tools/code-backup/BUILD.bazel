@@ -1,0 +1,28 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//tools/code-backup:__subpackages__"])
+
+# The daily code backup (README.md). .github/workflows/code-backup.yml runs backup.py with the runner's own Python and
+# jobkit on PYTHONPATH; Bazel only tests it. restore.py stays standard-library only: a copy rides in every backup.
+py_library(
+    name = "code_backup",
+    srcs = [
+        "backup.py",
+        "github_export.py",
+        "restore.py",
+    ],
+    imports = ["."],
+    deps = ["//packages/py-jobkit:library"],
+)
+
+test_suite(
+    name = "check",
+    tests = ["//tools/code-backup/tests:check"],
+    visibility = ["//tools:__pkg__"],
+)
+
+source_audit_files(
+    patterns = ["*"],
+    deps = ["//tools/code-backup/tests:source_audit_files"],
+)

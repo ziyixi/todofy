@@ -23,6 +23,14 @@ import { getGoalCatalog, getKeyResult } from './goal-read.ts';
 import { goalId, keyResultMessage } from './goal-model.ts';
 import { createObjective, updateObjective, createKeyResult, updateKeyResult } from './goal-write.ts';
 import { listGoalProgress, createGoalProgress, updateGoalProgress, deleteGoalProgress } from './goal-progress.ts';
+import {
+  createPushDevice,
+  deletePushDevice,
+  getReminderSettings,
+  listPushDevices,
+  testPushDevice,
+  updateReminderSettings,
+} from './reminder-api.ts';
 
 export interface ApiContext {
   env: Env;
@@ -69,6 +77,12 @@ export const handlers: ServiceHandlers<ShapeOf<typeof TasksUiService>, ApiContex
   updateMailCategories: (input, { env, now }) => updateMailCategories(env.DB, input, now),
   getWeeklyReview: (input, { env }) => getWeeklyReview(env, input),
   getGtdReport: (input, { env, now }) => getGtdReport(env.DB, input, accountZone(env), now),
+  getReminderSettings: (input, { env }) => getReminderSettings(env, input),
+  updateReminderSettings: (input, { env }) => updateReminderSettings(env, input),
+  listPushDevices: (_input, { env }) => listPushDevices(env),
+  createPushDevice: (input, { env }) => createPushDevice(env, input),
+  deletePushDevice: (input, { env }) => deletePushDevice(env, input),
+  testPushDevice: (input, { env }) => testPushDevice(env, input),
   listChanges: (input, { env, now }) => listChanges(env.DB, input, localDate(now, accountZone(env))),
   listCompletions: (input, { env }) => listCompletions(env.DB, input),
   previewDate(input, { env, now }) {

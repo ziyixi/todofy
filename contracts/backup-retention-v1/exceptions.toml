@@ -1,0 +1,12 @@
+# Known gaps the Lean gate (Gate.lean) lets through, each with why it is still open. This list only shrinks: a waiver
+# that no finding needs fails the gate, so fixing a gap means deleting its entry in the same change. Never add an
+# entry to get a new gap past the gate; fix the gap instead.
+
+# Model Router keeps 7 daily copies in its own bucket and no second copy (request logs are B-grade data). It does not
+# pin the drill-proven copy: a pinned copy would keep request bodies past the owner's fourteen days. It drills every 6
+# days instead, so a proven copy is kept while drills pass (BackupRetention.lean keep7_drill6_keeps_proven); after a
+# failed drill the proven copy can leave the 7 before the next pass, which restore_drill_stale reports at 7 days.
+[[waiver]]
+rule = "backup.proven-copy"
+subject = "model-router"
+reason = "pinning would keep request bodies past the owner's 14 days; drills every 6 days keep a proven copy while they pass"

@@ -66,12 +66,14 @@ Router 的备份只在 R2（请求记录属 B 级数据，不做第二份），S
 演练只读 R2 和 D1 的建表语句，不写备份桶、不碰 D1 的数据。结论是 `ok`，或一个原因：`no_backup`、`manifest_invalid`、
 `part_missing`、`gzip_invalid`、`row_invalid`、`count_mismatch`、`size_mismatch`；`provider_error`（R2 或 D1 连续三次
 失败，每次隔一分钟）和 `scratch_error`（临时表建不起来）表示演练没能跑，不是备份有错。读到一半副本被清理掉
-（期间又完成了 7 份更新的每日副本）就重新选最新一份。通过后 30 天再演练，其余结论一天后再来。日志只有结论和计数
-（`{"event":"restore_drill",…}`），没有正文。
+（期间又完成了 7 份更新的每日副本）就重新选最新一份。通过后 6 天再演练，其余结论一天后再来：6 天短于保留的
+7 份每日副本，下一次演练时上一次证明可恢复的副本还在，所以演练一直通过时总有一份被证明可恢复的副本
+（`contracts/backup-retention-v1` 第 4 条）。清理不另外钉住那份副本，因为钉住会让正文在备份里超过 owner 选的
+约十四天。日志只有结论和计数（`{"event":"restore_drill",…}`），没有正文。
 
 Ops 报 `restore_drill_failed`（警告：最近一次演练发现问题，`provider_error` 和 `scratch_error` 除外）和
-`restore_drill_stale`（警告：35 天没有通过的演练，从第一次每日任务启用演练算起），计数器
-`restore_drill_age_hours` 是距上次通过的小时数。演练状态在 `RouterEngine` 存储的 `restore-drill` 键里，不进备份。
+`restore_drill_stale`（警告：7 天没有通过的演练，即上次证明可恢复的副本快被清理掉了；从第一次每日任务启用演练
+算起），计数器 `restore_drill_age_hours` 是距上次通过的小时数。演练状态在 `RouterEngine` 存储的 `restore-drill` 键里，不进备份。
 
 ## 恢复
 

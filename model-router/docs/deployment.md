@@ -20,10 +20,10 @@ Application bindings use immutable `props.app`; request JSON cannot choose calle
 content-free Ops API. Owner mutations validate Access, Origin, CSRF header and JSON before reading the body.
 Backups contain no connection credentials or SDK state.
 
-`OPENAI_MONTHLY_LIMIT_USD` and `ANTHROPIC_MONTHLY_LIMIT_USD` each stop new API calls to their provider at the
-known UTC-month estimate. Unknown usage and in-flight calls can differ from this total; neither is a supplier
-invoice hard cap. The Claude estimate runs above the bill, so the Anthropic limit sits above the Console's monthly
-spend limit, which is the real cap. See [design](design.md).
+The monthly budget is code, not a deploy variable: `worker/src/budget.json` holds each provider's stop and each
+caller's cap, in-flight limit and per-call bound, and `//model-router:budget_gate_test` proves the callers' bounds fit
+the total. A budget change is a reviewed PR and ships with the Worker. Unknown usage and in-flight calls can differ
+from the estimate; the Console's monthly spend limit stays the real invoice cap. See [design](design.md#月度预算).
 
 ## Check and publish
 

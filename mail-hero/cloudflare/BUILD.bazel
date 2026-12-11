@@ -101,6 +101,7 @@ eslint_test(
         ":package.json",
         ":proto_link",
         ":tsconfig.json",
+        "//tools/backup-contract:types",
     ],
     sources = [
         "//mail-hero/cloudflare/src:typecheck_project_srcs",

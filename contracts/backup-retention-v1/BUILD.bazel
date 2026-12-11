@@ -1,0 +1,82 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@rules_python//python:defs.bzl", "py_library", "py_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lean:defs.bzl", "lean_contract")
+
+package(default_visibility = ["//contracts:__pkg__"])
+
+# The cleanups' tests read the registry beside the cases: each checks its own entry states its real keep.
+exports_files(
+    ["implementations.json"],
+    visibility = ["//todofy/tests/unit:__pkg__"],
+)
+
+lean_contract(
+    name = "contract",
+    src = "BackupRetention.lean",
+    cases = "cases",
+    cases_visibility = [
+        "//contracts/backup-retention-v1:__pkg__",
+        "//todofy/tests/unit:__pkg__",
+    ],
+    # Every keep in implementations.json: a cleanup whose keep has no cases fails its own test.
+    exporter_args = [
+        "7",
+        "30",
+        "7d",
+    ],
+    # Shared code never names an application's targets: an application's cleanup test runs in its own `check`, and
+    # .github/scripts/test_backup_cleanups.py holds every registered test to reading these cases.
+    implementations = ["//packages/backup-kit/test:retention-contract_test"],
+)
+
+js_library(
+    name = "js_cases",
+    srcs = [
+        "implementations.json",
+        ":cases",
+    ],
+    visibility = ["//tools/backup-contract:__pkg__"],
+)
+
+py_library(
+    name = "facts",
+    srcs = ["facts.py"],
+    imports = ["."],
+)
+
+# The platform gate: every app.toml, Storage's rolling retention and the registry, as Lean data, against Gate.lean.
+py_test(
+    name = "gate_test",
+    size = "small",
+    srcs = ["gate.py"],
+    args = ["$(rootpath @lean_toolchain//:bin/lean)"],
+    data = [
+        "Gate.lean",
+        "exceptions.toml",
+        "implementations.json",
+        "//tools:app_configs",
+        "@lean_toolchain//:bin/lean",
+        "@lean_toolchain//:files",
+    ],
+    legacy_create_init = False,
+    main = "gate.py",
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    deps = [
+        ":facts",
+        "//tools/bazel/lean:check_lean",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":contract",
+        ":gate_test",
+    ],
+)
+
+source_audit_files()

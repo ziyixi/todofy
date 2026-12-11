@@ -1,0 +1,20 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lean:defs.bzl", "lean_contract")
+
+package(default_visibility = ["//contracts:__pkg__"])
+
+# Shared code never names an application's targets: Mailsort's replay
+# (//mailsort/worker/test:runtime_lifecycle-contract_test) runs in Mailsort's own `check`.
+lean_contract(
+    name = "contract",
+    src = "MailsortLifecycle.lean",
+    cases = "cases",
+    cases_visibility = ["//mailsort/worker/test:__pkg__"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":contract"],
+)
+
+source_audit_files()

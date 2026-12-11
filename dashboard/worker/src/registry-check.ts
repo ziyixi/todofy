@@ -305,14 +305,10 @@ export function validateRegistry(registry: RegistryDef, options: ValidationOptio
     switch (status.type) {
       case 'ops_v1':
         bindings.push(status.binding);
-        // The type allows only the two bindings env.ts declares; the pattern guards a future widening.
         add(BINDING.test(status.binding), `${where}: binding name`);
+        // A VPS app has no Worker: Fleet provides its status (VpsOps), which takes no guard.
         add(
-          scripts.length > 0 ||
-            (status.provider === 'fleet' &&
-              !status.guard &&
-              ((entry.id === 'newsletter' && status.binding === 'NEWSLETTER') ||
-                (entry.id === 'codex-gateway' && status.binding === 'CODEX_GATEWAY'))),
+          scripts.length > 0 || (status.provider === 'fleet' && !status.guard),
           `${where}: ops_v1 needs a worker or explicit fleet provider`,
         );
         // The probe beside the status reaches the app's own Worker, never a fleet-provided one.

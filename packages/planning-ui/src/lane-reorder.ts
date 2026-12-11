@@ -3,6 +3,7 @@ import { MAX_LANE_TASKS } from './planning-outcomes';
 import { moved, pendingTask, predictLaneOrder } from './plan-updates';
 import type { LaneId, PlanningTask, PlusActions, RunOperation } from './model';
 
+// feature: plan.board.lane-order
 /**
  * A lane reorder, as Review's lanes and Week's Committed row write it. `reorderLane` moves `task`
  * from `from` to `to`, both positions in the whole lane (`laneTasks`, which an area filter never

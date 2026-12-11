@@ -15,6 +15,7 @@ import {
   drillOps,
   drillRecord,
   drillTick,
+  provenBackup,
   RESTORE_MAX_ERRORS,
   type DrillRecord,
   type DrillScratch,
@@ -133,7 +134,9 @@ it('drills the newest backup in the scratch, keeps the outcome, reports it and s
     running: null,
     last_passed_at: done,
     last: { started_at: NOW, finished_at: done, backup: PREFIX, code: '', rows: 4 },
+    passed_backup: PREFIX,
   });
+  expect(provenBackup(record)).toBe(PREFIX);
   expect(drillDue(record, done)).toBe(done + DRILL_INTERVAL_MS);
   expect(drillOps(record, done + 5 * HOUR, severity)).toEqual({
     counters: { restore_drill_age_hours: 5 },
@@ -172,6 +175,7 @@ it('keeps a refused start and a failed restore as failed drills, tried again aft
   record = await again.tick(NOW + DRILL_POLL_MS);
   expect(record.last).toMatchObject({ backup: PREFIX, code: 'storage_error' });
   expect(record.last_passed_at).toBeNull();
+  expect(provenBackup(record)).toBeUndefined();
   expect(drillDue(record, NOW + DRILL_POLL_MS)).toBe(NOW + DRILL_POLL_MS + DRILL_RETRY_MS);
   // The record of the first object is its own.
   expect(drillRecord(main.storage.kv)?.last?.code).toBe('backup_not_found');
@@ -264,4 +268,28 @@ it('reports a drill that has not passed for 35 days as stale', () => {
       { code: 'restore_drill_stale', severity: 'warning', metrics: { age_hours: 841, has_passed: 1 } },
     ],
   });
+});
+
+it('names the backup the newest passed drill proved, which a failed drill after it does not take away', async () => {
+  const kv = objectStorage('').storage.kv;
+  const scratch = fakeScratch();
+  expect(provenBackup(null)).toBeUndefined();
+  await drillTick(kv, scratch, NOW);
+  scratch.state = ended('done');
+  let record = await drillTick(kv, scratch, NOW + DRILL_POLL_MS);
+  expect(record.passed_backup).toBe(PREFIX);
+
+  scratch.state = ended('failed', { error_code: 'storage_error' });
+  const later = NOW + DRILL_INTERVAL_MS;
+  await drillTick(kv, scratch, later);
+  record = await drillTick(kv, scratch, later + DRILL_POLL_MS);
+  expect(record.last?.code).toBe('storage_error');
+  expect(provenBackup(record)).toBe(PREFIX);
+  expect(drillRecord(kv)?.passed_backup).toBe(PREFIX);
+
+  // A record from before passed_backup was kept: its last drill, when that passed.
+  const { passed_backup: _, ...old } = record;
+  if (old.last === null) throw new Error('the drill ended');
+  expect(provenBackup({ ...old, last: { ...old.last, code: '' } })).toBe(PREFIX);
+  expect(provenBackup(old)).toBeUndefined();
 });

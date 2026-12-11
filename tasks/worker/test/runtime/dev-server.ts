@@ -4,7 +4,8 @@ import { startHarness } from './harness.ts';
 const port = Number(process.env.PORT ?? 8798);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid local port');
 const mail = fakeMail();
-const server = await startHarness({ port, mail: mail.handle });
+// The browser tests' push services accept every push (test/browser/notifications.spec.ts).
+const server = await startHarness({ port, mail: mail.handle, push: () => new Response(null, { status: 201 }) });
 // The browser tests' synthetic Todofy, on its own port (8789, as test/browser/planning-stub.ts): PUT /mail replaces its
 // mail, GET /mail answers the mail and the rpcs called since.
 const control = createServer((request, response) => {

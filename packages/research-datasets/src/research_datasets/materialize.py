@@ -13,6 +13,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import date
+from functools import partial
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -146,6 +147,70 @@ def _scan_recipe_tokens(value: Any, path: str) -> None:
             _scan_recipe_tokens(v, f"{path}.{k}")
 
 
+# Recipe `sec_clock`. `acceptance` (the default, as before 2.10) lets feature builders time an SEC filing family's rows
+# by their raw `accepted_at`; `public` reads those families on the filing's public instant (contract research-clock-v1,
+# `clocks.sec_public_instants`), so a filing accepted the evening before an EDGAR-closed NYSE session (Columbus Day,
+# Veterans Day) is not read one session early.
+SEC_CLOCKS = ("acceptance", "public")
+# The frozen families whose rows are SEC filings timed by `accepted_at`; all but extraction_facts carry `filing_date`.
+SEC_FILING_FAMILIES = frozenset(
+    {"release_documents", "extraction_facts", "sec_item1_embeddings", "sec_8k_events", "sec_filing_diffs"}
+)
+
+
+class PublicSecFilings:
+    """A dataset version whose SEC filing families hold each row's public instant in `accepted_at`.
+
+    `accepted_at` becomes max(acceptance, 06:00 New York on `filing_date`), written as New York wall time with its
+    offset (empty when unknown); a family without `filing_date` infers it from the acceptance by EDGAR's general rule.
+    It applies to `family(name)` and to a reader named after the family (`extraction_facts()`); everything else is the
+    wrapped version's.
+    """
+
+    def __init__(self, version: Any) -> None:
+        self._version = version
+
+    def __getattr__(self, name: str) -> Any:
+        value = getattr(self._version, name)
+        if name in SEC_FILING_FAMILIES and callable(value):
+            return partial(self._public, name, value)
+        return value
+
+    def family(self, name: str, *args: Any, **kwargs: Any) -> Any:
+        if name not in SEC_FILING_FAMILIES:
+            return self._version.family(name, *args, **kwargs)
+        return self._public(name, partial(self._version.family, name), *args, **kwargs)
+
+    def _public(self, name: str, read: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        columns = kwargs.get("columns")
+        if columns is not None and "accepted_at" not in columns:
+            return read(*args, **kwargs)
+        added = columns is not None and "filing_date" not in columns and name != "extraction_facts"
+        if added and columns is not None:
+            kwargs["columns"] = [*list(columns), "filing_date"]
+        frame = read(*args, **kwargs)
+        if not isinstance(frame, pd.DataFrame) or "accepted_at" not in frame.columns:
+            return frame
+        filed = frame["filing_date"].to_numpy(dtype=object) if "filing_date" in frame.columns else None
+        public = clocks.sec_public_instants(frame["accepted_at"].to_numpy(dtype=object), filed)
+        frame = frame.drop(columns="filing_date") if added else frame.copy()
+        frame["accepted_at"] = clocks.new_york_text(public)
+        return frame
+
+
+def recipe_sec_clock(recipe: Mapping[str, Any]) -> str:
+    """The recipe's `sec_clock` (`acceptance` when absent); anything else is `RECIPE_INVALID_SEC_CLOCK`."""
+    value = recipe.get("sec_clock", "acceptance")
+    if value not in SEC_CLOCKS:
+        raise ValueError(f"RECIPE_INVALID_SEC_CLOCK: sec_clock must be one of {', '.join(SEC_CLOCKS)}")
+    return str(value)
+
+
+def sec_clock_version(version: Any, recipe: Mapping[str, Any]) -> Any:
+    """The version as the recipe's `sec_clock` reads it."""
+    return PublicSecFilings(version) if recipe_sec_clock(recipe) == "public" else version
+
+
 def validate_recipe(
     recipe_yaml: str | Mapping[str, Any] | None,
 ) -> tuple[dict[str, Any], str, str]:
@@ -209,6 +274,7 @@ def validate_recipe(
     sampling = str(parsed.get("sampling", "weekly"))
     if sampling not in ("daily", "weekly", "monthly"):
         raise ValueError(f"RECIPE_INVALID_SAMPLING: unsupported sampling {sampling!r}")
+    recipe_sec_clock(parsed)
 
     horizons = parsed.get("horizons_trading_days", list(DEFAULT_HORIZONS))
     if (
@@ -739,6 +805,8 @@ def materialize(
     if recipe_yaml is None and hasattr(version, "recipe_yaml"):
         recipe_yaml = version.recipe_yaml()
     recipe, norm_yaml, r_sha = validate_recipe(recipe_yaml)
+    sec_clock = recipe_sec_clock(recipe)
+    version = sec_clock_version(version, recipe)
     eff_policy = str(time_policy or recipe.get("time_policy", "public_reconstructed"))
     clocks.policy(eff_policy)
     eff_sampling = str(sampling or recipe.get("sampling", "weekly"))
@@ -777,6 +845,7 @@ def materialize(
             "include_news_events": bool(include_news_events),
             **({"next_session": next_d.isoformat()} if next_d is not None else {}),
             **({"include_final_session": True} if include_final_session else {}),
+            **({"sec_clock": sec_clock} if sec_clock != "acceptance" else {}),
         },
         sort_keys=True,
     )
@@ -965,6 +1034,9 @@ def materialize(
             **spec.default_params,
             **{k: v for k, v in gcfg.items() if k != "enabled"},
         }
+        if sec_clock != "acceptance":
+            # Builders ignore it; it keeps a part built on the public SEC clock apart from one built on acceptance.
+            merged_params["_sec_clock"] = sec_clock
         if spec.depends_on:
             # A dependency's operator hash invalidates this group's cached part too.
             merged_params["_deps"] = {dep: op_hash_by_group.get(dep, "absent") for dep in spec.depends_on}

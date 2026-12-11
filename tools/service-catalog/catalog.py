@@ -826,23 +826,22 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
                 require(type(status["guard"]) is bool, f"{app}.guard")
                 provider = status.get("provider")
                 if data["target"] == "vps":
-                    providers = {
-                        "newsletter": ("NEWSLETTER", "NewsletterOps"),
-                        "codex-gateway": ("CODEX_GATEWAY", "CodexGatewayOps"),
-                    }
+                    # Fleet answers for any VPS app from its host reports: one VpsOps entrypoint, told the app by the
+                    # binding's props (the entry is the app's own, so its workloads' part-of label names it too).
                     require(
-                        app in providers
-                        and provider == "fleet"
-                        and status["binding"] == providers[app][0]
-                        and status["guard"] is False,
-                        f"{app}.VPS Ops provider",
+                        provider == "fleet" and entry_id == app and status["guard"] is False, f"{app}.VPS Ops provider"
                     )
-                    service, entrypoint = "fleet", providers[app][1]
+                    binding = {
+                        "binding": status["binding"],
+                        "service": "fleet",
+                        "entrypoint": "VpsOps",
+                        "props": {"app": app},
+                    }
                 else:
                     require(provider is None, f"{app}.Ops provider")
-                    service, entrypoint = worker, "Ops"
+                    binding = {"binding": status["binding"], "service": worker, "entrypoint": "Ops"}
                 # Home's binding to it is generated (dashboard/wrangler.toml region `ops-bindings`).
-                ops_bindings[entry_id] = {"binding": status["binding"], "service": service, "entrypoint": entrypoint}
+                ops_bindings[entry_id] = binding
             if kind == "analytics":
                 require(type(status["max_idle_hours"]) is int and 1 <= status["max_idle_hours"] <= 168, f"{app}.idle")
             if data["target"] == "vps":
@@ -1539,11 +1538,26 @@ def access_file(catalog: Catalog) -> str:
 
 
 def ops_bindings_region(catalog: Catalog) -> str:
-    """Home's binding to each ops_v1 entry's Ops entrypoint (dashboard/wrangler.toml), in entry order."""
+    """Home's binding to each ops_v1 entry's Ops entrypoint (dashboard/wrangler.toml), in entry order; a VPS app's to
+    Fleet's VpsOps with props naming the app."""
+
+    def props(b: dict) -> str:
+        return f'props = {{ app = "{b["props"]["app"]}" }}\n' if "props" in b else ""
+
     return "\n".join(
         f'[[services]]\nbinding = "{b["binding"]}"\nservice = "{b["service"]}"\nentrypoint = "{b["entrypoint"]}"\n'
+        + props(b)
         for b in catalog.ops_bindings.values()
     ).rstrip("\n")
+
+
+def fleet_status_apps_region(catalog: Catalog) -> str:
+    """The VPS apps whose status Fleet provides (fleet/worker/src/status-apps.ts STATUS_APPS), by id."""
+    return "\n".join(
+        f"  '{b['props']['app']}',"
+        for b in sorted(catalog.ops_bindings.values(), key=lambda b: b.get("props", {}).get("app", ""))
+        if "props" in b
+    )
 
 
 def ops_apps_region(catalog: Catalog) -> str:
@@ -1557,6 +1571,20 @@ def ops_apps_region(catalog: Catalog) -> str:
         + " | ".join(f"'{binding}'" for binding in bindings)
         + ";"
     )
+
+
+def vps_apps_region(catalog: Catalog) -> str:
+    """Fleet's app names (fleet/web/src/apps.ts VPS_APPS): each app with `[platform.vps]`, the name of its first entry,
+    by app id. Fleet groups the workloads it finds by their `app.kubernetes.io/part-of` label (completeness.py holds
+    that label to these ids)."""
+    rows = []
+    for app, block in sorted(catalog.platform.items()):
+        if block is None or block.get("vps") is None:
+            continue
+        name = catalog.apps[app]["entries"][0]["name"]
+        require(all("'" not in value and "\\" not in value for value in (app, name)), f"{app}.vps name")
+        rows.append(f"  '{app}': '{name}',")
+    return "\n".join(rows)
 
 
 def generated_files(catalog: Catalog) -> dict[str, str]:
@@ -1573,6 +1601,12 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     home_path, types_path = "dashboard/wrangler.toml", "dashboard/worker/src/api-types.ts"
     home = replace_region((catalog.root / home_path).read_text(), "ops-bindings", ops_bindings_region(catalog), "#")
     types = replace_region((catalog.root / types_path).read_text(), "ops-apps", ops_apps_region(catalog), "//")
+    fleet_path = "fleet/web/src/apps.ts"
+    fleet = replace_region((catalog.root / fleet_path).read_text(), "vps-apps", vps_apps_region(catalog), "  //")
+    status_apps_path = "fleet/worker/src/status-apps.ts"
+    status_apps = replace_region(
+        (catalog.root / status_apps_path).read_text(), "fleet-status-apps", fleet_status_apps_region(catalog), "  //"
+    )
     reports_path = "dashboard/worker/src/capability-report.ts"
     reports = replace_region(
         (catalog.root / reports_path).read_text(), CAPABILITY_REPORT_REGION, capability_reports_region(catalog), "  //"
@@ -1602,6 +1636,8 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
         home_path: home,
         types_path: types,
         reports_path: reports,
+        fleet_path: fleet,
+        status_apps_path: status_apps,
         ci_path: ci,
         reconcile_path: reconcile,
         recipe_path: recipe,

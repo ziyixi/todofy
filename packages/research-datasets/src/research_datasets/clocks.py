@@ -126,6 +126,31 @@ def source_zone(source: str, zones: Mapping[str, str]) -> ZoneInfo:
 SEC_ACCEPTANCE_CUTOFF = time(17, 30)
 NYSE_EARLY_CLOSE = "13:00"
 
+# Closures no holiday rule produces. contracts/research-clock-v1/calendar.txt is the
+# source (with the SEC announcements); its cases test fails until these agree with it.
+# Days of mourning close both; executive orders close federal agencies (EDGAR), not NYSE.
+_EDGAR_CLOSURES = frozenset(
+    {
+        date(2014, 12, 26),  # executive order 13682
+        date(2018, 12, 5),  # national day of mourning
+        date(2018, 12, 24),  # executive order
+        date(2019, 12, 24),  # executive order
+        date(2020, 12, 24),  # executive order
+        date(2024, 12, 24),  # executive order
+        date(2025, 1, 9),  # national day of mourning
+        date(2025, 12, 24),  # executive order
+        date(2025, 12, 26),  # executive order
+    }
+)
+_NYSE_CLOSURES = frozenset(
+    {
+        date(2012, 10, 29),  # Hurricane Sandy (EDGAR stayed open)
+        date(2012, 10, 30),  # Hurricane Sandy
+        date(2018, 12, 5),  # national day of mourning
+        date(2025, 1, 9),  # national day of mourning
+    }
+)
+
 
 def _observed_holiday(fixed: date) -> date:
     if fixed.weekday() == 5:
@@ -164,7 +189,8 @@ def _easter_sunday(year: int) -> date:
 
 @lru_cache(maxsize=256)
 def us_federal_holidays(year: int) -> frozenset[date]:
-    """US federal holidays (SEC EDGAR closed schedule) falling in ``year``."""
+    """Weekdays EDGAR is closed in ``year``: US federal holidays, days of mourning and
+    closures by executive order (contract research-clock-v1)."""
     found = {
         _nth_weekday(year, 1, 0, 3),  # Martin Luther King Jr. Day
         _nth_weekday(year, 2, 0, 3),  # Washington's Birthday
@@ -184,12 +210,14 @@ def us_federal_holidays(year: int) -> frozenset[date]:
         found.add(next_nyd)
     if year >= 2021:
         found.add(_observed_holiday(date(year, 6, 19)))  # Juneteenth
+    found.update(value for value in _EDGAR_CLOSURES if value.year == year)
     return frozenset(found)
 
 
 @lru_cache(maxsize=256)
 def nyse_holidays(year: int) -> frozenset[date]:
-    """Regular NYSE full-day holiday closures in ``year``."""
+    """NYSE full-day closures in ``year``: holidays and unscheduled closures
+    (contract research-clock-v1)."""
     found = {
         _nth_weekday(year, 1, 0, 3),  # Martin Luther King Jr. Day
         _nth_weekday(year, 2, 0, 3),  # Washington's Birthday
@@ -207,6 +235,7 @@ def nyse_holidays(year: int) -> frozenset[date]:
         found.add(date(year, 1, 2))
     if year >= 2022:
         found.add(_observed_holiday(date(year, 6, 19)))  # Juneteenth
+    found.update(value for value in _NYSE_CLOSURES if value.year == year)
     return frozenset(found)
 
 
@@ -413,6 +442,40 @@ def date_ordinals(frame: pd.DataFrame, names: Sequence[str]) -> np.ndarray:
 def _sec_floor(value: Any) -> int:
     parsed = _day_or_none(value)
     return NAT if parsed is None else _ns(sec_floor(parsed))
+
+
+def _inferred_sec_floor(accepted_ns: int) -> int:
+    return _ns(sec_floor(sec_filing_date_from_acceptance(pd.Timestamp(int(accepted_ns), tz="UTC"))))
+
+
+def sec_public_instants(accepted: Any, filing_dates: Any = None) -> np.ndarray:
+    """Contract research-clock-v1's public instant per row: UTC int64 nanoseconds, NAT when unknown.
+
+    max(acceptance, 06:00 New York on the filing date). A row whose filing date is missing or unreadable (or every
+    row, when ``filing_dates`` is None) takes the date EDGAR's general rule gives its acceptance
+    (``sec_filing_date_from_acceptance``); a row without an offset-bearing acceptance instant is NAT.
+    """
+    accepted_ns = instants(accepted)
+    floors = (
+        np.full(len(accepted_ns), NAT, dtype=np.int64)
+        if filing_dates is None
+        else map_unique(np.asarray(filing_dates, dtype=object), _sec_floor)
+    )
+    inferred = (accepted_ns != NAT) & (floors == NAT)
+    if inferred.any():
+        floors[inferred] = map_unique(accepted_ns[inferred], _inferred_sec_floor)
+    return np.where(accepted_ns == NAT, NAT, np.maximum(accepted_ns, floors))
+
+
+def new_york_text(values: np.ndarray) -> np.ndarray:
+    """UTC int64 nanoseconds as ISO 8601 New York wall time with its offset (``''`` for NAT), so a value's first ten
+    characters are its New York date."""
+    known = values != NAT
+    out = np.full(len(values), "", dtype=object)
+    if known.any():
+        local = utc(values[known]).tz_convert(NEW_YORK)
+        out[known] = [stamp.isoformat() for stamp in local]
+    return out
 
 
 def public_clocks(
