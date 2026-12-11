@@ -8,10 +8,11 @@ for what other packages truly all use.
 
 Ratchet. Every BUILD and .bzl file's `//visibility:public` strings (comments aside) are counted per owner: each app,
 `proto`, each `packages/<name>` and `tools/<name>`, and the rest by its first directory. visibility_baseline.json holds
-the counts as they stand. A count above its baseline fails: grant the packages that need the target instead, or, for
-a label the private repository names, rewrite the baseline and say why in the PR. A count below its baseline fails
-too, so a narrowed target stays narrow: rewrite the baseline with
-`python3 .github/scripts/test_visibility.py --write-baseline`.
+each owner's ceiling. A count above its ceiling fails: grant the packages that need the target instead, or, for a
+label the private repository names, rewrite the baseline and say why in the PR. A count below its ceiling passes and
+says so; lower the ceiling with `python3 .github/scripts/test_visibility.py --write-baseline` so the gain is kept.
+A fall does not fail, because two branches that each narrow the same owner and each lower its ceiling by one merge
+cleanly into a tree that is two below: an exact match would turn main red although neither branch did anything wrong.
 
 Standard library only.
 """
@@ -22,6 +23,7 @@ import argparse
 import json
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from collections import Counter
@@ -88,22 +90,29 @@ def differences(counts: Counter, baseline: dict[str, int]) -> list[tuple[str, in
     ]
 
 
+def rises_and_falls(counts: Counter, baseline: dict[str, int]) -> tuple[list[str], list[str]]:
+    """`owner before -> now` for each owner above its ceiling (fails) and below it (passes, says so)."""
+    changed = differences(counts, baseline)
+    return (
+        [f"{owner} {before} -> {now}" for owner, before, now in changed if now > before],
+        [f"{owner} {before} -> {now}" for owner, before, now in changed if now < before],
+    )
+
+
 class VisibilityTest(unittest.TestCase):
-    def test_public_visibility_does_not_grow_and_stays_narrowed(self):
-        counts = count_public(build_files())
-        changed = differences(counts, read_baseline())
-        rises = [f"{owner} {before} -> {now}" for owner, before, now in changed if now > before]
-        falls = [f"{owner} {before} -> {now}" for owner, before, now in changed if now < before]
+    def test_public_visibility_stays_within_its_ceiling(self):
+        rises, falls = rises_and_falls(count_public(build_files()), read_baseline())
+        if falls:
+            print(
+                "\nvisibility: fewer //visibility:public than the ceiling, keep the gain with "
+                "`python3 .github/scripts/test_visibility.py --write-baseline`: " + " | ".join(falls),
+                file=sys.stderr,
+            )
         self.assertFalse(
             rises,
             "More targets are //visibility:public. Grant the packages that need them (//<app>:__subpackages__, "
             "//packages:__subpackages__, :__pkg__); for a label the private repository names, run "
             "`python3 .github/scripts/test_visibility.py --write-baseline` and say why in the PR: " + " | ".join(rises),
-        )
-        self.assertFalse(
-            falls,
-            "Fewer targets are //visibility:public: keep the gain with "
-            "`python3 .github/scripts/test_visibility.py --write-baseline`: " + " | ".join(falls),
         )
 
     def test_counts_strings_not_comments_per_owner(self):
@@ -130,6 +139,11 @@ class VisibilityTest(unittest.TestCase):
             differences(Counter({"a": 2, "c": 1}), {"a": 1, "b": 3}),
             [("a", 1, 2), ("b", 3, 0), ("c", 0, 1)],
         )
+
+    def test_only_a_rise_fails_so_two_narrowing_branches_merge_green(self):
+        # Two branches each narrow `proto` from 42 and each record 41; merged, the tree holds 40.
+        rises, falls = rises_and_falls(Counter({"proto": 40, "mailsort": 3}), {"proto": 41, "mailsort": 2})
+        self.assertEqual((rises, falls), (["mailsort 2 -> 3"], ["proto 41 -> 40"]))
 
 
 def main() -> None:
