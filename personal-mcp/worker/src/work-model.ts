@@ -116,8 +116,6 @@ export const workExportSchema = z.strictObject({
   page_size: pageSize,
   page_token: pageToken,
 });
-
-export type WorkState = z.infer<typeof workStateSchema>;
 export type WorkLink = z.infer<typeof workLinkSchema>;
 export type WorkLinkType = z.infer<typeof workLinkTypeSchema>;
 export type WorkCreateInput = z.input<typeof workCreateSchema>;

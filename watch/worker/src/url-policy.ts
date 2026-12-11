@@ -13,8 +13,6 @@
  */
 import { URI_MAX } from './limits.ts';
 import { OWN_SUFFIXES } from './deployment.ts';
-export { OWN_SUFFIXES } from './deployment.ts';
-
 /** Suffixes that never name a public site (RFC 6761, RFC 6762, RFC 8375 and common private ones). */
 const LOCAL_SUFFIXES = [
   'localhost',
@@ -28,8 +26,6 @@ const LOCAL_SUFFIXES = [
   'invalid',
   'onion',
 ];
-
-export type UriProblem = 'INVALID_URI';
 
 export interface UriPolicy {
   /** `http:` is allowed too (FetchPolicy.allow_http). */

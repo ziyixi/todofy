@@ -40,6 +40,9 @@ export const ACTIONS_WORKFLOWS = [
   { file: 'content-config.yml', code: 'actions_content_config_failed' },
   // The clean-host drill (tools/vps-bootstrap/drill): weekly and on pushes to main that change the install path.
   { file: 'vps-drill.yml', code: 'actions_vps_drill_failed' },
+  // The code repositories' daily backup into Dropbox and its restore drill (tools/code-backup); Storage also reports a
+  // missing one (code_backup_stale), which needs nothing from GitHub.
+  { file: 'code-backup.yml', code: 'actions_code_backup_failed' },
 ] as const;
 export type ActionsWorkflowFile = (typeof ACTIONS_WORKFLOWS)[number]['file'];
 

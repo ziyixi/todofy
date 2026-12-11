@@ -107,6 +107,17 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "graph-review",
+    srcs = [":graph-review.ts"],
+    deps = [
+        ":contract-tools",
+        "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+        "//personal-mcp/worker:node_modules/zod",
+        "//proto/graph/review/v1:ts",
+    ],
+)
+
+ts_source_library(
     name = "content",
     srcs = [":content.ts"],
     deps = [
@@ -210,12 +221,15 @@ ts_source_library(
     srcs = [":day-brief.ts"],
     deps = [
         ":content",
+        ":contract-tools",
+        ":graph-review",
         ":newsletter-notes",
         ":private-actions",
         ":source-tools",
         ":tasks",
         "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
         "//personal-mcp/worker:node_modules/zod",
+        "//proto/graph/review/v1:ts",
         "//proto/tasks/ui/v1:ts",
     ],
 )
@@ -228,6 +242,7 @@ ts_source_library(
         ":day-brief",
         ":events",
         ":graph",
+        ":graph-review",
         ":newsletter-notes",
         ":notes",
         ":private-actions",
@@ -336,6 +351,7 @@ ts_source_library(
         ":content",
         ":events",
         ":graph",
+        ":graph-review",
         ":guard",
         ":newsletter-notes",
         ":notes",
@@ -456,6 +472,7 @@ js_library(
         ":contract-tools",
         ":events",
         ":graph",
+        ":graph-review",
         ":guard",
         ":index",
         ":module_group_15",

@@ -19,11 +19,13 @@ filegroup(
 test_suite(
     name = "check",
     tests = [
+        "//tools/backup-contract:check",
         "//tools/bazel/lean:test_lean_tools",
         "//tools/cloud-bootstrap:check",
         "//tools/cloud-config:check",
         "//tools/cloud-release:check",
         "//tools/clock-reads:test_check_clock_reads",
+        "//tools/code-backup:check",
         "//tools/container-release:build_identity_test",
         "//tools/handoff:check",
         "//tools/infra-plan-summary:check",
@@ -57,6 +59,13 @@ APP_TEST_DATA = [
 ]
 # END service-catalog app-test-data
 
+# Every app's app.toml (and Worker configs), for checks that read every declaration: a new app joins by itself.
+filegroup(
+    name = "app_configs",
+    srcs = APP_TEST_DATA,
+    visibility = ["//contracts:__subpackages__"],
+)
+
 filegroup(
     name = "repository_test_data",
     srcs = [
@@ -75,6 +84,7 @@ source_audit_files(
         "deploy-probes/**",
     ],
     deps = [
+        "//tools/backup-contract:source_audit_files",
         "//tools/backup-restore:source_audit_files",
         "//tools/bazel:source_audit_files",
         "//tools/bazel/audit:source_audit_files",
@@ -90,6 +100,7 @@ source_audit_files(
         "//tools/cloud-bootstrap:source_audit_files",
         "//tools/cloud-config:source_audit_files",
         "//tools/cloud-release:source_audit_files",
+        "//tools/code-backup:source_audit_files",
         "//tools/config:source_audit_files",
         "//tools/container-release:source_audit_files",
         "//tools/css:source_audit_files",

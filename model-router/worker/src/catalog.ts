@@ -96,7 +96,7 @@ export interface PrivateCaller {
   yieldAnthropicUsd: number | null;
 }
 export const PRIVATE_INFERENCE_APP = 'private-app';
-export const PRIVATE_JOBS_APP = 'private-jobs';
+const PRIVATE_JOBS_APP = 'private-jobs';
 const PRIVATE_CALLERS: Readonly<Record<string, PrivateCaller>> = {
   [PRIVATE_INFERENCE_APP]: {
     generateModels: new Set(['openai/gpt-6-luna', 'openai/gpt-6.1-terra', 'openai/gpt-6.1-sol', 'claude-haiku-5-5']),

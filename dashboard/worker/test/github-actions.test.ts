@@ -149,12 +149,13 @@ describe('a read', () => {
   it('takes the workflows in turn, the one read least recently first', async () => {
     const { fetch, calls } = fake(listing(run('success', NOW - HOUR)));
     let doc = NO_ACTIONS;
-    for (let tick = 0; tick < 5; tick++) doc = (await pollActions(ENV, doc, NOW + tick * 30 * MIN, fetch)).doc;
+    for (let tick = 0; tick < 6; tick++) doc = (await pollActions(ENV, doc, NOW + tick * 30 * MIN, fetch)).doc;
     expect(calls.map((call) => new URL(call.url).pathname.split('/')[6])).toEqual([
       'ci.yml',
       'personal-cloud-reconcile.yml',
       'content-config.yml',
       'vps-drill.yml',
+      'code-backup.yml',
       'ci.yml',
     ]);
   });
@@ -245,6 +246,7 @@ describe('a failed run', () => {
       'actions_reconcile_failed',
       'actions_content_config_failed',
       'actions_vps_drill_failed',
+      'actions_code_backup_failed',
     ]);
     expect(actionsResolved(recovered, 'actions_ci_failed')).toBe(true);
     expect(actionsResolved(recovered, 'actions_reconcile_failed')).toBe(false);

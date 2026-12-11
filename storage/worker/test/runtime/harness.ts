@@ -350,7 +350,12 @@ const workerBundle = workerBundler(build, ROOT, { loader: { '.css': 'text' }, pr
 /** `drills`: RESTORE_DRILLS is on (drill.ts), which every other suite leaves off so its Alarm runs only its own jobs. */
 export async function harness(
   inspect = false,
-  options: { readonly drills?: boolean; readonly vpsKey?: string; readonly retention?: string } = {},
+  options: {
+    readonly drills?: boolean;
+    readonly vpsKey?: string;
+    readonly codeKey?: string;
+    readonly retention?: string;
+  } = {},
 ): Promise<{
   readonly provider: FakeDropbox;
   readonly runtime: Miniflare;
@@ -406,6 +411,7 @@ export async function harness(
               BACKUP_OBJECT_CALLERS: '{"home":"home-copies"}',
               ...(options.drills === true ? { RESTORE_DRILLS: 'on' } : {}),
               ...(options.vpsKey === undefined ? {} : { VPS_BACKUP_KEY: options.vpsKey }),
+              ...(options.codeKey === undefined ? {} : { CODE_BACKUP_KEY: options.codeKey }),
               ...(options.retention === undefined ? {} : { BACKUP_ROLLING_RETENTION: options.retention }),
             },
             outboundService: (request) => provider.fetch(request as unknown as Request),

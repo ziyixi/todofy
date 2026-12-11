@@ -250,20 +250,20 @@ async function page(
 }
 
 /**
- * What a listing of `snapshots-v2/` retires: the newest KEEP_SNAPSHOTS complete snapshots' manifests (newest first), and
- * every file under a snapshot prefix older than the oldest kept one (complete or not), in key order. Nothing while
- * seven or fewer are complete.
+ * What a listing of `snapshots-v2/` retires: it keeps the newest KEEP_SNAPSHOTS complete snapshots' manifests (newest
+ * first) and every other complete one of the oldest kept one's day, and retires every file under a snapshot prefix of
+ * an earlier day (complete or not), in key order. A day is kept whole because a name orders snapshots by day only (the
+ * id after it is random): cutting inside a day could retire a newer snapshot and keep an older one
+ * (contracts/backup-retention-v1 rule 3). Nothing while seven or fewer are complete.
  */
 export function plan(files: readonly Listed[]): { kept: Listed[]; retired: Listed[] } {
   const manifests = files.filter((file) => MANIFEST_KEY.test(file.key)).sort((a, b) => (a.key < b.key ? 1 : -1));
   if (manifests.length <= KEEP_SNAPSHOTS) return { kept: manifests, retired: [] };
-  const kept = manifests.slice(0, KEEP_SNAPSHOTS);
-  const oldest = kept[kept.length - 1]!.key.slice(0, -'manifest.json'.length);
+  const day = (key: string) => key.slice(SNAPSHOTS_ROOT.length, SNAPSHOTS_ROOT.length + 10);
+  const oldest = day(manifests[KEEP_SNAPSHOTS - 1]!.key);
+  const kept = manifests.filter((file) => day(file.key) >= oldest);
   const retired = files
-    .filter((file) => {
-      const prefix = SNAPSHOT_PREFIX.exec(file.key)?.[0];
-      return prefix !== undefined && prefix < oldest;
-    })
+    .filter((file) => SNAPSHOT_PREFIX.test(file.key) && day(file.key) < oldest)
     .sort((a, b) => (a.key < b.key ? -1 : 1));
   return { kept, retired };
 }

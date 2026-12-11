@@ -101,18 +101,6 @@ export function formatClock(iso: string): string {
   return clock.format(new Date(iso));
 }
 
-const clockSeconds = new Intl.DateTimeFormat('zh-CN', {
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  hourCycle: 'h23',
-});
-
-/** "16:05:30" in the browser's time zone. */
-export function formatClockSeconds(iso: string): string {
-  return clockSeconds.format(new Date(iso));
-}
-
 /** Whole minutes from `now` until `iso`, rounded up (0 when it has passed). */
 function minutesUntil(iso: string, now: Date): number {
   return Math.max(0, Math.ceil((new Date(iso).getTime() - now.getTime()) / 60_000));

@@ -1,6 +1,7 @@
 """Common model client in real workerd through a test-only service binding."""
 
 from collections.abc import Iterator
+from dataclasses import replace
 
 import pytest
 
@@ -105,6 +106,31 @@ def test_no_time_left_does_not_invoke_the_router(probe: Worker, fake: ModelRoute
     result = generate(probe, budget_ms=0)
     assert not result["ok"] and result["attempts"] == 0
     assert fake.calls() == []
+
+
+@pytest.fixture(scope="module")
+def unreachable(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Worker]:
+    """The probe whose Router bridge has no origin to reach (the harness's closed default port)."""
+    yield from start_probe(tmp_path_factory.mktemp("clients-model-unreachable"), {})
+
+
+def test_an_unreachable_router_is_a_failed_call_the_ledger_retries_never_an_error(unreachable: Worker):
+    result = generate(unreachable, fallback_models=["gemini-3.8-flash"])
+    # A transient failure on both models, as for a 5xx: summary_failed keeps the mail in its automatic retries.
+    assert (result["ok"], result["code"], result["attempts"]) == (False, "summary_failed", 2)
+    assert not result["usage_available"]
+
+
+def test_an_answer_cut_off_mid_body_is_a_failed_call_the_ledger_retries_never_an_error(
+    probe: Worker, fake: ModelRouterFake
+):
+    # The binding's body stream errors in Python (a JsException), on the saved model and on its fallback.
+    for _ in range(2):
+        fake.queue_generate(replace(text_reply("合成摘要" * 40, tokens=42), cut=True))
+    result = generate(probe, fallback_models=["gemini-3.8-flash"])
+    assert (result["ok"], result["code"], result["attempts"]) == (False, "summary_failed", 2)
+    assert not result["usage_available"]
+    assert len(fake.calls()) == 2
 
 
 def test_hanging_binding_is_cancelled_at_the_step_deadline(probe: Worker, fake: ModelRouterFake):

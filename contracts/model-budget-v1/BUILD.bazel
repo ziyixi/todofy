@@ -1,0 +1,14 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lean:defs.bzl", "lean_contract")
+
+package(default_visibility = ["//contracts:__pkg__"])
+
+# The Model Router's admission test joins `implementations` when its rule becomes an exported function
+# (docs/history/handoff/2026-12-11-lean-contracts.md, step 3).
+lean_contract(
+    name = "check",
+    src = "ModelBudget.lean",
+    cases = "cases",
+)
+
+source_audit_files()

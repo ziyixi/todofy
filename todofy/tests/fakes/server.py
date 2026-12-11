@@ -30,7 +30,8 @@ ADMIN_PREFIX = "/admin/"
 
 @dataclass(frozen=True)
 class Reply:
-    """``status=None`` serves the route's own answer (after ``delay_ms``)."""
+    """``status=None`` serves the route's own answer (after ``delay_ms``). ``cut`` sends the headers and only the first
+    half of the body, then closes the connection: a response lost mid-body."""
 
     status: int | None = 200
     body: bytes | str | dict | list = b""
@@ -38,6 +39,7 @@ class Reply:
     delay_ms: int = 0
     hang: bool = False
     applied: bool = False
+    cut: bool = False
 
     def encoded(self) -> tuple[bytes, dict[str, str]]:
         headers = dict(self.headers)
@@ -184,7 +186,7 @@ class FakeServer:
         if queued is None:
             return answer
         if queued.status is None:
-            return replace(answer, delay_ms=queued.delay_ms, hang=queued.hang)
+            return replace(answer, delay_ms=queued.delay_ms, hang=queued.hang, cut=queued.cut)
         return queued
 
     def _match(self, request: Recorded) -> tuple[Route, re.Match[str]] | None:
@@ -264,6 +266,9 @@ class FakeServer:
                     self.send_header(name, value)
                 self.send_header("content-length", str(len(payload)))
                 self.end_headers()
+                if reply.cut:
+                    self.close_connection = True
+                    payload = payload[: len(payload) // 2]
                 self.wfile.write(payload)
 
             def _hang(self, path: str) -> None:

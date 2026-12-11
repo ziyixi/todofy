@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 import unittest
 from copy import deepcopy
 from dataclasses import replace
@@ -305,10 +306,13 @@ class RuntimeRepair(Fixture, unittest.TestCase):
         self.addCleanup(router.close)
         with self.assertRaises(RuntimeError):
             self.controller.start()
-        for _ in range(50):
-            if self.store.get(CONTINUE).checkpoint != "suspend":
-                break
+        # The background worker takes the release past "suspend" in its own thread: wait for it (bounded), rather than
+        # for fifty wake-ups the test thread sets in microseconds, which a loaded runner can finish before the worker
+        # ran at all (2026-12-11).
+        deadline = time.monotonic() + 10
+        while self.store.get(CONTINUE).checkpoint == "suspend" and time.monotonic() < deadline:
             self.controller.wake.set()
+            time.sleep(0.01)
         self.assertNotEqual(self.store.get(CONTINUE).checkpoint, "suspend")
         router.close()
 

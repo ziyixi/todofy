@@ -26,7 +26,7 @@ import {
   workerBundler,
 } from '../../../../tools/worker-test/worker-test.mts';
 
-export { COMPATIBILITY_DATE, op, reasonOf, rejection } from '../../../../tools/worker-test/worker-test.mts';
+export { op, reasonOf, rejection } from '../../../../tools/worker-test/worker-test.mts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 

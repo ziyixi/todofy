@@ -37,7 +37,6 @@ import {
   BACKUP_ERROR_RETRY_MS,
   BACKUP_FAILED_RETRY_MS,
   BACKUP_KEEP,
-  BACKUP_MAX_ERRORS,
   BACKUP_MAX_FAILED_JOBS,
   BACKUP_STEP_BYTES,
   type BackupFacts,
@@ -49,19 +48,16 @@ import {
 
 export {
   BACKUP_KEY,
-  BACKUP_ROOT,
   BACKUP_STALE_MS,
   encodeValue,
   LATEST,
   MANIFEST,
   rowLine,
-  sha256Hex,
   timestamp,
   type BackupFacts,
   type BackupPart,
   type BackupState,
   type BackupStorage,
-  type KeyRange,
 } from '@ziyixi/backup-kit';
 
 export const BACKUP_FORMAT = 'storage-backup-v1';
@@ -78,13 +74,10 @@ export const STEP_BYTES = BACKUP_STEP_BYTES;
 /** While a job runs, the next step comes this soon; after a failed step, ERROR_RETRY_MS. */
 export const CONTINUE_MS = BACKUP_CONTINUE_MS;
 export const ERROR_RETRY_MS = BACKUP_ERROR_RETRY_MS;
-export const MAX_ERRORS = BACKUP_MAX_ERRORS;
 export const FAILED_RETRY_MS = BACKUP_FAILED_RETRY_MS;
 export const MAX_FAILED_JOBS = BACKUP_MAX_FAILED_JOBS;
 /** 06:13 UTC: clear of the other apps' daily backups (04:17 to 05:47). */
 const RUN_MINUTE = 6 * 60 + 13;
-/** The KV key of a restore's own state (BACKUP_KEY holds the job's). */
-export const RESTORE_KEY = 'restore';
 /** Tables a backup leaves out and a restore does not fill; none today. */
 export const EXCLUDED_TABLES: readonly string[] = [];
 /** Metadata rows a backup leaves out: the provider's refresh token, a pending authorization, the cursor-signing key. */
@@ -113,19 +106,11 @@ export const backupJob = sqlBackup({
   rowFilters: ROW_FILTERS,
   noDataRows: NO_DATA_ROWS,
 });
-/** The SQL a table's rows must match to be in a backup; TRUE for every row. */
-export const rowFilter = backupJob.rowFilter;
 /** Every table of the store but SQLite's, Cloudflare's and EXCLUDED_TABLES, by name, with its primary key. */
 export const storeTables = (sql: SqlStorage): StoreTable[] => backupJob.storeTables(sql) as StoreTable[];
 /** No row in any table a backup holds but NO_DATA_ROWS: a new object (its own cursor-signing key aside), which a restore
  * may fill. */
 export const storeIsEmpty = backupJob.storeIsEmpty;
-/** Deletes the NO_DATA_ROWS of an empty store, before a restore fills it. */
-export const deleteNoDataRows = backupJob.deleteNoDataRows;
-/** The rows of `table` a backup holds, in primary-key order, within `range`. */
-export const tableRows = backupJob.tableRows;
-/** The primary key of a row as tableRows reads it. */
-export const rowKey = backupJob.rowKey;
 /** The first 06:13 UTC after `now`; with `skipToday`, not on `now`'s UTC day (a backup finished early). */
 export const nextRun = backupJob.nextRun;
 /** The facts Ops and GetBackupStatus report, and when the next step is due: Infinity without the binding. */

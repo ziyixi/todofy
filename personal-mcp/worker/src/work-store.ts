@@ -1,4 +1,3 @@
-import type { z } from 'zod';
 import {
   canonicalInput,
   validateWork,
@@ -332,8 +331,3 @@ export class WorkStore {
     }
   }
 }
-
-export type WorkReport = z.infer<typeof workReportSchema>;
-export type WorkCheckpoint = z.infer<typeof workCheckpointSchema>;
-export type WorkCreate = z.infer<typeof workCreateSchema>;
-export type { WorkFields };

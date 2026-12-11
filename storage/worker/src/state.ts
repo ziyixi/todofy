@@ -13,6 +13,7 @@ import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { batchCreate } from './batch.ts';
 import { Cleanup, cleanupProgress, parseTarget, trashRestoreProgress } from './cleanup.ts';
 import { callers, retentionNamespaces } from './backup-callers.ts';
+import { CODE_CLIENT_ID, codeClient, codeCommitted, codeConfigured, codeState } from './code-backup.ts';
 import {
   drillDue,
   drilledApps,
@@ -62,6 +63,9 @@ import {
   vpsState,
 } from './vps-backup.ts';
 import { copyDue, copyState, copyStep, copyWanted } from './vps-copy.ts';
+
+/** The deployment's fixed machine clients (the VPS backup's and the code backup's): create, stat, list and read only. */
+const fixed = (client: ClientRow): boolean => client.id === VPS_CLIENT_ID || client.id === CODE_CLIENT_ID;
 
 const OWNER_OPTIONS = {
   domain: DOMAIN,
@@ -160,6 +164,7 @@ export class StorageState extends DurableObject<Env> {
       this.cursorSecret = existing ?? hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
       if (existing === null) this.store.set('cursor_key', this.cursorSecret);
       vpsConfigured(ctx.storage.kv, env.VPS_BACKUP_KEY, Date.now());
+      codeConfigured(ctx.storage.kv, env.CODE_BACKUP_KEY, Date.now());
       // The VPS's backups get their second copy once one committed: the release that adds the copy starts it at once.
       if (this.copies() && (vpsState(ctx.storage.kv)?.at ?? null) !== null && copyState(ctx.storage.kv) === null)
         copyWanted(ctx.storage.kv, Date.now());
@@ -180,12 +185,15 @@ export class StorageState extends DurableObject<Env> {
     // While a restore loads the keys, none is answered: a half-restored key list would refuse some callers wrongly.
     if (restoreUnfinished(this.ctx.storage)) restoreRunning();
     const hash = await digest(authorization.slice('Bearer '.length));
-    // The VPS backup job's fixed key (vps-backup.ts) creates, stats, lists and reads in its namespace only.
-    const client = this.store.authenticate(hash) ?? (await vpsClient(this.env.VPS_BACKUP_KEY, hash));
+    // The VPS backup job's and the code backup's fixed keys (vps-backup.ts, code-backup.ts) create, stat, list and read
+    // in their own namespace only.
+    const client =
+      this.store.authenticate(hash) ??
+      (await vpsClient(this.env.VPS_BACKUP_KEY, hash)) ??
+      (await codeClient(this.env.CODE_BACKUP_KEY, hash));
     if (client === null) throw failure(Code.UNAUTHENTICATED, 'UNAUTHORIZED');
     const operation = operationOf(request, new URL(request.url).pathname);
-    if (client.id === VPS_CLIENT_ID && !vpsAllowed(operation))
-      throw failure(Code.PERMISSION_DENIED, 'PERMISSION_DENIED', 403);
+    if (fixed(client) && !vpsAllowed(operation)) throw failure(Code.PERMISSION_DENIED, 'PERMISSION_DENIED', 403);
     try {
       const { response, amounts } = await this.perform(operation, request, client);
       this.usage.succeeded(client.id, operation, amounts);
@@ -220,8 +228,9 @@ export class StorageState extends DurableObject<Env> {
         return { response: written.response, amounts: { objects: 1, uploadBytes: contentLength(request.headers) } };
       }
       case 'batch_create': {
-        // The VPS's copies are tier-A data, like BackupObjects' namespaces, until the owner sets them otherwise.
-        if (client.id === VPS_CLIENT_ID) this.quota.startTier(client.namespace, 'a');
+        // The VPS's and the code's copies are tier-A data, like BackupObjects' namespaces, until the owner sets them
+        // otherwise.
+        if (fixed(client)) this.quota.startTier(client.namespace, 'a');
         if (client.access === Client_Access.READ_WRITE) this.quota.refuseWrite(client.namespace);
         const result = await batchCreate(request, client, this.dropbox);
         this.quota.add(client.namespace, result.createdBytes);
@@ -236,6 +245,8 @@ export class StorageState extends DurableObject<Env> {
             await this.arm(Date.now());
           }
         }
+        if (client.id === CODE_CLIENT_ID && result.response.ok)
+          codeCommitted(this.ctx.storage.kv, request.headers.get('x-storage-batch'), Date.now());
         return {
           response: result.response,
           amounts: { objects: result.objectCount, uploadBytes: contentLength(request.headers) },
@@ -659,6 +670,7 @@ export class StorageState extends DurableObject<Env> {
           }
         : {}),
       ...(this.env.VPS_BACKUP_KEY === undefined ? {} : { vps: vpsState(this.ctx.storage.kv) }),
+      ...(this.env.CODE_BACKUP_KEY === undefined ? {} : { code: codeState(this.ctx.storage.kv) }),
       ...(this.copies() ? { vpsCopy: copyState(this.ctx.storage.kv) } : {}),
     });
     return withCredentials(

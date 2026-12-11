@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { generateKeyPairSync, sign } from 'node:crypto';
+import { createHmac, generateKeyPairSync, sign } from 'node:crypto';
 import fixture from '../../../../contracts/fleet-report-v1/fixtures/healthy.json';
-import { AT, NOW, startHarness, type Harness } from './harness.ts';
+import { AT, KEY, NOW, startHarness, type Harness } from './harness.ts';
 
 let harness: Harness | undefined;
 afterEach(async () => {
@@ -152,6 +152,36 @@ describe('real workerd SQLite receipt persistence', () => {
     expect(
       (await h.mf.dispatchFetch('http://127.0.0.1/api/v1/fleetStatus', { method: 'POST', body: '{}' })).status,
     ).toBe(405);
+  });
+  it('stores nothing for a report signed over other bytes, by another key or key id, or naming another host', async () => {
+    const h = await start();
+    const hmac = (key: string, data: unknown) =>
+      createHmac('sha256', Buffer.from(key, 'hex')).update(JSON.stringify(data)).digest('hex');
+    // A valid signature of the host's key over one changed byte, and one of another key over these bytes.
+    expect((await h.send(fixture, hmac(KEY, { ...fixture, disk_used_percent: 21 }))).status).toBe(401);
+    expect((await h.send(fixture, hmac('b'.repeat(64), fixture))).status).toBe(401);
+    const otherId = await h.mf.dispatchFetch('http://127.0.0.1/api/internal/fleet/v1/receipt', {
+      method: 'POST',
+      body: JSON.stringify(fixture),
+      headers: {
+        'content-type': 'application/json',
+        'x-fleet-key-id': 'secondary',
+        'x-fleet-signature': hmac(KEY, fixture),
+      },
+    });
+    expect(otherId.status).toBe(401);
+    // Correctly signed, but for another host or another epoch of this one.
+    for (const change of [{ host_key: 'another' }, { epoch: 2 }]) {
+      const response = await h.send({ ...fixture, ...change });
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ error: 'wrong_host' });
+    }
+    const view = await h.view();
+    expect(view).toMatchObject({ freshness: 'never_seen' });
+    expect(view).not.toHaveProperty('report');
+    expect(await h.status('fleet', AT)).toMatchObject({ signals: [{ code: 'host_never_seen' }] });
+    // None of them took a sequence: the genuine report is still the first.
+    expect(await (await h.send(fixture)).json()).toMatchObject({ accepted: true, sequence: 1 });
   });
   it('refuses alternate production hostname and non-local developer bypass', async () => {
     const h = await start();

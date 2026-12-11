@@ -37,7 +37,6 @@ import {
   BACKUP_FAILED_RETRY_MS,
   BACKUP_KEEP,
   BACKUP_KEY,
-  BACKUP_MAX_ERRORS,
   BACKUP_MAX_FAILED_JOBS,
   BACKUP_STALE_MS,
   BACKUP_STEP_BYTES,
@@ -68,7 +67,6 @@ export {
   type BackupPart,
   type BackupState,
   type BackupStorage,
-  type StoreTable,
 } from '@ziyixi/backup-kit';
 
 export const BACKUP_FORMAT = 'home-backup-v1';
@@ -90,16 +88,10 @@ export const STEP_BYTES = BACKUP_STEP_BYTES;
 /** While a job runs, the next step comes this soon; after a failed step, ERROR_RETRY_MS. */
 export const CONTINUE_MS = BACKUP_CONTINUE_MS;
 export const ERROR_RETRY_MS = BACKUP_ERROR_RETRY_MS;
-export const MAX_ERRORS = BACKUP_MAX_ERRORS;
 export const FAILED_RETRY_MS = BACKUP_FAILED_RETRY_MS;
 export const MAX_FAILED_JOBS = BACKUP_MAX_FAILED_JOBS;
 /** 05:47 UTC: clear of the other apps' daily backups (04:17 to 05:25) and of Home's half-hour ticks. */
 const RUN_MINUTE = 5 * 60 + 47;
-/**
- * The KV keys of the job's, a restore's, a verification's and the second copy's own state (HomeState's KV holds nothing
- * else, and no backup holds the KV).
- */
-export const RESTORE_KEY = 'restore';
 /** The last backup verification and the one running (backup-verify.ts). */
 export const VERIFY_KEY = 'verify';
 /** The second copy's state (second-copy.ts; @ziyixi/backup-copy's COPY_KEY). */

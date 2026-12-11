@@ -180,6 +180,30 @@ test('a retry after a lost answer, with the same or another request_id, finishes
   expect(count).toEqual({ n: 2 });
 });
 
+test('a retry after the owner deleted the half-converted task brings back no task and leaves the mail pending', async () => {
+  todofy.mail.push({ id: 'evt-deleted', title: 'Synthetic deleted conversion' });
+  const etag = await etagOf('evt-deleted');
+  const [taskId] = await mailTaskIds('evt-deleted');
+  // The task is made, then Todofy is out for the mark: the mail still awaits a decision.
+  todofy.failures.set('MarkMailConverted', 1);
+  expect((await convert({ event_id: 'evt-deleted', etag, request_id: randomUUID() })).status).toBe(503);
+  const made = (await (await harness.fetch(`/api/tasks/v1/tasks/${taskId}`)).json()) as Answer;
+  const removed = await harness.mutate(
+    'DELETE',
+    `/api/tasks/v1/${made.name}?etag=${made.etag}&request_id=${randomUUID()}`,
+  );
+  expect(removed.status).toBe(200);
+  const calls = todofy.calls.length;
+  const retried = await convert({ event_id: 'evt-deleted', etag, request_id: randomUUID() });
+  expect(retried.status).toBe(400);
+  expect(await retried.text()).toContain('was deleted');
+  expect(todofy.calls.slice(calls)).toEqual(['GetMailItem']);
+  expect(
+    await harness.db.prepare('SELECT deleted_at IS NOT NULL AS gone FROM tasks WHERE id=?').bind(taskId).first(),
+  ).toEqual({ gone: 1 });
+  expect(mailOf('evt-deleted').pending).not.toBe(false);
+});
+
 test('a mail an older Todofy linked to an open task moves that task to the Inbox', async () => {
   const project = await post('projects', { title: 'Synthetic mail project' });
   const linked = await post('tasks', { title: 'Linked synthetic', project_id: project.id, label_ids: [] });

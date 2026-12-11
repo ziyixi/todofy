@@ -76,9 +76,12 @@ HEADER_KEYS = ("Branch", "Status", "Updated", "Archived")
 HEADER = re.compile(r"(Branch|Status|Updated|Archived):[ \t]*(.*?)[ \t]*")
 
 # The private application's name, built like .github/scripts/test_private_release_workflow.py so that no
-# public file under tools/ spells it.
+# public file under tools/ spells it. contracts/private-name-v1 states both levels: R8 flags the name as a word (no
+# ASCII letter or digit next to it, so `_` ends it, as in the private deny-list scan), and `shown` masks every
+# occurrence, inside other words too, because what it returns goes to the public log.
 _PRIVATE_TERM = "quan" + "t"
-PRIVATE_NAME = re.compile(rf"(?<![A-Za-z0-9_]){_PRIVATE_TERM}(?![A-Za-z0-9_])", re.IGNORECASE)
+PRIVATE_NAME = re.compile(rf"(?<![A-Za-z0-9]){_PRIVATE_TERM}(?![A-Za-z0-9])", re.IGNORECASE)
+PRIVATE_SUBSTRING = re.compile(_PRIVATE_TERM, re.IGNORECASE)
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
 ALLOWED_EMAIL_DOMAINS = ("example.org", "example.com")
 HEX32 = re.compile(r"(?<![0-9A-Fa-f-])[0-9A-Fa-f]{32}(?![0-9A-Fa-f-])")
@@ -123,7 +126,7 @@ class Finding:
 
 def shown(path: str) -> str:
     """A path safe to print: a file named after the private application does not spell it in logs."""
-    return PRIVATE_NAME.sub("***", path)
+    return PRIVATE_SUBSTRING.sub("***", path)
 
 
 def parse_header(lines: list[str]) -> dict[str, list[tuple[str, int]]]:
