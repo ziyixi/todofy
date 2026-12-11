@@ -15,8 +15,9 @@ const cli = readFileSync(join(dirname(require.resolve('wrangler/package.json')),
 const version = JSON.parse(readFileSync(require.resolve('wrangler/package.json'), 'utf8')).version;
 
 test(`wrangler ${version}: --secrets-file keeps the secrets the file does not name`, () => {
-  // The deploy's worker metadata: a secrets file turns keepSecrets on ...
-  assert.match(cli, /keepSecrets: keepVars \|\| !!props\.secretsFile/);
+  // The deploy's worker metadata turns keepSecrets on (wrangler 4.172 on every deploy; 4.142 when given a secrets
+  // file) ...
+  assert.match(cli, /async function deployWorker\((?:(?!\nasync function )[\s\S])*?\bkeepSecrets: true,/);
   // ... and keepSecrets sends keep_bindings for both secret kinds.
   assert.match(
     cli,
@@ -25,6 +26,6 @@ test(`wrangler ${version}: --secrets-file keeps the secrets the file does not na
   // The file's entries become secret_text bindings (replacing only those names).
   assert.match(
     cli,
-    /for \(const \[secretName, secretValue\] of Object\.entries\(\s*secretsResult\.content\s*\)\) \{\s*bindings\[secretName\] = \{\s*type: "secret_text",/,
+    /for \(const \[secretName, secretValue\] of Object\.entries\(\s*secretsResult\.content\s*\)\)\s*\{?\s*bindings\[secretName\] = \{\s*type: "secret_text",/,
   );
 });

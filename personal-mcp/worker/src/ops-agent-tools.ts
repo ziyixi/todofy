@@ -137,7 +137,7 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv): 
     {
       title: 'List approved fixes',
       description:
-        "For a fix run only: list the approved code changes (the owner's, or Home's own by the policy), each with its approved scope and locked to this run (lock_id and token for ops_fix_report). It takes no round lease and answers only in a fix-run window. " +
+        "For a fix run only: list the approved code changes (the owner's, or Home's own by the policy), each with its approved scope and locked to this run (lock_id and token for ops_fix_report), and under explain the items waiting for the owner that Home may not approve itself, each locked so the run may report them explained (never any other result, and never a code change for them). It takes no round lease and answers only in a fix-run window. " +
         DATA,
       inputSchema: INPUTS.readFixes,
       annotations: AGENT_WRITE,

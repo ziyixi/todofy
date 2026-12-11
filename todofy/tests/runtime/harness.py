@@ -206,9 +206,10 @@ def _cached_workerd() -> Path:
     """A workerd launcher with a Pyodide disk cache.
 
     Without one, every workerd start downloads the ~14 MB Pyodide bundle from
-    pyodide-capnp-bin.edgeworker.net (wrangler 4.142 passes no cache flag), and a
+    pyodide-capnp-bin.edgeworker.net (wrangler passes no cache flag), and a
     slow or dropped download stalls or kills the dev server. Miniflare runs the
-    binary named by MINIFLARE_WORKERD_PATH.
+    binary named by MINIFLARE_WORKERD_PATH. workerd 1.20261207 has only the bundle
+    cache flag (it dropped --pyodide-package-disk-cache-dir and refuses it).
     """
     # The same platform binary miniflare would pick.
     workerd = os.environ.get("BAZEL_WORKERD")
@@ -218,11 +219,7 @@ def _cached_workerd() -> Path:
         ).stdout.strip()
     PYODIDE_CACHE.mkdir(parents=True, exist_ok=True)
     cache = shlex.quote(str(PYODIDE_CACHE))
-    script = (
-        "#!/bin/sh\n"
-        f'exec {shlex.quote(workerd)} "$@"'
-        f" --pyodide-bundle-disk-cache-dir={cache} --pyodide-package-disk-cache-dir={cache}\n"
-    )
+    script = f'#!/bin/sh\nexec {shlex.quote(workerd)} "$@" --pyodide-bundle-disk-cache-dir={cache}\n'
     launcher = PYODIDE_CACHE.parent / "workerd-with-pyodide-cache"
     if not launcher.exists() or launcher.read_text() != script:
         staged = launcher.with_suffix(f".{os.getpid()}")
