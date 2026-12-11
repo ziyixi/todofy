@@ -10,55 +10,6 @@
       "count": 2
     }
   },
-  "src/feedback.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
-  "src/flow.ts": {
-    "max-params": {
-      "count": 1
-    }
-  },
-  "src/gmail.ts": {
-    "complexity": {
-      "count": 2
-    },
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "max-params": {
-      "count": 2
-    }
-  },
-  "src/pipeline.ts": {
-    "complexity": {
-      "count": 2
-    },
-    "max-depth": {
-      "count": 3
-    },
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "max-params": {
-      "count": 3
-    }
-  },
-  "src/writes.ts": {
-    "complexity": {
-      "count": 1
-    },
-    "max-depth": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "max-params": {
-      "count": 1
-    }
-  },
   "test/fakes/fake-gmail.ts": {
     "complexity": {
       "count": 1

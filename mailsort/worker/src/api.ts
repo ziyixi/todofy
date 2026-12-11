@@ -468,7 +468,13 @@ function choose(ctx: ApiContext, item: ReviewRow, decision: DecisionRow, chosen:
     if (label !== undefined && label.gmail_state !== 'missing' && label.gmail_name_taken !== 1) {
       // The decision keeps its own label and outcome (the report is about the decision); the ledger row is the owner's.
       // As in the pipeline, the mail is archived unless the label's 归档 is off (keep_in_inbox).
-      ids.push(intend(store, decision.message_id, label, label.keep_in_inbox !== 1, 'owner', ctx.now));
+      ids.push(
+        intend(
+          store,
+          { messageId: decision.message_id, label, archive: label.keep_in_inbox !== 1, origin: 'owner' },
+          ctx.now,
+        ),
+      );
     }
   }
   return ids;

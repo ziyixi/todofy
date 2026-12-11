@@ -461,18 +461,20 @@ describe('every request the client makes is in the table', () => {
     await expect(client.createLabel('Work')).rejects.toBeInstanceOf(GmailRefused);
     await expect(client.renameLabel(OWNED, '开发/CI通知')).rejects.toBeInstanceOf(GmailRefused);
     rows[`${MESSAGE}:${OWNED}`] = { state: 'intended', archived: true };
-    await client.classify(MESSAGE, OWNED, true);
+    await client.classify(MESSAGE, { labelId: OWNED, archived: true });
     rows[`${MESSAGE}:${OWNED}`] = { state: 'undo_intended', archived: true };
-    await client.undo(MESSAGE, OWNED, true);
+    await client.undo(MESSAGE, { labelId: OWNED, archived: true });
     // Spam rescue: the row recorded in Spam takes the mail out, and its undo puts it back.
     rows[`${MESSAGE}:${OWNED}`] = { state: 'intended', archived: true, baseInbox: false, baseSpam: true };
-    await client.classify(MESSAGE, OWNED, true, [], false, true);
+    await client.classify(MESSAGE, { labelId: OWNED, archived: true, baseInbox: false, baseSpam: true });
     rows[`${MESSAGE}:${OWNED}`] = { state: 'undo_intended', archived: true, baseInbox: false, baseSpam: true };
-    await client.undo(MESSAGE, OWNED, true, [], false, true);
+    await client.undo(MESSAGE, { labelId: OWNED, archived: true, baseInbox: false, baseSpam: true });
     // A modify without its ledger row never reaches fetch.
     rows[`${MESSAGE}:${OWNED}`] = { state: 'undone', archived: true };
-    await expect(client.undo(MESSAGE, OWNED, true)).rejects.toBeInstanceOf(GmailRefused);
-    await expect(client.classify(MESSAGE, 'Label_8', false)).rejects.toBeInstanceOf(GmailRefused);
+    await expect(client.undo(MESSAGE, { labelId: OWNED, archived: true })).rejects.toBeInstanceOf(GmailRefused);
+    await expect(client.classify(MESSAGE, { labelId: 'Label_8', archived: false })).rejects.toBeInstanceOf(
+      GmailRefused,
+    );
     expect(recorded.length).toBe(calls.length);
     const rescue = recorded.filter((call) => call.body.includes('"SPAM"'));
     expect(rescue.map((call) => call.op)).toEqual(['classify', 'undo']);

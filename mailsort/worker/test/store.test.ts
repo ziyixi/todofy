@@ -584,11 +584,11 @@ describe('the store', () => {
 
   it('counts the flow per UTC day, never below zero, and reads a range of days', () => {
     const s = store();
-    countFlow(s, T0, 'clef', 'archived', 'travel');
-    countFlow(s, T0, 'clef', 'archived', 'travel');
-    countFlow(s, T0 - DAY, 'clef', 'unsure', null);
-    countFlow(s, T0 - 10 * DAY, 'clef', 'suggested', 'travel');
-    countFlow(s, T0, 'clef', 'kept_in_inbox', 'travel', -1);
+    countFlow(s, T0, { stage: 'clef', outcome: 'archived', label: 'travel' });
+    countFlow(s, T0, { stage: 'clef', outcome: 'archived', label: 'travel' });
+    countFlow(s, T0 - DAY, { stage: 'clef', outcome: 'unsure' });
+    countFlow(s, T0 - 10 * DAY, { stage: 'clef', outcome: 'suggested', label: 'travel' });
+    countFlow(s, T0, { stage: 'clef', outcome: 'kept_in_inbox', label: 'travel' }, -1);
     expect(readFlow(s, 1, T0).counts).toEqual(
       [
         { stage: 'clef', outcome: 'archived', label: 'travel', n: 2 },
