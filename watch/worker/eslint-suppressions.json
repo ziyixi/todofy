@@ -1,9 +1,4 @@
 {
-  "src/api.ts": {
-    "max-params": {
-      "count": 1
-    }
-  },
   "src/backup.ts": {
     "complexity": {
       "count": 1
