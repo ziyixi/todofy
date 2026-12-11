@@ -1,5 +1,7 @@
 import AppKit
+#if canImport(Sparkle)
 import Sparkle
+#endif
 import SwiftUI
 import TasksKit
 
@@ -89,10 +91,11 @@ enum CredentialImport {
 }
 
 /// Sparkle's updater (appcast on the fixed `tasks-mac-appcast` release), started only in a build that carries the
-/// release signing key.
+/// release signing key. A build without Sparkle (a SwiftPM compile check) has no updater.
 @MainActor
 final class Updater {
     static let shared = Updater()
+    #if canImport(Sparkle)
     private var controller: SPUStandardUpdaterController?
 
     var available: Bool { controller != nil }
@@ -110,6 +113,15 @@ final class Updater {
         get { controller?.updater.automaticallyChecksForUpdates ?? false }
         set { controller?.updater.automaticallyChecksForUpdates = newValue }
     }
+    #else
+    var available: Bool { false }
+    private init() {}
+    func checkForUpdates() {}
+    var automatic: Bool {
+        get { false }
+        set {}
+    }
+    #endif
 }
 
 extension AppModel {

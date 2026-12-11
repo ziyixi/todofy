@@ -7,7 +7,7 @@ import XCTest
 /// side fails here until the other side matches.
 final class ParityFixtureTests: XCTestCase {
     private func fixture(_ name: String) throws -> [String: Any] {
-        let url = URL(fileURLWithPath: #filePath)
+        let url = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("parity/fixtures/\(name).json")
         let data = try Data(contentsOf: url)

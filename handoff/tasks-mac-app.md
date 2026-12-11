@@ -1,7 +1,7 @@
 # Native Mac app for Tasks
 
 Branch: claude/project-thread-pidcuk
-Status: in progress
+Status: in-progress
 Updated: 2026-12-11
 
 ## Done

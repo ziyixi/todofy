@@ -43,7 +43,7 @@ mkdir -p "$mac/build"
 xcode() {
   if ! xcodebuild -project "$mac/Tasks.xcodeproj" -scheme Tasks -derivedDataPath "$derived" "${settings[@]}" "$@" \
     >"$log" 2>&1; then
-    grep -E "error:|Failing tests:|failed \(" "$log" | sort -u | head -n 80
+    grep -E "error:|Failing tests:|failed \(" "$log" | sort -u | head -n 80 || true
     tail -n 15 "$log"
     exit 1
   fi
