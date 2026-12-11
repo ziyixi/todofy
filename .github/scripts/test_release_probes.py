@@ -130,6 +130,7 @@ class RecallExtensionRelease(unittest.TestCase):
 
     def publish(
         self,
+        *,
         refs="",
         version_name=SHA[:7],
         fail_api=False,
@@ -1148,6 +1149,7 @@ class LinksProductionCheck(unittest.TestCase):
         self,
         deployment,
         version,
+        *,
         migrations="\u2705 No migrations to apply!",
         token="synthetic-token",
         fail="",

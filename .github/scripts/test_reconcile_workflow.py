@@ -393,6 +393,7 @@ REPOSITORY = "ziyixi/todofy"
 
 
 def event_context(
+    *,
     event="workflow_run",
     name="Private lane",
     conclusion="success",
@@ -616,7 +617,7 @@ class ReconcileFollowsTheLane(unittest.TestCase):
         leave Workers to CI's release jobs."""
         workers = self.jobs["workers"]
 
-        def compares(event, name, run_event, enabled="true", operation="check", context="success"):
+        def compares(event, name, run_event, enabled="true", operation="check", *, context="success"):
             values = {
                 "github.event_name": event,
                 "github.event.workflow_run.name": name,

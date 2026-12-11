@@ -107,9 +107,9 @@ class NativeFixture:
             return {"version": 2, "objects": items, "cursor": cursor, "complete": cursor is None}, b""
         raise AssertionError("unexpected fixture route")
 
-    def download(self, _action, query, stream, size, checksum):
+    def download(self, _action, query, stream, size, *, expected_hash):
         data = self.objects[query["key"]]
-        legacy.require(len(data) == size and legacy.digest(data) == checksum, "object_sha256_mismatch")
+        legacy.require(len(data) == size and legacy.digest(data) == expected_hash, "object_sha256_mismatch")
         stream.write(data)
 
 
@@ -142,7 +142,9 @@ class NativeBackupTests(unittest.TestCase):
         self.assertGreater(native.date(journal["fetched_at"]), native.date(NOW))
         with self.assertRaisesRegex(legacy.BackupError, "destination_must_be_new"):
             self.fetch()
-        self.fixture.download = lambda *args: (_ for _ in ()).throw(legacy.BackupError("synthetic_network_failure"))
+        self.fixture.download = lambda *args, **kwargs: (_ for _ in ()).throw(
+            legacy.BackupError("synthetic_network_failure")
+        )
         with self.assertRaisesRegex(legacy.BackupError, "synthetic_network_failure"):
             self.fetch("failed-download")
         self.assertFalse((self.root / "failed-download").exists())

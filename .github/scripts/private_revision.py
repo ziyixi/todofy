@@ -258,7 +258,7 @@ def _created(run):
     return created
 
 
-def lane_settled(api, repository, source_sha, pinned, release_parent, now):
+def lane_settled(api, repository, source_sha, pinned, release_parent, *, now):
     """Whether the private lane settled the pin; otherwise a fixed code says why not.
 
     The newest lane run on this main's history whose `Private lane settled` job succeeded must be at a commit that
@@ -362,13 +362,13 @@ def check(source_root, catalogue_file, *, repository, api=github, probe=live_sou
     now = now or datetime.datetime.now(datetime.UTC)
     if live == {pinned}:
         # The lane must also have settled the pin.
-        lane_settled(api, repository, source_sha, pinned, None, now)
+        lane_settled(api, repository, source_sha, pinned, None, now=now)
         return MATCHES_PIN
     released, release_parent = released_source(api, repository, source_sha)
     if live != {released}:
         raise Refused(MISMATCH)
     # A pin that advanced past the release counts only once a lane run on the release's history has settled it.
-    lane_settled(api, repository, source_sha, pinned, release_parent, now)
+    lane_settled(api, repository, source_sha, pinned, release_parent, now=now)
     return MATCHES_RELEASE
 
 

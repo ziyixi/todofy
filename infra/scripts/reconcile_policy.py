@@ -49,14 +49,21 @@ def manual_reasons(plan: dict, team: str = "", k3s_api_host: str = "") -> list[d
         if change.get("actions") in ([], ["no-op"]):
             continue
         address = item.get("address", "")
-        reason = _manual_reason(item, change, tunnel, app, team, path_apps, k3s_api_host)
+        reason = _manual_reason(item, change, tunnel, app, team, path_apps=path_apps, k3s_api_host=k3s_api_host)
         if reason:
             reasons.append({"address": address, "reason": reason})
     return reasons
 
 
 def _manual_reason(
-    item: dict, change: dict, tunnel: str, app: dict, team: str, path_apps: dict | None = None, k3s_api_host: str = ""
+    item: dict,
+    change: dict,
+    tunnel: str,
+    app: dict,
+    team: str,
+    *,
+    path_apps: dict | None = None,
+    k3s_api_host: str = "",
 ) -> str | None:
     if item.get("mode") != "managed" or change.get("actions") != ["update"]:
         return "IDENTITY_OR_RESOURCE_CHANGE"

@@ -180,7 +180,7 @@ def download(client, backup_id, destination):
             target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             with target.open("xb") as stream:
                 target.chmod(0o600)
-                client.download("/artifacts/object", {"key": key}, stream, size, meta["sha256"])
+                client.download("/artifacts/object", {"key": key}, stream, size, expected_hash=meta["sha256"])
             entries.append({"key": key, "path": "snapshot/" + relative, "bytes": size, "sha256": meta["sha256"]})
         require(len(entries) == marker["object_count"] and total == marker["size_bytes"], "native_inventory_incomplete")
         require(

@@ -148,7 +148,7 @@ class SyntheticSnapshot:
         self.blocks[name] = {"name": name, "sha256": backup.digest(raw), "bytes": len(raw)}
         return value, raw
 
-    def download(self, action, query, target, expected_size, expected_hash=None, expected_etag=None):
+    def download(self, action, query, target, expected_size, *, expected_hash=None, expected_etag=None):
         value = self.content[query["key"]]
         backup.require(len(value) == expected_size, "object_size_mismatch")
         backup.require(expected_etag == backup.digest(value)[:32], "object_etag_mismatch")
@@ -533,11 +533,11 @@ class ArtifactVerificationTests(unittest.TestCase):
                 self.parts.append(data)
                 return io.BytesIO(backup.canonical({"partNumber": query["part_number"], "etag": "synthetic-part"}))
 
-            def download(self, action, query, target, size, checksum):
+            def download(self, action, query, target, size, *, expected_hash):
                 assert action == "/artifacts/object" and target is None
                 self.downloaded = True
                 value = self.remote + b"corrupt" if self.corrupt else self.remote
-                backup.require(len(value) == size and backup.digest(value) == checksum, "object_sha256_mismatch")
+                backup.require(len(value) == size and backup.digest(value) == expected_hash, "object_sha256_mismatch")
 
         with tempfile.TemporaryDirectory() as temporary:
             encrypted = Path(temporary) / "synthetic.gpg"

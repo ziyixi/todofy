@@ -152,7 +152,7 @@ class Client:
                 raise BackupError("invalid_api_json") from None
             return result, raw
 
-    def download(self, action, query, target, expected_size, expected_hash=None, expected_etag=None):
+    def download(self, action, query, target, expected_size, *, expected_hash=None, expected_etag=None):
         require(isinstance(expected_size, int) and expected_size >= 0, "invalid_object_size")
         size = 0
         checksum = hashlib.sha256()
@@ -521,7 +521,7 @@ def upload_verified(client, encrypted, index, receipt_key):
             "uploaded_archive_metadata_mismatch",
         )
         complete = True
-        client.download("/artifacts/object", {"key": key}, None, size, checksum)
+        client.download("/artifacts/object", {"key": key}, None, size, expected_hash=checksum)
         receipt = {
             "backup_id": index["backup_id"],
             "manifest_sha256": index["manifest_sha256"],

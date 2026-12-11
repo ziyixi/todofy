@@ -448,6 +448,7 @@ def sigv4_headers(
     url: str,
     credentials: tuple[str, str],
     payload: bytes = b"",
+    *,
     extra: dict[str, str] | None = None,
     now: datetime.datetime | None = None,
 ) -> dict[str, str]:
@@ -489,6 +490,7 @@ def s3_request(
     base: str,
     path: str,
     credentials: tuple[str, str],
+    *,
     payload: bytes = b"",
     extra: dict[str, str] | None = None,
     query: dict[str, str] | None = None,
@@ -497,7 +499,7 @@ def s3_request(
     url = base.rstrip("/") + "/" + urllib.parse.quote(path.lstrip("/"), safe="/-_.~")
     if query:
         url += "?" + urllib.parse.urlencode(sorted(query.items()), quote_via=urllib.parse.quote, safe="-_.~")
-    headers = sigv4_headers(method, url, credentials, payload, extra)
+    headers = sigv4_headers(method, url, credentials, payload, extra=extra)
     request = urllib.request.Request(
         url, data=payload if method in ("PUT", "POST") else None, method=method, headers=headers
     )
@@ -898,7 +900,7 @@ class Session:
     ):
         """One request to the state bucket (key "" is the bucket itself)."""
         path = f"{BUCKET}/{key}" if key else BUCKET
-        return s3_request(method, self.endpoint, path, self.credentials, payload, extra, query=query)
+        return s3_request(method, self.endpoint, path, self.credentials, payload=payload, extra=extra, query=query)
 
     def cleanup(self) -> None:
         """Remove the values and plan files (plans are encrypted, but they hold every value once decrypted)."""
@@ -1124,6 +1126,7 @@ def apply_gate(
     plan_json: Any,
     expected: dict[str, int],
     fingerprint: str | None,
+    *,
     allow_destructive: bool,
     problems: list[str],
 ) -> None:
@@ -1359,7 +1362,14 @@ def command_apply(args: argparse.Namespace, env: dict[str, str]) -> int:
         session.tofu.init(args.environment)
         tofu_code, summary, rendered, plan_json = session.plan_full("apply")
         report(rendered, env)
-        apply_gate(summary, plan_json, expected, fingerprint, confirm == CONFIRM_PHRASE, check_outputs(plan_json, env))
+        apply_gate(
+            summary,
+            plan_json,
+            expected,
+            fingerprint,
+            allow_destructive=confirm == CONFIRM_PHRASE,
+            problems=check_outputs(plan_json, env),
+        )
         if not plan_counts(summary):
             if tofu_code != 0:
                 raise Refused("tofu reports changes that the summary does not classify; nothing was applied")

@@ -253,7 +253,7 @@ class InfraTestCase(unittest.TestCase):
 
     @staticmethod
     def bucket_s3(bucket: dict, requests: list):
-        def s3(method, base, path, credentials, payload=b"", extra=None, query=None):
+        def s3(method, base, path, credentials, *, payload=b"", extra=None, query=None):
             key = path.split("/", 1)[1]
             requests.append((method, key, dict(extra or {})))
             if method == "PUT":
@@ -1059,8 +1059,8 @@ class ApplyGates(InfraTestCase):
             document,
             expected,
             fingerprint if fingerprint is not None else fingerprint_of(document),
-            allow,
-            list(problems),
+            allow_destructive=allow,
+            problems=list(problems),
         )
 
     def test_the_gate_passes_exactly_the_expected_plan(self):
@@ -1123,7 +1123,7 @@ ENCRYPTED_STATE = json.dumps(
 class ApplyCommand(InfraTestCase):
     """infra_state.py apply as "Infra apply" runs it, with a fake tofu and an in-memory state bucket."""
 
-    def run_apply(self, first, verify=None, expect=None, extra_env=None, bucket=None, first_exit=2, context=None):
+    def run_apply(self, first, *, verify=None, expect=None, extra_env=None, bucket=None, first_exit=2, context=None):
         bucket = {"production/terraform.tfstate": ENCRYPTED_STATE} if bucket is None else bucket
         requests = []
         with self.fake_tofu_workspace(APPLY_CONTEXT if context is None else context) as (_, fake, parent, env):
@@ -1445,7 +1445,11 @@ class ReconcileCommand(InfraTestCase):
         # The same text a reviewer of this address table would dispatch, and it passes Infra apply's gate.
         self.assertEqual(expect, expect_for(document))
         infra_state.apply_gate(
-            infra_state.summarize(document)[0], document, *infra_state.parse_expect(expect), False, []
+            infra_state.summarize(document)[0],
+            document,
+            *infra_state.parse_expect(expect),
+            allow_destructive=False,
+            problems=[],
         )
         self.assertNotIn("confirm_destructive", summary)
         self.assertNotIn("plan_key", out + summary + output)
@@ -1460,7 +1464,11 @@ class ReconcileCommand(InfraTestCase):
         self.assertEqual(expect, expect_for(document))
         self.assertIn(f"; confirm_destructive {infra_state.CONFIRM_PHRASE} only if", summary)
         infra_state.apply_gate(
-            infra_state.summarize(document)[0], document, *infra_state.parse_expect(expect), True, []
+            infra_state.summarize(document)[0],
+            document,
+            *infra_state.parse_expect(expect),
+            allow_destructive=True,
+            problems=[],
         )
 
     def test_a_plan_infra_apply_would_refuse_says_so_instead_of_an_expect(self):
@@ -1522,7 +1530,7 @@ class Backups(InfraTestCase):
     def run_list(self, pages):
         requests = []
 
-        def s3(method, base, path, credentials, payload=b"", extra=None, query=None):
+        def s3(method, base, path, credentials, *, payload=b"", extra=None, query=None):
             requests.append((method, path, dict(query or {})))
             return pages[len(requests) - 1]
 
@@ -1612,7 +1620,7 @@ class Rotation(InfraTestCase):
             values.write_text(json.dumps(VALUES))
             env["FAKE_PLAN"] = fake.fixture("plan", plan(*[(["no-op"], False)] * 3))
 
-            def s3(method, base, path, credentials, payload=b"", extra=None, query=None):
+            def s3(method, base, path, credentials, *, payload=b"", extra=None, query=None):
                 if query:  # the backup listing after the rotation
                     listed.append(dict(query))
                     return 200, LISTING
@@ -1689,7 +1697,7 @@ class Bootstrap(InfraTestCase):
             values.write_text(json.dumps(VALUES))
             created = []
 
-            def s3(method, base, path, credentials, payload=b"", extra=None, query=None):
+            def s3(method, base, path, credentials, *, payload=b"", extra=None, query=None):
                 key = path.split("/", 1)[1] if "/" in path else ""
                 if not key:
                     return (200, b"") if bucket.get("exists") else (404, b"")
