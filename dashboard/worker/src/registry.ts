@@ -300,7 +300,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'MODEL_ROUTER', guard: false },
     tile_metric: null,
-    app_only_signals: ['model_execution_unknown', 'backup_stale', 'restore_drill_failed', 'restore_drill_stale'],
+    app_only_signals: ['model_execution_unknown', 'backup_stale', 'restore_drill_failed', 'restore_drill_stale', 'budget_premise_broken'],
     order: 31,
   },
   {
