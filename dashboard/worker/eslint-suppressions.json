@@ -4,26 +4,6 @@
       "count": 1
     }
   },
-  "test/backup.test.ts": {
-    "complexity": {
-      "count": 2
-    }
-  },
-  "test/drift-fixture.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
-  "test/graphql-fixture.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
-  "test/guardrails-fixture.ts": {
-    "max-params": {
-      "count": 1
-    }
-  },
   "test/guardrails.test.ts": {
     "max-lines": {
       "count": 1
@@ -39,16 +19,6 @@
   },
   "test/ops-agent.test.ts": {
     "max-lines": {
-      "count": 1
-    }
-  },
-  "test/ops-home.test.ts": {
-    "max-params": {
-      "count": 1
-    }
-  },
-  "test/runtime/backup.test.ts": {
-    "complexity": {
       "count": 1
     }
   }

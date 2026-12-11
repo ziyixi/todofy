@@ -372,15 +372,13 @@ describe('the items', () => {
 });
 
 describe("an app's record", () => {
-  /** A ledger row of mail-hero's `op` at `at`: a run unless `kind` says otherwise. */
+  /** A ledger row of mail-hero's `op` at `at`: a run that succeeded, of no item, unless the options say otherwise. */
   function ledger(
     h: Harness,
     id: string,
     op: string,
     at: number,
-    kind = 'run',
-    state = 'succeeded',
-    item: number | null = null,
+    { kind = 'run', state = 'succeeded', item = null }: { kind?: string; state?: string; item?: number | null } = {},
   ): void {
     h.store.storage.sql.exec(
       `INSERT INTO ops_runs (run_id, at, via, request_id, item, kind, app, op, tier, undo, params, state, code, finished_at)
@@ -404,10 +402,10 @@ describe("an app's record", () => {
     h.items.update(first, { state: 'closed' });
     newItem(h, 'synthetic_slow', { app: 'todofy' });
     for (let n = 0; n < APP_RUNS_MAX + 2; n++)
-      ledger(h, `op-backup-${String(n)}`, 'backup_now', ROUND + n * HOUR, 'run', 'succeeded', first.number);
-    ledger(h, 'op-retry-proposal', 'retry_failed_deliveries', ROUND, 'proposal', 'proposed');
-    ledger(h, 'op-retry-refused', 'retry_failed_deliveries', ROUND + MINUTE, 'run', 'refused');
-    ledger(h, 'op-shed-undo', 'shed', ROUND, 'undo');
+      ledger(h, `op-backup-${String(n)}`, 'backup_now', ROUND + n * HOUR, { item: first.number });
+    ledger(h, 'op-retry-proposal', 'retry_failed_deliveries', ROUND, { kind: 'proposal', state: 'proposed' });
+    ledger(h, 'op-retry-refused', 'retry_failed_deliveries', ROUND + MINUTE, { state: 'refused' });
+    ledger(h, 'op-shed-undo', 'shed', ROUND, { kind: 'undo' });
 
     const record = value(home.record('appRecords/mail-hero', ROUND + DAY));
     expect(record.name).toBe('appRecords/mail-hero');
