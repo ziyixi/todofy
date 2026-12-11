@@ -1,0 +1,91 @@
+.notifications-body {
+  padding: 4px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  overflow-y: auto;
+}
+.notifications-section h3 {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.notifications-help {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--pc-fg-2);
+}
+.notifications-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.notifications-actions .notifications-help {
+  flex-basis: 100%;
+}
+.notifications-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+}
+.notifications-option .checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.notifications-option select {
+  width: 11rem;
+  max-width: 55%;
+  font-size: 13px;
+}
+.notifications-devices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.notifications-devices li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.notifications-devices li > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: 14px;
+}
+.notifications-devices small {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--muted);
+}
+.notifications-tag {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--pc-accent-bg);
+  color: var(--pc-accent-fg);
+  font-size: 11px;
+}
+.notifications-sent {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--pc-accent-bg);
+  color: var(--pc-fg-2);
+  font-size: 13px;
+}
+@media (min-width: 761px) {
+  .dialog.notifications-dialog {
+    width: min(480px, calc(100vw - 32px));
+  }
+}

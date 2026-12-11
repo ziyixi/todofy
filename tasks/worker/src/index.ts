@@ -17,7 +17,7 @@ export class TasksApi extends WorkerEntrypoint<Env, AccessProps> {
     const access = this.ctx.props.access;
     if (access !== 'read' && access !== 'read-write') return Promise.resolve(this.forbidden());
     if (access === 'read' && request.method !== 'GET') return Promise.resolve(this.forbidden());
-    return serviceRequest(request, this.env);
+    return serviceRequest(request, this.env, this.ctx);
   }
 
   private forbidden(): Response {

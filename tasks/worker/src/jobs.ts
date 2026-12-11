@@ -12,6 +12,11 @@
  * job runs. After them, a step of the backup's second copy into Dropbox (second-copy.ts), also never while a backup
  * job runs. The ledger, the backup's state, the last verification and the copy's state are this object's, not D1's:
  * no backup holds them and a restore leaves them alone.
+ *
+ * Reminders (reminders.ts) are this object's too: the push settings, the VAPID key pair, the devices and their progress.
+ * Each wake runs them after the jobs; a wake that pushed leaves the backup's steps to the next wake, a second later, so
+ * no wake makes more than 50 subrequests. Task mutations call remindersChanged(), which wakes the object at once
+ * when a device listens, so an edited time is read again.
  */
 import { DurableObject } from 'cloudflare:workers';
 import type { CopyFacts } from '@ziyixi/backup-copy';
@@ -26,6 +31,21 @@ import {
 } from './backup-runner.ts';
 import { runVerify, verifyHost, verifying, verifyStatus, type VerifyResult } from './backup-verify.ts';
 import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
+import {
+  deleteDevice,
+  deviceView,
+  readDevices,
+  readSettings,
+  remindersChanged,
+  runReminders,
+  saveDevice,
+  testDevice,
+  vapidKeys,
+  writeSettings,
+  type DeviceRecord,
+  type DeviceView,
+  type ReminderValues,
+} from './reminders.ts';
 import type { Env } from './env.ts';
 import { OpRunStore, type OperationId, type OpHost } from './op-runs.ts';
 import { RETRY_MS, runJobs } from './schedule.ts';
@@ -90,17 +110,73 @@ export class TaskJobs extends DurableObject<Env> {
     };
   }
 
+  /** The reminder settings and the key a device subscribes with. */
+  async reminderSettings(): Promise<ReminderValues & { webPushKey: string }> {
+    const kv = this.ctx.storage.kv;
+    return { ...readSettings(kv), webPushKey: (await vapidKeys(kv)).publicKey };
+  }
+
+  async updateReminderSettings(values: ReminderValues): Promise<ReminderValues & { webPushKey: string }> {
+    writeSettings(this.ctx.storage.kv, values);
+    await this.wake();
+    return this.reminderSettings();
+  }
+
+  pushDevices(): DeviceView[] {
+    return readDevices(this.ctx.storage.kv).map(deviceView);
+  }
+
+  /** Saves a device; null when a new one would pass MAX_DEVICES. */
+  async savePushDevice(
+    input: Omit<DeviceRecord, 'createTime' | 'lastPushTime' | 'lastError'>,
+  ): Promise<DeviceView | null> {
+    const device = saveDevice(this.ctx.storage.kv, input, Date.now());
+    if (!device) return null;
+    await this.wake();
+    return deviceView(device);
+  }
+
+  deletePushDevice(id: string): boolean {
+    return deleteDevice(this.ctx.storage.kv, id);
+  }
+
+  /** The device after one test push; null when it is unknown or its push service no longer knows it. */
+  async testPushDevice(id: string): Promise<DeviceView | null> {
+    const device = await testDevice(this.env, this.ctx.storage.kv, id, Date.now());
+    return device ? deviceView(device) : null;
+  }
+
+  /** A task changed: the next reminder is read again, at once when a device listens. */
+  async remindersChanged(): Promise<void> {
+    if (remindersChanged(this.ctx.storage.kv)) await this.wake();
+  }
+
+  private async wake(): Promise<void> {
+    const now = Date.now();
+    const alarm = await this.ctx.storage.getAlarm();
+    if (alarm === null || alarm > now) await this.ctx.storage.setAlarm(now);
+  }
+
   override async alarm(): Promise<void> {
     const now = Date.now();
     const settled = (work: Promise<number>) => work.catch(() => now + RETRY_MS);
     // One after the other: the jobs read at most 9 D1 statements and a backup step 30, under Free's 50 together. A
     // verification step reads R2 only, and waits while a backup job runs, so a wake never adds its reads to a backup's.
     const jobs = await settled(runJobs(this.env, now));
+    // Reminders read one D1 batch and push at most PUSH_BUDGET times; a wake that pushed ends here.
+    const reminders = await runReminders(this.env, this.ctx.storage.kv, now).catch(() => ({
+      next: now + RETRY_MS,
+      pushes: 0,
+    }));
+    if (reminders.pushes > 0) {
+      await this.ctx.storage.setAlarm(Math.min(jobs, reminders.next, now + 1000));
+      return;
+    }
     const backup = await settled(runBackup(this.env, this.ctx.storage, now));
     const running = !!(await this.ctx.storage.get<BackupState>(STATE_KEY))?.job;
     const verify = await settled(runVerify(this.env, this.ctx.storage, now, running));
     // The second copy (second-copy.ts) reads R2 and calls Storage, never D1, and waits while a backup job runs too.
     const copy = await settled(runSecondCopy(this.env, this.ctx.storage.kv, now, running));
-    await this.ctx.storage.setAlarm(Math.min(jobs, backup, verify, copy));
+    await this.ctx.storage.setAlarm(Math.min(jobs, reminders.next, backup, verify, copy));
   }
 }
