@@ -192,7 +192,14 @@ test('endpoint diagnostics report only verified policy and synthetic tests are i
   const frozen = await (await env.MAIL_STORE.get(`payload/${eventID}.json`)).text();
   assert.equal(
     frozen,
-    buildPayload(eventID, row.id, row.received_at, syntheticTestMail(), env.RECEIVE_ADDRESS, env.RECEIVE_ADDRESS),
+    buildPayload({
+      eventID,
+      messageID: row.id,
+      receivedAt: row.received_at,
+      parsed: syntheticTestMail(),
+      address: env.RECEIVE_ADDRESS,
+      currentAddress: env.RECEIVE_ADDRESS,
+    }),
   );
   assert.equal('canary' in JSON.parse(frozen), false);
   const delivery = (await api('GET', `/deliveries/${eventID}`)).data;

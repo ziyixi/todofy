@@ -153,13 +153,26 @@ test('MIME decode, safe HTML, attachment metadata and frozen webhook contract', 
   assert.match(html.html, /noopener noreferrer/);
   // The contract's IDs are UUIDs (proto/mailhero/webhook/v1/mail_received.proto): the codec refuses anything else.
   assert.throws(
-    () => buildPayload('event', 'message', '2026-09-25T00:00:00.000Z', parsed.mail, 'inbox@mail.example.org'),
+    () =>
+      buildPayload({
+        eventID: 'event',
+        messageID: 'message',
+        receivedAt: '2026-09-25T00:00:00.000Z',
+        parsed: parsed.mail,
+        address: 'inbox@mail.example.org',
+      }),
     { code: 'invalid_payload' },
   );
   const eventID = '5d0f8a64-2b7e-4c51-9a1d-0e3b6f7c8d90',
     messageID = '5d0f8a64-2b7e-4c51-9a1d-0e3b6f7c8d91';
   const event = JSON.parse(
-    buildPayload(eventID, messageID, '2026-09-25T00:00:00.000Z', parsed.mail, 'inbox@mail.example.org'),
+    buildPayload({
+      eventID,
+      messageID,
+      receivedAt: '2026-09-25T00:00:00.000Z',
+      parsed: parsed.mail,
+      address: 'inbox@mail.example.org',
+    }),
   );
   assert.equal(event.type, 'mail.received.v1');
   assert.equal(event.event_id, eventID);

@@ -49,6 +49,11 @@ copied_source_files(
         "native/ops-retry.ts",
         "native/parser.ts",
         "native/pipeline.ts",
+        "native/pipeline-common.ts",
+        "native/pipeline-content.ts",
+        "native/pipeline-create.ts",
+        "native/pipeline-parse.ts",
+        "native/pipeline-payload.ts",
         "native/second-copy.ts",
         "native/security.ts",
         "native/types.ts",
@@ -205,6 +210,11 @@ ts_source_library(
         ":native/ingest.ts",
         ":native/parser.ts",
         ":native/pipeline.ts",
+        ":native/pipeline-common.ts",
+        ":native/pipeline-content.ts",
+        ":native/pipeline-create.ts",
+        ":native/pipeline-parse.ts",
+        ":native/pipeline-payload.ts",
     ],
     deps = [
         ":module_group_9",
@@ -239,6 +249,31 @@ alias(
 
 alias(
     name = "native_pipeline",
+    actual = ":module_group_12",
+)
+
+alias(
+    name = "native_pipeline-common",
+    actual = ":module_group_12",
+)
+
+alias(
+    name = "native_pipeline-content",
+    actual = ":module_group_12",
+)
+
+alias(
+    name = "native_pipeline-create",
+    actual = ":module_group_12",
+)
+
+alias(
+    name = "native_pipeline-parse",
+    actual = ":module_group_12",
+)
+
+alias(
+    name = "native_pipeline-payload",
     actual = ":module_group_12",
 )
 

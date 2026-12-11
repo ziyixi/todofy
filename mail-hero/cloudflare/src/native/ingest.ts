@@ -1,5 +1,5 @@
 import type { Env } from './types.ts';
-import { enqueue } from './pipeline.ts';
+import { enqueue } from './pipeline-common.ts';
 import { coordinatorRequest } from './capacity.ts';
 
 export const MAX_RAW_BYTES = 25 * 1024 * 1024;
