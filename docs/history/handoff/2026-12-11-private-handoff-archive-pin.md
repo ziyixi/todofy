@@ -1,8 +1,9 @@
 # Pin a private batch application's archived handoff
 
 Branch: claude/project-thread-rai6va
-Status: in-progress
+Status: merged
 Updated: 2026-12-11
+Archived: 2026-12-11
 
 ## Done
 

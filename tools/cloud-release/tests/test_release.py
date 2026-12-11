@@ -890,6 +890,31 @@ class ReleaseTests(unittest.TestCase):
             os.environ.pop("TASKS_BUILD_TREE", None)
             self.assertEqual(operational_values("tasks", desired), {"PAUSED": "false"})
 
+    def test_an_unset_switch_is_missing_unless_its_wrapper_reads_unset_as_a_value(self):
+        desired = {
+            "bindings": [
+                {"name": "CANARY_ENABLED", "type": "plain_text", "source": "deploy"},
+                {"name": "PASSKEY_RECOVERY", "type": "plain_text", "source": "deploy"},
+            ]
+        }
+        for recovery in (None, ""):
+            env = {"DASHBOARD_CANARY_ENABLED": "true"}
+            if recovery is not None:
+                env["DASHBOARD_PASSKEY_RECOVERY"] = recovery
+            with patch.dict(os.environ, env):
+                if recovery is None:
+                    os.environ.pop("DASHBOARD_PASSKEY_RECOVERY", None)
+                self.assertEqual(
+                    operational_values("dashboard", desired), {"CANARY_ENABLED": "true", "PASSKEY_RECOVERY": "off"}
+                )
+        with patch.dict(os.environ, {"DASHBOARD_CANARY_ENABLED": "true", "DASHBOARD_PASSKEY_RECOVERY": "reset"}):
+            self.assertEqual(operational_values("dashboard", desired)["PASSKEY_RECOVERY"], "reset")
+        with (
+            patch.dict(os.environ, {"DASHBOARD_CANARY_ENABLED": "", "DASHBOARD_PASSKEY_RECOVERY": "off"}),
+            self.assertRaisesRegex(ReleaseError, "OPERATIONAL_INPUT_MISSING"),
+        ):
+            operational_values("dashboard", desired)
+
     def test_the_tree_is_read_from_the_source_only_when_a_worker_declares_it(self):
         configs = [{"name": "tasks"}]
         declared = {"tasks": {"bindings": [{"name": "BUILD_TREE", "type": "plain_text"}]}}

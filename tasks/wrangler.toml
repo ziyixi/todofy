@@ -57,3 +57,6 @@ PUBLIC_HOST = "tasks.ziyixi.science"
 TIME_ZONE = "US/Pacific"
 ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"
 ACCESS_AUDIENCE = "8c191368e27dd57284cb03fafb1aee15abca24864ee2f5df5335655dfb08ef4b"
+# The Mac app's Access service token (infra/access.tf tasks_mac): its client ID, an identifier; the secret stays on
+# the Mac. Only listed client IDs pass the Worker's own check (edge-auth SPEC #38).
+ACCESS_SERVICE_TOKENS = "6f50943d97fceae13c1702c9edf45599.access"
