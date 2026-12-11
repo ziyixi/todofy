@@ -430,8 +430,13 @@ test_suite(
         "//tasks/worker:wrangler",
         "//tasks/tools:backup_restore",
         "//tasks:public_config",
-    ] if test.endswith("/backup-runner.test.ts") else []),
-    env = {"BAZEL_WRANGLER": "$(rootpath //tasks/worker:wrangler)"} if test.endswith("/backup-runner.test.ts") else {},
+    ] if test.endswith("/backup-runner.test.ts") else []) + ([
+        # Built by Lean, so this test runs on Linux x86-64 only.
+        "//contracts/task-lifecycle-v1:cases",
+    ] if test.endswith("/lifecycle-contract.test.ts") else []),
+    env = {"BAZEL_WRANGLER": "$(rootpath //tasks/worker:wrangler)"} if test.endswith("/backup-runner.test.ts") else (
+        {"TASK_LIFECYCLE_CASES": "$(rootpath //contracts/task-lifecycle-v1:cases)"} if test.endswith("/lifecycle-contract.test.ts") else {}
+    ),
     project = "tasks/worker",
     runner = vitest.vitest_test,
     tags = ["workerd"] + ([

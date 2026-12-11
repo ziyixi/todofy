@@ -672,6 +672,23 @@ test('reopening a step opens its row on the day its completion settled', async (
   expect(await queue('2030-10-30')).toEqual({ open: [step.id, parent.id], done: [] });
 });
 
+test("undoing a parent's completion reopens the steps and rows it closed, not a step completed before", async () => {
+  const parent = await task('Synthetic undone outcome');
+  const step = await task('Synthetic undone step', { parent_id: parent.id, kind: 'step' });
+  const earlier = await task('Synthetic earlier step', { parent_id: parent.id, kind: 'step' });
+  await ok(await move({ task_id: step.id, destination_day: '2030-10-31' }));
+  await ok(await move({ task_id: earlier.id, destination_day: '2030-10-31' }));
+  await ok(await complete(earlier, '2030-10-31'));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await ok(await complete(parent, '2030-10-31'));
+  expect(await queue('2030-10-31')).toEqual({ open: [], done: [step.id, earlier.id] });
+  await ok(await complete(parent, undefined, 'reopen'));
+  expect(await queue('2030-10-31')).toEqual({ open: [step.id], done: [earlier.id] });
+  const read = async (one: WireTask) =>
+    (await ok<WireTask & { completed?: boolean }>(await harness.fetch(`/api/tasks/v1/${one.name}`))).completed === true;
+  expect([await read(parent), await read(step), await read(earlier)]).toEqual([false, false, true]);
+});
+
 test('a completion receipt stored before focus_day existed still replays', async () => {
   const step = await task('Synthetic legacy completion');
   const requestId = randomUUID();
