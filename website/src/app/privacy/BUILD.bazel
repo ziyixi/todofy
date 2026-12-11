@@ -2,4 +2,9 @@ load("//website:sources.bzl", "website_sources")
 
 package(default_visibility = ["//website:__subpackages__"])
 
-website_sources(children = ["//website/src/app/privacy/mailsort"])
+website_sources(
+    children = [
+        "//website/src/app/privacy/drive-notebooks",
+        "//website/src/app/privacy/mailsort",
+    ],
+)

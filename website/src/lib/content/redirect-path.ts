@@ -5,6 +5,7 @@ const FIXED_PUBLIC_ROUTES = new Set([
   "/blog",
   "/publications",
   "/privacy/mailsort",
+  "/privacy/drive-notebooks",
   "/feed.xml",
   "/sitemap.xml",
   "/robots.txt",
