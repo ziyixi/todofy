@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TasksKit
 
 /// The main window's own popups. Menus, selects, the date panel, confirmations and the details drawer are drawn by
 /// the app on one layer over the window (OverlayLayer), never as AppKit menus, popovers, sheets or alerts. A popup is
