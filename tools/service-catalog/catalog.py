@@ -1111,6 +1111,20 @@ def ops_apps_region(catalog: Catalog) -> str:
             + ";")
 
 
+def vps_apps_region(catalog: Catalog) -> str:
+    """Fleet's app names (fleet/web/src/apps.ts VPS_APPS): each app with `[platform.vps]`, the name of its first entry,
+    by app id. Fleet groups the workloads it finds by their `app.kubernetes.io/part-of` label (completeness.py holds that
+    label to these ids)."""
+    rows = []
+    for app, block in sorted(catalog.platform.items()):
+        if block is None or block.get("vps") is None:
+            continue
+        name = catalog.apps[app]["entries"][0]["name"]
+        require(all("'" not in value and "\\" not in value for value in (app, name)), f"{app}.vps name")
+        rows.append(f"  '{app}': '{name}',")
+    return "\n".join(rows)
+
+
 def generated_files(catalog: Catalog) -> dict[str, str]:
     registry_path = "dashboard/worker/src/registry.ts"
     registry = (catalog.root / registry_path).read_text()
@@ -1124,6 +1138,8 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
     home_path, types_path = "dashboard/wrangler.toml", "dashboard/worker/src/api-types.ts"
     home = replace_region((catalog.root / home_path).read_text(), "ops-bindings", ops_bindings_region(catalog), "#")
     types = replace_region((catalog.root / types_path).read_text(), "ops-apps", ops_apps_region(catalog), "//")
+    fleet_path = "fleet/web/src/apps.ts"
+    fleet = replace_region((catalog.root / fleet_path).read_text(), "vps-apps", vps_apps_region(catalog), "  //")
     reports_path = "dashboard/worker/src/capability-report.ts"
     reports = replace_region((catalog.root / reports_path).read_text(), CAPABILITY_REPORT_REGION,
                              capability_reports_region(catalog), "  //")
@@ -1143,8 +1159,8 @@ def generated_files(catalog: Catalog) -> dict[str, str]:
                             "      #")
     recipe = replace_region(recipe, "release-steps", ci_jobs.release_steps_region(catalog), "      #")
     return {registry_path: registry, "infra/access.tf": access_file(catalog), storage_path: storage, switcher_path: switcher,
-            home_path: home, types_path: types, reports_path: reports, ci_path: ci, reconcile_path: reconcile,
-            recipe_path: recipe, **ci_jobs.action_files(catalog),
+            home_path: home, types_path: types, reports_path: reports, fleet_path: fleet, ci_path: ci,
+            reconcile_path: reconcile, recipe_path: recipe, **ci_jobs.action_files(catalog),
             **operation_table_files(catalog), **vault_credentials_files(catalog)}
 
 

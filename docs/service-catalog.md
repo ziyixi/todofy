@@ -34,7 +34,7 @@ After reviewing a metadata change, regenerate with:
 python3 tools/service-catalog/catalog.py
 python3 tools/service-catalog/rebuild_order.py --write
 git diff -- dashboard/worker/src/registry.ts infra/access.tf storage/wrangler.toml packages/ui-shell/src/apps.ts \
-  dashboard/wrangler.toml dashboard/worker/src/api-types.ts .github/workflows/ci.yml \
+  fleet/web/src/apps.ts dashboard/wrangler.toml dashboard/worker/src/api-types.ts .github/workflows/ci.yml \
   .github/workflows/personal-cloud-reconcile.yml docs/service-catalog.md docs/rebuild.md
 python3 tools/service-catalog/catalog.py --check
 ```
@@ -325,7 +325,9 @@ Every k3s workload (Deployment, StatefulSet, DaemonSet, CronJob) says which app 
 that app without a list of its own: its `app.kubernetes.io/part-of` label (on the object, or added by its directory's
 `kustomization.yaml`) is the id of an app that declares `[platform.vps]`, and its `fleet.ziyixi.science/workload` alias
 (lowercase, at most 32 characters, unique across both repositories) sits on it and on its Pods. A private workload names
-the application whose directory holds it. A missing or wrong label is a `PLATFORM_WORKLOAD_*` finding.
+the application whose directory holds it. A missing or wrong label is a `PLATFORM_WORKLOAD_*` finding. Fleet's
+alerts on those workloads (a Deployment not ready, a CronJob whose last run failed) follow from their state, so a new
+workload is watched as soon as it is labelled ([Fleet](../fleet/README.md)).
 
 Every code an entry lists in `app_only_signals` needs its Chinese label in Home
 ([`labels.ts`](../dashboard/web/src/lib/labels.ts)), or Home shows the raw code: Home's labels test reads the generated
@@ -364,8 +366,10 @@ Two lists other apps read follow the `[platform]` declarations: Storage's `BACKU
 ([`storage/wrangler.toml`](../storage/wrangler.toml), region `second-copy-callers`: each declared second copy's binding
 props, plus the private applications' pairs as the file holds them) and the switcher's rows
 ([`packages/ui-shell/src/apps.ts`](../packages/ui-shell/src/apps.ts), region `switcher`: group and order from
-`[platform.switcher]`, name, icon, accent, host and path from the app's page entry). A new app with a second copy or a
-switcher row edits only its own directory; regenerating writes both. Home's binding to each `ops_v1` entry's Ops
+`[platform.switcher]`, name, icon, accent, host and path from the app's page entry). Fleet's app names
+([`fleet/web/src/apps.ts`](../fleet/web/src/apps.ts), region `vps-apps`: each app with `[platform.vps]` and its first
+entry's name) group the server's workloads by their `app.kubernetes.io/part-of` label. A new app with a second copy, a
+switcher row or k3s workloads edits only its own directory; regenerating writes them. Home's binding to each `ops_v1` entry's Ops
 entrypoint and its `OpsApp` type follow the entries the same way (regions `ops-bindings` and `ops-apps`). CI's plain
 Worker release jobs follow the Workers and their bindings ([`ci.yml`](../.github/workflows/ci.yml), regions
 `worker-deploys` and `worker-deploy-outputs`, from [`ci_jobs.py`](../tools/service-catalog/ci_jobs.py)): each release

@@ -1,7 +1,7 @@
 /** Pure projection into Home ops-v1. Process health never claims provider success. */
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import type { Report } from './report.ts';
-import { FRESH_MS, freshness, reportCodes } from './report.ts';
+import { failedJobs, FRESH_MS, freshness, reportCodes, unreadyWorkloads } from './report.ts';
 import { releaseReady, runtimeHealthReady, workload } from './runtime.ts';
 import { configCounters, configState } from './newsletter-config.ts';
 
@@ -77,6 +77,12 @@ function deliveryOverdue(newsletter: Report['newsletter'], now: number): boolean
 export const DAEMON_UNKNOWN_GRACE_MS = FRESH_MS;
 
 /**
+ * How long a labelled Deployment may stay not ready before it warns: one freshness window, so a rollout or a Pod's
+ * restart passes quietly. Any app's workload counts, found by its label alone (no list in Fleet).
+ */
+export const WORKLOAD_UNREADY_GRACE_MS = FRESH_MS;
+
+/**
  * `since(code)` is when the current run of a report code began (the newest `changes` row adding it), or null when that
  * is no longer known, which counts as long-standing.
  */
@@ -122,12 +128,22 @@ export function statusSnapshot(
     } else {
       for (const code of reportCodes(report)) {
         if (code.startsWith('newsletter_')) continue;
+        if (code === 'workload_unready') {
+          if ((since(code) ?? -Infinity) <= now - WORKLOAD_UNREADY_GRACE_MS)
+            add(code, 'warning', { count: unreadyWorkloads(report).length });
+          continue;
+        }
+        if (code === 'workload_job_failed') {
+          add(code, 'warning', { count: failedJobs(report).length });
+          continue;
+        }
         const unobserved =
           /^daemon_.+_unknown$/.test(code) && (since(code) ?? -Infinity) > now - DAEMON_UNKNOWN_GRACE_MS;
         const critical =
           (code.startsWith('daemon_') && !unobserved) ||
           ['cluster_unavailable', 'release_failed', 'release_held'].includes(code);
-        add(code, critical ? 'critical' : code === 'release_in_progress' ? 'info' : 'warning');
+        const quiet = code === 'release_in_progress' || code === 'workload_inventory_incomplete';
+        add(code, critical ? 'critical' : quiet ? 'info' : 'warning');
       }
     }
   }
@@ -145,6 +161,11 @@ export function statusSnapshot(
     } else if (app === 'fleet') {
       if (typeof report.disk_used_percent === 'number') counters.disk_used_percent = report.disk_used_percent;
       if (typeof report.memory_used_percent === 'number') counters.memory_used_percent = report.memory_used_percent;
+      if (report.workload_inventory) {
+        counters.workloads = report.workload_inventory.workloads?.length ?? 0;
+        counters.workloads_unready = unreadyWorkloads(report).length;
+        counters.jobs_failed = failedJobs(report).length;
+      }
     }
   }
   const rank = (severity: ops.Severity): number => (severity === 'critical' ? 0 : severity === 'warning' ? 1 : 2);

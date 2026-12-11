@@ -1,6 +1,6 @@
 import { HostReportSchema } from '@ziyixi/proto/fleet/telemetry/v1/host_report_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
-import type { HostReport } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
+import type { HostReport, WorkloadObservation } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
 import { validMetrics } from './metrics.ts';
 import { releaseReady, validRuntime } from './runtime.ts';
 
@@ -136,5 +136,23 @@ export function reportCodes(report: Report): string[] {
   if (plan?.state === 'repairable') codes.push('runtime_drift');
   if (plan?.state === 'manual_required' && plan.changes.length > 0) codes.push('runtime_repair_manual');
   if (plan?.state === 'unavailable') codes.push('runtime_comparison_unavailable');
+  const inventory = report.workload_inventory;
+  if (unreadyWorkloads(report).length) codes.push('workload_unready');
+  if (failedJobs(report).length) codes.push('workload_job_failed');
+  if (inventory && inventory.state !== 'observed') codes.push('workload_inventory_incomplete');
   return codes.sort();
+}
+
+/** Labelled Deployments not serving: degraded, or still starting (Home waits out a rollout, see health.ts). */
+export function unreadyWorkloads(report: Report): WorkloadObservation[] {
+  return (report.workload_inventory?.workloads ?? []).filter(
+    (item) => item.kind !== 'cronjob' && (item.state === 'degraded' || item.state === 'starting'),
+  );
+}
+
+/** Labelled CronJobs whose last scheduled run did not succeed. */
+export function failedJobs(report: Report): WorkloadObservation[] {
+  return (report.workload_inventory?.workloads ?? []).filter(
+    (item) => item.kind === 'cronjob' && item.state === 'degraded',
+  );
 }

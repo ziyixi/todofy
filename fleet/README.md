@@ -66,10 +66,15 @@ submit telemetry. Missing telemetry remains unknown, and process/readiness check
 
 ## 工作负载就绪
 
-“工作负载就绪”独立显示部署声明的公开监控别名、Kubernetes 状态、就绪与期望副本数、重启次数，以及是否声明就绪探针。
-清单最多 16 项，按别名排序；新增声明由 observer 发现，Fleet 无需维护应用列表。报告只含别名、固定状态与数值，
-不含 namespace、Deployment 或 Pod 名称、探测地址及响应内容。
+“工作负载就绪”按应用分组显示部署声明的公开监控别名：分组取工作负载的 `app.kubernetes.io/part-of` 标签（app.toml 的 id，
+`tools/service-catalog/completeness.py` 在 CI 里要求每个 k3s 工作负载都带它），公开应用显示 app.toml 里的名字
+（`web/src/apps.ts` 的生成区段 `vps-apps`），私有应用显示 id，没有标签的旧报告行归入“未归属应用”。常驻服务显示
+Kubernetes 状态、就绪与期望副本数、重启次数和是否声明就绪探针；定时任务（CronJob）显示最近一次按计划运行的结果、
+上次运行和上次成功时间、是否暂停。清单最多 32 项，按别名排序；新增声明由 observer 发现，Fleet 无需维护应用列表。
+报告只含别名、应用 id、固定状态、时间与数值，不含 namespace、对象或 Pod 名称、计划表达式、探测地址及响应内容。
 
 旧报告未提供清单、发现不可用或清单截断时，页面会说明未知范围。缺少计数显示未知；没有声明探针时明确显示
-“未声明就绪探针”。这些观测使用报告时间，发布版本仍由独立的运行时与发布证据核验，既有提醒规则保持不变。
+“未声明就绪探针”。这些观测使用报告时间，发布版本仍由独立的运行时与发布证据核验。提醒只按状态得出，不按应用写死：
+常驻服务未就绪超过 10 分钟为 `workload_unready`（警告），定时任务上次运行失败为 `workload_job_failed`（警告，下次成功即消失），
+清单不完整为 `workload_inventory_incomplete`（提示）；Home 的服务器计数另有 `workloads`、`workloads_unready`、`jobs_failed`。
 Fleet 接收端先于新 observer 发布，旧报告继续有效。合同见 [fleet-report-v1](../contracts/fleet-report-v1/README.md)。

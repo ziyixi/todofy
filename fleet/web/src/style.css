@@ -588,6 +588,14 @@ thead th:first-child {
   font-weight: 400;
   color: var(--fg-2);
 }
+th[scope='rowgroup'] {
+  text-align: left;
+  font-weight: 600;
+  padding-top: 10px;
+}
+td.details span + span {
+  margin-left: 12px;
+}
 thead th {
   position: sticky;
   top: 0;

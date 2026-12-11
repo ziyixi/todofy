@@ -500,6 +500,11 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                     "resources": ["deployments"],
                     "verbs": ["list"],
                 },
+                {
+                    "apiGroups": ["batch"],
+                    "resources": ["cronjobs"],
+                    "verbs": ["list"],
+                },
                 {"apiGroups": [""], "resources": ["pods"], "verbs": ["list"]},
                 {
                     "apiGroups": ["metrics.k8s.io"],

@@ -53,8 +53,22 @@ def pod(key="new-service", namespace="private-space", *, phase="Running", ready=
     }
 
 
-def inventory(deployments, pods):
-    return discovery.inventory({"items": deployments}, {"items": pods})[0]
+def cronjob(key="nightly-job", namespace="private-space", *, app=None, **status):
+    labels = {WORKLOAD_LABEL: key}
+    if app is not None:
+        labels[discovery.PART_OF_LABEL] = app
+    return {
+        "kind": "CronJob",
+        "metadata": {"name": "internal-cronjob", "namespace": namespace, "labels": labels},
+        "spec": {"suspend": status.pop("suspend", False), "schedule": "0 1 * * *"},
+        "status": status,
+    }
+
+
+def inventory(deployments, pods, cronjobs=()):
+    return discovery.inventory(
+        {"items": deployments}, {"items": pods}, {"items": list(cronjobs)}
+    )[0]
 
 
 class DiscoveryTests(unittest.TestCase):
@@ -152,6 +166,7 @@ class DiscoveryTests(unittest.TestCase):
         value, selected = discovery.inventory(
             {"items": [deployment()]},
             {"items": [terminating, *terminal * 33, pending]},
+            {"items": []},
         )
         self.assertEqual(value["state"], "observed")
         self.assertEqual(selected, [pending])
@@ -176,13 +191,15 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(selected, [])
 
     def test_lists_and_inventory_are_bounded_and_cronjob_pods_only_feed_usage(self):
-        value, selected = discovery.inventory({"items": []}, {"items": [pod()]})
+        value, selected = discovery.inventory(
+            {"items": []}, {"items": [pod()]}, {"items": []}
+        )
         self.assertEqual(value, {"state": "observed", "workloads": []})
         self.assertEqual(len(selected), 1)
-        many = [deployment(f"service-{index:02}") for index in range(17)]
+        many = [deployment(f"service-{index:02}") for index in range(33)]
         value = inventory(many, [])
         self.assertEqual(value["state"], "truncated")
-        self.assertEqual(len(value["workloads"]), 16)
+        self.assertEqual(len(value["workloads"]), 32)
         for deployments, pods in (
             (
                 {"metadata": {"continue": "next"}, "items": [deployment()]},
@@ -191,8 +208,96 @@ class DiscoveryTests(unittest.TestCase):
             ({"items": []}, {"items": [pod()] * 65}),
         ):
             self.assertEqual(
-                discovery.inventory(deployments, pods),
+                discovery.inventory(deployments, pods, {"items": []}),
                 ({"state": "truncated", "workloads": []}, []),
+            )
+        # CronJobs that could not be read leave the Deployments' rows, marked incomplete.
+        value, _ = discovery.inventory({"items": [deployment()]}, {"items": []})
+        self.assertEqual(value["state"], "truncated")
+        self.assertEqual(
+            [row["workload_key"] for row in value["workloads"]], ["new-service"]
+        )
+
+    def test_each_row_names_its_kind_and_the_app_it_is_part_of(self):
+        owned = deployment("notes-web")
+        owned["metadata"]["labels"][discovery.PART_OF_LABEL] = "notes"
+        unowned = deployment("stray")
+        unowned["metadata"]["labels"][discovery.PART_OF_LABEL] = "Not An App"
+        value = inventory(
+            [owned, unowned], [], [cronjob("notes-snapshot", app="notes")]
+        )
+        self.assertEqual(
+            [
+                (row["workload_key"], row["kind"], row.get("app"))
+                for row in value["workloads"]
+            ],
+            [
+                ("notes-snapshot", "cronjob", "notes"),
+                ("notes-web", "deployment", "notes"),
+                ("stray", "deployment", None),
+            ],
+        )
+        self.assertNotIn("internal-cronjob", json.dumps(value))
+
+    def test_a_cronjobs_last_scheduled_run_decides_its_state(self):
+        earlier, later = "2026-12-10T03:00:00Z", "2026-12-11T03:00:00Z"
+        cases = {
+            "never run": ({}, "ready"),
+            "succeeded": (
+                {"lastScheduleTime": earlier, "lastSuccessfulTime": "2026-12-10T03:04:10Z"},
+                "ready",
+            ),
+            "failed": (
+                {"lastScheduleTime": later, "lastSuccessfulTime": "2026-12-10T03:04:10Z"},
+                "degraded",
+            ),
+            "never succeeded": ({"lastScheduleTime": later}, "degraded"),
+            "running": (
+                {"lastScheduleTime": later, "active": [{"name": "run"}]},
+                "starting",
+            ),
+            "suspended": ({"suspend": True, "lastSuccessfulTime": earlier}, "stopped"),
+            # A paused schedule whose last run failed still says so.
+            "suspended after a failure": (
+                {"suspend": True, "lastScheduleTime": later},
+                "degraded",
+            ),
+            "unreadable time": ({"lastScheduleTime": "yesterday"}, "unknown"),
+        }
+        for name, (status, state) in cases.items():
+            with self.subTest(name):
+                row = inventory([], [], [cronjob(**dict(status))])["workloads"][0]
+                self.assertEqual(row["state"], state)
+                self.assertFalse(row["readiness_probe"])
+        row = inventory(
+            [],
+            [],
+            [cronjob(lastScheduleTime=later, lastSuccessfulTime="2026-12-11T03:02:00Z")],
+        )["workloads"][0]
+        self.assertEqual(
+            row,
+            {
+                "workload_key": "nightly-job",
+                "state": "ready",
+                "readiness_probe": False,
+                "kind": "cronjob",
+                "suspended": False,
+                "active_count": 0,
+                "last_schedule_time": later,
+                "last_success_time": "2026-12-11T03:02:00Z",
+            },
+        )
+
+    def test_a_cronjob_alias_shared_with_a_deployment_or_another_namespace_refuses_all(
+        self,
+    ):
+        for deployments, cronjobs in (
+            ([deployment("shared")], [cronjob("shared")]),
+            ([], [cronjob("shared"), cronjob("shared", "other-space")]),
+        ):
+            self.assertEqual(
+                inventory(deployments, [], cronjobs),
+                {"state": "unavailable", "workloads": []},
             )
 
     def test_fixed_readonly_requests_use_selector_and_forbidden_is_unavailable(self):
@@ -203,12 +308,20 @@ class DiscoveryTests(unittest.TestCase):
             api.return_value.call_api.side_effect = [
                 {"items": [deployment()]},
                 {"items": [pod()]},
+                {"items": [cronjob()]},
             ]
             value, _ = discovery.discover("personal-cloud")
-            self.assertEqual(value["workloads"][0]["state"], "ready")
+            self.assertEqual(value["state"], "observed")
+            self.assertEqual(
+                [row["state"] for row in value["workloads"]], ["ready", "ready"]
+            )
             self.assertEqual(
                 [call.args for call in api.return_value.call_api.call_args_list],
-                [("/apis/apps/v1/deployments", "GET"), ("/api/v1/pods", "GET")],
+                [
+                    ("/apis/apps/v1/deployments", "GET"),
+                    ("/api/v1/pods", "GET"),
+                    ("/apis/batch/v1/cronjobs", "GET"),
+                ],
             )
             for index, call in enumerate(api.return_value.call_api.call_args_list):
                 self.assertEqual(
@@ -227,6 +340,15 @@ class DiscoveryTests(unittest.TestCase):
                 )
                 self.assertEqual(call.kwargs["auth_settings"], ["BearerToken"])
                 self.assertEqual(call.kwargs["_request_timeout"], (3, 8))
+            # A cluster role from before CronJobs: the Deployments, marked incomplete.
+            api.return_value.call_api.side_effect = [
+                {"items": [deployment()]},
+                {"items": [pod()]},
+                discovery.ApiException(status=403),
+            ]
+            value, _ = discovery.discover("personal-cloud")
+            self.assertEqual(value["state"], "truncated")
+            self.assertEqual(len(value["workloads"]), 1)
             api.return_value.call_api.side_effect = discovery.ApiException(status=403)
             self.assertEqual(
                 discovery.discover("personal-cloud"),
