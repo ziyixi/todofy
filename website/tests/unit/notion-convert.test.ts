@@ -92,6 +92,42 @@ describe("Notion metadata boundary", () => {
     expect(result.futureCount).toBe(1);
   });
 
+  it("never publishes a Published page that Notion reports archived or trashed", () => {
+    const [publicPage] = notionPages.results;
+    const withdrawn = [{ in_trash: true }, { archived: true }, { is_archived: true }].map(
+      (flag, index) => ({
+        ...publicPage!,
+        ...flag,
+        id: `4444444${index}-4444-4444-4444-444444444444`,
+        properties: {
+          ...publicPage!.properties,
+          Slug: { type: "rich_text", rich_text: [{ plain_text: `withdrawn-${index}` }] },
+        },
+      }),
+    );
+    const result = collectPublicPages(
+      [...withdrawn, publicPage],
+      undefined,
+      new Date("2026-01-01T00:00:00Z"),
+    );
+    expect(result.pages.map((page) => page.slug)).toEqual(["public-note"]);
+    // A withdrawn page is neither public nor counted as a draft or a scheduled post.
+    expect([result.draftCount, result.futureCount]).toEqual([0, 0]);
+  });
+
+  it("fails closed on a status that is neither Draft nor Published instead of publishing it", () => {
+    const [publicPage] = notionPages.results;
+    for (const status of [{ name: "Archived" }, { name: "published" }, { name: "" }, null]) {
+      const page = {
+        ...publicPage!,
+        properties: { ...publicPage!.properties, Status: { type: "status", status } },
+      };
+      expect(() =>
+        collectPublicPages([page], undefined, new Date("2026-01-01T00:00:00Z")),
+      ).toThrowError(expect.objectContaining({ code: "UNKNOWN_NOTION_STATUS" }));
+    }
+  });
+
   it("fails when the data source schema drifts", () => {
     expect(() => validateDataSourceSchema(propertyTypes)).not.toThrow();
     expect(() =>

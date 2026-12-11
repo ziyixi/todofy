@@ -311,6 +311,97 @@ describe("manual sync dispatch", () => {
     expect((await requestSync(env, { request_id: requestId })).state).toBe("unconfirmed");
     expect(send).toHaveBeenCalledTimes(1);
   });
+  it("dispatches only the fixed release of the canonical host on main, with the token in its header only", async () => {
+    const send = vi.fn<typeof fetch>(async () => Response.json({ workflow_run_id: 123 }));
+    vi.stubGlobal("fetch", send);
+    await requestSync(env, { request_id: requestId });
+    expect(send).toHaveBeenCalledTimes(1);
+    const [url, init] = send.mock.calls[0]!;
+    expect(String(url)).toBe(
+      "https://api.github.com/repos/owner/site/actions/workflows/website-release.yml/dispatches",
+    );
+    expect(init).toMatchObject({ method: "POST", redirect: "manual" });
+    expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer synthetic-token");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      ref: "main",
+      inputs: {
+        operation: "release",
+        confirmation: "release:www.example.test",
+        force_build: false,
+        allow_empty: false,
+        trigger: "manual",
+        request_id: requestId,
+      },
+    });
+    expect(String(init?.body)).not.toContain("synthetic-token");
+  });
+  it.each([
+    [403, "github_permission_denied"],
+    [404, "github_dispatch_failed"],
+    [422, "github_dispatch_failed"],
+  ])("reports a dispatch GitHub refused with HTTP %s as failed, sent once", async (code, error) => {
+    const send = vi.fn(async () =>
+      Response.json({ message: "synthetic refusal" }, { status: code }),
+    );
+    vi.stubGlobal("fetch", send);
+    const result = await requestSync(env, { request_id: requestId });
+    expect(result).toEqual({ request_id: requestId, state: "failed", error_code: error });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    ["a network failure", () => Promise.reject(new TypeError("synthetic network failure"))],
+    ["a timeout", () => Promise.reject(new DOMException("synthetic timeout", "TimeoutError"))],
+    ["an acceptance without a run ID", async () => Response.json({})],
+    ["an invalid run ID", async () => Response.json({ workflow_run_id: -1 })],
+    ["a run ID that is not a number", async () => Response.json({ workflow_run_id: "123" })],
+    ["an unreadable acceptance", async () => new Response("{", { status: 200 })],
+  ])(
+    "keeps a dispatch unconfirmed after %s and never sends it again",
+    async (_, answer: () => Promise<Response>) => {
+      const send = vi.fn(answer);
+      vi.stubGlobal("fetch", send);
+      const result = await requestSync(env, { request_id: requestId });
+      expect(result).toEqual({
+        request_id: requestId,
+        state: "unconfirmed",
+        error_code: "github_dispatch_unconfirmed",
+      });
+      expect(send).toHaveBeenCalledTimes(1);
+    },
+  );
+  it("without its dispatch token sends nothing and claims no run", async () => {
+    const send = vi.fn();
+    vi.stubGlobal("fetch", send);
+    const unconfigured = { ...env, GITHUB_DISPATCH_TOKEN: "" };
+    expect(await requestSync(unconfigured, { request_id: requestId })).toEqual({
+      request_id: requestId,
+      state: "failed",
+      error_code: "not_configured",
+    });
+    expect(await getSyncRequest(unconfigured, { request_id: requestId })).toEqual({
+      request_id: requestId,
+      state: "unconfirmed",
+      error_code: "not_configured",
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+  it("keeps a request unconfirmed when GitHub cannot list runs, and never dispatches while looking", async () => {
+    for (const answer of [
+      new Response(null, { status: 502 }),
+      new Response(null, { status: 403 }),
+      Response.json({ runs: [] }),
+    ]) {
+      const send = vi.fn<typeof fetch>(async () => answer);
+      vi.stubGlobal("fetch", send);
+      expect(await getSyncRequest(env, { request_id: requestId })).toEqual({
+        request_id: requestId,
+        state: "unconfirmed",
+        error_code: "github_unavailable",
+      });
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(String(send.mock.calls[0]?.[0])).not.toContain("/dispatches");
+    }
+  });
   it("resolves a lost acceptance response by exact request identity without dispatching", async () => {
     const send = observe({ releases: [], checks: [] });
     const result = await getSyncRequest(env, { request_id: requestId });

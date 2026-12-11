@@ -10,7 +10,9 @@
  *   any other text of the answer, and no URL from it is ever followed (redirects are not followed either). An answer is
  *   read up to ACTIONS_MAX_RESPONSE_BYTES; a larger one is a failed read.
  * - What it reports (source `dashboard`): each workflow's own code (ACTIONS_WORKFLOWS) while its latest decisive run
- *   (success, or a failure, a timeout or a startup failure) failed, until a later one succeeds; and one
+ *   (success, or a failure, a timeout or a startup failure) failed, until a later one succeeds; one
+ *   ACTIONS_DISABLED_CODE warning while a workflow of ACTIONS_ENABLED_WORKFLOWS is not enabled (the tick's one read
+ *   lists the workflows' states every ACTIONS_STATES_INTERVAL_MS, once each workflow's runs were read); and one
  *   ACTIONS_UNAVAILABLE_CODE warning while reads keep failing. Without the token nothing is read or reported.
  * - Which runs count: only those GitHub starts by itself (SELF_EVENTS); a run someone dispatches is neither a failure
  *   nor a recovery.
@@ -46,11 +48,35 @@ export const ACTIONS_WORKFLOWS = [
 ] as const;
 export type ActionsWorkflowFile = (typeof ACTIONS_WORKFLOWS)[number]['file'];
 
+/**
+ * The workflows that must stay enabled, by file: CI, the reconcile, the private lane and operations, the drill, the
+ * content release and the code backup. One that is disabled (by hand or for inactivity), or missing from the listing,
+ * is reported.
+ */
+export const ACTIONS_ENABLED_WORKFLOWS = [
+  'ci.yml',
+  'personal-cloud-reconcile.yml',
+  'private-deploy.yml',
+  'private-ops.yml',
+  'vps-drill.yml',
+  'content-config.yml',
+  'code-backup.yml',
+] as const;
+/** The warning while a workflow of ACTIONS_ENABLED_WORKFLOWS is not enabled. */
+export const ACTIONS_DISABLED_CODE = 'actions_workflow_disabled';
+/** The workflows' states are listed again once their last read is this old (it takes that tick's one read). */
+export const ACTIONS_STATES_INTERVAL_MS = 6 * HOUR_MS;
+/** Workflows asked for in the states listing; a fuller answer is a failed read. */
+export const ACTIONS_WORKFLOWS_PER_PAGE = 100;
+/** The read that lists the workflows' states, beside the workflows' own run reads. */
+export const STATES_READ = 'states';
+
 /** The warning while reads keep failing (HTTP errors, rate limits, timeouts, oversized or malformed answers). */
 export const ACTIONS_UNAVAILABLE_CODE = 'actions_unavailable';
 /** Every code this module reports: a workflow's failure codes and the warning. */
 export const ACTIONS_CODES: readonly string[] = [
   ...ACTIONS_WORKFLOWS.map((workflow) => workflow.code),
+  ACTIONS_DISABLED_CODE,
   ACTIONS_UNAVAILABLE_CODE,
 ];
 /** Reads failed this many times in a row before the warning. */
@@ -106,11 +132,23 @@ export interface ActionsWorkflowDoc {
   readonly failing_since: number | null;
 }
 
+/** The last listing of the workflows' states. */
+export interface ActionsStatesDoc {
+  /** The last successful listing. */
+  readonly checked_at: number | null;
+  /** The workflows of ACTIONS_ENABLED_WORKFLOWS that listing found not enabled (or missing), in that order. */
+  readonly disabled: readonly string[];
+  /** While some are: when a listing first found one. */
+  readonly disabled_since: number | null;
+}
+
 /** HomeState's `actions` document. */
 export interface ActionsDoc {
   readonly version: 1;
   readonly configured: boolean;
   readonly workflows: Readonly<Record<string, ActionsWorkflowDoc>>;
+  /** The workflows' states (a document stored before they were read has none: NO_STATES). */
+  readonly states: ActionsStatesDoc;
   /** No read before this (the backoff), epoch ms; 0: the next tick reads. */
   readonly next_read_at: number;
   readonly consecutive_failures: number;
@@ -121,10 +159,13 @@ export interface ActionsDoc {
   readonly rate_limited: boolean;
 }
 
+export const NO_STATES: ActionsStatesDoc = { checked_at: null, disabled: [], disabled_since: null };
+
 export const NO_ACTIONS: ActionsDoc = {
   version: 1,
   configured: false,
   workflows: {},
+  states: NO_STATES,
   next_read_at: 0,
   consecutive_failures: 0,
   unavailable_since: null,
@@ -163,6 +204,40 @@ export function nextWorkflow(doc: ActionsDoc): ActionsWorkflowFile {
     }
   }
   return next;
+}
+
+/**
+ * What the tick reads: the workflows' states once every workflow's runs were read and the last listing is
+ * ACTIONS_STATES_INTERVAL_MS old (or there is none), else the next workflow's runs.
+ */
+export function nextRead(doc: ActionsDoc, now: number): ActionsWorkflowFile | typeof STATES_READ {
+  const allRead = ACTIONS_WORKFLOWS.every(({ file }) => (doc.workflows[file]?.checked_at ?? null) !== null);
+  const listed = doc.states.checked_at;
+  if (allRead && (listed === null || now - listed >= ACTIONS_STATES_INTERVAL_MS)) return STATES_READ;
+  return nextWorkflow(doc);
+}
+
+/** The states read's URL: the repository's workflows. */
+export function workflowsUrl(repository: string): string {
+  return `https://api.github.com/repos/${repository}/actions/workflows?per_page=${String(ACTIONS_WORKFLOWS_PER_PAGE)}`;
+}
+
+/**
+ * The workflows of ACTIONS_ENABLED_WORKFLOWS that a states listing finds not `active` (or does not list), in that
+ * order; null when the answer is not a listing of at most ACTIONS_WORKFLOWS_PER_PAGE workflows. Only the path and the
+ * state of each row are read; nothing of it is kept but the files named here.
+ */
+export function disabledWorkflows(answer: unknown): string[] | null {
+  if (typeof answer !== 'object' || answer === null || Array.isArray(answer)) return null;
+  const rows: unknown = (answer as { workflows?: unknown }).workflows;
+  if (!Array.isArray(rows) || rows.length > ACTIONS_WORKFLOWS_PER_PAGE) return null;
+  const active = new Set<string>();
+  for (const row of rows as unknown[]) {
+    if (typeof row !== 'object' || row === null) continue;
+    const { path, state } = row as { path?: unknown; state?: unknown };
+    if (typeof path === 'string' && state === 'active') active.add(path);
+  }
+  return ACTIONS_ENABLED_WORKFLOWS.filter((file) => !active.has(`.github/workflows/${file}`));
 }
 
 /** The read's URL: the workflow's completed runs on `main`, newest first, without pull requests. */
@@ -305,8 +380,8 @@ export interface ActionsPoll {
   readonly outcome: string;
 }
 
-type ReadOutcome =
-  | { readonly ok: true; readonly runs: ListedRun[] }
+type ReadOutcome<T> =
+  | { readonly ok: true; readonly value: T }
   | {
       readonly ok: false;
       readonly code: string;
@@ -315,16 +390,17 @@ type ReadOutcome =
       readonly asked: number | null;
     };
 
-/** One read of `file`'s runs; never throws. */
-async function readRuns(
+/** One GET of `url`, its answer read by `parse` (null: not what was asked for); never throws. */
+async function readAnswer<T>(
   config: { repository: string; token: string },
-  file: ActionsWorkflowFile,
+  url: string,
   now: number,
   fetcher: ActionsFetch,
-): Promise<ReadOutcome> {
+  parse: (answer: unknown) => T | null,
+): Promise<ReadOutcome<T>> {
   let response: Response;
   try {
-    response = await fetcher(runsUrl(config.repository, file), {
+    response = await fetcher(url, {
       method: 'GET',
       redirect: 'manual',
       headers: {
@@ -365,20 +441,27 @@ async function readRuns(
     return { ok: false, code: 'invalid_response', http_status: 200, rate_limited: false, asked: null };
   }
   if (text === null) return { ok: false, code: 'too_large', http_status: 200, rate_limited: false, asked: null };
-  let runs: ListedRun[] | null;
+  let value: T | null;
   try {
-    runs = listedRuns(JSON.parse(text));
+    value = parse(JSON.parse(text));
   } catch {
-    runs = null;
+    value = null;
   }
-  return runs === null
+  return value === null
     ? { ok: false, code: 'invalid_response', http_status: 200, rate_limited: false, asked: null }
-    : { ok: true, runs };
+    : { ok: true, value };
+}
+
+/** The workflows' states after a successful listing that found `disabled`. */
+export function readStates(previous: ActionsStatesDoc, disabled: readonly string[], now: number): ActionsStatesDoc {
+  if (disabled.length === 0) return { checked_at: now, disabled: [], disabled_since: null };
+  return { checked_at: now, disabled: [...disabled], disabled_since: previous.disabled_since ?? now };
 }
 
 /**
  * The tick's read (at most one request): nothing without the token (the document is reset, so nothing stale is
- * reported), nothing before `next_read_at`, else the next workflow's runs. Never throws.
+ * reported), nothing before `next_read_at`, else what nextRead picks: the workflows' states or a workflow's runs. Never
+ * throws.
  */
 export async function pollActions(
   env: ActionsEnv,
@@ -390,8 +473,11 @@ export async function pollActions(
   if (config === null) return { doc: NO_ACTIONS, calls: 0, outcome: 'not_configured' };
   const doc: ActionsDoc = previous.configured ? previous : { ...NO_ACTIONS, configured: true };
   if (now < doc.next_read_at) return { doc, calls: 0, outcome: 'backoff' };
-  const file = nextWorkflow(doc);
-  const read = await readRuns(config, file, now, fetcher);
+  const next = nextRead(doc, now);
+  const read =
+    next === STATES_READ
+      ? await readAnswer(config, workflowsUrl(config.repository), now, fetcher, disabledWorkflows)
+      : await readAnswer(config, runsUrl(config.repository, next), now, fetcher, listedRuns);
   if (!read.ok) {
     const failures = doc.consecutive_failures + 1;
     return {
@@ -407,11 +493,20 @@ export async function pollActions(
       outcome: read.code,
     };
   }
-  const workflows = { ...doc.workflows, [file]: readWorkflow(doc.workflows[file] ?? NO_WORKFLOW, read.runs, now) };
+  const updated: Pick<ActionsDoc, 'workflows' | 'states'> =
+    next === STATES_READ
+      ? { workflows: doc.workflows, states: readStates(doc.states, read.value as string[], now) }
+      : {
+          workflows: {
+            ...doc.workflows,
+            [next]: readWorkflow(doc.workflows[next] ?? NO_WORKFLOW, read.value as ListedRun[], now),
+          },
+          states: doc.states,
+        };
   return {
     doc: {
       ...doc,
-      workflows,
+      ...updated,
       next_read_at: 0,
       consecutive_failures: 0,
       unavailable_since: null,
@@ -455,6 +550,16 @@ export function actionsConditions(doc: ActionsDoc): ActionsCondition[] {
       since: iso(workflow.failing_since ?? run.completed_at),
     });
   }
+  const { disabled, disabled_since: disabledSince } = doc.states;
+  if (disabled.length > 0 && disabledSince !== null) {
+    out.push({
+      source: 'dashboard',
+      code: ACTIONS_DISABLED_CODE,
+      severity: 'warning',
+      metrics: { workflows_disabled: disabled.length },
+      since: iso(disabledSince),
+    });
+  }
   if (doc.consecutive_failures >= ACTIONS_UNAVAILABLE_AFTER_FAILURES && doc.unavailable_since !== null) {
     out.push({
       source: 'dashboard',
@@ -473,10 +578,13 @@ export function actionsConditions(doc: ActionsDoc): ActionsCondition[] {
 
 /**
  * Whether a condition of ours that is no longer reported recovered: a workflow's, when a read found a later successful
- * run (without the token there is no such evidence); the warning, when reads no longer fail (or are no longer made).
+ * run (without the token there is no such evidence); the disabled warning, when a later listing found every watched
+ * workflow enabled; the unavailable warning, when reads no longer fail (or are no longer made).
  */
 export function actionsResolved(doc: ActionsDoc, code: string): boolean {
   if (code === ACTIONS_UNAVAILABLE_CODE) return doc.consecutive_failures === 0;
+  if (code === ACTIONS_DISABLED_CODE)
+    return doc.configured && doc.states.checked_at !== null && doc.states.disabled.length === 0;
   const workflow = ACTIONS_WORKFLOWS.find((entry) => entry.code === code);
   return workflow !== undefined && doc.configured && doc.workflows[workflow.file]?.run?.conclusion === 'success';
 }
