@@ -58,6 +58,8 @@ RETIRED_WEBSITE_BINDINGS = {
 RETIRED_BINDINGS: dict[str, set[str]] = {
     "todofy": {"TASKS", "GEMINI_API_BASE", "GEMINI_EMAIL_MODELS", "GEMINI_MODELS"},
     "mailsort": {"AI", "CODEX_ENDPOINT_URL", "COMPARISON_MODEL"},
+    # The monthly stops moved to model-router/worker/src/budget.json (contracts/model-budget-v1's gate reads it).
+    "model-router": {"ANTHROPIC_MONTHLY_LIMIT_USD", "OPENAI_MONTHLY_LIMIT_USD"},
 }
 
 
