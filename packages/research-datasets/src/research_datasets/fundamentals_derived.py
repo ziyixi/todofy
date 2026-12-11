@@ -2788,16 +2788,13 @@ def _cik_batches_for_facts(
     return [unique_ciks[i : i + batch_size] for i in range(0, len(unique_ciks), batch_size)]
 
 
-def fundamental_states(
-    version_or_material: Any,
-    *,
-    time_policy: str,
-    ciks: Sequence[str] | None = None,
-    concepts: Sequence[str] | None = None,
-    views: Sequence[str] | None = None,
-) -> pd.DataFrame:
-    """Build the point-in-time derived state timeline per ``(cik, view, available_at)``."""
-    clocks.policy(time_policy)
+def _state_targets(
+    views: Sequence[str] | None,
+    concepts: Sequence[str] | None,
+) -> tuple[tuple[str, ...] | None, set[str] | None]:
+    """The views fundamental_states derives and the base concepts they need; None for both means everything."""
+    target_views: tuple[str, ...] | None
+    base_needed: set[str] | None
     if views is not None:
         target_views = tuple(dict.fromkeys(views))
         for v in target_views:
@@ -2819,6 +2816,20 @@ def fundamental_states(
     else:
         target_views = None
         base_needed = None
+    return target_views, base_needed
+
+
+def fundamental_states(
+    version_or_material: Any,
+    *,
+    time_policy: str,
+    ciks: Sequence[str] | None = None,
+    concepts: Sequence[str] | None = None,
+    views: Sequence[str] | None = None,
+) -> pd.DataFrame:
+    """Build the point-in-time derived state timeline per ``(cik, view, available_at)``."""
+    clocks.policy(time_policy)
+    target_views, base_needed = _state_targets(views, concepts)
 
     cache_paths = _state_cache_paths(
         version_or_material,
