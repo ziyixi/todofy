@@ -75,7 +75,7 @@ export class MailCoordinator {
       ['version', 'INTEGER NOT NULL DEFAULT 1'],
       ['run_started', 'INTEGER'],
       ['crashes', 'INTEGER NOT NULL DEFAULT 0'],
-    ]) {
+    ] as const) {
       if (!columns.has(name)) state.storage.sql.exec(`ALTER TABLE jobs ADD COLUMN ${name} ${definition}`);
     }
     state.storage.sql.exec(

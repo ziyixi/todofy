@@ -31,25 +31,31 @@ export function nativeSnapshotPrefix(id: string, date: string): string {
   if (!UUID.test(id) || !DATE.test(date)) fail('invalid_native_backup_identity');
   return `snapshots-v2/${date}/${id}/`;
 }
-export function validNativeMarker(value: NativeBackupMarker): boolean {
-  const match = NATIVE_MANIFEST.exec(value.key ?? '');
+/** A marker's fields as read from R2 metadata or a receipt's JSON, before they are checked. */
+type MarkerFields = { readonly [Field in keyof NativeBackupMarker]?: unknown };
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+const countIn = (value: unknown, min: number, max: number): boolean =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
+
+/** A verified marker: every field present and well formed, the key naming the manifest of the same backup. */
+export function validNativeMarker(input: unknown): input is NativeBackupMarker {
+  if (typeof input !== 'object' || input === null) return false;
+  const value: MarkerFields = input;
+  const id = text(value.backup_id),
+    created = Date.parse(text(value.created_at)),
+    verified = Date.parse(text(value.verified_at));
   return (
     value.version === 2 &&
-    UUID.test(value.backup_id ?? '') &&
-    !!match &&
-    match[2] === value.backup_id &&
-    HASH.test(value.sha256 ?? '') &&
-    HASH.test(value.manifest_sha256 ?? '') &&
+    UUID.test(id) &&
+    NATIVE_MANIFEST.exec(text(value.key))?.[2] === id &&
+    HASH.test(text(value.sha256)) &&
+    HASH.test(text(value.manifest_sha256)) &&
     value.proof === 'native_readback_verified' &&
-    Number.isFinite(Date.parse(value.created_at)) &&
-    Number.isFinite(Date.parse(value.verified_at)) &&
-    Date.parse(value.verified_at) >= Date.parse(value.created_at) &&
-    Number.isSafeInteger(value.size_bytes) &&
-    value.size_bytes > 0 &&
-    value.size_bytes <= MAX_SNAPSHOT_BYTES &&
-    Number.isSafeInteger(value.object_count) &&
-    value.object_count >= 1 &&
-    value.object_count <= 50_000
+    Number.isFinite(created) &&
+    Number.isFinite(verified) &&
+    verified >= created &&
+    countIn(value.size_bytes, 1, MAX_SNAPSHOT_BYTES) &&
+    countIn(value.object_count, 1, 50_000)
   );
 }
 

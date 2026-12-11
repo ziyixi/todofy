@@ -296,7 +296,7 @@ export async function createDelivery(env: Env, options: CreateOptions): Promise<
       ),
       env.DB.prepare('UPDATE app_settings SET logical_bytes=logical_bytes+? WHERE id=1 AND changes()>0').bind(size),
     ]);
-    if (!result[0].meta.changes) error(409, 'message_changed');
+    if (!result[0]?.meta.changes) error(409, 'message_changed');
   } catch (err) {
     // A concurrent identical action may have won. Read first; never delete an
     // object whose D1 commit result is uncertain.
@@ -396,7 +396,7 @@ export async function deleteMessageContent(
     ).bind(messageID, deleteMarker),
     env.DB.prepare('DELETE FROM maintenance WHERE id=?').bind(deleteMarker),
   ]);
-  if (!result[0].meta.changes) error(409, 'version_conflict');
+  if (!result[0]?.meta.changes) error(409, 'version_conflict');
   // Purge uses identities rather than cleared pointers so a crash is resumable.
   await purgeDeletedContent(env, messageID);
   await env.DB.prepare('INSERT OR IGNORE INTO maintenance(id,value) VALUES(?,?)')
@@ -446,13 +446,15 @@ async function registerRaw(env: Env, key: string): Promise<Row | null> {
   }
   const object = await env.MAIL_STORE.get(key);
   if (!object) return null;
-  const metadata = object.customMetadata ?? {};
+  const metadata = object.customMetadata ?? {},
+    to = metadata.to ?? '',
+    receivedAt = metadata.received_at ?? '';
   if (
     object.size > MAX_RAW_BYTES ||
     String(object.size) !== metadata.raw_size ||
-    !/^[^\s@]+@[^\s@]+$/.test(metadata.to ?? '') ||
-    (metadata.to?.length ?? 0) > 254 ||
-    !Number.isFinite(Date.parse(metadata.received_at))
+    !/^[^\s@]+@[^\s@]+$/.test(to) ||
+    to.length > 254 ||
+    !Number.isFinite(Date.parse(receivedAt))
   ) {
     // A damaged object must be visible and retain its raw bytes, rather than
     // spending an unlimited alarm budget repeating a deterministic failure.
@@ -474,7 +476,7 @@ async function registerRaw(env: Env, key: string): Promise<Row | null> {
   }
   const raw = await object.arrayBuffer(),
     hash = await sha256(raw);
-  const ingestKey = await sha256(`${hash}\0${metadata.from ?? ''}\0${metadata.to.toLowerCase()}`);
+  const ingestKey = await sha256(`${hash}\0${metadata.from ?? ''}\0${to.toLowerCase()}`);
   let revision = metadata.mode === 'forward' && metadata.revision ? metadata.revision : null;
   let policyError = metadata.policy_error || null;
   if (revision && !(await first(env, 'SELECT id FROM endpoint_revisions WHERE id=?', revision))) {
@@ -482,7 +484,7 @@ async function registerRaw(env: Env, key: string): Promise<Row | null> {
     policyError = 'policy_revision_missing';
   }
   const date = now(),
-    received = new Date(metadata.received_at).toISOString();
+    received = new Date(receivedAt).toISOString();
   const policyNumber = (name: string, min: number, max: number): number | null => {
     const value = Number(metadata[name]);
     return metadata[name] && Number.isInteger(value) && value >= min && value <= max ? value : null;
@@ -499,7 +501,7 @@ async function registerRaw(env: Env, key: string): Promise<Row | null> {
       received,
       received,
       metadata.from ?? '',
-      metadata.to,
+      to,
       key,
       hash,
       raw.byteLength,
@@ -654,7 +656,7 @@ async function parseJob(env: Env, key: string, attempts = 0): Promise<number | n
         ).bind(message.id, index, search.slice(offset, offset + 32200), message.id, parsedKey),
       );
     const result = await env.DB.batch(statements);
-    if (!result[0].meta.changes) {
+    if (!result[0]?.meta.changes) {
       await env.DB.prepare(
         "UPDATE messages SET parse_state='failed',parse_error='logical_capacity',claim_token=NULL,lease_until=NULL WHERE id=? AND claim_token=? AND content_deleted_at IS NULL",
       )
@@ -767,7 +769,7 @@ async function createSyntheticDelivery(
   ]);
   // Refused by logical capacity (not an earlier identical call): leave no object behind. The DO
   // reservation stays under this deterministic key, so a retry of the same action reuses it.
-  if (!inserted[0].meta.changes && !(await first(env, 'SELECT id FROM messages WHERE id=?', id)))
+  if (!inserted[0]?.meta.changes && !(await first(env, 'SELECT id FROM messages WHERE id=?', id)))
     await env.MAIL_STORE.delete(key);
   return createDelivery(env, { messageID: id, revisionID, actionID, retryMode });
 }
@@ -1041,7 +1043,7 @@ async function deliverJob(env: Env, eventID: string, attempts = 0, sendHeld = fa
       `INSERT INTO delivery_attempts(id,event_id,attempt_no,started_at,credential_key_id) SELECT ?,event_id,attempt_count,?,? FROM deliveries WHERE event_id=? AND claim_token=?`,
     ).bind(attemptID, date, row.credential_key_id, eventID, token),
   ]);
-  if (!claimed[0].meta.changes) return Date.now() + 6000;
+  if (!claimed[0]?.meta.changes) return Date.now() + 6000;
   // Last check after loading content/decrypting: mutations during those awaits
   // must stop an unstarted HTTP request. A later in-flight delete is not recall.
   const allowed = await first(
@@ -1220,10 +1222,11 @@ export async function runMaintenance(
   if (phase === 'lifecycle') {
     // A prior full purge is resumed instead of starting another large batch.
     const deleted = await all(env, `SELECT id FROM messages WHERE content_purge_pending=1 ORDER BY id LIMIT 1`);
-    if (deleted.length) {
-      await purgeDeletedContent(env, deleted[0].id);
+    const [pending] = deleted;
+    if (pending) {
+      await purgeDeletedContent(env, pending.id);
       await env.DB.prepare('INSERT OR IGNORE INTO maintenance(id,value) VALUES(?,?)')
-        .bind(`purged:${deleted[0].id}`, now())
+        .bind(`purged:${pending.id}`, now())
         .run();
     } else if (!deferral?.defers('lifecycle_retention')) {
       const lifecycle = await runLifecycle(env, {

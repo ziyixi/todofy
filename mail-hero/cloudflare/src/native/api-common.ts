@@ -101,7 +101,7 @@ export async function action(
     ).bind(crypto.randomUUID(), owner, id, operation, resource || null, hash, now()),
     env.DB.prepare('SELECT * FROM ui_actions WHERE owner=? AND action_request_id=?').bind(owner, id),
   ]);
-  const entry = selected.results[0] || missing();
+  const entry = selected?.results[0] ?? missing();
   if (entry.operation !== operation || entry.request_hash !== hash || (entry.resource_id || '') !== resource) {
     throw new HttpError(400, 'request_id_reused', '操作 ID 已用于不同请求');
   }

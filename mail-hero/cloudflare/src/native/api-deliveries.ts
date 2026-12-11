@@ -191,7 +191,7 @@ export async function changeDelivery(
         'UPDATE messages SET resolved_at=NULL WHERE id=(SELECT message_id FROM deliveries WHERE event_id=?) AND resolved_at IS NOT NULL AND changes()>0',
       ).bind(id),
     ]);
-    if (!result[0].meta.changes) {
+    if (!result[0]?.meta.changes) {
       const completed = await required(env, 'SELECT result_ref FROM ui_actions WHERE id=?', entry.id);
       if (!completed.result_ref) {
         throw change === 'cancel'

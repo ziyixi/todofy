@@ -264,7 +264,7 @@ export async function patchSettings(
       ).bind(stamp, expected + 1, stamp),
     );
   const results = await env.DB.batch(statements);
-  if (!results[0].meta.changes) conflict();
+  if (!results[0]?.meta.changes) conflict();
   await wake(env);
   return currentSettings(env);
 }

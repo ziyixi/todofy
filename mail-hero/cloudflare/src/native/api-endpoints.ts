@@ -181,7 +181,7 @@ export async function updateEndpoint(env: Env, id: string, input: Row, expected:
     );
   }
   const results = await env.DB.batch(statements);
-  if (!results[0].meta.changes) conflict();
+  if (!results[0]?.meta.changes) conflict();
   await wake(env);
   return getEndpoint(env, id);
 }
@@ -242,7 +242,7 @@ export async function rotateCredential(
   }
   statements.push(env.DB.prepare('DELETE FROM maintenance WHERE id=?').bind(marker));
   const results = await env.DB.batch(statements);
-  if (!results[0].meta.changes) conflict();
+  if (!results[0]?.meta.changes) conflict();
   await wake(env);
   return { endpoint: await getEndpoint(env, id), affected: revisions.length };
 }
@@ -290,9 +290,9 @@ export async function unblockEndpoint(
     );
   statements.push(env.DB.prepare('DELETE FROM maintenance WHERE id=?').bind(marker));
   const results = await env.DB.batch(statements);
-  if (!results[0].meta.changes) conflict();
+  if (!results[0]?.meta.changes) conflict();
   await wake(env);
-  return { endpoint: await getEndpoint(env, id), affected: Number(results[3].meta.changes) || 0 };
+  return { endpoint: await getEndpoint(env, id), affected: results[3]?.meta.changes ?? 0 };
 }
 
 /** The static URL policy for the target's URI: whether it passes. Workers has no origin-pinning resolver, so a policy

@@ -51,6 +51,14 @@ export async function reconcileCapacity(env: Env): Promise<{ checked: number; re
 }
 
 type Allocation = { [key: string]: SqlStorageValue; key: string; bytes: number; released: number; created: number };
+/** The physical baseline's progress (capacity_bootstrap): the listing cursor and the bytes counted so far. */
+type BootstrapProgress = {
+  [key: string]: SqlStorageValue;
+  cursor: string | null;
+  bytes: number;
+  logical_bytes: number;
+  limit_bytes: number;
+};
 export class CapacityLedger {
   private readonly storage: DurableObjectStorage;
   private readonly env: Env;
@@ -100,11 +108,7 @@ export class CapacityLedger {
     await this.initialization;
   }
   private async initializePage(): Promise<void> {
-    let progress = this.storage.sql
-      .exec<{ cursor: string | null; bytes: number; logical_bytes: number; limit_bytes: number }>(
-        'SELECT * FROM capacity_bootstrap WHERE id=1',
-      )
-      .toArray()[0];
+    let progress = this.storage.sql.exec<BootstrapProgress>('SELECT * FROM capacity_bootstrap WHERE id=1').toArray()[0];
     if (!progress) {
       const settings = await this.env.DB.prepare(
         'SELECT logical_bytes,logical_limit_bytes FROM app_settings WHERE id=1',
@@ -122,7 +126,7 @@ export class CapacityLedger {
         settings.logical_bytes,
         settings.logical_limit_bytes,
       );
-      progress = this.storage.sql.exec<typeof progress>('SELECT * FROM capacity_bootstrap WHERE id=1').one();
+      progress = this.storage.sql.exec<BootstrapProgress>('SELECT * FROM capacity_bootstrap WHERE id=1').one();
     }
     // All normal writers are gated by initialize(). This is a physical baseline
     // for existing objects, including unindexed raw and orphans, not R2 billing.

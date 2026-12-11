@@ -179,7 +179,7 @@ export async function reparseMessage(env: Env, owner: string, id: string, action
     ).bind(id, id, entry.id),
     env.DB.prepare('UPDATE ui_actions SET result_ref=?,http_status=202 WHERE id=? AND changes()>0').bind(id, entry.id),
   ]);
-  if (!result[0].meta.changes) {
+  if (!result[0]?.meta.changes) {
     const completed = await required(env, 'SELECT result_ref FROM ui_actions WHERE id=?', entry.id);
     if (!completed.result_ref) {
       await getMessage(env, id); // NOT_FOUND first

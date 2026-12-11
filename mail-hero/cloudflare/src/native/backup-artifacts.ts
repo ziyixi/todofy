@@ -46,8 +46,12 @@ async function body(request: Request): Promise<Record<string, any>> {
     return fail(400, 'invalid_backup_request');
   }
 }
+/** The backup ID in a snapshot key (every key that reaches here passed validKey or matched KEY). */
+function keyID(key: string): string {
+  return KEY.exec(key)?.[1] ?? fail(400, 'invalid_backup_key');
+}
 function validKey(key: unknown): string {
-  if (typeof key !== 'string' || key.trim() !== key || !KEY.test(key) || !UUID.test(KEY.exec(key)![1]))
+  if (typeof key !== 'string' || key.trim() !== key || !KEY.test(key) || !UUID.test(KEY.exec(key)?.[1] ?? ''))
     fail(400, 'invalid_backup_key');
   return key as string;
 }
@@ -62,7 +66,7 @@ interface Upload {
 }
 async function upload(env: Env, key: unknown, uploadID: unknown): Promise<Upload> {
   const valid = validKey(key),
-    record = await bucket(env).get(`uploads/${KEY.exec(valid)![1]}.json`);
+    record = await bucket(env).get(`uploads/${keyID(valid)}.json`);
   if (!record) return fail(404, 'backup_upload_not_found');
   const value = await record.json<Upload>();
   if (value.key !== valid || value.upload_id !== uploadID) fail(409, 'backup_upload_mismatch');
@@ -266,10 +270,10 @@ export async function handleBackupArtifactAPI(request: Request, env: Env): Promi
           verified_at: m.verified_at,
           size_bytes: Number(m.size_bytes),
           object_count: Number(m.object_count),
-          proof: m.proof as 'native_readback_verified',
+          proof: m.proof,
         };
       })
-      .filter((m) => validNativeMarker(m));
+      .filter(validNativeMarker);
     return respond({ version: 2, items, cursor: page.truncated ? page.cursor : null, complete: !page.truncated });
   }
   if (action === 'list-v2-objects' && request.method === 'GET') {
@@ -334,13 +338,14 @@ export async function handleBackupArtifactAPI(request: Request, env: Env): Promi
     )
       fail(409, 'verified_backup_required');
     const currentKey = validKey(status.remote_locator),
-      current = await store.head(currentKey);
+      current = await store.head(currentKey),
+      currentSHA = current?.customMetadata?.sha256 ?? '';
     if (
-      KEY.exec(currentKey)![1] !== status.backup_id ||
+      keyID(currentKey) !== status.backup_id ||
       !current ||
       current.customMetadata?.backup_id !== status.backup_id ||
       current.customMetadata?.manifest_sha256 !== status.manifest_sha256 ||
-      !HASH.test(current.customMetadata?.sha256 ?? '')
+      !HASH.test(currentSHA)
     )
       fail(409, 'verified_backup_artifact_mismatch');
     // A completed upload is not yet a verified backup. Preserve independent
@@ -353,25 +358,27 @@ export async function handleBackupArtifactAPI(request: Request, env: Env): Promi
           key: currentKey,
           backup_id: status.backup_id,
           manifest_sha256: status.manifest_sha256,
-          sha256: current!.customMetadata!.sha256,
+          sha256: currentSHA,
         },
       },
     );
     const page = await store.list({ prefix: 'snapshots/', limit: 100, include: ['customMetadata'] });
     const receipts = await store.list({ prefix: 'verified/', limit: 100, include: ['customMetadata'] });
     if (page.truncated || receipts.truncated) fail(409, 'backup_inventory_requires_review');
-    const verified = new Map(
-      receipts.objects
-        .filter((o) => o.customMetadata?.backup_id && o.key === `verified/${o.customMetadata.backup_id}.json`)
-        .map((o) => [o.customMetadata!.key, o.customMetadata!]),
-    );
+    // Each receipt by the snapshot key it confirms (a receipt naming no key confirms none).
+    const verified = new Map<string, Record<string, string>>();
+    for (const { key, customMetadata: meta } of receipts.objects) {
+      if (meta?.backup_id && key === `verified/${meta.backup_id}.json` && meta.key !== undefined)
+        verified.set(meta.key, meta);
+    }
     const confirmed = page.objects.filter((o) => {
       const proof = verified.get(o.key),
-        meta = o.customMetadata;
+        meta = o.customMetadata,
+        id = KEY.exec(o.key)?.[1];
       return (
-        KEY.test(o.key) &&
+        id !== undefined &&
         proof &&
-        meta?.backup_id === KEY.exec(o.key)![1] &&
+        meta?.backup_id === id &&
         proof.backup_id === meta.backup_id &&
         HASH.test(meta.sha256 ?? '') &&
         HASH.test(meta.manifest_sha256 ?? '') &&
@@ -384,7 +391,7 @@ export async function handleBackupArtifactAPI(request: Request, env: Env): Promi
     const remove = confirmed.filter((o) => !keep.has(o.key)).map((o) => o.key);
     if (remove.length) {
       await store.delete(remove);
-      await store.delete(remove.map((key) => `verified/${KEY.exec(key)![1]}.json`));
+      await store.delete(remove.map((key) => `verified/${keyID(key)}.json`));
     }
     return respond({ deleted: remove.length, retained: page.objects.length - remove.length });
   }
