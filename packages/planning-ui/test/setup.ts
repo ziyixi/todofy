@@ -1,4 +1,4 @@
-import { configure } from '@testing-library/react';
+import { act, configure } from '@testing-library/react';
 import { vi } from 'vitest';
 
 // A cut title's bubble repeats it for sight only (aria-hidden): text queries find the title once.
@@ -51,6 +51,14 @@ if (typeof HTMLDialogElement !== 'undefined') {
 }
 
 /**
+ * Runs `step` in an asynchronous act, as `act(async () => step())` does: React applies what it renders, and the
+ * promise callbacks it starts settle before the test goes on.
+ */
+export async function settle(step: () => unknown): Promise<void> {
+  await act(() => Promise.resolve(step()));
+}
+
+/**
  * Document Picture-in-Picture window stand-in whose document is an iframe's,
  * whose timers are its own, and whose first close() dispatches pagehide.
  */
@@ -89,9 +97,9 @@ export type FakePipWindow = ReturnType<typeof fakePipWindow>;
 /** Chrome's Document Picture-in-Picture API: each request opens a new window. */
 export function stubPictureInPicture() {
   const windows: FakePipWindow[] = [];
-  const requestWindow = vi.fn(async () => {
+  const requestWindow = vi.fn(() => {
     windows.push(fakePipWindow());
-    return windows.at(-1)!;
+    return Promise.resolve(windows.at(-1)!);
   });
   Object.defineProperty(window, 'documentPictureInPicture', {
     value: { requestWindow },

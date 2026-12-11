@@ -5,91 +5,113 @@ import { RpcStatusError, type HttpCall, type HttpSend } from '@ziyixi/proto/http
 import { parseStatus } from '@ziyixi/proto/rpc-status';
 import { createPlanningActions, planningTask } from '../src/api';
 import type { PlanningTask } from '../src/model';
-import { fakeActions, focusDays, focusQueues, focusState, json, refused, tasksStub } from './transport';
+import {
+  fakeActions,
+  focusDays,
+  focusQueues,
+  focusState,
+  json,
+  refused,
+  requestUrl,
+  sentJson,
+  tasksStub,
+} from './transport';
+
+/** Any request ID: every write sends a fresh one (vitest types its matchers `any`). */
+const REQUEST_ID: unknown = expect.any(String);
 
 it("loads complete pages and the week with Tasks' Focus, and uses the authoritative timer etag for the next command", async () => {
   const calls: { path: string; body: Record<string, unknown> }[] = [];
-  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
-    const url = new URL(String(input));
-    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+  const fetcher = vi.fn<typeof fetch>((input, init) => {
+    const url = requestUrl(input);
+    const body = init?.body ? (sentJson(init?.body) as Record<string, unknown>) : {};
     calls.push({ path: url.pathname + url.search, body });
     if (url.pathname === '/api/tasks/v1/plan')
-      return json({
-        name: 'plan',
-        time_zone: 'UTC',
-        week_start: '2026-10-12',
-        today: '2026-10-13',
-      });
+      return Promise.resolve(
+        json({
+          name: 'plan',
+          time_zone: 'UTC',
+          week_start: '2026-10-12',
+          today: '2026-10-13',
+        }),
+      );
     if (url.pathname === '/api/tasks/v1/tasks')
-      return url.searchParams.get('page_token')
-        ? json({
-            tasks: [
-              {
-                id: 'child',
-                name: 'tasks/child',
-                title: 'A small step',
-                parent_id: 'parent',
-                stage: 'none',
-                board_stage: 'none',
-                area: 'work',
-                duration_minutes: 45,
-              },
-            ],
-          })
-        : json({
-            tasks: [
-              {
-                id: 'parent',
-                name: 'tasks/parent',
-                title: 'A project',
-                stage: 'committed',
-                board_stage: 'committed',
-                area: 'work',
-              },
-            ],
-            next_page_token: 'second',
-          });
+      return Promise.resolve(
+        url.searchParams.get('page_token')
+          ? json({
+              tasks: [
+                {
+                  id: 'child',
+                  name: 'tasks/child',
+                  title: 'A small step',
+                  parent_id: 'parent',
+                  stage: 'none',
+                  board_stage: 'none',
+                  area: 'work',
+                  duration_minutes: 45,
+                },
+              ],
+            })
+          : json({
+              tasks: [
+                {
+                  id: 'parent',
+                  name: 'tasks/parent',
+                  title: 'A project',
+                  stage: 'committed',
+                  board_stage: 'committed',
+                  area: 'work',
+                },
+              ],
+              next_page_token: 'second',
+            }),
+      );
     if (url.pathname === '/api/tasks/v1/focusDays')
-      return json({
-        days: focusDays(url, { '2026-10-13': ['child'] }),
-        entries: [
-          {
-            name: 'focusEntries/morning',
+      return Promise.resolve(
+        json({
+          days: focusDays(url, { '2026-10-13': ['child'] }),
+          entries: [
+            {
+              name: 'focusEntries/morning',
+              task_id: 'child',
+              day: '2026-10-13',
+              seconds: 1500,
+              start_time: '2026-10-13T09:40:00Z',
+              source: 'timer',
+              area: 'work',
+              etag: '1',
+            },
+          ],
+          tasks: [
+            {
+              task_id: 'child',
+              title: 'A small step',
+              parent_id: 'parent',
+              parent_title: 'A project',
+              duration_minutes: 45,
+            },
+          ],
+          today: '2026-10-13',
+        }),
+      );
+    if (url.pathname === '/api/tasks/v1/focusTimer')
+      return Promise.resolve(json({ name: 'focusTimer', state: 'idle', etag: '42' }));
+    if (url.pathname === '/api/tasks/v1/focusTimer:command')
+      return Promise.resolve(
+        json({
+          timer: {
+            name: 'focusTimer',
             task_id: 'child',
             day: '2026-10-13',
-            seconds: 1500,
-            start_time: '2026-10-13T09:40:00Z',
-            source: 'timer',
             area: 'work',
-            etag: '1',
+            state: 'running',
+            etag: '43',
+            saved_seconds: 5,
+            segment_start_time: '2026-10-13T12:00:00Z',
           },
-        ],
-        tasks: [
-          {
-            task_id: 'child',
-            title: 'A small step',
-            parent_id: 'parent',
-            parent_title: 'A project',
-            duration_minutes: 45,
-          },
-        ],
-        today: '2026-10-13',
-      });
-    if (url.pathname === '/api/tasks/v1/focusTimer') return json({ name: 'focusTimer', state: 'idle', etag: '42' });
-    if (url.pathname === '/api/tasks/v1/focusTimer:command')
-      return json({
-        timer: {
-          name: 'focusTimer',
-          task_id: 'child',
-          day: '2026-10-13',
-          area: 'work',
-          state: 'running',
-          etag: '43',
-          saved_seconds: 5,
-          segment_start_time: '2026-10-13T12:00:00Z',
-        },
-      });
-    throw new Error('Unexpected request ' + url.pathname);
+        }),
+      );
+    return Promise.reject(new Error('Unexpected request ' + url.pathname));
   });
   const api = fakeActions(fetcher);
   expect('completeTask' in api).toBe(false);
@@ -141,7 +163,7 @@ it("loads complete pages and the week with Tasks' Focus, and uses the authoritat
     },
   ]);
   const timerCallsStart = calls.length;
-  const confirmed = await api.timer('start', 'child', focus, 1500, 'work');
+  const confirmed = await api.timer('start', 'child', focus, { targetSeconds: 1500, area: 'work' });
   expect(confirmed).toEqual({
     timerEtag: '43',
     timer: {
@@ -188,30 +210,32 @@ it("loads complete pages and the week with Tasks' Focus, and uses the authoritat
 it("reads only the selected week's seven queues, in one call, with the tasks they name, when changing weeks", async () => {
   const paths: string[] = [];
   const api = fakeActions(
-    vi.fn<typeof fetch>(async (input) => {
-      const url = new URL(String(input));
+    vi.fn<typeof fetch>((input) => {
+      const url = requestUrl(input);
       paths.push(url.pathname);
       if (url.pathname !== '/api/tasks/v1/focusDays')
-        throw new Error('Week selection must not scan tasks or account metadata');
-      return json({
-        days: focusDays(url).map((day) => ({
-          ...day,
-          task_ids: ['synthetic-step'],
-          done_task_ids: ['synthetic-completed'],
-        })),
-        // A done step is not in Plan's list: the week's read names it.
-        tasks: [
-          {
-            task_id: 'synthetic-completed',
-            title: 'Synthetic done step',
-            parent_id: 'synthetic-outcome',
-            parent_title: 'Synthetic outcome',
-            duration_minutes: 30,
-            completed: true,
-          },
-        ],
-        today: '2026-10-13',
-      });
+        return Promise.reject(new Error('Week selection must not scan tasks or account metadata'));
+      return Promise.resolve(
+        json({
+          days: focusDays(url).map((day) => ({
+            ...day,
+            task_ids: ['synthetic-step'],
+            done_task_ids: ['synthetic-completed'],
+          })),
+          // A done step is not in Plan's list: the week's read names it.
+          tasks: [
+            {
+              task_id: 'synthetic-completed',
+              title: 'Synthetic done step',
+              parent_id: 'synthetic-outcome',
+              parent_title: 'Synthetic outcome',
+              duration_minutes: 30,
+              completed: true,
+            },
+          ],
+          today: '2026-10-13',
+        }),
+      );
     }),
   );
   const { days, tasks } = await api.loadDays('2026-10-19');
@@ -240,25 +264,27 @@ it("reads only the selected week's seven queues, in one call, with the tasks the
 it('reads one Focus day in one ListFocusDays call, with its records and the tasks they name', async () => {
   const ranges: string[] = [];
   const api = fakeActions(
-    vi.fn<typeof fetch>(async (input) => {
-      const url = new URL(String(input));
+    vi.fn<typeof fetch>((input) => {
+      const url = requestUrl(input);
       ranges.push(url.search);
       const start = url.searchParams.get('start_day')!;
-      return json({
-        days: focusDays(url),
-        entries: [
-          {
-            name: `focusEntries/${start}`,
-            task_id: 'step',
-            day: start,
-            seconds: 600,
-            source: 'manual',
-            etag: '1',
-          },
-        ],
-        tasks: [{ task_id: `task-${start}`, title: 'Synthetic step' }],
-        today: '2026-10-19',
-      });
+      return Promise.resolve(
+        json({
+          days: focusDays(url),
+          entries: [
+            {
+              name: `focusEntries/${start}`,
+              task_id: 'step',
+              day: start,
+              seconds: 600,
+              source: 'manual',
+              etag: '1',
+            },
+          ],
+          tasks: [{ task_id: `task-${start}`, title: 'Synthetic step' }],
+          today: '2026-10-19',
+        }),
+      );
     }),
   );
   const day = await api.readFocus('2026-10-05');
@@ -279,28 +305,30 @@ it('reads one Focus day in one ListFocusDays call, with its records and the task
   expect(day.today).toBe('2026-10-19');
 });
 it('returns a stopped timer and the record it saved without reloading the task lists', async () => {
-  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
-    expect(new URL(String(input)).pathname).toBe('/api/tasks/v1/focusTimer:command');
+  const fetcher = vi.fn<typeof fetch>((input, init) => {
+    expect(requestUrl(input).pathname).toBe('/api/tasks/v1/focusTimer:command');
     // Only Start sends an area or a target.
-    expect(JSON.parse(String(init?.body))).toEqual({
-      request_id: expect.any(String),
+    expect(sentJson(init?.body)).toEqual({
+      request_id: REQUEST_ID,
       etag: '43',
       action: 'stop',
       task_id: 'child',
     });
-    return json({
-      timer: { name: 'focusTimer', state: 'idle', etag: '44' },
-      entry: {
-        name: 'focusEntries/session',
-        task_id: 'child',
-        day: '2026-10-13',
-        seconds: 1500,
-        start_time: '2026-10-13T12:00:00Z',
-        source: 'timer',
-        area: 'personal',
-        etag: '1',
-      },
-    });
+    return Promise.resolve(
+      json({
+        timer: { name: 'focusTimer', state: 'idle', etag: '44' },
+        entry: {
+          name: 'focusEntries/session',
+          task_id: 'child',
+          day: '2026-10-13',
+          seconds: 1500,
+          start_time: '2026-10-13T12:00:00Z',
+          source: 'timer',
+          area: 'personal',
+          etag: '1',
+        },
+      }),
+    );
   });
   const api = fakeActions(fetcher);
   const confirmed = await api.timer('stop', 'child', focusState('43'));
@@ -322,11 +350,12 @@ it('returns a stopped timer and the record it saved without reloading the task l
 });
 it('does not present partial task pages as a complete plan', async () => {
   const api = fakeActions(
-    vi.fn<typeof fetch>(async (input) => {
-      const url = new URL(String(input));
-      if (url.pathname === '/api/tasks/v1/tasks') return json({ next_page_token: 'more' });
-      if (url.pathname === '/api/tasks/v1/focusDays') return json({ days: focusDays(url), today: '2026-10-13' });
-      return json({ name: 'plan', today: '2026-10-13' });
+    vi.fn<typeof fetch>((input) => {
+      const url = requestUrl(input);
+      if (url.pathname === '/api/tasks/v1/tasks') return Promise.resolve(json({ next_page_token: 'more' }));
+      if (url.pathname === '/api/tasks/v1/focusDays')
+        return Promise.resolve(json({ days: focusDays(url), today: '2026-10-13' }));
+      return Promise.resolve(json({ name: 'plan', today: '2026-10-13' }));
     }),
   );
   await expect(api.load()).rejects.toThrow('incomplete');
@@ -334,12 +363,14 @@ it('does not present partial task pages as a complete plan', async () => {
 it('replays an uncertain timer command with the same UUID until acknowledged', async () => {
   const ids: string[] = [];
   const api = fakeActions(
-    vi.fn<typeof fetch>(async (_input, init) => {
-      ids.push((JSON.parse(String(init?.body)) as { request_id: string }).request_id);
-      if (ids.length === 1) throw new TypeError('Synthetic response loss');
-      return json({
-        timer: { name: 'focusTimer', state: 'running', etag: '1' },
-      });
+    vi.fn<typeof fetch>((_input, init) => {
+      ids.push((sentJson(init?.body) as { request_id: string }).request_id);
+      if (ids.length === 1) return Promise.reject(new TypeError('Synthetic response loss'));
+      return Promise.resolve(
+        json({
+          timer: { name: 'focusTimer', state: 'running', etag: '1' },
+        }),
+      );
     }),
   );
   const focus = focusState('0');
@@ -353,46 +384,56 @@ it('replays an uncertain timer command with the same UUID until acknowledged', a
 it('takes the estimate from the task list and keeps a paused timer on its own day', async () => {
   let command: Record<string, unknown> = {};
   const api = fakeActions(
-    vi.fn<typeof fetch>(async (input, init) => {
-      const url = new URL(String(input));
+    vi.fn<typeof fetch>((input, init) => {
+      const url = requestUrl(input);
       const path = url.pathname;
       if (path === '/api/tasks/v1/plan')
-        return json({
-          name: 'plan',
-          time_zone: 'UTC',
-          week_start: '2026-10-12',
-          today: '2026-10-13',
-        });
+        return Promise.resolve(
+          json({
+            name: 'plan',
+            time_zone: 'UTC',
+            week_start: '2026-10-12',
+            today: '2026-10-13',
+          }),
+        );
       if (path === '/api/tasks/v1/tasks')
-        return json({
-          tasks: [
-            {
-              id: 'child',
-              name: 'tasks/child',
-              title: 'Synthetic step',
-              duration_minutes: 60,
-            },
-          ],
-        });
+        return Promise.resolve(
+          json({
+            tasks: [
+              {
+                id: 'child',
+                name: 'tasks/child',
+                title: 'Synthetic step',
+                duration_minutes: 60,
+              },
+            ],
+          }),
+        );
       if (path === '/api/tasks/v1/focusDays')
-        return json({
-          days: focusDays(url, { '2026-10-13': ['child'] }),
-          today: '2026-10-13',
-        });
+        return Promise.resolve(
+          json({
+            days: focusDays(url, { '2026-10-13': ['child'] }),
+            today: '2026-10-13',
+          }),
+        );
       if (path === '/api/tasks/v1/focusTimer')
-        return json({
-          name: 'focusTimer',
-          task_id: 'child',
-          state: 'paused',
-          day: '2026-10-12',
-          area: 'work',
-          saved_seconds: 300,
-          etag: '3',
-        });
-      command = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      return json({
-        timer: { name: 'focusTimer', state: 'running', etag: '4' },
-      });
+        return Promise.resolve(
+          json({
+            name: 'focusTimer',
+            task_id: 'child',
+            state: 'paused',
+            day: '2026-10-12',
+            area: 'work',
+            saved_seconds: 300,
+            etag: '3',
+          }),
+        );
+      command = sentJson(init?.body) as Record<string, unknown>;
+      return Promise.resolve(
+        json({
+          timer: { name: 'focusTimer', state: 'running', etag: '4' },
+        }),
+      );
     }),
   );
   const { plan, focus } = await api.load();
@@ -406,7 +447,7 @@ it('takes the estimate from the task list and keeps a paused timer on its own da
   await api.timer('resume', 'child', focus);
   // Tasks keeps the session's day; a resume names only the session's task.
   expect(command).toEqual({
-    request_id: expect.any(String),
+    request_id: REQUEST_ID,
     etag: '3',
     action: 'resume',
     task_id: 'child',
@@ -416,27 +457,29 @@ it('adds, changes and deletes a record, replaying an uncertain write with its re
   const calls: { method: string; url: URL; body: unknown }[] = [];
   let lose = true;
   const api = fakeActions(
-    vi.fn<typeof fetch>(async (input, init) => {
-      const url = new URL(String(input));
+    vi.fn<typeof fetch>((input, init) => {
+      const url = requestUrl(input);
       calls.push({
         method: init?.method ?? 'GET',
         url,
-        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        body: init?.body ? sentJson(init?.body) : undefined,
       });
       if (lose) {
         lose = false;
-        throw new TypeError('Synthetic response loss');
+        return Promise.reject(new TypeError('Synthetic response loss'));
       }
-      if (init?.method === 'DELETE') return json({});
-      return json({
-        name: 'focusEntries/added',
-        task_id: 'step',
-        day: '2026-10-12',
-        seconds: init?.method === 'PATCH' ? 2400 : 900,
-        source: 'manual',
-        area: 'personal',
-        etag: init?.method === 'PATCH' ? '2' : '1',
-      });
+      if (init?.method === 'DELETE') return Promise.resolve(json({}));
+      return Promise.resolve(
+        json({
+          name: 'focusEntries/added',
+          task_id: 'step',
+          day: '2026-10-12',
+          seconds: init?.method === 'PATCH' ? 2400 : 900,
+          source: 'manual',
+          area: 'personal',
+          etag: init?.method === 'PATCH' ? '2' : '1',
+        }),
+      );
     }),
   );
   const entry = {
@@ -484,25 +527,27 @@ it('adds, changes and deletes a record, replaying an uncertain write with its re
 it('saves a deadline and its lead days in one UpdateTask and returns the confirmed task', async () => {
   const calls: { path: string; body: unknown }[] = [];
   const api = fakeActions(
-    vi.fn<typeof fetch>(async (input, init) => {
-      const url = new URL(String(input));
+    vi.fn<typeof fetch>((input, init) => {
+      const url = requestUrl(input);
       calls.push({
         path: url.pathname + url.search.replace(/request_id=[^&]+/u, 'request_id=…'),
-        body: JSON.parse(String(init?.body)),
+        body: sentJson(init?.body),
       });
       if (url.pathname === '/api/tasks/v1/tasks/child')
-        return json({
-          id: 'child',
-          name: 'tasks/child',
-          title: 'Synthetic step',
-          stage: 'weekly',
-          board_stage: 'weekly',
-          deadline: '2026-10-30',
-          lead_days: 7,
-          etag: 'child-2',
-          duration_minutes: 480,
-        });
-      throw new Error('Unexpected request ' + url.pathname);
+        return Promise.resolve(
+          json({
+            id: 'child',
+            name: 'tasks/child',
+            title: 'Synthetic step',
+            stage: 'weekly',
+            board_stage: 'weekly',
+            deadline: '2026-10-30',
+            lead_days: 7,
+            etag: 'child-2',
+            duration_minutes: 480,
+          }),
+        );
+      return Promise.reject(new Error('Unexpected request ' + url.pathname));
     }),
   );
   const lead = await api.updateLead(
@@ -558,8 +603,8 @@ it("preserves the server refusal when a Bet's new goal cannot be selected", asyn
   });
   if (!status) throw new Error('Synthetic goal refusal is invalid');
   const refusal = new RpcStatusError(status);
-  const actions = fakeActions(async () => {
-    throw refusal;
+  const actions = fakeActions(() => {
+    return Promise.reject(refusal);
   });
   await expect(
     actions.setWeeklyBet(
@@ -577,19 +622,21 @@ it("preserves the server refusal when a Bet's new goal cannot be selected", asyn
 
 it('writes only the requested weekly Bet field and preserves joined goal references', async () => {
   const requests: { url: URL; body: Record<string, unknown> }[] = [];
-  const actions = fakeActions(async (url, init) => {
+  const actions = fakeActions((url, init) => {
     requests.push({
       url,
-      body: JSON.parse(String(init.body)) as Record<string, unknown>,
+      body: sentJson(init?.body) as Record<string, unknown>,
     });
-    return Response.json({
-      week_start: '2026-10-12',
-      area: 'work',
-      text: 'Synthetic Bet',
-      key_result_id: 'synthetic-result',
-      key_result_title: 'Synthetic annual result',
-      etag: '2',
-    });
+    return Promise.resolve(
+      Response.json({
+        week_start: '2026-10-12',
+        area: 'work',
+        text: 'Synthetic Bet',
+        key_result_id: 'synthetic-result',
+        key_result_title: 'Synthetic annual result',
+        etag: '2',
+      }),
+    );
   });
   const bet = {
     weekStart: '2026-10-12',
@@ -633,26 +680,28 @@ it('writes same-day sorting, cross-day movement, pool placement and removal as o
     method: string;
     body: Record<string, string>;
   }[] = [];
-  const api = fakeActions(async (input, init) => {
-    const url = new URL(String(input));
-    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, string>) : {};
+  const api = fakeActions((input, init) => {
+    const url = requestUrl(input);
+    const body = init?.body ? (sentJson(init?.body) as Record<string, string>) : {};
     requests.push({ path: url.pathname, method: init?.method ?? 'GET', body });
     if (url.pathname === '/api/tasks/v1/focusDays:moveStep') {
       const answer = move(body as Parameters<typeof move>[0]);
-      return 'error' in answer
-        ? Response.json(
-            {
-              error: {
-                code: 400,
-                status: 'FAILED_PRECONDITION',
-                message: answer.error,
+      return Promise.resolve(
+        'error' in answer
+          ? Response.json(
+              {
+                error: {
+                  code: 400,
+                  status: 'FAILED_PRECONDITION',
+                  message: answer.error,
+                },
               },
-            },
-            { status: 400 },
-          )
-        : Response.json(answer);
+              { status: 400 },
+            )
+          : Response.json(answer),
+      );
     }
-    throw new Error(`Unexpected request: ${url.pathname}`);
+    return Promise.reject(new Error(`Unexpected request: ${url.pathname}`));
   });
   const day = (date: string) => ({ date, taskIds: [], completedTaskIds: [] });
   const tuesday = day('2026-10-13');
@@ -722,10 +771,10 @@ it('writes same-day sorting, cross-day movement, pool placement and removal as o
 
 it('retries a move whose answer was lost with the same request ID', async () => {
   const ids: string[] = [];
-  const api = fakeActions(async (_input, init) => {
-    ids.push(JSON.parse(String(init?.body)).request_id);
-    if (ids.length === 1) throw new TypeError('Synthetic response loss');
-    return Response.json({ days: [{ day: '2026-10-13', task_ids: ['a'] }] });
+  const api = fakeActions((_input, init) => {
+    ids.push((sentJson(init?.body) as { request_id: string }).request_id);
+    if (ids.length === 1) return Promise.reject(new TypeError('Synthetic response loss'));
+    return Promise.resolve(Response.json({ days: [{ day: '2026-10-13', task_ids: ['a'] }] }));
   });
   await expect(api.addToDay('a', '2026-10-13')).rejects.toThrow();
   await api.addToDay('a', '2026-10-13');
@@ -738,23 +787,25 @@ it('retries a move whose answer was lost with the same request ID', async () => 
 it('creates each new step in Tasks, in order, under IDs fixed for its add, and answers their IDs', async () => {
   const requests: { path: string; body: Record<string, unknown> }[] = [];
   let lose = true;
-  const api = fakeActions(async (input, init) => {
-    const url = new URL(String(input));
-    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+  const api = fakeActions((input, init) => {
+    const url = requestUrl(input);
+    const body = init?.body ? (sentJson(init?.body) as Record<string, unknown>) : {};
     requests.push({ path: url.pathname + url.search, body });
     if (url.pathname === '/api/tasks/v1/tasks') {
       // The second step's answer is lost once.
       if (body.title === 'Synthetic step 2' && lose) {
         lose = false;
-        throw new TypeError('Synthetic response loss');
+        return Promise.reject(new TypeError('Synthetic response loss'));
       }
-      return Response.json({ id: url.searchParams.get('task_id'), name: 'x' });
+      return Promise.resolve(Response.json({ id: url.searchParams.get('task_id'), name: 'x' }));
     }
     if (url.pathname === '/api/tasks/v1/focusDays:moveStep')
-      return Response.json({
-        days: [{ day: body.destination_day, task_ids: [body.task_id] }],
-      });
-    throw new Error(`Unexpected request: ${url.pathname}`);
+      return Promise.resolve(
+        Response.json({
+          days: [{ day: body.destination_day, task_ids: [body.task_id] }],
+        }),
+      );
+    return Promise.reject(new Error(`Unexpected request: ${url.pathname}`));
   });
   const outcome = { id: 'outcome' } as Parameters<typeof api.createSteps>[0];
   const steps = [{ title: 'Synthetic step 1', estimatedMinutes: 30 }, { title: 'Synthetic step 2' }];
@@ -820,36 +871,40 @@ it("maps Tasks' sibling order and the saved lane orders, and sends one reorder o
       etag: '1',
     },
   ];
-  const api = fakeActions(async (input, init) => {
-    const url = new URL(String(input));
-    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+  const api = fakeActions((input, init) => {
+    const url = requestUrl(input);
+    const body = init?.body ? (sentJson(init?.body) as Record<string, unknown>) : {};
     requests.push({ path: url.pathname + url.search, body });
     if (url.pathname === '/api/tasks/v1/plan')
-      return Response.json({
-        name: 'plan',
-        week_start: '2026-10-12',
-        today: '2026-10-13',
-        time_zone: 'UTC',
-        // A lane a later Tasks might add is not this build's.
-        lane_orders: [
-          { lane: 'committed', task_ids: ['b', 'a'] },
-          { lane: 'someday', task_ids: ['c'] },
-        ],
-      });
+      return Promise.resolve(
+        Response.json({
+          name: 'plan',
+          week_start: '2026-10-12',
+          today: '2026-10-13',
+          time_zone: 'UTC',
+          // A lane a later Tasks might add is not this build's.
+          lane_orders: [
+            { lane: 'committed', task_ids: ['b', 'a'] },
+            { lane: 'someday', task_ids: ['c'] },
+          ],
+        }),
+      );
     if (url.pathname === '/api/tasks/v1/tasks:reorder')
-      return Response.json({
-        tasks: [
-          {
-            ...listed[1],
-            sort_order: 1,
-            etag: '2',
-            update_time: '2026-10-13T08:00:00Z',
-          },
-          { ...listed[0], sort_order: 2.5, etag: '2' },
-        ],
-        lane_order: { lane: 'committed', task_ids: ['b', 'a', 'c'] },
-      });
-    throw new Error(`Unexpected request: ${url.pathname}`);
+      return Promise.resolve(
+        Response.json({
+          tasks: [
+            {
+              ...listed[1],
+              sort_order: 1,
+              etag: '2',
+              update_time: '2026-10-13T08:00:00Z',
+            },
+            { ...listed[0], sort_order: 2.5, etag: '2' },
+          ],
+          lane_order: { lane: 'committed', task_ids: ['b', 'a', 'c'] },
+        }),
+      );
+    return Promise.reject(new Error(`Unexpected request: ${url.pathname}`));
   });
   expect((await api.readPlan()).laneOrders).toEqual({ committed: ['b', 'a'] });
   const [a, b, c] = listed.map(heldOrderTask);
@@ -909,9 +964,9 @@ it('resends a reorder whose answer was lost as first built, and builds a refused
   let answer: () => Response | never = () => {
     throw new TypeError('Synthetic response loss');
   };
-  const api = fakeActions(async (_input, init) => {
-    bodies.push(JSON.parse(String(init?.body)));
-    return answer();
+  const api = fakeActions((_input, init) => {
+    bodies.push(sentJson(init?.body));
+    return Promise.resolve(answer());
   });
   // b moves before a; Plan reads both again (etag 2) after the lost answer.
   const order = (etag: string) => ['b', 'a'].map((id) => heldOrderTask({ id, sort_order: id === 'a' ? 0 : 1, etag }));
@@ -939,13 +994,13 @@ it('resends a reorder whose answer was lost as first built, and builds a refused
 
 it("sends planning switches as Task.planning_flags over the task's own, and only the masked fields", async () => {
   const requests: { path: string; body: Record<string, unknown> }[] = [];
-  const api = fakeActions(async (input, init) => {
-    const url = new URL(String(input));
+  const api = fakeActions((input, init) => {
+    const url = requestUrl(input);
     requests.push({
       path: url.searchParams.get('update_mask') ?? '',
-      body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+      body: sentJson(init?.body) as Record<string, unknown>,
     });
-    return Response.json({ id: 'a', name: 'tasks/a', title: 'Synthetic a' });
+    return Promise.resolve(Response.json({ id: 'a', name: 'tasks/a', title: 'Synthetic a' }));
   });
   const task = {
     id: 'a',
@@ -1099,10 +1154,10 @@ it('says why Tasks did not add a dependency, claiming no cause the refusal does 
 
 it("deletes a Step through Tasks under Plan's etag and the same request ID on retry", async () => {
   const calls: HttpCall[] = [];
-  const send: HttpSend = async (call) => {
+  const send: HttpSend = (call) => {
     calls.push(call);
-    if (calls.length === 1) throw new Error('Synthetic lost response');
-    return Response.json({});
+    if (calls.length === 1) return Promise.reject(new Error('Synthetic lost response'));
+    return Promise.resolve(Response.json({}));
   };
   const actions = createPlanningActions({ tasks: send });
   const task = { id: 'synthetic-step', etag: 'step-3' } as PlanningTask;
@@ -1126,9 +1181,9 @@ it("reads the weekly review's two facts for the plan's week from Tasks, a zero c
     },
     { name: 'weeklyReviews/2026-10-19' },
   ];
-  const tasks: HttpSend = async (call) => {
+  const tasks: HttpSend = (call) => {
     calls.push(call);
-    return Response.json(answers.shift());
+    return Promise.resolve(Response.json(answers.shift()));
   };
   const actions = createPlanningActions({ tasks });
   expect(await actions.readWeeklyReview!('2026-10-12')).toEqual({
@@ -1159,39 +1214,41 @@ it('starts a pomodoro in Tasks and uses its authoritative session across reload 
     saved_seconds: 60,
     segment_start_time: '2026-10-17T12:00:00Z',
   };
-  const send: HttpSend = async (call) => {
+  const send: HttpSend = (call) => {
     calls.push(call);
-    const body = call.body ? JSON.parse(call.body) : {};
-    if (call.httpMethod === 'GET') return Response.json(running);
-    return Response.json(
-      body.action === 'finish'
-        ? {
-            timer: {
-              name: 'focusTimer',
-              state: 'idle',
-              etag: 'finished',
-              finished_task_id: 'step',
-              finished_seconds: 1500,
-            },
-            entry: {
-              name: 'focusEntries/pomodoro',
-              task_id: 'step',
-              day: '2026-10-17',
-              seconds: 1500,
-              source: 'timer',
-              area: 'personal',
-              etag: '1',
-            },
-          }
-        : { timer: running },
+    const body = (call.body ? sentJson(call.body) : {}) as { action?: string };
+    if (call.httpMethod === 'GET') return Promise.resolve(Response.json(running));
+    return Promise.resolve(
+      Response.json(
+        body.action === 'finish'
+          ? {
+              timer: {
+                name: 'focusTimer',
+                state: 'idle',
+                etag: 'finished',
+                finished_task_id: 'step',
+                finished_seconds: 1500,
+              },
+              entry: {
+                name: 'focusEntries/pomodoro',
+                task_id: 'step',
+                day: '2026-10-17',
+                seconds: 1500,
+                source: 'timer',
+                area: 'personal',
+                etag: '1',
+              },
+            }
+          : { timer: running },
+      ),
     );
   };
   const api = createPlanningActions({ tasks: send });
   const focus = focusState('0', { date: '2026-10-17', taskIds: ['step'] });
-  const started = await api.timer('start', 'step', focus, 1500, 'personal');
+  const started = await api.timer('start', 'step', focus, { targetSeconds: 1500, area: 'personal' });
   expect(calls[0]!.url).toBe('/api/tasks/v1/focusTimer:command');
   expect(JSON.parse(calls[0]!.body!)).toEqual({
-    request_id: expect.any(String),
+    request_id: REQUEST_ID,
     etag: '0',
     action: 'start',
     task_id: 'step',
@@ -1209,7 +1266,7 @@ it('starts a pomodoro in Tasks and uses its authoritative session across reload 
   expect(calls[1]!.url).toBe('/api/tasks/v1/focusTimer');
   const finished = await api.timer('finish', 'step', { ...focus, ...started });
   expect(JSON.parse(calls.at(-1)!.body!)).toEqual({
-    request_id: expect.any(String),
+    request_id: REQUEST_ID,
     etag: 'new-version',
     action: 'finish',
     task_id: 'step',
@@ -1231,25 +1288,27 @@ it('starts a pomodoro in Tasks and uses its authoritative session across reload 
 
 it('counts up when Start has no target, and an unassigned task starts with no area', async () => {
   const bodies: Record<string, unknown>[] = [];
-  const send: HttpSend = async (call) => {
-    bodies.push(JSON.parse(call.body!));
-    return Response.json({
-      timer: {
-        name: 'focusTimer',
-        state: 'running',
-        etag: '2',
-        task_id: 'step',
-        day: '2026-10-17',
-        segment_start_time: '2026-10-17T12:00:00Z',
-      },
-    });
+  const send: HttpSend = (call) => {
+    bodies.push(sentJson(call.body) as Record<string, unknown>);
+    return Promise.resolve(
+      Response.json({
+        timer: {
+          name: 'focusTimer',
+          state: 'running',
+          etag: '2',
+          task_id: 'step',
+          day: '2026-10-17',
+          segment_start_time: '2026-10-17T12:00:00Z',
+        },
+      }),
+    );
   };
   const api = createPlanningActions({ tasks: send });
   const focus = focusState('1', { date: '2026-10-17', taskIds: ['step'] });
-  const started = await api.timer('start', 'step', focus, 0, 'unassigned');
+  const started = await api.timer('start', 'step', focus, { targetSeconds: 0, area: 'unassigned' });
   // Empty strings are left off the wire, as Tasks reads "" for unassigned.
   expect(bodies[0]).toEqual({
-    request_id: expect.any(String),
+    request_id: REQUEST_ID,
     etag: '1',
     action: 'start',
     task_id: 'step',
@@ -1268,33 +1327,33 @@ it('counts up when Start has no target, and an unassigned task starts with no ar
 it('sends when a Pause or Resume takes effect, keeps the pause time to the millisecond, and retries under one request ID', async () => {
   const bodies: Record<string, unknown>[] = [];
   let down = true;
-  const send: HttpSend = async (call) => {
-    bodies.push(JSON.parse(call.body!));
+  const send: HttpSend = (call) => {
+    bodies.push(sentJson(call.body) as Record<string, unknown>);
     if (down) {
       down = false;
-      throw new TypeError('Synthetic network failure');
+      return Promise.reject(new TypeError('Synthetic network failure'));
     }
-    return Response.json({
-      timer: {
-        name: 'focusTimer',
-        state: 'paused',
-        etag: '3',
-        task_id: 'step',
-        day: '2026-10-17',
-        saved_seconds: 300,
-        pause_time: '2026-10-17T12:05:00.123Z',
-      },
-    });
+    return Promise.resolve(
+      Response.json({
+        timer: {
+          name: 'focusTimer',
+          state: 'paused',
+          etag: '3',
+          task_id: 'step',
+          day: '2026-10-17',
+          saved_seconds: 300,
+          pause_time: '2026-10-17T12:05:00.123Z',
+        },
+      }),
+    );
   };
   const api = createPlanningActions({ tasks: send });
   const focus = focusState('2', { date: '2026-10-17', taskIds: ['step'] });
   const at = '2026-10-17T12:05:00.123Z';
-  await expect(api.timer('pause', 'step', focus, undefined, undefined, at)).rejects.toThrow(
-    'Synthetic network failure',
-  );
-  const paused = await api.timer('pause', 'step', focus, undefined, undefined, at);
+  await expect(api.timer('pause', 'step', focus, { at })).rejects.toThrow('Synthetic network failure');
+  const paused = await api.timer('pause', 'step', focus, { at });
   expect(bodies[0]).toEqual({
-    request_id: expect.any(String),
+    request_id: REQUEST_ID,
     etag: '2',
     action: 'pause',
     task_id: 'step',
@@ -1308,11 +1367,11 @@ it('sends when a Pause or Resume takes effect, keeps the pause time to the milli
     pausedAt: at,
   });
   // Another moment is another request; without one, Tasks' now.
-  await api.timer('pause', 'step', focus, undefined, undefined, '2026-10-17T12:06:00.000Z');
+  await api.timer('pause', 'step', focus, { at: '2026-10-17T12:06:00.000Z' });
   expect(bodies[2]!.request_id).not.toBe(bodies[0]!.request_id);
   await api.timer('resume', 'step', { ...focus, timerEtag: '3' });
   expect(bodies[3]).toEqual({
-    request_id: expect.any(String),
+    request_id: REQUEST_ID,
     etag: '3',
     action: 'resume',
     task_id: 'step',
@@ -1320,45 +1379,51 @@ it('sends when a Pause or Resume takes effect, keeps the pause time to the milli
 });
 
 it("takes every estimate from the task list; Tasks' Focus read only names tasks the list leaves out", async () => {
-  const send: HttpSend = async ({ url }) => {
+  const send: HttpSend = ({ url }) => {
     const path = url.split('?')[0]!;
     if (path === '/api/tasks/v1/plan')
-      return Response.json({
-        name: 'plan',
-        time_zone: 'UTC',
-        today: '2026-10-17',
-        week_start: '2026-10-12',
-      });
+      return Promise.resolve(
+        Response.json({
+          name: 'plan',
+          time_zone: 'UTC',
+          today: '2026-10-17',
+          week_start: '2026-10-12',
+        }),
+      );
     if (path === '/api/tasks/v1/tasks')
-      return Response.json({
-        tasks: [
-          {
-            id: 'step',
-            name: 'tasks/step',
-            kind: 'step',
-            duration_minutes: 90,
-          },
-          { id: 'cleared', name: 'tasks/cleared', kind: 'step' },
-        ],
-      });
+      return Promise.resolve(
+        Response.json({
+          tasks: [
+            {
+              id: 'step',
+              name: 'tasks/step',
+              kind: 'step',
+              duration_minutes: 90,
+            },
+            { id: 'cleared', name: 'tasks/cleared', kind: 'step' },
+          ],
+        }),
+      );
     if (path === '/api/tasks/v1/focusDays')
-      return Response.json({
-        days: [{ day: '2026-10-17', task_ids: ['step', 'cleared', 'done'] }],
-        tasks: [
-          { task_id: 'step', title: 'Synthetic step', duration_minutes: 90 },
-          { task_id: 'cleared', title: 'Synthetic cleared step' },
-          {
-            task_id: 'done',
-            title: 'Synthetic completed step',
-            parent_id: 'outcome',
-            parent_title: 'Synthetic outcome',
-            duration_minutes: 20,
-            completed: true,
-          },
-        ],
-        today: '2026-10-17',
-      });
-    return Response.json({ name: 'focusTimer', state: 'idle', etag: '1' });
+      return Promise.resolve(
+        Response.json({
+          days: [{ day: '2026-10-17', task_ids: ['step', 'cleared', 'done'] }],
+          tasks: [
+            { task_id: 'step', title: 'Synthetic step', duration_minutes: 90 },
+            { task_id: 'cleared', title: 'Synthetic cleared step' },
+            {
+              task_id: 'done',
+              title: 'Synthetic completed step',
+              parent_id: 'outcome',
+              parent_title: 'Synthetic outcome',
+              duration_minutes: 20,
+              completed: true,
+            },
+          ],
+          today: '2026-10-17',
+        }),
+      );
+    return Promise.resolve(Response.json({ name: 'focusTimer', state: 'idle', etag: '1' }));
   };
   const api = createPlanningActions({ tasks: send });
   expect('updateEstimate' in api).toBe(false);

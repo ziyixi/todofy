@@ -1,8 +1,9 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createPrototype } from './fixture';
 import { App } from '../src/App';
 import type { EstimateResult, Language, PlusActions } from '../src/model';
+import { settle } from './setup';
 
 afterEach(cleanup);
 
@@ -110,11 +111,8 @@ it.each(['step', 'standalone', 'quick'] as const)(
     await waitFor(() => expect(preset(dialog, 60).hasAttribute('aria-disabled')).toBe(false));
     expect(update).toHaveBeenCalledWith(before, 60);
     const saved = (await actions.load()).plan.tasks.find((task) => task.id === 'copy')!;
-    expect(saved).toEqual({
-      ...before,
-      estimatedMinutes: 60,
-      etag: expect.any(String),
-    });
+    const etag: unknown = expect.any(String);
+    expect(saved).toEqual({ ...before, estimatedMinutes: 60, etag });
     app.unmount();
     mount();
     fireEvent.click(await screen.findByRole('button', { name: 'Write the introduction' }));
@@ -175,7 +173,8 @@ it('keeps an open planning editor and its draft when execution changes, then reo
 });
 
 /** The step as Plan holds it, whose etag the estimate write goes under. */
-const copy = expect.objectContaining({ id: 'copy', etag: expect.any(String) });
+const etag: unknown = expect.any(String);
+const copy: unknown = expect.objectContaining({ id: 'copy', etag });
 
 it('deletes a Step from Plan after confirmation, without opening the full task editor', async () => {
   const actions = native();
@@ -201,7 +200,7 @@ it('deletes a Step from Plan after confirmation, without opening the full task e
   expect(dialog.hasAttribute('open')).toBe(true);
   fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
   expect(remove).toHaveBeenCalledOnce();
-  await act(async () => finish());
+  await settle(() => finish());
   await waitFor(() => expect(dialog.hasAttribute('open')).toBe(false));
   await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
   expect(onOpenTask).not.toHaveBeenCalled();
@@ -289,7 +288,7 @@ it('shows a chosen preset at once and keeps it, and focus, when Tasks saves it',
   expect(update).toHaveBeenCalledWith(copy, 60);
   expect(document.activeElement).toBe(sixty);
 
-  await act(async () => finish());
+  await settle(() => finish());
   await waitFor(() => expect(within(dialog).getByRole('status').textContent).toBe('Estimate saved: 60 min'));
   // The same button, still pressed and focused: no remount, no flash back, no re-read.
   expect(preset(dialog, 60)).toBe(sixty);

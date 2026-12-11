@@ -147,7 +147,7 @@ export function AddStep({ outcome, open, onOpenChange, busy, run, actions, tasks
         className={`planning-add-step-cell ${open ? 'is-open' : ''}`}
         // Only focus leaving the whole cell counts: choosing a time first keeps it open.
         onBlur={(event) => {
-          if (open && !event.currentTarget.contains(event.relatedTarget as Node | null) && !draft.trim()) close(false);
+          if (open && !event.currentTarget.contains(event.relatedTarget) && !draft.trim()) close(false);
         }}
       >
         {open ? (

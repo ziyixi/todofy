@@ -15,12 +15,16 @@ it('changes the live region for every announcement, the same message twice inclu
   // The same again: cleared first, then set, so a screen reader hears it a second time.
   act(() => result.current[1]('Work goal saved'));
   expect(result.current[0]).toBe('');
-  act(() => vi.advanceTimersByTime(ANNOUNCE_AGAIN_MS));
+  act(() => {
+    vi.advanceTimersByTime(ANNOUNCE_AGAIN_MS);
+  });
   expect(result.current[0]).toBe('Work goal saved');
   // Another message replaces it at once, and one that comes while a repeat waits wins.
   act(() => result.current[1]('Work goal saved'));
   act(() => result.current[1]('Personal goal saved'));
   expect(result.current[0]).toBe('Personal goal saved');
-  act(() => vi.advanceTimersByTime(ANNOUNCE_AGAIN_MS));
+  act(() => {
+    vi.advanceTimersByTime(ANNOUNCE_AGAIN_MS);
+  });
   expect(result.current[0]).toBe('Personal goal saved');
 });

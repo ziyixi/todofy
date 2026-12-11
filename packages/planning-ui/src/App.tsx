@@ -445,14 +445,9 @@ export function App({
           const focus = latestData.current?.focus;
           // The session ended meanwhile: nothing to send; the read that follows shows what changed.
           if (!focus?.timer) return undefined;
-          saved = await actions.timer(
-            command.action,
-            focus.timer.taskId,
-            focus,
-            undefined,
-            undefined,
-            command.at === undefined ? undefined : new Date(command.at).toISOString(),
-          );
+          saved = await actions.timer(command.action, focus.timer.taskId, focus, {
+            at: command.at === undefined ? undefined : new Date(command.at).toISOString(),
+          });
           return saved;
         },
         undefined,
@@ -550,7 +545,7 @@ export function App({
     area?: Area,
   ) {
     if (!data) return;
-    void run(() => actions.timer(action, taskId, data.focus, targetSeconds, area));
+    void run(() => actions.timer(action, taskId, data.focus, { targetSeconds, area }));
   }
   /**
    * Completes in Tasks, which marks the task done in `focusDay`'s queue: Focus's day by default, a

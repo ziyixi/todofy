@@ -90,7 +90,7 @@ it('puts native states in the existing lanes and keeps tags unchanged on a stage
   ).toBe(false);
 });
 
-it('edits native flags directly and shows saved stage rather than a date-derived stage', async () => {
+it('edits native flags directly and shows saved stage rather than a date-derived stage', () => {
   const updateTask = vi.fn().mockResolvedValue({ ...task, planningFlags: ['quick'] });
   const run: RunOperation = async (operation) => {
     await operation();
@@ -125,14 +125,16 @@ it('edits native flags directly and shows saved stage rather than a date-derived
 
 it("sends flag writes as the task's planning flags in one UpdateTask", async () => {
   const calls: import('@ziyixi/proto/http-client').HttpCall[] = [];
-  const send: import('@ziyixi/proto/http-client').HttpSend = async (call) => {
+  const send: import('@ziyixi/proto/http-client').HttpSend = (call) => {
     calls.push(call);
-    return Response.json({
-      id: task.id,
-      name: `tasks/${task.id}`,
-      stage: 'none',
-      planning_flags: ['quick', 'onhold', 'task'],
-    });
+    return Promise.resolve(
+      Response.json({
+        id: task.id,
+        name: `tasks/${task.id}`,
+        stage: 'none',
+        planning_flags: ['quick', 'onhold', 'task'],
+      }),
+    );
   };
   const actions = createPlanningActions({ tasks: send });
   const updated = await actions.updateTask(task, { quick: true, onHold: true });
@@ -157,10 +159,11 @@ it('shows uncreated native Mail in weekly review and opens Mail and GTD without 
       actions={
         {
           updateTask,
-          readWeeklyReview: async () => ({
-            reviewTaskId: '',
-            mailboxPendingCount: 3,
-          }),
+          readWeeklyReview: () =>
+            Promise.resolve({
+              reviewTaskId: '',
+              mailboxPendingCount: 3,
+            }),
         } as unknown as PlusActions
       }
       editTask={vi.fn()}
@@ -260,17 +263,17 @@ it('follows saved execution and Routine, honors busy and leaves Step controls un
     onOpenTask: vi.fn(),
   };
   const { rerender } = render(<TaskEditor {...props} />);
-  const quick = screen.getByRole('radio', {
+  const quick = screen.getByRole<HTMLInputElement>('radio', {
     name: 'Quick',
-  }) as HTMLInputElement;
+  });
   expect(quick.checked).toBe(true);
   expect(quick.disabled).toBe(true);
-  expect((screen.getByRole('switch') as HTMLInputElement).disabled).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>('switch').disabled).toBe(true);
   rerender(<TaskEditor {...props} busy={false} task={{ ...props.task, planningFlags: ['routine'] }} />);
   expect(quick.checked).toBe(false);
   expect(quick.disabled).toBe(false);
-  expect((screen.getByRole('switch', { name: 'Routine' }) as HTMLInputElement).checked).toBe(true);
-  expect((screen.getByRole('radio', { name: 'Steps' }) as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>('switch', { name: 'Routine' }).checked).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Steps' }).checked).toBe(true);
   rerender(<TaskEditor {...props} busy={false} task={{ ...props.task, kind: 'task', planningFlags: ['quick'] }} />);
   expect(quick.checked).toBe(true);
   expect(quick.disabled).toBe(false);
@@ -311,7 +314,7 @@ it('switches Quick to Standalone or Steps atomically while Routine changes indep
     quick: false,
   });
   // Controls follow the server; an unconfirmed write leaves Quick selected.
-  expect((screen.getByRole('radio', { name: 'Quick' }) as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Quick' }).checked).toBe(true);
   fireEvent.click(screen.getByRole('radio', { name: 'Steps' }));
   expect(updateTask).toHaveBeenLastCalledWith(saved, {
     singleAction: false,

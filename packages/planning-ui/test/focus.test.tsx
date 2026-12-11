@@ -4,6 +4,7 @@ import { createPrototype } from './fixture';
 import { App } from '../src/App';
 import { FocusView } from '../src/FocusView';
 import { readableDate } from '../src/PlanningCalendar';
+import { settle } from './setup';
 
 afterEach(() => {
   cleanup();
@@ -271,15 +272,15 @@ it("shows the day's completed steps after the open ones only while Completed is 
   // Leaving Focus and coming back, or a new visit, starts unchecked again.
   mounted.rerender(<App {...props} view="plan" />);
   mounted.rerender(<App {...props} view="focus" />);
-  expect((screen.getByRole('checkbox', { name: 'Completed' }) as HTMLInputElement).checked).toBe(false);
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Completed' }).checked).toBe(false);
   fireEvent.click(screen.getByRole('checkbox', { name: 'Completed' }));
   mounted.unmount();
   render(<App {...props} view="focus" />);
   expect(
     (
-      (await screen.findByRole('checkbox', {
+      await screen.findByRole<HTMLInputElement>('checkbox', {
         name: 'Completed',
-      })) as HTMLInputElement
+      })
     ).checked,
   ).toBe(false);
   expect(document.querySelector('[data-task-id="copy"]')).toBeNull();
@@ -408,12 +409,12 @@ it('keeps Focus daily, opens statistics separately, rereads a past day after wri
   const start = await screen.findByRole('button', {
     name: 'Start: Write the introduction',
   });
-  await act(async () => {
+  await settle(() => {
     fireEvent.click(start);
   });
   const subtitle = () => document.querySelector('.plus-subtitle')!.textContent;
   expect(subtitle()).toBe(`${readableDate('2026-10-13', 'en')} · America/Los_Angeles`);
-  expect((screen.getByRole('button', { name: 'Today' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Today' }).disabled).toBe(true);
   readFocus.mockRejectedValueOnce(new Error('offline'));
   fireEvent.click(screen.getByRole('button', { name: 'Previous day' }));
   expect(subtitle()).toBe(`${readableDate('2026-10-12', 'en')} · America/Los_Angeles`);
@@ -426,7 +427,7 @@ it('keeps Focus daily, opens statistics separately, rereads a past day after wri
       name: `Steps: ${readableDate('2026-10-12', 'en')}`,
     }),
   ).toBeTruthy();
-  expect((screen.getByRole('button', { name: 'Today' }) as HTMLButtonElement).disabled).toBe(false);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Today' }).disabled).toBe(false);
   expect(screen.getByRole('checkbox', { name: 'Completed' })).toBeTruthy();
   expect(screen.queryByRole('tab')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'View statistics' }));
@@ -434,7 +435,7 @@ it('keeps Focus daily, opens statistics separately, rereads a past day after wri
   const dayReads = () => readFocus.mock.calls.filter(([day]) => day === '2026-10-12').length;
   expect(dayReads()).toBe(2);
   // Stopping today's timer from its bar also refreshes the historical day on screen.
-  await act(async () => {
+  await settle(() => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop session' }));
   });
   await vi.waitFor(() => expect(dayReads()).toBe(3));

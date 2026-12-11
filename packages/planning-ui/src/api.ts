@@ -493,7 +493,7 @@ export function createPlanningActions(transports: {
     async readTimer() {
       return timerSnapshot(await tasks.getFocusTimer({ name: 'focusTimer' }));
     },
-    async timer(action, taskId, state, targetSeconds, taskArea, at) {
+    async timer(action, taskId, state, { targetSeconds, area: taskArea, at } = {}) {
       const actions = {
         start: CommandFocusTimerRequest_Action.START,
         pause: CommandFocusTimerRequest_Action.PAUSE,

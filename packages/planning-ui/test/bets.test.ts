@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status';
-import { fakeActions } from './transport';
+import { fakeActions, requestUrl, sentJson } from './transport';
 import { BET_MAX_LENGTH, BetNotSaved, betText, saveBet, weeklyBet, withBets } from '../src/bets';
 import { createPrototype } from './fixture';
 import type { Confirmed, WeeklyBet } from '../src/model';
@@ -91,12 +91,12 @@ it("sends UpdateWeeklyBet with no request ID, its etag outside the masked body, 
     refusal(Code.INVALID_ARGUMENT, 'BAD_REQUEST'),
   ];
   const api = fakeActions(
-    vi.fn<typeof fetch>(async (input, init) => {
-      const url = new URL(String(input));
+    vi.fn<typeof fetch>((input, init) => {
+      const url = requestUrl(input);
       expect(url.pathname + url.search).toBe('/api/tasks/v1/weeklyBets/2026-10-12-work?update_mask=text&etag=1');
       expect(init?.method).toBe('PATCH');
-      bodies.push(JSON.parse(String(init?.body)));
-      return answers.shift()!;
+      bodies.push(sentJson(init?.body));
+      return Promise.resolve(answers.shift()!);
     }),
   );
   expect(await api.setWeeklyBet(WORK)).toEqual({
@@ -115,22 +115,24 @@ it("sends UpdateWeeklyBet with no request ID, its etag outside the masked body, 
 
 it("reads the plan's Bets and leaves out an area this build does not know", async () => {
   const api = fakeActions(
-    vi.fn<typeof fetch>(async () =>
-      json({
-        name: 'plan',
-        time_zone: 'UTC',
-        week_start: '2026-10-12',
-        weekly_bets: [
-          {
-            week_start: '2026-10-05',
-            area: 'personal',
-            text: 'Rest',
-            etag: '2',
-          },
-          { week_start: '2026-10-12', area: 'work', etag: '3' },
-          { week_start: '2026-10-12', area: 'family', text: 'x', etag: '1' },
-        ],
-      }),
+    vi.fn<typeof fetch>(() =>
+      Promise.resolve(
+        json({
+          name: 'plan',
+          time_zone: 'UTC',
+          week_start: '2026-10-12',
+          weekly_bets: [
+            {
+              week_start: '2026-10-05',
+              area: 'personal',
+              text: 'Rest',
+              etag: '2',
+            },
+            { week_start: '2026-10-12', area: 'work', etag: '3' },
+            { week_start: '2026-10-12', area: 'family', text: 'x', etag: '1' },
+          ],
+        }),
+      ),
     ),
   );
   expect((await api.readPlan()).weeklyBets).toEqual([
