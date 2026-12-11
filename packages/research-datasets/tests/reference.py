@@ -488,21 +488,20 @@ def _positive(value: Any) -> TypeGuard[float]:
     return value is not None and pd.notna(value) and value > 0
 
 
-def reference_labels(
-    days: Sequence[date],
-    cutoff: date,
-    samples: Iterable[tuple[str, date]],
-    horizon: int,
-    benchmark: str,
+def _reference_label_inputs(
+    index: Mapping[date, int],
     *,
-    daily: pd.DataFrame | None = None,
-    prices: pd.DataFrame | None = None,
-    delistings: pd.DataFrame | None = None,
-    policy: Mapping[str, Any],
-) -> list[dict[str, Any]]:
-    """One label per (asset, signal): total return from ``daily`` rows (terminal rows
-    end the asset leg) or vendor-adjusted ``prices``; one plain loop per row."""
-    index = {value: position for position, value in enumerate(days)}
+    daily: pd.DataFrame | None,
+    prices: pd.DataFrame | None,
+) -> tuple[
+    dict[tuple[str, int], float],
+    dict[tuple[str, int], float],
+    dict[tuple[str, int], str],
+    dict[tuple[str, int], float],
+    dict[str, dict[str, Any]],
+]:
+    """Entry and exit levels per (asset, session position) for reference_labels: total-return opens and
+    closes, return statuses, raw closes and terminal rows from ``daily``, or vendor-adjusted ``prices``."""
     opens: dict[tuple[str, int], float] = {}
     closes: dict[tuple[str, int], float] = {}
     status: dict[tuple[str, int], str] = {}
@@ -530,6 +529,25 @@ def reference_labels(
                 opens[key] = row["open"]
             if _positive(row["close"]):
                 closes[key] = row["close"]
+    return opens, closes, status, raw, exits
+
+
+def reference_labels(
+    days: Sequence[date],
+    cutoff: date,
+    samples: Iterable[tuple[str, date]],
+    horizon: int,
+    benchmark: str,
+    *,
+    daily: pd.DataFrame | None = None,
+    prices: pd.DataFrame | None = None,
+    delistings: pd.DataFrame | None = None,
+    policy: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """One label per (asset, signal): total return from ``daily`` rows (terminal rows
+    end the asset leg) or vendor-adjusted ``prices``; one plain loop per row."""
+    index = {value: position for position, value in enumerate(days)}
+    opens, closes, status, raw, exits = _reference_label_inputs(index, daily=daily, prices=prices)
     latest: dict[str, dict[str, Any]] = {}
     for row in [] if delistings is None else delistings.sort_values("observation_sequence").to_dict("records"):
         latest[row["asset_id"]] = row
