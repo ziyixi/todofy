@@ -33,11 +33,13 @@ type ErrorCode = keyof typeof MESSAGES;
 
 /** A gate failure (Access, CSRF) that the owner handler turns into an error envelope. */
 export class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: ErrorCode,
-  ) {
+  readonly status: number;
+  readonly code: ErrorCode;
+
+  constructor(status: number, code: ErrorCode) {
     super(code);
+    this.status = status;
+    this.code = code;
   }
 }
 
