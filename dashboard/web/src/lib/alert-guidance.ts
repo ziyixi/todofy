@@ -116,6 +116,12 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
         explanation: '服务器上有带标签的定时任务，最近一次按计划运行没有成功，计数是失败的任务数。',
         next: '打开服务器的工作负载表，按应用找到失败的任务；下一次成功运行后提醒自动消失。',
       };
+    case 'workload_image_pull_failed':
+      return {
+        explanation:
+          '服务器上有带标签的服务或定时任务超过 10 分钟拉不到镜像（ErrImagePull 或 ImagePullBackOff），它们不会启动。',
+        next: '打开服务器的工作负载表，按应用找到等待镜像的那一行，再按该应用的恢复手册重新发布一次。',
+      };
     case 'runtime_comparison_unavailable':
       return {
         explanation: 'daemon 没有完成配置检查，当前无法确认 VPS 与代码一致。',

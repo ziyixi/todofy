@@ -27,6 +27,8 @@ MAX_JOBS = 24
 PART_OF_LABEL = "app.kubernetes.io/part-of"
 TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 LIST_PATHS = ("/apis/apps/v1/deployments", "/api/v1/pods", "/apis/batch/v1/cronjobs")
+# A container waiting on its image: the registry refused or failed the pull (kubelet retries with back-off).
+PULL_FAILURES = frozenset({"ErrImagePull", "ImagePullBackOff"})
 
 
 class DiscoveryClient(Client):
@@ -109,6 +111,22 @@ def _pod_status(pod: dict) -> tuple[str, int]:
         item.get("ready") is True for item in containers
     )
     return "ready" if ready else "degraded", restarts
+
+
+def _pull_failed(pods: list[dict]) -> bool:
+    """Whether a current Pod has a container or init container waiting on its image; malformed statuses count as no."""
+    for pod in pods:
+        status = pod.get("status") if isinstance(pod, dict) else None
+        if not isinstance(status, dict):
+            continue
+        for name in ("initContainerStatuses", "containerStatuses"):
+            containers = status.get(name)
+            for container in containers if isinstance(containers, list) else ():
+                state = container.get("state") if isinstance(container, dict) else None
+                waiting = state.get("waiting") if isinstance(state, dict) else None
+                if isinstance(waiting, dict) and waiting.get("reason") in PULL_FAILURES:
+                    return True
+    return False
 
 
 def _observation(deployment: dict, pods: list[dict], key: str) -> dict[str, object]:
@@ -245,14 +263,11 @@ def inventory(deployments: object, pods: object, cronjobs: object = None) -> tup
             declared[key] = kind, item
     rows: dict[str, list] = {"deployment": [], "cronjob": []}
     for key, (kind, item) in sorted(declared.items()):
-        if kind == "deployment":
-            row = _observation(
-                item,
-                [pod for pod in pods if selected[pod["metadata"]["namespace"], pod["metadata"]["name"]] == key],
-                key,
-            )
-        else:
-            row = _schedule(item, key)
+        # A CronJob's Pods carry its alias too, so a run waiting on its image shows on the CronJob's row.
+        own = [pod for pod in pods if selected[pod["metadata"]["namespace"], pod["metadata"]["name"]] == key]
+        row = _observation(item, own, key) if kind == "deployment" else _schedule(item, key)
+        if _pull_failed(own):
+            row["image_pull_failed"] = True
         app = _app(item["metadata"])
         if app is not None:
             row["app"] = app

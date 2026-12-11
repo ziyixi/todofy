@@ -452,6 +452,50 @@ describe('independent workload inventory', () => {
     expect(counters('fleet')).toMatchObject({ workloads: 7, workloads_unready: 4, jobs_failed: 3 });
     expect(counters('newsletter')).toMatchObject({ workloads: 3, workloads_unready: 2, jobs_failed: 1 });
   });
+  it('warns on a workload waiting on its image after the grace, on the app that owns it', () => {
+    const inventory = {
+      state: 'observed',
+      workloads: [
+        { workload_key: 'newsletter-sync', state: 'starting', readiness_probe: false, app: 'newsletter' },
+        {
+          workload_key: 'private-web',
+          state: 'starting',
+          readiness_probe: true,
+          app: 'private',
+          image_pull_failed: true,
+        },
+      ],
+      jobs: [
+        {
+          workload_key: 'private-train',
+          state: 'starting',
+          readiness_probe: false,
+          app: 'private',
+          image_pull_failed: true,
+        },
+      ],
+    };
+    const report = read({ ...appsFixture, workload_inventory: inventory });
+    expect(report.workload_inventory?.workloads?.[1]?.image_pull_failed).toBe(true);
+    expect(reportCodes(report)).toEqual(['workload_image_pull_failed', 'workload_unready']);
+    const pull = (app: string, since: number) =>
+      statusSnapshot(app, report, NOW, NOW, 'fleet.example.test', () => since).signals.find(
+        (item) => item.code === 'workload_image_pull_failed',
+      );
+    expect(pull('fleet', NOW - 60_000)).toBeUndefined();
+    expect(pull('fleet', NOW - WORKLOAD_UNREADY_GRACE_MS)).toEqual({
+      code: 'workload_image_pull_failed',
+      severity: 'warning',
+      metrics: { count: 2 },
+    });
+    expect(pull('newsletter', NOW - WORKLOAD_UNREADY_GRACE_MS)).toBeUndefined();
+    const quiet = inventory.workloads.slice(0, 1);
+    expect(reportCodes(read({ ...appsFixture, workload_inventory: { state: 'observed', workloads: quiet } }))).toEqual([
+      'workload_unready',
+    ]);
+    const invalid = { state: 'observed', workloads: [{ ...quiet[0], image_pull_failed: 'yes' }] };
+    expect(() => read({ ...appsFixture, workload_inventory: invalid })).toThrow('invalid_report');
+  });
   it('reports a VPS app with no process evidence of its own by its workloads alone', () => {
     const inventory = {
       state: 'observed',

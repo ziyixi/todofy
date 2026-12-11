@@ -191,6 +191,9 @@ message WorkloadObservation {
   google.protobuf.Timestamp last_success_time = 10;
   // Runs of the CronJob in progress.
   optional int32 active_count = 11 [(common.wire.v1.field).minimum = 0];
+  // A current Pod of the workload waits on its image (ErrImagePull or ImagePullBackOff); absent otherwise and from
+  // older observers.
+  optional bool image_pull_failed = 12;
 }
 // Raw node readings. Cumulative counters are doubles because the wire profile has no 64-bit integers;
 // every integral value below 2^53 is exact. Fleet derives rates from two consecutive reports of one boot.

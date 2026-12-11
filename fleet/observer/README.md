@@ -9,7 +9,8 @@ Observer 在 `platform/src/personal_cloud/observer/`，随平台镜像发布。
 Deployment、CronJob 与 Pod 模板上的 `fleet.ziyixi.science/workload` 标签由部署声明生成，`app.kubernetes.io/part-of`
 标签写所属应用的 app.toml id。观察器跨命名空间读取带标签的 Deployment、CronJob、当前 Pod 和 Pod metrics，新增工作负载
 不需要再改 Fleet 的列表。独立就绪清单保留无 Pod 的 Deployment；CronJob 只报告最近一次按计划运行的结果（状态与时间，
-不含计划表达式），读不到 CronJob 时清单记为截断；运行中的 CronJob Pod 另参与资源曲线。已结束、删除中的 Pod 不参与当前值。清单读取失败、分页不完整或别名冲突保持未知，
+不含计划表达式），读不到 CronJob 时清单记为截断；运行中的 CronJob Pod 另参与资源曲线。某行的当前 Pod 有容器在等镜像
+（`ErrImagePull`、`ImagePullBackOff`）时，该行带 `image_pull_failed: true`，不报原因文字。已结束、删除中的 Pod 不参与当前值。清单读取失败、分页不完整或别名冲突保持未知，
 不与发布版本核验混用。就绪探针未声明时明确显示；Kubernetes Ready 不代表外部入口或业务成功。
 
 只读发现权限的唯一来源在 `platform/k3s/observer-discovery`。正常 main 发布先通过受控 Actions 核对并应用它，

@@ -144,6 +144,7 @@ export function reportCodes(report: Report): string[] {
   const inventory = report.workload_inventory;
   if (unreadyWorkloads(report).length) codes.push('workload_unready');
   if (failedJobs(report).length) codes.push('workload_job_failed');
+  if (pullFailedWorkloads(report).length) codes.push('workload_image_pull_failed');
   if (inventory && inventory.state !== 'observed') codes.push('workload_inventory_incomplete');
   return codes.sort();
 }
@@ -160,4 +161,12 @@ export function unreadyWorkloads(report: Report): WorkloadObservation[] {
 
 export function failedJobs(report: Report): WorkloadObservation[] {
   return (report.workload_inventory?.jobs ?? []).filter(failedJob);
+}
+
+/** A labelled Deployment or CronJob with a current Pod waiting on its image. */
+export const pullFailed = (item: WorkloadObservation): boolean => item.image_pull_failed === true;
+
+export function pullFailedWorkloads(report: Report): WorkloadObservation[] {
+  const inventory = report.workload_inventory;
+  return [...(inventory?.workloads ?? []), ...(inventory?.jobs ?? [])].filter(pullFailed);
 }

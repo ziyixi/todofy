@@ -64,6 +64,7 @@ app_only_signals = [
   "ops_channel_invalid",
   "workload_unready",
   "workload_job_failed",
+  "workload_image_pull_failed",
   "workload_inventory_incomplete",
 ]
 order = 8

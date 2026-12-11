@@ -573,7 +573,8 @@ through an operation; a restore never reads it.
 `fleet/worker/src/ops.ts` exports `Ops` (bound by Home to `FLEET`) and `VpsOps`, which Home binds once per VPS app with
 props `{ app }` (`NEWSLETTER`, `CODEX_GATEWAY`; generated from the app.toml files, and refused for an app outside the
 generated `STATUS_APPS`). Each reads FleetState's latest signed host observation; none controls a VPS or accepts a guard.
-Every VPS app's status carries its own labelled workloads' `workload_unready` and `workload_job_failed` with counters
+Every VPS app's status carries its own labelled workloads' `workload_unready`, `workload_job_failed` and
+`workload_image_pull_failed` with counters
 `workloads`, `workloads_unready`, `jobs_failed` (Newsletter's and the gateway's main Deployment are judged by their
 process evidence instead); Fleet's own status carries the remaining workloads' (other apps', private and unlabelled).
 Replaying the same receipt never refreshes its receive time. Stale business counters are omitted and unavailable

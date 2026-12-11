@@ -992,6 +992,10 @@
                 "description": "Runs of the CronJob in progress.",
                 "type": "integer",
                 "minimum": 0
+              },
+              "image_pull_failed": {
+                "description": "A current Pod of the workload waits on its image (ErrImagePull or ImagePullBackOff); absent otherwise and from older observers.",
+                "type": "boolean"
               }
             },
             "additionalProperties": false
@@ -1064,6 +1068,10 @@
                 "description": "Runs of the CronJob in progress.",
                 "type": "integer",
                 "minimum": 0
+              },
+              "image_pull_failed": {
+                "description": "A current Pod of the workload waits on its image (ErrImagePull or ImagePullBackOff); absent otherwise and from older observers.",
+                "type": "boolean"
               }
             },
             "additionalProperties": false
