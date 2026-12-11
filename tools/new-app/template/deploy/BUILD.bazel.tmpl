@@ -1,11 +1,15 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 
 package(default_visibility = ["//{{app}}:__subpackages__"])
 
 test_suite(
     name = "check",
-    tests = [":bundle_budget_test"],
+    tests = [
+        ":bundle_budget_test",
+        ":lint",
+    ],
 )
 
 js_test(
@@ -36,3 +40,5 @@ js_library(
 )
 
 source_audit_files(patterns = ["*"])
+
+scripts_lint()

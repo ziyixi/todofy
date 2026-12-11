@@ -4,6 +4,7 @@ load("@rules_python//python:defs.bzl", "py_test")
 load("//tools/bazel:cloudflare.bzl", "worker_artifact")
 load("//tools/bazel:js.bzl", "workspace_link")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 
 package(default_visibility = ["//tools/bazel:__subpackages__"])
 
@@ -95,3 +96,5 @@ test_suite(
 source_audit_files(
     patterns = ["**"],
 )
+
+scripts_lint()

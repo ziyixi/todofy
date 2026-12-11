@@ -3,13 +3,17 @@
 // `worker`). The Bazel lint (`eslint_test`, tools/bazel/lint/defs.bzl) puts this file and its packages in every lint's
 // inputs; the packages resolve from the root package.json, like the file itself.
 //
-//   worker(dir, ...extra)  strict type-checked TypeScript: Workers, packages, Node tools.
-//   web(dir, ...extra)     type-checked TypeScript for a browser UI, plus its Node build scripts.
+//   worker(dir, ...extra)   strict type-checked TypeScript: Workers, packages, Node tools.
+//   web(dir, ...extra)      type-checked TypeScript for a browser UI, plus its Node build scripts.
+//   scripts(dir, ...extra)  deploy scripts and owner tools outside every tsconfig: strict rules without types.
 //
 // `extra` are further flat-config objects for the app's own rules (a restricted API, a test-only exception); keep
 // them few, and move a rule that two apps need into a preset instead.
 import js from '@eslint/js';
 import { defineConfig } from 'eslint/config';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
+import reactHooks from 'eslint-plugin-react-hooks';
+import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export { defineConfig, tseslint };
@@ -22,11 +26,11 @@ function typed(dir) {
 /** The config file itself is plain ESM outside every TypeScript project. */
 const configFiles = { files: ['eslint.config.js', 'eslint.config.mjs'], extends: [tseslint.configs.disableTypeChecked] };
 
-/** Node build and install scripts: plain ESM outside the TypeScript project. */
+/** Node scripts (build, install, deploy and their tests): plain JavaScript outside every TypeScript project. */
 const nodeScripts = {
-  files: ['scripts/**/*.mjs', 'test/**/*.mjs'],
+  files: ['**/*.mjs', '**/*.cjs'],
   extends: [tseslint.configs.disableTypeChecked],
-  languageOptions: { globals: { console: 'readonly', process: 'readonly', URL: 'readonly', Buffer: 'readonly' } },
+  languageOptions: { globals: globals.node },
 };
 
 /** What both presets add to the typescript-eslint configs. */
@@ -81,6 +85,17 @@ const noRawHtml = {
   },
 };
 
+/**
+ * React's rules of hooks with the React Compiler's checks (render purity, refs, effects), and accessible JSX (labels,
+ * roles, keyboard). Both only look at components, hooks and JSX, so a UI without React passes them untouched.
+ */
+const react = [
+  reactHooks.configs.flat['recommended-latest'],
+  jsxA11y.flatConfigs.recommended,
+  // A warning is a finding nobody fixes: a missing dependency fails like every other rule.
+  { rules: { 'react-hooks/exhaustive-deps': 'error' } },
+];
+
 /** Type-checked rules for a browser UI and its build scripts. */
 export function web(dir, ...extra) {
   return defineConfig(
@@ -90,8 +105,24 @@ export function web(dir, ...extra) {
     typed(dir),
     house,
     noRawHtml,
+    ...react,
     configFiles,
     nodeScripts,
+    ...extra,
+  );
+}
+
+/**
+ * Deploy scripts, owner tools and their tests (Node ESM, `.mts` run by tsx): the strict rules that need no type
+ * information, with Node's globals. A directory that gains a tsconfig moves to `worker`.
+ */
+export function scripts(dir, ...extra) {
+  return defineConfig(
+    { ignores: ['node_modules/'] },
+    js.configs.recommended,
+    tseslint.configs.strict,
+    house,
+    { languageOptions: { globals: globals.node } },
     ...extra,
   );
 }

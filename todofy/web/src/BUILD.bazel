@@ -805,3 +805,14 @@ test_suite(
     name = "unit_tests",
     tags = ["unit"],
 )
+
+copied_source_files(
+    name = "lint_sources",
+    srcs = glob(
+        [
+            "**/*.ts",
+            "**/*.tsx",
+        ],
+        allow_empty = True,
+    ),
+)

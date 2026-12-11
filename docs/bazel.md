@@ -36,15 +36,23 @@ changes only the source paths in the bundle's comments. A Worker's `tsconfig.jso
 Worker's `tsconfig.json` also has the file it extends. A Worker whose flags differ (Personal MCP, Model Router) keeps its
 own.
 
-Every `eslint.config.js` calls a preset of `tools/config/eslint.mjs` (`worker` for Workers, packages and tools, `web` for
-browser UIs) with its own directory and, at most, a few app-specific rule objects. `eslint_test`
+Every `eslint.config.js` calls a preset of `tools/config/eslint.mjs` (`worker` for Workers, packages and typed tools,
+`web` for browser UIs, `scripts` for deploy scripts and owner tools outside every tsconfig) with its own directory and, at most, a few app-specific rule objects. `eslint_test`
 (`tools/bazel/lint/defs.bzl`) puts `//tools/config:eslint_preset` and the packages it imports from the root
 `package.json` in every lint's inputs, so a rule added to a preset reaches every app's lint without BUILD edits.
-Both presets fail on a disable comment that no longer suppresses anything. A shared package lints with one
+Both presets fail on a disable comment that no longer suppresses anything, and the lint fails on any warning. `web`
+adds React's rules of hooks with the React Compiler's checks and jsx-a11y's recommended rules (both only look at
+components, hooks and JSX). A shared package lints with one
 `package_lint(deps = [...])` call (the deps of its `:types`), which runs the root's ESLint over its `src`, `test` and root
-`*.ts` and joins the package's `:check`. `.github/scripts/test_lint_coverage.py` fails when TypeScript or JavaScript sits
+`*.ts` and joins the package's `:check`; a scripts directory (`<app>/deploy`, `<app>/tools`, `tools/<name>`) lints
+with one `scripts_lint()` call over its scripts and plain subdirectories. `.github/scripts/test_lint_coverage.py` fails when TypeScript or JavaScript sits
 outside every `eslint.config.js` in a directory that `lint_coverage_baseline.json` does not list; the list only shrinks
 (`--write-baseline` drops directories that are linted now).
+A package whose code predates a rule keeps the old findings in its `eslint-suppressions.json` (ESLint's bulk
+suppressions, counted per file and rule): a count that rises fails, one that falls passes.
+`ESLINT_SUPPRESSIONS=prune bazel run //<package>:lint` lowers the counts after a fix; `ESLINT_SUPPRESSIONS=all` freezes
+every current finding, only when a rule or a package is first turned on. `eslint_test` defaults to the root's ESLint, and
+every `web_package` lints.
 
 A Vite web UI's root package (`<app>/web/BUILD.bazel`) is one `web_package` call (`tools/bazel/web.bzl`): the npm
 packages and labels it lists reach the bundle, the type check and the lint together, and it reads `<app>/web/src`'s

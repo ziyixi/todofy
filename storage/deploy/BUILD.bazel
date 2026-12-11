@@ -1,5 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 
 package(default_visibility = ["//storage:__subpackages__"])
 
@@ -11,3 +12,5 @@ js_library(name = "source_bundle_size_mjs", srcs = ["bundle-size.mjs"], deps = [
 js_test(name = "bundle_budget_test", args = ["$(rootpath //storage:worker_bundle)"], data = [":source_bundle_size_mjs", "//storage:worker_bundle"], entry_point = "bundle-size.mjs", preserve_symlinks_main = False)
 test_suite(name = "check", tests = [":bundle_budget_test"])
 source_audit_files(patterns = ["*", "test/**"])
+
+scripts_lint()

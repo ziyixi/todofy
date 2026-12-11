@@ -1,6 +1,7 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 
 # Every app's Worker or web root (tools/bazel/worker.bzl, web.bzl) gives these bases to each action that reads its
 # tsconfig.json (type checks, lint, vitest and the bundle all follow `extends`), so every app's packages see them: a new
@@ -37,6 +38,9 @@ js_library(
     deps = [
         "//:node_modules/@eslint/js",
         "//:node_modules/eslint",
+        "//:node_modules/eslint-plugin-jsx-a11y",
+        "//:node_modules/eslint-plugin-react-hooks",
+        "//:node_modules/globals",
         "//:node_modules/typescript",
         "//:node_modules/typescript-eslint",
     ],
@@ -52,3 +56,5 @@ js_library(
 )
 
 source_audit_files(patterns = ["*"])
+
+scripts_lint()

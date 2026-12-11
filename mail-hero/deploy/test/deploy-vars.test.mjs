@@ -93,8 +93,7 @@ test('a missing or invalid value fails by name and never shows the value', () =>
     ['MAIL_HERO_MAINTENANCE_MODE', ''], ['MAIL_HERO_MAINTENANCE_MODE', 'false '], ['MAIL_HERO_MAINTENANCE_MODE', 'yes'],
   ]
   for (const [name, value] of cases) {
-    const env = { ...environment(), [name]: value }
-    if (value === undefined) delete env[name]
+    const env = Object.fromEntries(Object.entries({ ...environment(), [name]: value }).filter(([key]) => key !== name || value !== undefined))
     const personal = SECRETS.some(({ from }) => from === name)
     assert.throws(() => (personal ? generateSecrets(env) : wranglerArgs(env)), (error) => {
       assert.ok(error instanceof SettingError)
@@ -211,8 +210,7 @@ test('check validates without printing values', () => {
   assert.equal(ok.status, 0, ok.stderr)
   for (const value of Object.values(environment())) assert.ok(!ok.stdout.includes(value))
   for (const name of ['MAIL_HERO_FORCE_SEND_PAUSED', 'MAIL_HERO_RECEIVE_ADDRESS']) {
-    const env = environment()
-    delete env[name]
+    const env = Object.fromEntries(Object.entries(environment()).filter(([key]) => key !== name))
     const missing = runWrapper(['check'], env, dirname(CONFIG))
     assert.equal(missing.status, 1)
     assert.equal(missing.stderr.trim(), `Invalid or missing deploy setting: ${name}`)

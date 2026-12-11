@@ -57,7 +57,7 @@ export function mergeWorkerSecrets(worker, env, personal, SettingError) {
       .filter((name) => Object.hasOwn(parsed, name)).map((name) => [name, parsed[name]]))
   }
   if (Object.hasOwn(RETIRED, worker) && parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-    for (const name of RETIRED[worker]) delete parsed[name]
+    parsed = Object.fromEntries(Object.entries(parsed).filter(([name]) => !RETIRED[worker].includes(name)))
   }
   if (!validWorkerSecrets(worker, parsed, false)) throw new SettingError(spec.github_secret)
   const merged = { ...parsed, ...personal }

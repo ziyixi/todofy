@@ -3,6 +3,7 @@ load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("//proto/bazel:codegen.bzl", "ts_proto_library")
 load("//proto/bazel:ts_package.bzl", "proto_package")
+load("//tools/bazel:js.bzl", "copied_source_files")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//visibility:public"])
@@ -12,6 +13,13 @@ npm_link_all_packages(name = "node_modules")
 exports_files(["package.json"])
 
 exports_files(glob(["*.ts"]))
+
+# The hand-written runtime, which //proto:lint reads.
+copied_source_files(
+    name = "lint_sources",
+    srcs = glob(["*.ts"]),
+    visibility = ["//proto:__pkg__"],
+)
 
 proto_package(
     name = "pkg",

@@ -55,8 +55,7 @@ test('the secrets file holds the owner and aliases; invalid values are refused b
     ['WATCH_ACCESS_OWNER', undefined], ['WATCH_ACCESS_OWNER', 'not-an-email'], ['WATCH_ACCESS_OWNER', 'ówner@example.org'],
     ['WATCH_ACCESS_OWNER_ALIASES', 'a@example.org,a@example.org'],
   ]) {
-    const env = { ...environment(), [name]: value }
-    if (value === undefined) delete env[name]
+    const env = Object.fromEntries(Object.entries({ ...environment(), [name]: value }).filter(([key]) => key !== name || value !== undefined))
     assert.throws(() => generateSecrets(env), (error) => error instanceof SettingError && error.message === `Invalid or missing deploy setting: ${name}`, name)
   }
 })

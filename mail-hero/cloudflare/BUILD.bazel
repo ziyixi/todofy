@@ -5,6 +5,7 @@ load("@npm//mail-hero/cloudflare:wrangler/package_json.bzl", wrangler = "bin")
 load("//proto/bazel:ts_package.bzl", "proto_package")
 load("//tools/bazel:js.bzl", "workspace_package_link")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "eslint_test")
 
 package(default_visibility = ["//mail-hero:__subpackages__"])
 
@@ -61,12 +62,12 @@ ts_project(
     no_emit = True,
     deps = [
         ":backup_copy_link",
-        ":ops_kit_link",
         ":edge_auth_link",
         ":node_modules/@cloudflare/workers-types",
         ":node_modules/@noble/hashes",
         ":node_modules/parse5",
         ":node_modules/postal-mime",
+        ":ops_kit_link",
         ":proto_link",
         "//mail-hero/cloudflare/src:lib",
     ],
@@ -87,9 +88,30 @@ js_library(
     ]),
 )
 
+eslint_test(
+    name = "lint",
+    data = [
+        ":backup_copy_link",
+        ":edge_auth_link",
+        ":node_modules/@cloudflare/workers-types",
+        ":node_modules/@noble/hashes",
+        ":node_modules/parse5",
+        ":node_modules/postal-mime",
+        ":ops_kit_link",
+        ":package.json",
+        ":proto_link",
+        ":tsconfig.json",
+    ],
+    sources = [
+        "//mail-hero/cloudflare/src:typecheck_project_srcs",
+        "//mail-hero/cloudflare/test:lint_sources",
+    ],
+)
+
 test_suite(
     name = "check",
     tests = [
+        ":lint",
         ":typecheck_project_typecheck_test",
         "//mail-hero/cloudflare/test:check",
     ],

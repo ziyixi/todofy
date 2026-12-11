@@ -1,5 +1,6 @@
 load("@npm//:tsx/package_json.bzl", tsx = "bin")
 load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 load("//tools/bazel/python:tests.bzl", "unittest_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -90,3 +91,5 @@ exports_files(
     ),
     visibility = ["//visibility:public"],
 )
+
+scripts_lint()

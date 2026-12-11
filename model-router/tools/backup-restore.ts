@@ -79,8 +79,9 @@ function wrangler(args: string[]): string {
 
 function option(args: string[], key: string): string {
   const index = args.indexOf(key);
-  if (index < 0 || !args[index + 1] || args[index + 1]!.startsWith('--')) throw new RestoreError(`required_option_${key.slice(2)}`);
-  return args[index + 1]!;
+  const value = index < 0 ? undefined : args[index + 1];
+  if (!value || value.startsWith('--')) throw new RestoreError(`required_option_${key.slice(2)}`);
+  return value;
 }
 
 function privateDirectory(path: string): string {

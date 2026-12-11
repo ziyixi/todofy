@@ -1,6 +1,7 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 
 ts_project(
     name = "types",
@@ -38,3 +39,5 @@ test_suite(
     tests = [":types_typecheck_test"],
     visibility = ["//tasks:__subpackages__"],
 )
+
+scripts_lint()

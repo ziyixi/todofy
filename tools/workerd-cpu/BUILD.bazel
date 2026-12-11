@@ -2,6 +2,7 @@ load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@npm//:tsx/package_json.bzl", tsx = "bin")
 load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 
 exports_files(
     ["workerd-cpu.mts"],
@@ -59,3 +60,5 @@ test_suite(
     ],
     visibility = ["//visibility:public"],
 )
+
+scripts_lint()

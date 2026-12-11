@@ -49,7 +49,7 @@ def web_package(
       app: the app's directory, e.g. "mailsort".
       vite: the package's `vite.vite_binary` (from its own `@npm//<app>/web:vite/package_json.bzl`).
       protos: the proto libraries of `:bundle_proto` besides its `src:lib`.
-      eslint: the package's `eslint.eslint_binary`; None when the app lints its web sources elsewhere.
+      eslint: the package's `eslint.eslint_binary`; None for the repository root's.
       npm: npm packages the UI imports, besides the common ones; in the bundle, the type check and the lint.
       types_npm: npm packages only the type check and the lint read (type declarations, testing libraries).
       deps: other inputs of the type check and the lint (fixtures, the Worker's declarations the UI imports).
@@ -136,34 +136,29 @@ def web_package(
     )
     native.alias(name = "typecheck", actual = ":typecheck_project_typecheck")
 
-    checks = [":typecheck_project_typecheck_test"]
-    if eslint:
-        eslint_test(
-            name = "lint",
-            data = [
-                ":application_sources",
-                ":bundle_proto_link",
-                ":node_modules/@eslint/js",
-                ":node_modules/eslint",
-                ":node_modules/jsdom",
-                ":node_modules/typescript",
-                ":node_modules/typescript-eslint",
-                ":package.json",
-                ":tsconfig.json",
-                _WEB_TSCONFIG_FILES,
-            ] + common + types + deps + bundle_deps + build_checks,
-            runner = eslint,
-            sources = [web + "/src:lint_sources"] + ([web + "/scripts:lint_sources"] if scripts else []) + native.glob(
-                [
-                    "test/**/*.ts",
-                    "test/**/*.mts",
-                    "*.js",
-                    "*.ts",
-                ],
-                allow_empty = True,
-            ),
-        )
-        checks = [":lint"] + checks
+    eslint_test(
+        name = "lint",
+        data = [
+            ":application_sources",
+            ":bundle_proto_link",
+            ":node_modules/jsdom",
+            ":node_modules/typescript",
+            ":package.json",
+            ":tsconfig.json",
+            _WEB_TSCONFIG_FILES,
+        ] + common + types + deps + bundle_deps + build_checks,
+        runner = eslint,
+        sources = [web + "/src:lint_sources"] + ([web + "/scripts:lint_sources"] if scripts else []) + native.glob(
+            [
+                "test/**/*.ts",
+                "test/**/*.mts",
+                "*.js",
+                "*.ts",
+            ],
+            allow_empty = True,
+        ),
+    )
+    checks = [":lint", ":typecheck_project_typecheck_test"]
 
     script_suites = [web + "/scripts"] if script_tests else []
     native.test_suite(name = "typecheck_tests", tests = [":typecheck_project_typecheck_test"])
