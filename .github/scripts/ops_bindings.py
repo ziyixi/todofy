@@ -12,7 +12,8 @@ The other public entrypoints also take their caller from the props, so the priva
 checked too (surface_findings): a private Worker binds its own Durable Objects, buckets no public app owns, other
 private Workers, and of the public Workers only the entrypoints and props public_entrypoints lists; any other binding
 kind is a finding. The public side (Worker names, buckets, Storage's backup callers) comes from this repository's
-configs.
+configs. contracts/worker-bindings-v1 states these rules in Lean, proves what they guarantee and exports the worlds
+worker_bindings_contract_test.py runs these functions on.
 
     python3 .github/scripts/ops_bindings.py --private private
 
