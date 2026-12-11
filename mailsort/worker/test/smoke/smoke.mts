@@ -358,8 +358,8 @@ async function run(origin: string, up: FakeUpstream, setClock: (now: number) => 
   check(checkPriority(deferredId, 'p2'), 'the next UTC month resumes pending classification');
   const old = await fetch(`${origin}/api/v1/labels`);
   check(
-    old.status === 410 && (await old.text()).includes('RELOAD_REQUIRED'),
-    'the old /api/v1 paths answer 410 RELOAD_REQUIRED',
+    old.status === 404 && (await old.text()).includes('NOT_FOUND'),
+    'the retired /api/v1 paths answer NOT_FOUND',
   );
   up.gmail.grants.clear();
   await step(2 * 60 * MINUTE);
