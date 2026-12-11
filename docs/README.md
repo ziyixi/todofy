@@ -12,6 +12,7 @@ The documents below have different jobs; keep one authoritative home for each fa
 | Change a Cloudflare owner API or cross-app contract / 修改接口 | [proto](../proto/README.md) and [contracts](../contracts/README.md); Newsletter's machine/control contracts stay in its app docs |
 | Change auth behavior / 修改鉴权 | [edge-auth SPEC](../packages/edge-auth/SPEC.md) |
 | Check or release code / 检查与发布 | [CI/CD](ci-cd.md), then the application's runbook |
+| Upgrade dependencies / 依赖升级 | [Dependency upgrades](dependency-upgrades.md): what Renovate merges, what the scheduled runs do; [workspace dependencies](dependencies.md): the locks |
 | Change Cloudflare resources / 修改云资源 | [infra](../infra/README.md) |
 | Recreate or recover the cloud / 重建与恢复 | [Rebuild](rebuild.md): current steps; [verification](rebuild-verification.md): tested scope and remaining exercises; [second backup copies](backup-second-copies.md): their layout and request estimate |
 | Understand older layouts / 查迁移背景 | [History](history.md), including dated old-client compatibility and archived handoffs |

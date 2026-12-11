@@ -51,6 +51,12 @@ describe("prepared content bundle", () => {
       expectedStatus: 200,
       kind: "page",
     });
+    // So is the one named on the Drive notebook grant's consent screen.
+    expect(manifest.routes).toContainEqual({
+      path: "/privacy/drive-notebooks",
+      expectedStatus: 200,
+      kind: "page",
+    });
     await expect(readContentBundle(paths.outputDirectory)).resolves.toMatchObject({
       snapshot: { sourceMode: "empty", posts: [] },
       manifest: { complete: true },

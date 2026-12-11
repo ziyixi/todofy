@@ -18,9 +18,9 @@ Merged as `docs/history/handoff/2026-12-11-platform-hardening.md`. The Infra app
    Observer workload access job then reach the API with it.
 3. After a private release has used the new token: detach the deployment policy from the `k3s_api` application in
    `infra/platform.tf` (and its test) in a small pull request, then apply it.
-4. After the platform release that carries `expected_source_sha`: pass `--expect-current` in
-   `.github/actions/deploy-vps` in a small pull request; the next VPS release still settles. Later the field can become
-   required.
+4. Done on 2026-12-11: the platform runs a release that carries `expected_source_sha`, and `.github/actions/deploy-vps`
+   now passes `--expect-current` on every new release. Remaining: the next VPS release still settles. Later the field
+   can become required.
 5. Fleet's reports carry `host_components` with both rows `current`; Home shows no `host_component_outdated` and no
    `workload_image_pull_failed`.
 
