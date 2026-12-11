@@ -1,5 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 
 js_library(
     name = "run_eslint",
@@ -16,3 +17,5 @@ exports_files(
 )
 
 source_audit_files(deps = ["//tools/bazel/lint/test:source_audit_files"])
+
+scripts_lint()

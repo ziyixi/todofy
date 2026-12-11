@@ -42,9 +42,10 @@
   `tools/` 只供测试、构建、部署脚本和应用自己 `tools/` 下的 owner 本机工具使用，生产源码与包不得导入应用或这些工具。
   各工具的共享配置（如 Worker 的 TypeScript 选项 `tools/config/tsconfig.worker.json`）放 `tools/config/`，应用的 tsconfig
   用 `extends` 继承它、只写自己的 include/exclude，不再逐字复制。ESLint 规则只在 `tools/config/eslint.mjs` 的预设里
-  （`worker`、`web`）：应用的 `eslint.config.js` 只调用预设，两个应用都要的规则加进预设，不在应用里各写一份。
+  （`worker`、`web`、`scripts`）：应用的 `eslint.config.js` 只调用预设，两个应用都要的规则加进预设，不在应用里各写一份。
   每个 TS/JS 文件都要落在某个 `eslint.config.js` 之下：`.github/scripts/test_lint_coverage.py` 只放过
-  `lint_coverage_baseline.json` 里仍待接入的目录，新目录不能加入名单；共享包用 `package_lint`。
+  `lint_coverage_baseline.json` 里仍待接入的目录（现已清空），新目录不能加入名单；共享包用 `package_lint`，部署脚本与
+  工具目录用 `scripts_lint`。
   旧代码的 lint 问题冻结在包的 `eslint-suppressions.json`（按文件、规则计数）：只许减少，新代码不得增加；修完用
   `ESLINT_SUPPRESSIONS=prune bazel run //<包>:lint` 降低计数。`ESLINT_SUPPRESSIONS=all` 只在新开规则或新接入包时用，
   不用它放过新问题。

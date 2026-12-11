@@ -1,6 +1,7 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@npm//:tsx/package_json.bzl", tsx = "bin")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 
 package(default_visibility = ["//recall:__subpackages__"])
 
@@ -112,3 +113,5 @@ source_audit_files(patterns = [
     "*",
     "test/**",
 ])
+
+scripts_lint()

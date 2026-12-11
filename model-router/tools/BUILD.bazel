@@ -3,6 +3,7 @@ load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@npm//:tsx/package_json.bzl", tsx = "bin")
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 
 package(default_visibility = ["//model-router:__subpackages__"])
 
@@ -122,3 +123,5 @@ py_test(
     main = "//tools/bazel/python:unittest_main.py",
     deps = [":connections"],
 )
+
+scripts_lint()

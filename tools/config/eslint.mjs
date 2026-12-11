@@ -3,8 +3,9 @@
 // `worker`). The Bazel lint (`eslint_test`, tools/bazel/lint/defs.bzl) puts this file and its packages in every lint's
 // inputs; the packages resolve from the root package.json, like the file itself.
 //
-//   worker(dir, ...extra)  strict type-checked TypeScript: Workers, packages, Node tools.
-//   web(dir, ...extra)     type-checked TypeScript for a browser UI, plus its Node build scripts.
+//   worker(dir, ...extra)   strict type-checked TypeScript: Workers, packages, Node tools.
+//   web(dir, ...extra)      type-checked TypeScript for a browser UI, plus its Node build scripts.
+//   scripts(dir, ...extra)  deploy scripts and owner tools outside every tsconfig: strict rules without types.
 //
 // `extra` are further flat-config objects for the app's own rules (a restricted API, a test-only exception); keep
 // them few, and move a rule that two apps need into a preset instead.
@@ -93,6 +94,21 @@ export function web(dir, ...extra) {
     noRawHtml,
     configFiles,
     nodeScripts,
+    ...extra,
+  );
+}
+
+/**
+ * Deploy scripts, owner tools and their tests (Node ESM, `.mts` run by tsx): the strict rules that need no type
+ * information, with Node's globals. A directory that gains a tsconfig moves to `worker`.
+ */
+export function scripts(dir, ...extra) {
+  return defineConfig(
+    { ignores: ['node_modules/'] },
+    js.configs.recommended,
+    tseslint.configs.strict,
+    house,
+    { languageOptions: { globals: globals.node } },
     ...extra,
   );
 }

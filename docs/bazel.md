@@ -36,13 +36,14 @@ changes only the source paths in the bundle's comments. A Worker's `tsconfig.jso
 Worker's `tsconfig.json` also has the file it extends. A Worker whose flags differ (Personal MCP, Model Router) keeps its
 own.
 
-Every `eslint.config.js` calls a preset of `tools/config/eslint.mjs` (`worker` for Workers, packages and tools, `web` for
-browser UIs) with its own directory and, at most, a few app-specific rule objects. `eslint_test`
+Every `eslint.config.js` calls a preset of `tools/config/eslint.mjs` (`worker` for Workers, packages and typed tools,
+`web` for browser UIs, `scripts` for deploy scripts and owner tools outside every tsconfig) with its own directory and, at most, a few app-specific rule objects. `eslint_test`
 (`tools/bazel/lint/defs.bzl`) puts `//tools/config:eslint_preset` and the packages it imports from the root
 `package.json` in every lint's inputs, so a rule added to a preset reaches every app's lint without BUILD edits.
 Both presets fail on a disable comment that no longer suppresses anything. A shared package lints with one
 `package_lint(deps = [...])` call (the deps of its `:types`), which runs the root's ESLint over its `src`, `test` and root
-`*.ts` and joins the package's `:check`. `.github/scripts/test_lint_coverage.py` fails when TypeScript or JavaScript sits
+`*.ts` and joins the package's `:check`; a scripts directory (`<app>/deploy`, `<app>/tools`, `tools/<name>`) lints
+with one `scripts_lint()` call over its scripts and plain subdirectories. `.github/scripts/test_lint_coverage.py` fails when TypeScript or JavaScript sits
 outside every `eslint.config.js` in a directory that `lint_coverage_baseline.json` does not list; the list only shrinks
 (`--write-baseline` drops directories that are linted now).
 A package whose code predates a rule keeps the old findings in its `eslint-suppressions.json` (ESLint's bulk

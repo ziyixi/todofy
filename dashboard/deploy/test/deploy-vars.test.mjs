@@ -100,8 +100,7 @@ test('the secrets file holds the owner, aliases and analytics token', () => {
     ['DASHBOARD_CF_ANALYTICS_TOKEN', undefined], ['DASHBOARD_CF_ANALYTICS_TOKEN', 'short'], ['DASHBOARD_CF_ANALYTICS_TOKEN', 'token with spaces 000000000'],
   ]
   for (const [name, value] of cases) {
-    const env = { ...environment(), [name]: value }
-    if (value === undefined) delete env[name]
+    const env = Object.fromEntries(Object.entries({ ...environment(), [name]: value }).filter(([key]) => key !== name || value !== undefined))
     assert.throws(() => generateSecrets(env), (error) => error instanceof SettingError && error.message === `Invalid or missing deploy setting: ${name}`, name)
   }
 })

@@ -2,6 +2,7 @@ load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@npm//:tsx/package_json.bzl", tsx = "bin")
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
 load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 
 package(default_visibility = ["//todofy:__subpackages__"])
 
@@ -126,3 +127,5 @@ filegroup(
     "test_deploy_vars.py",
     "test_wrangler_configs.py",
 ]]
+
+scripts_lint()
