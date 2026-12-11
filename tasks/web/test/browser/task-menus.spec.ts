@@ -78,8 +78,9 @@ test('right click and More share actions and contextual dates stay at the clicke
       exact: true,
     })
     .click();
+  // The popup's own aria-label names it (Base UI 1.9 prefers it over the trigger's label), same as the right-click menu.
   const moreMenu = page.getByRole('menu', {
-    name: `More actions for ${task.title}`,
+    name: `Actions for ${task.title}`,
     exact: true,
   });
   await expect(moreMenu).toBeVisible();
