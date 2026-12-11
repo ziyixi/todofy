@@ -9,21 +9,30 @@ export function canonicalJSON(value: unknown): string {
   if (value instanceof Date) return JSON.stringify(value.toISOString());
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map(canonicalJSON).join(',')}]`;
-  return `{${Object.keys(value as object)
+  return `{${Object.keys(value)
     .filter((key) => (value as Record<string, unknown>)[key] !== undefined)
     .sort()
     .map((key) => `${JSON.stringify(key)}:${canonicalJSON((value as Record<string, unknown>)[key])}`)
     .join(',')}}`;
 }
-export async function backupStatus(env: Env): Promise<Record<string, any>> {
+/** What the Worker reads of the coordinator's /backup/status answer (backup-state.ts BackupState.status). */
+export interface BackupStatus {
+  readonly state: string;
+  readonly backup_id: string | null;
+  readonly executor: string;
+  readonly paused: boolean;
+  readonly manifest_sha256?: string;
+  readonly remote_locator?: string;
+}
+export async function backupStatus(env: Env): Promise<BackupStatus> {
   const response = await coordinatorRequest(env, '/backup/status');
   if (!response.ok) throw new HttpError(503, 'backup_unavailable', '备份状态暂不可用');
-  return response.json();
+  return response.json<BackupStatus>();
 }
 export async function acquireMutationLease(env: Env): Promise<string> {
   const response = await coordinatorRequest(env, '/mutation/begin', {});
   if (!response.ok) throw new HttpError(503, 'backup_in_progress', '备份快照期间暂不接受修改；新邮件仍会归档');
-  return ((await response.json()) as { id: string }).id;
+  return (await response.json<{ id: string }>()).id;
 }
 export async function releaseMutationLease(env: Env, id: string): Promise<void> {
   const response = await coordinatorRequest(env, '/mutation/end', { id });
@@ -112,10 +121,16 @@ export interface BackupReceipt {
   remote_locator: string;
   verified_at: string;
 }
+/** The bytes of an even-length hex string (callers check it first). */
+function hexBytes(hex: string): Uint8Array<ArrayBuffer> {
+  return new Uint8Array((hex.match(/../g) ?? []).map((pair) => parseInt(pair, 16)));
+}
 export async function verifyBackupReceipt(env: Env, receipt: BackupReceipt, mac: string): Promise<boolean> {
-  if (!/^[0-9a-f]{64}$/i.test(env.BACKUP_RECEIPT_KEY ?? '') || !/^[0-9a-f]{64}$/i.test(mac)) return false;
-  const raw = new Uint8Array(env.BACKUP_RECEIPT_KEY!.match(/../g)!.map((hex) => parseInt(hex, 16)));
-  const key = await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
-  const signature = new Uint8Array(mac.match(/../g)!.map((hex) => parseInt(hex, 16)));
+  const secret = env.BACKUP_RECEIPT_KEY ?? '';
+  if (!/^[0-9a-f]{64}$/i.test(secret) || !/^[0-9a-f]{64}$/i.test(mac)) return false;
+  const key = await crypto.subtle.importKey('raw', hexBytes(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
+    'verify',
+  ]);
+  const signature = hexBytes(mac);
   return crypto.subtle.verify('HMAC', key, signature, new TextEncoder().encode(canonicalJSON(receipt)));
 }
