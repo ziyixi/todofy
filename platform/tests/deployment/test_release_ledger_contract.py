@@ -53,11 +53,13 @@ def call(store: Store, step: dict) -> Record:
         case "checkpoint":
             # Controller._next: only ever the active release.
             record = store.active()
+            assert record is not None, "the contract checkpoints only an active release"
             store.checkpoint(record.identity, step["phase"], step["checkpoint"])
             return record
         case "hold":
             # Controller._hold: the active release stops at the checkpoint it reached.
             record = store.active()
+            assert record is not None, "the contract holds only an active release"
             store.checkpoint(record.identity, step["phase"], record.checkpoint, error_code="RELEASE_HELD")
             return record
         case "resume":
@@ -103,13 +105,13 @@ def ledger(store: Store, step: dict, named: set[int]) -> dict:
 
 
 class ReleaseLedgerContract(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         # One creation time for every release: the newest is the last inserted (the store's rowid tiebreak).
         clock = patch("personal_cloud.deployment.store.now", return_value="2026-10-02T12:00:00Z")
         clock.start()
         self.addCleanup(clock.stop)
 
-    def test_cases_have_every_answer(self):
+    def test_cases_have_every_answer(self) -> None:
         self.assertEqual(CASES["contract"], "release-ledger-v1")
         answers = {step["answer"].get("error", "ok") for case in CASES["cases"] for step in case["steps"]}
         self.assertLessEqual(
@@ -127,7 +129,7 @@ class ReleaseLedgerContract(unittest.TestCase):
             answers,
         )
 
-    def test_every_trace_matches_after_every_call(self):
+    def test_every_trace_matches_after_every_call(self) -> None:
         wrong = []
         for case in CASES["cases"]:
             with tempfile.TemporaryDirectory() as directory:
@@ -137,6 +139,7 @@ class ReleaseLedgerContract(unittest.TestCase):
                     # Every identity a call names, and the one a repair would create, is checked present or absent.
                     named |= {step["release"]} if "release" in step else set()
                     named |= {step["request"]} if step["call"] == "reconcile" and step["repair"] else set()
+                    answer: dict[str, object]
                     try:
                         answer = {"ok": int(call(store, step).identity.rsplit("-", 1)[1])}
                     except RpcError as error:
