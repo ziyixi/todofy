@@ -64,8 +64,10 @@ theorem firstFrom_skip (p : Nat → Bool) (d : Nat) (fuel : Nat) (h : p d = fals
 /-- EDGAR's acceptance cutoff: 17:30 New York. -/
 def cutoff : Nat := 17 * 60 + 30
 
-/-- The SEC filing date of a filing accepted at `acc`: that day when EDGAR is open and it was accepted before
-17:30, otherwise the next day EDGAR is open. -/
+/-- The filing date EDGAR assigns a filing accepted at `acc` under its general rule: that day when EDGAR is open
+and it was accepted before 17:30, otherwise the next day EDGAR is open. EDGAR's own filing date is authoritative and
+may be earlier for the forms it accepts until 22:00 (Section 16 forms, for example), so implementations use this rule
+only to infer a filing date a row lacks. -/
 def secFilingDay (c : Calendar) (acc : Nat) : Nat :=
   if c.secOpen (dayOf acc) && decide (minuteOf acc < cutoff) then dayOf acc
   else firstFrom c.secOpen (dayOf acc + 1) 30
@@ -88,9 +90,11 @@ structure SecRow where
   publicAt : Nat
   deriving Repr, DecidableEq
 
-/-- The collector's exit contract: the filing date follows EDGAR's rule and the public instant follows SEC's. -/
+/-- The collector's exit contract: the filing date is a day EDGAR is open, not before the acceptance day, and the
+public instant follows SEC's rule. -/
 def SecRow.ok (c : Calendar) (r : SecRow) : Prop :=
-  r.filingDate = secFilingDay c r.acceptedAt ∧ r.publicAt = secPublic r.filingDate r.acceptedAt
+  c.secOpen r.filingDate = true ∧ dayOf r.acceptedAt ≤ r.filingDate ∧
+    r.publicAt = secPublic r.filingDate r.acceptedAt
 
 instance (c : Calendar) (r : SecRow) : Decidable (r.ok c) := by
   unfold SecRow.ok; infer_instance
@@ -113,7 +117,7 @@ theorem no_lookahead (c : Calendar) (rows : SecRow → Prop) (use : Consumer)
     (collector : ∀ r, rows r → r.ok c) (consumer : use.ok c) : NoLookahead c rows use := by
   intro T r hr hu
   have h := consumer T r hu
-  rw [(collector r hr).2, secPublic, Nat.max_le] at h
+  rw [(collector r hr).2.2, secPublic, Nat.max_le] at h
   exact h
 
 /-- The consumer that compares the public instant keeps the entry contract. -/
@@ -127,34 +131,31 @@ theorem publicConsumer_ok (c : Calendar) : (publicConsumer c).ok c := by
 def acceptanceConsumer (c : Calendar) : Consumer := fun T r => decide (r.acceptedAt ≤ decisionAt c T)
 
 /-- It breaks the entry contract on every calendar with a weekday that NYSE trades and EDGAR is closed (Columbus
-Day, Veterans Day, a closure by executive order): a filing accepted after 17:30 the evening before is read at least
-one session early. -/
-theorem acceptanceConsumer_breaks (c : Calendar) (d : Nat)
-    (nyse : c.nyseOpen (d + 1) = true) (edgar : c.secOpen (d + 1) = false) :
-    ∃ r T, r.ok c ∧ acceptanceConsumer c T r = true ∧ ¬ r.publicAt ≤ decisionAt c T := by
+Day, Veterans Day, a closure by executive order): a filing accepted at 17:45 the evening before gets the next open
+EDGAR day as its filing date under the general rule, yet the acceptance consumer reads it one session early. -/
+theorem acceptanceConsumer_breaks (c : Calendar) (d : Nat) (nyse : c.nyseOpen (d + 1) = true)
+    (edgarClosed : c.secOpen (d + 1) = false) (edgarOpen : c.secOpen (d + 2) = true) :
+    ∃ r T, r.ok c ∧ r.filingDate = secFilingDay c r.acceptedAt ∧ acceptanceConsumer c T r = true ∧
+      ¬ r.publicAt ≤ decisionAt c T := by
   have hday : dayOf (wall d 17 45) = d := by simp only [wall, dayOf]; omega
   have hmin : minuteOf (wall d 17 45) = 1065 := by simp only [wall, minuteOf]; omega
-  have hfd : d + 2 ≤ secFilingDay c (wall d 17 45) := by
+  have hfd : secFilingDay c (wall d 17 45) = d + 2 := by
     have late : (c.secOpen d && decide (1065 < cutoff)) = false := by simp [cutoff]
     unfold secFilingDay
     rw [hday, hmin, late]
     simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [firstFrom_skip _ _ _ edgar]
-    have := firstFrom_ge c.secOpen (d + 1 + 1) 29
-    omega
+    rw [firstFrom_skip _ _ _ edgarClosed]
+    exact firstFrom_found _ _ _ edgarOpen
   have hdec : decisionAt c d = wall (d + 1) 6 0 := by
     simp only [decisionAt, nextSession]
     rw [firstFrom_found _ _ _ nyse]
-  refine ⟨⟨wall d 17 45, secFilingDay c (wall d 17 45), secPublic (secFilingDay c (wall d 17 45)) (wall d 17 45)⟩,
-    d, ⟨rfl, rfl⟩, ?_, ?_⟩
+  refine ⟨⟨wall d 17 45, d + 2, secPublic (d + 2) (wall d 17 45)⟩, d, ⟨edgarOpen, ?_, rfl⟩, hfd.symm, ?_, ?_⟩
+  · simp only [hday]; omega
   · simp only [acceptanceConsumer, hdec, wall, decide_eq_true_eq]
     omega
-  · simp only [hdec, secPublic]
+  · simp only [hdec, secPublic, wall]
     rw [Nat.max_le]
     intro ⟨_, h⟩
-    generalize secFilingDay c (wall d 17 45) = fd at h hfd
-    have := Nat.mul_le_mul_right 1440 hfd
-    simp only [wall] at h
     omega
 
 /-! ## 4. More properties of the rules -/
@@ -176,6 +177,20 @@ theorem filing_not_before_acceptance (c : Calendar) (acc : Nat) : dayOf acc ≤ 
   split
   · exact Nat.le_refl _
   · exact Nat.le_trans (Nat.le_succ _) (firstFrom_ge _ _ _)
+
+/-- A row that keeps the collector's contract becomes public on its filing date (New York), which is the check the
+collector's quality summary runs. -/
+theorem public_on_filing_date (c : Calendar) (r : SecRow) (h : r.ok c) : dayOf r.publicAt = r.filingDate := by
+  obtain ⟨_, hge, hpub⟩ := h
+  rw [hpub]
+  simp only [secPublic, Nat.max_def, dayOf, wall] at *
+  split <;> omega
+
+/-- The general rule's filing date keeps the contract whenever it lands on an open EDGAR day (always, unless the
+calendar has a closure longer than thirty days). -/
+theorem secFilingDay_ok (c : Calendar) (acc : Nat) (h : c.secOpen (secFilingDay c acc) = true) :
+    SecRow.ok c ⟨acc, secFilingDay c acc, secPublic (secFilingDay c acc) acc⟩ :=
+  ⟨h, filing_not_before_acceptance c acc, rfl⟩
 
 /-- A filing dated after the session whose decision falls on day `D` is not public at 06:00 on `D`. -/
 theorem not_public_before_filing_date (fd D : Nat) (acc : Nat) (h : D < fd) :

@@ -167,6 +167,8 @@ export interface Approval {
   readonly fingerprint: string;
   readonly type: Exclude<PlanType, 'owner_only'>;
   readonly at: number;
+  /** `policy`: Home approved it by the policy's fix_run.auto_approve (../guardrails/gate.ts); absent: the owner did. */
+  readonly by?: 'policy';
 }
 /**
  * A signal an operation on an item is expected to cause, until when (store.ts expect), and the run it belongs to: its

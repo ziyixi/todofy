@@ -690,6 +690,160 @@ describe('the fix runs', () => {
   });
 });
 
+describe("Home's approval of code changes by the policy", () => {
+  const auto =
+    (attempts = 1) =>
+    (value: JsonObject) => {
+      at(policyOf(value), 'fix_run').auto_approve = true;
+      at(policyOf(value), 'attempts').max_per_item_rule = attempts;
+    };
+  const capacity = (h: Harness, n = 1) =>
+    newItem(h, 'synthetic_capacity', { object: `fix-${String(n)}`, metrics: { percent: 99 } });
+  const lockOf = async (h: Harness, now: number) => {
+    const listed = await h.guard.fixList('ops', now);
+    const fix = listed.ok ? listed.fixes[0] : undefined;
+    if (fix === undefined) throw new Error('no lock');
+    return fix.lock;
+  };
+
+  it("sends an escalated code change straight to the fix runs, as an approval of Home's own", async () => {
+    const h = await ready(auto());
+    const lease = await checkIn(h);
+    const item = await escalate(h, lease, capacity(h), draft(), 'R-mail-hero-43');
+    expect(item.state).toBe('approved_pending_fix');
+    expect(item.approved).toMatchObject({
+      plan_id: planOf(item).recommendation.plan_id,
+      fingerprint: planOf(item).recommendation.fingerprint,
+      type: 'code_change',
+      by: 'policy',
+    });
+    expect(
+      audit(h)
+        .filter((row) => ['escalate', 'auto_approve'].includes(row.op))
+        .map((row) => [row.op, row.via, row.rule_id, row.result]),
+    ).toEqual([
+      ['escalate', 'ops', 'R-mail-hero-43', 'ok'],
+      ['auto_approve', 'home', 'R-mail-hero-43', 'ok'],
+    ]);
+    await end(h, lease, ROUND + 2 * MINUTE);
+    const listed = await h.guard.fixList('ops', FIX);
+    expect(listed.ok && listed.fixes.map((fix) => [fix.item.id, fix.approved.scope])).toEqual([[item.id, FIX_SCOPE]]);
+  });
+
+  it("leaves the owner an option that is no recommended code change, a security item's, a guarded path's, and every item without the policy's word", async () => {
+    const h = await ready(auto());
+    const lease = await checkIn(h);
+    // The recommendation decides: a code change offered only as an alternative is never picked by Home.
+    const ownerOnly = await escalate(
+      h,
+      lease,
+      capacity(h, 1),
+      draft({ type: 'owner_only', summary: text('Synthetic: free space.') }, [{}]),
+      'R-mail-hero-43',
+    );
+    expect(ownerOnly.state).toBe('needs_owner');
+    const gap = await escalate(
+      h,
+      lease,
+      newItem(h, 'synthetic_gap', { app: 'dashboard' }),
+      draft({ target: 'dashboard' }),
+      'R-home-42',
+    );
+    expect(gap.state).toBe('needs_owner');
+    const guarded = await escalate(
+      h,
+      lease,
+      capacity(h, 2),
+      draft({ scope: ['synthetic/app/step.ts', 'synthetic/guarded/deep/step.ts'] }),
+      'R-mail-hero-43',
+    );
+    expect(guarded.state).toBe('needs_owner');
+    const off = await ready();
+    const offLease = await checkIn(off);
+    expect((await escalate(off, offLease, capacity(off), draft(), 'R-mail-hero-43')).state).toBe('needs_owner');
+    expect(audit(h).filter((row) => row.op === 'auto_approve')).toEqual([]);
+    expect(audit(off).filter((row) => row.op === 'auto_approve')).toEqual([]);
+  });
+
+  it('approves again at a fix run what a run gave back, at most the attempts allow per item, then leaves it to the owner', async () => {
+    const h = await ready(auto(2));
+    const lease = await checkIn(h);
+    const item = await escalate(h, lease, capacity(h), draft(), 'R-mail-hero-43');
+    await end(h, lease, ROUND + 2 * MINUTE);
+    const giveUp = async (now: number) => {
+      const lock = await lockOf(h, now);
+      const outcome = await h.guard.fixReport(
+        'ops',
+        {
+          lock_id: lock.lock_id,
+          token: lock.token,
+          item_id: item.id,
+          etag: fresh(h, item.number).etag,
+          result: 'failed',
+          plan: draft({ summary: text('Synthetic: change the other step.') }),
+        },
+        now + MINUTE,
+      );
+      expect(outcome).toMatchObject({ ok: true, item: { state: 'needs_owner' } });
+    };
+    await giveUp(FIX);
+    // Outside a fix-run window nothing is approved; the next run's list approves it again and hands it out.
+    expect(code(await h.guard.fixList('ops', FIX + 6 * HOUR))).toBe('out_of_window');
+    expect(fresh(h, item.number).state).toBe('needs_owner');
+    await giveUp(FIX + DAY);
+    // Two approvals in the attempts' window: the third stays with the owner.
+    expect(await h.guard.fixList('ops', FIX + 2 * DAY)).toEqual({ ok: true, fixes: [] });
+    expect(fresh(h, item.number)).toMatchObject({ state: 'needs_owner', approved: null });
+    expect(audit(h).filter((row) => row.op === 'auto_approve' && row.result === 'ok')).toHaveLength(2);
+  });
+
+  it('sets an explained item aside for its days, with its reason and pull request in the audit, and frees the lock', async () => {
+    const h = await ready(auto());
+    const lease = await checkIn(h);
+    const item = await escalate(h, lease, capacity(h), draft(), 'R-mail-hero-43');
+    await end(h, lease, ROUND + 2 * MINUTE);
+    const lock = await lockOf(h, FIX);
+    const report = (fields: Record<string, unknown>) =>
+      h.guard.fixReport(
+        'ops',
+        {
+          lock_id: lock.lock_id,
+          token: lock.token,
+          item_id: item.id,
+          etag: fresh(h, item.number).etag,
+          result: 'explained',
+          ...fields,
+        } as never,
+        FIX + MINUTE,
+      );
+    for (const fields of [
+      {},
+      { reason: 'dev_change' },
+      { reason: 'not_a_reason', days: 2 },
+      { reason: 'dev_change', days: 0 },
+      { reason: 'dev_change', days: 7 },
+      { reason: 'dev_change', days: 2, pull_request: 0 },
+    ]) {
+      expect(code(await report(fields)), JSON.stringify(fields)).toBe('invalid_input');
+    }
+    expect(fresh(h, item.number).state).toBe('approved_pending_fix');
+    const explained = await report({ reason: 'dev_change', days: 2, pull_request: 433 });
+    expect(explained).toMatchObject({ ok: true, item: { state: 'harmless' } });
+    expect(fresh(h, item.number)).toMatchObject({
+      state: 'harmless',
+      reason: 'dev_change',
+      harmless_until: FIX + MINUTE + 2 * DAY,
+    });
+    expect(
+      audit(h)
+        .filter((row) => row.op === 'fix_explained' && row.result === 'ok')
+        .map((row) => JSON.parse(row.params) as unknown),
+    ).toEqual([{ reason: 'dev_change', until: FIX + MINUTE + 2 * DAY, pull_request: 433 }]);
+    expect(h.readRows('SELECT * FROM ops_fix_locks')).toEqual([]);
+    expect(code(await report({ reason: 'dev_change', days: 2 }))).toBe('lock_invalid');
+  });
+});
+
 // ---- 4.2 #3, #4: item and rule -------------------------------------------------------------------------------
 
 describe('the rule that applies to the item', () => {

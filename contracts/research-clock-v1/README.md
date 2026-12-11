@@ -8,17 +8,22 @@ hand-written and runs the cases Lean exports.
 
 ## Rules
 
-- **Filing date.** EDGAR dates a filing accepted before 17:30 New York on a day it is open with that day; any other
-  filing gets the next day EDGAR is open.
+- **Filing date.** EDGAR's own filing date is authoritative. Its general rule dates a filing accepted before 17:30
+  New York on a day it is open with that day and any other filing with the next day EDGAR is open; some forms accepted
+  until 22:00 (Section 16 forms, for example) keep that day. Implementations apply the general rule only to infer a
+  filing date a row lacks, which is never earlier than EDGAR's.
 - **Public instant.** `max(accepted_at, 06:00 New York on the filing date)`.
 - **Decision.** Signal session `T` is decided at 06:00 New York on the next NYSE session.
-- **Collector's exit contract.** Every row's filing date and public instant follow the two rules above.
+- **Collector's exit contract.** Every row's filing date is a day EDGAR is open and not before its acceptance day, and
+  its public instant follows the rule above.
 - **Consumer's entry contract.** Session `T` reads a row only when its public instant is at or before `T`'s decision.
 
 `no_lookahead` proves that the two contracts together mean every row a session reads was accepted, and past 06:00
 of its filing date, at its decision. `acceptanceConsumer_breaks` proves that comparing the acceptance instant alone
 does not keep the entry contract on any calendar with a weekday that NYSE trades while EDGAR is closed (Columbus Day,
-Veterans Day, a closure by executive order). The file's other theorems state smaller properties of the rules.
+Veterans Day, a closure by executive order). `public_on_filing_date` proves that a row keeping the collector's contract
+becomes public on its filing date, the check the collector's quality summary counts violations of. The file's other
+theorems state smaller properties of the rules.
 
 Days are New York dates and instants are New York wall-clock minutes; converting to UTC stays with each
 implementation's time-zone library. The cases use acceptance times from 06:00 on (06:00, 12:00, 17:29, 17:30,

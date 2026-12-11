@@ -13,7 +13,15 @@
  * what needs a bound.
  */
 import { pruneAudit, recordAudit, refValid, type AuditRef, type ReadRows } from './audit.ts';
-import { actorOf, decide, EVENT_KINDS, type DecideContext, type ItemEvent, type Refusal } from './machine.ts';
+import {
+  actorOf,
+  decide,
+  EVENT_KINDS,
+  type Actor,
+  type DecideContext,
+  type ItemEvent,
+  type Refusal,
+} from './machine.ts';
 import {
   ATTEMPTS_KEPT,
   checkPlan,
@@ -150,6 +158,9 @@ export function attemptsWithin(item: Item, now: number, windowMs: number): numbe
   return item.attempts.filter((at) => at > now - windowMs && at <= now).length;
 }
 
+const isPullRequest = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+
 /** What an audit row keeps of an event: codes, numbers and ids, never text. */
 function auditParams(event: ItemEvent): Record<string, Scalar> {
   switch (event.kind) {
@@ -161,7 +172,16 @@ function auditParams(event: ItemEvent): Record<string, Scalar> {
     case 'shelve':
       return Number.isSafeInteger(event.until) ? { until: event.until } : {};
     case 'fix_merged':
-      return isId(event.commit) ? { commit: event.commit } : {};
+      return {
+        ...(isId(event.commit) ? { commit: event.commit } : {}),
+        ...(isPullRequest(event.pull_request) ? { pull_request: event.pull_request } : {}),
+      };
+    case 'fix_explained':
+      return {
+        ...(isCode(event.reason) ? { reason: event.reason } : {}),
+        ...(Number.isSafeInteger(event.until) ? { until: event.until } : {}),
+        ...(isPullRequest(event.pull_request) ? { pull_request: event.pull_request } : {}),
+      };
     case 'reject':
       return { note: event.note === undefined ? 0 : 1 };
     case 'escalate':
@@ -367,12 +387,32 @@ export class ItemStore {
     now: number,
     context: Pick<DecideContext, 'runtime_ops'> = {},
   ): ItemOutcome {
+    return this.stepAs(actorOf(ref.via), number, etag, event, ref, now, context);
+  }
+
+  /**
+   * step for an event Home takes itself (actor `system`) inside a guardrail's transaction, audited under `ref` (Home's own
+   * connection): its approval of an agent's code change by the policy (../guardrails/gate.ts autoApprove).
+   */
+  systemStep(number: number, etag: string, event: ItemEvent, ref: AuditRef, now: number): ItemOutcome {
+    return this.stepAs('system', number, etag, event, ref, now);
+  }
+
+  private stepAs(
+    actor: Actor,
+    number: number,
+    etag: string,
+    event: ItemEvent,
+    ref: AuditRef,
+    now: number,
+    context: Pick<DecideContext, 'runtime_ops'> = {},
+  ): ItemOutcome {
     const item = this.get(number);
     let outcome: ItemOutcome;
     if (item === null) outcome = { ok: false, code: 'item_not_found' };
     else if (item.etag !== etag) outcome = { ok: false, code: 'item_changed' };
     else {
-      const decision = decide(item, event, actorOf(ref.via), now, {
+      const decision = decide(item, event, actor, now, {
         policy: this.policy(),
         ...context,
         ...(ref.rule_id === undefined ? {} : { rule_id: ref.rule_id }),

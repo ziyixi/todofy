@@ -189,6 +189,12 @@ export interface PolicySection {
     readonly item_lock_max_minutes: number;
     readonly merges_per_day: number;
     readonly ci_failures_max: number;
+    /**
+     * Whether Home approves an agent's code change itself (guardrails/gate.ts autoApprove): a plan whose recommendation
+     * is a code change, on an item not of the security class, goes straight to the fix runs, at most the attempts' count
+     * per item within their window. Absent: false, every approval is the owner's.
+     */
+    readonly auto_approve: boolean;
   };
   readonly health: {
     readonly agent_missing_after_missed_rounds: number;
@@ -420,6 +426,19 @@ function integers<K extends string>(
   return Object.fromEntries(names.map((name) => [name, integer(object[name], min[name] ?? 0)])) as Record<K, number>;
 }
 
+/** The fix runs' limits, and whether Home approves an agent's code change itself (optional, false when absent). */
+function fixRun(value: unknown): PolicySection['fix_run'] {
+  const object = closed(value, ['item_lock_max_minutes', 'merges_per_day', 'ci_failures_max'], ['auto_approve']);
+  const auto = object.auto_approve ?? false;
+  need(typeof auto === 'boolean');
+  return {
+    item_lock_max_minutes: integer(object.item_lock_max_minutes, 1),
+    merges_per_day: integer(object.merges_per_day),
+    ci_failures_max: integer(object.ci_failures_max, 1),
+    auto_approve: auto,
+  };
+}
+
 const SWITCH_DEFAULTS = ['off', 'read_only'] as const;
 const GUARDED_PATH = /^[A-Za-z0-9_.*-]+(\/[A-Za-z0-9_.*-]+)*$/;
 
@@ -462,10 +481,7 @@ function section(value: unknown): PolicySection {
       duet_light: readSlots(windows.duet_light),
     },
     lease: integers(object.lease, ['max_minutes'], { max_minutes: 1 }),
-    fix_run: integers(object.fix_run, ['item_lock_max_minutes', 'merges_per_day', 'ci_failures_max'], {
-      item_lock_max_minutes: 1,
-      ci_failures_max: 1,
-    }),
+    fix_run: fixRun(object.fix_run),
     health: integers(
       object.health,
       [

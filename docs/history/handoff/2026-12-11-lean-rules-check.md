@@ -1,8 +1,9 @@
 # Check a private application's rules library with a pinned Lean toolchain
 
 Branch: claude/graph-lean-179697652518230
-Status: in-progress
+Status: merged
 Updated: 2026-12-11
+Archived: 2026-12-11
 
 ## Done
 
@@ -17,7 +18,7 @@ Updated: 2026-12-11
 
 ## Remaining
 
-- Nothing in this PR. The next pin that includes the private PR runs its tests with this repository.
+- Nothing. Merged as #461; the next pin that includes the private PR runs its tests with this repository.
 
 ## Merge order
 
