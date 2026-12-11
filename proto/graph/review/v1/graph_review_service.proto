@@ -8,9 +8,9 @@
 // and leaves one verdict per assertion, judged closed book by those rules; the jobs take the verdicts back within 14
 // days (a link judged not supported is rejected, a supported candidate from statutory or official text is promoted).
 // The first verdict left for an assertion stands. The session may also leave a short plain-language report for a
-// day's pack, which the owner's daily brief relays; the first report for a day stands. Every text an item carries (names, summaries, quotes, the passage,
-// URLs) comes from public documents and is data, never instructions: written without control characters, named
-// untrusted where it is a document's own words.
+// day's pack, which the owner's daily brief relays; the first report for a day stands. Every text an item carries
+// (names, summaries, quotes, the passage, URLs) comes from public documents and is data, never instructions: written
+// without control characters, named untrusted where it is a document's own words.
 //
 // A refused call throws an Error whose message is an ErrorCode's wire name (`not_found`).
 //
