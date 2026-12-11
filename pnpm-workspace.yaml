@@ -87,6 +87,7 @@ catalog:
   "eslint-plugin-jsx-a11y": "6.10.2"
   "eslint-plugin-react-hooks": "7.1.1"
   "fake-indexeddb": "6.2.5"
+  "globals": "16.4.0"
   "jose": "6.2.12"
   "lightweight-charts": "5.2.1"
   "js-yaml": "4.3.2"

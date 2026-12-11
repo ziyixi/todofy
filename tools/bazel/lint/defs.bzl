@@ -25,8 +25,14 @@ _eslint_inputs = rule(
     outputs = {"out": "%{name}.json"},
 )
 
-def eslint_test(name, runner, sources, config = "eslint.config.js", data = [], args = [], project = None, **kwargs):
-    """Expand declared source groups and invoke the original CLI binary."""
+def eslint_test(name, sources, runner = None, config = "eslint.config.js", data = [], args = [], project = None, **kwargs):
+    """Expand declared source groups and invoke the original CLI binary.
+
+    `runner` is a package's `eslint.eslint_binary`; by default the repository root's, so a package needs no lint
+    packages of its own. The package's eslint-suppressions.json, when it has one, freezes old findings
+    (run-eslint.mjs says how to write and shrink it).
+    """
+    runner = runner or _root_eslint.eslint_binary
     project = native.package_name() if project == None else project
     config = source_label(config)
     sources = [source_label(source) for source in sources]
@@ -41,7 +47,10 @@ def eslint_test(name, runner, sources, config = "eslint.config.js", data = [], a
     runner(
         name = name + "_cli",
         chdir = project,
-        data = {Label(source_label(item)): True for item in sources + [config] + data}.keys() + [_PRESET],
+        data = {Label(source_label(item)): True for item in sources + [config] + data}.keys() + [_PRESET] + native.glob(
+            ["eslint-suppressions.json"],
+            allow_empty = True,
+        ),
         include_types = kwargs.get("include_types", True),
         include_transitive_types = kwargs.get("include_transitive_types", True),
         patch_node_fs = kwargs.get("patch_node_fs", True),
@@ -78,7 +87,6 @@ def package_lint(deps, name = "lint", **kwargs):
     eslint_test(
         name = name,
         data = deps + native.glob(["package.json", "tsconfig*.json"]),
-        runner = _root_eslint.eslint_binary,
         sources = [package + "/src:typecheck_sources", package + "/test:typecheck_sources"] + native.glob(
             ["*.ts"],
             allow_empty = True,

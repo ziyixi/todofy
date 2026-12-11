@@ -5,6 +5,7 @@ load("@npm//:defs.bzl", "npm_link_all_packages")
 load("//proto/bazel:ts_package.bzl", "proto_package")
 load("//tools/bazel:js.bzl", "workspace_package_link")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "package_lint")
 
 package(default_visibility = ["//packages/planning-ui:__subpackages__"])
 
@@ -98,7 +99,10 @@ alias(
 
 test_suite(
     name = "check",
-    tests = ["//packages/planning-ui/test:check"],
+    tests = [
+        ":lint",
+        "//packages/planning-ui/test:check",
+    ],
     visibility = ["//visibility:public"],
 )
 
@@ -170,4 +174,25 @@ ts_project(
 alias(
     name = "typecheck",
     actual = ":types_typecheck",
+)
+
+package_lint(
+    deps = [
+        "//:node_modules/@types/react",
+        "//packages/planning-ui:node_modules/@dnd-kit/collision",
+        "//packages/planning-ui:node_modules/@dnd-kit/dom",
+        "//packages/planning-ui:node_modules/@dnd-kit/react",
+        "//packages/planning-ui:node_modules/@testing-library/react",
+        "//packages/planning-ui:node_modules/@types/node",
+        "//packages/planning-ui:node_modules/@types/react",
+        "//packages/planning-ui:node_modules/@types/react-dom",
+        "//packages/planning-ui:node_modules/@vitejs/plugin-react",
+        "//packages/planning-ui:node_modules/jsdom",
+        "//packages/planning-ui:node_modules/lucide-react",
+        "//packages/planning-ui:node_modules/react",
+        "//packages/planning-ui:node_modules/react-dom",
+        "//packages/planning-ui:node_modules/vite",
+        "//packages/planning-ui:node_modules/vitest",
+        "//packages/planning-ui:proto_typecheck_link",
+    ],
 )

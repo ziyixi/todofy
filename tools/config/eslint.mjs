@@ -10,6 +10,7 @@
 // them few, and move a rule that two apps need into a preset instead.
 import js from '@eslint/js';
 import { defineConfig } from 'eslint/config';
+import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export { defineConfig, tseslint };
@@ -22,11 +23,11 @@ function typed(dir) {
 /** The config file itself is plain ESM outside every TypeScript project. */
 const configFiles = { files: ['eslint.config.js', 'eslint.config.mjs'], extends: [tseslint.configs.disableTypeChecked] };
 
-/** Node build and install scripts: plain ESM outside the TypeScript project. */
+/** Node scripts (build, install, deploy and their tests): plain JavaScript outside every TypeScript project. */
 const nodeScripts = {
-  files: ['scripts/**/*.mjs', 'test/**/*.mjs'],
+  files: ['**/*.mjs', '**/*.cjs'],
   extends: [tseslint.configs.disableTypeChecked],
-  languageOptions: { globals: { console: 'readonly', process: 'readonly', URL: 'readonly', Buffer: 'readonly' } },
+  languageOptions: { globals: globals.node },
 };
 
 /** What both presets add to the typescript-eslint configs. */

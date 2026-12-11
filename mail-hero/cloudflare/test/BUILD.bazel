@@ -1010,3 +1010,8 @@ test_suite(
     name = "unit_tests",
     tags = ["unit"],
 )
+
+js_library(
+    name = "lint_sources",
+    srcs = glob(["**/*.mjs"]),
+)

@@ -129,6 +129,9 @@ catalogs:
     fake-indexeddb:
       specifier: 6.2.5
       version: 6.2.5
+    globals:
+      specifier: 16.4.0
+      version: 16.4.0
     jose:
       specifier: 6.2.12
       version: 6.2.12
@@ -242,6 +245,9 @@ importers:
       eslint-plugin-react-hooks:
         specifier: 'catalog:'
         version: 7.1.1(eslint@9.39.1(supports-color@10.2.2))(supports-color@10.2.2)
+      globals:
+        specifier: 'catalog:'
+        version: 16.4.0
       prettier:
         specifier: 'catalog:'
         version: 3.9.8
