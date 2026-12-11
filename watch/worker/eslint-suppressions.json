@@ -41,11 +41,6 @@
       "count": 1
     }
   },
-  "src/preview.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "src/restore.ts": {
     "complexity": {
       "count": 1
