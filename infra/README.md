@@ -131,7 +131,10 @@ application data restoration is independent.
 
 ## Outputs
 
-[outputs.tf](outputs.tf) exposes public `access_aud`, `d1_database_ids` and `r2_bucket_names`.
+[outputs.tf](outputs.tf) exposes public `access_aud`, `d1_database_ids` and `r2_bucket_names`; platform.tf adds the
+public `codex_gateway_client_digest` (the SHA-256 of the inference token's client ID, never the ID). The state driver
+prints that digest until `config/resources.toml` records it under `access_client_digests`, and fails a plan whose
+digest differs from a recorded one: the Codex gateway's image bakes the recorded value.
 The state driver compares planned values with every production Wrangler configuration. Unknown identities are
 accepted only for a resource no deployed configuration names yet. After creation, bootstrap records real identities
 in `config/resources.toml` and regenerates configuration; resource IDs are not hand-copied into multiple files.

@@ -922,6 +922,47 @@ class Outputs(InfraTestCase):
                 problems = infra_state.output_problems(planned, CONFIGS)
                 self.assertEqual(problems, ["an output is not known before the apply (a replaced object?)"])
 
+    def test_a_recorded_client_digest_must_be_the_planned_one(self):
+        digest = "e" * 64
+        outputs = {"codex_gateway_client_digest": digest}
+        self.assertEqual(infra_state.client_digest_problems(outputs, {}), [])
+        self.assertEqual(infra_state.client_digest_problems({}, {}), [])
+        self.assertEqual(infra_state.client_digest_problems(outputs, {"codex-gateway": digest}), [])
+        self.assertEqual(
+            infra_state.client_digest_problems(outputs, {"codex-gateway": "f" * 64}),
+            ["config/resources.toml: access_client_digests.codex-gateway differs from codex_gateway_client_digest"],
+        )
+        dropped = "config/resources.toml: access_client_digests.codex-gateway names a token this plan does not keep"
+        for planned in ({}, {"codex_gateway_client_digest": None}):
+            with self.subTest(planned=planned):
+                self.assertEqual(infra_state.client_digest_problems(planned, {"codex-gateway": digest}), [dropped])
+
+    def test_the_digest_to_record_is_printed_until_recorded(self):
+        digest = "e" * 64
+        planned = dict(OUTPUTS, codex_gateway_client_digest={"sensitive": False, "value": digest})
+        document = plan(planned_outputs=planned)
+        notice = f'record in config/resources.toml [access_client_digests]: "codex-gateway" = "{digest}"'
+        mismatch = [
+            "config/resources.toml: access_client_digests.codex-gateway differs from codex_gateway_client_digest"
+        ]
+        cases = (
+            ({}, [notice], []),
+            ({"codex-gateway": "f" * 64}, [notice], mismatch),
+            ({"codex-gateway": digest}, [], []),
+        )
+        for recorded, notices, problems in cases:
+            with (
+                self.subTest(recorded=recorded),
+                synthetic_configs(),
+                mock.patch.object(infra_state, "read_client_digests", lambda repo=None, value=recorded: value),
+            ):
+                self.assertEqual(infra_state.client_digest_notices(document), notices)
+                self.assertEqual(infra_state.check_outputs(document, {}), problems)
+        # Never anything but a digest.
+        odd = plan(planned_outputs=dict(OUTPUTS, codex_gateway_client_digest={"value": "not-a-digest"}))
+        with mock.patch.object(infra_state, "read_client_digests", lambda repo=None: {}):
+            self.assertEqual(infra_state.client_digest_notices(odd), [])
+
     def test_without_tomllib_the_check_is_skipped_locally_and_refused_on_a_runner(self):
         with mock.patch.object(infra_state, "tomllib", None):
             with contextlib.redirect_stderr(io.StringIO()) as err:
@@ -1354,7 +1395,8 @@ class ApplyCommand(InfraTestCase):
         )
         # Every sensitive output is exported to its own artifact, and nothing else is.
         self.assertEqual(list(platform_export.ARTIFACTS), calls)
-        self.assertEqual(set(infra_state.OUTPUTS) - set(infra_state.PUBLIC_OUTPUTS), set(calls))
+        public = {*infra_state.PUBLIC_OUTPUTS, *infra_state.CLIENT_DIGEST_OUTPUTS.values()}
+        self.assertEqual(set(infra_state.OUTPUTS) - public, set(calls))
 
         for err_exc in (platform_export.ExportFailed("bad"), OSError("io")):
             with (

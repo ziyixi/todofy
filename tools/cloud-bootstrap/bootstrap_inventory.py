@@ -157,6 +157,14 @@ def exported_resources(previous: dict, plan: dict, *, fresh: bool) -> dict:
         }
         # References remain external until their rules are adopted by HCL. They cannot cross accounts.
         result["referenced_policy_ids"] = {} if fresh else dict(previous.get("referenced_policy_ids", {}))
+        # The inference token's public client digest (infra/platform.tf), which the Codex gateway's image bakes.
+        digests = {} if fresh else dict(previous.get("access_client_digests", {}))
+        entry = output.get("codex_gateway_client_digest")
+        digest = entry.get("value") if isinstance(entry, dict) else None
+        if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest):
+            digests["codex-gateway"] = digest
+        if digests:
+            result["access_client_digests"] = digests
         return result
     except (KeyError, TypeError, ValueError):
         raise BootstrapError("INVENTORY_OUTPUT_INVALID") from None

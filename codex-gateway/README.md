@@ -56,7 +56,9 @@ old Bearer cannot authorize a localhost request. See [JWT validation](https://de
 and [service-token claims](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/application-token/).
 
 The image bakes public issuer/audience from `config/cloud.toml` and `config/resources.toml` alongside its source
-SHA. No auth environment overrides or extra shared token are used. Privileged Platform authentication is separate.
+SHA, and the inference token's client digest (`access_client_digests`, the SHA-256 of its client ID from the infra
+output `codex_gateway_client_digest`) once it is recorded: then only that token's assertions pass. No auth environment
+overrides or extra shared token are used. Privileged Platform authentication is separate.
 `/healthz` stays an unauthenticated, content-free local liveness probe with the baked source SHA, release request
 ID and `login_state`. It makes no call of its own: `login_state` is `unknown` until a call settles it, `ok` after
 a turn ran, and `invalid` after three model-auth failures in a row with no success since.

@@ -301,7 +301,14 @@ def load_resources(root: Path) -> dict:
         read_public(root / "config/resources.toml"),
         {"version", "account_id", "zone_id", "access_audiences", "d1_databases", "durable_objects"},
         "resources",
-        {"access_app_ids", "access_policy_ids", "standalone_access_app_ids", "referenced_policy_ids", "managed_ids"},
+        {
+            "access_app_ids",
+            "access_policy_ids",
+            "standalone_access_app_ids",
+            "referenced_policy_ids",
+            "managed_ids",
+            "access_client_digests",
+        },
     )
     require(type(value["version"]) is int and value["version"] == 1, "resources.version")
     for key in ("account_id", "zone_id"):
@@ -315,6 +322,9 @@ def load_resources(root: Path) -> dict:
     for key in ("access_app_ids", "access_policy_ids", "standalone_access_app_ids", "referenced_policy_ids"):
         if key in value:
             identifiers(value[key], "resources." + key, r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+    # A machine application's one service token, as the SHA-256 of its client ID (infra outputs, e.g. codex-gateway).
+    digests = identifiers(value.get("access_client_digests", {}), "resources.access_client_digests", r"[0-9a-f]{64}")
+    require(set(digests) <= set(value["access_audiences"]), "resources.access_client_digests")
     managed = value.get("managed_ids", {})
     require(isinstance(managed, dict) and set(managed) <= MANAGED_ADDRESSES, "resources.managed_ids")
     for address, identifier in managed.items():

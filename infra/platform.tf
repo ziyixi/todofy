@@ -261,6 +261,13 @@ output "codex_gateway_bootstrap" {
   }
 }
 
+# Public, never the ID itself: the SHA-256 of the inference token's client ID, which Access writes as an assertion's
+# common_name. config/resources.toml records it (access_client_digests, compared on every plan by infra_state.py) and
+# the Codex gateway's image bakes it, so the gateway admits that token's assertions alone.
+output "codex_gateway_client_digest" {
+  value = sha256(cloudflare_zero_trust_access_service_token.codex_gateway.client_id)
+}
+
 output "platform_ops_bootstrap" {
   sensitive = true
   value = {

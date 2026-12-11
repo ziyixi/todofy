@@ -447,6 +447,16 @@ SAFETY_BUDGET = "10"
             self.assertNotIn("private-value", str(caught.exception))
             self.assertNotIn("unknown-resource-secret", str(caught.exception))
 
+    def test_client_digests_are_hex_sha256_of_an_application_with_an_audience(self):
+        root = self.fixture()
+        digest = "d" * 64
+        (root / "config/resources.toml").write_text(RESOURCE + f'[access_client_digests]\ndemo = "{digest}"\n')
+        self.assertEqual(cloud_profile.load_resources(root)["access_client_digests"], {"demo": digest})
+        for line in (f'demo = "{digest.upper()}"', f'demo = "{digest[:63]}"', f'other = "{digest}"'):
+            (root / "config/resources.toml").write_text(RESOURCE + f"[access_client_digests]\n{line}\n")
+            with self.subTest(line=line), self.assertRaises(cloud_profile.ProfileError):
+                cloud_profile.load_resources(root)
+
     def test_worker_secret_declarations_are_public_bounded_and_do_not_read_values(self):
         root = self.fixture()
         manifest = (
