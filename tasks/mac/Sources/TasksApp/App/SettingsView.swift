@@ -3,7 +3,7 @@ import SwiftUI
 import TasksKit
 import WebKit
 
-/// Settings: General (Dock badge, notifications, open at login), Account (how the app signs in) and Updates.
+/// Settings: General (Dock badge, reminders, open at login), Account (how the app signs in) and Updates.
 struct SettingsView: View {
     var body: some View {
         TabView {
@@ -27,7 +27,8 @@ struct GeneralSettings: View {
         Form {
             Toggle("Show Today's count on the Dock icon", isOn: $dockBadge)
                 .onChange(of: dockBadge) { Task { await NativeSurfaces.shared.refreshToday() } }
-            Toggle("Notify me when a timed task is due", isOn: $notifications)
+            Toggle("Show reminders on this Mac", isOn: $notifications)
+                .onChange(of: notifications) { NativeSurfaces.shared.scheduleNotifications() }
             Toggle("Pause a count-up when I'm away", isOn: Binding(get: { idle.enabled }, set: { idle.enabled = $0 }))
             // feature: mac.login-item
             Toggle("Open at login", isOn: Binding(get: { openAtLogin }, set: { value in
@@ -40,8 +41,83 @@ struct GeneralSettings: View {
                 }
             }))
             if !error.isEmpty { Text(error).foregroundStyle(Palette.danger).font(.caption) }
+            ReminderSettingsSection()
         }
         .formStyle(.grouped)
+    }
+}
+
+// feature: reminders.settings
+/// What Tasks reminds about, for the whole account: the web's Notifications dialog edits the same settings, and the
+/// iPhone's pushes follow them as this Mac's notifications do.
+struct ReminderSettingsSection: View {
+    @State private var surfaces = NativeSurfaces.shared
+    @State private var saving = false
+    @State private var error = ""
+
+    var body: some View {
+        Section("Reminders") {
+            let values = surfaces.reminders
+            HStack {
+                Toggle("Tasks with a time", isOn: Binding(get: { values.timed }, set: { value in
+                    save { $0.timed = value }
+                }))
+                Spacer()
+                Picker("When", selection: Binding(get: { values.leadMinutes }, set: { value in
+                    save { $0.leadMinutes = value }
+                })) {
+                    ForEach(ReminderPlan.leads, id: \.minutes) { lead in Text(lead.label).tag(lead.minutes) }
+                }
+                .labelsHidden()
+                .frame(width: 170)
+                .disabled(!values.timed)
+            }
+            HStack {
+                Toggle("Summary of Today", isOn: Binding(get: { values.dailySummary }, set: { value in
+                    save { $0.dailySummary = value }
+                }))
+                Spacer()
+                Picker("Summary time", selection: Binding(get: { values.summaryHour }, set: { value in
+                    save { $0.summaryHour = value }
+                })) {
+                    ForEach(0..<24, id: \.self) { hour in Text(Self.hourLabel(hour)).tag(hour) }
+                }
+                .labelsHidden()
+                .frame(width: 170)
+                .disabled(!values.dailySummary)
+            }
+            Text("These settings are shared with the web app and your other devices.")
+                .font(.caption).foregroundStyle(Palette.muted)
+            if !error.isEmpty { Text(error).foregroundStyle(Palette.danger).font(.caption) }
+        }
+        .disabled(saving)
+        .task { await surfaces.refreshReminders() }
+    }
+
+    static func hourLabel(_ hour: Int) -> String {
+        var parts = DateComponents()
+        parts.year = 2000
+        parts.month = 1
+        parts.day = 1
+        parts.hour = hour
+        parts.minute = 0
+        let date = Calendar(identifier: .gregorian).date(from: parts) ?? Date()
+        return date.formatted(date: .omitted, time: .shortened)
+    }
+
+    private func save(_ change: (inout ReminderPlan.Values) -> Void) {
+        var values = surfaces.reminders
+        change(&values)
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                try await surfaces.saveReminders(values)
+                error = ""
+            } catch {
+                self.error = describeError(error)
+            }
+        }
     }
 }
 
