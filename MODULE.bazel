@@ -65,17 +65,17 @@ use_repo(typescript, "npm_typescript")
 
 python = use_extension("@rules_python//python/extensions:python.bzl", "python")
 python.single_version_override(
-    python_version = "3.14.7",
+    python_version = "3.14.11",
     sha256 = {
-        "aarch64-apple-darwin": "eded2b762929116a4e68ad1128e55f0728f502e93c90454e3b5f79da7a2cda40",
-        "x86_64-unknown-linux-gnu": "490953e4a7e97a6ed64d0f0bd04f2d4d9a7bb45368890d3fa32ba05d0ff5c48f",
+        "aarch64-apple-darwin": "334feac5d2522e08982532b4f58c848ab412234ca674c07774b6444d436dae8c",
+        "x86_64-unknown-linux-gnu": "0b9ef755f65422bcdeb65c026727c0ef06aa13106620799ba007358fd5097efb",
     },
-    urls = ["https://github.com/astral-sh/python-build-standalone/releases/download/20260814/cpython-{python_version}+20260814-{platform}-install_only.tar.gz"],
+    urls = ["https://github.com/astral-sh/python-build-standalone/releases/download/20261210/cpython-{python_version}+20261210-{platform}-install_only.tar.gz"],
 )
-python.override(minor_mapping = {"3.14": "3.14.7"})
+python.override(minor_mapping = {"3.14": "3.14.11"})
 python.toolchain(
     is_default = True,
-    python_version = "3.14.7",
+    python_version = "3.14.11",
 )
 use_repo(python, "python_3_14")
 
@@ -115,7 +115,7 @@ oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
 oci.pull(
     name = "python_base",
     config = "//tools/bazel/images:docker-public.json",
-    digest = "sha256:82bc3c539b8813ada9d68c63b40158fa002f7f33de9bf3312a3dfdc0620dff56",
+    digest = "sha256:b295aff0442bf828c71e01c8e6f4eab2076635fd84acc31099132efda6baffb7",
     image = "docker.io/library/python",
     platforms = ["linux/amd64"],
 )

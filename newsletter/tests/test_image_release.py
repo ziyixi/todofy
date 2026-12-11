@@ -246,7 +246,7 @@ def source_root(tmp_path):
         + '"\n'
     )
     (root / "container-healthcheck.json").write_text(json.dumps(HEALTHCHECK))
-    (tmp_path / ".python-version").write_text("3.14.7\n")
+    (tmp_path / ".python-version").write_text("3.14.11\n")
     return root
 
 
