@@ -139,14 +139,15 @@ function resourceCodes(report: Report): string[] {
   return codes;
 }
 
+/** The code of a current release that is not ready; any other phase is one still in progress. */
+const PHASE_CODES: Readonly<Record<string, string>> = { held: 'release_held', failed: 'release_failed' };
+
 function runtimeCodes({ runtime }: Report): string[] {
   const codes: string[] = [];
   const workloads = runtime?.workloads ?? [];
   if (!workloads.length || workloads.some((item) => !releaseReady(item))) codes.push('deployment_pending');
   const phase = runtime?.current_release?.phase;
-  if (phase === 'held') codes.push('release_held');
-  if (phase === 'failed') codes.push('release_failed');
-  if (phase && !['ready', 'held', 'failed'].includes(phase)) codes.push('release_in_progress');
+  if (phase && phase !== 'ready') codes.push(PHASE_CODES[phase] ?? 'release_in_progress');
   const plan = runtime?.reconcile_plan;
   if (plan?.state === 'repairable') codes.push('runtime_drift');
   if (plan?.state === 'manual_required' && plan.changes.length > 0) codes.push('runtime_repair_manual');

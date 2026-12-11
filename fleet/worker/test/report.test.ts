@@ -777,7 +777,9 @@ describe('the deployment daemon operations channel', () => {
   it('warns on Fleet when the daemon refused its operations settings, and is quiet otherwise', () => {
     expect(reportCodes(read(fixture))).not.toContain('ops_channel_invalid');
     expect(reportCodes(read(channel('invalid')))).toContain('ops_channel_invalid');
-    const signals = statusSnapshot('fleet', read(channel('invalid')), NOW, NOW, { publicHost: 'fleet.example.test' }).signals;
+    const signals = statusSnapshot('fleet', read(channel('invalid')), NOW, NOW, {
+      publicHost: 'fleet.example.test',
+    }).signals;
     expect(signals).toContainEqual({ code: 'ops_channel_invalid', severity: 'warning', metrics: {} });
     expect(() => read(channel('on'))).toThrow('invalid_report');
   });
@@ -799,7 +801,9 @@ describe('pinned host components', () => {
     expect(reportCodes(read(outdated))).toContain('host_component_outdated');
     const signals = statusSnapshot('fleet', read(outdated), NOW, NOW, { publicHost: 'fleet.example.test' }).signals;
     expect(signals).toContainEqual({ code: 'host_component_outdated', severity: 'warning', metrics: {} });
-    const newsletter = statusSnapshot('newsletter', read(outdated), NOW, NOW, { publicHost: 'fleet.example.test' }).signals;
+    const newsletter = statusSnapshot('newsletter', read(outdated), NOW, NOW, {
+      publicHost: 'fleet.example.test',
+    }).signals;
     expect(newsletter.map((item) => item.code)).not.toContain('host_component_outdated');
   });
   it('refuses a component or state outside the contract', () => {
