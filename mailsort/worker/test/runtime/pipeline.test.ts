@@ -145,6 +145,54 @@ describe('Claude priority pipeline', () => {
     expect(gmailLabels(h, real.id)).toEqual(['SPAM']);
   });
 
+  it('keeps Spam whose From domain did not pass aligned DMARC in Spam, whatever the bucket', async () => {
+    await initialize();
+    const forged = mail(1, { labels: ['SPAM'], dmarc: 'fail' });
+    const unsigned = mail(2, { labels: ['SPAM'], dmarc: 'none' });
+    for (const item of [forged, unsigned]) deliver(h, item, T0 + MINUTE);
+    h.up.claude.buckets = { [forged.id]: 'P1', [unsigned.id]: 'P2' };
+    await h.step(T0 + 2 * MINUTE);
+    for (const item of [forged, unsigned]) {
+      expect(gmailLabels(h, item.id)).toEqual(['SPAM']);
+      expect(await decision(h, item.id)).toMatchObject({ outcome: 'suggested', unsure_reason: 'spam_kept' });
+    }
+    expect(modifies(h)).toEqual([]);
+  });
+
+  it("never archives an authenticated account-security sender's mail; a look-alike is archived as usual", async () => {
+    await initialize();
+    const google = { from: 'Google <no-reply@accounts.google.com>', subject: 'Security alert' };
+    const real = mail(1, { ...google, labels: ['INBOX', 'UNREAD'] });
+    const lookAlike = mail(2, { ...google, labels: ['INBOX', 'UNREAD'], dmarc: 'fail' });
+    const ordinary = mail(3, { labels: ['INBOX'] });
+    for (const item of [real, lookAlike, ordinary]) deliver(h, item, T0 + MINUTE);
+    h.up.claude.bucket = 'P3';
+    expect(await h.step(T0 + 2 * MINUTE)).toMatchObject({ decided: 3, applied: 3 });
+    const p3 = h.up.gmail.labelIdByName('P3') ?? '';
+    expect(gmailLabels(h, real.id)).toEqual(['INBOX', 'UNREAD', p3].sort());
+    expect(gmailLabels(h, lookAlike.id)).toEqual(['UNREAD', p3].sort());
+    expect(gmailLabels(h, ordinary.id)).toEqual([p3]);
+  });
+
+  it('stops deciding at the daily decision cap in shadow too, until the next UTC day', async () => {
+    await initialize();
+    await setMode(h, Mode.SHADOW);
+    await h.sql(
+      `INSERT INTO usage (day, decided) VALUES ('2026-10-01', 500) ON CONFLICT (day) DO UPDATE SET decided = 500`,
+    );
+    const input = mail(1, { labels: ['INBOX'] });
+    deliver(h, input, T0 + MINUTE);
+    await h.step(T0 + 2 * MINUTE);
+    expect(h.up.claude.calls).toHaveLength(0);
+    expect(await h.sql(`SELECT not_before FROM pending WHERE message_id = ?`, input.id)).toEqual([
+      { not_before: T0 + DAY },
+    ]);
+    await h.sql(`UPDATE meta SET value = '0' WHERE key = 'next_model_at'`);
+    await h.step(T0 + DAY + MINUTE);
+    expect(h.up.claude.calls).toHaveLength(1);
+    expect(await decision(h, input.id)).toMatchObject({ outcome: 'suggested', label_id: 'p2' });
+  });
+
   it('lists Spam only while writes are live', async () => {
     await initialize();
     await setMode(h, Mode.SHADOW);

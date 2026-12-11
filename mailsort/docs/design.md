@@ -32,8 +32,9 @@ refused.
 The historical one-time initializer may delete only old user-label IDs already frozen as app-owned.
 
 The model receives one array of message IDs, masked sender/subject/body, receipt time, evaluation time and timezone.
-Subject is capped at 200 characters and body at 12,000; body truncation is explicit. Addresses and long numbers are
-masked and links reduced to domains. Attachments are not sent. Model input is untrusted data with no tool access.
+Subject is capped at 200 characters and body at 12,000; body truncation is explicit. Addresses, long numbers and
+standalone 6-12 character letter-and-digit codes are masked and links reduced to domains. Attachments are not sent.
+Model input is untrusted data with no tool access.
 Router forwards the masked input to the selected provider, using its VPS executor for Codex. The application logs
 no request or response content. The Router and gateway receive no Gmail authorization and cannot read or modify the mailbox.
 
@@ -65,8 +66,10 @@ body or credentials. The website privacy page is informational; it does not bloc
 
 Personal rules take precedence over the base guidance. Initial preferences: ordinary USPS Informed Delivery P2,
 same-day action P1; Daily Briefing P1; actual shopping receipts/order confirmations (any shopping platform) P2.
-Brand promotions do not become purchase receipts. These rules are editable text, with no sender-specific code
+Brand promotions do not become purchase receipts. These rules are editable text, with no sender-specific queue
 branches, scam score, probability threshold or forced category balance. A provider error cannot become a priority.
+One fixed placement rule: mail from an account-security sender of a service this system relies on (`dmarc.ts`
+`SECURITY_SENDERS`) whose From domain passes aligned DMARC is never archived, whatever its queue.
 
 The base has three input/JSON-response pairs covering seven synthetic messages and all four queues. They show
 timely reading, transactional versus promotional mail, and periodic reports versus ordinary technical notices.
@@ -104,9 +107,11 @@ A future ordinary wait adjusts by the difference between the old and new interva
 write-cap waits and selected-provider quota holds keep their schedules and `not_before` values. The first Alarm or
 settings save adopts a missing legacy interval once, converting an ordinary 60-minute wait to 15 minutes and
 persisting the field. Later reads and Alarms do not repeatedly move it. No new scheduler or table is introduced.
-The pass stays within 40 external requests and existing run/day Gmail write caps. Message eligibility and existing
-P1-P4 labels are checked before a reached write cap can defer it, so skip-only work can finish without a model or
-Gmail write. Eligible mail waits through the normal queue; a reached cap only waits.
+The pass stays within 40 external requests and existing run/day Gmail write caps. In every mode, shadow included,
+at most 500 model decisions are made per UTC day (`DAILY_DECISION_LIMIT`; a batch already prepared may pass it by
+nine), and further eligible mail waits for the next UTC day. Message eligibility and existing P1-P4 labels are
+checked before a reached cap can defer it, so skip-only work can finish without a model or Gmail write. Eligible mail
+waits through the normal queue; a reached cap only waits.
 
 History registers messages independently by Gmail message ID. Normal processing retains its Inbox and receipt
 scope: Inbox mail received within 48 hours of first enqueue, with a known receipt date and no P1-P4 label.
@@ -224,7 +229,8 @@ controls and undo. Saving updates that card in place; a prompt-load failure leav
 Old examples, model stages and replay results are labelled history.
 
 Home's private Ops binding exposes fresh mode/auth/pending counts and selected-provider warnings; Claude budget
-warnings apply only while Claude is selected. It also reports the last backup's age and time, `backup_stale` (critical,
+warnings apply only while Claude is selected. For seven days after the owner saves the prompt it carries
+`prompt_changed` (info, `age_seconds`). It also reports the last backup's age and time, `backup_stale` (critical,
 3 days) and `backup_failed` (warning), app-only signals. With capability `op_catalog` it runs Home's `backup_now`
 (ops.catalog.v1, `op-runs.ts`): the daily backup's job for one run, kept apart from the 30 scheduled copies, with the
 pipeline waiting while it copies ([backup](backup.md#manual-backups-backup_now)). With the owner's approval it also
@@ -290,8 +296,10 @@ mail that is in Spam and not in the Inbox (an explicit unread batch never takes 
 
 The model gets the same prompt and schema. A Spam mail carries `"gmail_spam": true`, and a batch with one gets a fixed
 extra instruction after the owner's prompt: judge it on its content; spam, scams, phishing, unsolicited promotion and
-anything not clearly genuine are P4. P4 keeps the mail in Spam (decision `suggested`, reason `spam_kept`, no write).
-P1-P3 are recorded as `spam_rescued` and written like any decision: the ledger's base labels keep SPAM, the classify
+anything not clearly genuine are P4. P4 keeps the mail in Spam (decision `suggested`, reason `spam_kept`, no write),
+and so does any bucket for a mail whose From domain did not pass aligned DMARC in Gmail's own header (`dmarc.ts`).
+P1-P3 of an authenticated sender are recorded as `spam_rescued` and written like any decision: the ledger's base
+labels keep SPAM, the classify
 adds the label and removes SPAM (P1 also adds INBOX; P2/P3 stay archived), and its undo restores SPAM. A pending row
 whose mail already left Spam fails as `mail_changed`. Rescued mail does not reach Mail Hero or Tasks' Mail entry:
 Gmail never forwarded it.

@@ -204,6 +204,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   claude_not_configured: 'Mailsort Claude API 尚未配置',
   claude_auth: 'Mailsort Claude API 授权失败',
   claude_spend_limit: 'Mailsort Claude 工作区已达到月度消费上限',
+  prompt_changed: '分级提示词近期改过',
   claude_budget_exhausted: 'Mailsort 本月模型预算已用完',
   claude_unavailable: 'Mailsort Claude API 暂不可用',
   claude_bad_answer: 'Mailsort Claude 返回格式无效',

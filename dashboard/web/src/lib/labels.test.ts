@@ -129,9 +129,10 @@ describe('labels', () => {
     expect(signalLabel('runtime_unreachable')).toBe('服务运行时无法连接');
     expect(signalLabel('encrypted_unlocked_long')).toBe('加密内容解锁过久');
   });
-  it("names Mail Hero's intake warnings", () => {
+  it("names Mail Hero's intake warnings and Mailsort's prompt change", () => {
     expect(signalLabel('inbound_silent')).toBe('36 小时没有收件');
     expect(signalLabel('ingest_rejecting')).toBe('今日有拒收');
+    expect(signalLabel('prompt_changed')).toBe('分级提示词近期改过');
   });
 
   it('names the second copy warnings and says the backup in R2 stands', () => {
