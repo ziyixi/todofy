@@ -48,7 +48,7 @@ class Transport:
         credentials: dict[str, str],
         *,
         transport: httpx.AsyncBaseTransport | None = None,
-    ):
+    ) -> None:
         if not isinstance(host, str) or not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", host):
             raise ReleaseFailure("INVALID_DEPLOYMENT_HOST")
         expected = {
@@ -89,7 +89,7 @@ class Transport:
         except (httpx.RequestError, TimeoutError):
             raise TransientFailure("DEPLOYMENT_TRANSPORT_UNAVAILABLE") from None
 
-    async def _call(self, binding, path, query, body, timeout):
+    async def _call(self, binding: HttpBinding, path: str, query: dict, body: dict | None, timeout: float) -> object:
         # httpx's per-stage/read timeout cannot bound a complete response. asyncio adds
         # a total wall-clock budget, including connection, response streaming and cleanup.
         async with asyncio.timeout(timeout):
@@ -106,7 +106,7 @@ class Transport:
             return self._response(binding, status, bytes(raw))
 
     @staticmethod
-    def _response(binding, status, raw):
+    def _response(binding: HttpBinding, status: int, raw: bytes) -> object:
         if status == 429 or status >= 500:
             raise TransientFailure("DEPLOYMENT_DEPENDENCY_UNAVAILABLE")
         if 300 <= status < 400:

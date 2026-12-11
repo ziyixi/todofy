@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,13 +12,14 @@ from deploy import Deployment, verified_snapshot
 from evidence import write_evidence
 from release_identity import load_profile
 from transport import ReleaseFailure, Transport
+from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
 from ziyixi_proto.platform.runtime.v1 import runtime_service_pb as api
 
 ROOT = Path(os.environ.get("BUILD_WORKSPACE_DIRECTORY", Path(__file__).resolve().parents[2]))
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
 
-def frozen(client, release, name):
+def frozen(client: Deployment, release: pb.Release, name: str) -> tuple[pb.ReleaseTarget, ...]:
     targets = release.targets
     keys = {x.workload_key for x in targets}
     if (
@@ -35,7 +37,16 @@ def frozen(client, release, name):
     return targets
 
 
-def observe(client, release, name, targets, source_name, deadline, evidence_file):
+def observe(
+    client: Deployment,
+    release: pb.Release,
+    name: str,
+    targets: tuple[pb.ReleaseTarget, ...],
+    *,
+    source_name: str,
+    deadline: float,
+    evidence_file: Path | None,
+) -> dict[str, str]:
     while True:
         client.validate(release, name, targets)
         if release.source_release != source_name:
@@ -43,7 +54,7 @@ def observe(client, release, name, targets, source_name, deadline, evidence_file
         if release.phase in {"held", "failed"}:
             raise ReleaseFailure(release.error_code or "RELEASE_HELD")
         if release.phase == "ready":
-            node = client.call("GetNodeStatus", api.GetNodeStatusRequest(name="nodeStatus"), deadline)
+            node = client.call_as(pb.NodeStatus, "GetNodeStatus", api.GetNodeStatusRequest(name="nodeStatus"), deadline)
             if verified_snapshot(node, targets, name, client.now()):
                 if evidence_file is not None:
                     write_evidence(evidence_file, release)
@@ -57,18 +68,18 @@ def observe(client, release, name, targets, source_name, deadline, evidence_file
         if client.monotonic() >= deadline:
             raise ReleaseFailure("RELEASE_OBSERVATION_TIMEOUT")
         client.wait(deadline)
-        release = client.call("GetRelease", api.GetReleaseRequest(name=name), deadline)
+        release = client.call_as(pb.Release, "GetRelease", api.GetReleaseRequest(name=name), deadline)
 
 
 def execute(
     client: Deployment,
     operation: str,
     request_id: str,
-    timeout=1800,
+    timeout: float = 1800,
     *,
-    evidence_file=None,
-    release_name=None,
-):
+    evidence_file: Path | None = None,
+    release_name: str | None = None,
+) -> Mapping[str, object]:
     deadline = client.monotonic() + timeout
     if operation == "resume":
         if (
@@ -77,20 +88,31 @@ def execute(
             or not UUID.fullmatch(release_name[9:])
         ):
             raise ReleaseFailure("INVALID_RECONCILIATION_RELEASE")
-        release = client.call("GetRelease", api.GetReleaseRequest(name=release_name), deadline)
+        release = client.call_as(pb.Release, "GetRelease", api.GetReleaseRequest(name=release_name), deadline)
         targets = frozen(client, release, release_name)
         if not release.source_release:
             raise ReleaseFailure("RECONCILIATION_RELEASE_REQUIRED")
         source_name = release.source_release
         if release.phase in {"held", "failed"}:
-            release = client.call(
+            release = client.call_as(
+                pb.Release,
                 "ResumeRelease",
                 api.ResumeReleaseRequest(name=release_name, etag=release.etag, request_id=request_id),
                 deadline,
             )
-        return observe(client, release, release_name, targets, source_name, deadline, evidence_file)
-    plan = client.call("GetReconcilePlan", api.GetReconcilePlanRequest(name="reconcilePlan"), deadline)
-    summary = {
+        return observe(
+            client,
+            release,
+            release_name,
+            targets,
+            source_name=source_name,
+            deadline=deadline,
+            evidence_file=evidence_file,
+        )
+    plan = client.call_as(
+        pb.ReconcilePlan, "GetReconcilePlan", api.GetReconcilePlanRequest(name="reconcilePlan"), deadline
+    )
+    summary: dict[str, object] = {
         "state": plan.state,
         "changes": [
             {
@@ -111,11 +133,12 @@ def execute(
         raise ReleaseFailure(plan.reason_code or "RECONCILE_MANUAL_REQUIRED")
     if plan.state == "clean":
         return {**summary, "result": "no_change"}
-    source = client.call("GetRelease", api.GetReleaseRequest(name=plan.base_release), deadline)
+    source = client.call_as(pb.Release, "GetRelease", api.GetReleaseRequest(name=plan.base_release), deadline)
     originals = frozen(client, source, plan.base_release)
     if source.phase != "ready" or source.etag != plan.base_etag:
         raise ReleaseFailure("RECONCILE_PLAN_CHANGED")
-    release = client.call(
+    release = client.call_as(
+        pb.Release,
         "ReconcileRelease",
         api.ReconcileReleaseRequest(
             name=plan.base_release,
@@ -138,13 +161,13 @@ def execute(
         release,
         "releases/" + request_id,
         targets,
-        source.name,
-        deadline,
-        evidence_file,
+        source_name=source.name,
+        deadline=deadline,
+        evidence_file=evidence_file,
     )
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--operation", choices=("plan", "repair", "resume"), required=True)
     parser.add_argument("--request-id", default=None)
