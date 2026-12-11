@@ -1,21 +1,13 @@
 {
   "dashboard/web/src/styles/app.css": {
     "declaration-no-important": 4,
-    "no-descending-specificity": 11,
-    "no-duplicate-selectors": 3
+    "no-descending-specificity": 9
   },
   "dashboard/web/src/styles/base.css": {
-    "no-descending-specificity": 7,
-    "property-no-deprecated": 1
+    "no-descending-specificity": 1
   },
   "fleet/web/src/style.css": {
-    "no-descending-specificity": 15
-  },
-  "links/web/src/styles.css": {
-    "declaration-no-important": 1,
-    "function-disallowed-list": 1,
-    "no-duplicate-selectors": 1,
-    "property-no-deprecated": 1
+    "no-descending-specificity": 5
   },
   "mail-hero/web/src/styles.css": {
     "block-no-empty": 1,
@@ -25,18 +17,11 @@
     "no-duplicate-selectors": 2,
     "property-no-deprecated": 1
   },
-  "mailsort/web/src/styles.css": {
-    "declaration-no-important": 1,
-    "no-descending-specificity": 6,
-    "no-duplicate-selectors": 1
-  },
   "model-router/web/src/style.css": {
     "no-descending-specificity": 17
   },
   "newsletter-console/web/src/style.css": {
-    "color-no-hex": 1,
-    "declaration-no-important": 1,
-    "no-descending-specificity": 53
+    "no-descending-specificity": 30
   },
   "packages/planning-ui/src/execution-fields.css": {
     "no-descending-specificity": 4
@@ -59,16 +44,8 @@
   "packages/planning-ui/src/weekly-review.css": {
     "no-descending-specificity": 1
   },
-  "packages/ui-shell/src/shell.css": {
-    "no-descending-specificity": 2
-  },
-  "recall/extension/src/options.css": {
-    "color-no-hex": 24
-  },
   "recall/web/src/styles.css": {
-    "color-no-hex": 1,
-    "declaration-no-important": 1,
-    "no-descending-specificity": 11
+    "no-descending-specificity": 5
   },
   "tasks/web/src/components/recurrence-picker.css": {
     "no-descending-specificity": 2
@@ -94,12 +71,5 @@
   "tasks/web/src/styles.css": {
     "declaration-no-important": 2,
     "no-descending-specificity": 10
-  },
-  "todofy/web/src/styles/app.css": {
-    "declaration-no-important": 2,
-    "no-descending-specificity": 3
-  },
-  "watch/web/src/styles.css": {
-    "declaration-no-important": 1
   }
 }
