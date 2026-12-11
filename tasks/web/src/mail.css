@@ -171,7 +171,7 @@
 }
 .native-mail-categories .plus-primary {
   background: var(--accent-fill);
-  color: white;
+  color: var(--pc-white);
   padding: 6px 15px;
 }
 .native-mail-categories .plus-error,

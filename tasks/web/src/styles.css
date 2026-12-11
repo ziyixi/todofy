@@ -44,26 +44,26 @@
   --plus-accent: var(--pc-accent);
   --plus-selected: var(--pc-accent-bg);
   --plus-selected-text: var(--pc-accent-fg);
-  /* Todoist's priority and date colours, as Todoist draws them by day (the night block below lifts each). Flags and
-     date icons are marks; a date written in one of them is a word. */
-  --tasks-red: #d1453b;
-  --tasks-orange: #eb8909;
-  --tasks-blue: #246fe0;
-  --tasks-grey: #808080;
-  --tasks-green: #058527;
-  --tasks-amber: #ad6200;
-  --tasks-violet: #a146ba;
-  --tasks-purple: #692fc2;
-  --tasks-overdue: #b04a3c;
-  --tasks-deadline: #916c32;
-  --tasks-p1: #cf443a;
-  --tasks-p2: #d39116;
-  --tasks-p3: #347cce;
-  --tasks-p4: #a1a697;
-  --tasks-finish-p1: #c34032;
-  --tasks-finish-p2: #c6812c;
-  --tasks-finish-p3: #3874b6;
-  --tasks-swipe-done: #2f7d4f;
+  /* Todoist's priority and date colours, as Todoist draws them by day; the shared tokens hold them (--pc-todo-*) and
+     their night lifts. Flags and date icons are marks; a date written in one of them is a word. */
+  --tasks-red: var(--pc-todo-red);
+  --tasks-orange: var(--pc-todo-orange);
+  --tasks-blue: var(--pc-todo-blue);
+  --tasks-grey: var(--pc-todo-grey);
+  --tasks-green: var(--pc-todo-green);
+  --tasks-amber: var(--pc-todo-amber);
+  --tasks-violet: var(--pc-todo-violet);
+  --tasks-purple: var(--pc-todo-purple);
+  --tasks-overdue: var(--pc-todo-overdue);
+  --tasks-deadline: var(--pc-todo-deadline);
+  --tasks-p1: var(--pc-todo-p1);
+  --tasks-p2: var(--pc-todo-p2);
+  --tasks-p3: var(--pc-todo-p3);
+  --tasks-p4: var(--pc-todo-p4);
+  --tasks-finish-p1: var(--pc-todo-finish-p1);
+  --tasks-finish-p2: var(--pc-todo-finish-p2);
+  --tasks-finish-p3: var(--pc-todo-finish-p3);
+  --tasks-swipe-done: var(--pc-todo-swipe-done);
 }
 * {
   box-sizing: border-box;
@@ -510,7 +510,7 @@ h1 {
   gap: 12px;
   background: var(--pc-accent-bg);
   border: 1px solid var(--pc-border);
-  box-shadow: 0 3px 12px #0000000b;
+  box-shadow: 0 3px 12px var(--pc-shade-0b);
   border-radius: 7px;
   padding: 8px 12px;
   margin-bottom: 10px;
@@ -539,7 +539,7 @@ h1 {
   padding: 8px 14px;
   border: 1px solid var(--pc-border);
   background: var(--pc-surface-2);
-  box-shadow: 0 4px 20px #0000001a;
+  box-shadow: 0 4px 20px var(--pc-shade-1a);
   border-radius: 7px;
   display: flex;
   gap: 12px;
@@ -553,7 +553,7 @@ h1 {
   background: var(--pc-surface);
   color: inherit;
   border-radius: 10px;
-  box-shadow: 0 20px 80px #00000038;
+  box-shadow: 0 20px 80px var(--pc-shade-38);
   width: min(820px, calc(100vw - 36px));
   max-height: calc(100vh - 56px);
   overflow-y: auto;
@@ -1331,27 +1331,28 @@ h1 {
 
 /* Night (the shared scheme the page opts in to): Todoist's colours lifted to the same contrast on the night paper,
    marks at least 3:1 and words 4.5:1 (night.test.ts measures them), and planning-ui's light fallbacks
-   replaced. */
+   replaced. The lifts live in the shared tokens' night block; each --tasks-* colour is named here again so this
+   block stays the list of what Tasks lifts, which night.test.ts and the Mac app's generator read. */
 @media (prefers-color-scheme: dark) {
   :root[data-color-scheme='auto'] {
-    --tasks-red: #f0958a;
-    --tasks-orange: #e2b867;
-    --tasks-blue: #8fb6de;
-    --tasks-grey: #a39f96;
-    --tasks-green: #74c495;
-    --tasks-amber: #e2b867;
-    --tasks-violet: #c9a2e6;
-    --tasks-purple: #b3a2ea;
-    --tasks-overdue: #f0958a;
-    --tasks-deadline: #e2b867;
-    --tasks-p1: #ec7a6f;
-    --tasks-p2: #e2a33c;
-    --tasks-p3: #7fb0e8;
-    --tasks-p4: #8a857b;
-    --tasks-finish-p1: #f0958a;
-    --tasks-finish-p2: #e2b867;
-    --tasks-finish-p3: #8fb6de;
-    --tasks-swipe-done: #74c495;
+    --tasks-red: var(--pc-todo-red);
+    --tasks-orange: var(--pc-todo-orange);
+    --tasks-blue: var(--pc-todo-blue);
+    --tasks-grey: var(--pc-todo-grey);
+    --tasks-green: var(--pc-todo-green);
+    --tasks-amber: var(--pc-todo-amber);
+    --tasks-violet: var(--pc-todo-violet);
+    --tasks-purple: var(--pc-todo-purple);
+    --tasks-overdue: var(--pc-todo-overdue);
+    --tasks-deadline: var(--pc-todo-deadline);
+    --tasks-p1: var(--pc-todo-p1);
+    --tasks-p2: var(--pc-todo-p2);
+    --tasks-p3: var(--pc-todo-p3);
+    --tasks-p4: var(--pc-todo-p4);
+    --tasks-finish-p1: var(--pc-todo-finish-p1);
+    --tasks-finish-p2: var(--pc-todo-finish-p2);
+    --tasks-finish-p3: var(--pc-todo-finish-p3);
+    --tasks-swipe-done: var(--pc-todo-swipe-done);
     --product-library-priorities-p1-primary-idle-tint: var(--tasks-p1);
     --product-library-priorities-p2-primary-idle-tint: var(--tasks-p2);
     --product-library-priorities-p3-primary-idle-tint: var(--tasks-p3);

@@ -126,7 +126,7 @@
   gap: 3px;
 }
 .task-child-meta .child-overdue {
-  color: #bd493f;
+  color: var(--pc-todo-child-overdue);
 }
 .dependency-blocked {
   margin-left: 6px;

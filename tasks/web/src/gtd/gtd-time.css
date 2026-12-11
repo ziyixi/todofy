@@ -1,7 +1,7 @@
 .gtd-time {
-  /* Plan's own area colours (planning-ui --plus-area-*), so Work and Personal read the same on both pages. */
-  --gtd-time-work: #6387a3;
-  --gtd-time-personal: #a98369;
+  /* The shared area colours that planning-ui's --plus-area-* also use, so Work and Personal read the same on both pages. */
+  --gtd-time-work: var(--pc-area-work);
+  --gtd-time-personal: var(--pc-area-personal);
   --gtd-time-unassigned: var(--pc-border-strong);
 }
 .gtd-time-metrics {
