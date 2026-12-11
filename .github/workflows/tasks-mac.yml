@@ -79,7 +79,7 @@ jobs:
           rm -f "$RUNNER_TEMP/signing.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
           security list-keychains -d user -s "$keychain" login.keychain-db
-          identity="$(security find-identity -p codesigning "$keychain" | awk 'NR == 1 && $2 ~ /^[0-9A-F]{40}$/ { print $2 }')"
+          identity="$(security find-identity -p codesigning "$keychain" | awk '$1 == "1)" && $2 ~ /^[0-9A-F]{40}$/ { print $2; exit }')"
           test -n "$identity"
           echo "TASKS_MAC_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
       - name: Sign
