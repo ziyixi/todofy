@@ -561,6 +561,11 @@
   border-bottom: 1px solid var(--line);
 }
 
+.row-focus th,
+.row-focus td {
+  background: var(--accent-bg);
+}
+
 .workers thead th {
   padding-block: 9px;
   background: var(--surface-2);
@@ -590,11 +595,6 @@
 .num {
   text-align: right !important;
   white-space: nowrap;
-}
-
-.row-focus th,
-.row-focus td {
-  background: var(--accent-bg);
 }
 
 .worker-app {

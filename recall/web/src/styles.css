@@ -156,13 +156,6 @@ a {
   gap: var(--space-3);
 }
 
-/* What the sticky header would cover when a heading, a session or a match is scrolled into sight. */
-.hour-head,
-.session,
-.reader mark {
-  scroll-margin-top: 136px;
-}
-
 /* Controls. A plain button is the ghost button: a hairline on the surface. */
 input,
 select,
@@ -295,6 +288,10 @@ button:disabled {
   margin-top: 12px;
 }
 
+details.more > * + * {
+  margin-top: var(--space-2);
+}
+
 .card > .card-head + * {
   margin-top: 0;
 }
@@ -375,10 +372,6 @@ details.more[open] > summary::after {
   transform: rotate(-90deg);
 }
 
-details.more > * + * {
-  margin-top: var(--space-2);
-}
-
 /* The small menu behind ⋯: its actions appear inline beside it, wrapping on a phone. */
 .menu,
 .menu-items {
@@ -438,12 +431,19 @@ details.more > * + * {
   background: var(--sunken);
 }
 
-.skeleton span:first-child {
-  width: 60%;
+.meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
 }
 
 .skeleton span + span {
   width: 35%;
+}
+
+.skeleton span:first-child {
+  width: 60%;
 }
 
 /* A failure where the content would be: its message and 重试. */
@@ -492,13 +492,6 @@ details.more > * + * {
   background: var(--sunken);
 }
 
-.meter > span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
-}
-
 .meter.warn > span {
   background: var(--warn);
 }
@@ -527,6 +520,10 @@ details.more > * + * {
   border-top: 1px solid var(--line);
 }
 
+.visits li + li {
+  border-top: 1px solid var(--line);
+}
+
 .rows > li:first-child {
   border-top: 0;
 }
@@ -539,6 +536,11 @@ details.more > * + * {
 
 .card .rows > li {
   padding: 12px 0;
+}
+
+.rows.sessions > li {
+  gap: 0;
+  padding: 0;
 }
 
 .card .rows > li:first-child {
@@ -653,6 +655,13 @@ mark {
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;
+}
+
+/* What the sticky header would cover when a heading, a session or a match is scrolled into sight. */
+.hour-head,
+.session,
+.reader mark {
+  scroll-margin-top: 136px;
 }
 
 /* ---- 时间线 (views/timeline.ts) ------------------------------------------------------------------------------------ */
@@ -771,11 +780,6 @@ button.hour.l5 {
   color: var(--muted);
   font-size: 13px;
   font-weight: 500;
-}
-
-.rows.sessions > li {
-  gap: 0;
-  padding: 0;
 }
 
 /* A session's row: badge, host (cut with …), time, focus and pages; the whole row opens its pages. */
@@ -1229,10 +1233,6 @@ h2.page-title {
   gap: 0 var(--space-2);
   min-height: 44px;
   font-size: 14px;
-}
-
-.visits li + li {
-  border-top: 1px solid var(--line);
 }
 
 /* ---- 设置 (views/settings.ts) -------------------------------------------------------------------------------------- */
