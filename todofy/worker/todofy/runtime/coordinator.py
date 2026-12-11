@@ -10,8 +10,6 @@ COORDINATOR binding, which calls these methods over JS RPC after its own checks
     newsletter_auth_failure()              count a failed Basic credential -> 401 | 429
     owner_ui(owner, method, request, cursor)   the owner API todofy.ui.v1 (owner_ui.py) for the Access owner
     mail(method, request)                  the Mail entry todofy.mail.v1 (mail.py) for the Workers bound to it
-    owner_api(owner, method, path, ...)    the owner API before todofy.ui.v1 (api.py), for the previous gateway
-                                           during this deploy only; removed in the next release
     setup()                                the core's facts for the setup page -> dict
     ops_status() / ops_set_guard(json) /   the gateway's ``Ops`` entrypoint (contracts/ops-v1):
     ops_canary_result(id)                      {"ok": value} or {"error": OpsErrorCode}
@@ -85,7 +83,7 @@ from todofy.runtime import (
     second_copy,
 )
 from todofy.runtime.config import flag, integer, source_id
-from todofy.runtime.http import NO_CONTENT, Result, failed, not_found, ok
+from todofy.runtime.http import NO_CONTENT, Result, failed, not_found
 from todofy.runtime.interop import now_ms, now_s, read_capped, sha256_hex
 from todofy.runtime.ledger import WORKER, CompletedSummary, EventRow, OwnerAction
 from todofy.runtime.owner_ui import handle as handle_owner_ui
@@ -137,7 +135,6 @@ DO_SCHEMA = (
     # by the next alarm after an eviction (counted as spent, like reports._generate).
     "CREATE TABLE IF NOT EXISTS llm_inflight (event_id TEXT PRIMARY KEY, day TEXT NOT NULL, reserved INTEGER NOT NULL)",
 )
-MAX_OWNER_CHARS = 254
 NEWSLETTER_KINDS = frozenset({reports.SUMMARY, reports.RECOMMENDATION})
 TICK_COLUMNS = ("next_report", "next_maintenance")
 SET_CONTROL = {column: f"UPDATE control SET {column} = ? WHERE id = 1" for column in TICK_COLUMNS}
@@ -220,23 +217,6 @@ class TodofyCore(DurableObject):
     async def newsletter_auth_failure(self) -> dict[str, Any]:
         """A newsletter request whose Basic credential the gateway rejected."""
         return await self._answer(reports.count_auth_failure(self.env.DB, now_s()))
-
-    async def owner_api(
-        self, owner: str, method: str, path: str, query: str, content_length: str | None, body: Any
-    ) -> dict[str, Any]:
-        """One request of the owner API before todofy.ui.v1, for the canonical owner the gateway verified with Access.
-
-        Only the gateway deployed before todofy.ui.v1 calls it, while CI deploys the new gateway after this core
-        (docs/gateway-contract.md §6.4). Remove it, and api.py's routes, in the next release."""
-        if "@" not in owner or len(owner) > MAX_OWNER_CHARS:
-            return failed(401, ApiError.UNAUTHORIZED).wire()
-        if method == "POST" and flag(self.env, "MAINTENANCE_MODE"):
-            return failed(503, ApiError.MAINTENANCE).wire()
-        if method == "POST" and backup.holds_ledger(self.env, self.sql, now_s()):
-            # A backup job keeps the ledger still for a minute or so (at most its lease).
-            return failed(503, ApiError.UNAVAILABLE).wire()
-        request = api.OwnerRequest(method, path, query, content_length, body)
-        return await self._answer(api.handle(request, self.env, self, owner))
 
     async def owner_ui(self, owner: str, method: str, request: str, cursor: str | None = None) -> dict[str, Any]:
         """One todofy.ui.v1 rpc (proto/todofy/ui/v1) for the canonical owner the gateway verified with Access:
@@ -367,15 +347,6 @@ class TodofyCore(DurableObject):
         if current is None or current > now:
             await self.ctx.storage.setAlarm(now)
 
-    async def reconcile(
-        self, owner: str, event_id: str, action: str, version: int, action_request_id: str, task_id: str | None
-    ) -> Result:
-        """An owner action on one event (api.reconcile validated the request)."""
-        refused = await self.apply_reconcile(owner, event_id, action, version, action_request_id, task_id)
-        if refused is not None:
-            return failed(409 if refused != ApiError.NOT_FOUND else 404, refused)
-        return await self.event(event_id)
-
     async def apply_reconcile(
         self, owner: str, event_id: str, action: str, version: int, action_request_id: str, task_id: str | None
     ) -> ApiError | None:
@@ -409,15 +380,6 @@ class TodofyCore(DurableObject):
         _log(reconcile=action, event_id=event_id, state=to)
         await self.wake()
         return None
-
-    async def recompute(self, owner: str, action_request_id: str, kind: str, top_n: int) -> Result:
-        """The owner's report recompute, replayed by action_request_id (api.recompute validated it)."""
-        status, result = await self.recompute_outcome(owner, action_request_id, kind, top_n)
-        if status == 200:
-            return ok(result)
-        if status == 409:
-            return failed(409, ApiError.ACTION_REQUEST_CONFLICT)
-        return reports.report_error(status, result, now_s())
 
     async def recompute_outcome(self, owner: str, action_request_id: str, kind: str, top_n: int) -> tuple[int, Any]:
         """(200, the report dict) or (status, ApiError): a new computation, or the replay of a stored report.
@@ -454,10 +416,6 @@ class TodofyCore(DurableObject):
         except Exception as exc:
             _log(report="failed", kind=kind, top_n=top_n, error=type(exc).__name__)
             return 503, ApiError.UNAVAILABLE
-
-    async def event(self, event_id: str) -> Result:
-        detail = await self.event_detail(event_id)
-        return failed(404, ApiError.NOT_FOUND) if detail is None else ok(detail)
 
     async def event_detail(self, event_id: str) -> dict[str, Any] | None:
         """The OpenAPI EventDetail of one event as a dict, or None when there is no such event."""

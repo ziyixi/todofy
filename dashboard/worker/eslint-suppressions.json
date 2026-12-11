@@ -51,11 +51,6 @@
       "count": 1
     }
   },
-  "src/http.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "src/items/brief.ts": {
     "complexity": {
       "count": 1
@@ -182,11 +177,6 @@
     },
     "max-params": {
       "count": 5
-    }
-  },
-  "test/http.test.ts": {
-    "max-lines": {
-      "count": 1
     }
   },
   "test/op-queue.test.ts": {

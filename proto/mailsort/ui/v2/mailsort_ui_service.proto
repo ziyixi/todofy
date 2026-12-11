@@ -3,7 +3,7 @@
 //
 // Version 2 (2026-10-10): the model decides every mail (no rules), the review queue holds only a few uncertain
 // mails a day, and a label writes in live mode whenever it is enabled. It replaced mailsort.ui.v1 (/api/v1), whose
-// paths answer 410 RELOAD_REQUIRED for one release.
+// paths answered 410 RELOAD_REQUIRED until 2026-12-11 and are NOT_FOUND now.
 //
 // Callers. Only the mailsort UI calls it (same origin, sort.ziyixi.science). The dashboard gets counts through
 // ops-v1, never this API.

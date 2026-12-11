@@ -277,8 +277,8 @@ answers remain subject to the existing body/read assertions and the separate str
 beyond adds one row and `VIEW_BODY_PER_SOURCE` bytes (`viewBodyBudget`, `viewRowsRead` in `registry.ts`), so a new
 app needs no budget edit.
 
-`/health` and static CSRF compatibility are transport paths. Legacy owner paths retain the dates and reload behavior
-in the [compatibility table](../../docs/history.md#owner-api-compatibility); those deadlines are not advanced here.
+`/health` is a transport path. Any other `/api` path is NOT_FOUND: the legacy owner paths' reload answers and static
+CSRF token were removed on 2026-12-11 ([history](../../docs/history.md#owner-api-compatibility)).
 
 HomeState builds generated wire types and serializes once. `PreEncoded` passes those verified bytes through the
 Worker without another codec pass. Tests strictly decode and re-encode real Worker answers byte for byte. Lists

@@ -7,9 +7,9 @@
 // service binding, proto/ops/v1), and the webhook Mail Hero POSTs (mail.received.v1, proto/mailhero/webhook/v1).
 //
 // Version. The API is v2: Mail Hero's hand-written owner API of before was served under /api/v1 (its own major version
-// 1, with other paths and shapes), and this IDL replaces it (AIP-185). For one release (until 2026-11-01) every
-// /api/v1 path answers 410 `reload_required` in that API's error envelope, so a tab still running the old UI asks the
-// owner to reload; then they are NOT_FOUND.
+// 1, with other paths and shapes), and this IDL replaces it (AIP-185). Until 2026-12-11 every /api/v1 path answered
+// 410 `reload_required` in that API's error envelope, so a tab still running the old UI asked the owner to reload;
+// they are NOT_FOUND now.
 //
 // Transport. google.api.http bindings under /api/v2, served by the shared transcoder (proto/ts/http-transcoder.ts) and
 // called through the shared client (proto/ts/http-client.ts). Bodies, query parameters and responses are JSON in the wire

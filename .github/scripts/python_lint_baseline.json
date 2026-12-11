@@ -509,7 +509,7 @@
     "PLR0917": 2
   },
   "todofy/worker/todofy/runtime/coordinator.py": {
-    "PLR0917": 3
+    "PLR0917": 1
   },
   "todofy/worker/todofy/runtime/ledger.py": {
     "PLR0917": 3

@@ -8,7 +8,7 @@ from ziyixi_proto.todofy.ui.v1 import mail_event_pb, reports_pb, status_pb
 from ziyixi_proto.todofy.ui.v1 import todofy_ui_service_pb as pb
 
 from tests.runtime.conftest import Launch
-from tests.runtime.harness import GATEWAY_AUTH_CONFIG, OWNER, AccessIssuer, Worker, error_code, mail_event
+from tests.runtime.harness import GATEWAY_AUTH_CONFIG, OWNER, AccessIssuer, Worker, mail_event
 from tests.runtime.owner_support import assert_message, assert_status
 from todofy.core.vocab import EVENT_ERROR_CODES
 
@@ -70,7 +70,7 @@ def test_an_alias_login_acts_as_the_owner(auth_worker: Worker, access: AccessIss
     assert auth_worker.owner.get("/api/v1/serviceStatus", headers=intruder).status_code == 401
 
 
-@pytest.mark.reaches("access_not_configured", "ACCESS_NOT_CONFIGURED")
+@pytest.mark.reaches("ACCESS_NOT_CONFIGURED")
 def test_a_misconfigured_access_issuer_fails_closed(launch: Launch, access: AccessIssuer) -> None:
     worker = launch(GATEWAY_AUTH_CONFIG, ACCESS_ISSUER="https://evil.example")
     headers = {"cf-access-jwt-assertion": access.token()}
@@ -78,7 +78,4 @@ def test_a_misconfigured_access_issuer_fails_closed(launch: Launch, access: Acce
     for path in ("/api/v1/serviceStatus", "/attention"):
         response = worker.owner.get(path, headers=headers)
         assert_status(response, 503, "ACCESS_NOT_CONFIGURED")
-    # An old UI tab still reads its envelope (the owner API before todofy.ui.v1, for one release).
-    old = worker.owner.get("/api/v1/overview", headers=headers)
-    assert (old.status_code, error_code(old)) == (503, "access_not_configured")
     assert worker.hooks.get("/health").status_code == 200
