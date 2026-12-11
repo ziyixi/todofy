@@ -3,6 +3,10 @@
 load("@aspect_rules_js//js:defs.bzl", "js_test")
 load("//tools/bazel:paths.bzl", "relative_path", "source_label")
 
+# The shared presets (tools/config/eslint.mjs) and the packages they import: in every lint's inputs, so an
+# eslint.config.js is one preset call and a new app needs no extra data.
+_PRESET = Label("//tools/config:eslint_preset")
+
 def _eslint_inputs_impl(ctx):
     files = sorted({relative_path(file.short_path, ctx.attr.project): True for file in ctx.files.sources}.keys())
     args = ["--config", relative_path(ctx.file.config.short_path, ctx.attr.project)] + ctx.attr.args
@@ -36,7 +40,7 @@ def eslint_test(name, runner, sources, config = "eslint.config.js", data = [], a
     runner(
         name = name + "_cli",
         chdir = project,
-        data = {Label(source_label(item)): True for item in sources + [config] + data}.keys(),
+        data = {Label(source_label(item)): True for item in sources + [config] + data}.keys() + [_PRESET],
         include_types = kwargs.get("include_types", True),
         include_transitive_types = kwargs.get("include_transitive_types", True),
         patch_node_fs = kwargs.get("patch_node_fs", True),

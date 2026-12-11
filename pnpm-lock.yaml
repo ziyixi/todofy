@@ -120,6 +120,12 @@ catalogs:
     eslint-config-prettier:
       specifier: 10.1.8
       version: 10.1.8
+    eslint-plugin-jsx-a11y:
+      specifier: 6.10.2
+      version: 6.10.2
+    eslint-plugin-react-hooks:
+      specifier: 7.1.1
+      version: 7.1.1
     fake-indexeddb:
       specifier: 6.2.5
       version: 6.2.5
@@ -221,12 +227,33 @@ importers:
 
   .:
     devDependencies:
+      '@eslint/js':
+        specifier: 'catalog:'
+        version: 9.39.1
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.63.0
+      eslint:
+        specifier: 'catalog:'
+        version: 9.39.1(supports-color@10.2.2)
+      eslint-plugin-jsx-a11y:
+        specifier: 'catalog:'
+        version: 6.10.2(eslint@9.39.1(supports-color@10.2.2))
+      eslint-plugin-react-hooks:
+        specifier: 'catalog:'
+        version: 7.1.1(eslint@9.39.1(supports-color@10.2.2))(supports-color@10.2.2)
+      prettier:
+        specifier: 'catalog:'
+        version: 3.9.8
       tsx:
         specifier: 'catalog:'
         version: 4.23.15
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      typescript-eslint:
+        specifier: 'catalog:'
+        version: 8.71.0(eslint@9.39.1(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3)
 
   dashboard/web:
     dependencies:

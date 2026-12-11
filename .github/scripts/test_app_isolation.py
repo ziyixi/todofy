@@ -3,7 +3,7 @@
 Root AGENTS.md: an app imports only its own code and the shared code in proto/ (the npm package @ziyixi/proto and the
 Python package ziyixi-proto), contracts/ and packages/. tools/ is test, build and deploy tooling: an app's tests and
 its build and deploy scripts may import it, the sources it ships never do; its tsconfig files may extend the shared
-flags in tools/config. The website is stricter: of the shared
+flags in tools/config, and its eslint.config.js may import the lint presets there. The website is stricter: of the shared
 code it uses only proto/.
 
 For every app of the service catalog this resolves
@@ -51,10 +51,10 @@ TOOLS = "tools"
 NOT_SHIPPED = {"test", "tests", "__tests__", "scripts", "deploy"}
 # An app's own top-level tools/ holds scripts the owner or a deploy runs on a machine (backup download and restore,
 # exports, deploy helpers): never in a bundle or an image either, so it may import tools/ too.
-# tools/config holds the shared tool configuration (compiler flags), not code: an app's own config file of that tool
-# may extend it, wherever the file is. Nothing of it reaches a bundle as code.
+# tools/config holds the shared tool configuration (compiler flags, lint presets), not shipped code: an app's own config
+# file of that tool may extend or import it, wherever the file is. Nothing of it reaches a bundle as code.
 TOOL_CONFIG = ("tools", "config")
-CONFIG_FILE = re.compile(r"tsconfig[\w.-]*\.json")
+CONFIG_FILE = re.compile(r"tsconfig[\w.-]*\.json|eslint\.config\.[cm]?js")
 SCRIPT_SUFFIXES = {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
 
 # The specifier after `from`, `import`, `import(` or `require(`.
@@ -475,6 +475,8 @@ class Rules(unittest.TestCase):
             ("watch", "watch/worker/tsconfig.json", "tools/config/tsconfig.worker.json"): None,
             ("watch", "watch/worker/src/a.ts", "tools/config/tsconfig.worker.json"): "ships, so it may not import tools/",
             ("watch", "watch/worker/tsconfig.json", "tools/bundle-size/bundle-size.mjs"): "ships, so it may not import tools/",
+            ("watch", "watch/worker/eslint.config.js", "tools/config/eslint.mjs"): None,
+            ("watch", "watch/worker/eslint.config.js", "tools/bundle-size/bundle-size.mjs"): "ships, so it may not import tools/",
             ("watch", "watch/worker/src/a.ts", "todofy/gateway/src/ops.ts"): "reaches todofy/",
             ("watch", "watch/worker/test/a.test.ts", "dashboard/worker/test/fake.ts"): "reaches dashboard/",
             ("watch", "watch/worker/src/a.ts", ".github/scripts/x.py"): "reaches .github/",

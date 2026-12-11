@@ -36,6 +36,11 @@ changes only the source paths in the bundle's comments. A Worker's `tsconfig.jso
 Worker's `tsconfig.json` also has the file it extends. A Worker whose flags differ (Personal MCP, Model Router) keeps its
 own.
 
+Every `eslint.config.js` calls a preset of `tools/config/eslint.mjs` (`worker` for Workers, packages and tools, `web` for
+browser UIs) with its own directory and, at most, a few app-specific rule objects. `eslint_test`
+(`tools/bazel/lint/defs.bzl`) puts `//tools/config:eslint_preset` and the packages it imports from the root
+`package.json` in every lint's inputs, so a rule added to a preset reaches every app's lint without BUILD edits.
+
 A Vite web UI's root package (`<app>/web/BUILD.bazel`) is one `web_package` call (`tools/bazel/web.bzl`): the npm
 packages and labels it lists reach the bundle, the type check and the lint together, and it reads `<app>/web/src`'s
 `application_sources_srcs`, `typecheck_project_srcs`, `lint_sources`, `check` and `unit_tests` (and, with `scripts`,
