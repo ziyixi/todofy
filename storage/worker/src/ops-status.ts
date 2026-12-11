@@ -86,10 +86,9 @@ function providerSignal(facts: StatusFacts, now: number): Item | null {
   };
 }
 
-/** The status; without facts (StorageState could not be read) status_unavailable and nothing else. */
 type OpsPart = { readonly counters: Record<string, number>; readonly signals: readonly Item[] };
 
-/** The drill's, the VPS's, its copy's and the code backup's counters and signals, for those the facts include. */
+/** Refused keys' counters and signals, then the drill's, the VPS's, its copy's and the code backup's when known. */
 function optionalOps(facts: StatusFacts, now: number): OpsPart[] {
   const parts: OpsPart[] = [];
   if (facts.drill !== undefined) parts.push(drillOps(facts.drill.state, facts.drill.apps, now, facts.drill.own));
@@ -120,6 +119,7 @@ function quotaSignals(quota: StatusFacts['quota'], connected: boolean, now: numb
   return signals;
 }
 
+/** The status; without facts (StorageState could not be read) status_unavailable and nothing else. */
 export function buildOpsStatus(facts?: StatusFacts, now = Date.now()): wire.OpsStatus {
   const signals: Item[] = [];
   const counters: Record<string, number> = {};

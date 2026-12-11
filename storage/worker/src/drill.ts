@@ -23,7 +23,7 @@
  */
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
-import { folderNames, newestSnapshot, SNAPSHOT_FORMAT, snapshotFiles } from './drill-snapshot.ts';
+import { folderNames, isCount, isRecord, newestSnapshot, SNAPSHOT_FORMAT, snapshotFiles } from './drill-snapshot.ts';
 import type { Dropbox } from './dropbox.ts';
 import { providerPath, providerRoot } from './keys.ts';
 
@@ -164,9 +164,6 @@ export class DrillFailure extends Error {
   }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 const reasonOf = (error: unknown, otherwise: DrillReason): DrillReason =>
   error instanceof DrillFailure ? error.reason : otherwise;
 const hexOf = (digest: ArrayBuffer): string =>

@@ -9,7 +9,7 @@ import {
 } from '@ziyixi/proto/storage/objects/v1/objects_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { canWrite } from './access.ts';
-import { insufficientSpace, type Dropbox } from './dropbox.ts';
+import { insufficientSpace, recordOf, type Dropbox } from './dropbox.ts';
 import { MAX_OBJECT_BYTES } from './env.ts';
 import { badRequest, failure } from './errors.ts';
 import { hex, objectKey, providerPath } from './keys.ts';
@@ -52,12 +52,6 @@ const ENTRY_FAILURE_TAGS = new Set([
   'no_write_permission',
 ]);
 
-/** A JSON object's fields, or null for any other value. */
-function recordOf(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
 
 /** A Dropbox tag from the closed list, or other. */
 function knownTag(tag: unknown): string {
@@ -197,14 +191,8 @@ function records(value: unknown, length: number): Record<string, unknown>[] {
 
 /** The write error of a failed finish entry, such as conflict or insufficient_space. */
 function pathFailure(entry: Record<string, unknown>): unknown {
-  const error = entry.failure;
-  if (entry['.tag'] !== 'failure' || typeof error !== 'object' || error === null || Array.isArray(error))
-    return undefined;
-  const reason = error as Record<string, unknown>;
-  const path = reason.path;
-  return reason['.tag'] === 'path' && typeof path === 'object' && path !== null && !Array.isArray(path)
-    ? (path as Record<string, unknown>)['.tag']
-    : undefined;
+  const reason = entry['.tag'] === 'failure' ? recordOf(entry.failure) : null;
+  return reason?.['.tag'] === 'path' ? recordOf(reason.path)?.['.tag'] : undefined;
 }
 
 /** The complete answer, the number of objects it confirms, which the request counters record, and the bytes of those
