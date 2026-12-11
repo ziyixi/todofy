@@ -12,8 +12,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-import check_lean  # noqa: E402
-import export_cases  # noqa: E402
+import check_lean
+import export_cases
 
 PROVED = """
 /-! A doc comment that says axiom, sorry and native_decide. -/
@@ -67,7 +67,12 @@ class StampTest(unittest.TestCase):
         self.assertEqual(stamped["statement"], hashlib.sha256(b"source").hexdigest())
 
     def test_refuses_unnamed_or_prestamped(self) -> None:
-        for data in ({"cases": []}, {"contract": "c", "cases": {}}, {"contract": "c", "cases": [], "statement": "s"}):
+        refused: list[dict[str, object]] = [
+            {"cases": []},
+            {"contract": "c", "cases": {}},
+            {"contract": "c", "cases": [], "statement": "s"},
+        ]
+        for data in refused:
             with self.subTest(data=data), self.assertRaises(ValueError):
                 export_cases.stamp(data, b"")
 

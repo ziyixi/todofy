@@ -76,7 +76,7 @@ class CasesTest(unittest.TestCase):
         self.assertEqual(mismatches(), 0)
 
     def test_public_given_the_filing_date(self) -> None:
-        for position, (instant, filed) in enumerate(zip(accepted(), filing_dates())):
+        for position, (instant, filed) in enumerate(zip(accepted(), filing_dates(), strict=True)):
             public = clocks.sec_public_fallback(instant, filed)
             self.assertEqual(public.value, expected_public()[position], instant)
 
@@ -106,9 +106,7 @@ class CasesTest(unittest.TestCase):
         self.assertFalse(invalid.any())
         np.testing.assert_array_equal(public, expected_public())
         # Without a filing date the holiday fallback must reach the same instants.
-        public, invalid = clocks.public_clocks(
-            frame.drop(columns="filing_date"), {}, holiday_fallback=True
-        )
+        public, invalid = clocks.public_clocks(frame.drop(columns="filing_date"), {}, holiday_fallback=True)
         self.assertFalse(invalid.any())
         np.testing.assert_array_equal(public, expected_public())
 
@@ -119,9 +117,7 @@ class CasesTest(unittest.TestCase):
         session and not to the session before it.
         """
         calendar = clocks.Calendar(contract()["nyse_sessions"])
-        first = calendar.positions(
-            [c["first_usable_session"] for c in contract()["cases"]]
-        )
+        first = calendar.positions([c["first_usable_session"] for c in contract()["cases"]])
         rows = np.flatnonzero((first >= 1) & (first + 1 < len(calendar)))
         table = pd.DataFrame(
             {
@@ -134,9 +130,7 @@ class CasesTest(unittest.TestCase):
             samples = pd.DataFrame(
                 {
                     "row": rows,
-                    "decision_at": clocks.utc(
-                        calendar.decisions[first[rows] + offset + 1]
-                    ),
+                    "decision_at": clocks.utc(calendar.decisions[first[rows] + offset + 1]),
                 }
             )
             joined = asof.asof_join(samples, table, by="row", columns=["seen"])
@@ -147,29 +141,18 @@ class CasesTest(unittest.TestCase):
 
 class CalendarTest(unittest.TestCase):
     def test_edgar_closures(self) -> None:
-        closed = {
-            d
-            for year in years()
-            for d in clocks.us_federal_holidays(year)
-            if d.weekday() < 5
-        }
+        closed = {d for year in years() for d in clocks.us_federal_holidays(year) if d.weekday() < 5}
         self.assertEqual(in_range(closed), contract()["sec_closures"])
 
     def test_nyse_closures(self) -> None:
-        closed = {
-            d for year in years() for d in clocks.nyse_holidays(year) if d.weekday() < 5
-        }
+        closed = {d for year in years() for d in clocks.nyse_holidays(year) if d.weekday() < 5}
         self.assertEqual(in_range(closed), contract()["nyse_closures"])
 
     def test_sessions_are_the_weekdays_nyse_opens(self) -> None:
         sessions = contract()["nyse_sessions"]
         first, last = date.fromisoformat(sessions[0]), date.fromisoformat(sessions[-1])
         days = (first + timedelta(days=n) for n in range((last - first).days + 1))
-        expected = [
-            d.isoformat()
-            for d in days
-            if d.weekday() < 5 and d not in clocks.nyse_holidays(d.year)
-        ]
+        expected = [d.isoformat() for d in days if d.weekday() < 5 and d not in clocks.nyse_holidays(d.year)]
         self.assertEqual(expected, sessions)
 
 

@@ -1,8 +1,8 @@
 # Hold research data clocks to a Lean contract
 
 Branch: claude/project-thread-6nqoll
-Status: in-progress
-Updated: 2026-12-11
+Status: merged
+Archived: 2026-12-11
 
 ## Done
 
@@ -40,7 +40,7 @@ Updated: 2026-12-11
   store's fact clock and three frozen feature-group paths that compare raw acceptance with the decision
   (`build_llm_filing_semantics`, `build_embedding_peer_spillover`, `_embedding_index`).
 
-## Remaining
+## Remaining (next branch)
 
 - The private application's PR (collector and model tests read the same cases; the model code moves to the public
   instant; its model package runs `clock_reads_test`) and the pin that runs those tests here.
@@ -59,3 +59,5 @@ reads the cases.
   SDK's 317 tests with the locked pandas 2.3.3 / numpy 2.5.4 / pyarrow 22.0.0 all pass.
 - With `clocks.py` as on main, `test_clock_contract.py` fails five tests (104 case mismatches, both closure lists).
 - `test_check_clock_reads.py` (9 tests) passes; the SDK's `clock_reads.json` passes as committed.
+- CI on the branch (be9ed9b): `//contracts/research-clock-v1:check_proofs`, the SDK's `test_clock_contract` and
+  `clock_reads_test`, `//tools/bazel/lean:test_lean_tools` and `//tools/clock-reads:test_check_clock_reads` pass.

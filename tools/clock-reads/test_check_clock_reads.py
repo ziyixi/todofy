@@ -47,15 +47,11 @@ class ReadsTest(unittest.TestCase):
         )
 
     def test_other_names_are_not_reads(self) -> None:
-        self.assertEqual(
-            scanner.reads("x = frame['public_at']\nacceptance = 1\n", NAMES), {}
-        )
+        self.assertEqual(scanner.reads("x = frame['public_at']\nacceptance = 1\n", NAMES), {})
 
 
 class ConfigTest(unittest.TestCase):
-    def run_config(
-        self, registered: list[str], baseline: dict[str, int], *args: str
-    ) -> tuple[int, str, str, dict]:
+    def run_config(self, registered: list[str], baseline: dict[str, int], *args: str) -> tuple[int, str, str, dict]:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "src").mkdir()
@@ -95,9 +91,7 @@ class ConfigTest(unittest.TestCase):
         self.assertIn("refused: src/mod.py::call: 1 reads", err)
 
     def test_more_reads_than_the_baseline_fail(self) -> None:
-        code, _, err, _ = self.run_config(
-            ["src/mod.py::public"], {**ALL, "src/mod.py::call": 0}
-        )
+        code, _, err, _ = self.run_config(["src/mod.py::public"], {**ALL, "src/mod.py::call": 0})
         self.assertEqual(code, 1)
         self.assertIn("src/mod.py::call: 1 reads of ['accepted_at'], 0 allowed", err)
 
@@ -114,16 +108,12 @@ class ConfigTest(unittest.TestCase):
         self.assertIn("src/mod.py::call: 1 reads, baseline 3", out)
 
     def test_stale_registration_fails(self) -> None:
-        code, _, err, _ = self.run_config(
-            ["src/mod.py::public", "src/mod.py::removed"], ALL
-        )
+        code, _, err, _ = self.run_config(["src/mod.py::public", "src/mod.py::removed"], ALL)
         self.assertEqual(code, 1)
         self.assertIn("src/mod.py::removed: registered but reads none", err)
 
     def test_write_baseline_keeps_registered_out(self) -> None:
-        code, _, _, config = self.run_config(
-            ["src/mod.py::public"], {"src/gone.py::old": 4}, "--write-baseline"
-        )
+        code, _, _, config = self.run_config(["src/mod.py::public"], {"src/gone.py::old": 4}, "--write-baseline")
         self.assertEqual(code, 0)
         self.assertEqual(config["baseline"], ALL)
         self.assertEqual(config["registered"], ["src/mod.py::public"])
