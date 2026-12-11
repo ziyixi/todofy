@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { healthy, itemSummary, opsInbox, opsItem } from '../test/fixtures';
+import { healthy } from '../test/fixtures';
+import { itemSummary, opsInbox, opsItem } from '../test/ops-fixtures';
 import {
   apiError,
   freezeClock,

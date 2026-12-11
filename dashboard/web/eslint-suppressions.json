@@ -20,16 +20,6 @@
       "count": 1
     }
   },
-  "src/test/fixtures.ts": {
-    "max-lines": {
-      "count": 1
-    }
-  },
-  "src/test/harness.tsx": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "src/views/AppsView.tsx": {
     "complexity": {
       "count": 1
