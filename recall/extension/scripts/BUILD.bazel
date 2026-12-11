@@ -49,7 +49,13 @@ js_library(
         "//recall/extension:application_sources",
         "//recall/extension:node_modules/esbuild",
         "//recall/extension/src:build_assets",
+        # The extension's sources import these four from ../../shared; without them esbuild only finds them when
+        # another action happened to copy them into bazel-out first.
+        "//recall/shared:denylist",
+        "//recall/shared:diagnostic",
         "//recall/shared:notice",
+        "//recall/shared:scrub",
+        "//recall/shared:url",
     ],
 )
 
