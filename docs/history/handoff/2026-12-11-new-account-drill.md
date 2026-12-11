@@ -1,8 +1,8 @@
 # Rehearse a rebuild on a new account and keep it green
 
 Branch: claude/project-thread-2pzb61
-Status: in-progress
-Updated: 2026-12-11
+Status: merged
+Archived: 2026-12-11
 
 ## Done
 
@@ -27,11 +27,11 @@ Updated: 2026-12-11
 
 ## Remaining
 
-- First branch run of `account-drill.yml`, then merge.
 - What stays outside the code on a real move (keys from the offline copy, steps on a new host, private applications,
   account-independent repository secrets, cross-account web steps) is tracked in the private notes.
 
 ## Evidence
 
 - Local: before the fixes, 14 of the 120 tests that depend on config/ failed on the synthetic account; after them the
-  drill passes locally (`status: ok`, 63 creates, 16 audiences, 5 databases, 24 changed files).
+  drill passes locally (`status: ok`, 63 creates, 16 audiences, 5 databases, 24 changed files), and its
+  regeneration step passed on GitHub on the branch's first run; the branch's last run is the merge evidence.
