@@ -20,56 +20,7 @@
   "model-router/web/src/style.css": {
     "no-descending-specificity": 17
   },
-  "newsletter-console/web/src/style.css": {
-    "no-descending-specificity": 30
-  },
-  "packages/planning-ui/src/execution-fields.css": {
-    "no-descending-specificity": 4
-  },
-  "packages/planning-ui/src/mini-timer.css": {
-    "no-descending-specificity": 1
-  },
-  "packages/planning-ui/src/planning-week.css": {
-    "no-descending-specificity": 17
-  },
-  "packages/planning-ui/src/review-board.css": {
-    "no-descending-specificity": 8
-  },
-  "packages/planning-ui/src/styles.css": {
-    "no-descending-specificity": 10
-  },
-  "packages/planning-ui/src/weekly-goals.css": {
-    "no-descending-specificity": 5
-  },
-  "packages/planning-ui/src/weekly-review.css": {
-    "no-descending-specificity": 1
-  },
   "recall/web/src/styles.css": {
     "no-descending-specificity": 5
-  },
-  "tasks/web/src/components/recurrence-picker.css": {
-    "no-descending-specificity": 2
-  },
-  "tasks/web/src/components/sidebar.css": {
-    "no-descending-specificity": 2
-  },
-  "tasks/web/src/components/task-children.css": {
-    "no-descending-specificity": 4
-  },
-  "tasks/web/src/components/task-tree.css": {
-    "no-descending-specificity": 3
-  },
-  "tasks/web/src/goals.css": {
-    "no-descending-specificity": 5
-  },
-  "tasks/web/src/gtd.css": {
-    "no-descending-specificity": 2
-  },
-  "tasks/web/src/gtd/gtd-time.css": {
-    "no-descending-specificity": 6
-  },
-  "tasks/web/src/styles.css": {
-    "declaration-no-important": 2,
-    "no-descending-specificity": 10
   }
 }
