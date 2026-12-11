@@ -14,7 +14,9 @@ remain Router secrets and survive normal publication:
 
 - One `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` and `OPENAI_API_KEY`, shared by every caller.
 - Executor Access client identity for the existing private Codex endpoint.
-- Newsletter's inference-only credential; it may use Codex and Claude models, not other providers or embeddings.
+- Newsletter's inference-only credential; it may use Codex and Claude text models, not other providers or embeddings.
+  An optional second slot, `MODEL_ROUTER_NEWSLETTER_TOKEN_PREVIOUS`, is accepted as well, so the credential can
+  change without a gap; both compare in constant time.
 
 Application bindings use immutable `props.app`; request JSON cannot choose caller identity. Home binds the
 content-free Ops API. Owner mutations validate Access, Origin, CSRF header and JSON before reading the body.
@@ -22,8 +24,9 @@ Backups contain no connection credentials or SDK state.
 
 The monthly budget is code, not a deploy variable: `worker/src/budget.json` holds each provider's stop and each
 caller's cap, in-flight limit and per-call bound, and `//model-router:budget_gate_test` proves the callers' bounds fit
-the total. A budget change is a reviewed PR and ships with the Worker. Unknown usage and in-flight calls can differ
-from the estimate; the Console's monthly spend limit stays the real invoice cap. See [design](design.md#月度预算).
+the total. A budget change is a reviewed PR and ships with the Worker. A call without reported usage counts its
+reserved amount; in-flight calls can still differ from the estimate, and the Console's monthly spend limit stays the
+real invoice cap. See [design](design.md#月度预算).
 
 ## Check and publish
 

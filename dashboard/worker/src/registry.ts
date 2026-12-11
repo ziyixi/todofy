@@ -292,7 +292,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: false,
     status: { type: 'ops_v1', provider: 'fleet', binding: 'CODEX_GATEWAY', guard: false },
     tile_metric: null,
-    app_only_signals: ['host_never_seen', 'host_stale', 'host_missing', 'codex_gateway_unavailable', 'deployment_pending'],
+    app_only_signals: ['host_never_seen', 'host_stale', 'host_missing', 'codex_gateway_unavailable', 'codex_login_invalid', 'deployment_pending'],
     order: 5,
   },
   {
@@ -306,7 +306,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'MODEL_ROUTER', guard: false },
     tile_metric: null,
-    app_only_signals: ['model_execution_unknown', 'backup_stale', 'restore_drill_failed', 'restore_drill_stale', 'budget_premise_broken'],
+    app_only_signals: ['model_execution_unknown', 'backup_stale', 'restore_drill_failed', 'restore_drill_stale', 'budget_premise_broken', 'provider_auth_failed', 'anthropic_spend_80', 'api_spend_limit', 'caller_spend_limit', 'machine_credential_short'],
     order: 31,
   },
   {

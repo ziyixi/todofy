@@ -877,6 +877,12 @@
           "optional": true
         },
         {
+          "name": "MODEL_ROUTER_NEWSLETTER_TOKEN_PREVIOUS",
+          "type": "secret_text",
+          "source": "manual",
+          "optional": true
+        },
+        {
           "name": "OPENAI_API_KEY",
           "type": "secret_text",
           "source": "manual",

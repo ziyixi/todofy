@@ -218,6 +218,12 @@ const SIGNALS: Readonly<Record<string, string>> = {
   codex_gateway_unavailable: 'Codex 推理服务暂不可用',
   model_execution_unknown: '推理结果待核对',
   budget_premise_broken: '模型预算的前提被打破',
+  codex_login_invalid: 'Codex 登录失效，网关调用被拒',
+  provider_auth_failed: 'Router 供应商 API 密钥被拒',
+  anthropic_spend_80: 'Anthropic 本月估算已过 Router 上限的 80%',
+  api_spend_limit: '供应商本月估算已到 Router 上限，调用已停',
+  caller_spend_limit: '有调用方已到自己的月度上限',
+  machine_credential_short: 'Newsletter 机器凭据过短',
   // recall
   device_stale: '有浏览器超过 24 小时未上传',
   archive_not_connected: '浏览记录还没连上 Dropbox 备份',
@@ -628,13 +634,18 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   comparison_7d_p1_missed: { label: '对照模型 7 天漏判 P1', kind: 'count' },
   comparison_7d_p1_extra: { label: '对照模型 7 天多判 P1', kind: 'count' },
   comparison_7d_failed: { label: '对照模型 7 天未答', kind: 'count' },
-  // model-router's own Anthropic estimate (model-router/docs/design.md "Anthropic estimate")
+  // model-router's own provider estimates and key refusals (model-router/docs/design.md "Ops signals")
   anthropic_estimated_month_usd: { label: 'Anthropic 本月 Router 估算', kind: 'usd' },
   // model-router's checks of contracts/model-budget-v1's premises (budget_premise_broken and its counters)
   budget_calls_over_bound_month: { label: '本月超过单次上限的调用', kind: 'count' },
   budget_batches_over_reservation_month: { label: '本月超过预留的批量', kind: 'count' },
   calls_over_bound: { label: '超过单次上限的调用', kind: 'count' },
   batches_over_reservation: { label: '超过预留的批量', kind: 'count' },
+  openai_estimated_month_usd: { label: 'OpenAI 本月 Router 估算', kind: 'usd' },
+  gemini_estimated_month_usd: { label: 'Gemini 本月 Router 估算', kind: 'usd' },
+  anthropic_auth_failures: { label: 'Anthropic 密钥连续被拒', kind: 'count' },
+  openai_auth_failures: { label: 'OpenAI 密钥连续被拒', kind: 'count' },
+  gemini_auth_failures: { label: 'Gemini 密钥连续被拒', kind: 'count' },
   last_sync_minutes: { label: '距上次同步（分钟）', kind: 'count' },
   // Signals' metrics every app may use (ops-v1 README's signal table).
   count: { label: '数量', kind: 'count' },

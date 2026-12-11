@@ -585,6 +585,7 @@ SAFETY_BUDGET = "10"
                 "CODEX_ACCESS_CLIENT_ID",
                 "CODEX_ACCESS_CLIENT_SECRET",
                 "MODEL_ROUTER_NEWSLETTER_TOKEN",
+                "MODEL_ROUTER_NEWSLETTER_TOKEN_PREVIOUS",
             ]
         )
         expected = {"home": ["VAULT_FINGERPRINTS"], "mailsort": grant, "recall": digests, "model-router": router}
