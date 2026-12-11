@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import {
@@ -15,11 +15,9 @@ import {
   ShieldCheck,
   Webhook,
 } from 'lucide-react';
-import {
-  CheckEndpointResponse_CheckResult,
-  type CheckEndpointResponse,
-} from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
+import { CheckEndpointResponse_CheckResult } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import { Endpoint_AuthType, type Endpoint } from '@ziyixi/proto/mailhero/ui/v2/endpoint_pb';
+import type { Overview } from '@ziyixi/proto/mailhero/ui/v2/settings_pb';
 import { api, ApiError, idOf, newRequestId, timeOf } from '../api/client';
 import { endpointsQuery, overviewQuery, settingsQuery } from '../api/queries';
 import { Button, Card, Empty, ErrorState, formatDate, Loading, Modal, PageHead, SectionTitle } from '../components/UI';
@@ -74,55 +72,95 @@ const blank: EndpointDraft = {
   timeout_seconds: '20',
 };
 
-export default function EndpointsPage() {
+const authOf = (endpoint: Endpoint): EndpointDraft['auth_type'] =>
+  endpoint.authType === Endpoint_AuthType.BASIC ? 'basic' : 'bearer';
+
+type ModalKind = 'create' | 'edit' | 'rotate' | 'check' | 'test';
+
+/** Whether saving `draft` over `endpoint` needs a new credential: a new origin or authentication type. */
+function credentialRequired(draft: EndpointDraft, endpoint: Endpoint): boolean {
+  try {
+    return new URL(draft.url).origin !== new URL(endpoint.uri).origin || draft.auth_type !== authOf(endpoint);
+  } catch {
+    /* Invalid URL is reported by the field. */
+    return false;
+  }
+}
+
+/** The form filled from a saved endpoint; its credential is never echoed back. */
+function draftOf(endpoint: Endpoint): EndpointDraft {
+  return {
+    label: endpoint.displayName,
+    url: endpoint.uri,
+    auth_type: authOf(endpoint),
+    credential: '',
+    rate_per_minute: String(endpoint.ratePerMinute || 2),
+    timeout_seconds: String(endpoint.timeoutSeconds || 20),
+  };
+}
+
+/** The endpoint fields the form edits, as the API takes them. */
+function fieldsOf(draft: EndpointDraft) {
+  return {
+    displayName: draft.label.trim(),
+    uri: draft.url.trim(),
+    authType: draft.auth_type === 'basic' ? Endpoint_AuthType.BASIC : Endpoint_AuthType.BEARER,
+    ratePerMinute: Number(draft.rate_per_minute),
+    timeoutSeconds: Number(draft.timeout_seconds),
+  };
+}
+
+/** UpdateEndpoint with the form's fields, and the credential only when one was typed. */
+function updateRequest(endpoint: Endpoint, fields: ReturnType<typeof fieldsOf>, credential: string) {
+  return {
+    endpoint: { name: endpoint.name, etag: endpoint.etag, ...fields, credential },
+    updateMask: {
+      paths: [
+        'display_name',
+        'uri',
+        'auth_type',
+        'rate_per_minute',
+        'timeout_seconds',
+        ...(credential ? ['credential'] : []),
+        'etag',
+      ],
+    },
+  };
+}
+
+function unblockNotice(affected: number): string {
+  return affected > 0
+    ? `已解除此目标 ${affected} 个版本的阻断，自动复查次数已重新计数。等待中的事件现在会重试；创建超过 7 天的事件已过自动重试窗口，需在投递记录中手动重试。目标仍有问题时会再次阻断。顶部提醒会在下次后台检查（约 10 分钟内）后更新。`
+    : '此目标没有被阻断的版本。提醒中的阻断可能属于其他或已归档的目标，也可能已在上次后台检查后解除；请在投递记录中查看。';
+}
+
+/**
+ * Whether deliveries wait on a blocked revision while `selected`'s current one is not blocked. The alert also counts
+ * blocked revisions of other and archived endpoints, so it cannot say which endpoint owns the block. /overview serves
+ * the stored alert, refreshed about every 10 minutes: hide it here after an unblock of this endpoint until a later
+ * check still reports it.
+ */
+function olderRevisionBlock(
+  selected: Endpoint,
+  overview: Overview | undefined,
+  unblocked: { id: string; at: number } | null,
+): boolean {
+  const blockedAlert = overview?.activeAlerts.find((alert) => alert.code === 'endpoint_blocked');
+  const clearedHere =
+    !!blockedAlert &&
+    !!unblocked &&
+    unblocked.id === idOf(selected.name) &&
+    !(Date.parse(timeOf(blockedAlert.lastSeenTime) || '') >= unblocked.at);
+  return !selected.blockedReason && !!blockedAlert && !blockedAlert.metrics['current_blocked'] && !clearedHere;
+}
+
+/** One action at a time: its dialog, then its notice or error and fresh queries. */
+function useActions() {
   const queryClient = useQueryClient();
-  const endpoints = useQuery(endpointsQuery);
-  const settings = useQuery(settingsQuery);
-  const overview = useQuery(overviewQuery);
-  const [selectedId, setSelectedId] = useState('');
-  const [modal, setModal] = useState<'create' | 'edit' | 'rotate' | 'check' | 'test' | null>(null);
-  const [draft, setDraft] = useState<EndpointDraft>(blank);
-  const [requestId, setRequestId] = useState('');
+  const [modal, setModal] = useState<ModalKind | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const [notice, setNotice] = useState('');
-  const [unblocked, setUnblocked] = useState<{ id: string; at: number } | null>(null);
-  const items = endpoints.data || [];
-  const selected = items.find((item) => idOf(item.name) === selectedId) || items[0];
-  const authOf = (endpoint: Endpoint): EndpointDraft['auth_type'] =>
-    endpoint.authType === Endpoint_AuthType.BASIC ? 'basic' : 'bearer';
-  let needsNewCredential = false;
-  if (modal === 'edit' && selected) {
-    try {
-      needsNewCredential =
-        new URL(draft.url).origin !== new URL(selected.uri).origin || draft.auth_type !== authOf(selected);
-    } catch {
-      /* Invalid URL is reported by the field. */
-    }
-  }
-  useEffect(() => {
-    const firstItem = items[0];
-    if (!selectedId && firstItem) setSelectedId(idOf(firstItem.name));
-  }, [items, selectedId]);
-  function open(kind: typeof modal, endpoint?: Endpoint) {
-    setActionError('');
-    setNotice('');
-    setRequestId(newRequestId());
-    setDraft(
-      endpoint
-        ? {
-            label: endpoint.displayName,
-            url: endpoint.uri,
-            auth_type: authOf(endpoint),
-            credential: '',
-            rate_per_minute: String(endpoint.ratePerMinute || 2),
-            timeout_seconds: String(endpoint.timeoutSeconds || 20),
-          }
-        : blank,
-    );
-    if (endpoint) setSelectedId(idOf(endpoint.name));
-    setModal(kind);
-  }
   async function perform<T>(work: () => Promise<T>, success: string | ((value: T) => string)) {
     setBusy(true);
     setActionError('');
@@ -144,38 +182,44 @@ export default function EndpointsPage() {
       setBusy(false);
     }
   }
+  return { modal, setModal, busy, actionError, setActionError, notice, setNotice, perform };
+}
+
+export default function EndpointsPage() {
+  const endpoints = useQuery(endpointsQuery);
+  const settings = useQuery(settingsQuery);
+  const overview = useQuery(overviewQuery);
+  const [selectedId, setSelectedId] = useState('');
+  const { modal, setModal, busy, actionError, setActionError, notice, setNotice, perform } = useActions();
+  const [draft, setDraft] = useState<EndpointDraft>(blank);
+  const [requestId, setRequestId] = useState('');
+  const [unblocked, setUnblocked] = useState<{ id: string; at: number } | null>(null);
+  const items = endpoints.data || [];
+  const selected = items.find((item) => idOf(item.name) === selectedId) || items[0];
+  const needsNewCredential = modal === 'edit' && !!selected && credentialRequired(draft, selected);
+  // The first endpoint stays selected once the list arrives, even if a new one sorts before it.
+  const firstItem = items[0];
+  if (!selectedId && firstItem) setSelectedId(idOf(firstItem.name));
+  function open(kind: typeof modal, endpoint?: Endpoint) {
+    setActionError('');
+    setNotice('');
+    setRequestId(newRequestId());
+    setDraft(endpoint ? draftOf(endpoint) : blank);
+    if (endpoint) setSelectedId(idOf(endpoint.name));
+    setModal(kind);
+  }
   function submitForm(event: FormEvent) {
     event.preventDefault();
-    const fields = {
-      displayName: draft.label.trim(),
-      uri: draft.url.trim(),
-      authType: draft.auth_type === 'basic' ? Endpoint_AuthType.BASIC : Endpoint_AuthType.BEARER,
-      ratePerMinute: Number(draft.rate_per_minute),
-      timeoutSeconds: Number(draft.timeout_seconds),
-    };
+    const fields = fieldsOf(draft);
     if (modal === 'create')
-      perform(
+      void perform(
         () => api.createEndpoint({ endpoint: { ...fields, credential: draft.credential }, requestId }),
         '目标已创建。',
       );
     // The form's fields, and the credential only when one was typed (a new origin or authentication type needs it).
     else if (selected)
-      perform(
-        () =>
-          api.updateEndpoint({
-            endpoint: { name: selected.name, etag: selected.etag, ...fields, credential: draft.credential },
-            updateMask: {
-              paths: [
-                'display_name',
-                'uri',
-                'auth_type',
-                'rate_per_minute',
-                'timeout_seconds',
-                ...(draft.credential ? ['credential'] : []),
-                'etag',
-              ],
-            },
-          }),
+      void perform(
+        () => api.updateEndpoint(updateRequest(selected, fields, draft.credential)),
         '目标已更新。新 URL 只影响之后的邮件。',
       );
   }
@@ -195,29 +239,11 @@ export default function EndpointsPage() {
       () => api.unblockEndpoint({ name: endpoint.name, etag: endpoint.etag, requestId: newRequestId() }),
       (value) => {
         setUnblocked({ id: idOf(endpoint.name), at });
-        const affected = value.affectedRevisionCount;
-        return affected > 0
-          ? `已解除此目标 ${affected} 个版本的阻断，自动复查次数已重新计数。等待中的事件现在会重试；创建超过 7 天的事件已过自动重试窗口，需在投递记录中手动重试。目标仍有问题时会再次阻断。顶部提醒会在下次后台检查（约 10 分钟内）后更新。`
-          : '此目标没有被阻断的版本。提醒中的阻断可能属于其他或已归档的目标，也可能已在上次后台检查后解除；请在投递记录中查看。';
+        return unblockNotice(value.affectedRevisionCount);
       },
     );
   }
-  // The alert also counts blocked revisions of other and archived endpoints, so
-  // it cannot say which endpoint owns the block. /overview serves the stored
-  // alert, refreshed about every 10 minutes: hide it here after an unblock of
-  // this endpoint until a later check still reports it.
-  const blockedAlert = overview.data?.activeAlerts.find((alert) => alert.code === 'endpoint_blocked');
-  const clearedHere =
-    !!blockedAlert &&
-    !!unblocked &&
-    !!selected &&
-    unblocked.id === idOf(selected.name) &&
-    !(Date.parse(timeOf(blockedAlert.lastSeenTime) || '') >= unblocked.at);
-  const olderRevisionBlocked =
-    !!selected && !selected.blockedReason && !!blockedAlert && !blockedAlert.metrics['current_blocked'] && !clearedHere;
-  // The Worker keeps an expired cooldown block until the next delivery rechecks the target.
-  const blockedUntil = selected ? timeOf(selected.blockExpireTime) : null;
-  const cooled = !!selected?.blockedReason && !!blockedUntil && Date.parse(blockedUntil) <= Date.now();
+  const olderRevisionBlocked = !!selected && olderRevisionBlock(selected, overview.data, unblocked);
 
   return (
     <>
@@ -231,376 +257,601 @@ export default function EndpointsPage() {
           </Button>
         }
       />
+      <Banners notice={notice} error={modal ? '' : actionError} />
+      {endpoints.isPending ? (
+        <Loading label="正在读取目标…" />
+      ) : endpoints.isError ? (
+        <ErrorState error={endpoints.error} retry={() => void endpoints.refetch()} />
+      ) : items.length === 0 ? (
+        <NoEndpoints create={() => open('create')} />
+      ) : (
+        <div className="endpoint-grid">
+          <EndpointList
+            items={items}
+            selectedName={selected?.name}
+            current={settings.data?.currentEndpoint}
+            select={setSelectedId}
+          />
+          {selected && (
+            <EndpointDetail
+              endpoint={selected}
+              busy={busy}
+              olderRevisionBlocked={olderRevisionBlocked}
+              open={open}
+              unblock={() => void unblock(selected)}
+              setPaused={(endpoint, paused) => void setPaused(endpoint, paused)}
+            />
+          )}
+        </div>
+      )}
+      {modal && (
+        <EndpointDialogs
+          modal={modal}
+          selected={selected}
+          draft={draft}
+          setDraft={setDraft}
+          requestId={requestId}
+          needsNewCredential={needsNewCredential}
+          submit={submitForm}
+          busy={busy}
+          error={actionError}
+          close={() => setModal(null)}
+          perform={perform}
+        />
+      )}
+    </>
+  );
+}
+
+/** The last action's outcome: a notice when it worked, its error when it did not (a dialog shows its own). */
+function Banners({ notice, error }: { notice: string; error: string }) {
+  return (
+    <>
       {notice && (
         <div className="success-banner" role="status">
           {notice}
         </div>
       )}
-      {actionError && !modal && (
+      {error && (
         <div className="inline-error" role="alert">
-          {actionError}
+          {error}
         </div>
       )}
-      {endpoints.isPending ? (
-        <Loading label="正在读取目标…" />
-      ) : endpoints.isError ? (
-        <ErrorState error={endpoints.error} retry={() => endpoints.refetch()} />
-      ) : items.length === 0 ? (
-        <Card>
-          <Empty
-            icon={<Webhook size={27} />}
-            title="还没有 webhook 目标"
-            detail="先创建一个通用目标，再到设置中开启自动投递。收信箱现在就可以独立使用。"
-            action={
-              <Button onClick={() => open('create')}>
-                <Plus size={16} /> 创建第一个目标
-              </Button>
-            }
-          />
-        </Card>
-      ) : (
-        <div className="endpoint-grid">
-          <div className="endpoint-list">
-            {items.map((endpoint) => (
-              <button
-                key={endpoint.name}
-                className={`endpoint-list-item ${selected?.name === endpoint.name ? 'active' : ''}`}
-                onClick={() => setSelectedId(idOf(endpoint.name))}
-              >
-                <span className="endpoint-list-icon">
-                  <Webhook size={19} />
-                </span>
-                <span>
-                  <strong>{endpoint.displayName}</strong>
-                  <small>{endpoint.uri}</small>
-                </span>
-                {settings.data?.currentEndpoint === endpoint.name && <span className="active-target-mark">当前</span>}
-              </button>
-            ))}
+    </>
+  );
+}
+
+function NoEndpoints({ create }: { create: () => void }) {
+  return (
+    <Card>
+      <Empty
+        icon={<Webhook size={27} />}
+        title="还没有 webhook 目标"
+        detail="先创建一个通用目标，再到设置中开启自动投递。收信箱现在就可以独立使用。"
+        action={
+          <Button onClick={create}>
+            <Plus size={16} /> 创建第一个目标
+          </Button>
+        }
+      />
+    </Card>
+  );
+}
+
+function EndpointList({
+  items,
+  selectedName,
+  current,
+  select,
+}: {
+  items: Endpoint[];
+  selectedName: string | undefined;
+  current: string | undefined;
+  select: (id: string) => void;
+}) {
+  return (
+    <div className="endpoint-list">
+      {items.map((endpoint) => (
+        <button
+          key={endpoint.name}
+          className={`endpoint-list-item ${selectedName === endpoint.name ? 'active' : ''}`}
+          onClick={() => select(idOf(endpoint.name))}
+        >
+          <span className="endpoint-list-icon">
+            <Webhook size={19} />
+          </span>
+          <span>
+            <strong>{endpoint.displayName}</strong>
+            <small>{endpoint.uri}</small>
+          </span>
+          {current === endpoint.name && <span className="active-target-mark">当前</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The selected endpoint: its card, diagnostics and the scope of a change. */
+function EndpointDetail({
+  endpoint,
+  busy,
+  olderRevisionBlocked,
+  open,
+  unblock,
+  setPaused,
+}: {
+  endpoint: Endpoint;
+  busy: boolean;
+  olderRevisionBlocked: boolean;
+  open: (kind: ModalKind, endpoint: Endpoint) => void;
+  unblock: () => void;
+  setPaused: (endpoint: Endpoint, paused: boolean) => void;
+}) {
+  // The Worker keeps an expired cooldown block until the next delivery rechecks the target.
+  const blockedUntil = timeOf(endpoint.blockExpireTime);
+  const cooled =
+    // eslint-disable-next-line react-hooks/purity -- whether the cooldown has ended is read from the clock at each render on purpose.
+    !!endpoint.blockedReason && !!blockedUntil && Date.parse(blockedUntil) <= Date.now();
+  return (
+    <div className="endpoint-detail">
+      <Card>
+        <div className="endpoint-detail-head">
+          <div className="endpoint-emblem">
+            <Webhook size={23} />
           </div>
-          {selected && (
-            <div className="endpoint-detail">
-              <Card>
-                <div className="endpoint-detail-head">
-                  <div className="endpoint-emblem">
-                    <Webhook size={23} />
-                  </div>
-                  <div>
-                    <span className="eyebrow">WEBHOOK ENDPOINT</span>
-                    <h2>{selected.displayName}</h2>
-                    <p>{selected.uri}</p>
-                  </div>
-                  <span
-                    className={`endpoint-state ${selected.paused || cooled ? 'paused' : selected.blockedReason ? 'blocked' : 'running'}`}
-                  >
-                    {selected.paused ? '已暂停' : cooled ? '待复查' : selected.blockedReason ? '已阻断' : '可用'}
-                  </span>
-                </div>
-                <div className="endpoint-facts">
-                  <div>
-                    <span>认证方式</span>
-                    <strong>
-                      <LockKeyhole size={15} />
-                      {selected.authType === Endpoint_AuthType.NONE
-                        ? '无认证'
-                        : selected.authType === Endpoint_AuthType.BASIC
-                          ? 'Basic'
-                          : 'Bearer'}
-                    </strong>
-                  </div>
-                  <div>
-                    <span>凭据</span>
-                    <strong>{selected.credentialConfigured ? '已设置 · 不回显' : '未设置'}</strong>
-                  </div>
-                  <div>
-                    <span>交付频率</span>
-                    <strong>{selected.ratePerMinute || 2} 次 / 分钟</strong>
-                  </div>
-                  <div>
-                    <span>请求超时</span>
-                    <strong>{selected.timeoutSeconds || 20} 秒</strong>
-                  </div>
-                </div>
-                {selected.pausedReason && (
-                  <div className="inline-error">此目标已暂停：{pausedReasonText(selected.pausedReason)}</div>
-                )}
-                {selected.blockedReason && (
-                  <div className={`${cooled ? 'warning-banner' : 'inline-error'} endpoint-notice`}>
-                    <span>
-                      {cooled
-                        ? `当前目标版本曾被阻断：${blockedReasonText(selected.blockedReason)}。冷却已结束，下一次投递时会自动复查。`
-                        : `当前目标版本已阻断：${blockedReasonText(selected.blockedReason)}。${blockedUntil ? `将于 ${formatDate(blockedUntil)} 自动重试。` : '自动投递已停止。'}`}
-                      {recheckText(selected)}
-                    </span>
-                    <Button variant="secondary" loading={busy} onClick={() => unblock(selected)}>
-                      <LockOpen size={16} /> 解除阻断
-                    </Button>
-                  </div>
-                )}
-                {olderRevisionBlocked && (
-                  <div className="inline-error endpoint-notice">
-                    <span>
-                      有等待中的投递停在已阻断的目标版本上，而此目标的当前版本未阻断；无法从这里确定它们属于此目标的旧版本、其他目标还是已归档目标。解除阻断只清除此目标所有版本的阻断，结果会显示实际解除的版本数。
-                    </span>
-                    <Button variant="secondary" loading={busy} onClick={() => unblock(selected)}>
-                      <LockOpen size={16} /> 解除阻断
-                    </Button>
-                  </div>
-                )}
-                <div className="endpoint-action-bar">
-                  <Button onClick={() => open('edit', selected)}>编辑目标</Button>
-                  <Button variant="secondary" onClick={() => open('rotate', selected)}>
-                    <KeyRound size={16} /> 轮换凭据
-                  </Button>
-                  <Button variant="secondary" loading={busy} onClick={() => setPaused(selected, !selected.paused)}>
-                    {selected.paused ? (
-                      <>
-                        <CheckCircle2 size={16} /> 恢复
-                      </>
-                    ) : (
-                      <>
-                        <CirclePause size={16} /> 暂停
-                      </>
-                    )}
-                  </Button>
-                </div>
-              </Card>
-              <Card>
-                <SectionTitle title="诊断与测试" detail="连接检查不会请求业务接口；测试事件会真正发往目标。" />
-                <div className="diagnostic-actions">
-                  <button onClick={() => open('check', selected)}>
-                    <Activity size={18} />
-                    <span>
-                      <strong>检查连接</strong>
-                      <small>检查 URL 与允许的目标域名</small>
-                    </span>
-                    <ArrowRight size={16} />
-                  </button>
-                  <button onClick={() => open('test', selected)}>
-                    <Send size={18} />
-                    <span>
-                      <strong>发送测试事件</strong>
-                      <small>合成邮件，会真实调用消费者</small>
-                    </span>
-                    <ArrowRight size={16} />
-                  </button>
-                </div>
-              </Card>
-              <Card>
-                <SectionTitle title="配置范围" />
-                <div className="fact-callout">
-                  <ShieldCheck size={19} />
-                  <p>更改目标 URL 会创建新版本。已有交付继续使用它们保存时的目标；凭据轮换可明确选择影响范围。</p>
-                </div>
-                <Link to="/deliveries" className="text-link">
-                  查看投递记录 <ArrowRight size={15} />
-                </Link>
-              </Card>
-            </div>
-          )}
+          <div>
+            <span className="eyebrow">WEBHOOK ENDPOINT</span>
+            <h2>{endpoint.displayName}</h2>
+            <p>{endpoint.uri}</p>
+          </div>
+          <span
+            className={`endpoint-state ${endpoint.paused || cooled ? 'paused' : endpoint.blockedReason ? 'blocked' : 'running'}`}
+          >
+            {endpoint.paused ? '已暂停' : cooled ? '待复查' : endpoint.blockedReason ? '已阻断' : '可用'}
+          </span>
         </div>
-      )}
-      {(modal === 'create' || modal === 'edit') && (
-        <Modal
-          title={modal === 'create' ? '新建 webhook 目标' : `编辑 ${selected?.displayName}`}
-          onClose={() => !busy && setModal(null)}
-          footer={
-            <>
-              <Button variant="secondary" disabled={busy} onClick={() => setModal(null)}>
-                取消
-              </Button>
-              <Button type="submit" form="endpoint-form" loading={busy}>
-                {modal === 'create' ? '创建目标' : '保存更改'}
-              </Button>
-            </>
-          }
-        >
-          <form id="endpoint-form" onSubmit={submitForm} className="form-stack">
-            <label className="field">
-              <span>显示名称</span>
-              <input
-                required
-                maxLength={80}
-                value={draft.label}
-                onChange={(event) => setDraft({ ...draft, label: event.target.value })}
-                placeholder="例如：Todofy"
-              />
-            </label>
-            <label className="field">
-              <span>目标 URL（公网 HTTPS）</span>
-              <input
-                required
-                type="url"
-                value={draft.url}
-                onChange={(event) => setDraft({ ...draft, url: event.target.value })}
-                placeholder="https://example.com/hooks/mail"
-              />
-              <small>目标域名必须在部署时明确允许；不支持私网 HTTP 地址。</small>
-            </label>
-            <div className="form-two">
-              <label className="field">
-                <span>认证方式</span>
-                <select
-                  value={draft.auth_type}
-                  onChange={(event) =>
-                    setDraft({ ...draft, auth_type: event.target.value as EndpointDraft['auth_type'] })
-                  }
-                >
-                  <option value="bearer">Bearer token</option>
-                  <option value="basic">Basic</option>
-                </select>
-              </label>
-              <label className="field">
-                <span>每分钟最多</span>
-                <input
-                  required
-                  type="number"
-                  min="1"
-                  max="60"
-                  value={draft.rate_per_minute}
-                  onChange={(event) => setDraft({ ...draft, rate_per_minute: event.target.value })}
-                />
-              </label>
-            </div>
-            {(modal === 'create' || needsNewCredential) && (
-              <label className="field">
-                <span>{draft.auth_type === 'basic' ? 'Basic 凭据（username:password）' : 'Bearer token'}</span>
-                <input
-                  required
-                  type="password"
-                  autoComplete="new-password"
-                  value={draft.credential}
-                  onChange={(event) => setDraft({ ...draft, credential: event.target.value })}
-                />
-                <small>
-                  {needsNewCredential
-                    ? '目标 origin 或认证方式已变化，必须重新输入凭据；旧版本仍保留原凭据。'
-                    : '保存后不会回显。请在正规服务配置流程中取得密钥。'}
-                </small>
-              </label>
+        <EndpointFacts endpoint={endpoint} />
+        {endpoint.pausedReason && (
+          <div className="inline-error">此目标已暂停：{pausedReasonText(endpoint.pausedReason)}</div>
+        )}
+        {endpoint.blockedReason && (
+          <BlockNotice
+            reason={endpoint.blockedReason}
+            endpoint={endpoint}
+            cooled={cooled}
+            blockedUntil={blockedUntil}
+            busy={busy}
+            unblock={unblock}
+          />
+        )}
+        {olderRevisionBlocked && (
+          <div className="inline-error endpoint-notice">
+            <span>
+              有等待中的投递停在已阻断的目标版本上，而此目标的当前版本未阻断；无法从这里确定它们属于此目标的旧版本、其他目标还是已归档目标。解除阻断只清除此目标所有版本的阻断，结果会显示实际解除的版本数。
+            </span>
+            <Button variant="secondary" loading={busy} onClick={unblock}>
+              <LockOpen size={16} /> 解除阻断
+            </Button>
+          </div>
+        )}
+        <div className="endpoint-action-bar">
+          <Button onClick={() => open('edit', endpoint)}>编辑目标</Button>
+          <Button variant="secondary" onClick={() => open('rotate', endpoint)}>
+            <KeyRound size={16} /> 轮换凭据
+          </Button>
+          <Button variant="secondary" loading={busy} onClick={() => setPaused(endpoint, !endpoint.paused)}>
+            {endpoint.paused ? (
+              <>
+                <CheckCircle2 size={16} /> 恢复
+              </>
+            ) : (
+              <>
+                <CirclePause size={16} /> 暂停
+              </>
             )}
-            <label className="field">
-              <span>HTTP 超时（秒）</span>
-              <input
-                required
-                type="number"
-                min="1"
-                max="120"
-                value={draft.timeout_seconds}
-                onChange={(event) => setDraft({ ...draft, timeout_seconds: event.target.value })}
-              />
-            </label>
-            {modal === 'edit' && <p className="fact-callout">更改 URL 只作用于之后的新事件；旧交付仍指向原版本。</p>}
-            {actionError && <p className="inline-error">{actionError}</p>}
-          </form>
-        </Modal>
-      )}
-      {modal === 'rotate' && selected && (
-        <Modal
-          title="轮换目标凭据"
-          onClose={() => !busy && setModal(null)}
-          footer={
-            <>
-              <Button variant="secondary" disabled={busy} onClick={() => setModal(null)}>
-                取消
-              </Button>
-              <Button
-                loading={busy}
-                disabled={!draft.credential}
-                onClick={() =>
-                  perform(
-                    () =>
-                      api.rotateEndpointCredential({
-                        name: selected.name,
-                        credential: draft.credential,
-                        etag: selected.etag,
-                      }),
-                    '凭据已轮换。',
-                  )
-                }
-              >
-                更新凭据
-              </Button>
-            </>
-          }
-        >
-          <p>相同 origin 的历史版本会使用新凭据；事件 ID 和请求正文保持不变。</p>
+          </Button>
+        </div>
+      </Card>
+      <Card>
+        <SectionTitle title="诊断与测试" detail="连接检查不会请求业务接口；测试事件会真正发往目标。" />
+        <div className="diagnostic-actions">
+          <button onClick={() => open('check', endpoint)}>
+            <Activity size={18} />
+            <span>
+              <strong>检查连接</strong>
+              <small>检查 URL 与允许的目标域名</small>
+            </span>
+            <ArrowRight size={16} />
+          </button>
+          <button onClick={() => open('test', endpoint)}>
+            <Send size={18} />
+            <span>
+              <strong>发送测试事件</strong>
+              <small>合成邮件，会真实调用消费者</small>
+            </span>
+            <ArrowRight size={16} />
+          </button>
+        </div>
+      </Card>
+      <Card>
+        <SectionTitle title="配置范围" />
+        <div className="fact-callout">
+          <ShieldCheck size={19} />
+          <p>更改目标 URL 会创建新版本。已有交付继续使用它们保存时的目标；凭据轮换可明确选择影响范围。</p>
+        </div>
+        <Link to="/deliveries" className="text-link">
+          查看投递记录 <ArrowRight size={15} />
+        </Link>
+      </Card>
+    </div>
+  );
+}
+
+function EndpointFacts({ endpoint }: { endpoint: Endpoint }) {
+  return (
+    <div className="endpoint-facts">
+      <div>
+        <span>认证方式</span>
+        <strong>
+          <LockKeyhole size={15} />
+          {endpoint.authType === Endpoint_AuthType.NONE
+            ? '无认证'
+            : endpoint.authType === Endpoint_AuthType.BASIC
+              ? 'Basic'
+              : 'Bearer'}
+        </strong>
+      </div>
+      <div>
+        <span>凭据</span>
+        <strong>{endpoint.credentialConfigured ? '已设置 · 不回显' : '未设置'}</strong>
+      </div>
+      <div>
+        <span>交付频率</span>
+        <strong>{endpoint.ratePerMinute || 2} 次 / 分钟</strong>
+      </div>
+      <div>
+        <span>请求超时</span>
+        <strong>{endpoint.timeoutSeconds || 20} 秒</strong>
+      </div>
+    </div>
+  );
+}
+
+/** The current revision's block, its cooldown and rechecks, and the way to lift it. */
+function BlockNotice({
+  reason,
+  endpoint,
+  cooled,
+  blockedUntil,
+  busy,
+  unblock,
+}: {
+  reason: string;
+  endpoint: Endpoint;
+  cooled: boolean;
+  blockedUntil: string | null;
+  busy: boolean;
+  unblock: () => void;
+}) {
+  return (
+    <div className={`${cooled ? 'warning-banner' : 'inline-error'} endpoint-notice`}>
+      <span>
+        {cooled
+          ? `当前目标版本曾被阻断：${blockedReasonText(reason)}。冷却已结束，下一次投递时会自动复查。`
+          : `当前目标版本已阻断：${blockedReasonText(reason)}。${blockedUntil ? `将于 ${formatDate(blockedUntil)} 自动重试。` : '自动投递已停止。'}`}
+        {recheckText(endpoint)}
+      </span>
+      <Button variant="secondary" loading={busy} onClick={unblock}>
+        <LockOpen size={16} /> 解除阻断
+      </Button>
+    </div>
+  );
+}
+
+/** The add or edit form; a changed origin or authentication type needs a new credential. */
+function EndpointFormModal({
+  kind,
+  displayName,
+  draft,
+  setDraft,
+  needsNewCredential,
+  submit,
+  busy,
+  error,
+  close,
+}: {
+  kind: 'create' | 'edit';
+  displayName: string | undefined;
+  draft: EndpointDraft;
+  setDraft: (draft: EndpointDraft) => void;
+  needsNewCredential: boolean;
+  submit: (event: FormEvent) => void;
+  busy: boolean;
+  error: string;
+  close: () => void;
+}) {
+  return (
+    <Modal
+      title={kind === 'create' ? '新建 webhook 目标' : `编辑 ${displayName}`}
+      onClose={() => !busy && close()}
+      footer={
+        <>
+          <Button variant="secondary" disabled={busy} onClick={close}>
+            取消
+          </Button>
+          <Button type="submit" form="endpoint-form" loading={busy}>
+            {kind === 'create' ? '创建目标' : '保存更改'}
+          </Button>
+        </>
+      }
+    >
+      <form id="endpoint-form" onSubmit={submit} className="form-stack">
+        <label className="field">
+          <span>显示名称</span>
+          <input
+            required
+            maxLength={80}
+            value={draft.label}
+            onChange={(event) => setDraft({ ...draft, label: event.target.value })}
+            placeholder="例如：Todofy"
+          />
+        </label>
+        <label className="field">
+          <span>目标 URL（公网 HTTPS）</span>
+          <input
+            required
+            type="url"
+            value={draft.url}
+            onChange={(event) => setDraft({ ...draft, url: event.target.value })}
+            placeholder="https://example.com/hooks/mail"
+          />
+          <small>目标域名必须在部署时明确允许；不支持私网 HTTP 地址。</small>
+        </label>
+        <div className="form-two">
           <label className="field">
-            <span>新凭据</span>
+            <span>认证方式</span>
+            <select
+              value={draft.auth_type}
+              onChange={(event) => setDraft({ ...draft, auth_type: event.target.value as EndpointDraft['auth_type'] })}
+            >
+              <option value="bearer">Bearer token</option>
+              <option value="basic">Basic</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>每分钟最多</span>
             <input
+              required
+              type="number"
+              min="1"
+              max="60"
+              value={draft.rate_per_minute}
+              onChange={(event) => setDraft({ ...draft, rate_per_minute: event.target.value })}
+            />
+          </label>
+        </div>
+        {(kind === 'create' || needsNewCredential) && (
+          <label className="field">
+            <span>{draft.auth_type === 'basic' ? 'Basic 凭据（username:password）' : 'Bearer token'}</span>
+            <input
+              required
               type="password"
               autoComplete="new-password"
               value={draft.credential}
               onChange={(event) => setDraft({ ...draft, credential: event.target.value })}
             />
+            <small>
+              {needsNewCredential
+                ? '目标 origin 或认证方式已变化，必须重新输入凭据；旧版本仍保留原凭据。'
+                : '保存后不会回显。请在正规服务配置流程中取得密钥。'}
+            </small>
           </label>
-          <p className="muted small">
-            <EyeOff size={14} /> 现有凭据不会回显。
-          </p>
-          {actionError && <p className="inline-error">{actionError}</p>}
-        </Modal>
+        )}
+        <label className="field">
+          <span>HTTP 超时（秒）</span>
+          <input
+            required
+            type="number"
+            min="1"
+            max="120"
+            value={draft.timeout_seconds}
+            onChange={(event) => setDraft({ ...draft, timeout_seconds: event.target.value })}
+          />
+        </label>
+        {kind === 'edit' && <p className="fact-callout">更改 URL 只作用于之后的新事件；旧交付仍指向原版本。</p>}
+        {error && <p className="inline-error">{error}</p>}
+      </form>
+    </Modal>
+  );
+}
+
+/** A confirmation dialog's state and its two ways out. */
+interface ConfirmProps {
+  busy: boolean;
+  error: string;
+  close: () => void;
+  confirm: () => void;
+}
+
+function RotateModal({
+  busy,
+  error,
+  close,
+  confirm,
+  credential,
+  setCredential,
+}: ConfirmProps & { credential: string; setCredential: (credential: string) => void }) {
+  return (
+    <Modal
+      title="轮换目标凭据"
+      onClose={() => !busy && close()}
+      footer={
+        <>
+          <Button variant="secondary" disabled={busy} onClick={close}>
+            取消
+          </Button>
+          <Button loading={busy} disabled={!credential} onClick={confirm}>
+            更新凭据
+          </Button>
+        </>
+      }
+    >
+      <p>相同 origin 的历史版本会使用新凭据；事件 ID 和请求正文保持不变。</p>
+      <label className="field">
+        <span>新凭据</span>
+        <input
+          type="password"
+          autoComplete="new-password"
+          value={credential}
+          onChange={(event) => setCredential(event.target.value)}
+        />
+      </label>
+      <p className="muted small">
+        <EyeOff size={14} /> 现有凭据不会回显。
+      </p>
+      {error && <p className="inline-error">{error}</p>}
+    </Modal>
+  );
+}
+
+function CheckModal({ busy, error, close, confirm }: ConfirmProps) {
+  return (
+    <Modal
+      title="检查连接"
+      onClose={() => !busy && close()}
+      footer={
+        <>
+          <Button variant="secondary" disabled={busy} onClick={close}>
+            关闭
+          </Button>
+          <Button loading={busy} onClick={confirm}>
+            开始检查
+          </Button>
+        </>
+      }
+    >
+      <p>只检查 URL 格式和允许的目标域名，不验证 DNS、TLS 或业务接收协议。不会向业务 URL 发送 POST。</p>
+      {error && <p className="inline-error">{error}</p>}
+    </Modal>
+  );
+}
+
+function TestModal({ busy, error, close, confirm, displayName }: ConfirmProps & { displayName: string }) {
+  return (
+    <Modal
+      title="发送合成测试事件？"
+      danger
+      onClose={() => !busy && close()}
+      footer={
+        <>
+          <Button variant="secondary" disabled={busy} onClick={close}>
+            取消
+          </Button>
+          <Button variant="danger" loading={busy} onClick={confirm}>
+            确认发送
+          </Button>
+        </>
+      }
+    >
+      <p>
+        这会向 <strong>{displayName}</strong>{' '}
+        真实发送一条合成邮件事件。接收方可能据此执行真实业务；请先确认目标允许测试。
+      </p>
+      {error && <p className="inline-error">{error}</p>}
+    </Modal>
+  );
+}
+
+type Perform = ReturnType<typeof useActions>['perform'];
+
+/** The open dialog: the endpoint form, or a credential rotation, connection check or test event on `selected`. */
+function EndpointDialogs({
+  modal,
+  selected,
+  draft,
+  setDraft,
+  requestId,
+  needsNewCredential,
+  submit,
+  busy,
+  error,
+  close,
+  perform,
+}: {
+  modal: ModalKind;
+  selected: Endpoint | undefined;
+  draft: EndpointDraft;
+  setDraft: (draft: EndpointDraft) => void;
+  requestId: string;
+  needsNewCredential: boolean;
+  submit: (event: FormEvent) => void;
+  busy: boolean;
+  error: string;
+  close: () => void;
+  perform: Perform;
+}) {
+  return (
+    <>
+      {(modal === 'create' || modal === 'edit') && (
+        <EndpointFormModal
+          kind={modal}
+          displayName={selected?.displayName}
+          draft={draft}
+          setDraft={setDraft}
+          needsNewCredential={needsNewCredential}
+          submit={submit}
+          busy={busy}
+          error={error}
+          close={close}
+        />
+      )}
+      {modal === 'rotate' && selected && (
+        <RotateModal
+          busy={busy}
+          error={error}
+          close={close}
+          confirm={() =>
+            void perform(
+              () =>
+                api.rotateEndpointCredential({
+                  name: selected.name,
+                  credential: draft.credential,
+                  etag: selected.etag,
+                }),
+              '凭据已轮换。',
+            )
+          }
+          credential={draft.credential}
+          setCredential={(credential) => setDraft({ ...draft, credential })}
+        />
       )}
       {modal === 'check' && selected && (
-        <Modal
-          title="检查连接"
-          onClose={() => !busy && setModal(null)}
-          footer={
-            <>
-              <Button variant="secondary" disabled={busy} onClick={() => setModal(null)}>
-                关闭
-              </Button>
-              <Button
-                loading={busy}
-                onClick={() =>
-                  perform(
-                    () => api.checkEndpoint({ name: selected.name }),
-                    (value) => {
-                      const check = value as CheckEndpointResponse;
-                      return `检查完成：URL ${check.uriAllowed ? '符合策略' : '被阻止'}，DNS ${check.dns === CheckEndpointResponse_CheckResult.NOT_CHECKED ? '未检查' : '失败或被阻止'}；TLS 与业务接收协议仍未验证。`;
-                    },
-                  )
-                }
-              >
-                开始检查
-              </Button>
-            </>
+        <CheckModal
+          busy={busy}
+          error={error}
+          close={close}
+          confirm={() =>
+            void perform(
+              () => api.checkEndpoint({ name: selected.name }),
+              (check) =>
+                `检查完成：URL ${check.uriAllowed ? '符合策略' : '被阻止'}，DNS ${check.dns === CheckEndpointResponse_CheckResult.NOT_CHECKED ? '未检查' : '失败或被阻止'}；TLS 与业务接收协议仍未验证。`,
+            )
           }
-        >
-          <p>只检查 URL 格式和允许的目标域名，不验证 DNS、TLS 或业务接收协议。不会向业务 URL 发送 POST。</p>
-          {actionError && <p className="inline-error">{actionError}</p>}
-        </Modal>
+        />
       )}
       {modal === 'test' && selected && (
-        <Modal
-          title="发送合成测试事件？"
-          danger
-          onClose={() => !busy && setModal(null)}
-          footer={
-            <>
-              <Button variant="secondary" disabled={busy} onClick={() => setModal(null)}>
-                取消
-              </Button>
-              <Button
-                variant="danger"
-                loading={busy}
-                onClick={() =>
-                  perform(
-                    () => api.testEndpoint({ name: selected.name, requestId }),
-                    (value) => `测试事件已创建：${idOf(value.delivery?.name ?? '')}。请到投递记录确认结果。`,
-                  )
-                }
-              >
-                确认发送
-              </Button>
-            </>
+        <TestModal
+          busy={busy}
+          error={error}
+          close={close}
+          confirm={() =>
+            void perform(
+              () => api.testEndpoint({ name: selected.name, requestId }),
+              (value) => `测试事件已创建：${idOf(value.delivery?.name ?? '')}。请到投递记录确认结果。`,
+            )
           }
-        >
-          <p>
-            这会向 <strong>{selected.displayName}</strong>{' '}
-            真实发送一条合成邮件事件。接收方可能据此执行真实业务；请先确认目标允许测试。
-          </p>
-          {actionError && <p className="inline-error">{actionError}</p>}
-        </Modal>
+          displayName={selected.displayName}
+        />
       )}
     </>
   );
