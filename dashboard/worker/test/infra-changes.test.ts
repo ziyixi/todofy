@@ -237,7 +237,7 @@ describe('the reads', () => {
     // Every path reads once; then the workflows fail every time while the other paths answer one merge each.
     let doc = await readAll();
     let at = NOW + CHANGES_READ_INTERVAL_MS;
-    for (let tick = 0; tick < 6; tick += 1) {
+    for (let tick = 0; tick < CHANGES_PATHS.length + 2; tick += 1) {
       const { fetch, calls } = fake(() => {
         const path = new URL(calls[0]?.url ?? '').searchParams.get('path') ?? '';
         const index = CHANGES_PATHS.findIndex((entry) => entry.path === path);
@@ -249,21 +249,17 @@ describe('the reads', () => {
       statuses.push(changesView(doc, NOW - DAY, at).status);
       at = Math.max(at + 30 * MIN, doc.next_read_at);
     }
-    expect(asked).toEqual([
-      '.github/workflows',
-      '.github/actions',
-      'infra',
-      'platform/k3s',
-      '.github/workflows',
-      '.github/actions',
-    ]);
+    const paths = CHANGES_PATHS.map((entry) => entry.path);
+    expect(asked).toEqual([...paths, '.github/workflows', '.github/actions']);
     // The other paths' reads reset the run of failures, but the workflows' own count still says unavailable from its second failure.
-    expect(statuses).toEqual(['ok', 'ok', 'ok', 'ok', 'unavailable', 'unavailable']);
+    expect(statuses).toEqual([...paths.map(() => 'ok'), 'unavailable', 'unavailable']);
     expect(doc.paths['.github/workflows']).toMatchObject({ checked_at: NOW, failures: 2 });
+    // Newest first: the actions read again last, then every other path's one merge in reverse reading order.
     expect(changesView(doc, NOW - DAY, at).entries.map((entry) => entry.areas[0])).toEqual([
       'actions',
-      'cluster',
-      'infra',
+      ...CHANGES_PATHS.slice(2)
+        .map((entry) => entry.area)
+        .reverse(),
     ]);
     // Once its read succeeds again (its turn comes within a few ticks), the list is ok.
     for (let tick = 0; tick < CHANGES_PATHS.length && (doc.paths['.github/workflows']?.failures ?? 0) > 0; tick += 1) {

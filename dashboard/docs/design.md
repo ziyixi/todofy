@@ -135,8 +135,11 @@ While a workflow's latest decisive run failed (`failure`, `timed_out`, `startup_
 (`actions_ci_failed`, `actions_reconcile_failed`, `actions_content_config_failed`, `actions_vps_drill_failed`,
 `actions_code_backup_failed`; warning, source `dashboard`, metrics
 the conclusion as 1, `run_id`, `workflow_id`; `since` the first failure after the last success, which a failed re-run
-keeps), until a later run succeeds. A failed read (an HTTP error, a rate limit, a timeout, an oversized or malformed
-answer) waits a tick, then twice as long each time up to 12 hours, and at least as long as a rate limit asks; from the
+keeps), until a later run succeeds. Once every workflow's runs were read, the tick's one read lists the repository's
+workflows every six hours instead, keeping only which of CI, the reconcile, the private lane, the private operations,
+the drill and the content release are not `active` (or not listed): while one is, the digest has one
+`actions_workflow_disabled` warning (`workflows_disabled`), until a later listing finds them all enabled. A failed read
+(an HTTP error, a rate limit, a timeout, an oversized or malformed answer) waits a tick, then twice as long each time up to 12 hours, and at least as long as a rate limit asks; from the
 second in a row the digest has one `actions_unavailable` warning (`consecutive_failures`, `http_status`, `rate_limited`)
 until a read succeeds. Without the token nothing is read or reported (`not_configured`), and what an earlier token read
 is dropped, so a failure it saw is no longer reported but not taken as recovered either.
@@ -145,14 +148,15 @@ is dropped, so a failure it saw is no longer reported but not taken as recovered
 
 With the same token and repository, a tick makes at most one more GET (`CHANGES_CALLS_PER_TICK`, in `outboundPerTick()`):
 the commits on `main` of the last eight days under one watched path of [`infra-changes.ts`](../worker/src/infra-changes.ts)
-(`.github/workflows`, `.github/actions`, `infra`, `platform/k3s`), of those not read for two hours the one tried least
+(`.github/workflows`, `.github/actions`, `infra`, `platform/k3s`, the `private` pin, `tools/cloud-release`,
+`tools/cloud-config`, `mailsort`), of those not read for two hours the one tried least
 recently (a path whose reads keep failing waits behind the others instead of holding them back), at most 50 a read. The
 repository is public, so listing its commits needs no further permission. Of an answer, read up to 2 MiB without
 following redirects (each listed commit carries its whole message, and a squash merge's is its pull request's
 description: a full page of the workflows measured about 330 KiB), Home keeps per commit its SHA, its commit time, the pull
 request its first line names (` (#123)` at its end, a squash merge, or `Merge pull request #123` at its start) and the
-watched areas it changed (`workflows`, `actions`, `infra`, `cluster`); never a message, an author or a URL. Commits are
-kept eight days (a day longer than the brief's longest window), at most 200. A full page marks its path truncated; a
+watched areas it changed (`workflows`, `actions`, `infra`, `cluster`, `private`, `release`, `cloud_config`, `mailbox`);
+never a message, an author or a URL. Commits are kept eight days (a day longer than the brief's longest window), at most 200. A full page marks its path truncated; a
 failed read waits as §4.1's do.
 
 It is information, never a warning: the digest has no item for it. The brief lists the window's merges (§11,

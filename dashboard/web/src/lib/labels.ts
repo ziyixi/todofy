@@ -253,6 +253,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   actions_content_config_failed: 'main 上的 Newsletter 内容配置发布失败',
   actions_vps_drill_failed: 'main 上的干净 VPS 安装演练失败',
   actions_code_backup_failed: 'main 上的代码仓库备份失败',
+  actions_workflow_disabled: 'main 上有必须保持开启的工作流被停用',
   actions_unavailable: 'GitHub Actions 状态读取失败',
   app_unreachable: '应用无法连接',
   app_down: '应用不可用',
@@ -644,6 +645,7 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   startup_failure: { label: '未能启动（1 是）', kind: 'count' },
   workflow_id: { label: '工作流编号', kind: 'id' },
   rate_limited: { label: '被限流（1 是）', kind: 'count' },
+  workflows_disabled: { label: '被停用的工作流', kind: 'count' },
   // Home's own conditions (worker digest.ts, guardrails/conditions.ts and selftest.ts, ops-policy.ts)
   minutes_since: { label: '距上次检查（分钟）', kind: 'count' },
   total: { label: '差异合计', kind: 'count' },

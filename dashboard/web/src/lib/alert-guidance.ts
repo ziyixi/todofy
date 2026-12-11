@@ -40,6 +40,12 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
           '这个工作流在 main 上最近一次自动触发、有结论的运行失败（失败、超时或未能启动），之后还没有成功的运行；手动触发的运行不计入。',
         next: '在 GitHub Actions 打开它在 main 上失败的那次运行，查看失败的作业；修复后重新运行它或推送修复，成功后自动恢复。',
       };
+    case 'actions_workflow_disabled':
+      return {
+        explanation:
+          'CI、每日核对、私有发布与运维、干净 VPS 演练或内容配置中，有工作流在 GitHub 上被停用（手动或因长期不活跃），或已不在列表中；它不再自动运行。',
+        next: '在 GitHub Actions 的工作流列表里找到它并重新启用；Home 下一次读取工作流状态时自动恢复。',
+      };
     case 'actions_unavailable':
       return {
         explanation:

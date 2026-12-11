@@ -81,10 +81,12 @@ describe('labels', () => {
       'actions_code_backup_failed',
       'code_backup_stale',
       'code_drill_stale',
+      'actions_workflow_disabled',
       'actions_unavailable',
     ]) {
       expect(signalLabel(code), code).not.toBe(code);
     }
+    expect(alertGuidance('actions_workflow_disabled', 'dashboard')?.next).toContain('重新启用');
     expect(alertGuidance('actions_ci_failed', 'dashboard')?.next).toContain('GitHub Actions');
     expect(alertGuidance('actions_unavailable', 'dashboard')?.next).toContain('401');
     // The metric by its Chinese name, as the item shows it, never its key.
@@ -100,6 +102,7 @@ describe('labels', () => {
       'consecutive_failures',
       'http_status',
       'rate_limited',
+      'workflows_disabled',
     ]) {
       expect(isKnownCounter(name), name).toBe(true);
     }

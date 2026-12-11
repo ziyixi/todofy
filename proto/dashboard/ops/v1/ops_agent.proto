@@ -1993,7 +1993,9 @@ message InfraChangeEntry {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).minimum = 1
   ];
-  // What it changed: workflows, actions (composite actions), infra (OpenTofu), cluster (cluster manifests).
+  // What it changed: workflows, actions (composite actions), infra (OpenTofu), cluster (cluster manifests), private
+  // (the private repository's pin), release (the release tools), cloud_config (the Cloudflare configuration tools),
+  // mailbox (the app that holds the mailbox grant).
   repeated string areas = 4 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field) = {
@@ -2001,9 +2003,13 @@ message InfraChangeEntry {
         "workflows",
         "actions",
         "infra",
-        "cluster"
+        "cluster",
+        "private",
+        "release",
+        "cloud_config",
+        "mailbox"
       ]
-      max_items: 4
+      max_items: 8
       unique: true
     }
   ];

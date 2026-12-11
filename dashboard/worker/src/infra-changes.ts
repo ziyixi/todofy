@@ -1,6 +1,6 @@
 /**
  * CI and infrastructure merges on `main` (docs/design.md §4.2): which commits of the last days changed this repository's
- * workflows, composite actions, OpenTofu or cluster manifests, read through GitHub's REST API with the same optional
+ * workflows, composite actions, OpenTofu, cluster manifests, private pin, release tools or mailbox app, read through GitHub's REST API with the same optional
  * read-only GITHUB_ACTIONS_TOKEN as github-actions.ts (the repository is public, so listing its commits needs no further
  * permission). Information only: the brief lists them (items/brief.ts `infra_changes`; a full read reports when its window
  * holds one, never with a reason or in a light read); the digest never reports them, so a merge is never a warning.
@@ -27,12 +27,21 @@ import {
 } from './github-actions.ts';
 import { DAY_MS, HOUR_MS, iso, parseTimestamp } from './time.ts';
 
-/** The watched paths, each with the area code a commit that changed it carries, in the order areas are listed. */
+/**
+ * The watched paths, each with the area code a commit that changed it carries, in the order areas are listed: one path
+ * per area (readArea moves an area to exactly its path's listed commits). `private` is the private repository's pin,
+ * `release` and `cloud_config` the shared release and Cloudflare configuration tools, `mailbox` the app that holds the
+ * mailbox grant.
+ */
 export const CHANGES_PATHS = [
   { path: '.github/workflows', area: 'workflows' },
   { path: '.github/actions', area: 'actions' },
   { path: 'infra', area: 'infra' },
   { path: 'platform/k3s', area: 'cluster' },
+  { path: 'private', area: 'private' },
+  { path: 'tools/cloud-release', area: 'release' },
+  { path: 'tools/cloud-config', area: 'cloud_config' },
+  { path: 'mailsort', area: 'mailbox' },
 ] as const;
 export type ChangesArea = (typeof CHANGES_PATHS)[number]['area'];
 export const CHANGES_AREAS: readonly ChangesArea[] = CHANGES_PATHS.map((entry) => entry.area);
