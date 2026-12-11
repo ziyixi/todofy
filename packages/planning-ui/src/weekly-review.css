@@ -27,6 +27,19 @@
   margin: 0;
   padding: 0;
 }
+.weekly-review-items {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 0;
+  flex-basis: 100%;
+}
+.weekly-review-items li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: 12px;
+}
 .weekly-review ol > li {
   display: flex;
   align-items: flex-start;
@@ -78,19 +91,6 @@
 }
 .plus-root .weekly-review-jump:hover {
   text-decoration: underline;
-}
-.weekly-review-items {
-  list-style: none;
-  padding: 0;
-  margin: 4px 0 0;
-  flex-basis: 100%;
-}
-.weekly-review-items li {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 4px 0;
-  font-size: 12px;
 }
 .weekly-review-items li > span {
   color: var(--plus-muted);
