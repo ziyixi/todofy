@@ -7,7 +7,7 @@ struct MenuBarLabel: View {
 
     var body: some View {
         if let timer = surfaces.timer, timer.state == .running {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
+            TimelineView(.periodic(from: Clock.tickStart, by: 1)) { context in
                 Label(Clock.duration(surfaces.elapsed(now: context.date)), systemImage: "timer")
                     .monospacedDigit()
             }
@@ -173,7 +173,7 @@ struct MenuBarView: View {
         let running = timer.state == .running
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
+                TimelineView(.periodic(from: Clock.tickStart, by: 1)) { context in
                     let elapsed = surfaces.elapsed(now: context.date)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(running ? "Focusing" : "Paused").font(.system(size: 11.5)).foregroundStyle(Palette.accentFg)

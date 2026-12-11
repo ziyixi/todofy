@@ -52,7 +52,7 @@ struct FocusPage: View {
                     let unknown = queue.filter { model.minutes($0) == 0 }.count
                     if unknown > 0 { Text("\(unknown) unknown").foregroundStyle(Palette.muted) }
                     if logged > 0 || (isToday && model.timer.state == .running) {
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                        TimelineView(.periodic(from: Clock.tickStart, by: 1)) { context in
                             let session = isToday && model.timer.day == shown ? model.elapsed(now: context.date) : 0
                             Text("· \(Clock.duration(logged + session)) logged").foregroundStyle(Palette.muted).monospacedDigit()
                         }
@@ -161,7 +161,7 @@ struct FocusBlock: View {
             }
             if isToday, !done {
                 if timerHere {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                    TimelineView(.periodic(from: Clock.tickStart, by: 1)) { context in
                         Text(Clock.duration(model.elapsed(now: context.date))).monospacedDigit().font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(model.timer.state == .running ? Palette.accent : Palette.muted)
                     }
@@ -285,6 +285,10 @@ struct FocusRecords: View {
 }
 
 enum Clock {
+    /// A fixed start for the one-second timelines. A schedule starting `.now` is a new schedule on every render, and in
+    /// the menu bar that re-rendered the label without pause (a busy main thread while a timer ran).
+    static let tickStart = Date(timeIntervalSinceReferenceDate: 0)
+
     /// H:MM:SS or MM:SS (planning-ui duration()).
     static func duration(_ seconds: Int) -> String {
         let value = max(0, seconds)
