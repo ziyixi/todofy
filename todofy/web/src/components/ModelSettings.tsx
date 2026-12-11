@@ -91,7 +91,7 @@ export function ModelSettings() {
       {query.isPending ? (
         <Loading />
       ) : query.isError ? (
-        <ErrorPanel error={query.error} onRetry={() => query.refetch()} />
+        <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />
       ) : (
         <Choices key={query.data.settings?.etag} data={query.data} />
       )}

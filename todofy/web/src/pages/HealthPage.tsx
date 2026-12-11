@@ -96,7 +96,7 @@ export function HealthPage() {
       ) : overview.isError ? (
         <>
           <p className="notice tone-danger">D1 或后台协调器当前无法读取运行状态。</p>
-          <ErrorPanel error={overview.error} onRetry={() => overview.refetch()} />
+          <ErrorPanel error={overview.error} onRetry={() => void overview.refetch()} />
         </>
       ) : (
         <div className="stack">
