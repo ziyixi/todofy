@@ -1,8 +1,9 @@
 # Hold the observer's CronJob list until the cluster's release scope holds it
 
 Branch: claude/project-thread-jczo2x
-Status: ready-to-merge
+Status: merged
 Updated: 2026-12-11
+Archived: 2026-12-11
 
 ## Done
 
