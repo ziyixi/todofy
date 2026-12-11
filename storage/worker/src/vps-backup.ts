@@ -47,17 +47,27 @@ export function vpsState(kv: Pick<Kv, 'get'>): VpsBackupState | null {
 
 /** Starts the stale clock the first time the key is configured; leaves a started one alone. */
 export function vpsConfigured(kv: Kv, key: string | undefined, now: number): void {
-  if (key === undefined || !KEY.test(key) || vpsState(kv) !== null) return;
+  if (!machineKey(key) || vpsState(kv) !== null) return;
   kv.put(VPS_KEY, { since: now, at: null } satisfies VpsBackupState);
 }
 
-/** The fixed client when `hash` is the configured key's digest; null for any other key or without one. */
-export async function vpsClient(key: string | undefined, hash: string): Promise<ClientRow | null> {
-  if (key === undefined || !KEY.test(key) || hash !== (await digest(key))) return null;
+/** Whether a configured value has an application key's shape: any other value admits nothing. */
+export function machineKey(key: string | undefined): key is string {
+  return key !== undefined && KEY.test(key);
+}
+
+/**
+ * A fixed machine client (this one, or the code backup's, code-backup.ts) when `hash` is its configured key's digest;
+ * null for any other key or without one.
+ */
+export async function fixedClient(
+  key: string | undefined,
+  hash: string,
+  client: Pick<ClientRow, 'id' | 'label' | 'namespace'>,
+): Promise<ClientRow | null> {
+  if (!machineKey(key) || hash !== (await digest(key))) return null;
   return {
-    id: VPS_CLIENT_ID,
-    label: 'VPS backup',
-    namespace: VPS_NAMESPACE,
+    ...client,
     access: Client_Access.READ_WRITE,
     token_sha256: hash,
     create_time: 0,
@@ -66,28 +76,35 @@ export async function vpsClient(key: string | undefined, hash: string): Promise<
   };
 }
 
+/** The fixed client when `hash` is the configured key's digest; null for any other key or without one. */
+export function vpsClient(key: string | undefined, hash: string): Promise<ClientRow | null> {
+  return fixedClient(key, hash, { id: VPS_CLIENT_ID, label: 'VPS backup', namespace: VPS_NAMESPACE });
+}
+
 export function vpsAllowed(operation: Operation): boolean {
   return OPERATIONS.has(operation);
 }
 
-/** Whether a committed batch held a backup's manifest: its X-Storage-Batch names `backups/<time>/manifest.json`. */
-export function manifestCommitted(header: string | null): boolean {
-  if (header === null) return false;
+/** The keys a committed batch's X-Storage-Batch names; none for a missing or malformed header. */
+export function batchKeys(header: string | null): string[] {
+  if (header === null) return [];
   try {
     const value = JSON.parse(header) as unknown;
     if (typeof value !== 'object' || value === null || !('objects' in value) || !Array.isArray(value.objects))
-      return false;
-    return (value.objects as unknown[]).some(
-      (object) =>
-        typeof object === 'object' &&
-        object !== null &&
-        'key' in object &&
-        typeof object.key === 'string' &&
-        MANIFEST.test(object.key),
+      return [];
+    return (value.objects as unknown[]).flatMap((object) =>
+      typeof object === 'object' && object !== null && 'key' in object && typeof object.key === 'string'
+        ? [object.key]
+        : [],
     );
   } catch {
-    return false;
+    return [];
   }
+}
+
+/** Whether a committed batch held a backup's manifest: its X-Storage-Batch names `backups/<time>/manifest.json`. */
+export function manifestCommitted(header: string | null): boolean {
+  return batchKeys(header).some((key) => MANIFEST.test(key));
 }
 
 export function vpsCommitted(kv: Kv, now: number): void {
