@@ -211,6 +211,30 @@ def sec_clock_version(version: Any, recipe: Mapping[str, Any]) -> Any:
     return PublicSecFilings(version) if recipe_sec_clock(recipe) == "public" else version
 
 
+def _check_recipe_groups(groups: dict[Any, Any]) -> None:
+    """Every group config of a recipe is a mapping with a bool enabled and valid windows, and one is enabled."""
+    enabled_any = False
+    for gname, gcfg in groups.items():
+        if not isinstance(gcfg, dict):
+            raise ValueError(  # noqa: TRY004
+                f"RECIPE_INVALID_GROUP_CONFIG: {gname!r} must be a mapping"
+            )
+        if "enabled" in gcfg and not isinstance(gcfg["enabled"], bool):
+            raise ValueError(f"RECIPE_INVALID_GROUP_CONFIG: {gname!r}.enabled must be bool")
+        if "windows" in gcfg:
+            wins = gcfg["windows"]
+            if (
+                not isinstance(wins, list)
+                or not wins
+                or any(isinstance(w, bool) or not isinstance(w, int) or w <= 0 or w > 2520 for w in wins)
+            ):
+                raise ValueError(f"RECIPE_INVALID_WINDOW: {gname!r}.windows must be ints in [1, 2520]")
+        if gcfg.get("enabled", True):
+            enabled_any = True
+    if not enabled_any:
+        raise ValueError("RECIPE_NO_ENABLED_GROUPS: at least one feature group must be enabled")
+
+
 def validate_recipe(
     recipe_yaml: str | Mapping[str, Any] | None,
 ) -> tuple[dict[str, Any], str, str]:
@@ -248,26 +272,7 @@ def validate_recipe(
     if unknown:
         raise ValueError(f"RECIPE_UNKNOWN_FEATURE_GROUP: {', '.join(unknown)}")
 
-    enabled_any = False
-    for gname, gcfg in groups.items():
-        if not isinstance(gcfg, dict):
-            raise ValueError(  # noqa: TRY004
-                f"RECIPE_INVALID_GROUP_CONFIG: {gname!r} must be a mapping"
-            )
-        if "enabled" in gcfg and not isinstance(gcfg["enabled"], bool):
-            raise ValueError(f"RECIPE_INVALID_GROUP_CONFIG: {gname!r}.enabled must be bool")
-        if "windows" in gcfg:
-            wins = gcfg["windows"]
-            if (
-                not isinstance(wins, list)
-                or not wins
-                or any(isinstance(w, bool) or not isinstance(w, int) or w <= 0 or w > 2520 for w in wins)
-            ):
-                raise ValueError(f"RECIPE_INVALID_WINDOW: {gname!r}.windows must be ints in [1, 2520]")
-        if gcfg.get("enabled", True):
-            enabled_any = True
-    if not enabled_any:
-        raise ValueError("RECIPE_NO_ENABLED_GROUPS: at least one feature group must be enabled")
+    _check_recipe_groups(groups)
 
     time_policy = str(parsed.get("time_policy", "public_reconstructed"))
     clocks.policy(time_policy)
