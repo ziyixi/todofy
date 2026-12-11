@@ -1,8 +1,9 @@
 # Tasks Mac app: Upcoming as a week agenda
 
 Branch: claude/project-thread-pidcuk
-Status: in-progress
+Status: merged
 Updated: 2026-12-11
+Archived: 2026-12-11
 
 ## Goal
 
@@ -19,6 +20,11 @@ line per task. The board stays as the other layout.
 - Week span in the subtitle; layout and week controls beside the title.
 - Rows under the open day show only a clock time (`RowContext.dayKnown`).
 - Preview snapshots also capture `upcoming-board`.
+
+## Checked
+
+- SwiftPM compile on the Mac; synthetic-data snapshots of the list and the
+  board layouts.
 
 ## Next
 
