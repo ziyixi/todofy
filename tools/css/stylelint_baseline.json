@@ -27,7 +27,7 @@
   },
   "mailsort/web/src/styles.css": {
     "declaration-no-important": 1,
-    "no-descending-specificity": 6,
+    "no-descending-specificity": 5,
     "no-duplicate-selectors": 1
   },
   "model-router/web/src/style.css": {
@@ -36,7 +36,7 @@
   "newsletter-console/web/src/style.css": {
     "color-no-hex": 1,
     "declaration-no-important": 1,
-    "no-descending-specificity": 53
+    "no-descending-specificity": 50
   },
   "packages/planning-ui/src/dependencies.css": {
     "declaration-no-important": 1

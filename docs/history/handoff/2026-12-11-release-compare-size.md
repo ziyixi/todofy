@@ -13,6 +13,11 @@ Archived: 2026-12-11
   GitHub leaves the file list out; `status`, the counts and `merge_base_commit` stay. Any other comparison path is
   refused before a request. `control.py` reads both comparisons (forward source, receipt source) that way.
 
+- `//tools/css:check` was red on main since #514 (the Newsletter console's 14-day strip hover, `.strip
+  li:has(...)`, outranked every later list rule: no-descending-specificity 53 -> 54). The hover selector is wrapped in
+  `:where()`, so it weighs what `.strip li` weighs; nothing else sets a strip day's background. The baseline records
+  the lower counts (Newsletter console 50, Mailsort 5).
+
 ## Tests
 
 - `tests/test_release.py`: a comparison goes out only with the page, other comparison paths are refused, a body over
