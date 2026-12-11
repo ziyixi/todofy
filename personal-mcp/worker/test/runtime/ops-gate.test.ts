@@ -65,6 +65,7 @@ const MAIN_TOOLS = [
   'recall_read',
   'recall_search',
   'recall_view',
+  'run_report',
   'send_test_event',
   'tasks_add_steps',
   'tasks_complete',

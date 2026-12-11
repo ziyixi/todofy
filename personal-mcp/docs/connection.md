@@ -51,7 +51,8 @@ Bet, so the morning brief can mention the weekly review in one line. It never cr
 anything; the owner saves Bets with `plan_set_bet` when they choose.
 
 The full read also names the newest daily newsletter edition this Worker holds (`newsletter`: its issue date, title
-and topic count; see "Newsletter notes" below), read from the Durable Object itself.
+and topic count; see "Newsletter notes" below), read from the Durable Object itself, and relays the scheduled runs'
+reports left since `since` (`run_reports`, at most four, newest first; see "Scheduled run reports" below).
 
 A private app may also send its weekly cycle with each `PrivateActionBridge.sync`: codes only (`cycle`, `state`,
 `pipeline_state`, `reason`, `late`, `blocker_groups`, `updated_at`; anything but codes is refused).
@@ -71,6 +72,16 @@ the `NewsletterBridge` entrypoint, which Todofy binds with no props: `putEdition
 editions are kept) and `feedback` before the newsletter freezes a run (not retired, at most 90 days old, the newest
 30). Headlines and feedback are untrusted data for every reader; the newsletter weighs feedback only as a reader
 preference. Both tables are in the backup (schema 5).
+
+## Scheduled run reports
+
+`run_report` (`worker/src/run-reports.ts`) is how an unattended scheduled Claude session tells the owner what it
+changed: `run` names the run (`dependency_check`, the daily dependency check, or `dependency_upgrade`, the
+twice-monthly upgrade pass; [docs/dependency-upgrades.md](../../docs/dependency-upgrades.md)), `day` is the run's day
+and `summary` at most 600 characters of plain words. The first report for a run and day stands (`recorded` is false
+for a later one); a day more than two days from the call is refused, and the newest 60 days are kept per run. The
+morning brief relays the reports left since the last one; the owner approves nothing there. Summaries are untrusted
+data for every reader. The table `run_reports` is in the backup (schema 7).
 
 ## Operations connections
 
