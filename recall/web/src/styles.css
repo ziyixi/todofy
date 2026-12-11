@@ -888,7 +888,7 @@ button.fold {
   height: 24px;
   border-radius: 50%;
   background: var(--muted);
-  color: #ffffff;
+  color: var(--pc-paper-0);
   font-size: 12px;
   font-weight: 600;
 }

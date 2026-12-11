@@ -39,10 +39,6 @@ main {
   padding-top: var(--pc-space-2);
 }
 
-.footer {
-  padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
-}
-
 /* The header: the shared app bar with the app switcher, the search box (the page's one tool) and 新建 on the right. */
 .top {
   position: sticky;
@@ -267,6 +263,7 @@ button:disabled {
   align-items: center;
   justify-content: flex-end;
   padding-top: 1rem;
+  padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
   color: var(--muted);
 }
 
@@ -287,7 +284,7 @@ button:disabled {
   width: 1px;
   height: 1px;
   overflow: hidden;
-  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
 }
 
 .toast {
@@ -303,7 +300,7 @@ button:disabled {
   border-radius: 0.8rem;
   background: var(--fg);
   color: var(--bg);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+  box-shadow: var(--pc-shadow-overlay);
 }
 
 .toast button {

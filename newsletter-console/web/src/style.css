@@ -1492,9 +1492,9 @@ tbody tr:last-child th {
 .rail dd {
   font-size: 0.9rem;
 }
-.rail-note {
+.rail .rail-note {
   margin-top: 4px;
-  font-size: 0.78rem !important;
+  font-size: 0.78rem;
   line-height: 1.6;
   color: var(--muted);
 }
