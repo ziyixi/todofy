@@ -193,91 +193,90 @@ def map_entries(message: dict[str, Any]) -> dict[str, dict[str, Any]]:
     }
 
 
-def generate_file(file: dict[str, Any], types: dict[str, tuple[str, str]], enums: dict[str, dict[str, Any]]) -> str:
-    """The Python source of one .proto file."""
-    module = module_of(file["name"])
-    package = file["package"]
-    imports: set[str] = set()
-    body: list[str] = []
-    tables: list[str] = []
-    unions: list[str] = []
-    matches: list[str] = []
-    closed: list[str] = []
-    # AnyMatch annotates the ANY_MATCH table of every module.
-    runtime = {"AnyMatch", "Field", "Format"}
+class _FileGenerator:
+    """The Python source of one .proto file, built up enum by enum and message by message (generate_file)."""
 
-    def ref(type_name: str, where: str) -> str:
-        if type_name not in types:
+    def __init__(
+        self, file: dict[str, Any], types: dict[str, tuple[str, str]], enums: dict[str, dict[str, Any]]
+    ) -> None:
+        self.file, self.types, self.enums = file, types, enums
+        self.module = module_of(file["name"])
+        self.package = file["package"]
+        self.imports: set[str] = set()
+        self.body: list[str] = []
+        self.tables: list[str] = []
+        self.unions: list[str] = []
+        self.matches: list[str] = []
+        self.closed: list[str] = []
+        # AnyMatch annotates the ANY_MATCH table of every module.
+        self.runtime = {"AnyMatch", "Field", "Format"}
+
+    def ref(self, type_name: str, where: str) -> str:
+        if type_name not in self.types:
             raise GenerateError(f"{where}: {type_name} is not in this module (only the profile's types are)")
-        owner, name = types[type_name]
-        if owner == module:
+        owner, name = self.types[type_name]
+        if owner == self.module:
             return name
         alias = owner.replace(".", "_")
-        imports.add(f"import {PACKAGE}.{owner} as {alias}")
+        self.imports.add(f"import {PACKAGE}.{owner} as {alias}")
         return f"{alias}.{name}"
 
-    def add_enum(enum_type: dict[str, Any], python_name: str, full_name: str) -> None:
+    def add_enum(self, enum_type: dict[str, Any], python_name: str, full_name: str) -> None:
         prefix = enum_prefix(enum_type["name"])
         values = enum_type["value"]
         if not values or values[0]["number"] != 0 or not values[0]["name"].endswith("_UNSPECIFIED"):
             raise GenerateError(f"{full_name}: the zero value must be *_UNSPECIFIED")
-        body.extend(["", "", f"class {python_name}(enum.IntEnum):"])
-        body.extend([f'    """{full_name}; wire names are lower case without {prefix}."""', ""])
+        self.body.extend(["", "", f"class {python_name}(enum.IntEnum):"])
+        self.body.extend([f'    """{full_name}; wire names are lower case without {prefix}."""', ""])
         if wire_rules.closed(enum_type):
-            closed.append(python_name)
+            self.closed.append(python_name)
         for value in values:
             if not value["name"].startswith(prefix):
                 raise GenerateError(f"{full_name}.{value['name']} lacks the prefix {prefix}")
-            body.append(f"    {value['name'][len(prefix) :]} = {value['number']}")
+            self.body.append(f"    {value['name'][len(prefix) :]} = {value['number']}")
 
-    for enum_type in file.get("enumType", []):
-        add_enum(enum_type, enum_type["name"], f"{package}.{enum_type['name']}")
-    for message in file.get("messageType", []):
-        for nested in message.get("enumType", []):
-            add_enum(nested, f"{message['name']}_{nested['name']}", f"{package}.{message['name']}.{nested['name']}")
-
-    def value_kind(field: dict[str, Any], where: str) -> tuple[str, str, str]:
+    def value_kind(self, field: dict[str, Any], where: str) -> tuple[str, str, str]:
         """(annotation, wire_json kind, ref) of a singular value: a field, a list item or a map value."""
         if field["type"] in SCALARS:
             annotation, _, kind = SCALARS[field["type"]]
             return annotation, kind, "None"
         if field["type"] == "TYPE_ENUM":
-            target = ref(field["typeName"], where)
+            target = self.ref(field["typeName"], where)
             return target, "enum", target
         if field["type"] == "TYPE_MESSAGE" and field["typeName"] == TIMESTAMP:
             return "str", "timestamp", "None"
         if field["type"] == "TYPE_MESSAGE" and field["typeName"] == FIELD_MASK:
             return "tuple[str, ...]", "fieldmask", "None"
         if field["type"] == "TYPE_MESSAGE":
-            target = ref(field["typeName"], where)
+            target = self.ref(field["typeName"], where)
             return target, "message", target
         raise GenerateError(f"{where}: {field['type']} is not in the profile")
 
-    def extras(field: dict[str, Any], message: dict[str, Any], entry: dict[str, Any] | None) -> str:
+    def extras(self, field: dict[str, Any], message: dict[str, Any], entry: dict[str, Any] | None) -> str:
         """The keyword arguments of a Field after the required ones: declared_optional and the value rules."""
         out = ""
         if field.get("proto3Optional", False):
             out += ", declared_optional=True"
         if attribute(field["name"]) != field["name"]:
             out += f", attr={json.dumps(attribute(field['name']))}"
-        rules = rules_literal(wire_rules.field_rules(file, message, field, enums, entry))
+        rules = rules_literal(wire_rules.field_rules(self.file, message, field, self.enums, entry))
         if rules:
             out += f", rules={rules}"
-            runtime.update(name for name in ("Rules", "Case", "Bounds") if f"{name}(" in rules)
+            self.runtime.update(name for name in ("Rules", "Case", "Bounds") if f"{name}(" in rules)
         return out
 
-    for message in file.get("messageType", []):
-        name = message["name"]
+    def add_message(self, message: dict[str, Any]) -> None:
+        package, name = self.package, message["name"]
         union = wire_rules.discriminator(message)
         if union is not None:
-            unions.append(f"    {name}: {json.dumps(union)},")
-        groups = wire_rules.any_matches(file, message)
+            self.unions.append(f"    {name}: {json.dumps(union)},")
+        groups = wire_rules.any_matches(self.file, message)
         if groups:
             literals = "".join(
                 f"AnyMatch(({''.join(json.dumps(f) + ', ' for f in group.fields)}), {format_literal(group.format)}), "
                 for group in groups
             )
-            matches.append(f"    {name}: ({literals}),")
+            self.matches.append(f"    {name}: ({literals}),")
         attributes = [attribute(f["name"]) for f in message.get("field", [])]
         if len(set(attributes)) != len(attributes):
             raise GenerateError(f"{package}.{name}: two fields have the same Python attribute (a keyword's name_)")
@@ -287,140 +286,174 @@ def generate_file(file: dict[str, Any], types: dict[str, tuple[str, str]], enums
         # proto3 `optional` declares a synthetic oneof per field; a real oneof is not in the profile.
         if any("oneofIndex" in f and not f.get("proto3Optional") for f in message.get("field", [])):
             raise GenerateError(f"{package}.{name}: oneofs are not in the profile")
-        body += ["", "", "@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)", f"class {name}:"]
-        body += [f'    """{package}.{name}."""', ""]
+        self.body += ["", "", "@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)", f"class {name}:"]
+        self.body += [f'    """{package}.{name}."""', ""]
         fields: list[str] = []
         for field in sorted(message.get("field", []), key=lambda f: f["number"]):
-            where = f"{package}.{name}.{field['name']}"
-            repeated = field["label"] == "LABEL_REPEATED"
-            optional = bool(field.get("proto3Optional", False))
-            required = "REQUIRED" in field.get("options", {}).get(REQUIRED_OPTION, [])
-            value = ""
             entry_name = field.get("typeName", "").rsplit(".", 1)[-1]
-            attr = attribute(field["name"])
             if (
                 field["type"] == "TYPE_MESSAGE"
                 and field["typeName"] == f".{package}.{name}.{entry_name}"
                 and entry_name in entries
             ):
-                key_field, value_field = sorted(entries[entry_name]["field"], key=lambda f: f["number"])
-                if key_field["type"] != "TYPE_STRING":
-                    raise GenerateError(f"{where}: only string map keys are in the profile")
-                value_annotation, value, target = value_kind(value_field, where)
-                if value in ("timestamp", "fieldmask"):
-                    raise GenerateError(f"{where}: Timestamp and FieldMask map values are not in the profile")
-                body.append(f"    {attr}: dict[str, {value_annotation}] = dataclasses.field(default_factory=dict)")
-                fields.append(
-                    f'Field({json.dumps(field["name"])}, {field["number"]}, "map", {target}, '
-                    f"repeated=False, optional=False, required={required}, value={json.dumps(value)}"
-                    f"{extras(field, message, entries[entry_name])})"
-                )
-                continue
-            annotation, kind, target = value_kind(field, where)
-            if kind in ("timestamp", "fieldmask", "message"):
-                default, optional = "None", True  # a message field has explicit presence
-            elif kind == "enum":
-                default = f"{annotation}.UNSPECIFIED"
+                fields.append(self.map_field(field, message, entries[entry_name]))
             else:
-                default = SCALARS[field["type"]][1]
-            if repeated:
-                annotation, default = f"tuple[{annotation}, ...]", "()"
-            elif optional:
-                annotation, default = f"{annotation} | None", "None"
-            body.append(f"    {attr}: {annotation} = {default}")
-            fields.append(
-                f"Field({json.dumps(field['name'])}, {field['number']}, {json.dumps(kind)}, {target}, "
-                f"repeated={repeated}, optional={optional}, required={required}{extras(field, message, None)})"
-            )
+                fields.append(self.field(field, message))
         if not fields:
-            body.append("    pass")
-        tables.append(f"    {name}: (\n" + "".join(f"        {f},\n" for f in fields) + "    ),")
+            self.body.append("    pass")
+        self.tables.append(f"    {name}: (\n" + "".join(f"        {f},\n" for f in fields) + "    ),")
 
-    # HTTP routes are metadata generated from google.api.http, not an application-maintained path table.
-    bindings = []
-    for service in file.get("service", []):
-        for method in service.get("method", []):
-            rule = method.get("options", {}).get("[google.api.http]")
-            if rule is None:
-                continue
-            request = (
-                "type(None)"
-                if method["inputType"] == ".google.protobuf.Empty"
-                else ref(method["inputType"], service["name"] + "." + method["name"])
-            )
-            response = (
-                "type(None)"
-                if method["outputType"] == ".google.protobuf.Empty"
-                else ref(method["outputType"], service["name"] + "." + method["name"])
-            )
-            for binding in [rule, *rule.get("additionalBindings", [])]:
-                verbs = [verb for verb in ("get", "post", "patch", "put", "delete") if verb in binding]
-                if len(verbs) != 1 or binding.get("responseBody"):
-                    raise GenerateError(f"{package}.{service['name']}.{method['name']}: unsupported HTTP binding")
-                verb = verbs[0]
-                values = [
-                    json.dumps(package + "." + service["name"]),
-                    json.dumps(method["name"]),
-                    json.dumps(verb.upper()),
-                    json.dumps(binding[verb]),
-                    request,
-                    response,
-                    json.dumps(binding.get("body", "")),
-                ]
-                bindings.append("    HttpBinding(" + ", ".join(values) + "),")
-    if bindings:
-        imports.add(f"from {PACKAGE}.http_routes import HttpBinding")
+    def map_field(self, field: dict[str, Any], message: dict[str, Any], entry: dict[str, Any]) -> str:
+        """Declare a map field (string keys only) and return its Field(...) literal."""
+        where = f"{self.package}.{message['name']}.{field['name']}"
+        required = "REQUIRED" in field.get("options", {}).get(REQUIRED_OPTION, [])
+        key_field, value_field = sorted(entry["field"], key=lambda f: f["number"])
+        if key_field["type"] != "TYPE_STRING":
+            raise GenerateError(f"{where}: only string map keys are in the profile")
+        value_annotation, value, target = self.value_kind(value_field, where)
+        if value in ("timestamp", "fieldmask"):
+            raise GenerateError(f"{where}: Timestamp and FieldMask map values are not in the profile")
+        self.body.append(
+            f"    {attribute(field['name'])}: dict[str, {value_annotation}] = dataclasses.field(default_factory=dict)"
+        )
+        return (
+            f'Field({json.dumps(field["name"])}, {field["number"]}, "map", {target}, '
+            f"repeated=False, optional=False, required={required}, value={json.dumps(value)}"
+            f"{self.extras(field, message, entry)})"
+        )
 
-    lines = [
-        HEADER.format(source=file["name"]).rstrip("\n"),
-        f'"""{package} ({file["name"]}) in the wire JSON profile; read and write with {PACKAGE}.wire_json."""',
-        "",
-        "# Annotations may name a message defined further down (or in a module imported below).",
-        "from __future__ import annotations",
-        "",
-        "import dataclasses",
-        "import enum",
-        "",
-        *sorted(imports),
-        f"from {PACKAGE}.wire_json import {', '.join(sorted(runtime))}",
-        *body,
-        "",
-        "# google.api.http route metadata; requests/responses are generated classes, never copied DTOs.",
-        "HTTP_BINDINGS = (",
-        *bindings,
-        ")",
-        "",
-        "",
-        "# The file's named string formats (common.wire.v1.formats): wire_json.format_matches(FORMATS[name], value).",
-        "FORMATS: dict[str, Format] = {",
-        *(
-            f"    {json.dumps(f.name)}: Format({json.dumps(f.name)}, {literal(f.pattern)}, {f.max_length}),"
-            for f in wire_rules.formats(file).values()
-        ),
-        "}",
-        "",
-        "# Field tables of the wire JSON profile, in field-number order, with their value rules.",
-        "FIELDS: dict[type, tuple[Field, ...]] = {",
-        *tables,
-        "}",
-        "",
-        "# Union messages: the name of each one's discriminator field (common.wire.v1.Message).",
-        "UNIONS: dict[type, str] = {",
-        *unions,
-        "}",
-        "",
-        "# Messages with groups of fields of which one must match a format (common.wire.v1.Message.any_match).",
-        "ANY_MATCH: dict[type, tuple[AnyMatch, ...]] = {",
-        *matches,
-        "}",
-        "",
-        "# Closed enums ((common.wire.v1.closed)): every read refuses a wire name it does not know.",
-        f"CLOSED: frozenset[type] = frozenset({{{', '.join(closed)}}})"
-        if closed
-        else "CLOSED: frozenset[type] = frozenset()",
-        "",
-    ]
-    return "\n".join(lines)
+    def field(self, field: dict[str, Any], message: dict[str, Any]) -> str:
+        """Declare a singular or repeated field and return its Field(...) literal."""
+        where = f"{self.package}.{message['name']}.{field['name']}"
+        repeated = field["label"] == "LABEL_REPEATED"
+        optional = bool(field.get("proto3Optional", False))
+        required = "REQUIRED" in field.get("options", {}).get(REQUIRED_OPTION, [])
+        annotation, kind, target = self.value_kind(field, where)
+        if kind in ("timestamp", "fieldmask", "message"):
+            default, optional = "None", True  # a message field has explicit presence
+        elif kind == "enum":
+            default = f"{annotation}.UNSPECIFIED"
+        else:
+            default = SCALARS[field["type"]][1]
+        if repeated:
+            annotation, default = f"tuple[{annotation}, ...]", "()"
+        elif optional:
+            annotation, default = f"{annotation} | None", "None"
+        self.body.append(f"    {attribute(field['name'])}: {annotation} = {default}")
+        return (
+            f"Field({json.dumps(field['name'])}, {field['number']}, {json.dumps(kind)}, {target}, "
+            f"repeated={repeated}, optional={optional}, required={required}{self.extras(field, message, None)})"
+        )
+
+    def bindings(self) -> list[str]:
+        """HTTP routes are metadata generated from google.api.http, not an application-maintained path table."""
+        package = self.package
+        bindings = []
+        for service in self.file.get("service", []):
+            for method in service.get("method", []):
+                rule = method.get("options", {}).get("[google.api.http]")
+                if rule is None:
+                    continue
+                request = (
+                    "type(None)"
+                    if method["inputType"] == ".google.protobuf.Empty"
+                    else self.ref(method["inputType"], service["name"] + "." + method["name"])
+                )
+                response = (
+                    "type(None)"
+                    if method["outputType"] == ".google.protobuf.Empty"
+                    else self.ref(method["outputType"], service["name"] + "." + method["name"])
+                )
+                for binding in [rule, *rule.get("additionalBindings", [])]:
+                    verbs = [verb for verb in ("get", "post", "patch", "put", "delete") if verb in binding]
+                    if len(verbs) != 1 or binding.get("responseBody"):
+                        raise GenerateError(f"{package}.{service['name']}.{method['name']}: unsupported HTTP binding")
+                    verb = verbs[0]
+                    values = [
+                        json.dumps(package + "." + service["name"]),
+                        json.dumps(method["name"]),
+                        json.dumps(verb.upper()),
+                        json.dumps(binding[verb]),
+                        request,
+                        response,
+                        json.dumps(binding.get("body", "")),
+                    ]
+                    bindings.append("    HttpBinding(" + ", ".join(values) + "),")
+        if bindings:
+            self.imports.add(f"from {PACKAGE}.http_routes import HttpBinding")
+        return bindings
+
+    def generate(self) -> str:
+        file, package = self.file, self.package
+        for enum_type in file.get("enumType", []):
+            self.add_enum(enum_type, enum_type["name"], f"{package}.{enum_type['name']}")
+        for message in file.get("messageType", []):
+            for nested in message.get("enumType", []):
+                self.add_enum(
+                    nested, f"{message['name']}_{nested['name']}", f"{package}.{message['name']}.{nested['name']}"
+                )
+        for message in file.get("messageType", []):
+            self.add_message(message)
+        bindings = self.bindings()
+        closed = self.closed
+        lines = [
+            HEADER.format(source=file["name"]).rstrip("\n"),
+            f'"""{package} ({file["name"]}) in the wire JSON profile; read and write with {PACKAGE}.wire_json."""',
+            "",
+            "# Annotations may name a message defined further down (or in a module imported below).",
+            "from __future__ import annotations",
+            "",
+            "import dataclasses",
+            "import enum",
+            "",
+            *sorted(self.imports),
+            f"from {PACKAGE}.wire_json import {', '.join(sorted(self.runtime))}",
+            *self.body,
+            "",
+            "# google.api.http route metadata; requests/responses are generated classes, never copied DTOs.",
+            "HTTP_BINDINGS = (",
+            *bindings,
+            ")",
+            "",
+            "",
+            (
+                "# The file's named string formats (common.wire.v1.formats): "
+                "wire_json.format_matches(FORMATS[name], value)."
+            ),
+            "FORMATS: dict[str, Format] = {",
+            *(
+                f"    {json.dumps(f.name)}: Format({json.dumps(f.name)}, {literal(f.pattern)}, {f.max_length}),"
+                for f in wire_rules.formats(file).values()
+            ),
+            "}",
+            "",
+            "# Field tables of the wire JSON profile, in field-number order, with their value rules.",
+            "FIELDS: dict[type, tuple[Field, ...]] = {",
+            *self.tables,
+            "}",
+            "",
+            "# Union messages: the name of each one's discriminator field (common.wire.v1.Message).",
+            "UNIONS: dict[type, str] = {",
+            *self.unions,
+            "}",
+            "",
+            "# Messages with groups of fields of which one must match a format (common.wire.v1.Message.any_match).",
+            "ANY_MATCH: dict[type, tuple[AnyMatch, ...]] = {",
+            *self.matches,
+            "}",
+            "",
+            "# Closed enums ((common.wire.v1.closed)): every read refuses a wire name it does not know.",
+            f"CLOSED: frozenset[type] = frozenset({{{', '.join(closed)}}})"
+            if closed
+            else "CLOSED: frozenset[type] = frozenset()",
+            "",
+        ]
+        return "\n".join(lines)
+
+
+def generate_file(file: dict[str, Any], types: dict[str, tuple[str, str]], enums: dict[str, dict[str, Any]]) -> str:
+    """The Python source of one .proto file."""
+    return _FileGenerator(file, types, enums).generate()
 
 
 def python_files(image: dict[str, Any], packages: set[str] | None = None) -> dict[str, Any]:
