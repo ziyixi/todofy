@@ -129,6 +129,48 @@ function entryReason(
   return shown.includes(state.reason) ? null : state.reason;
 }
 
+/** The details only some apps report: Personal MCP's and the newsletter's. */
+function AppDetails({ status, now }: { status: NonNullable<AppDetail['status']>; now: Date }) {
+  if (status.app === 'personal-mcp') return <PersonalMcpDetails status={status} now={now} />;
+  if (status.app === 'newsletter') return <NewsletterConfigDetails status={status} now={now} />;
+  return null;
+}
+
+/** One of Home's own conditions on its page, with its start and its controls. */
+function OwnRow({ item, now }: { item: AttentionItem; now: Date }) {
+  return (
+    <Row
+      title={itemText(item)}
+      aside={<Pill tone={SEVERITY[item.severity].tone}>{SEVERITY[item.severity].label}</Pill>}
+    >
+      {item.since ? (
+        <span className="small muted">
+          开始于 <Time iso={item.since} now={now} />
+        </span>
+      ) : null}
+      <AttentionActions item={item} />
+    </Row>
+  );
+}
+
+/** One active signal of an entry, with its start, its metrics and its reminder's controls. */
+function SignalRow({ signal, source, now }: { signal: Shown; source: string; now: Date }) {
+  return (
+    <Row
+      title={signalLabel(signal.code)}
+      aside={<Pill tone={SEVERITY[signal.severity].tone}>{SEVERITY[signal.severity].label}</Pill>}
+    >
+      {signal.since ? (
+        <span className="small muted">
+          开始于 <Time iso={signal.since} now={now} />
+        </span>
+      ) : null}
+      {signal.metrics ? <Metrics metrics={signal.metrics} /> : null}
+      <SignalActions source={source} code={signal.code} target={{ entry: source }} />
+    </Row>
+  );
+}
+
 /**
  * 信号: the app's active signals (each with its reminder's explanation and control), its modes and every counter; for
  * an entry Home checks by itself (a probe, Home's own), the signals its level comes from; for Home itself, its own
@@ -158,17 +200,17 @@ export function SignalsSection({
     );
   }
   const signals: readonly Shown[] = status?.signals ?? (own !== undefined ? [] : (state?.top_signals ?? []));
+  const ownItems = own ?? [];
   const reason = entryReason(
     state,
-    [...signals.map((signal) => signal.code), ...(own ?? []).map((item) => item.code)],
+    [...signals.map((signal) => signal.code), ...ownItems.map((item) => item.code)],
     card,
     now,
   );
-  const empty = signals.length === 0 && (own ?? []).length === 0 && reason === null;
+  const empty = signals.length === 0 && ownItems.length === 0 && reason === null;
   return (
     <Section id="app-signals" title="信号">
-      {status?.app === 'personal-mcp' ? <PersonalMcpDetails status={status} now={now} /> : null}
-      {status?.app === 'newsletter' ? <NewsletterConfigDetails status={status} now={now} /> : null}
+      {status !== null ? <AppDetails status={status} now={now} /> : null}
       {empty ? (
         <Empty>
           {status === null && entry.status_type === 'ops_v1' ? '还没有读到这个应用的状态。' : '没有活动信号。'}
@@ -180,34 +222,11 @@ export function SignalsSection({
               <SignalActions source={entry.id} code={reason} target={{ entry: entry.id }} />
             </Row>
           ) : null}
-          {(own ?? []).map((item) => (
-            <Row
-              key={item.name ?? `${item.source}:${item.code}`}
-              title={itemText(item)}
-              aside={<Pill tone={SEVERITY[item.severity].tone}>{SEVERITY[item.severity].label}</Pill>}
-            >
-              {item.since ? (
-                <span className="small muted">
-                  开始于 <Time iso={item.since} now={now} />
-                </span>
-              ) : null}
-              <AttentionActions item={item} />
-            </Row>
+          {ownItems.map((item) => (
+            <OwnRow key={item.name ?? `${item.source}:${item.code}`} item={item} now={now} />
           ))}
           {signals.map((signal) => (
-            <Row
-              key={signal.code}
-              title={signalLabel(signal.code)}
-              aside={<Pill tone={SEVERITY[signal.severity].tone}>{SEVERITY[signal.severity].label}</Pill>}
-            >
-              {signal.since ? (
-                <span className="small muted">
-                  开始于 <Time iso={signal.since} now={now} />
-                </span>
-              ) : null}
-              {signal.metrics ? <Metrics metrics={signal.metrics} /> : null}
-              <SignalActions source={entry.id} code={signal.code} target={{ entry: entry.id }} />
-            </Row>
+            <SignalRow key={signal.code} signal={signal} source={entry.id} now={now} />
           ))}
         </Rows>
       )}

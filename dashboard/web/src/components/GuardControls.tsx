@@ -33,6 +33,44 @@ export function GuardRule({ guard }: { guard: GuardView }) {
   );
 }
 
+/** One app's guard state: actual and target level, deferred jobs, the owner's override and the last delivery error. */
+function GuardStatus({
+  view,
+  desired,
+  now,
+}: {
+  view: NonNullable<GuardView['apps'][string]>;
+  desired: GuardView['desired'];
+  now: Date;
+}) {
+  const state = view.state;
+  return (
+    <>
+      <p className="small">
+        实际：{effectiveLevel(state)} · 目标：{desired.level === 'shed' ? '延后' : '正常'}（
+        {guardReasonLabel(desired.reason ?? 'quota_normal')}）
+        {state?.level === 'shed' && state.until ? (
+          <>
+            {' '}
+            · 直到 <Time iso={state.until} now={now} />
+          </>
+        ) : null}
+      </p>
+      {state?.level === 'shed' && state.deferred.length > 0 ? (
+        <p className="small muted">推迟的任务：{state.deferred.map(deferredJobLabel).join('、')}</p>
+      ) : null}
+      {view.override ? (
+        <p className="small muted">
+          手动设置有效至 <Time iso={view.override.until} now={now} />
+        </p>
+      ) : null}
+      {view.last_error ? (
+        <Notice tone="warn">上次下发失败：{appErrorLabel(view.last_error)}，下次巡检会重试。</Notice>
+      ) : null}
+    </>
+  );
+}
+
 /**
  * One app's guard on its page (the catalog's `shed`): its effective state, the owner's force-shed for 24 hours and
  * restore (OverrideGuard, confirmed first; the confirmation texts as before), and when the Worker's automatic shed
@@ -61,7 +99,6 @@ export function GuardControl({
   const midnight = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)).toISOString();
   // A view from before 2026-10-04 has no per-app target (guard.proto): show the automatic one.
   const desired = view.desired ?? guard.desired;
-  const state = view.state;
 
   function apply() {
     if (action === null) return;
@@ -87,27 +124,7 @@ export function GuardControl({
 
   return (
     <div className="stack">
-      <p className="small">
-        实际：{effectiveLevel(state)} · 目标：{desired.level === 'shed' ? '延后' : '正常'}（
-        {guardReasonLabel(desired.reason ?? 'quota_normal')}）
-        {state?.level === 'shed' && state.until ? (
-          <>
-            {' '}
-            · 直到 <Time iso={state.until} now={now} />
-          </>
-        ) : null}
-      </p>
-      {state?.level === 'shed' && state.deferred.length > 0 ? (
-        <p className="small muted">推迟的任务：{state.deferred.map(deferredJobLabel).join('、')}</p>
-      ) : null}
-      {view.override ? (
-        <p className="small muted">
-          手动设置有效至 <Time iso={view.override.until} now={now} />
-        </p>
-      ) : null}
-      {view.last_error ? (
-        <Notice tone="warn">上次下发失败：{appErrorLabel(view.last_error)}，下次巡检会重试。</Notice>
-      ) : null}
+      <GuardStatus view={view} desired={desired} now={now} />
       <div className="cluster">
         <Button disabled={mutation.isPending} onClick={() => setAction('shed')} aria-label={`${name}：延后 24 小时`}>
           延后 24 小时
