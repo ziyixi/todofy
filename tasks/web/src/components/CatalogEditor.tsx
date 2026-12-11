@@ -3,6 +3,9 @@ import { api, describeError, type Catalog, type CatalogItem, type CatalogKind } 
 import { Dialog } from './Dialog';
 import { ColorPicker } from './ColorPicker';
 
+/** Focuses a field as it mounts, as autoFocus would, without the attribute. */
+const focusOnMount = (node: HTMLElement | null) => node?.focus();
+
 const names: Record<CatalogKind, string> = {
   project: 'project',
   section: 'section',
@@ -122,7 +125,7 @@ export function CatalogEditor({
   }
   return (
     <Dialog title={`${item ? 'Edit' : 'Add'} ${names[kind]}`} onClose={onClose} className="catalog-dialog">
-      <form onSubmit={save} className="catalog-form">
+      <form onSubmit={(event) => void save(event)} className="catalog-form">
         {error && (
           <p className="error-message" role="alert">
             {error}
@@ -131,7 +134,7 @@ export function CatalogEditor({
         <label>
           Name
           <input
-            autoFocus
+            ref={focusOnMount}
             data-autofocus
             required
             maxLength={100}

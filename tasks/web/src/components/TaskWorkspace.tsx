@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction, type RefObject } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type Dispatch,
+  type SetStateAction,
+  type RefObject,
+} from 'react';
 import {
   CalendarDays,
   Check,
@@ -214,9 +222,8 @@ export function TaskWorkspace({
       {route.page === 'search' && !titlebarSearch && (
         <div className="search-box">
           <Search size={19} />
-          <input
-            ref={searchRef}
-            autoFocus
+          <SearchField
+            fieldRef={searchRef}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search tasks"
@@ -372,4 +379,13 @@ export function TaskWorkspace({
       )}
     </div>
   );
+}
+
+/** The search page's field, which takes focus as it appears, as autoFocus would. */
+function SearchField({
+  fieldRef,
+  ...props
+}: ComponentProps<'input'> & { fieldRef: RefObject<HTMLInputElement | null> }) {
+  useEffect(() => fieldRef.current?.focus(), [fieldRef]);
+  return <input ref={fieldRef} {...props} />;
 }

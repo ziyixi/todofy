@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import { Link2, Plus, X } from 'lucide-react';
 import { api, describeError, type Task } from '../api';
 
+/** Focuses a field as it mounts, as autoFocus would, without the attribute. */
+const focusOnMount = (node: HTMLElement | null) => node?.focus();
+
 /** What the task waits for, as GetTask answered it; each change is one write of the task's dependencies. */
 export function TaskDependencyFields({
   task,
@@ -107,7 +110,7 @@ export function TaskDependencyFields({
             className="task-dependency-search"
             aria-label="Search prerequisites"
             placeholder="Search tasks to wait for…"
-            autoFocus
+            ref={focusOnMount}
             value={query}
             maxLength={200}
             onChange={(event) => setQuery(event.target.value)}

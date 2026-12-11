@@ -3,7 +3,7 @@ import { parseStatus } from '@ziyixi/proto/rpc-status';
 import { BUILD_HEADER, UNKNOWN_ROUTE } from '../../shared/build';
 
 /** The code tree this bundle was built from (vite.config.ts), which the Worker answers; empty in development. */
-const BUILD: string = import.meta.env.VITE_BUILD_SHA;
+const BUILD = typeof import.meta.env.VITE_BUILD_SHA === 'string' ? import.meta.env.VITE_BUILD_SHA : '';
 let outdated = false;
 const listeners = new Set<() => void>();
 

@@ -257,7 +257,7 @@ export function App() {
         return;
       if (event.key.toLowerCase() === 'q' && !event.metaKey && !event.ctrlKey) {
         event.preventDefault();
-        addTask();
+        void addTask();
       }
       if (event.key === '/' || (event.key === 'k' && (event.metaKey || event.ctrlKey))) {
         event.preventDefault();
@@ -316,7 +316,7 @@ export function App() {
         <Sidebar
           route={route}
           catalog={catalog}
-          onAddTask={addTask}
+          onAddTask={() => void addTask()}
           onAddProject={() => editCatalog('project')}
           onEditCatalog={editCatalog}
           onCatalogSaved={refreshCatalog}
@@ -430,7 +430,7 @@ export function App() {
               setIncludeCompleted={setIncludeCompleted}
               orderBy={orderBy}
               setOrderBy={setOrderBy}
-              addTask={addTask}
+              addTask={() => void addTask()}
               addTaskOn={addTaskOn}
               openTask={openTask}
               editCatalog={editCatalog}

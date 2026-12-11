@@ -561,7 +561,9 @@ export function useTaskActions(
     try {
       // A subtask selected in an expanded branch is not one of the list's rows, so it is read once.
       const chosen = await Promise.all(
-        ids.map((id) => list.tasks.find((task) => task.id === id) ?? api.getTask({ name: `tasks/${id}` })),
+        ids.map((id) =>
+          Promise.resolve(list.tasks.find((task) => task.id === id) ?? api.getTask({ name: `tasks/${id}` })),
+        ),
       );
       const byId = new Map([...list.tasks, ...chosen].map((task) => [task.id, task]));
       // A selected descendant is covered by its topmost selected ancestor; writing it again would only fail on

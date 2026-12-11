@@ -7,6 +7,9 @@ import { ProjectPicker } from './ProjectPicker';
 import { PriorityPicker } from './PriorityPicker';
 import { SchedulePicker } from './SchedulePicker';
 import { StartAheadPicker } from './StartAheadPicker';
+
+/** Focuses a field as it mounts, as autoFocus would, without the attribute. */
+const focusOnMount = (node: HTMLElement | null) => node?.focus();
 interface Props {
   children?: ReactNode;
   executable: boolean;
@@ -100,7 +103,7 @@ export function TaskFields({
           <textarea
             id="task-title"
             className="title-input"
-            autoFocus
+            ref={focusOnMount}
             data-autofocus
             placeholder="Task name"
             value={draft.title}
