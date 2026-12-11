@@ -62,6 +62,9 @@ export function modelErrorExplanation(reason: string | undefined): string | unde
       MODEL_CANCELLED: '本次模型调用已取消。',
       MODEL_NOT_CONFIGURED: '所选模型尚未配置连接。',
       MODEL_SPEND_LIMIT: '供应商额度已耗尽或达到消费上限；请检查供应商的额度与月度限制。',
+      CALLER_SPEND_LIMIT: '该调用方本月的预算已用完（budget.json），到下个 UTC 月恢复。',
+      CALLER_INFLIGHT_LIMIT: '该调用方同时运行的模型调用已达上限，请稍后重试。',
+      CALLER_YIELDED: '本月账户 Claude 估价已到该调用方的让路线，余量留给其他应用。',
       MODEL_INTERNAL: '模型执行发生内部错误。',
       MODEL_OUTPUT_LIMIT: '模型输出超过本次请求限制。',
     } as Record<string, string>

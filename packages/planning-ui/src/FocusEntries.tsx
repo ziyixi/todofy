@@ -66,6 +66,7 @@ interface Props {
   write: RecordWrite;
 }
 
+// feature: focus.records
 /**
  * A Focus card's logged time: a quiet button that opens the day's records of the task, to change,
  * add or delete. While the task's session counts on the day, the time ticks as a clock.

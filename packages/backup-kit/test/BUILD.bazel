@@ -29,7 +29,31 @@ exports_files(
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [test],
-) for test in glob(["*.test.ts"])]
+) for test in glob(
+    ["*.test.ts"],
+    exclude = ["retention-contract.test.ts"],
+)]
+
+# applyRetention against contracts/backup-retention-v1's cases (built by Lean, so Linux x86-64 only).
+vitest_test(
+    name = "retention-contract_test",
+    config = "//packages/backup-kit:vitest_config",
+    data = [
+        ":helpers.ts",
+        "//tools/backup-contract:lib",
+        "//packages/backup-kit:package_metadata",
+        "//packages/backup-kit:vitest_config",
+        "//packages/backup-kit/src:lib",
+    ],
+    project = "packages/backup-kit",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = ["retention-contract.test.ts"],
+    visibility = [
+        "//contracts/backup-retention-v1:__pkg__",
+        "//packages/backup-kit:__subpackages__",
+    ],
+)
 
 test_suite(
     name = "unit_tests",
@@ -37,6 +61,7 @@ test_suite(
     tests = [
         ":drill_test",
         ":restore_test",
+        ":retention-contract_test",
         ":status_test",
         ":verify_test",
         ":write_test",

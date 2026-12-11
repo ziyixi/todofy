@@ -6,7 +6,9 @@
  * manifest's shape and format, the order and rules of its restore, and its commands.
  *
  * Errors the owner should read are `RestoreError`s: their message is printed after `FAIL:`. Nothing here prints row
- * content, and wrangler's own output is never echoed. Node built-ins only.
+ * content. wrangler's own output is echoed only when a command against a local target (`--local`, a rehearsal or a
+ * test) failed: the end of its standard error, which names no account; a remote target's output is never echoed.
+ * Node built-ins only.
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -61,8 +63,21 @@ export function bucketOf(args: readonly string[], fallback?: string): string {
 export interface Wrangler {
   /** `--remote`, or `--local` with `--persist-to <dir>` when given. */
   target: string[];
-  /** Runs wrangler with `operation` in the app's directory and gives its standard output; `failure` when it fails. */
-  run(operation: readonly string[], failure: string): string;
+  /**
+   * Runs wrangler with `operation` in the app's directory and gives its standard output; `failure` when it fails, after
+   * printing the end of a local target's standard error unless `quiet` (a failure that is an answer, like a missing key).
+   */
+  run(operation: readonly string[], failure: string, quiet?: boolean): string;
+}
+
+/** How much of a failed local wrangler's standard error is printed: its end, where wrangler puts the error. */
+const LOCAL_STDERR_CHARS = 2000;
+const TERMINAL_COLOUR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+
+/** The end of a failed command's standard error, without terminal colours ('' when there is none). */
+export function stderrTail(error: unknown): string {
+  const stderr = (error as { stderr?: unknown } | null)?.stderr;
+  return typeof stderr === 'string' ? stderr.replace(TERMINAL_COLOUR, '').trim().slice(-LOCAL_STDERR_CHARS) : '';
 }
 
 /** The app's own wrangler (`<app>/worker/node_modules/.bin/wrangler`), or the command line `--wrangler` gives. */
@@ -72,7 +87,8 @@ export function wranglerOf(app: string, args: readonly string[]): Wrangler {
   const target = args.includes('--remote') ? ['--remote'] : ['--local'];
   const persist = option(args, '--persist-to');
   if (persist) target.push('--persist-to', persist);
-  const run = (operation: readonly string[], failure: string): string => {
+  const local = target[0] === '--local';
+  const run = (operation: readonly string[], failure: string, quiet = false): string => {
     try {
       return execFileSync(command, [...prefix, ...operation], {
         cwd: app,
@@ -81,7 +97,10 @@ export function wranglerOf(app: string, args: readonly string[]): Wrangler {
         maxBuffer: 256 << 20,
         stdio: ['ignore', 'pipe', 'pipe'],
       });
-    } catch {
+    } catch (error) {
+      // A local target's wrangler names no account: its error is what makes a failed rehearsal (or test) readable.
+      const tail = local && !quiet ? stderrTail(error) : '';
+      if (tail) process.stderr.write(`wrangler (local) said:\n${tail}\n`);
       throw new RestoreError(failure);
     }
   };
@@ -100,11 +119,16 @@ export interface Bucket {
 /** The R2 bucket `name` through the app's wrangler (`wranglerOf`). */
 export function bucketThrough(app: string, args: readonly string[], name: string): Bucket {
   const { run, target } = wranglerOf(app, args);
-  const get = (key: string, path: string) => {
+  const download = (key: string, path: string, quiet: boolean) => {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    run(['r2', 'object', 'get', `${name}/${key}`, '--file', path, ...target], `wrangler r2 object get failed: ${key}`);
+    run(
+      ['r2', 'object', 'get', `${name}/${key}`, '--file', path, ...target],
+      `wrangler r2 object get failed: ${key}`,
+      quiet,
+    );
     chmodSync(path, 0o600);
   };
+  const get = (key: string, path: string) => download(key, path, false);
   const put = (key: string, path: string, type: string) => {
     run(
       ['r2', 'object', 'put', `${name}/${key}`, '--file', path, '--content-type', type, ...target],
@@ -114,7 +138,7 @@ export function bucketThrough(app: string, args: readonly string[], name: string
   const has = (key: string, scratch: string) => {
     rmSync(scratch, { force: true });
     try {
-      get(key, scratch);
+      download(key, scratch, true);
       return true;
     } catch {
       return false;

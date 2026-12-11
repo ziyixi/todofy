@@ -12,6 +12,7 @@ import { OpsStatusSchema, GuardStateSchema, GuardLevel, Health, Severity } from 
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { withSecretFingerprints } from '@ziyixi/ops-kit';
 import { drillReport } from './backup.ts';
+import { BATCH_BREACH_MS, premiseReport } from './budget.ts';
 import { BATCH_STUCK_MS, DAY, PRIVATE_BATCH_STUCK_MS, Store, batchLostSql } from './store.ts';
 import type { RouterEngine } from './engine.ts';
 import {
@@ -68,6 +69,12 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
     const drill = drillReport(await engine(this.env).drillStatus(), now);
     // Router's own Anthropic estimate for the UTC month (design.md "Anthropic estimate"); a failed read leaves it out.
     const estimate = await new Store(this.env).monthlyCost('anthropic', now).catch(() => null);
+    // contracts/model-budget-v1's premises, checked on the Router's own settles (budget.ts premiseReport); a failed read
+    // leaves the counters out and raises nothing.
+    const premises = await new Store(this.env)
+      .premiseBreaches(new Date(now).toISOString().slice(0, 7), now - BATCH_BREACH_MS)
+      .then((rows) => premiseReport(rows, now))
+      .catch(() => null);
     const pause = await engine(this.env).callerPause();
     const backupAge = Math.floor((now - (backup.completedMs || backup.startedMs)) / 1000);
     const backupStale = backupAge > 26 * 3600;
@@ -80,9 +87,15 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
         severity: Severity.WARNING,
         metrics: { age_hours: Math.floor(backupAge / 3600) },
       });
-    // The monthly restore drill (docs/backup.md 恢复演练): a fault it found, or no pass for 35 days.
+    // The restore drill every six days (docs/backup.md 恢复演练): a fault it found, or no pass for 7 days.
     if (drill.failed) signals.push({ code: 'restore_drill_failed', severity: Severity.WARNING, metrics: {} });
     if (drill.stale) signals.push({ code: 'restore_drill_stale', severity: Severity.WARNING, metrics: {} });
+    if (premises && (premises.calls > 0 || premises.batches > 0))
+      signals.push({
+        code: 'budget_premise_broken',
+        severity: Severity.WARNING,
+        metrics: { calls_over_bound: premises.calls, batches_over_reservation: premises.batches },
+      });
     // pause_background_callers (ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md §1): seconds left, since it began.
     if (pause) {
       signals.push({
@@ -113,6 +126,12 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
           ...(backup.completedMs ? { backup_age_seconds: backupAge } : {}),
           ...(drill.passedAgeHours === null ? {} : { restore_drill_age_hours: drill.passedAgeHours }),
           ...(estimate === null ? {} : { anthropic_estimated_month_usd: Math.round(estimate / 10_000) / 100 }),
+          ...(premises === null
+            ? {}
+            : {
+                budget_calls_over_bound_month: premises.calls,
+                budget_batches_over_reservation_month: premises.batches,
+              }),
         },
         signals,
       }),

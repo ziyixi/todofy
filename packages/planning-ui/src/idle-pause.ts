@@ -176,6 +176,7 @@ type IdleStep = [IdleState, IdleCommand?];
 /** One kind of event. */
 type EventOf<T extends IdleEvent['type']> = Extract<IdleEvent, { type: T }>;
 
+// feature: focus.idle-pause
 export function idleStep(state: IdleState, event: IdleEvent): IdleStep {
   const { phase } = state;
   switch (event.type) {

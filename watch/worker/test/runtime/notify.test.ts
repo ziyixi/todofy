@@ -400,4 +400,65 @@ describe('the Tasks sink', () => {
     const calls = (await h.tasksState()).calls;
     expect(new Set(calls).size).toBe(1);
   });
+
+  it('retries the bytes it froze: a rename after a lost answer reaches no retry, and Tasks keeps one task', async () => {
+    day = T0 + 70 * DAY;
+    const url = 'https://frozen.example.com/p';
+    await watchAt(day + HOUR, 'frozen', url, Watch_NotifyPolicy.URGENT, 60, '合成：旧名');
+    // Tasks creates the task, but its answer is lost.
+    await h.tasks({ create: 'lose' });
+    h.sites.html(url, secret(1));
+    await h.run(day + 3 * HOUR);
+    let [row] = await rows();
+    expect(row).toMatchObject({ kind: 'urgent', state: 'open', attempts: 1, last_code: 'unavailable' });
+    const frozen = row?.payload ?? '';
+    const requestId = (JSON.parse(frozen) as { request_id: string }).request_id;
+    expect(JSON.parse(frozen)).toMatchObject({ title: '合成：旧名 · 任何变化 1 次变化' });
+
+    // The owner renames the watch before the retry: the open request keeps its name and request ID.
+    const watch = await h.api.getWatch({ name: 'watches/frozen' });
+    await h.api.updateWatch({
+      watch: { name: 'watches/frozen', etag: watch.etag, displayName: '合成：新名' },
+      updateMask: { paths: ['display_name', 'etag'] },
+      requestId: op(),
+    });
+    expect((await rows())[0]?.payload).toBe(frozen);
+    await h.tasks({});
+    await h.step(row?.next_at ?? 0);
+    [row] = await rows();
+    expect(row).toMatchObject({ state: 'recorded', attempts: 2, last_code: 'replayed', payload: '' });
+    const { tasks, calls, invalid } = await h.tasksState();
+    expect(calls).toEqual([requestId, requestId]);
+    const made = tasks.filter((task) => task.request_id === requestId);
+    expect(made.map((task) => JSON.stringify(task))).toEqual([frozen]);
+    expect(JSON.stringify(tasks)).not.toContain('新名');
+    expect(invalid).toBe(0);
+  });
+
+  it('drops what a deleted watch left waiting for the digest: the digest names only the watches that remain', async () => {
+    day = T0 + 75 * DAY;
+    const keptUrl = 'https://kept.example.com/p';
+    const removedUrl = 'https://removed.example.com/p';
+    await watchAt(day + HOUR, 'kept', keptUrl, Watch_NotifyPolicy.DIGEST);
+    await watchAt(day + HOUR, 'removed', removedUrl, Watch_NotifyPolicy.DIGEST);
+    h.sites.html(keptUrl, secret(1));
+    h.sites.html(removedUrl, secret(1));
+    await h.run(day + 3 * HOUR);
+    expect(await pending()).toBe(2);
+    const removed = await h.api.getWatch({ name: 'watches/removed' });
+    await h.api.deleteWatch({ name: 'watches/removed', etag: removed.etag, requestId: op() });
+    expect(await pending()).toBe(1);
+    await h.api.pauseWatch({ name: 'watches/kept', requestId: op() });
+    await h.tasksState();
+
+    await h.step(day + 14 * HOUR + MINUTE);
+    const { tasks, calls, invalid } = await h.tasksState();
+    expect(calls).toHaveLength(1);
+    const digest = tasks.find((task) => task.request_id === calls[0]);
+    expect(digest?.title).toBe(`网页监视 ${new Date(day).toISOString().slice(0, 10)} · 1 个监视`);
+    expect(digest?.subtasks).toEqual([{ title: '合成：kept · 任何变化 1 次变化', description: link('kept') }]);
+    expect(JSON.stringify(tasks)).not.toContain('合成：removed');
+    expect(invalid).toBe(0);
+    expect(await pending()).toBe(0);
+  });
 });

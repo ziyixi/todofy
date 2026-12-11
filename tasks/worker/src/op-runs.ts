@@ -15,12 +15,8 @@
 import { durableSql, OpLedger, type OperationFacts, type OpRun, type Progress, type RunOpInput } from '@ziyixi/ops-kit';
 
 export {
-  isCatalogCode,
-  MAX_REFUSED,
-  MAX_RUNS,
   OP_CATALOG_ERROR_CODES,
   opsCall,
-  opsError,
   parseRunId,
   parseRunOpInput,
   REFUSED_RETENTION_MS,

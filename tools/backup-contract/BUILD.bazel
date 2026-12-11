@@ -1,0 +1,78 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("@npm//:tsx/package_json.bzl", tsx = "bin")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
+
+# The apps whose backup cleanups run the cases.
+CONSUMERS = [
+    "//links:__subpackages__",
+    "//mail-hero:__subpackages__",
+    "//mailsort:__subpackages__",
+    "//model-router:__subpackages__",
+    "//packages/backup-kit:__subpackages__",
+    "//storage:__subpackages__",
+    "//tasks:__subpackages__",
+    "//watch:__subpackages__",
+]
+
+# The backup cleanups' contract tests (contracts/backup-retention-v1) import cases.mts as test tooling; it reads the
+# cases Lean builds and the registry, so it carries them.
+js_library(
+    name = "lib",
+    srcs = ["cases.mts"],
+    data = ["//contracts/backup-retention-v1:js_cases"],
+    visibility = CONSUMERS,
+)
+
+ts_project(
+    name = "types",
+    srcs = ["cases.mts"],
+    declaration = True,
+    emit_declaration_only = True,
+    tsconfig = {"compilerOptions": {
+        "target": "ES2024",
+        "lib": ["ES2024"],
+        "module": "ESNext",
+        "moduleResolution": "Bundler",
+        "strict": True,
+        "noUncheckedIndexedAccess": True,
+        "skipLibCheck": True,
+        "types": ["node"],
+        "typeRoots": ["../../proto/node_modules/@types"],
+    }},
+    visibility = CONSUMERS,
+    deps = ["//proto:node_modules/@types/node"],
+)
+
+source_audit_files(patterns = [
+    "*",
+    "test/**",
+])
+
+tsx.tsx_test(
+    name = "cases_test",
+    args = [
+        "--test",
+        "tools/backup-contract/test/cases.test.mts",
+    ],
+    data = [
+        "test/cases.test.mts",
+        ":lib",
+    ],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [
+        ":cases_test",
+        ":types_typecheck_test",
+    ],
+    visibility = ["//tools:__pkg__"],
+)
+
+scripts_lint()

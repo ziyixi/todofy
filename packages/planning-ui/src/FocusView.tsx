@@ -80,6 +80,7 @@ interface Props {
   away?: IdlePause['question'];
 }
 
+// feature: plan.day-queue
 /**
  * Daily execution and editable time records. Today uses the page's data; other days are read from
  * Tasks and kept while Focus is open. The previous day stays dimmed while the next one loads.

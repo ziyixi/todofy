@@ -5,6 +5,7 @@ import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { authenticate, checkCsrf } from './auth.ts';
 import { handlers, type ApiContext } from './api.ts';
 import { mailRequest } from './mail-proxy.ts';
+import { remindersChanged } from './reminder-api.ts';
 import type { Env } from './env.ts';
 import { BUILD_HEADER, UNKNOWN_ROUTE } from '../../shared/build.ts';
 
@@ -28,9 +29,21 @@ function secure(response: Response, build: string, cacheControl = 'private, no-s
   if (build) result.headers.set(BUILD_HEADER, build);
   return result;
 }
+/** A task write may move a reminder: after the response, the jobs object reads the next one again. */
+function afterTaskWrite(request: Request, response: Response | undefined, env: Env, ctx?: ExecutionContext): void {
+  if (!ctx || request.method === 'GET' || request.method === 'HEAD' || !response?.ok) return;
+  if (/^\/api\/tasks\/v1\/tasks(?:$|[/:])/.test(new URL(request.url).pathname)) ctx.waitUntil(remindersChanged(env));
+}
+/** Where an authenticated owner request goes: its id, the build it answers for and the Worker's execution context. */
+interface OwnerRoute {
+  requestId: string;
+  build: string;
+  ctx: ExecutionContext | undefined;
+}
 /** An authenticated owner request: the CSRF token, Mail's proxy, the API, then the static assets. */
-async function ownerRoute(request: Request, context: ApiContext, requestId: string, build: string): Promise<Response> {
+async function ownerRoute(request: Request, context: ApiContext, route: OwnerRoute): Promise<Response> {
   const { env } = context;
+  const { requestId, build } = route;
   const path = new URL(request.url).pathname;
   if (path === '/api/tasks/csrf' && request.method === 'GET') {
     return secure(Response.json({ token: '1' }), build);
@@ -41,6 +54,7 @@ async function ownerRoute(request: Request, context: ApiContext, requestId: stri
   }
   if (path.startsWith('/api/')) {
     const result = await api.handle(request, context, requestId);
+    afterTaskWrite(request, result?.response, env, route.ctx);
     return secure(
       result?.response ?? api.errorResponse(new RpcError(Code.NOT_FOUND, 'NOT_FOUND', UNKNOWN_ROUTE), requestId),
       build,
@@ -52,7 +66,7 @@ async function ownerRoute(request: Request, context: ApiContext, requestId: stri
   const immutable = response.status === 200 && /^\/assets\/[^/]+-[\w-]+\.(?:js|css)$/.test(path);
   return secure(response, build, immutable ? 'private, max-age=31536000, immutable' : 'private, no-store');
 }
-export async function ownerRequest(request: Request, env: Env): Promise<Response> {
+export async function ownerRequest(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const requestId = crypto.randomUUID();
   let build = '';
   try {
@@ -76,7 +90,7 @@ export async function ownerRequest(request: Request, env: Env): Promise<Response
       bypassed: auth.bypassed,
       internal: false,
     };
-    return await ownerRoute(request, context, requestId, build);
+    return await ownerRoute(request, context, { requestId, build, ctx });
   } catch (error) {
     return secure(
       api.errorResponse(
@@ -88,7 +102,7 @@ export async function ownerRequest(request: Request, env: Env): Promise<Response
   }
 }
 /** Only the named Worker service binding reaches this function. Public fetch always verifies Access. */
-export async function serviceRequest(request: Request, env: Env): Promise<Response> {
+export async function serviceRequest(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const requestId = crypto.randomUUID();
   const context: ApiContext = {
     env,
@@ -98,5 +112,6 @@ export async function serviceRequest(request: Request, env: Env): Promise<Respon
     internal: true,
   };
   const result = await api.handle(request, context, requestId);
+  afterTaskWrite(request, result?.response, env, ctx);
   return result?.response ?? api.errorResponse(new RpcError(Code.NOT_FOUND, 'NOT_FOUND', UNKNOWN_ROUTE), requestId);
 }

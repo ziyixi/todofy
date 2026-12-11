@@ -114,6 +114,7 @@ function DragPreview({ task, carried }: { task: Task | undefined; carried: (task
   );
 }
 
+// feature: task.drag.reorder
 export function TaskDragProvider({
   children,
   onDrop,

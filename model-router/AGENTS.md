@@ -9,6 +9,7 @@
 - 输入/输出保留 7 天，元数据 90 天；R2 lifecycle 覆盖未完成的写入。每次普通推理都是新调用，由服务端生成 trace ID；没有客户端去重账本。内容过期不会自动重新执行。
 - 供应商未报告的模型或用量保持未知；Codex 订阅可按公开 API 费率显示参考价值，必须与真实 API 估价分栏，不能计入应用的 API 消费。所有应用共用 Router 的 `ANTHROPIC_API_KEY`、`GEMINI_API_KEY` 与 `OPENAI_API_KEY`，不按应用配置 key 或计费档案。供应商 key 是 Router secrets，消费上限设在供应商处；不进入 GitHub、客户端或 VPS。
 - Codex 的既有 `gpt-*` 模型 ID 保持有效；OpenAI API 使用 `openai/<native-model>`，两者在目录、请求记录和费用统计中独立。新增模型不改变应用已保存的选择，不做跨供应商自动回退。
+- owner 的月度模型预算只写在 `worker/src/budget.json`（供应商停止线，每个调用方的上限、在途上限与单次上界），改额度只改这一处：`budget.ts` 按 Lean 合同 [model-budget-v1](../contracts/model-budget-v1/README.md) 准入，`//model-router:budget_gate_test` 证明各调用方上界之和不超过总额。新调用方必须同提交加进 `budget.json`。
 - 应用的预算、业务重试、来源审核和发送账本留在应用。修改传输不能丢失部分用量、真实 web observations 或 Newsletter 同会话补问。
 - 验证用合成内容、独立 fake 和真实 workerd 绑定。发布和 Linux 容器检查按根 CI；生产验收不重算私人内容。
 

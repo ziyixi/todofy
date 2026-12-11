@@ -56,6 +56,7 @@ export interface FocusBlockProps {
   insert?: 'before' | 'after';
 }
 
+// feature: focus.timer
 export function FocusBlock(props: FocusBlockProps) {
   const { mode = 'today', taskId, task, known, plan, focus, date, language, settling = false } = props;
   const { slotRef, grip, dragging = false, insert } = props;

@@ -104,6 +104,7 @@ copied_source_files(
         "ops-golden.test.ts",
         "read.test.ts",
         "replay.test.ts",
+        "retention-contract.test.ts",
         "settings.test.ts",
         "smoke/tsconfig.json",
         "store.test.ts",
@@ -169,6 +170,29 @@ proto_vitest_test(
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [":backup.test.ts"],
+    deps = [
+        "//mailsort/worker/src:backup",
+        "//mailsort/worker/src:limits",
+        "//mailsort/worker/src:module_group_17",
+        "//mailsort/worker/src:module_group_6",
+        "//proto/ops/v1:ts",
+    ],
+)
+
+# The cleanup against contracts/backup-retention-v1's cases (tools/backup-contract; built by Lean, so Linux x86-64 only).
+proto_vitest_test(
+    name = "retention-contract_test",
+    config = "//mailsort/worker:test_config",
+    data = [
+        ":backup_kit_link",
+        "//mailsort/worker:node_modules/vitest",
+        "//mailsort/worker:package_json",
+        "//tools/backup-contract:lib",
+    ],
+    project = "mailsort/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":retention-contract.test.ts"],
     deps = [
         "//mailsort/worker/src:backup",
         "//mailsort/worker/src:limits",
@@ -601,6 +625,17 @@ workerd_vitest_test(
     project = "mailsort/worker",
     runner = vitest.vitest_test,
     tests = [":runtime/labels.test.ts"],
+    deps = COMMON_TEST_DEPS_2,
+)
+
+# One mail's lifecycle against contracts/mailsort-lifecycle-v1's cases (built by Lean, so Linux x86-64 only).
+workerd_vitest_test(
+    name = "runtime_lifecycle-contract_test",
+    data = COMMON_TEST_DATA_3 + ["//contracts/mailsort-lifecycle-v1:cases"],
+    env = {"MAILSORT_LIFECYCLE_CASES": "$(rootpath //contracts/mailsort-lifecycle-v1:cases)"},
+    project = "mailsort/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/lifecycle-contract.test.ts"],
     deps = COMMON_TEST_DEPS_2,
 )
 

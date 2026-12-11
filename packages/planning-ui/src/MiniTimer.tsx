@@ -104,6 +104,7 @@ export interface MiniTimerProps {
   away?: { minutes: number; keep: () => void; discard: () => void };
 }
 
+// feature: focus.mini-timer
 /**
  * A compact session: task identity, a steady clock, visible controls and logged time against the estimate.
  * The same content reflows down to Chrome's 64px viewport. Only this component ticks once a second.

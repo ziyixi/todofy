@@ -31,6 +31,7 @@ interface NewStep {
   ids?: string[];
 }
 
+// feature: plan.add-steps
 /**
  * Week › Next steps' last cell: Todoist's own "Add task" row, which opens a one-line input in its
  * place, with the new step's time beside it (30 min unless another is chosen; kept while the cell

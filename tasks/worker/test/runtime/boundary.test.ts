@@ -1,9 +1,96 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { BUILD_HEADER, UNKNOWN_ROUTE } from '../../../shared/build.ts';
 import { startHarness } from './harness.ts';
 
 const commit = 'a'.repeat(40);
 const build = 'c'.repeat(40);
+
+/** The harness's synthetic Access issuer: its certs, and tokens it signs for the owner unless `claims` say otherwise. */
+async function syntheticAccess() {
+  const pair = (await crypto.subtle.generateKey(
+    { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+    true,
+    ['sign', 'verify'],
+  )) as CryptoKeyPair;
+  const key = (await crypto.subtle.exportKey('jwk', pair.publicKey)) as { kty: string; n: string; e: string };
+  const encode = (bytes: Uint8Array) =>
+    btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))
+      .replaceAll('+', '-')
+      .replaceAll('/', '_')
+      .replaceAll('=', '');
+  const segment = (value: unknown) => encode(new TextEncoder().encode(JSON.stringify(value)));
+  return {
+    jwks: { keys: [{ kty: key.kty, n: key.n, e: key.e, kid: 'synthetic-key', alg: 'RS256', use: 'sig' }] },
+    async token(claims: Record<string, unknown> = {}): Promise<string> {
+      const now = Math.floor(Date.now() / 1000);
+      const signed = `${segment({ alg: 'RS256', kid: 'synthetic-key', typ: 'JWT' })}.${segment({
+        iss: 'https://synthetic.cloudflareaccess.com',
+        aud: ['b'.repeat(64)],
+        email: 'owner@example.test',
+        sub: 'synthetic-owner',
+        iat: now - 1,
+        nbf: now - 1,
+        exp: now + 3600,
+        ...claims,
+      })}`;
+      const signature = await crypto.subtle.sign(
+        'RSASSA-PKCS1-v1_5',
+        pair.privateKey,
+        new TextEncoder().encode(signed),
+      );
+      return `${signed}.${encode(new Uint8Array(signature))}`;
+    },
+  };
+}
+
+test("with Access on, only the owner's token reaches the API, and a write must come from the public origin", async () => {
+  const access = await syntheticAccess();
+  const harness = await startHarness({ bypass: false, jwks: access.jwks });
+  try {
+    const owner = await access.token();
+    const now = Math.floor(Date.now() / 1000);
+    const strangers = {
+      'another account': await access.token({ email: 'someone-else@example.test' }),
+      'another application': await access.token({ aud: ['c'.repeat(64)] }),
+      'an expired login': await access.token({ iat: now - 7200, nbf: now - 7200, exp: now - 3600 }),
+    };
+    const read = (token?: string) =>
+      harness.fetch('/api/tasks/v1/catalog', token ? { headers: { 'cf-access-jwt-assertion': token } } : undefined);
+    expect((await read()).status).toBe(401);
+    for (const [who, token] of Object.entries(strangers)) expect((await read(token)).status, who).toBe(401);
+    expect((await read(owner)).status).toBe(200);
+
+    const tasks = async () => (await harness.db.prepare('SELECT count(*) AS n FROM tasks').first<{ n: number }>())?.n;
+    const send = (path: string, token: string, headers: Record<string, string>, body: unknown) =>
+      harness.fetch(path, {
+        method: 'POST',
+        headers: { 'cf-access-jwt-assertion': token, 'content-type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+      });
+    const write = (token: string, headers: Record<string, string>) =>
+      send(`/api/tasks/v1/tasks?request_id=${randomUUID()}`, token, headers, { title: 'Synthetic Access task' });
+    const publicOrigin = { origin: 'https://tasks.example.test', 'x-csrf-token': '1' };
+    const loopback = { origin: harness.url.origin, 'x-csrf-token': '1' };
+    // Only the local dev bypass admits the request's own origin; with Access on, a write needs the public host's page
+    // and the custom header, and a stranger's token writes nothing even from there.
+    expect((await write(owner, loopback)).status).toBe(403);
+    expect((await write(owner, { origin: publicOrigin.origin })).status).toBe(403);
+    expect((await write(strangers['another account'], publicOrigin)).status).toBe(401);
+    expect(await tasks()).toBe(0);
+    const created = await write(owner, publicOrigin);
+    expect(created.status, await created.clone().text()).toBe(200);
+    expect(await tasks()).toBe(1);
+    // The Mail proxy checks the same before anything crosses to Todofy (unbound here, so past the checks it is 503).
+    const deleteMail = (token: string, headers: Record<string, string>) =>
+      send('/api/mail/v1/mailItems:deleteSummaries', token, headers, { event_ids: ['evt-synthetic'] });
+    expect((await deleteMail(owner, loopback)).status).toBe(403);
+    expect((await deleteMail(strangers['another account'], publicOrigin)).status).toBe(401);
+    expect((await deleteMail(owner, publicOrigin)).status).toBe(503);
+  } finally {
+    await harness.dispose();
+  }
+});
 
 test('every owner answer names the Worker build, an unknown route says so, and nothing anonymous shows it', async () => {
   // A release sets both: the answer is the code tree the web bundle is stamped with, never the commit.

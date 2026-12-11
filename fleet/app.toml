@@ -61,6 +61,9 @@ app_only_signals = [
   "runtime_drift",
   "runtime_repair_manual",
   "runtime_comparison_unavailable",
+  "workload_unready",
+  "workload_job_failed",
+  "workload_inventory_incomplete",
 ]
 order = 8
 worker = "fleet"

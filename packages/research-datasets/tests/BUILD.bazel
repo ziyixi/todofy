@@ -68,6 +68,23 @@ unittest_test(
 )
 
 unittest_test(
+    name = "test_clock_contract",
+    size = "small",
+    srcs = ["test_clock_contract.py"],
+    data = ["//contracts/research-clock-v1:cases"],
+    env = {"RESEARCH_CLOCK_CASES": "$(rootpath //contracts/research-clock-v1:cases)"},
+    imports = [".", "..", "../src"],
+    modules = ["tests.test_clock_contract"],
+    # The contract lists this test among the implementations it holds to its cases.
+    visibility = ["//contracts/research-clock-v1:__pkg__"],
+    deps = [
+        "//packages/research-datasets/src/research_datasets:library",
+        "@python_deps//numpy",
+        "@python_deps//pandas",
+    ],
+)
+
+unittest_test(
     name = "test_labels",
     size = "small",
     srcs = [
@@ -382,6 +399,26 @@ unittest_test(
 )
 
 unittest_test(
+    name = "test_sec_clock",
+    size = "small",
+    srcs = [
+        "test_sdk.py",
+        "test_sdk_v26.py",
+        "test_sec_clock.py",
+        "test_stores_and_materialize.py",
+    ],
+    imports = [".", "..", "../src"],
+    modules = ["tests.test_sec_clock"],
+    deps = [
+        "//packages/research-datasets/src/research_datasets:library",
+        "@python_deps//numpy",
+        "@python_deps//pandas",
+        "@python_deps//pyarrow",
+        "@python_deps//pyyaml",
+    ],
+)
+
+unittest_test(
     name = "test_sdk_v28",
     size = "medium",
     srcs = [
@@ -451,6 +488,7 @@ test_suite(
     name = "tests",
     tests = [
         ":test_candidates",
+        ":test_clock_contract",
         ":test_clocks",
         ":test_events",
         ":test_extra_features",
@@ -472,6 +510,7 @@ test_suite(
         ":test_sdk_v28",
         ":test_sdk_v29",
         ":test_sdk_v29_features",
+        ":test_sec_clock",
         ":test_sec_events",
         ":test_stores_and_materialize",
         ":test_valuation",

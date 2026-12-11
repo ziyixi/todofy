@@ -570,7 +570,7 @@ class SdkV28Tests(unittest.TestCase):
                 )
 
     def test_version_and_unverified_news_physical_gate(self) -> None:
-        self.assertEqual(research_datasets.__version__, "2.9.0")
+        self.assertEqual(research_datasets.__version__, "2.10.0")
         sessions = _nyse_sessions(date(2024, 1, 2), 90)
         ver = _build_rich_synthetic_version(sessions=sessions)
         anchors_df = pd.DataFrame(

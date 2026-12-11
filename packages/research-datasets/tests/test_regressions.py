@@ -359,9 +359,13 @@ class ContractRegressionTest(unittest.TestCase):
             ("2.8.5", True),
             ("2.9.0rc1", True),
             ("2.9.0", True),
-            ("2.9.1rc1", False),
-            ("2.9.1", False),
-            ("2.10.0", False),
+            ("2.9.1rc1", True),
+            ("2.9.1", True),
+            ("2.10.0rc1", True),
+            ("2.10.0", True),
+            ("2.10.1rc1", False),
+            ("2.10.1", False),
+            ("2.11.0", False),
             ("next", False),
         ):
             manifest = {"schema_version": 2, "client_min_version": minimum}
@@ -565,6 +569,8 @@ class ProvenanceAndAsofTest(unittest.TestCase):
 
 
 class TransportRegressionTest(unittest.TestCase):
+    objects: dict[str, bytes]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.objects, _ = fixture._build_synthetic_bundle()
@@ -613,6 +619,29 @@ class TransportRegressionTest(unittest.TestCase):
             restored = research_datasets.load(fixture.DATASET_ID, **args).prices("AAPL")
             pd.testing.assert_frame_equal(restored, expected)
             self.assertEqual(server.request_count - before, 2)
+
+    def test_a_served_part_unlike_its_manifest_is_refused_and_never_cached(self) -> None:
+        with (
+            fixture.SyntheticDatasetServer(dict(self.objects)) as server,
+            tempfile.TemporaryDirectory() as tmp,
+        ):
+            args = {"key": fixture.TOKEN, "base_url": server.base_url, "cache_dir": tmp}
+            item = research_datasets.load(fixture.DATASET_ID, **args)._parts("all")[0]
+            contents = server.objects[item["key"]]
+            # Same size, one byte changed: only the frozen SHA-256 can tell.
+            server.objects[item["key"]] = bytes([contents[0] ^ 0xFF]) + contents[1:]
+            for _ in range(2):
+                with self.assertRaises(research_datasets.DatasetError) as caught:
+                    research_datasets.load(fixture.DATASET_ID, **args).prices("AAPL")
+                self.assertEqual(caught.exception.reason, "INTEGRITY")
+                self.assertEqual(
+                    [path.name for path in Path(tmp).rglob("*") if item["sha256"] in path.name],
+                    [],
+                )
+            server.objects[item["key"]] = contents
+            prices = research_datasets.load(fixture.DATASET_ID, **args).prices("AAPL")
+            self.assertGreater(len(prices), 0)
+            self.assertTrue((Path(tmp) / f"{item['sha256']}.parquet").is_file())
 
     def test_returned_family_objects_and_attrs_cannot_mutate_cached_data(self) -> None:
         with (

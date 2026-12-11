@@ -1,0 +1,11 @@
+# Code that looks for the private application's name without running private-name-v1's cases yet. Shrink only: when
+# one runs the cases, register it in implementations.json and delete it here in the same commit; a new scanner runs
+# the cases from the start. .github/scripts/test_private_name_guards.py holds the list to the code and to its ceiling.
+
+[[waiver]]
+path = ".github/scripts/test_private_release_workflow.py"
+why = "git grep over .github and tools (case-insensitive substring, plus the word form); a shell scan of tracked files"
+
+[[waiver]]
+path = ".github/scripts/test_private_lane_workflow.py"
+why = "a lower-case substring test over the private lane's new files, beside the private repository's name"

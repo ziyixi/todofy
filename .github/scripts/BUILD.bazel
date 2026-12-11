@@ -119,6 +119,28 @@ py_test(
     deps = ["//infra/tests:guard_lib"],
 )
 
+# The documentation audit's private-name scan and mask against contracts/private-name-v1's cases. Not a test_*.py
+# file: the repository audit suite discovers those without the built cases.
+py_test(
+    name = "private_name_contract_test",
+    srcs = [
+        "private_name_contract_test.py",
+        "private_name_scan.py",
+    ],
+    data = [
+        "//contracts/private-name-v1:cases",
+        "//contracts/private-name-v1:implementations.json",
+    ],
+    env = {
+        "PRIVATE_NAME_CASES": "$(rootpath //contracts/private-name-v1:cases)",
+        "PRIVATE_NAME_REGISTRY": "$(rootpath //contracts/private-name-v1:implementations.json)",
+    },
+    imports = ["."],
+    legacy_create_init = False,
+    main = "private_name_contract_test.py",
+    deps = ["//contracts/private-name-v1:reader"],
+)
+
 test_suite(
     name = "check",
     tests = [
@@ -126,5 +148,6 @@ test_suite(
         ":docs_test",
         ":generated_config_test",
         ":infra_guard_cases_test",
+        ":private_name_contract_test",
     ],
 )

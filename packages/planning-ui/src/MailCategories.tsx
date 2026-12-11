@@ -26,6 +26,7 @@ interface Props {
 type Draft = Omit<MailCategory, 'id'> & { key: number };
 const PRIORITIES = [1, 2, 3, 4];
 
+// feature: mail.categories
 /**
  * The categories Tasks saved, read when the dialog opens, and the drafts made from them. `mounted`
  * says whether the dialog is still open when a write ends.

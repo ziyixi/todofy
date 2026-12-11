@@ -1,0 +1,41 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@rules_python//python:defs.bzl", "py_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//tasks:__subpackages__"])
+
+# The web and Mac clients stay in step (tasks/AGENTS.md): features.toml against both clients' feature comments and
+# API calls. The JSON fixtures are shared behaviour both clients' unit tests run.
+py_test(
+    name = "check_features_test",
+    srcs = ["check_features.py"],
+    data = [
+        "features.toml",
+        "todo_baseline.json",
+        "//packages/planning-ui/src:source_audit_files",
+        "//proto/tasks/ui/v1:source_audit_files",
+        "//proto/todofy/mail/v1:source_audit_files",
+        "//tasks/mac:sources",
+        "//tasks/web/src:application_sources_srcs",
+    ],
+    legacy_create_init = False,
+    main = "check_features.py",
+)
+
+filegroup(
+    name = "fixtures",
+    srcs = glob(["fixtures/*.json"]),
+)
+
+# The same files in the output tree, where the web's vitest reads them beside its sources.
+js_library(
+    name = "fixtures_js",
+    srcs = [":fixtures"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":check_features_test"],
+)
+
+source_audit_files(patterns = ["**"])

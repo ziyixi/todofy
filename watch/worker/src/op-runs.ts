@@ -60,10 +60,8 @@ import type { Store } from './store.ts';
 
 export {
   InvalidInput,
-  isCatalogCode,
   LedgerFull,
   MAX_REFUSED,
-  MAX_RUNS,
   parseRunId,
   parseRunOpInput,
   RECENT_BACKUP_MS,

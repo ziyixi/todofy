@@ -5,6 +5,7 @@ import { api, describeError, type Task } from '../api';
 /** Focuses a field as it mounts, as autoFocus would, without the attribute. */
 const focusOnMount = (node: HTMLElement | null) => node?.focus();
 
+// feature: task.dependencies
 /** What the task waits for, as GetTask answered it; each change is one write of the task's dependencies. */
 export function TaskDependencyFields({
   task,

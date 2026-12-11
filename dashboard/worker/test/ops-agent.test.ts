@@ -16,6 +16,7 @@ import { recordAudit } from '../src/items/audit.ts';
 import { ACTIVITY_MAX, BRIEF_MAX_BYTES } from '../src/items/brief.ts';
 import { ITEMS_MAX, SELFTEST_CODE, type Item } from '../src/items/schema.ts';
 import { OpQueue } from '../src/op-queue.ts';
+import { RENEWAL_CODE, renewalConditions, renewalDue } from '../src/connection-renewal.ts';
 import { OpsCalls, ROLE_METHODS, type OpsMethod, type OpsRole, type StoredReport } from '../src/ops-calls.ts';
 import { POLICY_MISSING } from '../src/ops-policy.ts';
 import { closeStores } from './backup-fixture.ts';
@@ -693,12 +694,14 @@ describe("Home's self-test item", () => {
     expect(brief.speak).toEqual({ level: 'report', reasons: ['new_critical', 'home_tick_stale'] });
   });
 
-  it("serves the policy's instructions for the round in the overview and for each read in the brief, and none without them", async () => {
+  it("serves the policy's instructions for the round in the overview inside its window and for each read in the brief, and none without them", async () => {
     const prompts = { ops_round: '## 步骤\n\n1. 先签到。', duet_full: '完整汇报的说明。', duet_light: '轻读的说明。' };
     const c = await setUp((value) => {
       value.prompts = prompts;
     });
     expect((await call(c, 'agent', 'readOverview', {})).instructions).toBe(prompts.ops_round);
+    // Outside every ops-round window the overview carries no instructions, so a late or repeated run does nothing.
+    expect((await call(c, 'agent', 'readOverview', {}, ROUND + 3 * HOUR)).instructions).toBeUndefined();
     expect((await call(c, 'owner', 'readBrief', { mode: 'full' }, ROUND + 2 * MINUTE)).instructions).toBe(
       prompts.duet_full,
     );
@@ -1024,6 +1027,28 @@ describe('the brief through OpsCalls', () => {
     expect(activity.refused).toEqual({ lease_invalid: ACTIVITY_MAX + 10 });
     expect(activity.truncated).toBe(false);
     expect(JSON.stringify(activity)).not.toContain('owner_said');
+  });
+
+  it("names the connections due for renewal from the policy's grant dates, and raises Home's own warning", async () => {
+    const grantedAt = ROUND - 330 * DAY;
+    const date = new Date(grantedAt).toISOString().slice(0, 10);
+    const dated = await setUp((value) => {
+      const health = (value.policy as JsonObject).health as JsonObject;
+      health.renewal_after_days = 30;
+      health.grant_days = 365;
+      health.connections_granted = { ops: date, ops_owner: new Date(ROUND).toISOString().slice(0, 10) };
+    });
+    // ops was granted 330 days before: due from 335 days on (365 less 30), so not yet; then due, ops_owner not.
+    expect((await brief(dated, 'full', ROUND)).health).toMatchObject({ renewal_due: [] });
+    expect(renewalConditions(dated.h.state, ROUND)).toEqual([]);
+    const later = Date.parse(`${date}T00:00:00Z`) + 335 * DAY;
+    expect((await brief(dated, 'full', later)).health).toMatchObject({ renewal_due: ['ops'] });
+    expect(renewalConditions(dated.h.state, later)).toEqual([
+      { source: 'dashboard', code: RENEWAL_CODE, severity: 'warning', metrics: { connections: 1 } },
+    ]);
+    // A policy without the grant's length or dates judges none.
+    const undated = await setUp();
+    expect(renewalDue(undated.h.state, later + 400 * DAY)).toEqual([]);
   });
 
   it('records only its read times, and starts its window at the previous full read or the asked time', async () => {

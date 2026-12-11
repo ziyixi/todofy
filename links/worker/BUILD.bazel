@@ -8,6 +8,7 @@ npm_link_all_packages(name = "node_modules")
 
 worker_package(
     app = "links",
+    deps = ["//tools/backup-contract:types"],
     kits = [
         "backup-copy",
         "backup-kit",

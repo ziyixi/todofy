@@ -50,6 +50,13 @@ class PersonalMcpIntegration(unittest.TestCase):
                     "entrypoint": "GraphQueryApi",
                     "props": {"source": "personal-mcp"},
                 },
+                # Its review entrypoint: the open packs and the verdicts a reviewing session leaves (same source rule).
+                {
+                    "binding": "GRAPH_REVIEW",
+                    "service": "graph",
+                    "entrypoint": "GraphReviewApi",
+                    "props": {"source": "personal-mcp"},
+                },
                 {"binding": "WATCH", "service": "watch", "entrypoint": "WatchApi", "props": {"access": "read-write"}},
                 # Home's ops entrypoint once per operations connection, its role only in the props (worker/src/ops-*-tools.ts).
                 {

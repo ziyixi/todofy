@@ -40,9 +40,10 @@ ts_source_library(name = "cleanup", srcs = [":cleanup.ts"], deps = [
 ts_source_library(name = "op_runs", srcs = [":op-runs.ts"], deps = ["//packages/ops-kit:lib"])
 ts_source_library(name = "drill", srcs = [":drill.ts"], deps = [":dropbox", ":keys", "//proto/ops/v1:ts", "//proto/ts:rpc-status"])
 ts_source_library(name = "ops_status", srcs = [":ops-status.ts"], deps = [
-    ":backup", ":drill", ":dropbox", ":quota", ":vps_backup", ":vps_copy", "//proto/ops/v1:ts", "//proto/ts:protobuf", "//proto/ts:wire-json",
+    ":backup", ":code_backup", ":drill", ":dropbox", ":quota", ":vps_backup", ":vps_copy", "//proto/ops/v1:ts", "//proto/ts:protobuf", "//proto/ts:wire-json",
 ])
 ts_source_library(name = "vps_backup", srcs = [":vps-backup.ts"], deps = [":keys", ":store", ":usage", "//proto/ops/v1:ts", "//proto/storage/ui/v1:ts"])
+ts_source_library(name = "code_backup", srcs = [":code-backup.ts"], deps = [":store", ":vps_backup", "//proto/ops/v1:ts"])
 ts_source_library(name = "vps_copy", srcs = [":vps-copy.ts"], deps = [":drill", ":keys", "//proto/ops/v1:ts"])
 ts_source_library(name = "owner", srcs = [":owner.ts"], deps = [
     ":backup", ":cleanup", ":dropbox", ":env", ":errors", ":keys", ":quota", ":restore", ":scan", ":store", ":usage", "//proto/storage/ui/v1:ts",
@@ -50,7 +51,7 @@ ts_source_library(name = "owner", srcs = [":owner.ts"], deps = [
     "//proto/ts:rpc-status", "//proto/ts:wire-json",
 ])
 ts_source_library(name = "state", srcs = [":state.ts"], deps = [
-    ":backup", ":backup_callers", ":batch", ":cleanup", ":drill", ":dropbox", ":env", ":errors", ":keys", ":objects", ":op_runs", ":ops_status", ":owner", ":quota", ":restore",
+    ":backup", ":backup_callers", ":batch", ":cleanup", ":code_backup", ":drill", ":dropbox", ":env", ":errors", ":keys", ":objects", ":op_runs", ":ops_status", ":owner", ":quota", ":restore",
     ":scan", ":schedule", ":store", ":usage", ":vps_backup", ":vps_copy", "//proto/ops/catalog/v1:ts", "//proto/ops/v1:ts", "//proto/storage/objects/v1:ts", "//proto/storage/ui/v1:ts",
     "//packages/ops-kit:lib", "//proto/ts:http-transcoder", "//proto/ts:rpc-status", "//proto/ts:wire-json",
 ])

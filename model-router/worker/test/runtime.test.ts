@@ -3,6 +3,7 @@ import { parseStatus } from '@ziyixi/proto/rpc-status';
 import { gunzipSync } from 'node:zlib';
 import { startHarness, machineToken, origin } from './runtime-harness.ts';
 import { newBackup, type BackupStep, type BackupComplete } from '../src/backup.ts';
+import { callerBudget, PROVIDER_STOP_MICROUSD } from '../src/budget.ts';
 
 const generatePath = '/api/model/v1/generations:generate';
 const sol = 'gpt-6.1-sol';
@@ -245,6 +246,36 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     expect(
       (await harness.forCaller('mailsort').generate({ model: gemini, input: 'Synthetic binding input' })).error,
     ).toBeUndefined();
+  });
+
+  it('refuses a wrong Newsletter token on every machine path before the body, even beside the owner bypass', async () => {
+    const wrong = ['synthetic-wrong-token', `${machineToken}x`, machineToken.slice(0, -1), machineToken.toUpperCase()];
+    for (const token of wrong)
+      for (const [method, path] of [
+        ['GET', '/api/model/v1/models'],
+        ['POST', generatePath],
+        ['POST', '/api/model/v1/embeddings:embed'],
+        ['POST', '/api/model/v1/conversations'],
+        ['POST', `/api/model/v1/conversations/${crypto.randomUUID()}:close`],
+        ['POST', '/api/model/v1/batches'],
+      ] as const) {
+        const response = await harness.mf.dispatchFetch(origin + path, {
+          method,
+          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+          ...(method === 'POST' ? { body: '{broken synthetic body' } : {}),
+        });
+        expect(response.status, `${token} ${path}`).toBe(401);
+        expect(response.headers.get('cache-control')).toContain('no-store');
+        const text = await response.text();
+        expect(parseStatus(response.status, JSON.parse(text))).toMatchObject({
+          status: 'UNAUTHENTICATED',
+          reason: 'MODEL_AUTH',
+        });
+        expect(text).not.toContain(token);
+      }
+    expect(harness.calls).toHaveLength(0);
+    expect(await harness.db.prepare('SELECT count(*) AS n FROM requests').first('n')).toBe(0);
+    expect((await harness.bucket.list()).objects).toHaveLength(0);
   });
 
   it('validates embedding requests and records Workers AI embeddings in D1 and R2', async () => {
@@ -610,7 +641,8 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
   });
 
   it('allows a call just below the estimated limit and stops the next call after its cost is recorded', async () => {
-    await seedCost(harness, 79_999_999);
+    // Another caller's spend, so the console's own cap (budget.json) stays out of the way.
+    await seedCost(harness, PROVIDER_STOP_MICROUSD.openai - 1, { app: 'newsletter' });
     expect(
       (await harness.models.generate({ model: api, input: 'Synthetic below-limit request' })).error,
     ).toBeUndefined();
@@ -627,10 +659,11 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     const now = new Date();
     const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
     const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
-    await seedCost(harness, 80_000_000, { started: start - 1 });
-    await seedCost(harness, 80_000_000, { started: next });
-    await seedCost(harness, 80_000_000, { model: sol, started: start });
-    await seedCost(harness, 79_000_000, { started: start });
+    const stop = PROVIDER_STOP_MICROUSD.openai;
+    await seedCost(harness, stop, { started: start - 1 });
+    await seedCost(harness, stop, { started: next });
+    await seedCost(harness, stop, { model: sol, started: start });
+    await seedCost(harness, stop - 1_000_000, { started: start, app: 'newsletter' });
     expect(
       (await harness.models.generate({ model: api, input: 'Synthetic current-month request' })).error,
     ).toBeUndefined();
@@ -638,7 +671,7 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
   });
 
   it('leaves Codex and Claude on their existing paths when the OpenAI API estimate is at the limit', async () => {
-    await seedCost(harness, 80_000_000);
+    await seedCost(harness, PROVIDER_STOP_MICROUSD.openai, { app: 'newsletter' });
     expect(
       (await harness.models.generate({ model: sol, input: 'Synthetic Codex request at API limit' })).error,
     ).toBeUndefined();
@@ -995,6 +1028,9 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     expect(status.counters.requests_today).toBe(1);
     // Router's own Anthropic estimate is always there; this request was not Claude, so the month is still zero.
     expect(status.counters.anthropic_estimated_month_usd).toBe(0);
+    // contracts/model-budget-v1's premises (migration 0009): nothing has broken them.
+    expect(status.counters.budget_calls_over_bound_month).toBe(0);
+    expect(status.counters.budget_batches_over_reservation_month).toBe(0);
     expect(JSON.stringify(status)).not.toContain('Synthetic private Ops input');
     const guard = await ops.fetch(origin + '/guard', { method: 'POST', body: JSON.stringify({ level: 'shed' }) });
     expect(guard.status).toBe(400);
@@ -1016,6 +1052,29 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
       severity: 'warning',
       metrics: { age_hours: 27 },
     });
+
+    // A call this month above mailsort's $0.05 per_call_usd warns until the bound is raised past it.
+    await harness.db
+      .prepare(
+        `INSERT INTO budget_breaches (month,app,kind,count,max_microusd,bound_microusd,last_ms)
+          VALUES (?,'mailsort','call',1,70000,50000,?)`,
+      )
+      .bind(new Date().toISOString().slice(0, 7), Date.now())
+      .run();
+    try {
+      const broken = (await (await ops.fetch(origin)).json()) as {
+        counters: Record<string, number>;
+        signals: { code: string; severity: string; metrics: Record<string, number> }[];
+      };
+      expect(broken.counters.budget_calls_over_bound_month).toBe(1);
+      expect(broken.signals).toContainEqual({
+        code: 'budget_premise_broken',
+        severity: 'warning',
+        metrics: { calls_over_bound: 1, batches_over_reservation: 0 },
+      });
+    } finally {
+      await harness.db.prepare('DELETE FROM budget_breaches').run();
+    }
   });
 });
 
@@ -1420,11 +1479,12 @@ describe('Claude research contexts', () => {
     harness.calls.length = 0;
     const haiku = 'claude-haiku-5-5';
     const now = new Date();
-    await seedCost(harness, 150_000_000, {
+    const stop = PROVIDER_STOP_MICROUSD.anthropic;
+    await seedCost(harness, stop, {
       model: haiku,
       started: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 1,
     });
-    await seedCost(harness, 149_999_999, { model: 'claude-sonnet-5-5' });
+    await seedCost(harness, stop - 1, { model: 'claude-sonnet-5-5', app: 'newsletter' });
     const below = await harness.models.generate({
       model: haiku,
       input: 'Synthetic below-limit Claude request',
@@ -1530,9 +1590,11 @@ describe('the second private caller', () => {
   }, 30000);
 
   it('yields once the account reaches the yield level while the other callers go on', async () => {
+    const level = callerBudget('private-jobs').yieldAnthropicMicrousd ?? 0;
+    expect(level).toBeGreaterThan(0);
     for (const [account, yielded] of [
-      [89_999_999, false],
-      [90_000_000, true],
+      [level - 1, false],
+      [level, true],
     ] as const) {
       const harness = await startHarness({ anthropic: true });
       try {
@@ -1763,6 +1825,61 @@ describe('private batches', () => {
       await harness.dispose();
     }
   }, 60000);
+
+  it("refuses a batch whose reservation the account's Anthropic limit cannot hold, and stops private calls at each provider limit", async () => {
+    const harness = await startHarness({ anthropic: true });
+    try {
+      const app = harness.forCaller('private-app');
+      // Other apps spent this month's Anthropic limit (budget.json, 95 USD) but one microusd; OpenAI's (10 USD) is spent.
+      await seedCost(harness, 94_999_999, { model: 'claude-sonnet-5-5', app: 'todofy' });
+      await seedCost(harness, 10_000_000, { model: 'openai/gpt-6-luna', app: 'console' });
+      await expect(app.createBatch({ entries: [entry('e-1')] })).rejects.toMatchObject({
+        status: {
+          status: 'RESOURCE_EXHAUSTED',
+          reason: 'MODEL_SPEND_LIMIT',
+          message: 'The Router monthly estimated Anthropic usage limit leaves no room for this batch.',
+        },
+      });
+      await expect(
+        app.generate({ model: 'openai/gpt-6-luna', input: 'Synthetic private call', maxOutputTokens: 1024 }),
+      ).rejects.toMatchObject({ status: { status: 'RESOURCE_EXHAUSTED', reason: 'MODEL_SPEND_LIMIT' } });
+      expect(harness.calls).toHaveLength(0);
+      expect(await harness.db.prepare('SELECT count(*) AS n FROM batches').first('n')).toBe(0);
+
+      // One call still fits under the Anthropic limit; its recorded cost stops the next one on the stateless route.
+      const below = await app.generate({ model: haiku, input: 'Synthetic private call', maxOutputTokens: 1024 });
+      expect(below.error, JSON.stringify(below.error)).toBeUndefined();
+      expect(below.usage?.estimatedCostMicrousd).toBeGreaterThan(0);
+      await expect(
+        app.generate({ model: haiku, input: 'Synthetic private call after the limit', maxOutputTokens: 1024 }),
+      ).rejects.toMatchObject({ status: { status: 'RESOURCE_EXHAUSTED', reason: 'MODEL_SPEND_LIMIT' } });
+      await expect(harness.forCaller('private-jobs').createBatch({ entries: [entry('e-1')] })).rejects.toMatchObject({
+        status: { reason: 'MODEL_SPEND_LIMIT' },
+      });
+      expect(harness.calls.map((call) => call.path)).toEqual(['/v1/messages']);
+    } finally {
+      await harness.dispose();
+    }
+  }, 30000);
+
+  it('cancels a submitted batch it cannot register, so nobody pays for one nobody can collect', async () => {
+    const harness = await startHarness({ anthropic: true });
+    try {
+      // The registration writes the mapping and the request row in one D1 batch; without the table both fail.
+      await harness.db.prepare('DROP TABLE batches').run();
+      await expect(
+        harness.forCaller('private-jobs').createBatch({ entries: [entry('e-1'), entry('e-2')] }),
+      ).rejects.toMatchObject({ status: { status: 'UNAVAILABLE', reason: 'MODEL_STORAGE_UNAVAILABLE' } });
+      expect(harness.calls.map((call) => call.path)).toEqual([
+        '/v1/messages/batches',
+        '/v1/messages/batches/msgbatch_1/cancel',
+      ]);
+      expect(harness.claudeBatch.cancelled).toEqual(['msgbatch_1']);
+      expect(await harness.db.prepare('SELECT count(*) AS n FROM requests').first('n')).toBe(0);
+    } finally {
+      await harness.dispose();
+    }
+  }, 30000);
 
   it('sweeps an uncollected batch after a day and still settles it when its caller collects it', async () => {
     const harness = await startHarness({ anthropic: true });

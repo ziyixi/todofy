@@ -110,6 +110,12 @@ def test_hang_lasts_until_the_client_disconnects(fake: FakeServer) -> None:
     assert fake.wait_for(lambda: fake.disconnects) == ["/hang"]
 
 
+def test_a_cut_reply_promises_its_whole_body_and_closes_after_half(fake: FakeServer) -> None:
+    fake.queue("GET", "/cut", Reply(200, {"output": "synthetic answer"}, cut=True))
+    with pytest.raises(httpx.RemoteProtocolError):
+        httpx.get(f"{fake.url}/cut")
+
+
 def test_retry_after_in_seconds_and_http_date(fake: FakeServer) -> None:
     fake.queue("GET", "/limited", rate_limited(retry_after_seconds(7)))
     fake.queue("GET", "/limited", rate_limited(retry_after_http_date(30)))

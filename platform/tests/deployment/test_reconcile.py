@@ -306,8 +306,9 @@ class RuntimeRepair(Fixture, unittest.TestCase):
         self.addCleanup(router.close)
         with self.assertRaises(RuntimeError):
             self.controller.start()
-        # The background worker moves the release on in its own thread: wake it and give it time (a bounded wait, not
-        # a fixed number of wakes, which a busy machine outruns).
+        # The background worker takes the release past "suspend" in its own thread: wait for it (bounded), rather than
+        # for fifty wake-ups the test thread sets in microseconds, which a loaded runner can finish before the worker
+        # ran at all (2026-12-11).
         deadline = time.monotonic() + 10
         while self.store.get(CONTINUE).checkpoint == "suspend" and time.monotonic() < deadline:
             self.controller.wake.set()

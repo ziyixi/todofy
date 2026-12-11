@@ -34,7 +34,7 @@ After reviewing a metadata change, regenerate with:
 python3 tools/service-catalog/catalog.py
 python3 tools/service-catalog/rebuild_order.py --write
 git diff -- dashboard/worker/src/registry.ts infra/access.tf storage/wrangler.toml packages/ui-shell/src/apps.ts \
-  dashboard/wrangler.toml dashboard/worker/src/api-types.ts .github/workflows/ci.yml \
+  fleet/web/src/apps.ts dashboard/wrangler.toml dashboard/worker/src/api-types.ts .github/workflows/ci.yml \
   .github/workflows/personal-cloud-reconcile.yml docs/service-catalog.md docs/rebuild.md
 python3 tools/service-catalog/catalog.py --check
 ```
@@ -141,7 +141,7 @@ Each entry has one status kind:
 
 | Kind | Fields and meaning |
 | --- | --- |
-| `ops_v1` | `binding`, `guard`; Home's binding to the same Worker's `Ops` entrypoint is generated from it (`dashboard/wrangler.toml` region `ops-bindings`, and Home's `OpsApp` type, `dashboard/worker/src/api-types.ts` region `ops-apps`). The explicit VPS Fleet adapters use `NEWSLETTER`/`NewsletterOps` or `CODEX_GATEWAY`/`CodexGatewayOps`. Optional `[entries.status.probe]` with `public_http`'s fields but `enabled`: a probe of the app's own Worker beside its Ops answer; the tile shows the worse of the two. |
+| `ops_v1` | `binding`, `guard`; Home's binding to the same Worker's `Ops` entrypoint is generated from it (`dashboard/wrangler.toml` region `ops-bindings`, and Home's `OpsApp` type, `dashboard/worker/src/api-types.ts` region `ops-apps`). A VPS app's status comes from Fleet (`provider = "fleet"`, no guard, the entry id is the app id): Home binds Fleet's one `VpsOps` entrypoint with `props = { app = "<id>" }`, and Fleet's list of such apps is generated too (`fleet/worker/src/status-apps.ts` region `fleet-status-apps`), so a new VPS app needs no code in Fleet or Home. Optional `[entries.status.probe]` with `public_http`'s fields but `enabled`: a probe of the app's own Worker beside its Ops answer; the tile shows the worse of the two. |
 | `public_http` | `path`, nonempty 2xx `expect`, boolean `enabled`; optional `content_type`, `outside_access`, `error_rate`; Home also reads `body = "ops_v1"` (the answer is the app's `OpsStatus`), which only the private catalogue uses today ([setup](../dashboard/docs/setup.md)) |
 | `analytics` | `max_idle_hours`, an integer from 1 to 168; existing traffic-based activity signal |
 | `self` | Home's own status |
@@ -170,7 +170,7 @@ Platform is a separate VPS image application with a hidden `platform-runtime` en
 (`via_fleet`); Fleet displays the shared runtime node/workload/release status. Both image fields identify repositories,
 never mutable deployment tags. Release targets, heartbeat transport and Kubernetes manifests belong to
 their [architecture/contracts](architecture.md), not to the catalog. Codex gateway is a separate VPS image
-with a Home service entry; Fleet projects its process/release evidence through `CodexGatewayOps` without
+with a Home service entry; Fleet projects its process/release evidence through `VpsOps` without
 calling inference. Login, quota and actual model results remain the caller's responsibility.
 
 Hostname and image-owner validation use the public profile in [`config/cloud.toml`](../config/cloud.toml).
@@ -325,7 +325,9 @@ Every k3s workload (Deployment, StatefulSet, DaemonSet, CronJob) says which app 
 that app without a list of its own: its `app.kubernetes.io/part-of` label (on the object, or added by its directory's
 `kustomization.yaml`) is the id of an app that declares `[platform.vps]`, and its `fleet.ziyixi.science/workload` alias
 (lowercase, at most 32 characters, unique across both repositories) sits on it and on its Pods. A private workload names
-the application whose directory holds it. A missing or wrong label is a `PLATFORM_WORKLOAD_*` finding.
+the application whose directory holds it. A missing or wrong label is a `PLATFORM_WORKLOAD_*` finding. Fleet's
+alerts on those workloads (a Deployment not ready, a CronJob whose last run failed) follow from their state, so a new
+workload is watched as soon as it is labelled ([Fleet](../fleet/README.md)).
 
 Every code an entry lists in `app_only_signals` needs its Chinese label in Home
 ([`labels.ts`](../dashboard/web/src/lib/labels.ts)), or Home shows the raw code: Home's labels test reads the generated
@@ -364,8 +366,10 @@ Two lists other apps read follow the `[platform]` declarations: Storage's `BACKU
 ([`storage/wrangler.toml`](../storage/wrangler.toml), region `second-copy-callers`: each declared second copy's binding
 props, plus the private applications' pairs as the file holds them) and the switcher's rows
 ([`packages/ui-shell/src/apps.ts`](../packages/ui-shell/src/apps.ts), region `switcher`: group and order from
-`[platform.switcher]`, name, icon, accent, host and path from the app's page entry). A new app with a second copy or a
-switcher row edits only its own directory; regenerating writes both. Home's binding to each `ops_v1` entry's Ops
+`[platform.switcher]`, name, icon, accent, host and path from the app's page entry). Fleet's app names
+([`fleet/web/src/apps.ts`](../fleet/web/src/apps.ts), region `vps-apps`: each app with `[platform.vps]` and its first
+entry's name) group the server's workloads by their `app.kubernetes.io/part-of` label. A new app with a second copy, a
+switcher row or k3s workloads edits only its own directory; regenerating writes them. Home's binding to each `ops_v1` entry's Ops
 entrypoint and its `OpsApp` type follow the entries the same way (regions `ops-bindings` and `ops-apps`). CI's plain
 Worker release jobs follow the Workers and their bindings ([`ci.yml`](../.github/workflows/ci.yml), regions
 `worker-deploys` and `worker-deploy-outputs`, from [`ci_jobs.py`](../tools/service-catalog/ci_jobs.py)): each release

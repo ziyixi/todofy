@@ -81,6 +81,7 @@ export function weekDragName(language: Language): SpokenName {
   };
 }
 
+// feature: plan.week
 export function PlanningWeek(props: Props) {
   const { plan, days, focusTasks, timer, currentDate, language, busy, pending, actions, run } = props;
   const { editTask, completeTask, onOpenTask, onWeekChange, selectedId, area, folded } = props;

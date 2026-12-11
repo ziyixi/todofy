@@ -268,6 +268,73 @@ js_library(
     name = "src__components__Dialog",
     srcs = [":components/Dialog.tsx"],
     deps = [
+        ":src__phone",
+        "//tasks/web:node_modules/lucide-react",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
+    name = "src__phone",
+    srcs = [":phone.ts"],
+    deps = ["//tasks/web:node_modules/react"],
+)
+
+js_library(
+    name = "src__usePullToRefresh",
+    srcs = [":usePullToRefresh.ts"],
+    deps = ["//tasks/web:node_modules/react"],
+)
+
+js_library(
+    name = "src__components__PhoneTabBar",
+    srcs = [":components/PhoneTabBar.tsx"],
+    deps = [
+        ":src__routes",
+        "//tasks/web:node_modules/lucide-react",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
+    name = "src__components__QuickAddSheet",
+    srcs = [
+        ":components/QuickAddSheet.tsx",
+        ":components/quick-add-sheet.css",
+    ],
+    deps = [
+        ":src__api",
+        ":src__components__Dialog",
+        ":src__components__LabelPicker",
+        ":src__components__PriorityPicker",
+        ":src__components__ProjectPicker",
+        ":src__components__SchedulePicker",
+        ":src__phone",
+        "//tasks/web:node_modules/lucide-react",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
+    name = "src__push",
+    srcs = [":push.ts"],
+    deps = [
+        ":src__api",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
+    name = "src__components__NotificationsDialog",
+    srcs = [
+        ":components/NotificationsDialog.tsx",
+        ":components/notifications.css",
+    ],
+    deps = [
+        ":src__api",
+        ":src__components__Dialog",
+        ":src__push",
+        "//proto/tasks/ui/v1:ts",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
@@ -941,6 +1008,7 @@ js_library(
     name = "src__App",
     srcs = [
         ":App.tsx",
+        ":phone.css",
         ":styles.css",
     ],
     deps = [
@@ -952,6 +1020,9 @@ js_library(
         ":src__components__CatalogEditor",
         ":src__components__CatalogView",
         ":src__components__ErrorBoundary",
+        ":src__components__PhoneTabBar",
+        ":src__components__NotificationsDialog",
+        ":src__components__QuickAddSheet",
         ":src__components__Sidebar",
         ":src__components__SidebarResize",
         ":src__components__TaskDialog",
@@ -960,8 +1031,11 @@ js_library(
         ":src__dates",
         ":src__launch",
         ":src__outdated",
+        ":src__phone",
         ":src__routes",
         ":src__titlebar",
+        ":src__push",
+        ":src__usePullToRefresh",
         ":src__useReturnRefresh",
         ":src__useTaskActions",
         ":src__useTaskView",
@@ -1510,6 +1584,22 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "src__phone_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":phone.test.ts"],
+    deps = [
+        ":src__phone",
+        ":src__usePullToRefresh",
+        "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
     name = "src__useRowSwipe_test",
     config = "//tasks/web:test_config",
     data = COMMON_TEST_DATA,
@@ -1706,6 +1796,23 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [":recurrence-controls.test.ts"],
     deps = [
+        ":src__recurrence-controls",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+# The fixtures both clients run (tasks/parity); the Mac app's ParityFixtureTests reads the same files.
+proto_vitest_test(
+    name = "src__parity_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA_3 + ["//tasks/parity:fixtures_js"],
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":parity.test.ts"],
+    deps = [
+        ":src__pasted-tasks",
+        "//packages/planning-ui:lib",
         ":src__recurrence-controls",
         "//tasks/web:node_modules/vitest",
     ],

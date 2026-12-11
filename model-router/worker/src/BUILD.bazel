@@ -16,6 +16,8 @@ copied_source_files(
     name = "typecheck_project_srcs",
     srcs = [
         "backup.ts",
+        "budget.json",
+        "budget.ts",
         "catalog.ts",
         "engine.ts",
         "errors.ts",
@@ -85,12 +87,15 @@ ts_source_library(
 ts_source_library(
     name = "module_group_2",
     srcs = [
+        ":budget.json",
+        ":budget.ts",
         ":catalog.ts",
         ":providers/pricing.ts",
         ":types.ts",
     ],
     deps = [
         ":errors",
+        ":ops-catalog",
         "//proto/modelrouter/inference/v1:ts",
         "//proto/ts:protobuf",
     ],

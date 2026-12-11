@@ -354,12 +354,13 @@ export async function undeleteTask(db: D1Database, input: UndeleteTaskRequest, n
             'UPDATE day_steps SET deleted_at=NULL,updated_at=? WHERE deleted_at=? AND task_id IN (SELECT value FROM json_each(?))',
           )
           .bind(now, deletedAt, ids),
-        // An edge returns only when both of its tasks are live again.
+        // An edge returns only when both of its tasks are live again, and never to a task completed since: a
+        // completed task waits for nothing.
         db
           .prepare(
             `UPDATE task_dependencies SET deleted_at=NULL,updated_at=? WHERE deleted_at=?
             AND (task_id IN (SELECT value FROM json_each(?)) OR prerequisite_id IN (SELECT value FROM json_each(?)))
-            AND EXISTS(SELECT 1 FROM tasks WHERE id=task_dependencies.task_id AND deleted_at IS NULL)
+            AND EXISTS(SELECT 1 FROM tasks WHERE id=task_dependencies.task_id AND deleted_at IS NULL AND completed=0)
             AND EXISTS(SELECT 1 FROM tasks WHERE id=task_dependencies.prerequisite_id AND deleted_at IS NULL)`,
           )
           .bind(now, deletedAt, ids, ids),
@@ -488,7 +489,21 @@ export async function reopenTask(db: D1Database, input: ReopenTaskRequest, now: 
     updated_at: now,
   };
   const ancestors = `WITH RECURSIVE ancestors(id,depth) AS (SELECT parent_id,1 FROM tasks WHERE id=? AND parent_id<>'' UNION ALL SELECT t.parent_id,a.depth+1 FROM tasks t JOIN ancestors a ON t.id=a.id WHERE t.parent_id<>'' AND a.depth<32)`;
+  // The descendants this task's completion closed with it carry its completion time; they reopen with it, so
+  // reopening undoes the completion. A descendant completed at another time stays complete.
+  const closedWith = `id IN (SELECT id FROM descendants) AND id<>? AND completed=1 AND completed_at=?`;
   const writes = [
+    db
+      .prepare(
+        `${subtree} UPDATE day_steps SET done_at=NULL,updated_at=? WHERE deleted_at IS NULL AND done_at=?
+        AND task_id IN (SELECT id FROM tasks WHERE ${closedWith})`,
+      )
+      .bind(id, now, old.completed_at, id, old.completed_at),
+    db
+      .prepare(
+        `${subtree} UPDATE tasks SET completed=0,completed_at=NULL,revision=revision+1,updated_at=? WHERE ${closedWith}`,
+      )
+      .bind(id, now, id, old.completed_at),
     // Queue rows this task's or an ancestor's completion marked done are open again; it reads completed_at first.
     db
       .prepare(

@@ -716,6 +716,36 @@ it('offers Undo after a completion, an edit and a deletion, and reverses each ov
   expect(result.current.canUndo).toBe(false);
 });
 
+it("undoes a recurring completion by moving its dates back over the result's etag, never by reopening", async () => {
+  const dates = { dueDate: '2030-10-22', dueDatetime: '2030-10-22T16:00:00Z', deadline: '2030-10-24', leadDays: 1 };
+  const routine = { id: 'synthetic-routine', name: 'tasks/synthetic-routine', title: 'Synthetic routine', etag: '1' };
+  const task = create(TaskSchema, {
+    ...routine,
+    ...dates,
+    recurrence: 'every Tue',
+    dueTimezone: 'America/Los_Angeles',
+  });
+  // Tasks advanced it instead of completing it: the next occurrence, still open, under a new etag.
+  const next = { dueDate: '2030-10-29', dueDatetime: '2030-10-29T16:00:00Z', deadline: '2030-10-31', etag: '2' };
+  vi.spyOn(api, 'completeTask').mockResolvedValue(create(TaskSchema, { ...task, ...next, completedCount: 1 }));
+  const reopen = vi.spyOn(api, 'reopenTask');
+  const update = vi.spyOn(api, 'updateTask').mockResolvedValue(create(TaskSchema, { ...task, etag: '3' }));
+  const list = { tasks: [task], refresh: vi.fn().mockResolvedValue(undefined), replace: vi.fn(), remove: vi.fn() };
+  const view = list as unknown as ReturnType<typeof useTaskView>;
+  const { result } = renderHook(() => useTaskActions({ page: 'today', id: '' }, 'sort_order', view, '2030-10-22'));
+  await act(() => result.current.complete(task));
+  expect([result.current.notice, result.current.canUndo]).toEqual(['Occurrence completed · next date scheduled', true]);
+  await act(() => result.current.undo());
+  expect(reopen).not.toHaveBeenCalled();
+  expect(update).toHaveBeenCalledOnce();
+  expect(update.mock.lastCall?.[0]).toMatchObject({
+    etag: '2',
+    task: { name: task.name, ...dates, dueTimezone: 'America/Los_Angeles' },
+    updateMask: { paths: ['due_date', 'due_datetime', 'due_timezone', 'deadline', 'lead_days'] },
+  });
+  expect([result.current.notice, result.current.canUndo]).toEqual(['Undone', false]);
+});
+
 it("a batch's Undo reverses the writes that ran, newest first, also after a failure", async () => {
   const first = create(TaskSchema, {
     id: 'synthetic-first',

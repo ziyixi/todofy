@@ -29,6 +29,7 @@ interface Props {
   announce: (text: string) => void;
 }
 
+// feature: plan.dependencies
 /**
  * Task details' "依赖 / Depends on" section, after the deadline, in Plan's editor and the native
  * Steps & timing: what the task still waits for, one line for what is done (its remove action takes

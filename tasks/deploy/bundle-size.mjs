@@ -8,9 +8,9 @@ import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.m
 // The backup's second copy (second-copy.ts and packages/backup-copy) measures 175.7 KiB gzip (2026-11-28): 180 KiB.
 // The backup's own steps from packages/backup-kit in place of Tasks' copies measure 180.0 KiB (2026-12-10), 59 bytes
 // over: the same code, placed apart from what it compressed against. 181 KiB keeps the ratchet that small.
-// Splitting the functions over the size ceilings (rule SIZE) into named helpers measures 181.8 KiB (2026-12-11): the
-// same logic with more function boundaries, so 182 KiB.
-export const BUDGET_GZIP_BYTES = 182 * 1024;
+// Web Push reminders, which the owner asked for (web-push.ts, reminders.ts, reminder-api.ts and their tasks.ui.v1
+// messages), measure 187.4 KiB gzip (2026-12-11): 190 KiB.
+export const BUDGET_GZIP_BYTES = 190 * 1024;
 
 if (isMain(import.meta.url)) {
   process.exitCode = checkWorkerBundle('Tasks', process.argv[2], BUDGET_GZIP_BYTES);

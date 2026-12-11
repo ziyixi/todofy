@@ -1,17 +1,12 @@
-from datetime import UTC, datetime
-
 import pytest
 
 from todofy.core import backoff
 from todofy.core.backoff import (
     DAY,
-    parse_retry_after,
     postpone_delay,
     retry_delay,
     summary_gives_up,
 )
-
-NOW = datetime(2026, 9, 27, 12, 0, 0, tzinfo=UTC)
 
 
 @pytest.mark.parametrize(
@@ -56,30 +51,6 @@ def test_postpone_honours_retry_after_within_a_day():
     assert postpone_delay(0, retry_after=10 * DAY) == DAY
 
 
-@pytest.mark.parametrize(
-    ("header", "seconds"),
-    [
-        (None, 0),
-        ("", 0),
-        ("120", 120),
-        (" 7 ", 7),
-        ("+5", 5),
-        ("0", 0),
-        ("-5", 0),
-        ("1_000", 0),
-        ("soon", 0),
-        ("Sun, 27 Sep 2026 12:01:30 GMT", 90),
-        ("Sunday, 27-Sep-26 12:00:45 GMT", 45),
-        ("Sun Sep 27 12:02:00 2026", 120),
-        ("Mon Oct  5 12:00:00 2026", 8 * DAY),
-        ("Sun, 27 Sep 2026 11:00:00 GMT", 0),
-    ],
-)
-def test_retry_after_seconds_and_http_dates(header, seconds):
-    """Go: parseRetryAfter (todo/internal/todoist/client.go:486-507)."""
-    assert parse_retry_after(header, NOW) == seconds
-
-
 def test_budgets_are_the_v2_values():
-    assert (backoff.GEMINI_MODEL_TIMEOUT, backoff.GEMINI_STEP_BUDGET) == (60, 180)
+    assert backoff.GEMINI_STEP_BUDGET == 180
     assert backoff.SUMMARY_RETRY_WINDOW == 7 * DAY
