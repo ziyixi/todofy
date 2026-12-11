@@ -11,14 +11,15 @@ import json
 import re
 import sys
 import tomllib
+from typing import Any
 
 from audit_workspace import stage
 
 root = stage(sys.argv[1])
 sys.path[:0] = [str(root / "tools/cloud-config"), str(root / "tools/service-catalog")]
-import catalog
-import generate
-import inventory
+import catalog  # noqa: E402  # the staged copy's tools are importable only from the line above
+import generate  # noqa: E402
+import inventory  # noqa: E402
 
 IDENTITY = re.compile(r"[0-9a-f]{32}|[0-9a-f]{64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 # Files that may keep a current identity, each for its reason. Every one must still hold one (no stale entries).
@@ -32,11 +33,11 @@ TEST_PATH = re.compile(r"(?:^|/)(?:tests?|__tests__)/|(?:^|/)test_[^/]*\.py$|_te
 CONFIG = ("config/resources.toml", "config/cloud.toml")
 
 
-def current_identity():
+def current_identity() -> tuple[dict[str, str], dict[str, Any]]:
     """Each current identity value → the config field that holds it."""
-    values = {}
+    values: dict[str, str] = {}
 
-    def walk(value, field):
+    def walk(value: object, field: str) -> None:
         if isinstance(value, dict):
             for key, item in value.items():
                 walk(item, field + "." + key)
@@ -50,7 +51,7 @@ def current_identity():
     return values, profile
 
 
-def synthetic(value):
+def synthetic(value: str) -> str:
     """A different identifier of the same shape."""
     digest = hashlib.sha256(b"synthetic-account:" + value.encode()).hexdigest() * 2
     if "-" in value:
@@ -60,7 +61,7 @@ def synthetic(value):
     return digest[: len(value)]
 
 
-def write_synthetic(values, profile):
+def write_synthetic(values: dict[str, str], profile: dict[str, Any]) -> None:
     resources = (root / CONFIG[0]).read_text()
     for value in values:
         if IDENTITY.fullmatch(value):
@@ -72,7 +73,7 @@ def write_synthetic(values, profile):
     (root / CONFIG[1]).write_text(cloud)
 
 
-def regenerate():
+def regenerate() -> None:
     generate.write(root, generate.generated_files(root))
     loaded = catalog.load_catalog(root)
     for relative, text in catalog.generated_files(loaded).items():
@@ -80,8 +81,8 @@ def regenerate():
     (root / inventory.OUTPUT).write_text(json.dumps(inventory.expected(root), indent=2, ensure_ascii=False) + "\n")
 
 
-def remaining(values):
-    found = {}
+def remaining(values: dict[str, str]) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
     for path in sorted(root.rglob("*")):
         relative = path.relative_to(root).as_posix()
         if not path.is_file() or path.is_symlink() or relative in CONFIG or TEST_PATH.search(relative):

@@ -8,7 +8,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Self
+from typing import ClassVar, Self
 from urllib.parse import parse_qs, urlsplit
 
 import pandas as pd
@@ -575,6 +575,9 @@ class SyntheticDatasetServer:
 
 
 class DatasetSdkTest(unittest.TestCase):
+    objects: ClassVar[dict[str, bytes]]
+    manifest_sha256: ClassVar[str]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.objects, cls.manifest_sha256 = _build_synthetic_bundle()

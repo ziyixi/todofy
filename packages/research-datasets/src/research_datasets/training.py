@@ -1159,7 +1159,7 @@ class _StdlibProgressBar:
 
 def _open_progress_bar(total_bytes: int, desc: str) -> Any:
     try:
-        from tqdm.auto import tqdm  # type: ignore[import-not-found]
+        from tqdm.auto import tqdm
 
         return tqdm(
             total=total_bytes,
@@ -2266,7 +2266,7 @@ class JaxTrainingBatch:
             "session_idx": s_vec[w_idx],
         }
         if as_jax:
-            import jax.numpy as jnp  # type: ignore[import-not-found]
+            import jax.numpy as jnp
 
             return {k: jnp.asarray(v) for k, v in result.items()}
         return result
@@ -2407,7 +2407,8 @@ class TrainingView:
         max_w = int(np.max(ends - starts))
         if max_w > eff_pad:
             raise ValueError(
-                f"Cross-section size {max_w} exceeds pad_to={eff_pad}; pass a larger pad_to (e.g. {((max_w + 127) // 128) * 128})."
+                f"Cross-section size {max_w} exceeds pad_to={eff_pad}; "
+                f"pass a larger pad_to (e.g. {((max_w + 127) // 128) * 128})."
             )
 
         x_tab = np.zeros((t_weeks, eff_pad, d_tab), dtype=np.float32)
@@ -2502,7 +2503,7 @@ class TrainingView:
         sig_sessions = [clocks.day(sig_ord[int(s0)]) for s0 in starts]
 
         if as_jax:
-            import jax.numpy as jnp  # type: ignore[import-not-found]
+            import jax.numpy as jnp
 
             batch = JaxTrainingBatch(
                 x_tab=jnp.asarray(x_tab),
@@ -2896,9 +2897,9 @@ def slice_training_view(
         f_stop = max(0, min(fit_s_idx + 1, p_cut.data.shape[1]))
         if f_stop > 0 and loaded.seq_prefix:
             for cname in SEQ_PRICE_CHANNELS:
-                pref = loaded.seq_prefix.get(cname)
-                if pref is not None:
-                    cnt_c, s1_c, s2_c = pref
+                seq_pref = loaded.seq_prefix.get(cname)
+                if seq_pref is not None:
+                    cnt_c, s1_c, s2_c = seq_pref
                     cnt = float(cnt_c[f_stop])
                     if cnt > 0.0:
                         mu = float(s1_c[f_stop]) / cnt

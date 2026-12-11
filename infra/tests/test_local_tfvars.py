@@ -58,9 +58,11 @@ class LocalTfvars(unittest.TestCase):
         original = ORIGINAL_IDENTITY_SOURCE
         with mock.patch.object(local_tfvars, "load_resources", return_value=resources):
             self.assertEqual(original(), IDS)
-        with mock.patch.object(local_tfvars, "load_resources", return_value={}):
-            with self.assertRaises(local_tfvars.Refused) as caught:
-                original()
+        with (
+            mock.patch.object(local_tfvars, "load_resources", return_value={}),
+            self.assertRaises(local_tfvars.Refused) as caught,
+        ):
+            original()
         self.assertNotIn(ACCOUNT, str(caught.exception))
 
     def test_values_match_the_variables(self):

@@ -1,7 +1,9 @@
 """Durable, single-operation reconciliation; restart resumes checkpoints, never held work."""
 
+import contextlib
 import threading
 from datetime import UTC, datetime
+from typing import Any, NamedTuple
 
 from ziyixi_proto.common.errors.v1.errors_pb import CommonReason
 from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
@@ -18,6 +20,25 @@ from .store import Record, Store
 WAIT_SECONDS = 600
 
 
+class _Step(NamedTuple):
+    """What one step of a platform release works from (Controller._step)."""
+
+    record: Record
+    targets: tuple
+    platform: Any
+    platform_target: Any
+    gate_key: str
+    resources: list
+
+    def platform_deployment(self) -> dict[str, Any]:
+        """The rendered Deployment of the platform itself."""
+        return next(
+            item
+            for item in self.resources
+            if item["kind"] == "Deployment" and item["metadata"]["name"] == self.platform.deployment
+        )
+
+
 def _error(code, reason, message):
     return RpcError(code, reason.name, message, domain="platform.ziyixi.science")
 
@@ -30,8 +51,8 @@ class Controller:
         kube,
         admission,
         renderer,
-        reads,
         *,
+        reads,
         source_sha=baked_source_sha,
         process_request_id="",
         clock=lambda: datetime.now(UTC),
@@ -52,7 +73,7 @@ class Controller:
         self.thread = None
         self.worker_error = None
         self.step_lock = threading.Lock()
-        self.installed = set()
+        self.installed: set[str] = set()
         self.planner = Planner(store, renderer, kube, admission, clock=clock, source_sha=source_sha)
         self.plan_cache = None
         self.plan_observed = 0
@@ -199,10 +220,8 @@ class Controller:
         ):
             # A lost resume acknowledgement may have reopened admission. Do not invent a closed gate
             # or force a different gate over unknown business work. Suspend new cron triggers if possible.
-            try:
+            with contextlib.suppress(DependencyUnavailable):
                 self.kube.patch("CronJob", "newsletter-daily", {"spec": {"suspend": True}})
-            except DependencyUnavailable:
-                pass
             if not observed:
                 try:
                     observed = self._observations(self._snapshot())
@@ -303,149 +322,170 @@ class Controller:
         platform_target = next(target for target in targets if target.workload_key == platform.key)
         gate_key = record.gate_key or "release-" + targets[0].source_sha
         resources = self.renderer.render(targets, record.identity, gate_key=gate_key)
-        checkpoint = record.checkpoint
-        if checkpoint == "suspend":
-            if record.source_release:
-                admission = self.admission.call("status", "")
-                try:
-                    daily = self.kube.get("CronJob", "newsletter-daily")
-                except DependencyUnavailable as error:
-                    if not error.missing:
-                        raise
-                    daily = None
-                if admission["state"] != "active" or (
-                    daily is not None and daily.get("spec", {}).get("suspend") is True
-                ):
-                    self._hold(record, ErrorReason.RECONCILE_MANUAL_REQUIRED)
-                    return False
-                for item in resources:
-                    if item["kind"] == "Service":
-                        self.kube.apply(item)
-                try:
-                    self.kube.patch("CronJob", "newsletter-daily", {"spec": {"suspend": True}})
-                except DependencyUnavailable as error:
-                    if not error.missing:
-                        raise
-                    daily = next(
-                        item
-                        for item in resources
-                        if item["kind"] == "CronJob" and item["metadata"]["name"] == "newsletter-daily"
-                    )
-                    daily["spec"]["suspend"] = True
-                    self.kube.apply(daily)
-                    self.kube.patch("CronJob", "newsletter-daily", {"spec": {"suspend": True}})
-            else:
-                self.kube.patch("CronJob", "newsletter-daily", {"spec": {"suspend": True}})
-            self._next(record, "draining", "begin")
-        elif checkpoint == "begin":
-            self.admission.call("begin", gate_key)
-            self._next(record, "draining", "drain")
-        elif checkpoint == "drain":
-            value = self.admission.call("status", gate_key)
-            if value["request_key"] != gate_key or value["state"] not in {
-                "draining",
-                "frozen",
-            }:
-                self._hold(record, ErrorReason.RELEASE_HELD)
+        step = _Step(record, targets, platform, platform_target, gate_key, resources)
+        checkpoints = {
+            "suspend": self._at_suspend,
+            "begin": self._at_begin,
+            "drain": self._at_drain,
+            "freeze": self._at_freeze,
+            "install_self": self._at_install_self,
+            "apply": self._at_apply,
+            "self_apply": self._at_self_apply,
+            "verify": self._at_verify,
+            "activate": self._at_activate,
+            "resume": self._at_resume,
+            "unsuspend": self._at_unsuspend,
+            "finish": self._at_finish,
+        }
+        handler = checkpoints.get(record.checkpoint)
+        if handler is None:
+            raise ValueError("invalid_release_checkpoint")
+        return handler(step)
+
+    # Each checkpoint of a platform release: True once the record moved on, False to come back later.
+
+    def _at_suspend(self, step: _Step) -> bool:
+        if step.record.source_release:
+            if not self._suspend_source_release(step):
                 return False
-            # Historical unknown outcomes stay visible; tracked activity still blocks freezing.
-            if value["busy"]:
-                if self._timed_out(record):
-                    self._hold(record, ErrorReason.RELEASE_HELD)
-                return False
-            self._next(record, "frozen", "freeze")
-        elif checkpoint == "freeze":
-            self.admission.call("freeze", gate_key)
-            # Durable BEFORE replacing this process. The new image, not the old process, supplies new manifests.
-            self._next(record, "applying", "install_self")
-        elif checkpoint == "install_self":
-            if (
-                self.source_sha() == platform_target.source_sha
-                and self.process_request_id == platform_target.request_id
-            ):
-                self._next(record, "applying", "apply")
-            elif record.identity not in self.installed:
-                self.kube.apply(
-                    next(
-                        item
-                        for item in resources
-                        if item["kind"] == "Deployment" and item["metadata"]["name"] == platform.deployment
-                    )
-                )
-                self.installed.add(record.identity)
-                return False
-            elif self._timed_out(record):
-                self._hold(record, ErrorReason.RELEASE_HELD)
-                return False
-            else:
-                return False
-        elif checkpoint == "apply":
-            for item in resources:
-                if self.stop.is_set():
-                    return False
-                if item["kind"] == "Deployment" and item["metadata"]["name"] == platform.deployment:
-                    continue
+        else:
+            self.kube.patch("CronJob", "newsletter-daily", {"spec": {"suspend": True}})
+        self._next(step.record, "draining", "begin")
+        return True
+
+    def _suspend_source_release(self, step: _Step) -> bool:
+        """Suspend the daily Newsletter run of a source release; False when it is held for the owner instead."""
+        admission = self.admission.call("status", "")
+        try:
+            daily = self.kube.get("CronJob", "newsletter-daily")
+        except DependencyUnavailable as error:
+            if not error.missing:
+                raise
+            daily = None
+        if admission["state"] != "active" or (daily is not None and daily.get("spec", {}).get("suspend") is True):
+            self._hold(step.record, ErrorReason.RECONCILE_MANUAL_REQUIRED)
+            return False
+        for item in step.resources:
+            if item["kind"] == "Service":
                 self.kube.apply(item)
-                if item["kind"] == "ConfigMap" and item["metadata"]["name"] in {
-                    workload.release_configmap for workload in self.workloads.values()
-                }:
-                    self.kube.patch(
-                        "ConfigMap",
-                        item["metadata"]["name"],
-                        {"data": {"phase": "applying"}},
-                    )
-            # A second recreation may be required when the new baked daemon pod template changed.
-            self._next(record, "applying", "self_apply")
-        elif checkpoint == "self_apply":
-            self.kube.apply(
-                next(
-                    item
-                    for item in resources
-                    if item["kind"] == "Deployment" and item["metadata"]["name"] == platform.deployment
-                )
+        try:
+            self.kube.patch("CronJob", "newsletter-daily", {"spec": {"suspend": True}})
+        except DependencyUnavailable as error:
+            if not error.missing:
+                raise
+            daily = next(
+                item
+                for item in step.resources
+                if item["kind"] == "CronJob" and item["metadata"]["name"] == "newsletter-daily"
             )
-            self._next(record, "verifying", "verify")
-        elif checkpoint == "verify":
-            snapshot = self._snapshot()
-            if not self._verified(snapshot, targets):
-                if self._timed_out(record):
-                    self._hold(
-                        record,
-                        ErrorReason.RELEASE_HELD,
-                        observed=self._observations(snapshot),
-                    )
+            daily["spec"]["suspend"] = True
+            self.kube.apply(daily)
+            self.kube.patch("CronJob", "newsletter-daily", {"spec": {"suspend": True}})
+        return True
+
+    def _at_begin(self, step: _Step) -> bool:
+        self.admission.call("begin", step.gate_key)
+        self._next(step.record, "draining", "drain")
+        return True
+
+    def _at_drain(self, step: _Step) -> bool:
+        value = self.admission.call("status", step.gate_key)
+        if value["request_key"] != step.gate_key or value["state"] not in {
+            "draining",
+            "frozen",
+        }:
+            self._hold(step.record, ErrorReason.RELEASE_HELD)
+            return False
+        # Historical unknown outcomes stay visible; tracked activity still blocks freezing.
+        if value["busy"]:
+            if self._timed_out(step.record):
+                self._hold(step.record, ErrorReason.RELEASE_HELD)
+            return False
+        self._next(step.record, "frozen", "freeze")
+        return True
+
+    def _at_freeze(self, step: _Step) -> bool:
+        self.admission.call("freeze", step.gate_key)
+        # Durable BEFORE replacing this process. The new image, not the old process, supplies new manifests.
+        self._next(step.record, "applying", "install_self")
+        return True
+
+    def _at_install_self(self, step: _Step) -> bool:
+        record, target = step.record, step.platform_target
+        if self.source_sha() == target.source_sha and self.process_request_id == target.request_id:
+            self._next(record, "applying", "apply")
+            return True
+        if record.identity not in self.installed:
+            self.kube.apply(step.platform_deployment())
+            self.installed.add(record.identity)
+        elif self._timed_out(record):
+            self._hold(record, ErrorReason.RELEASE_HELD)
+        return False
+
+    def _at_apply(self, step: _Step) -> bool:
+        release_configmaps = {workload.release_configmap for workload in self.workloads.values()}
+        for item in step.resources:
+            if self.stop.is_set():
                 return False
-            self._next(record, "verifying", "activate", observed=self._observations(snapshot))
-        elif checkpoint == "activate":
-            selected = {target.workload_key for target in targets}
-            for item in self.workloads.values():
-                if item.key not in selected:
-                    continue
+            if item["kind"] == "Deployment" and item["metadata"]["name"] == step.platform.deployment:
+                continue
+            self.kube.apply(item)
+            if item["kind"] == "ConfigMap" and item["metadata"]["name"] in release_configmaps:
                 self.kube.patch(
                     "ConfigMap",
-                    item.release_configmap,
-                    {"data": {"phase": "activated"}},
+                    item["metadata"]["name"],
+                    {"data": {"phase": "applying"}},
                 )
-            self._next(record, "verifying", "resume")
-        elif checkpoint == "resume":
-            self.admission.call("resume", gate_key)
-            self._next(record, "verifying", "unsuspend")
-        elif checkpoint == "unsuspend":
-            self.kube.patch("CronJob", "newsletter-daily", {"spec": {"suspend": False}})
-            self._next(record, "verifying", "finish")
-        elif checkpoint == "finish":
-            snapshot = self._snapshot()
-            if not self._verified(snapshot, targets, resumed=True):
-                if self._timed_out(record):
-                    self._hold(
-                        record,
-                        ErrorReason.RELEASE_HELD,
-                        observed=self._observations(snapshot),
-                    )
-                return False
-            self._next(record, "ready", "done", observed=self._observations(snapshot))
-        else:
-            raise ValueError("invalid_release_checkpoint")
+        # A second recreation may be required when the new baked daemon pod template changed.
+        self._next(step.record, "applying", "self_apply")
+        return True
+
+    def _at_self_apply(self, step: _Step) -> bool:
+        self.kube.apply(step.platform_deployment())
+        self._next(step.record, "verifying", "verify")
+        return True
+
+    def _at_verify(self, step: _Step) -> bool:
+        return self._verify_then(step, resumed=False, phase="verifying", checkpoint="activate")
+
+    def _at_activate(self, step: _Step) -> bool:
+        selected = {target.workload_key for target in step.targets}
+        for item in self.workloads.values():
+            if item.key not in selected:
+                continue
+            self.kube.patch(
+                "ConfigMap",
+                item.release_configmap,
+                {"data": {"phase": "activated"}},
+            )
+        self._next(step.record, "verifying", "resume")
+        return True
+
+    def _at_resume(self, step: _Step) -> bool:
+        self.admission.call("resume", step.gate_key)
+        self._next(step.record, "verifying", "unsuspend")
+        return True
+
+    def _at_unsuspend(self, step: _Step) -> bool:
+        self.kube.patch("CronJob", "newsletter-daily", {"spec": {"suspend": False}})
+        self._next(step.record, "verifying", "finish")
+        return True
+
+    def _at_finish(self, step: _Step) -> bool:
+        return self._verify_then(step, resumed=True, phase="ready", checkpoint="done")
+
+    def _verify_then(self, step: _Step, *, resumed: bool, phase: str, checkpoint: str) -> bool:
+        """Move on once the release verifies; hold it when it does not within the wait."""
+        snapshot = self._snapshot()
+        if not self._verified(snapshot, step.targets, resumed=resumed):
+            if self._timed_out(step.record):
+                self._hold(
+                    step.record,
+                    ErrorReason.RELEASE_HELD,
+                    observed=self._observations(snapshot),
+                )
+            return False
+        self._next(step.record, phase, checkpoint, observed=self._observations(snapshot))
         return True
 
     def _gateway_step(self, record, targets, gateway):

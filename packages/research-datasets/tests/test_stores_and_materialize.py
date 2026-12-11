@@ -258,7 +258,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             },
         ]
         price_rows = []
-        dr_rows = []
+        dr_rows: list[dict[str, Any]] = []
         for aid in (ASSET_1, ASSET_SPY):
             lvl = 100.0
             for idx, d in enumerate(sessions):
@@ -540,7 +540,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             },
         ]
         price_rows = []
-        dr_rows = []
+        dr_rows: list[dict[str, Any]] = []
         for aid in (ASSET_1, ASSET_SPY):
             for idx, d in enumerate(sessions):
                 px = 50.0 + 0.1 * idx
@@ -962,7 +962,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
         asset_susp = "22222222-2222-4222-8222-222222222222"
         all_rows = []
         raw_rows = []
-        dr_rows = []
+        dr_rows: list[dict[str, Any]] = []
         for idx, d in enumerate(sessions):
             ds = d.isoformat()
             # asset_mix: first 2 sessions have dollar close_adj=50 without daily_returns, then tr_index starts at 1.0
@@ -1162,7 +1162,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             },
         ]
         price_rows = []
-        dr_rows = []
+        dr_rows: list[dict[str, Any]] = []
         for aid in (asset_dlst, ASSET_SPY):
             for idx, d in enumerate(sessions):
                 px = 100.0 + idx
@@ -1276,9 +1276,10 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             }
         ]
         price_rows = []
-        dr_rows = []
+        dr_rows: list[dict[str, Any]] = []
         for idx, d in enumerate(sessions):
-            # Jump at session 25 (1st reaction close after public_at at session 24 post-close) vs different move at session 31+ (after observed_at at session 30)
+            # Jump at session 25 (1st reaction close after public_at at session 24 post-close) vs different move at
+            # session 31+ (after observed_at at session 30)
             lvl = 100.0 if idx <= 24 else (120.0 if idx <= 30 else 132.0)
             price_rows.append(
                 {
@@ -1356,7 +1357,8 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             primary_asset_of_cik={CIK_1: 0},
         )
         self.assertEqual(len(fstore.snap_epoch_ns), 1)
-        # public_at is 16:30 after session 24 close -> r0_idx=25, 1d reaction at session 25 close (lvl 120 / pre lvl 100 - 1 = +0.20)
+        # public_at is 16:30 after session 24 close -> r0_idx=25, 1d reaction at session 25 close (lvl 120 / pre lvl 100
+        # - 1 = +0.20)
         self.assertEqual(int(fstore.snap_post_1d_ready_ns[0]), int(cal.closes[25]))
         self.assertAlmostEqual(float(fstore.snap_post_1d_ret[0]), 0.20, places=4)
 
@@ -1674,7 +1676,8 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             post_3d_ready_ns=np.full(len(pub_0) + len(pub_1), cal.closes[8], dtype=np.int64),
             time_policy="public_reconstructed",
         )
-        # Rows at sessions[3] (pre any news -> must be NaN), sessions[13] (after SEC@5 & ALP@12), sessions[16] (after FIN@15)
+        # Rows at sessions[3] (pre any news -> must be NaN), sessions[13] (after SEC@5 & ALP@12), sessions[16] (after
+        # FIN@15)
         sig_idxs = [3, 13, 16, 16]
         row_aids = [ASSET_1, ASSET_1, ASSET_1, asset_2]
         row_aidxs = [0, 0, 0, 1]
@@ -1739,7 +1742,8 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
         self.assertTrue(np.isnan(news_out.loc[0, "alpaca_news_events_1d"]))
         self.assertTrue(np.isnan(news_out.loc[0, "finnhub_news_events_1d"]))
         self.assertTrue(np.isnan(news_out.loc[0, "news_decay_hl_5d"]))
-        # Session 13 (after alpaca @12, before finnhub @15): finnhub stays NaN while normalized alpaca ~ 1.0 (not inflated!)
+        # Session 13 (after alpaca @12, before finnhub @15): finnhub stays NaN while normalized alpaca ~ 1.0 (not
+        # inflated!)
         self.assertTrue(np.isnan(news_out.loc[1, "finnhub_news_events_1d"]))
         self.assertAlmostEqual(float(news_out.loc[1, "news_decay_hl_5d"]), 1.0, places=4)
         # Session 16 (finnhub turns on at 9x volume on ASSET_1): normalized cross-sectionally (no 9x jump!)

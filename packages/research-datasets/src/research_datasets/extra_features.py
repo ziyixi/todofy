@@ -249,7 +249,7 @@ def _decision_ny_dates(decision_ns: np.ndarray) -> list[date | None]:
         return out
     ts_index = pd.DatetimeIndex(decision_ns[valid_idx], tz="UTC").tz_convert(NEW_YORK)
     ny_dates = ts_index.date
-    for pos, d_val in zip(valid_idx.tolist(), ny_dates):
+    for pos, d_val in zip(valid_idx.tolist(), ny_dates, strict=True):
         out[pos] = d_val
     return out
 
@@ -350,7 +350,7 @@ def _extract_fundamental_numeric(
 
     chosen_val: str | None = None
     chosen_st: str | None = None
-    for v_col, s_col in zip(value_cols, status_cols):
+    for v_col, s_col in zip(value_cols, status_cols, strict=True):
         if v_col in work.columns:
             chosen_val = v_col
             chosen_st = s_col if s_col in work.columns else None
@@ -505,7 +505,7 @@ def reference_features(
     # Evaluate once per unique decision_ns because reference series are asset-invariant.
     unique_ns = sorted({int(x) for x in decision_ns.tolist() if x != NAT})
     ns_to_date: dict[int, date | None] = {}
-    for ns_val, d_val in zip(decision_ns.tolist(), ny_dates):
+    for ns_val, d_val in zip(decision_ns.tolist(), ny_dates, strict=True):
         if ns_val != NAT and int(ns_val) not in ns_to_date:
             ns_to_date[int(ns_val)] = d_val
 
@@ -897,7 +897,9 @@ def insider_features(
 
     n = len(candidates)
     sample_ciks = _resolve_candidate_ciks(version, candidates)
-    mapped_assets = list(dict.fromkeys(aid for aid, cik in zip(candidates["asset_id"].astype(str), sample_ciks) if cik))
+    mapped_assets = list(
+        dict.fromkeys(aid for aid, cik in zip(candidates["asset_id"].astype(str), sample_ciks, strict=True) if cik)
+    )
     if mapped_assets:
         tx_df, present = _read_optional_family(
             version,
@@ -1412,7 +1414,9 @@ def text_change_features(
 
     n = len(candidates)
     sample_ciks = _resolve_candidate_ciks(version, candidates)
-    mapped_assets = list(dict.fromkeys(aid for aid, cik in zip(candidates["asset_id"].astype(str), sample_ciks) if cik))
+    mapped_assets = list(
+        dict.fromkeys(aid for aid, cik in zip(candidates["asset_id"].astype(str), sample_ciks, strict=True) if cik)
+    )
     if mapped_assets:
         txt_df, present = _read_optional_family(
             version,
@@ -1716,10 +1720,7 @@ def _rank_eligible_mask(version: Any, candidates: pd.DataFrame) -> np.ndarray:
     if "in_universe" in candidates.columns:
         in_uni = candidates["in_universe"]
         # Static-universe candidates have all-NA in_universe; treat non-False as eligible.
-        if in_uni.isna().all():
-            member_mask = np.ones(n, dtype=bool)
-        else:
-            member_mask = in_uni.fillna(False).to_numpy(dtype=bool)
+        member_mask = np.ones(n, dtype=bool) if in_uni.isna().all() else in_uni.fillna(False).to_numpy(dtype=bool)
     else:
         member_mask = np.ones(n, dtype=bool)
 
@@ -1786,10 +1787,7 @@ def extra_features(
         if not part.columns.empty:
             frames.append(part)
 
-    if frames:
-        result = pd.concat(frames, axis=1)
-    else:
-        result = pd.DataFrame(index=candidates.index)
+    result = pd.concat(frames, axis=1) if frames else pd.DataFrame(index=candidates.index)
 
     if ranks and not result.columns.empty and len(candidates) > 0:
         eligible = _rank_eligible_mask(version, candidates)

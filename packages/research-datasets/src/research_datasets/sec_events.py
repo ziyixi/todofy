@@ -330,11 +330,11 @@ def _clock_lookup(
     uids = clocks_frame["event_uid"].astype(str).to_numpy(dtype=object)
     if "asset_id" in clocks_frame.columns:
         assets = clocks_frame["asset_id"].astype(str).to_numpy(dtype=object)
-        for a, u, ns in zip(assets, uids, ns_arr.tolist()):
+        for a, u, ns in zip(assets, uids, ns_arr.tolist(), strict=True):
             if ns != NAT:
                 prev = by_pair.get((a, u))
                 by_pair[(a, u)] = ns if prev is None else min(prev, ns)
-    for u, ns in zip(uids, ns_arr.tolist()):
+    for u, ns in zip(uids, ns_arr.tolist(), strict=True):
         if ns != NAT:
             prev = by_uid.get(u)
             by_uid[u] = ns if prev is None else min(prev, ns)
@@ -358,7 +358,7 @@ def _extract_row_kinds(
     cur_form: Any = None
     cur_items: Any = ""
     cur_ek: tuple[str, ...] | None = None
-    for ch, ek, fm, it in zip(chain.tolist(), ek_cells, form_cells, item_cells):
+    for ch, ek, fm, it in zip(chain.tolist(), ek_cells, form_cells, item_cells, strict=True):
         if ch != last_chain:
             last_chain = ch
             cur_form, cur_items, cur_ek = None, "", None
@@ -457,7 +457,7 @@ def _sec_event_intervals(
                 if raw_a not in selected_assets:
                     continue
                 ev_clock = by_pair_clock.get((raw_a, uid), base_clock)
-                if ev_clock == NAT or ev_clock == NEVER:
+                if ev_clock in (NAT, NEVER):
                     continue
                 for k in kinds_here:
                     perm_lists.setdefault((raw_a, k), []).append(int(ev_clock))
@@ -742,7 +742,7 @@ def _return_levels_matrix(
             else np.array([_clocks.day(x).isoformat() for x in d_raw], dtype=object)
         )
         vals = pd.to_numeric(sub[val_col], errors="coerce").to_numpy(dtype=np.float64)
-        for a_str, d_str, v in zip(a_col, d_keys, vals.tolist()):
+        for a_str, d_str, v in zip(a_col, d_keys, vals.tolist(), strict=True):
             c_idx = pos_map.get(str(a_str))
             r_idx = day_map.get(str(d_str))
             if c_idx is not None and r_idx is not None and np.isfinite(v) and v > 0:
@@ -1003,7 +1003,7 @@ def earnings_calendar_asof(
                     if "asset_ids" in ev_sub.columns
                     else np.full(len(ev_sub), None, dtype=object)
                 )
-                for uid_val, cell in zip(ev_sub["event_uid"].astype(str).tolist(), assets_cells):
+                for uid_val, cell in zip(ev_sub["event_uid"].astype(str).tolist(), assets_cells, strict=True):
                     seen_uids.add(uid_val)
                     if isinstance(cell, (list, tuple, np.ndarray)):
                         linked_by_uid[uid_val] = {str(x) for x in cell if x is not None and str(x) != ""}
@@ -1060,7 +1060,7 @@ def earnings_calendar_asof(
     )
     joined["_period_key"] = [
         f"{int(y)}Q{int(q)}" if np.isfinite(y) and np.isfinite(q) else f"uid:{u}"
-        for y, q, u in zip(fy.to_numpy(), fq.to_numpy(), joined["event_uid"].astype(str))
+        for y, q, u in zip(fy.to_numpy(), fq.to_numpy(), joined["event_uid"].astype(str), strict=True)
     ]
     joined = joined.sort_values(
         ["asset_id", "_period_key", "still_linked", "_obs_ns", "_seq", "event_uid"],
@@ -1110,7 +1110,7 @@ def _calendar_next_ordinals_per_sample(
             if cal_df.empty or "event_date" not in cal_df.columns:
                 continue
             by_asset: dict[str, list[int]] = {}
-            for aid, ev_date in zip(cal_df["asset_id"].astype(str), cal_df["event_date"]):
+            for aid, ev_date in zip(cal_df["asset_id"].astype(str), cal_df["event_date"], strict=True):
                 if isinstance(ev_date, str) and ev_date:
                     try:
                         by_asset.setdefault(aid, []).append(_clocks.day_str(ev_date).toordinal())
@@ -1158,7 +1158,7 @@ def _calendar_next_ordinals_per_sample(
     )
     row_avail = np.maximum(obs_ns, rec_ns)
     by_asset_rows: dict[str, list[tuple[int, int]]] = {}
-    for aid, d_val, av in zip(df["asset_id"].astype(str), df[date_col], row_avail.tolist()):
+    for aid, d_val, av in zip(df["asset_id"].astype(str), df[date_col], row_avail.tolist(), strict=True):
         if av == NAT:
             continue
         try:
@@ -1239,7 +1239,7 @@ def earnings_features(
             pub_ns = np.fromiter(
                 (
                     int(ts.as_unit("ns").value) if (ts := sec_public_clock(p, f)) is not None else NAT
-                    for p, f in zip(pub_raw, fdate_raw)
+                    for p, f in zip(pub_raw, fdate_raw, strict=True)
                 ),
                 dtype=np.int64,
                 count=len(ann),
@@ -1515,7 +1515,7 @@ def _resolve_sample_ciks(
                 vt = _clocks.day_str(vt_raw) if vt_raw else date.max
                 intervals.setdefault(str(rec["asset_id"]), []).append((vf, vt, cik_s))
             resolved: list[str] = []
-            for a, d in zip(assets, sig_days):
+            for a, d in zip(assets, sig_days, strict=True):
                 hit = ""
                 for vf, vt, cik_s in intervals.get(a, ()):
                     if vf <= d <= vt:
@@ -1525,10 +1525,10 @@ def _resolve_sample_ciks(
         if "signal_session" in df.columns:
             pair_map = {
                 (str(a), _clocks.day(s)): _normalize_cik_str(c)
-                for a, s, c in zip(df["asset_id"], df["signal_session"], df["cik"])
+                for a, s, c in zip(df["asset_id"], df["signal_session"], df["cik"], strict=True)
             }
-            return [pair_map.get((a, d), "") for a, d in zip(assets, sig_days)]
-        static_map = {str(a): _normalize_cik_str(c) for a, c in zip(df["asset_id"], df["cik"])}
+            return [pair_map.get((a, d), "") for a, d in zip(assets, sig_days, strict=True)]
+        static_map = {str(a): _normalize_cik_str(c) for a, c in zip(df["asset_id"], df["cik"], strict=True)}
         return [static_map.get(a, "") for a in assets]
 
     raise TypeError("asset_ciks must be a Mapping, Series, or DataFrame")
@@ -1695,7 +1695,7 @@ def sue_features(
     Strictly point-in-time: reads only ``available_at_first <= decision_at``,
     ``value_first``, and same-filing ``prior_year_value_first`` (never ``value_latest``).
     """
-    if not set(KEYS + ["decision_at"]).issubset(samples.columns):
+    if not {*KEYS, "decision_at"}.issubset(samples.columns):
         raise ValueError("samples requires asset_id, signal_session, and decision_at")
     n = len(samples)
     dec_ns = _clocks.instants(samples["decision_at"])
@@ -1914,7 +1914,7 @@ def label_announcement_flags(
             )
             cand_lists: dict[str, list[int]] = {}
             prim_lists: dict[str, list[int]] = {}
-            for aid, r_s, r0_s, is_p in zip(ann["asset_id"].astype(str), r_col, r0_col, prim_col.tolist()):
+            for aid, r_s, r0_s, is_p in zip(ann["asset_id"].astype(str), r_col, r0_col, prim_col.tolist(), strict=True):
                 chosen = str(r_s).strip() or str(r0_s).strip()
                 if not chosen:
                     continue

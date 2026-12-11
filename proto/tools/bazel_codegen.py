@@ -5,9 +5,9 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
-from pathlib import Path
 import subprocess
 import tempfile
+from pathlib import Path
 
 
 def typescript_template(config: Path, plugin: Path, output: Path) -> dict:

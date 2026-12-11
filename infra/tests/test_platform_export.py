@@ -1,13 +1,13 @@
 """Only authenticated ciphertext and a fixed, managed tunnel query leave the runner."""
 
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1] / "scripts"))
@@ -40,6 +40,7 @@ class EncryptedBootstrap(unittest.TestCase):
                 "/CN=synthetic-bootstrap",
             ],
             capture_output=True,
+            check=False,
         )
         self.assertEqual(result.returncode, 0)
         self.key.chmod(0o600)
@@ -107,6 +108,7 @@ class EncryptedBootstrap(unittest.TestCase):
                         str(self.key),
                     ],
                     capture_output=True,
+                    check=False,
                 )
                 self.assertEqual(decrypted.returncode, 0)
                 self.assertEqual(json.loads(decrypted.stdout), {**self.value, "version": 1})
@@ -161,6 +163,7 @@ class EncryptedBootstrap(unittest.TestCase):
                 str(self.key),
             ],
             capture_output=True,
+            check=False,
         )
         self.assertEqual(decrypted.returncode, 0)
         self.assertEqual(json.loads(decrypted.stdout), {**self.value, "connector_token": self.connector, "version": 1})

@@ -43,13 +43,13 @@ import stat
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Callable, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import infra_state  # noqa: E402  (same directory)
-from infra_state import Refused  # noqa: E402
+import infra_state
+from infra_state import Refused
 
 REPO = infra_state.REPO
 ADMIN = REPO / "mail-hero" / "deploy" / "cloudflare-admin.py"
@@ -181,7 +181,7 @@ def bootstrap(args: argparse.Namespace, env: dict[str, str], admin=None) -> int:
         env["CLOUDFLARE_API_TOKEN"] = admin.credential(token_file)
     except (OSError, ValueError):
         raise Refused("the admin helper's token file is unavailable (owner-only file, chmod 600)") from None
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     # A new private directory under the parent (never an existing one): it keeps only tofu's log afterwards.
     work = infra_state.new_work_dir(
         args.work_dir or Path.home() / ".cache" / "todofy-infra", env, prefix=f"bootstrap-{stamp}-"
@@ -243,7 +243,7 @@ def bootstrap(args: argparse.Namespace, env: dict[str, str], admin=None) -> int:
         session.cleanup()
 
 
-def main(argv: Optional[list[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     parser.add_argument(
         "--var-file", type=Path, required=True, help="values file outside the repository (local_tfvars.py)"

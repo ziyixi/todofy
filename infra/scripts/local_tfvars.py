@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Write the live values infra/ needs into a tfvars file OUTSIDE the repository, without printing them.
 
-    CLOUDFLARE_API_TOKEN=... python3 infra/scripts/local_tfvars.py --account-id <id> --out ~/.config/todofy-infra/local.tfvars
+    CLOUDFLARE_API_TOKEN=... python3 infra/scripts/local_tfvars.py \\
+        --account-id <id> --out ~/.config/todofy-infra/local.tfvars
 
 Reads (GET only) the two reusable Access policies and the Mail Hero application with a read-capable token
 from the environment, and writes account_id, the policies' include emails and the identity provider ids

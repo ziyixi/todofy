@@ -164,8 +164,8 @@ def workload(
     deployment: dict | None,
     pods: dict | None,
     business: Business,
-    at: datetime,
     *,
+    at: datetime,
     unavailable: bool = False,
 ) -> pb.WorkloadStatus:
     observed = physical(config, deployment, pods) if not unavailable else Physical("unknown", False, False)

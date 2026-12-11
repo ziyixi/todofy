@@ -258,7 +258,9 @@ class _Budget:
         from todofy.runtime import reports
 
         try:
-            return 200, await reports.compute(self.env, self, kind, top_n, now, REPORT_ON_DEMAND_BUDGET * 1000)
+            return 200, await reports.compute(
+                self.env, self, kind, top_n, now, budget_ms=REPORT_ON_DEMAND_BUDGET * 1000
+            )
         except reports.ReportError as exc:
             return exc.status, exc.code
 
@@ -303,7 +305,9 @@ class HostProbe:
 
                     try:
                         data["report"] = asyncio.run(
-                            reports.compute(env, budget, args["kind"], args["top_n"], args["now"], args["budget_ms"])
+                            reports.compute(
+                                env, budget, args["kind"], args["top_n"], args["now"], budget_ms=args["budget_ms"]
+                            )
                         )
                     except reports.ReportError as exc:
                         data["error"] = [exc.status, exc.code]

@@ -149,6 +149,7 @@ def recommendation_report(
     status: str,
     model: str,
     top_n: int,
+    *,
     stamps: Mapping[str, str],
     counts: Mapping[str, int] | None = None,
 ) -> dict:
@@ -176,6 +177,7 @@ def recommendation_from_answer(
     task_count: int,
     model: str,
     top_n: int,
+    *,
     stamps: Mapping[str, str],
     counts: Mapping[str, int],
     max_bytes: int = MAX_RESPONSE_BYTES,
@@ -185,10 +187,14 @@ def recommendation_from_answer(
     as "nothing important today")."""
     recommendations = parse_recommendations(text, top_n)
     if recommendations is not None:
-        report = recommendation_report(recommendations, task_count, ReportStatus.OK, model, top_n, stamps, counts)
+        report = recommendation_report(
+            recommendations, task_count, ReportStatus.OK, model, top_n, stamps=stamps, counts=counts
+        )
         if len(json.dumps(report, ensure_ascii=False).encode()) <= max_bytes:
             return report
-    return recommendation_report([], task_count, ReportStatus.MODEL_OUTPUT_INVALID, model, top_n, stamps, counts)
+    return recommendation_report(
+        [], task_count, ReportStatus.MODEL_OUTPUT_INVALID, model, top_n, stamps=stamps, counts=counts
+    )
 
 
 def _status(status: str) -> pb.ReportStatus:

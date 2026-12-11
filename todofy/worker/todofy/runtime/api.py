@@ -286,7 +286,9 @@ async def reconcile(request: OwnerRequest, coordinator: Any, owner: str, event_i
             raise InvalidRequest
     elif "task_id" in body:
         raise InvalidRequest
-    return await coordinator.reconcile(owner, event_id, action, version, action_request_id, task_id)
+    return await coordinator.reconcile(
+        owner, event_id, action, version, action_request_id=action_request_id, task_id=task_id
+    )
 
 
 async def recompute(request: OwnerRequest, env: Any, coordinator: Any, owner: str) -> Result:

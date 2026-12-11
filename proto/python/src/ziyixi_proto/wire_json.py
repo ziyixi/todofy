@@ -232,7 +232,7 @@ def _timestamp_in(text: str) -> str | None:
     year, month, day, hour, minute, second = (int(part) for part in match.groups()[:6])
     millis = int((match.group(7) or "").ljust(3, "0"))
     try:
-        datetime.datetime(year, month, day, hour, minute, second)  # refuses 02-30, 24:00 and :60
+        datetime.datetime(year, month, day, hour, minute, second, tzinfo=datetime.UTC)  # refuses 02-30, 24:00 and :60
     except ValueError:
         return None
     whole = text[:19]
@@ -407,7 +407,9 @@ def _read(cls: type, value: Any, path: str, strict: bool, unrecognized: list[str
                 raise WireJsonError(f"{at}: not an array")
             values = []
             for i, element in enumerate(item):
-                parsed = _value_in(field.kind, field.ref, element, f"{at}[{i}]", strict, unrecognized)
+                parsed = _value_in(
+                    field.kind, field.ref, element, f"{at}[{i}]", strict=strict, unrecognized=unrecognized
+                )
                 if parsed is not None:
                     values.append(parsed)
             kwargs[_attr(field)] = tuple(values)
@@ -419,12 +421,14 @@ def _read(cls: type, value: Any, path: str, strict: bool, unrecognized: list[str
             for entry_key, element in item.items():
                 if element is None:
                     raise WireJsonError(f"{at}{{}}: wrong type")
-                parsed = _value_in(field.value, field.ref, element, f"{at}{{}}", strict, unrecognized)
+                parsed = _value_in(
+                    field.value, field.ref, element, f"{at}{{}}", strict=strict, unrecognized=unrecognized
+                )
                 if parsed is not None:
                     entries[entry_key] = parsed
             kwargs[_attr(field)] = entries
         else:
-            parsed = _value_in(field.kind, field.ref, item, at, strict, unrecognized)
+            parsed = _value_in(field.kind, field.ref, item, at, strict=strict, unrecognized=unrecognized)
             if parsed is not None:
                 kwargs[_attr(field)] = parsed
     for field in fields.values():
@@ -433,7 +437,7 @@ def _read(cls: type, value: Any, path: str, strict: bool, unrecognized: list[str
     return cls(**kwargs)
 
 
-def _value_in(kind: str, ref: Any, item: Any, at: str, strict: bool, unrecognized: list[str]) -> Any:
+def _value_in(kind: str, ref: Any, item: Any, at: str, *, strict: bool, unrecognized: list[str]) -> Any:
     match kind:
         case "string" if isinstance(item, str):
             return item
@@ -489,7 +493,9 @@ def _violation(message: Any, path: str, *, lenient: bool, unrecognized: frozense
     if union is not None and _join(path, union) not in unrecognized:
         variant = _enum_out(getattr(message, union))
     for field in _fields(type(message)):
-        violation = _field_violation(message, field, _join(path, field.name), variant, lenient, unrecognized)
+        violation = _field_violation(
+            message, field, _join(path, field.name), variant, lenient=lenient, unrecognized=unrecognized
+        )
         if violation is not None:
             return violation
     for group in _any_match(type(message)):
@@ -516,7 +522,7 @@ def _has_value(value: Any, field: Field, at: str, unrecognized: frozenset[str]) 
 
 
 def _field_violation(
-    message: Any, field: Field, at: str, variant: str | None, lenient: bool, unrecognized: frozenset[str]
+    message: Any, field: Field, at: str, variant: str | None, *, lenient: bool, unrecognized: frozenset[str]
 ) -> str | None:
     rules = field.rules
     value = getattr(message, _attr(field))
@@ -545,7 +551,13 @@ def _field_violation(
             if rules.key_format is not None and not format_matches(rules.key_format, key):
                 return f"{at}{{}}: a key does not match {rules.key_format.name}"
             violation = _item_violation(
-                field.value, item, f"{at}{{}}", rules._replace(format=None, allowed=None), extra, lenient, unrecognized
+                field.value,
+                item,
+                f"{at}{{}}",
+                rules._replace(format=None, allowed=None),
+                extra,
+                lenient=lenient,
+                unrecognized=unrecognized,
             )
             if violation is not None:
                 return violation
@@ -563,12 +575,14 @@ def _field_violation(
             # items keep their own indexes, so each is checked, and reported, where it was on the wire.
             while f"{at}[{i}]" in unrecognized:
                 i += 1
-            violation = _item_violation(field.kind, item, f"{at}[{i}]", rules, extra, lenient, unrecognized)
+            violation = _item_violation(
+                field.kind, item, f"{at}[{i}]", rules, extra, lenient=lenient, unrecognized=unrecognized
+            )
             if violation is not None:
                 return violation
             i += 1
         return None
-    return _item_violation(field.kind, value, at, rules, extra, lenient, unrecognized)
+    return _item_violation(field.kind, value, at, rules, extra, lenient=lenient, unrecognized=unrecognized)
 
 
 def _case_empty(extra: tuple[Bounds, ...]) -> bool:
@@ -577,7 +591,14 @@ def _case_empty(extra: tuple[Bounds, ...]) -> bool:
 
 
 def _item_violation(
-    kind: str, value: Any, at: str, rules: Rules, extra: tuple[Bounds, ...], lenient: bool, unrecognized: frozenset[str]
+    kind: str,
+    value: Any,
+    at: str,
+    rules: Rules,
+    extra: tuple[Bounds, ...],
+    *,
+    lenient: bool,
+    unrecognized: frozenset[str],
 ) -> str | None:
     """The rules of one value: a singular field's, a list item's or a map value's."""
     match kind:

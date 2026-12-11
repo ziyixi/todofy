@@ -44,8 +44,9 @@ class WorkerReleaseWorkflow(unittest.TestCase):
                 "private-ssh-key": "${{ secrets.TODOFY_PRIVATE_SSH_KEY }}",
                 "output-file": "${{ runner.temp }}/private-catalog.json",
                 "ops-policy-file": "${{ runner.temp }}/ops-policy.json",
-                # A release reads the newest released private source at the source prepare selected (inputs.source_sha is
-                # empty for reconcile's repairs); a repair restores its receipt's private commit, else that source's gitlink.
+                # A release reads the newest released private source at the source prepare selected (inputs.source_sha
+                # is empty for reconcile's repairs); a repair restores its receipt's private commit, else that source's
+                # gitlink.
                 "source": "${{ inputs.repair && 'gitlink' || 'released' }}",
                 "github-token": "${{ github.token }}",
                 "source-sha": "${{ steps.source.outputs.source_sha }}",

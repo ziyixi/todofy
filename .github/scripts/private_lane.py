@@ -562,10 +562,7 @@ def settle(values):
             raise Refused(NOT_SETTLED)
         go = values["admit_go"] == "true"
         release = values["release_result"]
-        if rehearsal:
-            release_ok = release == "skipped"
-        else:
-            release_ok = go and release == ("success" if required else "skipped")
+        release_ok = (release == "skipped") if rehearsal else (go and release == ("success" if required else "skipped"))
         if not release_ok or values["home_result"] != "success":
             raise Refused(NOT_SETTLED)
         expected = lane_revision(release, values["gitlink"], values["home_revision"])

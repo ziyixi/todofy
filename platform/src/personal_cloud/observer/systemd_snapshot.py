@@ -1,5 +1,6 @@
 """One non-root system-bus observation, handed off through a per-pod emptyDir."""
 
+import contextlib
 import datetime as dt
 import json
 import os
@@ -62,10 +63,8 @@ def write_termination(code, *, units=None, snapshot=None):
     raw = json.dumps(value, separators=(",", ":"), ensure_ascii=True).encode()
     if len(raw) > 1024:
         raw = b'{"version":1,"code":"DIAGNOSTIC_TOO_LARGE"}'
-    try:
+    with contextlib.suppress(OSError):
         TERMINATION_PATH.write_bytes(raw)
-    except OSError:
-        pass
 
 
 def read() -> dict[str, dict[str, str]]:

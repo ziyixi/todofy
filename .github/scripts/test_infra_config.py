@@ -1,4 +1,4 @@
-"""Static checks of infra/ against the apps' production wrangler.toml files: python3 -m unittest discover -s .github/scripts
+"""Static checks of infra/ against the production wrangler.toml files: python3 -m unittest discover -s .github/scripts
 
 They live here, not in infra/, for the reason test_wrangler_configs.py does: they read other apps' folders,
 and the Changes job runs this directory on every push, so a wrangler.toml change that infra/ no longer
@@ -31,12 +31,12 @@ What they keep true (infra/README.md):
 """
 
 import importlib.util
-import json
 import os
 import re
 import sys
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 try:
     import tomllib
@@ -48,8 +48,8 @@ except ModuleNotFoundError:
         "uv run --locked --only-group ci python -m unittest discover -s .github/scripts"
     ) from None
 
-import infra_guard  # noqa: E402  (same directory; unittest discover puts it on sys.path)
-import test_wrangler_configs  # noqa: E402
+import infra_guard
+import test_wrangler_configs
 
 REPO = Path(__file__).absolute().parents[2]
 INFRA = REPO / "infra"
@@ -289,8 +289,10 @@ class MatchesTheApps(unittest.TestCase):
         code = (INFRA / "access.tf").read_text()
         owner = hcl_map(code, "owner_apps")
         destinations = {
-            key: [re.search(r'domain\s*=\s*"([^"]+)"', value).group(1)]
-            + re.findall(r'"([^"]+)"', re.search(r"more\s*=\s*\[(.*?)\]", value).group(1))
+            key: [
+                re.search(r'domain\s*=\s*"([^"]+)"', value).group(1),
+                *re.findall(r'"([^"]+)"', re.search(r"more\s*=\s*\[(.*?)\]", value).group(1)),
+            ]
             for key, value in owner.items()
         }
         # Every app's application stays; a new app's (generated from its [[access]]) may join them.
@@ -331,8 +333,10 @@ class MatchesTheApps(unittest.TestCase):
     def access_destinations(self, code: str) -> dict[str, list[str]]:
         """Every Access application's destinations (host or host/path, `*` as the last segment) by application key."""
         owner = {
-            key: [re.search(r'domain\s*=\s*"([^"]+)"', value).group(1)]
-            + re.findall(r'"([^"]+)"', re.search(r"more\s*=\s*\[(.*?)\]", value).group(1))
+            key: [
+                re.search(r'domain\s*=\s*"([^"]+)"', value).group(1),
+                *re.findall(r'"([^"]+)"', re.search(r"more\s*=\s*\[(.*?)\]", value).group(1)),
+            ]
             for key, value in hcl_map(code, "owner_apps").items()
         }
         backup = re.search(
@@ -377,8 +381,8 @@ class MatchesTheApps(unittest.TestCase):
                 self.assertEqual("outside_access: true" in body, on_access_host)
 
     def test_recall_machine_routes_bypass_only_their_three_exact_paths(self):
-        """The Bypass of recall's machine routes (recall/docs/design.md section 2.1): its own everyone-bypass policy, the
-        two exact routes and the blobs below the third, never the owner API, the UI or the whole host."""
+        """The Bypass of recall's machine routes (recall/docs/design.md section 2.1): its own everyone-bypass policy,
+        the two exact routes and the blobs below the third, never the owner API, the UI or the whole host."""
         code = (INFRA / "access.tf").read_text()
         application = re.search(
             r'resource "cloudflare_zero_trust_access_application" "recall_machine" \{(.*?)^\}',
@@ -670,7 +674,7 @@ class MatchesTheApps(unittest.TestCase):
     # Buckets declared before any production config binds them: an "Infra apply" creates them between the release
     # that declares them and the one that binds them, whose preflight stops on a missing bucket. None today: Home and
     # Storage bind their backup buckets. Until bound, each is registered in config/account-resources.toml.
-    AHEAD_OF_BINDING: set[str] = set()
+    AHEAD_OF_BINDING: ClassVar[set[str]] = set()
 
     def test_d1_databases_and_buckets_are_the_ones_the_production_configs_bind(self):
         storage = (INFRA / "storage.tf").read_text()

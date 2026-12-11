@@ -94,7 +94,7 @@ def observe(*, wanted=None, deploy=None, running=None, business=None):
         deploy if deploy is not None else deployment(),
         running if running is not None else pods(),
         business if business is not None else newsletter(monitor()),
-        AT,
+        at=AT,
     )
 
 
@@ -286,7 +286,7 @@ class Evidence(unittest.TestCase):
             None,
             None,
             Business(admission="unsupported", health="unsupported"),
-            AT,
+            at=AT,
         )
         self.assertEqual(
             (
@@ -394,7 +394,7 @@ class CodexGatewayAdapterTests(unittest.TestCase):
             None,
             None,
             business,
-            datetime(2026, 10, 25, 12, tzinfo=UTC),
+            at=datetime(2026, 10, 25, 12, tzinfo=UTC),
         )
         wire = to_wire(observed)
         self.assertNotIn("inference_status", wire)

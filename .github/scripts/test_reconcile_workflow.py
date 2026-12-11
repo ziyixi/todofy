@@ -12,11 +12,12 @@ import tomllib
 import unittest
 from pathlib import Path
 
+import private_lane
+from workflow_sources import evaluate, job_condition, workflow_data
+
 REPO = Path(__file__).absolute().parents[2]
 sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
-import private_lane
-from catalog import load_catalog  # noqa: E402
-from workflow_sources import evaluate, job_condition, workflow_data
+from catalog import load_catalog  # noqa: E402  # importable once the line above extends sys.path
 
 WORKFLOW = REPO / ".github/workflows/personal-cloud-reconcile.yml"
 LANE = REPO / ".github/workflows/private-deploy.yml"
@@ -392,6 +393,7 @@ REPOSITORY = "ziyixi/todofy"
 
 
 def event_context(
+    *,
     event="workflow_run",
     name="Private lane",
     conclusion="success",
@@ -416,9 +418,9 @@ def event_context(
 
 
 class ReconcileFollowsTheLane(unittest.TestCase):
-    """Which events reconcile follows: a Private lane run on main that decided, a successful CI run on main the lane does
-    not follow (a dispatch), the daily run and a dispatch on main; every other event is decided at job level, so its
-    run concludes skipped (Home passes over a skipped run, while a success would clear a real failure)."""
+    """Which events reconcile follows: a Private lane run on main that decided, a successful CI run on main the lane
+    does not follow (a dispatch), the daily run and a dispatch on main; every other event is decided at job level, so
+    its run concludes skipped (Home passes over a skipped run, while a success would clear a real failure)."""
 
     @classmethod
     def setUpClass(cls):
@@ -615,7 +617,7 @@ class ReconcileFollowsTheLane(unittest.TestCase):
         leave Workers to CI's release jobs."""
         workers = self.jobs["workers"]
 
-        def compares(event, name, run_event, enabled="true", operation="check", context="success"):
+        def compares(event, name, run_event, enabled="true", operation="check", *, context="success"):
             values = {
                 "github.event_name": event,
                 "github.event.workflow_run.name": name,

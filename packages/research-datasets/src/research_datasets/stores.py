@@ -392,6 +392,7 @@ def _stream_parquet_prices(
     version: Any,
     kind: str,
     asset_list: Sequence[str],
+    *,
     asset_pos: Mapping[str, int],
     day_pos: Mapping[str, int],
     fields: Mapping[str, int],
@@ -473,6 +474,7 @@ def _stream_parquet_daily_returns(
     disputed_mat: np.ndarray,
     version: Any,
     asset_list: Sequence[str],
+    *,
     asset_pos: Mapping[str, int],
     day_pos: Mapping[str, int],
     wanted_cols: Sequence[str],
@@ -536,12 +538,16 @@ def build_price_store(
         "vwap": 5,
         "trade_count": 6,
     }
-    if not _stream_parquet_prices(tensor, version, "raw", asset_list, asset_pos, day_pos, raw_fields):
+    if not _stream_parquet_prices(
+        tensor, version, "raw", asset_list, asset_pos=asset_pos, day_pos=day_pos, fields=raw_fields
+    ):
         raw_df = _project_prices(version, asset_list, adjusted=False, fields=tuple(raw_fields))
         _fill_price_channels(tensor, raw_df, asset_pos, day_pos, fields=raw_fields)
         del raw_df
 
-    if not _stream_parquet_prices(tensor, version, "all", asset_list, asset_pos, day_pos, {"close": 7}):
+    if not _stream_parquet_prices(
+        tensor, version, "all", asset_list, asset_pos=asset_pos, day_pos=day_pos, fields={"close": 7}
+    ):
         adj_df = _project_prices(version, asset_list, adjusted=True, fields=("close",))
         _fill_price_channels(tensor, adj_df, asset_pos, day_pos, fields={"close": 7})
         del adj_df
@@ -557,7 +563,9 @@ def build_price_store(
             "flags",
             "tr_status",
         ]
-        if not _stream_parquet_daily_returns(tensor, disputed_mat, version, asset_list, asset_pos, day_pos, wanted_dr):
+        if not _stream_parquet_daily_returns(
+            tensor, disputed_mat, version, asset_list, asset_pos=asset_pos, day_pos=day_pos, wanted_cols=wanted_dr
+        ):
             if hasattr(version, "_read_family"):
                 dr_df = version._read_family(
                     "daily_returns",
@@ -1016,10 +1024,7 @@ def build_fund_store(
                 if not _evs or d_from is None or d_to is None:
                     return 1.0
                 cap_day = _day_box[0]
-                if cap_day is not None:
-                    causal_evs = [(ex_d, r) for ex_d, r in _evs if ex_d <= cap_day]
-                else:
-                    causal_evs = list(_evs)
+                causal_evs = [(ex_d, r) for ex_d, r in _evs if ex_d <= cap_day] if cap_day is not None else list(_evs)
                 return _fund._split_ratio_between(causal_evs, d_from, d_to)
 
             split_fn = _causal_split_fn if raw_splits else None
@@ -1101,29 +1106,29 @@ def build_fund_store(
                     i_row = inst_by_pe.get(pe, {})
                     pe_pub = -1
                     for ch_name, _ in _FUND_DURATION_CONCEPT_MAP:
-                        pv = d_row.get(ch_name)
-                        if pv is None or pv.decimal_value is None:
+                        snapshot_value = d_row.get(ch_name)
+                        if snapshot_value is None or snapshot_value.decimal_value is None:
                             continue
                         if ch_name == "diluted_eps" and _split_fn is not None and snap_day is not None:
-                            val = float(_fund._scale_decimal_to_ref(pv, "per_share", snap_day, _split_fn))
+                            val = float(_fund._scale_decimal_to_ref(snapshot_value, "per_share", snap_day, _split_fn))
                         else:
-                            val = pv.float_value
+                            val = snapshot_value.float_value
                         if math.isfinite(val):
                             mat[row_i, _FUND_INDEX[ch_name]] = np.float32(val)
-                            if pv.available_ns > pe_pub:
-                                pe_pub = int(pv.available_ns)
+                            if snapshot_value.available_ns > pe_pub:
+                                pe_pub = int(snapshot_value.available_ns)
                     for ch_name, _ in _FUND_INSTANT_CONCEPT_MAP:
-                        pv = i_row.get(ch_name)
-                        if pv is None or pv.decimal_value is None:
+                        snapshot_value = i_row.get(ch_name)
+                        if snapshot_value is None or snapshot_value.decimal_value is None:
                             continue
                         if ch_name == "shares_outstanding" and _split_fn is not None and snap_day is not None:
-                            val = float(_fund._scale_decimal_to_ref(pv, "shares", snap_day, _split_fn))
+                            val = float(_fund._scale_decimal_to_ref(snapshot_value, "shares", snap_day, _split_fn))
                         else:
-                            val = pv.float_value
+                            val = snapshot_value.float_value
                         if math.isfinite(val):
                             mat[row_i, _FUND_INDEX[ch_name]] = np.float32(val)
-                            if pv.available_ns > pe_pub:
-                                pe_pub = int(pv.available_ns)
+                            if snapshot_value.available_ns > pe_pub:
+                                pe_pub = int(snapshot_value.available_ns)
                     q_pe_ords.append(pe.toordinal())
                     q_pub_ns.append(pe_pub if pe_pub >= 0 else int(epoch_ns))
 

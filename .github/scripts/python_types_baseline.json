@@ -1,16 +1,7 @@
 {
-  ".github/scripts/check_regeneration.py": {
-    "no-untyped-def": 6
-  },
-  ".github/scripts/docs_audit.py": {
-    "no-untyped-def": 8
-  },
   ".github/scripts/drift_desired.py": {
     "assignment": 1,
     "no-untyped-def": 1
-  },
-  ".github/scripts/infra_guard.py": {
-    "no-untyped-def": 2
   },
   ".github/scripts/private_catalog.py": {
     "no-untyped-def": 7
@@ -45,7 +36,7 @@
     "index": 1
   },
   ".github/scripts/workflow_sources.py": {
-    "no-untyped-def": 44
+    "no-untyped-def": 43
   },
   "codex-gateway/src/codex_gateway/_launch.py": {
     "no-untyped-def": 2
@@ -112,9 +103,6 @@
     "no-untyped-def": 17,
     "union-attr": 3
   },
-  "mail-hero/deploy/cloudflare-admin.py": {
-    "no-untyped-def": 8
-  },
   "model-router/tools/check_connections.py": {
     "no-untyped-def": 2
   },
@@ -128,54 +116,6 @@
   "packages/py-jobkit/src/jobkit.py": {
     "no-untyped-def": 2
   },
-  "packages/research-datasets/src/research_datasets/candidates.py": {
-    "no-untyped-def": 2
-  },
-  "packages/research-datasets/src/research_datasets/client.py": {
-    "arg-type": 4
-  },
-  "packages/research-datasets/src/research_datasets/clocks.py": {
-    "assignment": 2,
-    "index": 2
-  },
-  "packages/research-datasets/src/research_datasets/events.py": {
-    "attr-defined": 8,
-    "operator": 4
-  },
-  "packages/research-datasets/src/research_datasets/fundamentals_derived.py": {
-    "arg-type": 2,
-    "assignment": 6,
-    "attr-defined": 2,
-    "operator": 2,
-    "type-var": 2,
-    "unused-ignore": 2
-  },
-  "packages/research-datasets/src/research_datasets/labels.py": {
-    "arg-type": 4
-  },
-  "packages/research-datasets/src/research_datasets/materialize.py": {
-    "arg-type": 2
-  },
-  "packages/research-datasets/src/research_datasets/ml_models.py": {
-    "no-untyped-def": 4,
-    "var-annotated": 2
-  },
-  "packages/research-datasets/src/research_datasets/release_features.py": {
-    "assignment": 2
-  },
-  "packages/research-datasets/src/research_datasets/stores.py": {
-    "assignment": 4
-  },
-  "packages/research-datasets/src/research_datasets/training.py": {
-    "arg-type": 6,
-    "assignment": 2,
-    "misc": 2,
-    "unused-ignore": 6
-  },
-  "packages/research-datasets/src/research_datasets/valuation.py": {
-    "assignment": 2,
-    "operator": 4
-  },
   "packages/research-datasets/tests/bench_panel.py": {
     "misc": 1
   },
@@ -185,8 +125,7 @@
     "no-redef": 1,
     "no-untyped-def": 3,
     "operator": 8,
-    "union-attr": 1,
-    "var-annotated": 2
+    "union-attr": 1
   },
   "packages/research-datasets/tests/test_candidates.py": {
     "arg-type": 1
@@ -197,40 +136,29 @@
     "dict-item": 6,
     "var-annotated": 1
   },
-  "packages/research-datasets/tests/test_industry.py": {
-    "arg-type": 3
-  },
   "packages/research-datasets/tests/test_labels.py": {
     "arg-type": 1,
-    "index": 2,
-    "var-annotated": 2
+    "index": 2
   },
   "packages/research-datasets/tests/test_regressions.py": {
-    "attr-defined": 7,
     "call-arg": 2
   },
   "packages/research-datasets/tests/test_release_v4.py": {
     "arg-type": 3,
-    "attr-defined": 25,
     "call-overload": 1
   },
   "packages/research-datasets/tests/test_sdk.py": {
-    "attr-defined": 6,
     "misc": 1,
     "str-bytes-safe": 1
   },
   "packages/research-datasets/tests/test_sdk_v26.py": {
     "union-attr": 2
   },
-  "packages/research-datasets/tests/test_sdk_v27.py": {
-    "unused-ignore": 4
-  },
   "packages/research-datasets/tests/test_sdk_v28.py": {
     "arg-type": 1,
     "union-attr": 6
   },
   "packages/research-datasets/tests/test_sdk_v29.py": {
-    "attr-defined": 12,
     "union-attr": 1
   },
   "packages/research-datasets/tests/test_sec_events.py": {
@@ -238,8 +166,7 @@
     "union-attr": 1
   },
   "packages/research-datasets/tests/test_stores_and_materialize.py": {
-    "arg-type": 17,
-    "var-annotated": 3
+    "arg-type": 17
   },
   "packages/research-datasets/tests/test_valuation.py": {
     "arg-type": 3
@@ -251,8 +178,7 @@
     "no-untyped-def": 2
   },
   "platform/src/personal_cloud/deployment/controller.py": {
-    "no-untyped-def": 42,
-    "var-annotated": 2
+    "no-untyped-def": 42
   },
   "platform/src/personal_cloud/deployment/kubernetes.py": {
     "attr-defined": 2,
@@ -364,9 +290,6 @@
   "proto/tools/gen_wire_ts.py": {
     "assignment": 2
   },
-  "proto/tools/retired.py": {
-    "assignment": 4
-  },
   "proto/tools/wire_rules.py": {
     "union-attr": 2
   },
@@ -409,9 +332,6 @@
   "todofy/tests/unit/test_machine_api.py": {
     "var-annotated": 1
   },
-  "todofy/tests/unit/test_mail_received_schema_legacy.py": {
-    "arg-type": 1
-  },
   "todofy/tests/unit/test_metrics.py": {
     "var-annotated": 2
   },
@@ -426,9 +346,6 @@
     "arg-type": 5,
     "attr-defined": 19,
     "var-annotated": 1
-  },
-  "todofy/tests/unit/test_report_schema_legacy.py": {
-    "arg-type": 1
   },
   "todofy/tests/unit/test_second_copy.py": {
     "attr-defined": 2,

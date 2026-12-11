@@ -1490,13 +1490,15 @@ class ExtraFeaturesTest(unittest.TestCase):
         )
 
         cands = build_candidates(version, None, benchmark="SPY")
-        # ETF1 and SPY excluded by security_type / is_benchmark; Jan entries keep only ASSET_1; Feb entries include 1, 2, 3.
+        # ETF1 and SPY excluded by security_type / is_benchmark; Jan entries keep only ASSET_1; Feb entries include 1,
+        # 2, 3.
         self.assertEqual(set(cands["asset_id"]), {ASSET_1, ASSET_2, ASSET_3})
         jan_cands = cands[cands["entry_session"] < date(2026, 2, 1)]
         self.assertEqual(set(jan_cands["asset_id"]), {ASSET_1})
 
         labels = forward_returns(version, cands, benchmark="SPY", horizons=5)
-        # Signal 2026-01-30 -> entry 2026-02-02 (Feb member!), 5d window spans 2026-02-02..2026-02-06 (includes Feb 4 exit).
+        # Signal 2026-01-30 -> entry 2026-02-02 (Feb member!), 5d window spans 2026-02-02..2026-02-06 (includes Feb 4
+        # exit).
         mrg_row = labels[(labels["asset_id"] == ASSET_2) & (labels["signal_session"] == date(2026, 1, 30))].iloc[0]
         self.assertTrue(bool(mrg_row["delisted_in_window"]))
         self.assertEqual(mrg_row["terminal_basis"], "cash")

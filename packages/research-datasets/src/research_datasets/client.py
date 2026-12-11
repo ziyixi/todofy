@@ -286,10 +286,10 @@ class LocalClient:
     def usage(self) -> dict[str, int]:
         return dict(self._stats)
 
-    def _say(self, before: tuple[int, int, int], label: str) -> None:
+    def _say(self, before: tuple[int, ...], label: str) -> None:
         del before, label
 
-    def _mark(self) -> tuple[int, int, int]:
+    def _mark(self) -> tuple[int, ...]:
         return (
             self._stats["requests"],
             self._stats["bytes"],
@@ -843,7 +843,7 @@ def _scan_batches(
                         asset_ids_wanted.intersection(values or ())
                         or asset_ids_wanted.intersection(dict(previous or ()))
                     )
-                    for values, previous in zip(associations, history)
+                    for values, previous in zip(associations, history, strict=True)
                 ],
                 type=pa.bool_(),
             )
@@ -854,7 +854,7 @@ def _scan_batches(
             ev_col = batch.column("event_date").to_pylist() if "event_date" in names else [None] * batch.num_rows
             fl_col = batch.column("filing_date").to_pylist() if "filing_date" in names else [None] * batch.num_rows
             keep = []
-            for ev, fl in zip(ev_col, fl_col):
+            for ev, fl in zip(ev_col, fl_col, strict=True):
                 day = _index_day(ev) or _index_day(fl)
                 keep.append(day is not None and (not start or day >= start) and (not end or day <= end))
             batch = batch.filter(pa.array(keep, type=pa.bool_()))
@@ -948,7 +948,7 @@ def _copy_frame(frame: pd.DataFrame) -> pd.DataFrame:
 class Dataset:
     """One immutable frozen research dataset version (dataset UUID): every read here is reproducible."""
 
-    def __init__(self, client: Client, manifest: dict[str, Any], manifest_sha256: str = "") -> None:
+    def __init__(self, client: Client | LocalClient, manifest: dict[str, Any], manifest_sha256: str = "") -> None:
         check_manifest(manifest)
         self._client, self.manifest = client, manifest
         self.manifest_sha256 = manifest_sha256
@@ -965,7 +965,8 @@ class Dataset:
         rows = self.manifest.get("bar_counts", {})
         return (
             f"<research_datasets version {self.id} · 截止 {self.cutoff} · {len(self.manifest['universe']):,} 个证券 · "
-            f"原始 {rows.get('raw', 0):,} / 复权 {rows.get('all', 0):,} 行 · 事件 {self.manifest.get('event_count', 0):,}>"
+            f"原始 {rows.get('raw', 0):,} / 复权 {rows.get('all', 0):,} 行 · "
+            f"事件 {self.manifest.get('event_count', 0):,}>"
         )
 
     def usage(self) -> dict[str, int]:
@@ -1323,6 +1324,7 @@ class Dataset:
                     hist["asset_id"].astype(str),
                     hist["cik"].fillna("").astype(str),
                     status_col,
+                    strict=True,
                 ):
                     if aid not in selected or st != "verified":
                         continue
@@ -1435,7 +1437,7 @@ class Dataset:
             identities, unmapped = self._issuer_ids(symbols)
             attrs.update(unmapped_asset_ids=unmapped, unmapped_asset_count=len(unmapped))
         elif identity_column == "series_id":
-            if whole:
+            if whole or symbols is None:
                 identities = None
             else:
                 raw_ids = [symbols] if isinstance(symbols, str) else list(symbols)

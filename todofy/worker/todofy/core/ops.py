@@ -113,7 +113,7 @@ def parse_timestamp_ms(value: Any) -> int:
     if not isinstance(value, str) or not format_matches(pb.FORMATS["Timestamp"], value):
         _invalid()
     try:
-        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        moment = datetime.fromisoformat(value)
     except ValueError:
         _invalid()
     return round(moment.timestamp() * 1000)
@@ -271,7 +271,7 @@ def canary_result(
 # ---- status ----------------------------------------------------------------------------
 
 
-def signal(code: str, severity: Severity, since: str | None = None, **metrics: int | float) -> pb.Signal:
+def signal(code: str, severity: Severity, since: str | None = None, **metrics: float) -> pb.Signal:
     """One active condition, its metrics in the order given (the contract keeps it), ``since`` when it began."""
     return pb.Signal(code=code, severity=wire_member(pb.Severity, str(severity)), metrics=metrics, since=since)
 

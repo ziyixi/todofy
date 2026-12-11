@@ -114,7 +114,8 @@ class HttpBindingsTest(unittest.TestCase):
         )
         module = source["platform/runtime/v1/service_pb.py"]
         self.assertIn(
-            'HttpBinding("platform.runtime.v1.RuntimeService", "CreateRelease", "POST", "/api/v1/releases", Input, Output, "release")',
+            'HttpBinding("platform.runtime.v1.RuntimeService", "CreateRelease", "POST", "/api/v1/releases", '
+            'Input, Output, "release")',
             module,
         )
         self.assertIn('"/api/v1/releases:resume", Input, Output, "*")', module)

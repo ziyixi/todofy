@@ -9,7 +9,6 @@ values are sentinels too. The S3 calls and the Cloudflare verify endpoint are re
 import contextlib
 import datetime
 import hashlib
-import importlib.util
 import io
 import json
 import os
@@ -23,8 +22,8 @@ from unittest import mock
 
 SCRIPTS = Path(__file__).absolute().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
-import infra_state  # noqa: E402
 import bootstrap_state  # noqa: E402
+import infra_state  # noqa: E402
 
 # Built at runtime so the "no email / no 32-hex id under infra/" guards stay strict for committed text.
 AT = "@"
@@ -132,7 +131,7 @@ def plan_at(rows, outputs=None, planned_outputs=None):
 def plan(*rows, outputs=None, planned_outputs=None):
     """A `tofu show -json` plan: one (actions, importing) pair per address."""
     return plan_at(
-        [(address, actions, importing) for address, (actions, importing) in zip(ADDRESSES * 10, rows)],
+        [(address, actions, importing) for address, (actions, importing) in zip(ADDRESSES * 10, rows, strict=False)],
         outputs,
         planned_outputs,
     )
@@ -249,12 +248,12 @@ class InfraTestCase(unittest.TestCase):
 
     def assert_clean(self, text):
         cleaned = "\n".join(line for line in text.splitlines() if not line.startswith("::add-mask::"))
-        for secret in SECRETS + ("raw output",):
+        for secret in (*SECRETS, "raw output"):
             self.assertNotIn(secret, cleaned)
 
     @staticmethod
     def bucket_s3(bucket: dict, requests: list):
-        def s3(method, base, path, credentials, payload=b"", extra=None, query=None):
+        def s3(method, base, path, credentials, *, payload=b"", extra=None, query=None):
             key = path.split("/", 1)[1]
             requests.append((method, key, dict(extra or {})))
             if method == "PUT":
@@ -286,9 +285,8 @@ class InfraTestCase(unittest.TestCase):
 class Inputs(InfraTestCase):
     def test_passphrase_is_required_and_there_is_no_fallback(self):
         for env in ({}, {"INFRA_STATE_PASSPHRASE": ""}, {"TF_VAR_state_passphrase": ""}):
-            with self.subTest(env=sorted(env)):
-                with self.assertRaisesRegex(infra_state.Refused, "no unencrypted fallback"):
-                    infra_state.passphrase(env)
+            with self.subTest(env=sorted(env)), self.assertRaisesRegex(infra_state.Refused, "no unencrypted fallback"):
+                infra_state.passphrase(env)
         with self.assertRaisesRegex(infra_state.Refused, "at least 16"):
             infra_state.passphrase({"INFRA_STATE_PASSPHRASE": "short"})
         with self.assertRaisesRegex(infra_state.Refused, "differ"):
@@ -377,9 +375,8 @@ class WorkDirectory(InfraTestCase):
             root = Path(directory)
             parent = existing_parent(root)
             for path in (parent, root / "missing"):  # not empty and not private; missing
-                with self.subTest(path=path.name):
-                    with self.assertRaisesRegex(infra_state.Refused, "work directory"):
-                        infra_state.require_fresh_private_dir(path)
+                with self.subTest(path=path.name), self.assertRaisesRegex(infra_state.Refused, "work directory"):
+                    infra_state.require_fresh_private_dir(path)
             loose = root / "loose"
             loose.mkdir(mode=0o755)
             loose.chmod(0o755)
@@ -448,7 +445,7 @@ class Credentials(InfraTestCase):
         )
 
     def test_sigv4_signs_path_style_requests_deterministically(self):
-        now = datetime.datetime(2026, 10, 1, tzinfo=datetime.timezone.utc)
+        now = datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC)
         url = "https://example.invalid/infra-state/production/terraform.tfstate"
         first = infra_state.sigv4_headers("GET", url, ("key-id", "key-secret"), now=now)
         self.assertEqual(first, infra_state.sigv4_headers("GET", url, ("key-id", "key-secret"), now=now))
@@ -691,7 +688,7 @@ class PlanCommand(InfraTestCase):
         self.assert_clean(out + err)
 
     def test_refuses_before_tofu_without_the_passphrase(self):
-        code, out, err, calls = self.run_plan(plan((["no-op"], False)), extra_env={"INFRA_STATE_PASSPHRASE": ""})
+        code, _out, err, calls = self.run_plan(plan((["no-op"], False)), extra_env={"INFRA_STATE_PASSPHRASE": ""})
         self.assertEqual(code, 1)
         self.assertIn("no unencrypted fallback", err)
         self.assertEqual(calls, [])
@@ -772,8 +769,10 @@ class Outputs(InfraTestCase):
         self.assertEqual(
             problems,
             [
-                "new/wrangler.toml: vars.ACCESS_AUDIENCE names an Access application this plan "
-                "creates (its AUD is known only after the apply)"
+                (
+                    "new/wrangler.toml: vars.ACCESS_AUDIENCE names an Access application this plan "
+                    "creates (its AUD is known only after the apply)"
+                )
             ],
         )
         database = {
@@ -797,8 +796,10 @@ class Outputs(InfraTestCase):
         self.assertEqual(
             problems,
             [
-                "new/wrangler.toml: a d1_databases entry names a database this plan creates "
-                "(its id is known only after the apply)"
+                (
+                    "new/wrangler.toml: a d1_databases entry names a database this plan creates "
+                    "(its id is known only after the apply)"
+                )
             ],
         )
         for value in (AUD, "db-id-1"):
@@ -851,8 +852,10 @@ class Outputs(InfraTestCase):
             (
                 "0" * 64,
                 [
-                    "app/wrangler.toml: vars.OPS_ACCESS_AUDIENCE names an Access "
-                    "application this plan creates (its AUD is known only after the apply)"
+                    (
+                        "app/wrangler.toml: vars.OPS_ACCESS_AUDIENCE names an Access "
+                        "application this plan creates (its AUD is known only after the apply)"
+                    )
                 ],
             ),
         ):
@@ -936,9 +939,8 @@ class ApplyGates(InfraTestCase):
             "create=0@" + fp,
             "none@" + fp,
         ):
-            with self.subTest(text=text):
-                with self.assertRaises(infra_state.Refused):
-                    infra_state.parse_expect(text)
+            with self.subTest(text=text), self.assertRaises(infra_state.Refused):
+                infra_state.parse_expect(text)
         for found in ({}, {"import": 5, "outputs": 3}, {"import+update": 1, "update": 2}):
             with self.subTest(found=found):
                 parsed = infra_state.parse_expect(infra_state.format_expect(found, fp))
@@ -1057,8 +1059,8 @@ class ApplyGates(InfraTestCase):
             document,
             expected,
             fingerprint if fingerprint is not None else fingerprint_of(document),
-            allow,
-            list(problems),
+            allow_destructive=allow,
+            problems=list(problems),
         )
 
     def test_the_gate_passes_exactly_the_expected_plan(self):
@@ -1121,7 +1123,7 @@ ENCRYPTED_STATE = json.dumps(
 class ApplyCommand(InfraTestCase):
     """infra_state.py apply as "Infra apply" runs it, with a fake tofu and an in-memory state bucket."""
 
-    def run_apply(self, first, verify=None, expect=None, extra_env=None, bucket=None, first_exit=2, context=None):
+    def run_apply(self, first, *, verify=None, expect=None, extra_env=None, bucket=None, first_exit=2, context=None):
         bucket = {"production/terraform.tfstate": ENCRYPTED_STATE} if bucket is None else bucket
         requests = []
         with self.fake_tofu_workspace(APPLY_CONTEXT if context is None else context) as (_, fake, parent, env):
@@ -1211,27 +1213,27 @@ class ApplyCommand(InfraTestCase):
 
     def test_refusals_never_apply(self):
         cases = {
-            "other counts": dict(expect="import=3,outputs=1@" + "0" * 12),
-            "other fingerprint": dict(expect="import=2,outputs=1@" + "0" * 12),
-            "counts without a fingerprint": dict(expect="import=2,outputs=1"),
-            "no expect": dict(expect=""),
-            "bad confirm": dict(extra_env={"INFRA_CONFIRM_DESTRUCTIVE": "yes"}),
-            "outputs differ": dict(
-                first=plan(
+            "other counts": {"expect": "import=3,outputs=1@" + "0" * 12},
+            "other fingerprint": {"expect": "import=2,outputs=1@" + "0" * 12},
+            "counts without a fingerprint": {"expect": "import=2,outputs=1"},
+            "no expect": {"expect": ""},
+            "bad confirm": {"extra_env": {"INFRA_CONFIRM_DESTRUCTIVE": "yes"}},
+            "outputs differ": {
+                "first": plan(
                     *[(["no-op"], True)] * 2,
                     outputs={"x": {"actions": ["create"]}},
                     planned_outputs=dict(OUTPUTS, d1_database_ids={"value": {}}),
                 )
-            ),
-            "unencrypted state": dict(bucket={"production/terraform.tfstate": b'{"version": 4, "resources": []}'}),
-            "no state": dict(bucket={}),
+            },
+            "unencrypted state": {"bucket": {"production/terraform.tfstate": b'{"version": 4, "resources": []}'}},
+            "no state": {"bucket": {}},
         }
         taken = {
             "production/terraform.tfstate": ENCRYPTED_STATE,
             "backups/production/terraform.tfstate.20261001T120000Z-run7": b"older",
         }
-        cases["backup key taken"] = dict(bucket=taken, extra_env={"GITHUB_RUN_ID": "7"})
-        noon = datetime.datetime(2026, 10, 1, 12, 0, 0, tzinfo=datetime.timezone.utc)
+        cases["backup key taken"] = {"bucket": taken, "extra_env": {"GITHUB_RUN_ID": "7"}}
+        noon = datetime.datetime(2026, 10, 1, 12, 0, 0, tzinfo=datetime.UTC)
         with mock.patch.object(infra_state, "utc_now", lambda: noon):
             self.check_refusals(cases)
         self.assertEqual(taken["backups/production/terraform.tfstate.20261001T120000Z-run7"], b"older")
@@ -1247,16 +1249,16 @@ class ApplyCommand(InfraTestCase):
                 early = ("unencrypted state", "no state", "no expect", "bad confirm", "counts without a fingerprint")
                 if name in early:
                     self.assertFalse([key for key in bucket if key.startswith("backups/")])
-                if name in early + ("backup key taken",):
+                if name in (*early, "backup key taken"):
                     self.assertEqual(calls, [])
 
     def test_a_destructive_plan_needs_the_confirmation(self):
         replace = plan((["delete", "create"], False))
-        code, out, err, calls, _, _ = self.run_apply(replace)
+        code, _out, err, calls, _, _ = self.run_apply(replace)
         self.assertEqual(code, 3)
         self.assertIn("delete-replace-forget", err)
         self.assertFalse([c for c in calls if c["args"][:1] == ["apply"]])
-        code, out, err, calls, _, _ = self.run_apply(
+        code, _out, err, calls, _, _ = self.run_apply(
             replace, extra_env={"INFRA_CONFIRM_DESTRUCTIVE": "delete-replace-forget"}
         )
         self.assertEqual(code, 0, err)
@@ -1309,7 +1311,7 @@ class ApplyCommand(InfraTestCase):
         self.assertFalse([c for c in calls if c["args"][:1] == ["apply"]])
 
     def test_a_verify_plan_with_changes_fails_after_the_apply(self):
-        code, out, err, calls, _, _ = self.run_apply(
+        code, _out, err, calls, _, _ = self.run_apply(
             self.imports(), verify=plan((["update"], False), (["no-op"], False))
         )
         self.assertEqual(code, 1)
@@ -1443,7 +1445,11 @@ class ReconcileCommand(InfraTestCase):
         # The same text a reviewer of this address table would dispatch, and it passes Infra apply's gate.
         self.assertEqual(expect, expect_for(document))
         infra_state.apply_gate(
-            infra_state.summarize(document)[0], document, *infra_state.parse_expect(expect), False, []
+            infra_state.summarize(document)[0],
+            document,
+            *infra_state.parse_expect(expect),
+            allow_destructive=False,
+            problems=[],
         )
         self.assertNotIn("confirm_destructive", summary)
         self.assertNotIn("plan_key", out + summary + output)
@@ -1458,7 +1464,11 @@ class ReconcileCommand(InfraTestCase):
         self.assertEqual(expect, expect_for(document))
         self.assertIn(f"; confirm_destructive {infra_state.CONFIRM_PHRASE} only if", summary)
         infra_state.apply_gate(
-            infra_state.summarize(document)[0], document, *infra_state.parse_expect(expect), True, []
+            infra_state.summarize(document)[0],
+            document,
+            *infra_state.parse_expect(expect),
+            allow_destructive=True,
+            problems=[],
         )
 
     def test_a_plan_infra_apply_would_refuse_says_so_instead_of_an_expect(self):
@@ -1520,7 +1530,7 @@ class Backups(InfraTestCase):
     def run_list(self, pages):
         requests = []
 
-        def s3(method, base, path, credentials, payload=b"", extra=None, query=None):
+        def s3(method, base, path, credentials, *, payload=b"", extra=None, query=None):
             requests.append((method, path, dict(query or {})))
             return pages[len(requests) - 1]
 
@@ -1540,9 +1550,11 @@ class Backups(InfraTestCase):
     def test_lists_every_page_and_prints_backup_keys_only(self):
         first = (
             200,
-            b"<ListBucketResult><Contents><Key>backups/production/terraform.tfstate.20260930T010203Z-run3"
-            b"</Key></Contents><IsTruncated>true</IsTruncated>"
-            b"<NextContinuationToken>page-2</NextContinuationToken></ListBucketResult>",
+            (
+                b"<ListBucketResult><Contents><Key>backups/production/terraform.tfstate.20260930T010203Z-run3"
+                b"</Key></Contents><IsTruncated>true</IsTruncated>"
+                b"<NextContinuationToken>page-2</NextContinuationToken></ListBucketResult>"
+            ),
         )
         code, out, err, requests = self.run_list([first, (200, LISTING)])
         self.assertEqual(code, 0, err)
@@ -1560,7 +1572,7 @@ class Backups(InfraTestCase):
         self.assert_clean(out + err)
 
     def test_a_failed_listing_is_an_error(self):
-        code, out, err, _ = self.run_list([(403, b"<Error/>")])
+        code, _out, err, _ = self.run_list([(403, b"<Error/>")])
         self.assertEqual(code, 1)
         self.assertIn("HTTP 403", err)
 
@@ -1569,13 +1581,13 @@ class Backups(InfraTestCase):
             "GET",
             "https://r2.invalid/infra-state?list-type=2&prefix=backups%2Fproduction%2F",
             ("id", "secret"),
-            now=datetime.datetime(2026, 10, 1, tzinfo=datetime.timezone.utc),
+            now=datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC),
         )
         other = infra_state.sigv4_headers(
             "GET",
             "https://r2.invalid/infra-state?list-type=2&prefix=backups%2F",
             ("id", "secret"),
-            now=datetime.datetime(2026, 10, 1, tzinfo=datetime.timezone.utc),
+            now=datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC),
         )
         self.assertNotEqual(headers["authorization"], other["authorization"])
 
@@ -1608,7 +1620,7 @@ class Rotation(InfraTestCase):
             values.write_text(json.dumps(VALUES))
             env["FAKE_PLAN"] = fake.fixture("plan", plan(*[(["no-op"], False)] * 3))
 
-            def s3(method, base, path, credentials, payload=b"", extra=None, query=None):
+            def s3(method, base, path, credentials, *, payload=b"", extra=None, query=None):
                 if query:  # the backup listing after the rotation
                     listed.append(dict(query))
                     return 200, LISTING
@@ -1685,7 +1697,7 @@ class Bootstrap(InfraTestCase):
             values.write_text(json.dumps(VALUES))
             created = []
 
-            def s3(method, base, path, credentials, payload=b"", extra=None, query=None):
+            def s3(method, base, path, credentials, *, payload=b"", extra=None, query=None):
                 key = path.split("/", 1)[1] if "/" in path else ""
                 if not key:
                     return (200, b"") if bucket.get("exists") else (404, b"")
@@ -1765,7 +1777,7 @@ class Bootstrap(InfraTestCase):
                 self.assertFalse([call for call in calls if call["args"][:1] == ["apply"]])
                 self.assertIn("nothing", bootstrap_state.NotImportOnly.__doc__)
                 self.assert_clean(out + err)
-                self.assertFalse([name for name in leftovers if name.endswith(".tfplan") or name.endswith(".json")])
+                self.assertFalse([name for name in leftovers if name.endswith((".tfplan", ".json"))])
 
     def test_already_bootstrapped_skips_apply(self):
         code, out, err, calls, created, _ = self.run_bootstrap(
@@ -1796,7 +1808,7 @@ class Bootstrap(InfraTestCase):
                 self.assert_clean(out + err)
 
     def test_final_plan_must_be_no_changes(self):
-        code, out, err, _, _, _ = self.run_bootstrap(
+        code, _out, err, _, _, _ = self.run_bootstrap(
             plan(*[(["no-op"], True)] * 3),
             final=plan((["no-op"], False), (["update"], False), (["no-op"], False)),
             env_extra={"FAKE_PLAN_EXIT_FINAL": "2"},
@@ -1805,7 +1817,7 @@ class Bootstrap(InfraTestCase):
         self.assertIn('not "No changes"', err)
 
     def test_passphrase_required_before_anything_runs(self):
-        code, out, err, calls, created, _ = self.run_bootstrap(
+        code, _out, err, calls, created, _ = self.run_bootstrap(
             plan(*[(["no-op"], True)] * 3), env_extra={"INFRA_STATE_PASSPHRASE": ""}
         )
         self.assertEqual(code, 1)

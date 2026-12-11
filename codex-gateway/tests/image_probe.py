@@ -97,17 +97,18 @@ async def main():
         assert _request.full_url == info["access_issuer"] + "/cdn-cgi/access/certs"
         return io.BytesIO(json.dumps({"keys": [public]}).encode())
 
-    with tempfile.TemporaryDirectory(prefix="codex-image-probe-") as temporary:
-        with (
-            patch.dict(os.environ, {"CODEX_HOME": temporary}),
-            patch("jwt.jwks_client.urllib.request.OpenerDirector.open", side_effect=jwks),
-        ):
-            app = create_app(model_executor=Executor())
-            assert await request(app, None) == (401, False)
-            assert await request(app, token) == (200, True)
-            assert calls == [True]
+    with (
+        tempfile.TemporaryDirectory(prefix="codex-image-probe-") as temporary,
+        patch.dict(os.environ, {"CODEX_HOME": temporary}),
+        patch("jwt.jwks_client.urllib.request.OpenerDirector.open", side_effect=jwks),
+    ):
+        app = create_app(model_executor=Executor())
+        assert await request(app, None) == (401, False)
+        assert await request(app, token) == (200, True)
+        assert calls == [True]
     print(
-        "Image acceptance passed: baked public policy, verified machine JWT, unauthenticated localhost denied; no SDK/model call."
+        "Image acceptance passed: baked public policy, verified machine JWT, unauthenticated localhost denied; "
+        "no SDK/model call."
     )
 
 

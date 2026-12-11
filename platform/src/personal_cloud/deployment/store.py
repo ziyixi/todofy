@@ -274,7 +274,8 @@ class Store:
     ) -> None:
         with self.transaction() as database:
             database.execute(
-                "UPDATE releases SET phase=?, checkpoint=?, revision=revision+1, updated=?, error_code=?, observed=? WHERE identity=?",
+                "UPDATE releases SET phase=?, checkpoint=?, revision=revision+1, updated=?, error_code=?, observed=?"
+                " WHERE identity=?",
                 (phase, checkpoint, now(), error_code, json.dumps(observed), identity),
             )
 

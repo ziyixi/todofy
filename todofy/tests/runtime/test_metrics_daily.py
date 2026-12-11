@@ -125,8 +125,10 @@ def test_a_failing_counter_write_never_fails_the_step(worker: Worker, fresh_gemi
     _patch_object(
         worker,
         (
-            "CREATE TRIGGER metric_counts_full BEFORE INSERT ON metric_counts"
-            " BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END",
+            (
+                "CREATE TRIGGER metric_counts_full BEFORE INSERT ON metric_counts"
+                " BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END"
+            ),
             (),
         ),
     )

@@ -98,7 +98,7 @@ async def run(env: Any, store: Any, now: int) -> None:
     try:
         summary = await _payload(env, "summary", 0)
         recommendation = await _payload(env, "recommendation", report_default_top(env))
-    except Exception:
+    except Exception:  # noqa: BLE001  # any read failure is retried later
         _failed(store, state, now, "d1_unavailable", rules.retry_delay(state.attempts + 1))
         return
     value = rules.request(summary, recommendation)
@@ -108,7 +108,7 @@ async def run(env: Any, store: Any, now: int) -> None:
         return
     try:
         answer = _plain(await binding.archiveDocument(to_js(value)))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # the refusal code is read from any error
         code = rules.refusal(_message(exc))
         if code == "invalid_input":
             # The same request fails the same way: look again after a day (a new report may fix it).

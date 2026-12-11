@@ -19,7 +19,7 @@ pytestmark = pytest.mark.skipif(not WRANGLER.exists(), reason="run `npm ci` firs
 
 
 def run(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(args, cwd=ROOT, env=ENV, capture_output=True, text=True, timeout=180)
+    return subprocess.run(args, cwd=ROOT, env=ENV, capture_output=True, text=True, timeout=180, check=False)
 
 
 def test_local_d1_round_trip(tmp_path: Path) -> None:

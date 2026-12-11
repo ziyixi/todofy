@@ -355,7 +355,7 @@ class UniverseRuleTest(unittest.TestCase):
 
         def expected(frame: pd.DataFrame, rule_is_v2: bool = True) -> list[Any]:
             out: list[Any] = []
-            for item, entry in zip(frame["asset_id"], frame["entry_session"]):
+            for item, entry in zip(frame["asset_id"], frame["entry_session"], strict=True):
                 flag = v2_cells.get((item, f"{entry:%Y-%m}") if entry else None)
                 out.append(pd.NA if flag is None else flag == rule_is_v2)
             return out

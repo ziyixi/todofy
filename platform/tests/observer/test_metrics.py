@@ -30,7 +30,7 @@ docker0: 111 1 0 0 0 0 0 0 222 2 0 0 0 0 0 0
   cni0: 333 3 0 0 0 0 0 0 444 4 0 0 0 0 0 0
 veth1a2b3c4d: 555 5 0 0 0 0 0 0 666 6 0 0 0 0 0 0
 flannel.1: 777 7 0 0 0 0 0 0 888 8 0 0 0 0 0 0
-"""
+"""  # noqa: E501  # the kernel's /proc/net/dev header, verbatim
 MEMINFO = """MemTotal:       16000000 kB
 MemFree:         1000000 kB
 MemAvailable:    9000000 kB

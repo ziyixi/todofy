@@ -93,13 +93,31 @@ OBSERVATION_COLUMNS = (
 LIMITATIONS = [
     "Vendor-adjusted prices can be revised; this is not a strict price-PIT dataset.",
     "Labels are analytical open-to-close returns, not fills or net PnL.",
-    "A row is decided at 06:00 New York on its entry session and sees information public at or before then; its event window is (06:00 on the signal session, 06:00 on the entry session].",
-    "SEC filings are public at max(acceptance, 06:00 New York on the SEC filing date); observed_content also requires each capture by 09:00 New York on the entry session.",
-    "Under public_reconstructed, event links come from each event's latest saved version and coverage comes from saved check windows regardless of when they ran.",
-    "Unverified-identity, not-listed and truncated check windows stay missing, never 0; source coverage describes saved checks, not publication completeness.",
-    "sec counts keep the 8-K, 10-K, 10-Q, 6-K and 20-F forms; sources without a publication clock produce no count features.",
+    (
+        "A row is decided at 06:00 New York on its entry session and sees information public at or before then; its "
+        "event window is (06:00 on the signal session, 06:00 on the entry session]."
+    ),
+    (
+        "SEC filings are public at max(acceptance, 06:00 New York on the SEC filing date); observed_content also "
+        "requires each capture by 09:00 New York on the entry session."
+    ),
+    (
+        "Under public_reconstructed, event links come from each event's latest saved version and coverage comes from "
+        "saved check windows regardless of when they ran."
+    ),
+    (
+        "Unverified-identity, not-listed and truncated check windows stay missing, never 0; source coverage describes "
+        "saved checks, not publication completeness."
+    ),
+    (
+        "sec counts keep the 8-K, 10-K, 10-Q, 6-K and 20-F forms; sources without a publication clock produce no count "
+        "features."
+    ),
     "21-session event ranks are percentiles over the universe's non-benchmark securities, whatever the selection.",
-    "Quarterly cash-flow facts are year-to-date in 10-Q filings, so default quarterly columns omit operating cash flow, capex and free cash flow.",
+    (
+        "Quarterly cash-flow facts are year-to-date in 10-Q filings, so default quarterly columns omit operating cash "
+        "flow, capex and free cash flow."
+    ),
 ]
 
 
@@ -221,6 +239,7 @@ def _feature_rows(
     calendar: Sequence[date],
     signals: Sequence[date],
     asset_ids: Sequence[str],
+    *,
     raw: pd.DataFrame,
     adjusted: pd.DataFrame,
     observations: pd.DataFrame,
@@ -513,14 +532,14 @@ def prepare(
         calendar,
         [sampled[0], sampled[-1]],
         asset_ids,
-        raw,
-        adjusted,
-        material["event_observations"],
-        material["source_checks"],
-        time_policy,
-        zones,
-        material.get("news_versions"),
-        _rank_population(universe_rows, [benchmark_id]),
+        raw=raw,
+        adjusted=adjusted,
+        observations=material["event_observations"],
+        checks=material["source_checks"],
+        policy=time_policy,
+        zones=zones,
+        news_versions=material.get("news_versions"),
+        population=_rank_population(universe_rows, [benchmark_id]),
     )
     features = features[features["signal_session"].isin(set(sampled))]
     features = features.reset_index(drop=True)
@@ -663,15 +682,15 @@ def _read_feature_rows(
         calendar,
         [sampled[0], sampled[-1]],
         asset_ids,
-        raw,
-        adjusted,
-        _observations(version, specs),
-        version.source_checks(sorted(population.union(asset_ids))),
-        time_policy,
-        version.manifest.get("source_timezones", {}),
-        _news_versions(version),
-        population,
-        specs,
+        raw=raw,
+        adjusted=adjusted,
+        observations=_observations(version, specs),
+        checks=version.source_checks(sorted(population.union(asset_ids))),
+        policy=time_policy,
+        zones=version.manifest.get("source_timezones", {}),
+        news_versions=_news_versions(version),
+        population=population,
+        specs=specs,
         next_session=cal.next_session,
         output_positions=None if output_days is None else cal.positions(output_days),
     )
@@ -899,7 +918,8 @@ def panel(
     provenance_columns: bool = False,
     output_dir: str | Path | None = None,
 ) -> pd.DataFrame:
-    """Build a unified PIT research ``pd.DataFrame`` combining daily features, fundamentals, ratios, and forward returns.
+    """Build a unified PIT research ``pd.DataFrame`` combining daily features, fundamentals, ratios, and forward
+    returns.
 
     Candidates are built once (sampling, point-in-time membership, default securities
     without benchmarks); features are computed on the daily grid and kept for those
@@ -965,9 +985,9 @@ def panel(
     )
     del daily
     parts: list[pd.DataFrame] = [rows]
-    samples = rows[KEYS + ["decision_at"]]
+    samples = rows[[*KEYS, "decision_at"]]
     sec_cov_cols = ["sec_coverage"] if "sec_coverage" in rows.columns else []
-    sec_samples = rows[KEYS + ["decision_at", *sec_cov_cols]]
+    sec_samples = rows[[*KEYS, "decision_at", *sec_cov_cols]]
     families = _candidates.families(version)
     cal_full = _candidates.calendar(version, version.calendar, next_session=next_session)
     selected_assets = list(dict.fromkeys(candidates["asset_id"].astype(str)))

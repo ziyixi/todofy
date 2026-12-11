@@ -6,9 +6,9 @@ provider response, and does not need a GitHub token with permission to write sec
 
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 
 
 class ExportFailed(RuntimeError):

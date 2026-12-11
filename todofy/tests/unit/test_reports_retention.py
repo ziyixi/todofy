@@ -150,8 +150,10 @@ def test_pending_mail_that_needs_no_action_is_dismissed_after_72_hours(probe: Ho
 def test_a_large_no_action_backlog_is_dismissed_in_bounded_batches(probe: HostProbe) -> None:
     statements = [
         [
-            "INSERT INTO summaries (event_id, created_at, subject, summary, model, brief)"
-            " VALUES (?, ?, 's', 'x', 'm', ?)",
+            (
+                "INSERT INTO summaries (event_id, created_at, subject, summary, model, brief)"
+                " VALUES (?, ?, 's', 'x', 'm', ?)"
+            ),
             [f"mail-{index}", NOW - 5 * DAY - index, "无需操作。"],
         ]
         for index in range(120)

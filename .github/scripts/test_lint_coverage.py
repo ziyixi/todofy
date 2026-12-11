@@ -13,8 +13,8 @@ passes and says so; drop it with `python3 .github/scripts/test_lint_coverage.py 
 not fail, so two branches that each lint a different directory merge green.
 
 Single source. An eslint.config.js imports nothing but the preset module, so a plugin or a rule pack reaches an app only
-through a preset; and only the root package.json (and the website's, whose Next.js config is its own) installs ESLint, so
-every lint runs the same ESLint and plugin versions.
+through a preset; and only the root package.json (and the website's, whose Next.js config is its own) installs ESLint,
+so every lint runs the same ESLint and plugin versions.
 
 Standard library only.
 """
@@ -180,8 +180,8 @@ class LintCoverageTest(unittest.TestCase):
                     problems.append(f"{config}: {', '.join(foreign)}")
         self.assertFalse(
             problems,
-            f"an eslint.config.js imports only {PRESET} (which re-exports tseslint and globals); add a plugin or a rule "
-            "to a preset there instead: " + "; ".join(problems),
+            f"an eslint.config.js imports only {PRESET} (which re-exports tseslint and globals); add a plugin or a "
+            "rule to a preset there instead: " + "; ".join(problems),
         )
 
     def test_only_the_root_installs_eslint(self):

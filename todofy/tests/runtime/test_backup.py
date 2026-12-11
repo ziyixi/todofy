@@ -64,6 +64,7 @@ def wrangler(*args: str) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
         timeout=120,
+        check=False,
     )
 
 
@@ -85,7 +86,7 @@ def r2_exists(worker: Worker, key: str, tmp_path: Path) -> bool:
 
 def restore_tool(*args: str) -> subprocess.CompletedProcess[str]:
     command = [sys.executable, str(TOOL), *args]
-    return subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=600)
+    return subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=600, check=False)
 
 
 def seed(worker: Worker, now: int) -> None:

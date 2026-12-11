@@ -87,7 +87,7 @@ def report_error(status: int, code: ApiError, now: int) -> Result:
     return failed(status, code, HOUR - now % HOUR if status == 429 else None)
 
 
-async def compute(env: Any, coordinator: Any, kind: str, top_n: int, now: int, budget_ms: int) -> dict:
+async def compute(env: Any, coordinator: Any, kind: str, top_n: int, now: int, *, budget_ms: int) -> dict:
     """Compute, store and return one report. Runs in the coordinator.
 
     ``top_n`` is 0 for the summary; ``budget_ms`` bounds the Gemini call.
@@ -112,7 +112,9 @@ async def compute(env: Any, coordinator: Any, kind: str, top_n: int, now: int, b
     model = ""
     if new or carried:
         try:
-            text, model = await _generate(env, coordinator, kind, top_n, new + carried, now, budget_ms, bool(carried))
+            text, model = await _generate(
+                env, coordinator, kind, top_n, new + carried, now=now, budget_ms=budget_ms, carryover=bool(carried)
+            )
         except TokenBudgetError:
             if not carried:
                 raise
@@ -120,7 +122,7 @@ async def compute(env: Any, coordinator: Any, kind: str, top_n: int, now: int, b
             _log(kind, top_n, "carryover_dropped")
             carried = []
             if new:
-                text, model = await _generate(env, coordinator, kind, top_n, new, now, budget_ms)
+                text, model = await _generate(env, coordinator, kind, top_n, new, now=now, budget_ms=budget_ms)
     summaries = new + carried
     counts = {"new_count": len(new), "carryover_count": len(carried)}
 
@@ -128,7 +130,9 @@ async def compute(env: Any, coordinator: Any, kind: str, top_n: int, now: int, b
         if kind == SUMMARY:
             payload = summary_report(EMPTY_WINDOW_SUMMARY, 0, ReportStatus.EMPTY_WINDOW, model, stamps)
         else:
-            payload = recommendation_report([], 0, ReportStatus.EMPTY_WINDOW, model, top_n, stamps, counts)
+            payload = recommendation_report(
+                [], 0, ReportStatus.EMPTY_WINDOW, model, top_n, stamps=stamps, counts=counts
+            )
     elif kind == SUMMARY:
         # A long day is cut to fit rather than failed: the same prompt would fail again.
         fitted = fit_summary(text)
@@ -139,7 +143,7 @@ async def compute(env: Any, coordinator: Any, kind: str, top_n: int, now: int, b
             _log(kind, top_n, "summary_fitted")
         payload = summary_report(fitted, len(summaries), ReportStatus.OK, model, stamps)
     else:
-        payload = _parsed_recommendation(text, len(summaries), model, top_n, stamps, counts)
+        payload = _parsed_recommendation(text, len(summaries), model, top_n, stamps=stamps, counts=counts)
 
     await (
         env.DB.prepare(sql.STORE_REPORT.sql)
@@ -187,7 +191,7 @@ async def tick(env: Any, coordinator: Any, now: int) -> int:
         return due + DAY
     _, kind, top_n = min(todo, key=lambda item: item[0])  # stable: the summary first on a tie
     try:
-        payload = await compute(env, coordinator, kind, top_n, now, REPORT_ON_DEMAND_BUDGET * 1000)
+        payload = await compute(env, coordinator, kind, top_n, now, budget_ms=REPORT_ON_DEMAND_BUDGET * 1000)
     except ReportError as exc:
         _log(kind, top_n, exc.code)
         coordinator.count_report_failure(kind, top_n, day)
@@ -282,7 +286,7 @@ async def carryover(env: Any, window_start: int, now: int) -> list[str]:
         ids = order + [""] * (carry.CARRYOVER_MAX_ROWS - len(order))
         rows = await db.prepare(sql.CARRYOVER_SUMMARIES.sql).bind(carry.CARRYOVER_READ_CHARS, *ids).all()
         carried = carry.carried_lines([dict(row) for row in rows.results], order, now)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # the report goes on without the carryover
         print(json.dumps({"report": RECOMMENDATION, "carryover": "failed", "error": type(exc).__name__}))
         return []
     print(json.dumps({"report": RECOMMENDATION, "carryover": len(carried)}))
@@ -295,6 +299,7 @@ async def _generate(
     kind: str,
     top_n: int,
     summaries: list[str],
+    *,
     now: int,
     budget_ms: int,
     carryover: bool = False,
@@ -330,9 +335,11 @@ async def _generate(
 
 
 def _parsed_recommendation(
-    text: str, count: int, model: str, top_n: int, stamps: dict[str, str], counts: dict[str, int]
+    text: str, count: int, model: str, top_n: int, *, stamps: dict[str, str], counts: dict[str, int]
 ) -> dict:
-    payload = recommendation_from_answer(text, count, model, top_n, stamps, counts, MAX_RESPONSE_BYTES)
+    payload = recommendation_from_answer(
+        text, count, model, top_n, stamps=stamps, counts=counts, max_bytes=MAX_RESPONSE_BYTES
+    )
     if payload["status"] == ReportStatus.MODEL_OUTPUT_INVALID:
         _log(RECOMMENDATION, top_n, "model_output_invalid")
     return payload

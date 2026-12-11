@@ -139,7 +139,7 @@ def create_router(config, read_service):
         ),
         AdmissionClient(send_token),
         Renderer(config),
-        read_service,
+        reads=read_service,
         process_request_id=os.environ.get("PLATFORM_RELEASE_REQUEST_ID", ""),
     )
     controller.start()

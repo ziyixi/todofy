@@ -204,7 +204,7 @@ class ModelExecutor:
             if not context.closing:
                 await self._close(context)
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # the SDK raises arbitrary types; execution_error maps them
             if not context.closing:
                 await self._close(context)
             if isinstance(error, TimeoutError):
@@ -227,7 +227,7 @@ class ModelExecutor:
         if context:
             try:
                 await self._close(context)
-            except Exception:
+            except Exception:  # noqa: BLE001  # any cleanup failure answers UNAVAILABLE
                 raise RpcError(
                     "UNAVAILABLE",
                     "MODEL_CLEANUP_PENDING",
@@ -241,7 +241,7 @@ class ModelExecutor:
         if context.client is not None:
             try:
                 await asyncio.wait_for(context.client.close(), timeout=5)
-            except Exception:
+            except Exception:  # noqa: BLE001  # a failed close falls back to killing the process
                 if process is None:
                     raise RuntimeError("SDK cleanup failed") from None
         if process is not None:
@@ -345,7 +345,7 @@ class ModelExecutor:
                 reason="MODEL_UNSUPPORTED_TOOL",
                 message="Model returned an unsupported tool event",
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # the SDK raises arbitrary types; execution_error maps them
             error = execution_error(exc)
         finally:
             context.totals = None if events.usage_invalid else events.latest

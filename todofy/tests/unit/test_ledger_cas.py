@@ -126,9 +126,9 @@ def test_ingest_due_recover_interrupted_and_action_claims(probe: HostProbe) -> N
     from todofy.runtime import ledger
 
     # ingest NEW, DUPLICATE, CONFLICT
-    assert asyncio.run(ledger.ingest(probe.db, SOURCE, EVENT, '{"a":1}', "a" * 64, NOW)) == ledger.Stored.NEW
-    assert asyncio.run(ledger.ingest(probe.db, SOURCE, EVENT, '{"a":1}', "a" * 64, NOW)) == ledger.Stored.DUPLICATE
-    assert asyncio.run(ledger.ingest(probe.db, SOURCE, EVENT, '{"a":2}', "b" * 64, NOW)) == ledger.Stored.CONFLICT
+    assert asyncio.run(ledger.ingest(probe.db, SOURCE, EVENT, '{"a":1}', "a" * 64, now=NOW)) == ledger.Stored.NEW
+    assert asyncio.run(ledger.ingest(probe.db, SOURCE, EVENT, '{"a":1}', "a" * 64, now=NOW)) == ledger.Stored.DUPLICATE
+    assert asyncio.run(ledger.ingest(probe.db, SOURCE, EVENT, '{"a":2}', "b" * 64, now=NOW)) == ledger.Stored.CONFLICT
 
     # next_due and next_wake_at
     due = asyncio.run(ledger.next_due(probe.db, NOW))
@@ -180,22 +180,24 @@ def test_ingest_due_recover_interrupted_and_action_claims(probe: HostProbe) -> N
     owner = "owner@example.com"
     assert asyncio.run(ledger.find_action(probe.db, owner, ACTION_ID, "h1")).claim == ledger.Claim.NEW
     assert (
-        asyncio.run(ledger.claim_action(probe.db, owner, ACTION_ID, "recompute", "h1", NOW)).claim == ledger.Claim.NEW
+        asyncio.run(ledger.claim_action(probe.db, owner, ACTION_ID, "recompute", "h1", now=NOW)).claim
+        == ledger.Claim.NEW
     )
     assert (
-        asyncio.run(ledger.claim_action(probe.db, owner, ACTION_ID, "recompute", "h1", NOW)).claim
+        asyncio.run(ledger.claim_action(probe.db, owner, ACTION_ID, "recompute", "h1", now=NOW)).claim
         == ledger.Claim.REPLAY
     )
     assert (
-        asyncio.run(ledger.claim_action(probe.db, owner, ACTION_ID, "recompute", "h2", NOW)).claim
+        asyncio.run(ledger.claim_action(probe.db, owner, ACTION_ID, "recompute", "h2", now=NOW)).claim
         == ledger.Claim.CONFLICT
     )
-    assert not asyncio.run(ledger.take_over_action(probe.db, owner, ACTION_ID, "h1", NOW + 5, NOW))
-    assert asyncio.run(ledger.take_over_action(probe.db, owner, ACTION_ID, "h1", NOW + 100, NOW + 50))
+    assert not asyncio.run(ledger.take_over_action(probe.db, owner, ACTION_ID, "h1", now=NOW + 5, stale_before=NOW))
+    assert asyncio.run(ledger.take_over_action(probe.db, owner, ACTION_ID, "h1", now=NOW + 100, stale_before=NOW + 50))
     asyncio.run(ledger.release_action(probe.db, owner, ACTION_ID))
     assert asyncio.run(ledger.find_action(probe.db, owner, ACTION_ID, "h1")).claim == ledger.Claim.NEW
     assert (
-        asyncio.run(ledger.claim_action(probe.db, owner, ACTION_ID, "recompute", "h1", NOW)).claim == ledger.Claim.NEW
+        asyncio.run(ledger.claim_action(probe.db, owner, ACTION_ID, "recompute", "h1", now=NOW)).claim
+        == ledger.Claim.NEW
     )
     asyncio.run(ledger.finish_action(probe.db, owner, ACTION_ID, "summary", 200))
     finished = asyncio.run(ledger.find_action(probe.db, owner, ACTION_ID, "h1"))

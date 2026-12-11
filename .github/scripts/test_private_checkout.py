@@ -159,8 +159,8 @@ class PrivateCheckout(unittest.TestCase):
             if path == ACTION:
                 continue
             text = path.read_text()
-            # actions/checkout prints the fetched commit's subject; no workflow may fetch the private repository with it,
-            # by name or through the public repository's submodule.
+            # actions/checkout prints the fetched commit's subject; no workflow may fetch the private repository with
+            # it, by name or through the public repository's submodule.
             self.assertNotIn(REPOSITORY, text, path)
             document = workflow_data(path)
             jobs = document.get("jobs", {}).values() if "jobs" in document else [document["runs"]]
@@ -320,8 +320,10 @@ class PrivateCheckout(unittest.TestCase):
                 (
                     commits[2],
                     [
-                        "No ED25519 host key is known for github.com and you have requested strict checking.\n"
-                        "Host key verification failed."
+                        (
+                            "No ED25519 host key is known for github.com and you have requested strict checking.\n"
+                            "Host key verification failed."
+                        )
                     ],
                     "PRIVATE_CHECKOUT_HOST_KEY_FAILED",
                     1,
@@ -491,7 +493,10 @@ class PrivateCheckout(unittest.TestCase):
             re.findall(r"^.*PRIVATE_CHECKOUT_KEY.*$", script, re.MULTILINE),
             [
                 '[ -n "$PRIVATE_CHECKOUT_KEY" ] || refuse PRIVATE_CHECKOUT_INPUT_INVALID',
-                "(umask 077 && printf '%s\\n' \"$(printf '%s' \"$PRIVATE_CHECKOUT_KEY\" | tr -d '\\r')\" > \"$credentials/key\")",
+                (
+                    "(umask 077 && printf '%s\\n' \"$(printf '%s' \"$PRIVATE_CHECKOUT_KEY\" | tr -d '\\r')\""
+                    ' > "$credentials/key")'
+                ),
                 # Git, ssh and upload-pack do not inherit the key.
                 "unset PRIVATE_CHECKOUT_KEY",
             ],

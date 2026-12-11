@@ -106,7 +106,7 @@ class FakeService:
         service = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):  # noqa: N802 - BaseHTTPRequestHandler's method name
+            def do_GET(self):
                 service.paths.append((self.path, self.headers.get("Authorization"), self.headers.get("Cookie")))
                 status, content_type, body, headers = service.responses.pop(0)
                 self.send_response(status)
@@ -421,7 +421,7 @@ class Comparison(unittest.TestCase):
         answers["https://" + other + "/healthz"] = {OTHER}
         self.assertEqual(check(), "PRIVATE_REVISION_MISMATCH")
         # With no answer reporting the identities, nothing was compared.
-        answers.update(dict.fromkeys(answers, set()))
+        answers.update({url: set() for url in answers})
         self.calls.clear()
         self.assertEqual(check(), "PRIVATE_REVISION_PROBE_MISSING")
         self.assertEqual(self.calls, [])
@@ -473,11 +473,13 @@ class Comparison(unittest.TestCase):
             private_revision.check(
                 "selected-source", self.catalogue, repository=REPOSITORY, api=self.api, probe=lambda url: {PINNED}
             )
-        with patch.object(private_revision.private_catalog, "git", side_effect=ValueError("synthetic")):
-            with self.assertRaisesRegex(Refused, "^PRIVATE_REVISION_SOURCE_INVALID$"):
-                private_revision.check(
-                    "selected-source", self.catalogue, repository=REPOSITORY, api=self.api, probe=lambda url: {PINNED}
-                )
+        with (
+            patch.object(private_revision.private_catalog, "git", side_effect=ValueError("synthetic")),
+            self.assertRaisesRegex(Refused, "^PRIVATE_REVISION_SOURCE_INVALID$"),
+        ):
+            private_revision.check(
+                "selected-source", self.catalogue, repository=REPOSITORY, api=self.api, probe=lambda url: {PINNED}
+            )
         self.assertEqual(self.calls, [])
 
 
@@ -785,7 +787,8 @@ class LaneSettlement(unittest.TestCase):
         self.ci[0]["updated_at"] = self.stamp(hours=1.5 - 3 / 60)
         self.ci[0]["run_started_at"] = self.stamp(hours=1.5 - 3 / 60)
         self.assertEqual(self.check(), "PRIVATE_REVISION_LANE_MISSING")
-        # Any lane run created since counts, whatever it concluded; with no successful CI run there is nothing to follow.
+        # Any lane run created since counts, whatever it concluded; with no successful CI run there is nothing to
+        # follow.
         self.lane.insert(0, self.lane_run(902, SOURCE, hours=0.5, conclusion="skipped"))
         self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
         self.lane.pop(0)

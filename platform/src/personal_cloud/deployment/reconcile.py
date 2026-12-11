@@ -44,7 +44,7 @@ def declared_view(value, declaration):
             actual = {item.get("name"): item for item in value if isinstance(item, dict)}
             return [declared_view(actual.get(item["name"]), item) for item in declaration]
         return (
-            [declared_view(item, wanted) for item, wanted in zip(value, declaration)]
+            [declared_view(item, wanted) for item, wanted in zip(value, declaration, strict=True)]
             if len(value) == len(declaration)
             else value
         )

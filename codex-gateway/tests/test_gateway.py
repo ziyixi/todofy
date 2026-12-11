@@ -450,10 +450,8 @@ class ProcessCleanupTests(unittest.TestCase):
                 parent.wait(timeout=5)
             if receipt.exists():
                 for pid in [int(value) for value in receipt.read_text().split()]:
-                    try:
+                    with contextlib.suppress(ProcessLookupError):
                         os.kill(pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
 
     def test_sdk_process_termination_kills_descendants(self):
         with tempfile.TemporaryDirectory(prefix="model-supervisor-test-") as directory:

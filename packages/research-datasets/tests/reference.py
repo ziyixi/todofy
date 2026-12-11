@@ -101,6 +101,7 @@ class EventIndex:
         selected: set[str],
         policy: str,
         zones: Mapping[str, str],
+        *,
         stories: Mapping[tuple[str, str], str],
         specs: Sequence[EventSpec],
     ) -> None:
@@ -147,13 +148,13 @@ class EventIndex:
                 story = _story(versions[-1]["row"], stories)
                 if policy == "public_reconstructed":
                     zone = clocks.source_zone(source, zones)
-                    self._reconstruct(placed, spec.name, uid, versions, assets, story, zone)
+                    self._reconstruct(placed, spec.name, uid, versions, assets, story=story, zone=zone)
                 else:
                     self._observe(spec.name, uid, versions, assets, story)
         for key, entries in placed.items():
             self.placed[key] = [instant for instant, _ in first_of_story(entries)]
 
-    def _reconstruct(self, placed, source, uid, versions, assets, story, zone) -> None:
+    def _reconstruct(self, placed, source, uid, versions, assets, *, story, zone) -> None:
         """``source`` is the spec name the counts are kept under."""
         links = [asset for asset in dict.fromkeys(versions[-1]["links"]) if asset in assets]
         if not links:
@@ -299,7 +300,7 @@ def parse_checks(rows: Iterable[Mapping[str, Any]]) -> list[tuple]:
     return parsed
 
 
-def coverage(checks, source, previous, decision, zone, policy) -> tuple[str, str]:
+def coverage(checks, source, previous, decision, zone, *, policy) -> tuple[str, str]:
     """Window label and basis ('' unless every day of (previous, decision] is countable)."""
     if pd.isna(decision):
         return "unknown", ""
@@ -388,8 +389,8 @@ def features(
         set(asset_ids),
         policy,
         zones,
-        story_keys(material.get("news_versions")),
-        specs,
+        stories=story_keys(material.get("news_versions")),
+        specs=specs,
     )
     grouped: dict[tuple[str, str], list] = {}
     for row in material["source_checks"].to_dict("records"):
@@ -412,7 +413,7 @@ def features(
                     previous,
                     decision,
                     clocks.source_zone(source, zones),
-                    policy,
+                    policy=policy,
                 )
                 for source in sources
             }
@@ -644,7 +645,7 @@ def reference_fundamental_features(
     ):
         raise ValueError("metrics must map each requested metric to an explicit unit")
     clocks.policy(time_policy)
-    if not set(KEYS + ["decision_at"]).issubset(samples.columns):
+    if not {*KEYS, "decision_at"}.issubset(samples.columns):
         raise ValueError("Samples require candidate keys and decision_at")
     if isinstance(version_or_material, Mapping):
         manifest = version_or_material["manifest"]
@@ -669,7 +670,7 @@ def reference_fundamental_features(
     frozen = {row["asset_id"]: row for row in universe}
     if len(frozen) != len(universe):
         raise ValueError("Frozen universe contains duplicate security UUIDs")
-    zones, chains = manifest.get("source_timezones", {}), {}
+    zones, chains = manifest.get("source_timezones", {}), dict[tuple[Any, ...], list[dict[str, Any]]]()
     for source_row in facts.to_dict("records"):
         row = {**source_row, "source": source_row.get("source", "sec")}
         sequence = row.get("observation_sequence")
@@ -748,6 +749,7 @@ def reference_fundamental_features(
         metric: str,
         unit: str,
         decision: pd.Timestamp | None,
+        *,
         report_limit: date | None,
         signal_day: date,
     ) -> dict[str, Any]:
@@ -778,7 +780,7 @@ def reference_fundamental_features(
         elif decision is None:
             feature["status"] = "clock_unknown"
         else:
-            selected, unknown, retracted = [], [], False
+            selected, unknown, retracted = list[dict[str, Any]](), list[dict[str, Any]](), False
             for versions in grouped.get((cik_padded, metric), []):
                 eligible = [row for row in versions if row["_available"] is not None and row["_available"] <= decision]
                 chosen = eligible[-1] if eligible else None
@@ -917,7 +919,9 @@ def reference_fundamental_features(
         )
         features: dict[str, Any] = {}
         for metric, unit in metrics.items():
-            features.update(_eval_metric(cik_padded, verified, metric, unit, decision, report_limit, signal))
+            features.update(
+                _eval_metric(cik_padded, verified, metric, unit, decision, report_limit=report_limit, signal_day=signal)
+            )
         results.append(features)
     columns = [
         f"{metric}_{name}"
@@ -948,10 +952,14 @@ def reference_fundamental_features(
         "period_kind": period_kind,
         "time_policy": time_policy,
     }
-    result.attrs["limitations"] = list(manifest.get("limitations", [])) + [
+    result.attrs["limitations"] = [
+        *manifest.get("limitations", []),
         "Frozen verified issuer mappings are static; share classes retain separate candidate UUIDs.",
         "Public reconstruction keeps first saved states per fact/public clock; unknown public withdrawals are ignored.",
-        "SEC as-filed facts are not a restatement-complete PIT ledger; no FX, EPS or YTD-to-quarter derivation is performed.",
+        (
+            "SEC as-filed facts are not a restatement-complete PIT ledger; no FX, EPS or YTD-to-quarter derivation is "
+            "performed."
+        ),
     ]
     return result
 
@@ -1061,7 +1069,7 @@ def reference_fundamental_ratios(
         return abs((pri_e - pri_s).days - (cur_e - cur_s).days) > 7
 
     derived = []
-    for row, previous in zip(current.to_dict("records"), prior.to_dict("records")):
+    for row, previous in zip(current.to_dict("records"), prior.to_dict("records"), strict=True):
         values: dict[str, Any] = {}
         definitions = (
             ("gross_margin", ("gross_profit", "revenue")),
@@ -1118,6 +1126,9 @@ def reference_fundamental_ratios(
         "time_policy": time_policy,
     }
     result.attrs["limitations"] = current.attrs["limitations"] + [
-        "YoY requires exact one-calendar-year-shifted actual periods, with February 29 clamped; unverified 52/53-week comparisons stay missing.",
+        (
+            "YoY requires exact one-calendar-year-shifted actual periods, with February 29 clamped; unverified "
+            "52/53-week comparisons stay missing."
+        ),
     ]
     return result

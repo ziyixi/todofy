@@ -157,6 +157,7 @@ def _build_rich_synthetic_version(
         ps: str | None,
         pe: str,
         form: str,
+        *,
         filed: str,
         val: str,
         seq: int = 1,
@@ -201,8 +202,8 @@ def _build_rich_synthetic_version(
             "2024-01-01",
             "2024-03-31",
             "10-Q",
-            "2024-05-01",
-            "100000000",
+            filed="2024-05-01",
+            val="100000000",
         )
         _add_f(
             cik,
@@ -210,10 +211,10 @@ def _build_rich_synthetic_version(
             "2024-01-01",
             "2024-03-31",
             "10-Q",
-            "2024-05-01",
-            "500000000",
+            filed="2024-05-01",
+            val="500000000",
         )
-        _add_f(cik, "Assets", None, "2024-03-31", "10-Q", "2024-05-01", "1000000000")
+        _add_f(cik, "Assets", None, "2024-03-31", "10-Q", filed="2024-05-01", val="1000000000")
         # Restated Q1 2024 in 10-Q/A on restate_filed (2024-06-12)
         _add_f(
             cik,
@@ -221,8 +222,8 @@ def _build_rich_synthetic_version(
             "2024-01-01",
             "2024-03-31",
             "10-Q/A",
-            restate_filed,
-            "60000000",
+            filed=restate_filed,
+            val="60000000",
             seq=2,
         )
         _add_f(
@@ -231,8 +232,8 @@ def _build_rich_synthetic_version(
             "2024-01-01",
             "2024-03-31",
             "10-Q/A",
-            restate_filed,
-            "450000000",
+            filed=restate_filed,
+            val="450000000",
             seq=2,
         )
 
@@ -359,8 +360,8 @@ def _build_rich_synthetic_version(
             "universe_membership": pd.DataFrame(uni_rows),
         },
     )
-    ver._fri_d = fri_d  # type: ignore[attr-defined]
-    ver._mon_d = mon_d  # type: ignore[attr-defined]
+    ver._fri_d = fri_d
+    ver._mon_d = mon_d
     return ver
 
 
@@ -368,7 +369,7 @@ class SdkV27Tests(unittest.TestCase):
     def test_crypto_7x24_weekend_gap_and_btc_beta_strictly_causal(self) -> None:
         sessions = _nyse_sessions(date(2024, 1, 2), 140)
         ver = _build_rich_synthetic_version(sessions=sessions)
-        fri_d: date = ver._fri_d  # type: ignore[attr-defined]
+        fri_d: date = ver._fri_d
         recipe = {
             "schema_version": 1,
             "name": "crypto-test",
@@ -394,7 +395,7 @@ class SdkV27Tests(unittest.TestCase):
             self.assertAlmostEqual(float(wgap_eth), math.log(2850.0 / 3000.0), places=5)
 
             # Ordinary weekday transition (e.g. Monday -> Tuesday) has weekend_gap == 0.0
-            tue_sig_rows = af["signal_session"] == ver._mon_d  # type: ignore[attr-defined]
+            tue_sig_rows = af["signal_session"] == ver._mon_d
             if tue_sig_rows.any():
                 self.assertAlmostEqual(
                     float(X.loc[tue_sig_rows, "crypto_weekend_gap_btc"].iloc[0]),
@@ -607,7 +608,8 @@ class SdkV27Tests(unittest.TestCase):
                 self.assertFalse(bool(train.y.loc[near_end, "trainable_63d"].any()))
                 self.assertTrue(bool(train.y.loc[near_end, "h21_gauss_rank"].isna().all()))
                 self.assertTrue(bool(train.y.loc[near_end, "h63_gauss_rank"].isna().all()))
-                # Earlier row (e.g. 2024-05-31): h5 exits 2024-06-07 <= 2024-06-14 (mature!), h21 exits > 2024-06-14 (immature!)
+                # Earlier row (e.g. 2024-05-31): h5 exits 2024-06-07 <= 2024-06-14 (mature!), h21 exits > 2024-06-14
+                # (immature!)
                 mid_row = train.anchors["signal_session"] == date(2024, 5, 31)
                 if mid_row.any():
                     self.assertTrue(bool(train.y.loc[mid_row, "trainable_5d"].any()))
@@ -638,7 +640,8 @@ class SdkV27Tests(unittest.TestCase):
                 self.assertEqual(seq_b["x_seq"].shape, (2, 128, 60, 7))
                 self.assertTrue(np.all(np.isfinite(seq_b["x_seq"])))
 
-                # Tier-2 fit_end isolation check: modifying future sparse values > fit_end leaves sparse_scales identical
+                # Tier-2 fit_end isolation check: modifying future sparse values > fit_end leaves sparse_scales
+                # identical
                 loaded = load_training_bundle(ds2, progress=False)
                 v1 = slice_training_view(loaded, as_of=as_of_d, fit_end=fit_end_d, pad_to=128)
                 post_fit = loaded.sig_ordinals > fit_end_d.toordinal()

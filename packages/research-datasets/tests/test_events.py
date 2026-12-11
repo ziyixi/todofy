@@ -627,7 +627,7 @@ class CountSpecTest(unittest.TestCase):
             for index, sums in {**common, **tail}.items():
                 with self.subTest(policy=policy, signal=cal[index]):
                     current = row(features, cal[index])
-                    for size, value in zip((5, 21, 63), sums):
+                    for size, value in zip((5, 21, 63), sums, strict=True):
                         total = current[f"sec_events_{size}d"]
                         if value is None:
                             self.assertTrue(pd.isna(total), size)
@@ -905,12 +905,19 @@ def random_material(seed: int) -> tuple[dict[str, Any], list[str], int]:
                         checked_start=str(start) if bounded else rng.choice([None, ""]),
                         checked_end=str(start + timedelta(days=rng.randint(-2, 20))),
                         checked_at=instant(),
-                        status=rng.choice(["checked", "empty", "not_changed", "partial", "partial"] + ["error", "odd"]),
+                        status=rng.choice(["checked", "empty", "not_changed", "partial", "partial", "error", "odd"]),
                         error_code=rng.choice(
-                            ["", "", None, "SOURCE_HISTORY_LIMIT"]
-                            + ["SOURCE_PUBLICATION_COVERAGE_UNKNOWN"]
-                            + ["SOURCE_RESULT_BOUNDARY", "SOURCE_SYMBOL_UNVERIFIED"]
-                            + ["IDENTITY_NOT_LISTED", "SEC_PREDECESSOR_UNMAPPED"]
+                            [
+                                "",
+                                "",
+                                None,
+                                "SOURCE_HISTORY_LIMIT",
+                                "SOURCE_PUBLICATION_COVERAGE_UNKNOWN",
+                                "SOURCE_RESULT_BOUNDARY",
+                                "SOURCE_SYMBOL_UNVERIFIED",
+                                "IDENTITY_NOT_LISTED",
+                                "SEC_PREDECESSOR_UNMAPPED",
+                            ]
                         ),
                     )
                 )

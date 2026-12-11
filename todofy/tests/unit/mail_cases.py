@@ -94,9 +94,8 @@ def _fields(document: dict[str, Any]) -> Iterator[tuple[Any, ...]]:
                 yield ("message", name, 0, key)
 
 
-def mutations(document: dict[str, Any]) -> Iterator[dict[str, Any]]:
-    """One change at a time: each field dropped and set to values of the wrong kind, then values of the right kind
-    near each rule's edge."""
+def _field_mutations(document: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """Each field dropped and set to values of the wrong kind; unknown fields, IDs, times, type and canary."""
     for path in _fields(document):
         yield _drop(document, path)
         for value in SCALARS:
@@ -114,6 +113,10 @@ def mutations(document: dict[str, Any]) -> Iterator[dict[str, Any]]:
         yield _set(document, ("canary",), {"run_id": run_id})
     yield _set(document, ("canary",), {"run_id": "canary-1", "attempt": 2})
     yield _set(document, ("canary",), "canary-1")
+
+
+def _text_mutations(document: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """Subject and text sizes, the truncation pair, the flags and the warnings near their rules' edges."""
     message = document["message"]
     for subject in TEXTS:
         for text in TEXTS:
@@ -138,6 +141,10 @@ def mutations(document: dict[str, Any]) -> Iterator[dict[str, Any]]:
             yield _set(document, ("message", name), value)
     for value in ([], ["text_truncated"], ["ok", 1], [None], "x"):
         yield _set(document, ("message", "warnings"), value)
+
+
+def _list_mutations(document: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """Address and attachment lists near their size limits, and their items' fields."""
     address = {"address": "a@example.org", "name": ""}
     for count in (0, 1, 50, 51):
         yield _set(document, ("message", "from"), [address] * count)
@@ -154,6 +161,14 @@ def mutations(document: dict[str, Any]) -> Iterator[dict[str, Any]]:
     for value in NUMBERS:
         yield _set(document, ("message", "attachments"), [{**attachment, "size": value}])
     yield _set(document, ("message", "attachments"), [{**attachment, "extra": {"x": 1}}])
+
+
+def mutations(document: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """One change at a time: each field dropped and set to values of the wrong kind, then values of the right kind
+    near each rule's edge."""
+    yield from _field_mutations(document)
+    yield from _text_mutations(document)
+    yield from _list_mutations(document)
 
 
 def documents() -> list[tuple[str, Any]]:

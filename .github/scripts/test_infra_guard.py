@@ -186,7 +186,10 @@ class Guard(unittest.TestCase):
         declared = (
             'resource "cloudflare_zero_trust_access_policy" "owner" {\n  lifecycle { prevent_destroy = true }\n}\n'
         )
-        renamed = "moved {\n  from = cloudflare_zero_trust_access_policy.old\n  to   = cloudflare_zero_trust_access_policy.owner\n}\n"
+        renamed = (
+            "moved {\n  from = cloudflare_zero_trust_access_policy.old\n"
+            "  to   = cloudflare_zero_trust_access_policy.owner\n}\n"
+        )
         self.assertEqual(run({"access.tf": declared, "moved.tf": renamed}), [])
         self.assert_flags({"moved.tf": renamed}, "a retired Access policy is moved")
 

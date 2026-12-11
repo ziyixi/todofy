@@ -13,6 +13,7 @@ import io
 import json
 import tempfile
 import unittest
+from typing import ClassVar
 from unittest import mock
 
 import pandas as pd
@@ -203,7 +204,7 @@ class SurrogateFormulaTest(unittest.TestCase):
             ["0000000101", "ifrs", "emoji \U0001f600", "EUR", "", "2025-12-31", "e"],
             ["0000000101", "us-gaap", "Cash", "USD", None, "2025-12-31", "f"],
         ]
-        table = pa.Table.from_pylist([dict(zip(surrogates.FACT_ID_FIELDS, row)) for row in values])
+        table = pa.Table.from_pylist([dict(zip(surrogates.FACT_ID_FIELDS, row, strict=True)) for row in values])
         expected = [hashlib.sha256(json.dumps(row, separators=(",", ":")).encode()).hexdigest() for row in values]
         self.assertEqual(surrogates.fact_ids(table).to_pylist(), expected)
         self.assertEqual(surrogates.fact_ids(table.slice(0, 0)).to_pylist(), [])
@@ -214,7 +215,8 @@ class SurrogateFormulaTest(unittest.TestCase):
                 dict(
                     zip(
                         surrogates.FACT_ID_FIELDS,
-                        ["0000000101", "us-gaap", f"Tag{i}", "USD"] + [None if i == 3 else "", "2025-12-31", f'a"{i}'],
+                        ["0000000101", "us-gaap", f"Tag{i}", "USD", None if i == 3 else "", "2025-12-31", f'a"{i}'],
+                        strict=True,
                     )
                 )
                 for i in range(7)
@@ -267,6 +269,9 @@ class SurrogateFormulaTest(unittest.TestCase):
 
 
 class ReleaseV4Test(unittest.TestCase):
+    v3: ClassVar[dict[str, bytes]]
+    v4: ClassVar[dict[str, bytes]]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.v3 = v3_bundle()

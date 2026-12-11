@@ -134,6 +134,7 @@ def unformatted(executable: str, files: list[PurePosixPath], root: Path = REPO) 
         cwd=root,
         capture_output=True,
         text=True,
+        check=False,
     )
     if result.returncode not in (0, 1):
         raise RuntimeError(f"ruff format failed: {result.stderr.strip()}")

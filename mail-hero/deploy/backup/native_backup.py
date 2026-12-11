@@ -12,13 +12,13 @@ import datetime as dt
 import importlib.util
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import stat
 import sys
 import tempfile
 import uuid
+from pathlib import Path
 
 if "mailhero_backup" in sys.modules:
     legacy = sys.modules["mailhero_backup"]
@@ -54,7 +54,7 @@ def valid_int(value, low, high):
 
 def date(value):
     try:
-        result = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+        result = dt.datetime.fromisoformat(value)
         require(result.tzinfo is not None, "native_invalid_timestamp")
         return result
     except (ValueError, AttributeError, OverflowError):
@@ -180,7 +180,7 @@ def download(client, backup_id, destination):
             target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             with target.open("xb") as stream:
                 target.chmod(0o600)
-                client.download("/artifacts/object", {"key": key}, stream, size, meta["sha256"])
+                client.download("/artifacts/object", {"key": key}, stream, size, expected_hash=meta["sha256"])
             entries.append({"key": key, "path": "snapshot/" + relative, "bytes": size, "sha256": meta["sha256"]})
         require(len(entries) == marker["object_count"] and total == marker["size_bytes"], "native_inventory_incomplete")
         require(
@@ -282,8 +282,7 @@ def build_bridge(manifest, marker, inventory, snapshot, bridge):
     )
     require(
         manifest.get("build_sha") is None
-        or isinstance(manifest.get("build_sha"), str)
-        and re.fullmatch(r"[a-f0-9]{40}", manifest["build_sha"]),
+        or (isinstance(manifest.get("build_sha"), str) and re.fullmatch(r"[a-f0-9]{40}", manifest["build_sha"])),
         "native_invalid_build_identity",
     )
     files, by_path = manifest.get("files"), {}
@@ -294,11 +293,12 @@ def build_bridge(manifest, marker, inventory, snapshot, bridge):
         require(path not in by_path and path != "manifest.json", "native_duplicate_file")
         require(
             (kind in FIXED_PATHS and path == FIXED_PATHS[kind])
-            or kind == "database"
-            and DATABASE_PATH.fullmatch(path)
-            or kind == "object"
-            and isinstance(file.get("object_key"), str)
-            and path == "objects/" + legacy.digest(file["object_key"].encode()) + ".bin",
+            or (kind == "database" and DATABASE_PATH.fullmatch(path))
+            or (
+                kind == "object"
+                and isinstance(file.get("object_key"), str)
+                and path == "objects/" + legacy.digest(file["object_key"].encode()) + ".bin"
+            ),
             "native_invalid_file_kind_or_path",
         )
         expected = inventory.get(path)
@@ -450,7 +450,7 @@ def main():
         return 0
     except legacy.BackupError as error:
         print(json.dumps({"error": str(error)}), file=sys.stderr)
-    except Exception:
+    except Exception:  # noqa: BLE001  # any other failure prints one fixed code
         print('{"error":"native_backup_local_validation_failed"}', file=sys.stderr)
     return 1
 

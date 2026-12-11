@@ -138,13 +138,13 @@ def normalize_sic(raw: Any) -> str:
     return f"{code:04d}" if 1 <= code <= 9999 else ""
 
 
-def sic_to_major_group(sic: str) -> str:
+def sic_to_major_group(sic: str | None) -> str:
     """Return the 2-digit SIC major group (or ``''`` when ``sic`` is empty)."""
     norm = normalize_sic(sic)
     return norm[:2] if norm else ""
 
 
-def sic_to_division(sic: str) -> str:
+def sic_to_division(sic: str | None) -> str:
     """Return the standard SIC division letter ``A``–``J`` (or ``''``)."""
     norm = normalize_sic(sic)
     if not norm:
@@ -156,7 +156,7 @@ def sic_to_division(sic: str) -> str:
     return ""
 
 
-def sic_to_ff12(sic: str) -> str:
+def sic_to_ff12(sic: str | None) -> str:
     """Map a 4-digit SIC code to the public Fama-French 12 industry code."""
     norm = normalize_sic(sic)
     if not norm:
@@ -240,7 +240,7 @@ def industry(
     session_list = [clocks.day(v) for v in samples["signal_session"].tolist()]
     sample_ciks = cik_at(version_or_material, asset_list, session_list).tolist()
     mapped_ciks = {c for c in sample_ciks if c}
-    mapped_assets = list(dict.fromkeys(aid for aid, c in zip(asset_list, sample_ciks) if c))
+    mapped_assets = list(dict.fromkeys(aid for aid, c in zip(asset_list, sample_ciks, strict=True) if c))
 
     prof_df, uni_map, has_family = _read_profiles_and_universe(version_or_material, mapped_assets, mapped_ciks)
 

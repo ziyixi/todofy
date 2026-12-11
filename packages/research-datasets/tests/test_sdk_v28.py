@@ -1,4 +1,5 @@
-"""Unit tests for SDK 2.8.0: Data v2 source gates, PIT mcap/ADV anchors, Qwen3 peers, LLM semantics, macro separation & MLOps publish."""
+"""Unit tests for SDK 2.8.0: Data v2 source gates, PIT mcap/ADV anchors, Qwen3 peers, LLM semantics, macro separation &
+MLOps publish."""
 
 from __future__ import annotations
 
@@ -1372,7 +1373,7 @@ class SdkV28Tests(unittest.TestCase):
                 ]
                 paths = client._artifacts(items, max_workers=4)
                 self.assertEqual(len(paths), 6)
-                for p, (_, body) in zip(paths, payloads.items()):
+                for p, (_, body) in zip(paths, payloads.items(), strict=True):
                     self.assertEqual(p.read_bytes(), body)
                 self.assertEqual(client.usage()["requests"], 6)
                 self.assertEqual(client.usage()["cached_parts"], 0)

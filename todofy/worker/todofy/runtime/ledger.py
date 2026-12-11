@@ -125,7 +125,14 @@ class CompletedSummary:
 
 
 async def ingest(
-    db: Any, source_id: str, event_id: str, payload: str, payload_hash: str, now: int, canary_run_id: str | None = None
+    db: Any,
+    source_id: str,
+    event_id: str,
+    payload: str,
+    payload_hash: str,
+    *,
+    now: int,
+    canary_run_id: str | None = None,
 ) -> Stored:
     results = await db.batch(
         [
@@ -262,7 +269,7 @@ async def find_action(db: Any, owner: str, action_request_id: str, request_hash:
 
 
 async def claim_action(
-    db: Any, owner: str, action_request_id: str, kind: str, request_hash: str, now: int
+    db: Any, owner: str, action_request_id: str, kind: str, request_hash: str, *, now: int
 ) -> ActionClaim:
     """Record an action before running it; a replay or reuse returns what is stored."""
     results = await db.batch(
@@ -286,7 +293,7 @@ async def release_action(db: Any, owner: str, action_request_id: str) -> None:
 
 
 async def take_over_action(
-    db: Any, owner: str, action_request_id: str, request_hash: str, now: int, stale_before: int
+    db: Any, owner: str, action_request_id: str, request_hash: str, *, now: int, stale_before: int
 ) -> bool:
     """Claim again an action whose run never finished before ``stale_before`` (or that stored a failure); False
     while another run may still hold it."""
