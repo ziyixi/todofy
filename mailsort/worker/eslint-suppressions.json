@@ -1,15 +1,4 @@
 {
-  "src/api.ts": {
-    "complexity": {
-      "count": 3
-    },
-    "max-lines": {
-      "count": 1
-    },
-    "max-params": {
-      "count": 2
-    }
-  },
   "test/fakes/fake-gmail.ts": {
     "complexity": {
       "count": 1
