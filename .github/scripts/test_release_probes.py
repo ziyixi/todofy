@@ -86,11 +86,11 @@ class RecallExtensionRelease(unittest.TestCase):
         block = blocks[self.JOB]
         self.assertEqual(
             re.findall(
-                r"^      (\w+): (\w+)$",
+                r"^      ([\w-]+): (\w+)(?: +#.*)?$",
                 block.split("    permissions:\n", 1)[1].split("    steps:", 1)[0],
                 re.MULTILINE,
             ),
-            [("contents", "write"), ("actions", "read")],
+            [("contents", "write"), ("actions", "read"), ("id-token", "write"), ("attestations", "write")],
         )
         self.assertEqual(
             [name for name, other in blocks.items() if "contents: write" in other],
@@ -105,6 +105,21 @@ class RecallExtensionRelease(unittest.TestCase):
                 self.assertNotIn(self.JOB, needs(other))
         # CI runs only on pushes and dispatches (test_bazel_ci.py), so this is a main push or a dispatch on main.
         self.assertIn("github.ref == 'refs/heads/main'", job_condition(block))
+
+    def test_it_attests_both_zips_before_it_publishes(self):
+        block = workflow_jobs()[self.JOB]
+        attest = block.index("uses: actions/attest-build-provenance@")
+        self.assertRegex(block, r"uses: actions/attest-build-provenance@[0-9a-f]{40} # v\d")
+        self.assertLess(block.index("uses: actions/download-artifact@"), attest)
+        self.assertLess(attest, block.index(f"name: {self.STEP}"))
+        subjects = block[attest:].split("subject-path: |\n", 1)[1].split("      - name:", 1)[0]
+        self.assertEqual(
+            [line.strip() for line in subjects.splitlines() if line.strip()],
+            [
+                "${{ runner.temp }}/recall-extension/recall-extension-*.zip",
+                "${{ runner.temp }}/recall-extension/recall-orion-*.zip",
+            ],
+        )
 
     def test_it_publishes_the_checked_zip_without_rebuilding(self):
         block = workflow_jobs()[self.JOB]
@@ -290,7 +305,7 @@ class RecallExtensionRelease(unittest.TestCase):
                     rf"^release create {re.escape(self.TAG)} \S+/recall-extension-v{re.escape(self.VERSION)}\.zip "
                     rf"\S+/recall-orion-v{re.escape(self.VERSION)}\.zip --target {SHA} --title recall extension {re.escape(self.VERSION)} --notes-file \S+$",
                 )
-                # The files at the zip's root, as `npm run install-extension -- <zip>` reads them.
+                # The files at the zip's root, as `npm run install-extension -- --release <tag>` reads them.
                 self.assertEqual(
                     names,
                     [
@@ -305,7 +320,8 @@ class RecallExtensionRelease(unittest.TestCase):
                 )
                 self.assertIn(SHA, notes)
                 self.assertIn(f"CI run: {self.run_url}", notes)
-                self.assertIn("npm run install-extension -- <this zip>", notes)
+                self.assertIn(f"npm run install-extension -- --release {self.TAG}", notes)
+                self.assertIn("--orion-out", notes)
                 self.assertNotIn("Checked and built in", notes)
         reused = f"https://github.com/{REPOSITORY}/actions/runs/800"
         _, _, _, _, notes = self.publish(reused=reused)

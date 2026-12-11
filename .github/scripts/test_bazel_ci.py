@@ -803,7 +803,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
         )
         self.assertEqual(download["with"]["name"], "recall-extensions-${{ github.sha }}")
         self.assertEqual(
-            extension["steps"][1]["env"]["REUSED_RUN_URL"], "${{ needs.changes.outputs.extension_artifact_run_url }}"
+            extension["steps"][-1]["env"]["REUSED_RUN_URL"], "${{ needs.changes.outputs.extension_artifact_run_url }}"
         )
         self.assertNotIn("outputs.artifact_run_", str(extension))
         # The Worker archive run reaches only the Worker release workflow calls (deploys and recipe checks).
@@ -2584,6 +2584,13 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertNotIn("steps", job)
                 self.assertIn("github.ref == 'refs/heads/main'", job["if"])
                 self.assertIn("needs.gate.result == 'success'", job["if"])
+            elif name == "recall-extension-release":
+                # Signs the extension zips' build provenance only (test_release_probes.py).
+                self.assertEqual(job["permissions"]["id-token"], "write")
+                self.assertEqual(
+                    [step["uses"].split("@")[0] for step in job["steps"] if "uses" in step],
+                    ["actions/download-artifact", "actions/attest-build-provenance"],
+                )
             else:
                 self.assertNotIn("id-token", job.get("permissions", {}), name)
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")

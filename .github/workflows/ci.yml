@@ -1039,6 +1039,8 @@ jobs:
     permissions:
       contents: write
       actions: read
+      id-token: write # the Sigstore identity that signs the zips' build provenance
+      attestations: write # stores that provenance, which install-extension --release verifies
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -1046,6 +1048,13 @@ jobs:
           path: ${{ runner.temp }}/recall-extension
           github-token: ${{ github.token }}
           run-id: ${{ needs.changes.outputs.extension_artifact_run_id || github.run_id }}
+      # Before any release names them: a release's zips are these files, byte for byte, under their version names.
+      - name: Attest the extension zips' build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/recall-extension/recall-extension-*.zip
+            ${{ runner.temp }}/recall-extension/recall-orion-*.zip
       - name: Publish the extension's version unless its tag or content exists
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1119,9 +1128,8 @@ jobs:
               echo "Checked and built in: $REUSED_RUN_URL"
             fi
             echo
-            # shellcheck disable=SC2016 # the backticks are Markdown in the release notes
-            echo 'Chrome install: `npm run install-extension -- <this zip>` in recall/extension (recall/extension/README.md).'
-            echo 'iPhone: download recall-orion-v<version>.zip into Files, then Orion > Extensions > + > Install from file. See recall/docs/mobile.md.'
+            echo "Chrome install: \`npm run install-extension -- --release $tag\` in recall/extension, which verifies the zip's build provenance (recall/extension/README.md)."
+            echo "iPhone: add \`--orion-out <folder>\` to that command for the verified recall-orion-v$version.zip, then Orion > Extensions > + > Install from file. See recall/docs/mobile.md."
           } > "$RUNNER_TEMP/release-notes.md"
           gh release create "$tag" "$zip" "$orion_zip" --target "$GITHUB_SHA" --title "recall extension $version" \
             --notes-file "$RUNNER_TEMP/release-notes.md"

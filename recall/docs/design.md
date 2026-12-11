@@ -177,12 +177,15 @@ Actual ingest may register it again. Inactivity alone does not justify deletion 
 
 ### 3.10 Distribution and updates
 
-Bazel builds Chrome and Orion folders/ZIPs; main Actions publishes the tested artifacts as immutable version releases.
+Bazel builds Chrome and Orion folders/ZIPs; main Actions attests both ZIPs' build provenance and publishes the tested
+artifacts as version releases.
 Versions use `<year>.<month×100+day>.<hour×100+minute>` with no leading-zero components. Stamped release builds embed
 source identity; ordinary local builds have stable development identity. [Extension instructions](../extension/README.md)
 own install/update details.
 
-The installer validates files, version and public key in a sibling folder, swaps with two renames and writes `BUILD`
+The installer takes a release by its tag: it downloads the ZIP into a new folder and installs it only after
+`gh attestation verify` confirms it was built by this repository's CI workflow from `main`; a local build needs
+`--dev`. It validates files, version and public key in a sibling folder, swaps with two renames and writes `BUILD`
 last. The running Chrome extension reloads once only when `BUILD` and manifest agree on a higher version (compared
 part by part as numbers); an older or equal build is never loaded. Half writes, swap gaps or a stale capture build do
 not become a valid update. IndexedDB survives reload. Orion phone ZIP
