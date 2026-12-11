@@ -117,12 +117,14 @@ it('after a write, keeps the pages the owner loaded instead of collapsing to the
     second: { tasks: page(100, 100), next: 'third' },
     third: { tasks: page(200, 20), next: '' },
   };
-  const requests = vi.spyOn(api, 'listTasks').mockImplementation(async (request) => {
+  const requests = vi.spyOn(api, 'listTasks').mockImplementation((request) => {
     const answer = pages[request?.pageToken ?? '']!;
-    return create(ListTasksResponseSchema, {
-      tasks: answer.tasks,
-      nextPageToken: answer.next,
-    });
+    return Promise.resolve(
+      create(ListTasksResponseSchema, {
+        tasks: answer.tasks,
+        nextPageToken: answer.next,
+      }),
+    );
   });
   const { result } = renderHook(() => useTaskView({ page: 'inbox', id: '' }, '', '', 'sort_order', false));
   await waitFor(() => expect(result.current.tasks).toHaveLength(100));

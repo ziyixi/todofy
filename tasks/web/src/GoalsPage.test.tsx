@@ -16,6 +16,7 @@ import { api, type Task } from './api';
 import { clearGoalCatalogCache } from './goals-client';
 import GoalsPage from './GoalsPage';
 import { readRoute } from './routes';
+import { settle } from '../test/react';
 
 vi.mock('./components/Dialog', () => ({
   Dialog: ({ title, children }: { title: string; children: ReactNode }) => (
@@ -91,9 +92,9 @@ function mount(selectedId = '') {
 }
 beforeEach(() => {
   clearGoalCatalogCache();
-  vi.spyOn(api, 'getGoalCatalog').mockImplementation(async (request) => catalog(request?.year || 2026));
-  vi.spyOn(api, 'getKeyResult').mockImplementation(async (request) =>
-    results.find((result) => result.name === request?.name)!,
+  vi.spyOn(api, 'getGoalCatalog').mockImplementation((request) => Promise.resolve(catalog(request?.year || 2026)));
+  vi.spyOn(api, 'getKeyResult').mockImplementation((request) =>
+    Promise.resolve(results.find((result) => result.name === request?.name)!),
   );
   vi.spyOn(api, 'getPlan').mockResolvedValue(
     create(PlanSchema, {
@@ -156,13 +157,15 @@ it('keeps outcome confirmations separate from current focus and supports clearin
     $typeName: undefined,
   });
   vi.mocked(api.getKeyResult).mockResolvedValue(initial);
-  const update = vi.spyOn(api, 'updateKeyResult').mockImplementation(async (request) =>
-    create(KeyResultSchema, {
-      ...initial,
-      ...request?.keyResult,
-      etag: '2',
-      $typeName: undefined,
-    }),
+  const update = vi.spyOn(api, 'updateKeyResult').mockImplementation((request) =>
+    Promise.resolve(
+      create(KeyResultSchema, {
+        ...initial,
+        ...request?.keyResult,
+        etag: '2',
+        $typeName: undefined,
+      }),
+    ),
   );
   mount(initial.id);
   expect(await screen.findByText('Oct – Dec focus')).toBeTruthy();
@@ -183,9 +186,9 @@ it('keeps outcome confirmations separate from current focus and supports clearin
 });
 
 it('shows routines and explorations without outcome completion controls', async () => {
-  vi.mocked(api.getKeyResult).mockImplementation(async (request) => {
+  vi.mocked(api.getKeyResult).mockImplementation((request) => {
     const result = results.find((item) => item.name === request?.name)!;
-    return create(KeyResultSchema, { ...result, floorText: '' });
+    return Promise.resolve(create(KeyResultSchema, { ...result, floorText: '' }));
   });
   const view = mount('result-1-2');
   await screen.findByRole('heading', { name: 'Routine' });
@@ -204,20 +207,22 @@ it('shows routines and explorations without outcome completion controls', async 
 });
 
 it('cancels edits without a write and preserves the selected result and draft during a refresh', async () => {
-  const update = vi.spyOn(api, 'updateKeyResult').mockImplementation(async (request) =>
-    create(KeyResultSchema, {
-      ...results[4]!,
-      ...request?.keyResult,
-      etag: '2',
-      $typeName: undefined,
-    }),
+  const update = vi.spyOn(api, 'updateKeyResult').mockImplementation((request) =>
+    Promise.resolve(
+      create(KeyResultSchema, {
+        ...results[4]!,
+        ...request?.keyResult,
+        etag: '2',
+        $typeName: undefined,
+      }),
+    ),
   );
   mount('result-2-2');
   await screen.findByRole('heading', { name: 'Result 2.2' });
   fireEvent.click(screen.getByRole('button', { name: 'Edit key result' }));
-  const input = screen.getByRole('textbox', {
+  const input = screen.getByRole<HTMLInputElement>('textbox', {
     name: 'Title',
-  }) as HTMLInputElement;
+  });
   fireEvent.change(input, { target: { value: 'Draft kept while loading' } });
   input.focus();
   input.setSelectionRange(6, 10);
@@ -228,22 +233,18 @@ it('cancels edits without a write and preserves the selected result and draft du
   expect(input.selectionStart).toBe(6);
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(update).not.toHaveBeenCalled();
-  expect((screen.getByRole('combobox', { name: 'Key result' }) as HTMLSelectElement).value).toBe('result-2-2');
+  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Key result' }).value).toBe('result-2-2');
   fireEvent.click(screen.getByRole('button', { name: 'Edit key result' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), {
     target: { value: 'Saved annual routine' },
   });
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
   await screen.findByRole('heading', { name: 'Saved annual routine' });
-  expect(update).toHaveBeenCalledWith(
-    expect.objectContaining({
-      etag: '1',
-      keyResult: expect.objectContaining({
-        name: 'keyResults/result-2-2',
-        title: 'Saved annual routine',
-      }),
-    }),
-  );
+  const savedResult: unknown = expect.objectContaining({
+    name: 'keyResults/result-2-2',
+    title: 'Saved annual routine',
+  });
+  expect(update).toHaveBeenCalledWith(expect.objectContaining({ etag: '1', keyResult: savedResult }));
   expect(window.location.hash).toBe('#/goals/result-2-2');
 });
 
@@ -258,19 +259,21 @@ it('creates, edits and deletes real progress notes with evidence and refreshes t
     createTime: { seconds: 1792800000n },
   });
   let stored = false;
-  vi.mocked(api.listGoalProgress).mockImplementation(async () =>
-    create(ListGoalProgressResponseSchema, {
-      goalProgress: stored ? [entry] : [],
-    }),
+  vi.mocked(api.listGoalProgress).mockImplementation(() =>
+    Promise.resolve(
+      create(ListGoalProgressResponseSchema, {
+        goalProgress: stored ? [entry] : [],
+      }),
+    ),
   );
-  const createProgress = vi.spyOn(api, 'createGoalProgress').mockImplementation(async () => {
+  const createProgress = vi.spyOn(api, 'createGoalProgress').mockImplementation(() => {
     stored = true;
-    return entry;
+    return Promise.resolve(entry);
   });
-  const updateProgress = vi.spyOn(api, 'updateGoalProgress').mockImplementation(async () => entry);
-  const remove = vi.spyOn(api, 'deleteGoalProgress').mockImplementation(async () => {
+  const updateProgress = vi.spyOn(api, 'updateGoalProgress').mockImplementation(() => Promise.resolve(entry));
+  const remove = vi.spyOn(api, 'deleteGoalProgress').mockImplementation(() => {
     stored = false;
-    return { $typeName: 'google.protobuf.Empty' };
+    return Promise.resolve({ $typeName: 'google.protobuf.Empty' });
   });
   mount();
   await screen.findByRole('button', { name: 'Record progress' });
@@ -283,15 +286,12 @@ it('creates, edits and deletes real progress notes with evidence and refreshes t
   });
   fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
   await screen.findByText('Baseline reproduced');
-  expect(createProgress).toHaveBeenCalledWith(
-    expect.objectContaining({
-      goalProgress: expect.objectContaining({
-        keyResultId: entry.keyResultId,
-        note: entry.note,
-        evidenceUrl: entry.evidenceUrl,
-      }),
-    }),
-  );
+  const savedProgress: unknown = expect.objectContaining({
+    keyResultId: entry.keyResultId,
+    note: entry.note,
+    evidenceUrl: entry.evidenceUrl,
+  });
+  expect(createProgress).toHaveBeenCalledWith(expect.objectContaining({ goalProgress: savedProgress }));
   expect(screen.getByRole('link', { name: 'View evidence' }).getAttribute('href')).toBe(entry.evidenceUrl);
   fireEvent.click(screen.getByRole('button', { name: /Edit progress from/ }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Progress note' }), {
@@ -325,10 +325,12 @@ it('reads related Steps only when expanded and completes Tasks without changing 
     parentId: parent.id,
     durationMinutes: 15,
   });
-  vi.mocked(api.listTasks).mockImplementation(async (request) =>
-    create(ListTasksResponseSchema, {
-      tasks: request?.parentId ? [step] : [parent],
-    }),
+  vi.mocked(api.listTasks).mockImplementation((request) =>
+    Promise.resolve(
+      create(ListTasksResponseSchema, {
+        tasks: request?.parentId ? [step] : [parent],
+      }),
+    ),
   );
   const update = vi.spyOn(api, 'updateKeyResult');
   const progressWrite = vi.spyOn(api, 'createGoalProgress');
@@ -361,22 +363,24 @@ it('Refresh Goals updates linked tasks and already expanded Steps', async () => 
     title: 'Before Step refresh',
   });
   let refreshed = false;
-  vi.mocked(api.listTasks).mockImplementation(async (request) =>
-    create(ListTasksResponseSchema, {
-      tasks: request?.parentId
-        ? [
-            create(TaskSchema, {
-              ...step,
-              title: refreshed ? 'After Step refresh' : step.title,
-            }),
-          ]
-        : [
-            create(TaskSchema, {
-              ...task,
-              title: refreshed ? 'After task refresh' : task.title,
-            }),
-          ],
-    }),
+  vi.mocked(api.listTasks).mockImplementation((request) =>
+    Promise.resolve(
+      create(ListTasksResponseSchema, {
+        tasks: request?.parentId
+          ? [
+              create(TaskSchema, {
+                ...step,
+                title: refreshed ? 'After Step refresh' : step.title,
+              }),
+            ]
+          : [
+              create(TaskSchema, {
+                ...task,
+                title: refreshed ? 'After task refresh' : task.title,
+              }),
+            ],
+      }),
+    ),
   );
   mount();
   await screen.findByRole('button', { name: task.title });
@@ -419,7 +423,7 @@ it('keeps a confirmed Goal save when an older refresh response arrives later', a
   await screen.findByRole('heading', {
     name: 'Confirmed title after refresh began',
   });
-  await act(async () => {
+  await settle(() => {
     finishRead(original);
   });
   expect(
@@ -503,7 +507,7 @@ it('opens archived results through existing task links and keeps them editable',
   await screen.findByRole('heading', { name: archived.title });
   expect(screen.getAllByText('Archived').length).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole('button', { name: 'Edit key result' }));
-  expect((screen.getByRole('checkbox', { name: 'Archived' }) as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Archived' }).checked).toBe(true);
 });
 
 it("opens a link from a previous year in that result's annual catalog", async () => {

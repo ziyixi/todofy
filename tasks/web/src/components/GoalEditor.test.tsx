@@ -42,11 +42,8 @@ it('creates an objective in the selected year without adding results or progress
   });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-  expect(createObjective).toHaveBeenCalledWith(
-    expect.objectContaining({
-      objective: expect.objectContaining({ title: saved.title, year: 2027 }),
-    }),
-  );
+  const savedObjective: unknown = expect.objectContaining({ title: saved.title, year: 2027 });
+  expect(createObjective).toHaveBeenCalledWith(expect.objectContaining({ objective: savedObjective }));
   expect(onSaved).toHaveBeenCalledWith(saved);
   expect(createResult).not.toHaveBeenCalled();
   expect(createProgress).not.toHaveBeenCalled();
@@ -111,13 +108,11 @@ it('archives an objective through its etag and explicit update fields', async ()
   fireEvent.click(screen.getByRole('checkbox', { name: 'Archived' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(write).toHaveBeenCalledOnce());
+  const archived: unknown = expect.objectContaining({ name: objective.name, archived: true });
   expect(write).toHaveBeenCalledWith(
     expect.objectContaining({
       etag: objective.etag,
-      objective: expect.objectContaining({
-        name: objective.name,
-        archived: true,
-      }),
+      objective: archived,
       updateMask: { paths: ['title', 'description', 'source_url', 'archived'] },
     }),
   );
