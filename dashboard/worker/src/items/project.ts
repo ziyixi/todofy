@@ -123,6 +123,73 @@ function apply(store: ItemStore, item: Item, event: ItemEvent, now: number): Ite
   return decision.ok ? store.update(item, { ...decision.changes, etag: newEtag() }) : item;
 }
 
+/** A projection's store and time, and the link of a new or reopened item to an operation that expects its signal. */
+interface ProjectionRun {
+  readonly store: ItemStore;
+  readonly now: number;
+  readonly link: (number: number | null, app: string, code: string) => Pick<Item, 'linked_to' | 'linked_until'>;
+}
+
+/** The signals operations expect, by app and code; expectations past their time are dropped. */
+function expectations(store: ItemStore, now: number): Map<string, { readonly number: number; readonly until: number }> {
+  const expected = new Map<string, { readonly number: number; readonly until: number }>();
+  for (const item of store.expecting()) {
+    const holding = item.expects.filter((expectation) => expectation.until > now);
+    if (holding.length < item.expects.length) store.update(item, { expects: holding });
+    for (const expectation of holding)
+      expected.set(key(expectation.app, expectation.code), { number: item.number, until: expectation.until });
+  }
+  return expected;
+}
+
+/** Whether a condition seen again reopens its item: closed and changed or recovered, or harmless and changed or out of time. */
+function reopens(item: Item, changed: boolean, now: number): boolean {
+  return (
+    (item.state === 'closed' && (changed || !item.active)) ||
+    (item.state === 'harmless' && (changed || (item.harmless_until !== null && item.harmless_until <= now)))
+  );
+}
+
+/**
+ * A condition seen again on its item: reopened when `reopens` says so, its evidence, activity, link and signature
+ * brought up to date, and its last sighting moved on at most every SEEN_STEP_MS otherwise. Answers whether it reopened.
+ */
+function seenAgain(run: ProjectionRun, found: Item, condition: InboxCondition): boolean {
+  const { store, now } = run;
+  const wanted = signature(signed(condition));
+  const evidence = evidenceOf(condition);
+  const changed = found.signature !== wanted;
+  const reopen = reopens(found, changed, now);
+  const item = reopen ? apply(store, found, { kind: 'reopen' }, now) : found;
+  const update: ItemUpdate = {
+    ...(JSON.stringify(item.evidence) === JSON.stringify(evidence) ? {} : { evidence }),
+    ...(item.active ? {} : { active: true }),
+    ...(reopen ? run.link(item.number, item.app, item.code) : {}),
+    // A reopen took a new etag already.
+    ...(changed
+      ? {
+          signature: wanted,
+          severity: condition.severity,
+          critical_at: criticalAt(item, condition.severity, now),
+          ...(reopen ? {} : { etag: newEtag() }),
+        }
+      : {}),
+  };
+  if (Object.keys(update).length > 0 || now - item.last_seen >= SEEN_STEP_MS)
+    store.update(item, { ...update, last_seen: now });
+  return reopen;
+}
+
+/** Marks the active items whose condition is gone and resolved as recovered, with the time it recovered. */
+function markRecovered(store: ItemStore, present: ReadonlySet<string>, resolved: Resolved, now: number): void {
+  for (const item of store.active()) {
+    if (!present.has(key(item.app, item.code)) && resolved(item.app, item.code)) {
+      const times = { ...item.evidence.times, [RECOVERED_TIME]: new Date(now).toISOString() };
+      store.update(item, { active: false, evidence: checkEvidence({ ...item.evidence, times }) ?? item.evidence });
+    }
+  }
+}
+
 /** Projects `conditions` (the digest's finalized items, the observed reasons, Home's own) into the inbox at `now`, in one transaction. */
 export function projectItems(
   store: ItemStore,
@@ -137,84 +204,50 @@ export function projectItems(
       unavailable = 0,
       recovered = 0;
     for (const item of store.shelvedUntil(now)) apply(store, item, { kind: 'unshelve' }, now);
-    // The signals operations expect; expectations past their time are dropped.
-    const expected = new Map<string, { readonly number: number; readonly until: number }>();
-    for (const item of store.expecting()) {
-      const holding = item.expects.filter((expectation) => expectation.until > now);
-      if (holding.length < item.expects.length) store.update(item, { expects: holding });
-      for (const expectation of holding)
-        expected.set(key(expectation.app, expectation.code), { number: item.number, until: expectation.until });
-    }
-    const link = (number: number | null, app: string, code: string) => {
-      const by = expected.get(key(app, code));
-      return by === undefined || by.number === number
-        ? { linked_to: null, linked_until: null }
-        : { linked_to: by.number, linked_until: by.until };
+    const expected = expectations(store, now);
+    const run: ProjectionRun = {
+      store,
+      now,
+      link: (number, app, code) => {
+        const by = expected.get(key(app, code));
+        return by === undefined || by.number === number
+          ? { linked_to: null, linked_until: null }
+          : { linked_to: by.number, linked_until: by.until };
+      },
     };
     let size: number | null = null;
     for (const condition of conditions) {
       const app = condition.source,
-        code = condition.code,
-        wanted = signature(signed(condition)),
-        evidence = evidenceOf(condition);
-      let item = store.find(app, code);
-      if (item === null) {
-        size ??= store.count();
-        if (size >= ITEMS_MAX) {
-          if (!store.evict(now)) {
-            unavailable++;
-            continue;
-          }
-          size--;
-        }
-        store.create(
-          {
-            app,
-            code,
-            object: '',
-            severity: condition.severity,
-            signature: wanted,
-            evidence,
-            ...link(null, app, code),
-          },
-          now,
-        );
-        size++;
-        created++;
+        code = condition.code;
+      const item = store.find(app, code);
+      if (item !== null) {
+        if (seenAgain(run, item, condition)) reopened++;
         continue;
       }
-      const changed = item.signature !== wanted;
-      const reopen =
-        (item.state === 'closed' && (changed || !item.active)) ||
-        (item.state === 'harmless' && (changed || (item.harmless_until !== null && item.harmless_until <= now)));
-      if (reopen) {
-        item = apply(store, item, { kind: 'reopen' }, now);
-        reopened++;
+      size ??= store.count();
+      if (size >= ITEMS_MAX) {
+        if (!store.evict(now)) {
+          unavailable++;
+          continue;
+        }
+        size--;
       }
-      const update: ItemUpdate = {
-        ...(JSON.stringify(item.evidence) === JSON.stringify(evidence) ? {} : { evidence }),
-        ...(item.active ? {} : { active: true }),
-        ...(reopen ? link(item.number, app, code) : {}),
-        // A reopen took a new etag already.
-        ...(changed
-          ? {
-              signature: wanted,
-              severity: condition.severity,
-              critical_at: criticalAt(item, condition.severity, now),
-              ...(reopen ? {} : { etag: newEtag() }),
-            }
-          : {}),
-      };
-      if (Object.keys(update).length > 0 || now - item.last_seen >= SEEN_STEP_MS)
-        store.update(item, { ...update, last_seen: now });
+      store.create(
+        {
+          app,
+          code,
+          object: '',
+          severity: condition.severity,
+          signature: signature(signed(condition)),
+          evidence: evidenceOf(condition),
+          ...run.link(null, app, code),
+        },
+        now,
+      );
+      size++;
+      created++;
     }
-    const present = new Set(conditions.map((condition) => key(condition.source, condition.code)));
-    for (const item of store.active()) {
-      if (!present.has(key(item.app, item.code)) && resolved(item.app, item.code)) {
-        const times = { ...item.evidence.times, [RECOVERED_TIME]: new Date(now).toISOString() };
-        store.update(item, { active: false, evidence: checkEvidence({ ...item.evidence, times }) ?? item.evidence });
-      }
-    }
+    markRecovered(store, new Set(conditions.map((condition) => key(condition.source, condition.code))), resolved, now);
     for (const item of store.recoveredOpen()) {
       // An item that recovered before its time was recorded counts from its last sighting.
       const at = Date.parse(item.evidence.times[RECOVERED_TIME] ?? '');

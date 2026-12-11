@@ -1,22 +1,4 @@
 {
-  "src/digest.ts": {
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "src/drift.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
-  "src/evaluate.ts": {
-    "complexity": {
-      "count": 4
-    }
-  },
   "src/guardrails/gate.ts": {
     "complexity": {
       "count": 6
@@ -31,32 +13,6 @@
       "count": 6
     }
   },
-  "src/items/machine.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
-  "src/items/project.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
-  "src/private-catalog.ts": {
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "src/registry-check.ts": {
-    "complexity": {
-      "count": 2
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "src/registry.ts": {
     "max-lines": {
       "count": 1
@@ -67,14 +23,6 @@
       "count": 3
     },
     "max-lines": {
-      "count": 1
-    }
-  },
-  "src/usage.ts": {
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
       "count": 1
     }
   },
