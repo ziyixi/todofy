@@ -230,8 +230,7 @@ rpcs = ["GetPlan"]
 [[feature]]
 id = "plan.board.lane-order"
 title = "Drag to reorder a lane"
-todo = "mac"
-why = "The Mac board moves cards between lanes but does not reorder within one yet."
+rpcs = ["ReorderTasks"]
 
 [[feature]]
 id = "plan.weekly-bets"
@@ -343,8 +342,6 @@ rpcs = ["ListGoalProgress", "CreateGoalProgress", "DeleteGoalProgress"]
 id = "goals.progress.edit"
 title = "Edit a progress note"
 rpcs = ["UpdateGoalProgress"]
-todo = "mac"
-why = "The Mac app adds and deletes notes; editing one is not ported yet."
 
 [[feature]]
 id = "goals.related-tasks"

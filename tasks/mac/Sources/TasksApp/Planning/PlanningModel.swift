@@ -351,11 +351,22 @@ final class PlanningModel {
 
     // MARK: Lane order (ReorderTasks)
 
-    func reorderLane(_ lane: String, ids: [String]) async {
+    /// Moves a card from `from` to `to` in its whole lane (the web's useLaneReorder): one ReorderTasks with the lane's
+    /// new order (at most 100) and, outside Waiting and Parked, the moved task's siblings' positions in that order.
+    func reorderLane(_ lane: String, laneTasks: [TaskItem], from: Int, to: Int) async {
+        var ordered = laneTasks
+        let moved = ordered.remove(at: from)
+        ordered.insert(moved, at: min(to, ordered.count))
+        guard ordered.map(\.id) != laneTasks.map(\.id) else { return }
+        if ordered.count > 100 {
+            guard let index = ordered.firstIndex(where: { $0.id == moved.id }), index < 100 else { return }
+            ordered = Array(ordered.prefix(100))
+        }
         do {
             let result = try await api.reorderTasks(.with {
                 $0.requestId = TasksConnection.requestId()
-                $0.laneOrder = .with { $0.lane = lane; $0.taskIds = ids }
+                $0.positions = ["waiting", "parked"].contains(lane) ? [] : Self.siblingPositions(ordered, movedId: moved.id)
+                $0.laneOrder = .with { $0.lane = lane; $0.taskIds = ordered.map(\.id) }
             })
             if let order = result.laneOrder {
                 plan.laneOrders = plan.laneOrders.filter { $0.lane != order.lane } + [order]
@@ -365,6 +376,20 @@ final class PlanningModel {
             }
         } catch {
             self.error = describeError(error)
+            await load(week: week)
+        }
+    }
+
+    /// The moved task's siblings (same project, section and parent) take their own positions in the new order
+    /// (siblingPositions): only those whose position changes are written.
+    static func siblingPositions(_ ordered: [TaskItem], movedId: String) -> [TasksApi.TaskPosition] {
+        guard let moved = ordered.first(where: { $0.id == movedId }) else { return [] }
+        let siblings = ordered.filter {
+            $0.projectId == moved.projectId && $0.sectionId == moved.sectionId && $0.parentId == moved.parentId
+        }
+        let positions = siblings.map(\.sortOrder).sorted()
+        return zip(siblings, positions).compactMap { task, position in
+            position == task.sortOrder ? nil : .with { $0.name = "tasks/\(task.id)"; $0.etag = task.etag; $0.sortOrder = position }
         }
     }
 }

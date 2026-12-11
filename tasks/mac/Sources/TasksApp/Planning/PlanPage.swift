@@ -68,7 +68,8 @@ struct PlanPage: View {
                 HStack(alignment: .top, spacing: 10) {
                     ForEach([("parked", "Parked"), ("quarterly", "Quarter"), ("monthly", "Month"), ("weekly", "Week"),
                              ("committed", "Committed")], id: \.0) { lane in
-                        ReviewLane(lane: lane.0, title: lane.1, tasks: shown(lanes[lane.0] ?? []))
+                        ReviewLane(
+                            lane: lane.0, title: lane.1, tasks: shown(lanes[lane.0] ?? []), laneTasks: lanes[lane.0] ?? [])
                     }
                 }
             }
@@ -82,6 +83,8 @@ struct ReviewLane: View {
     let lane: String
     let title: String
     let tasks: [TaskItem]
+    /// The whole lane, which an area filter never shortens: a reorder writes its order.
+    let laneTasks: [TaskItem]
     @State private var targeted = false
 
     var body: some View {
@@ -90,7 +93,22 @@ struct ReviewLane: View {
                 Text(title).font(.headline)
                 Text("\(tasks.count)").foregroundStyle(Palette.muted)
             }
-            ForEach(tasks.prefix(100), id: \.id) { task in OutcomeCard(task: task, lane: lane) }
+            ForEach(tasks.prefix(100), id: \.id) { task in
+                OutcomeCard(task: task, lane: lane)
+                    // feature: plan.board.lane-order
+                    // A card of this lane dropped on another takes its place; one from another lane moves here.
+                    .dropDestination(for: String.self) { ids, _ in
+                        guard let id = ids.first, id != task.id, let dragged = model.byId[id] else { return false }
+                        if let from = laneTasks.firstIndex(where: { $0.id == id }),
+                            let to = laneTasks.firstIndex(where: { $0.id == task.id })
+                        {
+                            Task { await model.reorderLane(lane, laneTasks: laneTasks, from: from, to: to) }
+                        } else {
+                            Task { await moveHere(dragged) }
+                        }
+                        return true
+                    }
+            }
             if tasks.isEmpty {
                 Text(lane == "parked" ? "Drop here to park" : "Drop an outcome here").font(.caption).foregroundStyle(Palette.muted)
                     .frame(maxWidth: .infinity, minHeight: 50)
@@ -103,15 +121,18 @@ struct ReviewLane: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.border))
         .dropDestination(for: String.self) { ids, _ in
             guard let id = ids.first, let task = model.byId[id] else { return false }
-            Task {
-                if lane == "parked" {
-                    await model.updatePlanning(task, stage: "none", flags: ["parked": true, "active": false])
-                } else {
-                    await model.updatePlanning(task, stage: lane, flags: ["parked": false, "waiting": false])
-                }
-            }
+            if laneTasks.contains(where: { $0.id == id }) { return false }
+            Task { await moveHere(task) }
             return true
         } isTargeted: { targeted = $0 }
+    }
+
+    private func moveHere(_ task: TaskItem) async {
+        if lane == "parked" {
+            await model.updatePlanning(task, stage: "none", flags: ["parked": true, "active": false])
+        } else {
+            await model.updatePlanning(task, stage: lane, flags: ["parked": false, "waiting": false])
+        }
     }
 }
 

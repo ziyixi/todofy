@@ -17,6 +17,7 @@ struct GoalsPage: View {
     @State private var editor: GoalEditorRequest?
     @State private var note = ""
     @State private var evidence = ""
+    @State private var editing: TasksApi.GoalProgress?
     @State private var showArchived = false
 
     var body: some View {
@@ -146,6 +147,12 @@ struct GoalsPage: View {
                         HStack {
                             if let time = entry.createTime { Text(time.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(Palette.muted) }
                             Spacer()
+                            // feature: goals.progress.edit
+                            Button {
+                                editing = entry
+                                note = entry.note
+                                evidence = entry.evidenceUrl
+                            } label: { Image(systemName: "pencil") }.buttonStyle(.borderless).help("Edit note")
                             Button { Task { await deleteProgress(entry) } } label: { Image(systemName: "trash") }.buttonStyle(.borderless)
                         }
                         Text(entry.note).textSelection(.enabled)
@@ -157,7 +164,17 @@ struct GoalsPage: View {
                 if progress.isEmpty { Text("No progress recorded yet. Add a note when you have something to report.").font(.callout).foregroundStyle(Palette.muted) }
                 TextField("Progress note", text: $note, axis: .vertical).lineLimit(2...5)
                 TextField("Evidence link (optional)", text: $evidence)
-                Button("Add note") { Task { await addProgress(result) } }.disabled(note.trimmingCharacters(in: .whitespaces).isEmpty)
+                HStack {
+                    Button(editing == nil ? "Add note" : "Save note") { Task { await saveProgress(result) } }
+                        .disabled(note.trimmingCharacters(in: .whitespaces).isEmpty)
+                    if editing != nil {
+                        Button("Cancel") {
+                            editing = nil
+                            note = ""
+                            evidence = ""
+                        }
+                    }
+                }
                 Text("Task completion is recorded separately. Confirm results here.").font(.caption).foregroundStyle(Palette.muted)
             }
             .padding(14)
@@ -213,17 +230,35 @@ struct GoalsPage: View {
         }
     }
 
-    private func addProgress(_ result: TasksApi.KeyResult) async {
+    /// Adds a note, or saves the one being edited (note and evidence only, as the web's GoalProgress does).
+    private func saveProgress(_ result: TasksApi.KeyResult) async {
+        let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let link = evidence.trimmingCharacters(in: .whitespaces)
         do {
-            let saved = try await app.api.createGoalProgress(.with {
-                $0.requestId = TasksConnection.requestId()
-                $0.goalProgress = .with {
-                    $0.keyResultId = result.id
-                    $0.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
-                    $0.evidenceUrl = evidence.trimmingCharacters(in: .whitespaces)
-                }
-            })
-            progress.insert(saved, at: 0)
+            if let entry = editing {
+                let saved = try await app.api.updateGoalProgress(.with {
+                    $0.goalProgress = .with {
+                        $0.name = entry.name
+                        $0.note = text
+                        $0.evidenceUrl = link
+                    }
+                    $0.updateMask = ["note", "evidence_url"]
+                    $0.etag = entry.etag
+                    $0.requestId = TasksConnection.requestId()
+                })
+                if let index = progress.firstIndex(where: { $0.name == entry.name }) { progress[index] = saved }
+            } else {
+                let saved = try await app.api.createGoalProgress(.with {
+                    $0.requestId = TasksConnection.requestId()
+                    $0.goalProgress = .with {
+                        $0.keyResultId = result.id
+                        $0.note = text
+                        $0.evidenceUrl = link
+                    }
+                })
+                progress.insert(saved, at: 0)
+            }
+            editing = nil
             note = ""
             evidence = ""
         } catch {
