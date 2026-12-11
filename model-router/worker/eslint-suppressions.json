@@ -7,24 +7,6 @@
       "count": 3
     }
   },
-  "src/ops.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
-  "src/schema.ts": {
-    "max-depth": {
-      "count": 1
-    }
-  },
-  "src/store.ts": {
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "test/ops-catalog.test.ts": {
     "max-params": {
       "count": 1

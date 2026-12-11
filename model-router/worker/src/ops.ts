@@ -21,6 +21,7 @@ import {
   parseRunId,
   parseRunOpInput,
 } from './ops-catalog.ts';
+import type { CallerPause } from './ops-catalog.ts';
 import type { Env } from './types.ts';
 
 /**
@@ -47,6 +48,42 @@ function engine(env: Env): DurableObjectStub<RouterEngine> {
   return env.ENGINE.get(env.ENGINE.idFromName('router-v1')) as DurableObjectStub<RouterEngine>;
 }
 
+interface StatusSignal {
+  code: string;
+  severity: Severity;
+  metrics: Record<string, number>;
+  since?: string;
+}
+
+/** The status signals for stuck calls, an old backup, the restore drill and an active caller pause. */
+function statusSignals(
+  now: number,
+  facts: { stale: number; backupAge: number; drill: ReturnType<typeof drillReport>; pause: CallerPause | null },
+): StatusSignal[] {
+  const { stale, backupAge, drill, pause } = facts;
+  const signals: StatusSignal[] = [];
+  if (stale) signals.push({ code: 'model_execution_unknown', severity: Severity.WARNING, metrics: { count: stale } });
+  if (backupAge > 26 * 3600)
+    signals.push({
+      code: 'backup_stale',
+      severity: Severity.WARNING,
+      metrics: { age_hours: Math.floor(backupAge / 3600) },
+    });
+  // The monthly restore drill (docs/backup.md 恢复演练): a fault it found, or no pass for 35 days.
+  if (drill.failed) signals.push({ code: 'restore_drill_failed', severity: Severity.WARNING, metrics: {} });
+  if (drill.stale) signals.push({ code: 'restore_drill_stale', severity: Severity.WARNING, metrics: {} });
+  // pause_background_callers (ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md §1): seconds left, since it began.
+  if (pause) {
+    signals.push({
+      code: 'op_paused',
+      severity: Severity.INFO,
+      metrics: { seconds_left: Math.ceil((pause.until - now) / 1000) },
+      since: new Date(pause.since).toISOString(),
+    });
+  }
+  return signals;
+}
+
 export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catalog.OpCatalogService {
   async status(): Promise<wire.OpsStatus> {
     const now = Date.now();
@@ -70,28 +107,7 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
     const estimate = await new Store(this.env).monthlyCost('anthropic', now).catch(() => null);
     const pause = await engine(this.env).callerPause();
     const backupAge = Math.floor((now - (backup.completedMs || backup.startedMs)) / 1000);
-    const backupStale = backupAge > 26 * 3600;
-    const signals = [];
-    if (stuck?.stale)
-      signals.push({ code: 'model_execution_unknown', severity: Severity.WARNING, metrics: { count: stuck.stale } });
-    if (backupStale)
-      signals.push({
-        code: 'backup_stale',
-        severity: Severity.WARNING,
-        metrics: { age_hours: Math.floor(backupAge / 3600) },
-      });
-    // The monthly restore drill (docs/backup.md 恢复演练): a fault it found, or no pass for 35 days.
-    if (drill.failed) signals.push({ code: 'restore_drill_failed', severity: Severity.WARNING, metrics: {} });
-    if (drill.stale) signals.push({ code: 'restore_drill_stale', severity: Severity.WARNING, metrics: {} });
-    // pause_background_callers (ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md §1): seconds left, since it began.
-    if (pause) {
-      signals.push({
-        code: 'op_paused',
-        severity: Severity.INFO,
-        metrics: { seconds_left: Math.ceil((pause.until - now) / 1000) },
-        since: new Date(pause.since).toISOString(),
-      });
-    }
+    const signals = statusSignals(now, { stale: stuck?.stale ?? 0, backupAge, drill, pause });
     const status = toWire(
       OpsStatusSchema,
       create(OpsStatusSchema, {

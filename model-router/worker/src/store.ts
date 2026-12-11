@@ -153,6 +153,48 @@ interface RollupEntry {
 const privateRollups = new Map<string, RollupEntry>();
 let privateCallCount = 0;
 
+/** Adds one private call's usage to its hourly rollup bucket, creating the bucket on the hour's first call. */
+function addToRollup(
+  stored: RequestRecord,
+  generation: Generation,
+  completedMs: number,
+  now: number,
+): { bucketKey: string; entry: RollupEntry } {
+  const hourMs = Math.floor(millis(stored.startedAt) / HOUR_MS) * HOUR_MS;
+  const bucketKey = `${stored.app}:${hourMs}:${generation.model}:${stored.state}`;
+  const usage = generation.usage;
+  let entry = privateRollups.get(bucketKey);
+  if (!entry) {
+    entry = {
+      // private-app keeps its earlier row ID; every other private caller's carries its app.
+      id: `private-rollup-${stored.app === 'private-app' ? '' : `${stored.app}-`}${hourMs}-${generation.model.replaceAll('/', '_')}-${stored.state}`,
+      app: stored.app,
+      model: generation.model,
+      state: stored.state,
+      month: new Date(hourMs).toISOString().slice(0, 7),
+      hourMs,
+      expireMs: millis(stored.contentExpireTime),
+      maxCompletedMs: completedMs,
+      pendingCalls: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedInputTokens: 0,
+      cacheWriteTokens: 0,
+      costMicrousd: 0,
+      lastFlushMs: now,
+    };
+    privateRollups.set(bucketKey, entry);
+  }
+  entry.maxCompletedMs = Math.max(entry.maxCompletedMs, completedMs);
+  entry.pendingCalls += 1;
+  entry.inputTokens += usage?.inputTokens ?? 0;
+  entry.outputTokens += usage?.outputTokens ?? 0;
+  entry.cachedInputTokens += usage?.cachedInputTokens ?? 0;
+  entry.cacheWriteTokens += usage?.cacheWriteTokens ?? 0;
+  entry.costMicrousd += usage?.estimatedCostMicrousd ?? 0;
+  return { bucketKey, entry };
+}
+
 /** A provider whose API spend the Router limits per UTC month. */
 export type SpendProvider = 'openai' | 'anthropic';
 const SPEND_PREFIX: Record<SpendProvider, string> = { openai: 'openai/', anthropic: 'claude-' };
@@ -267,74 +309,50 @@ export class Store {
   }
   async finishPrivate(value: RequestRecord): Promise<boolean> {
     const generation = generationOf(value);
-    const id = generation.name.slice('requests/'.length);
-    const key = `requests/${value.app}/${id}.json`;
     const stored: RequestRecord = { ...value, contentAvailable: false };
-    const startedMs = millis(stored.startedAt);
     const completedMs = millis(stored.completedAt) || Date.now();
     privateCallCount += 1;
-    if (privateCallCount <= PRIVATE_DIRECT_LIMIT) {
-      try {
-        await this.env.DB.prepare(
-          "INSERT INTO requests (id,app,model,state,started_ms,completed_ms,body_key,content_expire_ms,input_hash,generation_json) VALUES (?,?,?,?,?,?,?,?,'',?)",
-        )
-          .bind(
-            id,
-            stored.app,
-            generation.model,
-            stored.state,
-            startedMs,
-            completedMs,
-            key,
-            millis(stored.contentExpireTime),
-            metadata(stored),
-          )
-          .run();
-        return true;
-      } catch {
-        console.warn('private_request_d1_quota');
-        return false;
-      }
-    }
-
-    const hourMs = Math.floor(startedMs / HOUR_MS) * HOUR_MS;
-    const bucketKey = `${stored.app}:${hourMs}:${generation.model}:${stored.state}`;
+    if (privateCallCount <= PRIVATE_DIRECT_LIMIT) return await this.insertPrivateCall(stored, generation, completedMs);
     const now = Date.now();
-    const usage = generation.usage;
-    let entry = privateRollups.get(bucketKey);
-    if (!entry) {
-      entry = {
-        // private-app keeps its earlier row ID; every other private caller's carries its app.
-        id: `private-rollup-${stored.app === 'private-app' ? '' : `${stored.app}-`}${hourMs}-${generation.model.replaceAll('/', '_')}-${stored.state}`,
-        app: stored.app,
-        model: generation.model,
-        state: stored.state,
-        month: new Date(hourMs).toISOString().slice(0, 7),
-        hourMs,
-        expireMs: millis(stored.contentExpireTime),
-        maxCompletedMs: completedMs,
-        pendingCalls: 0,
-        inputTokens: 0,
-        outputTokens: 0,
-        cachedInputTokens: 0,
-        cacheWriteTokens: 0,
-        costMicrousd: 0,
-        lastFlushMs: now,
-      };
-      privateRollups.set(bucketKey, entry);
-    }
-    entry.maxCompletedMs = Math.max(entry.maxCompletedMs, completedMs);
-    entry.pendingCalls += 1;
-    entry.inputTokens += usage?.inputTokens ?? 0;
-    entry.outputTokens += usage?.outputTokens ?? 0;
-    entry.cachedInputTokens += usage?.cachedInputTokens ?? 0;
-    entry.cacheWriteTokens += usage?.cacheWriteTokens ?? 0;
-    entry.costMicrousd += usage?.estimatedCostMicrousd ?? 0;
-
+    const { bucketKey, entry } = addToRollup(stored, generation, completedMs, now);
     if (entry.pendingCalls < PRIVATE_ROLLUP_BATCH && now - entry.lastFlushMs < PRIVATE_ROLLUP_INTERVAL_MS) {
       return true;
     }
-
+    privateRollups.delete(bucketKey);
+    return await this.flushRollup(stored, generation, entry);
+  }
+  /** Records one of an isolate's first private calls as a row of its own; false when D1 refuses it. */
+  private async insertPrivateCall(
+    stored: RequestRecord,
+    generation: Generation,
+    completedMs: number,
+  ): Promise<boolean> {
+    const id = generation.name.slice('requests/'.length);
+    try {
+      await this.env.DB.prepare(
+        "INSERT INTO requests (id,app,model,state,started_ms,completed_ms,body_key,content_expire_ms,input_hash,generation_json) VALUES (?,?,?,?,?,?,?,?,'',?)",
+      )
+        .bind(
+          id,
+          stored.app,
+          generation.model,
+          stored.state,
+          millis(stored.startedAt),
+          completedMs,
+          `requests/${stored.app}/${id}.json`,
+          millis(stored.contentExpireTime),
+          metadata(stored),
+        )
+        .run();
+      return true;
+    } catch {
+      console.warn('private_request_d1_quota');
+      return false;
+    }
+  }
+  /** Adds a removed rollup bucket's totals to its hourly row, creating the row on the bucket's first flush. */
+  private async flushRollup(stored: RequestRecord, generation: Generation, entry: RollupEntry): Promise<boolean> {
+    const usage = generation.usage;
     const seed = metadata(
       create(RequestRecordSchema, {
         ...stored,
@@ -356,15 +374,6 @@ export class Store {
         },
       }),
     );
-    const dInput = entry.inputTokens;
-    const dOutput = entry.outputTokens;
-    const dCached = entry.cachedInputTokens;
-    const dCacheWrite = entry.cacheWriteTokens;
-    const dCost = entry.costMicrousd;
-    const dCompleted = entry.maxCompletedMs;
-    const rollupId = entry.id;
-    privateRollups.delete(bucketKey);
-
     try {
       await this.env.DB.prepare(
         `INSERT INTO requests (id,app,model,state,started_ms,completed_ms,body_key,content_expire_ms,input_hash,generation_json)
@@ -386,20 +395,20 @@ export class Store {
            )`,
       )
         .bind(
-          rollupId,
+          entry.id,
           stored.app,
           generation.model,
           stored.state,
-          hourMs,
-          dCompleted,
-          `requests/${stored.app}/${rollupId}.json`,
+          entry.hourMs,
+          entry.maxCompletedMs,
+          `requests/${stored.app}/${entry.id}.json`,
           entry.expireMs,
           seed,
-          dInput,
-          dOutput,
-          dCached,
-          dCacheWrite,
-          dCost,
+          entry.inputTokens,
+          entry.outputTokens,
+          entry.cachedInputTokens,
+          entry.cacheWriteTokens,
+          entry.costMicrousd,
         )
         .run();
       return true;
