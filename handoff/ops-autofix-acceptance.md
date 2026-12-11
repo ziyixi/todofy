@@ -7,8 +7,11 @@ Updated: 2026-12-11
 Home approves escalated code changes by the private policy and a scheduled fix run in the owner's project takes them
 (design: `dashboard/docs/design.md` §11, approval by the policy). Still to see on live data:
 
-- The first fix-run window after the release: the open code-change items that waited for the owner are approved by
-  the policy (`auto_approve` in their activity) and handed out; each ends merged, explained or failed, and a merge
-  passed the fix-run gate in Private Bazel.
+- Seen 2026-12-11: the first fix-run window took the item Home approved by the policy and explained it (a development
+  change, with its pull request), and Home answers the agent's read of such an item again (#540). Still to see: a
+  merge that passed the fix-run gate in Private Bazel.
+- After the release of the explanation handouts: the items waiting for the owner on a guarded path or an owner-only
+  rule are handed out under `explain` in the next fix-run window; each is explained (it leaves the brief's
+  `needs_owner` until its days end) or stays the owner's.
 - The next full brief: `fixes` lists those outcomes, Duet names each in one plain line and asks nothing; no recovered
   item or infrastructure merge makes a read speak.
