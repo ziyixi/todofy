@@ -107,6 +107,19 @@ def test_no_time_left_does_not_invoke_the_router(probe: Worker, fake: ModelRoute
     assert fake.calls() == []
 
 
+@pytest.fixture(scope="module")
+def unreachable(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Worker]:
+    """The probe whose Router bridge has no origin to reach (the harness's closed default port)."""
+    yield from start_probe(tmp_path_factory.mktemp("clients-model-unreachable"), {})
+
+
+def test_an_unreachable_router_is_a_failed_call_the_ledger_retries_never_an_error(unreachable: Worker):
+    result = generate(unreachable, fallback_models=["gemini-3.8-flash"])
+    # A transient failure on both models, as for a 5xx: summary_failed keeps the mail in its automatic retries.
+    assert (result["ok"], result["code"], result["attempts"]) == (False, "summary_failed", 2)
+    assert not result["usage_available"]
+
+
 def test_hanging_binding_is_cancelled_at_the_step_deadline(probe: Worker, fake: ModelRouterFake):
     fake.queue_generate(Reply(hang=True))
     result = generate(probe, budget_ms=1500)
