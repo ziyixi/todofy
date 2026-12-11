@@ -3,6 +3,12 @@ name: Private Bazel
 on:
   workflow_call:
     inputs:
+      # The parent commit to check out and plan from (the Private lane's source, a green commit on main's history);
+      # empty is the caller's own commit.
+      source:
+        type: string
+        required: false
+        default: ''
       revision:
         type: string
         required: true
@@ -55,6 +61,7 @@ jobs:
         run: echo "PRIVATE_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.source }}
           fetch-depth: 0
           persist-credentials: false
       - name: Read the baseline private revision
@@ -439,6 +446,7 @@ jobs:
         run: echo "PRIVATE_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.source }}
           persist-credentials: false
       - uses: ./.github/actions/private-checkout
         with:

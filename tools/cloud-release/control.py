@@ -265,6 +265,36 @@ def _require_ci_success(github, repository, sha):
         raise ReleaseError("RELEASE_CI_NOT_GREEN")
 
 
+def _on_history(github: Api, repository: str, older: str, newer: str) -> bool:
+    """Whether `older` is `newer` or one of its ancestors."""
+    if older == newer:
+        return True
+    comparison = github.call("/repos/" + repository + "/compare/" + older + "..." + newer)
+    status = comparison.get("status") if isinstance(comparison, dict) else None
+    if status not in {"ahead", "identical", "behind", "diverged"}:
+        raise ReleaseError("RELEASE_SOURCE_NOT_VERIFIED")
+    return status in {"ahead", "identical"}
+
+
+def _forward_source(github: Api, repository: str, app: str, source_sha: str) -> bool:
+    """A forward release's source check under the release lock: the source must be on main's history, and it is
+    superseded (False) when the app's newest verified release is from a commit that is not the source or one of its
+    ancestors, a newer one; an app with no verified release yet takes any source on main."""
+    current = github.call("/repos/" + repository + "/git/ref/heads/main")
+    head = current.get("object", {}).get("sha") if isinstance(current, dict) else None
+    if not isinstance(head, str) or not SHA.fullmatch(head):
+        raise ReleaseError("RELEASE_SOURCE_NOT_VERIFIED")
+    if not _on_history(github, repository, source_sha, head):
+        raise ReleaseError("RELEASE_SOURCE_NOT_MAIN")
+    try:
+        released = last_good(github, repository, app)["sha"]
+    except ReleaseError as error:
+        if str(error) != "VERIFIED_DEPLOYMENT_MISSING":
+            raise
+        return True
+    return _on_history(github, repository, released, source_sha)
+
+
 def _recorded_private_sha(app, saved):
     """The private commit Home's receipt recorded, or empty for any other app or a receipt from before it did."""
     payload = saved.get("payload")
@@ -282,12 +312,17 @@ def select_source(
     record_only=False,
     deployment_id="",
     require_ci_success=False,
+    forward=False,
 ):
-    """The release's source, {"source_sha", "private_sha"}: `private_sha` is Home's recorded private commit for a
-    repair or a receipt (empty when the receipt has none, so the release reads the source's gitlink instead), and
-    empty for a normal release, which reads the newest released private source."""
+    """The release's source, {"source_sha", "private_sha", "superseded"}: `private_sha` is Home's recorded private
+    commit for a repair or a receipt (empty when the receipt has none, so the release reads the source's gitlink
+    instead), and empty for a normal release, which reads the newest released private source. A forward release (the
+    Private lane's Home deploy) may name a source older than the caller's commit: it must be on main, and it is
+    `superseded` (released by nothing) when the app already runs a newer commit."""
     repository = os.environ["GITHUB_REPOSITORY"]
     if require_ci_success and (repair or record_only):
+        raise ReleaseError("RELEASE_MODE_INVALID")
+    if forward and (repair or record_only or expected_main_sha):
         raise ReleaseError("RELEASE_MODE_INVALID")
     if expected_main_sha:
         identity(repository, app, expected_main_sha)
@@ -308,7 +343,10 @@ def select_source(
             raise ReleaseError("REPAIR_TARGET_CHANGED")
         return {"source_sha": record["sha"], "private_sha": _recorded_private_sha(app, record)}
     identity(repository, app, source_sha)
-    if source_sha != os.environ["GITHUB_SHA"]:
+    if forward:
+        if not _forward_source(github, repository, app, source_sha):
+            return {"source_sha": source_sha, "private_sha": "", "superseded": True}
+    elif source_sha != os.environ["GITHUB_SHA"]:
         raise ReleaseError("RELEASE_SOURCE_UNCHECKED")
     if require_ci_success:
         _require_ci_success(github, repository, source_sha)
@@ -450,6 +488,9 @@ def main():
     parser.add_argument("--deployment-id", default="")
     # Opt-in for a release started outside CI: the newest completed CI run at the source must have succeeded.
     parser.add_argument("--require-ci-success", action="store_true")
+    # The Private lane's Home deploy: a source on main other than the caller's commit, never older than the app's
+    # release.
+    parser.add_argument("--forward", action="store_true")
     args = parser.parse_args()
     try:
         if os.environ.get("GITHUB_REF") != "refs/heads/main":
@@ -458,7 +499,7 @@ def main():
             raise ReleaseError("RECORD_ONLY_MODE_INVALID")
         if args.deployment_id and not args.record_only:
             raise ReleaseError("RECORD_ONLY_MODE_INVALID")
-        if args.require_ci_success and args.operation != "prepare":
+        if (args.require_ci_success or args.forward) and args.operation != "prepare":
             raise ReleaseError("RELEASE_MODE_INVALID")
         if args.operation == "placeholders" and (args.repair or args.check_only or args.record_only):
             raise ReleaseError("RELEASE_MODE_INVALID")
@@ -473,10 +514,15 @@ def main():
                 record_only=args.record_only,
                 deployment_id=args.deployment_id,
                 require_ci_success=args.require_ci_success,
+                forward=args.forward,
             )
             output = {"source_sha": selected["source_sha"]}
             if args.app == PRIVATE_SOURCE_APP:
                 output["private_sha"] = selected["private_sha"]
+            if args.forward:
+                output["superseded"] = str(selected.get("superseded", False)).lower()
+                if selected.get("superseded"):
+                    print(json.dumps({"event": "release_superseded", "app": args.app}))
         else:
             identity(os.environ["GITHUB_REPOSITORY"], args.app, args.source_sha)
             cloud = Api("cloudflare", os.environ.get("CLOUDFLARE_API_TOKEN", ""))
