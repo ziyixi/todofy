@@ -262,11 +262,18 @@ function FlowCard({
   const bodyId = useId();
   const titleId = useId();
 
+  // When the route comes to focus this flow (or one of its stages), the card opens on that stage: state adjusted while
+  // rendering, as React advises for a prop change, and the scroll after the commit.
+  const [route, setRoute] = useState({ focused, routeStage });
+  if (route.focused !== focused || route.routeStage !== routeStage) {
+    setRoute({ focused, routeStage });
+    if (focused) {
+      setOpen(true);
+      if (routeStage !== undefined) setSelected(routeStage);
+    }
+  }
   useEffect(() => {
-    if (!focused) return;
-    setOpen(true);
-    if (routeStage !== undefined) setSelected(routeStage);
-    card.current?.scrollIntoView?.({ block: 'start' });
+    if (focused) card.current?.scrollIntoView?.({ block: 'start' });
   }, [focused, routeStage]);
 
   const stageState = (id: string) => state?.stages.find((stage) => stage.id === id);

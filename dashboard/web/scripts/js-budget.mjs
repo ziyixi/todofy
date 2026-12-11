@@ -11,10 +11,12 @@
 // and an app's page (Tasks', Personal MCP's and Home's own: the fact, its warning and every code a verification's run
 // or warning carries in words): 205.7 KiB as Bazel's node measures it, over the 205 it had. Raised to 212 KiB on
 // 2026-12-10 for the second copy's retention hold (its label, metrics and guidance): 210.2 KiB as Bazel's node measures
-// it, over the 210 it had.
+// it, over the 210 it had. Raised to 213 KiB on 2026-12-11 for the lint ceilings' refactors (long components split into
+// named ones, state that follows the route set while rendering instead of in effects, the modal backdrop's role):
+// 212.08 KiB as Bazel's node measures it, over the 212 it had at 211.998.
 import { assetsJsSize, uiProblem } from '../../../tools/bundle-size/bundle-size.mjs';
 
-export const JS_BUDGET_GZIP_BYTES = 212 * 1024;
+export const JS_BUDGET_GZIP_BYTES = 213 * 1024;
 
 /** Raw and gzip bytes of every .js file directly in `assetsDir`. */
 export const jsSize = assetsJsSize;
