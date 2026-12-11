@@ -1830,6 +1830,25 @@ describe('private batches', () => {
     }
   }, 30000);
 
+  it('cancels a submitted batch it cannot register, so nobody pays for one nobody can collect', async () => {
+    const harness = await startHarness({ anthropic: true });
+    try {
+      // The registration writes the mapping and the request row in one D1 batch; without the table both fail.
+      await harness.db.prepare('DROP TABLE batches').run();
+      await expect(
+        harness.forCaller('private-jobs').createBatch({ entries: [entry('e-1'), entry('e-2')] }),
+      ).rejects.toMatchObject({ status: { status: 'UNAVAILABLE', reason: 'MODEL_STORAGE_UNAVAILABLE' } });
+      expect(harness.calls.map((call) => call.path)).toEqual([
+        '/v1/messages/batches',
+        '/v1/messages/batches/msgbatch_1/cancel',
+      ]);
+      expect(harness.claudeBatch.cancelled).toEqual(['msgbatch_1']);
+      expect(await harness.db.prepare('SELECT count(*) AS n FROM requests').first('n')).toBe(0);
+    } finally {
+      await harness.dispose();
+    }
+  }, 30000);
+
   it('sweeps an uncollected batch after a day and still settles it when its caller collects it', async () => {
     const harness = await startHarness({ anthropic: true });
     try {
