@@ -118,6 +118,21 @@ answers `COLD_READ_BUSY` with `retry-after`; the client retries it like other 50
 reason. A cold copy the service has lost answers `COLD_COPY_LOST`, which the error also explains. Version selection,
 caching, verification and file formats are unchanged.
 
+### 2.10.0 public SEC clock for feature groups
+
+A recipe may set `sec_clock: public`. Feature groups and stores then read the SEC filing families
+(`release_documents`, `extraction_facts`, `sec_item1_embeddings`, `sec_8k_events`, `sec_filing_diffs`) on each
+filing's public instant (contract research-clock-v1): `accepted_at` holds max(acceptance, 06:00 New York on
+`filing_date`), written as New York wall time; `extraction_facts`, which has no `filing_date`, takes the date EDGAR's
+general rule gives the acceptance. Before, `llm_filing_semantics`, `embedding_peer_spillover`,
+`embedding_peer_relative` and the event store's release facts compared the raw acceptance with the decision, so a
+filing accepted after 17:30 on the weekday before an EDGAR-closed NYSE session (Columbus Day, Veterans Day) was read
+one session early. `sec_clock: acceptance`, or no key, keeps that behaviour: the default recipe, its SHA-256, every
+2.8.4 builder and the server bundle contract are unchanged. A `public` recipe has its own recipe SHA-256, store
+cache and part keys (`_sec_clock` joins each group's operator hash), so nothing built on the other clock is reused.
+`clocks.sec_public_instants(accepted, filing_dates=None)` is the vectorized public instant; any other value is
+`RECIPE_INVALID_SEC_CLOCK`.
+
 ### 2.9.0 return panels, residual labels and causal splits
 
 Everything below is opt-in. The default recipe, its SHA-256, prebuilt bundle files, the server bundle's column sets,
@@ -225,13 +240,14 @@ exports (2014–2030) against `sec_filing_date_from_acceptance`, `sec_public`, `
 days of mourning (2018-12-05, 2025-01-09) and closures by executive order (2014-12-26, 2018-12-24, 2019-12-24,
 2020-12-24, 2024-12-24, 2025-12-24, 2025-12-26), and `nyse_holidays` adds NYSE's unscheduled closures (2012-10-29/30,
 2018-12-05, 2025-01-09). Both only matter where a row has no `filing_date` or a date lies outside the dataset's frozen
-calendar; frozen data and the version (2.9.0) are unchanged. A new closure goes into the contract's `calendar.txt`
-first, and the test fails until these helpers agree.
+calendar; frozen data are unchanged (2.9.0 shipped it without a version change). A new closure goes into the
+contract's `calendar.txt` first, and the test fails until these helpers agree.
 
 `clock_reads_test` holds the package to the same rule: `clock_reads.json` registers the functions that turn
-`accepted_at` into the public instant and run the contract's cases (today `release_features._sec_public_series`),
+`accepted_at` into the public instant and run the contract's cases (`release_features._sec_public_series` and
+`materialize.PublicSecFilings._public`),
 and its baseline lists the older reads that still compare raw acceptance (frozen feature-group builders among them;
-they move to the public instant in new group versions). A new read anywhere else fails; after removing one, lower the
+`sec_clock: public` reads them on the public instant). A new read anywhere else fails; after removing one, lower the
 baseline with `python3 ../../tools/clock-reads/check_clock_reads.py clock_reads.json --write-baseline`.
 
 ### 2.0 reading rules
