@@ -1,0 +1,30 @@
+{
+  "src/components/Canary.tsx": {
+    "jsx-a11y/no-noninteractive-tabindex": {
+      "count": 1
+    }
+  },
+  "src/components/Modal.tsx": {
+    "jsx-a11y/no-static-element-interactions": {
+      "count": 1
+    }
+  },
+  "src/components/TabBar.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/views/CloudflareView.tsx": {
+    "jsx-a11y/no-interactive-element-to-noninteractive-role": {
+      "count": 16
+    },
+    "jsx-a11y/no-redundant-roles": {
+      "count": 3
+    }
+  },
+  "src/views/FlowsView.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  }
+}

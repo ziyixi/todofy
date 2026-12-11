@@ -11,6 +11,8 @@
 // them few, and move a rule that two apps need into a preset instead.
 import js from '@eslint/js';
 import { defineConfig } from 'eslint/config';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
+import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
@@ -83,6 +85,17 @@ const noRawHtml = {
   },
 };
 
+/**
+ * React's rules of hooks with the React Compiler's checks (render purity, refs, effects), and accessible JSX (labels,
+ * roles, keyboard). Both only look at components, hooks and JSX, so a UI without React passes them untouched.
+ */
+const react = [
+  reactHooks.configs.flat['recommended-latest'],
+  jsxA11y.flatConfigs.recommended,
+  // A warning is a finding nobody fixes: a missing dependency fails like every other rule.
+  { rules: { 'react-hooks/exhaustive-deps': 'error' } },
+];
+
 /** Type-checked rules for a browser UI and its build scripts. */
 export function web(dir, ...extra) {
   return defineConfig(
@@ -92,6 +105,7 @@ export function web(dir, ...extra) {
     typed(dir),
     house,
     noRawHtml,
+    ...react,
     configFiles,
     nodeScripts,
     ...extra,

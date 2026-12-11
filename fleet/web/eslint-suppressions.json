@@ -1,0 +1,15 @@
+{
+  "src/App.tsx": {
+    "react-hooks/purity": {
+      "count": 1
+    }
+  },
+  "src/TimeChart.tsx": {
+    "jsx-a11y/no-noninteractive-element-interactions": {
+      "count": 1
+    },
+    "jsx-a11y/no-noninteractive-tabindex": {
+      "count": 1
+    }
+  }
+}

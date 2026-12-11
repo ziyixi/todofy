@@ -30,7 +30,8 @@ if (mode !== '') {
   else if (!existsSync(target)) throw new Error(`no ${SUPPRESSIONS} to prune at ${target}`);
   extra.push(mode === 'all' ? '--suppress-all' : '--prune-suppressions', '--suppressions-location', target);
 } else {
-  extra.push('--pass-on-unpruned-suppressions');
+  // A warning fails too: a rule is either worth an error or off.
+  extra.push('--pass-on-unpruned-suppressions', '--max-warnings=0');
 }
 const result = spawnSync(resolve(root, binary), [...args, ...extra, ...files], { cwd: root, stdio: 'inherit' });
 if (result.error) throw result.error;

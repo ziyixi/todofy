@@ -1,4 +1,12 @@
 {
+  "src/components/Modal.tsx": {
+    "jsx-a11y/no-static-element-interactions": {
+      "count": 1
+    },
+    "react-hooks/refs": {
+      "count": 2
+    }
+  },
   "src/components/ModelSettings.tsx": {
     "@typescript-eslint/no-misused-promises": {
       "count": 1

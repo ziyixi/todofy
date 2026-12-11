@@ -38,6 +38,8 @@ js_library(
     deps = [
         "//:node_modules/@eslint/js",
         "//:node_modules/eslint",
+        "//:node_modules/eslint-plugin-jsx-a11y",
+        "//:node_modules/eslint-plugin-react-hooks",
         "//:node_modules/globals",
         "//:node_modules/typescript",
         "//:node_modules/typescript-eslint",

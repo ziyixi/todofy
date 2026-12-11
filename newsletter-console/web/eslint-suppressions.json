@@ -1,0 +1,7 @@
+{
+  "src/Timeline.tsx": {
+    "react-hooks/purity": {
+      "count": 1
+    }
+  }
+}

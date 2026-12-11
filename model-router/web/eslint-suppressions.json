@@ -1,0 +1,7 @@
+{
+  "src/Playground.tsx": {
+    "jsx-a11y/no-noninteractive-element-interactions": {
+      "count": 1
+    }
+  }
+}
