@@ -334,7 +334,7 @@ private struct OutcomeMenu: View {
 /// This week's bets (WeeklyGoals): Work and Personal side by side in one card, each a line of text with an optional
 /// key result and, on Plan, how many of the area's commitment slots the week uses.
 struct WeeklyBets: View {
-    @Environment(\.compactPage) private var compact
+    @Environment(\.pageWidth) private var pageWidth
     @State private var model = PlanningModel.shared
     @State private var drafts: [String: String] = [:]
     /// The bets' week (a Monday); this week when empty. The weekly review writes next week's on Saturday.
@@ -345,6 +345,8 @@ struct WeeklyBets: View {
     private var shownWeek: String { week.isEmpty ? model.plan.weekStart : week }
 
     var body: some View {
+        // Side by side while each half keeps about 260 pt; stacked in a very narrow page.
+        let compact = pageWidth < 620
         let layout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 18))
         layout {

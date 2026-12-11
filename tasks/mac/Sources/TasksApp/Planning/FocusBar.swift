@@ -9,10 +9,15 @@ struct FocusBar: View {
     @State private var surfaces = NativeSurfaces.shared
     @State private var model = PlanningModel.shared
 
+    /// Whether the bar shows: a session runs or is paused, and the page is not Focus.
+    @MainActor
+    static func shown(app: AppModel) -> Bool {
+        guard let timer = NativeSurfaces.shared.timer else { return false }
+        return (timer.state == .running || timer.state == .paused) && !timer.taskId.isEmpty && app.route.page != .focus
+    }
+
     var body: some View {
-        if let timer = surfaces.timer, timer.state == .running || timer.state == .paused, !timer.taskId.isEmpty,
-            app.route.page != .focus
-        {
+        if Self.shown(app: app), let timer = surfaces.timer {
             let elapsed = surfaces.elapsed(now: surfaces.tick)
             let running = timer.state == .running
             let parent = model.parentTitle(timer.taskId)
