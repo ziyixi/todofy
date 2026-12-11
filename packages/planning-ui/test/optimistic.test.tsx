@@ -113,7 +113,7 @@ it('shows a stage drag at once as one pending card, then the confirmed task', as
   // Screen readers hear that it waits; its handle cannot drag but keeps keyboard focus.
   expect(
     within(card).getByRole('button', {
-      name: 'Clear out the old development branch, Work, No priority, Updating…',
+      name: 'Clear out the old development branch, 1 step · 1 planned, Work, No priority, Updating…',
     }),
   ).toBeTruthy();
   const handle = within(card).getByRole('button', {
@@ -280,7 +280,7 @@ it('adds to today while a removal from today waits, keeping the removal', async 
   fireEvent.click(screen.getByRole('tab', { name: 'Review' }));
   fireEvent.click(
     screen.getByRole('button', {
-      name: 'Make the home desk comfortable, Personal, No priority',
+      name: 'Make the home desk comfortable, 1 step · 0 planned, Personal, No priority',
     }),
   );
   fireEvent.click(
@@ -327,7 +327,7 @@ it("keeps a pending card's details read-only until its drag settles, and the Bet
   ).toBe(false);
   fireEvent.click(
     screen.getByRole('button', {
-      name: 'Ship the small website refresh, Work, No priority, Updating…',
+      name: 'Ship the small website refresh, 2 steps · 2 planned, Work, No priority, Updating…',
     }),
   );
   const editor = () => within(screen.getByRole('region', { name: 'Steps & timing' }));
@@ -541,7 +541,7 @@ it('picks up a dependency-ready task with one stage write and keeps its dates an
   await mountPlan(actions);
   expect(
     within(screen.getByRole('region', { name: 'Parked' })).getByRole('button', {
-      name: 'Clear out the old development branch, Work, No priority, Prerequisites completed',
+      name: 'Clear out the old development branch, Prerequisites completed, Work, No priority',
     }),
   ).toBeTruthy();
   await drop({ task: cleanup, lane: 'parked' }, { lane: 'monthly' });

@@ -37,14 +37,14 @@ describe('流程', () => {
     base.flows = { ...base.flows, attention, badges: base.home.badges };
     const user = await showFlows(base, '#/flows/mail-to-task');
     const flow = card('邮件 → 任务');
-    const stage = within(flow).getByRole('button', { name: /Todofy 摘要：本批提醒已关闭/ });
+    const stage = within(flow).getByRole('button', { name: /Todofy 摘要：提醒已关闭/ });
     expect(stage).toHaveClass('stage-dismissed');
     expect(base.flows.flows.find((flow) => flow.id === 'mail-to-task')?.level).toBe('warning');
     await user.click(within(flow).getByRole('button', { name: '收起 邮件 → 任务' }));
     expect(within(flow).getByText('Todofy 摘要', { selector: '.stage-pill' })).toHaveClass('stage-dismissed');
     // 首页 lists the flows no more; its app card says the same.
     await user.click(screen.getByRole('link', { name: '首页' }));
-    expect(await screen.findByRole('link', { name: /^邮件 › 摘要：本批提醒已关闭/ })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /^邮件 › 摘要：提醒已关闭/ })).toBeInTheDocument();
   });
 
   it('groups the flows by business, each a chain of stages', async () => {
@@ -173,8 +173,8 @@ describe('流程', () => {
       '阶段 1 来源转发：未接入，—',
       '阶段 2 收件与保存：正常，今日 37 封',
       '阶段 3 解析：正常，待处理任务 0',
-      '阶段 4 Webhook 投递：正常，投递失败 0，金丝雀已验证',
-      '阶段 5 Todofy 摘要：需关注，24 小时 41 封，金丝雀已验证',
+      '阶段 4 Webhook 投递：正常，投递失败 0，已验证（金丝雀）',
+      '阶段 5 Todofy 摘要：需关注，24 小时 41 封，已验证（金丝雀）',
       '阶段 6 待处理邮件：正常，需处理事件 0',
     ]);
     expect(nodes[4]).toHaveAttribute('aria-pressed', 'true');
@@ -245,7 +245,7 @@ describe('流程', () => {
     await showFlows(canaryFailed());
     const mail = card('邮件 → 任务');
     expect(
-      within(mail).getByRole('button', { name: /^阶段 4 Webhook 投递：故障，投递失败 0，金丝雀金丝雀失败/ }),
+      within(mail).getByRole('button', { name: /^阶段 4 Webhook 投递：故障，投递失败 0，金丝雀失败/ }),
     ).toBeInTheDocument();
     const days = within(within(mail).getByRole('list', { name: '近 14 天金丝雀结果（按 UTC 日）' })).getAllByRole(
       'img',
