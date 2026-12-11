@@ -61,6 +61,7 @@ PLATFORM_OBJECTS = frozenset(
         "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
         "cloudflare_zero_trust_access_service_token.platform_deploy",
         "cloudflare_zero_trust_access_service_token.platform_ops",
+        "cloudflare_zero_trust_access_service_token.tasks_mac",
         "cloudflare_zero_trust_tunnel_cloudflared.platform",
         "cloudflare_zero_trust_tunnel_cloudflared_config.platform",
         "cloudflare_dns_record.platform",

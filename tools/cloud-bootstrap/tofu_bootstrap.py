@@ -56,6 +56,14 @@ def bootstrap_gate(plan: dict, mode: str, create_addresses: tuple[str, ...] = ()
         raise BootstrapError("BOOTSTRAP_PLAN_EMPTY")
 
 
+def service_token(value: dict) -> dict[str, str]:
+    """A machine identity's service token from its bootstrap output (infra_state.TOKEN_OUTPUTS): the pair only."""
+    token = {field: value.get(field) for field in ("client_id", "client_secret")}
+    if not all(isinstance(item, str) and item for item in token.values()):
+        raise BootstrapError("SERVICE_TOKEN_OUTPUT_INVALID")
+    return {field: str(item) for field, item in token.items()}
+
+
 def output(session, name: str) -> dict:
     result = subprocess.run(
         [session.tofu.binary, "output", "-json", name],
@@ -191,6 +199,11 @@ def run(
         if not isinstance(connector, str) or not connector:
             raise BootstrapError("CONNECTOR_OUTPUT_INVALID")
         credentials["connector_token"] = connector
+        # Every other machine identity's token, which the Workers that present or accept it need (bootstrap.py
+        # SERVICE_TOKEN_SECRETS); without this they would wait for the encrypted one-time handoff.
+        credentials["service_tokens"] = {
+            name: service_token(output(session, name)) for name in infra_state.TOKEN_OUTPUTS
+        }
         return inventory, credentials
     except infra_state.Refused:
         raise BootstrapError(

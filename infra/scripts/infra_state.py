@@ -138,6 +138,7 @@ PLATFORM_OBJECTS = frozenset(
         "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
         "cloudflare_zero_trust_access_service_token.platform_deploy",
         "cloudflare_zero_trust_access_service_token.platform_ops",
+        "cloudflare_zero_trust_access_service_token.tasks_mac",
         "cloudflare_zero_trust_tunnel_cloudflared.platform",
         "cloudflare_zero_trust_tunnel_cloudflared_config.platform",
         "cloudflare_dns_record.platform",
@@ -192,7 +193,12 @@ WRANGLER_CONFIGS = tuple(production_workers(REPO)) if tomllib is not None else (
 PUBLIC_OUTPUTS = ("access_aud", "d1_database_ids", "r2_bucket_names")
 # The sensitive outputs: the platform's bootstrap and each machine identity's token with its Access application
 # (platform_export.py encrypts them to a one-time owner certificate; never printed).
-TOKEN_OUTPUTS = ("codex_gateway_bootstrap", "personal_mcp_ops_bootstrap", "platform_ops_bootstrap")
+TOKEN_OUTPUTS = (
+    "codex_gateway_bootstrap",
+    "personal_mcp_ops_bootstrap",
+    "platform_ops_bootstrap",
+    "tasks_mac_bootstrap",
+)
 OUTPUTS = (*PUBLIC_OUTPUTS, "platform_bootstrap", *TOKEN_OUTPUTS)
 
 

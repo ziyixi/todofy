@@ -71,12 +71,15 @@ cloud_private="$HOME/.config/todofy-cloud/prepared.json"
 "$cloud_python" tools/cloud-bootstrap/bootstrap.py cloud --mode fresh --private-file "$cloud_private"
 "$cloud_python" tools/cloud-config/generate.py
 "$cloud_python" tools/service-catalog/catalog.py
+"$cloud_python" tools/service-catalog/inventory.py --generate
 "$cloud_python" .github/scripts/drift_desired.py
 "$cloud_python" tools/cloud-bootstrap/bootstrap.py secrets --mode fresh \
   --private-file "$cloud_private" --output "$HOME/.config/todofy-cloud/vps.json"
 ```
 
 成功结果：`cloud_in_sync`、`production_secrets_set`。D1、R2、Access、专用 Tunnel、DNS 和 ID/AUD 已登记，GitHub 凭据与 VPS 私有文件已生成。
+`cloud` 写入 `config/resources.toml` 后已运行这三个生成器（配置、目录与 Home 的账户清单），上面再运行一次只为确认无差异。
+Durable Object namespace 在首次发布前没有 ID：第 6 步 `finalize` 之前，绑定它的 Worker 在账户清单里都算待首次发布。
 state 桶先于 backend 初始化。收信 Worker 尚未存在时，精确收信规则留到第 6 步。
 
 沿用环境将 `--mode fresh` 换成 `--mode adopt`，提供示例中的精确 `adopt_ids`。
@@ -322,4 +325,8 @@ Mailsort、Watch 首次复制前各查一次自己的命名空间，桶里没有
 目前只有本地 workerd 证据，未在生产演练。其余 DO 的完整历史恢复也未完成。
 新 VPS 的安装与恢复路径由[干净主机演练](../tools/vps-bootstrap/drill/README.md)在 GitHub 的全新 Ubuntu 24.04 runner 上持续核对
 （安装路径变更时和每周；合成备份、本地镜像仓库和替身服务），main 上失败时 Home 报 `actions_vps_drill_failed`。
+换账户的第 2 到 4 步由[新账户演练](../.github/workflows/account-drill.yml)（`tools/cloud-bootstrap/account_drill.py`）持续核对：
+为合成账户改写配置、用示例私有输入跑 `prepare`/`check`、从空状态离线计划 bootstrap HCL（只许 create）、导出“已应用”的结果并
+生成 VPS 私有文件，再跑所有输入变了的测试，要求旧账户的 ID 不留在生成范围外（重建路径变更时和每周；不连 Cloudflare 或
+GitHub），main 上失败时 Home 报 `actions_account_drill_failed`。
 PVC Retain、镜像和 Actions artifact 都不能替代业务数据备份。Codex 登录和外部授权由其原凭据所有者另行恢复。

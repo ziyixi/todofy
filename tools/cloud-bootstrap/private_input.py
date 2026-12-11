@@ -149,6 +149,11 @@ def generated_secrets(value: dict, *, generate: bool = True) -> dict:
         ):
             if name in existing:
                 result.setdefault(name, existing[name])
+    # Home presents the bearer the VPS daemon checks on the operations channel (platform/src/personal_cloud/deployment/
+    # README.md): the private input keeps it in platform_env, and Home's copy is the same value.
+    operations = previous.get("platform_env", {}).get("PLATFORM_OPS_TOKEN")
+    if operations and result.setdefault("DASHBOARD_PLATFORM_OPS_TOKEN", operations) != operations:
+        raise BootstrapError("WORKER_SECRET_CONSUMER_MISMATCH")
     if previous.get("fleet_key"):
         result.setdefault("FLEET_REPORT_HMAC_KEY", previous["fleet_key"])
     if generate:

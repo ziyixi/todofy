@@ -110,13 +110,55 @@ resource "cloudflare_zero_trust_access_application" "owner" {
     }
   } : null
 
-  policies = [
-    { id = cloudflare_zero_trust_access_policy.owner.id, precedence = 1 },
-    { id = cloudflare_zero_trust_access_policy.github_owner.id, precedence = 2 },
-  ]
+  # The shared owner policies; Tasks also admits its Mac app's own service token (below).
+  policies = concat(
+    [
+      { id = cloudflare_zero_trust_access_policy.owner.id, precedence = 1 },
+      { id = cloudflare_zero_trust_access_policy.github_owner.id, precedence = 2 },
+    ],
+    each.key == "tasks" ? [{ id = cloudflare_zero_trust_access_policy.tasks_mac.id, precedence = 3 }] : [],
+  )
 
   lifecycle {
     prevent_destroy = true
+  }
+}
+
+# The Tasks Mac app's machine identity: the owner's own client signs in with it instead of a browser session, so it
+# never needs a periodic sign-in. Access admits it on Tasks only; the Tasks Worker accepts it only while its client ID
+# is listed in ACCESS_SERVICE_TOKENS. Its credentials leave only through the encrypted one-time handoff
+# (tasks_mac_bootstrap), as the other machine identities' do.
+resource "cloudflare_zero_trust_access_service_token" "tasks_mac" {
+  account_id = var.account_id
+  name       = "Tasks Mac app"
+  duration   = "forever"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "cloudflare_zero_trust_access_policy" "tasks_mac" {
+  account_id = var.account_id
+  name       = "Tasks Mac app only"
+  decision   = "non_identity"
+  include = [{ service_token = {
+    token_id = cloudflare_zero_trust_access_service_token.tasks_mac.id
+  } }]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# Never print this output. The private exporter encrypts it to a one-time owner certificate.
+output "tasks_mac_bootstrap" {
+  sensitive = true
+  value = {
+    client_id     = cloudflare_zero_trust_access_service_token.tasks_mac.client_id
+    client_secret = cloudflare_zero_trust_access_service_token.tasks_mac.client_secret
+    app_id        = cloudflare_zero_trust_access_application.owner["tasks"].id
+    audience      = cloudflare_zero_trust_access_application.owner["tasks"].aud
   }
 }
 

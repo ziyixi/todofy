@@ -899,7 +899,9 @@ class Outputs(InfraTestCase):
 
 
 BACKUP = "cloudflare_zero_trust_access_application.mail_hero_backup"
-BACKUP_ID = infra_state.FROZEN_OBJECTS[BACKUP]
+# The adopted account's legacy backup application; a new account has none (FROZEN_OBJECTS maps it to None), so the id
+# gate is exercised with a synthetic id there.
+BACKUP_ID = infra_state.FROZEN_OBJECTS[BACKUP] or "00000000-0000-4000-8000-00000000b4c0"
 
 
 def fingerprint_of(document):
@@ -1024,6 +1026,7 @@ class ApplyGates(InfraTestCase):
             item["change"]["importing"] = {"id": f"accounts/{ACCOUNT}/{import_id}"}
         return infra_state.frozen_violations(document)
 
+    @mock.patch.dict(infra_state.FROZEN_OBJECTS, {BACKUP: BACKUP_ID})
     def test_frozen_objects_are_matched_by_previous_address_and_id(self):
         """A `moved` rename (or a for_each refactor) plus a change must not write to the backup app under a new name."""
         renamed = "cloudflare_zero_trust_access_application.backup"
@@ -1285,7 +1288,13 @@ class ApplyCommand(InfraTestCase):
             )
         self.assertEqual(
             calls,
-            ["platform_bootstrap", "codex_gateway_bootstrap", "personal_mcp_ops_bootstrap", "platform_ops_bootstrap"],
+            [
+                "platform_bootstrap",
+                "codex_gateway_bootstrap",
+                "personal_mcp_ops_bootstrap",
+                "platform_ops_bootstrap",
+                "tasks_mac_bootstrap",
+            ],
         )
         # Every sensitive output is exported to its own artifact, and nothing else is.
         self.assertEqual(list(platform_export.ARTIFACTS), calls)
