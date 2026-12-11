@@ -857,6 +857,90 @@ describe("release CLI dispatch and environment guards", () => {
   });
 });
 
+describe("GitHubClient release ledger writes", () => {
+  const client = (fetchImpl: typeof fetch, token = "synthetic-github-token") =>
+    new GitHubClient({
+      apiUrl: "https://api.github.com",
+      repository: "owner/cloud",
+      token,
+      fetchImpl,
+    });
+  const recorded = payload({ identity: NEW, workerVersionId: V2, previousWorkerVersionId: V1 });
+
+  it("records a production website-release deployment that GitHub cannot merge or gate", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ id: 41 }));
+    await expect(client(fetchImpl).createRecord(recorded, NEW.codeSha)).resolves.toBe(41);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(String(url)).toBe("https://api.github.com/repos/owner/cloud/deployments");
+    expect(init).toMatchObject({ method: "POST", redirect: "error" });
+    expect(JSON.parse(String(init?.body))).toEqual({
+      ref: NEW.codeSha,
+      task: "website-release",
+      auto_merge: false,
+      required_contexts: [],
+      environment: "production",
+      description: "Verified website version awaiting deployment",
+      transient_environment: false,
+      production_environment: true,
+      payload: recorded,
+    });
+    expect(String(init?.body)).not.toContain("synthetic-github-token");
+  });
+
+  it("refuses a record without a full commit or a token before any request", async () => {
+    const fetchImpl = vi.fn<typeof fetch>();
+    for (const ref of ["main", NEW.codeSha.slice(0, 12), NEW.codeSha.toUpperCase()]) {
+      await expect(client(fetchImpl).createRecord(recorded, ref)).rejects.toThrow(
+        "A release record needs a full commit SHA.",
+      );
+    }
+    await expect(client(fetchImpl, "").createRecord(recorded, NEW.codeSha)).rejects.toThrow(
+      "GITHUB_TOKEN is not available to this step.",
+    );
+    await expect(
+      client(fetchImpl).setState(99, "success", { description: "x".repeat(141), logUrl: "u" }),
+    ).rejects.toThrow("Status description is too long.");
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("fails a write GitHub refused or did not number, naming only the method, path and status", async () => {
+    const refusal = Response.json(
+      { message: "synthetic-github-token synthetic-private-body" },
+      { status: 422 },
+    );
+    const refused = vi.fn<typeof fetch>().mockResolvedValueOnce(refusal);
+    const error = await client(refused)
+      .createRecord(recorded, NEW.codeSha)
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe("GitHub POST /deployments failed with HTTP 422.");
+    for (const body of [{}, { id: "41" }, { id: 1.5 }]) {
+      const unnumbered = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(body));
+      await expect(client(unnumbered).createRecord(recorded, NEW.codeSha)).rejects.toThrow(
+        "GitHub returned no deployment ID.",
+      );
+    }
+  });
+
+  it("adds a status without inactivating the earlier successful record", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ id: 1 }));
+    await client(fetchImpl).setState(41, "failure", {
+      description: "Verification failed; the previous version was restored and verified",
+      environmentUrl: null,
+      logUrl: "https://github.com/owner/cloud/actions/runs/2",
+    });
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(String(url)).toBe("https://api.github.com/repos/owner/cloud/deployments/41/statuses");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      state: "failure",
+      description: "Verification failed; the previous version was restored and verified",
+      log_url: "https://github.com/owner/cloud/actions/runs/2",
+      auto_inactive: false,
+    });
+  });
+});
+
 describe("GitHubClient.latestState", () => {
   it("treats inactive-after-success as success while keeping inactive, failure, and in_progress blocking", async () => {
     const cases: Array<{
