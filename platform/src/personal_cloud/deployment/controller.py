@@ -115,9 +115,31 @@ class Controller:
             "request_id": request.request_id,
             "targets": [to_wire(target) for target in sorted(targets, key=lambda target: target.workload_key)],
         }
-        record = self.store.create(request.release_id, body)
+        # Under the step lock no release finishes between the comparison and the insert.
+        with self.step_lock:
+            if request.expected_source_sha is not None and self._base_changed(
+                request.release_id, selected, request.expected_source_sha
+            ):
+                raise _error(
+                    "ABORTED",
+                    ErrorReason.RELEASE_BASE_CHANGED,
+                    "Read the workloads' current release before creating the next one.",
+                )
+            record = self.store.create(request.release_id, body)
         self.wake.set()
         return self.release(record)
+
+    def _base_changed(self, identity: str, keys: set[str], expected: str) -> bool:
+        """Whether the selected workloads' deployed source (each one's newest ready release) is not `expected`.
+        A retry of an accepted creation is answered by the store as before, whatever has finished since."""
+        try:
+            self.store.get(identity)
+            return False
+        except RpcError as error:
+            if error.code != "NOT_FOUND":
+                raise
+        deployed = self.store.accepted_targets(keys)
+        return len(deployed) != len(keys) or {target["source_sha"] for target in deployed} != {expected}
 
     def get(self, request: api.GetReleaseRequest) -> pb.Release:
         return self.release(self.store.get(request.name.split("/", 1)[1]))
@@ -292,8 +314,13 @@ class Controller:
             ):
                 return False
             newsletter = wanted.workload_key == self.workloads["newsletter"].key
-            if value.health_state == "degraded" and (
-                not newsletter or value.unknown_count is None or value.unknown_count <= 0
+            gateway = self.workloads.get("codex-gateway")
+            # The gateway's degraded health is its login (status_daemon adapters.codex_gateway), not its release.
+            login = gateway is not None and wanted.workload_key == gateway.key
+            if (
+                value.health_state == "degraded"
+                and not login
+                and (not newsletter or value.unknown_count is None or value.unknown_count <= 0)
             ):
                 return False
             if newsletter:

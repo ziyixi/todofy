@@ -9,8 +9,8 @@ import {
   type ListObjectsResponse,
   type ObjectMetadata,
 } from '@ziyixi/proto/storage/objects/v1/objects_pb';
-import { Client_Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import { formatMatches, fromWire, toWire } from '@ziyixi/proto/wire-json';
+import { canWrite, refuseWrite } from './access.ts';
 import type { Dropbox } from './dropbox.ts';
 import { MAX_OBJECT_BYTES, MAX_PAGE_SIZE } from './env.ts';
 import { badRequest, failure, readJson } from './errors.ts';
@@ -249,9 +249,10 @@ async function replacedSize(dropbox: Dropbox, clientNamespace: string, key: stri
 }
 
 export async function writeContent(request: Request, client: ClientRow, dropbox: Dropbox): Promise<Written> {
-  if (client.access !== Client_Access.READ_WRITE) throw failure(Code.PERMISSION_DENIED, 'READ_ONLY');
+  if (!canWrite(client)) throw failure(Code.PERMISSION_DENIED, 'READ_ONLY');
   const key = contentKey(request);
   const mode = writeMode(request);
+  refuseWrite(client, key, mode['.tag'] === 'update');
   const rawLength = request.headers.get('content-length');
   if (rawLength === null) throw failure(Code.FAILED_PRECONDITION, 'UPLOAD_LENGTH_MISMATCH', 411);
   if (!/^(0|[1-9][0-9]{0,9})$/.test(rawLength)) badRequest();
@@ -276,12 +277,12 @@ export interface WriteInput {
 
 /** Streams one create-only or revision-matched write of exactly `length` bytes into the client's namespace. */
 export async function writeObject(
-  client: Pick<ClientRow, 'namespace' | 'access'>,
+  client: Pick<ClientRow, 'namespace' | 'access'> & { readonly update_keys?: string },
   dropbox: Dropbox,
   input: WriteInput,
 ): Promise<Written> {
-  if (client.access !== Client_Access.READ_WRITE) throw failure(Code.PERMISSION_DENIED, 'READ_ONLY');
   const { key, mode, length, expectedHash } = input;
+  refuseWrite(client, key, mode['.tag'] === 'update');
   const path = providerPath(client.namespace, key);
   if (!Number.isSafeInteger(length) || length < 0) badRequest();
   if (length > MAX_OBJECT_BYTES) throw failure(Code.RESOURCE_EXHAUSTED, 'UPLOAD_TOO_LARGE', 413);

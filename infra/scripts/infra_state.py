@@ -143,6 +143,7 @@ PLATFORM_OBJECTS = frozenset(
         "cloudflare_r2_bucket_lifecycle.model_router_request_bodies",
         "cloudflare_r2_bucket_lifecycle.model_router_backups",
         "cloudflare_zero_trust_access_service_token.codex_gateway",
+        "cloudflare_zero_trust_access_service_token.k3s_api",
         "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
         "cloudflare_zero_trust_access_service_token.platform_deploy",
         "cloudflare_zero_trust_access_service_token.platform_ops",
@@ -199,15 +200,19 @@ if tomllib is not None:
 # Preserve the existing older-Python local output-check behaviour; CI requires 3.11+.
 WRANGLER_CONFIGS = tuple(production_workers(REPO)) if tomllib is not None else ()
 PUBLIC_OUTPUTS = ("access_aud", "d1_database_ids", "r2_bucket_names")
+# A machine application's service-token digest (the SHA-256 of the token's client ID, never the ID): its key in
+# config/resources.toml access_client_digests and its public output. An image bakes the recorded value.
+CLIENT_DIGEST_OUTPUTS = {"codex-gateway": "codex_gateway_client_digest"}
 # The sensitive outputs: the platform's bootstrap and each machine identity's token with its Access application
 # (platform_export.py encrypts them to a one-time owner certificate; never printed).
 TOKEN_OUTPUTS = (
     "codex_gateway_bootstrap",
+    "k3s_api_bootstrap",
     "personal_mcp_ops_bootstrap",
     "platform_ops_bootstrap",
     "tasks_mac_bootstrap",
 )
-OUTPUTS = (*PUBLIC_OUTPUTS, "platform_bootstrap", *TOKEN_OUTPUTS)
+OUTPUTS = (*PUBLIC_OUTPUTS, *CLIENT_DIGEST_OUTPUTS.values(), "platform_bootstrap", *TOKEN_OUTPUTS)
 
 
 class Refused(Exception):
@@ -891,14 +896,53 @@ def output_problems(outputs: dict[str, Any], configs: dict[str, dict]) -> list[s
     return problems
 
 
+def read_client_digests(repo: Path = REPO) -> dict[str, str]:
+    """config/resources.toml access_client_digests (none recorded yet: empty)."""
+    return dict(load_resources(repo).get("access_client_digests", {}))
+
+
+def client_digest_problems(outputs: dict[str, Any], recorded: dict[str, str]) -> list[str]:
+    """A recorded service-token digest the plan does not output exactly (a replaced token would lock the image's
+    application out). One not recorded yet is fine: until then the image admits any token of its application."""
+    problems = []
+    for key, name in CLIENT_DIGEST_OUTPUTS.items():
+        if key not in recorded:
+            continue
+        planned = outputs.get(name)
+        if not isinstance(planned, str):
+            problems.append(f"config/resources.toml: access_client_digests.{key} names a token this plan does not keep")
+        elif planned != recorded[key]:
+            problems.append(f"config/resources.toml: access_client_digests.{key} differs from {name}")
+    return problems
+
+
+def client_digest_notices(plan_json: Any, repo: Path = REPO) -> list[str]:
+    """What to record in config/resources.toml where it lacks or differs from a planned digest. A digest is public (the
+    file commits it); the client ID it hashes never leaves the state."""
+    if tomllib is None:
+        return []
+    outputs, recorded = planned_outputs(plan_json), read_client_digests(repo)
+    return [
+        f'record in config/resources.toml [access_client_digests]: "{key}" = "{outputs[name]}"'
+        for key, name in CLIENT_DIGEST_OUTPUTS.items()
+        if isinstance(outputs.get(name), str)
+        and re.fullmatch(r"[0-9a-f]{64}", outputs[name])
+        and recorded.get(key) != outputs[name]
+    ]
+
+
 def check_outputs(plan_json: Any, env: dict[str, str], repo: Path = REPO) -> list[str]:
-    """output_problems() for this plan, or [] with a notice when tomllib is missing outside a runner."""
+    """output_problems() and client_digest_problems() for this plan, or [] with a notice when tomllib is missing
+    outside a runner."""
     if tomllib is None:
         if on_actions_runner(env):
             raise Refused("the wrangler.toml check needs Python 3.11+ (tomllib) on the runner")
         print("infra_state: wrangler.toml check skipped: it needs Python 3.11+ (tomllib)", file=sys.stderr)
         return []
-    return output_problems(planned_outputs(plan_json), read_wrangler_configs(repo))
+    outputs = planned_outputs(plan_json)
+    return output_problems(outputs, read_wrangler_configs(repo)) + client_digest_problems(
+        outputs, read_client_digests(repo)
+    )
 
 
 def drift_exit(summary: dict) -> int:
@@ -1022,6 +1066,8 @@ def command_plan(args: argparse.Namespace, env: dict[str, str]) -> int:
         tofu_code, summary, rendered, plan_json = session.plan_full("drift")
         report(rendered, env)
         problems = check_outputs(plan_json, env)
+        for notice in client_digest_notices(plan_json):
+            print(f"infra_state: {notice}")
         verdict = drift_exit(summary)
         if verdict == EXIT_OK and tofu_code != 0:
             verdict = EXIT_DRIFT  # tofu saw a change the summary does not classify: never call it clean
@@ -1367,6 +1413,8 @@ def command_reconcile(args: argparse.Namespace, env: dict[str, str]) -> int:
         code, summary, rendered, document = session.plan_full("reconcile")
         report(rendered, env)
         problems = check_outputs(document, env)
+        for notice in client_digest_notices(document):
+            print(f"infra_state: {notice}")
         profile = load_profile(REPO)
         team = profile["access_issuer"].removeprefix("https://").removesuffix(".cloudflareaccess.com")
         reasons = manual_reasons(document, team, profile["vps"]["k3s_api_host"])

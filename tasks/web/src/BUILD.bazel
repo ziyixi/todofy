@@ -1231,6 +1231,22 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "src__components__DescriptionMarkdown_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA_2,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":components/DescriptionMarkdown.test.tsx"],
+    deps = [
+        ":src__components__DescriptionMarkdown",
+        "//tasks/web:node_modules/@testing-library/react",
+        "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
     name = "src__components__ErrorBoundary_test",
     config = "//tasks/web:test_config",
     data = COMMON_TEST_DATA_2,

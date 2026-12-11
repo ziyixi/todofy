@@ -107,6 +107,7 @@ source_audit_files(
         "//contracts/research-clock-v1:source_audit_files",
         "//contracts/storage-objects-v1:source_audit_files",
         "//contracts/task-lifecycle-v2:source_audit_files",
+        "//contracts/worker-bindings-v1:source_audit_files",
     ],
 )
 
@@ -124,6 +125,7 @@ test_suite(
         "//contracts/research-clock-v1:check",
         "//contracts/storage-objects-v1:check",
         "//contracts/task-lifecycle-v2:check",
+        "//contracts/worker-bindings-v1:check",
     ],
     visibility = ["//visibility:public"],
 )

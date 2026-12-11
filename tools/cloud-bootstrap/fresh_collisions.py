@@ -5,6 +5,11 @@ from __future__ import annotations
 from cloud_api import PageFetch, list_page
 from private_input import BootstrapError
 
+# The managed Access applications that may gate the Kubernetes hostname (infra/platform.tf).
+HOSTNAME_APPS = (
+    'cloudflare_zero_trust_access_application.platform_machine["runtime"]',
+    "cloudflare_zero_trust_access_application.k3s_api",
+)
 PAGE_SIZE = 50
 MAX_PAGES = 20
 ENDPOINTS = {
@@ -162,16 +167,21 @@ def refuse_conflicts(plan: dict, token: str, account: str, zone: str, *, page_fe
 def refuse_hostname_conflicts(
     plan: dict, token: str, account: str, zone: str, hostname: str, *, page_fetch: PageFetch = list_page
 ) -> None:
-    """Check the Kubernetes hostname only when its DNS or Access destination is introduced."""
+    """Check the Kubernetes hostname only when its DNS or an Access destination for it is introduced. The managed
+    applications that may hold the hostname (HOSTNAME_APPS) are not conflicts, so one can hand it to the other."""
     changes = {item.get("address"): item.get("change", {}) for item in plan.get("resource_changes", [])}
     dns = changes.get('cloudflare_dns_record.platform["k3s-api"]', {})
-    app = changes.get('cloudflare_zero_trust_access_application.platform_machine["runtime"]', {})
-    before, after = app.get("before") or {}, app.get("after") or {}
-    added = hostname in _domains(after) and hostname not in _domains(before)
-    if dns.get("actions") != ["create"] and not (app.get("actions") == ["update"] and added):
+    apps = [changes.get(address, {}) for address in HOSTNAME_APPS]
+    added = any(
+        app.get("actions") in (["create"], ["update"])
+        and hostname in _domains(app.get("after") or {})
+        and hostname not in _domains(app.get("before") or {})
+        for app in apps
+    )
+    if dns.get("actions") != ["create"] and not added:
         return
     dns_id = None if dns.get("actions") == ["create"] else (dns.get("after") or {}).get("id")
-    app_id = before.get("id") or after.get("id")
+    app_ids = {(app.get(side) or {}).get("id") for app in apps for side in ("before", "after")} - {None, ""}
     records = _inventory(token, f"/zones/{zone}/dns_records", "cloudflare_dns_record", page_fetch)
     for record in records:
         name = record.get("name")
@@ -203,7 +213,7 @@ def refuse_hostname_conflicts(
         token, f"/accounts/{account}/access/apps", "cloudflare_zero_trust_access_application", page_fetch
     )
     for application in applications:
-        if app_id and application.get("id") == app_id:
+        if application.get("id") in app_ids:
             continue
         hosts = {uri.partition("/")[0] for uri in _domains(application)}
         if any(host == hostname or (host.startswith("*.") and hostname.endswith(host[1:])) for host in hosts):

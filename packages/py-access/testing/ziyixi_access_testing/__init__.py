@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import time
@@ -79,14 +80,20 @@ def assertion(
     )
 
 
-def verifier(*, caller: Caller = "identity", down: bool = False) -> AccessVerifier:
+def verifier(*, caller: Caller = "identity", down: bool = False, client_digest: str | None = None) -> AccessVerifier:
     """A verifier of the synthetic issuer and audience over the in-memory key set."""
     return AccessVerifier(
         ISSUER,
         AUDIENCE,
         caller=caller,
+        client_digest=client_digest,
         jwks_client=LocalKeys(down=down),
     )
+
+
+def client_digest(name: str = SHAPES["service"]["common_name"]) -> str:
+    """The SHA-256 of a service token's client ID in lowercase hex (config/resources.toml access_client_digests)."""
+    return hashlib.sha256(name.encode()).hexdigest()
 
 
 def patched_jwks() -> Any:

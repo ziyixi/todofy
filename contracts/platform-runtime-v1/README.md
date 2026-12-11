@@ -11,7 +11,7 @@ and TypeScript types are the application contract; do not maintain competing dic
 | `GetNodeStatus` | `GET /api/v1/nodeStatus` | `NodeStatus` singleton |
 | `ListWorkloads` | `GET /api/v1/workloads?page_size=16` | `ListWorkloadsResponse` |
 | `GetWorkload` | `GET /api/v1/workloads/{workload_key}` | `WorkloadStatus` |
-| `CreateRelease` | `POST /api/v1/releases?release_id={uuid4}&request_id={uuid4}`; body is `Release` with only `targets` | `Release`, accepted asynchronously |
+| `CreateRelease` | `POST /api/v1/releases?release_id={uuid4}&request_id={uuid4}[&expected_source_sha={sha}]`; body is `Release` with only `targets` | `Release`, accepted asynchronously |
 | `GetRelease` | `GET /api/v1/releases/{release_id}` | Persisted `Release` |
 | `ResumeRelease` | `POST /api/v1/releases/{release_id}:resume`; body is `{request_id, etag}` | Same persisted `Release` |
 
@@ -34,7 +34,11 @@ persists the immutable request before returning `accepted`, then reconciles asyn
 `draining`, `frozen`, `applying` and `verifying` to `ready`, or safely retains `held`/`failed`.
 Retries reuse the original release/request IDs and exact targets. Same ID with a different body returns
 `ALREADY_EXISTS`; a network retry never resets progress or auto-resumes a held release. Resume uses the
-current etag and a new stable continuation request UUID4; stale concurrency returns `ABORTED`. Original
+current etag and a new stable continuation request UUID4; stale concurrency returns `ABORTED`. Optional
+`expected_source_sha` names the source the caller read as the selected workloads' deployed release (each one's newest
+ready release in the daemon's ledger); a new creation whose workloads deploy another source, or none yet, returns
+`ABORTED`/`RELEASE_BASE_CHANGED`, so a replayed or outdated creation cannot replace a newer release. A retry of an
+already accepted creation answers as before. Requests without the field are compared with nothing. Original
 creation identity and targets stay unchanged. Restore/restart also requires explicit continuation from
 held/failed. Full replies contain server-populated name, phase, etag, create/update times and bounded latest
 target observations; producers verify these response invariants in addition to the shared shape rules.
@@ -43,6 +47,8 @@ target observations; producers verify these response invariants in addition to t
 update time and optional fixed safe error code. It duplicates neither targets nor workload observations.
 No operation is represented by an absent summary; unavailable workload evidence remains explicit in the
 existing workload statuses. Fleet is a read-only consumer, not an alternative deployment surface.
+`NodeStatus.ops_channel` is `invalid` when the daemon refused its operations settings at startup and serves
+with that channel off; it is absent otherwise.
 
 `ReleaseTarget` carries source SHA, immutable physical image digest, UUID4 release request identity and an
 optional positive Kubernetes generation. `ReleaseStatus.desired` is the trusted configured target;
@@ -103,6 +109,7 @@ Domain reasons come from [`ErrorReason`](../../proto/platform/runtime/v1/errors.
 | `RELEASE_HELD` | `FAILED_PRECONDITION` | Finish or explicitly continue the existing operation first |
 | `RELEASE_NOT_HELD` | `FAILED_PRECONDITION` | The current phase does not permit explicit continuation |
 | `ETAG_MISMATCH` | `ABORTED` | Read the latest operation and make a fresh concurrency decision |
+| `RELEASE_BASE_CHANGED` | `ABORTED` | A creation's expected source is not what its workloads deploy now; read them again |
 
 `Release.error_code` is a separate bounded fixed diagnostic alias on persisted failed/held state,
 not an HTTP status or a raw exception. Adapter implementations document their aliases; consumers display

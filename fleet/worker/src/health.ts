@@ -2,7 +2,7 @@
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import type { WorkloadObservation } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
 import type { Report } from './report.ts';
-import { failedJob, FRESH_MS, freshness, reportCodes, unready } from './report.ts';
+import { failedJob, FRESH_MS, freshness, pullFailed, reportCodes, unready } from './report.ts';
 import { STATUS_APPS } from './status-apps.ts';
 import { releaseReady, runtimeHealthReady, workload } from './runtime.ts';
 import { configCounters, configState } from './newsletter-config.ts';
@@ -127,9 +127,17 @@ function alertedWorkloads(rows: readonly WorkloadObservation[], app: string): Wo
   return rows.filter((item) => item.app === app && !(PROCESS_JUDGED.has(app) && item.workload_key === app));
 }
 
+/** The report codes `workloadSignals` derives per app; Fleet's own pass over the report codes skips them. */
+const WORKLOAD_CODES: ReadonlySet<string> = new Set([
+  'workload_unready',
+  'workload_job_failed',
+  'workload_image_pull_failed',
+]);
+
 /**
  * `workload_unready` (after the grace, by when the code last appeared anywhere: a second app's workload going unready
- * while one already is warns at once) and `workload_job_failed`, each with its count.
+ * while one already is warns at once), `workload_job_failed` and `workload_image_pull_failed` (a Pod waiting on its
+ * image, after the same grace, so a registry hiccup that the next pull clears passes quietly), each with its count.
  */
 function workloadSignals(
   report: Report,
@@ -137,12 +145,18 @@ function workloadSignals(
   now: number,
   since: (code: string) => number | null,
 ): ops.Signal[] {
-  const notReady = alertedWorkloads(report.workload_inventory?.workloads ?? [], app).filter(unready).length;
-  const failed = alertedWorkloads(report.workload_inventory?.jobs ?? [], app).filter(failedJob).length;
+  const deployments = alertedWorkloads(report.workload_inventory?.workloads ?? [], app);
+  const jobs = alertedWorkloads(report.workload_inventory?.jobs ?? [], app);
+  const notReady = deployments.filter(unready).length;
+  const failed = jobs.filter(failedJob).length;
+  const pulls = [...deployments, ...jobs].filter(pullFailed).length;
+  const settled = (code: string): boolean => (since(code) ?? -Infinity) <= now - WORKLOAD_UNREADY_GRACE_MS;
   const signals: ops.Signal[] = [];
-  if (notReady > 0 && (since('workload_unready') ?? -Infinity) <= now - WORKLOAD_UNREADY_GRACE_MS)
+  if (notReady > 0 && settled('workload_unready'))
     signals.push({ code: 'workload_unready', severity: 'warning', metrics: { count: notReady } });
   if (failed > 0) signals.push({ code: 'workload_job_failed', severity: 'warning', metrics: { count: failed } });
+  if (pulls > 0 && settled('workload_image_pull_failed'))
+    signals.push({ code: 'workload_image_pull_failed', severity: 'warning', metrics: { count: pulls } });
   return signals;
 }
 
@@ -214,8 +228,10 @@ function degraded(signals: readonly ops.Signal[]): boolean {
 
 function gatewaySignals(report: Report, add: Add): void {
   const runtime = workload(report, 'codex-gateway');
-  if (!runtime || runtime.process_state !== 'running' || runtime.health_state !== 'healthy')
-    add('codex_gateway_unavailable', 'critical');
+  const running = runtime?.process_state === 'running';
+  // degraded: the gateway serves, but its own calls saw repeated model-auth failures (its /healthz login_state).
+  if (running && runtime.health_state === 'degraded') add('codex_login_invalid');
+  else if (!running || runtime.health_state !== 'healthy') add('codex_gateway_unavailable', 'critical');
   if (!runtime || !releaseReady(runtime)) add('deployment_pending');
 }
 
@@ -246,7 +262,7 @@ function fleetSignals(
 ): void {
   for (const code of reportCodes(report)) {
     if (code.startsWith('newsletter_')) continue;
-    if (code === 'workload_unready' || code === 'workload_job_failed') continue;
+    if (WORKLOAD_CODES.has(code)) continue;
     const unobserved = /^daemon_.+_unknown$/.test(code) && (since(code) ?? -Infinity) > now - DAEMON_UNKNOWN_GRACE_MS;
     const critical =
       (code.startsWith('daemon_') && !unobserved) ||

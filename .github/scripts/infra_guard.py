@@ -59,6 +59,7 @@ PLATFORM_OBJECTS = frozenset(
         "cloudflare_r2_bucket_lifecycle.model_router_request_bodies",
         "cloudflare_r2_bucket_lifecycle.model_router_backups",
         "cloudflare_zero_trust_access_service_token.codex_gateway",
+        "cloudflare_zero_trust_access_service_token.k3s_api",
         "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
         "cloudflare_zero_trust_access_service_token.platform_deploy",
         "cloudflare_zero_trust_access_service_token.platform_ops",

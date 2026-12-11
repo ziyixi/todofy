@@ -37,6 +37,7 @@ copied_source_files(
         "native/dependencies.ts",
         "native/index.ts",
         "native/ingest.ts",
+        "native/intake.ts",
         "native/lifecycle.ts",
         "native/native-backup-artifacts.ts",
         "native/native-backup-format.ts",
@@ -50,6 +51,7 @@ copied_source_files(
         "native/pipeline.ts",
         "native/second-copy.ts",
         "native/security.ts",
+        "native/sender-class.ts",
         "native/types.ts",
         "native/warmup.ts",
     ],
@@ -67,6 +69,21 @@ ts_source_library(
     name = "native_types",
     srcs = [":native/types.ts"],
     deps = ["//packages/backup-copy:lib"],
+)
+
+ts_source_library(
+    name = "native_sender-class",
+    srcs = [":native/sender-class.ts"],
+    deps = [":native_types"],
+)
+
+ts_source_library(
+    name = "native_intake",
+    srcs = [":native/intake.ts"],
+    deps = [
+        ":native_sender-class",
+        ":native_types",
+    ],
 )
 
 ts_source_library(
@@ -212,6 +229,7 @@ ts_source_library(
         ":native_lifecycle",
         ":native_ops-guard",
         ":native_security",
+        ":native_sender-class",
         ":native_types",
         "//mail-hero/cloudflare:node_modules/parse5",
         "//mail-hero/cloudflare:node_modules/postal-mime",
@@ -346,6 +364,7 @@ ts_source_library(
         ":native_alerts",
         ":native_api-common",
         ":native_capacity",
+        ":native_intake",
         ":native_ops-catalog",
         ":native_ops-guard",
         ":native_second-copy",
@@ -443,6 +462,7 @@ ts_source_library(
         ":native_api",
         ":native_backup-state",
         ":native_capacity",
+        ":native_intake",
         ":native_native-backup-runner",
         ":native_ops-catalog",
         ":native_ops-guard",
@@ -500,6 +520,7 @@ js_library(
         ":native_coordinator",
         ":native_dependencies",
         ":native_index",
+        ":native_intake",
         ":native_lifecycle",
         ":native_native-backup-artifacts",
         ":native_native-backup-format",
@@ -511,6 +532,7 @@ js_library(
         ":native_ops-retry",
         ":native_second-copy",
         ":native_security",
+        ":native_sender-class",
         ":native_types",
         ":native_warmup",
     ],

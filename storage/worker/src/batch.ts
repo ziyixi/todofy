@@ -7,8 +7,8 @@ import {
   type BatchCreateObject,
   type ObjectMetadata,
 } from '@ziyixi/proto/storage/objects/v1/objects_pb';
-import { Client_Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
+import { canWrite } from './access.ts';
 import { insufficientSpace, type Dropbox } from './dropbox.ts';
 import { MAX_OBJECT_BYTES } from './env.ts';
 import { badRequest, failure } from './errors.ts';
@@ -220,7 +220,8 @@ function batchRequest(
   request: Request,
   client: ClientRow,
 ): { manifest: BatchCreateManifest; length: number; body: NonNullable<Request['body']> } {
-  if (client.access !== Client_Access.READ_WRITE) throw failure(Code.PERMISSION_DENIED, 'READ_ONLY');
+  // Every object of a batch is a create (`add`), which an append key may make too.
+  if (!canWrite(client)) throw failure(Code.PERMISSION_DENIED, 'READ_ONLY');
   if (
     new URL(request.url).search !== '' ||
     !/^application\/octet-stream(?:\s*;|\s*$)/i.test(request.headers.get('content-type') ?? '')

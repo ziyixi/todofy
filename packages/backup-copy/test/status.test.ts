@@ -81,3 +81,24 @@ it('warns second_copy_failed with its code until a copy completes, and second_co
     { code: 'second_copy_stale', metrics: { age_seconds: STALE / 1000 + 5, has_copy: 1 } },
   ]);
 });
+
+it('warns second_copy_missing with the files the last check found gone, until a check finds none', () => {
+  const { bucket, kv, deps } = setup();
+  const state: CopyState = {
+    since: T0,
+    copied: { prefix: FIRST, backup_at: T0, copied_at: T0 + 1000, objects: 2 },
+    failed: null,
+    job: null,
+    missing: { prefix: FIRST, files: 2 },
+  };
+  kv.put(COPY_KEY, state);
+  putBackup(bucket, FIRST, [10]);
+  const facts = copyFacts(deps(FIRST));
+  expect(facts).toMatchObject({ status: 'ok', missing: 2 });
+  expect(copyOps(facts, T0 + DAY, STALE).warnings).toEqual([
+    { code: 'second_copy_missing', metrics: { copy_missing: 2 } },
+  ]);
+  kv.put(COPY_KEY, { ...state, missing: null });
+  expect(copyFacts(deps(FIRST))).not.toHaveProperty('missing');
+  expect(copyOps(copyFacts(deps(FIRST)), T0 + DAY, STALE).warnings).toEqual([]);
+});

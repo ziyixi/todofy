@@ -22,6 +22,16 @@ export function errorResponse(error: RpcError): Response {
   for (const [name, value] of Object.entries(error.headers)) response.headers.set(name, value);
   return response;
 }
+/**
+ * Whether `bearer` is the Newsletter's machine token: the current one, or the optional previous one while the owner
+ * changes it. Both are compared in constant time, every time.
+ */
+export function newsletterToken(bearer: string, env: Env): boolean {
+  const matches = [env.MODEL_ROUTER_NEWSLETTER_TOKEN, env.MODEL_ROUTER_NEWSLETTER_TOKEN_PREVIOUS].map(
+    (key) => !!key && constantTimeEqual(bearer, key),
+  );
+  return matches.includes(true);
+}
 export async function forward(request: Request, env: Env, app: string, owner = false): Promise<Response> {
   const path = new URL(request.url).pathname;
   // Maintenance refuses new work; closing a context, awaiting a submitted turn and stopping a batch finish work already
@@ -33,7 +43,7 @@ export async function forward(request: Request, env: Env, app: string, owner = f
         new RpcError(Code.UNAVAILABLE, 'MODEL_MAINTENANCE', 'Model Router is temporarily under maintenance.'),
       ),
     );
-  // The private callers' stateless route reaches no Durable Object, and pause_background_callers does not hold it.
+  // The private callers' stateless route reads only pause_background_callers' pause from the Durable Object.
   if (privateCaller(app)) return handlePrivateInference(request, env, app);
   const headers = new Headers(request.headers);
   headers.set('x-router-app', app);
@@ -47,8 +57,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     return Response.json({ service: 'model-router', status: 'ok', build: env.BUILD_SHA ?? 'dev' });
   const bearer = request.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1];
   if (bearer && machinePath.test(url.pathname)) {
-    const key = env.MODEL_ROUTER_NEWSLETTER_TOKEN;
-    if (!key || !constantTimeEqual(bearer, key))
+    if (!newsletterToken(bearer, env))
       throw new RpcError(Code.UNAUTHENTICATED, 'MODEL_AUTH', 'Invalid model client token.');
     return forward(request, env, 'newsletter');
   }

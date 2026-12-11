@@ -76,7 +76,14 @@ Kubernetes 状态、就绪与期望副本数、重启次数和是否声明就绪
 旧报告未提供清单、发现不可用或清单截断时，页面会说明未知范围。缺少计数显示未知；没有声明探针时明确显示
 “未声明就绪探针”。这些观测使用报告时间，发布版本仍由独立的运行时与发布证据核验。提醒只按状态得出，不按应用写死：
 常驻服务未就绪超过 10 分钟为 `workload_unready`（警告），定时任务上次运行失败为 `workload_job_failed`（警告，下次成功即消失），
+服务或定时任务的 Pod 等待镜像（`ErrImagePull`、`ImagePullBackOff`，observer 只报 `image_pull_failed`）超过 10 分钟为
+`workload_image_pull_failed`（警告，计数是这样的行数），按该应用的恢复手册重新发布一次即可；
 清单不完整为 `workload_inventory_incomplete`（提示）。由 Fleet 提供 Home 状态的 VPS 应用（Newsletter、Codex 推理，
 由 app.toml 生成）各自承担自己工作负载的提醒和计数 `workloads`、`workloads_unready`、`jobs_failed`；其余（平台、私有应用、
 未归属）算在服务器（Fleet）自己的状态上。
+部署守护进程启动时拒绝了运维通道（platform.ops.v1）的设置时，它关闭该通道、照常提供发布和状态接口，运行时快照带
+`ops_channel: invalid`，服务器（Fleet）的状态因此出现 `ops_channel_invalid`（警告），设置修正并重启后消失。
+主机上的 k3s 或平台 connector 比 observer 镜像里的 `platform/versions.json` 旧时（observer 只报每个组件的
+`current`/`outdated`/`unknown`），服务器（Fleet）的状态出现 `host_component_outdated`（警告）；主机组件只在 VPS bootstrap
+里更新，更新后下一轮报告即消失，Fleet 从不自动升级。
 Fleet 接收端先于新 observer 发布，旧报告继续有效。合同见 [fleet-report-v1](../contracts/fleet-report-v1/README.md)。

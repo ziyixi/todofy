@@ -269,7 +269,7 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 | `storage` | Cloudflare | 有 | R2 `STORAGE_BACKUPS` | 不做：副本存回自己护不住自己，只留 R2 | 自带 |
 | `website` | Cloudflare | 无 | — | — | — |
 | `links` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `links-copies` | Storage 每月 |
-| `mail-hero` | Cloudflare | 有 | R2 `BACKUP_STORE` | Dropbox `mail-hero-copies` | 待补：副本是原生快照格式，Storage 月度演练还读不了 |
+| `mail-hero` | Cloudflare | 有 | R2 `BACKUP_STORE` | Dropbox `mail-hero-copies` | 待补：Storage 已月度演练副本，但副本轮换会删掉演练过的快照 |
 | `mailsort` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `mailsort-copies` | 自带 |
 | `todofy` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `todofy-copies` | Storage 每月 |
 | `tasks` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `tasks-copies` | Storage 每月 |
@@ -319,10 +319,12 @@ Mailsort、Watch 首次复制前各查一次自己的命名空间，桶里没有
 旧账户的快照后暂缓退役 60 天，Home 报 `second_copy_retention_held` 并显示剩余天数：在此之前下载恢复。
 
 备份桶由 infra 管理存在性；恢复工具只填空对象或新数据库，Time Travel 的原地恢复另按应用手册操作。
-拉回并恢复的整条路径有 Mailsort 的 workerd 测试（真实服务绑定，拉回后恢复进新对象、行数一致），跨账户的生产演练仍未进行。Storage 每月把每个第二副本（以及它自己的备份）
-的最新一份（含 VPS 备份）逐表恢复进临时库核对（[恢复演练](../storage/docs/restore-drill.md)），失败或超过 35 天未通过即在 Home 告警；
-它核对字节、行数和数据库完整性，不走各应用自己的恢复代码。Mailsort、MCP、Watch、Links、Home 按应用手册的完整恢复
-目前只有本地 workerd 证据，未在生产演练。其余 DO 的完整历史恢复也未完成。
+拉回并恢复的整条路径有 Mailsort 的 workerd 测试（真实服务绑定，拉回后恢复进新对象、行数一致），跨账户的生产演练仍未进行。Storage 每月把每个第二副本
+的最新一份（含 VPS 备份）逐表恢复进临时库核对，Mail Hero 的原生快照逐个文件核对大小和 SHA-256
+（[恢复演练](../storage/docs/restore-drill.md)），失败或超过 35 天未通过即在 Home 告警；它核对字节、行数和数据库完整性，
+不走各应用自己的恢复代码。Storage、Home、Personal MCP、Mailsort、Watch 另外每月在生产里用自己的恢复代码把最新完整备份
+恢复进空的临时对象核对（`restore_drill` 见各应用手册），结果进各自的 Ops 状态；Tasks、Links 自己的恢复代码只有本地
+workerd 证据。其余 DO 的完整历史恢复也未完成。
 新 VPS 的安装与恢复路径由[干净主机演练](../tools/vps-bootstrap/drill/README.md)在 GitHub 的全新 Ubuntu 24.04 runner 上持续核对
 （安装路径变更时和每周；合成备份、本地镜像仓库和替身服务），main 上失败时 Home 报 `actions_vps_drill_failed`。
 换账户的第 2 到 4 步由[新账户演练](../.github/workflows/account-drill.yml)（`tools/cloud-bootstrap/account_drill.py`）持续核对：

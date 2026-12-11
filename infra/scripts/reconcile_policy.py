@@ -11,24 +11,27 @@ SOURCE_WORKFLOWS = ("CI and deploy", "Private lane")
 DNS = 'cloudflare_dns_record.platform["runtime"]'
 K3S_DNS = 'cloudflare_dns_record.platform["k3s-api"]'
 TUNNEL_CONFIG = "cloudflare_zero_trust_tunnel_cloudflared_config.platform"
+# The Kubernetes API transport's own Access application: its rule requires this application's audience.
+K3S_APP = "cloudflare_zero_trust_access_application.k3s_api"
 # The tunnel's path rules on the runtime host, in their order before the daemon's catch-all (infra/platform.tf): the
 # path, its loopback service, the Access application whose audience the connector requires, and that application's
-# destination for the path (an exact `domain`, or one of an owner application's `destinations`).
+# destination for the path (an exact `domain`, or one of an owner application's `destinations`). cloudflared searches
+# the request path with a rule's regex, so each one is anchored at the start: the destination's prefix, nothing before.
 PATH_RULES = (
     (
-        "/api/codex/v1/.*",
+        "^/api/codex/v1/",
         "http://127.0.0.1:18766",
         "cloudflare_zero_trust_access_application.codex_gateway",
         "/api/codex/v1/*",
     ),
     (
-        "/api/newsletter/v1/.*",
+        "^/api/newsletter/v1/",
         "http://127.0.0.1:18767",
         'cloudflare_zero_trust_access_application.owner["newsletter-console"]',
         "/api/newsletter/v1/*",
     ),
     (
-        "/api/ops/v1/.*",
+        "^/api/ops/v1/",
         "http://127.0.0.1:18765",
         "cloudflare_zero_trust_access_application.platform_ops",
         "/api/ops/v1/*",
@@ -43,7 +46,7 @@ def manual_reasons(plan: dict, team: str = "", k3s_api_host: str = "") -> list[d
     known = {item.get("address"): item.get("values", {}) for item in resources}
     tunnel = known.get("cloudflare_zero_trust_tunnel_cloudflared.platform", {}).get("id")
     app = known.get('cloudflare_zero_trust_access_application.platform_machine["runtime"]', {})
-    path_apps = {address: known.get(address, {}) for _, _, address, _ in PATH_RULES}
+    path_apps = {address: known.get(address, {}) for address in (*(rule[2] for rule in PATH_RULES), K3S_APP)}
     for item in plan.get("resource_changes", []):
         change = item.get("change", {})
         if change.get("actions") in ([], ["no-op"]):
@@ -102,7 +105,8 @@ def _loopback_ingress(
     config: object, app: dict, team: str, path_apps: dict | None = None, k3s_api_host: str = ""
 ) -> bool:
     """The runtime host's path rules in PATH_RULES order (each present one exact and pinned to its application's
-    audience), then the daemon, its declared Kubernetes transport, then 404. Any other rule needs review."""
+    audience), then the daemon, its declared Kubernetes transport (pinned to K3S_APP's audience), then 404. Any other
+    rule needs review."""
     if not isinstance(config, dict):
         return False
     ingress = config.get("ingress")
@@ -128,7 +132,8 @@ def _loopback_ingress(
         ):
             return False
         ingress = ingress[1:]
-    if k3s_api_host and _destination(app, k3s_api_host):
+    k3s_app = (path_apps or {}).get(K3S_APP)
+    if k3s_api_host and isinstance(k3s_app, dict) and _destination(k3s_app, k3s_api_host):
         if len(ingress) != 3 or not isinstance(ingress[1], dict):
             return False
         api = ingress[1]
@@ -137,7 +142,7 @@ def _loopback_ingress(
             or api.get("hostname") != k3s_api_host
             or api.get("path")
             or api.get("service") != "tcp://127.0.0.1:6443"
-            or not _authenticated_origin(api.get("origin_request"), app, team)
+            or not _authenticated_origin(api.get("origin_request"), k3s_app, team)
         ):
             return False
         ingress = [ingress[0], ingress[2]]

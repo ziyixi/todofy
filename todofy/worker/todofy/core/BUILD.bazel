@@ -152,6 +152,7 @@ py_library(
     imports = ["../.."],
     deps = [
         ":contract",
+        ":model_input",
         ":package",
     ],
 )

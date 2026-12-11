@@ -189,10 +189,8 @@ class RepositoryTests(unittest.TestCase):
         )
         self.assertEqual(pending, [("mail-hero", "restore_drill", "mail-hero-copy-drill")])
 
-    def test_the_drill_leaves_out_the_private_copy_and_mail_hero(self):
-        self.assertEqual(
-            completeness.drill_excluded(catalog.load_catalog().root), frozenset({"mail-hero", "private-backup"})
-        )
+    def test_the_drill_leaves_out_only_the_private_copy(self):
+        self.assertEqual(completeness.drill_excluded(catalog.load_catalog().root), frozenset({"private-backup"}))
 
     def test_vault_checklist_names_manual_owner_machine_and_held_credentials(self):
         rows = completeness.vault_checklist(catalog.load_catalog())

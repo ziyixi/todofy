@@ -109,6 +109,48 @@ export const PRIVATE_CALLER_APPS: readonly string[] = Object.keys(PRIVATE_CALLER
 export function privateCaller(app: string): PrivateCaller | null {
   return Object.hasOwn(PRIVATE_CALLERS, app) ? PRIVATE_CALLERS[app]! : null;
 }
+/** The owner's console: the one caller that may use every model, effort and output cap. */
+export const CONSOLE_APP = 'console';
+/** The text models the two app bindings' settings offer: every text route but the costliest API one. */
+const BINDING_TEXT_MODELS = [
+  'gpt-6.1-sol',
+  'openai/gpt-6.1-sol',
+  'openai/gpt-6.1-terra',
+  'openai/gpt-6-luna',
+  'claude-opus-5-5',
+  'claude-sonnet-5-5',
+  'claude-haiku-5-5',
+  'gemini-3.8-flash',
+  'gemini-3.5-flash-lite',
+];
+/**
+ * The models each other caller may name, beside the private callers' own lists: the app bindings their settings'
+ * text models, the external Newsletter token the Codex and Claude text models. None lists the embedding model, which
+ * none of them uses. A route added to ROUTES reaches one of them only once it is listed here.
+ */
+const CALLER_MODELS: Readonly<Record<string, ReadonlySet<string>>> = {
+  mailsort: new Set(BINDING_TEXT_MODELS),
+  todofy: new Set(BINDING_TEXT_MODELS),
+  newsletter: new Set(['gpt-6.1-sol', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']),
+};
+/** The models `app` may name, or null for the owner's console (every model). An unknown caller may name none. */
+export function callerModels(app: string): ReadonlySet<string> | null {
+  if (app === CONSOLE_APP) return null;
+  const policy = privateCaller(app);
+  if (policy) return new Set([...policy.generateModels, ...policy.embedModels]);
+  return (Object.hasOwn(CALLER_MODELS, app) && CALLER_MODELS[app]) || new Set();
+}
+/**
+ * Whether the Router keeps a caller's request and answer bodies for the console's retention window: not for a private
+ * caller, nor for Mailsort, whose requests are masked mail. Their records keep metadata and usage only.
+ */
+export function keepsContent(app: string): boolean {
+  return privateCaller(app) === null && app !== 'mailsort';
+}
+/** Efforts only the owner's console may ask for: the slowest and costliest. */
+export const CONSOLE_ONLY_EFFORTS: ReadonlySet<string> = new Set(['xhigh', 'max']);
+/** The most output tokens any other caller may ask for; a context's own default stays as the provider sets it. */
+export const CALLER_MAX_OUTPUT_TOKENS = 32_000;
 const providers = {
   codex: 'codex',
   openai: 'openai',

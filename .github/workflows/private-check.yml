@@ -217,7 +217,8 @@ jobs:
           fi
           python3 "$gate/ops/fix_gate.py" --parent . --base "$BASE_SHA" --branch "$BRANCH"
       # Home's ops bindings in the pinned private Workers' configs (.github/scripts/ops_bindings.py, as the public ones are
-      # checked): only an app's own OpsReportApi binding; the log says only whether the rule holds.
+      # checked): only an app's own OpsReportApi binding; and their whole binding surface: own objects, buckets no public
+      # app owns, other private Workers and only the listed public entrypoints. The log says only whether the rules hold.
       - name: Check the private Workers' bindings of Home
         if: ${{ !inputs.verified }}
         run: python3 .github/scripts/ops_bindings.py --private private

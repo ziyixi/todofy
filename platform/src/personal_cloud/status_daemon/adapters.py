@@ -90,9 +90,10 @@ def codex_gateway(value: dict) -> Business:
     if not isinstance(value, dict) or value.get("service") != "codex-gateway" or value.get("status") != "ok":
         return Business(admission="unsupported")
     sha, request = value.get("source_sha"), value.get("release_request_id")
+    # The gateway's own record of repeated model-auth failures; the process itself still serves and is still released.
     return Business(
         admission="unsupported",
-        health="healthy",
+        health="degraded" if value.get("login_state") == "invalid" else "healthy",
         worker_healthy=True,
         source_sha=sha if _matches(pb.ReleaseTarget, "source_sha", sha) else None,
         request_id=request if _matches(pb.ReleaseTarget, "request_id", request) else None,

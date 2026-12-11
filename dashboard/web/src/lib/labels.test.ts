@@ -129,6 +129,12 @@ describe('labels', () => {
     expect(signalLabel('runtime_unreachable')).toBe('服务运行时无法连接');
     expect(signalLabel('encrypted_unlocked_long')).toBe('加密内容解锁过久');
   });
+  it("names Mail Hero's intake warnings and Mailsort's prompt change", () => {
+    expect(signalLabel('inbound_silent')).toBe('36 小时没有收件');
+    expect(signalLabel('ingest_rejecting')).toBe('今日有拒收');
+    expect(signalLabel('prompt_changed')).toBe('分级提示词近期改过');
+  });
+
   it('names the second copy warnings and says the backup in R2 stands', () => {
     expect(signalLabel('second_copy_failed')).toBe('第二副本复制失败');
     expect(signalLabel('second_copy_stale')).toBe('第二副本过旧');
@@ -139,6 +145,15 @@ describe('labels', () => {
     expect(alertGuidance('second_copy_retention_held', 'mail-hero')?.explanation).toContain('暂停 60 天');
     for (const metric of ['lineage_changed', 'lineage_unchecked', 'hold_days_left'])
       expect(isKnownCounter(metric), metric).toBe(true);
+    // A copy job's check of the last complete copy, before it copies the next backup.
+    expect(signalLabel('second_copy_missing')).toBe('第二副本缺文件');
+    expect(alertGuidance('second_copy_missing', 'tasks')?.explanation).toContain('R2 里的备份不受影响');
+    expect(isKnownCounter('copy_missing')).toBe(true);
+  });
+  it("names Storage's refused application keys and says a refusal never reaches the data", () => {
+    expect(signalLabel('machine_auth_refused')).toBe('存储拒绝了大量未知密钥');
+    expect(alertGuidance('machine_auth_refused', 'storage')?.next).toContain('不会触达数据');
+    for (const name of ['machine_refused_today', 'refused']) expect(isKnownCounter(name), name).toBe(true);
   });
   it('names the offline copy warnings and their metrics, and says only fingerprints are compared', () => {
     expect(signalLabel('vault_copy_stale')).toBe('离线副本与在用凭据不一致');

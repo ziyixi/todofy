@@ -1,4 +1,5 @@
-# Account IdPs used by these owner applications. Other account IdPs remain outside this state.
+# Account IdPs. The monorepo's applications admit GitHub logins only (access.tf); the one-time PIN provider stays declared
+# because Access applications outside this repository may still offer it. Other account IdPs remain outside this state.
 resource "cloudflare_zero_trust_access_identity_provider" "github" {
   count      = nonsensitive(var.access_github_oauth == null) ? 0 : 1
   account_id = var.account_id
@@ -27,9 +28,5 @@ resource "cloudflare_zero_trust_access_identity_provider" "email" {
 }
 
 locals {
-  owner_idps = nonsensitive(var.access_github_oauth == null) ? var.access_allowed_idp_ids : toset([
-    cloudflare_zero_trust_access_identity_provider.github[0].id,
-    cloudflare_zero_trust_access_identity_provider.email[0].id,
-  ])
   github_idp = nonsensitive(var.access_github_oauth == null) ? var.access_github_idp_id : cloudflare_zero_trust_access_identity_provider.github[0].id
 }

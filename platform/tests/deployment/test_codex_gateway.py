@@ -67,7 +67,7 @@ class GatewayRelease(Fixture, unittest.TestCase):
             workload_key=GATEWAY.key,
             process_state="running",
             admission_state="unsupported",
-            health_state="healthy",
+            health_state=getattr(self, "gateway_health", "healthy"),
             observed_at=snapshot.observed_at,
             release=pb.ReleaseStatus(
                 state="ready" if phase == "activated" else "pending",
@@ -115,6 +115,13 @@ class GatewayRelease(Fixture, unittest.TestCase):
             {target["workload_key"] for target in self.store.accepted_targets(self.controller.keys)},
             {"newsletter", "platform-runtime", "codex-gateway"},
         )
+
+    def test_gateway_login_degradation_does_not_hold_its_release(self):
+        # The status daemon reports a gateway's invalid login as degraded health; the release still converges.
+        self.gateway_health = "degraded"
+        self.create_gateway()
+        self.complete_gateway()
+        self.assertEqual(self.store.get(GATEWAY_ID).phase, "ready")
 
     def test_reconcile_keeps_the_accepted_pair_after_a_gateway_only_release(self):
         self.create_gateway()

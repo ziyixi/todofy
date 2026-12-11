@@ -537,20 +537,49 @@ class Startup(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 create_ops({**self.environment, **change})
 
-    def test_daemon_entrypoint_closes_the_release_router_when_operations_fail(self):
+    def test_refused_operations_settings_turn_the_channel_off_and_the_daemon_still_serves(self):
+        """With PLATFORM_OPS_TOKEN set, refused operations settings stop only that channel: the release and status APIs
+        start as before, without the operations handler, and the node status reports the channel `invalid`."""
         from personal_cloud.status_daemon import server as daemon_server
 
         router = Mock(summary=Mock(), plan=Mock())
         config = SimpleNamespace(workloads=())
+        services = []
+
+        def factory(_config, service):
+            services.append(service)
+            return router
+
         with (
             patch("builtins.open", unittest.mock.mock_open(read_data="{}")),
             patch.object(daemon_server, "configuration", return_value=config),
             patch.object(daemon_server, "Reader") as reader_cls,
+            patch.object(daemon_server, "create_app", return_value="app") as create_app,
+            patch.object(daemon_server.uvicorn, "run") as run,
             patch.dict(os.environ, {**self.environment, "PLATFORM_OPS_PUBLIC_KEYS": "[]"}),
         ):
-            self.assertEqual(daemon_server.main(lambda _cfg, _svc: router), 1)
-        router.close.assert_called_once_with()
-        reader_cls.return_value.close.assert_called_once_with()
+            self.assertEqual(daemon_server.main(factory), 0)
+        create_app.assert_called_once_with(services[0], router, None)
+        run.assert_called_once()
+        self.assertEqual(services[0].ops_channel, "invalid")
+        router.close.assert_not_called()
+        reader_cls.return_value.close.assert_not_called()
+        self.assertFalse((self.state / "releases.sqlite3").exists())
+
+    def test_the_node_status_carries_the_refused_channel(self):
+        from ziyixi_proto.platform.runtime.v1 import runtime_pb
+        from ziyixi_proto.wire_json import to_wire
+
+        snapshot = runtime_pb.NodeStatus(
+            name="nodeStatus", node_key="vps", state="ready", observed_at="2026-12-11T12:00:00Z", workloads=()
+        )
+        service = Service(Mock(get=Mock(return_value=snapshot)), ())
+        self.assertNotIn("ops_channel", to_wire(service.get("/api/v1/nodeStatus")))
+        service.ops_channel = "invalid"
+        value = service.get("/api/v1/nodeStatus")
+        self.assertEqual(to_wire(value)["ops_channel"], "invalid")
+        # The observer reads it with the contract's strict rules.
+        self.assertEqual(from_wire(runtime_pb.NodeStatus, to_wire(value), strict=True).message.ops_channel, "invalid")
 
 
 if __name__ == "__main__":

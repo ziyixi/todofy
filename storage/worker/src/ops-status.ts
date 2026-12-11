@@ -11,10 +11,11 @@
  * (critical, at the quota: tier-B writes are refused), scan_stale (warning: no object scan set the namespace totals
  * for SCAN_STALE_SIGNAL_MS while Dropbox is connected), and restore_drill_failed and restore_drill_stale (warning,
  * drill.ts with Storage's own drill from restore.ts; metric `apps`), vps_backup_stale (warning, vps-backup.ts; metric `has_backup`),
- * vps_copy_stale (warning, vps-copy.ts), and code_backup_stale and code_drill_stale (warning, code-backup.ts; metrics
- * `has_backup`, `has_drill`). Counters: total_bytes, tier_a_bytes, tier_b_bytes, namespace_count, quota_limit_bytes,
+ * vps_copy_stale (warning, vps-copy.ts), code_backup_stale and code_drill_stale (warning, code-backup.ts; metrics
+ * `has_backup`, `has_drill`), and machine_auth_refused (warning, refusals.ts: many refused application keys in a UTC
+ * day; metric `refused`). Counters: total_bytes, tier_a_bytes, tier_b_bytes, namespace_count, quota_limit_bytes,
  * backup_age_seconds, restore_drill_passed_apps, restore_drill_failed_apps, `drill_<app>_age_hours` per app,
- * vps_backup_age_hours, vps_copy_age_hours, code_backup_age_hours and code_drill_age_hours.
+ * vps_backup_age_hours, vps_copy_age_hours, code_backup_age_hours, code_drill_age_hours and machine_refused_today.
  */
 import { create } from '@ziyixi/proto/protobuf';
 import { GuardLevel, Health, OpsStatusSchema, Severity } from '@ziyixi/proto/ops/v1/ops_pb';
@@ -25,6 +26,7 @@ import { codeOps, type CodeBackupState } from './code-backup.ts';
 import { drillOps, type DrillState, type OwnDrill } from './drill.ts';
 import type { ProviderError } from './dropbox.ts';
 import type { QuotaFacts } from './quota.ts';
+import { refusedOps, type RefusedState } from './refusals.ts';
 import { vpsOps, type VpsBackupState } from './vps-backup.ts';
 import { copyOps, type VpsCopyState } from './vps-copy.ts';
 
@@ -52,6 +54,8 @@ export interface StatusFacts {
     readonly apps: readonly string[];
     readonly own?: OwnDrill | null;
   };
+  /** Refused application keys by UTC day (refusals.ts); absent, none counted. */
+  readonly refused?: RefusedState | null;
   /** The VPS backup job's copies (vps-backup.ts); absent without its key. */
   readonly vps?: VpsBackupState | null;
   /** The second copy of the VPS's backups (vps-copy.ts); absent without the key or the bucket. */
@@ -89,6 +93,7 @@ type OpsPart = { readonly counters: Record<string, number>; readonly signals: re
 function optionalOps(facts: StatusFacts, now: number): OpsPart[] {
   const parts: OpsPart[] = [];
   if (facts.drill !== undefined) parts.push(drillOps(facts.drill.state, facts.drill.apps, now, facts.drill.own));
+  parts.push(refusedOps(facts.refused ?? null, now));
   if (facts.vps !== undefined) parts.push(vpsOps(facts.vps, now));
   if (facts.vpsCopy !== undefined) parts.push(copyOps(facts.vpsCopy, facts.vps?.at ?? null, now));
   if (facts.code !== undefined) parts.push(codeOps(facts.code, now));

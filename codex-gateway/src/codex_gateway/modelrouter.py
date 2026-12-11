@@ -37,6 +37,8 @@ DEFAULT_TIMEOUT_MS = 110_000
 MAX_TIMEOUT_MS = 840_000
 MAX_GENERATION_OUTPUT_BYTES = 2 * 1024 * 1024
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
+# Model-auth failures in a row, with no success since, after which /healthz reports the login invalid.
+LOGIN_INVALID_AFTER = 3
 
 
 def invalid(message: str = "Invalid model request") -> RpcError:
@@ -108,10 +110,39 @@ class ExecutionContext:
     cleanup_lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
 
 
+@dataclasses.dataclass
+class LoginRecord:
+    """What this process's own calls showed of the subscription login; nothing here calls the CLI."""
+
+    failures: int = 0
+    last_success: float | None = None
+    last_failure: float | None = None
+
+    def record(self, error: ModelError | None) -> None:
+        # A turn that answered, even with an unusable answer, ran under a working login; other
+        # failures say nothing about it.
+        if error is None or error.code == 13:
+            self.failures = 0
+            self.last_success = time.time()
+        elif error.code == 16 and error.reason == "MODEL_AUTH":
+            self.failures += 1
+            self.last_failure = time.time()
+
+    def state(self) -> str:
+        if self.failures >= LOGIN_INVALID_AFTER:
+            return "invalid"
+        return "unknown" if self.last_success is None else "ok"
+
+
 class ModelExecutor:
     def __init__(self, *, sdk: Any = None):
         self.sdk = sdk
         self.contexts: dict[str, ExecutionContext] = {}
+        self.login = LoginRecord()
+
+    def login_state(self) -> str:
+        """unknown before any call settles it, ok after a success, invalid after repeated model-auth failures."""
+        return self.login.state()
 
     @staticmethod
     def validate_create(request: CreateConversationRequest) -> None:
@@ -212,6 +243,7 @@ class ModelExecutor:
             if isinstance(error, TimeoutError):
                 raise RpcError("DEADLINE_EXCEEDED", "MODEL_TIMEOUT", "Model setup timed out") from None
             failure = execution_error(error)
+            self.login.record(failure)
             status = {
                 3: "INVALID_ARGUMENT",
                 8: "RESOURCE_EXHAUSTED",
@@ -358,6 +390,8 @@ class ModelExecutor:
                 await self._cleanup(context)
             context.turn = None
             context.task = None
+        if not cancelled:
+            self.login.record(error)
         # A completed answer with invalid format can be corrected in this thread.
         # Its original expiry and explicit Close still own cleanup.
         if (

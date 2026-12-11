@@ -97,6 +97,8 @@ class Service:
         self.cache, self.keys = cache, keys
         self.summary: Callable[[], pb.ReleaseSummary | None] | None = None
         self.plan: Callable[[], pb.ReconcilePlan] | None = None
+        # NodeStatus.ops_channel: "invalid" when the operations settings were refused at startup.
+        self.ops_channel: str | None = None
 
     def snapshot(self) -> pb.NodeStatus:
         return self.cache.get()
@@ -158,6 +160,8 @@ class Service:
                 value = self.snapshot()
                 if self.summary is not None:
                     value = replace(value, current_release=self.summary())
+                if self.ops_channel is not None:
+                    value = replace(value, ops_channel=self.ops_channel)
                 return replace(value, reconcile_plan=self.plan()) if self.plan is not None else value
             if binding.rpc == "ListWorkloads":
                 offset = _offset(request.page_token, len(self.keys))
@@ -372,9 +376,10 @@ def main(
     try:
         ops = ops_factory()
     except (OSError, ValueError, sqlite3.Error):
-        router.close()
-        reader.close()
-        return 1
+        # Refused operations settings stop only that channel: the release and status APIs keep serving, and the node
+        # status says so (Fleet's ops_channel_invalid) until the settings are fixed and the daemon restarts.
+        ops = None
+        service.ops_channel = "invalid"
     service.summary = router.summary
     service.plan = router.plan
     uvicorn.run(

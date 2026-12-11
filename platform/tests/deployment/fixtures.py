@@ -1,5 +1,6 @@
 """Shared synthetic deployment fixtures without cluster or network access."""
 
+import dataclasses
 import tempfile
 import unittest
 from collections.abc import Iterable
@@ -238,9 +239,7 @@ class Fixture(_TestCase):
 
     def create(self, **changes: Any) -> pb.Release:
         request = api.CreateReleaseRequest(release_id=IDENTITY, request_id=REQUEST, release=pb.Release(targets=TARGETS))
-        return self.controller.create(
-            request if not changes else api.CreateReleaseRequest(**{**request.__dict__, **changes})
-        )
+        return self.controller.create(dataclasses.replace(request, **changes))
 
     def until(self, checkpoint: str) -> None:
         for _ in range(25):

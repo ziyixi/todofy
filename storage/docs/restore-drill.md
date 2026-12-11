@@ -11,7 +11,8 @@ Storage's tile.
 - **Each second copy in Dropbox.** Every app in `BACKUP_OBJECT_CALLERS` but `private-backup` (the private application's
   copy is an encrypted repository, which it drills itself every month). A copy lives in the app's namespace
   (`<app>-copies`) under the same keys as in the app's own bucket; the drill takes the newest `backups/<job start>/`
-  folder whose `manifest.json` is there (a copy writes its manifest last).
+  folder whose `manifest.json` is there (a copy writes its manifest last). A copy without such a folder is read as
+  native snapshots ([below](#native-snapshots): Mail Hero's).
 - **The VPS's backup.** Once its first backup committed, the newest in `vps-copies` as the app `vps`
   ([VPS backup](vps-backup.md)).
 - **Storage's own backup.** From its bucket `storage-backups`, the backup `latest.json` names, by Storage's own restore
@@ -45,6 +46,18 @@ changed: a drill only reads.
 A provider failure is tried again a minute later from the same part (a part broken mid-read is first dropped from the
 scratch), three in a row end the drill as `provider_error`. A passed drill is repeated 30 days later, any other a day
 later. Logs carry the app, counts and codes (`{"event":"restore_drill",…}`), never row content.
+
+## Native snapshots
+
+Mail Hero's copy holds its native snapshots instead (`worker/src/drill-snapshot.ts`): each under
+`snapshots-v2/<date>/<id>/` with its `manifest.json` written last (format `mailhero.native-backup.v2`), and each
+object file once at its own path under the namespace's `objects/`, shared by every snapshot that names it. The drill
+takes the newest date folder holding a complete snapshot (of at most 8 on that date, the one whose manifest's
+`created_at` is newest; at most the 3 newest dates are tried) and plans every file the manifest names, at most 10,000:
+the object files at their shared path, the others under the snapshot's prefix. Each step reads the manifest again as
+above and reads the next files through, counting and hashing them; each file's size and SHA-256 must be the
+manifest's. Nothing is gunzipped or loaded (the files are database pages and mail objects, which Mail Hero's own
+tests restore), so the table counts and `quick_check` have nothing to check and the drill reports no tables or rows.
 
 ## Storage's own backup
 

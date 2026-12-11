@@ -24,10 +24,16 @@ if __name__ == "__main__":
     resources = tomllib.loads(args.resources.read_text())
     issuer = profile["access_issuer"]
     audience = resources["access_audiences"]["codex-gateway"]
-    AccessVerifier(issuer, audience, caller="service")
+    policy = {"source_sha": sha, "access_issuer": issuer, "access_audience": audience}
+    # The inference token's client digest, once recorded after the Infra apply that outputs it: the gateway then admits
+    # that token alone (packages/py-access). Until then the image admits any service token of its application.
+    digest = resources.get("access_client_digests", {}).get("codex-gateway")
+    if digest is not None:
+        policy["access_client_digest"] = digest
+    AccessVerifier(issuer, audience, caller="service", client_digest=digest)
     output = args.out / "opt/codex-gateway/app/codex_gateway/build-info.json"
     output.parent.mkdir(parents=True)
-    output.write_text(json.dumps({"source_sha": sha, "access_issuer": issuer, "access_audience": audience}))
+    output.write_text(json.dumps(policy))
     args.labels.write_text(
         f"org.opencontainers.image.source=https://github.com/ziyixi/todofy\norg.opencontainers.image.revision={sha}\n"
     )

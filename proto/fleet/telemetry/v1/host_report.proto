@@ -36,6 +36,11 @@ option (common.wire.v1.formats) = {
   description: "Explicit host daemon allowlist."
 };
 option (common.wire.v1.formats) = {
+  name: "HostComponentName"
+  pattern: "(k3s|cloudflared)"
+  description: "A host component whose version the repository pins (platform/versions.json)."
+};
+option (common.wire.v1.formats) = {
   name: "BootId"
   pattern: "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
   description: "Random kernel boot identity; a new value means every cumulative counter restarted."
@@ -138,6 +143,8 @@ message HostReport {
   NodeMetrics metrics = 17;
   // Independently discovered Kubernetes readiness; absent from older observers, separate from release evidence.
   optional WorkloadInventory workload_inventory = 18;
+  // The pinned host components against the observer image's pins; absent from older observers and without pins.
+  repeated HostComponent host_components = 19 [(common.wire.v1.field).max_items = 2];
   reserved 12, 13;
   reserved "desired_sha", "deployment_ready";
 }
@@ -191,6 +198,9 @@ message WorkloadObservation {
   google.protobuf.Timestamp last_success_time = 10;
   // Runs of the CronJob in progress.
   optional int32 active_count = 11 [(common.wire.v1.field).minimum = 0];
+  // A current Pod of the workload waits on its image (ErrImagePull or ImagePullBackOff); absent otherwise and from
+  // older observers.
+  optional bool image_pull_failed = 12;
 }
 // Raw node readings. Cumulative counters are doubles because the wire profile has no 64-bit integers;
 // every integral value below 2^53 is exact. Fleet derives rates from two consecutive reports of one boot.
@@ -399,6 +409,25 @@ message WorkloadUsage {
     (common.wire.v1.field) = {
       minimum: 0
       maximum: 9007199254740991
+    }
+  ];
+}
+// One pinned host component's state against the pin; never a path, a version list or file contents.
+message HostComponent {
+  // k3s (the node's kubelet version) or cloudflared (the platform connector's binary against the pinned build).
+  string component = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "HostComponentName"
+  ];
+  // current (the pin or newer), outdated (older than the pin, or another connector build) or unknown (unreadable).
+  string state = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "current",
+        "outdated",
+        "unknown"
+      ]
     }
   ];
 }

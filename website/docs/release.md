@@ -54,8 +54,10 @@ Each stage is one `pnpm release <command>`, run from `website/`:
 8. `upload` creates a Worker version after checking the baseline again. The first bootstrap uses
    `wrangler deploy`, because the Worker may not exist yet. `record` writes the existing release ledger
    entry with its rollback target and route contract.
-9. `deploy` rechecks hostnames and the active version, activates the new version, applies the configured
-   hostnames and confirms the active version. `verify-live` checks the live identity, route contract and
+9. `deploy` rechecks hostnames and the active version, activates the new version, confirms the active
+   version and applies the configured hostnames. Cloudflare's deployments list can lag an activation by a
+   few seconds, so after its own activation (and after a rollback's) the release reads it again for about a
+   minute before trusting a disagreeing answer. `verify-live` checks the live identity, route contract and
    all other configured hostnames; `mark-success` completes the release ledger.
 10. A failed deploy or live verification restores and verifies the previous recorded version when
     possible. The release record becomes failure/error and blocks ordinary releases until recovery.

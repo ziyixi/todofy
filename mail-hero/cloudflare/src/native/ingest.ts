@@ -1,6 +1,7 @@
 import type { Env } from './types.ts';
 import { enqueue } from './pipeline.ts';
 import { coordinatorRequest } from './capacity.ts';
+import { classifySender } from './sender-class.ts';
 
 export const MAX_RAW_BYTES = 25 * 1024 * 1024;
 export const RAW_KEY = /^raw\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.eml$/i;
@@ -18,9 +19,22 @@ export async function emailHandler(message: ForwardableEmailMessage, env: Env, c
   }
   const id = crypto.randomUUID();
   const key = `raw/${id}.eml`;
+  // Classified from the envelope and the receiving server's own header, before anything is reserved (sender-class.ts).
+  const sender = await classifySender(message, env);
   // Register BEFORE accepting raw: every successful R2 write has durable work
   // scheduled, even when the post-write notification is lost.
-  const reservation = await coordinatorRequest(env, '/reserve-ingest', { key, size: message.rawSize });
+  const reservation = await coordinatorRequest(env, '/reserve-ingest', {
+    key,
+    size: message.rawSize,
+    sender_class: sender.senderClass,
+    auth: sender.auth,
+    sender_hash: sender.hash,
+  });
+  // 403 only under INGEST_SENDER_POLICY enforce: untrusted mail's share is used up, so it is refused for good.
+  if (reservation.status === 403) {
+    message.setReject('Sender limit reached');
+    return;
+  }
   if (!reservation.ok)
     throw new Error(reservation.status === 429 ? 'logical_or_daily_capacity' : 'scheduler_unavailable');
   const policy = (await reservation.json()) as Record<string, unknown>;
@@ -53,6 +67,7 @@ export async function emailHandler(message: ForwardableEmailMessage, env: Env, c
       revision: String(policy.revision ?? ''),
       policy_error: String(policy.policy_error ?? ''),
       ingest_seq: String(policy.ingest_seq),
+      sender_class: sender.senderClass,
       ...lifecycle,
     },
     onlyIf: { etagDoesNotMatch: '*' },

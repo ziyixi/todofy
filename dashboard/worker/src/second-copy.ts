@@ -94,16 +94,16 @@ export function secondCopyFacts(
 
 /** One of Home's own conditions about its second copy (digest.ts adds the source). */
 export interface SecondCopyCondition {
-  readonly code: 'second_copy_failed' | 'second_copy_stale';
+  readonly code: 'second_copy_failed' | 'second_copy_stale' | 'second_copy_missing';
   readonly severity: 'warning';
   readonly metrics: Readonly<Record<string, number>>;
 }
 
 /**
  * Home's own conditions (source `dashboard`), as an app's Ops reports its copy: second_copy_failed (its code counted)
- * while the last job failed and none completed since, and second_copy_stale when the copied backup completed more than
- * backup_stale's three days ago, or there is no copy that long after the copy found its binding. Both warnings; nothing
- * without the binding.
+ * while the last job failed and none completed since, second_copy_missing while the last check of a complete copy
+ * found files gone, and second_copy_stale when the copied backup completed more than backup_stale's three days ago, or
+ * there is no copy that long after the copy found its binding. All warnings; nothing without the binding.
  */
 export function secondCopyConditions(facts: CopyFacts | null, now: number): SecondCopyCondition[] {
   if (facts === null) return [];

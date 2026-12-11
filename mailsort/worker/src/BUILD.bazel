@@ -295,6 +295,7 @@ ts_source_library(
         ":classification-prompt",
         ":classification-result",
         ":comparison",
+        ":dmarc",
         ":examples",
         ":feedback",
         ":flow",

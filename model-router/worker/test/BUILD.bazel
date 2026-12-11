@@ -64,6 +64,7 @@ proto_vitest_test(
         "//model-router/migrations:0001_router.sql_data",
         "//model-router/migrations:0005_openai_started_index.sql_data",
         "//model-router/migrations:0006_claude_started_index.sql_data",
+        "//model-router/migrations:0008_gemini_started_index.sql_data",
         "//model-router/worker:node_modules/vitest",
         "//model-router/worker:package_json",
         "//model-router/worker:runtime_ops_kit_link",

@@ -39,3 +39,23 @@ test('a long summary is cut to 16,000 UTF-16 units, says so, and never splits a 
   expect(emoji).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
   expect(emoji.endsWith(notice + FOOTER)).toBe(true);
 });
+
+test('a summary links nowhere: link syntax is escaped and the forms GFM links by themselves are bracketed', () => {
+  const summary =
+    'Sign in at https://login.example.test/x or www.example.test, [here](https://a.example.test) ' +
+    '<https://b.example.test> ![i](https://c.example.test/i.png), mailto:someone@example.test, a\\b\n- kept list';
+  expect(text('t', summary).description).toBe(
+    'Sign in at https\\[:\\]//login.example.test/x or www\\[.\\]example.test, ' +
+      '\\[here\\](https\\[:\\]//a.example.test) \\<https\\[:\\]//b.example.test\\> ' +
+      '!\\[i\\](https\\[:\\]//c.example.test/i.png), mailto\\[:\\]someone\\[@\\]example.test, a\\\\b\n- kept list' +
+      FOOTER,
+  );
+});
+
+test('a cut summary never ends inside an escape', () => {
+  const notice = '\n\n（任务描述已截断；完整摘要保留在 Mail 中。）';
+  const room = 16000 - FOOTER.length - notice.length;
+  // The escape of the last bracket would straddle the limit: it is left out whole.
+  const description = text('t', `${'a'.repeat(room - 1)}[${'b'.repeat(100)}`).description;
+  expect(description).toBe(`${'a'.repeat(room - 1)}${notice}${FOOTER}`);
+});

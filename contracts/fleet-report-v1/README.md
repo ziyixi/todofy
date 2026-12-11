@@ -49,13 +49,23 @@ a ready Pod without a probe does not prove endpoint health. Optional `app` is th
 A CronJob row has no replica counts. It carries `suspended`, `active_count` and, once they exist, `last_schedule_time`
 and `last_success_time`; its state is `starting` while a run is active, `degraded` when the last scheduled run is newer
 than the last success (the run failed), `stopped` when suspended otherwise, and `ready` after a success or before the
-first run. Namespace, object and Pod names, schedules, URLs, probe bodies and response content are never transmitted.
+first run. Optional `image_pull_failed` is `true` on a row (either list) while a current Pod of that workload has a
+container waiting on its image (`ErrImagePull` or `ImagePullBackOff`), and absent otherwise; the waiting reason itself is
+not sent. Namespace, object and Pod names, schedules, URLs, probe bodies and response content are never transmitted.
 
 Fleet alerts from the inventory by state alone, with no list of apps: `workload_unready` when a Deployment row is
 `starting` or `degraded` (Home sees it after ten minutes, so a rollout passes quietly), `workload_job_failed` when a
-CronJob row is `degraded`, and `workload_inventory_incomplete` (info) for `truncated` or `unavailable`. A workload's
+CronJob row is `degraded`, `workload_image_pull_failed` when a row carries `image_pull_failed` (after the same ten
+minutes, so a pull that the next retry clears passes quietly), and `workload_inventory_incomplete` (info) for
+`truncated` or `unavailable`. A workload's
 alerts go to its app's status when Fleet provides one (contracts/ops-v1/IMPLEMENTATION.md), otherwise to Fleet's own.
 `workload_inventory.json` and `workload_apps.json` are synthetic fixtures; existing fixtures remain frozen.
+
+Optional `host_components` (at most two) compares the host with the pins the observer image was built with
+(`platform/versions.json`): `k3s` from the node's kubelet version, `cloudflared` from the platform connector's binary
+against the pinned build's SHA-256. Each row carries only its `state`: `current` (the pin or newer), `outdated` (older
+than the pin, or another connector build) or `unknown` (unreadable). Fleet warns `host_component_outdated` on its own
+status while any row is `outdated`; an image without pins sends no rows.
 
 Optional `metrics` carries numbers only: cumulative CPU milliseconds from `/proc/stat`, load averages,
 memory and swap bytes (available memory includes the ZFS ARC above `c_min`), statvfs of fixed filesystem roles

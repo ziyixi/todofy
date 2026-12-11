@@ -29,6 +29,8 @@ export interface ReleaseDeps {
   hostnames: HostnameGuard;
   config: WorkerConfig;
   log: (message: string) => void;
+  /** Waits between re-reads of the Worker's deployments (`settledVersion`); tests pass a no-op. */
+  sleep?: (milliseconds: number) => Promise<void>;
 }
 
 export class ReleaseError extends Error {}
@@ -412,6 +414,33 @@ export async function record(
  * queued behind this one in the same concurrency group (stopping here would record a failure that
  * blocks the gate for that release too).
  */
+/**
+ * Cloudflare's deployments list is eventually consistent: right after `wrangler versions deploy`
+ * returns, the REST read can still list the earlier deployment. Run 48780341723 read the previous
+ * version 0.3 s and 1 s after a successful activation while www already served the new build, so the
+ * release failed, its rollback believed nothing had changed, and the record ended in `error`. After a
+ * deploy of our own, a read that disagrees is read again (about a minute in all, as
+ * tools/cloud-release's READBACK_WAITS) before it counts as production's answer.
+ */
+export const SETTLE_WAITS_MS: readonly number[] = [2_000, 5_000, 10_000, 15_000, 30_000];
+
+const defaultSleep = (milliseconds: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
+
+async function settledVersion(deps: ReleaseDeps, expected: string): Promise<string | null> {
+  const sleep = deps.sleep ?? defaultSleep;
+  let active = await deps.worker.activeVersion();
+  for (const wait of SETTLE_WAITS_MS) {
+    if (active === expected) return active;
+    deps.log(
+      `the Worker's deployments still list ${active ?? "none"}, not ${expected}; reading again in ${wait / 1000} s`,
+    );
+    await sleep(wait);
+    active = await deps.worker.activeVersion();
+  }
+  return active;
+}
+
 export async function deploy(
   deps: ReleaseDeps,
   options: { upload: UploadResult; identity: BuildIdentity },
@@ -428,7 +457,7 @@ export async function deploy(
     }
     await deps.wrangler.deployVersion(uploaded.versionId, versionMessage(options.identity));
   }
-  const serving = await deps.worker.activeVersion();
+  const serving = await settledVersion(deps, uploaded.versionId);
   if (serving !== uploaded.versionId) {
     fail(`After the deploy, production serves ${serving ?? "none"}, not ${uploaded.versionId}.`);
   }
@@ -465,7 +494,7 @@ export async function rollback(
       fail(`Production serves ${active ?? "none"}; refusing to overwrite a concurrent change.`);
     }
     await deps.wrangler.deployVersion(restore, options.message);
-    const settled = await deps.worker.activeVersion();
+    const settled = await settledVersion(deps, restore);
     if (settled !== restore) {
       fail(`Rollback did not settle: production serves ${settled ?? "none"}.`);
     }

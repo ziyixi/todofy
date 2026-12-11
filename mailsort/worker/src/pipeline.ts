@@ -10,6 +10,7 @@ import { readClassificationPrompt } from './classification-prompt.ts';
 import { comparisonModel, recordComparison } from './comparison.ts';
 import { modelRouterBinding, modeCeiling, type Env, type ModeName } from './env.ts';
 import { applyFeedback } from './feedback.ts';
+import { dmarcAligned, securitySender } from './dmarc.ts';
 import { countFlow, skipOutcome, stageOf } from './flow.ts';
 import {
   GmailRefused,
@@ -26,6 +27,7 @@ import {
   ALARM_SUBREQUESTS,
   BAD_ANSWER_ATTEMPTS_MAX,
   CONFIGURATION_RETRY_MS,
+  DAILY_DECISION_LIMIT,
   DAY,
   DRAIN_MAX,
   HISTORY_PAGE_SIZE,
@@ -398,10 +400,12 @@ function recordSkip(store: Store, id: string, threadId: string, receivedAt: numb
   finishPending(store, id, reason === 'unreadable' ? 'failed' : 'skipped');
 }
 
+/** `authenticated`: DMARC passed aligned with the From domain in Gmail's own header (dmarc.ts). */
 interface Gathered {
   readonly features: Features;
   readonly senderHash: string;
   readonly summary: string;
+  readonly authenticated: boolean;
 }
 
 async function gather(read: ReadMessage): Promise<Gathered> {
@@ -410,6 +414,7 @@ async function gather(read: ReadMessage): Promise<Gathered> {
     features: masked,
     senderHash: await senderHash(masked.senderAddress),
     summary: summaryOf(masked, EXAMPLE_SUMMARY_CHARS),
+    authenticated: dmarcAligned(read.headers.authenticationResults, masked.senderDomain),
   };
 }
 
@@ -417,7 +422,7 @@ function retryDelay(attempts: number): number {
   return Math.min(RETRY_BASE_MS * 2 ** Math.max(0, attempts - 1), RETRY_MAX_MS);
 }
 
-/** `spam`: the mail is in Spam (spam rescue); only P1-P3 take it out. */
+/** `spam`: the mail is in Spam (spam rescue); only P1-P3 of an authenticated sender take it out. */
 interface PreparedMail {
   readonly read: ReadMessage;
   readonly gathered: Awaited<ReturnType<typeof gather>>;
@@ -484,24 +489,30 @@ async function prepareMail(
     });
     return 'skipped';
   }
-  // Ineligible mail can leave the batch even when the Gmail write allowance is exhausted.
-  if (unread || writesLive(store, ctx.ceiling)) {
-    const at = ctx.now();
-    const settings = readSettings(store);
-    const dayFull = store.usage(utcDay(at)).applied >= settings.dailyWriteLimit;
-    if (dayFull || ctx.counter.runWrites >= settings.runWriteLimit) {
-      ctx.transact(() =>
-        store.run(
-          `UPDATE pending SET not_before = ? WHERE message_id = ?`,
-          dayFull ? nextUtcMidnight(at) : at + ALARM_IDLE_MS,
-          messageId,
-        ),
-      );
-      return 'later';
-    }
+  // Ineligible mail can leave the batch even when a cap is reached.
+  const wait = capWait(ctx, unread);
+  if (wait !== null) {
+    ctx.transact(() => store.run(`UPDATE pending SET not_before = ? WHERE message_id = ?`, wait, messageId));
+    return 'later';
   }
 
   return { read, gathered: await gather(read), unread, attempts, spam };
+}
+
+/**
+ * When an eligible mail must wait for a cap, else null: the next UTC day once today's decisions reach
+ * DAILY_DECISION_LIMIT (in every mode, shadow included) or, while writes are live or for an explicit unread batch,
+ * once today's Gmail writes reach the owner's daily limit; the next idle alarm once this run's writes reach its limit.
+ */
+function capWait(ctx: MailContext, unread: boolean): number | null {
+  const { store } = ctx;
+  const at = ctx.now();
+  const usage = store.usage(utcDay(at));
+  if (usage.decided >= DAILY_DECISION_LIMIT) return nextUtcMidnight(at);
+  if (!unread && !writesLive(store, ctx.ceiling)) return null;
+  const settings = readSettings(store);
+  if (usage.applied >= settings.dailyWriteLimit) return nextUtcMidnight(at);
+  return ctx.counter.runWrites >= settings.runWriteLimit ? at + ALARM_IDLE_MS : null;
 }
 
 async function applyClassification(
@@ -516,8 +527,9 @@ async function applyClassification(
   const { read, gathered: g, unread, spam } = prepared;
   const now = ctx.now();
   const labelId = result.bucket.toLowerCase();
-  // Spam rescue: P4 (and real junk, which the model puts there) stays in Spam, recorded and never written.
-  const keptInSpam = spam && result.bucket === 'P4';
+  // Spam rescue: P4 (and real junk, which the model puts there) stays in Spam, recorded and never written; so does mail
+  // whose From domain did not pass aligned DMARC, whatever its bucket.
+  const keptInSpam = spam && (result.bucket === 'P4' || !g.authenticated);
   // The outcome: a confident label is written to Gmail while live is in force with a write grant (the caps are the
   // gate's, right before the write: a write it refuses stays recorded, like any failed write), else only recorded.
   const labels = store.labels();
@@ -529,8 +541,9 @@ async function applyClassification(
     label.gmail_state !== 'missing' &&
     label.gmail_name_taken !== 1 &&
     writesLive(store, ctx.ceiling);
-  // Fixed cadence: P1 remains visible in Inbox, P2-P4 are archived.
-  const archive = label?.id !== P1_ID;
+  // Fixed cadence: P1 remains visible in Inbox, P2-P4 are archived, except an authenticated account-security sender's
+  // mail (dmarc.ts SECURITY_SENDERS), which its label only keeps in the Inbox.
+  const archive = label?.id !== P1_ID && !(g.authenticated && securitySender(g.features.senderAddress));
   const intent: { id: string | null } = { id: null };
   ctx.transact(() => {
     // Only a validated P1-P4 result reaches a recorded decision.

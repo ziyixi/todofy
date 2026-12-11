@@ -31,7 +31,8 @@
  * Durable Object, so Node tests run its retries and cleanup on the real ledger.
  *
  * `pause_background_callers` (T2, no target, an until within its untilMaxHours) refuses every new inference of the
- * non-interactive callers (BACKGROUND_CALLERS: the apps' bindings and the machine credentials) until `until`
+ * non-interactive callers (BACKGROUND_CALLERS: the apps' bindings and the machine credentials; and the private callers)
+ * until `until`
  * (contracts/ops-v1 IMPLEMENTATION.md §1), with a retryable `UNAVAILABLE`; the owner's console goes on, and so do calls
  * already running and the closing of a conversation. The pause is one row of the same SQLite (`ops_pause`): a run
  * whose until is after now sets it in place of the pause in force (the last writer wins), one whose until is at or
@@ -88,9 +89,9 @@ export const OPERATION_TABLE = {
   // END service-catalog operation-table
 } as const satisfies Readonly<Record<string, OperationFacts>>;
 /**
- * The callers pause_background_callers holds: every one the engine serves but the owner's console. The private app's
- * stateless route is not held: it reaches no Durable Object, and a pause read on it would add an engine request per
- * isolate every half minute while its pump runs; the private app paces itself by Home's usage instead.
+ * The callers pause_background_callers holds on the engine object: every one it serves but the owner's console. The
+ * private callers' stateless route is held too: each isolate reads the pause from the object at most once a minute
+ * (engine.ts handlePrivateInference), so a pause reaches it within that minute.
  */
 export const BACKGROUND_CALLERS: readonly string[] = ['mailsort', 'todofy', 'newsletter'];
 

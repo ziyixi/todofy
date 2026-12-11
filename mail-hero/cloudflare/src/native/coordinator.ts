@@ -8,6 +8,15 @@ import { retryFacts, retryFailedDeliveries, retryTarget } from './ops-retry.ts';
 import { DELEGATED_PREFIX, handleDelegated } from './api.ts';
 import { NativeBackupRunner } from './native-backup-runner.ts';
 import {
+  intakeFacts,
+  prepareIntake,
+  pruneIntake,
+  readIntakeSender,
+  recordRefusal,
+  untrustedRefusal,
+  type Refusal,
+} from './intake.ts';
+import {
   recordNewest,
   retentionDue,
   retentionHold,
@@ -82,6 +91,8 @@ export class MailCoordinator {
       'CREATE TABLE IF NOT EXISTS ingress_reservations(id TEXT PRIMARY KEY,day TEXT NOT NULL,size INTEGER NOT NULL)',
     );
     state.storage.sql.exec('CREATE INDEX IF NOT EXISTS ingress_day ON ingress_reservations(day)');
+    // The sender class, refusal counts and silence clock of intake.ts.
+    prepareIntake(state.storage);
     state.storage.sql.exec('CREATE INDEX IF NOT EXISTS jobs_due ON jobs(failed,due)');
     // Picking the next job reads one row instead of sorting every due job by id.
     state.storage.sql.exec('CREATE INDEX IF NOT EXISTS jobs_due_id ON jobs(failed,due,id)');
@@ -324,7 +335,7 @@ export class MailCoordinator {
       return new Response(null, { status: 204 });
     }
     if (path === '/reserve-ingest' && request.method === 'POST') {
-      const input = (await request.json()) as { key?: unknown; size?: unknown };
+      const input = (await request.json()) as { key?: unknown; size?: unknown } & Record<string, unknown>;
       if (
         typeof input.key !== 'string' ||
         !validJob({ type: 'parse', key: input.key }) ||
@@ -362,30 +373,42 @@ export class MailCoordinator {
       // A snapshot may have acquired its cut while this D1 read yielded.
       policy = this.backup.frozenPolicy() ?? policy;
       const day = new Date().toISOString().slice(0, 10);
-      const accepted = this.state.storage.transactionSync(() => {
+      const sender = readIntakeSender(input);
+      const refused = this.state.storage.transactionSync((): Refusal | 'conflict' | null => {
         const old = this.state.storage.sql
           .exec<{ size: number }>('SELECT size FROM ingress_reservations WHERE id=?', input.key as string)
           .toArray()[0];
         if (old)
-          return (
-            old.size === input.size &&
+          return old.size === input.size &&
             this.state.storage.sql
               .exec<{ status: string }>('SELECT status FROM ingest_uploads WHERE key=?', input.key as string)
               .toArray()[0]?.status !== 'failed'
-          );
+            ? null
+            : 'conflict';
         const usage = this.state.storage.sql
           .exec<{ count: number; bytes: number }>(
             'SELECT count(*) count,COALESCE(sum(size),0) bytes FROM ingress_reservations WHERE day=?',
             day,
           )
           .one();
-        if (usage.count >= countLimit || usage.bytes + (input.size as number) > bytesLimit) return false;
-        if (!this.capacity.reserve(input.key as string, (input.size as number) + MAX_PARSE_EXTRA_BYTES)) return false;
+        if (usage.count >= countLimit || usage.bytes + (input.size as number) > bytesLimit) return 'daily_limit';
+        const held = untrustedRefusal(
+          this.state.storage.sql,
+          this.env,
+          { day, sender, size: input.size as number },
+          this.capacity.snapshot(),
+        );
+        if (held) return held;
+        if (!this.capacity.reserve(input.key as string, (input.size as number) + MAX_PARSE_EXTRA_BYTES))
+          return 'capacity';
         this.state.storage.sql.exec(
-          'INSERT INTO ingress_reservations(id,day,size) VALUES(?,?,?)',
+          'INSERT INTO ingress_reservations(id,day,size,cls,auth,sender) VALUES(?,?,?,?,?,?)',
           input.key as string,
           day,
           input.size as number,
+          sender.senderClass,
+          sender.auth,
+          sender.hash || null,
         );
         this.state.storage.sql.exec('UPDATE intake_control SET value=value+1 WHERE id=1');
         const seq = this.state.storage.sql
@@ -399,9 +422,13 @@ export class MailCoordinator {
           Date.now(),
         );
         this.insert({ type: 'parse', key: input.key as string });
-        return true;
+        return null;
       });
-      if (!accepted) return new Response(null, { status: 429 });
+      if (refused) {
+        if (refused !== 'conflict') recordRefusal(this.state.storage.sql, day, refused);
+        // 403: untrusted mail's own share is used up (INGEST_SENDER_POLICY enforce); the handler refuses it for good.
+        return new Response(null, { status: refused === 'sender_limit' ? 403 : 429 });
+      }
       await this.schedule();
       const upload = this.state.storage.sql
         .exec<{ seq: number; policy: string }>('SELECT seq,policy FROM ingest_uploads WHERE key=?', input.key as string)
@@ -495,8 +522,8 @@ export class MailCoordinator {
     return new Response(null, { status: 404 });
   }
   /** DO-only reads, each bounded: two index counts capped at 10,000 rows, O(1) capacity totals,
-   * today's intake reservations (at most INGEST_DAILY_MESSAGE_LIMIT rows) and the second copy's key-value state.
-   * No D1 and no R2. */
+   * today's intake reservations (at most INGEST_DAILY_MESSAGE_LIMIT rows, twice: intake.ts counts them by class), today's
+   * refusals, the newest saved upload (one index probe) and the second copy's key-value state. No D1 and no R2. */
   private opsStatus() {
     const now = Date.now(),
       day = new Date(now).toISOString().slice(0, 10);
@@ -518,6 +545,7 @@ export class MailCoordinator {
       backup_active: this.backup.paused(),
       capacity: capacity.initialized ? { used_bytes: capacity.used_bytes, limit_bytes: capacity.limit_bytes } : null,
       ingest_today: { messages: ingest.messages, bytes: ingest.bytes },
+      intake: intakeFacts(this.state.storage.sql, day),
       guard: this.ops.read(now),
       pause: pause ? { until: pause.until, since: pause.since } : null,
       second_copy: secondCopyFacts(this.env, this.kv),
@@ -592,10 +620,9 @@ export class MailCoordinator {
         try {
           const maintenanceResult = await runMaintenance(this.env, this.ops.deferral(Date.now()));
           for (const job of maintenanceResult.jobs) this.insert(job);
-          this.state.storage.sql.exec(
-            'DELETE FROM ingress_reservations WHERE day<?',
-            new Date(Date.now() - 30 * DAY).toISOString().slice(0, 10),
-          );
+          const kept = new Date(Date.now() - 30 * DAY).toISOString().slice(0, 10);
+          this.state.storage.sql.exec('DELETE FROM ingress_reservations WHERE day<?', kept);
+          pruneIntake(this.state.storage.sql, kept);
           this.state.storage.sql.exec(
             'UPDATE control SET value=? WHERE id=1',
             Date.now() + (maintenanceResult.nextDelayMS ?? (maintenanceResult.continueSoon ? 10 * 60_000 : DAY)),
