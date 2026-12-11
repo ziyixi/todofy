@@ -1,6 +1,6 @@
 # Let the daily reviewing session use the link graph's review exchange, and relay its report
 
-Branch: claude/project-thread-5zb6r0
+Branch: claude/graph-review-mcp-179697848213930
 Status: in-progress
 Updated: 2026-12-11
 
