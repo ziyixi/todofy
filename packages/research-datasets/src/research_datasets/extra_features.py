@@ -1206,51 +1206,15 @@ class _ShortInterestRow:
     split_flag: bool
 
 
-def short_interest_features(
-    version: Any,
-    candidates: pd.DataFrame,
+def _short_interest_rows(
+    si_df: pd.DataFrame,
     *,
-    time_policy: str,
-    fundamentals: pd.DataFrame | None = None,
-    allow_unverified_links: bool = False,
-) -> pd.DataFrame:
-    """Point-in-time FINRA bi-monthly exchange short-interest features."""
-    policy = _validate_candidates(candidates, time_policy)
-    selected_assets = list(dict.fromkeys(candidates["asset_id"].astype(str)))
-    si_df, present = _read_optional_family(
-        version,
-        "short_interest",
-        symbols=selected_assets if selected_assets else None,
-    )
-    if not present or si_df is None:
-        return _empty_result(candidates, ["short_interest"])
-
-    n = len(candidates)
-    decision_ns = clocks.instants(candidates["decision_at"])
-    sig_days = [_parse_iso_day(s) or clocks.day(s) for s in candidates["signal_session"]]
-    shares_out = _extract_fundamental_numeric(
-        fundamentals,
-        candidates,
-        (
-            "shares_outstanding_value",
-            "shares_outstanding_i_value",
-            "instant_shares_outstanding_value",
-        ),
-        (
-            "shares_outstanding_status",
-            "shares_outstanding_i_status",
-            "instant_shares_outstanding_status",
-        ),
-    )
-
-    # Prepare session ordinal axis for session-age counting.
-    cal_raw = getattr(version, "calendar", None)
-    if cal_raw is None and isinstance(version, Mapping):
-        cal_raw = version.get("calendar", [])
-    archive_start_ns = _first_short_interest_available_ns(version, cal_raw or [])
-    min_day = min(sig_days) if sig_days else date(2017, 12, 29)
-    max_day = max(sig_days) if sig_days else date(2026, 12, 31)
-
+    min_day: date,
+    policy: str,
+    allow_unverified_links: bool,
+) -> tuple[dict[str, list[_ShortInterestRow]], date]:
+    """The usable short-interest rows per asset in settlement order, and min_day moved back to the earliest
+    settlement among them."""
     by_asset: dict[str, list[_ShortInterestRow]] = {}
     if not si_df.empty and {"asset_id", "settlement_date", "available_at"}.issubset(si_df.columns):
         work = si_df.copy()
@@ -1308,6 +1272,60 @@ def short_interest_features(
                         split_flag=_is_split_flagged(rec.get("split_flag")),
                     )
                 )
+    return by_asset, min_day
+
+
+def short_interest_features(
+    version: Any,
+    candidates: pd.DataFrame,
+    *,
+    time_policy: str,
+    fundamentals: pd.DataFrame | None = None,
+    allow_unverified_links: bool = False,
+) -> pd.DataFrame:
+    """Point-in-time FINRA bi-monthly exchange short-interest features."""
+    policy = _validate_candidates(candidates, time_policy)
+    selected_assets = list(dict.fromkeys(candidates["asset_id"].astype(str)))
+    si_df, present = _read_optional_family(
+        version,
+        "short_interest",
+        symbols=selected_assets if selected_assets else None,
+    )
+    if not present or si_df is None:
+        return _empty_result(candidates, ["short_interest"])
+
+    n = len(candidates)
+    decision_ns = clocks.instants(candidates["decision_at"])
+    sig_days = [_parse_iso_day(s) or clocks.day(s) for s in candidates["signal_session"]]
+    shares_out = _extract_fundamental_numeric(
+        fundamentals,
+        candidates,
+        (
+            "shares_outstanding_value",
+            "shares_outstanding_i_value",
+            "instant_shares_outstanding_value",
+        ),
+        (
+            "shares_outstanding_status",
+            "shares_outstanding_i_status",
+            "instant_shares_outstanding_status",
+        ),
+    )
+
+    # Prepare session ordinal axis for session-age counting.
+    cal_raw = getattr(version, "calendar", None)
+    if cal_raw is None and isinstance(version, Mapping):
+        cal_raw = version.get("calendar", [])
+    archive_start_ns = _first_short_interest_available_ns(version, cal_raw or [])
+    min_day = min(sig_days) if sig_days else date(2017, 12, 29)
+    max_day = max(sig_days) if sig_days else date(2026, 12, 31)
+
+    by_asset, min_day = _short_interest_rows(
+        si_df,
+        min_day=min_day,
+        policy=policy,
+        allow_unverified_links=allow_unverified_links,
+    )
 
     session_ords = _extended_session_ordinals(cal_raw or [], min_day, max_day)
 
