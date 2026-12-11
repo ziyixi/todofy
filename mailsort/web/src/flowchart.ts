@@ -102,15 +102,22 @@ export function groupSlots(labels: readonly Label[], shown: ReadonlySet<string>)
   return slots;
 }
 
-/** The graph of one MailFlow's counters (corrections are not mails, so not in it). `labels` give names, order and groups. */
-export function flowGraph(counts: readonly MailFlow_Count[], labels: readonly Label[]): FlowGraph {
-  const byName = new Map(labels.map((label) => [label.name, label]));
-  const nameOf = (label: string) => byName.get(label)?.displayName ?? '历史分级';
-  const groupOf = (label: string) => byName.get(label)?.displayName ?? '';
-  // Filled in once the counters are read (groupSlots below).
-  let groupSlot = new Map<string, number>();
-  const slotOf = (label: string) => groupSlot.get(groupOf(label)) ?? 0;
+/** Where a counted outcome flows from its stage; archived and kept mails flow to their label's node. */
+const OUTCOME_TARGETS: Readonly<Partial<Record<MailFlow_Outcome, string>>> = {
+  [MailFlow_Outcome.SUGGESTED]: 'suggested',
+  [MailFlow_Outcome.UNSURE_SHOWN]: 'unsure_shown',
+  [MailFlow_Outcome.UNSURE]: 'unsure',
+  [MailFlow_Outcome.NO_LABEL]: 'none',
+};
 
+function outcomeTarget(count: MailFlow_Count): string | undefined {
+  if (count.outcome === MailFlow_Outcome.ARCHIVED || count.outcome === MailFlow_Outcome.KEPT_IN_INBOX)
+    return `label:${count.label}`;
+  return OUTCOME_TARGETS[count.outcome];
+}
+
+/** The counters' links (`source\0target` to mails), the skipped mails by reason and the total. */
+function countLinks(counts: readonly MailFlow_Count[]) {
   const links = new Map<string, number>();
   const add = (source: string, target: string, value: number) => {
     const key = `${source}\u0000${target}`;
@@ -120,10 +127,8 @@ export function flowGraph(counts: readonly MailFlow_Count[], labels: readonly La
   let total = 0;
   for (const count of counts) {
     const n = count.mailCount;
-    if (n <= 0) continue;
     const stage = STAGES.find(([value]) => value === count.stage)?.[1];
-    if (stage === undefined) continue;
-    if (count.outcome === MailFlow_Outcome.CORRECTED) continue;
+    if (n <= 0 || stage === undefined || count.outcome === MailFlow_Outcome.CORRECTED) continue;
     total += n;
     add('new', stage, n);
     if (stage === 'skipped') {
@@ -131,25 +136,14 @@ export function flowGraph(counts: readonly MailFlow_Count[], labels: readonly La
       skipped.set(reason, (skipped.get(reason) ?? 0) + n);
       continue;
     }
-    if (stage === 'deferred') continue;
-    if (count.outcome === MailFlow_Outcome.ARCHIVED || count.outcome === MailFlow_Outcome.KEPT_IN_INBOX) {
-      add(stage, `label:${count.label}`, n);
-    } else if (count.outcome === MailFlow_Outcome.SUGGESTED) {
-      add(stage, 'suggested', n);
-    } else if (count.outcome === MailFlow_Outcome.UNSURE_SHOWN) {
-      add(stage, 'unsure_shown', n);
-    } else if (count.outcome === MailFlow_Outcome.UNSURE) {
-      add(stage, 'unsure', n);
-    } else if (count.outcome === MailFlow_Outcome.NO_LABEL) {
-      add(stage, 'none', n);
-    }
+    const target = stage === 'deferred' ? undefined : outcomeTarget(count);
+    if (target !== undefined) add(stage, target, n);
   }
+  return { links, skipped, total };
+}
 
-  const used = new Set([...links.keys()].flatMap((key) => key.split('\u0000')));
-  const shownGroups = new Set(
-    [...used].filter((id) => id.startsWith('label:')).map((id) => groupOf(id.slice('label:'.length))),
-  );
-  groupSlot = groupSlots(labels, shownGroups);
+/** The source and the stages that carried mail; the skipped stage lists its reasons. */
+function stageNodes(used: ReadonlySet<string>, skipped: ReadonlyMap<string, number>): FlowNodeData[] {
   const nodes: FlowNodeData[] = [];
   if (used.has('new')) nodes.push({ id: 'new', name: '新邮件', kind: 'source', slot: 0 });
   for (const [, id, name] of STAGES) {
@@ -164,19 +158,32 @@ export function flowGraph(counts: readonly MailFlow_Count[], labels: readonly La
       ...(id === 'deferred' ? { detail: ['等待模型批次、额度恢复或重试；成功判断后计入模型步骤'] } : {}),
     });
   }
+  return nodes;
+}
+
+/** The graph of one MailFlow's counters (corrections are not mails, so not in it). `labels` give names, order and groups. */
+export function flowGraph(counts: readonly MailFlow_Count[], labels: readonly Label[]): FlowGraph {
+  const byName = new Map(labels.map((label) => [label.name, label]));
+  const nameOf = (label: string) => byName.get(label)?.displayName ?? '历史分级';
+  const groupOf = (label: string) => byName.get(label)?.displayName ?? '';
+  const { links, skipped, total } = countLinks(counts);
+
+  const used = new Set([...links.keys()].flatMap((key) => key.split('\u0000')));
+  const labelIds = [...used].filter((id) => id.startsWith('label:')).map((id) => id.slice('label:'.length));
+  const groupSlot = groupSlots(labels, new Set(labelIds.map(groupOf)));
+  const nodes = stageNodes(used, skipped);
   // Label nodes in the labels' order (deleted labels last), then the outcomes without a label.
   const order = (label: string) => {
     const index = labels.findIndex((item) => item.name === label);
     return index < 0 ? labels.length : index;
   };
-  const labelIds = [...used].filter((id) => id.startsWith('label:')).map((id) => id.slice('label:'.length));
   labelIds.sort((a, b) => order(a) - order(b) || (a < b ? -1 : 1));
   for (const label of labelIds)
     nodes.push({
       id: `label:${label}`,
       name: nameOf(label),
       kind: 'label',
-      slot: slotOf(label),
+      slot: groupSlot.get(groupOf(label)) ?? 0,
       group: groupOf(label),
       detail: [PRIORITIES.find((priority) => label === `labels/${priority.id}`)?.policy ?? '历史分级记录'],
     });
@@ -272,21 +279,8 @@ function fillOf(node: FlowNodeData): string {
 type Node = SankeyNode<FlowNodeData, FlowLinkData>;
 type Link = SankeyLink<FlowNodeData, FlowLinkData>;
 
-/**
- * The diagram of `graph`: an SVG in a horizontally scrollable box, with its tooltip. A graph without mail is drawn as
- * the skeleton (skeletonGraph): laid out as if each path carried one mail, then drawn with hairline links, muted
- * nodes and every count 0.
- */
-export function sankeyChart(
-  graph: FlowGraph,
-  provider: ClassificationProvider = ClassificationProvider.CLAUDE,
-): HTMLElement {
-  const zero = graph.total === 0;
-  const drawn = zero ? skeletonGraph(provider) : graph;
-  const box = el('div', { class: 'flow-chart' });
-  const scroll = el('div', { class: 'flow-scroll' });
-  const tip = el('div', { class: 'flow-tip', role: 'status', hidden: true });
-  box.append(scroll, tip);
+/** The drawing's own coordinates and d3's layout of the graph's nodes and links in them. */
+function layoutOf(drawn: FlowGraph, zero: boolean) {
   // The drawing's own coordinates: wide enough for three columns and their names. The SVG has no fixed size and
   // scales to its box (styles.css .flow-svg); below its minimum width, on a phone, the box scrolls sideways instead.
   const width = 720;
@@ -313,18 +307,11 @@ export function sankeyChart(
     nodes: drawn.nodes.map((node) => ({ ...node })),
     links: drawn.links.map((link) => ({ ...link, value: zero ? 1 : link.value })),
   });
+  return { width, height, nodes, links };
+}
 
-  // role=group, not img: an image's children are presentational, and the nodes are focusable images that a screen
-  // reader must be able to reach.
-  const title = zero ? '邮件流程：还没有邮件' : `邮件流程：共 ${String(graph.total)} 封`;
-  const chart = svg('svg', {
-    viewBox: `0 0 ${String(width)} ${String(height)}`,
-    preserveAspectRatio: 'xMinYMin meet',
-    class: 'flow-svg',
-    role: 'group',
-    'aria-label': title,
-  });
-  chart.append(svg('title', {}, title));
+/** The chart's tooltip: at the pointer while it hovers a shape, at the box's corner for a focused node. */
+function tooltip(box: HTMLElement, tip: HTMLElement) {
   const show = (text: readonly string[], event?: { clientX: number; clientY: number }) => {
     tip.replaceChildren(...text.map((line, index) => (index === 0 ? el('strong', {}, line) : el('span', {}, line))));
     tip.hidden = false;
@@ -353,85 +340,134 @@ export function sankeyChart(
     });
     target.addEventListener('pointerleave', hide);
   };
-  const amount = (value: number) => (zero ? '0 封' : `${String(value)} 封 · 占全部 ${share(value, graph.total)}`);
+  return { show, hide, hover };
+}
+
+/** How a chart draws its shapes: as the skeleton or not, the day's total, its counts' words and its tooltip. */
+interface ChartView {
+  readonly zero: boolean;
+  readonly total: number;
+  readonly amount: (value: number) => string;
+  readonly tip: ReturnType<typeof tooltip>;
+}
+
+function linkStroke(target: Node, zero: boolean): string {
+  if (zero) return 'var(--flow-zero)';
+  if (target.kind === 'label') return fillOf(target);
+  return target.kind === 'unsure' ? 'var(--warn)' : 'var(--flow-link)';
+}
+
+function linkShapes(links: readonly Link[], { zero, amount, tip }: ChartView): SVGGElement {
   const nodeOf = (end: Link['source']) => end as Node;
   const linkGroup = svg('g', { class: 'flow-links', fill: 'none' });
   const path = sankeyLinkHorizontal<FlowNodeData, FlowLinkData>();
   for (const link of links) {
     const source = nodeOf(link.source);
     const target = nodeOf(link.target);
-    const d = path(link) ?? '';
-    const stroke = zero
-      ? 'var(--flow-zero)'
-      : target.kind === 'label'
-        ? fillOf(target)
-        : target.kind === 'unsure'
-          ? 'var(--warn)'
-          : 'var(--flow-link)';
     const shape = svg('path', {
-      d,
-      stroke,
+      d: path(link) ?? '',
+      stroke: linkStroke(target, zero),
       'stroke-width': zero ? 1 : Math.max(1, link.width ?? 1),
       class: `flow-link${zero ? ' zero' : ''}${target.kind === 'suggested' ? ' dashed' : ''}`,
     });
-    hover(shape, [`${source.name} → ${target.name}`, amount(link.value)]);
+    tip.hover(shape, [`${source.name} → ${target.name}`, amount(link.value)]);
     linkGroup.append(shape);
   }
-  chart.append(linkGroup);
+  return linkGroup;
+}
 
-  const nodeGroup = svg('g', { class: 'flow-nodes' });
-  for (const node of nodes) {
-    const x0 = node.x0 ?? 0;
-    const x1 = node.x1 ?? 0;
-    const y0 = node.y0 ?? 0;
-    const y1 = node.y1 ?? 0;
-    const value = zero ? 0 : (node.value ?? 0);
-    const lines = [node.name, amount(value), ...(zero ? [] : (node.detail ?? []))];
-    const group = svg('g', {
-      class: `flow-node kind-${node.kind}${zero ? ' zero' : ''}`,
-      // The skeleton's nodes all say 0: named, but not nine Tab stops.
-      tabindex: zero ? -1 : 0,
-      role: 'img',
-      'aria-label': zero ? `${node.name}：0 封` : `${node.name}：${String(value)} 封，占 ${share(value, graph.total)}`,
-    });
-    group.append(
-      svg('rect', {
-        x: x0,
-        y: y0,
-        width: Math.max(1, x1 - x0),
-        height: Math.max(1, y1 - y0),
-        rx: 2,
-        fill: zero ? 'var(--flow-zero)' : fillOf(node),
-      }),
-    );
-    // Every node's name and count right of it (a halo in the surface color keeps it readable over the links).
-    const text = svg('text', { x: x1 + 6, y: (y0 + y1) / 2, dy: '0.35em', class: 'flow-text' });
-    text.append(svg('tspan', {}, node.name), svg('tspan', { class: 'flow-count', dx: 6 }, String(value)));
-    group.append(text);
-    hover(group, lines);
-    group.addEventListener('focus', () => {
-      show(lines);
-    });
-    group.addEventListener('blur', hide);
-    nodeGroup.append(group);
-  }
-  chart.append(nodeGroup);
-  scroll.append(chart);
-  // The legend names the groups this day shows (every label node is also named in the diagram itself).
+function nodeShape(node: Node, { zero, total, amount, tip }: ChartView): SVGGElement {
+  const x0 = node.x0 ?? 0;
+  const x1 = node.x1 ?? 0;
+  const y0 = node.y0 ?? 0;
+  const y1 = node.y1 ?? 0;
+  const value = zero ? 0 : (node.value ?? 0);
+  const lines = [node.name, amount(value), ...(zero ? [] : (node.detail ?? []))];
+  const group = svg('g', {
+    class: `flow-node kind-${node.kind}${zero ? ' zero' : ''}`,
+    // The skeleton's nodes all say 0: named, but not nine Tab stops.
+    tabindex: zero ? -1 : 0,
+    role: 'img',
+    'aria-label': zero ? `${node.name}：0 封` : `${node.name}：${String(value)} 封，占 ${share(value, total)}`,
+  });
+  group.append(
+    svg('rect', {
+      x: x0,
+      y: y0,
+      width: Math.max(1, x1 - x0),
+      height: Math.max(1, y1 - y0),
+      rx: 2,
+      fill: zero ? 'var(--flow-zero)' : fillOf(node),
+    }),
+  );
+  // Every node's name and count right of it (a halo in the surface color keeps it readable over the links).
+  const text = svg('text', { x: x1 + 6, y: (y0 + y1) / 2, dy: '0.35em', class: 'flow-text' });
+  text.append(svg('tspan', {}, node.name), svg('tspan', { class: 'flow-count', dx: 6 }, String(value)));
+  group.append(text);
+  tip.hover(group, lines);
+  group.addEventListener('focus', () => {
+    tip.show(lines);
+  });
+  group.addEventListener('blur', tip.hide);
+  return group;
+}
+
+/** The legend: the groups this day shows (every label node is also named in the diagram itself); null without any. */
+function legend(drawn: FlowGraph): HTMLElement | null {
   const shown = new Set(drawn.nodes.filter((node) => node.kind === 'label').map((node) => node.group));
   const groups = drawn.groups.filter((group) => shown.has(group.name));
-  if (groups.length > 0) {
-    box.append(
-      el(
-        'ul',
-        { class: 'flow-legend', 'aria-label': '分级颜色' },
-        ...groups.map((group) => {
-          const swatch = el('span', { class: 'swatch' });
-          swatch.style.background = group.slot === 0 ? 'var(--muted)' : `var(--series-${String(group.slot)})`;
-          return el('li', {}, swatch, group.slot === 0 ? `${group.name}（灰色：标签超过八种颜色）` : group.name);
-        }),
-      ),
-    );
-  }
+  if (groups.length === 0) return null;
+  return el(
+    'ul',
+    { class: 'flow-legend', 'aria-label': '分级颜色' },
+    ...groups.map((group) => {
+      const swatch = el('span', { class: 'swatch' });
+      swatch.style.background = group.slot === 0 ? 'var(--muted)' : `var(--series-${String(group.slot)})`;
+      return el('li', {}, swatch, group.slot === 0 ? `${group.name}（灰色：标签超过八种颜色）` : group.name);
+    }),
+  );
+}
+
+/**
+ * The diagram of `graph`: an SVG in a horizontally scrollable box, with its tooltip. A graph without mail is drawn as
+ * the skeleton (skeletonGraph): laid out as if each path carried one mail, then drawn with hairline links, muted
+ * nodes and every count 0.
+ */
+export function sankeyChart(
+  graph: FlowGraph,
+  provider: ClassificationProvider = ClassificationProvider.CLAUDE,
+): HTMLElement {
+  const zero = graph.total === 0;
+  const drawn = zero ? skeletonGraph(provider) : graph;
+  const box = el('div', { class: 'flow-chart' });
+  const scroll = el('div', { class: 'flow-scroll' });
+  const tip = el('div', { class: 'flow-tip', role: 'status', hidden: true });
+  box.append(scroll, tip);
+  const { width, height, nodes, links } = layoutOf(drawn, zero);
+
+  // role=group, not img: an image's children are presentational, and the nodes are focusable images that a screen
+  // reader must be able to reach.
+  const title = zero ? '邮件流程：还没有邮件' : `邮件流程：共 ${String(graph.total)} 封`;
+  const chart = svg('svg', {
+    viewBox: `0 0 ${String(width)} ${String(height)}`,
+    preserveAspectRatio: 'xMinYMin meet',
+    class: 'flow-svg',
+    role: 'group',
+    'aria-label': title,
+  });
+  chart.append(svg('title', {}, title));
+  const view: ChartView = {
+    zero,
+    total: graph.total,
+    amount: (value) => (zero ? '0 封' : `${String(value)} 封 · 占全部 ${share(value, graph.total)}`),
+    tip: tooltip(box, tip),
+  };
+  chart.append(linkShapes(links, view));
+  const nodeGroup = svg('g', { class: 'flow-nodes' });
+  for (const node of nodes) nodeGroup.append(nodeShape(node, view));
+  chart.append(nodeGroup);
+  scroll.append(chart);
+  const key = legend(drawn);
+  if (key) box.append(key);
   return box;
 }
