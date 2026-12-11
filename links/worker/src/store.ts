@@ -569,11 +569,42 @@ export async function importLinks(
       present(row, now) === null ? [] : [[row.key, row] as const],
     ),
   );
-  let room = LINKS_MAX - ((results[offset + 1]?.results[0] as { n: number } | undefined)?.n ?? 0);
+  const room = LINKS_MAX - ((results[offset + 1]?.results[0] as { n: number } | undefined)?.n ?? 0);
+  const { creates, replaces, written, writes, problems } = planImport(items, existing, room, overwrite);
+  const changed = replaces.filter((item) => item['same'] !== true);
+  const planned: ImportResult = { created: creates.length, replaced: replaces.length, problems };
+  if (written.length === 0) return ok(planned);
+  const statements = importStatements(ctx, { creates, changed, written }, () => respond(planned));
+  const outcome = await writeBatch(ctx, IMPORT, statements);
+  if ('replayed' in outcome) return outcome.replayed;
+  const states = (outcome[outcome.length - 1]?.results ?? []) as { key: string; landed: number; deleted: number }[];
+  const lost = states.filter((state) => state.landed !== 1);
+  if (lost.length === 0) return ok(planned);
+  const result = recount(planned, writes, lost);
+  return logRecount(ctx, result, respond);
+}
+
+/** The import's writes, planned against the live links read before the batch. */
+interface ImportPlan {
+  readonly creates: Record<string, unknown>[];
+  readonly replaces: Record<string, unknown>[];
+  readonly written: { k: string; e: string }[];
+  /** Each written key's line, and whether it is a create (else a replacement). */
+  readonly writes: Map<string, { readonly line: number; readonly create: boolean }>;
+  readonly problems: { line: number; reason: ImportReason }[];
+}
+
+/** Plans each item as a create, a replacement or a problem line; creations stop when `room` runs out. */
+function planImport(
+  items: readonly ImportItem[],
+  existing: ReadonlyMap<string, LinkRow>,
+  room: number,
+  overwrite: boolean,
+): ImportPlan {
+  let left = room;
   const creates: Record<string, unknown>[] = [];
   const replaces: Record<string, unknown>[] = [];
   const written: { k: string; e: string }[] = [];
-  /** Each written key's line, and whether it is a create (else a replacement). */
   const writes = new Map<string, { readonly line: number; readonly create: boolean }>();
   const problems: { line: number; reason: ImportReason }[] = [];
   for (const { line, key, content } of items) {
@@ -590,11 +621,11 @@ export async function importLinks(
       e: etag,
     };
     if (row === undefined) {
-      if (room <= 0) {
+      if (left <= 0) {
         problems.push({ line, reason: 'LINKS_FULL' });
         continue;
       }
-      room -= 1;
+      left -= 1;
       creates.push(values);
     } else if (row.delete_time !== null) {
       problems.push({ line, reason: 'LINK_DELETED' });
@@ -612,11 +643,19 @@ export async function importLinks(
     written.push({ k: key, e: etag });
     writes.set(key, { line, create: row === undefined });
   }
-  const changed = replaces.filter((item) => item['same'] !== true);
-  const planned: ImportResult = { created: creates.length, replaced: replaces.length, problems };
-  if (written.length === 0) return ok(planned);
-  const writtenJson = JSON.stringify(written);
-  const statements = [
+  return { creates, replaces, written, writes, problems };
+}
+
+/** The import's batch: the writes, the planned answer's log line when all land, and the read of which landed. */
+function importStatements(
+  ctx: WriteContext,
+  plan: Pick<ImportPlan, 'creates' | 'written'> & { readonly changed: readonly Record<string, unknown>[] },
+  /** The planned answer, written only when the request has an ID. */
+  response: () => string,
+): D1PreparedStatement[] {
+  const { db, now } = ctx;
+  const writtenJson = JSON.stringify(plan.written);
+  return [
     ...purgeStatements(db, now),
     db
       .prepare(
@@ -624,14 +663,14 @@ export async function importLinks(
          SELECT j.value->>'k', j.value->>'t', j.value->>'m', j.value->>'v', j.value->>'d', j.value->>'g', j.value->>'x', ?, ?, NULL, NULL, 1, ?, j.value->>'e'
          FROM json_each(?) AS j WHERE true ON CONFLICT (key) DO NOTHING`,
       )
-      .bind(now, now, now, JSON.stringify(creates)),
+      .bind(now, now, now, JSON.stringify(plan.creates)),
     db
       .prepare(
         `UPDATE links SET target = j.value->>'t', path_mode = j.value->>'m', visibility = j.value->>'v', description = j.value->>'d', tags = j.value->>'g',
          expire_time = j.value->>'x', update_time = ?, revision = j.value->>'r', revision_time = ?, etag = j.value->>'e'
          FROM json_each(?) AS j WHERE links.key = j.value->>'k' AND links.etag = j.value->>'o' AND links.delete_time IS NULL`,
       )
-      .bind(now, now, JSON.stringify(changed)),
+      .bind(now, now, JSON.stringify(plan.changed)),
     db
       .prepare(
         `INSERT INTO link_revisions (key, revision, create_time, ${CONTENT_COLUMNS})
@@ -644,7 +683,7 @@ export async function importLinks(
         `DELETE FROM link_revisions WHERE EXISTS (SELECT 1 FROM json_each(?) AS j
          WHERE j.value->>'k' = link_revisions.key AND link_revisions.revision <= (j.value->>'r') - ?)`,
       )
-      .bind(JSON.stringify(changed), REVISIONS_KEPT),
+      .bind(JSON.stringify(plan.changed), REVISIONS_KEPT),
     // The planned answer, logged only if every write landed (else the recount below is logged).
     ...(ctx.requestId === ''
       ? []
@@ -654,7 +693,7 @@ export async function importLinks(
               `INSERT INTO request_log (request_id, method, name, response, create_time) SELECT ?, ?, ?, ?, ?
                WHERE (SELECT COUNT(*) FROM links AS l JOIN json_each(?) AS j ON l.key = j.value->>'k' AND l.etag = j.value->>'e') = ?`,
             )
-            .bind(ctx.requestId, IMPORT.method, IMPORT.name, respond(planned), now, writtenJson, written.length),
+            .bind(ctx.requestId, IMPORT.method, IMPORT.name, response(), now, writtenJson, plan.written.length),
         ]),
     // Which writes landed (the link carries the new etag), and whether each key whose write did not is deleted now.
     db
@@ -664,17 +703,19 @@ export async function importLinks(
       )
       .bind(writtenJson),
   ];
-  const outcome = await writeBatch(ctx, IMPORT, statements);
-  if ('replayed' in outcome) return outcome.replayed;
-  const states = (outcome[outcome.length - 1]?.results ?? []) as { key: string; landed: number; deleted: number }[];
-  const lost = states.filter((state) => state.landed !== 1);
-  if (lost.length === 0) return ok(planned);
-  const result = recount(planned, writes, lost);
+}
+
+/** Logs the recounted answer after the batch, unless another delivery of the request logged its own first. */
+async function logRecount(
+  ctx: WriteContext,
+  result: ImportResult,
+  respond: (result: ImportResult) => string,
+): Promise<Outcome<ImportResult>> {
   if (ctx.requestId === '') return ok(result);
   try {
     await ctx.db
       .prepare('INSERT INTO request_log (request_id, method, name, response, create_time) VALUES (?, ?, ?, ?, ?)')
-      .bind(ctx.requestId, IMPORT.method, IMPORT.name, respond(result), now)
+      .bind(ctx.requestId, IMPORT.method, IMPORT.name, respond(result), ctx.now)
       .run();
   } catch (error) {
     // Another delivery of this request logged its answer meanwhile: that one is the answer.

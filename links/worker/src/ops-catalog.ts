@@ -83,25 +83,23 @@ export interface BackupNowState {
 }
 
 /**
- * Pure: why backup_now may not start now (a refusal code), or null. `startedToday` counts this UTC day's runs that were
- * not refused, `open` says one of the ledger's runs is still queued or running; `backup` is null while state.json is not
- * read yet, and the rules that need it are then left out.
+ * Pure: why backup_now may not start now (a refusal code), or null. The ledger's `startedToday` counts this UTC day's
+ * runs that were not refused, its `open` says one of the ledger's runs is still queued or running; `backup` is null
+ * while state.json is not read yet, and the rules that need it are then left out.
  */
 export function backupNowRefusal(
   input: Pick<RunOpInput, 'target' | 'until'>,
-  configured: boolean,
-  startedToday: number,
-  open: boolean,
+  ledger: { readonly configured: boolean; readonly startedToday: number; readonly open: boolean },
   backup: BackupNowState | null,
   now: number,
 ): string | null {
   return sharedBackupNowRefusal(
     input,
     {
-      blocked: configured ? null : 'backup_unconfigured',
-      startedToday,
+      blocked: ledger.configured ? null : 'backup_unconfigured',
+      startedToday: ledger.startedToday,
       perUtcDay: OPERATION_TABLE.backup_now.perUtcDay,
-      active: open || backup?.busy === true,
+      active: ledger.open || backup?.busy === true,
       lastComplete: backup?.lastComplete ?? null,
     },
     now,
@@ -179,8 +177,9 @@ export class OpRunStore {
   }
   private refusal(request: RunOpInput, configured: boolean, backup: BackupNowState | null, now: number): string | null {
     if (!OPERATIONS.includes(request.op)) return 'unknown_op';
-    const started = this.count(`op=? AND day=? AND ${STARTED}`, request.op, day(now));
-    return backupNowRefusal(request, configured, started, this.count('outcome IS NULL') > 0, backup, now);
+    const startedToday = this.count(`op=? AND day=? AND ${STARTED}`, request.op, day(now));
+    const open = this.count('outcome IS NULL') > 0;
+    return backupNowRefusal(request, { configured, startedToday, open }, backup, now);
   }
   /**
    * runOp: the recorded run of this run_id, or a new run that is refused or started. Throws invalid_input; unavailable
