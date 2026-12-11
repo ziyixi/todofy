@@ -236,7 +236,7 @@ struct FocusHero: View {
             VStack(alignment: .leading, spacing: 8) {
                 KitChip(title: idleStart ? "Up first" : (model.timer.state == .running ? "In focus" : "Paused"),
                         tone: idleStart ? .neutral : (model.timer.state == .running ? .accent : .warn))
-                Text(model.title(taskId)).font(.system(size: compact ? 18 : 22, weight: .bold)).foregroundStyle(Palette.fg)
+                Text(title).font(.system(size: compact ? 18 : 22, weight: .bold)).foregroundStyle(Palette.fg)
                     .lineLimit(2)
                     .onTapGesture { Task { await app.openTask(taskId) } }
                 if !lineage.isEmpty {
@@ -255,6 +255,13 @@ struct FocusHero: View {
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.surface))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.line))
         .shadow(color: .black.opacity(0.06), radius: 14, y: 8)
+    }
+
+    /// The step's title; a session on a task Plan did not load takes the name the menu bar read.
+    private var title: String {
+        let surfaces = NativeSurfaces.shared
+        if model.byId[taskId] == nil, model.timer.taskId == taskId, !surfaces.timerTitle.isEmpty { return surfaces.timerTitle }
+        return model.title(taskId)
     }
 
     private func caption(goal: Int) -> String {

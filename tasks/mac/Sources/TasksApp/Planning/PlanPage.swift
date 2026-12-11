@@ -383,7 +383,8 @@ struct WeeklyBets: View {
                     set: { value in
                         Task { await model.setBet(area: area, text: drafts[area] ?? bet?.text ?? "", keyResultId: value, week: shownWeek) }
                     }
-                ), title: bet?.keyResultTitle ?? "")
+                ), title: bet?.keyResultTitle ?? "", placeholder: "Link a goal")
+                .padding(.leading, -8)
                 Spacer(minLength: 0)
                 if let draft, draft != (bet?.text ?? "") {
                     Button("Cancel") { drafts[area] = nil }.buttonStyle(.kit(.quiet, small: true))
@@ -453,16 +454,15 @@ struct PlanWeek: View {
                 }
             }
             let days = (0..<7).map { TaskDates.shift(week, days: $0) }
-            if compact {
+            // Seven equal columns when they fit at 116 pt each; otherwise the days scroll sideways.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(days, id: \.self) { day in PlanDay(day: day).frame(minWidth: 116, idealWidth: 116, maxWidth: .infinity) }
+                }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 8) {
-                        ForEach(days, id: \.self) { day in PlanDay(day: day).frame(width: 156) }
+                        ForEach(days, id: \.self) { day in PlanDay(day: day).frame(width: 150) }
                     }
-                }
-            } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 110), spacing: 8, alignment: .top), count: 7),
-                          alignment: .leading, spacing: 8) {
-                    ForEach(days, id: \.self) { day in PlanDay(day: day) }
                 }
             }
         }
@@ -700,9 +700,13 @@ struct PlanDay: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(today ? "Today" : TaskDates.shortWeekday(day)).font(.system(size: 12, weight: .semibold))
-                Text(TaskDates.dayNumber(day)).font(.system(size: 16, weight: .bold)).monospacedDigit()
+                    .lineLimit(1).fixedSize()
+                Text(TaskDates.dayNumber(day)).font(.system(size: 16, weight: .bold)).monospacedDigit().fixedSize()
                 Spacer(minLength: 2)
-                if total > 0 { Text(TaskDates.minutes(total)).font(.system(size: 11.5)).foregroundStyle(Palette.muted) }
+                if total > 0 {
+                    Text(TaskDates.minutes(total)).font(.system(size: 11.5)).foregroundStyle(Palette.muted).lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
             }
             .foregroundStyle(today ? Palette.accentFg : Palette.fg)
             .padding(.horizontal, 2)

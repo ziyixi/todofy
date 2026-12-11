@@ -200,13 +200,15 @@ struct GoalField: View {
     @Binding var keyResultId: String
     var title = ""
     var disabled = false
+    /// What an empty field says.
+    var placeholder = "None"
     @Environment(\.overlayLevel) private var level
     @State private var store = GoalStore.shared
     @State private var anchor = KitAnchorBox()
     @State private var key = UUID().uuidString
 
     var body: some View {
-        let name = keyResultId.isEmpty ? "None" : (store.title(keyResultId).isEmpty ? (title.isEmpty ? "Linked goal" : title) : store.title(keyResultId))
+        let name = keyResultId.isEmpty ? placeholder : (store.title(keyResultId).isEmpty ? (title.isEmpty ? "Linked goal" : title) : store.title(keyResultId))
         Button {
             open()
         } label: {
