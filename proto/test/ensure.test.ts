@@ -117,49 +117,53 @@ test('recovers a dead local lock and cleans abandoned staging directories', () =
   expect(existsSync(join(f.proto, '.generate-abandoned'))).toBe(false);
 });
 
-test('takes over a stale lock past LOCK_STALE_MS and waits when contended by a live holder', { timeout: 15_000 }, async () => {
-  const f = fixture();
-  const lockDir = join(f.proto, '.generate.lock');
-  mkdirSync(lockDir);
-  writeFileSync(join(lockDir, 'owner.json'), JSON.stringify({ pid: 999999, host: 'remote-host.invalid' }));
-  const staleTime = new Date(Date.now() - 650_000);
-  utimesSync(lockDir, staleTime, staleTime);
+test(
+  'takes over a stale lock past LOCK_STALE_MS and waits when contended by a live holder',
+  { timeout: 15_000 },
+  async () => {
+    const f = fixture();
+    const lockDir = join(f.proto, '.generate.lock');
+    mkdirSync(lockDir);
+    writeFileSync(join(lockDir, 'owner.json'), JSON.stringify({ pid: 999999, host: 'remote-host.invalid' }));
+    const staleTime = new Date(Date.now() - 650_000);
+    utimesSync(lockDir, staleTime, staleTime);
 
-  const staleResult = f.run();
-  expect(staleResult.status, staleResult.stderr).toBe(0);
-  expect(staleResult.stderr).toMatch(/taking over .*\.generate\.lock: it is \d+ s old/);
+    const staleResult = f.run();
+    expect(staleResult.status, staleResult.stderr).toBe(0);
+    expect(staleResult.stderr).toMatch(/taking over .*\.generate\.lock: it is \d+ s old/);
 
-  mkdirSync(lockDir);
-  writeFileSync(join(lockDir, 'owner.json'), JSON.stringify({ pid: process.pid, host: hostname() }));
-  const holder = `, held by pid ${String(process.pid)} on ${hostname()}`;
-  const contended = await new Promise<{ code: number | null; stderr: string; waited: boolean }>((resolve, reject) => {
-    const child = spawn(process.execPath, f.args, {
-      cwd: f.root,
-      env: f.env,
-      stdio: ['ignore', 'ignore', 'pipe'],
-      signal: AbortSignal.timeout(10_000),
-    });
-    let stderr = '';
-    let waited = false;
-    child.stderr.on('data', (chunk: Uint8Array) => {
-      stderr += String(chunk);
-      if (!waited && stderr.includes('waiting for ') && stderr.includes(holder)) {
-        waited = true;
-        try {
-          rmSync(lockDir, { recursive: true, force: true });
-        } catch (error) {
-          child.kill();
-          reject(error);
+    mkdirSync(lockDir);
+    writeFileSync(join(lockDir, 'owner.json'), JSON.stringify({ pid: process.pid, host: hostname() }));
+    const holder = `, held by pid ${String(process.pid)} on ${hostname()}`;
+    const contended = await new Promise<{ code: number | null; stderr: string; waited: boolean }>((resolve, reject) => {
+      const child = spawn(process.execPath, f.args, {
+        cwd: f.root,
+        env: f.env,
+        stdio: ['ignore', 'ignore', 'pipe'],
+        signal: AbortSignal.timeout(10_000),
+      });
+      let stderr = '';
+      let waited = false;
+      child.stderr.on('data', (chunk: Uint8Array) => {
+        stderr += String(chunk);
+        if (!waited && stderr.includes('waiting for ') && stderr.includes(holder)) {
+          waited = true;
+          try {
+            rmSync(lockDir, { recursive: true, force: true });
+          } catch (error) {
+            child.kill();
+            reject(error);
+          }
         }
-      }
+      });
+      child.once('error', reject);
+      child.once('close', (code) => resolve({ code, stderr, waited }));
     });
-    child.once('error', reject);
-    child.once('close', (code) => resolve({ code, stderr, waited }));
-  });
-  expect(contended.code, contended.stderr).toBe(0);
-  expect(contended.waited, contended.stderr).toBe(true);
-  expect(existsSync(lockDir)).toBe(false);
-});
+    expect(contended.code, contended.stderr).toBe(0);
+    expect(contended.waited, contended.stderr).toBe(true);
+    expect(existsSync(lockDir)).toBe(false);
+  },
+);
 
 test('concurrent raw consumers serialize materialization and finish with the same bytes', async () => {
   const f = fixture();

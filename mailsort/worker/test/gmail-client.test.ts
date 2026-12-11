@@ -44,7 +44,9 @@ function clientFor(gmail: FakeGmail, own: Ownership, retired: ReadonlySet<string
   gmail.grants.set('synthetic-refresh', scope);
   const fetcher: typeof fetch = async (input, init) => {
     const request = new Request(input, init);
-    return gmail.handle(request.method, new URL(request.url), request.headers, await request.text(), undefined, [...retired]);
+    return gmail.handle(request.method, new URL(request.url), request.headers, await request.text(), undefined, [
+      ...retired,
+    ]);
   };
   return new GmailClient({
     fetch: fetcher,
@@ -82,7 +84,9 @@ describe('the one-time category label retirement boundary', () => {
       expect(() => checkRequest({ method: 'DELETE', url: `${BASE}/labels/${id}` }, own)).toThrow(GmailRefused);
       expect(allowedOperation('DELETE', `${BASE}/labels/${id}`, '', ctx)).toBeNull();
     }
-    expect(() => checkRequest({ method: 'DELETE', url: `${BASE}/labels/Label_7` }, { ...own, priorityDelete: () => false })).toThrow(GmailRefused);
+    expect(() =>
+      checkRequest({ method: 'DELETE', url: `${BASE}/labels/Label_7` }, { ...own, priorityDelete: () => false }),
+    ).toThrow(GmailRefused);
     expect(allowedOperation('DELETE', `${BASE}/labels/Label_7`, '', { ...ctx, priorityDeletes: new Set() })).toBeNull();
   });
 
@@ -104,7 +108,8 @@ describe('the one-time category label retirement boundary', () => {
       { method: 'DELETE', url: `${BASE}/labels/Label_7%2fmessages` },
       { method: 'DELETE', url: `${BASE}/labels/Label_${'7'.repeat(25)}` },
     ];
-    for (const request of requests) expect(() => checkRequest(request, own), JSON.stringify(request)).toThrow(GmailRefused);
+    for (const request of requests)
+      expect(() => checkRequest(request, own), JSON.stringify(request)).toThrow(GmailRefused);
   });
 
   it('removes only the retired label and accepts a repeated 404 while preserving all mail', async () => {
@@ -129,7 +134,8 @@ describe('the one-time category label retirement boundary', () => {
     expect(gmail.labels.has(old)).toBe(false);
     expect(gmail.labels.has(other)).toBe(true);
     expect(gmail.messages.size).toBe(before.size);
-    for (const [id, mail] of gmail.messages) expect({ ...mail, labelIds: [...mail.labelIds].sort() }).toEqual(before.get(id));
+    for (const [id, mail] of gmail.messages)
+      expect({ ...mail, labelIds: [...mail.labelIds].sort() }).toEqual(before.get(id));
     for (const call of gmail.calls) {
       expect(
         allowedOperation(call.method, call.url, call.body, {
@@ -169,42 +175,49 @@ describe('the one-time category label retirement boundary', () => {
     const gmail = new FakeGmail();
     const id = gmail.createUserLabel('Old category', true);
     const retired = new Set([id]);
-    await expect(clientFor(gmail, ownership([id], retired), retired, SCOPE_READONLY).deletePriorityLabel(id)).rejects.toBeInstanceOf(GoogleError);
+    await expect(
+      clientFor(gmail, ownership([id], retired), retired, SCOPE_READONLY).deletePriorityLabel(id),
+    ).rejects.toBeInstanceOf(GoogleError);
     expect(gmail.labels.has(id)).toBe(true);
   });
 });
 
 describe('replacing an inherited priority on a new message', () => {
-  it.each([false, true])('keeps one priority and restores the original labels on undo, archived=%s', async (archive) => {
-    const gmail = new FakeGmail();
-    const chosen = gmail.createUserLabel('P1', true);
-    const previous = gmail.createUserLabel('P3', true);
-    const other = gmail.createUserLabel('Owner label');
-    const original = ['INBOX', 'UNREAD', 'STARRED', previous, other];
-    gmail.deliver(message({ ...MAILS.newsletterEn, labels: original }));
-    let row: LedgerView = { state: 'intended', archived: archive, replaceLabels: [previous] };
-    const own = ownership([chosen, previous], new Set(), (id, label) => (id === MESSAGE && label === chosen ? row : null));
-    const client = clientFor(gmail, own, new Set());
+  it.each([false, true])(
+    'keeps one priority and restores the original labels on undo, archived=%s',
+    async (archive) => {
+      const gmail = new FakeGmail();
+      const chosen = gmail.createUserLabel('P1', true);
+      const previous = gmail.createUserLabel('P3', true);
+      const other = gmail.createUserLabel('Owner label');
+      const original = ['INBOX', 'UNREAD', 'STARRED', previous, other];
+      gmail.deliver(message({ ...MAILS.newsletterEn, labels: original }));
+      let row: LedgerView = { state: 'intended', archived: archive, replaceLabels: [previous] };
+      const own = ownership([chosen, previous], new Set(), (id, label) =>
+        id === MESSAGE && label === chosen ? row : null,
+      );
+      const client = clientFor(gmail, own, new Set());
 
-    await client.classify(MESSAGE, chosen, archive, [previous]);
-    expect([...(gmail.messages.get(MESSAGE)?.labelIds ?? [])].sort()).toEqual(
-      [...original.filter((label) => label !== previous && (!archive || label !== 'INBOX')), chosen].sort(),
-    );
-    row = { ...row, state: 'undo_intended' };
-    await client.undo(MESSAGE, chosen, archive, [previous]);
-    expect([...(gmail.messages.get(MESSAGE)?.labelIds ?? [])].sort()).toEqual([...original].sort());
-    for (const call of gmail.calls.filter((call) => call.url.endsWith('/modify'))) {
-      const value = JSON.parse(call.body) as { removeLabelIds: string[] };
-      const undo = value.removeLabelIds.includes(chosen);
-      expect(
-        allowedOperation(call.method, call.url, call.body, {
-          owned: own.ownedLabelIds(),
-          planned: new Set(),
-          ledger: () => ({ ...row, state: undo ? 'undo_intended' : 'intended' }),
-        }),
-      ).toBe(undo ? 'undo' : 'classify');
-    }
-  });
+      await client.classify(MESSAGE, chosen, archive, [previous]);
+      expect([...(gmail.messages.get(MESSAGE)?.labelIds ?? [])].sort()).toEqual(
+        [...original.filter((label) => label !== previous && (!archive || label !== 'INBOX')), chosen].sort(),
+      );
+      row = { ...row, state: 'undo_intended' };
+      await client.undo(MESSAGE, chosen, archive, [previous]);
+      expect([...(gmail.messages.get(MESSAGE)?.labelIds ?? [])].sort()).toEqual([...original].sort());
+      for (const call of gmail.calls.filter((call) => call.url.endsWith('/modify'))) {
+        const value = JSON.parse(call.body) as { removeLabelIds: string[] };
+        const undo = value.removeLabelIds.includes(chosen);
+        expect(
+          allowedOperation(call.method, call.url, call.body, {
+            owned: own.ownedLabelIds(),
+            planned: new Set(),
+            ledger: () => ({ ...row, state: undo ? 'undo_intended' : 'intended' }),
+          }),
+        ).toBe(undo ? 'undo' : 'classify');
+      }
+    },
+  );
 
   it.each([false, true])('restores an archived unread message after classify and undo, archive=%s', async (archive) => {
     const gmail = new FakeGmail();
@@ -214,7 +227,9 @@ describe('replacing an inherited priority on a new message', () => {
     const original = ['UNREAD', 'STARRED', 'IMPORTANT', 'CATEGORY_UPDATES', previous, other];
     gmail.deliver(message({ ...MAILS.newsletterEn, labels: original }));
     let row: LedgerView = { state: 'intended', archived: archive, baseInbox: false, replaceLabels: [previous] };
-    const own = ownership([chosen, previous], new Set(), (id, label) => (id === MESSAGE && label === chosen ? row : null));
+    const own = ownership([chosen, previous], new Set(), (id, label) =>
+      id === MESSAGE && label === chosen ? row : null,
+    );
     const client = clientFor(gmail, own, new Set());
 
     await client.classify(MESSAGE, chosen, archive, [previous], false);
@@ -247,7 +262,14 @@ describe('replacing an inherited priority on a new message', () => {
     const check = (addLabelIds: string[], removeLabelIds: string[]) =>
       checkRequest({ method: 'POST', url, body: JSON.stringify({ addLabelIds, removeLabelIds }) }, own);
     expect(check([chosen], [previous])).toBe('message_modify');
-    for (const remove of [[], [other], [previous, other], [previous, 'UNREAD'], [previous, previous], [previous, 'INBOX']]) {
+    for (const remove of [
+      [],
+      [other],
+      [previous, other],
+      [previous, 'UNREAD'],
+      [previous, previous],
+      [previous, 'INBOX'],
+    ]) {
       expect(() => check([chosen], remove)).toThrow(GmailRefused);
     }
     row = { ...row, state: 'undo_intended' };
@@ -266,7 +288,14 @@ describe('recent unclassified Inbox discovery', () => {
     gmail.grants.set('synthetic-refresh', SCOPE_READONLY);
     const priority = gmail.createUserLabel('P1');
     for (let i = 0; i < 101; i++) {
-      gmail.deliver(message({ ...MAILS.bankEn, id: (0xa00000 + i).toString(16), receivedAt: now - 1000, labels: ['INBOX', priority] }));
+      gmail.deliver(
+        message({
+          ...MAILS.bankEn,
+          id: (0xa00000 + i).toString(16),
+          receivedAt: now - 1000,
+          labels: ['INBOX', priority],
+        }),
+      );
     }
     const read = 'b000001';
     const unread = 'b000002';
@@ -291,7 +320,11 @@ describe('recent unclassified Inbox discovery', () => {
         requests.push(request.url);
         return gmail.handle(request.method, new URL(request.url), request.headers, body);
       },
-      credentials: { clientId: 'synthetic-client', clientSecret: 'synthetic-secret', refreshToken: 'synthetic-refresh' },
+      credentials: {
+        clientId: 'synthetic-client',
+        clientSecret: 'synthetic-secret',
+        refreshToken: 'synthetic-refresh',
+      },
       ownership: EMPTY_OWNERSHIP,
       now: () => now,
       onCall: () => {},
@@ -315,7 +348,13 @@ describe('bounded unread Gmail listing', () => {
     for (let index = 0; index < 103; index++) {
       const id = (0xa00000 + index).toString(16);
       expected.push(id);
-      gmail.deliver(message({ ...MAILS.newsletterEn, id, labels: ['UNREAD', ...(index % 2 === 0 ? ['INBOX'] : []), 'STARRED', 'CATEGORY_UPDATES'] }));
+      gmail.deliver(
+        message({
+          ...MAILS.newsletterEn,
+          id,
+          labels: ['UNREAD', ...(index % 2 === 0 ? ['INBOX'] : []), 'STARRED', 'CATEGORY_UPDATES'],
+        }),
+      );
     }
     for (const [index, labels] of [['INBOX'], ['UNREAD', 'SPAM'], ['UNREAD', 'TRASH']].entries()) {
       gmail.deliver(message({ ...MAILS.newsletterEn, id: (0xb00000 + index).toString(16), labels }));
@@ -337,12 +376,20 @@ describe('bounded unread Gmail listing', () => {
       `${BASE}/messages?labelIds=UNREAD&maxResults=100&pageToken=100`,
     ]);
     for (const call of gmail.calls) {
-      expect(allowedOperation(call.method, call.url, call.body, { owned: new Set(), planned: new Set(), ledger: () => null })).not.toBeNull();
+      expect(
+        allowedOperation(call.method, call.url, call.body, {
+          owned: new Set(),
+          planned: new Set(),
+          ledger: () => null,
+        }),
+      ).not.toBeNull();
     }
   });
 
   it.each([{}, { messages: [] }])('accepts an empty final page: %j', async (answer) => {
-    await expect(unreadClientFor(() => Promise.resolve(Response.json(answer)), true).unreadPage()).resolves.toEqual({ ids: [] });
+    await expect(unreadClientFor(() => Promise.resolve(Response.json(answer)), true).unreadPage()).resolves.toEqual({
+      ids: [],
+    });
   });
 
   it.each([
@@ -360,7 +407,9 @@ describe('bounded unread Gmail listing', () => {
     { messages: [{ id: MAILS.newsletterEn.id }], nextPageToken: 'a b' },
     { messages: [{ id: MAILS.newsletterEn.id }], nextPageToken: 'a'.repeat(257) },
   ])('rejects a malformed or unbounded page: %j', async (answer) => {
-    await expect(unreadClientFor(() => Promise.resolve(Response.json(answer)), true).unreadPage()).rejects.toMatchObject({
+    await expect(
+      unreadClientFor(() => Promise.resolve(Response.json(answer)), true).unreadPage(),
+    ).rejects.toMatchObject({
       name: 'GoogleError',
       kind: 'bad_answer',
     });
@@ -383,7 +432,9 @@ describe('bounded unread Gmail listing', () => {
     [429, 'rate'],
     [503, 'unavailable'],
   ] as const)('maps unread-list HTTP %i to %s', async (status, kind) => {
-    await expect(unreadClientFor(() => Promise.resolve(Response.json({}, { status })), true).unreadPage()).rejects.toMatchObject({
+    await expect(
+      unreadClientFor(() => Promise.resolve(Response.json({}, { status })), true).unreadPage(),
+    ).rejects.toMatchObject({
       name: 'GoogleError',
       kind,
       code: `unread_list_${String(status)}`,

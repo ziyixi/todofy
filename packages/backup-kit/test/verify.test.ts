@@ -6,8 +6,19 @@ import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { expect, it } from 'vitest';
 import {
-  checkedParts, checkPart, MANIFEST, MAX_MANIFEST_BYTES, MAX_PARTS, PARTS_PER_STEP, readParts, startProgress, STEP_BYTES,
-  verifyEnd, verifyOps, verifyStep, type CheckedPart,
+  checkedParts,
+  checkPart,
+  MANIFEST,
+  MAX_MANIFEST_BYTES,
+  MAX_PARTS,
+  PARTS_PER_STEP,
+  readParts,
+  startProgress,
+  STEP_BYTES,
+  verifyEnd,
+  verifyOps,
+  verifyStep,
+  type CheckedPart,
 } from '../src/index.ts';
 
 const PREFIX = 'backups/2026-11-28T052300Z/';
@@ -56,7 +67,7 @@ function family(...parts: ReturnType<typeof part>[]) {
   return {
     rows: parts.reduce((sum, item) => sum + item.entry.rows, 0),
     bytes: parts.reduce((sum, item) => sum + item.entry.bytes, 0),
-    parts: parts.map(item => item.entry),
+    parts: parts.map((item) => item.entry),
   };
 }
 function backup(bucket: Bucket) {
@@ -66,10 +77,10 @@ function backup(bucket: Bucket) {
   for (const item of [a, b, kv]) bucket.put(item.entry.key, item.data);
   const document = { format: FORMAT, tables: [family(a), family(b)], kv: family(kv) };
   bucket.put(PREFIX + MANIFEST, JSON.stringify(document));
-  return { document, entries: [a, b, kv].map(item => item.entry) };
+  return { document, entries: [a, b, kv].map((item) => item.entry) };
 }
 const families = (manifest: Record<string, unknown>) =>
-  Array.isArray(manifest.tables) ? [...manifest.tables as unknown[], manifest.kv] : undefined;
+  Array.isArray(manifest.tables) ? [...(manifest.tables as unknown[]), manifest.kv] : undefined;
 
 it('lists every family part in order and names what is wrong with a manifest', async () => {
   const bucket = new Bucket();
@@ -81,13 +92,37 @@ it('lists every family part in order and names what is wrong with a manifest', a
     return checkedParts(families(copy), PREFIX);
   };
   expect(checkedParts(undefined, PREFIX)).toBe('manifest_invalid');
-  expect(broken(copy => { copy.kv.rows += 1; })).toBe('manifest_invalid');
-  expect(broken(copy => { copy.kv.parts = []; })).toBe('manifest_invalid');
-  expect(broken(copy => { const [first] = copy.tables; if (first) first.bytes -= 1; })).toBe('manifest_invalid');
-  expect(broken(copy => { const [first] = copy.tables; if (first) first.parts = [{ ...item(entries, 0), key: 'latest.json' }]; }))
-    .toBe('manifest_invalid');
-  expect(broken(copy => { copy.kv.parts = [{ ...item(entries, 2), sha256: 'A'.repeat(64) }]; })).toBe('manifest_invalid');
-  const many = Array.from({ length: MAX_PARTS + 1 }, (_, index) => ({ ...item(entries, 0), key: `${PREFIX}${String(index)}` }));
+  expect(
+    broken((copy) => {
+      copy.kv.rows += 1;
+    }),
+  ).toBe('manifest_invalid');
+  expect(
+    broken((copy) => {
+      copy.kv.parts = [];
+    }),
+  ).toBe('manifest_invalid');
+  expect(
+    broken((copy) => {
+      const [first] = copy.tables;
+      if (first) first.bytes -= 1;
+    }),
+  ).toBe('manifest_invalid');
+  expect(
+    broken((copy) => {
+      const [first] = copy.tables;
+      if (first) first.parts = [{ ...item(entries, 0), key: 'latest.json' }];
+    }),
+  ).toBe('manifest_invalid');
+  expect(
+    broken((copy) => {
+      copy.kv.parts = [{ ...item(entries, 2), sha256: 'A'.repeat(64) }];
+    }),
+  ).toBe('manifest_invalid');
+  const many = Array.from({ length: MAX_PARTS + 1 }, (_, index) => ({
+    ...item(entries, 0),
+    key: `${PREFIX}${String(index)}`,
+  }));
   expect(checkedParts([{ rows: 0, bytes: 0, parts: many }], PREFIX)).toBe('too_many_parts');
 
   bucket.put(PREFIX + MANIFEST, JSON.stringify({ ...document, format: 'other-backup-v1' }));
@@ -110,8 +145,9 @@ it('checks a part by its size, SHA-256 and lines', async () => {
   expect(await checkPart(bucket.bucket, { ...good.entry, rows: 4 })).toBe('rows_mismatch');
   const plain = new Uint8Array(new TextEncoder().encode('[1]\n'));
   bucket.put(`${PREFIX}plain`, plain);
-  expect(await checkPart(bucket.bucket, { key: `${PREFIX}plain`, rows: 1, bytes: plain.byteLength, sha256: sha(plain) }))
-    .toBe('rows_mismatch');
+  expect(
+    await checkPart(bucket.bucket, { key: `${PREFIX}plain`, rows: 1, bytes: plain.byteLength, sha256: sha(plain) }),
+  ).toBe('rows_mismatch');
   bucket.failing.add(good.entry.key);
   await expect(checkPart(bucket.bucket, good.entry)).rejects.toThrow('synthetic R2 failure');
 });
@@ -122,7 +158,7 @@ it('takes bounded steps, checks every part after a problem and keeps the first c
   for (const item of parts) bucket.put(item.entry.key, item.data);
   bucket.objects.delete(item(parts, 3).entry.key);
   bucket.put(item(parts, 7).entry.key, part('other', 9).data);
-  const entries = parts.map(item => item.entry);
+  const entries = parts.map((item) => item.entry);
   const progress = startProgress();
   expect(await verifyStep(bucket.bucket, entries, progress)).toBe(false);
   expect(progress.offset).toBe(PARTS_PER_STEP);
@@ -132,19 +168,29 @@ it('takes bounded steps, checks every part after a problem and keeps the first c
     code: 'part_missing',
     failures: { part_missing: 1, sha256_mismatch: 1 },
     counters: {
-      parts: entries.length, failed_parts: 2,
-      rows: entries.reduce((sum, entry) => sum + entry.rows, 0), bytes: entries.reduce((sum, entry) => sum + entry.bytes, 0),
+      parts: entries.length,
+      failed_parts: 2,
+      rows: entries.reduce((sum, entry) => sum + entry.rows, 0),
+      bytes: entries.reduce((sum, entry) => sum + entry.bytes, 0),
     },
   });
-  expect(verifyEnd(progress, null)).toEqual({ code: 'part_missing', failures: { part_missing: 1, sha256_mismatch: 1 } });
-  expect(verifyEnd(startProgress(), 'storage_error')).toEqual({ code: 'storage_error', failures: { storage_error: 1 } });
+  expect(verifyEnd(progress, null)).toEqual({
+    code: 'part_missing',
+    failures: { part_missing: 1, sha256_mismatch: 1 },
+  });
+  expect(verifyEnd(startProgress(), 'storage_error')).toEqual({
+    code: 'storage_error',
+    failures: { storage_error: 1 },
+  });
 });
 
 it('reads at most STEP_BYTES a step after its first part, and a failed read keeps what was checked', async () => {
   const bucket = new Bucket();
-  const big = Array.from({ length: 3 }, (_, index) => part(`${PREFIX}big${String(index)}`, 1, (STEP_BYTES >> 1) + 1024));
+  const big = Array.from({ length: 3 }, (_, index) =>
+    part(`${PREFIX}big${String(index)}`, 1, (STEP_BYTES >> 1) + 1024),
+  );
   for (const item of big) bucket.put(item.entry.key, item.data);
-  const entries = big.map(item => item.entry);
+  const entries = big.map((item) => item.entry);
   const progress = startProgress();
   expect(await verifyStep(bucket.bucket, entries, progress)).toBe(false);
   expect(progress.offset).toBe(1);
@@ -160,7 +206,8 @@ it('reports the last verification to Ops', () => {
   expect(verifyOps(null, 'warning')).toEqual({ counters: {}, signals: [] });
   const passed = { finished_at: 2, backup_at: 1, code: null, failures: {} };
   expect(verifyOps(passed, 'warning')).toEqual({
-    counters: { backup_verify_at_ms: 2, backup_verify_ok: 1, backup_verify_backup_at_ms: 1 }, signals: [],
+    counters: { backup_verify_at_ms: 2, backup_verify_ok: 1, backup_verify_backup_at_ms: 1 },
+    signals: [],
   });
   const failed = { ...passed, code: 'rows_mismatch', failures: { rows_mismatch: 2 } };
   expect(verifyOps(failed, 'warning').signals).toEqual([

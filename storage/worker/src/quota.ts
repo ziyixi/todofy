@@ -77,7 +77,12 @@ export class Quota {
       namespace TEXT PRIMARY KEY, tier TEXT NOT NULL DEFAULT 'b' CHECK (tier IN ('a', 'b')),
       bytes INTEGER NOT NULL DEFAULT 0, scan_written INTEGER NOT NULL DEFAULT 0, reconcile_time INTEGER NOT NULL DEFAULT 0
     )`);
-    if (!sql.exec<{ name: string }>('PRAGMA table_info(namespaces)').toArray().some((column) => column.name === 'cleanup')) {
+    if (
+      !sql
+        .exec<{ name: string }>('PRAGMA table_info(namespaces)')
+        .toArray()
+        .some((column) => column.name === 'cleanup')
+    ) {
       sql.exec('ALTER TABLE namespaces ADD COLUMN cleanup INTEGER NOT NULL DEFAULT 0');
     }
   }
@@ -85,11 +90,14 @@ export class Quota {
   /** The owner's limit, MAX_QUOTA_BYTES until one is set. */
   limit(): number {
     const value = this.store.get(LIMIT_KEY);
-    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? Math.min(value, MAX_QUOTA_BYTES) : MAX_QUOTA_BYTES;
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+      ? Math.min(value, MAX_QUOTA_BYTES)
+      : MAX_QUOTA_BYTES;
   }
 
   setLimit(bytes: number): void {
-    if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > MAX_QUOTA_BYTES) throw failure(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
+    if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > MAX_QUOTA_BYTES)
+      throw failure(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
     this.store.set(LIMIT_KEY, bytes);
   }
 
@@ -98,11 +106,18 @@ export class Quota {
   }
 
   tier(namespace: string): Tier {
-    return this.sql.exec<{ tier: Tier }>('SELECT tier FROM namespaces WHERE namespace = ?', namespace).toArray()[0]?.tier ?? 'b';
+    return (
+      this.sql.exec<{ tier: Tier }>('SELECT tier FROM namespaces WHERE namespace = ?', namespace).toArray()[0]?.tier ??
+      'b'
+    );
   }
 
   setTier(namespace: string, tier: Tier): NamespaceRow {
-    this.sql.exec(`INSERT INTO namespaces(namespace, tier) VALUES (?, ?) ON CONFLICT(namespace) DO UPDATE SET tier = excluded.tier`, namespace, tier);
+    this.sql.exec(
+      `INSERT INTO namespaces(namespace, tier) VALUES (?, ?) ON CONFLICT(namespace) DO UPDATE SET tier = excluded.tier`,
+      namespace,
+      tier,
+    );
     return this.row(namespace);
   }
 
@@ -111,33 +126,58 @@ export class Quota {
    * BackupObjects' namespaces start at tier A (second copies of data nothing can produce again).
    */
   startTier(namespace: string, tier: Tier): void {
-    this.sql.exec('INSERT INTO namespaces(namespace, tier) VALUES (?, ?) ON CONFLICT(namespace) DO NOTHING', namespace, tier);
+    this.sql.exec(
+      'INSERT INTO namespaces(namespace, tier) VALUES (?, ?) ON CONFLICT(namespace) DO NOTHING',
+      namespace,
+      tier,
+    );
   }
 
   /** Whether the owner lets a manifest cleanup run in `namespace`, or turns it off. */
   setCleanup(namespace: string, enabled: boolean): NamespaceRow {
-    this.sql.exec(`INSERT INTO namespaces(namespace, cleanup) VALUES (?, ?) ON CONFLICT(namespace) DO UPDATE SET cleanup = excluded.cleanup`,
-      namespace, enabled ? 1 : 0);
+    this.sql.exec(
+      `INSERT INTO namespaces(namespace, cleanup) VALUES (?, ?) ON CONFLICT(namespace) DO UPDATE SET cleanup = excluded.cleanup`,
+      namespace,
+      enabled ? 1 : 0,
+    );
     return this.row(namespace);
   }
 
   row(namespace: string): NamespaceRow {
-    return this.sql.exec<NamespaceRow>('SELECT * FROM namespaces WHERE namespace = ?', namespace).toArray()[0]
-      ?? { namespace, tier: 'b', bytes: 0, scan_written: 0, reconcile_time: 0, cleanup: 0 };
+    return (
+      this.sql.exec<NamespaceRow>('SELECT * FROM namespaces WHERE namespace = ?', namespace).toArray()[0] ?? {
+        namespace,
+        tier: 'b',
+        bytes: 0,
+        scan_written: 0,
+        reconcile_time: 0,
+        cleanup: 0,
+      }
+    );
   }
 
   /** The largest namespaces first, at most SHOWN_NAMESPACES. */
   rows(): NamespaceRow[] {
-    return this.sql.exec<NamespaceRow>('SELECT * FROM namespaces ORDER BY bytes DESC, namespace LIMIT ?', SHOWN_NAMESPACES).toArray();
+    return this.sql
+      .exec<NamespaceRow>('SELECT * FROM namespaces ORDER BY bytes DESC, namespace LIMIT ?', SHOWN_NAMESPACES)
+      .toArray();
   }
 
   facts(): QuotaFacts {
     const limit = this.limit();
-    const tiers = this.sql.exec<{ tier: Tier; bytes: number; n: number; reconciled: number }>(
-      'SELECT tier, coalesce(sum(bytes), 0) AS bytes, count(*) AS n, coalesce(max(reconcile_time), 0) AS reconciled FROM namespaces GROUP BY tier').toArray();
+    const tiers = this.sql
+      .exec<{ tier: Tier; bytes: number; n: number; reconciled: number }>(
+        'SELECT tier, coalesce(sum(bytes), 0) AS bytes, count(*) AS n, coalesce(max(reconcile_time), 0) AS reconciled FROM namespaces GROUP BY tier',
+      )
+      .toArray();
     const tierBytes = { a: 0, b: 0 };
-    let namespaces = 0, reconciled = 0;
-    for (const row of tiers) { tierBytes[row.tier] = row.bytes; namespaces += row.n; reconciled = Math.max(reconciled, row.reconciled); }
+    let namespaces = 0,
+      reconciled = 0;
+    for (const row of tiers) {
+      tierBytes[row.tier] = row.bytes;
+      namespaces += row.n;
+      reconciled = Math.max(reconciled, row.reconciled);
+    }
     const stored = this.store.get(RECONCILED_KEY);
     if (typeof stored === 'number' && Number.isSafeInteger(stored)) reconciled = Math.max(reconciled, stored);
     const used = tierBytes.a + tierBytes.b;
@@ -146,15 +186,20 @@ export class Quota {
 
   /** Refuses a write into a tier-B namespace once every namespace's bytes together reach the limit. */
   refuseWrite(namespace: string): void {
-    if (this.tier(namespace) === 'b' && this.used() >= this.limit()) throw failure(Code.RESOURCE_EXHAUSTED, 'QUOTA_EXCEEDED', 507);
+    if (this.tier(namespace) === 'b' && this.used() >= this.limit())
+      throw failure(Code.RESOURCE_EXHAUSTED, 'QUOTA_EXCEEDED', 507);
   }
 
   /** A successful write's bytes: a create's, or a replacement's difference (negative when it shrank). */
   add(namespace: string, bytes: number): void {
     if (!Number.isSafeInteger(bytes) || bytes === 0) return;
-    this.sql.exec(`INSERT INTO namespaces(namespace, bytes, scan_written) VALUES (?, max(0, ?), ?)
+    this.sql.exec(
+      `INSERT INTO namespaces(namespace, bytes, scan_written) VALUES (?, max(0, ?), ?)
       ON CONFLICT(namespace) DO UPDATE SET bytes = max(0, bytes + excluded.scan_written), scan_written = scan_written + excluded.scan_written`,
-    namespace, bytes, bytes);
+      namespace,
+      bytes,
+      bytes,
+    );
   }
 
   /** A new object scan started: writes from now on are added to what it lists. */
@@ -175,14 +220,22 @@ export class Quota {
       const listed = new Set<string>();
       for (const namespace of scan.namespaces) {
         listed.add(namespace.name);
-        this.sql.exec(`INSERT INTO namespaces(namespace, bytes, reconcile_time) VALUES (?, ?, ?)
+        this.sql.exec(
+          `INSERT INTO namespaces(namespace, bytes, reconcile_time) VALUES (?, ?, ?)
           ON CONFLICT(namespace) DO UPDATE SET bytes = max(0, excluded.bytes + scan_written), reconcile_time = excluded.reconcile_time`,
-        namespace.name, namespace.bytes, now);
+          namespace.name,
+          namespace.bytes,
+          now,
+        );
       }
       if (scan.namespaces.length < SCAN_NAMESPACES) {
         for (const row of this.sql.exec<{ namespace: string }>('SELECT namespace FROM namespaces').toArray()) {
           if (listed.has(row.namespace)) continue;
-          this.sql.exec('UPDATE namespaces SET bytes = max(0, scan_written), reconcile_time = ? WHERE namespace = ?', now, row.namespace);
+          this.sql.exec(
+            'UPDATE namespaces SET bytes = max(0, scan_written), reconcile_time = ? WHERE namespace = ?',
+            now,
+            row.namespace,
+          );
         }
       }
       this.store.set(SCAN_KEY, { id: scan.id, reconciled: true });

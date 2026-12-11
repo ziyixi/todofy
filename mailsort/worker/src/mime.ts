@@ -80,7 +80,9 @@ export function stripHtml(html: string): string {
 }
 
 function safeChar(code: number, fallback: string): string {
-  return Number.isInteger(code) && code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : fallback;
+  return Number.isInteger(code) && code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)
+    ? String.fromCodePoint(code)
+    : fallback;
 }
 
 /** Whitespace runs to one space, blank lines to one newline. */
@@ -103,8 +105,13 @@ function extractBody(payload: unknown): { text: string; truncated: boolean } {
     const type = typeof part.mimeType === 'string' ? part.mimeType.toLowerCase() : '';
     const data = typeof part.body?.data === 'string' ? part.body.data : '';
     // An attachment has no inline data in the fields read (attachmentId only).
-    if (data !== '' && type === 'text/plain') { found.plain = decodeBase64Url(data); plainTruncated = data.length > BODY_BASE64_MAX; }
-    else if (data !== '' && type === 'text/html' && found.html === null) { found.html = decodeBase64Url(data); htmlTruncated = data.length > BODY_BASE64_MAX; }
+    if (data !== '' && type === 'text/plain') {
+      found.plain = decodeBase64Url(data);
+      plainTruncated = data.length > BODY_BASE64_MAX;
+    } else if (data !== '' && type === 'text/html' && found.html === null) {
+      found.html = decodeBase64Url(data);
+      htmlTruncated = data.length > BODY_BASE64_MAX;
+    }
     if (Array.isArray(part.parts)) for (const child of part.parts as (Part | null)[]) walk(child ?? {}, depth + 1);
   };
   if (typeof payload === 'object' && payload !== null) walk(payload, 0);
@@ -127,7 +134,9 @@ export function readMessage(message: GmailMessage, metadataOnly = false): ReadMe
   return {
     id: message.id,
     threadId: typeof message.threadId === 'string' ? message.threadId : message.id,
-    labelIds: Array.isArray(message.labelIds) ? message.labelIds.filter((label): label is string => typeof label === 'string') : [],
+    labelIds: Array.isArray(message.labelIds)
+      ? message.labelIds.filter((label): label is string => typeof label === 'string')
+      : [],
     snippet: typeof message.snippet === 'string' ? message.snippet : '',
     receivedAt: Number.isFinite(received) ? received : 0,
     headers: {
@@ -137,7 +146,9 @@ export function readMessage(message: GmailMessage, metadataOnly = false): ReadMe
       subject: first('subject'),
       listId: first('list-id'),
       messageId: first('message-id'),
-      authenticationResults: headers.filter((header) => header.name === 'authentication-results').map((header) => header.value),
+      authenticationResults: headers
+        .filter((header) => header.name === 'authentication-results')
+        .map((header) => header.value),
     },
     body: body.text,
     bodyTruncated: metadataOnly || body.truncated,

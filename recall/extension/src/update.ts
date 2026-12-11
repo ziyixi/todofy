@@ -27,7 +27,8 @@ export async function installedUpdate(ctx: Context): Promise<string | null> {
   } catch {
     return null;
   }
-  const version = typeof manifest === 'object' && manifest !== null ? (manifest as { version?: unknown }).version : undefined;
+  const version =
+    typeof manifest === 'object' && manifest !== null ? (manifest as { version?: unknown }).version : undefined;
   if (!CHROME_VERSION.test(build) || version !== build || build === ctx.build) return null;
   return build;
 }

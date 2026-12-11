@@ -4,22 +4,22 @@
  * Each app draws the rows with its own links from `mailSuite()`: a page on the same app is a path its router follows,
  * a page on another app a full https address in the zone of the page (appUrl). Data only: no DOM, no framework.
  */
-import { APPS, appUrl } from './apps.ts'
+import { APPS, appUrl } from './apps.ts';
 
-export type MailSuiteApp = 'mail-hero' | 'todofy' | 'mailsort'
+export type MailSuiteApp = 'mail-hero' | 'todofy' | 'mailsort';
 
 export interface SuitePage {
-  readonly label: string
-  readonly app: MailSuiteApp
+  readonly label: string;
+  readonly app: MailSuiteApp;
   /** Where the link opens on its app. */
-  readonly path: string
+  readonly path: string;
   /** Paths on its app that also count as this page (a message under 收件箱); `path` always does. */
-  readonly also?: readonly string[]
+  readonly also?: readonly string[];
 }
 
 export interface SuiteTab extends SuitePage {
   /** The tab's pages, in order; none when the tab is one page. */
-  readonly pages: readonly SuitePage[]
+  readonly pages: readonly SuitePage[];
 }
 
 /**
@@ -69,37 +69,37 @@ export const MAIL_SUITE: readonly SuiteTab[] = [
       { label: '分拣设置', app: 'mailsort', path: '/settings' },
     ],
   },
-]
+];
 
 export interface SuiteLink {
-  readonly label: string
+  readonly label: string;
   /** The page's path on its app: what a router on the same app navigates to. */
-  readonly path: string
+  readonly path: string;
   /** True when the page is on the app drawing the link: follow `path` in the app; otherwise open `href`. */
-  readonly sameApp: boolean
+  readonly sameApp: boolean;
   /** `path` on the same app, else the page's full https address. */
-  readonly href: string
+  readonly href: string;
   /** The tab or page the current address belongs to. */
-  readonly current: boolean
+  readonly current: boolean;
 }
 
 export interface SuiteNav {
-  readonly tabs: readonly SuiteLink[]
+  readonly tabs: readonly SuiteLink[];
   /** The current tab's pages, or none (a one-page tab, or an address outside every tab). */
-  readonly pages: readonly SuiteLink[]
+  readonly pages: readonly SuiteLink[];
   /** The current tab's label, for the pages row's accessible name. */
-  readonly tab: string | null
+  readonly tab: string | null;
 }
 
 function matches(page: SuitePage, app: MailSuiteApp, pathname: string): boolean {
-  if (page.app !== app) return false
-  return [page.path, ...(page.also ?? [])].some((path) => pathname === path || pathname.startsWith(`${path}/`))
+  if (page.app !== app) return false;
+  return [page.path, ...(page.also ?? [])].some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
 function pageUrl(page: SuitePage, here: { readonly hostname: string }): string {
-  const app = APPS.find((candidate) => candidate.id === page.app)
-  if (app === undefined) throw new Error(`unknown app ${page.app}`)
-  return appUrl(app, here, page.path)
+  const app = APPS.find((candidate) => candidate.id === page.app);
+  if (app === undefined) throw new Error(`unknown app ${page.app}`);
+  return appUrl(app, here, page.path);
 }
 
 /**
@@ -113,13 +113,15 @@ export function mailSuite(app: MailSuiteApp, pathname: string, here: { readonly 
     sameApp: page.app === app,
     href: page.app === app ? page.path : pageUrl(page, here),
     current,
-  })
-  const currentTab = MAIL_SUITE.find((tab) => matches(tab, app, pathname) || tab.pages.some((page) => matches(page, app, pathname)))
+  });
+  const currentTab = MAIL_SUITE.find(
+    (tab) => matches(tab, app, pathname) || tab.pages.some((page) => matches(page, app, pathname)),
+  );
   // A tab whose pages span the suite (运行) opens its first page on this app: each app's own run page is one step away.
-  const opens = (tab: SuiteTab): SuitePage => tab.pages.find((page) => page.app === app) ?? tab
+  const opens = (tab: SuiteTab): SuitePage => tab.pages.find((page) => page.app === app) ?? tab;
   return {
     tabs: MAIL_SUITE.map((tab) => ({ ...link(opens(tab), tab === currentTab), label: tab.label })),
     pages: currentTab === undefined ? [] : currentTab.pages.map((page) => link(page, matches(page, app, pathname))),
     tab: currentTab?.label ?? null,
-  }
+  };
 }

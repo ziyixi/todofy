@@ -320,7 +320,12 @@ export class Store {
     if (version < 3) for (const statement of SCHEMA_V3) this.sql.exec(statement);
     if (version < 4) {
       // An older binary can lower the version marker on rollback while leaving additive columns in place.
-      const columns = new Set(this.sql.exec<{ name: string }>(`PRAGMA table_info(changes)`).toArray().map(row => row.name));
+      const columns = new Set(
+        this.sql
+          .exec<{ name: string }>(`PRAGMA table_info(changes)`)
+          .toArray()
+          .map((row) => row.name),
+      );
       for (const [name, declaration] of Object.entries(SCHEMA_V4)) {
         if (!columns.has(name)) this.sql.exec(`ALTER TABLE changes ADD COLUMN ${name} ${declaration}`);
       }
@@ -334,18 +339,30 @@ export class Store {
       this.sql.exec(`CREATE INDEX IF NOT EXISTS evidence_incomplete ON evidence_snapshots(id) WHERE ready=0`);
       this.sql.exec(`CREATE TABLE IF NOT EXISTS evidence_deletions (key TEXT PRIMARY KEY)`);
       for (const [table, declarations] of Object.entries({
-        notifications: { evidence_only: 'INTEGER NOT NULL DEFAULT 0', before_evidence: "TEXT NOT NULL DEFAULT ''", after_evidence: "TEXT NOT NULL DEFAULT ''" },
+        notifications: {
+          evidence_only: 'INTEGER NOT NULL DEFAULT 0',
+          before_evidence: "TEXT NOT NULL DEFAULT ''",
+          after_evidence: "TEXT NOT NULL DEFAULT ''",
+        },
         changes: { before_evidence: "TEXT NOT NULL DEFAULT ''", after_evidence: "TEXT NOT NULL DEFAULT ''" },
         snapshots: { evidence_ref: "TEXT NOT NULL DEFAULT ''" },
       })) {
-        const columns = new Set(this.sql.exec<{name: string}>(`PRAGMA table_info(${table})`).toArray().map(row => row.name));
-        for (const [name, declaration] of Object.entries(declarations)) if (!columns.has(name)) this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${declaration}`);
+        const columns = new Set(
+          this.sql
+            .exec<{ name: string }>(`PRAGMA table_info(${table})`)
+            .toArray()
+            .map((row) => row.name),
+        );
+        for (const [name, declaration] of Object.entries(declarations))
+          if (!columns.has(name)) this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${declaration}`);
       }
     }
     if (version < 6) {
       // The evidence copies in the backup bucket (backup.ts): one row per object copied, so it is copied once. The
       // backup's own record, never backed up itself.
-      this.sql.exec(`CREATE TABLE IF NOT EXISTS backup_evidence (key TEXT PRIMARY KEY, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL)`);
+      this.sql.exec(
+        `CREATE TABLE IF NOT EXISTS backup_evidence (key TEXT PRIMARY KEY, sha256 TEXT NOT NULL, bytes INTEGER NOT NULL)`,
+      );
     }
     if (version < 7) {
       // The ops.catalog.v1 run ledger (op-runs.ts): one row per run Home started or that was refused, codes, times and
@@ -356,7 +373,8 @@ export class Store {
       this.sql.exec(`CREATE INDEX IF NOT EXISTS op_runs_day ON op_runs (op, day)`);
       this.sql.exec(`CREATE INDEX IF NOT EXISTS op_runs_started ON op_runs (started_at)`);
     }
-    if (version < SCHEMA_VERSION) this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)`, String(SCHEMA_VERSION));
+    if (version < SCHEMA_VERSION)
+      this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)`, String(SCHEMA_VERSION));
   }
 
   /** The rows read and written since the last call (the workerd tests' row budgets), and a fresh count. */
@@ -375,7 +393,10 @@ export class Store {
   /** Runs a statement to its end and counts its rows. */
   // The row type is the caller's statement of the query's columns, as in `all`.
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
-  private exec<T extends Record<string, SqlStorageValue>>(query: string, params: Value[]): { rows: T[]; written: number } {
+  private exec<T extends Record<string, SqlStorageValue>>(
+    query: string,
+    params: Value[],
+  ): { rows: T[]; written: number } {
     const cursor = this.sql.exec<T>(query, ...params);
     const rows = cursor.toArray();
     this.meter.read += cursor.rowsRead;
@@ -384,7 +405,8 @@ export class Store {
   }
 
   private version(): number {
-    const exists = this.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'`).toArray().length > 0;
+    const exists =
+      this.sql.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'`).toArray().length > 0;
     if (!exists) return 0;
     const row = this.sql.exec<{ value: string }>(`SELECT value FROM meta WHERE key = 'schema_version'`).toArray()[0];
     return row === undefined ? 0 : Number(row.value);
@@ -411,7 +433,11 @@ export class Store {
   }
 
   setMeta(key: string, value: string): void {
-    this.run(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value);
+    this.run(
+      `INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+      key,
+      value,
+    );
   }
 
   // ---- watches -------------------------------------------------------------------------------------------------------
@@ -421,7 +447,9 @@ export class Store {
   }
 
   watches(): WatchRow[] {
-    return this.all<WatchRow & Record<string, SqlStorageValue>>(`SELECT * FROM watches ORDER BY create_time DESC, id DESC`);
+    return this.all<WatchRow & Record<string, SqlStorageValue>>(
+      `SELECT * FROM watches ORDER BY create_time DESC, id DESC`,
+    );
   }
 
   watchCount(): number {
@@ -462,10 +490,18 @@ export class Store {
    * dueWatches), or null. */
   nextDue(stretch: number | null = null, requested = false): number | null {
     if (requested) {
-      return this.one<{ at: number | null }>(`SELECT min(next_check_at) AS at FROM watches WHERE next_check_at IS NOT NULL AND check_requested = 1`)?.at ?? null;
+      return (
+        this.one<{ at: number | null }>(
+          `SELECT min(next_check_at) AS at FROM watches WHERE next_check_at IS NOT NULL AND check_requested = 1`,
+        )?.at ?? null
+      );
     }
     if (stretch === null) {
-      return this.one<{ at: number | null }>(`SELECT min(next_check_at) AS at FROM watches WHERE next_check_at IS NOT NULL AND (state != 'paused' OR check_requested = 1)`)?.at ?? null;
+      return (
+        this.one<{ at: number | null }>(
+          `SELECT min(next_check_at) AS at FROM watches WHERE next_check_at IS NOT NULL AND (state != 'paused' OR check_requested = 1)`,
+        )?.at ?? null
+      );
     }
     return (
       this.one<{ at: number | null }>(
@@ -478,19 +514,32 @@ export class Store {
 
   insertWatch(row: WatchRow): void {
     const names = Object.keys(row);
-    this.run(`INSERT INTO watches (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`, ...names.map((name) => (row as unknown as Record<string, Value>)[name] ?? null));
+    this.run(
+      `INSERT INTO watches (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`,
+      ...names.map((name) => (row as unknown as Record<string, Value>)[name] ?? null),
+    );
   }
 
   /** Writes the given columns of a watch. */
   updateWatch(id: string, fields: Partial<Omit<WatchRow, 'id'>>): void {
     const names = Object.keys(fields);
     if (names.length === 0) return;
-    this.run(`UPDATE watches SET ${names.map((name) => `${name} = ?`).join(', ')} WHERE id = ?`, ...names.map((name) => (fields as Record<string, Value>)[name] ?? null), id);
+    this.run(
+      `UPDATE watches SET ${names.map((name) => `${name} = ?`).join(', ')} WHERE id = ?`,
+      ...names.map((name) => (fields as Record<string, Value>)[name] ?? null),
+      id,
+    );
   }
 
   deleteWatch(id: string): void {
-    this.run(`INSERT OR IGNORE INTO evidence_deletions SELECT object_key FROM evidence_snapshots WHERE watch_id = ?`, id);
-    this.run(`INSERT OR IGNORE INTO evidence_deletions SELECT image_key FROM evidence_snapshots WHERE watch_id = ? AND image_key != ''`, id);
+    this.run(
+      `INSERT OR IGNORE INTO evidence_deletions SELECT object_key FROM evidence_snapshots WHERE watch_id = ?`,
+      id,
+    );
+    this.run(
+      `INSERT OR IGNORE INTO evidence_deletions SELECT image_key FROM evidence_snapshots WHERE watch_id = ? AND image_key != ''`,
+      id,
+    );
     this.run(`DELETE FROM evidence_snapshots WHERE watch_id = ?`, id);
     this.run(`DELETE FROM watches WHERE id = ?`, id);
     this.run(`DELETE FROM snapshots WHERE watch_id = ?`, id);
@@ -500,8 +549,23 @@ export class Store {
 
   // ---- snapshots ---------------------------------------------------------------------------------------------------
 
-  insertSnapshot(watchId: string, now: number, sha: string, lineCount: number, body: Uint8Array, evidenceRef = ''): number {
-    this.run(`INSERT INTO snapshots (watch_id, created_at, sha, line_count, body, evidence_ref) VALUES (?, ?, ?, ?, ?, ?)`, watchId, now, sha, lineCount, body.slice().buffer, evidenceRef);
+  insertSnapshot(
+    watchId: string,
+    now: number,
+    sha: string,
+    lineCount: number,
+    body: Uint8Array,
+    evidenceRef = '',
+  ): number {
+    this.run(
+      `INSERT INTO snapshots (watch_id, created_at, sha, line_count, body, evidence_ref) VALUES (?, ?, ?, ?, ?, ?)`,
+      watchId,
+      now,
+      sha,
+      lineCount,
+      body.slice().buffer,
+      evidenceRef,
+    );
     return this.one<{ id: number }>(`SELECT last_insert_rowid() AS id`)?.id ?? 0;
   }
 
@@ -512,18 +576,29 @@ export class Store {
   // ---- changes -----------------------------------------------------------------------------------------------------
 
   change(watchId: string, id: string): ChangeRow | undefined {
-    return this.one<ChangeRow & Record<string, SqlStorageValue>>(`SELECT * FROM changes WHERE watch_id = ? AND id = ?`, watchId, id);
+    return this.one<ChangeRow & Record<string, SqlStorageValue>>(
+      `SELECT * FROM changes WHERE watch_id = ? AND id = ?`,
+      watchId,
+      id,
+    );
   }
 
   insertChange(row: ChangeRow): void {
     const names = Object.keys(row);
-    this.run(`INSERT INTO changes (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`, ...names.map((name) => (row as unknown as Record<string, Value>)[name] ?? null));
+    this.run(
+      `INSERT INTO changes (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`,
+      ...names.map((name) => (row as unknown as Record<string, Value>)[name] ?? null),
+    );
   }
 
   updateChange(id: string, fields: Partial<Omit<ChangeRow, 'id' | 'watch_id'>>): void {
     const names = Object.keys(fields);
     if (names.length === 0) return;
-    this.run(`UPDATE changes SET ${names.map((name) => `${name} = ?`).join(', ')} WHERE id = ?`, ...names.map((name) => (fields as Record<string, Value>)[name] ?? null), id);
+    this.run(
+      `UPDATE changes SET ${names.map((name) => `${name} = ?`).join(', ')} WHERE id = ?`,
+      ...names.map((name) => (fields as Record<string, Value>)[name] ?? null),
+      id,
+    );
   }
 
   /** A page of changes, newest first: of one watch (or all with null), in one state (or all), before `before`. */
@@ -543,7 +618,11 @@ export class Store {
       params.push(before);
     }
     const clause = where.length === 0 ? '' : `WHERE ${where.join(' AND ')}`;
-    return this.all<ChangeRow & Record<string, SqlStorageValue>>(`SELECT * FROM changes ${clause} ORDER BY id DESC LIMIT ?`, ...params, limit);
+    return this.all<ChangeRow & Record<string, SqlStorageValue>>(
+      `SELECT * FROM changes ${clause} ORDER BY id DESC LIMIT ?`,
+      ...params,
+      limit,
+    );
   }
 
   /**
@@ -552,13 +631,18 @@ export class Store {
    */
   openCounts(): Record<Exclude<ChangeStateName, 'acknowledged'>, number> {
     const out = { pending: 0, confirmed: 0, suppressed: 0 };
-    for (const state of ['pending', 'confirmed', 'suppressed'] as const) out[state] = this.one<{ n: number }>(`SELECT count(*) AS n FROM changes WHERE state = ?`, state)?.n ?? 0;
+    for (const state of ['pending', 'confirmed', 'suppressed'] as const)
+      out[state] = this.one<{ n: number }>(`SELECT count(*) AS n FROM changes WHERE state = ?`, state)?.n ?? 0;
     return out;
   }
 
   /** Confirmed changes per watch (Watch.new_change_count). */
   newCounts(): Map<string, number> {
-    return new Map(this.all<{ watch_id: string; n: number }>(`SELECT watch_id, count(*) AS n FROM changes WHERE state = 'confirmed' GROUP BY watch_id`).map((row) => [row.watch_id, row.n]));
+    return new Map(
+      this.all<{ watch_id: string; n: number }>(
+        `SELECT watch_id, count(*) AS n FROM changes WHERE state = 'confirmed' GROUP BY watch_id`,
+      ).map((row) => [row.watch_id, row.n]),
+    );
   }
 
   // ---- hosts and robots --------------------------------------------------------------------------------------------
@@ -579,28 +663,50 @@ export class Store {
   }
 
   robots(host: string, now: number): string | null {
-    return this.one<{ verdict: string }>(`SELECT verdict FROM robots WHERE host = ? AND expires_at > ?`, host, now)?.verdict ?? null;
+    return (
+      this.one<{ verdict: string }>(`SELECT verdict FROM robots WHERE host = ? AND expires_at > ?`, host, now)
+        ?.verdict ?? null
+    );
   }
 
   putRobots(host: string, verdict: string, expiresAt: number): void {
-    this.run(`INSERT INTO robots (host, verdict, expires_at) VALUES (?, ?, ?) ON CONFLICT (host) DO UPDATE SET verdict = excluded.verdict, expires_at = excluded.expires_at`, host, verdict, expiresAt);
+    this.run(
+      `INSERT INTO robots (host, verdict, expires_at) VALUES (?, ?, ?) ON CONFLICT (host) DO UPDATE SET verdict = excluded.verdict, expires_at = excluded.expires_at`,
+      host,
+      verdict,
+      expiresAt,
+    );
   }
 
   // ---- URL fetch times ---------------------------------------------------------------------------------------------
 
   /** When `url` was last requested (a check or a preview), if within URL_MIN_SPACING_MS of `now`. */
   urlFetchedAt(url: string, now: number): number | null {
-    return this.one<{ at: number }>(`SELECT at FROM url_fetches WHERE url = ? AND at > ?`, url, now - URL_MIN_SPACING_MS)?.at ?? null;
+    return (
+      this.one<{ at: number }>(`SELECT at FROM url_fetches WHERE url = ? AND at > ?`, url, now - URL_MIN_SPACING_MS)
+        ?.at ?? null
+    );
   }
 
   putUrlFetch(url: string, at: number): void {
-    this.run(`INSERT INTO url_fetches (url, at) VALUES (?, ?) ON CONFLICT (url) DO UPDATE SET at = max(at, excluded.at)`, url, at);
+    this.run(
+      `INSERT INTO url_fetches (url, at) VALUES (?, ?) ON CONFLICT (url) DO UPDATE SET at = max(at, excluded.at)`,
+      url,
+      at,
+    );
   }
 
   // ---- the ledger ----------------------------------------------------------------------------------------------------
 
   ledger(day: string): LedgerRow {
-    return this.one<LedgerRow & Record<string, SqlStorageValue>>(`SELECT * FROM ledger WHERE day = ?`, day) ?? { day, fetches: 0, browser_ms: 0, browser_exhausted: 0 };
+    return (
+      this.one<LedgerRow & Record<string, SqlStorageValue>>(`SELECT * FROM ledger WHERE day = ?`, day) ?? {
+        day,
+        fetches: 0,
+        browser_ms: 0,
+        browser_exhausted: 0,
+      }
+    );
   }
 
   addLedger(day: string, fetches: number, browserMs = 0, exhausted = false): void {
@@ -619,19 +725,43 @@ export class Store {
   // ---- request IDs (AIP-155) -----------------------------------------------------------------------------------------
 
   request(requestId: string, now: number): { rpc: string; resource: string; response: string } | undefined {
-    return this.one<{ rpc: string; resource: string; response: string }>(`SELECT rpc, resource, response FROM requests WHERE request_id = ? AND at > ?`, requestId, now - REQUEST_ID_TTL_MS);
+    return this.one<{ rpc: string; resource: string; response: string }>(
+      `SELECT rpc, resource, response FROM requests WHERE request_id = ? AND at > ?`,
+      requestId,
+      now - REQUEST_ID_TTL_MS,
+    );
   }
 
   putRequest(requestId: string, rpc: string, resource: string, response: string, now: number): void {
-    this.run(`INSERT OR REPLACE INTO requests (request_id, rpc, resource, response, at) VALUES (?, ?, ?, ?, ?)`, requestId, rpc, resource, response, now);
+    this.run(
+      `INSERT OR REPLACE INTO requests (request_id, rpc, resource, response, at) VALUES (?, ?, ?, ?, ?)`,
+      requestId,
+      rpc,
+      resource,
+      response,
+      now,
+    );
   }
 
   // ---- notifications -------------------------------------------------------------------------------------------------
 
-  enqueue(kind: 'change_confirmed' | 'watch_broken' | 'watch_paused', watchId: string, changeId: string | null, policy: 'digest' | 'urgent' | 'none', now: number): void {
+  enqueue(
+    kind: 'change_confirmed' | 'watch_broken' | 'watch_paused',
+    watchId: string,
+    changeId: string | null,
+    policy: 'digest' | 'urgent' | 'none',
+    now: number,
+  ): void {
     // NONE needs no Tasks delivery. Settle that delivery at creation, retaining the same immutable event for polling.
-    this.run(`INSERT INTO notifications (kind, watch_id, change_id, policy, created_at, delivered_at) VALUES (?, ?, ?, ?, ?, ?)`,
-      kind, watchId, changeId, policy === 'none' ? 'digest' : policy, now, policy === 'none' ? now : null);
+    this.run(
+      `INSERT INTO notifications (kind, watch_id, change_id, policy, created_at, delivered_at) VALUES (?, ?, ?, ?, ?, ?)`,
+      kind,
+      watchId,
+      changeId,
+      policy === 'none' ? 'digest' : policy,
+      now,
+      policy === 'none' ? now : null,
+    );
   }
 
   /** sqlite_sequence retains the head even when every notification was deleted. */
@@ -649,13 +779,24 @@ export class Store {
 
   /** The private feed: evidence changes and health transitions (the ordinary outbox's confirmations are Tasks'). */
   watchEvents(after: number, limit: number): WatchEventRow[] {
-    return this.all<WatchEventRow>(`SELECT id, kind, watch_id, created_at, evidence_only, before_evidence, after_evidence
-      FROM notifications WHERE id > ? AND (evidence_only = 1 OR kind IN ('watch_broken','watch_paused')) ORDER BY id LIMIT ?`, after, limit);
+    return this.all<WatchEventRow>(
+      `SELECT id, kind, watch_id, created_at, evidence_only, before_evidence, after_evidence
+      FROM notifications WHERE id > ? AND (evidence_only = 1 OR kind IN ('watch_broken','watch_paused')) ORDER BY id LIMIT ?`,
+      after,
+      limit,
+    );
   }
 
   enqueueEvidence(watchId: string, before: string, after: string, now: number): void {
-    this.run(`INSERT INTO notifications (kind, watch_id, policy, created_at, delivered_at, evidence_only, before_evidence, after_evidence)
-      VALUES ('change_confirmed', ?, 'digest', ?, ?, 1, ?, ?)`, watchId, now, now, before, after);
+    this.run(
+      `INSERT INTO notifications (kind, watch_id, policy, created_at, delivered_at, evidence_only, before_evidence, after_evidence)
+      VALUES ('change_confirmed', ?, 'digest', ?, ?, 1, ?, ?)`,
+      watchId,
+      now,
+      now,
+      before,
+      after,
+    );
   }
 
   // ---- bounds --------------------------------------------------------------------------------------------------------
@@ -674,8 +815,14 @@ export class Store {
     deleted += this.run(`DELETE FROM previews WHERE at <= ?`, now - PREVIEW_CACHE_MS);
     deleted += this.run(`DELETE FROM url_fetches WHERE at <= ?`, now - URL_MIN_SPACING_MS);
     deleted += this.run(`DELETE FROM ledger WHERE day < ?`, new Date(now - 8 * DAY).toISOString().slice(0, 10));
-    const expired = this.one<{ id: number | null }>(`SELECT max(id) AS id FROM notifications WHERE created_at <= ?`, now - NOTIFICATIONS_KEPT_MS)?.id ?? 0;
-    const cut = this.one<{ id: number }>(`SELECT id FROM notifications ORDER BY id DESC LIMIT 1 OFFSET ?`, NOTIFICATIONS_MAX)?.id ?? 0;
+    const expired =
+      this.one<{ id: number | null }>(
+        `SELECT max(id) AS id FROM notifications WHERE created_at <= ?`,
+        now - NOTIFICATIONS_KEPT_MS,
+      )?.id ?? 0;
+    const cut =
+      this.one<{ id: number }>(`SELECT id FROM notifications ORDER BY id DESC LIMIT 1 OFFSET ?`, NOTIFICATIONS_MAX)
+        ?.id ?? 0;
     const floor = Math.max(expired, cut);
     if (floor > 0) {
       // Feed positions expire even while an older outbox row still waits for the Tasks handoff.
@@ -683,7 +830,11 @@ export class Store {
       deleted += this.run(`DELETE FROM notifications WHERE id <= ? AND delivered_at IS NOT NULL`, floor);
     }
     deleted += this.run(`DELETE FROM intents WHERE created_at <= ? AND state <> 'open'`, now - INTENTS_KEPT_MS);
-    deleted += this.run(`DELETE FROM hosts WHERE host NOT IN (SELECT host FROM watches) AND next_at <= ? AND coalesce(backoff_until, 0) <= ?`, now, now);
+    deleted += this.run(
+      `DELETE FROM hosts WHERE host NOT IN (SELECT host FROM watches) AND next_at <= ? AND coalesce(backoff_until, 0) <= ?`,
+      now,
+      now,
+    );
     const day = new Date(now).toISOString().slice(0, 10);
     if (!deferSweep && this.getMeta('swept_day') !== day) {
       deleted += this.pruneWatches(this.all<{ id: string }>(`SELECT id FROM watches`).map((row) => row.id));
@@ -707,24 +858,52 @@ export class Store {
   pruneWatch(id: string): number {
     let deleted = 0;
     // The suppressed ones beyond the SUPPRESSED_KEPT newest.
-    const suppressedCut = this.one<{ id: string }>(`SELECT id FROM changes WHERE watch_id = ? AND state = 'suppressed' ORDER BY id DESC LIMIT 1 OFFSET ?`, id, SUPPRESSED_KEPT);
-    if (suppressedCut !== undefined) deleted += this.run(`DELETE FROM changes WHERE watch_id = ? AND state = 'suppressed' AND id <= ?`, id, suppressedCut.id);
+    const suppressedCut = this.one<{ id: string }>(
+      `SELECT id FROM changes WHERE watch_id = ? AND state = 'suppressed' ORDER BY id DESC LIMIT 1 OFFSET ?`,
+      id,
+      SUPPRESSED_KEPT,
+    );
+    if (suppressedCut !== undefined)
+      deleted += this.run(
+        `DELETE FROM changes WHERE watch_id = ? AND state = 'suppressed' AND id <= ?`,
+        id,
+        suppressedCut.id,
+      );
     // Over CHANGES_KEPT in all: the oldest acknowledged ones go first, then suppressed, then confirmed ones beyond the
     // CONFIRMED_KEPT newest (a change the owner never read is dropped only when it is that old); never a pending one.
-    let excess = (this.one<{ n: number }>(`SELECT count(*) AS n FROM changes WHERE watch_id = ?`, id)?.n ?? 0) - CHANGES_KEPT;
+    let excess =
+      (this.one<{ n: number }>(`SELECT count(*) AS n FROM changes WHERE watch_id = ?`, id)?.n ?? 0) - CHANGES_KEPT;
     for (const state of ['acknowledged', 'suppressed'] as const) {
       if (excess <= 0) break;
-      const removed = this.run(`DELETE FROM changes WHERE id IN (SELECT id FROM changes WHERE watch_id = ? AND state = ? ORDER BY id LIMIT ?)`, id, state, excess);
+      const removed = this.run(
+        `DELETE FROM changes WHERE id IN (SELECT id FROM changes WHERE watch_id = ? AND state = ? ORDER BY id LIMIT ?)`,
+        id,
+        state,
+        excess,
+      );
       deleted += removed;
       excess -= removed;
     }
     if (excess > 0) {
-      const keptFrom = this.one<{ id: string }>(`SELECT id FROM changes WHERE watch_id = ? AND state = 'confirmed' ORDER BY id DESC LIMIT 1 OFFSET ?`, id, CONFIRMED_KEPT - 1);
+      const keptFrom = this.one<{ id: string }>(
+        `SELECT id FROM changes WHERE watch_id = ? AND state = 'confirmed' ORDER BY id DESC LIMIT 1 OFFSET ?`,
+        id,
+        CONFIRMED_KEPT - 1,
+      );
       if (keptFrom !== undefined) {
-        deleted += this.run(`DELETE FROM changes WHERE id IN (SELECT id FROM changes WHERE watch_id = ? AND state = 'confirmed' AND id < ? ORDER BY id LIMIT ?)`, id, keptFrom.id, excess);
+        deleted += this.run(
+          `DELETE FROM changes WHERE id IN (SELECT id FROM changes WHERE watch_id = ? AND state = 'confirmed' AND id < ? ORDER BY id LIMIT ?)`,
+          id,
+          keptFrom.id,
+          excess,
+        );
       }
     }
-    const snapshotCut = this.one<{ id: number }>(`SELECT id FROM snapshots WHERE watch_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?`, id, SNAPSHOTS_KEPT - 1);
+    const snapshotCut = this.one<{ id: number }>(
+      `SELECT id FROM snapshots WHERE watch_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?`,
+      id,
+      SNAPSHOTS_KEPT - 1,
+    );
     if (snapshotCut !== undefined) {
       deleted += this.run(
         `DELETE FROM snapshots WHERE watch_id = ?1 AND id < ?2

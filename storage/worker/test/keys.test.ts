@@ -3,11 +3,26 @@ import { decodeCursor, encodeCursor, namespace, objectKey, providerPath, writeMo
 
 describe('namespace authority', () => {
   it('keeps namespace selection on the server and rejects alternate Dropbox path syntaxes', () => {
-    expect(providerPath('synthetic', 'datasets/test/part-01.parquet')).toBe('/namespaces/synthetic/datasets/test/part-01.parquet');
-    for (const key of ['/other/file', '../file', 'a/../file', 'a//file', 'a/./file', 'a\\file', 'id:other', 'ns:other', 'rev:other', 'a/%2e%2e/file', '']) {
+    expect(providerPath('synthetic', 'datasets/test/part-01.parquet')).toBe(
+      '/namespaces/synthetic/datasets/test/part-01.parquet',
+    );
+    for (const key of [
+      '/other/file',
+      '../file',
+      'a/../file',
+      'a//file',
+      'a/./file',
+      'a\\file',
+      'id:other',
+      'ns:other',
+      'rev:other',
+      'a/%2e%2e/file',
+      '',
+    ]) {
       expect(() => objectKey(key), key).toThrow();
     }
-    for (const value of ['../synthetic', 'Synthetic', '/synthetic', 'synthetic/other', '']) expect(() => namespace(value)).toThrow();
+    for (const value of ['../synthetic', 'Synthetic', '/synthetic', 'synthetic/other', ''])
+      expect(() => namespace(value)).toThrow();
   });
 
   it('permits directory and filename prefixes without admitting traversal', () => {
@@ -19,12 +34,20 @@ describe('namespace authority', () => {
 });
 
 describe('conditional writes', () => {
-  const request = (headers: Record<string, string>) => new Request('https://storage.example.test/api/storage/v1/content?key=a', { method: 'PUT', headers });
+  const request = (headers: Record<string, string>) =>
+    new Request('https://storage.example.test/api/storage/v1/content?key=a', { method: 'PUT', headers });
   it('requires create-only or one exact revision and always rejects blind replacement', () => {
     expect(writeMode(request({ 'if-none-match': '*' }))).toEqual({ '.tag': 'add' });
     expect(writeMode(request({ 'if-match': '"abc123"' }))).toEqual({ '.tag': 'update', update: 'abc123' });
     expect(writeMode(request({ 'if-match': 'abc123' }))).toEqual({ '.tag': 'update', update: 'abc123' });
-    for (const headers of [{}, { 'if-match': '*' }, { 'if-match': 'W/"abc"' }, { 'if-match': '"abc", "def"' }, { 'if-none-match': 'abc' }, { 'if-match': 'abc', 'if-none-match': '*' }]) {
+    for (const headers of [
+      {},
+      { 'if-match': '*' },
+      { 'if-match': 'W/"abc"' },
+      { 'if-match': '"abc", "def"' },
+      { 'if-none-match': 'abc' },
+      { 'if-match': 'abc', 'if-none-match': '*' },
+    ]) {
       expect(() => writeMode(request(headers))).toThrow();
     }
   });
@@ -33,7 +56,12 @@ describe('conditional writes', () => {
 describe('provider cursors', () => {
   it('authenticates the namespace and prefix instead of trusting a caller-supplied provider cursor', async () => {
     const secret = 'a'.repeat(64);
-    const claims = { provider: 'synthetic-provider-cursor', namespace: 'synthetic', prefix: 'datasets/', expires: Date.now() + 60000 };
+    const claims = {
+      provider: 'synthetic-provider-cursor',
+      namespace: 'synthetic',
+      prefix: 'datasets/',
+      expires: Date.now() + 60000,
+    };
     const cursor = await encodeCursor(secret, claims);
     expect(await decodeCursor(secret, cursor, 'synthetic', 'datasets/')).toBe(claims.provider);
     await expect(decodeCursor(secret, cursor, 'other', 'datasets/')).rejects.toThrow();
@@ -44,9 +72,20 @@ describe('provider cursors', () => {
 
   it('refuses empty, oversized or expired provider cursors', async () => {
     const secret = 'a'.repeat(64);
-    const claims = { provider: 'synthetic-provider-cursor', namespace: 'synthetic', prefix: 'datasets/', expires: Date.now() + 60000 };
-    for (const changed of [{ ...claims, provider: '' }, { ...claims, provider: 'x'.repeat(4097) }, { ...claims, expires: Date.now() - 1 }]) {
-      await expect(decodeCursor(secret, await encodeCursor(secret, changed), 'synthetic', 'datasets/')).rejects.toMatchObject({ reason: 'CURSOR_INVALID' });
+    const claims = {
+      provider: 'synthetic-provider-cursor',
+      namespace: 'synthetic',
+      prefix: 'datasets/',
+      expires: Date.now() + 60000,
+    };
+    for (const changed of [
+      { ...claims, provider: '' },
+      { ...claims, provider: 'x'.repeat(4097) },
+      { ...claims, expires: Date.now() - 1 },
+    ]) {
+      await expect(
+        decodeCursor(secret, await encodeCursor(secret, changed), 'synthetic', 'datasets/'),
+      ).rejects.toMatchObject({ reason: 'CURSOR_INVALID' });
     }
   });
 });

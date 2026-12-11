@@ -18,12 +18,24 @@ import { DAY, HOUR, MINUTE, op, SECOND, sha256, startHarness, type Harness } fro
 
 const at = (iso: string) => Date.parse(iso);
 const runId = (n: number) => `op-2026-10-12-${String(n).padStart(8, '0')}`;
-const input = (id: string, fields: Record<string, unknown> = {}) => ({ run_id: id, op: 'archive_sync_now', target: null, until: null, reason: 'archive_behind', via: 'agent', ...fields });
+const input = (id: string, fields: Record<string, unknown> = {}) => ({
+  run_id: id,
+  op: 'archive_sync_now',
+  target: null,
+  until: null,
+  reason: 'archive_behind',
+  via: 'agent',
+  ...fields,
+});
 const DEVICE = ['5d0c3b52-8a5e-4f8e-9b8e-2d7c1a6f4e10', 'MacBook · 工作'] as const;
 
 /** Connects through the owner API and the callback, as the browser does. */
 async function connect(h: Harness, dropbox: FakeDropbox): Promise<void> {
-  const { authorizeUrl } = await h.api.connectDropboxBackup({ name: 'dropboxBackup', appKey: dropbox.appKey, requestId: op() });
+  const { authorizeUrl } = await h.api.connectDropboxBackup({
+    name: 'dropboxBackup',
+    appKey: dropbox.appKey,
+    requestId: op(),
+  });
   const answer = await h.fetch(`/api/dropbox/callback${dropbox.approve(authorizeUrl).query}`);
   expect(answer.headers.get('location')).toBe('/settings?dropbox=connected');
 }
@@ -53,7 +65,15 @@ describe('archive_sync_now through the Ops entrypoint', () => {
   async function change(now: number): Promise<void> {
     await h.clock(now);
     const id = uuid(Math.floor(now / 1000) % 100_000);
-    expect((await h.upload(batch([await visit({ id, url: `https://example.com/${id}`, spans: [[now - 2 * MINUTE, now - MINUTE]] })], { sentMs: now }))).status).toBe(200);
+    expect(
+      (
+        await h.upload(
+          batch([await visit({ id, url: `https://example.com/${id}`, spans: [[now - 2 * MINUTE, now - MINUTE]] })], {
+            sentMs: now,
+          }),
+        )
+      ).status,
+    ).toBe(200);
   }
 
   /**
@@ -92,9 +112,20 @@ describe('archive_sync_now through the Ops entrypoint', () => {
     await expect(h.opsGetOpRun('short')).rejects.toThrow('invalid_input');
     await expect(h.opsGetOpRun(runId(1))).rejects.toThrow('not_found');
     const refused = await h.opsRunOp(input(runId(1)));
-    expect(refused).toEqual({ run_id: runId(1), op: 'archive_sync_now', state: 'refused', code: 'archive_not_connected', started_at: new Date(t).toISOString(), finished_at: new Date(t).toISOString(), effect_until: null, counters: {} });
+    expect(refused).toEqual({
+      run_id: runId(1),
+      op: 'archive_sync_now',
+      state: 'refused',
+      code: 'archive_not_connected',
+      started_at: new Date(t).toISOString(),
+      finished_at: new Date(t).toISOString(),
+      effect_until: null,
+      counters: {},
+    });
     expect(await h.opsGetOpRun(runId(1))).toEqual(refused);
-    expect((await h.opsRunOp(input(runId(2), { op: 'reboot_everything' })))['code'], 'no operation of this app').toBe('unknown_op');
+    expect((await h.opsRunOp(input(runId(2), { op: 'reboot_everything' })))['code'], 'no operation of this app').toBe(
+      'unknown_op',
+    );
   });
 
   it('refuses up_to_date once the archive holds every change', async () => {
@@ -120,8 +151,16 @@ describe('archive_sync_now through the Ops entrypoint', () => {
     const before = uploads(dropbox);
     expect(await h.step(t + HOUR + SECOND)).toMatchObject({ archive: 'done' });
     expect(uploads(dropbox)).toBeGreaterThan(before);
-    expect(await h.opsGetOpRun(runId(4))).toEqual({ ...queued, state: 'succeeded', finished_at: new Date(t + HOUR + SECOND).toISOString(), counters: { passes: 1 } });
-    expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup).toMatchObject({ errorCode: '', pendingCount: 0 });
+    expect(await h.opsGetOpRun(runId(4))).toEqual({
+      ...queued,
+      state: 'succeeded',
+      finished_at: new Date(t + HOUR + SECOND).toISOString(),
+      counters: { passes: 1 },
+    });
+    expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup).toMatchObject({
+      errorCode: '',
+      pendingCount: 0,
+    });
     await change(t + 2 * HOUR);
     expect(await h.opsRunOp(input(runId(5)))).toMatchObject({ state: 'refused', code: 'daily_cap' });
   });
@@ -143,14 +182,26 @@ describe('archive_sync_now through the Ops entrypoint', () => {
     expect(await h.opsGetOpRun(runId(6))).toMatchObject({ state: 'succeeded', counters: { passes: 1 } });
   });
 
-  it("fails with the code its pass recorded, and the archive goes on retrying by itself", async () => {
+  it('fails with the code its pass recorded, and the archive goes on retrying by itself', async () => {
     const day = t + 2 * DAY;
     await change(day);
     expect(await h.opsRunOp(input(runId(7)))).toMatchObject({ state: 'queued' });
-    dropbox.failNext('/2/files/upload', () => new Response(JSON.stringify({ error_summary: 'path/insufficient_space/..' }), { status: 409, headers: { 'content-type': 'application/json' } }));
+    dropbox.failNext(
+      '/2/files/upload',
+      () =>
+        new Response(JSON.stringify({ error_summary: 'path/insufficient_space/..' }), {
+          status: 409,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
     expect(await h.step(day + MINUTE)).toMatchObject({ archive: 'retry' });
     const failed = await h.opsGetOpRun(runId(7));
-    expect(failed).toMatchObject({ state: 'failed', code: 'dropbox_full', finished_at: new Date(day + MINUTE).toISOString(), counters: { passes: 1 } });
+    expect(failed).toMatchObject({
+      state: 'failed',
+      code: 'dropbox_full',
+      finished_at: new Date(day + MINUTE).toISOString(),
+      counters: { passes: 1 },
+    });
     expect(await h.step(day + 2 * MINUTE)).toMatchObject({ archive: 'done' });
     expect(await h.opsGetOpRun(runId(7)), 'a finished run stays as it ended').toEqual(failed);
   });
@@ -158,12 +209,22 @@ describe('archive_sync_now through the Ops entrypoint', () => {
   it('keeps a wait Dropbox asked for: queued until it ends, with no call before', async () => {
     const day = t + 3 * DAY;
     await change(day);
-    dropbox.failNext('/2/files/upload', () => new Response(JSON.stringify({ error_summary: 'too_many_requests/' }), { status: 429, headers: { 'retry-after': '120', 'content-type': 'application/json' } }));
+    dropbox.failNext(
+      '/2/files/upload',
+      () =>
+        new Response(JSON.stringify({ error_summary: 'too_many_requests/' }), {
+          status: 429,
+          headers: { 'retry-after': '120', 'content-type': 'application/json' },
+        }),
+    );
     expect(await h.step(day + MINUTE)).toMatchObject({ archive: 'retry', next: day + MINUTE + 120 * SECOND });
     await h.clock(day + 2 * MINUTE);
     expect(await h.opsRunOp(input(runId(8)))).toMatchObject({ state: 'queued' });
     const calls = dropbox.calls.length;
-    expect(await h.step(day + 2 * MINUTE + SECOND), 'no alarm sooner than Dropbox asked').toMatchObject({ archive: 'retry', next: day + MINUTE + 120 * SECOND });
+    expect(await h.step(day + 2 * MINUTE + SECOND), 'no alarm sooner than Dropbox asked').toMatchObject({
+      archive: 'retry',
+      next: day + MINUTE + 120 * SECOND,
+    });
     expect(dropbox.calls.length).toBe(calls);
     expect(await h.opsGetOpRun(runId(8))).toMatchObject({ state: 'queued' });
     expect(await h.step(day + MINUTE + 121 * SECOND)).toMatchObject({ archive: 'done' });
@@ -180,7 +241,11 @@ describe('archive_sync_now through the Ops entrypoint', () => {
     const bucket = await h.r2();
     const pageId = kind.toString(16).repeat(32);
     const url = `https://example.com/backlog-${String(kind)}`;
-    await h.sql(`INSERT INTO pages (id, url, host_key, first_visit_ms, last_visit_ms) VALUES (?, ?, 'com.example.', 0, 0)`, pageId, url);
+    await h.sql(
+      `INSERT INTO pages (id, url, host_key, first_visit_ms, last_visit_ms) VALUES (?, ?, 'com.example.', 0, 0)`,
+      pageId,
+      url,
+    );
     const rowid = (await h.sql<{ rowid: number }>(`SELECT rowid FROM pages WHERE id = ?`, pageId))[0]?.rowid ?? 0;
     for (let i = 0; i < count; i++) {
       const bytes = gzipSync(`合成正文 ${String(kind)} ${String(i)}`);
@@ -189,7 +254,17 @@ describe('archive_sync_now through the Ops entrypoint', () => {
       await h.sql(
         `INSERT INTO documents (id, seq, seq_ms, page_rowid, visit, device_id, device_label, capture_ms, url, title, description, blob_path, sha256, stored_bytes, text_bytes, text_sha256)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'B', '', ?, ?, ?, 20, 'unused')`,
-        uuid(i + 1, kind), Number(head) + i + 1, day - (i + 1) * DAY, rowid, uuid(i + 1, kind + 1), ...DEVICE, day - (i + 1) * DAY, url, path, sha256(bytes), bytes.byteLength,
+        uuid(i + 1, kind),
+        Number(head) + i + 1,
+        day - (i + 1) * DAY,
+        rowid,
+        uuid(i + 1, kind + 1),
+        ...DEVICE,
+        day - (i + 1) * DAY,
+        url,
+        path,
+        sha256(bytes),
+        bytes.byteLength,
       );
     }
     await h.sql(`UPDATE meta SET value = ? WHERE key = 'seq'`, String(Number(head) + count));
@@ -197,7 +272,12 @@ describe('archive_sync_now through the Ops entrypoint', () => {
 
   /** The ledger row of a run: still open (outcome null) and how many of its passes settled. */
   async function ledger(id: string): Promise<{ phase: number; passes: number; outcome: string | null } | undefined> {
-    return (await h.sql<{ phase: number; passes: number; outcome: string | null }>(`SELECT phase, passes, outcome FROM op_runs WHERE run_id = ?`, id))[0];
+    return (
+      await h.sql<{ phase: number; passes: number; outcome: string | null }>(
+        `SELECT phase, passes, outcome FROM op_runs WHERE run_id = ?`,
+        id,
+      )
+    )[0];
   }
 
   it('refuses busy while the archive writes a backlog, and follows a run over several passes', async () => {
@@ -214,12 +294,16 @@ describe('archive_sync_now through the Ops entrypoint', () => {
     do {
       result = await h.step(day + (3 + passes) * MINUTE);
       passes += 1;
-      if (result.archive === 'more') expect(await h.opsGetOpRun(runId(10))).toMatchObject({ state: 'running', finished_at: null });
+      if (result.archive === 'more')
+        expect(await h.opsGetOpRun(runId(10))).toMatchObject({ state: 'running', finished_at: null });
     } while (result.archive === 'more' && passes < 20);
     expect(result.archive).toBe('done');
     expect(passes).toBeGreaterThan(1);
     expect(await h.opsGetOpRun(runId(10))).toMatchObject({ state: 'succeeded', counters: { passes } });
-    expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup).toMatchObject({ errorCode: '', pendingCount: 0 });
+    expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup).toMatchObject({
+      errorCode: '',
+      pendingCount: 0,
+    });
   });
 
   it('begins a run accepted while a pass after a failure waits on Dropbox a second after that pass', async () => {
@@ -232,13 +316,22 @@ describe('archive_sync_now through the Ops entrypoint', () => {
     const { entered, release } = holdUpload();
     const pass = h.step(retry);
     await entered(pass);
-    expect(await h.opsRunOp(input(runId(11)))).toMatchObject({ state: 'queued', started_at: new Date(retry).toISOString() });
+    expect(await h.opsRunOp(input(runId(11)))).toMatchObject({
+      state: 'queued',
+      started_at: new Date(retry).toISOString(),
+    });
     release();
     // That pass wrote every change, but the run waits for a pass of its own: the next alarm comes WAKE_MS later.
     expect(await pass).toMatchObject({ archive: 'done', next: retry + WAKE_MS });
-    expect(await h.opsGetOpRun(runId(11)), 'a pass that began before it settles nothing').toMatchObject({ state: 'queued' });
+    expect(await h.opsGetOpRun(runId(11)), 'a pass that began before it settles nothing').toMatchObject({
+      state: 'queued',
+    });
     expect(await h.step(retry + WAKE_MS)).toMatchObject({ archive: 'done' });
-    expect(await h.opsGetOpRun(runId(11))).toMatchObject({ state: 'succeeded', finished_at: new Date(retry + WAKE_MS).toISOString(), counters: { passes: 1 } });
+    expect(await h.opsGetOpRun(runId(11))).toMatchObject({
+      state: 'succeeded',
+      finished_at: new Date(retry + WAKE_MS).toISOString(),
+      counters: { passes: 1 },
+    });
   });
 
   it('refuses busy while a healthy pass writes, and brings no alarm forward', async () => {
@@ -285,7 +378,8 @@ describe('archive_sync_now through the Ops entrypoint', () => {
 
   // The day's usage row is written by every alarm's charges: a trigger on it makes one alarm fail at a chosen point
   // (test SQL only; RecallState has no hook for it).
-  const FAIL_CHARGES = (when: string) => `CREATE TRIGGER fail_charges BEFORE UPDATE ON usage WHEN ${when} BEGIN SELECT RAISE(ABORT, 'synthetic'); END`;
+  const FAIL_CHARGES = (when: string) =>
+    `CREATE TRIGGER fail_charges BEFORE UPDATE ON usage WHEN ${when} BEGIN SELECT RAISE(ABORT, 'synthetic'); END`;
 
   it('fails a running run with alarm_failed when the alarm fails before its pass settles', async () => {
     const id = runId(14);
@@ -297,7 +391,12 @@ describe('archive_sync_now through the Ops entrypoint', () => {
     } finally {
       await h.sql(`DROP TRIGGER fail_charges`);
     }
-    expect(await h.opsGetOpRun(id)).toMatchObject({ state: 'failed', code: 'alarm_failed', finished_at: new Date(next).toISOString(), counters: { passes: 1 } });
+    expect(await h.opsGetOpRun(id)).toMatchObject({
+      state: 'failed',
+      code: 'alarm_failed',
+      finished_at: new Date(next).toISOString(),
+      counters: { passes: 1 },
+    });
     // The archive goes on by itself; the run stays as it ended.
     await drain(next + MINUTE);
     expect(await h.opsGetOpRun(id)).toMatchObject({ state: 'failed', code: 'alarm_failed', counters: { passes: 1 } });
@@ -314,7 +413,11 @@ describe('archive_sync_now through the Ops entrypoint', () => {
     } finally {
       await h.sql(`DROP TRIGGER fail_charges`);
     }
-    expect(await ledger(id), 'its second pass settled, and the run goes on').toEqual({ phase: 1, passes: 2, outcome: null });
+    expect(await ledger(id), 'its second pass settled, and the run goes on').toEqual({
+      phase: 1,
+      passes: 2,
+      outcome: null,
+    });
     expect(await h.opsGetOpRun(id)).toMatchObject({ state: 'running', finished_at: null });
     const passes = await drain(next + MINUTE);
     expect(await h.opsGetOpRun(id)).toMatchObject({ state: 'succeeded', code: null, counters: { passes: 2 + passes } });
@@ -336,7 +439,15 @@ async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, tim
 async function liveChange(h: Harness): Promise<void> {
   const now = Date.now();
   const id = crypto.randomUUID();
-  expect((await h.upload(batch([await visit({ id, url: `https://example.com/${id}`, spans: [[now - 2 * MINUTE, now - MINUTE]] })], { sentMs: now }))).status).toBe(200);
+  expect(
+    (
+      await h.upload(
+        batch([await visit({ id, url: `https://example.com/${id}`, spans: [[now - 2 * MINUTE, now - MINUTE]] })], {
+          sentMs: now,
+        }),
+      )
+    ).status,
+  ).toBe(200);
 }
 
 describe('archive_sync_now with real alarms', () => {
@@ -345,12 +456,21 @@ describe('archive_sync_now with real alarms', () => {
 
   it('an accepted run brings the alarm forward and its pass settles it at once; a refused one brings nothing forward', async () => {
     const dropbox = new FakeDropbox();
-    const h = await startHarness({ bindings: { DEV_MANUAL_ALARMS: 'false' }, outbound: (request) => dropbox.handle(request) });
+    const h = await startHarness({
+      bindings: { DEV_MANUAL_ALARMS: 'false' },
+      outbound: (request) => dropbox.handle(request),
+    });
     try {
       // The connection's first pass comes a second later, writes state.json and arms the daily run.
       await connect(h, dropbox);
-      const armed = await until(() => h.alarmAt(), (alarm) => alarm !== null && alarm > Date.now() + SOON_MS);
-      expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup).toMatchObject({ errorCode: '', pendingCount: 0 });
+      const armed = await until(
+        () => h.alarmAt(),
+        (alarm) => alarm !== null && alarm > Date.now() + SOON_MS,
+      );
+      expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup).toMatchObject({
+        errorCode: '',
+        pendingCount: 0,
+      });
       expect(await h.opsRunOp(input(runId(21)))).toMatchObject({ state: 'refused', code: 'up_to_date' });
       expect(await h.alarmAt(), 'a refused run').toBe(armed);
       // A change: the archive's own pass would come within the hour.
@@ -358,10 +478,17 @@ describe('archive_sync_now with real alarms', () => {
       expect(((await h.alarmAt()) ?? 0) - Date.now()).toBeGreaterThan(2 * SOON_MS);
       const asked = Date.now();
       expect(await h.opsRunOp(input(runId(22)))).toMatchObject({ state: 'queued' });
-      const run = await until(() => h.opsGetOpRun(runId(22)), (answer) => answer['state'] !== 'queued' && answer['state'] !== 'running', SOON_MS);
+      const run = await until(
+        () => h.opsGetOpRun(runId(22)),
+        (answer) => answer['state'] !== 'queued' && answer['state'] !== 'running',
+        SOON_MS,
+      );
       expect(run).toMatchObject({ state: 'succeeded', counters: { passes: 1 } });
       expect(Date.parse(String(run['finished_at'])) - asked, 'its pass came at once').toBeLessThan(SOON_MS);
-      expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup).toMatchObject({ errorCode: '', pendingCount: 0 });
+      expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup).toMatchObject({
+        errorCode: '',
+        pendingCount: 0,
+      });
       // The day's run is spent: the next one is refused and the alarm stays at the archive's own hourly pass.
       await liveChange(h);
       const hourly = await h.alarmAt();
@@ -374,17 +501,34 @@ describe('archive_sync_now with real alarms', () => {
 
   it('a run accepted while Dropbox asked to wait leaves the alarm at the end of the wait', async () => {
     const dropbox = new FakeDropbox();
-    const h = await startHarness({ bindings: { DEV_MANUAL_ALARMS: 'false' }, outbound: (request) => dropbox.handle(request) });
+    const h = await startHarness({
+      bindings: { DEV_MANUAL_ALARMS: 'false' },
+      outbound: (request) => dropbox.handle(request),
+    });
     const passes = () => h.logs.filter((line) => line.includes('"event":"alarm"')).length;
     try {
       // A change before the connection, whose first pass Dropbox asks to wait two minutes.
       await liveChange(h);
-      dropbox.failNext('/2/files/upload', () => new Response(JSON.stringify({ error_summary: 'too_many_requests/' }), { status: 429, headers: { 'retry-after': '120', 'content-type': 'application/json' } }));
+      dropbox.failNext(
+        '/2/files/upload',
+        () =>
+          new Response(JSON.stringify({ error_summary: 'too_many_requests/' }), {
+            status: 429,
+            headers: { 'retry-after': '120', 'content-type': 'application/json' },
+          }),
+      );
       await connect(h, dropbox);
       // The pass armed the alarm for the end of that wait (a status read during the pass may arm the daily run first).
       const { alarm: wait } = await until(
-        async () => ({ code: (await h.api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup?.errorCode, alarm: await h.alarmAt() }),
-        ({ code, alarm }) => code === 'dropbox_rate_limited' && alarm !== null && alarm > Date.now() + MINUTE && alarm <= Date.now() + 120 * SECOND,
+        async () => ({
+          code: (await h.api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup?.errorCode,
+          alarm: await h.alarmAt(),
+        }),
+        ({ code, alarm }) =>
+          code === 'dropbox_rate_limited' &&
+          alarm !== null &&
+          alarm > Date.now() + MINUTE &&
+          alarm <= Date.now() + 120 * SECOND,
       );
       const seen = passes();
       expect(await h.opsRunOp(input(runId(24)))).toMatchObject({ state: 'queued' });
@@ -410,19 +554,48 @@ describe('pause_capture through the Ops entrypoint', () => {
   afterAll(async () => {
     await h.dispose();
   });
-  const pause = (id: string, until: number) => ({ run_id: id, op: 'pause_capture', target: null, until: new Date(until).toISOString(), reason: 'storage_high', via: 'owner_home' });
+  const pause = (id: string, until: number) => ({
+    run_id: id,
+    op: 'pause_capture',
+    target: null,
+    until: new Date(until).toISOString(),
+    reason: 'storage_high',
+    via: 'owner_home',
+  });
   const visits = async () => (await h.sql<{ n: number }>('SELECT count(*) AS n FROM visits'))[0]?.n ?? 0;
 
   it('answers uploads as taken and keeps nothing until its end; an until at or before now ends it early', async () => {
     const held = await h.opsRunOp(pause(runId(101), t + 2 * HOUR));
-    expect([held.state, held.code, held.effect_until, held.counters]).toEqual(['succeeded', null, new Date(t + 2 * HOUR).toISOString(), {}]);
-    const status = (await h.opsStatus()) as { health: string; signals: { code: string; severity: string; metrics: Record<string, number> }[] };
-    expect(status.signals.find((signal) => signal.code === 'op_paused')).toMatchObject({ severity: 'info', metrics: { seconds_left: 7200 } });
+    expect([held.state, held.code, held.effect_until, held.counters]).toEqual([
+      'succeeded',
+      null,
+      new Date(t + 2 * HOUR).toISOString(),
+      {},
+    ]);
+    const status = (await h.opsStatus()) as {
+      health: string;
+      signals: { code: string; severity: string; metrics: Record<string, number> }[];
+    };
+    expect(status.signals.find((signal) => signal.code === 'op_paused')).toMatchObject({
+      severity: 'info',
+      metrics: { seconds_left: 7200 },
+    });
 
     // An upload while it holds: every item taken (the extension drops them), nothing stored, no row written.
     await h.clock(t + HOUR);
     await h.rows();
-    const dropped = await h.upload(batch([await visit({ id: uuid(9101), url: 'https://example.com/paused', spans: [[t + HOUR - 2 * MINUTE, t + HOUR - MINUTE]] })], { sentMs: t + HOUR }));
+    const dropped = await h.upload(
+      batch(
+        [
+          await visit({
+            id: uuid(9101),
+            url: 'https://example.com/paused',
+            spans: [[t + HOUR - 2 * MINUTE, t + HOUR - MINUTE]],
+          }),
+        ],
+        { sentMs: t + HOUR },
+      ),
+    );
     expect(dropped.status).toBe(200);
     expect(await dropped.json()).toMatchObject({ accepted_count: 1 });
     expect(await visits()).toBe(0);
@@ -432,15 +605,41 @@ describe('pause_capture through the Ops entrypoint', () => {
     // The early end: an until at or before now. The next upload is stored again.
     const end = await h.opsRunOp(pause(runId(102), t + HOUR));
     expect([end.state, end.effect_until, end.counters]).toEqual(['succeeded', null, { ended: 1 }]);
-    expect(((await h.opsStatus()) as { signals: { code: string }[] }).signals.map((signal) => signal.code)).not.toContain('op_paused');
-    const kept = await h.upload(batch([await visit({ id: uuid(9102), url: 'https://example.com/kept', spans: [[t + HOUR - 2 * MINUTE, t + HOUR - MINUTE]] })], { sentMs: t + HOUR }));
+    expect(
+      ((await h.opsStatus()) as { signals: { code: string }[] }).signals.map((signal) => signal.code),
+    ).not.toContain('op_paused');
+    const kept = await h.upload(
+      batch(
+        [
+          await visit({
+            id: uuid(9102),
+            url: 'https://example.com/kept',
+            spans: [[t + HOUR - 2 * MINUTE, t + HOUR - MINUTE]],
+          }),
+        ],
+        { sentMs: t + HOUR },
+      ),
+    );
     expect(kept.status).toBe(200);
     expect(await visits()).toBe(1);
-    expect((await h.opsGetOpRun(runId(101))).effect_until, 'the earlier run keeps the end it set').toBe(new Date(t + 2 * HOUR).toISOString());
+    expect((await h.opsGetOpRun(runId(101))).effect_until, 'the earlier run keeps the end it set').toBe(
+      new Date(t + 2 * HOUR).toISOString(),
+    );
     // A pause ends by itself at its until.
     await h.opsRunOp(pause(runId(103), t + 90 * MINUTE));
     await h.clock(t + 90 * MINUTE);
-    const after = await h.upload(batch([await visit({ id: uuid(9103), url: 'https://example.com/after', spans: [[t + 88 * MINUTE, t + 89 * MINUTE]] })], { sentMs: t + 90 * MINUTE }));
+    const after = await h.upload(
+      batch(
+        [
+          await visit({
+            id: uuid(9103),
+            url: 'https://example.com/after',
+            spans: [[t + 88 * MINUTE, t + 89 * MINUTE]],
+          }),
+        ],
+        { sentMs: t + 90 * MINUTE },
+      ),
+    );
     expect(after.status).toBe(200);
     expect(await visits()).toBe(2);
   });

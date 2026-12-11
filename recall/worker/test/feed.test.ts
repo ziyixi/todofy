@@ -7,7 +7,15 @@ import { ChangePageSchema, ChangeSchema } from '@ziyixi/proto/recall/archive/v1/
 import { create } from '@ziyixi/proto/protobuf';
 import { toWire } from '@ziyixi/proto/wire-json';
 import { contentDigest, textBlobPath } from '../src/blobs.ts';
-import { ARCHIVE_VERSION, documentChange, OLDEST_SEQ, parseFeedQuery, tombstoneChange, visitChange, type Joined } from '../src/feed.ts';
+import {
+  ARCHIVE_VERSION,
+  documentChange,
+  OLDEST_SEQ,
+  parseFeedQuery,
+  tombstoneChange,
+  visitChange,
+  type Joined,
+} from '../src/feed.ts';
 import { hostKey, type DocumentRow, type VisitRow } from '../src/store.ts';
 
 const FIXTURES = new URL('../../../contracts/recall-archive-v1/fixtures/', import.meta.url);
@@ -58,7 +66,11 @@ const document: Joined<DocumentRow> = {
   text_sha256: 'unused',
   truncated: 0,
   archived_ms: null,
-  screenshot_path: '', screenshot_sha256: '', screenshot_bytes: 0, screenshot_width: 0, screenshot_height: 0,
+  screenshot_path: '',
+  screenshot_sha256: '',
+  screenshot_bytes: 0,
+  screenshot_width: 0,
+  screenshot_height: 0,
   page_id: '3cb732b26093d5571ec48a363db593b2',
   host_key: hostKey('docs.example.com'),
 };
@@ -82,19 +94,40 @@ describe('changes rendered from rows', () => {
   it('a visit, a document and a tombstone render the contract fixtures byte for byte', () => {
     expect(pretty(toWire(ChangeSchema, visitChange(firstVisit)))).toBe(fixture('Change/visit.json'));
     expect(pretty(toWire(ChangeSchema, documentChange(document)))).toBe(fixture('Change/document.json'));
-    const tombstone = { id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a05', seq: 9, seq_ms: at('2026-10-11T09:30:00Z'), page_id: '3cb732b26093d5571ec48a363db593b2' };
+    const tombstone = {
+      id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a05',
+      seq: 9,
+      seq_ms: at('2026-10-11T09:30:00Z'),
+      page_id: '3cb732b26093d5571ec48a363db593b2',
+    };
     expect(pretty(toWire(ChangeSchema, tombstoneChange(tombstone)))).toBe(fixture('Change/tombstone.json'));
   });
 
   it('a page of them renders ChangePage/first-page.json, an empty one caught-up.json', () => {
     const page = (changes: ReturnType<typeof visitChange>[]) =>
-      pretty(toWire(ChangePageSchema, create(ChangePageSchema, { version: ARCHIVE_VERSION, feedId: '0b6f3c1e-7d2a-4e5b-9c8d-1a2b3c4d5e6f', changes, lastSeq: 5, headSeq: 5, oldestSeq: OLDEST_SEQ })));
-    expect(page([visitChange(firstVisit), documentChange(document), visitChange(secondVisit)])).toBe(fixture('ChangePage/first-page.json'));
+      pretty(
+        toWire(
+          ChangePageSchema,
+          create(ChangePageSchema, {
+            version: ARCHIVE_VERSION,
+            feedId: '0b6f3c1e-7d2a-4e5b-9c8d-1a2b3c4d5e6f',
+            changes,
+            lastSeq: 5,
+            headSeq: 5,
+            oldestSeq: OLDEST_SEQ,
+          }),
+        ),
+      );
+    expect(page([visitChange(firstVisit), documentChange(document), visitChange(secondVisit)])).toBe(
+      fixture('ChangePage/first-page.json'),
+    );
     expect(page([])).toBe(fixture('ChangePage/caught-up.json'));
   });
 
   it('writes a cut URL and a cut text as such', () => {
-    const wire = toWire(ChangeSchema, documentChange({ ...document, url_truncated: 1, truncated: 1 })) as { document: Record<string, unknown> };
+    const wire = toWire(ChangeSchema, documentChange({ ...document, url_truncated: 1, truncated: 1 })) as {
+      document: Record<string, unknown>;
+    };
     expect(wire.document['url_truncated']).toBe(true);
     expect(wire.document['text_truncated']).toBe(true);
   });
@@ -108,7 +141,9 @@ describe('blob paths and digests', () => {
 
   it('writes the RFC 9530 Content-Digest of a hex SHA-256', () => {
     // The fixture blob's digest, as base64 of its 32 bytes.
-    expect(contentDigest('6439c89dc81886b6bd18e091105aeb31cb92aca181cefedc4d0068fba0b09bf5')).toBe('sha-256=:ZDnIncgYhra9GOCREFrrMcuSrKGBzv7cTQBo+6Cwm/U=:');
+    expect(contentDigest('6439c89dc81886b6bd18e091105aeb31cb92aca181cefedc4d0068fba0b09bf5')).toBe(
+      'sha-256=:ZDnIncgYhra9GOCREFrrMcuSrKGBzv7cTQBo+6Cwm/U=:',
+    );
   });
 });
 
@@ -119,7 +154,20 @@ describe('the feed parameters', () => {
   });
 
   it('refuses a parameter that breaks its rule, an unknown or a repeated one', () => {
-    for (const search of ['?after=-1', '?after=01', '?after=x', '?after=2147483648', '?limit=0', '?limit=501', '?limit=1.5', '?consumer=NAS', '?consumer=9nas', `?consumer=${'a'.repeat(33)}`, '?cursor=1', '?after=1&after=2']) {
+    for (const search of [
+      '?after=-1',
+      '?after=01',
+      '?after=x',
+      '?after=2147483648',
+      '?limit=0',
+      '?limit=501',
+      '?limit=1.5',
+      '?consumer=NAS',
+      '?consumer=9nas',
+      `?consumer=${'a'.repeat(33)}`,
+      '?cursor=1',
+      '?after=1&after=2',
+    ]) {
       expect(parseFeedQuery(search), search).toBeNull();
     }
   });

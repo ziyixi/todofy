@@ -72,23 +72,43 @@ describe('start preconditions', () => {
 describe('the start phase', () => {
   it('queues: delivering with a new 2 h deadline', () => {
     const run = queuedRun();
-    expect(run).toMatchObject({ phase: 'delivering', event_id: queued.event_id, queued_at: NOW, deadline_at: NOW + CANARY_DEADLINE_MS, polls: 1 });
+    expect(run).toMatchObject({
+      phase: 'delivering',
+      event_id: queued.event_id,
+      queued_at: NOW,
+      deadline_at: NOW + CANARY_DEADLINE_MS,
+      polls: 1,
+    });
   });
 
   it('waits on paused/unavailable and is skipped at the deadline with the reason', () => {
     let run = applyStart(newRun('r', 'scheduled', NOW), ok<StartCanaryResult>(pausedStart), NOW);
     expect(run.phase).toBe('starting');
     expect(applyDeadline(run, NOW + 60 * 60_000)).toBe(run);
-    expect(applyDeadline(run, NOW + CANARY_DEADLINE_MS)).toMatchObject({ phase: 'done', outcome: 'skipped', stage: 'start', code: 'send_paused' });
+    expect(applyDeadline(run, NOW + CANARY_DEADLINE_MS)).toMatchObject({
+      phase: 'done',
+      outcome: 'skipped',
+      stage: 'start',
+      code: 'send_paused',
+    });
     run = applyStart(newRun('r', 'scheduled', NOW), ok<StartCanaryResult>(maintenanceStart), NOW);
     expect(applyDeadline(run, NOW + CANARY_DEADLINE_MS)).toMatchObject({ outcome: 'skipped', code: 'maintenance' });
   });
 
   it('fails at once on invalid_input, at the deadline on other errors', () => {
-    expect(applyStart(newRun('r', 'manual', NOW), err('invalid_input'), NOW)).toMatchObject({ phase: 'done', outcome: 'failed', stage: 'start', code: 'invalid_input' });
+    expect(applyStart(newRun('r', 'manual', NOW), err('invalid_input'), NOW)).toMatchObject({
+      phase: 'done',
+      outcome: 'failed',
+      stage: 'start',
+      code: 'invalid_input',
+    });
     const busy = applyStart(newRun('r', 'manual', NOW), err('busy'), NOW);
     expect(busy.phase).toBe('starting');
-    expect(applyDeadline(busy, NOW + CANARY_DEADLINE_MS)).toMatchObject({ outcome: 'failed', stage: 'start', code: 'busy' });
+    expect(applyDeadline(busy, NOW + CANARY_DEADLINE_MS)).toMatchObject({
+      outcome: 'failed',
+      stage: 'start',
+      code: 'busy',
+    });
   });
 
   it('ends a run not yet queued when the canary is switched off, and leaves a queued one alone', () => {
@@ -109,23 +129,38 @@ describe('the start phase', () => {
 
   it('is skipped with status_unavailable when statuses never arrived', () => {
     const run = waitForStatus(newRun('r', 'scheduled', NOW));
-    expect(applyDeadline(run, NOW + CANARY_DEADLINE_MS)).toMatchObject({ outcome: 'skipped', stage: 'start', code: 'status_unavailable' });
-    expect(applyDeadline(newRun('r', 'scheduled', NOW), NOW + CANARY_DEADLINE_MS)).toMatchObject({ outcome: 'failed', code: 'timeout' });
+    expect(applyDeadline(run, NOW + CANARY_DEADLINE_MS)).toMatchObject({
+      outcome: 'skipped',
+      stage: 'start',
+      code: 'status_unavailable',
+    });
+    expect(applyDeadline(newRun('r', 'scheduled', NOW), NOW + CANARY_DEADLINE_MS)).toMatchObject({
+      outcome: 'failed',
+      code: 'timeout',
+    });
   });
 });
 
 describe('the delivery phase', () => {
   const later = NOW + 30 * 60_000;
 
-  it('moves to consuming on delivered with Mail Hero\'s time', () => {
+  it("moves to consuming on delivered with Mail Hero's time", () => {
     const run = applyDelivery(queuedRun(), ok<CanaryDelivery>(delivered), later);
     expect(run).toMatchObject({ phase: 'consuming', delivered_at: Date.parse(delivered.delivered_at), polls: 2 });
     expect(run.delivery).toEqual({ state: 'delivered', attempts: 1, last_http_status: 204, error_code: null });
   });
 
   it('fails on failed and on unknown', () => {
-    expect(applyDelivery(queuedRun(), ok<CanaryDelivery>(deliveryFailed), later)).toMatchObject({ outcome: 'failed', stage: 'delivery', code: 'http_400' });
-    expect(applyDelivery(queuedRun(), ok<CanaryDelivery>(unknown), later)).toMatchObject({ outcome: 'failed', stage: 'delivery', code: 'unknown_event' });
+    expect(applyDelivery(queuedRun(), ok<CanaryDelivery>(deliveryFailed), later)).toMatchObject({
+      outcome: 'failed',
+      stage: 'delivery',
+      code: 'http_400',
+    });
+    expect(applyDelivery(queuedRun(), ok<CanaryDelivery>(unknown), later)).toMatchObject({
+      outcome: 'failed',
+      stage: 'delivery',
+      code: 'unknown_event',
+    });
   });
 
   it('times out pending, skips paused, and fails an unreachable Mail Hero at the deadline', () => {
@@ -137,7 +172,11 @@ describe('the delivery phase', () => {
     expect(applyDeadline(held, deadline)).toMatchObject({ outcome: 'skipped', stage: 'delivery', code: 'http_401' });
     const unreachable = applyDelivery(queuedRun(), err('unavailable'), later);
     expect(unreachable.last_call_error).toBe('unavailable');
-    expect(applyDeadline(unreachable, deadline)).toMatchObject({ outcome: 'failed', stage: 'delivery', code: 'unreachable' });
+    expect(applyDeadline(unreachable, deadline)).toMatchObject({
+      outcome: 'failed',
+      stage: 'delivery',
+      code: 'unreachable',
+    });
   });
 });
 
@@ -146,27 +185,62 @@ describe('the consumer phase', () => {
   const consuming = (): CanaryRecord => applyDelivery(queuedRun(), ok<CanaryDelivery>(delivered), later);
   const deadline = NOW + CANARY_DEADLINE_MS;
 
-  it('ends ok with Todofy\'s completion time', () => {
+  it("ends ok with Todofy's completion time", () => {
     const run = applyResult(consuming(), ok<CanaryResult>(resultOk), later);
-    expect(run).toMatchObject({ phase: 'done', outcome: 'ok', stage: null, code: null, completed_at: Date.parse(resultOk.completed_at), finished_at: later });
+    expect(run).toMatchObject({
+      phase: 'done',
+      outcome: 'ok',
+      stage: null,
+      code: null,
+      completed_at: Date.parse(resultOk.completed_at),
+      finished_at: later,
+    });
   });
 
-  it('fails with Todofy\'s error code', () => {
-    expect(applyResult(consuming(), ok<CanaryResult>(resultFailed), later)).toMatchObject({ outcome: 'failed', stage: 'consumer', code: 'llm_quota' });
+  it("fails with Todofy's error code", () => {
+    expect(applyResult(consuming(), ok<CanaryResult>(resultFailed), later)).toMatchObject({
+      outcome: 'failed',
+      stage: 'consumer',
+      code: 'llm_quota',
+    });
   });
 
   it('decides a waiting run at the deadline', () => {
-    expect(applyDeadline(applyResult(consuming(), ok<CanaryResult>(processingPaused), later), deadline)).toMatchObject({ outcome: 'skipped', stage: 'consumer', code: 'processing_paused' });
-    expect(applyDeadline(applyResult(consuming(), ok<CanaryResult>(processing), later), deadline)).toMatchObject({ outcome: 'failed', code: 'timeout' });
-    expect(applyDeadline(applyResult(consuming(), ok<CanaryResult>(notSeen), later), deadline)).toMatchObject({ outcome: 'failed', code: 'not_seen' });
-    expect(applyDeadline(applyResult(consuming(), err('timeout'), later), deadline)).toMatchObject({ outcome: 'failed', code: 'unreachable' });
+    expect(applyDeadline(applyResult(consuming(), ok<CanaryResult>(processingPaused), later), deadline)).toMatchObject({
+      outcome: 'skipped',
+      stage: 'consumer',
+      code: 'processing_paused',
+    });
+    expect(applyDeadline(applyResult(consuming(), ok<CanaryResult>(processing), later), deadline)).toMatchObject({
+      outcome: 'failed',
+      code: 'timeout',
+    });
+    expect(applyDeadline(applyResult(consuming(), ok<CanaryResult>(notSeen), later), deadline)).toMatchObject({
+      outcome: 'failed',
+      code: 'not_seen',
+    });
+    expect(applyDeadline(applyResult(consuming(), err('timeout'), later), deadline)).toMatchObject({
+      outcome: 'failed',
+      code: 'unreachable',
+    });
   });
 });
 
 describe('views and schedule', () => {
   it('renders ISO times and keeps the counters', () => {
-    const view = runView(applyResult(applyDelivery(queuedRun(), ok<CanaryDelivery>(delivered), NOW + 1), ok<CanaryResult>(resultOk), NOW + 2));
-    expect(view).toMatchObject({ created_at: '2026-09-29T16:00:00.000Z', delivered_at: '2026-09-29T22:30:04.512Z', outcome: 'ok', polls: 3 });
+    const view = runView(
+      applyResult(
+        applyDelivery(queuedRun(), ok<CanaryDelivery>(delivered), NOW + 1),
+        ok<CanaryResult>(resultOk),
+        NOW + 2,
+      ),
+    );
+    expect(view).toMatchObject({
+      created_at: '2026-09-29T16:00:00.000Z',
+      delivered_at: '2026-09-29T22:30:04.512Z',
+      outcome: 'ok',
+      polls: 3,
+    });
   });
 
   it('computes the next scheduled start', () => {

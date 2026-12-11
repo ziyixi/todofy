@@ -32,7 +32,10 @@ export interface Resolvable {
 
 /** The one D1 read of a redirect: the link by its primary key (a purged or never-made key is null). */
 export function readResolvable(db: D1Database, key: string): Promise<Resolvable | null> {
-  return db.prepare('SELECT target, path_mode, visibility, description, expire_time, delete_time FROM links WHERE key = ?').bind(key).first<Resolvable>();
+  return db
+    .prepare('SELECT target, path_mode, visibility, description, expire_time, delete_time FROM links WHERE key = ?')
+    .bind(key)
+    .first<Resolvable>();
 }
 
 /** A link that resolves now: not deleted and not expired. */
@@ -51,7 +54,12 @@ export type Resolution =
  * function so that a request for a live public link never verifies anything; every other request calls it exactly
  * once, whatever `row` is (no timing oracle on which private keys exist).
  */
-export async function resolve(path: ShortPath, row: Resolvable | null, now: number, owner: () => Promise<boolean>): Promise<Resolution> {
+export async function resolve(
+  path: ShortPath,
+  row: Resolvable | null,
+  now: number,
+  owner: () => Promise<boolean>,
+): Promise<Resolution> {
   if (isLive(row, now) && row.visibility === 'public') return answer(path, row);
   // Asked whether or not the key exists: a private key costs what an unknown, deleted or expired one does.
   const isOwnerRequest = await owner();

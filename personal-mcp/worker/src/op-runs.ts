@@ -56,6 +56,7 @@ export {
 
 /** The operations SubscriptionStore runs, as personal-mcp/app.toml `[[operations]]` declares them (test/ops.test.ts
  * compares the two); any other op is refused with `unknown_op`. */
+// prettier-ignore
 export const OPERATION_TABLE = {
   // BEGIN service-catalog operation-table
   backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
@@ -73,11 +74,24 @@ export interface BackupNowFacts {
 }
 /** Pure: why backup_now may not start now (a refusal code), or null. `startedToday` counts this UTC day's runs of it
  * that were not refused. */
-export function backupNowRefusal(input: Pick<RunOpInput, 'target' | 'until'>, facts: BackupNowFacts, startedToday: number,
-  now: number): string | null {
+export function backupNowRefusal(
+  input: Pick<RunOpInput, 'target' | 'until'>,
+  facts: BackupNowFacts,
+  startedToday: number,
+  now: number,
+): string | null {
   const blocked = !facts.configured ? 'backup_unconfigured' : facts.empty ? 'store_empty' : null;
-  return sharedBackupNowRefusal(input, { blocked, startedToday, perUtcDay: OPERATION_TABLE.backup_now.perUtcDay,
-    active: facts.active, lastComplete: facts.lastComplete }, now);
+  return sharedBackupNowRefusal(
+    input,
+    {
+      blocked,
+      startedToday,
+      perUtcDay: OPERATION_TABLE.backup_now.perUtcDay,
+      active: facts.active,
+      lastComplete: facts.lastComplete,
+    },
+    now,
+  );
 }
 
 /** What backup_verify reads, at the moment of the decision (backup-verify.ts `verifyFacts`). */
@@ -89,7 +103,11 @@ export interface VerifyFacts {
   readonly active: boolean;
 }
 /** Pure: why backup_verify may not start now (a refusal code), or null. */
-export function verifyRefusal(input: Pick<RunOpInput, 'target' | 'until'>, facts: VerifyFacts, startedToday: number): string | null {
+export function verifyRefusal(
+  input: Pick<RunOpInput, 'target' | 'until'>,
+  facts: VerifyFacts,
+  startedToday: number,
+): string | null {
   if (input.target !== undefined || input.until !== undefined) return 'invalid_argument';
   if (!facts.configured) return 'backup_unconfigured';
   if (facts.backup === null) return 'backup_missing';
@@ -116,9 +134,13 @@ interface Storage {
 
 /** An operation's job seen by the ledger: started in the ledger's transaction, a run whose job is gone without its end
  * recorded (a restore of the backup this run was making, or a bug) is failed with `run_lost`. */
-function jobHost<Facts>(host: OperationHost<Facts>, refusal: (request: RunOpInput, facts: Facts, startedToday: number, now: number) => string | null) {
+function jobHost<Facts>(
+  host: OperationHost<Facts>,
+  refusal: (request: RunOpInput, facts: Facts, startedToday: number, now: number) => string | null,
+) {
   return {
-    refusal: (request: RunOpInput, startedToday: number, now: number) => refusal(request, host.facts(), startedToday, now),
+    refusal: (request: RunOpInput, startedToday: number, now: number) =>
+      refusal(request, host.facts(), startedToday, now),
     start: (request: RunOpInput, now: number) => {
       host.start(request.runId, now);
       return undefined;
@@ -151,7 +173,13 @@ export class OpRunStore {
       failureCode: 'backup_failed',
       hosts: {
         backup_now: jobHost(backupNow, backupNowRefusal),
-        ...(verify === null ? {} : { backup_verify: jobHost(verify, (request, facts, startedToday) => verifyRefusal(request, facts, startedToday)) }),
+        ...(verify === null
+          ? {}
+          : {
+              backup_verify: jobHost(verify, (request, facts, startedToday) =>
+                verifyRefusal(request, facts, startedToday),
+              ),
+            }),
       },
     });
   }

@@ -1,27 +1,15 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ContextMenu } from "@base-ui/react/context-menu";
-import { Menu } from "@base-ui/react/menu";
-import {
-  CalendarDays,
-  Check,
-  ChevronRight,
-  Circle,
-  GripVertical,
-  MoreHorizontal,
-} from "lucide-react";
-import { type Catalog, type Task, describeError } from "../api";
-import { TaskMetadata } from "./TaskMetadata";
-import { TaskRowDropZones, useTaskDrag } from "./TaskDrag";
-import { Dialog } from "./Dialog";
-import { TaskQuickEdit } from "./TaskQuickEdit";
-import { useDeleteConfirmation } from "../useDeleteConfirmation";
-import { useRowSwipe } from "../useRowSwipe";
-import {
-  TaskMenuChooser,
-  TaskMenuItems,
-  type TaskMenuActions,
-  type TaskMenuProperty,
-} from "./TaskMenu";
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ContextMenu } from '@base-ui/react/context-menu';
+import { Menu } from '@base-ui/react/menu';
+import { CalendarDays, Check, ChevronRight, Circle, GripVertical, MoreHorizontal } from 'lucide-react';
+import { type Catalog, type Task, describeError } from '../api';
+import { TaskMetadata } from './TaskMetadata';
+import { TaskRowDropZones, useTaskDrag } from './TaskDrag';
+import { Dialog } from './Dialog';
+import { TaskQuickEdit } from './TaskQuickEdit';
+import { useDeleteConfirmation } from '../useDeleteConfirmation';
+import { useRowSwipe } from '../useRowSwipe';
+import { TaskMenuChooser, TaskMenuItems, type TaskMenuActions, type TaskMenuProperty } from './TaskMenu';
 
 export interface TaskRowProps {
   task: Task;
@@ -70,7 +58,7 @@ export function TaskRow({
   const project = catalog.projects.find((item) => item.id === task.projectId);
   const more = useRef<HTMLButtonElement>(null);
   const contextAnchor = useRef<HTMLSpanElement>(null);
-  const origin = useRef<"context" | "more">("more");
+  const origin = useRef<'context' | 'more'>('more');
   const [contextPoint, setContextPoint] = useState({ x: 0, y: 0 });
   const [chooser, setChooser] = useState<{
     property: TaskMenuProperty;
@@ -78,11 +66,9 @@ export function TaskRow({
   }>();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const deletion = useDeleteConfirmation(confirmDelete, deleting, () =>
-    setConfirmDelete(false),
-  );
-  const [deleteError, setDeleteError] = useState("");
-  const deleteRequest = useRef("");
+  const deletion = useDeleteConfirmation(confirmDelete, deleting, () => setConfirmDelete(false));
+  const [deleteError, setDeleteError] = useState('');
+  const deleteRequest = useRef('');
   // The row menu's Edit swaps the row for the inline quick editor; closing it returns focus to the row.
   const [editing, setEditing] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
@@ -93,27 +79,23 @@ export function TaskRow({
     opener.current?.focus();
   }, [editing]);
   function openProperty(property: TaskMenuProperty) {
-    const anchor =
-      origin.current === "context" ? contextAnchor.current : more.current;
+    const anchor = origin.current === 'context' ? contextAnchor.current : more.current;
     if (anchor) setChooser({ property, anchor });
   }
   // On a phone: swipe right completes (or reopens), swipe left opens the date chooser where the finger lifted.
-  const swipe = useRowSwipe(
-    Boolean(menuActions) && !selecting && !busyIds.has(task.id),
-    (side, x, y) => {
-      if (side === "complete") {
-        onComplete(task);
-        return;
-      }
-      setContextPoint({ x, y });
-      origin.current = "context";
-      openProperty("date");
-    },
-  );
+  const swipe = useRowSwipe(Boolean(menuActions) && !selecting && !busyIds.has(task.id), (side, x, y) => {
+    if (side === 'complete') {
+      onComplete(task);
+      return;
+    }
+    setContextPoint({ x, y });
+    origin.current = 'context';
+    openProperty('date');
+  });
   async function remove() {
     if (!menuActions || deleting) return;
     setDeleting(true);
-    setDeleteError("");
+    setDeleteError('');
     try {
       await menuActions.deleteTask(task, deleteRequest.current);
       setConfirmDelete(false);
@@ -141,28 +123,19 @@ export function TaskRow({
     <div
       ref={drag.ref}
       data-task-id={task.id}
-      className={`task-row ${task.completed ? "is-completed" : ""} ${selected.has(task.id) ? "is-selected" : ""} ${drag.isDragSource ? "is-dragging" : ""}${nested ? " is-nested" : ""}${swipe.offset ? " is-swiping" : ""}`}
-      style={
-        swipe.offset
-          ? { transform: `translateX(${swipe.offset}px)` }
-          : undefined
-      }
+      className={`task-row ${task.completed ? 'is-completed' : ''} ${selected.has(task.id) ? 'is-selected' : ''} ${drag.isDragSource ? 'is-dragging' : ''}${nested ? ' is-nested' : ''}${swipe.offset ? ' is-swiping' : ''}`}
+      style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
       {...swipe.handlers}
       onContextMenu={(event) => {
         setContextPoint({ x: event.clientX, y: event.clientY });
-        origin.current = "context";
+        origin.current = 'context';
       }}
     >
-      <TaskRowDropZones
-        task={task}
-        peers={peers}
-        ancestors={ancestors}
-        busy={busyIds.has(task.id)}
-      />
+      <TaskRowDropZones task={task} peers={peers} ancestors={ancestors} busy={busyIds.has(task.id)} />
       {onToggleChildren && (task.childCount > 0 || expanded) ? (
         <button
           className="task-expand"
-          aria-label={`${expanded ? "Collapse" : "Expand"} subtasks for ${task.title}`}
+          aria-label={`${expanded ? 'Collapse' : 'Expand'} subtasks for ${task.title}`}
           aria-expanded={expanded}
           aria-controls={expanded ? childListId : undefined}
           onClick={onToggleChildren}
@@ -187,15 +160,13 @@ export function TaskRow({
             type="checkbox"
             aria-label={`Select ${task.title}`}
             checked={selected.has(task.id)}
-            onChange={(event) =>
-              onSelect(task.id, (event.nativeEvent as MouseEvent).shiftKey)
-            }
+            onChange={(event) => onSelect(task.id, (event.nativeEvent as MouseEvent).shiftKey)}
           />
         </span>
       ) : (
         <button
           className={`complete-button priority-${task.priority}`}
-          aria-label={`${task.completed ? "Reopen" : "Complete"} ${task.title}`}
+          aria-label={`${task.completed ? 'Reopen' : 'Complete'} ${task.title}`}
           disabled={busyIds.has(task.id)}
           onClick={() => onComplete(task)}
         >
@@ -214,15 +185,12 @@ export function TaskRow({
         className="task-open"
         onClick={(event) => {
           if (event.shiftKey) onSelect(task.id, true);
-          else if (selecting || event.metaKey || event.ctrlKey)
-            onSelect(task.id);
+          else if (selecting || event.metaKey || event.ctrlKey) onSelect(task.id);
           else onOpen(task.id);
         }}
       >
         <span className="task-title">{task.title}</span>
-        {task.descriptionPreview && !nested && (
-          <span className="task-description">{task.descriptionPreview}</span>
-        )}
+        {task.descriptionPreview && !nested && <span className="task-description">{task.descriptionPreview}</span>}
         <TaskMetadata task={task} catalog={catalog} today={today} />
       </button>
       {!nested && (
@@ -233,51 +201,35 @@ export function TaskRow({
               <ChevronRight size={11} />
             </span>
           )}
-          <span title={project?.title || "Inbox"}>
-            <span className="task-context-name">
-              {project?.title || "Inbox"}
-            </span>
-            <span
-              className="project-dot"
-              style={{ background: project?.color || "#9a9a92" }}
-            />
+          <span title={project?.title || 'Inbox'}>
+            <span className="task-context-name">{project?.title || 'Inbox'}</span>
+            <span className="project-dot" style={{ background: project?.color || '#9a9a92' }} />
           </span>
         </span>
       )}
       {menuActions && (
         <Menu.Root
           onOpenChange={(open) => {
-            if (open) origin.current = "more";
+            if (open) origin.current = 'more';
           }}
         >
           <Menu.Trigger
             ref={more}
-            className={`icon-button task-more-button${chooser ? " is-active" : ""}`}
+            className={`icon-button task-more-button${chooser ? ' is-active' : ''}`}
             aria-label={`More actions for ${task.title}`}
           >
             <MoreHorizontal size={17} />
           </Menu.Trigger>
           <Menu.Portal>
-            <Menu.Positioner
-              align="end"
-              sideOffset={5}
-              className="task-menu-positioner"
-            >
-              <Menu.Popup
-                className="task-menu-popup"
-                aria-label={`Actions for ${task.title}`}
-              >
+            <Menu.Positioner align="end" sideOffset={5} className="task-menu-positioner">
+              <Menu.Popup className="task-menu-popup" aria-label={`Actions for ${task.title}`}>
                 <TaskMenuItems {...menuProps} actions={menuActions} />
               </Menu.Popup>
             </Menu.Positioner>
           </Menu.Portal>
         </Menu.Root>
       )}
-      <span
-        ref={contextAnchor}
-        className="task-context-anchor"
-        style={{ left: contextPoint.x, top: contextPoint.y }}
-      />
+      <span ref={contextAnchor} className="task-context-anchor" style={{ left: contextPoint.x, top: contextPoint.y }} />
       {chooser && menuActions && (
         <TaskMenuChooser
           task={task}
@@ -290,11 +242,7 @@ export function TaskRow({
         />
       )}
       {confirmDelete && (
-        <Dialog
-          title="Delete task"
-          onClose={() => setConfirmDelete(false)}
-          className="catalog-dialog"
-        >
+        <Dialog title="Delete task" onClose={() => setConfirmDelete(false)} className="catalog-dialog">
           <p className="task-delete-copy">
             Delete <strong>{task.title}</strong> and its subtasks?
           </p>
@@ -305,11 +253,7 @@ export function TaskRow({
           )}
           <footer className="dialog-footer" onKeyDown={deletion.onKeyDown}>
             <span className="spacer" />
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => setConfirmDelete(false)}
-            >
+            <button type="button" className="secondary-button" onClick={() => setConfirmDelete(false)}>
               Cancel
             </button>
             <button
@@ -349,14 +293,14 @@ export function TaskRow({
     <li className="task-branch">
       {swipe.side && (
         <span
-          className={`task-swipe-hint is-${swipe.side}${swipe.ready ? " is-ready" : ""}`}
+          className={`task-swipe-hint is-${swipe.side}${swipe.ready ? ' is-ready' : ''}`}
           style={{ height: swipe.height }}
           aria-hidden
         >
-          {swipe.side === "complete" ? (
+          {swipe.side === 'complete' ? (
             <>
               <Check size={16} />
-              {task.completed ? "Reopen" : "Complete"}
+              {task.completed ? 'Reopen' : 'Complete'}
             </>
           ) : (
             <>
@@ -371,10 +315,7 @@ export function TaskRow({
         {menuActions && (
           <ContextMenu.Portal>
             <ContextMenu.Positioner className="task-menu-positioner">
-              <ContextMenu.Popup
-                className="task-menu-popup"
-                aria-label={`Actions for ${task.title}`}
-              >
+              <ContextMenu.Popup className="task-menu-popup" aria-label={`Actions for ${task.title}`}>
                 <TaskMenuItems {...menuProps} actions={menuActions} />
               </ContextMenu.Popup>
             </ContextMenu.Positioner>

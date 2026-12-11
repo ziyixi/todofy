@@ -63,7 +63,12 @@ export function scanStep(store: Store, limit: number): boolean {
   let upTo = head;
   const rows: { seq: number; seq_ms: number }[] = [];
   for (const table of ['visits', 'documents', 'tombstones']) {
-    const found = store.all<{ seq: number; seq_ms: number }>(`SELECT seq, seq_ms FROM ${table} WHERE seq > ? AND seq <= ? ORDER BY seq LIMIT ?`, from, head, limit);
+    const found = store.all<{ seq: number; seq_ms: number }>(
+      `SELECT seq, seq_ms FROM ${table} WHERE seq > ? AND seq <= ? ORDER BY seq LIMIT ?`,
+      from,
+      head,
+      limit,
+    );
     rows.push(...found);
     // A full read may have left rows of this table above its last seq: the scan is complete only up to it.
     const last = found[found.length - 1];
@@ -74,7 +79,12 @@ export function scanStep(store: Store, limit: number): boolean {
     if (row.seq > upTo) continue;
     const day = utcDay(row.seq_ms);
     const range = days.get(day);
-    days.set(day, range === undefined ? { min: row.seq, max: row.seq } : { min: Math.min(range.min, row.seq), max: Math.max(range.max, row.seq) });
+    days.set(
+      day,
+      range === undefined
+        ? { min: row.seq, max: row.seq }
+        : { min: Math.min(range.min, row.seq), max: Math.max(range.max, row.seq) },
+    );
   }
   for (const [day, range] of days) {
     store.run(
@@ -103,7 +113,10 @@ export function anyDirty(store: Store): boolean {
  * A day's file: its text (empty when it holds no change), how many changes it holds, and the blobs they refer to that
  * R2 holds (not those retention moved to the archive alone).
  */
-export function renderDay(store: Store, row: Pick<DayRow, 'day' | 'min_seq' | 'max_seq'>): { readonly text: string; readonly count: number; readonly blobs: DayBlob[] } {
+export function renderDay(
+  store: Store,
+  row: Pick<DayRow, 'day' | 'min_seq' | 'max_seq'>,
+): { readonly text: string; readonly count: number; readonly blobs: DayBlob[] } {
   const start = Date.parse(`${row.day}T00:00:00Z`);
   const range = [row.min_seq, row.max_seq, start, start + DAY] as const;
   const visits = store.all<Joined<VisitRow>>(
@@ -116,22 +129,40 @@ export function renderDay(store: Store, row: Pick<DayRow, 'day' | 'min_seq' | 'm
      WHERE d.seq >= ? AND d.seq <= ? AND d.seq_ms >= ? AND d.seq_ms < ? ORDER BY d.seq`,
     ...range,
   );
-  const tombstones = store.all<TombstoneRow>(`SELECT * FROM tombstones WHERE seq >= ? AND seq <= ? AND seq_ms >= ? AND seq_ms < ? ORDER BY seq`, ...range);
-  const changes: Change[] = [...visits.map(visitChange), ...documents.map(documentChange), ...tombstones.map(tombstoneChange)].sort((a, b) => a.seq - b.seq);
+  const tombstones = store.all<TombstoneRow>(
+    `SELECT * FROM tombstones WHERE seq >= ? AND seq <= ? AND seq_ms >= ? AND seq_ms < ? ORDER BY seq`,
+    ...range,
+  );
+  const changes: Change[] = [
+    ...visits.map(visitChange),
+    ...documents.map(documentChange),
+    ...tombstones.map(tombstoneChange),
+  ].sort((a, b) => a.seq - b.seq);
   const lines = changes.map((change) => JSON.stringify(toWire(ChangeSchema, change)));
   return {
     text: lines.length === 0 ? '' : `${lines.join('\n')}\n`,
     count: changes.length,
     // A text retention moved out of Cloudflare has no R2 object to copy: the archive that confirmed it holds it.
-    blobs: documents.filter((document) => document.archived_ms === null).flatMap((document) => [
-      { path: document.blob_path, sha256: document.sha256, size: document.stored_bytes },
-      ...(document.screenshot_path === '' ? [] : [{ path: document.screenshot_path, sha256: document.screenshot_sha256, size: document.screenshot_bytes }]),
-    ]),
+    blobs: documents
+      .filter((document) => document.archived_ms === null)
+      .flatMap((document) => [
+        { path: document.blob_path, sha256: document.sha256, size: document.stored_bytes },
+        ...(document.screenshot_path === ''
+          ? []
+          : [{ path: document.screenshot_path, sha256: document.screenshot_sha256, size: document.screenshot_bytes }]),
+      ]),
   };
 }
 
 /** state.json: the feed, where it came from, its keeper and the seq up to which every change is in the archive. */
 export function stateText(feedId: string, source: string, syncedSeq: number, now: number): string {
-  const state = create(ArchiveStateSchema, { version: ARCHIVE_VERSION, feedId, source, consumer: ARCHIVE_KEEPER, syncedSeq, updateTime: timestampFromMs(now) });
+  const state = create(ArchiveStateSchema, {
+    version: ARCHIVE_VERSION,
+    feedId,
+    source,
+    consumer: ARCHIVE_KEEPER,
+    syncedSeq,
+    updateTime: timestampFromMs(now),
+  });
   return `${JSON.stringify(toWire(ArchiveStateSchema, state), null, 2)}\n`;
 }

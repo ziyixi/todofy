@@ -4,27 +4,33 @@ import { createTestWorkStorage, createToolCaller, uuid } from './harness.ts';
 
 it('syncs private-app action notices, reads them via MCP, and queues idempotent owner confirmations', async () => {
   const store = new ActionNoticeStore(createTestWorkStorage());
-  const call = createToolCaller('action-notice-test', server => { registerActionNoticeTools(server, store); });
+  const call = createToolCaller('action-notice-test', (server) => {
+    registerActionNoticeTools(server, store);
+  });
 
   const initial = await call('action_notice_get', {});
   expect(initial.result?.structuredContent).toEqual({ due: false, notices: [], confirmations: [] });
 
-  const synced = store.sync('private-app', {
-    notice: {
-      notice_id: 'cycle-snap1-run1',
-      due: true,
-      status_label: '周期已到期，建议执行',
-      title: '周期操作提醒：2 项建议',
-      summary: '请在完成操作后回复确认以启动下一轮 21 天倒计时。',
-      items: [
-        { title: '卖出 SYNA 10 股（约 $1,000.00）', detail: '参考价 $100.00' },
-        { title: '买入 SYNB 20 股（约 $1,000.00）', detail: '参考价 $50.00' },
-      ],
-      due_at: '2026-12-22T18:00:00Z',
-      countdown_days: 0,
-      updated_at: '2026-12-06T20:00:00Z',
+  const synced = store.sync(
+    'private-app',
+    {
+      notice: {
+        notice_id: 'cycle-snap1-run1',
+        due: true,
+        status_label: '周期已到期，建议执行',
+        title: '周期操作提醒：2 项建议',
+        summary: '请在完成操作后回复确认以启动下一轮 21 天倒计时。',
+        items: [
+          { title: '卖出 SYNA 10 股（约 $1,000.00）', detail: '参考价 $100.00' },
+          { title: '买入 SYNB 20 股（约 $1,000.00）', detail: '参考价 $50.00' },
+        ],
+        due_at: '2026-12-22T18:00:00Z',
+        countdown_days: 0,
+        updated_at: '2026-12-06T20:00:00Z',
+      },
     },
-  }, '2026-12-06T20:00:00Z');
+    '2026-12-06T20:00:00Z',
+  );
   expect(synced.pending_confirmations).toEqual([]);
 
   const read = await call('action_notice_get', {});
@@ -90,24 +96,30 @@ it('syncs private-app action notices, reads them via MCP, and queues idempotent 
     cash_flow_usd: '+7000',
   });
 
-  const finished = store.sync('private-app', {
-    notice: {
-      notice_id: 'status-snap2-run1',
-      due: false,
-      status_label: '倒计时 21 天',
-      title: '倒计时 21 天',
-      summary: '已确认并启动新一轮 21 天倒计时。',
-      items: [],
-      due_at: '2026-12-27T20:05:00Z',
-      countdown_days: 21,
-      updated_at: '2026-12-06T20:05:00Z',
+  const finished = store.sync(
+    'private-app',
+    {
+      notice: {
+        notice_id: 'status-snap2-run1',
+        due: false,
+        status_label: '倒计时 21 天',
+        title: '倒计时 21 天',
+        summary: '已确认并启动新一轮 21 天倒计时。',
+        items: [],
+        due_at: '2026-12-27T20:05:00Z',
+        countdown_days: 21,
+        updated_at: '2026-12-06T20:05:00Z',
+      },
+      applied_confirmations: [
+        {
+          request_id: uuid(2),
+          state: 'applied',
+          result_summary: '已记录新持仓并开启 21 天倒计时',
+        },
+      ],
     },
-    applied_confirmations: [{
-      request_id: uuid(2),
-      state: 'applied',
-      result_summary: '已记录新持仓并开启 21 天倒计时',
-    }],
-  }, '2026-12-06T20:05:00Z');
+    '2026-12-06T20:05:00Z',
+  );
   expect(finished.pending_confirmations).toEqual([]);
 
   const finalRead = await call('action_notice_get', {});
@@ -120,27 +132,60 @@ it('syncs private-app action notices, reads them via MCP, and queues idempotent 
 
 it('keeps one weekly cycle per private app as codes only, beside the notices', async () => {
   const store = new ActionNoticeStore(createTestWorkStorage());
-  const call = createToolCaller('weekly-cycle-test', server => { registerActionNoticeTools(server, store); });
-  const cycle = { cycle: '2026-W50', state: 'quality_blocked', pipeline_state: null, reason: 'QUALITY_REPORT_STALE', late: true,
-    blocker_groups: 2, updated_at: '2026-12-08T15:00:00Z' };
+  const call = createToolCaller('weekly-cycle-test', (server) => {
+    registerActionNoticeTools(server, store);
+  });
+  const cycle = {
+    cycle: '2026-W50',
+    state: 'quality_blocked',
+    pipeline_state: null,
+    reason: 'QUALITY_REPORT_STALE',
+    late: true,
+    blocker_groups: 2,
+    updated_at: '2026-12-08T15:00:00Z',
+  };
 
   store.sync('private-app', { weekly_cycle: cycle }, '2026-12-08T15:00:00Z');
   expect((await call('action_notice_get', {})).result?.structuredContent).toEqual({
-    due: false, notices: [], weekly_cycles: [{ source: 'private-app', ...cycle }], confirmations: [],
+    due: false,
+    notices: [],
+    weekly_cycles: [{ source: 'private-app', ...cycle }],
+    confirmations: [],
   });
 
   // A later sync replaces the row; a sync without weekly_cycle leaves it as it is.
-  store.sync('private-app', { weekly_cycle: { ...cycle, state: 'frozen', pipeline_state: 'training', reason: null, late: false,
-    blocker_groups: 0 } });
+  store.sync('private-app', {
+    weekly_cycle: {
+      ...cycle,
+      state: 'frozen',
+      pipeline_state: 'training',
+      reason: null,
+      late: false,
+      blocker_groups: 0,
+    },
+  });
   store.sync('private-app', {});
   expect(store.readNotices({ source: 'private-app' })).toMatchObject({
-    weekly_cycles: [{ source: 'private-app', cycle: '2026-W50', state: 'frozen', pipeline_state: 'training', reason: null,
-      late: false, blocker_groups: 0 }],
+    weekly_cycles: [
+      {
+        source: 'private-app',
+        cycle: '2026-W50',
+        state: 'frozen',
+        pipeline_state: 'training',
+        reason: null,
+        late: false,
+        blocker_groups: 0,
+      },
+    ],
   });
 
   // Free text never gets in: state and reason are codes, and unknown fields are refused.
-  for (const bad of [{ ...cycle, reason: 'Quality gate blocked by 2 groups' }, { ...cycle, state: 'frozen!' },
-    { ...cycle, blocker_groups: -1 }, { ...cycle, note: 'synthetic' }]) {
+  for (const bad of [
+    { ...cycle, reason: 'Quality gate blocked by 2 groups' },
+    { ...cycle, state: 'frozen!' },
+    { ...cycle, blocker_groups: -1 },
+    { ...cycle, note: 'synthetic' },
+  ]) {
     expect(() => store.sync('private-app', { weekly_cycle: bad })).toThrow('invalid_input');
   }
 });

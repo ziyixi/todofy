@@ -43,7 +43,13 @@ sites.set('https://shop.example.com/kettle', () => {
 });
 sites.set('https://news.example.org/feed.xml', () => ({
   headers: { 'content-type': 'application/rss+xml; charset=utf-8' },
-  body: rss(Array.from({ length: 3 + v('news') }, (_, i) => ({ guid: `urn:synthetic:${String(i)}`, title: `Synthetic headline ${String(i)}`, link: `https://news.example.org/${String(i)}` })).reverse()),
+  body: rss(
+    Array.from({ length: 3 + v('news') }, (_, i) => ({
+      guid: `urn:synthetic:${String(i)}`,
+      title: `Synthetic headline ${String(i)}`,
+      link: `https://news.example.org/${String(i)}`,
+    })).reverse(),
+  ),
 }));
 sites.set('https://api.example.net/v1/release', () => ({
   headers: { 'content-type': 'application/json' },
@@ -56,15 +62,35 @@ sites.set('https://gbk.example.com/notice', () => {
     headers: { 'content-type': 'text/html' },
     body: new Uint8Array([
       ...new TextEncoder().encode('<html><head><meta charset="gbk"><title>notice</title></head><body><main><p>'),
-      0xb9, 0xab, 0xb8, 0xe6, 0xa3, 0xba, 0xd3, 0xaa, 0xd2, 0xb5, 0xca, 0xb1, 0xbc, 0xe4, ...tail,
+      0xb9,
+      0xab,
+      0xb8,
+      0xe6,
+      0xa3,
+      0xba,
+      0xd3,
+      0xaa,
+      0xd2,
+      0xb5,
+      0xca,
+      0xb1,
+      0xbc,
+      0xe4,
+      ...tail,
       ...new TextEncoder().encode('</p><p>Synthetic notice board for the GBK test page.</p></main></body></html>'),
     ]),
   };
 });
 sites.set('https://flaky.example.com/status', () =>
-  v('flaky') % 2 === 1 ? { status: 503, body: 'down for maintenance' } : { headers: { 'content-type': 'text/html' }, body: page('Status', '<p>All synthetic systems operational.</p>') },
+  v('flaky') % 2 === 1
+    ? { status: 503, body: 'down for maintenance' }
+    : { headers: { 'content-type': 'text/html' }, body: page('Status', '<p>All synthetic systems operational.</p>') },
 );
-sites.set('https://blocked.example.com/', { status: 403, headers: { 'content-type': 'text/html' }, body: '<html><head><title>Just a moment...</title></head><body><div id="cf-chl-widget"></div></body></html>' });
+sites.set('https://blocked.example.com/', {
+  status: 403,
+  headers: { 'content-type': 'text/html' },
+  body: '<html><head><title>Just a moment...</title></head><body><div id="cf-chl-widget"></div></body></html>',
+});
 
 const server = createServer((incoming, outgoing) => {
   const url = new URL(incoming.url ?? '/', `http://127.0.0.1:${String(port)}`);

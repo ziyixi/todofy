@@ -1,21 +1,14 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { api, describeError, type Task } from "../api";
-import { TaskRow, type TaskRowProps } from "./TaskRow";
-import "./task-tree.css";
-import { useTaskDragState } from "./TaskDrag";
-import { TaskStepRow, TaskTreeAdd } from "./TaskTreeParts";
-import { rememberExpanded, wasExpanded } from "../expanded-tasks";
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { api, describeError, type Task } from '../api';
+import { TaskRow, type TaskRowProps } from './TaskRow';
+import './task-tree.css';
+import { useTaskDragState } from './TaskDrag';
+import { TaskStepRow, TaskTreeAdd } from './TaskTreeParts';
+import { rememberExpanded, wasExpanded } from '../expanded-tasks';
 
 type RowContext = Omit<
   TaskRowProps,
-  | "task"
-  | "parentTitle"
-  | "expanded"
-  | "onToggleChildren"
-  | "childListId"
-  | "childContent"
-  | "peers"
-  | "ancestors"
+  'task' | 'parentTitle' | 'expanded' | 'onToggleChildren' | 'childListId' | 'childContent' | 'peers' | 'ancestors'
 >;
 
 export function TaskTreeRow({
@@ -41,14 +34,13 @@ export function TaskTreeRow({
   const { lastMove } = useTaskDragState();
   const moveAtMount = useRef(lastMove);
   useEffect(() => {
-    if (lastMove !== moveAtMount.current && lastMove?.parentId === task.id)
-      setExpanded(true);
+    if (lastMove !== moveAtMount.current && lastMove?.parentId === task.id) setExpanded(true);
   }, [lastMove, task.id]);
   const [children, setChildren] = useState<Task[]>([]);
-  const [nextPage, setNextPage] = useState("");
+  const [nextPage, setNextPage] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const generation = useRef(0);
   const childListId = useId();
@@ -56,7 +48,7 @@ export function TaskTreeRow({
     if (!expanded) return;
     const current = ++generation.current;
     setPending(true);
-    setError("");
+    setError('');
     void api
       .listTasks({
         parentId: task.id,
@@ -85,7 +77,7 @@ export function TaskTreeRow({
     if (pending || !nextPage) return;
     const current = generation.current;
     setPending(true);
-    setError("");
+    setError('');
     try {
       const value = await api.listTasks({
         parentId: task.id,
@@ -95,12 +87,7 @@ export function TaskTreeRow({
         includeCompleted: true,
       });
       if (generation.current !== current) return;
-      setChildren((old) => [
-        ...old,
-        ...value.tasks.filter(
-          (child) => !old.some((known) => known.id === child.id),
-        ),
-      ]);
+      setChildren((old) => [...old, ...value.tasks.filter((child) => !old.some((known) => known.id === child.id))]);
       setNextPage(value.nextPageToken);
     } catch (reason) {
       if (generation.current === current) setError(describeError(reason));
@@ -109,29 +96,19 @@ export function TaskTreeRow({
     }
   }
   const path = [...ancestors, task.id];
-  const taskChildren = useMemo(
-    () => children.filter((child) => child.kind !== "step"),
-    [children],
-  );
+  const taskChildren = useMemo(() => children.filter((child) => child.kind !== 'step'), [children]);
   // A branch's Steps are part of its count (task.childCount), so an expanded parent shows them too, after its
   // Subtasks, as compact rows. They are never listed on their own, so none is ever already in the view.
   const steps = useMemo(
-    () =>
-      children.filter(
-        (child) => child.kind === "step" && (showCompleted || !child.completed),
-      ),
+    () => children.filter((child) => child.kind === 'step' && (showCompleted || !child.completed)),
     [children, showCompleted],
   );
-  const eligible = taskChildren.filter(
-    (child) => (showCompleted || !child.completed) && !path.includes(child.id),
-  );
+  const eligible = taskChildren.filter((child) => (showCompleted || !child.completed) && !path.includes(child.id));
   // Today/search may already list a dated or matching child independently. Keep that view intact.
   const visible = eligible.filter((child) => !listedIds.has(child.id));
-  let emptyMessage = "No subtasks or steps yet.";
-  if (eligible.length)
-    emptyMessage = "Subtasks are already listed in this view.";
-  else if (children.length)
-    emptyMessage = "All subtasks and steps are completed.";
+  let emptyMessage = 'No subtasks or steps yet.';
+  if (eligible.length) emptyMessage = 'Subtasks are already listed in this view.';
+  else if (children.length) emptyMessage = 'All subtasks and steps are completed.';
   const actions = row.menuActions;
   // A child deleted from this branch leaves it at once; the list's own refresh then updates the parent's counts.
   const childRow: RowContext = useMemo(
@@ -143,9 +120,7 @@ export function TaskTreeRow({
               ...actions,
               deleteTask: async (child, requestId) => {
                 await actions.deleteTask(child, requestId);
-                setChildren((current) =>
-                  current.filter((item) => item.id !== child.id),
-                );
+                setChildren((current) => current.filter((item) => item.id !== child.id));
               },
               // A child edited in place shows its new values here; one moved to another parent leaves this branch.
               saveTask: async (draft, original, ...rest) => {
@@ -153,9 +128,7 @@ export function TaskTreeRow({
                 if (original)
                   setChildren((current) =>
                     saved.parentId === task.id
-                      ? current.map((item) =>
-                          item.id === saved.id ? saved : item,
-                        )
+                      ? current.map((item) => (item.id === saved.id ? saved : item))
                       : current.filter((item) => item.id !== saved.id),
                   );
                 return saved;
@@ -211,45 +184,28 @@ export function TaskTreeRow({
                 onSelect={row.onSelect}
                 onOpen={() => row.onOpen(step.id)}
                 onComplete={() => row.onComplete(step)}
-                onDelete={
-                  deleteChild
-                    ? (requestId) => deleteChild(step, requestId)
-                    : undefined
-                }
+                onDelete={deleteChild ? (requestId) => deleteChild(step, requestId) : undefined}
               />
             ))}
             {(pending || !loaded) && !error && (
-              <li
-                className={loaded ? "visually-hidden" : "task-tree-status"}
-                role="status"
-              >
+              <li className={loaded ? 'visually-hidden' : 'task-tree-status'} role="status">
                 Reading subtasks…
               </li>
             )}
             {error && (
               <li className="task-tree-status error-message" role="alert">
-                {error}{" "}
-                <button
-                  className="text-button"
-                  onClick={() => setAttempt((value) => value + 1)}
-                >
+                {error}{' '}
+                <button className="text-button" onClick={() => setAttempt((value) => value + 1)}>
                   Retry
                 </button>
               </li>
             )}
-            {loaded &&
-              !pending &&
-              !error &&
-              !visible.length &&
-              !steps.length &&
-              !nextPage && <li className="task-tree-status">{emptyMessage}</li>}
+            {loaded && !pending && !error && !visible.length && !steps.length && !nextPage && (
+              <li className="task-tree-status">{emptyMessage}</li>
+            )}
             {nextPage && (
               <li>
-                <button
-                  className="text-button task-tree-more"
-                  disabled={pending}
-                  onClick={() => void more()}
-                >
+                <button className="text-button task-tree-more" disabled={pending} onClick={() => void more()}>
                   Load more subtasks
                 </button>
               </li>
@@ -259,9 +215,7 @@ export function TaskTreeRow({
                 parent={task}
                 onAdded={(child) => {
                   setChildren((current) =>
-                    current.some((item) => item.id === child.id)
-                      ? current
-                      : [...current, child],
+                    current.some((item) => item.id === child.id) ? current : [...current, child],
                   );
                   actions.childAdded();
                 }}

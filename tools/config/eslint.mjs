@@ -24,7 +24,10 @@ function typed(dir) {
 }
 
 /** The config file itself is plain ESM outside every TypeScript project. */
-const configFiles = { files: ['eslint.config.js', 'eslint.config.mjs'], extends: [tseslint.configs.disableTypeChecked] };
+const configFiles = {
+  files: ['eslint.config.js', 'eslint.config.mjs'],
+  extends: [tseslint.configs.disableTypeChecked],
+};
 
 /** Node scripts (build, install, deploy and their tests): plain JavaScript outside every TypeScript project. */
 const nodeScripts = {
@@ -48,7 +51,14 @@ const numberTemplates = {
   rules: {
     '@typescript-eslint/restrict-template-expressions': [
       'error',
-      { allowAny: false, allowBoolean: false, allowNullish: false, allowNumber: true, allowRegExp: false, allowNever: false },
+      {
+        allowAny: false,
+        allowBoolean: false,
+        allowNullish: false,
+        allowNumber: true,
+        allowRegExp: false,
+        allowNever: false,
+      },
     ],
   },
 };
@@ -78,7 +88,7 @@ const noRawHtml = {
         message: 'Render untrusted text as text; show mail HTML only in a sandboxed frame.',
       },
       {
-        selector: "AssignmentExpression[left.property.name=/^(innerHTML|outerHTML)$/]",
+        selector: 'AssignmentExpression[left.property.name=/^(innerHTML|outerHTML)$/]',
         message: 'Build DOM nodes and set textContent; never assign HTML strings.',
       },
     ],

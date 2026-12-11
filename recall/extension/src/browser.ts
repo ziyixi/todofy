@@ -13,10 +13,18 @@ function timedOut(error: unknown): boolean {
 /** Only mobile callbacks use this bound; a late native reply cannot revive a completed caller. */
 function nativeReply<T>(call: (resolve: (value: T) => void, reject: (reason: Error) => void) => void): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => { reject(new Error('browser_reply_timeout')); }, BROWSER_REPLY_TIMEOUT_MS);
-    const fail = (reason: Error) => { clearTimeout(timer); reject(reason); };
+    const timer = setTimeout(() => {
+      reject(new Error('browser_reply_timeout'));
+    }, BROWSER_REPLY_TIMEOUT_MS);
+    const fail = (reason: Error) => {
+      clearTimeout(timer);
+      reject(reason);
+    };
     try {
-      call((value) => { clearTimeout(timer); resolve(value); }, fail);
+      call((value) => {
+        clearTimeout(timer);
+        resolve(value);
+      }, fail);
     } catch (error) {
       fail(error instanceof Error ? error : new Error('browser_api_failed'));
     }
@@ -41,7 +49,11 @@ export function browserFeatures(api: typeof chrome) {
     readonly action?: typeof chrome.action;
     readonly browserAction?: typeof chrome.browserAction;
     readonly tabs: {
-      readonly executeScript?: (tabId: number, details: { file: string; frameId?: number; runAt: 'document_start' }, callback?: (results?: unknown[]) => void) => Promise<unknown[] | undefined> | undefined;
+      readonly executeScript?: (
+        tabId: number,
+        details: { file: string; frameId?: number; runAt: 'document_start' },
+        callback?: (results?: unknown[]) => void,
+      ) => Promise<unknown[] | undefined> | undefined;
       readonly captureVisibleTab?: typeof chrome.tabs.captureVisibleTab;
     };
   };
@@ -62,11 +74,23 @@ export async function getTab(ctx: Context, tabId: number): Promise<chrome.tabs.T
   return nativeReply<chrome.tabs.Tab>((resolve, reject) => {
     ctx.chrome.tabs.get(tabId, (tab) => {
       const failed = ctx.chrome.runtime.lastError !== undefined;
-      void observeTabLocation(ctx, tab, runId).then(() => observe(ctx, { stage: 'tab_lookup', state: failed ? 'failed' : 'returned', result: failed ? 'api_error' : resultType(tab) }, tabId, runId));
+      void observeTabLocation(ctx, tab, runId).then(() =>
+        observe(
+          ctx,
+          {
+            stage: 'tab_lookup',
+            state: failed ? 'failed' : 'returned',
+            result: failed ? 'api_error' : resultType(tab),
+          },
+          tabId,
+          runId,
+        ),
+      );
       receive(ctx, resolve, reject, tab);
     });
   }).catch(async (error: unknown) => {
-    if (!timedOut(error)) await observe(ctx, { stage: 'tab_lookup', state: 'failed', result: 'api_error' }, tabId, runId);
+    if (!timedOut(error))
+      await observe(ctx, { stage: 'tab_lookup', state: 'failed', result: 'api_error' }, tabId, runId);
     await lastError.set(ctx.chrome, timedOut(error) ? 'page_tab_timeout' : 'page_tab_failed', ctx.now());
     throw error;
   });
@@ -78,11 +102,16 @@ export async function queryTabs(ctx: Context, query: chrome.tabs.QueryInfo): Pro
   return nativeReply<chrome.tabs.Tab[]>((resolve, reject) => {
     ctx.chrome.tabs.query(query, (tabs) => {
       const failed = ctx.chrome.runtime.lastError !== undefined;
-      void (failed ? observe(ctx, { stage: 'active_tabs', state: 'failed', result: 'api_error' }, undefined, runId) : Array.isArray(tabs) ? observeTabs(ctx, tabs, runId) : observe(ctx, { stage: 'active_tabs', state: 'returned', result: resultType(tabs) }, undefined, runId));
+      void (failed
+        ? observe(ctx, { stage: 'active_tabs', state: 'failed', result: 'api_error' }, undefined, runId)
+        : Array.isArray(tabs)
+          ? observeTabs(ctx, tabs, runId)
+          : observe(ctx, { stage: 'active_tabs', state: 'returned', result: resultType(tabs) }, undefined, runId));
       receive(ctx, resolve, reject, tabs);
     });
   }).catch(async (error: unknown) => {
-    if (!timedOut(error)) await observe(ctx, { stage: 'active_tabs', state: 'failed', result: 'api_error' }, undefined, runId);
+    if (!timedOut(error))
+      await observe(ctx, { stage: 'active_tabs', state: 'failed', result: 'api_error' }, undefined, runId);
     await lastError.set(ctx.chrome, timedOut(error) ? 'page_query_timeout' : 'page_query_failed', ctx.now());
     throw error;
   });
@@ -94,21 +123,29 @@ export async function captureViewport(ctx: Context, windowId: number, tabId?: nu
   return nativeReply<string>((resolve, reject) => {
     ctx.chrome.tabs.captureVisibleTab({ format: 'png' }, (data) => {
       const failed = ctx.chrome.runtime.lastError !== undefined;
-      void observe(ctx, { stage: 'screenshot', state: failed ? 'failed' : 'returned', result: failed ? 'api_error' : resultType(data) }, tabId, runId);
+      void observe(
+        ctx,
+        { stage: 'screenshot', state: failed ? 'failed' : 'returned', result: failed ? 'api_error' : resultType(data) },
+        tabId,
+        runId,
+      );
       receive(ctx, resolve, reject, data);
     });
   }).catch(async (error: unknown) => {
-    if (!timedOut(error)) await observe(ctx, { stage: 'screenshot', state: 'failed', result: 'api_error' }, tabId, runId);
+    if (!timedOut(error))
+      await observe(ctx, { stage: 'screenshot', state: 'failed', result: 'api_error' }, tabId, runId);
     throw error;
   });
 }
 
-type PageCommand = { readonly type: 'recall-probe' } | {
-  readonly type: 'recall-capture-current';
-  readonly expectedDocumentId: string;
-  readonly url: string;
-  readonly build: string;
-};
+type PageCommand =
+  | { readonly type: 'recall-probe' }
+  | {
+      readonly type: 'recall-capture-current';
+      readonly expectedDocumentId: string;
+      readonly url: string;
+      readonly build: string;
+    };
 
 /** Read the listener already installed for a known mobile document, without repeating file injection. */
 export async function readInstalledPage(ctx: Context, tabId: number, command: PageCommand): Promise<unknown> {
@@ -118,7 +155,12 @@ export async function readInstalledPage(ctx: Context, tabId: number, command: Pa
   return nativeReply<unknown>((resolve, reject) => {
     ctx.chrome.tabs.sendMessage(tabId, command, (value: unknown) => {
       const failed = ctx.chrome.runtime.lastError !== undefined;
-      void observe(ctx, { stage, state: failed ? 'failed' : 'returned', result: failed ? 'api_error' : resultType(value) }, tabId, runId);
+      void observe(
+        ctx,
+        { stage, state: failed ? 'failed' : 'returned', result: failed ? 'api_error' : resultType(value) },
+        tabId,
+        runId,
+      );
       receive(ctx, resolve, reject, value);
     });
   }).catch(async (error: unknown) => {
@@ -128,10 +170,16 @@ export async function readInstalledPage(ctx: Context, tabId: number, command: Pa
 }
 
 /** Chrome MV3 uses scripting; Orion MV2 installs its guarded top-frame listener through tabs.executeScript. */
-export async function executeFile(ctx: Context, tabId: number, file: 'probe.js' | 'capture.js', documentId?: string): Promise<unknown> {
+export async function executeFile(
+  ctx: Context,
+  tabId: number,
+  file: 'probe.js' | 'capture.js',
+  documentId?: string,
+): Promise<unknown> {
   if (!ctx.mobile) {
     const [first] = await ctx.chrome.scripting.executeScript({
-      target: { tabId, ...(documentId === undefined ? { frameIds: [0] } : { documentIds: [documentId] }) }, files: [file],
+      target: { tabId, ...(documentId === undefined ? { frameIds: [0] } : { documentIds: [documentId] }) },
+      files: [file],
     });
     return first?.result;
   }
@@ -153,7 +201,16 @@ export async function executeFile(ctx: Context, tabId: number, file: 'probe.js' 
     const complete = (value: unknown, error?: Error) => {
       if (completed) return;
       completed = true;
-      void observe(ctx, { stage: 'probe_injection', state: error === undefined ? 'returned' : 'failed', result: error === undefined ? resultType(value) : 'api_error' }, tabId, runId);
+      void observe(
+        ctx,
+        {
+          stage: 'probe_injection',
+          state: error === undefined ? 'returned' : 'failed',
+          result: error === undefined ? resultType(value) : 'api_error',
+        },
+        tabId,
+        runId,
+      );
       if (error === undefined) resolve(undefined);
       else reject(error);
     };
@@ -162,9 +219,14 @@ export async function executeFile(ctx: Context, tabId: number, file: 'probe.js' 
       complete(value, error === undefined ? undefined : new Error(error.message ?? 'browser_api_failed'));
     });
     if (typeof execution?.then === 'function') {
-      void execution.then((value) => { complete(value); }, (error: unknown) => {
-        complete(undefined, error instanceof Error ? error : new Error('browser_api_failed'));
-      });
+      void execution.then(
+        (value) => {
+          complete(value);
+        },
+        (error: unknown) => {
+          complete(undefined, error instanceof Error ? error : new Error('browser_api_failed'));
+        },
+      );
     }
   }).catch(async (error: unknown) => {
     // An unanswered completion does not establish whether the listener was installed. Ask it once below.
@@ -195,10 +257,11 @@ export async function probePage(ctx: Context, tabId: number, expectedDocumentId?
   try {
     const tab = await getTab(ctx, tabId);
     failureCode = 'page_probe_failed';
-    if (tab.incognito || await pageOf(tab.url ?? '', await currentDenylist(ctx)) === null) return null;
-    const value = ctx.mobile && expectedDocumentId !== undefined
-      ? await readInstalledPage(ctx, tabId, { type: 'recall-probe' })
-      : await executeFile(ctx, tabId, 'probe.js');
+    if (tab.incognito || (await pageOf(tab.url ?? '', await currentDenylist(ctx))) === null) return null;
+    const value =
+      ctx.mobile && expectedDocumentId !== undefined
+        ? await readInstalledPage(ctx, tabId, { type: 'recall-probe' })
+        : await executeFile(ctx, tabId, 'probe.js');
     const error = probeError(value);
     if (error !== null) {
       await lastError.set(ctx.chrome, error, ctx.now());
@@ -211,7 +274,11 @@ export async function probePage(ctx: Context, tabId: number, expectedDocumentId?
     }
     return expectedDocumentId !== undefined && probe.documentId !== expectedDocumentId ? null : probe;
   } catch (error) {
-    await lastError.set(ctx.chrome, timedOut(error) ? failureCode.replace('_failed', '_timeout') : failureCode, ctx.now());
+    await lastError.set(
+      ctx.chrome,
+      timedOut(error) ? failureCode.replace('_failed', '_timeout') : failureCode,
+      ctx.now(),
+    );
     return null;
   }
 }

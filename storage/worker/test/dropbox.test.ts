@@ -5,49 +5,83 @@ import type { Connection } from '../src/store.ts';
 
 class Memory {
   readonly values = new Map<string, unknown>();
-  get(key: string): unknown { return this.values.get(key) ?? null; }
-  set(key: string, value: unknown): void { this.values.set(key, value); }
-  delete(key: string): void { this.values.delete(key); }
-  connection(): Connection | null { return this.get('connection') as Connection | null; }
+  get(key: string): unknown {
+    return this.values.get(key) ?? null;
+  }
+  set(key: string, value: unknown): void {
+    this.values.set(key, value);
+  }
+  delete(key: string): void {
+    this.values.delete(key);
+  }
+  connection(): Connection | null {
+    return this.get('connection') as Connection | null;
+  }
 }
 
-const connection: Connection = { appKey: 'syntheticappkey', refreshToken: 'synthetic-refresh-private', generation: 'synthetic-generation' };
+const connection: Connection = {
+  appKey: 'syntheticappkey',
+  refreshToken: 'synthetic-refresh-private',
+  generation: 'synthetic-generation',
+};
 
 /** A Dropbox answer whose body sends its first bytes and then stalls until the request is aborted. */
 function stalled(init: RequestInit, first: string): Response {
-  return new Response(new ReadableStream<Uint8Array>({
-    start: (controller) => {
-      controller.enqueue(new TextEncoder().encode(first));
-      init.signal?.addEventListener('abort', () => { controller.error(new Error('synthetic abort')); });
-    },
-  }));
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        controller.enqueue(new TextEncoder().encode(first));
+        init.signal?.addEventListener('abort', () => {
+          controller.error(new Error('synthetic abort'));
+        });
+      },
+    }),
+  );
 }
 
 /** Stubs Dropbox with a token refresh and a stalled body for every other call. */
 function stallBodies(first: string): void {
-  vi.stubGlobal('fetch', (url: string, init: RequestInit) => url.endsWith('/oauth2/token')
-    ? Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 }))
-    : Promise.resolve(stalled(init, first)));
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
+    url.endsWith('/oauth2/token')
+      ? Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 }))
+      : Promise.resolve(stalled(init, first)),
+  );
 }
 
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe('separate Dropbox authorization', () => {
   it('requests offline S256, consumes state once and stores the refresh token without returning it', async () => {
     const store = new Memory();
     const provider = new Dropbox(store, {});
-    const authorize = new URL(await provider.connect('syntheticappkey', 'https://storage.example.test/api/dropbox/callback'));
+    const authorize = new URL(
+      await provider.connect('syntheticappkey', 'https://storage.example.test/api/dropbox/callback'),
+    );
     expect(authorize.origin).toBe('https://www.dropbox.com');
     expect(authorize.searchParams.get('code_challenge_method')).toBe('S256');
     expect(authorize.searchParams.get('token_access_type')).toBe('offline');
-    expect(authorize.searchParams.get('scope')).toBe('account_info.read files.metadata.read files.content.read files.content.write');
+    expect(authorize.searchParams.get('scope')).toBe(
+      'account_info.read files.metadata.read files.content.read files.content.write',
+    );
     store.set('space', { state: 'scope_missing', used: 0, allocated: 0, time: 1 });
     store.set('object_scan', { id: 'synthetic' });
     const requests: URLSearchParams[] = [];
-    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => {
-      requests.push(new URLSearchParams(init.body as string));
-      return Promise.resolve(Response.json({ access_token: 'synthetic-access-private', refresh_token: 'synthetic-refresh-private', expires_in: 3600 }));
-    }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init: RequestInit) => {
+        requests.push(new URLSearchParams(init.body as string));
+        return Promise.resolve(
+          Response.json({
+            access_token: 'synthetic-access-private',
+            refresh_token: 'synthetic-refresh-private',
+            expires_in: 3600,
+          }),
+        );
+      }),
+    );
     const search = new URLSearchParams({ state: authorize.searchParams.get('state') ?? '', code: 'synthetic-code' });
     await provider.callback(search);
     expect(store.connection()?.refreshToken).toBe('synthetic-refresh-private');
@@ -65,10 +99,15 @@ describe('separate Dropbox authorization', () => {
     const store = new Memory();
     store.set('connection', connection);
     const calls: URLSearchParams[] = [];
-    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => {
-      calls.push(new URLSearchParams(init.body as string));
-      return Promise.resolve(Response.json({ access_token: 'synthetic-access-' + String(calls.length), expires_in: 3600 }));
-    }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init: RequestInit) => {
+        calls.push(new URLSearchParams(init.body as string));
+        return Promise.resolve(
+          Response.json({ access_token: 'synthetic-access-' + String(calls.length), expires_in: 3600 }),
+        );
+      }),
+    );
     const provider = new Dropbox(store, {});
     const tokens = await Promise.all([provider.token(), provider.token()]);
     expect(tokens[0]).toBe(tokens[1]);
@@ -85,7 +124,13 @@ describe('separate Dropbox authorization', () => {
     const store = new Memory();
     store.set('connection', connection);
     let answer: ((value: Response) => void) | undefined;
-    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { answer = resolve; }));
+    vi.stubGlobal(
+      'fetch',
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    );
     const pending = new Dropbox(store, {}).token();
     store.delete('connection');
     answer?.(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 }));
@@ -95,33 +140,62 @@ describe('separate Dropbox authorization', () => {
 
   it('ignores a fake provider origin when the explicit local bypass is absent', () => {
     expect(endpoints({ DEV_DROPBOX_ORIGIN: 'http://127.0.0.1:12345' }).api).toBe('https://api.dropboxapi.com');
-    expect(endpoints({ DEV_AUTH_BYPASS: 'true', DEV_DROPBOX_ORIGIN: 'https://evil.example.test' }).api).toBe('https://api.dropboxapi.com');
+    expect(endpoints({ DEV_AUTH_BYPASS: 'true', DEV_DROPBOX_ORIGIN: 'https://evil.example.test' }).api).toBe(
+      'https://api.dropboxapi.com',
+    );
   });
 
   it('does not complete an authorization exchange after the owner cancelled the pending connection', async () => {
     const store = new Memory();
     const provider = new Dropbox(store, {});
-    const authorize = new URL(await provider.connect('syntheticappkey', 'https://storage.example.test/api/dropbox/callback'));
+    const authorize = new URL(
+      await provider.connect('syntheticappkey', 'https://storage.example.test/api/dropbox/callback'),
+    );
     let answer: ((value: Response) => void) | undefined;
-    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { answer = resolve; }));
-    const pending = provider.callback(new URLSearchParams({ state: authorize.searchParams.get('state') ?? '', code: 'synthetic-code' }));
+    vi.stubGlobal(
+      'fetch',
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const pending = provider.callback(
+      new URLSearchParams({ state: authorize.searchParams.get('state') ?? '', code: 'synthetic-code' }),
+    );
     await provider.disconnect();
-    answer?.(Response.json({ refresh_token: 'synthetic-private-refresh', access_token: 'synthetic-private-access', expires_in: 3600 }));
+    answer?.(
+      Response.json({
+        refresh_token: 'synthetic-private-refresh',
+        access_token: 'synthetic-private-access',
+        expires_in: 3600,
+      }),
+    );
     await expect(pending).rejects.toMatchObject({ reason: 'REVISION_CONFLICT' });
     expect(store.connection()).toBeNull();
   });
 });
 
 describe('connections Dropbox already revoked', () => {
-  function provider(token: number, revoke = 200): { readonly store: Memory; readonly dropbox: Dropbox; readonly paths: string[] } {
+  function provider(
+    token: number,
+    revoke = 200,
+  ): { readonly store: Memory; readonly dropbox: Dropbox; readonly paths: string[] } {
     const store = new Memory();
     store.set('connection', connection);
     const paths: string[] = [];
-    vi.stubGlobal('fetch', vi.fn((url: string) => {
-      paths.push(new URL(url).pathname);
-      if (url.endsWith('/oauth2/token')) return Promise.resolve(token === 200 ? Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 }) : new Response(null, { status: token }));
-      return Promise.resolve(new Response(revoke === 200 ? 'null' : null, { status: revoke }));
-    }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        paths.push(new URL(url).pathname);
+        if (url.endsWith('/oauth2/token'))
+          return Promise.resolve(
+            token === 200
+              ? Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 })
+              : new Response(null, { status: token }),
+          );
+        return Promise.resolve(new Response(revoke === 200 ? 'null' : null, { status: revoke }));
+      }),
+    );
     return { store, dropbox: new Dropbox(store, {}), paths };
   }
 
@@ -141,7 +215,11 @@ describe('connections Dropbox already revoked', () => {
       expect(store.connection()).toBeNull();
       expect(paths).toEqual(['/oauth2/token', '/2/auth/token/revoke']);
     }
-    for (const [token, revoke] of [[200, 503], [200, 429], [503, 200]] as const) {
+    for (const [token, revoke] of [
+      [200, 503],
+      [200, 429],
+      [503, 200],
+    ] as const) {
       const { store, dropbox } = provider(token, revoke);
       await expect(dropbox.disconnect()).rejects.toMatchObject({ code: 14 });
       expect(store.connection()).toEqual(connection);
@@ -150,11 +228,15 @@ describe('connections Dropbox already revoked', () => {
 
   it('reconnects only after Dropbox refused the installed authorization', async () => {
     const valid = provider(200);
-    await expect(valid.dropbox.connect('syntheticappkey', 'https://storage.example.test/api/dropbox/callback')).rejects.toMatchObject({ code: 6 });
+    await expect(
+      valid.dropbox.connect('syntheticappkey', 'https://storage.example.test/api/dropbox/callback'),
+    ).rejects.toMatchObject({ code: 6 });
     expect(valid.store.connection()).toEqual(connection);
     expect(valid.store.get('pending')).toBeNull();
     const revoked = provider(400);
-    const authorize = new URL(await revoked.dropbox.connect('syntheticappkey', 'https://storage.example.test/api/dropbox/callback'));
+    const authorize = new URL(
+      await revoked.dropbox.connect('syntheticappkey', 'https://storage.example.test/api/dropbox/callback'),
+    );
     expect(revoked.store.connection()).toBeNull();
     expect((revoked.store.get('pending') as { state: string } | null)?.state).toBe(authorize.searchParams.get('state'));
   });
@@ -166,17 +248,23 @@ describe('provider errors for the owner console', () => {
     store.set('connection', connection);
     const provider = new Dropbox(store, {});
     let answer: () => Response = () => Response.json({ error_summary: 'path/not_found/..' }, { status: 409 });
-    vi.stubGlobal('fetch', (url: string) => url.endsWith('/oauth2/token')
-      ? Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 })) : Promise.resolve(answer()));
+    vi.stubGlobal('fetch', (url: string) =>
+      url.endsWith('/oauth2/token')
+        ? Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 }))
+        : Promise.resolve(answer()),
+    );
     const upload = () => provider.upload({ path: '/namespaces/synthetic/file.bin' }, new Blob(['abc']).stream());
     await expect(provider.json('files/get_metadata', {})).rejects.toMatchObject({ reason: 'NOT_FOUND' });
     answer = () => Response.json({ error_summary: 'path/conflict/file/..' }, { status: 409 });
     await expect(upload()).rejects.toMatchObject({ reason: 'REVISION_CONFLICT' });
     expect(store.get('provider_error')).toBeNull();
-    answer = () => Response.json({ error_summary: 'path/insufficient_space/synthetic-private-detail' }, { status: 409 });
+    answer = () =>
+      Response.json({ error_summary: 'path/insufficient_space/synthetic-private-detail' }, { status: 409 });
     await expect(upload()).rejects.toMatchObject({ reason: 'INSUFFICIENT_SPACE', httpStatus: 507 });
     expect(store.get('provider_error')).toEqual({ reason: 'INSUFFICIENT_SPACE', time: expect.any(Number) as number });
-    answer = () => { throw new TypeError('synthetic network failure'); };
+    answer = () => {
+      throw new TypeError('synthetic network failure');
+    };
     await expect(provider.json('files/get_metadata', {})).rejects.toMatchObject({ reason: 'UNAVAILABLE' });
     expect(store.get('provider_error')).toMatchObject({ reason: 'INSUFFICIENT_SPACE' });
     answer = () => new Response('synthetic-private-body', { status: 503 });
@@ -195,9 +283,14 @@ describe('provider errors for the owner console', () => {
     const writes = vi.spyOn(store, 'set');
     const provider = new Dropbox(store, {});
     let answer: () => Response = () => new Response(null, { status: 429 });
-    vi.stubGlobal('fetch', (url: string) => url.endsWith('/oauth2/token')
-      ? Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 })) : Promise.resolve(answer()));
-    const refused = async (reason: string) => { await expect(provider.json('files/get_metadata', {})).rejects.toMatchObject({ reason }); };
+    vi.stubGlobal('fetch', (url: string) =>
+      url.endsWith('/oauth2/token')
+        ? Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 }))
+        : Promise.resolve(answer()),
+    );
+    const refused = async (reason: string) => {
+      await expect(provider.json('files/get_metadata', {})).rejects.toMatchObject({ reason });
+    };
     const recorded = () => writes.mock.calls.filter(([key]) => key === 'provider_error').map(([, value]) => value);
     await refused('UNAVAILABLE');
     const first = Date.now();
@@ -207,7 +300,10 @@ describe('provider errors for the owner console', () => {
     // The counter flush writes the repeat's time, so it stays newer than any success in between.
     provider.flushRepeatedFailure();
     provider.flushRepeatedFailure();
-    expect(recorded()).toEqual([{ reason: 'UNAVAILABLE', time: first }, { reason: 'UNAVAILABLE', time: first + 59_000 }]);
+    expect(recorded()).toEqual([
+      { reason: 'UNAVAILABLE', time: first },
+      { reason: 'UNAVAILABLE', time: first + 59_000 },
+    ]);
     await vi.advanceTimersByTimeAsync(1_000);
     await refused('UNAVAILABLE');
     expect(recorded()).toHaveLength(3);
@@ -232,16 +328,24 @@ describe('provider errors for the owner console', () => {
 });
 
 describe('Dropbox space for the owner console', () => {
-  function provider(): { readonly store: Memory; readonly dropbox: Dropbox; readonly reads: () => number; answer: () => Response } {
+  function provider(): {
+    readonly store: Memory;
+    readonly dropbox: Dropbox;
+    readonly reads: () => number;
+    answer: () => Response;
+  } {
     const store = new Memory();
     store.set('connection', connection);
     let reads = 0;
     const result = {
-      store, dropbox: new Dropbox(store, {}), reads: () => reads,
+      store,
+      dropbox: new Dropbox(store, {}),
+      reads: () => reads,
       answer: (): Response => Response.json({ used: 300, allocation: { '.tag': 'individual', allocated: 1000 } }),
     };
     vi.stubGlobal('fetch', (url: string) => {
-      if (url.endsWith('/oauth2/token')) return Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 }));
+      if (url.endsWith('/oauth2/token'))
+        return Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 }));
       if (!url.endsWith('/2/users/get_space_usage')) throw new Error('unexpected synthetic Dropbox call');
       reads++;
       return Promise.resolve(result.answer());
@@ -265,7 +369,11 @@ describe('Dropbox space for the owner console', () => {
   it('reports a token without account_info.read calmly and never as a provider error', async () => {
     vi.useFakeTimers();
     const context = provider();
-    context.answer = () => Response.json({ error_summary: 'missing_scope/..', error: { '.tag': 'missing_scope', required_scope: 'account_info.read' } }, { status: 401 });
+    context.answer = () =>
+      Response.json(
+        { error_summary: 'missing_scope/..', error: { '.tag': 'missing_scope', required_scope: 'account_info.read' } },
+        { status: 401 },
+      );
     expect(await context.dropbox.space()).toEqual({ state: 'scope_missing', used: 0, allocated: 0, time: Date.now() });
     await context.dropbox.space();
     expect(context.reads()).toBe(1);
@@ -287,7 +395,9 @@ describe('Dropbox space for the owner console', () => {
     context.answer = () => new Response('synthetic-private-body', { status: 503 });
     expect(await context.dropbox.space()).toEqual({ state: 'observed', used: 300, allocated: 1000, time: first });
     await vi.advanceTimersByTimeAsync(60_000);
-    context.answer = () => { throw new TypeError('synthetic network failure'); };
+    context.answer = () => {
+      throw new TypeError('synthetic network failure');
+    };
     expect(await context.dropbox.space()).toMatchObject({ time: first });
     expect(context.reads()).toBe(3);
     expect(context.store.get('provider_error')).toBeNull();
@@ -302,7 +412,8 @@ describe('Dropbox space for the owner console', () => {
     vi.useFakeTimers();
     const context = provider();
     context.answer = () => new Response(null, { status: 503 });
-    for (let index = 0; index < 3; index++) expect(await context.dropbox.space()).toMatchObject({ state: 'unavailable' });
+    for (let index = 0; index < 3; index++)
+      expect(await context.dropbox.space()).toMatchObject({ state: 'unavailable' });
     expect(context.reads()).toBe(1);
     await vi.advanceTimersByTimeAsync(60_000);
     await context.dropbox.space();
@@ -312,7 +423,8 @@ describe('Dropbox space for the owner console', () => {
     await context.dropbox.disconnect();
     let reads = 0;
     vi.stubGlobal('fetch', (url: string) => {
-      if (url.endsWith('/oauth2/token')) return Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 }));
+      if (url.endsWith('/oauth2/token'))
+        return Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 }));
       reads++;
       return Promise.resolve(Response.json({ used: 1, allocation: { '.tag': 'individual', allocated: 2 } }));
     });
@@ -325,11 +437,17 @@ describe('Dropbox space for the owner console', () => {
     const store = new Memory();
     store.set('connection', connection);
     let answer: ((value: Response) => void) | undefined;
-    vi.stubGlobal('fetch', (url: string) => url.endsWith('/oauth2/token')
-      ? Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 }))
-      : new Promise<Response>((resolve) => { answer = resolve; }));
+    vi.stubGlobal('fetch', (url: string) =>
+      url.endsWith('/oauth2/token')
+        ? Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 }))
+        : new Promise<Response>((resolve) => {
+            answer = resolve;
+          }),
+    );
     const pending = new Dropbox(store, {}).space();
-    await vi.waitFor(() => { expect(answer).toBeDefined(); });
+    await vi.waitFor(() => {
+      expect(answer).toBeDefined();
+    });
     store.set('connection', { ...connection, generation: 'synthetic-other' });
     answer?.(Response.json({ used: 1, allocation: { '.tag': 'individual', allocated: 2 } }));
     expect(await pending).toMatchObject({ state: 'observed', used: 1 });
@@ -342,7 +460,9 @@ describe('Dropbox space for the owner console', () => {
     store.set('connection', connection);
     stallBodies('{"used":');
     let settled = false;
-    const pending = new Dropbox(store, {}).space().finally(() => { settled = true; });
+    const pending = new Dropbox(store, {}).space().finally(() => {
+      settled = true;
+    });
     await vi.advanceTimersByTimeAsync(4_999);
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
@@ -351,8 +471,19 @@ describe('Dropbox space for the owner console', () => {
   });
 
   it('maps team allocations and refuses malformed answers', () => {
-    expect(spaceAnswer(200, { used: 5, allocation: { '.tag': 'team', used: 50, allocated: 100 } }, 1)).toEqual({ state: 'observed', used: 50, allocated: 100, time: 1 });
-    for (const body of [{ used: -1, allocation: { allocated: 9 } }, { used: 1 }, { used: 1.5, allocation: { allocated: 9 } }, null, 'synthetic']) {
+    expect(spaceAnswer(200, { used: 5, allocation: { '.tag': 'team', used: 50, allocated: 100 } }, 1)).toEqual({
+      state: 'observed',
+      used: 50,
+      allocated: 100,
+      time: 1,
+    });
+    for (const body of [
+      { used: -1, allocation: { allocated: 9 } },
+      { used: 1 },
+      { used: 1.5, allocation: { allocated: 9 } },
+      null,
+      'synthetic',
+    ]) {
       expect(spaceAnswer(200, body, 1)).toBeNull();
     }
     expect(spaceAnswer(500, { used: 1, allocation: { allocated: 9 } }, 1)).toBeNull();
@@ -360,21 +491,36 @@ describe('Dropbox space for the owner console', () => {
 });
 
 describe('object scan pages', () => {
-  it('lists with a larger bound and keeps the scan\'s refusals out of the provider error', async () => {
+  it("lists with a larger bound and keeps the scan's refusals out of the provider error", async () => {
     const store = new Memory();
     store.set('connection', connection);
     const provider = new Dropbox(store, {});
-    let answer = (): Response => Response.json({ entries: [{ '.tag': 'file', path_lower: '/namespaces/a/' + 'x'.repeat(600_000), size: 1 }], has_more: false, cursor: '' });
-    vi.stubGlobal('fetch', (url: string) => url.endsWith('/oauth2/token')
-      ? Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 })) : Promise.resolve(answer()));
+    let answer = (): Response =>
+      Response.json({
+        entries: [{ '.tag': 'file', path_lower: '/namespaces/a/' + 'x'.repeat(600_000), size: 1 }],
+        has_more: false,
+        cursor: '',
+      });
+    vi.stubGlobal('fetch', (url: string) =>
+      url.endsWith('/oauth2/token')
+        ? Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 }))
+        : Promise.resolve(answer()),
+    );
     expect(await provider.scanPage('files/list_folder', { path: '/namespaces' })).toMatchObject({ has_more: false });
     answer = () => new Response(null, { status: 429, headers: { 'retry-after': '4' } });
-    await expect(provider.scanPage('files/list_folder/continue', { cursor: 'synthetic' })).rejects.toMatchObject({ reason: 'UNAVAILABLE', httpStatus: 429 });
+    await expect(provider.scanPage('files/list_folder/continue', { cursor: 'synthetic' })).rejects.toMatchObject({
+      reason: 'UNAVAILABLE',
+      httpStatus: 429,
+    });
     answer = () => new Response(null, { status: 401 });
-    await expect(provider.scanPage('files/list_folder/continue', { cursor: 'synthetic' })).rejects.toMatchObject({ reason: 'CONNECTION_INVALID' });
+    await expect(provider.scanPage('files/list_folder/continue', { cursor: 'synthetic' })).rejects.toMatchObject({
+      reason: 'CONNECTION_INVALID',
+    });
     // A reset cursor cannot be continued, so it is no outage to retry.
     answer = () => Response.json({ error_summary: 'reset/..', error: { '.tag': 'reset' } }, { status: 409 });
-    await expect(provider.scanPage('files/list_folder/continue', { cursor: 'synthetic' })).rejects.toMatchObject({ reason: 'CURSOR_INVALID' });
+    await expect(provider.scanPage('files/list_folder/continue', { cursor: 'synthetic' })).rejects.toMatchObject({
+      reason: 'CURSOR_INVALID',
+    });
     expect(store.get('provider_error')).toBeNull();
   });
 
@@ -384,19 +530,33 @@ describe('object scan pages', () => {
     const provider = new Dropbox(store, {});
     let answer = (): Response => {
       let sent = false;
-      return new Response(new ReadableStream<Uint8Array>({
-        pull: (controller) => {
-          if (sent) { controller.error(new Error('synthetic break')); return; }
-          sent = true;
-          controller.enqueue(new TextEncoder().encode('{"entries":['));
-        },
-      }));
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          pull: (controller) => {
+            if (sent) {
+              controller.error(new Error('synthetic break'));
+              return;
+            }
+            sent = true;
+            controller.enqueue(new TextEncoder().encode('{"entries":['));
+          },
+        }),
+      );
     };
-    vi.stubGlobal('fetch', (url: string) => url.endsWith('/oauth2/token')
-      ? Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 })) : Promise.resolve(answer()));
-    await expect(provider.scanPage('files/list_folder', { path: '/namespaces' })).rejects.toMatchObject({ code: Code.UNAVAILABLE, reason: 'PROVIDER_RESPONSE_INVALID' });
+    vi.stubGlobal('fetch', (url: string) =>
+      url.endsWith('/oauth2/token')
+        ? Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 }))
+        : Promise.resolve(answer()),
+    );
+    await expect(provider.scanPage('files/list_folder', { path: '/namespaces' })).rejects.toMatchObject({
+      code: Code.UNAVAILABLE,
+      reason: 'PROVIDER_RESPONSE_INVALID',
+    });
     answer = () => new Response('{"entries":[');
-    await expect(provider.scanPage('files/list_folder', { path: '/namespaces' })).rejects.toMatchObject({ code: Code.UNAVAILABLE, reason: 'PROVIDER_RESPONSE_INVALID' });
+    await expect(provider.scanPage('files/list_folder', { path: '/namespaces' })).rejects.toMatchObject({
+      code: Code.UNAVAILABLE,
+      reason: 'PROVIDER_RESPONSE_INVALID',
+    });
     expect(store.get('provider_error')).toBeNull();
   });
 
@@ -406,8 +566,13 @@ describe('object scan pages', () => {
     store.set('connection', connection);
     stallBodies('{"entries":[');
     let settled = false;
-    const pending = new Dropbox(store, {}).scanPage('files/list_folder', { path: '/namespaces' }).finally(() => { settled = true; });
-    const outcome = expect(pending).rejects.toMatchObject({ code: Code.UNAVAILABLE, reason: 'PROVIDER_RESPONSE_INVALID' });
+    const pending = new Dropbox(store, {}).scanPage('files/list_folder', { path: '/namespaces' }).finally(() => {
+      settled = true;
+    });
+    const outcome = expect(pending).rejects.toMatchObject({
+      code: Code.UNAVAILABLE,
+      reason: 'PROVIDER_RESPONSE_INVALID',
+    });
     await vi.advanceTimersByTimeAsync(29_999);
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
@@ -419,9 +584,14 @@ describe('object scan pages', () => {
     const store = new Memory();
     store.set('connection', connection);
     const provider = new Dropbox(store, {});
-    vi.stubGlobal('fetch', (url: string) => url.endsWith('/oauth2/token')
-      ? Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 }))
-      : Promise.resolve(Response.json({ error_summary: 'reset/..', error: { '.tag': 'reset' } }, { status: 409 })));
-    await expect(provider.json('files/list_folder/continue', { cursor: 'synthetic' })).rejects.toMatchObject({ reason: 'CURSOR_INVALID', httpStatus: 400 });
+    vi.stubGlobal('fetch', (url: string) =>
+      url.endsWith('/oauth2/token')
+        ? Promise.resolve(Response.json({ access_token: 'synthetic-access-private', expires_in: 3600 }))
+        : Promise.resolve(Response.json({ error_summary: 'reset/..', error: { '.tag': 'reset' } }, { status: 409 })),
+    );
+    await expect(provider.json('files/list_folder/continue', { cursor: 'synthetic' })).rejects.toMatchObject({
+      reason: 'CURSOR_INVALID',
+      httpStatus: 400,
+    });
   });
 });

@@ -56,7 +56,8 @@ describe('workerd harness', () => {
     for (const app of ['mail-hero', 'todofy'] as const) {
       const declared = declaredMethodsOf(app);
       expect(declared.length).toBeGreaterThanOrEqual(3);
-      for (const method of declared) expect((await harness.rpc(app, method)).error ?? '').not.toMatch(/does not implement|not a function/);
+      for (const method of declared)
+        expect((await harness.rpc(app, method)).error ?? '').not.toMatch(/does not implement|not a function/);
     }
     await harness.calls('mail-hero');
     await harness.calls('todofy');

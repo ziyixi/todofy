@@ -76,8 +76,14 @@ export async function keyIdOf(publicRaw: Uint8Array<ArrayBuffer>): Promise<strin
 /** A new Ed25519 pair from WebCrypto, exported once to be stored. */
 export const webCryptoKey: KeyMaker = async () => {
   const pair = (await crypto.subtle.generateKey(ED25519, true, ['sign', 'verify'])) as CryptoKeyPair;
-  const [publicRaw, privatePkcs8] = await Promise.all([crypto.subtle.exportKey('raw', pair.publicKey), crypto.subtle.exportKey('pkcs8', pair.privateKey)]);
-  return { public_raw: new Uint8Array(publicRaw as ArrayBuffer), private_pkcs8: new Uint8Array(privatePkcs8 as ArrayBuffer) };
+  const [publicRaw, privatePkcs8] = await Promise.all([
+    crypto.subtle.exportKey('raw', pair.publicKey),
+    crypto.subtle.exportKey('pkcs8', pair.privateKey),
+  ]);
+  return {
+    public_raw: new Uint8Array(publicRaw as ArrayBuffer),
+    private_pkcs8: new Uint8Array(privatePkcs8 as ArrayBuffer),
+  };
 };
 
 export class PlatformOpsKey {
@@ -92,7 +98,13 @@ export class PlatformOpsKey {
   }
 
   #row(): KeyRow | null {
-    return this.#storage.sql.exec<KeyRow>(`SELECT key_id, public_key, private_key, created_at FROM ${PLATFORM_OPS_KEY_TABLE} WHERE slot = 1`).toArray()[0] ?? null;
+    return (
+      this.#storage.sql
+        .exec<KeyRow>(
+          `SELECT key_id, public_key, private_key, created_at FROM ${PLATFORM_OPS_KEY_TABLE} WHERE slot = 1`,
+        )
+        .toArray()[0] ?? null
+    );
   }
 
   /** The stored key's public part, or null before its first use. */
@@ -112,7 +124,10 @@ export class PlatformOpsKey {
       if (this.#row() !== null) return;
       this.#storage.sql.exec(
         `INSERT INTO ${PLATFORM_OPS_KEY_TABLE} (slot, key_id, public_key, private_key, created_at) VALUES (1, ?, ?, ?, ?)`,
-        keyId, base64url(publicRaw), base64url(made.private_pkcs8), now,
+        keyId,
+        base64url(publicRaw),
+        base64url(made.private_pkcs8),
+        now,
       );
     });
     const key = this.stored();
@@ -126,10 +141,16 @@ export class PlatformOpsKey {
     if (this.#signer?.key_id !== keyId) {
       const row = this.#row();
       if (row === null) throw new Error('platform_ops_key_missing');
-      this.#signer = { key_id: row.key_id, key: await crypto.subtle.importKey('pkcs8', fromBase64url(row.private_key), ED25519, false, ['sign']) };
+      this.#signer = {
+        key_id: row.key_id,
+        key: await crypto.subtle.importKey('pkcs8', fromBase64url(row.private_key), ED25519, false, ['sign']),
+      };
     }
     const signer = this.#signer;
-    return { key_id: signer.key_id, signature: base64url(new Uint8Array(await crypto.subtle.sign(ED25519, signer.key, bytes))) };
+    return {
+      key_id: signer.key_id,
+      signature: base64url(new Uint8Array(await crypto.subtle.sign(ED25519, signer.key, bytes))),
+    };
   }
 
   /**
@@ -139,7 +160,10 @@ export class PlatformOpsKey {
    * so of two rotations with one proof only the first replaces the key. Answers the new key's public part, or the
    * proof's refusal; the old key signs nothing more.
    */
-  async rotate<R extends string>(spend: (keyId: string) => 'ok' | R, now: number): Promise<{ readonly ok: true; readonly key: PlatformOpsPublicKey } | { readonly ok: false; readonly code: R }> {
+  async rotate<R extends string>(
+    spend: (keyId: string) => 'ok' | R,
+    now: number,
+  ): Promise<{ readonly ok: true; readonly key: PlatformOpsPublicKey } | { readonly ok: false; readonly code: R }> {
     const made = await this.#make();
     const publicRaw = new Uint8Array(made.public_raw);
     const keyId = await keyIdOf(publicRaw);
@@ -148,7 +172,10 @@ export class PlatformOpsKey {
       if (check !== 'ok') return check;
       this.#storage.sql.exec(
         `UPDATE ${PLATFORM_OPS_KEY_TABLE} SET key_id = ?, public_key = ?, private_key = ?, created_at = ? WHERE slot = 1`,
-        keyId, base64url(publicRaw), base64url(made.private_pkcs8), now,
+        keyId,
+        base64url(publicRaw),
+        base64url(made.private_pkcs8),
+        now,
       );
       return null;
     });

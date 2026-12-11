@@ -14,7 +14,14 @@ import { fromWire } from '@ziyixi/proto/wire-json';
 import { parse } from 'smol-toml';
 import { describe, expect, it } from 'vitest';
 import { parseTarget } from '../src/cleanup.ts';
-import { OPERATION_TABLE, OpRunStore, REFUSED_RETENTION_MS, RUN_RETENTION_MS, type OpHost, type Progress } from '../src/op-runs.ts';
+import {
+  OPERATION_TABLE,
+  OpRunStore,
+  REFUSED_RETENTION_MS,
+  RUN_RETENTION_MS,
+  type OpHost,
+  type Progress,
+} from '../src/op-runs.ts';
 import { buildOpsStatus, SCAN_STALE_SIGNAL_MS, STORAGE_CAPABILITIES, type StatusFacts } from '../src/ops-status.ts';
 import { MAX_QUOTA_BYTES } from '../src/quota.ts';
 import { dueJob, nextAlarm } from '../src/schedule.ts';
@@ -23,10 +30,22 @@ const NOW = Date.parse('2026-11-28T12:00:00Z');
 const HOUR = 3_600_000;
 
 const facts = (change: Partial<StatusFacts> = {}): StatusFacts => ({
-  restoring: false, backup: { status: 'ok', last_backup_at: NOW - HOUR, last_key: 'backups/2026-11-28T061300Z/', since: NOW - 10 * HOUR },
-  connected: true, providerError: null, lastSuccess: NOW - 60_000, lastWriteSuccess: NOW - 60_000,
-  quota: { limit: MAX_QUOTA_BYTES, used: 1000, tierBytes: { a: 400, b: 600 }, namespaces: 2, state: 'ok', reconciled: NOW - HOUR },
-  uiUrl: 'https://storage.example.test/', ...change,
+  restoring: false,
+  backup: { status: 'ok', last_backup_at: NOW - HOUR, last_key: 'backups/2026-11-28T061300Z/', since: NOW - 10 * HOUR },
+  connected: true,
+  providerError: null,
+  lastSuccess: NOW - 60_000,
+  lastWriteSuccess: NOW - 60_000,
+  quota: {
+    limit: MAX_QUOTA_BYTES,
+    used: 1000,
+    tierBytes: { a: 400, b: 600 },
+    namespaces: 2,
+    state: 'ok',
+    reconciled: NOW - HOUR,
+  },
+  uiUrl: 'https://storage.example.test/',
+  ...change,
 });
 
 /** The status read back strictly, as Home reads it. */
@@ -40,80 +59,172 @@ const codes = (answer: wire.OpsStatus) => answer.signals.map((signal) => [signal
 describe('the ops-v1 status', () => {
   it('reports a healthy store with its byte counters and the op_catalog capability', () => {
     expect(status(facts())).toMatchObject({
-      version: 'ops-v1', app: 'storage', health: 'ok', modes: { maintenance: false }, guard: { level: 'normal' }, capabilities: ['op_catalog'],
-      counters: { total_bytes: 1000, tier_a_bytes: 400, tier_b_bytes: 600, namespace_count: 2, quota_limit_bytes: MAX_QUOTA_BYTES, backup_age_seconds: 3600 },
-      signals: [], last_backup_at: '2026-11-28T11:00:00.000Z', ui_url: 'https://storage.example.test/',
+      version: 'ops-v1',
+      app: 'storage',
+      health: 'ok',
+      modes: { maintenance: false },
+      guard: { level: 'normal' },
+      capabilities: ['op_catalog'],
+      counters: {
+        total_bytes: 1000,
+        tier_a_bytes: 400,
+        tier_b_bytes: 600,
+        namespace_count: 2,
+        quota_limit_bytes: MAX_QUOTA_BYTES,
+        backup_age_seconds: 3600,
+      },
+      signals: [],
+      last_backup_at: '2026-11-28T11:00:00.000Z',
+      ui_url: 'https://storage.example.test/',
     });
-    expect(status()).toMatchObject({ health: 'down', capabilities: [], counters: {}, signals: [{ code: 'status_unavailable', severity: 'critical' }] });
+    expect(status()).toMatchObject({
+      health: 'down',
+      capabilities: [],
+      counters: {},
+      signals: [{ code: 'status_unavailable', severity: 'critical' }],
+    });
   });
 
   it('raises the quota, provider, scan, backup and restore signals, critical first', () => {
     const quota = facts().quota;
-    expect(codes(status(facts({ quota: { ...quota, used: MAX_QUOTA_BYTES * 0.8, state: 'warning' } })))).toEqual([['quota_warning', 'warning']]);
+    expect(codes(status(facts({ quota: { ...quota, used: MAX_QUOTA_BYTES * 0.8, state: 'warning' } })))).toEqual([
+      ['quota_warning', 'warning'],
+    ]);
     const exceeded = status(facts({ quota: { ...quota, used: MAX_QUOTA_BYTES, state: 'exceeded' } }));
-    expect(exceeded.signals).toEqual([{ code: 'quota_exceeded', severity: 'critical', metrics: { used_bytes: MAX_QUOTA_BYTES, limit_bytes: MAX_QUOTA_BYTES } }]);
+    expect(exceeded.signals).toEqual([
+      {
+        code: 'quota_exceeded',
+        severity: 'critical',
+        metrics: { used_bytes: MAX_QUOTA_BYTES, limit_bytes: MAX_QUOTA_BYTES },
+      },
+    ]);
     expect(exceeded.health).toBe('degraded');
     // A provider error counts while it still occurs; a full Dropbox until a write succeeds after it.
     const error = (reason: string, time = NOW - 30_000) => ({ providerError: { reason, time } });
     expect(codes(status(facts(error('CONNECTION_INVALID'))))).toEqual([['provider_connection_invalid', 'critical']]);
-    expect(codes(status(facts({ ...error('INSUFFICIENT_SPACE'), lastSuccess: NOW, lastWriteSuccess: NOW - HOUR })))).toEqual([['provider_insufficient_space', 'critical']]);
+    expect(
+      codes(status(facts({ ...error('INSUFFICIENT_SPACE'), lastSuccess: NOW, lastWriteSuccess: NOW - HOUR }))),
+    ).toEqual([['provider_insufficient_space', 'critical']]);
     expect(codes(status(facts({ ...error('INSUFFICIENT_SPACE'), lastWriteSuccess: NOW })))).toEqual([]);
     expect(codes(status(facts(error('PROVIDER_RESPONSE_INVALID'))))).toEqual([['provider_error', 'warning']]);
     expect(codes(status(facts(error('CONNECTION_INVALID', NOW - HOUR))))).toEqual([]);
     const unavailable = status(facts(error('UNAVAILABLE')));
-    expect(unavailable).toMatchObject({ health: 'ok', signals: [{ code: 'provider_unavailable', severity: 'info', metrics: { age_seconds: 30 } }] });
-    expect(codes(status(facts({ connected: false, ...error('CONNECTION_INVALID') })))).toEqual([['provider_not_connected', 'warning']]);
+    expect(unavailable).toMatchObject({
+      health: 'ok',
+      signals: [{ code: 'provider_unavailable', severity: 'info', metrics: { age_seconds: 30 } }],
+    });
+    expect(codes(status(facts({ connected: false, ...error('CONNECTION_INVALID') })))).toEqual([
+      ['provider_not_connected', 'warning'],
+    ]);
     // No scan set the totals for a week, or ever.
-    expect(status(facts({ quota: { ...quota, reconciled: NOW - SCAN_STALE_SIGNAL_MS - HOUR } })).signals)
-      .toEqual([{ code: 'scan_stale', severity: 'warning', metrics: { age_hours: 7 * 24 + 1, has_scan: 1 } }]);
-    expect(status(facts({ quota: { ...quota, reconciled: 0 } })).signals).toEqual([{ code: 'scan_stale', severity: 'warning', metrics: { has_scan: 0 } }]);
-    expect(codes(status(facts({ connected: false, quota: { ...quota, reconciled: 0 } })))).toEqual([['provider_not_connected', 'warning']]);
-    expect(codes(status(facts({ backup: { status: 'failed', last_backup_at: NOW - 80 * HOUR, last_key: '', since: 0 } })))).toEqual([['backup_stale', 'critical'], ['backup_failed', 'warning']]);
+    expect(status(facts({ quota: { ...quota, reconciled: NOW - SCAN_STALE_SIGNAL_MS - HOUR } })).signals).toEqual([
+      { code: 'scan_stale', severity: 'warning', metrics: { age_hours: 7 * 24 + 1, has_scan: 1 } },
+    ]);
+    expect(status(facts({ quota: { ...quota, reconciled: 0 } })).signals).toEqual([
+      { code: 'scan_stale', severity: 'warning', metrics: { has_scan: 0 } },
+    ]);
+    expect(codes(status(facts({ connected: false, quota: { ...quota, reconciled: 0 } })))).toEqual([
+      ['provider_not_connected', 'warning'],
+    ]);
+    expect(
+      codes(status(facts({ backup: { status: 'failed', last_backup_at: NOW - 80 * HOUR, last_key: '', since: 0 } }))),
+    ).toEqual([
+      ['backup_stale', 'critical'],
+      ['backup_failed', 'warning'],
+    ]);
     const restoring = status(facts({ restoring: true, quota: { ...quota, used: MAX_QUOTA_BYTES, state: 'exceeded' } }));
     expect(restoring).toMatchObject({ health: 'down', modes: { maintenance: true } });
-    expect(codes(restoring)).toEqual([['maintenance_mode', 'critical'], ['quota_exceeded', 'critical']]);
+    expect(codes(restoring)).toEqual([
+      ['maintenance_mode', 'critical'],
+      ['quota_exceeded', 'critical'],
+    ]);
   });
 });
 
 describe('the restore drills in the status', () => {
-  it('adds each app\'s age since its last passed drill, and a failed or stale drill as warnings', () => {
+  it("adds each app's age since its last passed drill, and a failed or stale drill as warnings", () => {
     const at = NOW - 48 * HOUR;
-    const passed = { at, ok: true, reason: null, ok_at: at, backup: 'backups/2026-11-26T061300Z/', tables: 1, rows: 1, parts: 1, bytes: 10, duration_ms: 5 };
+    const passed = {
+      at,
+      ok: true,
+      reason: null,
+      ok_at: at,
+      backup: 'backups/2026-11-26T061300Z/',
+      tables: 1,
+      rows: 1,
+      parts: 1,
+      bytes: 10,
+      duration_ms: 5,
+    };
     const failed = { ...passed, ok: false, reason: 'count_mismatch' as const };
-    const drill = (apps: Record<string, typeof passed | typeof failed>) => ({ state: { since: NOW - 40 * 24 * HOUR, job: null, apps }, apps: ['tasks', 'storage'] });
-    expect(status(facts({ drill: drill({ tasks: passed, storage: passed }) }))).toMatchObject({ health: 'ok', signals: [],
-      counters: { drill_tasks_age_hours: 48, drill_storage_age_hours: 48, restore_drill_passed_apps: 2, restore_drill_failed_apps: 0 } });
+    const drill = (apps: Record<string, typeof passed | typeof failed>) => ({
+      state: { since: NOW - 40 * 24 * HOUR, job: null, apps },
+      apps: ['tasks', 'storage'],
+    });
+    expect(status(facts({ drill: drill({ tasks: passed, storage: passed }) }))).toMatchObject({
+      health: 'ok',
+      signals: [],
+      counters: {
+        drill_tasks_age_hours: 48,
+        drill_storage_age_hours: 48,
+        restore_drill_passed_apps: 2,
+        restore_drill_failed_apps: 0,
+      },
+    });
     const warned = status(facts({ drill: drill({ tasks: failed }) }));
-    expect(warned.signals).toEqual([{ code: 'restore_drill_failed', severity: 'warning', metrics: { apps: 1 } },
-      { code: 'restore_drill_stale', severity: 'warning', metrics: { apps: 1 } }]);
+    expect(warned.signals).toEqual([
+      { code: 'restore_drill_failed', severity: 'warning', metrics: { apps: 1 } },
+      { code: 'restore_drill_stale', severity: 'warning', metrics: { apps: 1 } },
+    ]);
     expect(warned.health).toBe('degraded');
   });
 });
 
 describe('the operations app.toml declares', () => {
   interface Declared {
-    readonly id: string; readonly method: string; readonly tier: string; readonly undo: string; readonly until_max_hours?: number;
-    readonly target?: string; readonly per_utc_day?: number; readonly via?: readonly string[];
+    readonly id: string;
+    readonly method: string;
+    readonly tier: string;
+    readonly undo: string;
+    readonly until_max_hours?: number;
+    readonly target?: string;
+    readonly per_utc_day?: number;
+    readonly via?: readonly string[];
   }
-  const manifest = parse(readFileSync(new NodeURL('../../app.toml', import.meta.url), 'utf8')) as unknown as { operations_test: string; operations: Declared[] };
+  const manifest = parse(readFileSync(new NodeURL('../../app.toml', import.meta.url), 'utf8')) as unknown as {
+    operations_test: string;
+    operations: Declared[];
+  };
 
   // state.ts refuses a target, an until and another caller itself: test/runtime/ops.test.ts and cleanup.test.ts check
   // those refusals through the real entrypoint (cleanup.test.ts against this table's callers).
   it('are exactly the ones this code runs, with the facts it holds (capability op_catalog, no guard)', () => {
     expect(manifest.operations_test).toBe('storage/worker/test/ops.test.ts');
-    expect(manifest.operations.map((op) => [op.id, op.method])).toEqual(Object.keys(OPERATION_TABLE).map((id) => [id, 'run_op']));
+    expect(manifest.operations.map((op) => [op.id, op.method])).toEqual(
+      Object.keys(OPERATION_TABLE).map((id) => [id, 'run_op']),
+    );
     expect(STORAGE_CAPABILITIES).toContain('op_catalog');
     expect(STORAGE_CAPABILITIES).not.toContain('guard');
     for (const op of manifest.operations) {
-      expect({ tier: op.tier, undo: op.undo, target: op.target ?? null, untilMaxHours: op.until_max_hours ?? null, perUtcDay: op.per_utc_day ?? null,
-        via: op.via ?? null }, op.id).toEqual(OPERATION_TABLE[op.id as keyof typeof OPERATION_TABLE]);
+      expect(
+        {
+          tier: op.tier,
+          undo: op.undo,
+          target: op.target ?? null,
+          untilMaxHours: op.until_max_hours ?? null,
+          perUtcDay: op.per_utc_day ?? null,
+          via: op.via ?? null,
+        },
+        op.id,
+      ).toEqual(OPERATION_TABLE[op.id as keyof typeof OPERATION_TABLE]);
     }
   });
 
   it('name the target kind the cleanup parses: `<namespace>:<manifest id>`', () => {
     expect(Object.values(OPERATION_TABLE).map((op) => op.target)).toEqual([null, 'manifest', 'manifest']);
     expect(parseTarget('notes:manifest-2026-11-28')).toEqual({ namespace: 'notes', manifestId: 'manifest-2026-11-28' });
-    for (const target of [undefined, 'notes', ':manifest-2026-11-28', 'notes:short']) expect(parseTarget(target)).toBeNull();
+    for (const target of [undefined, 'notes', ':manifest-2026-11-28', 'notes:short'])
+      expect(parseTarget(target)).toBeNull();
   });
 });
 
@@ -123,40 +234,80 @@ function ledger() {
   const sql = {
     exec(query: string, ...bindings: unknown[]) {
       const statement = database.prepare(query);
-      const rows = statement.columns().length === 0 ? (statement.run(...bindings as never[]), []) : statement.all(...bindings as never[]);
+      const rows =
+        statement.columns().length === 0
+          ? (statement.run(...(bindings as never[])), [])
+          : statement.all(...(bindings as never[]));
       return { toArray: () => rows, one: () => rows[0] };
     },
   } as unknown as SqlStorage;
   const host = { refusal: null as string | null, progress: { state: 'running' } as Progress, started: [] as string[] };
   const operation: OpHost = {
     refusal: (_request, startedToday) => host.refusal ?? (startedToday > 0 ? 'daily_cap' : null),
-    start: (request) => { host.started.push(request.runId); return 'ref-' + request.runId; },
+    start: (request) => {
+      host.started.push(request.runId);
+      return 'ref-' + request.runId;
+    },
     progress: () => host.progress,
   };
   const store = new OpRunStore({ sql, transactionSync: (closure) => closure() }, { scan_sizes: operation });
   return { store, host, database };
 }
-const input = (runId: string, extra: Record<string, unknown> = {}) => ({ run_id: runId, op: 'scan_sizes', target: null, until: null, reason: 'scan_stale', via: 'agent', ...extra });
+const input = (runId: string, extra: Record<string, unknown> = {}) => ({
+  run_id: runId,
+  op: 'scan_sizes',
+  target: null,
+  until: null,
+  reason: 'scan_stale',
+  via: 'agent',
+  ...extra,
+});
 
 describe('the op ledger', () => {
   it('starts a run once per run_id, answers it again for the same input and refuses another input', () => {
     const { store, host } = ledger();
-    expect(store.run(input('op-2026-11-28-0001'), NOW)).toEqual({ run_id: 'op-2026-11-28-0001', op: 'scan_sizes', state: 'running', code: null,
-      started_at: '2026-11-28T12:00:00.000Z', finished_at: null, effect_until: null, counters: {} });
-    expect(store.run(input('op-2026-11-28-0001'), NOW + 1000)).toMatchObject({ state: 'running', started_at: '2026-11-28T12:00:00.000Z' });
-    expect(store.run(input('op-2026-11-28-0001', { reason: 'owner_question' }), NOW)).toMatchObject({ state: 'refused', code: 'run_id_reused' });
+    expect(store.run(input('op-2026-11-28-0001'), NOW)).toEqual({
+      run_id: 'op-2026-11-28-0001',
+      op: 'scan_sizes',
+      state: 'running',
+      code: null,
+      started_at: '2026-11-28T12:00:00.000Z',
+      finished_at: null,
+      effect_until: null,
+      counters: {},
+    });
+    expect(store.run(input('op-2026-11-28-0001'), NOW + 1000)).toMatchObject({
+      state: 'running',
+      started_at: '2026-11-28T12:00:00.000Z',
+    });
+    expect(store.run(input('op-2026-11-28-0001', { reason: 'owner_question' }), NOW)).toMatchObject({
+      state: 'refused',
+      code: 'run_id_reused',
+    });
     expect(host.started).toEqual(['op-2026-11-28-0001']);
     // The end is recorded the first time it is read, with its counters.
     host.progress = { state: 'succeeded', counters: { objects: 12, bytes: 3400 } };
-    expect(store.read('op-2026-11-28-0001', NOW + HOUR)).toMatchObject({ state: 'succeeded', code: null, finished_at: '2026-11-28T13:00:00.000Z', counters: { objects: 12, bytes: 3400 } });
+    expect(store.read('op-2026-11-28-0001', NOW + HOUR)).toMatchObject({
+      state: 'succeeded',
+      code: null,
+      finished_at: '2026-11-28T13:00:00.000Z',
+      counters: { objects: 12, bytes: 3400 },
+    });
     host.progress = { state: 'failed', code: 'run_lost' };
-    expect(store.read('op-2026-11-28-0001', NOW + 2 * HOUR)).toMatchObject({ state: 'succeeded', finished_at: '2026-11-28T13:00:00.000Z' });
+    expect(store.read('op-2026-11-28-0001', NOW + 2 * HOUR)).toMatchObject({
+      state: 'succeeded',
+      finished_at: '2026-11-28T13:00:00.000Z',
+    });
     expect(store.read('op-2026-11-28-9999', NOW)).toBeNull();
   });
 
   it('refuses an unknown operation, the second run of a UTC day and what its operation refuses, without starting it', () => {
     const { store, host } = ledger();
-    expect(store.run(input('op-2026-11-28-0002', { op: 'delete_everything' }), NOW)).toMatchObject({ state: 'refused', code: 'unknown_op', finished_at: '2026-11-28T12:00:00.000Z' });
+    expect(store.run(input('op-2026-11-28-0002', { op: 'delete_everything' }), NOW)).toMatchObject({
+      state: 'refused',
+      code: 'unknown_op',
+      finished_at: '2026-11-28T12:00:00.000Z',
+    });
     host.refusal = 'not_configured';
     expect(store.run(input('op-2026-11-28-0003'), NOW)).toMatchObject({ state: 'refused', code: 'not_configured' });
     host.refusal = null;
@@ -179,7 +330,11 @@ describe('the op ledger', () => {
     host.progress = { state: 'succeeded' };
     store.read('op-2026-11-28-0008', NOW);
     store.run(input('op-2026-11-29-0009'), NOW + REFUSED_RETENTION_MS + 1);
-    expect((database.prepare('SELECT run_id FROM op_runs ORDER BY run_id').all() as { run_id: string }[]).map((row) => row.run_id)).toEqual(['op-2026-11-28-0008', 'op-2026-11-29-0009']);
+    expect(
+      (database.prepare('SELECT run_id FROM op_runs ORDER BY run_id').all() as { run_id: string }[]).map(
+        (row) => row.run_id,
+      ),
+    ).toEqual(['op-2026-11-28-0008', 'op-2026-11-29-0009']);
     store.run(input('op-2026-12-29-0010'), NOW + RUN_RETENTION_MS + 1);
     expect(store.read('op-2026-11-28-0008', NOW + RUN_RETENTION_MS + 1)).toBeNull();
   });
@@ -187,19 +342,188 @@ describe('the op ledger', () => {
 
 describe('the Alarm scheduler', () => {
   it('runs the job due first, a tie in restore, backup, scan, cleanup, drill, own_drill, copy order, and arms for the earliest next one', () => {
-    expect(dueJob({ restore: Infinity, backup: NOW, scan: Infinity, cleanup: Infinity, drill: NOW - 1, own_drill: Infinity, copy: Infinity }, NOW)).toBe('drill');
-    expect(dueJob({ restore: Infinity, backup: NOW, scan: Infinity, cleanup: Infinity, drill: NOW, own_drill: Infinity, copy: NOW - 1 }, NOW)).toBe('copy');
-    expect(dueJob({ restore: Infinity, backup: Infinity, scan: Infinity, cleanup: Infinity, drill: NOW, own_drill: Infinity, copy: NOW }, NOW)).toBe('drill');
-    expect(dueJob({ restore: Infinity, backup: NOW + 5, scan: NOW + 1, cleanup: Infinity, drill: Infinity, own_drill: Infinity, copy: Infinity }, NOW)).toBeNull();
-    expect(dueJob({ restore: Infinity, backup: NOW - 10, scan: NOW - 20, cleanup: Infinity, drill: Infinity, own_drill: Infinity, copy: Infinity }, NOW)).toBe('scan');
-    expect(dueJob({ restore: Infinity, backup: NOW - 20, scan: NOW - 10, cleanup: Infinity, drill: Infinity, own_drill: Infinity, copy: Infinity }, NOW)).toBe('backup');
-    expect(dueJob({ restore: Infinity, backup: NOW, scan: NOW, cleanup: Infinity, drill: Infinity, own_drill: Infinity, copy: Infinity }, NOW)).toBe('backup');
-    expect(dueJob({ restore: NOW, backup: Infinity, scan: Infinity, cleanup: Infinity, drill: Infinity, own_drill: Infinity, copy: Infinity }, NOW)).toBe('restore');
-    expect(dueJob({ restore: Infinity, backup: Infinity, scan: Infinity, cleanup: Infinity, drill: NOW, own_drill: NOW, copy: Infinity }, NOW)).toBe('drill');
-    expect(dueJob({ restore: Infinity, backup: Infinity, scan: Infinity, cleanup: Infinity, drill: NOW, own_drill: NOW - 1, copy: NOW }, NOW)).toBe('own_drill');
-    expect(nextAlarm({ restore: Infinity, backup: NOW + 86_400_000, scan: NOW + 1000, cleanup: Infinity, drill: Infinity, own_drill: Infinity, copy: Infinity }, NOW)).toBe(NOW + 1000);
-    expect(nextAlarm({ restore: Infinity, backup: 0, scan: Infinity, cleanup: Infinity, drill: Infinity, own_drill: Infinity, copy: Infinity }, NOW + 1000)).toBe(NOW + 1000);
-    expect(nextAlarm({ restore: Infinity, backup: Infinity, scan: Infinity, cleanup: Infinity, drill: Infinity, own_drill: Infinity, copy: Infinity }, NOW)).toBeNull();
+    expect(
+      dueJob(
+        {
+          restore: Infinity,
+          backup: NOW,
+          scan: Infinity,
+          cleanup: Infinity,
+          drill: NOW - 1,
+          own_drill: Infinity,
+          copy: Infinity,
+        },
+        NOW,
+      ),
+    ).toBe('drill');
+    expect(
+      dueJob(
+        {
+          restore: Infinity,
+          backup: NOW,
+          scan: Infinity,
+          cleanup: Infinity,
+          drill: NOW,
+          own_drill: Infinity,
+          copy: NOW - 1,
+        },
+        NOW,
+      ),
+    ).toBe('copy');
+    expect(
+      dueJob(
+        {
+          restore: Infinity,
+          backup: Infinity,
+          scan: Infinity,
+          cleanup: Infinity,
+          drill: NOW,
+          own_drill: Infinity,
+          copy: NOW,
+        },
+        NOW,
+      ),
+    ).toBe('drill');
+    expect(
+      dueJob(
+        {
+          restore: Infinity,
+          backup: NOW + 5,
+          scan: NOW + 1,
+          cleanup: Infinity,
+          drill: Infinity,
+          own_drill: Infinity,
+          copy: Infinity,
+        },
+        NOW,
+      ),
+    ).toBeNull();
+    expect(
+      dueJob(
+        {
+          restore: Infinity,
+          backup: NOW - 10,
+          scan: NOW - 20,
+          cleanup: Infinity,
+          drill: Infinity,
+          own_drill: Infinity,
+          copy: Infinity,
+        },
+        NOW,
+      ),
+    ).toBe('scan');
+    expect(
+      dueJob(
+        {
+          restore: Infinity,
+          backup: NOW - 20,
+          scan: NOW - 10,
+          cleanup: Infinity,
+          drill: Infinity,
+          own_drill: Infinity,
+          copy: Infinity,
+        },
+        NOW,
+      ),
+    ).toBe('backup');
+    expect(
+      dueJob(
+        {
+          restore: Infinity,
+          backup: NOW,
+          scan: NOW,
+          cleanup: Infinity,
+          drill: Infinity,
+          own_drill: Infinity,
+          copy: Infinity,
+        },
+        NOW,
+      ),
+    ).toBe('backup');
+    expect(
+      dueJob(
+        {
+          restore: NOW,
+          backup: Infinity,
+          scan: Infinity,
+          cleanup: Infinity,
+          drill: Infinity,
+          own_drill: Infinity,
+          copy: Infinity,
+        },
+        NOW,
+      ),
+    ).toBe('restore');
+    expect(
+      dueJob(
+        {
+          restore: Infinity,
+          backup: Infinity,
+          scan: Infinity,
+          cleanup: Infinity,
+          drill: NOW,
+          own_drill: NOW,
+          copy: Infinity,
+        },
+        NOW,
+      ),
+    ).toBe('drill');
+    expect(
+      dueJob(
+        {
+          restore: Infinity,
+          backup: Infinity,
+          scan: Infinity,
+          cleanup: Infinity,
+          drill: NOW,
+          own_drill: NOW - 1,
+          copy: NOW,
+        },
+        NOW,
+      ),
+    ).toBe('own_drill');
+    expect(
+      nextAlarm(
+        {
+          restore: Infinity,
+          backup: NOW + 86_400_000,
+          scan: NOW + 1000,
+          cleanup: Infinity,
+          drill: Infinity,
+          own_drill: Infinity,
+          copy: Infinity,
+        },
+        NOW,
+      ),
+    ).toBe(NOW + 1000);
+    expect(
+      nextAlarm(
+        {
+          restore: Infinity,
+          backup: 0,
+          scan: Infinity,
+          cleanup: Infinity,
+          drill: Infinity,
+          own_drill: Infinity,
+          copy: Infinity,
+        },
+        NOW + 1000,
+      ),
+    ).toBe(NOW + 1000);
+    expect(
+      nextAlarm(
+        {
+          restore: Infinity,
+          backup: Infinity,
+          scan: Infinity,
+          cleanup: Infinity,
+          drill: Infinity,
+          own_drill: Infinity,
+          copy: Infinity,
+        },
+        NOW,
+      ),
+    ).toBeNull();
   });
 
   it('interleaves a running scan, a backup job, a cleanup, the restore drills and a copy a run at a time, so none starves another', () => {
@@ -211,6 +535,19 @@ describe('the Alarm scheduler', () => {
       ran.push(job);
       dues[job] = at + 1000;
     }
-    expect(ran).toEqual(['backup', 'scan', 'cleanup', 'drill', 'own_drill', 'copy', 'backup', 'scan', 'cleanup', 'drill', 'own_drill', 'copy']);
+    expect(ran).toEqual([
+      'backup',
+      'scan',
+      'cleanup',
+      'drill',
+      'own_drill',
+      'copy',
+      'backup',
+      'scan',
+      'cleanup',
+      'drill',
+      'own_drill',
+      'copy',
+    ]);
   });
 });

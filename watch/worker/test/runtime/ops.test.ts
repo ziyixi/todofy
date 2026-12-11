@@ -41,21 +41,46 @@ describe('the Ops entrypoint (manual alarms)', () => {
   });
 
   it('status() counts what the inbox and the scheduler hold, in the contract, with no name or URL', async () => {
-    h.sites.html('https://shop.example.org/kettle', page('Kettle', '<p>A synthetic kettle costs 30 dollars today.</p>'));
+    h.sites.html(
+      'https://shop.example.org/kettle',
+      page('Kettle', '<p>A synthetic kettle costs 30 dollars today.</p>'),
+    );
     await h.clock(T0);
-    await h.api.createWatch({ watchId: 'kettle', requestId: op(), watch: { displayName: '合成：水壶', uri: 'https://shop.example.org/kettle', stability: { skipConfirmation: true } } });
+    await h.api.createWatch({
+      watchId: 'kettle',
+      requestId: op(),
+      watch: {
+        displayName: '合成：水壶',
+        uri: 'https://shop.example.org/kettle',
+        stability: { skipConfirmation: true },
+      },
+    });
     await h.run(T0);
-    h.sites.html('https://shop.example.org/kettle', page('Kettle', '<p>A synthetic kettle costs 25 dollars today.</p>'));
+    h.sites.html(
+      'https://shop.example.org/kettle',
+      page('Kettle', '<p>A synthetic kettle costs 25 dollars today.</p>'),
+    );
     await h.clock(T0 + 7 * HOUR);
     await h.run(T0 + 7 * HOUR);
-    const status = (await h.opsStatus()) as { app: string; health: string; counters: Record<string, number>; capabilities: string[]; modes: Record<string, boolean> };
+    const status = (await h.opsStatus()) as {
+      app: string;
+      health: string;
+      counters: Record<string, number>;
+      capabilities: string[];
+      modes: Record<string, boolean>;
+    };
     // A strict read by the generated codec: every rule of the contract holds.
     expect(() => fromWire(OpsStatusSchema, status, { strict: true })).not.toThrow();
     expect(status.app).toBe('watch');
     expect(status.health).toBe('ok');
     expect(status.capabilities).toEqual(['guard', 'op_catalog']);
     expect(status.modes).toEqual({ maintenance: false, notifications: false });
-    expect(status.counters).toMatchObject({ watches_active: 1, watches_broken: 0, changes_new: 1, notifications_pending: 1 });
+    expect(status.counters).toMatchObject({
+      watches_active: 1,
+      watches_broken: 0,
+      changes_new: 1,
+      notifications_pending: 1,
+    });
     const text = JSON.stringify(status);
     for (const leak of ['水壶', 'shop.example.org', 'kettle', 'dollars']) expect(text).not.toContain(leak);
     await resetWatches(h);
@@ -66,15 +91,28 @@ describe('the Ops entrypoint (manual alarms)', () => {
     h.sites.html('https://news.example.org/a', page('A', '<p>Synthetic page A, checked every hour.</p>'));
     h.sites.html('https://blog.example.org/b', page('B', '<p>Synthetic page B, checked every hour.</p>'));
     await h.clock(at);
-    for (const [id, url] of [['a', 'https://news.example.org/a'], ['b', 'https://blog.example.org/b']] as const) {
-      await h.api.createWatch({ watchId: id, requestId: op(), watch: { displayName: id, uri: url, checkIntervalMinutes: 60, stability: { skipConfirmation: true } } });
+    for (const [id, url] of [
+      ['a', 'https://news.example.org/a'],
+      ['b', 'https://blog.example.org/b'],
+    ] as const) {
+      await h.api.createWatch({
+        watchId: id,
+        requestId: op(),
+        watch: { displayName: id, uri: url, checkIntervalMinutes: 60, stability: { skipConfirmation: true } },
+      });
     }
     await h.run(at);
-    const before = await h.sql<{ id: string; last_check_at: number }>('SELECT id, last_check_at FROM watches ORDER BY id');
+    const before = await h.sql<{ id: string; last_check_at: number }>(
+      'SELECT id, last_check_at FROM watches ORDER BY id',
+    );
     expect(before.every((row) => row.last_check_at >= at)).toBe(true);
 
     const shed = await h.opsSetGuard({ level: 'shed', reason: 'do_rows_read_high', until: iso(at + DAY + HOUR) });
-    expect(shed).toMatchObject({ level: 'shed', reason: 'do_rows_read_high', deferred: ['scheduled_checks', 'daily_sweep'] });
+    expect(shed).toMatchObject({
+      level: 'shed',
+      reason: 'do_rows_read_high',
+      deferred: ['scheduled_checks', 'daily_sweep'],
+    });
     // Two hours on: both are due by their schedule, neither is checked; the alarm sleeps (at most its idle interval).
     const { next, outcomes } = await h.step(at + 2 * HOUR);
     expect(outcomes).toEqual({});
@@ -83,7 +121,9 @@ describe('the Ops entrypoint (manual alarms)', () => {
     await h.clock(at + 2 * HOUR);
     await h.api.checkWatch({ name: 'watches/a', requestId: op() });
     await h.run(at + 2 * HOUR);
-    const after = await h.sql<{ id: string; last_check_at: number }>('SELECT id, last_check_at FROM watches ORDER BY id');
+    const after = await h.sql<{ id: string; last_check_at: number }>(
+      'SELECT id, last_check_at FROM watches ORDER BY id',
+    );
     expect(after.map((row) => [row.id, row.last_check_at >= at + 2 * HOUR])).toEqual([
       ['a', true],
       ['b', false],
@@ -101,20 +141,31 @@ describe('the Ops entrypoint (manual alarms)', () => {
     expect((await h.sql<{ value: string }>("SELECT value FROM meta WHERE key = 'swept_day'"))[0]?.value).toBe(swept);
     // Back to normal: the schedule applies again at once.
     await h.clock(at + DAY + 5 * MINUTE);
-    expect(await h.opsSetGuard({ level: 'normal', reason: 'quota_recovered', until: null })).toMatchObject({ level: 'normal', deferred: [] });
+    expect(await h.opsSetGuard({ level: 'normal', reason: 'quota_recovered', until: null })).toMatchObject({
+      level: 'normal',
+      deferred: [],
+    });
     const resumed = await h.step(at + DAY + 6 * MINUTE);
     expect(resumed.outcomes).toEqual({ unchanged: 1 });
     await resetWatches(h);
   });
 
-  it('pause_checks holds every scheduled check but the owner\'s, resumes only what it paused, and ends early', async () => {
+  it("pause_checks holds every scheduled check but the owner's, resumes only what it paused, and ends early", async () => {
     const at = T0 + 20 * DAY;
     h.sites.html('https://news.example.org/p', page('P', '<p>Synthetic page P, checked every hour.</p>'));
     h.sites.html('https://blog.example.org/q', page('Q', '<p>Synthetic page Q, checked every hour.</p>'));
     h.sites.html('https://docs.example.org/r', page('R', '<p>Synthetic page R, checked every hour.</p>'));
     await h.clock(at);
-    for (const [id, url] of [['p', 'https://news.example.org/p'], ['q', 'https://blog.example.org/q'], ['r', 'https://docs.example.org/r']] as const) {
-      await h.api.createWatch({ watchId: id, requestId: op(), watch: { displayName: id, uri: url, checkIntervalMinutes: 60, stability: { skipConfirmation: true } } });
+    for (const [id, url] of [
+      ['p', 'https://news.example.org/p'],
+      ['q', 'https://blog.example.org/q'],
+      ['r', 'https://docs.example.org/r'],
+    ] as const) {
+      await h.api.createWatch({
+        watchId: id,
+        requestId: op(),
+        watch: { displayName: id, uri: url, checkIntervalMinutes: 60, stability: { skipConfirmation: true } },
+      });
     }
     await h.run(at);
     // The owner pauses r before the operation does.
@@ -122,26 +173,49 @@ describe('the Ops entrypoint (manual alarms)', () => {
     await h.api.pauseWatch({ name: 'watches/r', requestId: op(), etag: r.etag });
 
     const paused = strict(await h.opsRunOp(pauseInput('op-2026-11-28-0000f001', at + 3 * HOUR)));
-    expect([paused.state, paused.code, (paused as { effect_until?: string }).effect_until]).toEqual(['succeeded', null, new Date(at + 3 * HOUR).toISOString()]);
+    expect([paused.state, paused.code, (paused as { effect_until?: string }).effect_until]).toEqual([
+      'succeeded',
+      null,
+      new Date(at + 3 * HOUR).toISOString(),
+    ]);
     // Two hours on, p and q are due by their schedule and neither is checked; the alarm sleeps until the pause ends.
     const held = await h.step(at + 2 * HOUR);
     expect(held.outcomes).toEqual({});
     expect(held.next).toBe(at + 3 * HOUR);
     await h.clock(at + 2 * HOUR);
-    const status = (await h.opsStatus()) as { health: string; signals: { code: string; severity: string; metrics: Record<string, number>; since?: string }[] };
+    const status = (await h.opsStatus()) as {
+      health: string;
+      signals: { code: string; severity: string; metrics: Record<string, number>; since?: string }[];
+    };
     expect(status.health).toBe('ok');
     expect(status.signals.find((signal) => signal.code === 'op_paused')).toEqual({
-      code: 'op_paused', severity: 'info', metrics: { seconds_left: 3600 }, since: iso(at),
+      code: 'op_paused',
+      severity: 'info',
+      metrics: { seconds_left: 3600 },
+      since: iso(at),
     });
     // The owner's check still runs.
     await h.api.checkWatch({ name: 'watches/p', requestId: op() });
     await h.run(at + 2 * HOUR);
-    const checked = await h.sql<{ id: string; last_check_at: number; state: string }>('SELECT id, last_check_at, state FROM watches ORDER BY id');
-    expect(checked.map((row) => [row.id, row.last_check_at >= at + 2 * HOUR])).toEqual([['p', true], ['q', false], ['r', false]]);
+    const checked = await h.sql<{ id: string; last_check_at: number; state: string }>(
+      'SELECT id, last_check_at, state FROM watches ORDER BY id',
+    );
+    expect(checked.map((row) => [row.id, row.last_check_at >= at + 2 * HOUR])).toEqual([
+      ['p', true],
+      ['q', false],
+      ['r', false],
+    ]);
     // Its end: q is checked again (p too if its schedule is due), r stays the owner's pause.
     await h.step(at + 3 * HOUR);
-    const after = await h.sql<{ id: string; last_check_at: number; state: string }>('SELECT id, last_check_at, state FROM watches ORDER BY id');
-    expect(after.filter((row) => row.id !== 'p').map((row) => [row.id, row.state, row.last_check_at >= at + 3 * HOUR])).toEqual([['q', 'active', true], ['r', 'paused', false]]);
+    const after = await h.sql<{ id: string; last_check_at: number; state: string }>(
+      'SELECT id, last_check_at, state FROM watches ORDER BY id',
+    );
+    expect(
+      after.filter((row) => row.id !== 'p').map((row) => [row.id, row.state, row.last_check_at >= at + 3 * HOUR]),
+    ).toEqual([
+      ['q', 'active', true],
+      ['r', 'paused', false],
+    ]);
     // Paused again, then ended early by an until at or before now: the next step checks what is due at once.
     await h.clock(at + 4 * HOUR);
     strict(await h.opsRunOp(pauseInput('op-2026-11-28-0000f002', at + 10 * HOUR)));
@@ -150,7 +224,9 @@ describe('the Ops entrypoint (manual alarms)', () => {
     const end = strict(await h.opsRunOp(pauseInput('op-2026-11-28-0000f003', at + 5 * HOUR)));
     expect([end.state, end.counters]).toEqual(['succeeded', { ended: 1 }]);
     expect((await h.step(at + 5 * HOUR + MINUTE)).outcomes).toEqual({ unchanged: 2 });
-    expect(((await h.opsStatus()) as { signals: { code: string }[] }).signals.map((signal) => signal.code)).not.toContain('op_paused');
+    expect(
+      ((await h.opsStatus()) as { signals: { code: string }[] }).signals.map((signal) => signal.code),
+    ).not.toContain('op_paused');
     await resetWatches(h);
   });
 
@@ -201,7 +277,14 @@ describe('the Ops entrypoint (manual alarms)', () => {
     const status = (await h.opsStatus()) as { counters: Record<string, number>; signals: { code: string }[] };
     const { read, written } = await h.rows();
     console.log(`rows: status() at the bounds read ${String(read)}, wrote ${String(written)}`);
-    expect(status.counters).toMatchObject({ watches_active: 45, watches_broken: 5, changes_new: 1000, notifications_pending: 500, intents_open: 70, intents_sent_today: 10 });
+    expect(status.counters).toMatchObject({
+      watches_active: 45,
+      watches_broken: 5,
+      changes_new: 1000,
+      notifications_pending: 500,
+      intents_open: 70,
+      intents_sent_today: 10,
+    });
     expect(status.signals.map((signal) => signal.code)).toContain('notify_unsettled');
     expect(read).toBeLessThanOrEqual(STATUS_ROWS_MAX);
     expect(written).toBe(0);
@@ -210,22 +293,36 @@ describe('the Ops entrypoint (manual alarms)', () => {
 
   it('an input the contract refuses rejects with invalid_input', async () => {
     await h.clock(T0);
-    await expect(h.opsSetGuard({ level: 'shed', reason: 'Not A Code', until: iso(T0 + HOUR) })).rejects.toThrow('invalid_input');
-    await expect(h.opsSetGuard({ level: 'shed', reason: 'x', until: iso(T0 + 40 * HOUR) })).rejects.toThrow('invalid_input');
+    await expect(h.opsSetGuard({ level: 'shed', reason: 'Not A Code', until: iso(T0 + HOUR) })).rejects.toThrow(
+      'invalid_input',
+    );
+    await expect(h.opsSetGuard({ level: 'shed', reason: 'x', until: iso(T0 + 40 * HOUR) })).rejects.toThrow(
+      'invalid_input',
+    );
     await expect(h.opsRunOp({ ...runInput('op-2026-10-01-0000aaaa'), via: 'cron' })).rejects.toThrow('invalid_input');
     await expect(h.opsGetOpRun('NOT AN ID')).rejects.toThrow('invalid_input');
   });
 
   it('backup_now without the bucket is refused (backup_unconfigured); a run it has none of is not_found', async () => {
     await h.clock(T0);
-    expect(strict(await h.opsRunOp(runInput('op-2026-10-01-0000bbbb')))).toMatchObject({ state: 'refused', code: 'backup_unconfigured' });
+    expect(strict(await h.opsRunOp(runInput('op-2026-10-01-0000bbbb')))).toMatchObject({
+      state: 'refused',
+      code: 'backup_unconfigured',
+    });
     await expect(h.opsGetOpRun('op-2026-10-01-0000ffff')).rejects.toThrow('not_found');
   });
 });
 
 /** RunOpInput for pause_checks, as Home sends it. */
 function pauseInput(runId: string, until: number): Record<string, unknown> {
-  return { run_id: runId, op: 'pause_checks', target: null, until: new Date(until).toISOString(), reason: 'watches_broken', via: 'owner_mcp' };
+  return {
+    run_id: runId,
+    op: 'pause_checks',
+    target: null,
+    until: new Date(until).toISOString(),
+    reason: 'watches_broken',
+    via: 'owner_mcp',
+  };
 }
 
 /** RunOpInput for backup_now, as Home sends it. */
@@ -234,7 +331,13 @@ function runInput(runId: string, extra: Record<string, unknown> = {}): Record<st
 }
 
 /** An OpRun read back strictly with the contract's rules, as Home reads it. */
-function strict(run: unknown): { state: string; code: string | null; started_at: string; finished_at: string | null; counters: Record<string, number> } {
+function strict(run: unknown): {
+  state: string;
+  code: string | null;
+  started_at: string;
+  finished_at: string | null;
+  counters: Record<string, number>;
+} {
   expect(() => fromWire(OpRunSchema, run as never, { strict: true })).not.toThrow();
   return run as ReturnType<typeof strict>;
 }
@@ -249,28 +352,43 @@ describe('backup_now over ops.catalog.v1 (manual alarms, the backup buckets boun
     await h.dispose();
   });
   const KETTLE = 'https://shop.example.org/kettle';
-  const backupState = async () => JSON.parse((await h.sql<{ value: string }>(`SELECT value FROM meta WHERE key = 'backup'`))[0]?.value ?? 'null') as {
-    next_run: number;
-    last_key: string;
-    manual?: string | null;
-    job: { manual?: string } | null;
-  } | null;
+  const backupState = async () =>
+    JSON.parse((await h.sql<{ value: string }>(`SELECT value FROM meta WHERE key = 'backup'`))[0]?.value ?? 'null') as {
+      next_run: number;
+      last_key: string;
+      manual?: string | null;
+      job: { manual?: string } | null;
+    } | null;
 
   it('is refused on an empty store, after a recent backup and past its daily run; the same run_id answers the same', async () => {
     await h.clock(T0);
-    expect(strict(await h.opsRunOp(runInput('op-2026-10-01-00000001')))).toMatchObject({ state: 'refused', code: 'store_empty' });
+    expect(strict(await h.opsRunOp(runInput('op-2026-10-01-00000001')))).toMatchObject({
+      state: 'refused',
+      code: 'store_empty',
+    });
     h.sites.html(KETTLE, page('Kettle', '<p>A synthetic kettle costs 30 coins today.</p>'));
-    await h.api.createWatch({ watchId: 'kettle', requestId: op(), watch: { displayName: '合成：水壶', uri: KETTLE, stability: { skipConfirmation: true } } });
+    await h.api.createWatch({
+      watchId: 'kettle',
+      requestId: op(),
+      watch: { displayName: '合成：水壶', uri: KETTLE, stability: { skipConfirmation: true } },
+    });
     // The first alarm backs the store up at once (the bucket was just bound), then checks.
     await h.run(T0);
     expect((await backupState())?.last_key).toBe('backups/2026-10-01T000000Z/');
     await h.clock(T0 + HOUR);
     const recent = strict(await h.opsRunOp(runInput('op-2026-10-01-00000002')));
-    expect(recent).toMatchObject({ state: 'refused', code: 'recent_backup', started_at: new Date(T0 + HOUR).toISOString() });
+    expect(recent).toMatchObject({
+      state: 'refused',
+      code: 'recent_backup',
+      started_at: new Date(T0 + HOUR).toISOString(),
+    });
     await h.clock(T0 + 2 * HOUR);
     expect(await h.opsRunOp(runInput('op-2026-10-01-00000002'))).toEqual(recent);
     expect(await h.opsGetOpRun('op-2026-10-01-00000002')).toEqual(recent);
-    expect(strict(await h.opsRunOp(runInput('op-2026-10-01-00000002', { reason: 'backup_failed' })))).toMatchObject({ state: 'refused', code: 'run_id_reused' });
+    expect(strict(await h.opsRunOp(runInput('op-2026-10-01-00000002', { reason: 'backup_failed' })))).toMatchObject({
+      state: 'refused',
+      code: 'run_id_reused',
+    });
   });
 
   it('waits for the next step without holding a write, copies with writes refused, ends with its counters', async () => {
@@ -283,17 +401,28 @@ describe('backup_now over ops.catalog.v1 (manual alarms, the backup buckets boun
     const rows = await h.rows();
     console.log(`rows: runOp backup_now read ${String(rows.read)}, wrote ${String(rows.written)}`);
     expect(rows.read).toBeLessThanOrEqual(RUN_OP_ROWS);
-    expect(queued).toMatchObject({ state: 'queued', code: null, started_at: new Date(at).toISOString(), finished_at: null, counters: {} });
+    expect(queued).toMatchObject({
+      state: 'queued',
+      code: null,
+      started_at: new Date(at).toISOString(),
+      finished_at: null,
+      counters: {},
+    });
     expect(await backupState()).toMatchObject({ manual: 'op-2026-10-01-00000003', job: null });
     // Queued, nothing copies yet: a write goes through.
     await h.api.pauseWatch({ name: 'watches/kettle', requestId: op() });
     // A second run the same UTC day: its daily run is taken.
-    expect(strict(await h.opsRunOp(runInput('op-2026-10-01-00000004')))).toMatchObject({ state: 'refused', code: 'daily_cap' });
+    expect(strict(await h.opsRunOp(runInput('op-2026-10-01-00000004')))).toMatchObject({
+      state: 'refused',
+      code: 'daily_cap',
+    });
     // The next step starts the job: from now until it ends, writes wait.
     await h.step(at);
     expect(strict(await h.opsGetOpRun('op-2026-10-01-00000003')).state).toBe('running');
     expect((await backupState())?.job?.manual).toBe('op-2026-10-01-00000003');
-    expect(reasonOf(await rejection(h.api.resumeWatch({ name: 'watches/kettle', requestId: op() })))).toBe('BACKUP_RUNNING');
+    expect(reasonOf(await rejection(h.api.resumeWatch({ name: 'watches/kettle', requestId: op() })))).toBe(
+      'BACKUP_RUNNING',
+    );
     await h.run(at + 1000);
     const done = strict(await h.opsGetOpRun('op-2026-10-01-00000003'));
     expect(done.state).toBe('succeeded');
@@ -304,8 +433,14 @@ describe('backup_now over ops.catalog.v1 (manual alarms, the backup buckets boun
     const state = await backupState();
     expect(state).toMatchObject({ last_key: 'backups/2026-10-01T210000Z/', manual: null, job: null, next_run: slot });
     const bucket = (await h.mf.getR2Bucket('BACKUPS', 'watch')) as unknown as R2Bucket;
-    expect(await (await bucket.get('backups/2026-10-01T210000Z/manifest.json'))?.json<{ trigger: string }>()).toMatchObject({ trigger: 'manual' });
-    const status = (await h.opsStatus()) as { capabilities: string[]; counters: Record<string, number>; signals: { code: string }[] };
+    expect(
+      await (await bucket.get('backups/2026-10-01T210000Z/manifest.json'))?.json<{ trigger: string }>(),
+    ).toMatchObject({ trigger: 'manual' });
+    const status = (await h.opsStatus()) as {
+      capabilities: string[];
+      counters: Record<string, number>;
+      signals: { code: string }[];
+    };
     expect(status.capabilities).toEqual(['guard', 'op_catalog']);
     // The restore drill the first backup started never ran here (manual alarms: its scratch is not stepped), so it
     // timed out; runtime/restore.test.ts runs one.
@@ -315,7 +450,10 @@ describe('backup_now over ops.catalog.v1 (manual alarms, the backup buckets boun
     expect(await h.opsRunOp(runInput('op-2026-10-01-00000003'))).toEqual(done);
     // The next UTC day, the slot not due yet: the backup three hours ago is recent.
     await h.clock(Date.parse('2026-10-02T00:00:00Z'));
-    expect(strict(await h.opsRunOp(runInput('op-2026-10-02-00000005')))).toMatchObject({ state: 'refused', code: 'recent_backup' });
+    expect(strict(await h.opsRunOp(runInput('op-2026-10-02-00000005')))).toMatchObject({
+      state: 'refused',
+      code: 'recent_backup',
+    });
     const text = JSON.stringify([done, status]);
     for (const leak of ['水壶', 'shop.example.org', 'kettle']) expect(text).not.toContain(leak);
   });
@@ -324,18 +462,27 @@ describe('backup_now over ops.catalog.v1 (manual alarms, the backup buckets boun
     const at = Date.parse('2026-10-02T01:00:00Z');
     await h.clock(at);
     // An empty store (as after a loss): nothing a backup keeps.
-    for (const table of ['watches', 'snapshots', 'changes', 'notifications', 'intents', 'evidence_snapshots']) await h.sql(`DELETE FROM ${table}`);
-    expect(strict(await h.opsRunOp(runInput('op-2026-10-02-00000006')))).toMatchObject({ state: 'refused', code: 'store_empty' });
+    for (const table of ['watches', 'snapshots', 'changes', 'notifications', 'intents', 'evidence_snapshots'])
+      await h.sql(`DELETE FROM ${table}`);
+    expect(strict(await h.opsRunOp(runInput('op-2026-10-02-00000006')))).toMatchObject({
+      state: 'refused',
+      code: 'store_empty',
+    });
     await h.backup.restoreBackup({ name: 'backupStatus', backup: '' });
     const before = await h.sql<{ n: number }>(`SELECT count(*) AS n FROM op_runs`);
     await expect(h.opsRunOp(runInput('op-2026-10-02-00000007'))).rejects.toThrow('unavailable');
     await expect(h.opsGetOpRun('op-2026-10-01-00000003')).rejects.toThrow('unavailable');
     expect(await h.sql<{ n: number }>(`SELECT count(*) AS n FROM op_runs`)).toEqual(before);
     await h.run(at);
-    expect((await h.backup.getBackupStatus({ name: 'backupStatus' })).restore?.state).toBe(BackupRestore_State.SUCCEEDED);
+    expect((await h.backup.getBackupStatus({ name: 'backupStatus' })).restore?.state).toBe(
+      BackupRestore_State.SUCCEEDED,
+    );
     // The newest backup was the manual one, copied while its run was running: the restored run has no end and no job.
     expect(strict(await h.opsGetOpRun('op-2026-10-01-00000003'))).toMatchObject({ state: 'failed', code: 'run_lost' });
-    expect(strict(await h.opsGetOpRun('op-2026-10-01-00000002'))).toMatchObject({ state: 'refused', code: 'recent_backup' });
+    expect(strict(await h.opsGetOpRun('op-2026-10-01-00000002'))).toMatchObject({
+      state: 'refused',
+      code: 'recent_backup',
+    });
     await expect(h.opsGetOpRun('op-2026-10-02-00000006')).rejects.toThrow('not_found');
   });
 
@@ -348,12 +495,16 @@ describe('backup_now over ops.catalog.v1 (manual alarms, the backup buckets boun
     });
     h.sites.set(KETTLE, async () => {
       await held;
-      return { headers: { 'content-type': 'text/html; charset=utf-8' }, body: page('Kettle', '<p>A synthetic kettle costs 31 coins today.</p>') };
+      return {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+        body: page('Kettle', '<p>A synthetic kettle costs 31 coins today.</p>'),
+      };
     });
     const asked = h.sites.requests.length;
     await h.api.checkWatch({ name: 'watches/kettle', requestId: op() });
     const pass = h.step(at);
-    for (let i = 0; i < 200 && !h.sites.requests.slice(asked).some(({ url }) => url === KETTLE); i++) await new Promise((resolve) => setTimeout(resolve, 25));
+    for (let i = 0; i < 200 && !h.sites.requests.slice(asked).some(({ url }) => url === KETTLE); i++)
+      await new Promise((resolve) => setTimeout(resolve, 25));
     expect(strict(await h.opsRunOp(runInput('op-2026-10-03-00000008'))).state).toBe('queued');
     release();
     const { next } = await pass;
@@ -380,21 +531,30 @@ describe('backup_now while the BACKUPS binding goes and comes back (manual alarm
       return next;
     };
     const backup = async (h: Harness) =>
-      JSON.parse((await h.sql<{ value: string }>(`SELECT value FROM meta WHERE key = 'backup'`))[0]?.value ?? 'null') as {
+      JSON.parse(
+        (await h.sql<{ value: string }>(`SELECT value FROM meta WHERE key = 'backup'`))[0]?.value ?? 'null',
+      ) as {
         last_key: string;
         manual: string | null;
         job: { manual?: string } | null;
       } | null;
     try {
       let h = await open(true, T0);
-      await h.api.createWatch({ watchId: 'kettle', requestId: op(), watch: { displayName: 'kettle', uri: KETTLE, stability: { skipConfirmation: true } } });
+      await h.api.createWatch({
+        watchId: 'kettle',
+        requestId: op(),
+        watch: { displayName: 'kettle', uri: KETTLE, stability: { skipConfirmation: true } },
+      });
       await h.run(T0);
       // Queued, then the binding goes: the run ends at its next read, and its queued job is dropped.
       const queuedAt = T0 + 21 * HOUR;
       await h.clock(queuedAt);
       expect(strict(await h.opsRunOp(runInput('op-2026-10-01-0000c001'))).state).toBe('queued');
       h = await open(false, queuedAt + 1000);
-      expect(strict(await h.opsGetOpRun('op-2026-10-01-0000c001'))).toMatchObject({ state: 'failed', code: 'backup_unconfigured' });
+      expect(strict(await h.opsGetOpRun('op-2026-10-01-0000c001'))).toMatchObject({
+        state: 'failed',
+        code: 'backup_unconfigured',
+      });
       expect(await backup(h)).toMatchObject({ manual: null, job: null });
       // The next UTC day, bound again: a run starts its job, and the binding goes while it copies.
       const startedAt = Date.parse('2026-10-02T00:00:00Z');
@@ -403,7 +563,10 @@ describe('backup_now while the BACKUPS binding goes and comes back (manual alarm
       await h.step(startedAt);
       expect((await backup(h))?.job?.manual).toBe('op-2026-10-02-0000c002');
       h = await open(false, startedAt + 1000);
-      expect(strict(await h.opsGetOpRun('op-2026-10-02-0000c002'))).toMatchObject({ state: 'running', finished_at: null });
+      expect(strict(await h.opsGetOpRun('op-2026-10-02-0000c002'))).toMatchObject({
+        state: 'running',
+        finished_at: null,
+      });
       expect((await backup(h))?.job?.manual).toBe('op-2026-10-02-0000c002');
       // The binding back: the job goes on where it stopped, and its run records how it ended.
       h = await open(true, startedAt + 2000);
@@ -434,20 +597,33 @@ describe('the Ops entrypoint (real alarms)', () => {
   it('a pause_checks run that shortens or ends the pause brings the alarm forward, so the held checks resume then', async () => {
     const h = await startHarness({ bindings: { DEV_MANUAL_ALARMS: 'false' } });
     const second = (ms: number): number => Math.floor(ms / 1000) * 1000;
-    const lastCheck = async (): Promise<unknown> => (await h.api.getWatch({ name: 'watches/held' })).health?.lastCheckTime;
+    const lastCheck = async (): Promise<unknown> =>
+      (await h.api.getWatch({ name: 'watches/held' })).health?.lastCheckTime;
     try {
       h.sites.html('https://held.example.org/p', page('P', '<p>Synthetic page P, held by the pause.</p>'));
-      expect(strict(await h.opsRunOp(pauseInput('op-2026-11-28-0000f101', second(Date.now() + 20 * HOUR)))).state).toBe('succeeded');
+      expect(strict(await h.opsRunOp(pauseInput('op-2026-11-28-0000f101', second(Date.now() + 20 * HOUR)))).state).toBe(
+        'succeeded',
+      );
       // A new watch's first check is a scheduled one, which the pause holds: the pass checks nothing and arms the alarm
       // toward the pause's end (the idle cap first).
-      await h.api.createWatch({ watchId: 'held', requestId: op(), watch: { displayName: 'held', uri: 'https://held.example.org/p' } });
-      await waitFor(() => h.alarmAt(), (at) => at !== null && at > Date.now() + HOUR);
+      await h.api.createWatch({
+        watchId: 'held',
+        requestId: op(),
+        watch: { displayName: 'held', uri: 'https://held.example.org/p' },
+      });
+      await waitFor(
+        () => h.alarmAt(),
+        (at) => at !== null && at > Date.now() + HOUR,
+      );
       expect(await lastCheck()).toBeUndefined();
       // A shorter pause: the alarm is due no later than its end, a second away until the next pass arms it at that end.
       const shorter = second(Date.now() + 30 * MINUTE);
       expect(strict(await h.opsRunOp(pauseInput('op-2026-11-28-0000f102', shorter))).state).toBe('succeeded');
       expect(await h.alarmAt()).toBeLessThanOrEqual(shorter);
-      await waitFor(() => h.alarmAt(), (at) => at !== null && at > Date.now() + 10 * MINUTE);
+      await waitFor(
+        () => h.alarmAt(),
+        (at) => at !== null && at > Date.now() + 10 * MINUTE,
+      );
       expect(await lastCheck()).toBeUndefined();
       // The early end: the next pass, a second away, checks the held watch.
       const end = strict(await h.opsRunOp(pauseInput('op-2026-11-28-0000f103', second(Date.now()))));

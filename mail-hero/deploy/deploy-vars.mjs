@@ -25,9 +25,9 @@
 // must set each input of that mode (Actions sets GITHUB_* itself).
 // deploy-vars-inputs exec: MAIL_HERO_FORCE_SEND_PAUSED MAIL_HERO_MAINTENANCE_MODE MAIL_HERO_NATIVE_BACKUP_ENABLED GITHUB_SHA
 // deploy-vars-inputs secrets: MAIL_HERO_RECEIVE_ADDRESS MAIL_HERO_ACCESS_OWNER MAIL_HERO_ACCESS_OWNER_ALIASES
-import { BUILD_SHA, workerDeploy } from '../../tools/cloud-config/worker-deploy.mjs'
+import { BUILD_SHA, workerDeploy } from '../../tools/cloud-config/worker-deploy.mjs';
 
-const FLAG = /^(?:true|false)$/
+const FLAG = /^(?:true|false)$/;
 
 const deploy = workerDeploy(import.meta.url, {
   worker: 'mail-hero',
@@ -42,11 +42,19 @@ const deploy = workerDeploy(import.meta.url, {
   owner: 'MAIL_HERO_ACCESS_OWNER',
   secrets: [{ name: 'RECEIVE_ADDRESS', from: 'MAIL_HERO_RECEIVE_ADDRESS', pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/ }],
   secretsFile: true,
-})
+});
 
 export const {
-  CONFIG, INJECTED, SettingError, injectedVars, wranglerArgs, generateSecrets, writeSecrets, secretsFileProblem, refusal,
+  CONFIG,
+  INJECTED,
+  SettingError,
+  injectedVars,
+  wranglerArgs,
+  generateSecrets,
+  writeSecrets,
+  secretsFileProblem,
+  refusal,
   run,
-} = deploy
+} = deploy;
 
-deploy.main()
+deploy.main();

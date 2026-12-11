@@ -7,6 +7,8 @@ export function authenticate(request: Request, env: Env) {
   return verifier.verify(request, ownerAppPolicy(env));
 }
 export async function checkCsrf(request: Request, env: Env, bypassed: boolean): Promise<void> {
-  const result = await verifyCsrf(request, { allowedOrigins: ownerAppOrigins(env.PUBLIC_HOST, new URL(request.url), bypassed) });
+  const result = await verifyCsrf(request, {
+    allowedOrigins: ownerAppOrigins(env.PUBLIC_HOST, new URL(request.url), bypassed),
+  });
   if (!result.ok) throw new RpcError(Code.PERMISSION_DENIED, 'CSRF_FAILED', 'Refresh the page before making changes');
 }

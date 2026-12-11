@@ -1,17 +1,14 @@
-import { useState, type FormEvent } from "react";
-import { ExternalLink, Pencil, Trash2 } from "lucide-react";
-import type { GoalProgress as Progress } from "@ziyixi/proto/tasks/ui/v1/goals_pb";
-import { api, describeError } from "../api";
-import { dateLabel, todayDate } from "../dates";
-import { Dialog } from "./Dialog";
+import { useState, type FormEvent } from 'react';
+import { ExternalLink, Pencil, Trash2 } from 'lucide-react';
+import type { GoalProgress as Progress } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
+import { api, describeError } from '../api';
+import { dateLabel, todayDate } from '../dates';
+import { Dialog } from './Dialog';
 
 export function goalDate(time?: { seconds: bigint }, timeZone?: string) {
-  if (!time) return "";
+  if (!time) return '';
   const zone = timeZone || undefined;
-  return dateLabel(
-    todayDate(new Date(Number(time.seconds) * 1000), zone),
-    todayDate(new Date(), zone),
-  );
+  return dateLabel(todayDate(new Date(Number(time.seconds) * 1000), zone), todayDate(new Date(), zone));
 }
 
 export function GoalProgress({
@@ -34,12 +31,12 @@ export function GoalProgress({
   const [editor, setEditor] = useState<{ entry?: Progress }>();
   const [deleting, setDeleting] = useState<Progress>();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [deleteRequest, setDeleteRequest] = useState("");
+  const [error, setError] = useState('');
+  const [deleteRequest, setDeleteRequest] = useState('');
   async function remove() {
     if (!deleting) return;
     setBusy(true);
-    setError("");
+    setError('');
     try {
       await api.deleteGoalProgress({
         name: deleting.name,
@@ -58,10 +55,8 @@ export function GoalProgress({
     <section className="goal-progress" aria-labelledby="goal-progress-heading">
       <h3 id="goal-progress-heading">Recent progress</h3>
       {!entries.length && (
-        <p className="goal-muted" role={loading ? "status" : undefined}>
-          {loading
-            ? "Loading progress…"
-            : "No progress recorded yet. Add a note when you have something to report."}
+        <p className="goal-muted" role={loading ? 'status' : undefined}>
+          {loading ? 'Loading progress…' : 'No progress recorded yet. Add a note when you have something to report.'}
         </p>
       )}
       <ol className="goal-progress-list">
@@ -81,7 +76,7 @@ export function GoalProgress({
                   className="icon-button"
                   aria-label={`Delete progress from ${goalDate(entry.createTime, timeZone)}`}
                   onClick={() => {
-                    setError("");
+                    setError('');
                     setDeleteRequest(crypto.randomUUID());
                     setDeleting(entry);
                   }}
@@ -92,12 +87,7 @@ export function GoalProgress({
             </div>
             <p className="goal-preserve-lines">{entry.note}</p>
             {entry.evidenceUrl && (
-              <a
-                className="goal-evidence"
-                href={entry.evidenceUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
+              <a className="goal-evidence" href={entry.evidenceUrl} target="_blank" rel="noopener noreferrer">
                 <ExternalLink size={13} />
                 View evidence
               </a>
@@ -107,18 +97,13 @@ export function GoalProgress({
       </ol>
       {nextPage && (
         <button className="text-button" onClick={onMore} disabled={loading}>
-          {loading ? "Loading…" : "More progress"}
+          {loading ? 'Loading…' : 'More progress'}
         </button>
       )}
-      <button
-        className="primary-button goal-record-progress"
-        onClick={() => setEditor({})}
-      >
+      <button className="primary-button goal-record-progress" onClick={() => setEditor({})}>
         Record progress
       </button>
-      <p className="goal-footnote">
-        Task completion is recorded separately. Confirm results here.
-      </p>
+      <p className="goal-footnote">Task completion is recorded separately. Confirm results here.</p>
       {editor && (
         <ProgressEditor
           keyResultId={keyResultId}
@@ -128,32 +113,19 @@ export function GoalProgress({
         />
       )}
       {deleting && (
-        <Dialog
-          title="Delete progress note?"
-          onClose={() => setDeleting(undefined)}
-        >
-          <p className="goal-muted">
-            This removes the note and its evidence link.
-          </p>
+        <Dialog title="Delete progress note?" onClose={() => setDeleting(undefined)}>
+          <p className="goal-muted">This removes the note and its evidence link.</p>
           {error && (
             <p className="error-message" role="alert">
               {error}
             </p>
           )}
           <footer className="goal-form-actions">
-            <button
-              className="secondary-button"
-              disabled={busy}
-              onClick={() => setDeleting(undefined)}
-            >
+            <button className="secondary-button" disabled={busy} onClick={() => setDeleting(undefined)}>
               Cancel
             </button>
-            <button
-              className="danger-button"
-              disabled={busy}
-              onClick={() => void remove()}
-            >
-              {busy ? "Deleting…" : "Delete note"}
+            <button className="danger-button" disabled={busy} onClick={() => void remove()}>
+              {busy ? 'Deleting…' : 'Delete note'}
             </button>
           </footer>
         </Dialog>
@@ -173,15 +145,15 @@ function ProgressEditor({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
-  const [note, setNote] = useState(entry?.note ?? "");
-  const [evidenceUrl, setEvidenceUrl] = useState(entry?.evidenceUrl ?? "");
+  const [note, setNote] = useState(entry?.note ?? '');
+  const [evidenceUrl, setEvidenceUrl] = useState(entry?.evidenceUrl ?? '');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
   const [requestId] = useState(() => crypto.randomUUID());
   async function save(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
-    setError("");
+    setError('');
     try {
       const goalProgress = {
         name: entry?.name,
@@ -194,7 +166,7 @@ function ProgressEditor({
           goalProgress,
           requestId,
           etag: entry.etag,
-          updateMask: { paths: ["note", "evidence_url"] },
+          updateMask: { paths: ['note', 'evidence_url'] },
         });
       else await api.createGoalProgress({ goalProgress, requestId });
       await onSaved();
@@ -206,11 +178,7 @@ function ProgressEditor({
     }
   }
   return (
-    <Dialog
-      title={entry ? "Edit progress" : "Record progress"}
-      className="goal-editor"
-      onClose={onClose}
-    >
+    <Dialog title={entry ? 'Edit progress' : 'Record progress'} className="goal-editor" onClose={onClose}>
       <form className="goal-form" onSubmit={(event) => void save(event)}>
         <label>
           Progress note
@@ -239,16 +207,11 @@ function ProgressEditor({
           </p>
         )}
         <footer className="goal-form-actions">
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={busy}
-            onClick={onClose}
-          >
+          <button type="button" className="secondary-button" disabled={busy} onClick={onClose}>
             Cancel
           </button>
           <button className="primary-button" disabled={busy || !note.trim()}>
-            {busy ? "Saving…" : "Save progress"}
+            {busy ? 'Saving…' : 'Save progress'}
           </button>
         </footer>
       </form>

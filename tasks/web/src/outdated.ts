@@ -1,6 +1,6 @@
-import { useSyncExternalStore } from "react";
-import { parseStatus } from "@ziyixi/proto/rpc-status";
-import { BUILD_HEADER, UNKNOWN_ROUTE } from "../../shared/build";
+import { useSyncExternalStore } from 'react';
+import { parseStatus } from '@ziyixi/proto/rpc-status';
+import { BUILD_HEADER, UNKNOWN_ROUTE } from '../../shared/build';
 
 /** The code tree this bundle was built from (vite.config.ts), which the Worker answers; empty in development. */
 const BUILD: string = import.meta.env.VITE_BUILD_SHA;
@@ -15,8 +15,7 @@ const listeners = new Set<() => void>();
 export async function checkBuild(response: Response): Promise<void> {
   if (outdated) return;
   const served = response.headers.get(BUILD_HEADER);
-  const stale =
-    served && BUILD ? served !== BUILD : await unknownRoute(response);
+  const stale = served && BUILD ? served !== BUILD : await unknownRoute(response);
   if (!stale) return;
   outdated = true;
   for (const listener of listeners) listener();

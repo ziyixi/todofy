@@ -59,18 +59,61 @@ export function withLinkOnly(registry: RegistryDef = REGISTRY): RegistryDef {
 }
 
 /** Each app's healthy status fixture. */
-const OK_STATUS: { readonly [App in OpsApp]?: unknown } = { 'mail-hero': mailHeroOk, todofy: todofyOk, watch: watchOk, fleet: fleetOk, newsletter: newsletterOk, 'codex-gateway': codexGatewayOk, 'notion-publish': notionPublishOk, mailsort: mailsortOk, recall: recallOk, tasks: tasksOk, 'personal-mcp': personalMcpOk, 'model-router': modelRouterOk, links: linksOk, storage: storageOk, 'newsletter-console': newsletterConsoleOk };
+const OK_STATUS: { readonly [App in OpsApp]?: unknown } = {
+  'mail-hero': mailHeroOk,
+  todofy: todofyOk,
+  watch: watchOk,
+  fleet: fleetOk,
+  newsletter: newsletterOk,
+  'codex-gateway': codexGatewayOk,
+  'notion-publish': notionPublishOk,
+  mailsort: mailsortOk,
+  recall: recallOk,
+  tasks: tasksOk,
+  'personal-mcp': personalMcpOk,
+  'model-router': modelRouterOk,
+  links: linksOk,
+  storage: storageOk,
+  'newsletter-console': newsletterConsoleOk,
+};
 
 export function status(app: OpsApp, patch: Partial<OpsStatus> = {}, at = NOW - 2 * MIN): StatusDoc {
   // An app with no fixture of its own (one tools/new_app.py made): healthy, with nothing to report.
   const base = (OK_STATUS[app] ?? { ...newsletterConsoleOk, app }) as OpsStatus;
   // notion-publish's sync evidence: read from the relay's WebsiteSync with its status (website-sync.ts).
   const checked = new Date(at).toISOString();
-  const evidence = app !== 'notion-publish' ? {} : { website_sync: { observed_at: checked, next_check_at: new Date(at + DAY).toISOString(), last_check: { checked_at: checked, decision: 'unchanged' as const, run_id: '12001', run_url: 'https://github.com/example/cloud/actions/runs/12001' } } };
-  return { checked_at: at, ok: true, error: null, consecutive_failures: 0, status: { ...base, ...patch }, status_at: at, ...evidence };
+  const evidence =
+    app !== 'notion-publish'
+      ? {}
+      : {
+          website_sync: {
+            observed_at: checked,
+            next_check_at: new Date(at + DAY).toISOString(),
+            last_check: {
+              checked_at: checked,
+              decision: 'unchanged' as const,
+              run_id: '12001',
+              run_url: 'https://github.com/example/cloud/actions/runs/12001',
+            },
+          },
+        };
+  return {
+    checked_at: at,
+    ok: true,
+    error: null,
+    consecutive_failures: 0,
+    status: { ...base, ...patch },
+    status_at: at,
+    ...evidence,
+  };
 }
 
-export function signal(code: string, severity: OpsSignal['severity'], metrics: Record<string, number> = {}, since?: string): OpsSignal {
+export function signal(
+  code: string,
+  severity: OpsSignal['severity'],
+  metrics: Record<string, number> = {},
+  since?: string,
+): OpsSignal {
   return since === undefined ? { code, severity, metrics } : { code, severity, metrics, since };
 }
 
@@ -79,7 +122,15 @@ export function failedStatus(previous: StatusDoc, failures: number, at = NOW - 2
 }
 
 export function probe(patch: Partial<ProbeDoc> = {}): ProbeDoc {
-  return { checked_at: NOW - MIN, ok: true, http_status: 200, latency_ms: 180, error: null, consecutive_failures: 0, ...patch };
+  return {
+    checked_at: NOW - MIN,
+    ok: true,
+    http_status: 200,
+    latency_ms: 180,
+    error: null,
+    consecutive_failures: 0,
+    ...patch,
+  };
 }
 
 /**
@@ -100,10 +151,22 @@ export function scripts(usage: SyntheticUsage = usageWithScripts(5), now = NOW):
 }
 
 /** A finished run of `day` (UTC), started at `hour` (the mockup's today: 09) and done 6 minutes later. */
-export function run(day: string, outcome: 'ok' | 'failed' | 'skipped', stage: 'start' | 'delivery' | 'consumer' | null = null, code: string | null = null, hour = 16): CanaryRecord {
+export function run(
+  day: string,
+  outcome: 'ok' | 'failed' | 'skipped',
+  stage: 'start' | 'delivery' | 'consumer' | null = null,
+  code: string | null = null,
+  hour = 16,
+): CanaryRecord {
   const created = Date.parse(`${day}T${String(hour).padStart(2, '0')}:00:00Z`);
   const started = newRun(`canary-${day}`, 'scheduled', created);
-  return finish({ ...started, queued_at: created, event_id: '00000000-0000-4000-8000-000000000000' }, outcome, stage, code, created + 6 * MIN);
+  return finish(
+    { ...started, queued_at: created, event_id: '00000000-0000-4000-8000-000000000000' },
+    outcome,
+    stage,
+    code,
+    created + 6 * MIN,
+  );
 }
 
 /** 14 daily runs ending yesterday (the mockup's 13 ok and one skip on 9月22日), newest first. */
@@ -126,7 +189,11 @@ export function designed(ids: readonly string[], design: readonly string[]): str
 
 /** A healthy status of every ops_v1 entry of `registry`, a new app's included. */
 export function healthyStatuses(registry: RegistryDef = REGISTRY): Record<string, StatusDoc> {
-  return Object.fromEntries(registry.entries.flatMap((entry) => (entry.status.type === 'ops_v1' ? [[entry.id, status(entry.id as OpsApp)]] : [])));
+  return Object.fromEntries(
+    registry.entries.flatMap((entry) =>
+      entry.status.type === 'ops_v1' ? [[entry.id, status(entry.id as OpsApp)]] : [],
+    ),
+  );
 }
 
 export function input(patch: Partial<EvalInput> = {}): EvalInput {
@@ -162,5 +229,13 @@ export function usageView(usage: SyntheticUsage = usageWithScripts(5), now = NOW
 export function usageDoc(usage: SyntheticUsage = usageWithScripts(5), now = NOW): UsageDoc {
   const data = parseUsage(graphqlBody(usage), now);
   if (data === null) throw new Error('fixture did not parse');
-  return { ...NO_USAGE, fetched_at: now, day: '2026-09-29', month: '2026-09-01', rows: data.rows, resources: data.resources, last_attempt_at: now };
+  return {
+    ...NO_USAGE,
+    fetched_at: now,
+    day: '2026-09-29',
+    month: '2026-09-01',
+    rows: data.rows,
+    resources: data.resources,
+    last_attempt_at: now,
+  };
 }

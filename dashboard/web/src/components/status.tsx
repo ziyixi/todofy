@@ -12,10 +12,10 @@ import {
   NotebookPen,
   Server,
   type LucideIcon,
-} from 'lucide-react'
-import type { ReactNode } from 'react'
-import type { Accent, IconKey, Level } from '../../../worker/src/api-types.ts'
-import { LEVEL, type Tone } from '../lib/labels'
+} from 'lucide-react';
+import type { ReactNode } from 'react';
+import type { Accent, IconKey, Level } from '../../../worker/src/api-types.ts';
+import { LEVEL, type Tone } from '../lib/labels';
 
 /** The closed icon set of the registry (bundled lucide strokes, never fetched). */
 const ENTRY_ICONS: Readonly<Record<IconKey, LucideIcon>> = {
@@ -31,19 +31,19 @@ const ENTRY_ICONS: Readonly<Record<IconKey, LucideIcon>> = {
   server: Server,
   database: Database,
   link: Link,
-}
+};
 
 /** An entry's icon on its accent chip (sized by CSS); unknown keys fall back to a plain link icon. */
 export function EntryIcon({ icon, accent, small = false }: { icon: IconKey; accent: Accent; small?: boolean }) {
-  const Icon = Object.hasOwn(ENTRY_ICONS, icon) ? ENTRY_ICONS[icon] : Link
+  const Icon = Object.hasOwn(ENTRY_ICONS, icon) ? ENTRY_ICONS[icon] : Link;
   return (
     <span className={`icon-chip${small ? ' icon-chip-small' : ''} accent-${accent}`} aria-hidden="true">
       <Icon strokeWidth={2} />
     </span>
-  )
+  );
 }
 
-export type Shape = 'circle' | 'bars' | 'triangle' | 'square' | 'diamond' | 'ring' | 'info' | 'none'
+export type Shape = 'circle' | 'bars' | 'triangle' | 'square' | 'diamond' | 'ring' | 'info' | 'none';
 
 const LEVEL_SHAPE: Readonly<Record<Level, Shape>> = {
   ok: 'circle',
@@ -53,7 +53,7 @@ const LEVEL_SHAPE: Readonly<Record<Level, Shape>> = {
   unknown: 'diamond',
   unmonitored: 'ring',
   link: 'none',
-}
+};
 
 /** A tone's shape. Info (处理中, 新发现, 已修复，待验证) is ⓘ: ‖ is a level's 已暂停 only, never a word that is not paused. */
 const TONE_SHAPE: Readonly<Record<Tone, Shape>> = {
@@ -62,13 +62,20 @@ const TONE_SHAPE: Readonly<Record<Tone, Shape>> = {
   danger: 'square',
   info: 'info',
   neutral: 'diamond',
-}
+};
 
 /** The shape half of a status mark (● ‖ ▲ ■ ◆ ○ ⓘ). Decorative: the word next to it carries the meaning. */
 export function Mark({ shape, tone, size = 11 }: { shape: Shape; tone: Tone; size?: number }) {
-  if (shape === 'none') return null
+  if (shape === 'none') return null;
   return (
-    <svg className={`mark mark-${tone}`} width={size} height={size} viewBox="0 0 12 12" aria-hidden="true" focusable="false">
+    <svg
+      className={`mark mark-${tone}`}
+      width={size}
+      height={size}
+      viewBox="0 0 12 12"
+      aria-hidden="true"
+      focusable="false"
+    >
       {shape === 'circle' ? <circle cx="6" cy="6" r="4.5" fill="currentColor" /> : null}
       {shape === 'ring' ? <circle cx="6" cy="6" r="4" fill="none" stroke="currentColor" strokeWidth="1.6" /> : null}
       {shape === 'triangle' ? <path d="M6 1.2 11.2 10.6H.8z" fill="currentColor" /> : null}
@@ -88,11 +95,11 @@ export function Mark({ shape, tone, size = 11 }: { shape: Shape; tone: Tone; siz
         </>
       ) : null}
     </svg>
-  )
+  );
 }
 
 export function toneShape(tone: Tone): Shape {
-  return TONE_SHAPE[tone]
+  return TONE_SHAPE[tone];
 }
 
 /** A level as shape + word, e.g. "▲ 需关注". `word` overrides the default word (e.g. 部分接入). */
@@ -103,23 +110,23 @@ export function LevelMark({
   className = '',
   children,
 }: {
-  level: Level
-  word?: string
-  size?: number
-  className?: string
-  children?: ReactNode
+  level: Level;
+  word?: string;
+  size?: number;
+  className?: string;
+  children?: ReactNode;
 }) {
-  const info = LEVEL[level]
+  const info = LEVEL[level];
   return (
     <span className={`level level-${info.tone} ${className}`}>
       <Mark shape={LEVEL_SHAPE[level]} tone={info.tone} size={size} />
       <span className="level-word">{word ?? info.word}</span>
       {children}
     </span>
-  )
+  );
 }
 
 /** Just the shape of a level. */
 export function LevelShape({ level, size = 11 }: { level: Level; size?: number }) {
-  return <Mark shape={LEVEL_SHAPE[level]} tone={LEVEL[level].tone} size={size} />
+  return <Mark shape={LEVEL_SHAPE[level]} tone={LEVEL[level].tone} size={size} />;
 }

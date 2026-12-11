@@ -1,5 +1,5 @@
-import { QuotaResource, QuotaResourceSchema } from '@ziyixi/proto/dashboard/ui/v1/usage_pb'
-import { wireEnum } from '@ziyixi/proto/wire-json'
+import { QuotaResource, QuotaResourceSchema } from '@ziyixi/proto/dashboard/ui/v1/usage_pb';
+import { wireEnum } from '@ziyixi/proto/wire-json';
 import {
   COPY_STATUS,
   QUOTA,
@@ -14,325 +14,485 @@ import {
   modeInfo,
   signalLabel,
   usageErrorLabel,
-} from './labels'
-import { runCodeLabel } from './ops-labels'
-import { alertGuidance } from './alert-guidance'
-import mailHeroDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json'
-import todofyDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/todofy-degraded.json'
-import mailHeroOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-ok.json'
-import todofyOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/todofy-ok.json'
-import watchDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/watch-degraded.json'
-import watchOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/watch-ok.json'
-import recallDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/recall-degraded.json'
-import recallOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/recall-ok.json'
-import tasksOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/tasks-ok.json'
-import shedWatch from '../../../../contracts/ops-v1/fixtures/GuardState/shed-watch.json'
-import { REGISTRY } from '../../../worker/src/registry.ts'
+} from './labels';
+import { runCodeLabel } from './ops-labels';
+import { alertGuidance } from './alert-guidance';
+import mailHeroDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
+import todofyDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/todofy-degraded.json';
+import mailHeroOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-ok.json';
+import todofyOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/todofy-ok.json';
+import watchDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/watch-degraded.json';
+import watchOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/watch-ok.json';
+import recallDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/recall-degraded.json';
+import recallOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/recall-ok.json';
+import tasksOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/tasks-ok.json';
+import shedWatch from '../../../../contracts/ops-v1/fixtures/GuardState/shed-watch.json';
+import { REGISTRY } from '../../../worker/src/registry.ts';
 
 /** Every quota of the IDL (Usage.rows), read from the descriptors. */
-const QUOTA_RESOURCES = wireEnum(QuotaResourceSchema, QuotaResource).names
+const QUOTA_RESOURCES = wireEnum(QuotaResourceSchema, QuotaResource).names;
 
 /** A code's own guidance, which must exist. */
 function guide(code: string, source?: string) {
-  const guidance = alertGuidance(code, source)
-  if (guidance === null) throw new Error(`no guidance for ${code}`)
-  return guidance
+  const guidance = alertGuidance(code, source);
+  if (guidance === null) throw new Error(`no guidance for ${code}`);
+  return guidance;
 }
 
 describe('labels', () => {
   it('gives no guidance to a code without its own: no sentence that fits every code', () => {
-    expect(alertGuidance('synthetic_unknown_code', 'mail-hero')).toBeNull()
-    expect(guide('daemon_ssh_failed', 'fleet').next).toContain('打开服务器')
-  })
+    expect(alertGuidance('synthetic_unknown_code', 'mail-hero')).toBeNull();
+    expect(guide('daemon_ssh_failed', 'fleet').next).toContain('打开服务器');
+  });
 
   it('names unconfirmed model execution and points to its request record', () => {
-    expect(signalLabel('model_execution_unknown')).toBe('推理结果待核对')
-    const guidance = guide('model_execution_unknown', 'model-router')
-    expect(guidance.explanation).toContain('15 分钟')
-    expect(guidance.next).toContain('模型路由')
-    expect(guidance.next).toContain('对应请求')
-  })
+    expect(signalLabel('model_execution_unknown')).toBe('推理结果待核对');
+    const guidance = guide('model_execution_unknown', 'model-router');
+    expect(guidance.explanation).toContain('15 分钟');
+    expect(guidance.next).toContain('模型路由');
+    expect(guidance.next).toContain('对应请求');
+  });
   it("guides Home's own backup alerts to its automatic retries, an app's to a requested backup", () => {
     for (const code of ['backup_stale', 'backup_failed']) {
-      const home = guide(code, 'dashboard')
-      expect(home.next, code).toContain('每小时自动重试')
-      expect(home.next, code).toContain('/api/v1/backupStatus')
-      expect(home.next, code).not.toContain('请求一次备份')
-      expect(guide(code, 'mail-hero').next, code).toContain('请求一次备份')
+      const home = guide(code, 'dashboard');
+      expect(home.next, code).toContain('每小时自动重试');
+      expect(home.next, code).toContain('/api/v1/backupStatus');
+      expect(home.next, code).not.toContain('请求一次备份');
+      expect(guide(code, 'mail-hero').next, code).toContain('请求一次备份');
     }
-  })
+  });
   it("names Storage's, the Newsletter console's and GitHub Actions' codes, and guides the Actions ones", () => {
-    for (const code of ['provider_not_connected', 'provider_connection_invalid', 'provider_insufficient_space', 'provider_unavailable', 'provider_error',
-      'quota_warning', 'quota_exceeded', 'scan_stale', 'access_not_configured', 'ui_unavailable', 'upstream_not_configured',
-      'actions_ci_failed', 'actions_reconcile_failed', 'actions_content_config_failed', 'actions_vps_drill_failed', 'actions_unavailable']) {
-      expect(signalLabel(code), code).not.toBe(code)
+    for (const code of [
+      'provider_not_connected',
+      'provider_connection_invalid',
+      'provider_insufficient_space',
+      'provider_unavailable',
+      'provider_error',
+      'quota_warning',
+      'quota_exceeded',
+      'scan_stale',
+      'access_not_configured',
+      'ui_unavailable',
+      'upstream_not_configured',
+      'actions_ci_failed',
+      'actions_reconcile_failed',
+      'actions_content_config_failed',
+      'actions_vps_drill_failed',
+      'actions_unavailable',
+    ]) {
+      expect(signalLabel(code), code).not.toBe(code);
     }
-    expect(alertGuidance('actions_ci_failed', 'dashboard')?.next).toContain('GitHub Actions')
-    expect(alertGuidance('actions_unavailable', 'dashboard')?.next).toContain('401')
+    expect(alertGuidance('actions_ci_failed', 'dashboard')?.next).toContain('GitHub Actions');
+    expect(alertGuidance('actions_unavailable', 'dashboard')?.next).toContain('401');
     // The metric by its Chinese name, as the item shows it, never its key.
-    expect(alertGuidance('actions_unavailable', 'dashboard')?.next).toContain('「被限流」为 0 的 403')
-    expect(alertGuidance('actions_unavailable', 'dashboard')?.next).not.toContain('rate_limited')
+    expect(alertGuidance('actions_unavailable', 'dashboard')?.next).toContain('「被限流」为 0 的 403');
+    expect(alertGuidance('actions_unavailable', 'dashboard')?.next).not.toContain('rate_limited');
     // Every metric the Actions items carry (worker github-actions.ts actionsConditions) has its name.
-    for (const name of ['failure', 'timed_out', 'startup_failure', 'run_id', 'workflow_id', 'consecutive_failures', 'http_status', 'rate_limited']) {
-      expect(isKnownCounter(name), name).toBe(true)
+    for (const name of [
+      'failure',
+      'timed_out',
+      'startup_failure',
+      'run_id',
+      'workflow_id',
+      'consecutive_failures',
+      'http_status',
+      'rate_limited',
+    ]) {
+      expect(isKnownCounter(name), name).toBe(true);
     }
-    expect(counterInfo('workflow_id')).toEqual({ label: '工作流编号', kind: 'id' })
-    expect(alertGuidance('actions_ci_failed', 'dashboard')?.explanation).toContain('手动触发的运行不计入')
-  })
+    expect(counterInfo('workflow_id')).toEqual({ label: '工作流编号', kind: 'id' });
+    expect(alertGuidance('actions_ci_failed', 'dashboard')?.explanation).toContain('手动触发的运行不计入');
+  });
   it("names a probed app's own runtime and unlock warnings (its status read from the probe's answer)", () => {
-    expect(signalLabel('runtime_unreachable')).toBe('服务运行时无法连接')
-    expect(signalLabel('encrypted_unlocked_long')).toBe('加密内容解锁过久')
-  })
+    expect(signalLabel('runtime_unreachable')).toBe('服务运行时无法连接');
+    expect(signalLabel('encrypted_unlocked_long')).toBe('加密内容解锁过久');
+  });
   it('names the second copy warnings and says the backup in R2 stands', () => {
-    expect(signalLabel('second_copy_failed')).toBe('第二副本复制失败')
-    expect(signalLabel('second_copy_stale')).toBe('第二副本过旧')
-    for (const source of ['dashboard', 'tasks']) expect(alertGuidance('second_copy_failed', source)?.explanation).toContain('R2 里的备份不受影响')
+    expect(signalLabel('second_copy_failed')).toBe('第二副本复制失败');
+    expect(signalLabel('second_copy_stale')).toBe('第二副本过旧');
+    for (const source of ['dashboard', 'tasks'])
+      expect(alertGuidance('second_copy_failed', source)?.explanation).toContain('R2 里的备份不受影响');
     // Mail Hero's rolling retention holding another lineage's snapshots, and its metrics.
-    expect(signalLabel('second_copy_retention_held')).toBe('第二副本暂停滚动保留')
-    expect(alertGuidance('second_copy_retention_held', 'mail-hero')?.explanation).toContain('暂停 60 天')
-    for (const metric of ['lineage_changed', 'lineage_unchecked', 'hold_days_left']) expect(isKnownCounter(metric), metric).toBe(true)
-  })
+    expect(signalLabel('second_copy_retention_held')).toBe('第二副本暂停滚动保留');
+    expect(alertGuidance('second_copy_retention_held', 'mail-hero')?.explanation).toContain('暂停 60 天');
+    for (const metric of ['lineage_changed', 'lineage_unchecked', 'hold_days_left'])
+      expect(isKnownCounter(metric), metric).toBe(true);
+  });
   it('names the offline copy warnings and their metrics, and says only fingerprints are compared', () => {
-    expect(signalLabel('vault_copy_stale')).toBe('离线副本与在用凭据不一致')
-    expect(signalLabel('vault_copy_unchecked')).toBe('离线副本无法核对')
-    expect(alertGuidance('vault_copy_stale', 'model-router')?.explanation).toContain('只比较指纹')
-    expect(alertGuidance('vault_copy_unchecked', 'dashboard')?.next).toContain('刷新 Home 的指纹')
-    for (const metric of ['credentials_unmatched', 'credentials_reported', 'fingerprints_invalid']) expect(isKnownCounter(metric), metric).toBe(true)
-  })
+    expect(signalLabel('vault_copy_stale')).toBe('离线副本与在用凭据不一致');
+    expect(signalLabel('vault_copy_unchecked')).toBe('离线副本无法核对');
+    expect(alertGuidance('vault_copy_stale', 'model-router')?.explanation).toContain('只比较指纹');
+    expect(alertGuidance('vault_copy_unchecked', 'dashboard')?.next).toContain('刷新 Home 的指纹');
+    for (const metric of ['credentials_unmatched', 'credentials_reported', 'fingerprints_invalid'])
+      expect(isKnownCounter(metric), metric).toBe(true);
+  });
   it('names a declared capability that is not reported, its metrics, and its deadlines', () => {
-    expect(signalLabel('capability_unreported')).toBe('声明的能力没有上报')
-    expect(alertGuidance('capability_unreported', 'tasks')?.explanation).toContain('恢复演练 35 天')
-    for (const metric of ['backup_unreported_hours', 'second_copy_unreported_hours', 'restore_drill_unreported_days']) expect(isKnownCounter(metric), metric).toBe(true)
-  })
+    expect(signalLabel('capability_unreported')).toBe('声明的能力没有上报');
+    expect(alertGuidance('capability_unreported', 'tasks')?.explanation).toContain('恢复演练 35 天');
+    for (const metric of ['backup_unreported_hours', 'second_copy_unreported_hours', 'restore_drill_unreported_days'])
+      expect(isKnownCounter(metric), metric).toBe(true);
+  });
   it("names every code a second copy's job fails with, its states and its warnings' metrics", () => {
     // @ziyixi/backup-copy COPY_FAILURES and COPY_STATUSES (but `ok`, which 备份 shows as the copy's time).
     for (const code of [
-      'storage_error', 'caller_not_allowed', 'quota_exceeded', 'object_too_large', 'bad_request', 'key_invalid', 'copy_conflict', 'part_missing',
-      'part_mismatch', 'manifest_missing', 'manifest_invalid', 'too_many_objects',
+      'storage_error',
+      'caller_not_allowed',
+      'quota_exceeded',
+      'object_too_large',
+      'bad_request',
+      'key_invalid',
+      'copy_conflict',
+      'part_missing',
+      'part_mismatch',
+      'manifest_missing',
+      'manifest_invalid',
+      'too_many_objects',
     ]) {
-      expect(copyFailureLabel(code), code).not.toBe(code)
+      expect(copyFailureLabel(code), code).not.toBe(code);
       // second_copy_failed's metric is the same code.
-      expect(isKnownCounter(code), code).toBe(true)
+      expect(isKnownCounter(code), code).toBe(true);
     }
-    expect(Object.keys(COPY_STATUS)).toEqual(['not_configured', 'waiting', 'copying', 'failed'])
-    expect(copyFailureLabel('quota_exceeded')).toBe('Dropbox 配额已满')
-    expect(copyFailureLabel('something_new')).toBe('something_new')
-    for (const metric of ['age_seconds', 'has_copy']) expect(isKnownCounter(metric), metric).toBe(true)
-  })
+    expect(Object.keys(COPY_STATUS)).toEqual(['not_configured', 'waiting', 'copying', 'failed']);
+    expect(copyFailureLabel('quota_exceeded')).toBe('Dropbox 配额已满');
+    expect(copyFailureLabel('something_new')).toBe('something_new');
+    for (const metric of ['age_seconds', 'has_copy']) expect(isKnownCounter(metric), metric).toBe(true);
+  });
   it('names every quota resource', () => {
-    for (const id of QUOTA_RESOURCES) expect(QUOTA[id]).toBeTruthy()
-    expect(signalLabel('d1_rows_read_high')).toBe('D1 读取行数用量高')
-    expect(signalLabel('workers_cpu_ms_projected_high')).toBe('Workers CPU 时间预计本账期将超出上限')
-    expect(signalLabel('ai_neurons_high')).toBe('Workers AI neurons 用量高')
-    expect(signalLabel('do_requests_anomaly')).toBe('Durable Objects 请求昨天用量异常偏高')
-    expect(signalLabel('ai_neurons_exhaustion')).toBe('Workers AI neurons 预计账期内用完')
-    expect(guide('do_requests_exhaustion', 'cloudflare').next).toContain('「用量」')
-    expect(guide('workers_cpu_ms_projected_high', 'cloudflare').explanation).toContain('Workers / Durable Objects 会被消费上限全部拦截到账期结束')
-    expect(signalLabel('do_namespace_duration_high')).toBe('单个 Durable Object 命名空间时长偏高')
-    expect(signalLabel('collector_off_track')).toBe('collector off track')
-    expect(signalLabel('collector_off_track_low_rate')).toBe('collector off track (low_rate)')
-    expect(guardReasonLabel('quota_r2_class_a')).toBe('配额：R2 A 类操作')
-  })
+    for (const id of QUOTA_RESOURCES) expect(QUOTA[id]).toBeTruthy();
+    expect(signalLabel('d1_rows_read_high')).toBe('D1 读取行数用量高');
+    expect(signalLabel('workers_cpu_ms_projected_high')).toBe('Workers CPU 时间预计本账期将超出上限');
+    expect(signalLabel('ai_neurons_high')).toBe('Workers AI neurons 用量高');
+    expect(signalLabel('do_requests_anomaly')).toBe('Durable Objects 请求昨天用量异常偏高');
+    expect(signalLabel('ai_neurons_exhaustion')).toBe('Workers AI neurons 预计账期内用完');
+    expect(guide('do_requests_exhaustion', 'cloudflare').next).toContain('「用量」');
+    expect(guide('workers_cpu_ms_projected_high', 'cloudflare').explanation).toContain(
+      'Workers / Durable Objects 会被消费上限全部拦截到账期结束',
+    );
+    expect(signalLabel('do_namespace_duration_high')).toBe('单个 Durable Object 命名空间时长偏高');
+    expect(signalLabel('collector_off_track')).toBe('collector off track');
+    expect(signalLabel('collector_off_track_low_rate')).toBe('collector off track (low_rate)');
+    expect(guardReasonLabel('quota_r2_class_a')).toBe('配额：R2 A 类操作');
+  });
 
   it("labels every signal an app's catalog entry reports (app.toml app_only_signals, through the generated registry)", () => {
-    expect(REGISTRY.entries.some((entry) => entry.app_only_signals.length > 0)).toBe(true)
+    expect(REGISTRY.entries.some((entry) => entry.app_only_signals.length > 0)).toBe(true);
     for (const entry of REGISTRY.entries) {
-      for (const code of entry.app_only_signals) expect(signalLabel(code), `${entry.id} ${code}`).not.toBe(code)
+      for (const code of entry.app_only_signals) expect(signalLabel(code), `${entry.id} ${code}`).not.toBe(code);
     }
-    expect(signalLabel('daemon_cloudflared_platform_failed')).toBe('系统服务 cloudflared_platform 失败')
-  })
+    expect(signalLabel('daemon_cloudflared_platform_failed')).toBe('系统服务 cloudflared_platform 失败');
+  });
 
   it('labels every code in the contract fixtures', () => {
-    const signals = [...mailHeroDegraded.signals, ...todofyDegraded.signals, ...watchDegraded.signals, ...recallDegraded.signals].map((signal) => signal.code)
-    for (const code of signals) expect(signalLabel(code)).not.toBe(code)
+    const signals = [
+      ...mailHeroDegraded.signals,
+      ...todofyDegraded.signals,
+      ...watchDegraded.signals,
+      ...recallDegraded.signals,
+    ].map((signal) => signal.code);
+    for (const code of signals) expect(signalLabel(code)).not.toBe(code);
     // Every metric of their signals has a Chinese name too (the page shows none raw: components/ui.tsx Metrics).
-    const metrics = [...mailHeroDegraded.signals, ...todofyDegraded.signals, ...watchDegraded.signals, ...recallDegraded.signals]
-      .flatMap((signal) => Object.keys(signal.metrics))
-    for (const name of metrics) expect(isKnownCounter(name), name).toBe(true)
-    const counters = [mailHeroOk, todofyOk, watchOk, watchDegraded, recallOk, tasksOk].flatMap((status) => Object.keys(status.counters))
-    for (const name of counters) expect(counterInfo(name).label).not.toBe(name)
-    const modes = [mailHeroOk, todofyOk, watchOk].flatMap((status) => Object.keys(status.modes))
-    for (const name of modes) expect(modeInfo(name, false).label).not.toBe(name)
+    const metrics = [
+      ...mailHeroDegraded.signals,
+      ...todofyDegraded.signals,
+      ...watchDegraded.signals,
+      ...recallDegraded.signals,
+    ].flatMap((signal) => Object.keys(signal.metrics));
+    for (const name of metrics) expect(isKnownCounter(name), name).toBe(true);
+    const counters = [mailHeroOk, todofyOk, watchOk, watchDegraded, recallOk, tasksOk].flatMap((status) =>
+      Object.keys(status.counters),
+    );
+    for (const name of counters) expect(counterInfo(name).label).not.toBe(name);
+    const modes = [mailHeroOk, todofyOk, watchOk].flatMap((status) => Object.keys(status.modes));
+    for (const name of modes) expect(modeInfo(name, false).label).not.toBe(name);
     // Every mode of an ok status is in its usual position (an unusual one is marked for attention).
     for (const status of [mailHeroOk, todofyOk, watchOk]) {
-      for (const [name, value] of Object.entries(status.modes)) expect(modeInfo(name, value).usual, `${status.app} ${name}`).toBe(true)
+      for (const [name, value] of Object.entries(status.modes))
+        expect(modeInfo(name, value).usual, `${status.app} ${name}`).toBe(true);
     }
-    for (const job of shedWatch.deferred) expect(deferredJobLabel(job)).not.toBe(job)
-  })
+    for (const job of shedWatch.deferred) expect(deferredJobLabel(job)).not.toBe(job);
+  });
 
   it("names the jobs Personal MCP's shed defers (personal-mcp guard.ts DEFERRED_JOBS)", () => {
-    expect(deferredJobLabel('source_checks')).toBe('事件来源检查')
-    expect(deferredJobLabel('work_watch_checks')).toBe('Watch 动态检查')
-    expect(signalLabel('guard_shed')).toBe('降载中')
-  })
+    expect(deferredJobLabel('source_checks')).toBe('事件来源检查');
+    expect(deferredJobLabel('work_watch_checks')).toBe('Watch 动态检查');
+    expect(signalLabel('guard_shed')).toBe('降载中');
+  });
 
   it("names Todofy's model budget metrics in their units, and knows which keys it has no name for", () => {
-    expect(counterShort('used_tokens', 2_460_000)).toBe('已用 token 2,460,000')
-    expect(counterShort('budget_tokens', 3_000_000)).toBe('token 预算 3,000,000')
-    expect(counterShort('percent', 82.4)).toBe('比例 82.4%')
-    expect(isKnownCounter('reserved_tokens')).toBe(true)
-    expect(isKnownCounter('synthetic_new_metric')).toBe(false)
-    expect(counterInfo('synthetic_new_metric').label).toBe('synthetic_new_metric')
-  })
+    expect(counterShort('used_tokens', 2_460_000)).toBe('已用 token 2,460,000');
+    expect(counterShort('budget_tokens', 3_000_000)).toBe('token 预算 3,000,000');
+    expect(counterShort('percent', 82.4)).toBe('比例 82.4%');
+    expect(isKnownCounter('reserved_tokens')).toBe(true);
+    expect(isKnownCounter('synthetic_new_metric')).toBe(false);
+    expect(counterInfo('synthetic_new_metric').label).toBe('synthetic_new_metric');
+  });
 
   it("names every metric Home's own conditions carry and the live apps' signals the fixtures lack", () => {
     // Home: dashboard/worker/src/digest.ts (usage, quotas, history, tick, drift, guard, canary, apps), backup.ts,
     // guardrails/conditions.ts and selftest.ts, ops-policy.ts. canary_skipped's one key is its reason (ItemsView).
     const home = [
-      'minutes_since', 'total', 'scripts', 'custom_domains', 'routes', 'crons', 'bindings', 'workers_dev', 'personal',
-      'consecutive_failures', 'http_status', 'used', 'percent', 'limit', 'namespaces', 'projected', 'projected_percent',
-      'baseline', 'ratio', 'days_left', 'period_days_left', 'rate', 'rate_days', 'remaining_at_period_end', 'window_extra',
-      'windows', 'remaining_after_window', 'consecutive_failed_days', 'age_seconds', 'has_backup', 'hours_left', 'manual',
-      'attempts', 'timed_out', 'last_http_status', 'calls', 'agent', 'owner', 'missing', 'selftest_case',
-    ]
+      'minutes_since',
+      'total',
+      'scripts',
+      'custom_domains',
+      'routes',
+      'crons',
+      'bindings',
+      'workers_dev',
+      'personal',
+      'consecutive_failures',
+      'http_status',
+      'used',
+      'percent',
+      'limit',
+      'namespaces',
+      'projected',
+      'projected_percent',
+      'baseline',
+      'ratio',
+      'days_left',
+      'period_days_left',
+      'rate',
+      'rate_days',
+      'remaining_at_period_end',
+      'window_extra',
+      'windows',
+      'remaining_after_window',
+      'consecutive_failed_days',
+      'age_seconds',
+      'has_backup',
+      'hours_left',
+      'manual',
+      'attempts',
+      'timed_out',
+      'last_http_status',
+      'calls',
+      'agent',
+      'owner',
+      'missing',
+      'selftest_case',
+    ];
     // Mail Hero's pending_stale and Todofy's due_backlog, Personal MCP's subscription_rejected, the website sync's run.
-    const apps = ['oldest_age_seconds', 'rpc_code', 'run_id']
-    for (const name of [...home, ...apps]) expect(isKnownCounter(name), name).toBe(true)
-    expect(counterShort('oldest_age_seconds', 5400)).toBe('最久待处理 1 小时 30 分钟')
-    expect(counterValue('http_status', 0)).toBe('无')
-    expect(counterValue('run_id', 12_345_678_901)).toBe('12345678901')
-    expect(counterShort('scripts', 2)).toBe('Worker 2')
-  })
+    const apps = ['oldest_age_seconds', 'rpc_code', 'run_id'];
+    for (const name of [...home, ...apps]) expect(isKnownCounter(name), name).toBe(true);
+    expect(counterShort('oldest_age_seconds', 5400)).toBe('最久待处理 1 小时 30 分钟');
+    expect(counterValue('http_status', 0)).toBe('无');
+    expect(counterValue('run_id', 12_345_678_901)).toBe('12345678901');
+    expect(counterShort('scripts', 2)).toBe('Worker 2');
+  });
 
   it('names the Newsletter outcome warnings', () => {
-    expect(signalLabel('newsletter_side_effect_unknown')).toBe('Newsletter 有可能已产生结果的待核对记录')
-    expect(signalLabel('newsletter_delivery_overdue')).toBe('Newsletter 每日投递逾期')
-  })
+    expect(signalLabel('newsletter_side_effect_unknown')).toBe('Newsletter 有可能已产生结果的待核对记录');
+    expect(signalLabel('newsletter_delivery_overdue')).toBe('Newsletter 每日投递逾期');
+  });
 
   it('sends a run or delivery question to 每日简报, and the host and release to 服务器', () => {
     // The console reads Newsletter's own record (the failed node, its reason, the delivery); Fleet only counts.
-    for (const code of ['newsletter_delivery_overdue', 'newsletter_delivery_rejected', 'newsletter_side_effect_unknown', 'newsletter_unknown']) {
-      expect(guide(code, 'newsletter').next, code).toContain('每日简报')
+    for (const code of [
+      'newsletter_delivery_overdue',
+      'newsletter_delivery_rejected',
+      'newsletter_side_effect_unknown',
+      'newsletter_unknown',
+    ]) {
+      expect(guide(code, 'newsletter').next, code).toContain('每日简报');
     }
-    expect(guide('newsletter_delivery_overdue', 'newsletter').next).toContain('运行页')
+    expect(guide('newsletter_delivery_overdue', 'newsletter').next).toContain('运行页');
     // A run shows its delivery's state only; the provider's error code is on that issue's delivery record.
-    expect(guide('newsletter_delivery_rejected', 'newsletter').next).toContain('这一期的投递记录中查看错误码')
+    expect(guide('newsletter_delivery_rejected', 'newsletter').next).toContain('这一期的投递记录中查看错误码');
     for (const code of ['newsletter_unavailable', 'newsletter_paused']) {
-      expect(guide(code, 'newsletter').next, code).toContain('打开服务器')
+      expect(guide(code, 'newsletter').next, code).toContain('打开服务器');
     }
     // Notion is the backup copy: its unknown writes are named as backup writes.
-    expect(guide('newsletter_side_effect_unknown', 'newsletter').explanation).toContain('Notion 备份写入')
-    expect(counterInfo('unknown_notion_entities').label).toBe('Notion 备份创建待核对')
-    expect(counterInfo('unknown_notion_versions').label).toBe('Notion 备份更新待核对')
+    expect(guide('newsletter_side_effect_unknown', 'newsletter').explanation).toContain('Notion 备份写入');
+    expect(counterInfo('unknown_notion_entities').label).toBe('Notion 备份创建待核对');
+    expect(counterInfo('unknown_notion_versions').label).toBe('Notion 备份更新待核对');
     // The unknown batch's split (delivery-related, Notion writes) reads in Chinese on the item and the app page.
-    expect(counterInfo('delivery').label).toBe('投递相关')
-    expect(counterInfo('notion').label).toBe('Notion 写入')
-  })
+    expect(counterInfo('delivery').label).toBe('投递相关');
+    expect(counterInfo('notion').label).toBe('Notion 写入');
+  });
 
   it('names configuration states and gives warning actions without claiming a failed daily delivery', () => {
     for (const state of ['current', 'pending', 'failed', 'stale', 'pinned', 'unobserved']) {
-      const code = `newsletter_config_${state}`
-      expect(signalLabel(code)).not.toBe(code)
+      const code = `newsletter_config_${state}`;
+      expect(signalLabel(code)).not.toBe(code);
     }
-    expect(signalLabel('newsletter_config_current')).toBe('与上次检查目标一致')
+    expect(signalLabel('newsletter_config_current')).toBe('与上次检查目标一致');
     for (const state of ['failed', 'stale']) {
-      expect(guide(`newsletter_config_${state}`, 'newsletter').next).toContain('打开服务器')
+      expect(guide(`newsletter_config_${state}`, 'newsletter').next).toContain('打开服务器');
     }
-  })
+  });
 
   it('shows the GTD counters in their units', () => {
-    expect(counterInfo('inbox_oldest_days')).toEqual({ label: '收件箱最老', kind: 'days' })
-    expect(counterValue('review_age_days', 12)).toBe('12 天')
-    expect(counterShort('inbox_open', 23)).toBe('收件箱开放 23')
-    expect(signalLabel('review_overdue')).toBe('每周回顾已超过 10 天')
-    expect(signalLabel('gtd_stale')).toBe('GTD 统计超过 48 小时未更新')
-  })
+    expect(counterInfo('inbox_oldest_days')).toEqual({ label: '收件箱最老', kind: 'days' });
+    expect(counterValue('review_age_days', 12)).toBe('12 天');
+    expect(counterShort('inbox_open', 23)).toBe('收件箱开放 23');
+    expect(signalLabel('review_overdue')).toBe('每周回顾已超过 10 天');
+    expect(signalLabel('gtd_stale')).toBe('GTD 统计超过 48 小时未更新');
+  });
 
   it("labels the watch app's hand-over to Tasks", () => {
-    expect(counterInfo('intents_sent_today').label).toBe('今日交给 Tasks')
-    expect(signalLabel('notify_unsettled')).toBe('提醒交给 Tasks 未完成')
-  })
+    expect(counterInfo('intents_sent_today').label).toBe('今日交给 Tasks');
+    expect(signalLabel('notify_unsettled')).toBe('提醒交给 Tasks 未完成');
+  });
 
   it('labels Mailsort Claude usage in dollars and tokens, with safe failure reasons', () => {
-    expect(counterValue('claude_spent_usd', 3.514105)).toBe('US$ 3.51')
-    expect(counterValue('claude_monthly_limit_usd', 20)).toBe('US$ 20.00')
-    expect(counterInfo('claude_spent_usd').label).toBe('Claude 本月估算费用')
-    expect(counterInfo('claude_output_tokens')).toEqual({ label: 'Claude 本月输出 token（含思考）', kind: 'tokens' })
-    expect(counterInfo('claude_input_tokens')).toEqual({ label: 'Claude 本月输入总计 token（含缓存）', kind: 'tokens' })
-    expect(counterInfo('claude_cache_read_tokens')).toEqual({ label: 'Claude 本月缓存读取 token', kind: 'tokens' })
-    expect(counterInfo('claude_cache_write_tokens')).toEqual({ label: 'Claude 本月缓存写入 token', kind: 'tokens' })
-    for (const name of ['claude_input_tokens', 'claude_thinking_tokens']) expect(counterInfo(name).label).not.toBe(name)
-    for (const code of ['claude_not_configured', 'claude_auth', 'claude_spend_limit', 'claude_budget_exhausted', 'claude_unavailable', 'claude_bad_answer']) expect(signalLabel(code)).not.toBe(code)
-    expect(signalLabel('claude_spend_limit')).toBe('Mailsort Claude 工作区已达到月度消费上限')
-  })
+    expect(counterValue('claude_spent_usd', 3.514105)).toBe('US$ 3.51');
+    expect(counterValue('claude_monthly_limit_usd', 20)).toBe('US$ 20.00');
+    expect(counterInfo('claude_spent_usd').label).toBe('Claude 本月估算费用');
+    expect(counterInfo('claude_output_tokens')).toEqual({ label: 'Claude 本月输出 token（含思考）', kind: 'tokens' });
+    expect(counterInfo('claude_input_tokens')).toEqual({
+      label: 'Claude 本月输入总计 token（含缓存）',
+      kind: 'tokens',
+    });
+    expect(counterInfo('claude_cache_read_tokens')).toEqual({ label: 'Claude 本月缓存读取 token', kind: 'tokens' });
+    expect(counterInfo('claude_cache_write_tokens')).toEqual({ label: 'Claude 本月缓存写入 token', kind: 'tokens' });
+    for (const name of ['claude_input_tokens', 'claude_thinking_tokens'])
+      expect(counterInfo(name).label).not.toBe(name);
+    for (const code of [
+      'claude_not_configured',
+      'claude_auth',
+      'claude_spend_limit',
+      'claude_budget_exhausted',
+      'claude_unavailable',
+      'claude_bad_answer',
+    ])
+      expect(signalLabel(code)).not.toBe(code);
+    expect(signalLabel('claude_spend_limit')).toBe('Mailsort Claude 工作区已达到月度消费上限');
+  });
 
   it('keeps unknown codes raw', () => {
-    expect(signalLabel('brand_new')).toBe('brand_new')
-    expect(signalLabel('toString')).toBe('toString')
-    expect(guardReasonLabel('d1_reads_high')).toBe('d1_reads_high')
-    expect(canaryCodeLabel('llm_new_code')).toBe('llm_new_code')
-    expect(counterInfo('__proto__')).toEqual({ label: '__proto__', kind: 'count' })
-  })
+    expect(signalLabel('brand_new')).toBe('brand_new');
+    expect(signalLabel('toString')).toBe('toString');
+    expect(guardReasonLabel('d1_reads_high')).toBe('d1_reads_high');
+    expect(canaryCodeLabel('llm_new_code')).toBe('llm_new_code');
+    expect(counterInfo('__proto__')).toEqual({ label: '__proto__', kind: 'count' });
+  });
 
   it('marks unusual modes', () => {
-    expect(modeInfo('forwarding', false).usual).toBe(false)
-    expect(modeInfo('forwarding', true).usual).toBe(true)
-    expect(modeInfo('maintenance', true).usual).toBe(false)
-    expect(modeInfo('unknown_flag', true).usual).toBe(false)
-  })
+    expect(modeInfo('forwarding', false).usual).toBe(false);
+    expect(modeInfo('forwarding', true).usual).toBe(true);
+    expect(modeInfo('maintenance', true).usual).toBe(false);
+    expect(modeInfo('unknown_flag', true).usual).toBe(false);
+  });
 
   it('explains usage and canary errors', () => {
-    expect(usageErrorLabel('http_401')).toBe('HTTP 401：令牌无效或权限不足')
-    expect(usageErrorLabel('http_500')).toBe('HTTP 500')
-    expect(usageErrorLabel('graphql_error')).toBe('GraphQL 返回错误')
-    expect(canaryCodeLabel('http_503')).toBe('HTTP 503')
-    expect(canaryCodeLabel('canary_consumer_missing')).toBe('Todofy 未提供金丝雀功能')
-    expect(canaryCodeLabel('canary_disabled')).toBe('金丝雀已关闭，未再尝试启动')
-  })
+    expect(usageErrorLabel('http_401')).toBe('HTTP 401：令牌无效或权限不足');
+    expect(usageErrorLabel('http_500')).toBe('HTTP 500');
+    expect(usageErrorLabel('graphql_error')).toBe('GraphQL 返回错误');
+    expect(canaryCodeLabel('http_503')).toBe('HTTP 503');
+    expect(canaryCodeLabel('canary_consumer_missing')).toBe('Todofy 未提供金丝雀功能');
+    expect(canaryCodeLabel('canary_disabled')).toBe('金丝雀已关闭，未再尝试启动');
+  });
 
   it("words a run's code: the queue's own, a refusal without its full stop, a call failure, an HTTP status", () => {
-    expect(runCodeLabel('daily_cap')).toBe('今天的次数已用完')
-    expect(runCodeLabel('agent_off')).toBe('Agent 模式是关闭的，Agent 不能做这个操作')
-    expect(runCodeLabel('busy')).toBe('繁忙')
-    expect(runCodeLabel('http_503')).toBe('HTTP 503')
-    expect(runCodeLabel('endpoint_synthetic')).toBe('endpoint_synthetic')
-  })
+    expect(runCodeLabel('daily_cap')).toBe('今天的次数已用完');
+    expect(runCodeLabel('agent_off')).toBe('Agent 模式是关闭的，Agent 不能做这个操作');
+    expect(runCodeLabel('busy')).toBe('繁忙');
+    expect(runCodeLabel('http_503')).toBe('HTTP 503');
+    expect(runCodeLabel('endpoint_synthetic')).toBe('endpoint_synthetic');
+  });
 
   it("words every code a VPS app's run can end with: the signed channel's and the daemon's receipt", () => {
     // worker/src/platform-ops-client.ts PlatformOpsCode
     for (const code of [
-      'not_offered', 'not_configured', 'invalid_input', 'timeout', 'unavailable', 'invalid_output', 'access_denied', 'unauthorized', 'signature_invalid',
-      'request_expired', 'nonce_reused', 'not_found',
-    ]) expect(runCodeLabel(code), code).not.toBe(code)
+      'not_offered',
+      'not_configured',
+      'invalid_input',
+      'timeout',
+      'unavailable',
+      'invalid_output',
+      'access_denied',
+      'unauthorized',
+      'signature_invalid',
+      'request_expired',
+      'nonce_reused',
+      'not_found',
+    ])
+      expect(runCodeLabel(code), code).not.toBe(code);
     // The daemon's receipt (platform/src/personal_cloud/deployment/ops_commands.py) and Newsletter's answers through it.
     for (const code of [
-      'busy', 'interrupted', 'internal', 'newsletter_unavailable', 'newsletter_unauthorized', 'newsletter_draining', 'newsletter_invalid_answer',
-      'notion_disabled', 'notion_unavailable',
-    ]) expect(runCodeLabel(code), code).not.toBe(code)
+      'busy',
+      'interrupted',
+      'internal',
+      'newsletter_unavailable',
+      'newsletter_unauthorized',
+      'newsletter_draining',
+      'newsletter_invalid_answer',
+      'notion_disabled',
+      'notion_unavailable',
+    ])
+      expect(runCodeLabel(code), code).not.toBe(code);
     // interrupted and internal are not the daemon's alone, and unauthorized is as generic, so none names the daemon or
     // the channel: Home's own refresh, switch_quota_plan, usage_window and canary_run end lost (`interrupted`,
     // worker/src/state.ts resumeOperation), and a Storage cleanup run fails with `internal` (storage/worker/src/cleanup.ts).
-    for (const code of ['interrupted', 'internal', 'unauthorized']) expect(runCodeLabel(code), code).not.toMatch(/守护进程|运维/)
-    expect(runCodeLabel('interrupted')).toBe('运行中断，不会再执行')
-    expect(runCodeLabel('internal')).toBe('内部出错')
-    expect(runCodeLabel('signature_invalid')).toBe('签名未通过：VPS 上没有装这把公钥')
-  })
+    for (const code of ['interrupted', 'internal', 'unauthorized'])
+      expect(runCodeLabel(code), code).not.toMatch(/守护进程|运维/);
+    expect(runCodeLabel('interrupted')).toBe('运行中断，不会再执行');
+    expect(runCodeLabel('internal')).toBe('内部出错');
+    expect(runCodeLabel('signature_invalid')).toBe('签名未通过：VPS 上没有装这把公钥');
+  });
 
   it("words every code a backup verification's run ends with, and every problem its warning counts", () => {
     // worker/src/backup-verify.ts, and Tasks' and Personal MCP's: refusals, and the first problem found.
     for (const code of [
-      'busy', 'daily_cap', 'backup_unconfigured', 'backup_missing', 'run_lost', 'manifest_missing', 'manifest_invalid', 'too_many_parts', 'part_missing',
-      'sha256_mismatch', 'rows_mismatch', 'storage_error',
-    ]) expect(runCodeLabel(code), code).not.toBe(code)
+      'busy',
+      'daily_cap',
+      'backup_unconfigured',
+      'backup_missing',
+      'run_lost',
+      'manifest_missing',
+      'manifest_invalid',
+      'too_many_parts',
+      'part_missing',
+      'sha256_mismatch',
+      'rows_mismatch',
+      'storage_error',
+    ])
+      expect(runCodeLabel(code), code).not.toBe(code);
     // backup_verify_failed's metrics.
-    for (const metric of ['manifest_missing', 'manifest_invalid', 'too_many_parts', 'part_missing', 'sha256_mismatch', 'rows_mismatch', 'storage_error']) {
-      expect(isKnownCounter(metric), metric).toBe(true)
+    for (const metric of [
+      'manifest_missing',
+      'manifest_invalid',
+      'too_many_parts',
+      'part_missing',
+      'sha256_mismatch',
+      'rows_mismatch',
+      'storage_error',
+    ]) {
+      expect(isKnownCounter(metric), metric).toBe(true);
     }
-    expect(runCodeLabel('sha256_mismatch')).toBe('SHA-256 与清单不符')
-    expect(counterInfo('part_missing').label).toBe('缺失的分片')
-  })
+    expect(runCodeLabel('sha256_mismatch')).toBe('SHA-256 与清单不符');
+    expect(counterInfo('part_missing').label).toBe('缺失的分片');
+  });
 
   it("names the restore drill's warnings, every code a drill ends with and their metrics", () => {
     for (const code of ['restore_drill_failed', 'restore_drill_stale']) {
-      expect(signalLabel(code), code).not.toBe(code)
-      expect(guide(code).explanation).toMatch(/恢复演练/)
+      expect(signalLabel(code), code).not.toBe(code);
+      expect(guide(code).explanation).toMatch(/恢复演练/);
     }
     // @ziyixi/backup-kit drill.ts: a start's refusals, a restore step's failures, its verification and the drill's own.
     for (const metric of [
-      'invalid_backup', 'backup_not_found', 'backup_unreadable', 'backup_unsupported', 'store_not_empty', 'restore_running', 'part_missing',
-      'part_hash_mismatch', 'part_unreadable', 'part_rows_mismatch', 'row_mismatch', 'insert_failed', 'storage_error', 'backups_not_bound',
-      'verification_failed', 'drill_timeout', 'restore_failed', 'age_hours', 'has_passed',
-    ]) expect(isKnownCounter(metric), metric).toBe(true)
-    expect(counterInfo('drill_timeout').label).toBe('演练超时')
-  })
-})
+      'invalid_backup',
+      'backup_not_found',
+      'backup_unreadable',
+      'backup_unsupported',
+      'store_not_empty',
+      'restore_running',
+      'part_missing',
+      'part_hash_mismatch',
+      'part_unreadable',
+      'part_rows_mismatch',
+      'row_mismatch',
+      'insert_failed',
+      'storage_error',
+      'backups_not_bound',
+      'verification_failed',
+      'drill_timeout',
+      'restore_failed',
+      'age_hours',
+      'has_passed',
+    ])
+      expect(isKnownCounter(metric), metric).toBe(true);
+    expect(counterInfo('drill_timeout').label).toBe('演练超时');
+  });
+});

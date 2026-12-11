@@ -97,7 +97,11 @@ function builtInTypeScript(): ReadRequest[] {
         updatedAt: { seconds: 1_790_776_987n, nanos: code % 2 === 1 ? 250_000_000 : 0 },
         ...(code === ErrorCode.UNSPECIFIED ? {} : { retryAfterSeconds: 86_400 - code }),
       });
-      out.push({ message: 'prototest.v1.TaskIntentResult', strict: false, text: JSON.stringify(toWire(TaskIntentResultSchema, result)) });
+      out.push({
+        message: 'prototest.v1.TaskIntentResult',
+        strict: false,
+        text: JSON.stringify(toWire(TaskIntentResultSchema, result)),
+      });
     }
   }
   for (const mode of [Mode.SUBTASKS, Mode.SEPARATE]) {
@@ -112,12 +116,21 @@ function builtInTypeScript(): ReadRequest[] {
         { title: '合成标题\u2003全角', description: '第一行\n第二行 \\ 反斜杠' },
       ],
     });
-    out.push({ message: 'prototest.v1.TaskIntent', strict: true, text: JSON.stringify(toWire(TaskIntentSchema, intent)) });
+    out.push({
+      message: 'prototest.v1.TaskIntent',
+      strict: true,
+      text: JSON.stringify(toWire(TaskIntentSchema, intent)),
+    });
   }
   out.push({
     message: 'prototest.v1.TaskIntentRef',
     strict: true,
-    text: JSON.stringify(toWire(TaskIntentRefSchema, create(TaskIntentRefSchema, { version: 'task-intent-v1', source: Source.WATCH, intentId: 'x' }))),
+    text: JSON.stringify(
+      toWire(
+        TaskIntentRefSchema,
+        create(TaskIntentRefSchema, { version: 'task-intent-v1', source: Source.WATCH, intentId: 'x' }),
+      ),
+    ),
   });
   // An ops-v1 status as a producer builds it: counters and metrics in the producer's own order (keep_order), doubles.
   const status = create(ops.OpsStatusSchema, {
@@ -127,7 +140,13 @@ function builtInTypeScript(): ReadRequest[] {
     health: ops.Health.DEGRADED,
     modes: { maintenance: false, processing_paused: true, backup_active: false },
     guard: { level: ops.GuardLevel.NORMAL },
-    signals: [{ code: 'gemini_budget_80', severity: ops.Severity.WARNING, metrics: { percent: 82.4, used_tokens: 2_460_000, zeta: 0.0001 } }],
+    signals: [
+      {
+        code: 'gemini_budget_80',
+        severity: ops.Severity.WARNING,
+        metrics: { percent: 82.4, used_tokens: 2_460_000, zeta: 0.0001 },
+      },
+    ],
     counters: { zeta: 1, alpha: 2.5, middle: 3_865_470_566 },
     capabilities: ['canary_consumer', 'guard'],
   });
@@ -138,7 +157,16 @@ function builtInTypeScript(): ReadRequest[] {
 /** Everything TypeScript writes: the fixtures and the shared cases after a TypeScript read, then its own messages. */
 function corpus(): ReadRequest[] {
   const out: ReadRequest[] = [];
-  for (const def of ['OpsStatus', 'GuardState', 'SetGuardInput', 'StartCanaryInput', 'StartCanaryResult', 'CanaryDelivery', 'CanaryResult', 'OpsReportReceipt'] as const) {
+  for (const def of [
+    'OpsStatus',
+    'GuardState',
+    'SetGuardInput',
+    'StartCanaryInput',
+    'StartCanaryResult',
+    'CanaryDelivery',
+    'CanaryResult',
+    'OpsReportReceipt',
+  ] as const) {
     const message = `ops.v1.${def}` as const;
     const strict = OPS_INPUTS.has(def);
     for (const { text } of fixtures(def, false, OPS_CONTRACT)) {
@@ -153,7 +181,9 @@ function corpus(): ReadRequest[] {
     if (written === null) throw new Error('a mail-received-v1 fixture does not read');
     out.push({ message: 'mailhero.webhook.v1.MailReceivedEvent', strict: false, text: written });
   }
-  const { cases } = JSON.parse(readFileSync(CASES_FILE, 'utf8')) as { cases: { message: Name; strict: boolean; input: unknown; error?: true }[] };
+  const { cases } = JSON.parse(readFileSync(CASES_FILE, 'utf8')) as {
+    cases: { message: Name; strict: boolean; input: unknown; error?: true }[];
+  };
   for (const c of cases) {
     if (c.error === true) continue;
     const written = viaTypeScript(c.message, JSON.stringify(c.input), c.strict);

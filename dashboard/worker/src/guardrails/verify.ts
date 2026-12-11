@@ -33,17 +33,28 @@ export const READ_CODES: ReadonlySet<string> = new Set(['never_checked', 'unreac
  * Whether Home read condition `code` of an item of `source` again after `at`: a tick since, and for an app a read of
  * its status since (a successful one, or any for READ_CODES).
  */
-export function observedAfter(docs: DocStore, registry: RegistryDef, source: string, code: string, at: number): boolean {
+export function observedAfter(
+  docs: DocStore,
+  registry: RegistryDef,
+  source: string,
+  code: string,
+  at: number,
+): boolean {
   const tick = (docs.doc('meta') as MetaDoc | null)?.last_tick_at ?? null;
   if (tick === null || tick <= at) return false;
   if (registry.entries.find((entry) => entry.id === source)?.status.type !== 'ops_v1') return true;
   const doc = docs.doc(`status:${source}`) as StatusDoc | null;
-  const read = READ_CODES.has(code) ? doc?.checked_at ?? null : doc?.status_at ?? null;
+  const read = READ_CODES.has(code) ? (doc?.checked_at ?? null) : (doc?.status_at ?? null);
   return read !== null && read > at;
 }
 
 /** The verdict of `run` on `item` under `verify`; `observed`: whether Home read the item's condition after the run ended. */
-export function runVerdict(run: Pick<LedgerRow, 'state' | 'baseline'>, item: Pick<Item, 'active' | 'evidence'>, verify: VerifySpec, observed: boolean): RunVerdict {
+export function runVerdict(
+  run: Pick<LedgerRow, 'state' | 'baseline'>,
+  item: Pick<Item, 'active' | 'evidence'>,
+  verify: VerifySpec,
+  observed: boolean,
+): RunVerdict {
   if (run.state === 'failed' || run.state === 'refused' || run.state === 'lost') return 'run_failed';
   if (run.state !== 'succeeded' || !observed) return 'pending';
   if (!item.active) return 'passed';

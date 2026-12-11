@@ -80,6 +80,7 @@ export {
  */
 export type { OperationFacts };
 /** The operations Model Router runs; any other op is refused with `unknown_op`. */
+// prettier-ignore
 export const OPERATION_TABLE = {
   // BEGIN service-catalog operation-table
   backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
@@ -95,8 +96,15 @@ export const BACKGROUND_CALLERS: readonly string[] = ['mailsort', 'todofy', 'new
 
 /** Pure: why a pause_background_callers run may not start now (a refusal code), or null. An until at or before `now`
  * ends the pause. */
-export function pauseRefusal(input: Pick<RunOpInput, 'target' | 'until'>, maintenance: boolean, now: number): string | null {
-  return untilRefusal(input, OPERATION_TABLE.pause_background_callers.untilMaxHours, now) ?? (maintenance ? 'maintenance' : null);
+export function pauseRefusal(
+  input: Pick<RunOpInput, 'target' | 'until'>,
+  maintenance: boolean,
+  now: number,
+): string | null {
+  return (
+    untilRefusal(input, OPERATION_TABLE.pause_background_callers.untilMaxHours, now) ??
+    (maintenance ? 'maintenance' : null)
+  );
 }
 /** pause_background_callers' pause while it is in force: its end and when it began (epoch ms). */
 export interface CallerPause {
@@ -121,7 +129,11 @@ export const MANUAL_RETRY_MS = 60_000;
 /** The Alarm takes the next step this long after one that succeeded (the daily job's own pace). */
 export const NEXT_STEP_MS = 1_000;
 /** backup.ts's step errors, which a failed run reports as they are; any other error is `storage_error`. */
-export const STEP_ERRORS: readonly string[] = ['backup_invalid_body_key', 'backup_metadata_page_missing', 'backup_retained_body_missing'];
+export const STEP_ERRORS: readonly string[] = [
+  'backup_invalid_body_key',
+  'backup_metadata_page_missing',
+  'backup_retained_body_missing',
+];
 
 /** The code a failed manual step leaves on its run. */
 export function stepErrorCode(error: unknown): string {
@@ -234,13 +246,16 @@ export class OpRunStore {
   private readonly storage: Storage;
   constructor(storage: Storage) {
     this.storage = storage;
-    storage.sql.exec(`CREATE TABLE IF NOT EXISTS op_runs(run_id TEXT PRIMARY KEY,input TEXT NOT NULL,op TEXT NOT NULL,day TEXT NOT NULL,
+    storage.sql
+      .exec(`CREATE TABLE IF NOT EXISTS op_runs(run_id TEXT PRIMARY KEY,input TEXT NOT NULL,op TEXT NOT NULL,day TEXT NOT NULL,
       started_at INTEGER NOT NULL,job INTEGER NOT NULL DEFAULT 0,outcome TEXT,code TEXT,finished_at INTEGER,counters TEXT,
       prefix TEXT,cursor TEXT,attempts INTEGER NOT NULL DEFAULT 0,retry_at INTEGER,cleanup INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID`);
     storage.sql.exec('CREATE INDEX IF NOT EXISTS op_runs_day ON op_runs(op,day)');
     storage.sql.exec('CREATE INDEX IF NOT EXISTS op_runs_started ON op_runs(started_at)');
     // pause_background_callers' pause: at most one row; in force while now < until.
-    storage.sql.exec('CREATE TABLE IF NOT EXISTS ops_pause(op TEXT PRIMARY KEY,run_id TEXT NOT NULL,until INTEGER NOT NULL,since INTEGER NOT NULL) WITHOUT ROWID');
+    storage.sql.exec(
+      'CREATE TABLE IF NOT EXISTS ops_pause(op TEXT PRIMARY KEY,run_id TEXT NOT NULL,until INTEGER NOT NULL,since INTEGER NOT NULL) WITHOUT ROWID',
+    );
   }
   /** pause_background_callers' pause in force at `now`, or null. */
   pause(now: number): CallerPause | null {
@@ -271,7 +286,10 @@ export class OpRunStore {
       if (again) return again;
       const code = pauseRefusal(request, maintenance, now);
       this.storage.sql.exec("DELETE FROM op_runs WHERE outcome='refused' AND started_at<?", now - REFUSED_RETENTION_MS);
-      this.storage.sql.exec('DELETE FROM op_runs WHERE finished_at IS NOT NULL AND cleanup=0 AND started_at<?', now - RUN_RETENTION_MS);
+      this.storage.sql.exec(
+        'DELETE FROM op_runs WHERE finished_at IS NOT NULL AND cleanup=0 AND started_at<?',
+        now - RUN_RETENTION_MS,
+      );
       if (this.count(code ? "outcome='refused'" : STARTED) >= (code ? MAX_REFUSED : MAX_RUNS)) opsError('unavailable');
       const counters = code ? null : this.applyPause(request.runId, Date.parse(request.until ?? ''), now);
       this.storage.sql.exec(
@@ -301,7 +319,14 @@ export class OpRunStore {
     const row = this.row(request.runId);
     if (!row) return null;
     if (row.input === key) return this.view(row);
-    return answer({ runId: request.runId, op: request.op, state: 'refused', code: 'run_id_reused', startedAt: now, finishedAt: now });
+    return answer({
+      runId: request.runId,
+      op: request.op,
+      state: 'refused',
+      code: 'run_id_reused',
+      startedAt: now,
+      finishedAt: now,
+    });
   }
   /** backup_now's refusal with this ledger's counts of the day's started runs and of an open one. */
   private refusal(request: RunOpInput, facts: BackupNowFacts, now: number): string | null {
@@ -328,7 +353,10 @@ export class OpRunStore {
       if (again) return again;
       if (code === null && facts) code = this.refusal(request, facts, now);
       this.storage.sql.exec("DELETE FROM op_runs WHERE outcome='refused' AND started_at<?", now - REFUSED_RETENTION_MS);
-      this.storage.sql.exec('DELETE FROM op_runs WHERE finished_at IS NOT NULL AND cleanup=0 AND started_at<?', now - RUN_RETENTION_MS);
+      this.storage.sql.exec(
+        'DELETE FROM op_runs WHERE finished_at IS NOT NULL AND cleanup=0 AND started_at<?',
+        now - RUN_RETENTION_MS,
+      );
       if (this.count(code ? "outcome='refused'" : STARTED) >= (code ? MAX_REFUSED : MAX_RUNS)) opsError('unavailable');
       const job = code ? null : newBackup(now, 'manual');
       this.storage.sql.exec(
@@ -360,7 +388,14 @@ export class OpRunStore {
         'SELECT run_id,cursor,attempts,retry_at FROM op_runs WHERE outcome IS NULL AND cursor IS NOT NULL ORDER BY started_at LIMIT 1',
       )
       .toArray()[0];
-    return row ? { runId: row.run_id, cursor: JSON.parse(row.cursor) as BackupCursor, attempts: row.attempts, retryAt: row.retry_at } : null;
+    return row
+      ? {
+          runId: row.run_id,
+          cursor: JSON.parse(row.cursor) as BackupCursor,
+          attempts: row.attempts,
+          retryAt: row.retry_at,
+        }
+      : null;
   }
   /** A step of the job succeeded and returned its next cursor: the run is running. */
   advance(runId: string, cursor: BackupCursor): void {
@@ -372,11 +407,22 @@ export class OpRunStore {
   }
   /** A step of the job failed `attempts` times in a row: the run is running and the same cursor is tried at `retryAt`. */
   retry(runId: string, attempts: number, retryAt: number): void {
-    this.storage.sql.exec('UPDATE op_runs SET job=1,attempts=?,retry_at=? WHERE run_id=? AND outcome IS NULL', attempts, retryAt, runId);
+    this.storage.sql.exec(
+      'UPDATE op_runs SET job=1,attempts=?,retry_at=? WHERE run_id=? AND outcome IS NULL',
+      attempts,
+      retryAt,
+      runId,
+    );
   }
   /** The job's copy is complete: the run succeeded with its counts, and its cleanup is due. */
   succeed(runId: string, counts: BackupCounts, now: number): void {
-    this.end(runId, 'succeeded', null, now, JSON.stringify({ requests: counts.requests, bodies: counts.bodies, body_bytes: counts.body_bytes }));
+    this.end(
+      runId,
+      'succeeded',
+      null,
+      now,
+      JSON.stringify({ requests: counts.requests, bodies: counts.bodies, body_bytes: counts.body_bytes }),
+    );
   }
   /** The job stopped: the run failed with `code`, and its cleanup (its own parts) is due. */
   fail(runId: string, code: string, now: number): void {
@@ -411,7 +457,13 @@ export class OpRunStore {
    */
   cleanupFailed(runId: string, attempts: number, retryAt: number): void {
     if (attempts >= MANUAL_ATTEMPTS) this.cleaned(runId);
-    else this.storage.sql.exec('UPDATE op_runs SET attempts=?,retry_at=? WHERE run_id=? AND cleanup=1', attempts, retryAt, runId);
+    else
+      this.storage.sql.exec(
+        'UPDATE op_runs SET attempts=?,retry_at=? WHERE run_id=? AND cleanup=1',
+        attempts,
+        retryAt,
+        runId,
+      );
   }
   /** The cleanup of this run is over. */
   cleaned(runId: string): void {
@@ -420,9 +472,13 @@ export class OpRunStore {
   /** The manual copies a cleanup keeps: the newest complete one, and an open job's. */
   kept(): string[] {
     const newest = this.storage.sql
-      .exec<{ prefix: string }>("SELECT prefix FROM op_runs WHERE outcome='succeeded' AND prefix IS NOT NULL ORDER BY started_at DESC LIMIT 1")
+      .exec<{ prefix: string }>(
+        "SELECT prefix FROM op_runs WHERE outcome='succeeded' AND prefix IS NOT NULL ORDER BY started_at DESC LIMIT 1",
+      )
       .toArray();
-    const open = this.storage.sql.exec<{ prefix: string }>('SELECT prefix FROM op_runs WHERE outcome IS NULL AND prefix IS NOT NULL').toArray();
+    const open = this.storage.sql
+      .exec<{ prefix: string }>('SELECT prefix FROM op_runs WHERE outcome IS NULL AND prefix IS NOT NULL')
+      .toArray();
     return [...newest, ...open].map((row) => row.prefix);
   }
   private view(row: Row): OpRun {
@@ -457,7 +513,11 @@ export interface ManualStepHost {
  * attempt; the job or cleanup stops after MANUAL_ATTEMPTS failed steps in a row. It never rejects for a step, so the
  * Alarm never throws for it and the daily job's own retries stay as they were.
  */
-export async function manualStep(runs: OpRunStore, host: ManualStepHost, now: () => number = Date.now): Promise<boolean> {
+export async function manualStep(
+  runs: OpRunStore,
+  host: ManualStepHost,
+  now: () => number = Date.now,
+): Promise<boolean> {
   const job = runs.job();
   if (job) {
     const wait = retryWait(job, now());

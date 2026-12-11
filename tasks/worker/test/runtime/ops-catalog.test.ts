@@ -51,14 +51,13 @@ const input = (runId: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 async function runOp(body: unknown): Promise<Run | { error: string }> {
-  return (await (await ops.fetch('https://tasks-ops.internal/runOp', { method: 'POST', body: JSON.stringify(body) })).json()) as
-    | Run
-    | { error: string };
+  return (await (
+    await ops.fetch('https://tasks-ops.internal/runOp', { method: 'POST', body: JSON.stringify(body) })
+  ).json()) as Run | { error: string };
 }
 async function getOpRun(runId: string): Promise<Run | { error: string }> {
   return (await (await ops.fetch(`https://tasks-ops.internal/getOpRun?run_id=${encodeURIComponent(runId)}`)).json()) as
-    | Run
-    | { error: string };
+    Run | { error: string };
 }
 async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
   const started = Date.now();
@@ -109,7 +108,10 @@ test("a new object's backup_now runs a manual backup from the Alarm, then the fi
   expect(['queued', 'running']).toContain((accepted as Run).state);
   // The same input answers the same run; another input under its run_id is refused.
   expect(await runOp(input(runId))).toMatchObject({ run_id: runId, started_at: (accepted as Run).started_at });
-  expect(await runOp(input(runId, { reason: 'owner_question' }))).toMatchObject({ state: 'refused', code: 'run_id_reused' });
+  expect(await runOp(input(runId, { reason: 'owner_question' }))).toMatchObject({
+    state: 'refused',
+    code: 'run_id_reused',
+  });
   const done = (await until(
     () => getOpRun(runId),
     (run) => 'state' in run && !['queued', 'running'].includes(run.state),

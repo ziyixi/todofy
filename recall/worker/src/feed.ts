@@ -11,14 +11,39 @@
  * pass FEED_READ_LIMIT the feed answers 429 with Retry-After until the next UTC day: an archive catching up from far
  * behind takes several days rather than the owner's searches.
  */
-import { BlobSchema, Change_Kind, ChangePageSchema, ChangeSchema, DocumentSchema, FocusSpanSchema, TombstoneSchema, VisitSchema, type Change } from '@ziyixi/proto/recall/archive/v1/archive_pb';
+import {
+  BlobSchema,
+  Change_Kind,
+  ChangePageSchema,
+  ChangeSchema,
+  DocumentSchema,
+  FocusSpanSchema,
+  TombstoneSchema,
+  VisitSchema,
+  type Change,
+} from '@ziyixi/proto/recall/archive/v1/archive_pb';
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { toWire } from '@ziyixi/proto/wire-json';
 import { machineError, machineJson, type MachineAnswer } from './answers.ts';
 import { TEXT_MEDIA_TYPE } from './blobs.ts';
-import { BEHIND_COUNT_MAX, CONSUMERS_MAX, FEED_DEFAULT_LIMIT, FEED_MAX_LIMIT, FEED_READ_LIMIT, OVER_BUDGET_JITTER_MS } from './limits.ts';
-import { hostOfKey, nextUtcMidnight, utcDay, type DocumentRow, type Store, type TombstoneRow, type VisitRow } from './store.ts';
+import {
+  BEHIND_COUNT_MAX,
+  CONSUMERS_MAX,
+  FEED_DEFAULT_LIMIT,
+  FEED_MAX_LIMIT,
+  FEED_READ_LIMIT,
+  OVER_BUDGET_JITTER_MS,
+} from './limits.ts';
+import {
+  hostOfKey,
+  nextUtcMidnight,
+  utcDay,
+  type DocumentRow,
+  type Store,
+  type TombstoneRow,
+  type VisitRow,
+} from './store.ts';
 
 export const ARCHIVE_VERSION = 'recall-archive-v1';
 /** recall v1 keeps every tombstone. */
@@ -52,7 +77,9 @@ export function visitChange(row: Joined<VisitRow>): Change {
       startTime: timestampFromMs(row.start_ms),
       endTime: timestampFromMs(row.end_ms),
       focusSeconds: row.focus_seconds,
-      focusSpans: spansOf(row).map(([start, end]) => create(FocusSpanSchema, { startTime: timestampFromMs(start), endTime: timestampFromMs(end) })),
+      focusSpans: spansOf(row).map(([start, end]) =>
+        create(FocusSpanSchema, { startTime: timestampFromMs(start), endTime: timestampFromMs(end) }),
+      ),
     }),
   });
 }
@@ -73,7 +100,17 @@ export function documentChange(row: Joined<DocumentRow>): Change {
         sha256: row.sha256,
         sizeBytes: row.stored_bytes,
       }),
-      ...(row.screenshot_path === '' ? [] : [create(BlobSchema, { role: 'screenshot', path: row.screenshot_path, mediaType: row.screenshot_path.endsWith('.jpg') ? 'image/jpeg' : 'image/webp', sha256: row.screenshot_sha256, sizeBytes: row.screenshot_bytes })]),
+      ...(row.screenshot_path === ''
+        ? []
+        : [
+            create(BlobSchema, {
+              role: 'screenshot',
+              path: row.screenshot_path,
+              mediaType: row.screenshot_path.endsWith('.jpg') ? 'image/jpeg' : 'image/webp',
+              sha256: row.screenshot_sha256,
+              sizeBytes: row.screenshot_bytes,
+            }),
+          ]),
     ],
     document: create(DocumentSchema, {
       visit: `visits/${row.visit}`,
@@ -87,7 +124,9 @@ export function documentChange(row: Joined<DocumentRow>): Change {
       captureTime: timestampFromMs(row.capture_ms),
       textBytes: row.text_bytes,
       textTruncated: row.truncated === 1,
-      ...(row.screenshot_path === '' ? {} : { screenshotWidth: row.screenshot_width, screenshotHeight: row.screenshot_height }),
+      ...(row.screenshot_path === ''
+        ? {}
+        : { screenshotWidth: row.screenshot_width, screenshotHeight: row.screenshot_height }),
     }),
   });
 }
@@ -104,7 +143,11 @@ export function tombstoneChange(row: TombstoneRow): Change {
 }
 
 /** One page of the feed: the changes above `after`, at most `limit`, and the cursor. */
-export function readChanges(store: Store, after: number, limit: number): { changes: Change[]; lastSeq: number; headSeq: number } {
+export function readChanges(
+  store: Store,
+  after: number,
+  limit: number,
+): { changes: Change[]; lastSeq: number; headSeq: number } {
   const head = store.headSeq();
   const visits = store.all<Joined<VisitRow>>(
     `SELECT v.*, p.id AS page_id, p.host_key AS host_key FROM visits v JOIN pages p ON p.rowid = v.page_rowid WHERE v.seq > ? ORDER BY v.seq LIMIT ?`,
@@ -116,7 +159,11 @@ export function readChanges(store: Store, after: number, limit: number): { chang
     after,
     limit,
   );
-  const tombstones = store.all<TombstoneRow>(`SELECT * FROM tombstones WHERE seq > ? ORDER BY seq LIMIT ?`, after, limit);
+  const tombstones = store.all<TombstoneRow>(
+    `SELECT * FROM tombstones WHERE seq > ? ORDER BY seq LIMIT ?`,
+    after,
+    limit,
+  );
   const changes = [...visits.map(visitChange), ...documents.map(documentChange), ...tombstones.map(tombstoneChange)]
     .sort((a, b) => a.seq - b.seq)
     .slice(0, limit);
@@ -125,13 +172,18 @@ export function readChanges(store: Store, after: number, limit: number): { chang
 }
 
 /** The changes above a seq: live visits and documents, and tombstones. */
-const CHANGES_ABOVE = ['visits r JOIN pages p ON p.rowid = r.page_rowid WHERE r.seq > ?', 'documents r JOIN pages p ON p.rowid = r.page_rowid WHERE r.seq > ?', 'tombstones r WHERE r.seq > ?'];
+const CHANGES_ABOVE = [
+  'visits r JOIN pages p ON p.rowid = r.page_rowid WHERE r.seq > ?',
+  'documents r JOIN pages p ON p.rowid = r.page_rowid WHERE r.seq > ?',
+  'tombstones r WHERE r.seq > ?',
+];
 
 /** The commit time of the oldest change above a seq (null when there is none): one indexed read per table. */
 export function oldestUnsynced(store: Store, seq: number): number | null {
-  const times = CHANGES_ABOVE.map((from) => store.one<{ seq_ms: number }>(`SELECT r.seq_ms AS seq_ms FROM ${from} ORDER BY r.seq LIMIT 1`, seq)?.seq_ms).filter(
-    (ms): ms is number => ms !== undefined,
-  );
+  const times = CHANGES_ABOVE.map(
+    (from) =>
+      store.one<{ seq_ms: number }>(`SELECT r.seq_ms AS seq_ms FROM ${from} ORDER BY r.seq LIMIT 1`, seq)?.seq_ms,
+  ).filter((ms): ms is number => ms !== undefined);
   return times.length === 0 ? null : Math.min(...times);
 }
 

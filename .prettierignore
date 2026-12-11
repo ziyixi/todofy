@@ -1,0 +1,12 @@
+# `pnpm format` (prettier at the root) touches only TypeScript and JavaScript; these trees format themselves or not at all.
+website/
+private/
+bazel-*/
+**/node_modules/
+**/dist/
+**/.wrangler/
+
+# Written by tools/cloud-config/generate.py, which checks them byte for byte.
+dashboard/worker/src/resource-identities.ts
+fleet/web/src/deployment.ts
+watch/worker/src/deployment.ts

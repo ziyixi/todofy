@@ -11,10 +11,30 @@
  * are minute-rounded, so an unchanged state keeps its ETag for at least a minute.
  */
 import type { CanaryState, Digest, GuardView, QuotaRow, Usage } from './api-types.ts';
-import { HOME_QUOTA_IDS, PAID_HOME_QUOTA_IDS, type AppDetail, type Attention, type Badges, type CloudflareView, type Drift, type FlowsView, type HomeView, type OpsView, type Refresh, type ShellFields, type WorkerRow } from './api-types.ts';
+import {
+  HOME_QUOTA_IDS,
+  PAID_HOME_QUOTA_IDS,
+  type AppDetail,
+  type Attention,
+  type Badges,
+  type CloudflareView,
+  type Drift,
+  type FlowsView,
+  type HomeView,
+  type OpsView,
+  type Refresh,
+  type ShellFields,
+  type WorkerRow,
+} from './api-types.ts';
 import { CF_VIEW_WORKERS_MAX } from './idl.ts';
 import type { RegistryDef } from './registry-types.ts';
-import { resourceRows, withBreakdownResources, workerRows, historicalWorkerRows, type CfScriptsDoc } from './discovery.ts';
+import {
+  resourceRows,
+  withBreakdownResources,
+  workerRows,
+  historicalWorkerRows,
+  type CfScriptsDoc,
+} from './discovery.ts';
 import type { StatusDoc, UsageDoc } from './docs.ts';
 import { entryState, flowStates, flowSummaries, type EvalInput } from './evaluate.ts';
 import type { DesiredGuard } from './guard.ts';
@@ -89,7 +109,9 @@ export function homeResponse(
   return {
     name: VIEW_NAMES.home,
     ...base,
-    entries: registry.entries.filter((entry) => entry.group !== 'hidden').map((entry) => entryState(entry, input, registry)),
+    entries: registry.entries
+      .filter((entry) => entry.group !== 'hidden')
+      .map((entry) => entryState(entry, input, registry)),
     flows: flowSummaries(input, registry),
     cloudflare: {
       usage_status: usage.status,
@@ -108,7 +130,12 @@ export function homeResponse(
   };
 }
 
-export function flowsResponse(base: ShellFields, input: EvalInput, canary: CanaryState, registry: RegistryDef = REGISTRY): FlowsView {
+export function flowsResponse(
+  base: ShellFields,
+  input: EvalInput,
+  canary: CanaryState,
+  registry: RegistryDef = REGISTRY,
+): FlowsView {
   return {
     name: VIEW_NAMES.flows,
     ...base,
@@ -125,13 +152,19 @@ export function flowsResponse(base: ShellFields, input: EvalInput, canary: Canar
  * The Worker rows the Cloudflare view lists: all of them up to `max`, else the scripts active today
  * (requests or DO requests) first, then the most recently seen, kept in table order.
  */
-export function capWorkers(rows: readonly WorkerRow[], max: number = CF_VIEW_WORKERS_MAX): { rows: WorkerRow[]; omitted: number } {
+export function capWorkers(
+  rows: readonly WorkerRow[],
+  max: number = CF_VIEW_WORKERS_MAX,
+): { rows: WorkerRow[]; omitted: number } {
   if (rows.length <= max) return { rows: [...rows], omitted: 0 };
   const active = (row: WorkerRow): number => (row.requests > 0 || (row.do_requests ?? 0) > 0 ? 1 : 0);
   const keep = new Set(
     rows
       .map((row, index) => ({ row, index }))
-      .sort((a, b) => active(b.row) - active(a.row) || b.row.last_seen_day.localeCompare(a.row.last_seen_day) || a.index - b.index)
+      .sort(
+        (a, b) =>
+          active(b.row) - active(a.row) || b.row.last_seen_day.localeCompare(a.row.last_seen_day) || a.index - b.index,
+      )
       .slice(0, max)
       .map(({ row }) => row.script),
   );
@@ -157,7 +190,9 @@ export function cloudflareResponse(
     usage: {
       ...usage,
       rows: withBreakdownResources(usage.rows, registry),
-      ...(usage.alternate_rows === undefined ? {} : { alternate_rows: withBreakdownResources(usage.alternate_rows, registry) }),
+      ...(usage.alternate_rows === undefined
+        ? {}
+        : { alternate_rows: withBreakdownResources(usage.alternate_rows, registry) }),
     },
     workers: listed.rows,
     workers_omitted: listed.omitted,
@@ -183,7 +218,10 @@ export function opsResponse(
 ): OpsView {
   const flow = registry.flows.find((f) => f.canary !== null);
   const apps = registry.entries
-    .filter((entry) => entry.status.type === 'ops_v1' || (entry.status.type === 'public_http' && entry.status.body === 'ops_v1'))
+    .filter(
+      (entry) =>
+        entry.status.type === 'ops_v1' || (entry.status.type === 'public_http' && entry.status.body === 'ops_v1'),
+    )
     .map((entry): AppDetail => {
       const doc = statuses[entry.id];
       return {
@@ -196,7 +234,14 @@ export function opsResponse(
         status_at: isoOrNull(doc?.status_at),
       };
     });
-  return { name: VIEW_NAMES.ops, ...base, guard, canary: { ...canary, id: flow?.canary?.id ?? 'mail-todofy' }, digest, apps };
+  return {
+    name: VIEW_NAMES.ops,
+    ...base,
+    guard,
+    canary: { ...canary, id: flow?.canary?.id ?? 'mail-todofy' },
+    digest,
+    apps,
+  };
 }
 
 // ---- serialization ---------------------------------------------------------------------------------
@@ -212,7 +257,10 @@ export function fnv1a(text: string): string {
 }
 
 /** The response string and its ETag; `body: null` when `ifNoneMatch` already names this ETag (→ 304). */
-export function serializeView(body: ShellFields & { readonly name?: string }, ifNoneMatch: string | null): ViewBody & { readonly bytes: number } {
+export function serializeView(
+  body: ShellFields & { readonly name?: string },
+  ifNoneMatch: string | null,
+): ViewBody & { readonly bytes: number } {
   const stable = JSON.stringify({ ...body, generated_at: null });
   const etag = `"${String(body.rev)}-${fnv1a(stable)}"`;
   if (etagMatches(ifNoneMatch, etag)) return { etag, body: null, bytes: 0 };

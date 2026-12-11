@@ -8,12 +8,27 @@
  * The redirect path reads through resolve.ts, never here: it is one primary-key read and writes nothing.
  * Times are epoch milliseconds, passed in by the caller (tests pass their own clock).
  */
-import { LINK_COLUMNS, CONTENT_COLUMNS, sameContent, type LinkContent, type LinkRow, type RevisionRow } from './model.ts';
+import {
+  LINK_COLUMNS,
+  CONTENT_COLUMNS,
+  sameContent,
+  type LinkContent,
+  type LinkRow,
+  type RevisionRow,
+} from './model.ts';
 import { LINKS_MAX, PURGE_AFTER_MS, REQUEST_ID_TTL_MS, REVISIONS_KEPT } from './limits.ts';
 
 /** Why a mutation did not apply; `current` is the link's state when the caller should see it. */
 export interface Failure {
-  readonly reason: 'NOT_FOUND' | 'LINK_EXISTS' | 'LINK_DELETED' | 'NOT_DELETED' | 'ETAG_MISMATCH' | 'LINKS_FULL' | 'REVISION_NOT_FOUND' | 'REQUEST_ID_REUSED';
+  readonly reason:
+    | 'NOT_FOUND'
+    | 'LINK_EXISTS'
+    | 'LINK_DELETED'
+    | 'NOT_DELETED'
+    | 'ETAG_MISMATCH'
+    | 'LINKS_FULL'
+    | 'REVISION_NOT_FOUND'
+    | 'REQUEST_ID_REUSED';
   readonly current?: LinkRow;
 }
 
@@ -45,7 +60,9 @@ interface Logged {
 
 /** The answer to a request whose ID is logged: the first response, or REQUEST_ID_REUSED for another request. */
 function replayOf(logged: Logged, op: Operation): Outcome<never> {
-  return logged.method === op.method && logged.name === op.name ? { kind: 'replay', response: logged.response } : { kind: 'failed', failure: { reason: 'REQUEST_ID_REUSED' } };
+  return logged.method === op.method && logged.name === op.name
+    ? { kind: 'replay', response: logged.response }
+    : { kind: 'failed', failure: { reason: 'REQUEST_ID_REUSED' } };
 }
 
 /** What every mutation needs besides its input. */
@@ -57,7 +74,10 @@ export interface WriteContext {
 }
 
 const ok = <T>(value: T): Outcome<T> => ({ kind: 'ok', value });
-const failed = <T>(reason: Failure['reason'], current?: LinkRow): Outcome<T> => ({ kind: 'failed', failure: current === undefined ? { reason } : { reason, current } });
+const failed = <T>(reason: Failure['reason'], current?: LinkRow): Outcome<T> => ({
+  kind: 'failed',
+  failure: current === undefined ? { reason } : { reason, current },
+});
 
 /** A fresh opaque etag: 16 random hex digits. */
 export function newEtag(): string {
@@ -84,13 +104,23 @@ function purgeStatements(db: D1Database, now: number): D1PreparedStatement[] {
 const PURGES = 3;
 
 function selectReplay(ctx: WriteContext): D1PreparedStatement {
-  return ctx.db.prepare('SELECT response, method, name FROM request_log WHERE request_id = ? AND create_time > ?').bind(ctx.requestId, ctx.now - REQUEST_ID_TTL_MS);
+  return ctx.db
+    .prepare('SELECT response, method, name FROM request_log WHERE request_id = ? AND create_time > ?')
+    .bind(ctx.requestId, ctx.now - REQUEST_ID_TTL_MS);
 }
 
 /** The request log row of `response`, written only where `key` now carries `etag` (the mutation applied). */
-function logStatement(ctx: WriteContext, op: Operation, response: string, key: string, etag: string): D1PreparedStatement {
+function logStatement(
+  ctx: WriteContext,
+  op: Operation,
+  response: string,
+  key: string,
+  etag: string,
+): D1PreparedStatement {
   return ctx.db
-    .prepare('INSERT INTO request_log (request_id, method, name, response, create_time) SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM links WHERE key = ? AND etag = ?)')
+    .prepare(
+      'INSERT INTO request_log (request_id, method, name, response, create_time) SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM links WHERE key = ? AND etag = ?)',
+    )
     .bind(ctx.requestId, op.method, op.name, response, ctx.now, key, etag);
 }
 
@@ -109,7 +139,11 @@ function revisionStatement(db: D1Database, key: string, etag: string): D1Prepare
  * deliveries of one request: the request_log key collides), that log row is the answer (replayOf); otherwise the
  * failure propagates (D1 unavailable).
  */
-async function writeBatch(ctx: WriteContext, op: Operation, statements: D1PreparedStatement[]): Promise<D1Result[] | { readonly replayed: Outcome<never> }> {
+async function writeBatch(
+  ctx: WriteContext,
+  op: Operation,
+  statements: D1PreparedStatement[],
+): Promise<D1Result[] | { readonly replayed: Outcome<never> }> {
   try {
     return await ctx.db.batch(statements);
   } catch (error) {
@@ -140,7 +174,11 @@ async function readForWrite(
   const offset = ctx.requestId === '' ? 0 : 1;
   const logged = ctx.requestId === '' ? undefined : (results[0]?.results[0] as Logged | undefined);
   const row = (results[offset]?.results[0] as LinkRow | undefined) ?? null;
-  return { replayed: logged === undefined ? null : replayOf(logged, op), row: present(row, ctx.now), extra: results.slice(offset + 1) };
+  return {
+    replayed: logged === undefined ? null : replayOf(logged, op),
+    row: present(row, ctx.now),
+    extra: results.slice(offset + 1),
+  };
 }
 
 /** Why a mutation cannot apply to the link in its current state, or null when it can. */
@@ -184,7 +222,11 @@ export interface ListQuery {
 }
 
 /** One page of links in key order, and whether more follow. Purges what is due first (a write only when due). */
-export async function listLinks(db: D1Database, query: ListQuery, now: number): Promise<{ rows: LinkRow[]; more: boolean }> {
+export async function listLinks(
+  db: D1Database,
+  query: ListQuery,
+  now: number,
+): Promise<{ rows: LinkRow[]; more: boolean }> {
   const conditions = ['key > ?', '(purge_time IS NULL OR purge_time > ?)'];
   const values: unknown[] = [query.after ?? '', now];
   if (!query.showDeleted) conditions.push('delete_time IS NULL');
@@ -195,24 +237,41 @@ export async function listLinks(db: D1Database, query: ListQuery, now: number): 
     );
     values.push(literal, literal, literal, literal);
   }
-  const select = db.prepare(`SELECT ${LINK_COLUMNS} FROM links WHERE ${conditions.join(' AND ')} ORDER BY key LIMIT ?`).bind(...values, query.size + 1);
+  const select = db
+    .prepare(`SELECT ${LINK_COLUMNS} FROM links WHERE ${conditions.join(' AND ')} ORDER BY key LIMIT ?`)
+    .bind(...values, query.size + 1);
   const results = await db.batch([...purgeStatements(db, now), select]);
   const rows = (results[PURGES]?.results ?? []) as LinkRow[];
   return { rows: rows.slice(0, query.size), more: rows.length > query.size };
 }
 
 /** One page of the live (not deleted) links in key order, after the key `after`, and whether more follow. */
-export async function exportLinks(db: D1Database, after: string | null, size: number): Promise<{ rows: LinkRow[]; more: boolean }> {
-  const { results } = await db.prepare(`SELECT ${LINK_COLUMNS} FROM links WHERE delete_time IS NULL AND key > ? ORDER BY key LIMIT ?`).bind(after ?? '', size + 1).all<LinkRow>();
+export async function exportLinks(
+  db: D1Database,
+  after: string | null,
+  size: number,
+): Promise<{ rows: LinkRow[]; more: boolean }> {
+  const { results } = await db
+    .prepare(`SELECT ${LINK_COLUMNS} FROM links WHERE delete_time IS NULL AND key > ? ORDER BY key LIMIT ?`)
+    .bind(after ?? '', size + 1)
+    .all<LinkRow>();
   return { rows: results.slice(0, size), more: results.length > size };
 }
 
 /** The link and one page of its kept revisions, newest first, below revision `before` (null: from the newest). */
-export async function listRevisions(db: D1Database, key: string, before: number | null, size: number, now: number): Promise<{ row: LinkRow | null; revisions: RevisionRow[]; more: boolean }> {
+export async function listRevisions(
+  db: D1Database,
+  key: string,
+  before: number | null,
+  size: number,
+  now: number,
+): Promise<{ row: LinkRow | null; revisions: RevisionRow[]; more: boolean }> {
   const [link, revisions] = await db.batch([
     selectLink(db, key),
     db
-      .prepare(`SELECT key, revision, create_time, ${CONTENT_COLUMNS} FROM link_revisions WHERE key = ? AND revision < ? ORDER BY revision DESC LIMIT ?`)
+      .prepare(
+        `SELECT key, revision, create_time, ${CONTENT_COLUMNS} FROM link_revisions WHERE key = ? AND revision < ? ORDER BY revision DESC LIMIT ?`,
+      )
       .bind(key, before ?? Number.MAX_SAFE_INTEGER, size + 1),
   ]);
   const row = present((link?.results[0] as LinkRow | undefined) ?? null, now);
@@ -227,20 +286,54 @@ export async function listRevisions(db: D1Database, key: string, before: number 
  * (deleted or not, AIP-164), LINKS_FULL at LINKS_MAX. `respond` writes the response that a repeat of the request ID
  * gets.
  */
-export async function createLink(ctx: WriteContext, key: string, content: LinkContent, respond: (row: LinkRow) => string): Promise<Outcome<LinkRow>> {
-  const count = ctx.db.prepare('SELECT COUNT(*) AS n FROM links WHERE purge_time IS NULL OR purge_time > ?').bind(ctx.now);
+export async function createLink(
+  ctx: WriteContext,
+  key: string,
+  content: LinkContent,
+  respond: (row: LinkRow) => string,
+): Promise<Outcome<LinkRow>> {
+  const count = ctx.db
+    .prepare('SELECT COUNT(*) AS n FROM links WHERE purge_time IS NULL OR purge_time > ?')
+    .bind(ctx.now);
   const op = onLink('CreateLink', key);
   const read = await readForWrite(ctx, op, key, [count]);
   if (read.replayed !== null) return read.replayed;
   if (read.row !== null) return failed('LINK_EXISTS', read.row);
   if (((read.extra[0]?.results[0] as { n: number } | undefined)?.n ?? 0) >= LINKS_MAX) return failed('LINKS_FULL');
   const { now } = ctx;
-  const row: LinkRow = { key, ...content, create_time: now, update_time: now, delete_time: null, purge_time: null, revision: 1, revision_time: now, etag: newEtag() };
+  const row: LinkRow = {
+    key,
+    ...content,
+    create_time: now,
+    update_time: now,
+    delete_time: null,
+    purge_time: null,
+    revision: 1,
+    revision_time: now,
+    etag: newEtag(),
+  };
   const statements = [
     ...purgeStatements(ctx.db, now),
     ctx.db
-      .prepare(`INSERT INTO links (${LINK_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (key) DO NOTHING`)
-      .bind(row.key, row.target, row.path_mode, row.visibility, row.description, row.tags, row.expire_time, row.create_time, row.update_time, null, null, 1, now, row.etag),
+      .prepare(
+        `INSERT INTO links (${LINK_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (key) DO NOTHING`,
+      )
+      .bind(
+        row.key,
+        row.target,
+        row.path_mode,
+        row.visibility,
+        row.description,
+        row.tags,
+        row.expire_time,
+        row.create_time,
+        row.update_time,
+        null,
+        null,
+        1,
+        now,
+        row.etag,
+      ),
     revisionStatement(ctx.db, key, row.etag),
     ...(ctx.requestId === '' ? [] : [logStatement(ctx, op, respond(row), key, row.etag)]),
   ];
@@ -253,9 +346,22 @@ export async function createLink(ctx: WriteContext, key: string, content: LinkCo
 }
 
 /** Writes `content` as the link's next revision, if the link still carries the etag of `row`. */
-async function writeRevision(ctx: WriteContext, op: Operation, row: LinkRow, content: LinkContent, respond: (row: LinkRow) => string): Promise<Outcome<LinkRow> | null> {
+async function writeRevision(
+  ctx: WriteContext,
+  op: Operation,
+  row: LinkRow,
+  content: LinkContent,
+  respond: (row: LinkRow) => string,
+): Promise<Outcome<LinkRow> | null> {
   const { now, db } = ctx;
-  const next: LinkRow = { ...row, ...content, update_time: now, revision: row.revision + 1, revision_time: now, etag: newEtag() };
+  const next: LinkRow = {
+    ...row,
+    ...content,
+    update_time: now,
+    revision: row.revision + 1,
+    revision_time: now,
+    etag: newEtag(),
+  };
   const statements = [
     ...purgeStatements(db, now),
     db
@@ -263,9 +369,24 @@ async function writeRevision(ctx: WriteContext, op: Operation, row: LinkRow, con
         `UPDATE links SET target = ?, path_mode = ?, visibility = ?, description = ?, tags = ?, expire_time = ?, update_time = ?, revision = ?,
          revision_time = ?, etag = ? WHERE key = ? AND etag = ? AND delete_time IS NULL`,
       )
-      .bind(next.target, next.path_mode, next.visibility, next.description, next.tags, next.expire_time, now, next.revision, now, next.etag, row.key, row.etag),
+      .bind(
+        next.target,
+        next.path_mode,
+        next.visibility,
+        next.description,
+        next.tags,
+        next.expire_time,
+        now,
+        next.revision,
+        now,
+        next.etag,
+        row.key,
+        row.etag,
+      ),
     revisionStatement(db, row.key, next.etag),
-    db.prepare('DELETE FROM link_revisions WHERE key = ? AND revision <= ?').bind(row.key, next.revision - REVISIONS_KEPT),
+    db
+      .prepare('DELETE FROM link_revisions WHERE key = ? AND revision <= ?')
+      .bind(row.key, next.revision - REVISIONS_KEPT),
     ...(ctx.requestId === '' ? [] : [logStatement(ctx, op, respond(next), row.key, next.etag)]),
   ];
   const results = await writeBatch(ctx, op, statements);
@@ -278,7 +399,13 @@ async function writeRevision(ctx: WriteContext, op: Operation, row: LinkRow, con
  * still has it (ETAG_MISMATCH otherwise); without one, a concurrent change is merged into once more. Unchanged
  * content writes nothing and answers the link as it is.
  */
-export async function updateLink(ctx: WriteContext, key: string, etag: string, merge: (row: LinkRow) => LinkContent, respond: (row: LinkRow) => string): Promise<Outcome<LinkRow>> {
+export async function updateLink(
+  ctx: WriteContext,
+  key: string,
+  etag: string,
+  merge: (row: LinkRow) => LinkContent,
+  respond: (row: LinkRow) => string,
+): Promise<Outcome<LinkRow>> {
   const op = onLink('UpdateLink', key);
   for (let attempt = 0; ; attempt += 1) {
     const read = await readForWrite(ctx, op, key);
@@ -300,10 +427,20 @@ export async function updateLink(ctx: WriteContext, key: string, etag: string, m
  * Makes kept revision `revision` the link's content again, as a new revision (RollbackLink). With an `etag`, only if
  * the link still has it (AIP-154): an undo never reverts a change made after the one it undoes.
  */
-export async function rollbackLink(ctx: WriteContext, key: string, revision: number, etag: string, respond: (row: LinkRow) => string): Promise<Outcome<LinkRow>> {
+export async function rollbackLink(
+  ctx: WriteContext,
+  key: string,
+  revision: number,
+  etag: string,
+  respond: (row: LinkRow) => string,
+): Promise<Outcome<LinkRow>> {
   const op = onLink('RollbackLink', key);
   const read = await readForWrite(ctx, op, key, [
-    ctx.db.prepare(`SELECT key, revision, create_time, ${CONTENT_COLUMNS} FROM link_revisions WHERE key = ? AND revision = ?`).bind(key, revision),
+    ctx.db
+      .prepare(
+        `SELECT key, revision, create_time, ${CONTENT_COLUMNS} FROM link_revisions WHERE key = ? AND revision = ?`,
+      )
+      .bind(key, revision),
   ]);
   if (read.replayed !== null) return read.replayed;
   const row = read.row;
@@ -313,7 +450,14 @@ export async function rollbackLink(ctx: WriteContext, key: string, revision: num
   if (etag !== '' && etag !== row.etag) return failed('ETAG_MISMATCH', row);
   const kept = read.extra[0]?.results[0] as RevisionRow | undefined;
   if (kept === undefined) return failed('REVISION_NOT_FOUND');
-  const content: LinkContent = { target: kept.target, path_mode: kept.path_mode, visibility: kept.visibility, description: kept.description, tags: kept.tags, expire_time: kept.expire_time };
+  const content: LinkContent = {
+    target: kept.target,
+    path_mode: kept.path_mode,
+    visibility: kept.visibility,
+    description: kept.description,
+    tags: kept.tags,
+    expire_time: kept.expire_time,
+  };
   if (sameContent(content, row)) return ok(row);
   return (await writeRevision(ctx, op, row, content, respond)) ?? lostRace(ctx, key, liveOnly);
 }
@@ -322,16 +466,32 @@ export async function rollbackLink(ctx: WriteContext, key: string, revision: num
  * Soft-deletes the link (AIP-164): it stops resolving now and is purged PURGE_AFTER_MS later. A link that is deleted
  * already is NOT_FOUND (AIP-164, no allow_missing), with the deleted link as a detail.
  */
-export async function deleteLink(ctx: WriteContext, key: string, etag: string, respond: (row: LinkRow) => string): Promise<Outcome<LinkRow>> {
+export async function deleteLink(
+  ctx: WriteContext,
+  key: string,
+  etag: string,
+  respond: (row: LinkRow) => string,
+): Promise<Outcome<LinkRow>> {
   return setDeleted(ctx, key, etag, true, respond);
 }
 
 /** Restores a deleted link that is not purged yet (AIP-164); a live one is NOT_DELETED (ALREADY_EXISTS). */
-export async function undeleteLink(ctx: WriteContext, key: string, etag: string, respond: (row: LinkRow) => string): Promise<Outcome<LinkRow>> {
+export async function undeleteLink(
+  ctx: WriteContext,
+  key: string,
+  etag: string,
+  respond: (row: LinkRow) => string,
+): Promise<Outcome<LinkRow>> {
   return setDeleted(ctx, key, etag, false, respond);
 }
 
-async function setDeleted(ctx: WriteContext, key: string, etag: string, deleted: boolean, respond: (row: LinkRow) => string): Promise<Outcome<LinkRow>> {
+async function setDeleted(
+  ctx: WriteContext,
+  key: string,
+  etag: string,
+  deleted: boolean,
+  respond: (row: LinkRow) => string,
+): Promise<Outcome<LinkRow>> {
   const op = onLink(deleted ? 'DeleteLink' : 'UndeleteLink', key);
   const read = await readForWrite(ctx, op, key);
   if (read.replayed !== null) return read.replayed;
@@ -341,7 +501,13 @@ async function setDeleted(ctx: WriteContext, key: string, etag: string, deleted:
   if (refused !== null) return failed(refused, row);
   if (etag !== '' && etag !== row.etag) return failed('ETAG_MISMATCH', row);
   const { now, db } = ctx;
-  const next: LinkRow = { ...row, update_time: now, delete_time: deleted ? now : null, purge_time: deleted ? now + PURGE_AFTER_MS : null, etag: newEtag() };
+  const next: LinkRow = {
+    ...row,
+    update_time: now,
+    delete_time: deleted ? now : null,
+    purge_time: deleted ? now + PURGE_AFTER_MS : null,
+    etag: newEtag(),
+  };
   const statements = [
     ...purgeStatements(db, now),
     db
@@ -381,7 +547,12 @@ export interface ImportResult {
  * the batch is the one logged in it; when a concurrent create or edit won a key, that line is reported (LINK_EXISTS,
  * or LINK_DELETED when the link is deleted now) and the recounted answer is logged after the batch.
  */
-export async function importLinks(ctx: WriteContext, items: readonly ImportItem[], overwrite: boolean, respond: (result: ImportResult) => string): Promise<Outcome<ImportResult>> {
+export async function importLinks(
+  ctx: WriteContext,
+  items: readonly ImportItem[],
+  overwrite: boolean,
+  respond: (result: ImportResult) => string,
+): Promise<Outcome<ImportResult>> {
   const { db, now } = ctx;
   const keys = JSON.stringify(items.map((item) => item.key));
   const reads = [
@@ -393,7 +564,11 @@ export async function importLinks(ctx: WriteContext, items: readonly ImportItem[
   const offset = ctx.requestId === '' ? 0 : 1;
   const logged = ctx.requestId === '' ? undefined : (results[0]?.results[0] as Logged | undefined);
   if (logged !== undefined) return replayOf(logged, IMPORT);
-  const existing = new Map(((results[offset]?.results ?? []) as LinkRow[]).flatMap((row) => (present(row, now) === null ? [] : [[row.key, row] as const])));
+  const existing = new Map(
+    ((results[offset]?.results ?? []) as LinkRow[]).flatMap((row) =>
+      present(row, now) === null ? [] : [[row.key, row] as const],
+    ),
+  );
   let room = LINKS_MAX - ((results[offset + 1]?.results[0] as { n: number } | undefined)?.n ?? 0);
   const creates: Record<string, unknown>[] = [];
   const replaces: Record<string, unknown>[] = [];
@@ -404,7 +579,16 @@ export async function importLinks(ctx: WriteContext, items: readonly ImportItem[
   for (const { line, key, content } of items) {
     const row = existing.get(key);
     const etag = newEtag();
-    const values = { k: key, t: content.target, m: content.path_mode, v: content.visibility, d: content.description, g: content.tags, x: content.expire_time, e: etag };
+    const values = {
+      k: key,
+      t: content.target,
+      m: content.path_mode,
+      v: content.visibility,
+      d: content.description,
+      g: content.tags,
+      x: content.expire_time,
+      e: etag,
+    };
     if (row === undefined) {
       if (room <= 0) {
         problems.push({ line, reason: 'LINKS_FULL' });
@@ -488,7 +672,10 @@ export async function importLinks(ctx: WriteContext, items: readonly ImportItem[
   const result = recount(planned, writes, lost);
   if (ctx.requestId === '') return ok(result);
   try {
-    await ctx.db.prepare('INSERT INTO request_log (request_id, method, name, response, create_time) VALUES (?, ?, ?, ?, ?)').bind(ctx.requestId, IMPORT.method, IMPORT.name, respond(result), now).run();
+    await ctx.db
+      .prepare('INSERT INTO request_log (request_id, method, name, response, create_time) VALUES (?, ?, ?, ?, ?)')
+      .bind(ctx.requestId, IMPORT.method, IMPORT.name, respond(result), now)
+      .run();
   } catch (error) {
     // Another delivery of this request logged its answer meanwhile: that one is the answer.
     const stored = await selectReplay(ctx).first<Logged>();
@@ -499,7 +686,11 @@ export async function importLinks(ctx: WriteContext, items: readonly ImportItem[
 }
 
 /** The import's answer when the writes of `lost` did not land: those lines are skipped, and counted out. */
-function recount(planned: ImportResult, writes: ReadonlyMap<string, { readonly line: number; readonly create: boolean }>, lost: readonly { key: string; deleted: number }[]): ImportResult {
+function recount(
+  planned: ImportResult,
+  writes: ReadonlyMap<string, { readonly line: number; readonly create: boolean }>,
+  lost: readonly { key: string; deleted: number }[],
+): ImportResult {
   let { created, replaced } = planned;
   const problems = [...planned.problems];
   for (const { key, deleted } of lost) {

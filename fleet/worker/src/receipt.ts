@@ -58,10 +58,10 @@ export async function handleReceipt(request: Request, env: Env, at: number): Pro
   try {
     const bytes = await readBody(request);
     if (!bytes) return reject('invalid_report', 400);
-    const key = await crypto.subtle.importKey(
-      'raw', hexBytes(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify'],
-    );
-    if (!await crypto.subtle.verify('HMAC', key, hexBytes(signature), bytes)) {
+    const key = await crypto.subtle.importKey('raw', hexBytes(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
+      'verify',
+    ]);
+    if (!(await crypto.subtle.verify('HMAC', key, hexBytes(signature), bytes))) {
       return reject('unauthorized', 401);
     }
     let text: string;

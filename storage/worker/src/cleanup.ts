@@ -72,12 +72,32 @@ const CLEANUP_ON = 'SELECT namespace FROM namespaces WHERE cleanup = 1';
 const PURGEABLE = `phase = 'trashed' AND namespace IN (${CLEANUP_ON})`;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
-export type Phase = 'reading' | 'checking' | 'moving' | 'undoing' | 'trashed' | 'restoring' | 'restored' | 'purging' | 'purged' | 'failed' | 'held';
+export type Phase =
+  | 'reading'
+  | 'checking'
+  | 'moving'
+  | 'undoing'
+  | 'trashed'
+  | 'restoring'
+  | 'restored'
+  | 'purging'
+  | 'purged'
+  | 'failed'
+  | 'held';
 /** The phases a batch runs steps in; one batch at a time is in one of them. */
 export const ACTIVE_PHASES: readonly Phase[] = ['reading', 'checking', 'moving', 'undoing', 'restoring', 'purging'];
 
-export interface Root { readonly namespace: string; readonly key: string; readonly revision: string }
-export interface Entry { readonly key: string; readonly revision: string; readonly size_bytes: number; readonly content_hash: string }
+export interface Root {
+  readonly namespace: string;
+  readonly key: string;
+  readonly revision: string;
+}
+export interface Entry {
+  readonly key: string;
+  readonly revision: string;
+  readonly size_bytes: number;
+  readonly content_hash: string;
+}
 export interface Manifest {
   readonly format: string;
   readonly manifest_id: string;
@@ -124,71 +144,120 @@ export interface EntryRow extends Entry, Record<string, SqlStorageValue> {
   trash_revision: string;
 }
 
-export function manifestKey(manifestId: string): string { return MANIFEST_PREFIX + manifestId + '.json'; }
-export function trashKey(manifestId: string, key: string): string { return TRASH_PREFIX + manifestId + '/' + key; }
+export function manifestKey(manifestId: string): string {
+  return MANIFEST_PREFIX + manifestId + '.json';
+}
+export function trashKey(manifestId: string, key: string): string {
+  return TRASH_PREFIX + manifestId + '/' + key;
+}
 
 /** A cleanup or restore target, `<namespace>:<manifest id>`; null when it is not one. */
-export function parseTarget(target: string | undefined): { readonly namespace: string; readonly manifestId: string } | null {
+export function parseTarget(
+  target: string | undefined,
+): { readonly namespace: string; readonly manifestId: string } | null {
   if (target === undefined) return null;
   const at = target.indexOf(':');
-  const namespace = target.slice(0, at), manifestId = target.slice(at + 1);
+  const namespace = target.slice(0, at),
+    manifestId = target.slice(at + 1);
   if (at < 1 || !formatMatches(ClientSchema.file, 'Namespace', namespace) || !MANIFEST_ID.test(manifestId)) return null;
   return { namespace, manifestId };
 }
 
-const reserved = (key: string) => [MANIFEST_PREFIX, TRASH_PREFIX].some((prefix) => key.toLowerCase().startsWith(prefix));
+const reserved = (key: string) =>
+  [MANIFEST_PREFIX, TRASH_PREFIX].some((prefix) => key.toLowerCase().startsWith(prefix));
 function exact(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === keys.length &&
+    keys.every((key) => Object.hasOwn(value, key))
+  );
 }
 function validKey(value: unknown): value is string {
   if (typeof value !== 'string' || value.length > 1024) return false;
-  try { objectKey(value); return true; } catch { return false; }
+  try {
+    objectKey(value);
+    return true;
+  } catch {
+    return false;
+  }
 }
-const validRevision = (value: unknown): value is string => typeof value === 'string' && formatMatches(ObjectMetadataSchema.file, 'Revision', value);
+const validRevision = (value: unknown): value is string =>
+  typeof value === 'string' && formatMatches(ObjectMetadataSchema.file, 'Revision', value);
 
 /**
  * A manifest read strictly, for the namespace and manifest id the run names: the closed schema, the bounds, every entry
  * outside the reserved prefixes and none a considered root. Answers the manifest or the run's failure code.
  */
 export function parseManifest(value: unknown, namespace: string, manifestId: string): Manifest | string {
-  if (!exact(value, ['format', 'manifest_id', 'namespace', 'created_at', 'roots', 'entries'])) return 'manifest_invalid';
-  if (value.format !== MANIFEST_FORMAT || value.manifest_id !== manifestId || value.namespace !== namespace
-    || typeof value.created_at !== 'string' || !TIMESTAMP.test(value.created_at) || Number.isNaN(Date.parse(value.created_at))) return 'manifest_invalid';
+  if (!exact(value, ['format', 'manifest_id', 'namespace', 'created_at', 'roots', 'entries']))
+    return 'manifest_invalid';
+  if (
+    value.format !== MANIFEST_FORMAT ||
+    value.manifest_id !== manifestId ||
+    value.namespace !== namespace ||
+    typeof value.created_at !== 'string' ||
+    !TIMESTAMP.test(value.created_at) ||
+    Number.isNaN(Date.parse(value.created_at))
+  )
+    return 'manifest_invalid';
   const { roots, entries } = value;
-  if (!Array.isArray(roots) || !Array.isArray(entries) || roots.length === 0 || entries.length === 0) return 'manifest_invalid';
+  if (!Array.isArray(roots) || !Array.isArray(entries) || roots.length === 0 || entries.length === 0)
+    return 'manifest_invalid';
   if (roots.length > MAX_ROOTS || entries.length > MAX_ENTRIES) return 'manifest_too_large';
   for (const root of roots as unknown[]) {
-    if (!exact(root, ['namespace', 'key', 'revision']) || typeof root.namespace !== 'string' || !formatMatches(ClientSchema.file, 'Namespace', root.namespace)
-      || !validKey(root.key) || !validRevision(root.revision)) return 'manifest_invalid';
+    if (
+      !exact(root, ['namespace', 'key', 'revision']) ||
+      typeof root.namespace !== 'string' ||
+      !formatMatches(ClientSchema.file, 'Namespace', root.namespace) ||
+      !validKey(root.key) ||
+      !validRevision(root.revision)
+    )
+      return 'manifest_invalid';
   }
   const keys = new Set<string>();
   let bytes = 0;
   for (const entry of entries as unknown[]) {
-    if (!exact(entry, ['key', 'revision', 'size_bytes', 'content_hash']) || !validKey(entry.key) || !validRevision(entry.revision)
-      || typeof entry.size_bytes !== 'number' || !Number.isSafeInteger(entry.size_bytes) || entry.size_bytes < 0
-      || typeof entry.content_hash !== 'string' || !formatMatches(ObjectMetadataSchema.file, 'ContentHash', entry.content_hash)) return 'manifest_invalid';
+    if (
+      !exact(entry, ['key', 'revision', 'size_bytes', 'content_hash']) ||
+      !validKey(entry.key) ||
+      !validRevision(entry.revision) ||
+      typeof entry.size_bytes !== 'number' ||
+      !Number.isSafeInteger(entry.size_bytes) ||
+      entry.size_bytes < 0 ||
+      typeof entry.content_hash !== 'string' ||
+      !formatMatches(ObjectMetadataSchema.file, 'ContentHash', entry.content_hash)
+    )
+      return 'manifest_invalid';
     const lower = entry.key.toLowerCase();
     if (keys.has(lower) || reserved(entry.key)) return 'manifest_invalid';
     keys.add(lower);
     bytes += entry.size_bytes;
   }
   if (bytes > MAX_ENTRY_BYTES) return 'manifest_too_large';
-  for (const root of roots as Root[]) if (root.namespace === namespace && keys.has(root.key.toLowerCase())) return 'entry_is_root';
+  for (const root of roots as Root[])
+    if (root.namespace === namespace && keys.has(root.key.toLowerCase())) return 'entry_is_root';
   return value as unknown as Manifest;
 }
 
 /** A refusal of one step: the failure code it ends a phase with. */
 class Changed extends Error {
   readonly code: string;
-  constructor(code: string) { super(code); this.code = code; }
+  constructor(code: string) {
+    super(code);
+    this.code = code;
+  }
 }
 
 function log(fields: Record<string, unknown>): void {
   console.log(JSON.stringify({ cleanup: fields }));
 }
 
-interface Storage { readonly sql: SqlStorage; transactionSync<T>(closure: () => T): T }
+interface Storage {
+  readonly sql: SqlStorage;
+  transactionSync<T>(closure: () => T): T;
+}
 
 /** The batches and their entries in StorageState's SQLite, and the steps the Alarm runs. */
 export class Cleanup {
@@ -213,23 +282,40 @@ export class Cleanup {
   }
 
   batch(namespace: string, manifestId: string): BatchRow | null {
-    return this.storage.sql.exec<BatchRow>('SELECT * FROM cleanup_batches WHERE namespace = ? AND manifest_id = ?', namespace, manifestId).toArray()[0] ?? null;
+    return (
+      this.storage.sql
+        .exec<BatchRow>('SELECT * FROM cleanup_batches WHERE namespace = ? AND manifest_id = ?', namespace, manifestId)
+        .toArray()[0] ?? null
+    );
   }
 
   /** The newest batches first. */
   batches(limit: number): BatchRow[] {
-    return this.storage.sql.exec<BatchRow>('SELECT * FROM cleanup_batches ORDER BY created_at DESC, namespace, manifest_id LIMIT ?', limit).toArray();
+    return this.storage.sql
+      .exec<BatchRow>('SELECT * FROM cleanup_batches ORDER BY created_at DESC, namespace, manifest_id LIMIT ?', limit)
+      .toArray();
   }
 
   entries(batch: Pick<BatchRow, 'namespace' | 'manifest_id'>): EntryRow[] {
-    return this.storage.sql.exec<EntryRow>('SELECT * FROM cleanup_entries WHERE namespace = ? AND manifest_id = ? ORDER BY position',
-      batch.namespace, batch.manifest_id).toArray();
+    return this.storage.sql
+      .exec<EntryRow>(
+        'SELECT * FROM cleanup_entries WHERE namespace = ? AND manifest_id = ? ORDER BY position',
+        batch.namespace,
+        batch.manifest_id,
+      )
+      .toArray();
   }
 
   /** The batch running steps, if any. */
   active(): BatchRow | null {
-    return this.storage.sql.exec<BatchRow>(`SELECT * FROM cleanup_batches WHERE phase IN (${ACTIVE_PHASES.map(() => '?').join(',')}) LIMIT 1`,
-      ...ACTIVE_PHASES).toArray()[0] ?? null;
+    return (
+      this.storage.sql
+        .exec<BatchRow>(
+          `SELECT * FROM cleanup_batches WHERE phase IN (${ACTIVE_PHASES.map(() => '?').join(',')}) LIMIT 1`,
+          ...ACTIVE_PHASES,
+        )
+        .toArray()[0] ?? null
+    );
   }
 
   /** When the Alarm's cleanup job is due: the running batch's next step, else the earliest purge in a namespace whose
@@ -237,48 +323,91 @@ export class Cleanup {
   due(): number {
     const active = this.active();
     if (active !== null) return active.next_at;
-    const next = this.storage.sql.exec<{ at: number | null }>(`SELECT min(purge_after) AS at FROM cleanup_batches WHERE ${PURGEABLE}`).one().at;
+    const next = this.storage.sql
+      .exec<{ at: number | null }>(`SELECT min(purge_after) AS at FROM cleanup_batches WHERE ${PURGEABLE}`)
+      .one().at;
     return next ?? Infinity;
   }
 
   /** A new batch for a run every refusal let through (state.ts); its first step reads the manifest at once. */
   start(namespace: string, manifestId: string, runId: string, now: number): void {
-    this.storage.sql.exec("DELETE FROM cleanup_entries WHERE (namespace, manifest_id) IN (SELECT namespace, manifest_id FROM cleanup_batches WHERE finished_at > 0 AND finished_at < ? AND phase IN ('purged', 'restored', 'failed'))",
-      now - ENTRY_RETENTION_MS);
-    this.storage.sql.exec("DELETE FROM cleanup_batches WHERE finished_at > 0 AND finished_at < ? AND phase IN ('purged', 'restored', 'failed')", now - BATCH_RETENTION_MS);
-    this.storage.sql.exec('INSERT INTO cleanup_batches(namespace, manifest_id, run_id, phase, created_at, next_at) VALUES (?, ?, ?, ?, ?, ?)',
-      namespace, manifestId, runId, 'reading', now, now);
+    this.storage.sql.exec(
+      "DELETE FROM cleanup_entries WHERE (namespace, manifest_id) IN (SELECT namespace, manifest_id FROM cleanup_batches WHERE finished_at > 0 AND finished_at < ? AND phase IN ('purged', 'restored', 'failed'))",
+      now - ENTRY_RETENTION_MS,
+    );
+    this.storage.sql.exec(
+      "DELETE FROM cleanup_batches WHERE finished_at > 0 AND finished_at < ? AND phase IN ('purged', 'restored', 'failed')",
+      now - BATCH_RETENTION_MS,
+    );
+    this.storage.sql.exec(
+      'INSERT INTO cleanup_batches(namespace, manifest_id, run_id, phase, created_at, next_at) VALUES (?, ?, ?, ?, ?, ?)',
+      namespace,
+      manifestId,
+      runId,
+      'reading',
+      now,
+      now,
+    );
   }
 
   /** restore_trash: moves a trashed (or held) batch back, from its next step on; held entries are tried again. */
   startRestore(batch: BatchRow, runId: string, now: number): void {
-    this.storage.sql.exec("UPDATE cleanup_entries SET state = 'trashed' WHERE namespace = ? AND manifest_id = ? AND state = 'held'", batch.namespace, batch.manifest_id);
-    this.update(batch, { phase: 'restoring', restore_run: runId, restore_code: '', conflicts: 0, errors: 0, next_at: now });
+    this.storage.sql.exec(
+      "UPDATE cleanup_entries SET state = 'trashed' WHERE namespace = ? AND manifest_id = ? AND state = 'held'",
+      batch.namespace,
+      batch.manifest_id,
+    );
+    this.update(batch, {
+      phase: 'restoring',
+      restore_run: runId,
+      restore_code: '',
+      conflicts: 0,
+      errors: 0,
+      next_at: now,
+    });
   }
 
   private update(batch: BatchRow, fields: Partial<BatchRow>): void {
     const names = Object.keys(fields);
-    this.storage.sql.exec(`UPDATE cleanup_batches SET ${names.map((name) => `${name} = ?`).join(', ')} WHERE namespace = ? AND manifest_id = ?`,
-      ...names.map((name) => fields[name] as SqlStorageValue), batch.namespace, batch.manifest_id);
+    this.storage.sql.exec(
+      `UPDATE cleanup_batches SET ${names.map((name) => `${name} = ?`).join(', ')} WHERE namespace = ? AND manifest_id = ?`,
+      ...names.map((name) => fields[name] as SqlStorageValue),
+      batch.namespace,
+      batch.manifest_id,
+    );
     Object.assign(batch, fields);
   }
 
   private setEntry(entry: EntryRow, state: EntryRow['state'], trashRevision = entry.trash_revision): void {
-    this.storage.sql.exec('UPDATE cleanup_entries SET state = ?, trash_revision = ? WHERE namespace = ? AND manifest_id = ? AND position = ?',
-      state, trashRevision, entry.namespace, entry.manifest_id, entry.position);
+    this.storage.sql.exec(
+      'UPDATE cleanup_entries SET state = ?, trash_revision = ? WHERE namespace = ? AND manifest_id = ? AND position = ?',
+      state,
+      trashRevision,
+      entry.namespace,
+      entry.manifest_id,
+      entry.position,
+    );
   }
 
   /** The due batch's next step at `now`, if any; a failure the batch cannot continue past ends its phase (file comment). */
   async step(dropbox: Dropbox, quota: Pick<Quota, 'add'>, now: number): Promise<void> {
     let batch = this.active();
     if (batch === null) {
-      const purge = this.storage.sql.exec<BatchRow>(`SELECT * FROM cleanup_batches WHERE ${PURGEABLE} AND purge_after <= ? ORDER BY purge_after LIMIT 1`, now).toArray()[0];
+      const purge = this.storage.sql
+        .exec<BatchRow>(
+          `SELECT * FROM cleanup_batches WHERE ${PURGEABLE} AND purge_after <= ? ORDER BY purge_after LIMIT 1`,
+          now,
+        )
+        .toArray()[0];
       if (purge === undefined) return;
       batch = purge;
       this.update(batch, { phase: 'purging', next_at: now, errors: 0 });
     }
     if (batch.next_at > now) return;
-    if (batch.phase === 'purging' && this.storage.sql.exec(`${CLEANUP_ON} AND namespace = ?`, batch.namespace).toArray().length === 0) {
+    if (
+      batch.phase === 'purging' &&
+      this.storage.sql.exec(`${CLEANUP_ON} AND namespace = ?`, batch.namespace).toArray().length === 0
+    ) {
       // Switched off since the purge began: what is left waits in the trash, and the purge goes on once it is on again.
       log({ paused: batch.purged });
       this.update(batch, { phase: 'trashed', errors: 0 });
@@ -286,24 +415,54 @@ export class Cleanup {
     }
     try {
       switch (batch.phase) {
-        case 'reading': await this.read(batch, dropbox, now); break;
-        case 'checking': await this.check(batch, dropbox, now); break;
-        case 'moving': await this.move(batch, dropbox, now); break;
-        case 'undoing': case 'restoring': await this.restore(batch, dropbox, now); break;
-        case 'purging': await this.purge(batch, dropbox, quota, now); break;
-        default: return;
+        case 'reading':
+          await this.read(batch, dropbox, now);
+          break;
+        case 'checking':
+          await this.check(batch, dropbox, now);
+          break;
+        case 'moving':
+          await this.move(batch, dropbox, now);
+          break;
+        case 'undoing':
+        case 'restoring':
+          await this.restore(batch, dropbox, now);
+          break;
+        case 'purging':
+          await this.purge(batch, dropbox, quota, now);
+          break;
+        default:
+          return;
       }
     } catch (error) {
-      if (error instanceof Changed) { this.changed(batch, error.code, now); return; }
+      if (error instanceof Changed) {
+        this.changed(batch, error.code, now);
+        return;
+      }
       const reason = error instanceof RpcError ? error.reason.toLowerCase() : 'internal';
       const errors = batch.errors + 1;
       log({ error: reason, phase: batch.phase, errors });
       const delay = error instanceof RpcError ? Number(error.headers['retry-after'] ?? 0) * 1000 : 0;
-      if (errors < MAX_ERRORS) { this.update(batch, { errors, next_at: now + Math.max(RETRY_MS, Math.min(delay, 5 * 60_000)) }); return; }
-      if (batch.phase === 'reading' || batch.phase === 'checking') { this.update(batch, { phase: 'failed', code: reason, errors, finished_at: now }); return; }
-      if (batch.phase === 'moving') { this.update(batch, { phase: 'undoing', code: reason, errors: 0, next_at: now + STEP_MS }); return; }
-      if (batch.phase === 'undoing') { this.update(batch, { phase: 'held', code: 'undo_incomplete', errors, finished_at: now }); return; }
-      if (batch.phase === 'restoring') { this.update(batch, { phase: 'held', restore_code: 'restore_incomplete', errors, finished_at: now }); return; }
+      if (errors < MAX_ERRORS) {
+        this.update(batch, { errors, next_at: now + Math.max(RETRY_MS, Math.min(delay, 5 * 60_000)) });
+        return;
+      }
+      if (batch.phase === 'reading' || batch.phase === 'checking') {
+        this.update(batch, { phase: 'failed', code: reason, errors, finished_at: now });
+        return;
+      }
+      if (batch.phase === 'moving') {
+        this.update(batch, { phase: 'undoing', code: reason, errors: 0, next_at: now + STEP_MS });
+        return;
+      }
+      if (batch.phase === 'undoing') {
+        this.update(batch, { phase: 'held', code: 'undo_incomplete', errors, finished_at: now });
+        return;
+      }
+      if (batch.phase === 'restoring') {
+        this.update(batch, { phase: 'held', restore_code: 'restore_incomplete', errors, finished_at: now });
+        return;
+      }
       // A purge that keeps failing waits a day in the trash; nothing is deleted meanwhile.
       this.update(batch, { phase: 'trashed', errors: 0, purge_after: now + PURGE_RETRY_MS });
     }
@@ -313,7 +472,8 @@ export class Cleanup {
    * an entry in the trash ends held). */
   private changed(batch: BatchRow, code: string, now: number): void {
     log({ changed: code, phase: batch.phase });
-    if (batch.phase === 'moving' && (batch.moved > 0 || batch.conflicts > 0)) this.update(batch, { phase: 'undoing', code, errors: 0, next_at: now + STEP_MS });
+    if (batch.phase === 'moving' && (batch.moved > 0 || batch.conflicts > 0))
+      this.update(batch, { phase: 'undoing', code, errors: 0, next_at: now + STEP_MS });
     else this.update(batch, { phase: 'failed', code, finished_at: now });
   }
 
@@ -341,11 +501,26 @@ export class Cleanup {
     if (typeof manifest === 'string') throw new Changed(manifest);
     this.storage.transactionSync(() => {
       for (const [position, entry] of manifest.entries.entries()) {
-        this.storage.sql.exec('INSERT INTO cleanup_entries(namespace, manifest_id, position, key, revision, size_bytes, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          batch.namespace, batch.manifest_id, position, entry.key, entry.revision, entry.size_bytes, entry.content_hash);
+        this.storage.sql.exec(
+          'INSERT INTO cleanup_entries(namespace, manifest_id, position, key, revision, size_bytes, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          batch.namespace,
+          batch.manifest_id,
+          position,
+          entry.key,
+          entry.revision,
+          entry.size_bytes,
+          entry.content_hash,
+        );
       }
-      this.update(batch, { phase: 'checking', roots: JSON.stringify(manifest.roots), entry_count: manifest.entries.length,
-        total_bytes: manifest.entries.reduce((sum, entry) => sum + entry.size_bytes, 0), cursor: 0, errors: 0, next_at: now + STEP_MS });
+      this.update(batch, {
+        phase: 'checking',
+        roots: JSON.stringify(manifest.roots),
+        entry_count: manifest.entries.length,
+        total_bytes: manifest.entries.reduce((sum, entry) => sum + entry.size_bytes, 0),
+        cursor: 0,
+        errors: 0,
+        next_at: now + STEP_MS,
+      });
     });
   }
 
@@ -358,9 +533,16 @@ export class Cleanup {
   }
 
   /** The object at `key` in `namespace` as Dropbox has it now; null when absent (a folder there is no object). */
-  private async current(dropbox: Dropbox, namespace: string, key: string): Promise<{ revision: string; sizeBytes: number; contentHash: string } | null> {
+  private async current(
+    dropbox: Dropbox,
+    namespace: string,
+    key: string,
+  ): Promise<{ revision: string; sizeBytes: number; contentHash: string } | null> {
     try {
-      const value = await dropbox.json('files/get_metadata', { path: providerPath(namespace, key), include_deleted: false });
+      const value = await dropbox.json('files/get_metadata', {
+        path: providerPath(namespace, key),
+        include_deleted: false,
+      });
       if (value['.tag'] === 'folder') return null;
       return objectMetadata(value, namespace, key);
     } catch (error) {
@@ -374,21 +556,36 @@ export class Cleanup {
     return object.sizeBytes === entry.size_bytes && object.contentHash === entry.content_hash;
   }
 
-  private unchanged(entry: EntryRow, current: { revision: string; sizeBytes: number; contentHash: string } | null): boolean {
+  private unchanged(
+    entry: EntryRow,
+    current: { revision: string; sizeBytes: number; contentHash: string } | null,
+  ): boolean {
     return current !== null && current.revision === entry.revision && this.sameContent(entry, current);
   }
 
   private window(batch: BatchRow, size: number): EntryRow[] {
-    return this.storage.sql.exec<EntryRow>('SELECT * FROM cleanup_entries WHERE namespace = ? AND manifest_id = ? AND position >= ? ORDER BY position LIMIT ?',
-      batch.namespace, batch.manifest_id, batch.cursor, size).toArray();
+    return this.storage.sql
+      .exec<EntryRow>(
+        'SELECT * FROM cleanup_entries WHERE namespace = ? AND manifest_id = ? AND position >= ? ORDER BY position LIMIT ?',
+        batch.namespace,
+        batch.manifest_id,
+        batch.cursor,
+        size,
+      )
+      .toArray();
   }
 
   private async check(batch: BatchRow, dropbox: Dropbox, now: number): Promise<void> {
     await this.checkRoots(batch, dropbox);
     const entries = this.window(batch, CHECKS_PER_STEP);
-    for (const entry of entries) if (!this.unchanged(entry, await this.current(dropbox, batch.namespace, entry.key))) throw new Changed('entry_changed');
+    for (const entry of entries)
+      if (!this.unchanged(entry, await this.current(dropbox, batch.namespace, entry.key)))
+        throw new Changed('entry_changed');
     const cursor = batch.cursor + entries.length;
-    if (cursor < batch.entry_count) { this.update(batch, { cursor, errors: 0, next_at: now + STEP_MS }); return; }
+    if (cursor < batch.entry_count) {
+      this.update(batch, { cursor, errors: 0, next_at: now + STEP_MS });
+      return;
+    }
     this.update(batch, { phase: 'moving', cursor: 0, errors: 0, next_at: now + STEP_MS });
   }
 
@@ -401,8 +598,11 @@ export class Cleanup {
         let trashed: { revision: string; sizeBytes: number; contentHash: string } | null;
         if (this.unchanged(entry, current)) {
           const moved = await dropbox.json('files/move_v2', {
-            from_path: providerPath(batch.namespace, entry.key), to_path: providerPath(batch.namespace, trash),
-            allow_shared_folder: false, autorename: false, allow_ownership_transfer: false,
+            from_path: providerPath(batch.namespace, entry.key),
+            to_path: providerPath(batch.namespace, trash),
+            allow_shared_folder: false,
+            autorename: false,
+            allow_ownership_transfer: false,
           });
           trashed = objectMetadata((moved.metadata ?? {}) as Record<string, unknown>, batch.namespace, trash);
         } else {
@@ -430,46 +630,86 @@ export class Cleanup {
         if (!this.sameContent(entry, trashed)) throw new Changed('entry_changed');
       } else this.update(batch, { cursor: entry.position + 1 });
     }
-    if (batch.cursor < batch.entry_count) { this.update(batch, { errors: 0, next_at: now + STEP_MS }); return; }
+    if (batch.cursor < batch.entry_count) {
+      this.update(batch, { errors: 0, next_at: now + STEP_MS });
+      return;
+    }
     log({ trashed: batch.moved, bytes: batch.total_bytes });
-    this.update(batch, { phase: 'trashed', trashed_at: now, purge_after: now + GRACE_MS, errors: 0, next_at: now + GRACE_MS });
+    this.update(batch, {
+      phase: 'trashed',
+      trashed_at: now,
+      purge_after: now + GRACE_MS,
+      errors: 0,
+      next_at: now + GRACE_MS,
+    });
   }
 
   /** Moves trashed entries back to their keys: an undo after a failed move, or the owner's restore_trash. */
   private async restore(batch: BatchRow, dropbox: Dropbox, now: number): Promise<void> {
-    const entries = this.storage.sql.exec<EntryRow>("SELECT * FROM cleanup_entries WHERE namespace = ? AND manifest_id = ? AND state = 'trashed' ORDER BY position LIMIT ?",
-      batch.namespace, batch.manifest_id, RESTORES_PER_STEP).toArray();
+    const entries = this.storage.sql
+      .exec<EntryRow>(
+        "SELECT * FROM cleanup_entries WHERE namespace = ? AND manifest_id = ? AND state = 'trashed' ORDER BY position LIMIT ?",
+        batch.namespace,
+        batch.manifest_id,
+        RESTORES_PER_STEP,
+      )
+      .toArray();
     for (const entry of entries) {
       let state: EntryRow['state'] = 'restored';
       try {
         await dropbox.json('files/move_v2', {
-          from_path: providerPath(batch.namespace, trashKey(batch.manifest_id, entry.key)), to_path: providerPath(batch.namespace, entry.key),
-          allow_shared_folder: false, autorename: false, allow_ownership_transfer: false,
+          from_path: providerPath(batch.namespace, trashKey(batch.manifest_id, entry.key)),
+          to_path: providerPath(batch.namespace, entry.key),
+          allow_shared_folder: false,
+          autorename: false,
+          allow_ownership_transfer: false,
         });
       } catch (error) {
         // An object back at its key, or none left in the trash: held, never purged, reported.
-        if (!(error instanceof RpcError) || (error.reason !== 'REVISION_CONFLICT' && error.reason !== 'NOT_FOUND')) throw error;
+        if (!(error instanceof RpcError) || (error.reason !== 'REVISION_CONFLICT' && error.reason !== 'NOT_FOUND'))
+          throw error;
         state = 'held';
       }
       this.storage.transactionSync(() => {
         this.setEntry(entry, state);
-        this.update(batch, state === 'restored' ? { restored: batch.restored + 1 } : { conflicts: batch.conflicts + 1 });
+        this.update(
+          batch,
+          state === 'restored' ? { restored: batch.restored + 1 } : { conflicts: batch.conflicts + 1 },
+        );
       });
     }
-    if (entries.length === RESTORES_PER_STEP) { this.update(batch, { errors: 0, next_at: now + STEP_MS }); return; }
+    if (entries.length === RESTORES_PER_STEP) {
+      this.update(batch, { errors: 0, next_at: now + STEP_MS });
+      return;
+    }
     const held = batch.conflicts > 0;
     if (batch.phase === 'undoing') this.update(batch, { phase: held ? 'held' : 'failed', finished_at: now, errors: 0 });
-    else this.update(batch, held ? { phase: 'held', restore_code: 'restore_conflict', finished_at: now, errors: 0 } : { phase: 'restored', finished_at: now, errors: 0 });
+    else
+      this.update(
+        batch,
+        held
+          ? { phase: 'held', restore_code: 'restore_conflict', finished_at: now, errors: 0 }
+          : { phase: 'restored', finished_at: now, errors: 0 },
+      );
     log({ restored: batch.restored, held: batch.conflicts });
   }
 
   /** Deletes trashed entries at exactly their trashed revision; their bytes leave the namespace's total. */
   private async purge(batch: BatchRow, dropbox: Dropbox, quota: Pick<Quota, 'add'>, now: number): Promise<void> {
-    const entries = this.storage.sql.exec<EntryRow>("SELECT * FROM cleanup_entries WHERE namespace = ? AND manifest_id = ? AND state = 'trashed' ORDER BY position LIMIT ?",
-      batch.namespace, batch.manifest_id, PURGES_PER_STEP).toArray();
+    const entries = this.storage.sql
+      .exec<EntryRow>(
+        "SELECT * FROM cleanup_entries WHERE namespace = ? AND manifest_id = ? AND state = 'trashed' ORDER BY position LIMIT ?",
+        batch.namespace,
+        batch.manifest_id,
+        PURGES_PER_STEP,
+      )
+      .toArray();
     for (const entry of entries) {
       try {
-        await dropbox.json('files/delete_v2', { path: providerPath(batch.namespace, trashKey(batch.manifest_id, entry.key)), parent_rev: entry.trash_revision });
+        await dropbox.json('files/delete_v2', {
+          path: providerPath(batch.namespace, trashKey(batch.manifest_id, entry.key)),
+          parent_rev: entry.trash_revision,
+        });
       } catch (error) {
         if (!(error instanceof RpcError) || error.reason !== 'NOT_FOUND') throw error;
       }
@@ -479,7 +719,10 @@ export class Cleanup {
         quota.add(batch.namespace, -entry.size_bytes);
       });
     }
-    if (entries.length === PURGES_PER_STEP) { this.update(batch, { errors: 0, next_at: now + STEP_MS }); return; }
+    if (entries.length === PURGES_PER_STEP) {
+      this.update(batch, { errors: 0, next_at: now + STEP_MS });
+      return;
+    }
     log({ purged: batch.purged });
     this.update(batch, { phase: 'purged', finished_at: now, errors: 0 });
   }

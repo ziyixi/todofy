@@ -9,7 +9,12 @@ import type { ViewId } from './api-types.ts';
 export const VIEW_IDS = ['home', 'flows', 'cloudflare', 'ops'] as const satisfies readonly ViewId[];
 
 /** Each view's resource name (AIP-156 singletons: GetHomeView's `homeView`, ...), its body's first field. */
-export const VIEW_NAMES: Readonly<Record<ViewId, string>> = { home: 'homeView', flows: 'flowsView', cloudflare: 'cloudflareView', ops: 'opsView' };
+export const VIEW_NAMES: Readonly<Record<ViewId, string>> = {
+  home: 'homeView',
+  flows: 'flowsView',
+  cloudflare: 'cloudflareView',
+  ops: 'opsView',
+};
 
 /** The views with a refresh (RefreshHomeView: statuses and probes; RefreshCloudflareView: GraphQL). */
 export const REFRESHABLE_VIEWS: ReadonlySet<ViewId> = new Set<ViewId>(['home', 'cloudflare']);

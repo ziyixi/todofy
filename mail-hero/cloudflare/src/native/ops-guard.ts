@@ -4,7 +4,13 @@
  * The contract's rules (codes, timestamps, the shape of SetGuardInput) are the IDL's, checked by the wire codec; this
  * file adds only what the IDL cannot say: `until` in (now, now + 36 h] by the coordinator's clock. */
 import { create } from '@ziyixi/proto/protobuf';
-import { file_ops_v1_ops, GuardLevel, GuardStateSchema, OpsService, type SetGuardInput } from '@ziyixi/proto/ops/v1/ops_pb';
+import {
+  file_ops_v1_ops,
+  GuardLevel,
+  GuardStateSchema,
+  OpsService,
+  type SetGuardInput,
+} from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { formatMatches, fromWireArguments, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import { OPS_LIMITS } from '../../../../contracts/ops-v1/ops-v1.ts';
@@ -28,7 +34,9 @@ export function isCode(value: unknown): value is string {
 }
 
 /** The only errors a method rejects with; the message crosses RPC intact. */
-export function opsError(code: wire.ErrorCode): never { throw new Error(code); }
+export function opsError(code: wire.ErrorCode): never {
+  throw new Error(code);
+}
 
 /** A well-formed RFC 3339 UTC instant (the contract's `Timestamp`) that names a real calendar time, as epoch ms;
  * otherwise null. */
@@ -44,7 +52,8 @@ export function timestamp(value: unknown): string | null {
   return Number.isFinite(time) && time >= 0 && time < 253402300800000 ? new Date(time).toISOString() : null;
 }
 
-export type GuardInput = { level: 'shed'; reason: string; until: number } | { level: 'normal'; reason: string; until: null };
+export type GuardInput =
+  { level: 'shed'; reason: string; until: number } | { level: 'normal'; reason: string; until: null };
 /** SetGuardInput read strictly with the contract's rules, plus the one rule the IDL cannot hold: `until` in (now, now + 36 h]. */
 export function parseGuardInput(input: unknown, now: number): GuardInput {
   let request: SetGuardInput;
@@ -60,15 +69,30 @@ export function parseGuardInput(input: unknown, now: number): GuardInput {
   return { level: 'shed', reason: request.reason, until: until as number };
 }
 
-export interface GuardRow { level: string; reason: string | null; until: number | null; set_at: number | null }
+export interface GuardRow {
+  level: string;
+  reason: string | null;
+  until: number | null;
+  set_at: number | null;
+}
 const NORMAL: wire.GuardState = toWire(GuardStateSchema, create(GuardStateSchema, { level: GuardLevel.NORMAL }));
 /** Effective guard: shed only while now < until; anything else (absent, expired, damaged) reads as normal. */
 export function guardState(row: GuardRow | null | undefined, now: number): wire.GuardState {
-  if (!row || row.level !== 'shed' || typeof row.until !== 'number' || row.until <= now || !isCode(row.reason)) return NORMAL;
-  const until = timestamp(row.until), setAt = timestamp(row.set_at ?? now);
+  if (!row || row.level !== 'shed' || typeof row.until !== 'number' || row.until <= now || !isCode(row.reason))
+    return NORMAL;
+  const until = timestamp(row.until),
+    setAt = timestamp(row.set_at ?? now);
   if (!until) return NORMAL;
-  return toWire(GuardStateSchema, create(GuardStateSchema, {
-    level: GuardLevel.SHED, reason: row.reason, until, setAt: setAt ?? undefined, deferred: [...DEFERRABLE_JOBS] }));
+  return toWire(
+    GuardStateSchema,
+    create(GuardStateSchema, {
+      level: GuardLevel.SHED,
+      reason: row.reason,
+      until,
+      setAt: setAt ?? undefined,
+      deferred: [...DEFERRABLE_JOBS],
+    }),
+  );
 }
 
 type Sql = DurableObjectStorage['sql'];
@@ -78,13 +102,19 @@ export class OpsGuardStore {
   private readonly sql: Sql;
   constructor(sql: Sql) {
     this.sql = sql;
-    sql.exec('CREATE TABLE IF NOT EXISTS ops_guard(id INTEGER PRIMARY KEY CHECK(id=1),level TEXT NOT NULL,reason TEXT,until INTEGER,set_at INTEGER)');
+    sql.exec(
+      'CREATE TABLE IF NOT EXISTS ops_guard(id INTEGER PRIMARY KEY CHECK(id=1),level TEXT NOT NULL,reason TEXT,until INTEGER,set_at INTEGER)',
+    );
     sql.exec('CREATE TABLE IF NOT EXISTS ops_job_runs(job TEXT PRIMARY KEY,at INTEGER NOT NULL)');
   }
   private row(): GuardRow | undefined {
-    return this.sql.exec<GuardRow & Record<string, SqlStorageValue>>('SELECT level,reason,until,set_at FROM ops_guard WHERE id=1').toArray()[0];
+    return this.sql
+      .exec<GuardRow & Record<string, SqlStorageValue>>('SELECT level,reason,until,set_at FROM ops_guard WHERE id=1')
+      .toArray()[0];
   }
-  read(now: number): wire.GuardState { return guardState(this.row(), now); }
+  read(now: number): wire.GuardState {
+    return guardState(this.row(), now);
+  }
   /** Idempotent: the same shed level, reason and until keeps the stored set_at. Throws invalid_input. */
   set(input: unknown, now: number): wire.GuardState {
     const value = parseGuardInput(input, now);
@@ -93,9 +123,15 @@ export class OpsGuardStore {
       return NORMAL;
     }
     const old = this.row();
-    if (old && old.level === 'shed' && old.reason === value.reason && old.until === value.until) return guardState(old, now);
-    this.sql.exec(`INSERT INTO ops_guard(id,level,reason,until,set_at) VALUES(1,'shed',?,?,?)
-      ON CONFLICT(id) DO UPDATE SET level=excluded.level,reason=excluded.reason,until=excluded.until,set_at=excluded.set_at`, value.reason, value.until, now);
+    if (old && old.level === 'shed' && old.reason === value.reason && old.until === value.until)
+      return guardState(old, now);
+    this.sql.exec(
+      `INSERT INTO ops_guard(id,level,reason,until,set_at) VALUES(1,'shed',?,?,?)
+      ON CONFLICT(id) DO UPDATE SET level=excluded.level,reason=excluded.reason,until=excluded.until,set_at=excluded.set_at`,
+      value.reason,
+      value.until,
+      now,
+    );
     return this.read(now);
   }
   lastRun(job: DeferrableJob): number | null {
@@ -105,8 +141,17 @@ export class OpsGuardStore {
   deferral(now: number): OpsDeferral {
     const shed = this.read(now).level === 'shed';
     return {
-      defers: job => { const last = shed ? this.lastRun(job) : null; return last !== null && now - last < DEFER_BOUND_MS; },
-      ran: job => { this.sql.exec('INSERT INTO ops_job_runs(job,at) VALUES(?,?) ON CONFLICT(job) DO UPDATE SET at=excluded.at', job, Date.now()); },
+      defers: (job) => {
+        const last = shed ? this.lastRun(job) : null;
+        return last !== null && now - last < DEFER_BOUND_MS;
+      },
+      ran: (job) => {
+        this.sql.exec(
+          'INSERT INTO ops_job_runs(job,at) VALUES(?,?) ON CONFLICT(job) DO UPDATE SET at=excluded.at',
+          job,
+          Date.now(),
+        );
+      },
     };
   }
 }

@@ -5,7 +5,16 @@
  */
 import { describe, expect, it } from 'vitest';
 import { diffLines } from '../src/diff.ts';
-import { backoffMs, confirmAt, earliestFetch, jitterFactor, nextCheckAt, nextUtcMidnight, retryAfterMs, utcDay } from '../src/etiquette.ts';
+import {
+  backoffMs,
+  confirmAt,
+  earliestFetch,
+  jitterFactor,
+  nextCheckAt,
+  nextUtcMidnight,
+  retryAfterMs,
+  utcDay,
+} from '../src/etiquette.ts';
 import { detectCharset, decodeBody, headerCharset, mediaType, sniffCharset } from '../src/extract/charset.ts';
 import { decodeEntities } from '../src/extract/entities.ts';
 import { parseFeed } from '../src/extract/feed.ts';
@@ -44,7 +53,8 @@ describe('diffLines', () => {
 });
 
 describe('robots.txt', () => {
-  const text = 'User-agent: *\nDisallow: /\n\nUser-agent: ziyixi-watch/1.0\nUser-agent: other\nDisallow: /private\nAllow: /private/ok$\nDisallow: /*.pdf$\n';
+  const text =
+    'User-agent: *\nDisallow: /\n\nUser-agent: ziyixi-watch/1.0\nUser-agent: other\nDisallow: /private\nAllow: /private/ok$\nDisallow: /*.pdf$\n';
 
   it('applies the group naming this agent over `*`; the longest rule wins; allow wins a tie', () => {
     const verdict = parseRobots(text);
@@ -91,7 +101,7 @@ describe('scheduling', () => {
     expect(confirm - T).toBeLessThanOrEqual(16.5 * MINUTE);
   });
 
-  it('the earliest fetch waits for the host spacing, its backoff and the page\'s 15 minutes', () => {
+  it("the earliest fetch waits for the host spacing, its backoff and the page's 15 minutes", () => {
     expect(earliestFetch(T, null, null)).toBe(T);
     expect(earliestFetch(T, { next_at: T + 10_000, backoff_until: null }, null)).toBe(T + 10_000);
     expect(earliestFetch(T, { next_at: 0, backoff_until: T + HOUR }, null)).toBe(T + HOUR);
@@ -145,28 +155,41 @@ describe('the URL policy', () => {
     expect(checkUri(input, { allowHttp: false })).toBeNull();
   });
 
-  it('allows http only with the watch\'s allowance, and checks every redirect like a saved URI', () => {
+  it("allows http only with the watch's allowance, and checks every redirect like a saved URI", () => {
     expect(checkUri('http://example.com/', { allowHttp: true })?.href).toBe('http://example.com/');
     const from = new URL('https://example.com/a/b');
     expect(checkRedirect('../c', from, { allowHttp: false })?.href).toBe('https://example.com/c');
     expect(checkRedirect('http://example.com/', from, { allowHttp: false })).toBeNull();
     expect(checkRedirect('https://10.0.0.1/', from, { allowHttp: false })).toBeNull();
     // A hostile page's redirect never reaches the owner's own Workers either.
-    expect(checkRedirect('https://ziyixi-notion-publish.cloudflare-579.workers.dev/health', from, { allowHttp: false })).toBeNull();
+    expect(
+      checkRedirect('https://ziyixi-notion-publish.cloudflare-579.workers.dev/health', from, { allowHttp: false }),
+    ).toBeNull();
     // Another account's workers.dev site is an ordinary public site.
-    expect(checkRedirect('https://someone.other-account.workers.dev/', from, { allowHttp: false })?.href).toBe('https://someone.other-account.workers.dev/');
+    expect(checkRedirect('https://someone.other-account.workers.dev/', from, { allowHttp: false })?.href).toBe(
+      'https://someone.other-account.workers.dev/',
+    );
   });
 });
 
 describe('JSONPath and structured data', () => {
   it('parses the subset and refuses the rest', () => {
-    expect(parsePath('$.a[0].b')).toEqual([{ kind: 'name', name: 'a' }, { kind: 'index', index: 0 }, { kind: 'name', name: 'b' }]);
+    expect(parsePath('$.a[0].b')).toEqual([
+      { kind: 'name', name: 'a' },
+      { kind: 'index', index: 0 },
+      { kind: 'name', name: 'b' },
+    ]);
     expect(parsePath("$['a b'][*]")).toEqual([{ kind: 'name', name: 'a b' }, { kind: 'all' }]);
     for (const path of ['$..a', '$.a[?(@.b)]', '$.a[0:2]', 'a.b', '$.a[-1]']) expect(parsePath(path), path).toBeNull();
   });
 
   it('evaluates paths, spreads a single array, keys objects by id or url, and writes canonical JSON', () => {
-    const document = { items: [{ id: 2, name: 'b' }, { url: 'https://x.example/1', name: 'a' }] };
+    const document = {
+      items: [
+        { id: 2, name: 'b' },
+        { url: 'https://x.example/1', name: 'a' },
+      ],
+    };
     expect(evaluatePath(document, parsePath('$.items[*].name') ?? [])).toEqual(['b', 'a']);
     const values = jsonValues(document, '$.items');
     expect(values?.items.map((item) => item.key)).toEqual(['id:2', 'url:https://x.example/1']);
@@ -176,24 +199,54 @@ describe('JSONPath and structured data', () => {
 
   it('reads JSON-LD products and offers with their availability, @graph and arrays included', () => {
     const blocks = [
-      JSON.stringify({ '@context': 'https://schema.org', '@graph': [{ '@type': 'WebPage' }, { '@type': 'Product', name: 'Kettle', offers: { '@type': 'Offer', price: 199, priceCurrency: 'CNY', availability: 'https://schema.org/OutOfStock' } }] }),
+      JSON.stringify({
+        '@context': 'https://schema.org',
+        '@graph': [
+          { '@type': 'WebPage' },
+          {
+            '@type': 'Product',
+            name: 'Kettle',
+            offers: {
+              '@type': 'Offer',
+              price: 199,
+              priceCurrency: 'CNY',
+              availability: 'https://schema.org/OutOfStock',
+            },
+          },
+        ],
+      }),
       '<!-- not json -->',
     ];
     const result = readJsonLd(blocks, '');
     expect(result?.lines).toEqual(['Kettle — 199 CNY — OutOfStock']);
     expect(result?.availability).toBe('OutOfStock');
     expect(readJsonLd(blocks, '$..x')).toBeNull();
-    expect(readJsonLd(['{"@type":"Product","name":"A","offers":[{"price":"1","availability":"InStock"},{"price":"2"}]}'], '')?.lines).toEqual(['A — 1 — InStock', 'A — 2']);
+    expect(
+      readJsonLd(['{"@type":"Product","name":"A","offers":[{"price":"1","availability":"InStock"},{"price":"2"}]}'], '')
+        ?.lines,
+    ).toEqual(['A — 1 — InStock', 'A — 2']);
   });
 });
 
 describe('feeds', () => {
   it('reads RSS (CDATA, entities, escaped HTML summaries), Atom and JSON Feed, keyed by guid, id or link', () => {
-    const rss = parseFeed('<rss><channel><item><title><![CDATA[A &amp; B]]></title><link>https://n.example/1</link><guid>g1</guid><description>&lt;p&gt;Hi&lt;/p&gt;</description></item></channel></rss>', true);
+    const rss = parseFeed(
+      '<rss><channel><item><title><![CDATA[A &amp; B]]></title><link>https://n.example/1</link><guid>g1</guid><description>&lt;p&gt;Hi&lt;/p&gt;</description></item></channel></rss>',
+      true,
+    );
     expect(rss).toEqual({ ok: true, items: [{ key: 'g1', text: 'A & B — https://n.example/1 — Hi' }] });
-    const atom = parseFeed('<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>tag:1</id><title>T</title><link rel="alternate" href="https://a.example/1"/></entry></feed>', false);
+    const atom = parseFeed(
+      '<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>tag:1</id><title>T</title><link rel="alternate" href="https://a.example/1"/></entry></feed>',
+      false,
+    );
     expect(atom).toEqual({ ok: true, items: [{ key: 'tag:1', text: 'T — https://a.example/1' }] });
-    const json = parseFeed(JSON.stringify({ version: 'https://jsonfeed.org/version/1.1', items: [{ url: 'https://j.example/1', title: 'J' }] }), false);
+    const json = parseFeed(
+      JSON.stringify({
+        version: 'https://jsonfeed.org/version/1.1',
+        items: [{ url: 'https://j.example/1', title: 'J' }],
+      }),
+      false,
+    );
     expect(json).toEqual({ ok: true, items: [{ key: 'https://j.example/1', text: 'J — https://j.example/1' }] });
     expect(parseFeed('<html><body>no</body></html>', false)).toEqual({ ok: false });
   });
@@ -201,7 +254,11 @@ describe('feeds', () => {
 
 describe('markdown, numbers and entities', () => {
   it('reads markdown as text lines, links as text (or text <url>)', () => {
-    const { lines } = markdownLines('---\ntitle: x\n---\n# Title\n\n- **Bold** item with [a link](/x)\n| a | b |\n|---|---|\n| 1 | 2 |\n![img](/i.png)\n', true, 'https://m.example.com/doc');
+    const { lines } = markdownLines(
+      '---\ntitle: x\n---\n# Title\n\n- **Bold** item with [a link](/x)\n| a | b |\n|---|---|\n| 1 | 2 |\n![img](/i.png)\n',
+      true,
+      'https://m.example.com/doc',
+    );
     expect(lines).toEqual(['Title', 'Bold item with a link <https://m.example.com/x>', 'a | b', '1 | 2']);
   });
 
@@ -221,15 +278,28 @@ describe('markdown, numbers and entities', () => {
 
 describe('charsets', () => {
   // 你好 in GBK.
-  const gbk = new Uint8Array([...new TextEncoder().encode('<html><head><meta charset="gbk"></head><body>'), 0xc4, 0xe3, 0xba, 0xc3, ...new TextEncoder().encode('</body></html>')]);
+  const gbk = new Uint8Array([
+    ...new TextEncoder().encode('<html><head><meta charset="gbk"></head><body>'),
+    0xc4,
+    0xe3,
+    0xba,
+    0xc3,
+    ...new TextEncoder().encode('</body></html>'),
+  ]);
 
   it('sniffs <meta charset> and http-equiv when the header names none; the header wins otherwise', () => {
     expect(sniffCharset(gbk)?.label).toBe('gbk');
     expect(detectCharset('text/html', gbk)).toEqual({ label: 'gbk', source: 'meta' });
     expect(detectCharset('text/html; charset=utf-8', gbk)).toEqual({ label: 'utf-8', source: 'header' });
-    expect(sniffCharset(new TextEncoder().encode('<meta http-equiv="Content-Type" content="text/html; charset=Shift_JIS">'))?.label).toBe('shift_jis');
+    expect(
+      sniffCharset(new TextEncoder().encode('<meta http-equiv="Content-Type" content="text/html; charset=Shift_JIS">'))
+        ?.label,
+    ).toBe('shift_jis');
     expect(detectCharset(null, new Uint8Array([0xef, 0xbb, 0xbf, 0x41]))).toEqual({ label: 'utf-8', source: 'bom' });
-    expect(detectCharset('text/html; charset=x-unknown', new Uint8Array())).toEqual({ label: 'utf-8', source: 'default' });
+    expect(detectCharset('text/html; charset=x-unknown', new Uint8Array())).toEqual({
+      label: 'utf-8',
+      source: 'default',
+    });
     expect(decodeBody(gbk, 'gbk')).toContain('你好');
     expect(headerCharset('text/html; Charset="GB2312"')).toBe('gb2312');
     expect(mediaType('Application/JSON; charset=utf-8')).toBe('application/json');
@@ -241,7 +311,9 @@ describe('the health gate', () => {
     expect(isChallenge(403, new Headers(), new TextEncoder().encode('<title>Just a moment...</title>'))).toBe(true);
     expect(isChallenge(200, new Headers({ 'cf-mitigated': 'challenge' }), new Uint8Array())).toBe(true);
     expect(isChallenge(200, new Headers(), new TextEncoder().encode('<title>请完成安全验证</title>'))).toBe(true);
-    expect(isChallenge(200, new Headers(), new TextEncoder().encode('<title>Kettles</title><p>captcha-free page</p>'))).toBe(false);
+    expect(
+      isChallenge(200, new Headers(), new TextEncoder().encode('<title>Kettles</title><p>captcha-free page</p>')),
+    ).toBe(false);
   });
 
   it('checks the content type per source, mojibake, too short and the status', () => {
@@ -255,7 +327,13 @@ describe('the health gate', () => {
     expect(isMojibake(`${'a'.repeat(1000)}���`)).toBe(false);
     expect(isTooShort(['tiny'])).toBe(true);
     expect(isTooShort(['long enough text for a page'])).toBe(false);
-    expect([200, 304, 404, 429, 503].map(statusFailure)).toEqual([null, null, 'HTTP_ERROR', 'RATE_LIMITED', 'RATE_LIMITED']);
+    expect([200, 304, 404, 429, 503].map(statusFailure)).toEqual([
+      null,
+      null,
+      'HTTP_ERROR',
+      'RATE_LIMITED',
+      'RATE_LIMITED',
+    ]);
   });
 });
 
@@ -359,10 +437,7 @@ describe('jpegDimensions', () => {
 
     // Progressive 0xc2 with 0xff fill bytes and an APP0 (0xe0) segment before SOF2 (640x480)
     const progressive = Uint8Array.from([
-      0xff, 0xd8,
-      0xff, 0xff, 0xe0, 0, 4, 0, 0,
-      0xff, 0xc2, 0, 11, 8, 0x01, 0xe0, 0x02, 0x80, 1, 1, 0x11, 0,
-      0xff, 0xd9,
+      0xff, 0xd8, 0xff, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc2, 0, 11, 8, 0x01, 0xe0, 0x02, 0x80, 1, 1, 0x11, 0, 0xff, 0xd9,
     ]);
     expect(jpegDimensions(progressive)).toEqual({ width: 640, height: 480 });
 
@@ -377,7 +452,9 @@ describe('jpegDimensions', () => {
     const shortSof = Uint8Array.from([0xff, 0xd8, 0xff, 0xc2, 0, 6, 8, 0, 2, 0, 0xff, 0xd9]);
     expect(jpegDimensions(shortSof)).toBeNull();
     // Exceeds 1280x960 viewport
-    const oversize = Uint8Array.from([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0x03, 0xc0, 0x05, 0x01, 1, 1, 0x11, 0, 0xff, 0xd9]);
+    const oversize = Uint8Array.from([
+      0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0x03, 0xc0, 0x05, 0x01, 1, 1, 0x11, 0, 0xff, 0xd9,
+    ]);
     expect(jpegDimensions(oversize)).toBeNull();
   });
 });
@@ -389,16 +466,40 @@ describe('scheduler, pipeline, and backup cell helpers', () => {
     expect(errorCode('raw string')).toBe('error');
 
     const baseRow = { id: 'w1', host: 'news.example.com' } as WatchRow;
-    expect(laneOf({ ...baseRow, settings: JSON.stringify({ display_name: 'News', uri: 'https://news.example.com/' }) })).toBe('news.example.com');
-    expect(laneOf({ ...baseRow, settings: JSON.stringify({ display_name: 'SPA', uri: 'https://news.example.com/', fetcher: 'browser', check_interval_minutes: 360 }) })).toBe(':browser');
+    expect(
+      laneOf({ ...baseRow, settings: JSON.stringify({ display_name: 'News', uri: 'https://news.example.com/' }) }),
+    ).toBe('news.example.com');
+    expect(
+      laneOf({
+        ...baseRow,
+        settings: JSON.stringify({
+          display_name: 'SPA',
+          uri: 'https://news.example.com/',
+          fetcher: 'browser',
+          check_interval_minutes: 360,
+        }),
+      }),
+    ).toBe(':browser');
     expect(laneOf({ ...baseRow, settings: '{invalid-json' })).toBe('news.example.com');
   });
 
   it('computes confirmWindowMs and settles pending changes with decideAsSeen in pipeline.ts', () => {
-    const cfg = storedConfig({ settings: JSON.stringify({ display_name: 'Shop', uri: 'https://shop.example.com/', stability: { confirm_delay_minutes: 20 } }) });
+    const cfg = storedConfig({
+      settings: JSON.stringify({
+        display_name: 'Shop',
+        uri: 'https://shop.example.com/',
+        stability: { confirm_delay_minutes: 20 },
+      }),
+    });
     expect(confirmWindowMs(cfg)).toBe(4 * 20 * MINUTE + 15 * MINUTE);
 
-    const defaultCfg = storedConfig({ settings: JSON.stringify({ display_name: 'Shop', uri: 'https://shop.example.com/', stability: { skip_confirmation: true } }) });
+    const defaultCfg = storedConfig({
+      settings: JSON.stringify({
+        display_name: 'Shop',
+        uri: 'https://shop.example.com/',
+        stability: { skip_confirmation: true },
+      }),
+    });
     expect(confirmWindowMs(defaultCfg)).toBe(4 * 15 * MINUTE + 15 * MINUTE);
 
     const calls: { change?: unknown; watch?: unknown; enqueue?: unknown } = {};
@@ -445,9 +546,16 @@ describe('scheduler, pipeline, and backup cell helpers', () => {
     expect(decoded).toBeInstanceOf(ArrayBuffer);
     expect(new Uint8Array(decoded as ArrayBuffer)).toEqual(raw);
 
-    for (const bad of [undefined, Number.NaN, Number.POSITIVE_INFINITY, [1], {}, { base64: 123 }, { base64: 'AA==', extra: true }]) {
+    for (const bad of [
+      undefined,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      [1],
+      {},
+      { base64: 123 },
+      { base64: 'AA==', extra: true },
+    ]) {
       expect(() => decodeCell(bad)).toThrow('part_invalid');
     }
   });
 });
-

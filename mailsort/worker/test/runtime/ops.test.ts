@@ -65,7 +65,12 @@ async function settle(h: Harness, now: number, what: 'backup' | 'restore', limit
     const at = now + ticks * SECOND;
     await h.tick(at);
     const state = (await h.kv(what)) as { job?: unknown; state?: string } | null;
-    if (what === 'backup' ? state !== null && state.job === null && (state as BackupState).manual == null : state?.state !== 'running') return at;
+    if (
+      what === 'backup'
+        ? state !== null && state.job === null && (state as BackupState).manual == null
+        : state?.state !== 'running'
+    )
+      return at;
   }
   throw new Error(`the ${what} did not end`);
 }
@@ -94,10 +99,16 @@ describe('backup_now over ops.catalog.v1 (manual alarms, the backup bucket bound
 
   it('names op_catalog, refuses on an empty store, and reads input strictly; a run it has none of is not_found', async () => {
     expect((await h.opsStatus())['capabilities']).toEqual(['op_catalog']);
-    expect(strict(await h.opsRunOp(runInput('op-2026-10-01-00000001')))).toMatchObject({ state: 'refused', code: 'store_empty', started_at: new Date(T0).toISOString() });
+    expect(strict(await h.opsRunOp(runInput('op-2026-10-01-00000001')))).toMatchObject({
+      state: 'refused',
+      code: 'store_empty',
+      started_at: new Date(T0).toISOString(),
+    });
     await expect(h.opsGetOpRun('op-2026-10-01-0000ffff')).rejects.toThrow('not_found');
     await expect(h.opsRunOp(runInput('op-2026-10-01-0000aaaa', { via: 'cron' }))).rejects.toThrow('invalid_input');
-    await expect(h.opsRunOp(runInput('op-2026-10-01-0000aaaa', { until: new Date(T0 + HOUR).toISOString() }))).resolves.toMatchObject({ state: 'refused', code: 'invalid_argument' });
+    await expect(
+      h.opsRunOp(runInput('op-2026-10-01-0000aaaa', { until: new Date(T0 + HOUR).toISOString() })),
+    ).resolves.toMatchObject({ state: 'refused', code: 'invalid_argument' });
     await expect(h.opsGetOpRun('NOT AN ID')).rejects.toThrow('invalid_input');
   });
 
@@ -106,16 +117,30 @@ describe('backup_now over ops.catalog.v1 (manual alarms, the backup bucket bound
     const at = T0 + 5 * MINUTE;
     await h.clock(at);
     // No backup state yet: the next alarm starts the first scheduled job anyway.
-    expect(strict(await h.opsRunOp(runInput('op-2026-10-01-00000002')))).toMatchObject({ state: 'refused', code: 'busy' });
+    expect(strict(await h.opsRunOp(runInput('op-2026-10-01-00000002')))).toMatchObject({
+      state: 'refused',
+      code: 'busy',
+    });
     await settle(h, at, 'backup');
-    expect(await backupState(h)).toMatchObject({ status: 'ok', last_key: 'backups/2026-10-01T000500Z/', next_run: Date.parse('2026-10-02T11:41:00Z') });
+    expect(await backupState(h)).toMatchObject({
+      status: 'ok',
+      last_key: 'backups/2026-10-01T000500Z/',
+      next_run: Date.parse('2026-10-02T11:41:00Z'),
+    });
     await h.clock(T0 + HOUR);
     const recent = strict(await h.opsRunOp(runInput('op-2026-10-01-00000003')));
-    expect(recent).toMatchObject({ state: 'refused', code: 'recent_backup', started_at: new Date(T0 + HOUR).toISOString() });
+    expect(recent).toMatchObject({
+      state: 'refused',
+      code: 'recent_backup',
+      started_at: new Date(T0 + HOUR).toISOString(),
+    });
     await h.clock(T0 + 2 * HOUR);
     expect(await h.opsRunOp(runInput('op-2026-10-01-00000003'))).toEqual(recent);
     expect(await h.opsGetOpRun('op-2026-10-01-00000003')).toEqual(recent);
-    expect(strict(await h.opsRunOp(runInput('op-2026-10-01-00000003', { reason: 'backup_failed' })))).toMatchObject({ state: 'refused', code: 'run_id_reused' });
+    expect(strict(await h.opsRunOp(runInput('op-2026-10-01-00000003', { reason: 'backup_failed' })))).toMatchObject({
+      state: 'refused',
+      code: 'run_id_reused',
+    });
   });
 
   it('waits for the next step, copies while the pipeline waits and owner edits go on, ends with its counters', async () => {
@@ -127,15 +152,28 @@ describe('backup_now over ops.catalog.v1 (manual alarms, the backup bucket bound
     const rows = await h.rows();
     console.log(`rows: runOp backup_now read ${String(rows.read)}, wrote ${String(rows.written)}`);
     expect(rows.read).toBeLessThanOrEqual(RUN_OP_ROWS);
-    expect(queued).toMatchObject({ state: 'queued', code: null, started_at: new Date(at).toISOString(), finished_at: null, counters: {} });
+    expect(queued).toMatchObject({
+      state: 'queued',
+      code: null,
+      started_at: new Date(at).toISOString(),
+      finished_at: null,
+      counters: {},
+    });
     expect(await backupState(h)).toMatchObject({ manual: 'op-2026-10-01-00000004', job: null });
     // A second run the same UTC day: its daily run is taken.
-    expect(strict(await h.opsRunOp(runInput('op-2026-10-01-00000005')))).toMatchObject({ state: 'refused', code: 'daily_cap' });
+    expect(strict(await h.opsRunOp(runInput('op-2026-10-01-00000005')))).toMatchObject({
+      state: 'refused',
+      code: 'daily_cap',
+    });
     // The next step starts the job (its plan): the alarm runs backup steps, never a pass, until it ends.
     expect((await h.tick(at)).code).toBe('backup');
     expect(strict(await h.opsGetOpRun('op-2026-10-01-00000004')).state).toBe('running');
     expect((await backupState(h))?.job?.manual).toBe('op-2026-10-01-00000004');
-    await h.api.updateSettings({ settings: create(SettingsSchema, { name: 'settings', runWriteLimit: 9 }), updateMask: { paths: ['run_write_limit'] }, requestId: op() });
+    await h.api.updateSettings({
+      settings: create(SettingsSchema, { name: 'settings', runWriteLimit: 9 }),
+      updateMask: { paths: ['run_write_limit'] },
+      requestId: op(),
+    });
     await settle(h, at + SECOND, 'backup');
     const done = strict(await h.opsGetOpRun('op-2026-10-01-00000004'));
     expect(done.state).toBe('succeeded');
@@ -144,21 +182,37 @@ describe('backup_now over ops.catalog.v1 (manual alarms, the backup bucket bound
     expect(Date.parse(done.finished_at ?? '')).toBeGreaterThan(at);
     // A manual backup: its manifest and its metadata say so, it is the newest backup, and the daily slot is where it was.
     const prefix = 'backups/2026-10-01T210000Z/';
-    expect(await backupState(h)).toMatchObject({ status: 'ok', last_key: prefix, manual: null, job: null, next_run: slot, failed_jobs: 0 });
+    expect(await backupState(h)).toMatchObject({
+      status: 'ok',
+      last_key: prefix,
+      manual: null,
+      job: null,
+      next_run: slot,
+      failed_jobs: 0,
+    });
     const bucket = await h.mf.getR2Bucket('BACKUPS');
     expect(await (await bucket.get(LATEST))?.json()).toEqual({ key: prefix });
     expect(await (await bucket.get(`${prefix}${MANIFEST}`))?.json()).toMatchObject({ trigger: 'manual' });
     expect((await bucket.head(`${prefix}${MANIFEST}`))?.customMetadata).toEqual({ trigger: 'manual' });
-    expect((await bucket.head(`backups/2026-10-01T000500Z/${MANIFEST}`))?.customMetadata).toEqual({ trigger: 'scheduled' });
+    expect((await bucket.head(`backups/2026-10-01T000500Z/${MANIFEST}`))?.customMetadata).toEqual({
+      trigger: 'scheduled',
+    });
     const status = await h.opsStatus();
     expect(status['capabilities']).toEqual(['op_catalog']);
     // No backup signal (the pipeline's own freshness is another matter: no pass ran for hours here).
-    expect((status['signals'] as { code: string }[]).map((signal) => signal.code).filter((code) => code.startsWith('backup_'))).toEqual([]);
+    expect(
+      (status['signals'] as { code: string }[])
+        .map((signal) => signal.code)
+        .filter((code) => code.startsWith('backup_')),
+    ).toEqual([]);
     // Recorded: a repeat of the run answers the same.
     expect(await h.opsRunOp(runInput('op-2026-10-01-00000004'))).toEqual(done);
     // The next UTC day, the slot not due yet: the backup three hours ago is recent.
     await h.clock(Date.parse('2026-10-02T00:00:00Z'));
-    expect(strict(await h.opsRunOp(runInput('op-2026-10-02-00000006')))).toMatchObject({ state: 'refused', code: 'recent_backup' });
+    expect(strict(await h.opsRunOp(runInput('op-2026-10-02-00000006')))).toMatchObject({
+      state: 'refused',
+      code: 'recent_backup',
+    });
     const text = JSON.stringify([done, status]);
     for (const leak of ['bank.example.com', 'statement', 'owner@example.com', 'P2']) expect(text).not.toContain(leak);
   });
@@ -168,14 +222,20 @@ describe('backup_now over ops.catalog.v1 (manual alarms, the backup bucket bound
     try {
       const at = Date.parse('2026-10-02T01:00:00Z');
       await target.clock(at);
-      expect(strict(await target.opsRunOp(runInput('op-2026-10-02-00000007')))).toMatchObject({ state: 'refused', code: 'store_empty' });
+      expect(strict(await target.opsRunOp(runInput('op-2026-10-02-00000007')))).toMatchObject({
+        state: 'refused',
+        code: 'store_empty',
+      });
       // The source's bucket into the target's, as for a new account; the newest backup is the manual one.
       const from = await h.mf.getR2Bucket('BACKUPS');
       const to = await target.mf.getR2Bucket('BACKUPS');
       for (const object of (await from.list({ prefix: 'backups/2026-10-01T210000Z/', limit: 1000 })).objects) {
-        await to.put(object.key, await (await from.get(object.key))?.arrayBuffer() ?? new ArrayBuffer(0));
+        await to.put(object.key, (await (await from.get(object.key))?.arrayBuffer()) ?? new ArrayBuffer(0));
       }
-      const started = await target.backup.restoreBackup({ name: 'backupStatus', backup: 'backups/2026-10-01T210000Z/' });
+      const started = await target.backup.restoreBackup({
+        name: 'backupStatus',
+        backup: 'backups/2026-10-01T210000Z/',
+      });
       expect(started.restore?.state).toBe(State.RUNNING);
       const before = await target.sql<{ n: number }>(`SELECT count(*) AS n FROM op_runs`);
       await expect(target.opsRunOp(runInput('op-2026-10-02-00000008'))).rejects.toThrow('unavailable');
@@ -189,8 +249,14 @@ describe('backup_now over ops.catalog.v1 (manual alarms, the backup bucket bound
       expect(ledger?.expectedRowCount).toBeGreaterThan(0);
       expect(ledger?.restoredRowCount).toBe(ledger?.expectedRowCount);
       // The backup copied the run while it was running: restored, it has no end and no job.
-      expect(strict(await target.opsGetOpRun('op-2026-10-01-00000004'))).toMatchObject({ state: 'failed', code: 'run_lost' });
-      expect(strict(await target.opsGetOpRun('op-2026-10-01-00000003'))).toMatchObject({ state: 'refused', code: 'recent_backup' });
+      expect(strict(await target.opsGetOpRun('op-2026-10-01-00000004'))).toMatchObject({
+        state: 'failed',
+        code: 'run_lost',
+      });
+      expect(strict(await target.opsGetOpRun('op-2026-10-01-00000003'))).toMatchObject({
+        state: 'refused',
+        code: 'recent_backup',
+      });
       // The new object's own refusal went with its tables.
       await expect(target.opsGetOpRun('op-2026-10-02-00000007')).rejects.toThrow('not_found');
     } finally {
@@ -255,7 +321,10 @@ describe('backup_now while the BACKUPS binding goes and comes back (manual alarm
       await h.clock(queuedAt);
       expect(strict(await h.opsRunOp(runInput('op-2026-10-01-0000aaaa'))).state).toBe('queued');
       h = await open(false, queuedAt + SECOND);
-      expect(strict(await h.opsGetOpRun('op-2026-10-01-0000aaaa'))).toMatchObject({ state: 'failed', code: 'backup_unconfigured' });
+      expect(strict(await h.opsGetOpRun('op-2026-10-01-0000aaaa'))).toMatchObject({
+        state: 'failed',
+        code: 'backup_unconfigured',
+      });
       expect(await backupState(h)).toMatchObject({ manual: null, job: null });
       h = await open(true, Date.parse('2026-10-02T11:41:00Z'));
       await settle(h, Date.parse('2026-10-02T11:41:00Z'), 'backup');
@@ -270,7 +339,10 @@ describe('backup_now while the BACKUPS binding goes and comes back (manual alarm
       h = await open(true, copyAt + 2 * SECOND);
       await settle(h, copyAt + 2 * SECOND, 'backup');
       expect(strict(await h.opsGetOpRun('op-2026-10-03-0000bbbb')).state).toBe('succeeded');
-      expect(strict(await h.opsGetOpRun('op-2026-10-01-0000aaaa'))).toMatchObject({ state: 'failed', code: 'backup_unconfigured' });
+      expect(strict(await h.opsGetOpRun('op-2026-10-01-0000aaaa'))).toMatchObject({
+        state: 'failed',
+        code: 'backup_unconfigured',
+      });
     } finally {
       await current?.mf.dispose();
       await rm(dir, { recursive: true, force: true });
@@ -279,10 +351,17 @@ describe('backup_now while the BACKUPS binding goes and comes back (manual alarm
 });
 
 describe('mode_off and mode_live over ops.catalog.v1 (manual alarms)', () => {
-  const mode = (id: string, op: 'mode_off' | 'mode_live', via = 'owner_home') => ({ run_id: id, op, target: null, until: null, reason: 'gmail_auth_failed', via });
+  const mode = (id: string, op: 'mode_off' | 'mode_live', via = 'owner_home') => ({
+    run_id: id,
+    op,
+    target: null,
+    until: null,
+    reason: 'gmail_auth_failed',
+    via,
+  });
   const modes = async (h: Harness) => (await h.opsStatus())['modes'] as Record<string, boolean>;
 
-  it('sets the owner\'s mode as the settings do, and mode_live never above the deployment ceiling', async () => {
+  it("sets the owner's mode as the settings do, and mode_live never above the deployment ceiling", async () => {
     const h = await startHarness();
     try {
       expect((await modes(h)).sorting_off).toBe(false);

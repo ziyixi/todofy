@@ -1,7 +1,7 @@
-import { ChevronRight } from 'lucide-react'
-import { Link } from 'react-router'
-import { MORE_ITEMS } from '../components/Shell'
-import { PageHeader } from '../components/ui'
+import { ChevronRight } from 'lucide-react';
+import { Link } from 'react-router';
+import { MORE_ITEMS } from '../components/Shell';
+import { PageHeader } from '../components/ui';
 
 export function MorePage() {
   return (
@@ -22,5 +22,5 @@ export function MorePage() {
         ))}
       </ul>
     </>
-  )
+  );
 }

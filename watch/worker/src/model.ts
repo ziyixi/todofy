@@ -2,15 +2,35 @@
  * Rows as watch.ui.v1 messages (../../docs/design.md §6): a watch row (its stored settings plus the scheduler's state)
  * as a Watch, a change row as a Change. Pure; times are epoch milliseconds in the rows and Timestamps on the wire.
  */
-import { Change_Classifier, Change_State, Change_SuppressionReason, Change_TriggerKind, ChangeSchema, DiffLine_Kind, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
-import { FailureReason, Watch_PauseReason, Watch_State, WatchHealth_Outcome, WatchHealthSchema, WatchSchema, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import {
+  Change_Classifier,
+  Change_State,
+  Change_SuppressionReason,
+  Change_TriggerKind,
+  ChangeSchema,
+  DiffLine_Kind,
+  type Change,
+} from '@ziyixi/proto/watch/ui/v1/change_pb';
+import {
+  FailureReason,
+  Watch_PauseReason,
+  Watch_State,
+  WatchHealth_Outcome,
+  WatchHealthSchema,
+  WatchSchema,
+  type Watch,
+} from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { settingsWatch } from './config.ts';
 import type { FailureCode } from './health.ts';
 import type { ChangeRow, ChangeStateName, WatchRow } from './store.ts';
 
-export const WATCH_STATE: Readonly<Record<WatchRow['state'], Watch_State>> = { active: Watch_State.ACTIVE, paused: Watch_State.PAUSED, broken: Watch_State.BROKEN };
+export const WATCH_STATE: Readonly<Record<WatchRow['state'], Watch_State>> = {
+  active: Watch_State.ACTIVE,
+  paused: Watch_State.PAUSED,
+  broken: Watch_State.BROKEN,
+};
 
 export const CHANGE_STATE: Readonly<Record<ChangeStateName, Change_State>> = {
   pending: Change_State.PENDING_CONFIRMATION,
@@ -54,7 +74,9 @@ export function triggerKind(kind: string): Change_TriggerKind {
 
 /** The suppression reason of the Change enum. */
 export function suppressionReason(code: string | null): Change_SuppressionReason {
-  return code === null ? Change_SuppressionReason.UNSPECIFIED : (SUPPRESSION[code] ?? Change_SuppressionReason.UNSPECIFIED);
+  return code === null
+    ? Change_SuppressionReason.UNSPECIFIED
+    : (SUPPRESSION[code] ?? Change_SuppressionReason.UNSPECIFIED);
 }
 
 const ts = (ms: number | null) => (ms === null ? undefined : timestampFromMs(ms));
@@ -68,12 +90,20 @@ export function watchMessage(row: WatchRow, now: number, newChangeCount: number)
     name: `watches/${row.id}`,
     shadowMode: shadow,
     state: WATCH_STATE[row.state],
-    pauseReason: row.pause_reason === 'owner' ? Watch_PauseReason.OWNER : row.pause_reason === 'broken_too_long' ? Watch_PauseReason.BROKEN_TOO_LONG : Watch_PauseReason.UNSPECIFIED,
+    pauseReason:
+      row.pause_reason === 'owner'
+        ? Watch_PauseReason.OWNER
+        : row.pause_reason === 'broken_too_long'
+          ? Watch_PauseReason.BROKEN_TOO_LONG
+          : Watch_PauseReason.UNSPECIFIED,
     health: create(WatchHealthSchema, {
       lastCheckTime: ts(row.last_check_at),
       lastSuccessTime: ts(row.last_success_at),
       nextCheckTime: ts(row.next_check_at),
-      lastOutcome: row.last_outcome === null ? WatchHealth_Outcome.UNSPECIFIED : (OUTCOME[row.last_outcome] ?? WatchHealth_Outcome.UNSPECIFIED),
+      lastOutcome:
+        row.last_outcome === null
+          ? WatchHealth_Outcome.UNSPECIFIED
+          : (OUTCOME[row.last_outcome] ?? WatchHealth_Outcome.UNSPECIFIED),
       lastFailure: failureReason(row.last_failure as FailureCode | null),
       lastHttpStatus: row.last_http_status,
       consecutiveFailureCount: row.failures,
@@ -91,7 +121,8 @@ export function watchMessage(row: WatchRow, now: number, newChangeCount: number)
 
 /** The site's backoff of a watch's host, set on its health (the API adds it from the hosts table). */
 export function withBackoff(watch: Watch, backoffUntil: number | null, now: number): Watch {
-  if (backoffUntil !== null && backoffUntil > now && watch.health !== undefined) watch.health.backoffEndTime = timestampFromMs(backoffUntil);
+  if (backoffUntil !== null && backoffUntil > now && watch.health !== undefined)
+    watch.health.backoffEndTime = timestampFromMs(backoffUntil);
   return watch;
 }
 
@@ -108,7 +139,10 @@ export function changeMessage(row: ChangeRow, displayName: string): Change {
     summary: row.summary,
     addedLineCount: row.added,
     removedLineCount: row.removed,
-    diffLines: lines.map((line) => ({ kind: line.kind === 'added' ? DiffLine_Kind.ADDED : DiffLine_Kind.REMOVED, text: line.text })),
+    diffLines: lines.map((line) => ({
+      kind: line.kind === 'added' ? DiffLine_Kind.ADDED : DiffLine_Kind.REMOVED,
+      text: line.text,
+    })),
     diffTruncated: row.truncated === 1,
     reverted: row.reverted === 1,
     previousValue: row.previous_value,

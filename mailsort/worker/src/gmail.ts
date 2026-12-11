@@ -37,7 +37,15 @@
  * Nothing here logs. Answers are read with a byte cap and parsed as JSON; their content is untrusted mail data.
  */
 import { ownerPath } from './paths.ts';
-import { GOOGLE_TIMEOUT_MS, MESSAGE_MAX_BYTES, RESPONSE_MAX_BYTES, RECENT_CLASSIFICATION_QUERY, RESYNC_QUERY, SPAM_RESCUE_MAX, SPAM_RESCUE_QUERY } from './limits.ts';
+import {
+  GOOGLE_TIMEOUT_MS,
+  MESSAGE_MAX_BYTES,
+  RESPONSE_MAX_BYTES,
+  RECENT_CLASSIFICATION_QUERY,
+  RESYNC_QUERY,
+  SPAM_RESCUE_MAX,
+  SPAM_RESCUE_QUERY,
+} from './limits.ts';
 
 export const GMAIL_HOST = 'gmail.googleapis.com';
 export const TOKEN_HOST = 'oauth2.googleapis.com';
@@ -49,9 +57,18 @@ export const SCOPE_READONLY = 'https://www.googleapis.com/auth/gmail.readonly';
 export const SCOPE_MODIFY = 'https://www.googleapis.com/auth/gmail.modify';
 
 /** The headers a metadata read asks for: what the pipeline reads, nothing else. */
-export const METADATA_HEADERS = ['From', 'To', 'Delivered-To', 'Subject', 'List-Id', 'Message-ID', 'Authentication-Results'] as const;
+export const METADATA_HEADERS = [
+  'From',
+  'To',
+  'Delivered-To',
+  'Subject',
+  'List-Id',
+  'Message-ID',
+  'Authentication-Results',
+] as const;
 /** The fields of a messages.get answer (`fields`): no raw body, no attachment data. */
-export const MESSAGE_FIELDS = 'id,threadId,labelIds,snippet,internalDate,payload(mimeType,headers,body(size,data),parts(mimeType,headers,body(size,data),parts(mimeType,headers,body(size,data),parts(mimeType,body(size,data)))))';
+export const MESSAGE_FIELDS =
+  'id,threadId,labelIds,snippet,internalDate,payload(mimeType,headers,body(size,data),parts(mimeType,headers,body(size,data),parts(mimeType,headers,body(size,data),parts(mimeType,body(size,data)))))';
 export const HISTORY_TYPES = ['messageAdded', 'labelAdded', 'labelRemoved'] as const;
 
 /** Message IDs as Gmail writes them (hex). */
@@ -78,7 +95,19 @@ export function hasControl(text: string): boolean {
   return false;
 }
 
-export type GmailOp = 'token' | 'profile' | 'history' | 'messages_list' | 'unread_list' | 'spam_list' | 'message_get' | 'labels_list' | 'labels_create' | 'labels_patch' | 'labels_delete' | 'message_modify';
+export type GmailOp =
+  | 'token'
+  | 'profile'
+  | 'history'
+  | 'messages_list'
+  | 'unread_list'
+  | 'spam_list'
+  | 'message_get'
+  | 'labels_list'
+  | 'labels_create'
+  | 'labels_patch'
+  | 'labels_delete'
+  | 'message_modify';
 
 /** A ledger row as the guard needs it (store.ts LedgerState). */
 export interface LedgerView {
@@ -171,7 +200,9 @@ function labelList(value: unknown): string[] {
 }
 
 /** Owner label names are single-level English; legacy names are read only. */
-function flatName(name: unknown): name is string { return typeof name === 'string' && ownerPath(name) === name; }
+function flatName(name: unknown): name is string {
+  return typeof name === 'string' && ownerPath(name) === name;
+}
 
 function owned(labelId: string, ownership: Ownership): void {
   if (!USER_LABEL_ID.test(labelId) || !ownership.ownedLabelIds().has(labelId)) refuse('label_not_owned');
@@ -193,21 +224,25 @@ function checkModify(messageId: string, body: string | undefined, ownership: Own
   const add = labelList(value['addLabelIds']);
   const remove = labelList(value['removeLabelIds']);
   const inboxOnly = (list: string[]) => list.length === 0 || (list.length === 1 && list[0] === 'INBOX');
-  const undoLabels = remove.filter(id => id !== 'INBOX');
+  const undoLabels = remove.filter((id) => id !== 'INBOX');
   if (undoLabels.length === 1) {
     const label = undoLabels[0] ?? '';
     const row = ownership.ledger(messageId, label);
     if (row?.state === 'undo_intended') {
       owned(label, ownership);
       const originalInbox = row.baseInbox ?? true;
-      if (add.includes('INBOX') !== (row.archived && originalInbox) || remove.includes('INBOX') !== (!row.archived && !originalInbox)) refuse('archive_mismatch');
+      if (
+        add.includes('INBOX') !== (row.archived && originalInbox) ||
+        remove.includes('INBOX') !== (!row.archived && !originalInbox)
+      )
+        refuse('archive_mismatch');
       // A rescued mail goes back to Spam on undo; no other undo touches it.
       if (add.includes('SPAM') !== (row.baseSpam === true)) refuse('spam_mismatch');
       checkReplacements(label, add, row, ownership);
       return;
     }
   }
-  const classifyLabels = add.filter(id => id !== 'INBOX');
+  const classifyLabels = add.filter((id) => id !== 'INBOX');
   if (classifyLabels.length === 1) {
     // classify
     const label = classifyLabels[0] ?? '';
@@ -215,7 +250,11 @@ function checkModify(messageId: string, body: string | undefined, ownership: Own
     const row = ownership.ledger(messageId, label);
     if (row !== null && (row.state === 'intended' || row.state === 'applied')) {
       const originalInbox = row.baseInbox ?? true;
-      if (remove.includes('INBOX') !== (row.archived && originalInbox) || add.includes('INBOX') !== (!row.archived && !originalInbox)) refuse('archive_mismatch');
+      if (
+        remove.includes('INBOX') !== (row.archived && originalInbox) ||
+        add.includes('INBOX') !== (!row.archived && !originalInbox)
+      )
+        refuse('archive_mismatch');
       // Only a mail recorded in Spam leaves it, and it must: its label alone would leave it unseen in Spam.
       if (remove.includes('SPAM') !== (row.baseSpam === true)) refuse('spam_mismatch');
       checkReplacements(label, remove, row, ownership);
@@ -241,7 +280,8 @@ export function checkRequest(request: GoogleRequest, ownership: Ownership): Gmai
   } catch {
     refuse('url');
   }
-  if (url.protocol !== 'https:' || url.username !== '' || url.password !== '' || url.port !== '' || url.hash !== '') refuse('url');
+  if (url.protocol !== 'https:' || url.username !== '' || url.password !== '' || url.port !== '' || url.hash !== '')
+    refuse('url');
   // A raw URL with dot segments or an encoded slash could mean another path to the server than to this check.
   if (/%2f|%2e|\/\.\.?(\/|$)|\/\//i.test(request.url.slice(url.origin.length).split('?')[0] ?? '')) refuse('url_path');
   const method = request.method.toUpperCase();
@@ -251,7 +291,8 @@ export function checkRequest(request: GoogleRequest, ownership: Ownership): Gmai
     if (method !== 'POST' || path !== '/token' || url.search !== '') refuse('token');
     const form = new URLSearchParams(request.body ?? '');
     const names = [...form.keys()].sort().join(',');
-    if (names !== 'client_id,client_secret,grant_type,refresh_token' || form.get('grant_type') !== 'refresh_token') refuse('token_body');
+    if (names !== 'client_id,client_secret,grant_type,refresh_token' || form.get('grant_type') !== 'refresh_token')
+      refuse('token_body');
     return 'token';
   }
   if (url.host !== GMAIL_HOST) refuse('host');
@@ -268,7 +309,12 @@ export function checkRequest(request: GoogleRequest, ownership: Ownership): Gmai
     const params = query(url, ['startHistoryId', 'historyTypes', 'maxResults', 'pageToken', 'labelId']);
     if (!DIGITS.test(single(params, 'startHistoryId') ?? '')) refuse('history_start');
     const types = params.get('historyTypes') ?? [];
-    if (types.length === 0 || new Set(types).size !== types.length || !types.every((type) => (HISTORY_TYPES as readonly string[]).includes(type))) refuse('history_types');
+    if (
+      types.length === 0 ||
+      new Set(types).size !== types.length ||
+      !types.every((type) => (HISTORY_TYPES as readonly string[]).includes(type))
+    )
+      refuse('history_types');
     const max = Number(single(params, 'maxResults') ?? '');
     if (!Number.isInteger(max) || max < 1 || max > 500) refuse('history_max');
     const token = single(params, 'pageToken');
@@ -282,19 +328,33 @@ export function checkRequest(request: GoogleRequest, ownership: Ownership): Gmai
     if (url.searchParams.get('labelIds') === 'UNREAD') {
       const params = query(url, ['labelIds', 'maxResults', 'pageToken']);
       const token = single(params, 'pageToken');
-      if (single(params, 'labelIds') !== 'UNREAD' || single(params, 'maxResults') !== '100' || request.body !== undefined) refuse('unread_list');
+      if (
+        single(params, 'labelIds') !== 'UNREAD' ||
+        single(params, 'maxResults') !== '100' ||
+        request.body !== undefined
+      )
+        refuse('unread_list');
       if (token !== undefined && !PAGE_TOKEN.test(token)) refuse('page_token');
       return 'unread_list';
     }
     if (url.searchParams.get('labelIds') === 'SPAM') {
       const params = query(url, ['labelIds', 'q', 'maxResults']);
       const max = Number(single(params, 'maxResults') ?? '');
-      if (single(params, 'labelIds') !== 'SPAM' || single(params, 'q') !== SPAM_RESCUE_QUERY || !Number.isInteger(max) || max < 1 || max > SPAM_RESCUE_MAX || request.body !== undefined) refuse('spam_list');
+      if (
+        single(params, 'labelIds') !== 'SPAM' ||
+        single(params, 'q') !== SPAM_RESCUE_QUERY ||
+        !Number.isInteger(max) ||
+        max < 1 ||
+        max > SPAM_RESCUE_MAX ||
+        request.body !== undefined
+      )
+        refuse('spam_list');
       return 'spam_list';
     }
     const params = query(url, ['labelIds', 'q', 'maxResults', 'pageToken']);
     const q = single(params, 'q');
-    if (single(params, 'labelIds') !== 'INBOX' || (q !== RESYNC_QUERY && q !== RECENT_CLASSIFICATION_QUERY)) refuse('list_query');
+    if (single(params, 'labelIds') !== 'INBOX' || (q !== RESYNC_QUERY && q !== RECENT_CLASSIFICATION_QUERY))
+      refuse('list_query');
     const max = Number(single(params, 'maxResults') ?? '');
     if (!Number.isInteger(max) || max < 1 || max > 100) refuse('list_max');
     const token = single(params, 'pageToken');
@@ -310,7 +370,12 @@ export function checkRequest(request: GoogleRequest, ownership: Ownership): Gmai
     if (format === 'full') {
       if (headers.length > 0) refuse('metadata_headers');
     } else if (format === 'metadata') {
-      if (headers.length === 0 || new Set(headers).size !== headers.length || !headers.every((name) => (METADATA_HEADERS as readonly string[]).includes(name))) refuse('metadata_headers');
+      if (
+        headers.length === 0 ||
+        new Set(headers).size !== headers.length ||
+        !headers.every((name) => (METADATA_HEADERS as readonly string[]).includes(name))
+      )
+        refuse('metadata_headers');
     } else {
       refuse('format');
     }
@@ -327,13 +392,25 @@ export function checkRequest(request: GoogleRequest, ownership: Ownership): Gmai
       if (url.search !== '') refuse('query_param');
       const value = jsonBody(request.body, ['name', 'labelListVisibility', 'messageListVisibility']);
       const name = value['name'];
-      if (!flatName(name) || !ownership.plannedPaths().has(name) || value['labelListVisibility'] !== 'labelShow' || value['messageListVisibility'] !== 'show') refuse('labels_create');
+      if (
+        !flatName(name) ||
+        !ownership.plannedPaths().has(name) ||
+        value['labelListVisibility'] !== 'labelShow' ||
+        value['messageListVisibility'] !== 'show'
+      )
+        refuse('labels_create');
       return 'labels_create';
     }
   }
   if (method === 'DELETE' && rest.length === 2 && rest[0] === 'labels') {
     const id = rest[1] ?? '';
-    if (!isUserLabelId(id) || request.url !== `${GMAIL_BASE}/labels/${id}` || request.body !== undefined || ownership.priorityDelete?.(id) !== true) refuse('priority_delete');
+    if (
+      !isUserLabelId(id) ||
+      request.url !== `${GMAIL_BASE}/labels/${id}` ||
+      request.body !== undefined ||
+      ownership.priorityDelete?.(id) !== true
+    )
+      refuse('priority_delete');
     return 'labels_delete';
   }
   if (method === 'PATCH' && rest.length === 2 && rest[0] === 'labels') {
@@ -428,9 +505,17 @@ export interface HistoryPage {
 
 export interface HistoryRecord {
   readonly id: string;
-  readonly messagesAdded?: readonly { readonly message: { readonly id: string; readonly threadId?: string; readonly labelIds?: readonly string[] } }[];
-  readonly labelsAdded?: readonly { readonly message: { readonly id: string; readonly labelIds?: readonly string[] }; readonly labelIds: readonly string[] }[];
-  readonly labelsRemoved?: readonly { readonly message: { readonly id: string; readonly labelIds?: readonly string[] }; readonly labelIds: readonly string[] }[];
+  readonly messagesAdded?: readonly {
+    readonly message: { readonly id: string; readonly threadId?: string; readonly labelIds?: readonly string[] };
+  }[];
+  readonly labelsAdded?: readonly {
+    readonly message: { readonly id: string; readonly labelIds?: readonly string[] };
+    readonly labelIds: readonly string[];
+  }[];
+  readonly labelsRemoved?: readonly {
+    readonly message: { readonly id: string; readonly labelIds?: readonly string[] };
+    readonly labelIds: readonly string[];
+  }[];
 }
 
 export interface GmailLabel {
@@ -460,7 +545,8 @@ export interface ClientOptions {
 }
 
 function assertObject(value: unknown): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new GoogleError('bad_answer', 'gmail_bad_answer');
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    throw new GoogleError('bad_answer', 'gmail_bad_answer');
   return value as Record<string, unknown>;
 }
 
@@ -482,12 +568,17 @@ export class GmailClient {
     return this.token;
   }
 
-  private async send(request: GoogleRequest, max: number, authorized: boolean): Promise<{ status: number; json: unknown; tooLarge: boolean }> {
+  private async send(
+    request: GoogleRequest,
+    max: number,
+    authorized: boolean,
+  ): Promise<{ status: number; json: unknown; tooLarge: boolean }> {
     const op = checkRequest(request, this.options.ownership);
     this.options.onCall(op);
     const headers: Record<string, string> = { accept: 'application/json' };
     if (authorized) headers['authorization'] = `Bearer ${(await this.ensureToken()).token}`;
-    if (request.body !== undefined) headers['content-type'] = op === 'token' ? 'application/x-www-form-urlencoded' : 'application/json';
+    if (request.body !== undefined)
+      headers['content-type'] = op === 'token' ? 'application/x-www-form-urlencoded' : 'application/json';
     let response: Response;
     try {
       response = await this.options.fetch(request.url, {
@@ -532,21 +623,33 @@ export class GmailClient {
   async ensureToken(): Promise<AccessToken> {
     if (this.token !== null && this.token.expiresAt > this.options.now()) return this.token;
     const { clientId, clientSecret, refreshToken } = this.options.credentials;
-    const body = new URLSearchParams({ client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken, grant_type: 'refresh_token' }).toString();
+    const body = new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+      grant_type: 'refresh_token',
+    }).toString();
     const { status, json } = await this.send({ method: 'POST', url: TOKEN_URL, body }, RESPONSE_MAX_BYTES, false);
     if (status === 400 || status === 401) {
       const error = (json as { error?: unknown } | null)?.error;
       // invalid_grant: revoked, expired or replaced; invalid_client: the client was deleted. Both need the owner.
-      if (error === 'invalid_grant' || error === 'invalid_client' || error === 'unauthorized_client') throw new GoogleError('auth', `token_${error}`);
+      if (error === 'invalid_grant' || error === 'invalid_client' || error === 'unauthorized_client')
+        throw new GoogleError('auth', `token_${error}`);
     }
     if (status === 429) throw new GoogleError('rate', 'token_429');
-    if (status < 200 || status >= 300) throw new GoogleError(status >= 500 ? 'unavailable' : 'bad_answer', `token_${String(status)}`);
+    if (status < 200 || status >= 300)
+      throw new GoogleError(status >= 500 ? 'unavailable' : 'bad_answer', `token_${String(status)}`);
     const value = assertObject(json);
     const token = value['access_token'];
     const expires = Number(value['expires_in'] ?? 3600);
-    if (typeof token !== 'string' || token === '' || !Number.isFinite(expires)) throw new GoogleError('bad_answer', 'token_bad_answer');
+    if (typeof token !== 'string' || token === '' || !Number.isFinite(expires))
+      throw new GoogleError('bad_answer', 'token_bad_answer');
     const scopes = typeof value['scope'] === 'string' ? value['scope'].split(' ') : [];
-    this.token = { token, expiresAt: this.options.now() + Math.min(expires * 1000 - 60_000, 55 * 60_000), writeScope: scopes.includes(SCOPE_MODIFY) };
+    this.token = {
+      token,
+      expiresAt: this.options.now() + Math.min(expires * 1000 - 60_000, 55 * 60_000),
+      writeScope: scopes.includes(SCOPE_MODIFY),
+    };
     return this.token;
   }
 
@@ -558,7 +661,11 @@ export class GmailClient {
   }
 
   private async write(op: GmailOp, method: string, url: string, body: unknown): Promise<unknown> {
-    const { status, json, tooLarge } = await this.send({ method, url, body: JSON.stringify(body) }, RESPONSE_MAX_BYTES, true);
+    const { status, json, tooLarge } = await this.send(
+      { method, url, body: JSON.stringify(body) },
+      RESPONSE_MAX_BYTES,
+      true,
+    );
     if (tooLarge) throw new GoogleError('too_large', `${op}_too_large`);
     if (status < 200 || status >= 300) throw this.failure(op, status, json);
     return json;
@@ -600,7 +707,12 @@ export class GmailClient {
     return this.recentIds('messages_list', 'INBOX', q, max);
   }
 
-  private async recentIds(op: 'messages_list' | 'spam_list', labelIds: 'INBOX' | 'SPAM', q: string, max: number): Promise<string[]> {
+  private async recentIds(
+    op: 'messages_list' | 'spam_list',
+    labelIds: 'INBOX' | 'SPAM',
+    q: string,
+    max: number,
+  ): Promise<string[]> {
     const params = new URLSearchParams({ labelIds, q, maxResults: String(max) });
     const value = assertObject(await this.getJson(op, `${GMAIL_BASE}/messages?${params.toString()}`));
     const messages = Array.isArray(value['messages']) ? (value['messages'] as unknown[]) : [];
@@ -617,9 +729,19 @@ export class GmailClient {
     const value = assertObject(await this.getJson('unread_list', `${GMAIL_BASE}/messages?${params.toString()}`));
     const messages = value['messages'] === undefined ? [] : value['messages'];
     const nextPageToken = value['nextPageToken'];
-    if (!Array.isArray(messages) || messages.length > 100 || (nextPageToken !== undefined && (typeof nextPageToken !== 'string' || !PAGE_TOKEN.test(nextPageToken)))) throw new GoogleError('bad_answer', 'unread_list_bad_answer');
+    if (
+      !Array.isArray(messages) ||
+      messages.length > 100 ||
+      (nextPageToken !== undefined && (typeof nextPageToken !== 'string' || !PAGE_TOKEN.test(nextPageToken)))
+    )
+      throw new GoogleError('bad_answer', 'unread_list_bad_answer');
     const ids = messages.map((item: unknown) => assertObject(item)['id']);
-    if (!ids.every(isMessageId) || new Set(ids).size !== ids.length || (ids.length === 0 && nextPageToken !== undefined)) throw new GoogleError('bad_answer', 'unread_list_bad_answer');
+    if (
+      !ids.every(isMessageId) ||
+      new Set(ids).size !== ids.length ||
+      (ids.length === 0 && nextPageToken !== undefined)
+    )
+      throw new GoogleError('bad_answer', 'unread_list_bad_answer');
     return { ids, ...(nextPageToken === undefined ? {} : { nextPageToken }) };
   }
 
@@ -630,14 +752,24 @@ export class GmailClient {
   async message(id: string): Promise<{ message: GmailMessage; metadataOnly: boolean }> {
     const full = new URLSearchParams({ format: 'full', fields: MESSAGE_FIELDS });
     try {
-      return { message: assertObject(await this.getJson('message_get', `${GMAIL_BASE}/messages/${id}?${full.toString()}`, MESSAGE_MAX_BYTES)) as unknown as GmailMessage, metadataOnly: false };
+      return {
+        message: assertObject(
+          await this.getJson('message_get', `${GMAIL_BASE}/messages/${id}?${full.toString()}`, MESSAGE_MAX_BYTES),
+        ) as unknown as GmailMessage,
+        metadataOnly: false,
+      };
     } catch (error) {
       if (!(error instanceof GoogleError) || error.kind !== 'too_large') throw error;
     }
     const meta = new URLSearchParams({ format: 'metadata' });
     for (const name of METADATA_HEADERS) meta.append('metadataHeaders', name);
     meta.set('fields', MESSAGE_FIELDS);
-    return { message: assertObject(await this.getJson('message_get', `${GMAIL_BASE}/messages/${id}?${meta.toString()}`, MESSAGE_MAX_BYTES)) as unknown as GmailMessage, metadataOnly: true };
+    return {
+      message: assertObject(
+        await this.getJson('message_get', `${GMAIL_BASE}/messages/${id}?${meta.toString()}`, MESSAGE_MAX_BYTES),
+      ) as unknown as GmailMessage,
+      metadataOnly: true,
+    };
   }
 
   /**
@@ -646,9 +778,15 @@ export class GmailClient {
    */
   async labelIdsOf(id: string): Promise<string[]> {
     const meta = new URLSearchParams({ format: 'metadata', metadataHeaders: 'Message-ID', fields: MESSAGE_FIELDS });
-    const value = assertObject(await this.getJson('message_get', `${GMAIL_BASE}/messages/${id}?${meta.toString()}`, MESSAGE_MAX_BYTES));
+    const value = assertObject(
+      await this.getJson('message_get', `${GMAIL_BASE}/messages/${id}?${meta.toString()}`, MESSAGE_MAX_BYTES),
+    );
     const labels = value['labelIds'];
-    if (labels !== undefined && (!Array.isArray(labels) || !labels.every((item): item is string => typeof item === 'string'))) throw new GoogleError('bad_answer', 'message_get_bad_answer');
+    if (
+      labels !== undefined &&
+      (!Array.isArray(labels) || !labels.every((item): item is string => typeof item === 'string'))
+    )
+      throw new GoogleError('bad_answer', 'message_get_bad_answer');
     return labels ?? [];
   }
 
@@ -657,15 +795,32 @@ export class GmailClient {
     const labels = Array.isArray(value['labels']) ? (value['labels'] as unknown[]) : [];
     return labels.flatMap((item) => {
       const { id, name, type, labelListVisibility, messageListVisibility } = (item ?? {}) as Record<string, unknown>;
-      return typeof id === 'string' && typeof name === 'string' ? [{ id, name, ...(typeof type === 'string' ? { type } : {}), ...(typeof labelListVisibility === 'string' ? { labelListVisibility } : {}), ...(typeof messageListVisibility === 'string' ? { messageListVisibility } : {}) }] : [];
+      return typeof id === 'string' && typeof name === 'string'
+        ? [
+            {
+              id,
+              name,
+              ...(typeof type === 'string' ? { type } : {}),
+              ...(typeof labelListVisibility === 'string' ? { labelListVisibility } : {}),
+              ...(typeof messageListVisibility === 'string' ? { messageListVisibility } : {}),
+            },
+          ]
+        : [];
     });
   }
 
   /** Creates the Gmail label `name` (a planned path, or a parent of one); answers its ID. */
   async createLabel(name: string): Promise<string> {
-    const value = assertObject(await this.write('labels_create', 'POST', `${GMAIL_BASE}/labels`, { name, labelListVisibility: 'labelShow', messageListVisibility: 'show' }));
+    const value = assertObject(
+      await this.write('labels_create', 'POST', `${GMAIL_BASE}/labels`, {
+        name,
+        labelListVisibility: 'labelShow',
+        messageListVisibility: 'show',
+      }),
+    );
     const id = value['id'];
-    if (typeof id !== 'string' || !USER_LABEL_ID.test(id)) throw new GoogleError('bad_answer', 'labels_create_bad_answer');
+    if (typeof id !== 'string' || !USER_LABEL_ID.test(id))
+      throw new GoogleError('bad_answer', 'labels_create_bad_answer');
     return id;
   }
 
@@ -676,23 +831,47 @@ export class GmailClient {
 
   /** Removes one frozen retired category label; Gmail keeps every message that carried it. */
   async deletePriorityLabel(labelId: string): Promise<void> {
-    const { status, json, tooLarge } = await this.send({ method: 'DELETE', url: `${GMAIL_BASE}/labels/${labelId}` }, RESPONSE_MAX_BYTES, true);
+    const { status, json, tooLarge } = await this.send(
+      { method: 'DELETE', url: `${GMAIL_BASE}/labels/${labelId}` },
+      RESPONSE_MAX_BYTES,
+      true,
+    );
     if (tooLarge) throw new GoogleError('too_large', 'labels_delete_too_large');
     // An interrupted setup may have removed the label before saving its progress.
     if (status !== 404 && (status < 200 || status >= 300)) throw this.failure('labels_delete', status, json);
   }
 
   /** Applies the intended priority and Inbox position; the ledger row must be `intended` or `applied`. */
-  async classify(messageId: string, labelId: string, archive: boolean, replaceLabels: readonly string[] = [], baseInbox = true, baseSpam = false): Promise<void> {
+  async classify(
+    messageId: string,
+    labelId: string,
+    archive: boolean,
+    replaceLabels: readonly string[] = [],
+    baseInbox = true,
+    baseSpam = false,
+  ): Promise<void> {
     const add = [labelId, ...(!archive && !baseInbox ? ['INBOX'] : [])];
     const remove = [...replaceLabels, ...(archive && baseInbox ? ['INBOX'] : []), ...(baseSpam ? ['SPAM'] : [])];
-    await this.write('message_modify', 'POST', `${GMAIL_BASE}/messages/${messageId}/modify`, { addLabelIds: add, ...(remove.length === 0 ? {} : { removeLabelIds: remove }) });
+    await this.write('message_modify', 'POST', `${GMAIL_BASE}/messages/${messageId}/modify`, {
+      addLabelIds: add,
+      ...(remove.length === 0 ? {} : { removeLabelIds: remove }),
+    });
   }
 
   /** Restores the original priority labels and Inbox position; the ledger row must be `undo_intended`. */
-  async undo(messageId: string, labelId: string, archived: boolean, replaceLabels: readonly string[] = [], baseInbox = true, baseSpam = false): Promise<void> {
+  async undo(
+    messageId: string,
+    labelId: string,
+    archived: boolean,
+    replaceLabels: readonly string[] = [],
+    baseInbox = true,
+    baseSpam = false,
+  ): Promise<void> {
     const add = [...replaceLabels, ...(archived && baseInbox ? ['INBOX'] : []), ...(baseSpam ? ['SPAM'] : [])];
     const remove = [labelId, ...(!archived && !baseInbox ? ['INBOX'] : [])];
-    await this.write('message_modify', 'POST', `${GMAIL_BASE}/messages/${messageId}/modify`, { removeLabelIds: remove, ...(add.length === 0 ? {} : { addLabelIds: add }) });
+    await this.write('message_modify', 'POST', `${GMAIL_BASE}/messages/${messageId}/modify`, {
+      removeLabelIds: remove,
+      ...(add.length === 0 ? {} : { addLabelIds: add }),
+    });
   }
 }

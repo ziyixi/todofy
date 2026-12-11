@@ -1,25 +1,17 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Inbox, RefreshCw, Settings } from "lucide-react";
-import { RpcStatusError } from "@ziyixi/proto/http-client";
-import type { MailCategory } from "@ziyixi/proto/tasks/ui/v1/mail_pb";
-import type { MailItem } from "@ziyixi/proto/todofy/mail/v1/mail_service_pb";
-import { MailCategoriesDialog } from "@ziyixi/planning-ui/MailCategories";
-import { api, type Catalog, describeError } from "./api";
-import { categoryActions, mailApi } from "./mail-api";
-import { removeQueryParameter } from "./routes";
-import { Dialog } from "./components/Dialog";
-import { MailRow, type MailSummary } from "./components/MailRow";
-import "./mail.css";
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Inbox, RefreshCw, Settings } from 'lucide-react';
+import { RpcStatusError } from '@ziyixi/proto/http-client';
+import type { MailCategory } from '@ziyixi/proto/tasks/ui/v1/mail_pb';
+import type { MailItem } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
+import { MailCategoriesDialog } from '@ziyixi/planning-ui/MailCategories';
+import { api, type Catalog, describeError } from './api';
+import { categoryActions, mailApi } from './mail-api';
+import { removeQueryParameter } from './routes';
+import { Dialog } from './components/Dialog';
+import { MailRow, type MailSummary } from './components/MailRow';
+import './mail.css';
 
-function Categories({
-  catalog,
-  onClose,
-  onSaved,
-}: {
-  catalog: Catalog;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
+function Categories({ catalog, onClose, onSaved }: { catalog: Catalog; onClose: () => void; onSaved: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   useEffect(() => {
@@ -51,55 +43,36 @@ function Categories({
   );
 }
 
-export default function MailPage({
-  catalog,
-  onTaskCreated,
-}: {
-  catalog: Catalog;
-  onTaskCreated: () => void;
-}) {
+export default function MailPage({ catalog, onTaskCreated }: { catalog: Catalog; onTaskCreated: () => void }) {
   const [items, setItems] = useState<MailItem[]>([]);
   const [categories, setCategories] = useState<MailCategory[]>([]);
-  const [categoriesEtag, setCategoriesEtag] = useState("");
-  const [nextPage, setNextPage] = useState("");
+  const [categoriesEtag, setCategoriesEtag] = useState('');
+  const [nextPage, setNextPage] = useState('');
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState("");
-  const [expanded, setExpanded] = useState("");
-  const [linkedMail, setLinkedMail] = useState(
-    () => new URL(window.location.href).searchParams.get("mail") || "",
-  );
-  const [summaries, setSummaries] = useState<Map<string, MailSummary>>(
-    new Map(),
-  );
+  const [error, setError] = useState('');
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState('');
+  const [expanded, setExpanded] = useState('');
+  const [linkedMail, setLinkedMail] = useState(() => new URL(window.location.href).searchParams.get('mail') || '');
+  const [summaries, setSummaries] = useState<Map<string, MailSummary>>(new Map());
   const [settings, setSettings] = useState(false);
   const [deletion, setDeletion] = useState<string[]>();
-  const fileRequests = useRef(
-    new Map<string, Parameters<typeof api.convertMailItem>[0]>(),
-  );
+  const fileRequests = useRef(new Map<string, Parameters<typeof api.convertMailItem>[0]>());
   const readGeneration = useRef(0);
-  const read = useCallback(async (pageToken = "") => {
+  const read = useCallback(async (pageToken = '') => {
     const generation = ++readGeneration.current;
     setLoading(true);
-    setError("");
+    setError('');
     try {
       // The mail is Todofy's and the categories Tasks': read together; a later page reads only mail.
       const [result, saved] = await Promise.all([
         mailApi.listMailItems({ pageSize: 50, pageToken }),
-        pageToken
-          ? undefined
-          : api.getMailCategories({ name: "mailCategories" }),
+        pageToken ? undefined : api.getMailCategories({ name: 'mailCategories' }),
       ]);
       if (generation !== readGeneration.current) return;
       setItems((current) =>
         pageToken
-          ? [
-              ...current,
-              ...result.mailItems.filter(
-                (item) => !current.some((old) => old.id === item.id),
-              ),
-            ]
+          ? [...current, ...result.mailItems.filter((item) => !current.some((old) => old.id === item.id))]
           : result.mailItems,
       );
       if (saved) {
@@ -108,8 +81,7 @@ export default function MailPage({
       }
       setNextPage(result.nextPageToken);
     } catch (reason) {
-      if (generation === readGeneration.current)
-        setError(describeError(reason));
+      if (generation === readGeneration.current) setError(describeError(reason));
     } finally {
       if (generation === readGeneration.current) setLoading(false);
     }
@@ -122,7 +94,7 @@ export default function MailPage({
   }, [read]);
   async function showSummary(item: MailItem) {
     if (expanded === item.id) {
-      setExpanded("");
+      setExpanded('');
       return;
     }
     setExpanded(item.id);
@@ -133,21 +105,17 @@ export default function MailPage({
     setSummaries((current) => new Map(current).set(id, { loading: true }));
     try {
       const result = await mailApi.getMailItem({ name: `mailItems/${id}` });
-      setSummaries((current) =>
-        new Map(current).set(id, { text: result.summary }),
-      );
+      setSummaries((current) => new Map(current).set(id, { text: result.summary }));
     } catch (reason) {
-      setSummaries((current) =>
-        new Map(current).set(id, { error: describeError(reason) }),
-      );
+      setSummaries((current) => new Map(current).set(id, { error: describeError(reason) }));
     }
   }, []);
   useEffect(() => {
     if (linkedMail) void readSummary(linkedMail);
   }, [linkedMail, readSummary]);
   function closeLinkedSummary() {
-    setLinkedMail("");
-    removeQueryParameter("mail");
+    setLinkedMail('');
+    removeQueryParameter('mail');
   }
   async function file(item: MailItem, category?: MailCategory) {
     if (busy) return;
@@ -155,15 +123,15 @@ export default function MailPage({
       eventId: item.id,
       etag: item.etag,
       requestId: crypto.randomUUID(),
-      categoryId: category?.id ?? "",
-      categoriesEtag: category ? categoriesEtag : "",
+      categoryId: category?.id ?? '',
+      categoriesEtag: category ? categoriesEtag : '',
     };
     fileRequests.current.set(item.id, request);
     setBusy(item.id);
-    setError("");
+    setError('');
     try {
       const task = await api.convertMailItem(request);
-      if (!task.id) throw new Error("Unconfirmed task creation");
+      if (!task.id) throw new Error('Unconfirmed task creation');
       setItems((current) => current.filter((value) => value.id !== item.id));
       fileRequests.current.delete(item.id);
       setSummaries((current) => {
@@ -171,42 +139,35 @@ export default function MailPage({
         next.delete(item.id);
         return next;
       });
-      setStatus(
-        item.taskId ? "Task moved to Inbox." : "Task created in Inbox.",
-      );
+      setStatus(item.taskId ? 'Task moved to Inbox.' : 'Task created in Inbox.');
       onTaskCreated();
     } catch (reason) {
-      if (
-        reason instanceof RpcStatusError &&
-        [400, 409].includes(reason.status.httpStatus)
-      )
+      if (reason instanceof RpcStatusError && [400, 409].includes(reason.status.httpStatus))
         fileRequests.current.delete(item.id);
       setError(describeError(reason));
     } finally {
-      setBusy("");
+      setBusy('');
     }
   }
   async function remove() {
     if (!deletion || busy) return;
-    setBusy("delete");
-    setError("");
+    setBusy('delete');
+    setError('');
     try {
       const result = await mailApi.deleteMailSummaries({ eventIds: deletion });
       const deleted = new Set(result.deletedEventIds);
       setItems((current) => current.filter((item) => !deleted.has(item.id)));
-      setSummaries(
-        (current) => new Map([...current].filter(([id]) => !deleted.has(id))),
-      );
+      setSummaries((current) => new Map([...current].filter(([id]) => !deleted.has(id))));
       setDeletion(undefined);
       setStatus(
         result.keptEventIds.length
-          ? "Some emails changed. Refresh before deleting them."
-          : "Mail deleted. Existing tasks were kept.",
+          ? 'Some emails changed. Refresh before deleting them.'
+          : 'Mail deleted. Existing tasks were kept.',
       );
     } catch (reason) {
       setError(describeError(reason));
     } finally {
-      setBusy("");
+      setBusy('');
     }
   }
   const choices = categories.flatMap((category) => {
@@ -218,9 +179,7 @@ export default function MailPage({
       <header className="view-header">
         <div>
           <h1>Mail</h1>
-          <p className="view-subtitle">
-            Read first. Create an Inbox task when you need one.
-          </p>
+          <p className="view-subtitle">Read first. Create an Inbox task when you need one.</p>
         </div>
         <div className="native-mail-toolbar">
           <button
@@ -242,9 +201,7 @@ export default function MailPage({
           <button
             className="text-button"
             disabled={!items.length || Boolean(busy)}
-            onClick={() =>
-              setDeletion(items.slice(0, 200).map((item) => item.id))
-            }
+            onClick={() => setDeletion(items.slice(0, 200).map((item) => item.id))}
           >
             Delete shown
           </button>
@@ -285,7 +242,7 @@ export default function MailPage({
             onRetrySummary={() => void readSummary(item.id)}
             onFile={(category) => void file(item, category)}
             onDelete={() => {
-              setError("");
+              setError('');
               setDeletion([item.id]);
             }}
           />
@@ -297,7 +254,7 @@ export default function MailPage({
           disabled={loading || Boolean(busy)}
           onClick={() => void read(nextPage)}
         >
-          {loading ? "Loading…" : "Load more"}
+          {loading ? 'Loading…' : 'Load more'}
         </button>
       )}
       {settings && (
@@ -307,13 +264,13 @@ export default function MailPage({
           onSaved={() => {
             setSettings(false);
             void read();
-            setStatus("Mail categories saved.");
+            setStatus('Mail categories saved.');
           }}
         />
       )}
       {deletion && (
         <Dialog
-          title={`Delete ${deletion.length === 1 ? "email" : `${deletion.length} emails`}?`}
+          title={`Delete ${deletion.length === 1 ? 'email' : `${deletion.length} emails`}?`}
           onClose={() => setDeletion(undefined)}
           className="native-mail-confirm"
         >
@@ -325,18 +282,11 @@ export default function MailPage({
           )}
           <footer className="dialog-footer">
             <span className="spacer" />
-            <button
-              className="secondary-button"
-              onClick={() => setDeletion(undefined)}
-            >
+            <button className="secondary-button" onClick={() => setDeletion(undefined)}>
               Cancel
             </button>
-            <button
-              className="danger-button"
-              disabled={Boolean(busy)}
-              onClick={() => void remove()}
-            >
-              {busy === "delete" ? "Deleting…" : "Delete mail"}
+            <button className="danger-button" disabled={Boolean(busy)} onClick={() => void remove()}>
+              {busy === 'delete' ? 'Deleting…' : 'Delete mail'}
             </button>
           </footer>
         </Dialog>
@@ -344,22 +294,18 @@ export default function MailPage({
       {linkedMail && (
         <Dialog title="Mail summary" onClose={closeLinkedSummary}>
           <div className="task-edit-main">
-            {!summaries.get(linkedMail) ||
-            summaries.get(linkedMail)?.loading ? (
+            {!summaries.get(linkedMail) || summaries.get(linkedMail)?.loading ? (
               <p role="status">Loading summary…</p>
             ) : summaries.get(linkedMail)?.error ? (
               <p className="error-message" role="alert">
                 {summaries.get(linkedMail)?.error}
-                <button
-                  className="text-button"
-                  onClick={() => void readSummary(linkedMail)}
-                >
+                <button className="text-button" onClick={() => void readSummary(linkedMail)}>
                   Retry summary
                 </button>
               </p>
             ) : (
-              <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-                {summaries.get(linkedMail)?.text || "No summary is available."}
+              <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                {summaries.get(linkedMail)?.text || 'No summary is available.'}
               </div>
             )}
           </div>

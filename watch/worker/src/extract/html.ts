@@ -55,18 +55,76 @@ export interface HtmlExtraction {
 /** Elements whose content is never text the owner reads. */
 export const SKIP = new Set(['head', 'script', 'style', 'noscript', 'template', 'svg', 'iframe', 'textarea', 'object']);
 /** Elements without an end tag (onEndTag throws for them). */
-export const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'keygen', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+export const VOID = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'keygen',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+]);
 /** Elements that start a new line. */
 const BLOCK = new Set([
-  'address', 'article', 'aside', 'blockquote', 'body', 'caption', 'dd', 'details', 'dialog', 'div', 'dl', 'dt', 'fieldset',
-  'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'li', 'main', 'nav', 'ol',
-  'option', 'p', 'pre', 'section', 'summary', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'ul', 'html', 'legend',
+  'address',
+  'article',
+  'aside',
+  'blockquote',
+  'body',
+  'caption',
+  'dd',
+  'details',
+  'dialog',
+  'div',
+  'dl',
+  'dt',
+  'fieldset',
+  'figcaption',
+  'figure',
+  'footer',
+  'form',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'header',
+  'hgroup',
+  'li',
+  'main',
+  'nav',
+  'ol',
+  'option',
+  'p',
+  'pre',
+  'section',
+  'summary',
+  'table',
+  'tbody',
+  'td',
+  'tfoot',
+  'th',
+  'thead',
+  'tr',
+  'ul',
+  'html',
+  'legend',
 ]);
 const LANDMARK_ROLES = new Set(['navigation', 'banner', 'contentinfo']);
 /** What may stand inside `head`; any other start tag closes an open head (its end tag is optional). */
 export const HEAD_CONTENT = new Set(['base', 'link', 'meta', 'noscript', 'script', 'style', 'template', 'title']);
 /** An id that looks generated (a long number, a hash, a CSS-module or BEM name) makes a poor selector; `reviews` does not. */
-const UNSTABLE_NAME = /\d{3,}|(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{8,}|^[a-z]{1,4}-(?=[a-z0-9]*\d)[a-z0-9]{4,}$|__|--/i;
+const UNSTABLE_NAME =
+  /\d{3,}|(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{8,}|^[a-z]{1,4}-(?=[a-z0-9]*\d)[a-z0-9]{4,}$|__|--/i;
 const SELECTOR_MAX_CHARS = 200;
 
 export interface Frame {
@@ -126,7 +184,15 @@ export function supportedSelector(selector: string): boolean {
 /** Runs the extraction over a response whose Content-Type names the body's charset (charset.ts relabelled). */
 export async function extractHtml(response: Response, options: HtmlOptions): Promise<HtmlExtraction> {
   const lines: string[] = [];
-  const blocks: { selector: string; tag: string; text: string; lineCount: number; counted: boolean; landmark: boolean; serial: number }[] = [];
+  const blocks: {
+    selector: string;
+    tag: string;
+    text: string;
+    lineCount: number;
+    counted: boolean;
+    landmark: boolean;
+    serial: number;
+  }[] = [];
   let truncated = false;
   let includeMatched = options.include.length === 0;
   let top: Frame | null = null;
@@ -144,7 +210,11 @@ export async function extractHtml(response: Response, options: HtmlOptions): Pro
   let lineCounted = false;
   let lineLandmark = false;
 
-  const counted = () => skipDepth === 0 && (options.include.length === 0 || includeDepth > 0) && excludeDepth === 0 && (options.keepLandmarks || landmarkDepth === 0 || optInDepth > 0);
+  const counted = () =>
+    skipDepth === 0 &&
+    (options.include.length === 0 || includeDepth > 0) &&
+    excludeDepth === 0 &&
+    (options.keepLandmarks || landmarkDepth === 0 || optInDepth > 0);
   /** Pops `frame` (its end tag, or its implicit close). */
   const close = (frame: Frame) => {
     if (frame.closed) return;
@@ -178,7 +248,15 @@ export async function extractHtml(response: Response, options: HtmlOptions): Pro
         if (last.text.length < PREVIEW_TEXT_MAX) last.text = `${last.text} ${line}`.slice(0, PREVIEW_TEXT_MAX);
       } else if (blocks.length < PREVIEW_BLOCKS_MAX) {
         lineFrame.selector ??= selectorOf(lineFrame);
-        blocks.push({ selector: lineFrame.selector, tag: lineFrame.tag, text: line.slice(0, PREVIEW_TEXT_MAX), lineCount: 1, counted: lineCounted, landmark: lineLandmark, serial: lineFrame.serial });
+        blocks.push({
+          selector: lineFrame.selector,
+          tag: lineFrame.tag,
+          text: line.slice(0, PREVIEW_TEXT_MAX),
+          lineCount: 1,
+          counted: lineCounted,
+          landmark: lineLandmark,
+          serial: lineFrame.serial,
+        });
       }
     }
   };
@@ -205,7 +283,10 @@ export async function extractHtml(response: Response, options: HtmlOptions): Pro
           block: BLOCK.has(tag),
           serial: ++serial,
           skip: SKIP.has(tag),
-          landmark: tag === 'nav' || LANDMARK_ROLES.has(role) || ((tag === 'header' || tag === 'footer') && parent?.tag === 'body'),
+          landmark:
+            tag === 'nav' ||
+            LANDMARK_ROLES.has(role) ||
+            ((tag === 'header' || tag === 'footer') && parent?.tag === 'body'),
           include: false,
           optIn: false,
           exclude: false,
@@ -274,7 +355,14 @@ export async function extractHtml(response: Response, options: HtmlOptions): Pro
     lines,
     includeMatched,
     truncated,
-    blocks: blocks.map((block) => ({ selector: block.selector, tag: block.tag, text: block.text, lineCount: block.lineCount, counted: block.counted, landmark: block.landmark })),
+    blocks: blocks.map((block) => ({
+      selector: block.selector,
+      tag: block.tag,
+      text: block.text,
+      lineCount: block.lineCount,
+      counted: block.counted,
+      landmark: block.landmark,
+    })),
   };
 }
 

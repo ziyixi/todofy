@@ -12,8 +12,19 @@ const NAMES = {
   Mode: ['subtasks', 'separate'],
   State: ['pending', 'created', 'duplicate', 'paused', 'failed', 'rejected', 'not_found'],
   ErrorCode: [
-    'maintenance', 'processing_paused', 'todoist_paused', 'todoist_blocked', 'backup_active', 'rate_limited', 'retry_wait',
-    'todoist_rejected', 'todoist_result_unknown', 'intent_conflict', 'daily_limit', 'url_not_allowed', 'source_not_allowed',
+    'maintenance',
+    'processing_paused',
+    'todoist_paused',
+    'todoist_blocked',
+    'backup_active',
+    'rate_limited',
+    'retry_wait',
+    'todoist_rejected',
+    'todoist_result_unknown',
+    'intent_conflict',
+    'daily_limit',
+    'url_not_allowed',
+    'source_not_allowed',
   ],
 };
 
@@ -36,7 +47,8 @@ describe('wireEnum', () => {
   });
 
   test('a lookup is exact, like the codec', () => {
-    for (const name of ['unspecified', 'SUBTASKS', 'MODE_SUBTASKS', 'ſubtasks', ' subtasks', '']) expect(modes.value(name), name).toBeUndefined();
+    for (const name of ['unspecified', 'SUBTASKS', 'MODE_SUBTASKS', 'ſubtasks', ' subtasks', ''])
+      expect(modes.value(name), name).toBeUndefined();
   });
 
   test('refuses a generated object that is not the descriptor', () => {

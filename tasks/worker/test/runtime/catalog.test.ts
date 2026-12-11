@@ -242,16 +242,7 @@ describe('catalog counts and view parity', () => {
           `INSERT INTO tasks(id,title,project_id,parent_id,due_date,priority,project_archived,completed,created_at,updated_at)
         VALUES(?,?,?,?,?,?,?,?,1,1)`,
         )
-        .bind(
-          task.id,
-          task.id,
-          task.project,
-          task.parent,
-          task.date,
-          task.priority,
-          task.archived,
-          task.completed,
-        )
+        .bind(task.id, task.id, task.project, task.parent, task.date, task.priority, task.archived, task.completed)
         .run();
       await db.prepare('INSERT INTO task_labels(task_id,label_id) VALUES(?,?)').bind(task.id, 'scope').run();
     }

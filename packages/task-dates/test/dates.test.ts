@@ -57,7 +57,9 @@ test('unsupported or unbounded recurrence is rejected rather than silently weake
   expect(() => recurrenceRule('every 0 days', '2026-10-17')).toThrow(TaskDateError);
   expect(() => recurrenceRule('every 366 days', '2026-10-17')).toThrow('Recurrence interval out of range');
   expect(() => recurrenceRule('every! Mon', '2026-10-17')).toThrow('Completion-based weekday rules are not supported');
-  expect(() => recurrenceRule('every! 30th', '2026-10-17')).toThrow('Completion-based calendar dates are not supported');
+  expect(() => recurrenceRule('every! 30th', '2026-10-17')).toThrow(
+    'Completion-based calendar dates are not supported',
+  );
   expect(() => recurrenceRule('every! 1st Jan', '2026-10-17')).toThrow(
     'Completion-based calendar dates are not supported',
   );
@@ -145,7 +147,10 @@ test('a named weekday anchors a biweekly schedule rather than the day it was ent
 
 test('the 30th clamps to February month-end and then returns to March 30', () => {
   expect(previewDate('every 30th', '2027-02-01', 'UTC').dueDate).toBe('2027-02-28');
-  for (const [year, february] of [[2027, '2027-02-28'], [2028, '2028-02-29']] as const) {
+  for (const [year, february] of [
+    [2027, '2027-02-28'],
+    [2028, '2028-02-29'],
+  ] as const) {
     const january = previewDate('every 30th', `${year}-01-30`, 'UTC');
     expect(january.dueDate).toBe(`${year}-01-30`);
     const next = nextOccurrence(january, Date.parse(`${year}-01-30T12:00:00Z`), 'UTC');

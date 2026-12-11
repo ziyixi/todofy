@@ -243,7 +243,7 @@ export async function moveFocusStep(db: D1Database, input: MoveFocusStepRequest,
   const task = taskResult?.results[0] as { completed: number; kind: string; planning_flags: string } | undefined;
   if (!task) missing();
   if (destination && task.completed) precondition(OPEN_ONLY);
-  if (destination && task.kind !== 'step' && !flagsOf(task).some(flag => flag === 'task' || flag === 'quick'))
+  if (destination && task.kind !== 'step' && !flagsOf(task).some((flag) => flag === 'task' || flag === 'quick'))
     precondition(EXECUTABLE_ONLY);
   const rows = (rowsResult?.results ?? []) as unknown as QueueRow[];
   if (source && !rows.some((row) => row.day === source && row.task_id === taskId)) precondition(MOVED);
@@ -307,9 +307,12 @@ export async function moveFocusStep(db: D1Database, input: MoveFocusStepRequest,
         message: FULL,
       },
       { sql: 'EXISTS(SELECT 1 FROM tasks WHERE id=? AND completed=0)', values: [taskId], message: OPEN_ONLY },
-      { sql: `EXISTS(SELECT 1 FROM tasks WHERE id=? AND (kind='step' OR
+      {
+        sql: `EXISTS(SELECT 1 FROM tasks WHERE id=? AND (kind='step' OR
           EXISTS(SELECT 1 FROM json_each(tasks.planning_flags) WHERE value IN ('task','quick'))))`,
-        values: [taskId], message: EXECUTABLE_ONLY },
+        values: [taskId],
+        message: EXECUTABLE_ONLY,
+      },
     );
   }
   const days = [...after].map(([day, queue]) => dayMessage(day, queue));

@@ -1,4 +1,4 @@
-import type { SyntheticEvent } from "react";
+import type { SyntheticEvent } from 'react';
 
 /** The bubble's widest, as planner.css sets it, and the margin it keeps from the window's edge. */
 const BUBBLE_WIDTH = 320;
@@ -29,18 +29,11 @@ export function FullTitle({ text }: { text: string }) {
  * the title's end, so it never leaves the window or makes the page scroll sideways.
  */
 export function markCut(event: SyntheticEvent<HTMLElement>) {
-  const text = event.currentTarget.querySelector<HTMLElement>(
-    ".planning-full-title-text",
-  );
+  const text = event.currentTarget.querySelector<HTMLElement>('.planning-full-title-text');
   const title = text?.parentElement;
   if (!text || !title) return;
-  if (
-    text.scrollWidth <= text.clientWidth &&
-    text.scrollHeight <= text.clientHeight + 1
-  )
-    return title.removeAttribute("data-cut");
-  const room =
-    title.ownerDocument.documentElement.clientWidth -
-    title.getBoundingClientRect().left;
-  title.setAttribute("data-cut", room < BUBBLE_WIDTH + EDGE ? "end" : "");
+  if (text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight + 1)
+    return title.removeAttribute('data-cut');
+  const room = title.ownerDocument.documentElement.clientWidth - title.getBoundingClientRect().left;
+  title.setAttribute('data-cut', room < BUBBLE_WIDTH + EDGE ? 'end' : '');
 }

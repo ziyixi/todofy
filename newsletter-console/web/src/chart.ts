@@ -57,10 +57,15 @@ export function scaleOf(max: number, intervals = 3): { top: number; ticks: numbe
 }
 
 /** A day's tokens of one model: what was read and written (input and output). */
-export const tokensOf = (day: ModelUsageDay): number => (day.usage?.input_tokens ?? 0) + (day.usage?.output_tokens ?? 0);
+export const tokensOf = (day: ModelUsageDay): number =>
+  (day.usage?.input_tokens ?? 0) + (day.usage?.output_tokens ?? 0);
 
 /** The range's columns, stacked by model in the same order on every column. */
-export function stackByModel(days: readonly ModelUsageDay[], first: string | undefined, last: string | undefined): Stacked {
+export function stackByModel(
+  days: readonly ModelUsageDay[],
+  first: string | undefined,
+  last: string | undefined,
+): Stacked {
   const totals = new Map<string, number>();
   for (const day of days) totals.set(day.model || '未记录', (totals.get(day.model || '未记录') ?? 0) + tokensOf(day));
   const ranked = [...totals.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([model]) => model);
@@ -75,12 +80,14 @@ export function stackByModel(days: readonly ModelUsageDay[], first: string | und
       values.set(series, (values.get(series) ?? 0) + tokensOf(day));
     }
     let from = 0;
-    const segments = models.filter((model) => (values.get(model) ?? 0) > 0).map((model) => {
-      const value = values.get(model) ?? 0;
-      const segment = { model, value, from, to: from + value };
-      from += value;
-      return segment;
-    });
+    const segments = models
+      .filter((model) => (values.get(model) ?? 0) > 0)
+      .map((model) => {
+        const value = values.get(model) ?? 0;
+        const segment = { model, value, from, to: from + value };
+        from += value;
+        return segment;
+      });
     return { date, total: from, segments };
   });
   const { top, ticks } = scaleOf(Math.max(0, ...columns.map((column) => column.total)));
@@ -101,9 +108,21 @@ export const MAX_BAR = 36;
  * Where segment `segment` of column `index` sits in a `width` × `height` box: columns share the width equally, each
  * bar takes `fill` of its band (at most MAX_BAR), centred, and values grow up from the bottom edge.
  */
-export function segmentRect(stacked: Stacked, index: number, segment: Segment, width: number, height: number, fill = 0.64): Rect {
+export function segmentRect(
+  stacked: Stacked,
+  index: number,
+  segment: Segment,
+  width: number,
+  height: number,
+  fill = 0.64,
+): Rect {
   const band = width / Math.max(1, stacked.columns.length);
   const barWidth = Math.min(MAX_BAR, Math.max(1, band * fill));
   const y = (value: number): number => height - (value / stacked.top) * height;
-  return { x: index * band + (band - barWidth) / 2, y: y(segment.to), width: barWidth, height: y(segment.from) - y(segment.to) };
+  return {
+    x: index * band + (band - barWidth) / 2,
+    y: y(segment.to),
+    width: barWidth,
+    height: y(segment.from) - y(segment.to),
+  };
 }

@@ -11,7 +11,16 @@
  * number's median across them. Synthetic data and a fake Dropbox only.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { COLD_ISOLATES, connectCpuMeter, CPU_TEST_TIMEOUT_MS, FREE_CPU_MS, measureInIsolates, type CpuMeter, type Isolate, type Measurement } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
+import {
+  COLD_ISOLATES,
+  connectCpuMeter,
+  CPU_TEST_TIMEOUT_MS,
+  FREE_CPU_MS,
+  measureInIsolates,
+  type CpuMeter,
+  type Isolate,
+  type Measurement,
+} from '../../../../tools/workerd-cpu/workerd-cpu.mts';
 import { MemoryBucket, backupJob, closeStores, seed, stateStore } from '../backup-fixture.ts';
 import { HASH, harness } from './harness.ts';
 
@@ -43,15 +52,25 @@ beforeAll(async () => {
 afterAll(closeStores);
 
 type Harness = Awaited<ReturnType<typeof harness>>;
-interface StorageIsolate extends Isolate { readonly h: Harness }
+interface StorageIsolate extends Isolate {
+  readonly h: Harness;
+}
 
 async function startIsolate(): Promise<StorageIsolate> {
   const h = await harness(true);
   try {
     const bucket = await h.backups();
-    for (const [key, object] of backup.objects) await bucket.put(key, object.data, { customMetadata: object.customMetadata });
+    for (const [key, object] of backup.objects)
+      await bucket.put(key, object.data, { customMetadata: object.customMetadata });
     const meter: CpuMeter = await connectCpuMeter(h.runtime, 'storage');
-    return { h, meter, async dispose() { meter.close(); await h.dispose(); } };
+    return {
+      h,
+      meter,
+      async dispose() {
+        meter.close();
+        await h.dispose();
+      },
+    };
   } catch (error) {
     await h.dispose();
     throw error;
@@ -59,7 +78,10 @@ async function startIsolate(): Promise<StorageIsolate> {
 }
 
 /** Polls the backup status until `ready`; each poll is one small owner read. */
-async function until(h: Harness, ready: (status: { state?: string; restore?: { state?: string } }) => boolean): Promise<void> {
+async function until(
+  h: Harness,
+  ready: (status: { state?: string; restore?: { state?: string } }) => boolean,
+): Promise<void> {
   for (let attempt = 0; attempt < 600; attempt++) {
     if (ready(await (await h.owner('backupStatus')).json())) return;
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -68,66 +90,136 @@ async function until(h: Harness, ready: (status: { state?: string; restore?: { s
 }
 
 async function session({ h, meter }: StorageIsolate): Promise<Measurement[]> {
-  const restore = await meter.measure(RESTORE, async () => {
-    if ((await h.owner('backupStatus:restoreBackup', 'POST', { backup: '' })).status !== 200) throw new Error('restore refused');
-    await until(h, (status) => status.restore?.state === 'succeeded');
-  }, 1);
+  const restore = await meter.measure(
+    RESTORE,
+    async () => {
+      if ((await h.owner('backupStatus:restoreBackup', 'POST', { backup: '' })).status !== 200)
+        throw new Error('restore refused');
+      await until(h, (status) => status.restore?.state === 'succeeded');
+    },
+    1,
+  );
   const backed = await meter.measure(BACKUP, () => until(h, (status) => status.state === 'succeeded'), 1);
   await h.connect();
   const key = (await h.client('home')).api_key;
   let index = 0;
-  const create = await meter.measure('PUT create into a tier-B namespace', async () => {
-    const response = await h.machine('content?key=create-' + String(index++), key, { method: 'PUT', body: new Uint8Array(64), headers: { 'content-length': '64', 'if-none-match': '*' } });
-    if (response.status !== 200) throw new Error('create failed');
-    await response.text();
-  }, RUNS);
-  const head = await h.machine('content?key=head.json', key, { method: 'PUT', body: new Uint8Array(32), headers: { 'content-length': '32', 'if-none-match': '*' } });
+  const create = await meter.measure(
+    'PUT create into a tier-B namespace',
+    async () => {
+      const response = await h.machine('content?key=create-' + String(index++), key, {
+        method: 'PUT',
+        body: new Uint8Array(64),
+        headers: { 'content-length': '64', 'if-none-match': '*' },
+      });
+      if (response.status !== 200) throw new Error('create failed');
+      await response.text();
+    },
+    RUNS,
+  );
+  const head = await h.machine('content?key=head.json', key, {
+    method: 'PUT',
+    body: new Uint8Array(32),
+    headers: { 'content-length': '32', 'if-none-match': '*' },
+  });
   let revision = (await head.json<{ revision: string }>()).revision;
-  const replace = await meter.measure('PUT replace (the replaced revision read first)', async () => {
-    const response = await h.machine('content?key=head.json', key, { method: 'PUT', body: new Uint8Array(48), headers: { 'content-length': '48', 'if-match': revision } });
-    if (response.status !== 200) throw new Error('replace failed');
-    revision = (await response.json<{ revision: string }>()).revision;
-  }, RUNS);
-  const status = await meter.measure('Ops status()', async () => {
-    if (!('ok' in await h.ops('status'))) throw new Error('status failed');
-  }, RUNS);
+  const replace = await meter.measure(
+    'PUT replace (the replaced revision read first)',
+    async () => {
+      const response = await h.machine('content?key=head.json', key, {
+        method: 'PUT',
+        body: new Uint8Array(48),
+        headers: { 'content-length': '48', 'if-match': revision },
+      });
+      if (response.status !== 200) throw new Error('replace failed');
+      revision = (await response.json<{ revision: string }>()).revision;
+    },
+    RUNS,
+  );
+  const status = await meter.measure(
+    'Ops status()',
+    async () => {
+      if (!('ok' in (await h.ops('status')))) throw new Error('status failed');
+    },
+    RUNS,
+  );
   // A cleanup of 60 entries: 60 packs and their manifest, published with the app's own key.
   const entries = [];
   for (let pack = 0; pack < 60; pack++) {
     const bytes = new TextEncoder().encode('synthetic pack ' + String(pack));
-    const written = await h.machine('content?key=packs/' + String(pack), key, { method: 'PUT', body: bytes, headers: { 'content-length': String(bytes.byteLength), 'if-none-match': '*' } });
-    entries.push({ key: 'packs/' + String(pack), revision: (await written.json<{ revision: string }>()).revision, size_bytes: bytes.byteLength, content_hash: HASH(bytes) });
+    const written = await h.machine('content?key=packs/' + String(pack), key, {
+      method: 'PUT',
+      body: bytes,
+      headers: { 'content-length': String(bytes.byteLength), 'if-none-match': '*' },
+    });
+    entries.push({
+      key: 'packs/' + String(pack),
+      revision: (await written.json<{ revision: string }>()).revision,
+      size_bytes: bytes.byteLength,
+      content_hash: HASH(bytes),
+    });
   }
-  const manifest = JSON.stringify({ format: 'storage-cleanup-v1', manifest_id: 'manifest-cpu-0001', namespace: 'home', created_at: '2026-11-28T00:00:00Z',
-    roots: [{ namespace: 'home', key: 'head.json', revision }], entries });
+  const manifest = JSON.stringify({
+    format: 'storage-cleanup-v1',
+    manifest_id: 'manifest-cpu-0001',
+    namespace: 'home',
+    created_at: '2026-11-28T00:00:00Z',
+    roots: [{ namespace: 'home', key: 'head.json', revision }],
+    entries,
+  });
   const published = new TextEncoder().encode(manifest);
-  await h.machine('content?key=.storage-cleanup/manifest-cpu-0001.json', key, { method: 'PUT', body: published, headers: { 'content-length': String(published.byteLength), 'if-none-match': '*' } });
-  await h.owner('namespaces/home?update_mask=cleanup_enabled', 'PATCH', { name: 'namespaces/home', tier: 'b', cleanup_enabled: true });
-  const cleanup = await meter.measure(CLEANUP, async () => {
-    const day = new Date().toISOString().slice(0, 10);
-    const started = await h.ops('runOp', { run_id: `op-${day}-cpu00001`, op: 'cleanup_by_manifest', target: 'home:manifest-cpu-0001', until: null, reason: 'owner_decision', via: 'owner_home' });
-    if (!('ok' in started)) throw new Error('cleanup refused');
-    for (let attempt = 0; attempt < 600; attempt++) {
-      const run = await h.ops('getOpRun', `op-${day}-cpu00001`);
-      if ('ok' in run && (run.ok as { state: string }).state === 'succeeded') return;
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    throw new Error('the cleanup did not get there');
-  }, 1);
+  await h.machine('content?key=.storage-cleanup/manifest-cpu-0001.json', key, {
+    method: 'PUT',
+    body: published,
+    headers: { 'content-length': String(published.byteLength), 'if-none-match': '*' },
+  });
+  await h.owner('namespaces/home?update_mask=cleanup_enabled', 'PATCH', {
+    name: 'namespaces/home',
+    tier: 'b',
+    cleanup_enabled: true,
+  });
+  const cleanup = await meter.measure(
+    CLEANUP,
+    async () => {
+      const day = new Date().toISOString().slice(0, 10);
+      const started = await h.ops('runOp', {
+        run_id: `op-${day}-cpu00001`,
+        op: 'cleanup_by_manifest',
+        target: 'home:manifest-cpu-0001',
+        until: null,
+        reason: 'owner_decision',
+        via: 'owner_home',
+      });
+      if (!('ok' in started)) throw new Error('cleanup refused');
+      for (let attempt = 0; attempt < 600; attempt++) {
+        const run = await h.ops('getOpRun', `op-${day}-cpu00001`);
+        if ('ok' in run && (run.ok as { state: string }).state === 'succeeded') return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error('the cleanup did not get there');
+    },
+    1,
+  );
   return [restore, backed, create, replace, status, cleanup];
 }
 
 describe('CPU of the Alarm jobs and the requests this release adds', () => {
-  it('restores and backs up the largest store far inside one invocation, and keeps writes and status below 10 ms', { timeout: CPU_TEST_TIMEOUT_MS }, async () => {
-    const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);
-    console.log(`cpu bounds (reference ms): an Alarm job < ${ALARM_JOB_BOUND_MS.toFixed(0)}; a request first < ${REQUEST_COLD_BOUND_MS.toFixed(2)}, median < ${REQUEST_BOUND_MS.toFixed(2)}`);
-    for (const { label, first, median } of reference.values()) {
-      if (label === RESTORE || label === BACKUP || label === CLEANUP) expect(first, label).toBeLessThan(ALARM_JOB_BOUND_MS);
-      else {
-        expect(first, `${label}: first run`).toBeLessThan(REQUEST_COLD_BOUND_MS);
-        expect(median, `${label}: warm median`).toBeLessThan(REQUEST_BOUND_MS);
+  it(
+    'restores and backs up the largest store far inside one invocation, and keeps writes and status below 10 ms',
+    { timeout: CPU_TEST_TIMEOUT_MS },
+    async () => {
+      const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);
+      console.log(
+        `cpu bounds (reference ms): an Alarm job < ${ALARM_JOB_BOUND_MS.toFixed(0)}; a request first < ${REQUEST_COLD_BOUND_MS.toFixed(2)}, median < ${REQUEST_BOUND_MS.toFixed(2)}`,
+      );
+      for (const { label, first, median } of reference.values()) {
+        if (label === RESTORE || label === BACKUP || label === CLEANUP)
+          expect(first, label).toBeLessThan(ALARM_JOB_BOUND_MS);
+        else {
+          expect(first, `${label}: first run`).toBeLessThan(REQUEST_COLD_BOUND_MS);
+          expect(median, `${label}: warm median`).toBeLessThan(REQUEST_BOUND_MS);
+        }
       }
-    }
-    expect(reference.size).toBe(6);
-  });
+      expect(reference.size).toBe(6);
+    },
+  );
 });

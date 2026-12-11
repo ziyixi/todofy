@@ -102,9 +102,13 @@ async function write(area: chrome.storage.StorageArea, key: string, value: unkno
 // closes its last span when a nonpersistent background page is recreated.
 const mobileFocus = new WeakMap<typeof chrome, FocusState>();
 export const focusState = {
-  get: (api: typeof chrome): Promise<FocusState | undefined> => (api.storage.session as chrome.storage.StorageArea | undefined) === undefined ? Promise.resolve(mobileFocus.get(api)) : read<FocusState>(api.storage.session, 'focus'),
+  get: (api: typeof chrome): Promise<FocusState | undefined> =>
+    (api.storage.session as chrome.storage.StorageArea | undefined) === undefined
+      ? Promise.resolve(mobileFocus.get(api))
+      : read<FocusState>(api.storage.session, 'focus'),
   set: (api: typeof chrome, state: FocusState): Promise<void> => {
-    if ((api.storage.session as chrome.storage.StorageArea | undefined) !== undefined) return write(api.storage.session, 'focus', state);
+    if ((api.storage.session as chrome.storage.StorageArea | undefined) !== undefined)
+      return write(api.storage.session, 'focus', state);
     mobileFocus.set(api, state);
     return Promise.resolve();
   },
@@ -116,22 +120,32 @@ export interface CaptureStatus {
   readonly screenshot: 'webp' | 'jpeg' | 'failed' | 'excluded' | 'none';
 }
 export const captureStatus = {
-  get: async (api: typeof chrome): Promise<CaptureStatus | null> => (await read<CaptureStatus>(api.storage.local, 'capture_status')) ?? null,
+  get: async (api: typeof chrome): Promise<CaptureStatus | null> =>
+    (await read<CaptureStatus>(api.storage.local, 'capture_status')) ?? null,
   set: (api: typeof chrome, value: CaptureStatus) => write(api.storage.local, 'capture_status', value),
 };
 
 export const mirror = {
-  get: async (api: typeof chrome): Promise<Mirror> => (await read<Mirror>(api.storage.local, 'mirror')) ?? { open: null, lastBeat: 0 },
+  get: async (api: typeof chrome): Promise<Mirror> =>
+    (await read<Mirror>(api.storage.local, 'mirror')) ?? { open: null, lastBeat: 0 },
   set: (api: typeof chrome, value: Mirror) => write(api.storage.local, 'mirror', value),
 };
 
 export const uploadState = {
-  get: async (api: typeof chrome): Promise<UploadState> => ({ ...INITIAL_UPLOAD, ...(await read<Partial<UploadState>>(api.storage.local, 'upload')) }),
+  get: async (api: typeof chrome): Promise<UploadState> => ({
+    ...INITIAL_UPLOAD,
+    ...(await read<Partial<UploadState>>(api.storage.local, 'upload')),
+  }),
   set: (api: typeof chrome, value: UploadState) => write(api.storage.local, 'upload', value),
 };
 
 export const ownerDenylist = {
-  get: async (api: typeof chrome): Promise<OwnerDenylist> => ({ patterns: [], siteOnly: [], etag: '', ...(await read<Partial<OwnerDenylist>>(api.storage.local, 'denylist')) }),
+  get: async (api: typeof chrome): Promise<OwnerDenylist> => ({
+    patterns: [],
+    siteOnly: [],
+    etag: '',
+    ...(await read<Partial<OwnerDenylist>>(api.storage.local, 'denylist')),
+  }),
   set: (api: typeof chrome, value: OwnerDenylist) => write(api.storage.local, 'denylist', value),
 };
 
@@ -142,8 +156,10 @@ export const reloadedFor = {
 };
 
 export const lastError = {
-  get: async (api: typeof chrome): Promise<LastError | null> => (await read<LastError>(api.storage.local, 'error')) ?? null,
-  set: (api: typeof chrome, code: string, at: number) => write(api.storage.local, 'error', { code, at } satisfies LastError),
+  get: async (api: typeof chrome): Promise<LastError | null> =>
+    (await read<LastError>(api.storage.local, 'error')) ?? null,
+  set: (api: typeof chrome, code: string, at: number) =>
+    write(api.storage.local, 'error', { code, at } satisfies LastError),
 };
 
 /**

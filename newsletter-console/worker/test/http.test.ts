@@ -35,7 +35,8 @@ let certs: () => Response;
 const fetched: string[] = [];
 /** Reads that reached the fake Newsletter. */
 const forwarded: Request[] = [];
-let newsletter: (request: Request) => Response = () => new Response('{}', { headers: { 'content-type': 'application/json' } });
+let newsletter: (request: Request) => Response = () =>
+  new Response('{}', { headers: { 'content-type': 'application/json' } });
 
 beforeAll(async () => {
   issuer = await testIssuer();
@@ -85,7 +86,11 @@ async function token(email = 'owner@example.com', claims: Record<string, unknown
   return issuer.sign({ ...accessClaims(ISSUER, AUDIENCE, email), ...claims });
 }
 
-async function call(path: string, init: RequestInit & { token?: string | null } = {}, bindings = env()): Promise<Response> {
+async function call(
+  path: string,
+  init: RequestInit & { token?: string | null } = {},
+  bindings = env(),
+): Promise<Response> {
   const headers = new Headers(init.headers);
   const assertion = init.token === undefined ? await token() : init.token;
   if (assertion !== null) headers.set('cf-access-jwt-assertion', assertion);
@@ -109,7 +114,10 @@ describe('authentication comes first', () => {
     stubCerts();
     fetched.length = 0;
     for (const url of [`https://other.example.test/api/v1/overview`, `http://${HOST}/api/v1/overview`]) {
-      const response = await handleRequest(new Request(url, { headers: { 'cf-access-jwt-assertion': await token() } }), env());
+      const response = await handleRequest(
+        new Request(url, { headers: { 'cf-access-jwt-assertion': await token() } }),
+        env(),
+      );
       expect(response.status, url).toBe(404);
     }
     expect(fetched).toEqual([]);
@@ -144,9 +152,16 @@ describe('authentication comes first', () => {
   it('accepts the owner in either letter case, from the header or the Access cookie, and an alias', async () => {
     stubCerts();
     expect((await call('/', { token: await token('OWNER@example.com') })).status).toBe(200);
-    const cookie = await handleRequest(new Request(`https://${HOST}/`, { headers: { cookie: `CF_Authorization=${await token()}` } }), env());
+    const cookie = await handleRequest(
+      new Request(`https://${HOST}/`, { headers: { cookie: `CF_Authorization=${await token()}` } }),
+      env(),
+    );
     expect(cookie.status).toBe(200);
-    const alias = await call('/', { token: await token('alias@example.com') }, env({ ACCESS_OWNER_ALIASES: 'alias@example.com' }));
+    const alias = await call(
+      '/',
+      { token: await token('alias@example.com') },
+      env({ ACCESS_OWNER_ALIASES: 'alias@example.com' }),
+    );
     expect(alias.status).toBe(200);
   });
 
@@ -163,7 +178,10 @@ describe('authentication comes first', () => {
     vi.resetModules();
     const { handleRequest: fresh } = await import('../src/http.ts');
     stubCerts(() => new Response('down', { status: 500 }));
-    const down = await fresh(new Request(`https://${HOST}/api/v1/overview`, { headers: { 'cf-access-jwt-assertion': await token() } }), env());
+    const down = await fresh(
+      new Request(`https://${HOST}/api/v1/overview`, { headers: { 'cf-access-jwt-assertion': await token() } }),
+      env(),
+    );
     expect([down.status, await reason(down)]).toEqual([503, 'UNAVAILABLE']);
   });
 
@@ -182,7 +200,10 @@ describe('the owner API', () => {
     answerWith(body);
     for (const path of ROUTES) {
       const assertion = await token();
-      const response = await call(path, { token: assertion, headers: { cookie: 'CF_Authorization=another-login; other=value', origin: 'https://evil.example.test' } });
+      const response = await call(path, {
+        token: assertion,
+        headers: { cookie: 'CF_Authorization=another-login; other=value', origin: 'https://evil.example.test' },
+      });
       expect(response.status, path).toBe(200);
       expect(response.headers.get('content-type'), path).toMatch(/^application\/json/);
       expect(await response.text(), path).toBe(body);
@@ -192,7 +213,10 @@ describe('the owner API', () => {
       expect(sent?.method, path).toBe('GET');
       expect(sent?.redirect, path).toBe('manual');
       // The header edge-auth read wins over the cookie, as it did for the verification; nothing else crosses.
-      expect([...(sent?.headers.entries() ?? [])].sort(), path).toEqual([['accept', 'application/json'], ['cf-access-token', assertion]]);
+      expect([...(sent?.headers.entries() ?? [])].sort(), path).toEqual([
+        ['accept', 'application/json'],
+        ['cf-access-token', assertion],
+      ]);
     }
     expect(forwarded).toHaveLength(ROUTES.length);
   });
@@ -201,7 +225,10 @@ describe('the owner API', () => {
     stubCerts();
     const first = await token();
     const last = await token('owner@example.com', { iat: Math.floor(Date.now() / 1000) - 5 });
-    for (const headers of [{ cookie: `CF_Authorization=${last}` }, { cookie: `CF_Authorization=${first}; CF_Authorization=${last}`, 'cf-access-jwt-assertion': '' }]) {
+    for (const headers of [
+      { cookie: `CF_Authorization=${last}` },
+      { cookie: `CF_Authorization=${first}; CF_Authorization=${last}`, 'cf-access-jwt-assertion': '' },
+    ]) {
       const response = await handleRequest(new Request(`https://${HOST}/api/v1/overview`, { headers }), env());
       expect(response.status).toBe(200);
       expect(forwarded.at(-1)?.headers.get('cf-access-token')).toBe(last);
@@ -219,14 +246,26 @@ describe('the owner API', () => {
 
   it("maps Newsletter's answers to the console's own Status, never echoing them", async () => {
     stubCerts();
-    for (const [status, httpStatus, reasonCode] of [[404, 404, 'NOT_FOUND'], [400, 400, 'BAD_REQUEST'], [403, 503, 'UNAVAILABLE'], [302, 503, 'UNAVAILABLE'], [500, 503, 'UNAVAILABLE']] as const) {
-      newsletter = () => new Response('{"secret":"upstream-detail"}', { status, headers: { 'content-type': 'application/json', location: 'https://login.example.test/' } });
+    for (const [status, httpStatus, reasonCode] of [
+      [404, 404, 'NOT_FOUND'],
+      [400, 400, 'BAD_REQUEST'],
+      [403, 503, 'UNAVAILABLE'],
+      [302, 503, 'UNAVAILABLE'],
+      [500, 503, 'UNAVAILABLE'],
+    ] as const) {
+      newsletter = () =>
+        new Response('{"secret":"upstream-detail"}', {
+          status,
+          headers: { 'content-type': 'application/json', location: 'https://login.example.test/' },
+        });
       const response = await call('/api/v1/runs/run-1');
       expect(response.status, String(status)).toBe(httpStatus);
       const text = await response.text();
       expect(text, String(status)).not.toContain('upstream-detail');
       expect(response.headers.get('location'), String(status)).toBeNull();
-      expect((JSON.parse(text) as { error: { details: { reason?: string }[] } }).error.details.find((d) => d.reason)?.reason).toBe(reasonCode);
+      expect(
+        (JSON.parse(text) as { error: { details: { reason?: string }[] } }).error.details.find((d) => d.reason)?.reason,
+      ).toBe(reasonCode);
       expectPrivate(response);
     }
   });
@@ -241,7 +280,10 @@ describe('the owner API', () => {
   it('forwards nothing under the local development bypass, which has no assertion to send', async () => {
     stubCerts();
     fetched.length = 0;
-    const local = await handleRequest(new Request('http://127.0.0.1:8796/api/v1/overview'), env({ DEV_AUTH_BYPASS: 'true' }));
+    const local = await handleRequest(
+      new Request('http://127.0.0.1:8796/api/v1/overview'),
+      env({ DEV_AUTH_BYPASS: 'true' }),
+    );
     expect([local.status, await reason(local)]).toEqual([503, 'NOT_CONFIGURED']);
     expect(fetched).toEqual([]);
   });
@@ -274,14 +316,22 @@ describe('the owner API', () => {
     stubCerts();
     newsletter = () => new Response('{"secret":"run-secret-id"}', { status: 503 });
     const lines: string[] = [];
-    vi.spyOn(console, 'log').mockImplementation((line: string) => { lines.push(line); });
+    vi.spyOn(console, 'log').mockImplementation((line: string) => {
+      lines.push(line);
+    });
     const assertion = await token();
     await call('/api/v1/runs/run-secret-id/modelCalls?page_size=7', { token: assertion });
     expect(lines).toHaveLength(1);
     const entry = JSON.parse(lines[0] ?? '{}') as Record<string, unknown>;
     expect(Object.keys(entry).sort()).toEqual(['event', 'ms', 'request_id', 'rpc', 'status_class', 'upstream']);
-    expect(entry).toMatchObject({ event: 'newsletter_console_request', rpc: 'ListModelCalls', status_class: '5xx', upstream: '5xx' });
-    for (const secret of ['run-secret-id', 'page_size', assertion, 'owner@example.com']) expect(lines[0]).not.toContain(secret);
+    expect(entry).toMatchObject({
+      event: 'newsletter_console_request',
+      rpc: 'ListModelCalls',
+      status_class: '5xx',
+      upstream: '5xx',
+    });
+    for (const secret of ['run-secret-id', 'page_size', assertion, 'owner@example.com'])
+      expect(lines[0]).not.toContain(secret);
   });
 });
 

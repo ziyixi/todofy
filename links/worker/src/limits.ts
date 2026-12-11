@@ -12,7 +12,17 @@ export const KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
  * `v1`, `search`) and the paths a browser, crawler or Cloudflare itself asks for. Most of them fail KEY_PATTERN
  * already; listing them makes the refusal say "reserved" instead of "invalid".
  */
-export const RESERVED_KEYS: ReadonlySet<string> = new Set(['_', 's', 'api', 'v1', 'search', 'cdn-cgi', 'favicon.ico', 'robots.txt', '.well-known']);
+export const RESERVED_KEYS: ReadonlySet<string> = new Set([
+  '_',
+  's',
+  'api',
+  'v1',
+  'search',
+  'cdn-cgi',
+  'favicon.ico',
+  'robots.txt',
+  '.well-known',
+]);
 
 /** The longest target (characters), as stored. */
 export const TARGET_MAX = 2048;

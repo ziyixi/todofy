@@ -15,7 +15,11 @@
  *   (INCIDENT_SWITCH) is not raised.
  */
 import {
-  effectiveAgentMode, effectiveCommandSwitch, type AgentMode, type CommandSwitch, type PolicyState,
+  effectiveAgentMode,
+  effectiveCommandSwitch,
+  type AgentMode,
+  type CommandSwitch,
+  type PolicyState,
 } from '../ops-policy.ts';
 import type { Via } from '../items/schema.ts';
 
@@ -65,7 +69,11 @@ export interface IncidentsDoc {
 export type IncidentName = keyof IncidentsDoc;
 export const INCIDENT_NAMES: readonly IncidentName[] = ['out_of_window', 'agent_cap', 'owner_cap'];
 /** The switch each incident lowers (when the policy's triggers name it), and which stays down while it is open. */
-export const INCIDENT_SWITCH: Readonly<Record<IncidentName, SwitchName>> = { out_of_window: 'agent_mode', agent_cap: 'agent_mode', owner_cap: 'mcp_command' };
+export const INCIDENT_SWITCH: Readonly<Record<IncidentName, SwitchName>> = {
+  out_of_window: 'agent_mode',
+  agent_cap: 'agent_mode',
+  owner_cap: 'mcp_command',
+};
 
 export function isSwitchName(value: unknown): value is SwitchName {
   return value === 'agent_mode' || value === 'mcp_command';
@@ -100,13 +108,15 @@ export class Switches {
 
   stored(): SwitchesDoc {
     const doc = this.docs.doc(SWITCHES_KEY);
-    return doc === null ? {} : doc as SwitchesDoc;
+    return doc === null ? {} : (doc as SwitchesDoc);
   }
 
   /** The value of `name` in effect under the policy's `state`. */
   effective(name: SwitchName, state: PolicyState): SwitchValue {
     const stored = this.stored()[name]?.value;
-    return name === 'agent_mode' ? effectiveAgentMode(state, stored as AgentMode | undefined) : effectiveCommandSwitch(state, stored as CommandSwitch | undefined);
+    return name === 'agent_mode'
+      ? effectiveAgentMode(state, stored as AgentMode | undefined)
+      : effectiveCommandSwitch(state, stored as CommandSwitch | undefined);
   }
 
   /**
@@ -148,7 +158,7 @@ export class Switches {
 
   incidents(): IncidentsDoc {
     const doc = this.docs.doc(INCIDENTS_KEY);
-    return doc === null ? {} : doc as IncidentsDoc;
+    return doc === null ? {} : (doc as IncidentsDoc);
   }
 
   /** The open incidents that keep `name` from going up (INCIDENT_SWITCH). */
@@ -167,6 +177,10 @@ export class Switches {
   incident(name: IncidentName, now: number): void {
     const doc = this.incidents();
     const was = doc[name];
-    this.docs.putDoc(INCIDENTS_KEY, { ...doc, [name]: { first_at: was?.first_at ?? now, last_at: now, count: (was?.count ?? 0) + 1 } }, now);
+    this.docs.putDoc(
+      INCIDENTS_KEY,
+      { ...doc, [name]: { first_at: was?.first_at ?? now, last_at: now, count: (was?.count ?? 0) + 1 } },
+      now,
+    );
   }
 }

@@ -5,7 +5,11 @@ import { failure, readJson } from './errors.ts';
 import { randomText } from './keys.ts';
 import type { Connection, PendingConnection, Store } from './store.ts';
 
-const DROPBOX = { authorize: 'https://www.dropbox.com', api: 'https://api.dropboxapi.com', content: 'https://content.dropboxapi.com' } as const;
+const DROPBOX = {
+  authorize: 'https://www.dropbox.com',
+  api: 'https://api.dropboxapi.com',
+  content: 'https://content.dropboxapi.com',
+} as const;
 // account_info.read is used only for users/get_space_usage; a connection authorized without it keeps every file operation.
 const SCOPES = 'account_info.read files.metadata.read files.content.read files.content.write';
 const PROVIDER_TIMEOUT = 30_000;
@@ -17,7 +21,11 @@ const SPACE_RETRY = 60_000;
 /** An object scan page; Dropbox's page limit is approximate, so it is bounded well above 1,000 entries. */
 const SCAN_PAGE_BYTES = 4 * 1024 * 1024;
 
-export function endpoints(env: Pick<Env, 'DEV_AUTH_BYPASS' | 'DEV_DROPBOX_ORIGIN'>): { readonly authorize: string; readonly api: string; readonly content: string } {
+export function endpoints(env: Pick<Env, 'DEV_AUTH_BYPASS' | 'DEV_DROPBOX_ORIGIN'>): {
+  readonly authorize: string;
+  readonly api: string;
+  readonly content: string;
+} {
   const origin = env.DEV_DROPBOX_ORIGIN ?? '';
   if (env.DEV_AUTH_BYPASS === 'true' && /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}$/.test(origin)) {
     return { authorize: origin, api: origin, content: origin };
@@ -26,11 +34,15 @@ export function endpoints(env: Pick<Env, 'DEV_AUTH_BYPASS' | 'DEV_DROPBOX_ORIGIN
 }
 
 export function apiArg(value: unknown): string {
-  return JSON.stringify(value).replace(/[\u007f-\uffff]/g, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return JSON.stringify(value).replace(
+    /[\u007f-\uffff]/g,
+    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
 }
 
 function record(value: unknown): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
   return value as Record<string, unknown>;
 }
 
@@ -38,12 +50,15 @@ function retryAfter(response: Response, error: Record<string, unknown> | null): 
   const header = response.headers.get('retry-after');
   if (header !== null && /^[0-9]{1,6}$/.test(header)) return header;
   const seconds = error?.retry_after;
-  if (typeof seconds === 'number' && Number.isSafeInteger(seconds) && seconds >= 0 && seconds <= 999999) return String(seconds);
+  if (typeof seconds === 'number' && Number.isSafeInteger(seconds) && seconds >= 0 && seconds <= 999999)
+    return String(seconds);
   return '1';
 }
 
 /** Dropbox has no space left for the write. Not retryable: the caller waits for the owner to free space. */
-export function insufficientSpace(): RpcError { return failure(Code.RESOURCE_EXHAUSTED, 'INSUFFICIENT_SPACE', 507); }
+export function insufficientSpace(): RpcError {
+  return failure(Code.RESOURCE_EXHAUSTED, 'INSUFFICIENT_SPACE', 507);
+}
 
 async function providerFailure(response: Response, upload = false): Promise<never> {
   let summary = '';
@@ -51,25 +66,46 @@ async function providerFailure(response: Response, upload = false): Promise<neve
   try {
     body = record(await readJson(response));
     summary = typeof body.error_summary === 'string' ? body.error_summary : '';
-  } catch { /* A provider failure never exposes its response body. */ }
-  const tagged = (value: unknown): Record<string, unknown> | null => typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  } catch {
+    /* A provider failure never exposes its response body. */
+  }
+  const tagged = (value: unknown): Record<string, unknown> | null =>
+    typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
   const error = tagged(body.error);
   const path = error?.['.tag'] === 'path' ? tagged(error.path) : null;
   const reason = tagged(path?.reason) ?? path;
-  const locked = error?.['.tag'] === 'too_many_write_operations' || reason?.['.tag'] === 'too_many_write_operations'
-    || /^path\/(?:reason\/)?too_many_write_operations(?:\/|$)/.test(summary);
+  const locked =
+    error?.['.tag'] === 'too_many_write_operations' ||
+    reason?.['.tag'] === 'too_many_write_operations' ||
+    /^path\/(?:reason\/)?too_many_write_operations(?:\/|$)/.test(summary);
   if (response.status === 429 || (response.status === 409 && locked)) {
-    throw new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', 'Storage provider is temporarily unavailable.', { httpStatus: 429, headers: { 'retry-after': retryAfter(response, error) } });
+    throw new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', 'Storage provider is temporarily unavailable.', {
+      httpStatus: 429,
+      headers: { 'retry-after': retryAfter(response, error) },
+    });
   }
-  if (response.status === 409 && (reason?.['.tag'] === 'insufficient_space' || /^path\/(?:reason\/)?insufficient_space(?:\/|$)/.test(summary))) throw insufficientSpace();
+  if (
+    response.status === 409 &&
+    (reason?.['.tag'] === 'insufficient_space' || /^path\/(?:reason\/)?insufficient_space(?:\/|$)/.test(summary))
+  )
+    throw insufficientSpace();
   // A move's source is gone (files/move_v2), like a lookup's object.
-  if (response.status === 409 && /^(?:path(?:_lookup)?|from_lookup)\/not_found(?:\/|$)/.test(summary)) throw failure(Code.NOT_FOUND, 'NOT_FOUND');
+  if (response.status === 409 && /^(?:path(?:_lookup)?|from_lookup)\/not_found(?:\/|$)/.test(summary))
+    throw failure(Code.NOT_FOUND, 'NOT_FOUND');
   // A move's destination exists: moves are create-only (autorename off), like an upload's add.
-  if (response.status === 409 && /^to\/conflict(?:\/|$)/.test(summary)) throw failure(Code.ABORTED, 'REVISION_CONFLICT');
+  if (response.status === 409 && /^to\/conflict(?:\/|$)/.test(summary))
+    throw failure(Code.ABORTED, 'REVISION_CONFLICT');
   // Only list_folder/continue answers reset: Dropbox invalidated the cursor, so only a new listing can follow.
-  if (response.status === 409 && (error?.['.tag'] === 'reset' || /^reset(?:\/|$)/.test(summary))) throw failure(Code.INVALID_ARGUMENT, 'CURSOR_INVALID');
-  if (response.status === 409 && upload && (reason?.['.tag'] === 'conflict' || /^path\/(?:reason\/)?conflict(?:\/|$)/.test(summary))) throw failure(Code.ABORTED, 'REVISION_CONFLICT');
-  if (response.status === 400 || error?.['.tag'] === 'content_hash_mismatch') throw failure(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
+  if (response.status === 409 && (error?.['.tag'] === 'reset' || /^reset(?:\/|$)/.test(summary)))
+    throw failure(Code.INVALID_ARGUMENT, 'CURSOR_INVALID');
+  if (
+    response.status === 409 &&
+    upload &&
+    (reason?.['.tag'] === 'conflict' || /^path\/(?:reason\/)?conflict(?:\/|$)/.test(summary))
+  )
+    throw failure(Code.ABORTED, 'REVISION_CONFLICT');
+  if (response.status === 400 || error?.['.tag'] === 'content_hash_mismatch')
+    throw failure(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
   if (response.status === 401 || response.status === 403) throw failure(Code.FAILED_PRECONDITION, 'CONNECTION_INVALID');
   throw failure(Code.UNAVAILABLE, 'UNAVAILABLE');
 }
@@ -83,13 +119,18 @@ export interface Space {
   readonly time: number;
 }
 
-const bytes = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const bytes = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 /** Maps a get_space_usage answer; null when it is neither the space nor a missing scope. */
 export function spaceAnswer(status: number, body: unknown, time: number): Space | null {
-  const value = typeof body === 'object' && body !== null && !Array.isArray(body) ? body as Record<string, unknown> : {};
+  const value =
+    typeof body === 'object' && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
   const error = value.error as Record<string, unknown> | undefined;
-  if (status === 401 && (error?.['.tag'] === 'missing_scope' || /^missing_scope(?:\/|$)/.test(String(value.error_summary)))) {
+  if (
+    status === 401 &&
+    (error?.['.tag'] === 'missing_scope' || /^missing_scope(?:\/|$)/.test(String(value.error_summary)))
+  ) {
     return { state: 'scope_missing', used: 0, allocated: 0, time };
   }
   const allocation = value.allocation as Record<string, unknown> | undefined;
@@ -123,7 +164,13 @@ export class Dropbox {
   /** A repeat of the recorded reason within the write interval, written with the next counter flush. */
   private repeated: ProviderError | null = null;
 
-  constructor(store: Pick<Store, 'get' | 'set' | 'delete' | 'connection'>, env: Pick<Env, 'DEV_AUTH_BYPASS' | 'DEV_DROPBOX_ORIGIN'>) { this.store = store; this.origins = endpoints(env); }
+  constructor(
+    store: Pick<Store, 'get' | 'set' | 'delete' | 'connection'>,
+    env: Pick<Env, 'DEV_AUTH_BYPASS' | 'DEV_DROPBOX_ORIGIN'>,
+  ) {
+    this.store = store;
+    this.origins = endpoints(env);
+  }
 
   /** The provider's response within the timeout; reading its body is the caller's and is not covered. */
   private fetch(url: string, init: RequestInit, timeoutMs = PROVIDER_TIMEOUT): Promise<Response> {
@@ -131,9 +178,16 @@ export class Dropbox {
   }
 
   /** Sends a request and reads its answer within one timeout, so a body that stalls cannot hold the caller either. */
-  private async exchange<T>(url: string, init: RequestInit, timeoutMs: number, read: (response: Response) => Promise<T>): Promise<T> {
+  private async exchange<T>(
+    url: string,
+    init: RequestInit,
+    timeoutMs: number,
+    read: (response: Response) => Promise<T>,
+  ): Promise<T> {
     const controller = new AbortController();
-    const timeout = setTimeout(() => { controller.abort(); }, timeoutMs);
+    const timeout = setTimeout(() => {
+      controller.abort();
+    }, timeoutMs);
     try {
       let response: Response;
       try {
@@ -142,7 +196,9 @@ export class Dropbox {
         throw failure(Code.UNAVAILABLE, 'UNAVAILABLE');
       }
       return await read(response);
-    } finally { clearTimeout(timeout); }
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   /** Maps a refused provider response; expected absent objects and create conflicts are not provider errors. */
@@ -150,7 +206,8 @@ export class Dropbox {
     try {
       return await providerFailure(response, upload);
     } catch (error) {
-      if (error instanceof RpcError && error.reason !== 'NOT_FOUND' && error.reason !== 'REVISION_CONFLICT') this.recordFailure(error);
+      if (error instanceof RpcError && error.reason !== 'NOT_FOUND' && error.reason !== 'REVISION_CONFLICT')
+        this.recordFailure(error);
       throw error;
     }
   }
@@ -179,13 +236,19 @@ export class Dropbox {
 
   private async oauth(fields: Record<string, string>): Promise<Record<string, unknown>> {
     const response = await this.fetch(this.origins.api + '/oauth2/token', {
-      method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields).toString(),
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(fields).toString(),
     });
     if (!response.ok) {
       if (response.status === 429) return this.refused(response);
       await response.body?.cancel();
-      throw this.recordFailure(failure(response.status >= 500 ? Code.UNAVAILABLE : Code.FAILED_PRECONDITION,
-        response.status >= 500 ? 'UNAVAILABLE' : 'CONNECTION_INVALID'));
+      throw this.recordFailure(
+        failure(
+          response.status >= 500 ? Code.UNAVAILABLE : Code.FAILED_PRECONDITION,
+          response.status >= 500 ? 'UNAVAILABLE' : 'CONNECTION_INVALID',
+        ),
+      );
     }
     return record(await readJson(response));
   }
@@ -194,35 +257,76 @@ export class Dropbox {
     if (!/^[a-z0-9]{8,32}$/.test(appKey)) throw failure(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
     const existing = this.store.connection();
     if (existing !== null) {
-      if (await this.usableToken() !== null) throw failure(Code.ALREADY_EXISTS, 'CONNECTION_INVALID');
+      if ((await this.usableToken()) !== null) throw failure(Code.ALREADY_EXISTS, 'CONNECTION_INVALID');
       this.forget(existing);
     }
-    const pending: PendingConnection = { appKey, redirectUri, state: randomText(), verifier: randomText(48), expires: Date.now() + 15 * 60_000 };
-    const challenge = base64UrlEncode(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pending.verifier))));
+    const pending: PendingConnection = {
+      appKey,
+      redirectUri,
+      state: randomText(),
+      verifier: randomText(48),
+      expires: Date.now() + 15 * 60_000,
+    };
+    const challenge = base64UrlEncode(
+      new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pending.verifier))),
+    );
     this.store.set('pending', pending);
     this.store.set('app_key', appKey);
-    return this.origins.authorize + '/oauth2/authorize?' + new URLSearchParams({
-      client_id: appKey, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256',
-      token_access_type: 'offline', redirect_uri: redirectUri, state: pending.state, scope: SCOPES,
-    }).toString();
+    return (
+      this.origins.authorize +
+      '/oauth2/authorize?' +
+      new URLSearchParams({
+        client_id: appKey,
+        response_type: 'code',
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        token_access_type: 'offline',
+        redirect_uri: redirectUri,
+        state: pending.state,
+        scope: SCOPES,
+      }).toString()
+    );
   }
 
   async callback(search: URLSearchParams): Promise<void> {
     const pending = this.store.get('pending') as PendingConnection | null;
     const code = search.get('code');
-    if (pending === null || pending.exchanging === true || pending.expires <= Date.now() || search.get('state') !== pending.state || code === null || code.length > 2048) {
+    if (
+      pending === null ||
+      pending.exchanging === true ||
+      pending.expires <= Date.now() ||
+      search.get('state') !== pending.state ||
+      code === null ||
+      code.length > 2048
+    ) {
       throw failure(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
     }
     // Consume before the exchange: a callback cannot replay or race a second connection.
     this.store.set('pending', { ...pending, exchanging: true });
-    const response = await this.oauth({ grant_type: 'authorization_code', client_id: pending.appKey, code, code_verifier: pending.verifier, redirect_uri: pending.redirectUri });
-    if (typeof response.refresh_token !== 'string' || response.refresh_token.length < 8 || response.refresh_token.length > 4096) {
+    const response = await this.oauth({
+      grant_type: 'authorization_code',
+      client_id: pending.appKey,
+      code,
+      code_verifier: pending.verifier,
+      redirect_uri: pending.redirectUri,
+    });
+    if (
+      typeof response.refresh_token !== 'string' ||
+      response.refresh_token.length < 8 ||
+      response.refresh_token.length > 4096
+    ) {
       throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
     }
     const current = this.store.get('pending') as PendingConnection | null;
-    if (current?.state !== pending.state || current.exchanging !== true) throw failure(Code.ABORTED, 'REVISION_CONFLICT');
+    if (current?.state !== pending.state || current.exchanging !== true)
+      throw failure(Code.ABORTED, 'REVISION_CONFLICT');
     this.store.delete('pending');
-    const connection: Connection = { appKey: pending.appKey, refreshToken: response.refresh_token, generation: crypto.randomUUID(), connectTime: Date.now() };
+    const connection: Connection = {
+      appKey: pending.appKey,
+      refreshToken: response.refresh_token,
+      generation: crypto.randomUUID(),
+      connectTime: Date.now(),
+    };
     this.store.set('connection', connection);
     this.store.delete('provider_error');
     this.store.delete('last_success');
@@ -238,23 +342,47 @@ export class Dropbox {
   async token(): Promise<string> {
     const connection = this.store.connection();
     if (connection === null) throw failure(Code.FAILED_PRECONDITION, 'NOT_CONFIGURED');
-    if (this.access?.generation === connection.generation && this.access.expires > Date.now() + 30_000) return this.access.token;
+    if (this.access?.generation === connection.generation && this.access.expires > Date.now() + 30_000)
+      return this.access.token;
     if (this.refreshing !== null) return this.refreshing;
     const refresh = async (): Promise<string> => {
-      const response = await this.oauth({ grant_type: 'refresh_token', client_id: connection.appKey, refresh_token: connection.refreshToken });
-      if (typeof response.access_token !== 'string' || response.access_token.length < 8 || response.access_token.length > 16384
-        || typeof response.expires_in !== 'number' || !Number.isFinite(response.expires_in) || response.expires_in <= 0) {
+      const response = await this.oauth({
+        grant_type: 'refresh_token',
+        client_id: connection.appKey,
+        refresh_token: connection.refreshToken,
+      });
+      if (
+        typeof response.access_token !== 'string' ||
+        response.access_token.length < 8 ||
+        response.access_token.length > 16384 ||
+        typeof response.expires_in !== 'number' ||
+        !Number.isFinite(response.expires_in) ||
+        response.expires_in <= 0
+      ) {
         throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
       }
-      if (this.store.connection()?.generation !== connection.generation) throw failure(Code.FAILED_PRECONDITION, 'NOT_CONFIGURED');
-      if (typeof response.refresh_token === 'string' && response.refresh_token.length >= 8 && response.refresh_token.length <= 4096) {
+      if (this.store.connection()?.generation !== connection.generation)
+        throw failure(Code.FAILED_PRECONDITION, 'NOT_CONFIGURED');
+      if (
+        typeof response.refresh_token === 'string' &&
+        response.refresh_token.length >= 8 &&
+        response.refresh_token.length <= 4096
+      ) {
         this.store.set('connection', { ...connection, refreshToken: response.refresh_token });
       }
-      this.access = { token: response.access_token, expires: Date.now() + response.expires_in * 1000, generation: connection.generation };
+      this.access = {
+        token: response.access_token,
+        expires: Date.now() + response.expires_in * 1000,
+        generation: connection.generation,
+      };
       return response.access_token;
     };
     this.refreshing = refresh();
-    try { return await this.refreshing; } finally { this.refreshing = null; }
+    try {
+      return await this.refreshing;
+    } finally {
+      this.refreshing = null;
+    }
   }
 
   /** The access token, or null when Dropbox refused this connection's refresh token. */
@@ -291,9 +419,12 @@ export class Dropbox {
     const token = await this.usableToken();
     if (token !== null) {
       const response = await this.fetch(this.origins.api + '/2/auth/token/revoke', {
-        method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: 'null',
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+        body: 'null',
       });
-      if (!response.ok && response.status !== 400 && response.status !== 401 && response.status !== 403) await this.refused(response);
+      if (!response.ok && response.status !== 400 && response.status !== 401 && response.status !== 403)
+        await this.refused(response);
       await response.body?.cancel();
     }
     this.forget(connection);
@@ -313,14 +444,23 @@ export class Dropbox {
     this.spaceAttempt = now;
     const generation = this.store.connection()?.generation;
     try {
-      const answer = await this.exchange(this.origins.api + '/2/users/get_space_usage', {
-        method: 'POST', headers: { authorization: 'Bearer ' + await this.token(), 'content-type': 'application/json' }, body: 'null',
-      }, SPACE_TIMEOUT, async (response) => spaceAnswer(response.status, await readJson(response, 16 * 1024).catch(() => null), now));
+      const answer = await this.exchange(
+        this.origins.api + '/2/users/get_space_usage',
+        {
+          method: 'POST',
+          headers: { authorization: 'Bearer ' + (await this.token()), 'content-type': 'application/json' },
+          body: 'null',
+        },
+        SPACE_TIMEOUT,
+        async (response) => spaceAnswer(response.status, await readJson(response, 16 * 1024).catch(() => null), now),
+      );
       if (answer !== null) {
         if (this.store.connection()?.generation === generation) this.store.set('space', answer);
         return answer;
       }
-    } catch { /* A refused refresh token records its own reason; the space keeps its earlier answer. */ }
+    } catch {
+      /* A refused refresh token records its own reason; the space keeps its earlier answer. */
+    }
     return unavailable;
   }
 
@@ -328,24 +468,45 @@ export class Dropbox {
    * One listing page of the owner's object scan. Its refusals are the scan's own, not provider errors. A page that
    * breaks off or cannot be read is Dropbox's answer, retried like an outage, never the owner's bad request.
    */
-  async scanPage(method: 'files/list_folder' | 'files/list_folder/continue', args: unknown): Promise<Record<string, unknown>> {
-    const page = await this.exchange(this.origins.api + '/2/' + method, {
-      method: 'POST', headers: { authorization: 'Bearer ' + await this.token(), 'content-type': 'application/json' }, body: JSON.stringify(args),
-    }, PROVIDER_TIMEOUT, async (response) => {
-      if (!response.ok) return providerFailure(response);
-      try {
-        return await readJson(response, SCAN_PAGE_BYTES);
-      } catch {
-        throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
-      }
-    });
+  async scanPage(
+    method: 'files/list_folder' | 'files/list_folder/continue',
+    args: unknown,
+  ): Promise<Record<string, unknown>> {
+    const page = await this.exchange(
+      this.origins.api + '/2/' + method,
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + (await this.token()), 'content-type': 'application/json' },
+        body: JSON.stringify(args),
+      },
+      PROVIDER_TIMEOUT,
+      async (response) => {
+        if (!response.ok) return providerFailure(response);
+        try {
+          return await readJson(response, SCAN_PAGE_BYTES);
+        } catch {
+          throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
+        }
+      },
+    );
     return record(page);
   }
 
-  async json(method: 'files/get_metadata' | 'files/list_folder' | 'files/list_folder/continue' | 'files/upload_session/start_batch'
-    | 'files/upload_session/finish_batch_v2' | 'files/move_v2' | 'files/delete_v2', args: unknown): Promise<Record<string, unknown>> {
+  async json(
+    method:
+      | 'files/get_metadata'
+      | 'files/list_folder'
+      | 'files/list_folder/continue'
+      | 'files/upload_session/start_batch'
+      | 'files/upload_session/finish_batch_v2'
+      | 'files/move_v2'
+      | 'files/delete_v2',
+    args: unknown,
+  ): Promise<Record<string, unknown>> {
     const response = await this.fetch(this.origins.api + '/2/' + method, {
-      method: 'POST', headers: { authorization: 'Bearer ' + await this.token(), 'content-type': 'application/json' }, body: JSON.stringify(args),
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + (await this.token()), 'content-type': 'application/json' },
+      body: JSON.stringify(args),
     });
     if (!response.ok) return this.refused(response);
     return record(await readJson(response, 512 * 1024));
@@ -353,16 +514,23 @@ export class Dropbox {
 
   async appendBatch(args: unknown, body: ReadableStream): Promise<Record<string, unknown>> {
     const response = await this.fetch(this.origins.content + '/2/files/upload_session/append_batch', {
-      method: 'POST', headers: {
-        authorization: 'Bearer ' + await this.token(), 'content-type': 'application/octet-stream', 'dropbox-api-arg': apiArg(args),
-      }, body,
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer ' + (await this.token()),
+        'content-type': 'application/octet-stream',
+        'dropbox-api-arg': apiArg(args),
+      },
+      body,
     });
     if (!response.ok) return this.refused(response);
     return record(await readJson(response, 512 * 1024));
   }
 
   async download(path: string, range: string | null): Promise<Download> {
-    const headers = new Headers({ authorization: 'Bearer ' + await this.token(), 'dropbox-api-arg': apiArg({ path }) });
+    const headers = new Headers({
+      authorization: 'Bearer ' + (await this.token()),
+      'dropbox-api-arg': apiArg({ path }),
+    });
     if (range !== null) headers.set('range', range);
     const response = await this.fetch(this.origins.content + '/2/files/download', { method: 'GET', headers });
     if (response.status === 416) return { response, metadata: {} };
@@ -381,9 +549,13 @@ export class Dropbox {
 
   async upload(args: unknown, body: ReadableStream): Promise<Record<string, unknown>> {
     const response = await this.fetch(this.origins.content + '/2/files/upload', {
-      method: 'POST', headers: {
-        authorization: 'Bearer ' + await this.token(), 'content-type': 'application/octet-stream', 'dropbox-api-arg': apiArg(args),
-      }, body,
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer ' + (await this.token()),
+        'content-type': 'application/octet-stream',
+        'dropbox-api-arg': apiArg(args),
+      },
+      body,
     });
     if (!response.ok) return this.refused(response, true);
     return record(await readJson(response));

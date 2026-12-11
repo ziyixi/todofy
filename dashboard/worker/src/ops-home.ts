@@ -18,16 +18,39 @@
  *   API, which answers PASSKEY_REQUIRED for it and OPS_REFUSED for any other.
  */
 import {
-  AppRecordSchema, ClearOpsIncidentResponseSchema, DecideOpsItemResponseSchema, ListOpsItemsResponseSchema, OpsInboxSchema, OpsItemSchema,
-  SetOpsSwitchResponseSchema, UndoOpsChangeResponseSchema,
+  AppRecordSchema,
+  ClearOpsIncidentResponseSchema,
+  DecideOpsItemResponseSchema,
+  ListOpsItemsResponseSchema,
+  OpsInboxSchema,
+  OpsItemSchema,
+  SetOpsSwitchResponseSchema,
+  UndoOpsChangeResponseSchema,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import type * as W from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import type { DescMessage } from '@ziyixi/proto/protobuf';
 import { fromWire, toWire, type WireOf } from '@ziyixi/proto/wire-json';
 import type { ActivityRow, ReadRows } from './items/audit.ts';
-import { awaitsClose, itemId, ITEMS_MAX, parseItemId, SELFTEST_CODE, type FixPlan, type Item, type PlanOption } from './items/schema.ts';
+import {
+  awaitsClose,
+  itemId,
+  ITEMS_MAX,
+  parseItemId,
+  SELFTEST_CODE,
+  type FixPlan,
+  type Item,
+  type PlanOption,
+} from './items/schema.ts';
 import { BRIEF_READS_KEY, type ItemStore } from './items/store.ts';
-import { INCIDENT_ITEM, type Guardrails, type GuardCode, type HomeChange, type HomeItemView, type Outcome, type SwitchView } from './guardrails/gate.ts';
+import {
+  INCIDENT_ITEM,
+  type Guardrails,
+  type GuardCode,
+  type HomeChange,
+  type HomeItemView,
+  type Outcome,
+  type SwitchView,
+} from './guardrails/gate.ts';
 import { appOfSource, HOME_SOURCE, sourceOf } from './guardrails/rules.ts';
 import type { RunState } from './guardrails/schema.ts';
 import { isSelftestOp } from './guardrails/selftest.ts';
@@ -53,8 +76,13 @@ const SWITCH_PREFIX = 'opsSwitches/';
 const INCIDENT_PREFIX = 'opsIncidents/';
 const RECORD_PREFIX = 'appRecords/';
 /** The refusals of a passkey proof (or its absence): the owner API answers them PASSKEY_REQUIRED. */
-const PROOF_CODES: ReadonlySet<string> = new Set<ProofRefusal | 'passkey_required'>(['passkey_required', 'proof_unknown', 'proof_expired', 'proof_used',
-  'purpose_mismatch']);
+const PROOF_CODES: ReadonlySet<string> = new Set<ProofRefusal | 'passkey_required'>([
+  'passkey_required',
+  'proof_unknown',
+  'proof_expired',
+  'proof_used',
+  'purpose_mismatch',
+]);
 
 export interface OpsHomeDeps {
   readonly guardrails: Guardrails;
@@ -69,7 +97,8 @@ export interface OpsHomeDeps {
 }
 
 /** An answer of the owner API, or why the guardrails refused it: `proof` for a passkey proof's refusal. */
-export type HomeAnswer<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly code: string; readonly proof: boolean };
+export type HomeAnswer<T> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly code: string; readonly proof: boolean };
 
 /** What DecideOpsItem asks, as the owner API read it. */
 export interface HomeDecision {
@@ -108,37 +137,66 @@ type Approvable = HomeItemView['approvable'];
 /** `op`'s title as an app declares it (app.toml): in `source`'s app first, else any app's; null for an inbox event. */
 function titleOf(registry: RegistryDef, source: string | null, op: string): string | null {
   const app = source === null ? null : appOfSource(source);
-  const found = registry.operations.find((operation) => operation.id === op && operation.entry === app) ?? registry.operations.find((operation) => operation.id === op);
+  const found =
+    registry.operations.find((operation) => operation.id === op && operation.entry === app) ??
+    registry.operations.find((operation) => operation.id === op);
   return found?.title ?? null;
 }
 
 function optionOf(registry: RegistryDef, option: PlanOption, approvable: Approvable): W.OpsPlanOption {
   const offered = approvable.find((entry) => entry.plan_id === option.plan_id);
   return {
-    plan_id: option.plan_id, fingerprint: option.fingerprint, version: option.version, type: option.type, op: option.op, target: option.target,
-    params: Object.fromEntries(Object.entries(option.params).filter((entry): entry is [string, number] => typeof entry[1] === 'number')),
-    scope: option.scope, summary: option.summary.text, approvable: offered !== undefined, home_only: offered?.home_only ?? false,
+    plan_id: option.plan_id,
+    fingerprint: option.fingerprint,
+    version: option.version,
+    type: option.type,
+    op: option.op,
+    target: option.target,
+    params: Object.fromEntries(
+      Object.entries(option.params).filter((entry): entry is [string, number] => typeof entry[1] === 'number'),
+    ),
+    scope: option.scope,
+    summary: option.summary.text,
+    approvable: offered !== undefined,
+    home_only: offered?.home_only ?? false,
     op_title: option.type === 'runtime_op' ? titleOf(registry, option.target, option.op) : null,
   };
 }
 
 function activityOf(registry: RegistryDef, row: ActivityRow): W.OpsActivity {
   return {
-    at: iso(row.at), via: row.via, item: row.item === null ? null : `${ITEM_PREFIX}${itemId(row.item)}`, app: row.app, code: row.code, op: row.op,
-    result: row.result, verify: row.verify, op_title: titleOf(registry, row.app, row.op),
+    at: iso(row.at),
+    via: row.via,
+    item: row.item === null ? null : `${ITEM_PREFIX}${itemId(row.item)}`,
+    app: row.app,
+    code: row.code,
+    op: row.op,
+    result: row.result,
+    verify: row.verify,
+    op_title: titleOf(registry, row.app, row.op),
   };
 }
 
 function switchOf(view: SwitchView): W.OpsSwitch {
   return {
-    name: `${SWITCH_PREFIX}${view.name}`, value: view.value, stored: view.stored?.value ?? null, changed_at: isoOrNull(view.stored?.at ?? null),
-    changed_via: view.stored?.via ?? null, reason: view.stored?.reason ?? null, blocked_by: view.blocked_by,
+    name: `${SWITCH_PREFIX}${view.name}`,
+    value: view.value,
+    stored: view.stored?.value ?? null,
+    changed_at: isoOrNull(view.stored?.at ?? null),
+    changed_via: view.stored?.via ?? null,
+    reason: view.stored?.reason ?? null,
+    blocked_by: view.blocked_by,
   };
 }
 
 function changeOf(registry: RegistryDef, change: HomeChange): W.OpsChange {
   return {
-    name: `${CHANGE_PREFIX}${change.id}`, app: change.app, op: change.op, until: isoOrNull(change.until), undo: change.undo, undoable: change.undoable,
+    name: `${CHANGE_PREFIX}${change.id}`,
+    app: change.app,
+    op: change.op,
+    until: isoOrNull(change.until),
+    undo: change.undo,
+    undoable: change.undoable,
     op_title: titleOf(registry, change.app, change.op),
   };
 }
@@ -159,9 +217,19 @@ export class OpsHome {
   private summaryOf(item: Item): W.OpsItemSummary {
     const approvable = this.deps.guardrails.homeApprovable(item);
     return {
-      name: itemName(item), etag: item.etag, app: item.app, code: item.code, severity: item.severity, state: item.state, active: item.active,
-      security: this.deps.guardrails.isSecurity(item), opened_at: iso(item.opened_at), state_at: iso(item.state_at), shelved_until: isoOrNull(item.shelved_until),
-      conclusion: item.plan?.conclusion.text ?? null, recommendation: item.plan === null ? null : optionOf(this.deps.registry, item.plan.recommendation, approvable),
+      name: itemName(item),
+      etag: item.etag,
+      app: item.app,
+      code: item.code,
+      severity: item.severity,
+      state: item.state,
+      active: item.active,
+      security: this.deps.guardrails.isSecurity(item),
+      opened_at: iso(item.opened_at),
+      state_at: iso(item.state_at),
+      shelved_until: isoOrNull(item.shelved_until),
+      conclusion: item.plan?.conclusion.text ?? null,
+      recommendation: item.plan === null ? null : optionOf(this.deps.registry, item.plan.recommendation, approvable),
     };
   }
 
@@ -175,28 +243,49 @@ export class OpsHome {
     const closing = (item: Item): boolean => awaitsClose(item, this.deps.guardrails.isSecurity(item));
     const waiting = [...all.filter((item) => !closing(item)).sort(urgency), ...all.filter(closing).sort(urgency)];
     const facts = this.deps.guardrails.homeFacts(now);
-    const activity = this.deps.readRows<ActivityRow>(`SELECT a.at AS at, a.via AS via, a.item AS item, i.app AS app, i.code AS code, a.op AS op,
+    const activity = this.deps.readRows<ActivityRow>(
+      `SELECT a.at AS at, a.via AS via, a.item AS item, i.app AS app, i.code AS code, a.op AS op,
         a.result AS result, a.verify AS verify FROM ops_audit a JOIN ops_items i ON i.number = a.item
         WHERE a.via = 'ops' AND a.result = 'ok' AND NOT (i.app = ? AND i.code = ?) ORDER BY a.at DESC, a.rowid DESC LIMIT ?`,
-    HOME_SOURCE, SELFTEST_CODE, ACTIVITY_MAX);
+      HOME_SOURCE,
+      SELFTEST_CODE,
+      ACTIVITY_MAX,
+    );
     const incidents = INCIDENT_NAMES.flatMap((name): W.OpsIncident[] => {
       const incident = facts.incidents[name];
       if (incident === undefined) return [];
       const item = this.deps.inbox.find(HOME_SOURCE, INCIDENT_ITEM[name]);
-      return [{ name: `${INCIDENT_PREFIX}${name}`, first_at: iso(incident.first_at), last_at: iso(incident.last_at), count: incident.count,
-        item: item === null ? null : itemName(item) }];
+      return [
+        {
+          name: `${INCIDENT_PREFIX}${name}`,
+          first_at: iso(incident.first_at),
+          last_at: iso(incident.last_at),
+          count: incident.count,
+          item: item === null ? null : itemName(item),
+        },
+      ];
     });
     const reads = this.deps.readRows<{ doc: string }>('SELECT doc FROM state WHERE key = ?', BRIEF_READS_KEY)[0];
-    const lastRead = reads === undefined ? null : (JSON.parse(reads.doc) as { last_read_at?: number }).last_read_at ?? null;
+    const lastRead =
+      reads === undefined ? null : ((JSON.parse(reads.doc) as { last_read_at?: number }).last_read_at ?? null);
     return answer(OpsInboxSchema, {
-      name: 'opsInbox', generated_at: iso(now), policy: state.policy === null ? 'missing' : state.status === 'draft' ? 'draft' : 'active',
-      needs_owner: waiting.slice(0, NEEDS_OWNER_MAX).map((item) => this.summaryOf(item)), needs_owner_omitted: Math.max(waiting.length - NEEDS_OWNER_MAX, 0),
-      activity: activity.map((row) => activityOf(this.deps.registry, row)), changes: facts.changes.slice(0, NEEDS_OWNER_MAX).map((change) => changeOf(this.deps.registry, change)),
-      switches: facts.switches.map(switchOf), incidents,
+      name: 'opsInbox',
+      generated_at: iso(now),
+      policy: state.policy === null ? 'missing' : state.status === 'draft' ? 'draft' : 'active',
+      needs_owner: waiting.slice(0, NEEDS_OWNER_MAX).map((item) => this.summaryOf(item)),
+      needs_owner_omitted: Math.max(waiting.length - NEEDS_OWNER_MAX, 0),
+      activity: activity.map((row) => activityOf(this.deps.registry, row)),
+      changes: facts.changes.slice(0, NEEDS_OWNER_MAX).map((change) => changeOf(this.deps.registry, change)),
+      switches: facts.switches.map(switchOf),
+      incidents,
       health: {
-        last_round_result: facts.health.last_round?.result ?? null, last_round_at: isoOrNull(facts.health.last_round?.at ?? null),
-        round_running: facts.health.round_running, agent_stopped: facts.health.agent_stopped, agent_missing: facts.health.agent_missing,
-        brief_read_at: isoOrNull(lastRead), last_tick_at: isoOrNull(this.deps.lastTickAt()),
+        last_round_result: facts.health.last_round?.result ?? null,
+        last_round_at: isoOrNull(facts.health.last_round?.at ?? null),
+        round_running: facts.health.round_running,
+        agent_stopped: facts.health.agent_stopped,
+        agent_missing: facts.health.agent_missing,
+        brief_read_at: isoOrNull(lastRead),
+        last_tick_at: isoOrNull(this.deps.lastTickAt()),
       },
       states: this.deps.inbox.stateCounts(),
     } satisfies W.OpsInbox);
@@ -207,13 +296,18 @@ export class OpsHome {
     const limit = pageSize <= 0 || pageSize > PAGE_MAX ? PAGE_MAX : pageSize;
     const after = pageToken === '' ? 0 : parseItemId(pageToken);
     if (after === null) return refusal('invalid_input');
-    const found = this.deps.inbox.list({ ...(state === undefined ? {} : { state: state as Item['state'] }), after, limit });
+    const found = this.deps.inbox.list({
+      ...(state === undefined ? {} : { state: state as Item['state'] }),
+      after,
+      limit,
+    });
     const page = found.slice(0, limit);
     const last = page[page.length - 1];
     return {
       ok: true,
       value: answer(ListOpsItemsResponseSchema, {
-        ops_items: page.map((item) => this.summaryOf(item)), next_page_token: found.length > limit && last !== undefined ? last.id : '',
+        ops_items: page.map((item) => this.summaryOf(item)),
+        next_page_token: found.length > limit && last !== undefined ? last.id : '',
       } satisfies W.ListOpsItemsResponse),
     };
   }
@@ -223,37 +317,92 @@ export class OpsHome {
     const view = this.deps.guardrails.homeItem(name.startsWith(ITEM_PREFIX) ? name.slice(ITEM_PREFIX.length) : '');
     if (!view.ok) return refusal(view.code);
     const { item, approvable } = view;
-    const history = this.deps.readRows<{ at: number; via: ActivityRow['via']; op: string; result: string; verify: string | null }>(`SELECT at, via, op, result,
-        verify FROM ops_audit WHERE item = ? ORDER BY at DESC, rowid DESC LIMIT ?`, item.number, HISTORY_MAX);
+    const history = this.deps.readRows<{
+      at: number;
+      via: ActivityRow['via'];
+      op: string;
+      result: string;
+      verify: string | null;
+    }>(
+      `SELECT at, via, op, result,
+        verify FROM ops_audit WHERE item = ? ORDER BY at DESC, rowid DESC LIMIT ?`,
+      item.number,
+      HISTORY_MAX,
+    );
     const bounds = this.deps.inbox.policy();
     const owner = item.state === 'needs_owner';
     const shelveMax = owner && bounds !== null ? iso(now + bounds.shelve_max_ms) : null;
-    const decisions: W.OpsItem['decisions'] = !owner ? [] : [
-      ...(approvable.length > 0 ? ['approve' as const] : []), 'reject', ...(shelveMax === null ? [] : ['shelve' as const]), 'close', 'owner_done',
-    ];
+    const decisions: W.OpsItem['decisions'] = !owner
+      ? []
+      : [
+          ...(approvable.length > 0 ? ['approve' as const] : []),
+          'reject',
+          ...(shelveMax === null ? [] : ['shelve' as const]),
+          'close',
+          'owner_done',
+        ];
     const plan = item.plan;
     return {
       ok: true,
       value: answer(OpsItemSchema, {
-        name: itemName(item), etag: item.etag, app: item.app, code: item.code, object: item.object, severity: item.severity, state: item.state,
-        active: item.active, security: view.security, first_seen: iso(item.first_seen), opened_at: iso(item.opened_at), critical_at: isoOrNull(item.critical_at),
-        last_seen: iso(item.last_seen), state_at: iso(item.state_at), attempts: item.attempts.length, harmless_until: isoOrNull(item.harmless_until),
-        shelved_until: isoOrNull(item.shelved_until), reason: item.reason, evidence: item.evidence,
-        plan: plan === null ? null : {
-          conclusion: plan.conclusion.text, root_cause: plan.root_cause.text, consequence: plan.consequence.text,
-          options: options(plan).map((option) => optionOf(this.deps.registry, option, approvable)),
-        },
-        approved: item.approved === null ? null : { plan_id: item.approved.plan_id, type: item.approved.type, at: iso(item.approved.at) },
+        name: itemName(item),
+        etag: item.etag,
+        app: item.app,
+        code: item.code,
+        object: item.object,
+        severity: item.severity,
+        state: item.state,
+        active: item.active,
+        security: view.security,
+        first_seen: iso(item.first_seen),
+        opened_at: iso(item.opened_at),
+        critical_at: isoOrNull(item.critical_at),
+        last_seen: iso(item.last_seen),
+        state_at: iso(item.state_at),
+        attempts: item.attempts.length,
+        harmless_until: isoOrNull(item.harmless_until),
+        shelved_until: isoOrNull(item.shelved_until),
+        reason: item.reason,
+        evidence: item.evidence,
+        plan:
+          plan === null
+            ? null
+            : {
+                conclusion: plan.conclusion.text,
+                root_cause: plan.root_cause.text,
+                consequence: plan.consequence.text,
+                options: options(plan).map((option) => optionOf(this.deps.registry, option, approvable)),
+              },
+        approved:
+          item.approved === null
+            ? null
+            : { plan_id: item.approved.plan_id, type: item.approved.type, at: iso(item.approved.at) },
         owner_note: item.owner_note === null ? null : { text: item.owner_note.text, at: iso(item.owner_note.at) },
         runs: view.runs.map((run) => ({
-          run_id: run.run_id, app: run.app, op: run.op, state: run.state, code: run.code, at: iso(run.at), finished_at: isoOrNull(run.finished_at), verify: run.verify,
+          run_id: run.run_id,
+          app: run.app,
+          op: run.op,
+          state: run.state,
+          code: run.code,
+          at: iso(run.at),
+          finished_at: isoOrNull(run.finished_at),
+          verify: run.verify,
           op_title: titleOf(this.deps.registry, run.app, run.op),
         })),
         history: history.map((row) => ({
-          at: iso(row.at), via: row.via, item: itemName(item), app: item.app, code: item.code, op: row.op, result: row.result, verify: row.verify,
+          at: iso(row.at),
+          via: row.via,
+          item: itemName(item),
+          app: item.app,
+          code: item.code,
+          op: row.op,
+          result: row.result,
+          verify: row.verify,
           op_title: titleOf(this.deps.registry, item.app, row.op),
         })),
-        decisions, shelve_until_max: shelveMax, incidents: view.incidents,
+        decisions,
+        shelve_until_max: shelveMax,
+        incidents: view.incidents,
       } satisfies W.OpsItem),
     };
   }
@@ -267,26 +416,53 @@ export class OpsHome {
   record(name: string, now: number): HomeAnswer<W.AppRecord> {
     const entry = name.startsWith(RECORD_PREFIX) ? name.slice(RECORD_PREFIX.length) : '';
     if (!this.deps.registry.entries.some((known) => known.id === entry)) return refusal('not_found');
-    const runs = this.deps.readRows<{ run_id: string; via: W.AppOperationRun['via']; item: number | null; op: string; state: RunState; code: string | null;
-      at: number; finished_at: number | null }>(`SELECT run_id, via, item, op, state, code, at, finished_at FROM (SELECT *, row_number() OVER
+    const runs = this.deps.readRows<{
+      run_id: string;
+      via: W.AppOperationRun['via'];
+      item: number | null;
+      op: string;
+      state: RunState;
+      code: string | null;
+      at: number;
+      finished_at: number | null;
+    }>(
+      `SELECT run_id, via, item, op, state, code, at, finished_at FROM (SELECT *, row_number() OVER
         (PARTITION BY op ORDER BY at DESC, rowid DESC) AS n FROM ops_runs WHERE app = ? AND kind = 'run') WHERE n <= ? ORDER BY at DESC, run_id`,
-    entry, APP_RUNS_MAX);
-    const operations = this.deps.registry.operations.filter((operation) => operation.entry === entry && !isSelftestOp(entry, operation.id));
+      entry,
+      APP_RUNS_MAX,
+    );
+    const operations = this.deps.registry.operations.filter(
+      (operation) => operation.entry === entry && !isSelftestOp(entry, operation.id),
+    );
     const { items, total } = this.deps.inbox.ofApp(sourceOf(entry), APP_ITEMS_MAX);
     return {
       ok: true,
       value: answer(AppRecordSchema, {
-        name: `${RECORD_PREFIX}${entry}`, generated_at: iso(now),
+        name: `${RECORD_PREFIX}${entry}`,
+        generated_at: iso(now),
         operations: operations.map((operation) => ({
-          id: operation.id, title: operation.title, description: operation.description, tier: operation.tier, undo: operation.undo,
-          until_max_hours: operation.until_max_hours, per_utc_day: operation.per_utc_day,
+          id: operation.id,
+          title: operation.title,
+          description: operation.description,
+          tier: operation.tier,
+          undo: operation.undo,
+          until_max_hours: operation.until_max_hours,
+          per_utc_day: operation.per_utc_day,
           home_only: operation.via !== null && operation.via.every((via) => via === 'owner_home'),
-          runs: runs.filter((run) => run.op === operation.id).map((run) => ({
-            run_id: run.run_id, via: run.via, item: run.item === null ? null : `${ITEM_PREFIX}${itemId(run.item)}`, state: run.state, code: run.code,
-            at: iso(run.at), finished_at: isoOrNull(run.finished_at),
-          })),
+          runs: runs
+            .filter((run) => run.op === operation.id)
+            .map((run) => ({
+              run_id: run.run_id,
+              via: run.via,
+              item: run.item === null ? null : `${ITEM_PREFIX}${itemId(run.item)}`,
+              state: run.state,
+              code: run.code,
+              at: iso(run.at),
+              finished_at: isoOrNull(run.finished_at),
+            })),
         })),
-        items: items.map((item) => this.summaryOf(item)), items_omitted: Math.max(total - items.length, 0),
+        items: items.map((item) => this.summaryOf(item)),
+        items_omitted: Math.max(total - items.length, 0),
       } satisfies W.AppRecord),
     };
   }
@@ -295,11 +471,17 @@ export class OpsHome {
   async decide(input: HomeDecision, now: number): Promise<HomeAnswer<W.DecideOpsItemResponse>> {
     const id = input.name.startsWith(ITEM_PREFIX) ? input.name.slice(ITEM_PREFIX.length) : '';
     const extra = (allowed: readonly (keyof HomeDecision)[]): boolean =>
-      (['plan_id', 'fingerprint', 'proof', 'until', 'reason'] as const).some((key) => input[key] !== undefined && !allowed.includes(key));
+      (['plan_id', 'fingerprint', 'proof', 'until', 'reason'] as const).some(
+        (key) => input[key] !== undefined && !allowed.includes(key),
+      );
     let decision: Parameters<Guardrails['decide']>[1]['decision'] | null = null;
     switch (input.kind) {
       case 'approve':
-        if (input.plan_id !== undefined && input.fingerprint !== undefined && !extra(['plan_id', 'fingerprint', 'proof'])) {
+        if (
+          input.plan_id !== undefined &&
+          input.fingerprint !== undefined &&
+          !extra(['plan_id', 'fingerprint', 'proof'])
+        ) {
           decision = { kind: 'approve', plan_id: input.plan_id, fingerprint: input.fingerprint };
         }
         break;
@@ -309,7 +491,8 @@ export class OpsHome {
         break;
       }
       case 'close':
-        if (input.reason !== undefined && CLOSE_REASONS.includes(input.reason) && !extra(['reason'])) decision = { kind: 'close', reason: input.reason };
+        if (input.reason !== undefined && CLOSE_REASONS.includes(input.reason) && !extra(['reason']))
+          decision = { kind: 'close', reason: input.reason };
         break;
       case 'reject':
       case 'owner_done':
@@ -317,34 +500,71 @@ export class OpsHome {
         break;
     }
     if (decision === null || parseItemId(id) === null) return refusal('invalid_input');
-    const outcome = await this.deps.guardrails.decide('home', {
-      request_id: input.request_id, item_id: id, etag: input.etag, decision, ...(input.proof === undefined ? {} : { proof: input.proof }),
-    }, now);
-    return settled(outcome, (result) => answer(DecideOpsItemResponseSchema, {
-      etag: result.item.etag, state: result.item.state, run_id: result.run_id ?? null,
-    } satisfies W.DecideOpsItemResponse));
+    const outcome = await this.deps.guardrails.decide(
+      'home',
+      {
+        request_id: input.request_id,
+        item_id: id,
+        etag: input.etag,
+        decision,
+        ...(input.proof === undefined ? {} : { proof: input.proof }),
+      },
+      now,
+    );
+    return settled(outcome, (result) =>
+      answer(DecideOpsItemResponseSchema, {
+        etag: result.item.etag,
+        state: result.item.state,
+        run_id: result.run_id ?? null,
+      } satisfies W.DecideOpsItemResponse),
+    );
   }
 
   /** SetOpsSwitch, as the connection `home`. */
-  async setSwitch(name: string, value: string, proof: string | undefined, requestId: string, now: number): Promise<HomeAnswer<W.SetOpsSwitchResponse>> {
+  async setSwitch(
+    name: string,
+    value: string,
+    proof: string | undefined,
+    requestId: string,
+    now: number,
+  ): Promise<HomeAnswer<W.SetOpsSwitchResponse>> {
     const setting = name.startsWith(SWITCH_PREFIX) ? name.slice(SWITCH_PREFIX.length) : '';
-    const outcome = await this.deps.guardrails.setSwitch('home', { request_id: requestId, setting, value, ...(proof === undefined ? {} : { proof }) }, now);
-    return settled(outcome, (result) => answer(SetOpsSwitchResponseSchema, { ops_switch: switchOf(result.switch) } satisfies W.SetOpsSwitchResponse));
+    const outcome = await this.deps.guardrails.setSwitch(
+      'home',
+      { request_id: requestId, setting, value, ...(proof === undefined ? {} : { proof }) },
+      now,
+    );
+    return settled(outcome, (result) =>
+      answer(SetOpsSwitchResponseSchema, { ops_switch: switchOf(result.switch) } satisfies W.SetOpsSwitchResponse),
+    );
   }
 
   /** UndoOpsChange, as the connection `home`. */
   async undo(name: string, requestId: string, now: number): Promise<HomeAnswer<W.UndoOpsChangeResponse>> {
     const changeId = name.startsWith(CHANGE_PREFIX) ? name.slice(CHANGE_PREFIX.length) : '';
     const outcome = await this.deps.guardrails.undoChange('home', { request_id: requestId, change_id: changeId }, now);
-    return settled(outcome, (result) => answer(UndoOpsChangeResponseSchema, { run_id: result.run_id } satisfies W.UndoOpsChangeResponse));
+    return settled(outcome, (result) =>
+      answer(UndoOpsChangeResponseSchema, { run_id: result.run_id } satisfies W.UndoOpsChangeResponse),
+    );
   }
 
   /** ClearOpsIncident, as the connection `home`. */
-  async clear(name: string, proof: string | undefined, requestId: string, now: number): Promise<HomeAnswer<W.ClearOpsIncidentResponse>> {
+  async clear(
+    name: string,
+    proof: string | undefined,
+    requestId: string,
+    now: number,
+  ): Promise<HomeAnswer<W.ClearOpsIncidentResponse>> {
     const incident = name.startsWith(INCIDENT_PREFIX) ? name.slice(INCIDENT_PREFIX.length) : '';
-    const outcome = await this.deps.guardrails.clearIncident('home', { request_id: requestId, incident, ...(proof === undefined ? {} : { proof }) }, now);
-    return settled(outcome, (result: { incident: IncidentName }) => answer(ClearOpsIncidentResponseSchema, {
-      name: `${INCIDENT_PREFIX}${result.incident}`,
-    } satisfies W.ClearOpsIncidentResponse));
+    const outcome = await this.deps.guardrails.clearIncident(
+      'home',
+      { request_id: requestId, incident, ...(proof === undefined ? {} : { proof }) },
+      now,
+    );
+    return settled(outcome, (result: { incident: IncidentName }) =>
+      answer(ClearOpsIncidentResponseSchema, {
+        name: `${INCIDENT_PREFIX}${result.incident}`,
+      } satisfies W.ClearOpsIncidentResponse),
+    );
   }
 }

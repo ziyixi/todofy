@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from "react";
-import { Menu } from "@base-ui/react/menu";
-import { Tooltip } from "@base-ui/react/tooltip";
+import { useState, type ReactNode } from 'react';
+import { Menu } from '@base-ui/react/menu';
+import { Tooltip } from '@base-ui/react/tooltip';
 import {
   CalendarArrowUp,
   CalendarDays,
@@ -17,36 +17,36 @@ import {
   Sun,
   Sunrise,
   Trash2,
-} from "lucide-react";
-import type { Catalog, Task } from "../api";
-import { describeError } from "../api";
-import { shiftDate, todayDate } from "../dates";
-import type { useTaskActions } from "../useTaskActions";
-import { ProjectPicker } from "./ProjectPicker";
-import { SchedulePicker } from "./SchedulePicker";
-import "./task-menus.css";
+} from 'lucide-react';
+import type { Catalog, Task } from '../api';
+import { describeError } from '../api';
+import { shiftDate, todayDate } from '../dates';
+import type { useTaskActions } from '../useTaskActions';
+import { ProjectPicker } from './ProjectPicker';
+import { SchedulePicker } from './SchedulePicker';
+import './task-menus.css';
 
-export type TaskMenuProperty = "date" | "deadline" | "move";
+export type TaskMenuProperty = 'date' | 'deadline' | 'move';
 export type TaskMenuActions = Pick<
   ReturnType<typeof useTaskActions>,
-  | "complete"
-  | "setPriority"
-  | "scheduleTask"
-  | "parseTaskSchedule"
-  | "setDeadline"
-  | "moveTask"
-  | "duplicateTask"
-  | "copyTaskLink"
-  | "deleteTask"
-  | "setNotice"
-  | "childAdded"
-  | "saveTask"
+  | 'complete'
+  | 'setPriority'
+  | 'scheduleTask'
+  | 'parseTaskSchedule'
+  | 'setDeadline'
+  | 'moveTask'
+  | 'duplicateTask'
+  | 'copyTaskLink'
+  | 'deleteTask'
+  | 'setNotice'
+  | 'childAdded'
+  | 'saveTask'
 >;
 
 function TaskMenuIcon({
   label,
   children,
-  className = "task-menu-icon",
+  className = 'task-menu-icon',
   disabled,
   onClick,
 }: {
@@ -54,30 +54,20 @@ function TaskMenuIcon({
   children: ReactNode;
   className?: string;
   disabled: boolean;
-  onClick: Menu.Item.Props["onClick"];
+  onClick: Menu.Item.Props['onClick'];
 }) {
   return (
     <Tooltip.Root>
       <Tooltip.Trigger
         delay={250}
         render={
-          <Menu.Item
-            className={className}
-            disabled={disabled}
-            aria-label={label}
-            label={label}
-            onClick={onClick}
-          />
+          <Menu.Item className={className} disabled={disabled} aria-label={label} label={label} onClick={onClick} />
         }
       >
         {children}
       </Tooltip.Trigger>
       <Tooltip.Portal>
-        <Tooltip.Positioner
-          className="task-shortcut-tooltip-positioner"
-          side="top"
-          sideOffset={6}
-        >
+        <Tooltip.Positioner className="task-shortcut-tooltip-positioner" side="top" sideOffset={6}>
           <Tooltip.Popup role="tooltip" className="task-shortcut-tooltip">
             {label}
           </Tooltip.Popup>
@@ -123,138 +113,84 @@ export function TaskMenuItems({
         <TaskMenuIcon
           disabled={busy}
           label="Today"
-          onClick={() =>
-            run(actions.scheduleTask(task, today, catalog.timeZone))
-          }
+          onClick={() => run(actions.scheduleTask(task, today, catalog.timeZone))}
         >
-          <Sun size={17} style={{ color: "var(--tasks-green)" }} />
+          <Sun size={17} style={{ color: 'var(--tasks-green)' }} />
         </TaskMenuIcon>
         <TaskMenuIcon
           disabled={busy}
           label="Tomorrow"
-          onClick={() =>
-            run(
-              actions.scheduleTask(task, shiftDate(today, 1), catalog.timeZone),
-            )
-          }
+          onClick={() => run(actions.scheduleTask(task, shiftDate(today, 1), catalog.timeZone))}
         >
-          <Sunrise size={17} style={{ color: "var(--tasks-amber)" }} />
+          <Sunrise size={17} style={{ color: 'var(--tasks-amber)' }} />
         </TaskMenuIcon>
         <TaskMenuIcon
           disabled={busy}
           label="Next week"
-          onClick={() =>
-            run(actions.scheduleTask(task, nextWeek, catalog.timeZone))
-          }
+          onClick={() => run(actions.scheduleTask(task, nextWeek, catalog.timeZone))}
         >
-          <CalendarArrowUp size={17} style={{ color: "var(--tasks-violet)" }} />
+          <CalendarArrowUp size={17} style={{ color: 'var(--tasks-violet)' }} />
         </TaskMenuIcon>
         <TaskMenuIcon
           disabled={busy}
           label="Next weekend"
           onClick={() =>
-            run(
-              actions.scheduleTask(
-                task,
-                shiftDate(today, (6 - weekday + 7) % 7 || 7),
-                catalog.timeZone,
-              ),
-            )
+            run(actions.scheduleTask(task, shiftDate(today, (6 - weekday + 7) % 7 || 7), catalog.timeZone))
           }
         >
-          <Sofa size={17} style={{ color: "var(--tasks-blue)" }} />
+          <Sofa size={17} style={{ color: 'var(--tasks-blue)' }} />
         </TaskMenuIcon>
-        <TaskMenuIcon
-          disabled={busy}
-          label="More dates"
-          onClick={() => onProperty("date")}
-        >
+        <TaskMenuIcon disabled={busy} label="More dates" onClick={() => onProperty('date')}>
           <CalendarDays size={17} />
         </TaskMenuIcon>
       </div>
       <div className="task-menu-shortcuts" aria-label="Priority shortcuts">
-        {[
-          "var(--tasks-red)",
-          "var(--tasks-orange)",
-          "var(--tasks-blue)",
-          "var(--tasks-grey)",
-        ].map((color, index) => (
+        {['var(--tasks-red)', 'var(--tasks-orange)', 'var(--tasks-blue)', 'var(--tasks-grey)'].map((color, index) => (
           <TaskMenuIcon
             key={color}
-            className={`task-menu-icon${task.priority === index + 1 ? " is-current" : ""}`}
+            className={`task-menu-icon${task.priority === index + 1 ? ' is-current' : ''}`}
             disabled={busy}
             label={`Priority ${index + 1}`}
             onClick={() => run(actions.setPriority(task, index + 1))}
           >
-            <Flag
-              size={16}
-              style={{ color }}
-              fill={index < 3 ? "currentColor" : "none"}
-            />
+            <Flag size={16} style={{ color }} fill={index < 3 ? 'currentColor' : 'none'} />
           </TaskMenuIcon>
         ))}
       </div>
       <Menu.Separator className="task-menu-separator" />
-      <Menu.Item
-        className="task-menu-item"
-        disabled={Boolean(onQuickEdit) && busy}
-        onClick={onQuickEdit ?? onOpen}
-      >
+      <Menu.Item className="task-menu-item" disabled={Boolean(onQuickEdit) && busy} onClick={onQuickEdit ?? onOpen}>
         <Pencil size={15} />
         Edit
       </Menu.Item>
       <Menu.Item
         className="task-menu-item"
         onClick={() => {
-          const project = catalog.projects.find(
-            (item) => item.id === task.projectId,
-          );
+          const project = catalog.projects.find((item) => item.id === task.projectId);
           window.location.hash =
-            !task.projectId || project?.inbox
-              ? "/inbox"
-              : `/project/${encodeURIComponent(task.projectId)}`;
+            !task.projectId || project?.inbox ? '/inbox' : `/project/${encodeURIComponent(task.projectId)}`;
         }}
       >
         <ExternalLink size={15} />
         Go to project
       </Menu.Item>
-      <Menu.Item
-        className="task-menu-item"
-        disabled={busy}
-        onClick={() => onProperty("deadline")}
-      >
+      <Menu.Item className="task-menu-item" disabled={busy} onClick={() => onProperty('deadline')}>
         <CalendarRange size={15} />
         Deadline
       </Menu.Item>
-      <Menu.Item
-        className="task-menu-item"
-        disabled={busy}
-        onClick={() => void actions.complete(task)}
-      >
+      <Menu.Item className="task-menu-item" disabled={busy} onClick={() => void actions.complete(task)}>
         <Check size={15} />
-        {task.completed ? "Reopen" : "Complete"}
+        {task.completed ? 'Reopen' : 'Complete'}
       </Menu.Item>
       <Menu.Separator className="task-menu-separator" />
-      <Menu.Item
-        className="task-menu-item"
-        disabled={busy}
-        onClick={() => onProperty("move")}
-      >
+      <Menu.Item className="task-menu-item" disabled={busy} onClick={() => onProperty('move')}>
         <FolderInput size={15} />
         Move to
       </Menu.Item>
-      <Menu.Item
-        className="task-menu-item"
-        disabled={busy}
-        onClick={() => void actions.duplicateTask(task)}
-      >
+      <Menu.Item className="task-menu-item" disabled={busy} onClick={() => void actions.duplicateTask(task)}>
         <Copy size={15} />
         Duplicate
       </Menu.Item>
-      <Menu.Item
-        className="task-menu-item"
-        onClick={() => void actions.copyTaskLink(task)}
-      >
+      <Menu.Item className="task-menu-item" onClick={() => void actions.copyTaskLink(task)}>
         <Link size={15} />
         Copy link to task
       </Menu.Item>
@@ -262,14 +198,10 @@ export function TaskMenuItems({
       {onSelect && (
         <Menu.Item className="task-menu-item" onClick={onSelect}>
           <SquareCheck size={15} />
-          {selected ? "Deselect task" : "Select task"}
+          {selected ? 'Deselect task' : 'Select task'}
         </Menu.Item>
       )}
-      <Menu.Item
-        className="task-menu-item danger"
-        disabled={busy}
-        onClick={onDelete}
-      >
+      <Menu.Item className="task-menu-item danger" disabled={busy} onClick={onDelete}>
         <Trash2 size={15} />
         Delete
       </Menu.Item>
@@ -294,8 +226,8 @@ export function TaskMenuChooser({
   busy: boolean;
   onClose: () => void;
 }) {
-  const [text, setText] = useState("");
-  if (property === "move")
+  const [text, setText] = useState('');
+  if (property === 'move')
     return (
       <ProjectPicker
         anchor={anchor}
@@ -315,11 +247,11 @@ export function TaskMenuChooser({
         }}
       />
     );
-  const deadline = property === "deadline";
+  const deadline = property === 'deadline';
   return (
     <SchedulePicker
       anchor={anchor}
-      label={deadline ? "Deadline" : "Date"}
+      label={deadline ? 'Deadline' : 'Date'}
       open
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -328,9 +260,7 @@ export function TaskMenuChooser({
       disabled={busy}
       timeZone={task.dueTimezone || catalog.timeZone}
       onChange={(date) =>
-        deadline
-          ? actions.setDeadline(task, date)
-          : actions.scheduleTask(task, date, catalog.timeZone)
+        deadline ? actions.setDeadline(task, date) : actions.scheduleTask(task, date, catalog.timeZone)
       }
       {...(!deadline
         ? {

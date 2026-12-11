@@ -62,7 +62,11 @@ export interface BackupNowCheck {
  * Pure: why backup_now may not start now, in the order every app answers: `invalid_argument` (it takes no target and
  * no until), the app's own reason, `daily_cap`, `busy`, `recent_backup`; or null.
  */
-export function backupNowRefusal(input: Pick<RunOpInput, 'target' | 'until'>, check: BackupNowCheck, now: number): string | null {
+export function backupNowRefusal(
+  input: Pick<RunOpInput, 'target' | 'until'>,
+  check: BackupNowCheck,
+  now: number,
+): string | null {
   if (input.target !== undefined || input.until !== undefined) return 'invalid_argument';
   if (check.blocked !== null) return check.blocked;
   if (check.startedToday >= check.perUtcDay) return 'daily_cap';
@@ -75,7 +79,11 @@ export function backupNowRefusal(input: Pick<RunOpInput, 'target' | 'until'>, ch
  * Pure: why a pause run may not start now: `invalid_argument` without an until or with a target, `until_too_far` past
  * `untilMaxHours`; or null. An until at or before `now` ends the pause in force.
  */
-export function pauseRefusal(input: Pick<RunOpInput, 'target' | 'until'>, untilMaxHours: number, now: number): string | null {
+export function pauseRefusal(
+  input: Pick<RunOpInput, 'target' | 'until'>,
+  untilMaxHours: number,
+  now: number,
+): string | null {
   if (input.target !== undefined || input.until === undefined) return 'invalid_argument';
   if (Date.parse(input.until) > now + untilMaxHours * HOUR_MS) return 'until_too_far';
   return null;
@@ -104,7 +112,11 @@ export interface PauseKeys {
   readonly since: string;
 }
 /** The pause in force at `now`: its end and when it began (a run that replaces it keeps that), or null. */
-export function activePause(meta: Pick<PauseMeta, 'getMeta'>, keys: PauseKeys, now: number): { until: number; since: number } | null {
+export function activePause(
+  meta: Pick<PauseMeta, 'getMeta'>,
+  keys: PauseKeys,
+  now: number,
+): { until: number; since: number } | null {
   // One row read without a pause (none, or one that ended), a second only while one holds.
   const until = Number(meta.getMeta(keys.until) ?? '');
   if (!Number.isFinite(until) || until <= now) return null;
@@ -115,7 +127,13 @@ export function activePause(meta: Pick<PauseMeta, 'getMeta'>, keys: PauseKeys, n
  * A pause run applied in its transaction: pause until `until`, or end the pause (until at or before now). Its counters:
  * none for a pause, `ended` (0 or 1) for an end.
  */
-export function applyPause(meta: PauseMeta, keys: PauseKeys, runId: string, until: number, now: number): Record<string, number> {
+export function applyPause(
+  meta: PauseMeta,
+  keys: PauseKeys,
+  runId: string,
+  until: number,
+  now: number,
+): Record<string, number> {
   const current = activePause(meta, keys, now);
   if (until > now) {
     meta.setMeta(keys.run, runId);

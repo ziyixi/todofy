@@ -40,9 +40,19 @@ export function comparisonModel(value: string | undefined): string {
 export function readComparison(store: Pick<Store, 'getMeta'>): ComparisonDoc {
   try {
     const value: unknown = JSON.parse(store.getMeta(COMPARISON_KEY) ?? 'null');
-    if (typeof value === 'object' && value !== null && 'model' in value && typeof value.model === 'string'
-      && 'days' in value && typeof value.days === 'object' && value.days !== null) return value as ComparisonDoc;
-  } catch { /* an unreadable record starts over */ }
+    if (
+      typeof value === 'object' &&
+      value !== null &&
+      'model' in value &&
+      typeof value.model === 'string' &&
+      'days' in value &&
+      typeof value.days === 'object' &&
+      value.days !== null
+    )
+      return value as ComparisonDoc;
+  } catch {
+    /* an unreadable record starts over */
+  }
   return { model: '', days: {} };
 }
 
@@ -51,8 +61,11 @@ export function readComparison(store: Pick<Store, 'getMeta'>): ComparisonDoc {
  * A change of comparison model starts the counts over, so a week's numbers always describe one model.
  */
 export function recordComparison(
-  store: Pick<Store, 'getMeta' | 'setMeta'>, at: number, model: string,
-  primary: readonly ClassificationItem[], other: readonly ClassificationItem[] | null,
+  store: Pick<Store, 'getMeta' | 'setMeta'>,
+  at: number,
+  model: string,
+  primary: readonly ClassificationItem[],
+  other: readonly ClassificationItem[] | null,
 ): void {
   const current = readComparison(store);
   const days: Record<string, ComparisonDay> = current.model === model ? { ...current.days } : {};
@@ -62,7 +75,10 @@ export function recordComparison(
   for (const item of primary) {
     total++;
     const bucket = answers.get(item.id);
-    if (bucket === undefined) { failed++; continue; }
+    if (bucket === undefined) {
+      failed++;
+      continue;
+    }
     if (bucket === item.bucket) agree++;
     else if (item.bucket === 'P1') p1_missed++;
     else if (bucket === 'P1') p1_extra++;

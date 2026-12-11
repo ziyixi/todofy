@@ -1,40 +1,15 @@
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
-import {
-  DragDropProvider,
-  DragOverlay,
-  useDragOperation,
-} from "@dnd-kit/react";
-import { useSortable } from "@dnd-kit/react/sortable";
-import { SortableKeyboardPlugin } from "@dnd-kit/dom/sortable";
-import { pointerIntersection } from "@dnd-kit/collision";
-import { ChevronDown, ChevronRight, GripVertical } from "lucide-react";
-import {
-  displayedTitle,
-  effectiveArea,
-  formattedMinutes,
-  hasPlanningFlag,
-  taskIndex,
-} from "./domain";
-import { AddStep } from "./AddStep";
-import {
-  dragHandle,
-  dragInstructions,
-  spokenDrags,
-  type SpokenName,
-} from "./drag-announcements";
-import {
-  CompleteTaskButton,
-  type CompletePlanningTask,
-} from "./CompleteTaskButton";
-import { OutcomeCard } from "./ReviewBoard";
-import { PlanningCalendar, shortDay, taskTitle } from "./PlanningCalendar";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { DragDropProvider, DragOverlay, useDragOperation } from '@dnd-kit/react';
+import { useSortable } from '@dnd-kit/react/sortable';
+import { SortableKeyboardPlugin } from '@dnd-kit/dom/sortable';
+import { pointerIntersection } from '@dnd-kit/collision';
+import { ChevronDown, ChevronRight, GripVertical } from 'lucide-react';
+import { displayedTitle, effectiveArea, formattedMinutes, hasPlanningFlag, taskIndex } from './domain';
+import { AddStep } from './AddStep';
+import { dragHandle, dragInstructions, spokenDrags, type SpokenName } from './drag-announcements';
+import { CompleteTaskButton, type CompletePlanningTask } from './CompleteTaskButton';
+import { OutcomeCard } from './ReviewBoard';
+import { PlanningCalendar, shortDay, taskTitle } from './PlanningCalendar';
 import {
   areaColor,
   committedOutcomes,
@@ -43,38 +18,23 @@ import {
   outcomeForTask,
   outcomeSteps,
   stepSiblings,
-} from "./planning-outcomes";
-import {
-  moved,
-  pendingStep,
-  pendingTask,
-  predictChildOrder,
-  predictMove,
-} from "./plan-updates";
-import { PendingMark } from "./StatusMarks";
-import { FullTitle, markCut } from "./FullTitle";
-import { QuickTasks } from "./QuickTasks";
-import { planningSensors } from "./row-drag";
-import { useLaneReorder } from "./lane-reorder";
-import { quickTray, unscheduledCommitments } from "./weekly-review";
-import { words } from "./i18n";
-import type {
-  Area,
-  DayPlan,
-  FocusState,
-  Language,
-  PlanState,
-  PlanningTask,
-  PlusActions,
-  RunOperation,
-} from "./model";
+} from './planning-outcomes';
+import { moved, pendingStep, pendingTask, predictChildOrder, predictMove } from './plan-updates';
+import { PendingMark } from './StatusMarks';
+import { FullTitle, markCut } from './FullTitle';
+import { QuickTasks } from './QuickTasks';
+import { planningSensors } from './row-drag';
+import { useLaneReorder } from './lane-reorder';
+import { quickTray, unscheduledCommitments } from './weekly-review';
+import { words } from './i18n';
+import type { Area, DayPlan, FocusState, Language, PlanState, PlanningTask, PlusActions, RunOperation } from './model';
 
 interface Props {
   plan: PlanState;
   days: DayPlan[];
   /** Titles of queued tasks Plan's list leaves out, done steps among them. */
-  focusTasks: FocusState["tasks"];
-  timer?: FocusState["timer"];
+  focusTasks: FocusState['tasks'];
+  timer?: FocusState['timer'];
   currentDate: string;
   language: Language;
   busy: boolean;
@@ -90,8 +50,8 @@ interface Props {
   selectedId?: string;
   onSelect: (id: string) => void;
   /** Week's own area filter, which the weekly review's "Plan steps" resets. */
-  area: Area | "all";
-  onArea: (area: Area | "all") => void;
+  area: Area | 'all';
+  onArea: (area: Area | 'all') => void;
   /** Committed folded to its heading line; Next steps stays. */
   folded: boolean;
   onFold: (folded: boolean) => void;
@@ -108,17 +68,16 @@ interface Props {
  */
 export function weekDragName(language: Language): SpokenName {
   return (data, as) => {
-    if (as === "target" && typeof data?.date === "string")
-      return shortDay(data.date, language);
-    if (as === "target" && typeof data?.position === "number")
-      return data.lane === "committed"
-        ? language === "zh"
+    if (as === 'target' && typeof data?.date === 'string') return shortDay(data.date, language);
+    if (as === 'target' && typeof data?.position === 'number')
+      return data.lane === 'committed'
+        ? language === 'zh'
           ? `${words(language).committed}第 ${data.position + 1} 项`
           : `${words(language).committed}, position ${data.position + 1}`
-        : language === "zh"
+        : language === 'zh'
           ? `第 ${data.position + 1} 步`
           : `step ${data.position + 1}`;
-    return typeof data?.title === "string" ? data.title : undefined;
+    return typeof data?.title === 'string' ? data.title : undefined;
   };
 }
 
@@ -158,25 +117,16 @@ export function PlanningWeek(props: Props) {
   // A commitment reordered keeps keyboard focus on its grip, though React moves its node.
   const [focusMoved, setFocusMoved] = useState<string>();
   // A drag speaks of titles, places and days.
-  const plugins = useMemo(
-    () => spokenDrags(language, weekDragName(language)),
-    [language],
-  );
+  const plugins = useMemo(() => spokenDrags(language, weekDragName(language)), [language]);
   useEffect(() => {
     if (!focusMoved || !week.current) return;
     setFocusMoved(undefined);
     // Only where focus was lost or is still in Week; never pulled back from elsewhere.
-    const active = (week.current.getRootNode() as Document | ShadowRoot)
-      .activeElement;
-    if (active && active !== document.body && !week.current.contains(active))
-      return;
-    [
-      ...week.current.querySelectorAll<HTMLElement>(
-        ".planning-commitment > .planning-outcome-card",
-      ),
-    ]
+    const active = (week.current.getRootNode() as Document | ShadowRoot).activeElement;
+    if (active && active !== document.body && !week.current.contains(active)) return;
+    [...week.current.querySelectorAll<HTMLElement>('.planning-commitment > .planning-outcome-card')]
       .find((card) => card.dataset.outcomeId === focusMoved)
-      ?.parentElement?.querySelector<HTMLElement>(".review-drag-handle")
+      ?.parentElement?.querySelector<HTMLElement>('.review-drag-handle')
       ?.focus();
   }, [focusMoved]);
   const committed = committedOutcomes(plan);
@@ -185,40 +135,21 @@ export function PlanningWeek(props: Props) {
   // One quiet line, not a mark per card: commitments with nothing in these seven days.
   const unplanned = unscheduledCommitments(plan, days);
   // A remembered commitment that is no longer committed falls back to the first one.
-  const selected =
-    selectedId === ""
-      ? undefined
-      : (committed.find((task) => task.id === selectedId) ?? committed[0]);
-  const shown = committed.filter(
-    (task) => area === "all" || effectiveArea(task, plan.tasks) === area,
-  );
+  const selected = selectedId === '' ? undefined : (committed.find((task) => task.id === selectedId) ?? committed[0]);
+  const shown = committed.filter((task) => area === 'all' || effectiveArea(task, plan.tasks) === area);
   // A step set aside is in Review's Parked lane, not among the next steps.
-  const steps = selected
-    ? outcomeSteps(selected, plan.tasks).filter((task) => !isParked(task))
-    : [];
-  const scheduledIds = new Set(
-    days.flatMap((day) =>
-      day.taskIds.filter((id) => !day.completedTaskIds.includes(id)),
-    ),
-  );
+  const steps = selected ? outcomeSteps(selected, plan.tasks).filter((task) => !isParked(task)) : [];
+  const scheduledIds = new Set(days.flatMap((day) => day.taskIds.filter((id) => !day.completedTaskIds.includes(id))));
   function selectNextUnplanned() {
     const index = unplanned.findIndex((task) => task.id === selected?.id);
     const next = unplanned[(index + 1) % unplanned.length]!;
-    if (area !== "all" && effectiveArea(next, plan.tasks) !== area)
-      onArea("all");
+    if (area !== 'all' && effectiveArea(next, plan.tasks) !== area) onArea('all');
     onSelect(next.id);
   }
-  function selectArea(next: Area | "all") {
+  function selectArea(next: Area | 'all') {
     onArea(next);
-    if (
-      next !== "all" &&
-      selected &&
-      effectiveArea(selected, plan.tasks) !== next
-    )
-      onSelect(
-        committed.find((task) => effectiveArea(task, plan.tasks) === next)
-          ?.id ?? "",
-      );
+    if (next !== 'all' && selected && effectiveArea(selected, plan.tasks) !== next)
+      onSelect(committed.find((task) => effectiveArea(task, plan.tasks) === next)?.id ?? '');
   }
   /**
    * Moves a step from `from` to `to` among its siblings, in Tasks' order: one ReorderTasks with
@@ -235,16 +166,12 @@ export function PlanningWeek(props: Props) {
     // order, so nothing is written.
     const predict = predictChildOrder(plan.tasks, next);
     if (!predict || next.length > MAX_LANE_TASKS) return;
-    const key = [
-      id,
-      next.join(","),
-      siblings.map((item) => item.etag).join(","),
-    ].join("|");
+    const key = [id, next.join(','), siblings.map((item) => item.etag).join(',')].join('|');
     const requestId = reorderRequests.current.get(key) ?? crypto.randomUUID();
     reorderRequests.current.set(key, requestId);
     void run(
       async () => {
-        const result = await actions.reorderTasks(ordered, id, "", requestId);
+        const result = await actions.reorderTasks(ordered, id, '', requestId);
         reorderRequests.current.delete(key);
         return result;
       },
@@ -260,23 +187,15 @@ export function PlanningWeek(props: Props) {
       onDragEnd={({ canceled, operation }) => {
         if (canceled) return;
         // A commitment dropped on another takes its place in Committed; nothing else takes one.
-        const moving = operation.source?.data as
-          { task?: PlanningTask; lane?: string; position?: number } | undefined;
-        if (moving?.lane === "committed") {
-          const over = operation.target?.data as
-            { lane?: string; position?: number } | undefined;
+        const moving = operation.source?.data as { task?: PlanningTask; lane?: string; position?: number } | undefined;
+        if (moving?.lane === 'committed') {
+          const over = operation.target?.data as { lane?: string; position?: number } | undefined;
           if (
             moving.task &&
             moving.position !== undefined &&
-            over?.lane === "committed" &&
+            over?.lane === 'committed' &&
             over.position !== undefined &&
-            reorderLane(
-              moving.task,
-              "committed",
-              committed,
-              moving.position,
-              over.position,
-            )
+            reorderLane(moving.task, 'committed', committed, moving.position, over.position)
           )
             setFocusMoved(moving.task.id);
           return;
@@ -311,8 +230,7 @@ export function PlanningWeek(props: Props) {
           return;
         }
         const day = days.find((day) => day.date === target?.date);
-        if (!source?.taskId || !day || source.taskId === target?.beforeId)
-          return;
+        if (!source?.taskId || !day || source.taskId === target?.beforeId) return;
         const id = source.taskId;
         const from = days.find((day) => day.date === source.sourceDate);
         // A step already queued this week moves only from its calendar card, never again from the tray.
@@ -324,11 +242,7 @@ export function PlanningWeek(props: Props) {
         });
       }}
     >
-      <section
-        ref={week}
-        className="planning-week"
-        aria-label={language === "zh" ? "一周安排" : "Weekly planning"}
-      >
+      <section ref={week} className="planning-week" aria-label={language === 'zh' ? '一周安排' : 'Weekly planning'}>
         {/* Hidden, like dnd-kit's own: read only as the handles' description. */}
         <span id={hintId} hidden>
           {dragInstructions(language)}
@@ -342,31 +256,22 @@ export function PlanningWeek(props: Props) {
                 aria-controls={gridId}
                 onClick={() => onFold(!folded)}
               >
-                {folded ? (
-                  <ChevronRight size={16} />
-                ) : (
-                  <ChevronDown size={16} />
-                )}
+                {folded ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
                 {words(language).committed}
               </button>
             </h2>
             <span>
-              {committed.length}{" "}
-              {language === "zh"
-                ? "项"
-                : committed.length === 1
-                  ? "outcome"
-                  : "outcomes"}
+              {committed.length} {language === 'zh' ? '项' : committed.length === 1 ? 'outcome' : 'outcomes'}
             </span>
             {unplanned.length > 0 && (
               <button
                 className="planning-runway"
-                title={language === "zh" ? "选中下一个" : "Select the next one"}
+                title={language === 'zh' ? '选中下一个' : 'Select the next one'}
                 onClick={selectNextUnplanned}
               >
-                {language === "zh"
+                {language === 'zh'
                   ? `${unplanned.length} 项承诺这 7 天还没有安排`
-                  : `${unplanned.length} ${unplanned.length === 1 ? "commitment has" : "commitments have"} nothing planned in these 7 days`}
+                  : `${unplanned.length} ${unplanned.length === 1 ? 'commitment has' : 'commitments have'} nothing planned in these 7 days`}
               </button>
             )}
           </div>
@@ -374,36 +279,26 @@ export function PlanningWeek(props: Props) {
           <div
             className="planning-area-filter"
             role="tablist"
-            aria-label={language === "zh" ? "承诺范围" : "Commitment area"}
+            aria-label={language === 'zh' ? '承诺范围' : 'Commitment area'}
             hidden={folded}
           >
             {(
               [
-                "all",
-                "work",
-                "personal",
-                ...(committed.some(
-                  (task) => effectiveArea(task, plan.tasks) === "unassigned",
-                )
-                  ? ["unassigned"]
-                  : []),
-              ] as (Area | "all")[]
+                'all',
+                'work',
+                'personal',
+                ...(committed.some((task) => effectiveArea(task, plan.tasks) === 'unassigned') ? ['unassigned'] : []),
+              ] as (Area | 'all')[]
             ).map((value) => (
               <button
                 key={value}
                 role="tab"
                 aria-selected={area === value}
                 // Work and Personal carry the cards' edge colour as a dot: the legend.
-                data-area={
-                  value === "work" || value === "personal" ? value : undefined
-                }
+                data-area={value === 'work' || value === 'personal' ? value : undefined}
                 onClick={() => selectArea(value)}
               >
-                {value === "all"
-                  ? language === "zh"
-                    ? "全部"
-                    : "All"
-                  : words(language)[value]}
+                {value === 'all' ? (language === 'zh' ? '全部' : 'All') : words(language)[value]}
               </button>
             ))}
           </div>
@@ -438,7 +333,7 @@ export function PlanningWeek(props: Props) {
             aria-label={`${words(language).steps}: ${displayedTitle(selected.title)}`}
             style={
               {
-                "--area-color": areaColor(selected, plan.tasks),
+                '--area-color': areaColor(selected, plan.tasks),
               } as CSSProperties
             }
           >
@@ -448,18 +343,14 @@ export function PlanningWeek(props: Props) {
                 <strong>{displayedTitle(selected.title)}</strong>
               </div>
               <button
-                aria-label={`${words(language).details}${language === "zh" ? "：" : ": "}${displayedTitle(selected.title)}`}
+                aria-label={`${words(language).details}${language === 'zh' ? '：' : ': '}${displayedTitle(selected.title)}`}
                 onClick={() => editTask(selected)}
               >
                 {words(language).details}
               </button>
             </header>
             {/* Every child has a stage of its own: none is a step here yet. */}
-            {steps.length === 0 && (
-              <p className="planning-step-tray-empty">
-                {words(language).noChildren}
-              </p>
-            )}
+            {steps.length === 0 && <p className="planning-step-tray-empty">{words(language).noChildren}</p>}
             <div className="planning-tray-steps">
               {steps.map((task, index) => (
                 <TrayStep
@@ -483,9 +374,7 @@ export function PlanningWeek(props: Props) {
                 key={selected.id}
                 outcome={selected}
                 open={addingStep === selected.id}
-                onOpenChange={(open) =>
-                  onAddingStep(open ? selected.id : undefined)
-                }
+                onOpenChange={(open) => onAddingStep(open ? selected.id : undefined)}
                 busy={busy}
                 run={run}
                 actions={actions}
@@ -498,9 +387,9 @@ export function PlanningWeek(props: Props) {
           <p className="planning-step-tray-empty">
             {folded
               ? words(language).expandToChoose
-              : language === "zh"
-                ? "选择上面的事项，安排它的小步骤。"
-                : "Choose an outcome above to arrange its next steps."}
+              : language === 'zh'
+                ? '选择上面的事项，安排它的小步骤。'
+                : 'Choose an outcome above to arrange its next steps.'}
           </p>
         )}
         <QuickTasks
@@ -536,13 +425,10 @@ export function PlanningWeek(props: Props) {
         />
       </section>
       {/* Finish preview cleanup immediately, retaining dnd-kit's keyboard focus restoration. */}
-      <DragOverlay
-        style={{ pointerEvents: "none" }}
-        dropAnimation={() => undefined}
-      >
+      <DragOverlay style={{ pointerEvents: 'none' }} dropAnimation={() => undefined}>
         {(source) => {
           const commitment = source.data?.task as PlanningTask | undefined;
-          if (source.data?.lane === "committed" && commitment)
+          if (source.data?.lane === 'committed' && commitment)
             // The commitment as it is in the grid, with its grip: dnd-kit sizes the overlay to it.
             return (
               <div className="review-drag-preview" aria-hidden="true" inert>
@@ -559,7 +445,7 @@ export function PlanningWeek(props: Props) {
                 />
               </div>
             );
-          const id = String(source.data?.taskId ?? "");
+          const id = String(source.data?.taskId ?? '');
           const task = taskIndex(plan.tasks).get(id);
           const outcome = task ? outcomeForTask(task, plan.tasks) : undefined;
           return (
@@ -569,19 +455,13 @@ export function PlanningWeek(props: Props) {
               inert
               style={
                 {
-                  "--area-color": task
-                    ? areaColor(task, plan.tasks)
-                    : "var(--plus-area-none)",
+                  '--area-color': task ? areaColor(task, plan.tasks) : 'var(--plus-area-none)',
                 } as CSSProperties
               }
             >
-              <strong>
-                {taskTitle(task?.title ?? focusTasks[id]?.title, language)}
-              </strong>
+              <strong>{taskTitle(task?.title ?? focusTasks[id]?.title, language)}</strong>
               {/* A quick task or a lone commitment is its own outcome: no second line. */}
-              {outcome && outcome.id !== id && (
-                <small>{displayedTitle(outcome.title)}</small>
-              )}
+              {outcome && outcome.id !== id && <small>{displayedTitle(outcome.title)}</small>}
             </div>
           );
         }}
@@ -624,23 +504,23 @@ function Commitment({
   /** The ID of the drag instructions, which every handle names. */
   dragHint: string;
   onSelect: () => void;
-  editTask: Props["editTask"];
+  editTask: Props['editTask'];
   completeTask: CompletePlanningTask;
 }) {
   const title = displayedTitle(task.title);
   const { ref, handleRef, isDragSource } = useSortable({
     id: `week-outcome:${task.id}`,
     index,
-    group: "committed",
-    type: "week-outcome",
+    group: 'committed',
+    type: 'week-outcome',
     // Only another commitment: a dragged step never lands here.
-    accept: "week-outcome",
+    accept: 'week-outcome',
     // As in Review: the arrows step between cards, and nothing moves the DOM while dragging.
     plugins: [SortableKeyboardPlugin],
     collisionDetector: pointerIntersection,
     collisionPriority: 2,
     disabled: busy || pending,
-    data: { task, title, lane: "committed", position },
+    data: { task, title, lane: 'committed', position },
   });
   // A commitment dragged over this one draws the line where it will land: before it moving
   // earlier, after it moving later.
@@ -649,16 +529,16 @@ function Commitment({
   const insert =
     target?.id === `week-outcome:${task.id}` &&
     source?.id !== target.id &&
-    source?.data?.lane === "committed" &&
+    source?.data?.lane === 'committed' &&
     from !== undefined
       ? position < from
-        ? "before"
-        : "after"
+        ? 'before'
+        : 'after'
       : undefined;
   return (
     <div
       ref={ref}
-      className={`planning-commitment ${isDragSource ? "is-dragging" : ""} ${pending ? "is-pending" : ""} ${insert ? `is-insert-${insert}` : ""}`}
+      className={`planning-commitment ${isDragSource ? 'is-dragging' : ''} ${pending ? 'is-pending' : ''} ${insert ? `is-insert-${insert}` : ''}`}
       aria-busy={pending || undefined}
     >
       <button
@@ -669,7 +549,7 @@ function Commitment({
         // A waiting handle stays focusable, so a keyboard drop keeps focus on the moved card.
         disabled={busy}
         aria-disabled={pending || undefined}
-        aria-label={`${language === "zh" ? "移动承诺：" : "Move commitment: "}${title}${pending ? `, ${words(language).updating}` : ""}`}
+        aria-label={`${language === 'zh' ? '移动承诺：' : 'Move commitment: '}${title}${pending ? `, ${words(language).updating}` : ''}`}
       >
         <GripVertical size={14} />
       </button>
@@ -723,32 +603,27 @@ function TrayStep({
   /** Its place among its parent's children, which a reorder writes. */
   position: number;
   days: DayPlan[];
-  timer?: FocusState["timer"];
+  timer?: FocusState['timer'];
   language: Language;
   busy: boolean;
   /** Its reorder is shown but not yet confirmed. */
   pending: boolean;
   /** The ID of the drag instructions, which every handle names. */
   dragHint: string;
-  editTask: Props["editTask"];
+  editTask: Props['editTask'];
   completeTask: CompletePlanningTask;
 }) {
   const timing = timer?.taskId === task.id;
   const title = displayedTitle(task.title);
-  const scheduled = days.filter(
-    (day) =>
-      day.taskIds.includes(task.id) && !day.completedTaskIds.includes(task.id),
-  );
+  const scheduled = days.filter((day) => day.taskIds.includes(task.id) && !day.completedTaskIds.includes(task.id));
   const arranged = scheduled.length > 0;
   // A commitment that is its own one step has no sibling to trade places with.
-  const siblings = task.parentId
-    ? `${task.parentId}|${task.projectId}`
-    : undefined;
+  const siblings = task.parentId ? `${task.parentId}|${task.projectId}` : undefined;
   const { ref, handleRef, isDragSource } = useSortable({
     id: `tray:${task.id}`,
     index,
     group: `steps:${task.parentId}`,
-    type: "planning-step",
+    type: 'planning-step',
     accept: (source) => Boolean(siblings) && source.data?.siblings === siblings,
     // As in Review: the arrows step between targets, and nothing moves the DOM while dragging.
     plugins: [SortableKeyboardPlugin],
@@ -767,20 +642,18 @@ function TrayStep({
     source?.data?.siblings === siblings &&
     from !== undefined
       ? position < from
-        ? "before"
-        : "after"
+        ? 'before'
+        : 'after'
       : undefined;
   const text = words(language);
-  const plannedOn = scheduled
-    .map((day) => shortDay(day.date, language))
-    .join(", ");
+  const plannedOn = scheduled.map((day) => shortDay(day.date, language)).join(', ');
   return (
     <article
       ref={ref}
-      className={`planning-tray-step ${isDragSource ? "is-dragging" : ""} ${pending ? "is-pending" : ""} ${insert ? `is-insert-${insert}` : ""}${arranged ? " is-arranged" : ""}`}
+      className={`planning-tray-step ${isDragSource ? 'is-dragging' : ''} ${pending ? 'is-pending' : ''} ${insert ? `is-insert-${insert}` : ''}${arranged ? ' is-arranged' : ''}`}
       data-task-id={task.id}
       aria-busy={pending || undefined}
-      style={{ "--area-color": areaColor(task, tasks) } as CSSProperties}
+      style={{ '--area-color': areaColor(task, tasks) } as CSSProperties}
     >
       <button
         ref={handleRef}
@@ -791,42 +664,32 @@ function TrayStep({
         aria-disabled={pending || undefined}
         title={
           timing
-            ? language === "zh"
-              ? "先结束当前计时再移动"
-              : "Stop the current session before moving this step"
+            ? language === 'zh'
+              ? '先结束当前计时再移动'
+              : 'Stop the current session before moving this step'
             : arranged
-              ? language === "zh"
+              ? language === 'zh'
                 ? `已安排在 ${plannedOn}；在日历里移动它`
                 : `Already planned on ${plannedOn}; move it in the calendar`
               : undefined
         }
-        aria-label={`${language === "zh" ? "拖动步骤" : "Drag step"}: ${title}${arranged ? (language === "zh" ? `，已安排在 ${plannedOn}` : `, already planned on ${plannedOn}`) : ""}${pending ? `, ${text.updating}` : ""}`}
+        aria-label={`${language === 'zh' ? '拖动步骤' : 'Drag step'}: ${title}${arranged ? (language === 'zh' ? `，已安排在 ${plannedOn}` : `, already planned on ${plannedOn}`) : ''}${pending ? `, ${text.updating}` : ''}`}
       >
         <GripVertical size={14} />
       </button>
-      <button
-        className="planning-step-title"
-        onClick={() => editTask(task)}
-        onPointerEnter={markCut}
-        onFocus={markCut}
-      >
+      <button className="planning-step-title" onClick={() => editTask(task)} onPointerEnter={markCut} onFocus={markCut}>
         <FullTitle text={title} />
         <small>
           {task.estimatedMinutes !== undefined ? (
-            <span
-              className={
-                task.estimatedMinutes >= 120 ? "planning-step-long" : undefined
-              }
-            >
+            <span className={task.estimatedMinutes >= 120 ? 'planning-step-long' : undefined}>
               {formattedMinutes(task.estimatedMinutes)}
             </span>
-          ) : hasPlanningFlag(task, "quick") ? (
+          ) : hasPlanningFlag(task, 'quick') ? (
             text.executionQuick
           ) : (
             text.unknown
           )}
-          {arranged &&
-            (language === "zh" ? ` · 已排 ${plannedOn}` : ` · Planned ${plannedOn}`)}
+          {arranged && (language === 'zh' ? ` · 已排 ${plannedOn}` : ` · Planned ${plannedOn}`)}
         </small>
       </button>
       {pending && <PendingMark language={language} />}

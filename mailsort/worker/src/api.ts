@@ -27,7 +27,16 @@ import {
   type MailsortUiService,
 } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
 import { LedgerEntrySchema, ReviewItemSchema } from '@ziyixi/proto/mailsort/ui/v2/review_pb';
-import { ClassificationProvider, LabelCountSchema, LabelReportSchema, ServiceStatus_AuthState, ServiceStatusSchema, SettingsSchema, UnreadClassificationSchema, type Settings } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
+import {
+  ClassificationProvider,
+  LabelCountSchema,
+  LabelReportSchema,
+  ServiceStatus_AuthState,
+  ServiceStatusSchema,
+  SettingsSchema,
+  UnreadClassificationSchema,
+  type Settings,
+} from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { decodePageToken, encodePageToken, PageTokenError, type PageParameters } from '@ziyixi/proto/page-token';
 import { create, type DescMessage, type JsonValue, type MessageShape } from '@ziyixi/proto/protobuf';
 import { EmptySchema, timestampFromMs, timestampMs } from '@ziyixi/proto/protobuf/wkt';
@@ -36,8 +45,20 @@ import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { backupFacts, type Kv } from './backup.ts';
 import { modelRouterBinding, type ModeName } from './env.ts';
 import { ClassificationPromptSchema } from '@ziyixi/proto/mailsort/ui/v2/prompt_pb';
-import { classificationPromptMessage, readClassificationPrompt, saveClassificationPrompt, validClassificationPrompt } from './classification-prompt.ts';
-import { CLASSIFICATION_EFFORT, CODEX_MODEL, CLAUDE_MODEL, classificationProvider, classifierModel, classifierEffort } from './classifier-config.ts';
+import {
+  classificationPromptMessage,
+  readClassificationPrompt,
+  saveClassificationPrompt,
+  validClassificationPrompt,
+} from './classification-prompt.ts';
+import {
+  CLASSIFICATION_EFFORT,
+  CODEX_MODEL,
+  CLAUDE_MODEL,
+  classificationProvider,
+  classifierModel,
+  classifierEffort,
+} from './classifier-config.ts';
 import { createModelClient, type Model, type ModelBinding } from '@ziyixi/model-router-client';
 import { configurationCode } from './classification-model.ts';
 import { deleteExample, deleteExamplesOfLabel } from './examples.ts';
@@ -59,7 +80,17 @@ import {
   UNDO_BATCH,
   UNDO_RANGE_MAX_MS,
 } from './limits.ts';
-import { exampleMessage, flowMessage, labelMessage, labelName, ledgerMessage, MODES, modeName, replayMessage, reviewMessage } from './model.ts';
+import {
+  exampleMessage,
+  flowMessage,
+  labelMessage,
+  labelName,
+  ledgerMessage,
+  MODES,
+  modeName,
+  replayMessage,
+  reviewMessage,
+} from './model.ts';
 import { labelIdFor, ownerPath, pathOfGmailName, treeConflict } from './paths.ts';
 import { REASONS, sortError } from './reasons.ts';
 import { replaySummary } from './replay.ts';
@@ -68,10 +99,36 @@ import { secondCopyStale } from './second-copy.ts';
 import { initializePriorities } from './priority-setup.ts';
 import { prioritySetup, priorityStartedAt } from './priority.ts';
 import { authState, type Budget, writeScope } from './session.ts';
-import { CLASSIFICATION_INTERVAL_MINUTES, effectiveMode, readSettings, writeSettings, type ClassificationProviderName, type SettingsValue } from './settings.ts';
-import { CLAUDE_MONTHLY_LIMIT_MICROS, utcDay, type DecisionRow, type LabelRow, type LedgerRow, type ReviewRow, type Store } from './store.ts';
+import {
+  CLASSIFICATION_INTERVAL_MINUTES,
+  effectiveMode,
+  readSettings,
+  writeSettings,
+  type ClassificationProviderName,
+  type SettingsValue,
+} from './settings.ts';
+import {
+  CLAUDE_MONTHLY_LIMIT_MICROS,
+  utcDay,
+  type DecisionRow,
+  type LabelRow,
+  type LedgerRow,
+  type ReviewRow,
+  type Store,
+} from './store.ts';
 import { startUnread, unreadProgress } from './unread.ts';
-import { ensureGmailLabel, executeWrites, hasSublabels, intend, intendUndo, linkGmailLabel, setNameTaken, undoable, userLabelsByName, type WriteContext } from './writes.ts';
+import {
+  ensureGmailLabel,
+  executeWrites,
+  hasSublabels,
+  intend,
+  intendUndo,
+  linkGmailLabel,
+  setNameTaken,
+  undoable,
+  userLabelsByName,
+  type WriteContext,
+} from './writes.ts';
 
 /** What every handler gets from MailsortState. */
 export interface ApiContext {
@@ -137,37 +194,63 @@ function cursorOf<T>(token: string, parameters: PageParameters, read: (cursor: J
 }
 
 const stringCursor = (cursor: JsonValue) => (typeof cursor === 'string' && cursor.length <= 64 ? cursor : null);
-const numberCursor = (cursor: JsonValue) => (typeof cursor === 'number' && Number.isSafeInteger(cursor) ? cursor : null);
+const numberCursor = (cursor: JsonValue) =>
+  typeof cursor === 'number' && Number.isSafeInteger(cursor) ? cursor : null;
 
 // ---- AIP-155 ---------------------------------------------------------------------------------------------------------
 
-function replay<Desc extends DescMessage>(ctx: ApiContext, requestId: string, rpc: string, resource: string, schema: Desc): MessageShape<Desc> | undefined {
+function replay<Desc extends DescMessage>(
+  ctx: ApiContext,
+  requestId: string,
+  rpc: string,
+  resource: string,
+  schema: Desc,
+): MessageShape<Desc> | undefined {
   if (requestId === '') return undefined;
   const logged = ctx.store.request(requestId, ctx.now);
   if (logged === undefined) return undefined;
-  if (logged.rpc !== rpc || logged.resource !== resource) bad('the request_id was used for another request (another method or resource)');
+  if (logged.rpc !== rpc || logged.resource !== resource)
+    bad('the request_id was used for another request (another method or resource)');
   return fromWire(schema, JSON.parse(logged.response) as unknown).message;
 }
 
 /** A mutation once per request_id: the mutation and its log entry are one transaction. */
-function once<Desc extends DescMessage>(ctx: ApiContext, requestId: string, rpc: string, resource: string, schema: Desc, run: () => MessageShape<Desc>): MessageShape<Desc> {
+function once<Desc extends DescMessage>(
+  ctx: ApiContext,
+  requestId: string,
+  rpc: string,
+  resource: string,
+  schema: Desc,
+  run: () => MessageShape<Desc>,
+): MessageShape<Desc> {
   return ctx.transact(() => {
     const logged = replay(ctx, requestId, rpc, resource, schema);
     if (logged !== undefined) return logged;
     checkMutation(ctx, rpc);
     const answer = run();
-    if (requestId !== '') ctx.store.putRequest(requestId, rpc, resource, JSON.stringify(toWire(schema, answer)), ctx.now);
+    if (requestId !== '')
+      ctx.store.putRequest(requestId, rpc, resource, JSON.stringify(toWire(schema, answer)), ctx.now);
     return answer;
   });
 }
 
 /** A mutation with Gmail requests: the replay check, the work (its own transactions), then the log entry. */
-async function onceAsync<Desc extends DescMessage>(ctx: ApiContext, requestId: string, rpc: string, resource: string, schema: Desc, run: () => Promise<MessageShape<Desc>>): Promise<MessageShape<Desc>> {
+async function onceAsync<Desc extends DescMessage>(
+  ctx: ApiContext,
+  requestId: string,
+  rpc: string,
+  resource: string,
+  schema: Desc,
+  run: () => Promise<MessageShape<Desc>>,
+): Promise<MessageShape<Desc>> {
   const logged = ctx.transact(() => replay(ctx, requestId, rpc, resource, schema));
   if (logged !== undefined) return logged;
   checkMutation(ctx, rpc);
   const answer = await run();
-  if (requestId !== '') ctx.transact(() => { ctx.store.putRequest(requestId, rpc, resource, JSON.stringify(toWire(schema, answer)), ctx.now); });
+  if (requestId !== '')
+    ctx.transact(() => {
+      ctx.store.putRequest(requestId, rpc, resource, JSON.stringify(toWire(schema, answer)), ctx.now);
+    });
   return answer;
 }
 
@@ -180,11 +263,15 @@ function checkMutation(ctx: ApiContext, rpc: string): void {
   if (restoreUnfinished(ctx.kv)) throw sortError('RESTORE_RUNNING');
   if (rpc === 'UpdateSettings') return;
   // The label consolidation code is retired (2026-10-11); a state restored from its run must not be written over.
-  if (ctx.store.one(`SELECT 1 AS x FROM label_merge_jobs WHERE state != 'succeeded' LIMIT 1`) !== undefined) throw sortError('CONSOLIDATION_ACTIVE');
+  if (ctx.store.one(`SELECT 1 AS x FROM label_merge_jobs WHERE state != 'succeeded' LIMIT 1`) !== undefined)
+    throw sortError('CONSOLIDATION_ACTIVE');
   if (rpc !== 'InitializePriorities' && prioritySetup(ctx.store) !== null && priorityStartedAt(ctx.store) === 0) {
     bad('P1–P4 分级正在设置，请先完成设置。');
   }
-  if (priorityStartedAt(ctx.store) > 0 && ['CreateLabel', 'UpdateLabel', 'DeleteLabel', 'SyncLabels', 'RemoveTrustedDomain'].includes(rpc)) {
+  if (
+    priorityStartedAt(ctx.store) > 0 &&
+    ['CreateLabel', 'UpdateLabel', 'DeleteLabel', 'SyncLabels', 'RemoveTrustedDomain'].includes(rpc)
+  ) {
     bad('当前使用固定的 P1–P4 分级，请刷新页面。');
   }
 }
@@ -209,7 +296,14 @@ function gmailError(error: unknown): RpcError {
 
 /** The owner's writes go out only while live is in force with a write grant, read again right before each one. */
 function writeContext(ctx: ApiContext, gmail: GmailClient): WriteContext {
-  return { store: ctx.store, gmail, budget: ctx.budget, now: () => ctx.now, transact: ctx.transact, gate: () => (ownerWritesAllowed(ctx) ? null : 'mode_changed') };
+  return {
+    store: ctx.store,
+    gmail,
+    budget: ctx.budget,
+    now: () => ctx.now,
+    transact: ctx.transact,
+    gate: () => (ownerWritesAllowed(ctx) ? null : 'mode_changed'),
+  };
 }
 
 /** Runs the ledger rows `ids` now; a failure to reach Gmail leaves them for the alarm. */
@@ -265,7 +359,8 @@ function checkDescription(text: string): string {
 }
 
 function labelEtag(ctx: ApiContext, row: LabelRow, etag: string): void {
-  if (etag !== '' && etag !== row.etag) throw sortError('ETAG_MISMATCH', [{ schema: LabelSchema, message: labelOut(ctx, row) }]);
+  if (etag !== '' && etag !== row.etag)
+    throw sortError('ETAG_MISMATCH', [{ schema: LabelSchema, message: labelOut(ctx, row) }]);
 }
 
 /**
@@ -273,7 +368,8 @@ function labelEtag(ctx: ApiContext, row: LabelRow, etag: string): void {
  * a failure restores the old value. Existing grouping labels are never adopted by a rename.
  */
 async function renameInGmail(ctx: ApiContext, before: LabelRow, gmailId: string, path: string): Promise<void> {
-  if (!writeScope(ctx.store) || effectiveMode(readSettings(ctx.store), ctx.ceiling) === 'off') throw sortError('GMAIL_WRITE_NOT_ALLOWED');
+  if (!writeScope(ctx.store) || effectiveMode(readSettings(ctx.store), ctx.ceiling) === 'off')
+    throw sortError('GMAIL_WRITE_NOT_ALLOWED');
   const client = await gmailFor(ctx);
   ctx.transact(() => ctx.store.run(`UPDATE labels SET display_name = ? WHERE id = ?`, path, before.id));
   try {
@@ -281,7 +377,14 @@ async function renameInGmail(ctx: ApiContext, before: LabelRow, gmailId: string,
     if (hasSublabels(existing, path)) throw sortError('INVALID_LABEL');
     await client.renameLabel(gmailId, path);
   } catch (error) {
-    ctx.transact(() => ctx.store.run(`UPDATE labels SET display_name = ? WHERE id = ? AND display_name = ?`, before.display_name, before.id, path));
+    ctx.transact(() =>
+      ctx.store.run(
+        `UPDATE labels SET display_name = ? WHERE id = ? AND display_name = ?`,
+        before.display_name,
+        before.id,
+        path,
+      ),
+    );
     // 409: Gmail has another label of that name already (one of the owner's).
     if (error instanceof GoogleError && error.code === 'labels_patch_409') throw sortError('LABEL_EXISTS');
     throw gmailError(error);
@@ -302,14 +405,26 @@ function pendingItem(ctx: ApiContext, name: string): { item: ReviewRow; decision
 function ledgerOut(ctx: ApiContext, row: LedgerRow): ReturnType<typeof ledgerMessage> {
   const decision = ctx.store.decision(row.message_id);
   const effective = effectiveLedgerRow(ctx.store, row);
-  return ledgerMessage({ ...effective, label_id: ctx.store.canonicalLabelId(effective.label_id) }, { undoable: undoable(effective, ctx.store.ownedGmailIds()), subject: decision?.subject ?? null, sender: decision?.sender ?? null });
+  return ledgerMessage(
+    { ...effective, label_id: ctx.store.canonicalLabelId(effective.label_id) },
+    {
+      undoable: undoable(effective, ctx.store.ownedGmailIds()),
+      subject: decision?.subject ?? null,
+      sender: decision?.sender ?? null,
+    },
+  );
 }
 
 /** The ledger row of mailsort's standing label on a mail, if any. */
 function standing(ctx: ApiContext, decision: DecisionRow): LedgerRow | undefined {
   if (decision.outcome !== 'applied' || decision.label_id === null) return undefined;
-  const row = ctx.store.one<LedgerRow>(`SELECT * FROM ledger WHERE message_id = ? AND (label_id = ? OR label_id IN (SELECT source_id FROM label_aliases WHERE target_id = ?))
-    AND state = 'applied' AND superseded = 0 ORDER BY create_time DESC LIMIT 1`, decision.message_id, decision.label_id, decision.label_id);
+  const row = ctx.store.one<LedgerRow>(
+    `SELECT * FROM ledger WHERE message_id = ? AND (label_id = ? OR label_id IN (SELECT source_id FROM label_aliases WHERE target_id = ?))
+    AND state = 'applied' AND superseded = 0 ORDER BY create_time DESC LIMIT 1`,
+    decision.message_id,
+    decision.label_id,
+    decision.label_id,
+  );
   if (row === undefined) return undefined;
   const effective = effectiveLedgerRow(ctx.store, row);
   return effective.superseded === 1 ? undefined : effective;
@@ -330,7 +445,13 @@ function choose(ctx: ApiContext, item: ReviewRow, decision: DecisionRow, chosen:
   const { store } = ctx;
   setVerdict(store, decision, chosen, 'review', ctx.now);
   // setVerdict resolves the item through pendingReviewOf; this item is the one asked about.
-  store.run(`UPDATE review SET state = ?, resolved_label = ?, resolve_time = ? WHERE id = ?`, item.suggested_label === chosen ? 'confirmed' : 'corrected', chosen, ctx.now, item.id);
+  store.run(
+    `UPDATE review SET state = ?, resolved_label = ?, resolve_time = ? WHERE id = ?`,
+    item.suggested_label === chosen ? 'confirmed' : 'corrected',
+    chosen,
+    ctx.now,
+    item.id,
+  );
   if (!ownerWritesAllowed(ctx)) return [];
   const ids: string[] = [];
   const current = standing(ctx, decision);
@@ -363,7 +484,7 @@ async function classificationModels(env: ApiContext['env']): Promise<Model[]> {
   const binding = modelRouterBinding(env);
   if (!binding) return [];
   const { models } = await createModelClient(binding).listModels({});
-  return models.filter(model => model.kind === 'text' && classificationProvider(model.provider) !== null);
+  return models.filter((model) => model.kind === 'text' && classificationProvider(model.provider) !== null);
 }
 
 function settingsMessage(ctx: ApiContext, value: SettingsValue): Settings {
@@ -395,7 +516,15 @@ function integer(value: number, min: number, max: number): number {
  */
 function labelReport(ctx: ApiContext): ReturnType<typeof create<typeof LabelReportSchema>> {
   const start = Math.floor(ctx.now / DAY) * DAY - 6 * DAY;
-  type Row = { label: string | null; outcome: string; shown: number; gmail: number; review: number; fallback: number; n: number };
+  type Row = {
+    label: string | null;
+    outcome: string;
+    shown: number;
+    gmail: number;
+    review: number;
+    fallback: number;
+    n: number;
+  };
   const rows = ctx.store.all<Row>(
     `SELECT coalesce(selected.target_id, d.label_id, d.top_label) AS label, d.outcome, d.shown,
        sum(d.verdict_source = 'gmail' AND d.verdict IN ('confirmed', 'corrected') AND coalesce(verdict.target_id, d.verdict_label, '') != coalesce(selected.target_id, d.label_id, d.top_label, '')) AS gmail,
@@ -407,7 +536,10 @@ function labelReport(ctx: ApiContext): ReturnType<typeof create<typeof LabelRepo
      WHERE d.decided_at >= ? AND d.outcome != 'skipped' GROUP BY label, d.outcome, d.shown`,
     start,
   );
-  const per = new Map<string, { auto: number; gmail: number; review: number; unsure: number; shown: number; fallback: number }>();
+  const per = new Map<
+    string,
+    { auto: number; gmail: number; review: number; unsure: number; shown: number; fallback: number }
+  >();
   const total = { decided: 0, auto: 0, none: 0, unsure: 0, shown: 0, fallback: 0 };
   for (const row of rows) {
     const auto = row.outcome === 'applied' || row.outcome === 'suggested';
@@ -456,14 +588,24 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
   // labels
 
   async initializePriorities(request, ctx) {
-    return onceAsync(ctx, request.requestId, 'InitializePriorities', 'labels', InitializePrioritiesResponseSchema, async () => {
-      try {
-        const result = await initializePriorities(ctx);
-        return create(InitializePrioritiesResponseSchema, { ...result, labels: result.completed ? labelsOut(ctx.store, ctx.store.labels()) : [] });
-      } catch (error) {
-        throw gmailError(error);
-      }
-    });
+    return onceAsync(
+      ctx,
+      request.requestId,
+      'InitializePriorities',
+      'labels',
+      InitializePrioritiesResponseSchema,
+      async () => {
+        try {
+          const result = await initializePriorities(ctx);
+          return create(InitializePrioritiesResponseSchema, {
+            ...result,
+            labels: result.completed ? labelsOut(ctx.store, ctx.store.labels()) : [],
+          });
+        } catch (error) {
+          throw gmailError(error);
+        }
+      },
+    );
   },
 
   async startUnreadClassification(request, ctx) {
@@ -471,14 +613,21 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
     // The one-time recheck options are retired; an older page still offering them must reload.
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- refusing the retired fields is their only use
     if (request.recheckFallback || request.recheckInitial100) throw sortError('RELOAD_REQUIRED');
-    const answer = once(ctx, request.requestId, 'StartUnreadClassification', request.name, UnreadClassificationSchema, () => {
-      if (priorityStartedAt(ctx.store) === 0) bad('请先完成 P1–P4 分级设置。');
-      if (!ownerWritesAllowed(ctx)) bad('请先恢复正式模式及 Gmail 写入授权。');
-      if (ctx.busy()) bad('邮件正在处理，请稍后再开始整理。');
-      startUnread(ctx.store, ctx.now);
-      ctx.store.setMeta('next_model_at', String(ctx.now));
-      return unreadProgress(ctx.store, ctx.now) ?? notFound();
-    });
+    const answer = once(
+      ctx,
+      request.requestId,
+      'StartUnreadClassification',
+      request.name,
+      UnreadClassificationSchema,
+      () => {
+        if (priorityStartedAt(ctx.store) === 0) bad('请先完成 P1–P4 分级设置。');
+        if (!ownerWritesAllowed(ctx)) bad('请先恢复正式模式及 Gmail 写入授权。');
+        if (ctx.busy()) bad('邮件正在处理，请稍后再开始整理。');
+        startUnread(ctx.store, ctx.now);
+        ctx.store.setMeta('next_model_at', String(ctx.now));
+        return unreadProgress(ctx.store, ctx.now) ?? notFound();
+      },
+    );
     await ctx.wake();
     return answer;
   },
@@ -486,7 +635,11 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
   listLabels(request, ctx) {
     const size = pageSize(request.pageSize, PAGE);
     const after = cursorOf(request.pageToken, {}, numberCursor) ?? -1;
-    const rows = ctx.store.all<LabelRow>(`SELECT * FROM labels WHERE seq > ? AND id NOT IN (SELECT source_id FROM label_aliases) ORDER BY seq LIMIT ?`, after, size + 1);
+    const rows = ctx.store.all<LabelRow>(
+      `SELECT * FROM labels WHERE seq > ? AND id NOT IN (SELECT source_id FROM label_aliases) ORDER BY seq LIMIT ?`,
+      after,
+      size + 1,
+    );
     const page = rows.slice(0, size);
     const last = page[page.length - 1];
     return Promise.resolve(
@@ -506,13 +659,22 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
     const displayName = checkDisplayName(ctx, label.displayName);
     // Without an ID, derive one from the English name: meaningful in URLs and stable.
     // A deleted label's ID is never given again (Store.takenLabelIds): its history still names it.
-    const id = request.labelId !== '' ? request.labelId : (labelIdFor(displayName, ctx.store.takenLabelIds()) ?? shortId('l'));
+    const id =
+      request.labelId !== '' ? request.labelId : (labelIdFor(displayName, ctx.store.takenLabelIds()) ?? shortId('l'));
     if (!LABEL_ID_PATTERN.test(id) || id === NONE) throw sortError('INVALID_LABEL');
     const description = checkDescription(label.description);
     const created = once(ctx, request.requestId, 'CreateLabel', `labels/${id}`, LabelSchema, () => {
       const { store } = ctx;
-      if (store.takenLabelIds().has(id) || store.one(`SELECT 1 AS x FROM labels WHERE display_name = ?`, displayName) !== undefined) throw sortError('LABEL_EXISTS');
-      if (store.count(`SELECT count(*) AS n FROM labels WHERE id NOT IN (SELECT source_id FROM label_aliases)`) >= LABELS_MAX) throw sortError('LIMIT_REACHED');
+      if (
+        store.takenLabelIds().has(id) ||
+        store.one(`SELECT 1 AS x FROM labels WHERE display_name = ?`, displayName) !== undefined
+      )
+        throw sortError('LABEL_EXISTS');
+      if (
+        store.count(`SELECT count(*) AS n FROM labels WHERE id NOT IN (SELECT source_id FROM label_aliases)`) >=
+        LABELS_MAX
+      )
+        throw sortError('LIMIT_REACHED');
       const seq = (store.one<{ seq: number | null }>(`SELECT max(seq) AS seq FROM labels`)?.seq ?? 0) + 1;
       store.run(
         `INSERT INTO labels (id, seq, display_name, description, enabled, trust, gmail_state, desc_version, create_time, update_time, etag, keep_in_inbox, sensitive)
@@ -565,14 +727,19 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
       const displayName = has('display_name') ? checkDisplayName(ctx, label.displayName, id) : before.display_name;
       const description = has('description') ? checkDescription(label.description) : before.description;
       if (displayName !== before.display_name) {
-        if (ctx.store.one(`SELECT 1 AS x FROM labels WHERE display_name = ? AND id != ?`, displayName, id) !== undefined) throw sortError('LABEL_EXISTS');
+        if (
+          ctx.store.one(`SELECT 1 AS x FROM labels WHERE display_name = ? AND id != ?`, displayName, id) !== undefined
+        )
+          throw sortError('LABEL_EXISTS');
         // A linked label is renamed in Gmail first: its name is how the owner sees it there.
-        if (before.gmail_state === 'linked' && before.gmail_id !== null) await renameInGmail(ctx, before, before.gmail_id, displayName);
+        if (before.gmail_state === 'linked' && before.gmail_id !== null)
+          await renameInGmail(ctx, before, before.gmail_id, displayName);
       }
       return ctx.transact(() => {
         const { store } = ctx;
         // A new path may be free in Gmail: the next write that needs the label looks again.
-        if (displayName !== before.display_name) store.run(`UPDATE labels SET gmail_name_taken = 0, problem = '' WHERE id = ?`, id);
+        if (displayName !== before.display_name)
+          store.run(`UPDATE labels SET gmail_name_taken = 0, problem = '' WHERE id = ?`, id);
         store.run(
           `UPDATE labels SET display_name = ?, description = ?, enabled = ?, trust = ?, desc_version = desc_version + ?, update_time = ?, etag = ?, keep_in_inbox = ?,
              sensitive = ? WHERE id = ?`,
@@ -601,7 +768,8 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
       once(ctx, request.requestId, 'DeleteLabel', `labels/${id}`, EmptySchema, () => {
         const { store } = ctx;
         const row = existingLabel(ctx, id);
-        if (request.etag !== '' && request.etag !== row.etag) throw sortError('ETAG_MISMATCH', [{ schema: LabelSchema, message: labelOut(ctx, row) }]);
+        if (request.etag !== '' && request.etag !== row.etag)
+          throw sortError('ETAG_MISMATCH', [{ schema: LabelSchema, message: labelOut(ctx, row) }]);
         store.run(`DELETE FROM labels WHERE id = ?`, id);
         // Retired: decisions, review items, the ledger and the flow counters keep naming it, so no new label may take
         // the ID and inherit that history (its report, its flow counts, its sender history).
@@ -610,8 +778,14 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
         deleteExamplesOfLabel(store, id);
         // The Gmail label and its mails stay as they are. Its ledger entries can no longer be undone from here (the
         // label is not owned any more, so the guard would refuse): writes not made fail, undos not made stand.
-        store.run(`UPDATE ledger SET state = 'failed', last_code = 'label_deleted' WHERE label_id = ? AND state = 'intended'`, id);
-        store.run(`UPDATE ledger SET state = 'applied', last_code = 'label_deleted' WHERE label_id = ? AND state = 'undo_intended'`, id);
+        store.run(
+          `UPDATE ledger SET state = 'failed', last_code = 'label_deleted' WHERE label_id = ? AND state = 'intended'`,
+          id,
+        );
+        store.run(
+          `UPDATE ledger SET state = 'applied', last_code = 'label_deleted' WHERE label_id = ? AND state = 'undo_intended'`,
+          id,
+        );
         return create(EmptySchema, {});
       }),
     );
@@ -633,7 +807,8 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
         const idByName = userLabelsByName(gmailLabels);
         const nameById = new Map([...idByName].map(([name, id]) => [id, name]));
         // The record of a parent this app made goes once Gmail no longer has it.
-        for (const { gmail_id } of store.all<{ gmail_id: string }>(`SELECT gmail_id FROM gmail_parents`)) if (!nameById.has(gmail_id)) store.run(`DELETE FROM gmail_parents WHERE gmail_id = ?`, gmail_id);
+        for (const { gmail_id } of store.all<{ gmail_id: string }>(`SELECT gmail_id FROM gmail_parents`))
+          if (!nameById.has(gmail_id)) store.run(`DELETE FROM gmail_parents WHERE gmail_id = ?`, gmail_id);
         let linked = 0;
         let renamed = 0;
         let missing = 0;
@@ -652,7 +827,14 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
               store.run(`UPDATE labels SET problem = ? WHERE id = ?`, problem, row.id);
               store.touchLabel(row.id, ctx.now);
             }
-            if (problem !== '' || path === null || path === row.display_name || store.one(`SELECT 1 AS x FROM labels WHERE display_name = ?`, path) !== undefined || treeConflict(path, store.labelPaths(row.id)) !== null) continue;
+            if (
+              problem !== '' ||
+              path === null ||
+              path === row.display_name ||
+              store.one(`SELECT 1 AS x FROM labels WHERE display_name = ?`, path) !== undefined ||
+              treeConflict(path, store.labelPaths(row.id)) !== null
+            )
+              continue;
             store.run(`UPDATE labels SET display_name = ? WHERE id = ?`, path, row.id);
             store.touchLabel(row.id, ctx.now);
             renamed++;
@@ -662,7 +844,12 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
           // a label is adopted), unless another label here holds it or labels are nested under it (a mail's label is
           // always a leaf). Otherwise a pending label whose path names a Gmail label stays out of Gmail: its name is taken.
           const match = idByName.get(row.display_name);
-          const problem = pathOfGmailName(row.display_name) === null ? 'invalid_name' : match !== undefined && hasSublabels(idByName, row.display_name) ? 'has_children' : '';
+          const problem =
+            pathOfGmailName(row.display_name) === null
+              ? 'invalid_name'
+              : match !== undefined && hasSublabels(idByName, row.display_name)
+                ? 'has_children'
+                : '';
           if (problem !== row.problem) {
             store.run(`UPDATE labels SET problem = ? WHERE id = ?`, problem, row.id);
             store.touchLabel(row.id, ctx.now);
@@ -672,9 +859,19 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
             linked++;
             continue;
           }
-          setNameTaken(store, row.id, gmailLabels.some((item) => item.name === row.display_name), ctx.now);
+          setNameTaken(
+            store,
+            row.id,
+            gmailLabels.some((item) => item.name === row.display_name),
+            ctx.now,
+          );
         }
-        return create(SyncLabelsResponseSchema, { labels: labelsOut(store, store.labels()), linkedCount: linked, renamedCount: renamed, missingCount: missing });
+        return create(SyncLabelsResponseSchema, {
+          labels: labelsOut(store, store.labels()),
+          linkedCount: linked,
+          renamedCount: renamed,
+          missingCount: missing,
+        });
       });
     });
   },
@@ -700,7 +897,8 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
         const { store } = ctx;
         const row = existingLabel(ctx, id);
         labelEtag(ctx, row, request.etag);
-        if (store.run(`DELETE FROM trusted_domains WHERE label_id = ? AND domain = ?`, id, request.domain) === 0) notFound();
+        if (store.run(`DELETE FROM trusted_domains WHERE label_id = ? AND domain = ?`, id, request.domain) === 0)
+          notFound();
         store.touchLabel(id, ctx.now);
         return labelOut(ctx, existingLabel(ctx, id));
       }),
@@ -765,18 +963,45 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
     const size = pageSize(request.pageSize, PAGE);
     const label = request.label === '' ? '' : ctx.store.canonicalLabelId(idOf(request.label, 'labels'));
     const before = cursorOf(request.pageToken, { label }, stringCursor) ?? '￿';
-    type Row = { id: string; label_id: string; summary: string; origin: 'correction' | 'confirmation' | 'weak_accept'; message_id: string | null; create_time: number; embedded: number };
+    type Row = {
+      id: string;
+      label_id: string;
+      summary: string;
+      origin: 'correction' | 'confirmation' | 'weak_accept';
+      message_id: string | null;
+      create_time: number;
+      embedded: number;
+    };
     const select = `SELECT id, label_id, summary, origin, message_id, create_time, embedding IS NOT NULL AS embedded FROM examples`;
-    const rows = label === ''
-      ? ctx.store.all<Row>(`${select} WHERE id < ? ORDER BY id DESC LIMIT ?`, before, size + 1)
-      : ctx.store.all<Row>(`${select} WHERE label_id = ? AND id < ? ORDER BY id DESC LIMIT ?`, label, before, size + 1);
+    const rows =
+      label === ''
+        ? ctx.store.all<Row>(`${select} WHERE id < ? ORDER BY id DESC LIMIT ?`, before, size + 1)
+        : ctx.store.all<Row>(
+            `${select} WHERE label_id = ? AND id < ? ORDER BY id DESC LIMIT ?`,
+            label,
+            before,
+            size + 1,
+          );
     const page = rows.slice(0, size);
     const last = page[page.length - 1];
-    return Promise.resolve(create(ListExamplesResponseSchema, { examples: page.map(exampleMessage), nextPageToken: rows.length > size && last !== undefined ? encodePageToken(last.id, { label }) : '' }));
+    return Promise.resolve(
+      create(ListExamplesResponseSchema, {
+        examples: page.map(exampleMessage),
+        nextPageToken: rows.length > size && last !== undefined ? encodePageToken(last.id, { label }) : '',
+      }),
+    );
   },
 
   getExample(request, ctx) {
-    const row = ctx.store.one<{ id: string; label_id: string; summary: string; origin: 'correction' | 'confirmation' | 'weak_accept'; message_id: string | null; create_time: number; embedded: number }>(
+    const row = ctx.store.one<{
+      id: string;
+      label_id: string;
+      summary: string;
+      origin: 'correction' | 'confirmation' | 'weak_accept';
+      message_id: string | null;
+      create_time: number;
+      embedded: number;
+    }>(
       `SELECT id, label_id, summary, origin, message_id, create_time, embedding IS NOT NULL AS embedded FROM examples WHERE id = ?`,
       idOf(request.name, 'examples'),
     );
@@ -808,7 +1033,13 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
     const rows =
       label === ''
         ? ctx.store.all<Row>(`${select} WHERE l.id < ? ORDER BY l.id DESC LIMIT ?`, before, size + 1)
-        : ctx.store.all<Row>(`${select} WHERE (l.label_id = ? OR l.label_id IN (SELECT source_id FROM label_aliases WHERE target_id = ?)) AND l.id < ? ORDER BY l.id DESC LIMIT ?`, label, label, before, size + 1);
+        : ctx.store.all<Row>(
+            `${select} WHERE (l.label_id = ? OR l.label_id IN (SELECT source_id FROM label_aliases WHERE target_id = ?)) AND l.id < ? ORDER BY l.id DESC LIMIT ?`,
+            label,
+            label,
+            before,
+            size + 1,
+          );
     const page = rows.slice(0, size);
     const last = page[page.length - 1];
     const owned = ctx.store.ownedGmailIds();
@@ -816,7 +1047,10 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
       create(ListLedgerEntriesResponseSchema, {
         ledgerEntries: page.map((row) => {
           const effective = effectiveLedgerRow(ctx.store, row);
-          return ledgerMessage({ ...effective, label_id: ctx.store.canonicalLabelId(effective.label_id) }, { undoable: undoable(effective, owned), subject: row.subject, sender: row.sender });
+          return ledgerMessage(
+            { ...effective, label_id: ctx.store.canonicalLabelId(effective.label_id) },
+            { undoable: undoable(effective, owned), subject: row.subject, sender: row.sender },
+          );
         }),
         nextPageToken: rows.length > size && last !== undefined ? encodePageToken(last.id, { label }) : '',
       }),
@@ -835,7 +1069,9 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
       if (!undoable(effectiveLedgerRow(ctx.store, row), ctx.store.ownedGmailIds())) throw sortError('NOT_UNDOABLE');
       if (!writeScope(ctx.store)) throw sortError('GMAIL_WRITE_NOT_ALLOWED');
       const client = await gmailFor(ctx);
-      ctx.transact(() => { intendUndo(ctx.store, row); });
+      ctx.transact(() => {
+        intendUndo(ctx.store, row);
+      });
       let outcome;
       try {
         outcome = await executeWrites(writeContext(ctx, client), [id], 1);
@@ -856,30 +1092,53 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
   async undoLedgerEntries(request, ctx) {
     const start = request.startTime === undefined ? NaN : timestampMs(request.startTime);
     const end = request.endTime === undefined ? NaN : timestampMs(request.endTime);
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end - start > UNDO_RANGE_MAX_MS) bad('the range is not valid (at most 31 days)');
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end - start > UNDO_RANGE_MAX_MS)
+      bad('the range is not valid (at most 31 days)');
     // 设置's 撤销 with a label chosen undoes that label's entries only; empty is every label's.
     const label = request.label === '' ? '' : ctx.store.canonicalLabelId(idOf(request.label, 'labels'));
-    return onceAsync(ctx, request.requestId, 'UndoLedgerEntries', 'ledgerEntries', UndoLedgerEntriesResponseSchema, async () => {
-      if (!writeScope(ctx.store)) throw sortError('GMAIL_WRITE_NOT_ALLOWED');
-      const client = await gmailFor(ctx);
-      const range = `FROM ledger WHERE state = 'applied' AND superseded = 0 AND create_time >= ? AND create_time < ?
+    return onceAsync(
+      ctx,
+      request.requestId,
+      'UndoLedgerEntries',
+      'ledgerEntries',
+      UndoLedgerEntriesResponseSchema,
+      async () => {
+        if (!writeScope(ctx.store)) throw sortError('GMAIL_WRITE_NOT_ALLOWED');
+        const client = await gmailFor(ctx);
+        const range = `FROM ledger WHERE state = 'applied' AND superseded = 0 AND create_time >= ? AND create_time < ?
         AND (? = '' OR label_id = ?) AND label_id NOT IN (SELECT source_id FROM label_aliases)
         AND gmail_label_id IN (SELECT gmail_id FROM labels WHERE gmail_state = 'linked' AND gmail_id IS NOT NULL)`;
-      const rows = ctx.store.all<LedgerRow>(`SELECT * ${range} ORDER BY id DESC LIMIT ?`, start, end, label, label, UNDO_BATCH);
-      ctx.transact(() => {
-        for (const row of rows) intendUndo(ctx.store, row);
-      });
-      let failed = 0;
-      try {
-        const outcome = await executeWrites(writeContext(ctx, client), rows.map((row) => row.id), rows.length);
-        failed = outcome.failed;
-        if (outcome.stopped) await ctx.wake();
-      } catch {
-        await ctx.wake();
-      }
-      const undone = rows.filter((row) => ctx.store.ledgerRow(row.id)?.state === 'undone').length;
-      return create(UndoLedgerEntriesResponseSchema, { undoneCount: undone, failedCount: failed, remainingCount: ctx.store.count(`SELECT count(*) AS n ${range}`, start, end, label, label) });
-    });
+        const rows = ctx.store.all<LedgerRow>(
+          `SELECT * ${range} ORDER BY id DESC LIMIT ?`,
+          start,
+          end,
+          label,
+          label,
+          UNDO_BATCH,
+        );
+        ctx.transact(() => {
+          for (const row of rows) intendUndo(ctx.store, row);
+        });
+        let failed = 0;
+        try {
+          const outcome = await executeWrites(
+            writeContext(ctx, client),
+            rows.map((row) => row.id),
+            rows.length,
+          );
+          failed = outcome.failed;
+          if (outcome.stopped) await ctx.wake();
+        } catch {
+          await ctx.wake();
+        }
+        const undone = rows.filter((row) => ctx.store.ledgerRow(row.id)?.state === 'undone').length;
+        return create(UndoLedgerEntriesResponseSchema, {
+          undoneCount: undone,
+          failedCount: failed,
+          remainingCount: ctx.store.count(`SELECT count(*) AS n ${range}`, start, end, label, label),
+        });
+      },
+    );
   },
 
   // the flow
@@ -929,7 +1188,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
     const provider = settings.classificationProvider;
     const model = classifierModel(settings);
     const choices = await classificationModels(ctx.env).catch(() => []);
-    const connections = new Set(choices.filter(item => item.configured).map(item => item.id));
+    const connections = new Set(choices.filter((item) => item.configured).map((item) => item.id));
     const configured = connections.has(model);
     const lastSuccess = Number(store.getMeta(`${provider}_last_success_at`) ?? 0);
     return create(ServiceStatusSchema, {
@@ -937,7 +1196,12 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
       prioritiesInitialized: priorityStartedAt(store) > 0,
       unreadClassification: unreadProgress(store, ctx.now),
       effectiveMode: MODES[effectiveMode(settings, ctx.ceiling)],
-      authState: auth === 'not_configured' ? ServiceStatus_AuthState.NOT_CONFIGURED : auth === 'failed' ? ServiceStatus_AuthState.FAILED : ServiceStatus_AuthState.OK,
+      authState:
+        auth === 'not_configured'
+          ? ServiceStatus_AuthState.NOT_CONFIGURED
+          : auth === 'failed'
+            ? ServiceStatus_AuthState.FAILED
+            : ServiceStatus_AuthState.OK,
       writeScope: writeScope(store),
       ...(Number.isFinite(lastSync) && lastSync > 0 ? { lastSyncTime: timestampFromMs(lastSync) } : {}),
       ...(alarm === null ? {} : { nextAlarmTime: timestampFromMs(alarm) }),
@@ -951,20 +1215,30 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
       gmailCallTodayCount: usage.gmail_calls,
       decisionModel: model,
       classifier: {
-        provider: CLASSIFICATION_PROVIDERS[provider], model, effort: classifierEffort(settings), configured,
+        provider: CLASSIFICATION_PROVIDERS[provider],
+        model,
+        effort: classifierEffort(settings),
+        configured,
         classificationIntervalMinutes: settings.classificationIntervalMinutes,
         lastErrorCode: store.getMeta(`${provider}_error`) ?? (configured ? '' : `${provider}_not_configured`),
         ...(Number.isFinite(nextBatch) && nextBatch > 0 ? { nextBatchTime: timestampFromMs(nextBatch) } : {}),
         ...(Number.isFinite(lastSuccess) && lastSuccess > 0 ? { lastSuccessTime: timestampFromMs(lastSuccess) } : {}),
       },
       claudeBudget: {
-        model: CLAUDE_MODEL, effort: CLASSIFICATION_EFFORT, month,
-        limitUsd: CLAUDE_MONTHLY_LIMIT_MICROS / 1_000_000, spentUsd: claude.cost_micros / 1_000_000,
-        inputTokens: claude.input_tokens, outputTokens: claude.output_tokens,
-        cacheWriteTokens: claude.cache_write_tokens, cacheReadTokens: claude.cache_read_tokens,
+        model: CLAUDE_MODEL,
+        effort: CLASSIFICATION_EFFORT,
+        month,
+        limitUsd: CLAUDE_MONTHLY_LIMIT_MICROS / 1_000_000,
+        spentUsd: claude.cost_micros / 1_000_000,
+        inputTokens: claude.input_tokens,
+        outputTokens: claude.output_tokens,
+        cacheWriteTokens: claude.cache_write_tokens,
+        cacheReadTokens: claude.cache_read_tokens,
         ...(claude.thinking_tokens === null ? {} : { thinkingTokens: claude.thinking_tokens }),
         ...(lastRequest > 0 ? { lastRequestTime: timestampFromMs(lastRequest) } : {}),
-        ...(provider === 'claude' && Number.isFinite(nextBatch) && nextBatch > 0 ? { nextBatchTime: timestampFromMs(nextBatch) } : {}),
+        ...(provider === 'claude' && Number.isFinite(nextBatch) && nextBatch > 0
+          ? { nextBatchTime: timestampFromMs(nextBatch) }
+          : {}),
         lastErrorCode: store.getMeta('claude_error') ?? (connections.has(CLAUDE_MODEL) ? '' : 'claude_not_configured'),
         providerLimitReached: store.getMeta('claude_limited_month') === month,
       },
@@ -982,21 +1256,39 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
     const input = request.classificationPrompt ?? bad('classification_prompt is required');
     if (input.name !== '' && input.name !== 'classificationPrompt') notFound();
     let paths: '*' | readonly string[];
-    try { paths = updatePaths(request.updateMask); }
-    catch (error) { if (error instanceof FieldMaskError) bad('update_mask is not valid'); throw error; }
-    if (paths === '*' || !paths.some(path => path === 'base_text' || path === 'personal_rules')) bad('update_mask must name base_text or personal_rules');
-    return Promise.resolve(once(ctx, request.requestId, 'UpdateClassificationPrompt', 'classificationPrompt', ClassificationPromptSchema, () => {
-      const current = readClassificationPrompt(ctx.store);
-      if (input.etag !== '' && input.etag !== current.etag) throw sortError('ETAG_MISMATCH', [{ schema: ClassificationPromptSchema, message: classificationPromptMessage(current) }]);
-      let next = { baseText: current.baseText, personalRules: current.personalRules };
-      for (const path of paths) {
-        if (path === 'base_text') next = { ...next, baseText: input.baseText };
-        else if (path === 'personal_rules') next = { ...next, personalRules: input.personalRules };
-        else if (path !== 'etag') bad('update_mask must name base_text or personal_rules');
-      }
-      if (!validClassificationPrompt(next)) bad('base_text must be nonempty; both prompt fields together must fit 12 KiB UTF-8');
-      return classificationPromptMessage(saveClassificationPrompt(ctx.store, next, ctx.now));
-    }));
+    try {
+      paths = updatePaths(request.updateMask);
+    } catch (error) {
+      if (error instanceof FieldMaskError) bad('update_mask is not valid');
+      throw error;
+    }
+    if (paths === '*' || !paths.some((path) => path === 'base_text' || path === 'personal_rules'))
+      bad('update_mask must name base_text or personal_rules');
+    return Promise.resolve(
+      once(
+        ctx,
+        request.requestId,
+        'UpdateClassificationPrompt',
+        'classificationPrompt',
+        ClassificationPromptSchema,
+        () => {
+          const current = readClassificationPrompt(ctx.store);
+          if (input.etag !== '' && input.etag !== current.etag)
+            throw sortError('ETAG_MISMATCH', [
+              { schema: ClassificationPromptSchema, message: classificationPromptMessage(current) },
+            ]);
+          let next = { baseText: current.baseText, personalRules: current.personalRules };
+          for (const path of paths) {
+            if (path === 'base_text') next = { ...next, baseText: input.baseText };
+            else if (path === 'personal_rules') next = { ...next, personalRules: input.personalRules };
+            else if (path !== 'etag') bad('update_mask must name base_text or personal_rules');
+          }
+          if (!validClassificationPrompt(next))
+            bad('base_text must be nonempty; both prompt fields together must fit 12 KiB UTF-8');
+          return classificationPromptMessage(saveClassificationPrompt(ctx.store, next, ctx.now));
+        },
+      ),
+    );
   },
 
   async getSettings(request, ctx) {
@@ -1020,10 +1312,15 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
     const logged = replay(ctx, request.requestId, 'UpdateSettings', 'settings', SettingsSchema);
     if (logged !== undefined) return logged;
     const selectingModel = paths.includes('classification_model') || paths.includes('classification_effort');
-    const models = selectingModel ? await classificationModels(ctx.env).catch(() => { throw sortError('DEPENDENCY_UNAVAILABLE'); }) : [];
+    const models = selectingModel
+      ? await classificationModels(ctx.env).catch(() => {
+          throw sortError('DEPENDENCY_UNAVAILABLE');
+        })
+      : [];
     const answer = once(ctx, request.requestId, 'UpdateSettings', 'settings', SettingsSchema, () => {
       const current = readSettings(ctx.store);
-      if (input.etag !== '' && input.etag !== current.etag) throw sortError('ETAG_MISMATCH', [{ schema: SettingsSchema, message: settingsMessage(ctx, current) }]);
+      if (input.etag !== '' && input.etag !== current.etag)
+        throw sortError('ETAG_MISMATCH', [{ schema: SettingsSchema, message: settingsMessage(ctx, current) }]);
       let next: Omit<SettingsValue, 'etag'> = { ...current };
       for (const path of paths) {
         if (path === 'mode') {
@@ -1031,34 +1328,72 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
           if (mode === null) throw sortError('INVALID_SETTINGS');
           next = { ...next, mode };
         } else if (path === 'classification_provider') {
-          const provider = input.classificationProvider === ClassificationProvider.CLAUDE ? 'claude'
-            : input.classificationProvider === ClassificationProvider.CODEX ? 'codex'
-            : input.classificationProvider === ClassificationProvider.OPENAI ? 'openai'
-            : input.classificationProvider === ClassificationProvider.GOOGLE ? 'google' : null;
-          if (provider === null || (!selectingModel && provider !== 'claude' && provider !== 'codex')) throw sortError('INVALID_SETTINGS');
-          next = { ...next, classificationProvider: provider,
-            ...(selectingModel ? {} : { classificationModel: provider === 'claude' ? CLAUDE_MODEL : CODEX_MODEL, classificationEffort: CLASSIFICATION_EFFORT }) };
+          const provider =
+            input.classificationProvider === ClassificationProvider.CLAUDE
+              ? 'claude'
+              : input.classificationProvider === ClassificationProvider.CODEX
+                ? 'codex'
+                : input.classificationProvider === ClassificationProvider.OPENAI
+                  ? 'openai'
+                  : input.classificationProvider === ClassificationProvider.GOOGLE
+                    ? 'google'
+                    : null;
+          if (provider === null || (!selectingModel && provider !== 'claude' && provider !== 'codex'))
+            throw sortError('INVALID_SETTINGS');
+          next = {
+            ...next,
+            classificationProvider: provider,
+            ...(selectingModel
+              ? {}
+              : {
+                  classificationModel: provider === 'claude' ? CLAUDE_MODEL : CODEX_MODEL,
+                  classificationEffort: CLASSIFICATION_EFFORT,
+                }),
+          };
         } else if (path === 'classification_model') next = { ...next, classificationModel: input.classificationModel };
         else if (path === 'classification_effort') next = { ...next, classificationEffort: input.classificationEffort };
-        else if (path === 'run_write_limit') next = { ...next, runWriteLimit: integer(input.runWriteLimit, 1, RUN_WRITE_LIMIT_MAX) };
+        else if (path === 'run_write_limit')
+          next = { ...next, runWriteLimit: integer(input.runWriteLimit, 1, RUN_WRITE_LIMIT_MAX) };
         else if (path === 'classification_interval_minutes') {
-          if (!CLASSIFICATION_INTERVAL_MINUTES.includes(input.classificationIntervalMinutes)) throw sortError('INVALID_SETTINGS');
+          if (!CLASSIFICATION_INTERVAL_MINUTES.includes(input.classificationIntervalMinutes))
+            throw sortError('INVALID_SETTINGS');
           next = { ...next, classificationIntervalMinutes: input.classificationIntervalMinutes };
-        } else if (path === 'daily_write_limit') next = { ...next, dailyWriteLimit: integer(input.dailyWriteLimit, 1, DAILY_WRITE_LIMIT_MAX) };
+        } else if (path === 'daily_write_limit')
+          next = { ...next, dailyWriteLimit: integer(input.dailyWriteLimit, 1, DAILY_WRITE_LIMIT_MAX) };
         // A retired field an older UI may still name is accepted and ignored.
-        else if (!['name', 'etag', 'effective_mode', 'breaker_tripped', 'breaker_reason', 'daily_neuron_budget'].includes(path)) bad('update_mask names an unknown field');
+        else if (
+          !['name', 'etag', 'effective_mode', 'breaker_tripped', 'breaker_reason', 'daily_neuron_budget'].includes(path)
+        )
+          bad('update_mask names an unknown field');
       }
       if (selectingModel) {
-        const selected = models.find(model => model.id === (paths.includes('classification_model') ? input.classificationModel : classifierModel(next)) && model.configured);
+        const selected = models.find(
+          (model) =>
+            model.id === (paths.includes('classification_model') ? input.classificationModel : classifierModel(next)) &&
+            model.configured,
+        );
         const provider = selected === undefined ? null : classificationProvider(selected.provider);
         if (selected === undefined || provider === null) throw sortError('INVALID_SETTINGS');
         let effort = classifierEffort(next);
-        if (paths.includes('classification_model')) effort = selected.efforts.includes(CLASSIFICATION_EFFORT) ? CLASSIFICATION_EFFORT : selected.efforts[0] ?? '';
+        if (paths.includes('classification_model'))
+          effort = selected.efforts.includes(CLASSIFICATION_EFFORT)
+            ? CLASSIFICATION_EFFORT
+            : (selected.efforts[0] ?? '');
         if (paths.includes('classification_effort')) effort = input.classificationEffort;
-        if (selected.efforts.length ? !selected.efforts.includes(effort) : effort !== '') throw sortError('INVALID_SETTINGS');
-        next = { ...next, classificationProvider: provider, classificationModel: selected.id, classificationEffort: effort };
+        if (selected.efforts.length ? !selected.efforts.includes(effort) : effort !== '')
+          throw sortError('INVALID_SETTINGS');
+        next = {
+          ...next,
+          classificationProvider: provider,
+          classificationModel: selected.id,
+          classificationEffort: effort,
+        };
       }
-      if (next.classificationProvider !== current.classificationProvider || classifierModel(next) !== classifierModel(current) || classifierEffort(next) !== classifierEffort(current)) {
+      if (
+        next.classificationProvider !== current.classificationProvider ||
+        classifierModel(next) !== classifierModel(current) ||
+        classifierEffort(next) !== classifierEffort(current)
+      ) {
         ctx.store.setMeta('next_model_at', String(ctx.now));
         ctx.store.run('UPDATE pending SET not_before = ? WHERE deferred > 0', ctx.now);
         // The other provider's outages say nothing about this one's: its deferral backoff starts over.
@@ -1066,7 +1401,8 @@ export const handlers: ServiceHandlers<ShapeOf<typeof MailsortUiService>, ApiCon
       }
       const saved = writeSettings(ctx.store, next, ctx.now);
       // A configuration failure waits an hour; any save may be its fix, so the next pass tries again at once.
-      if (configurationCode(ctx.store.getMeta(`${saved.classificationProvider}_error`) ?? '')) ctx.store.setMeta('next_model_at', String(ctx.now));
+      if (configurationCode(ctx.store.getMeta(`${saved.classificationProvider}_error`) ?? ''))
+        ctx.store.setMeta('next_model_at', String(ctx.now));
       return settingsMessage(ctx, saved);
     });
     await ctx.wake();
@@ -1087,7 +1423,11 @@ export const backupHandlers: ServiceHandlers<ShapeOf<typeof BackupService>, ApiC
 
   async restoreBackup(request, ctx) {
     if (request.name !== 'backupStatus') notFound();
-    await startRestore({ store: ctx.store, kv: ctx.kv, bucket: ctx.backups, transact: ctx.transact }, request.backup, ctx.now);
+    await startRestore(
+      { store: ctx.store, kv: ctx.kv, bucket: ctx.backups, transact: ctx.transact },
+      request.backup,
+      ctx.now,
+    );
     await ctx.wake();
     return backupStatusMessage(ctx);
   },

@@ -7,7 +7,7 @@ const databases: DatabaseSync[] = [];
 const handlers: ReturnType<typeof createMcpHandler>[] = [];
 
 afterEach(async () => {
-  await Promise.all(handlers.splice(0).map(handler => handler.close()));
+  await Promise.all(handlers.splice(0).map((handler) => handler.close()));
   for (const database of databases.splice(0)) database.close();
 });
 
@@ -24,7 +24,9 @@ export function createTestWorkStorage(): WorkStorage {
         database.exec(query);
         return { toArray: () => [] };
       }
-      const values = bindings.map(value => value instanceof ArrayBuffer ? new Uint8Array(value) : value) satisfies SQLInputValue[];
+      const values = bindings.map((value) =>
+        value instanceof ArrayBuffer ? new Uint8Array(value) : value,
+      ) satisfies SQLInputValue[];
       const rows = database.prepare(query).all(...values);
       return { toArray: () => rows };
     },
@@ -54,37 +56,42 @@ export type ToolCallResponse = {
 };
 
 export function createToolCaller(name: string, register: (server: McpServer) => void) {
-  const handler = createMcpHandler(() => {
-    const server = new McpServer({ name, version: '1.0.0' }, { capabilities: { tools: {} } });
-    register(server);
-    return server;
-  }, { legacy: 'reject' });
+  const handler = createMcpHandler(
+    () => {
+      const server = new McpServer({ name, version: '1.0.0' }, { capabilities: { tools: {} } });
+      register(server);
+      return server;
+    },
+    { legacy: 'reject' },
+  );
   handlers.push(handler);
   return async (toolName: string, args: Record<string, unknown> = {}) => {
-    const response = await handler.fetch(new Request('https://mcp.example.org/mcp', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-        'MCP-Protocol-Version': '2026-07-28',
-        'Mcp-Method': 'tools/call',
-        'Mcp-Name': toolName,
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'tools/call',
-        params: {
-          name: toolName,
-          arguments: args,
-          _meta: {
-            'io.modelcontextprotocol/protocolVersion': '2026-07-28',
-            'io.modelcontextprotocol/clientCapabilities': {},
-            'io.modelcontextprotocol/clientInfo': { name: 'synthetic', version: '1' },
-          },
+    const response = await handler.fetch(
+      new Request('https://mcp.example.org/mcp', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          'MCP-Protocol-Version': '2026-07-28',
+          'Mcp-Method': 'tools/call',
+          'Mcp-Name': toolName,
         },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: {
+            name: toolName,
+            arguments: args,
+            _meta: {
+              'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+              'io.modelcontextprotocol/clientCapabilities': {},
+              'io.modelcontextprotocol/clientInfo': { name: 'synthetic', version: '1' },
+            },
+          },
+        }),
       }),
-    }));
+    );
     return response.json<ToolCallResponse>();
   };
 }
@@ -98,33 +105,38 @@ export type ListedTool = {
 
 /** The tools `register` lists, as tools/list answers them. */
 export async function listTools(name: string, register: (server: McpServer) => void): Promise<ListedTool[]> {
-  const handler = createMcpHandler(() => {
-    const server = new McpServer({ name, version: '1.0.0' }, { capabilities: { tools: {} } });
-    register(server);
-    return server;
-  }, { legacy: 'reject' });
-  handlers.push(handler);
-  const response = await handler.fetch(new Request('https://mcp.example.org/mcp', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      accept: 'application/json, text/event-stream',
-      'MCP-Protocol-Version': '2026-07-28',
-      'Mcp-Method': 'tools/list',
+  const handler = createMcpHandler(
+    () => {
+      const server = new McpServer({ name, version: '1.0.0' }, { capabilities: { tools: {} } });
+      register(server);
+      return server;
     },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'tools/list',
-      params: {
-        _meta: {
-          'io.modelcontextprotocol/protocolVersion': '2026-07-28',
-          'io.modelcontextprotocol/clientCapabilities': {},
-          'io.modelcontextprotocol/clientInfo': { name: 'synthetic', version: '1' },
-        },
+    { legacy: 'reject' },
+  );
+  handlers.push(handler);
+  const response = await handler.fetch(
+    new Request('https://mcp.example.org/mcp', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        'MCP-Protocol-Version': '2026-07-28',
+        'Mcp-Method': 'tools/list',
       },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/list',
+        params: {
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+            'io.modelcontextprotocol/clientCapabilities': {},
+            'io.modelcontextprotocol/clientInfo': { name: 'synthetic', version: '1' },
+          },
+        },
+      }),
     }),
-  }));
+  );
   const reply = await response.json<{ result?: { tools: ListedTool[] } }>();
   if (reply.result === undefined) throw new Error('tools/list failed');
   return reply.result.tools;

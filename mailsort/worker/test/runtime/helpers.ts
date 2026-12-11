@@ -17,31 +17,54 @@ export function checkGoogleCalls(h: Harness): void {
   for (const call of h.up.gmail.calls) {
     // Names, retirement IDs and ledger rows are captured from the store when each request leaves.
     const planned = new Set(call.planned ?? []);
-    const ledger = (_message: string, labelId: string) => call.ledgerRows?.find(row => row.labelId === labelId) ?? null;
-    expect(allowedOperation(call.method, call.url, call.body, { owned, planned, ledger, priorityDeletes: new Set(call.priorityDeletes ?? []) }), `${call.method} ${call.url} ${call.body}`).not.toBeNull();
+    const ledger = (_message: string, labelId: string) =>
+      call.ledgerRows?.find((row) => row.labelId === labelId) ?? null;
+    expect(
+      allowedOperation(call.method, call.url, call.body, {
+        owned,
+        planned,
+        ledger,
+        priorityDeletes: new Set(call.priorityDeletes ?? []),
+      }),
+      `${call.method} ${call.url} ${call.body}`,
+    ).not.toBeNull();
     // SPAM only in a spam rescue's own classify or undo, whose ledger row recorded the mail in Spam.
-    const rescue = call.ledgerRows?.some(row => row.baseSpam === true) === true;
-    for (const label of FORBIDDEN_LABELS) if (label !== 'SPAM' || !rescue) expect(call.body).not.toContain(`"${label}"`);
+    const rescue = call.ledgerRows?.some((row) => row.baseSpam === true) === true;
+    for (const label of FORBIDDEN_LABELS)
+      if (label !== 'SPAM' || !rescue) expect(call.body).not.toContain(`"${label}"`);
   }
   expect(h.up.strays).toEqual([]);
 }
 
 export async function setMode(h: Harness, mode: Mode): Promise<void> {
-  await h.api.updateSettings({ settings: create(SettingsSchema, { name: 'settings', mode }), updateMask: { paths: ['mode'] }, requestId: op() });
+  await h.api.updateSettings({
+    settings: create(SettingsSchema, { name: 'settings', mode }),
+    updateMask: { paths: ['mode'] },
+    requestId: op(),
+  });
 }
 
 export async function addLabels(h: Harness): Promise<void> {
   for (const label of LABELS) {
     await h.api.createLabel({
       labelId: label.id,
-      label: create(LabelSchema, { displayName: label.displayName, description: label.description, enabled: true, trustImplying: 'trust' in label && label.trust }),
+      label: create(LabelSchema, {
+        displayName: label.displayName,
+        description: label.description,
+        enabled: true,
+        trustImplying: 'trust' in label && label.trust,
+      }),
       requestId: op(),
     });
   }
 }
 
 export async function setLabelEnabled(h: Harness, id: string, enabled: boolean): Promise<void> {
-  await h.api.updateLabel({ label: create(LabelSchema, { name: `labels/${id}`, enabled }), updateMask: { paths: ['enabled'] }, requestId: op() });
+  await h.api.updateLabel({
+    label: create(LabelSchema, { name: `labels/${id}`, enabled }),
+    updateMask: { paths: ['enabled'] },
+    requestId: op(),
+  });
 }
 
 export function deliver(h: Harness, mail: SyntheticMail, at: number): void {

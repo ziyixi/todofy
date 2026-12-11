@@ -4,7 +4,17 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { anyDirty, dayPath, dirtyDays, renderDay, scannedSeq, scanStep, stateText, VERSION_TEXT, type DayRow } from '../src/archive.ts';
+import {
+  anyDirty,
+  dayPath,
+  dirtyDays,
+  renderDay,
+  scannedSeq,
+  scanStep,
+  stateText,
+  VERSION_TEXT,
+  type DayRow,
+} from '../src/archive.ts';
 import { hostKey, type Store } from '../src/store.ts';
 import { memoryStore } from './sqlite.ts';
 
@@ -18,7 +28,18 @@ function page(store: Store, id: string, url: string, host: string): void {
   store.insert('pages', { id, url, host_key: hostKey(host), first_visit_ms: 0, last_visit_ms: 0 });
 }
 
-function visit(store: Store, row: { id: string; seq: number; seqMs: number; pageRowid: number; url: string; title: string; spans: [string, string][] }): void {
+function visit(
+  store: Store,
+  row: {
+    id: string;
+    seq: number;
+    seqMs: number;
+    pageRowid: number;
+    url: string;
+    title: string;
+    spans: [string, string][];
+  },
+): void {
   const spans = row.spans.map(([start, end]) => [at(start), at(end)]);
   store.insert('visits', {
     id: row.id,
@@ -43,7 +64,12 @@ function fixtureStore(): Store {
   store.setMeta('feed_id', FEED);
   store.setMeta('seq', '5');
   page(store, '3cb732b26093d5571ec48a363db593b2', 'https://docs.example.com/guide/durable-objects', 'docs.example.com');
-  page(store, 'f9735ed632fb5291d9bc44726777dbd8', 'https://news.example.org/2026/10/sqlite-fts5-chinese', 'news.example.org');
+  page(
+    store,
+    'f9735ed632fb5291d9bc44726777dbd8',
+    'https://news.example.org/2026/10/sqlite-fts5-chinese',
+    'news.example.org',
+  );
   visit(store, {
     id: '1f3e8a27-6c4b-4f0d-a1e2-9b8c7d6e5f01',
     seq: 2,
@@ -103,9 +129,19 @@ describe('the golden archive', () => {
     const file = renderDay(store, day);
     expect(file.text).toBe(fixture('archive/changes/2026/10/10.jsonl'));
     expect(file.count).toBe(3);
-    expect(file.blobs).toEqual([{ path: '2026/10/7c2e9f41-3b6a-4d5e-8f10-2a9b4c6d8e01.txt.gz', sha256: '6439c89dc81886b6bd18e091105aeb31cb92aca181cefedc4d0068fba0b09bf5', size: 185 }]);
-    expect(stateText(FEED, 'https://recall.example.com', 5, at('2026-10-10T02:15:07Z'))).toBe(fixture('archive/state.json'));
-    expect(stateText(FEED, 'https://recall.example.com', 5, at('2026-10-10T02:15:07Z'))).toBe(fixture('ArchiveState/synced.json'));
+    expect(file.blobs).toEqual([
+      {
+        path: '2026/10/7c2e9f41-3b6a-4d5e-8f10-2a9b4c6d8e01.txt.gz',
+        sha256: '6439c89dc81886b6bd18e091105aeb31cb92aca181cefedc4d0068fba0b09bf5',
+        size: 185,
+      },
+    ]);
+    expect(stateText(FEED, 'https://recall.example.com', 5, at('2026-10-10T02:15:07Z'))).toBe(
+      fixture('archive/state.json'),
+    );
+    expect(stateText(FEED, 'https://recall.example.com', 5, at('2026-10-10T02:15:07Z'))).toBe(
+      fixture('ArchiveState/synced.json'),
+    );
     expect(VERSION_TEXT).toBe(fixture('archive/VERSION'));
   });
 
@@ -114,7 +150,12 @@ describe('the golden archive', () => {
     scanStep(store, 100);
     store.run(`DELETE FROM pages WHERE rowid = 1`);
     const [day] = dirtyDays(store, 1) as [DayRow];
-    expect(renderDay(store, day).text.split('\n').filter(Boolean).map((line) => (JSON.parse(line) as { seq: number }).seq)).toEqual([5]);
+    expect(
+      renderDay(store, day)
+        .text.split('\n')
+        .filter(Boolean)
+        .map((line) => (JSON.parse(line) as { seq: number }).seq),
+    ).toEqual([5]);
   });
 });
 
@@ -123,11 +164,30 @@ describe('the scan', () => {
     const store = memoryStore();
     page(store, 'a'.repeat(32), 'https://example.com/a', 'example.com');
     // Five visits on 1, 2 and 3 October and a tombstone on 3 October.
-    const days = ['2026-10-01T10:00:00Z', '2026-10-01T23:00:00Z', '2026-10-02T09:00:00Z', '2026-10-03T08:00:00Z', '2026-10-03T09:00:00Z'];
+    const days = [
+      '2026-10-01T10:00:00Z',
+      '2026-10-01T23:00:00Z',
+      '2026-10-02T09:00:00Z',
+      '2026-10-03T08:00:00Z',
+      '2026-10-03T09:00:00Z',
+    ];
     days.forEach((iso, index) => {
-      visit(store, { id: `00000000-0000-4000-8000-00000000000${String(index)}`, seq: index + 1, seqMs: at(iso), pageRowid: 1, url: 'https://example.com/a', title: 'A', spans: [[iso, iso]] });
+      visit(store, {
+        id: `00000000-0000-4000-8000-00000000000${String(index)}`,
+        seq: index + 1,
+        seqMs: at(iso),
+        pageRowid: 1,
+        url: 'https://example.com/a',
+        title: 'A',
+        spans: [[iso, iso]],
+      });
     });
-    store.insert('tombstones', { id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a05', seq: 6, seq_ms: at('2026-10-03T10:00:00Z'), page_id: 'b'.repeat(32) });
+    store.insert('tombstones', {
+      id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a05',
+      seq: 6,
+      seq_ms: at('2026-10-03T10:00:00Z'),
+      page_id: 'b'.repeat(32),
+    });
     store.setMeta('seq', '6');
     expect(scanStep(store, 2)).toBe(false);
     // The visits gave 2 (a full read), so only seq 1 and 2 are accounted for.
@@ -150,9 +210,30 @@ describe('the scan', () => {
     const store = memoryStore();
     page(store, 'a'.repeat(32), 'https://example.com/a', 'example.com');
     // A deletion committed seq 2 just after midnight while an upload begun before midnight committed seq 3.
-    visit(store, { id: '00000000-0000-4000-8000-000000000001', seq: 1, seqMs: at('2026-10-01T23:59:00Z'), pageRowid: 1, url: 'https://example.com/a', title: 'A', spans: [['2026-10-01T23:58:00Z', '2026-10-01T23:58:30Z']] });
-    store.insert('tombstones', { id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a05', seq: 2, seq_ms: at('2026-10-02T00:00:01Z'), page_id: 'b'.repeat(32) });
-    visit(store, { id: '00000000-0000-4000-8000-000000000003', seq: 3, seqMs: at('2026-10-01T23:59:59Z'), pageRowid: 1, url: 'https://example.com/a', title: 'A', spans: [['2026-10-01T23:59:00Z', '2026-10-01T23:59:30Z']] });
+    visit(store, {
+      id: '00000000-0000-4000-8000-000000000001',
+      seq: 1,
+      seqMs: at('2026-10-01T23:59:00Z'),
+      pageRowid: 1,
+      url: 'https://example.com/a',
+      title: 'A',
+      spans: [['2026-10-01T23:58:00Z', '2026-10-01T23:58:30Z']],
+    });
+    store.insert('tombstones', {
+      id: 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a05',
+      seq: 2,
+      seq_ms: at('2026-10-02T00:00:01Z'),
+      page_id: 'b'.repeat(32),
+    });
+    visit(store, {
+      id: '00000000-0000-4000-8000-000000000003',
+      seq: 3,
+      seqMs: at('2026-10-01T23:59:59Z'),
+      pageRowid: 1,
+      url: 'https://example.com/a',
+      title: 'A',
+      spans: [['2026-10-01T23:59:00Z', '2026-10-01T23:59:30Z']],
+    });
     store.setMeta('seq', '3');
     scanStep(store, 100);
     const days = dirtyDays(store, 10);
@@ -160,7 +241,11 @@ describe('the scan', () => {
       ['2026-10-02', 2, 2],
       ['2026-10-01', 1, 3],
     ]);
-    const seqs = (row: DayRow) => renderDay(store, row).text.split('\n').filter(Boolean).map((line) => (JSON.parse(line) as { seq: number }).seq);
+    const seqs = (row: DayRow) =>
+      renderDay(store, row)
+        .text.split('\n')
+        .filter(Boolean)
+        .map((line) => (JSON.parse(line) as { seq: number }).seq);
     expect(days.map(seqs)).toEqual([[2], [1, 3]]);
   });
 });

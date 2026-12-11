@@ -395,14 +395,12 @@ describe('catalog read budget', () => {
     await harness.db
       .prepare("INSERT INTO labels(id,title,created_at,updated_at) VALUES('budget-label','Synthetic budget label',1,1)")
       .run();
-    await harness.db.prepare("UPDATE tasks SET label_ids='[\"budget-label\"]'").run();
+    await harness.db.prepare('UPDATE tasks SET label_ids=\'["budget-label"]\'').run();
     const before = measuredReads(harness.db);
     const first = await getCatalog(before.db, ZONE, NOW);
     expect(first.taskCounts.find((count) => count.view === 'label' && count.id === 'budget-label')?.count).toBe(40);
     await addCatalogTasks('history-after', 2000, true);
-    await harness.db
-      .prepare("UPDATE tasks SET label_ids='[\"budget-label\"]' WHERE id LIKE 'history-after-%'")
-      .run();
+    await harness.db.prepare("UPDATE tasks SET label_ids='[\"budget-label\"]' WHERE id LIKE 'history-after-%'").run();
     const after = measuredReads(harness.db);
     const second = await getCatalog(after.db, ZONE, NOW);
     expect(second.taskCounts).toEqual(first.taskCounts);
@@ -507,4 +505,3 @@ describe('focus day write budget', () => {
     expect(metrics.rowsWritten).toBeLessThan(300);
   });
 });
-

@@ -85,7 +85,14 @@ export interface ProbeDoc {
   readonly consecutive_failures: number;
 }
 
-export const NO_STATUS: StatusDoc = { checked_at: null, ok: null, error: null, consecutive_failures: 0, status: null, status_at: null };
+export const NO_STATUS: StatusDoc = {
+  checked_at: null,
+  ok: null,
+  error: null,
+  consecutive_failures: 0,
+  status: null,
+  status_at: null,
+};
 export const NO_USAGE: UsageDoc = {
   fetched_at: null,
   day: null,

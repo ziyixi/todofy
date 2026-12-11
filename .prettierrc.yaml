@@ -1,0 +1,9 @@
+# Formatting of every TypeScript and JavaScript file outside the website (which keeps its own config). Each lint test
+# also checks its files against this (tools/bazel/lint/run-eslint.mjs), skipping what .prettierignore names; `pnpm format`
+# or `PRETTIER=write bazel run //<package>:lint` rewrites them.
+printWidth: 120
+singleQuote: true
+trailingComma: all
+semi: true
+# Tagged templates (html`…`, css`…`) are runtime strings: their whitespace is the app's, not the formatter's.
+embeddedLanguageFormatting: "off"

@@ -44,7 +44,8 @@ function error(code: Code, reason: string): RpcError {
 /** The assertion edge-auth verifies under TOKEN_SOURCE: the header unless it is empty, else the last Access cookie. */
 export function ownerAssertion(request: Request): string | null {
   const header = request.headers.get(ACCESS_TOKEN_HEADER);
-  const token = header !== null && header !== '' ? header : readCookie(request, ACCESS_TOKEN_COOKIE, TOKEN_SOURCE.cookie);
+  const token =
+    header !== null && header !== '' ? header : readCookie(request, ACCESS_TOKEN_COOKIE, TOKEN_SOURCE.cookie);
   return token === null || token === '' ? null : token;
 }
 
@@ -54,31 +55,37 @@ function read(_request: unknown, context: OwnerContext): Promise<PreEncoded> {
     url: context.url,
     assertion: context.assertion,
     origin: context.env.NEWSLETTER_ORIGIN,
-    report: (outcome) => { context.outcome = outcome; },
+    report: (outcome) => {
+      context.outcome = outcome;
+    },
   });
 }
 
-const api = new HttpTranscoder<typeof NewsletterUiService.method, OwnerContext>(NewsletterUiService, {
-  getOverview: read,
-  listRuns: read,
-  getRun: read,
-  listModelCalls: read,
-  summarizeModelUsage: read,
-  listEditions: read,
-  getEdition: read,
-  getEditionRendering: read,
-  getSourceCatalog: read,
-  getBackupStatus: read,
-}, {
-  domain: 'news.ziyixi.science',
-  // Every method is a GET with its input in the path and query: no request body is ever read.
-  maxBodyBytes: 0,
-  authorize: (_request, route) => {
-    // There are no owner mutations. A future mutation must add Origin and CSRF validation here first.
-    if (!route.safe) throw error(Code.PERMISSION_DENIED, 'READ_ONLY');
-    return Promise.resolve();
+const api = new HttpTranscoder<typeof NewsletterUiService.method, OwnerContext>(
+  NewsletterUiService,
+  {
+    getOverview: read,
+    listRuns: read,
+    getRun: read,
+    listModelCalls: read,
+    summarizeModelUsage: read,
+    listEditions: read,
+    getEdition: read,
+    getEditionRendering: read,
+    getSourceCatalog: read,
+    getBackupStatus: read,
   },
-});
+  {
+    domain: 'news.ziyixi.science',
+    // Every method is a GET with its input in the path and query: no request body is ever read.
+    maxBodyBytes: 0,
+    authorize: (_request, route) => {
+      // There are no owner mutations. A future mutation must add Origin and CSRF validation here first.
+      if (!route.safe) throw error(Code.PERMISSION_DENIED, 'READ_ONLY');
+      return Promise.resolve();
+    },
+  },
+);
 
 /** The owner's Access policy: the one owner identity (and its aliases) Home's map gives the console. */
 function ownerPolicy(env: Env): AccessPolicy {
@@ -113,21 +120,35 @@ export async function ownerAuthConfigured(env: Env): Promise<boolean> {
 }
 
 function localRequest(request: Request, env: Env, url: URL): boolean {
-  return env.DEV_AUTH_BYPASS === 'true'
-    && url.protocol === 'http:'
-    && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
-    && !request.headers.has('cf-ray');
+  return (
+    env.DEV_AUTH_BYPASS === 'true' &&
+    url.protocol === 'http:' &&
+    ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) &&
+    !request.headers.has('cf-ray')
+  );
 }
 
 /**
  * One line per API request: its ID, method name, status class, how the read to Newsletter ended (a status class or a
  * code) and duration; never a path value, query, body or token.
  */
-function logRequest(id: string, rpc: string | undefined, status: number, upstream: UpstreamOutcome | null, started: number): void {
-  console.log(JSON.stringify({
-    event: 'newsletter_console_request', request_id: id, rpc: rpc ?? null,
-    status_class: `${String(Math.floor(status / 100))}xx`, upstream, ms: Date.now() - started,
-  }));
+function logRequest(
+  id: string,
+  rpc: string | undefined,
+  status: number,
+  upstream: UpstreamOutcome | null,
+  started: number,
+): void {
+  console.log(
+    JSON.stringify({
+      event: 'newsletter_console_request',
+      request_id: id,
+      rpc: rpc ?? null,
+      status_class: `${String(Math.floor(status / 100))}xx`,
+      upstream,
+      ms: Date.now() - started,
+    }),
+  );
 }
 
 export async function handleRequest(request: Request, env: Env): Promise<Response> {
@@ -143,16 +164,24 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
     const relogin = accessRelogin(request, auth, id);
     if (relogin !== null) return withPrivateHeaders(relogin);
-    const unavailable = auth.failure === 'keys_unavailable' || auth.failure === 'not_configured' || auth.failure === 'dev_bypass_refused';
-    return withPrivateHeaders(api.errorResponse(
-      error(unavailable ? Code.UNAVAILABLE : Code.UNAUTHENTICATED, unavailable ? 'UNAVAILABLE' : 'UNAUTHORIZED'),
-      id, request.method === 'HEAD',
-    ));
+    const unavailable =
+      auth.failure === 'keys_unavailable' || auth.failure === 'not_configured' || auth.failure === 'dev_bypass_refused';
+    return withPrivateHeaders(
+      api.errorResponse(
+        error(unavailable ? Code.UNAVAILABLE : Code.UNAUTHENTICATED, unavailable ? 'UNAVAILABLE' : 'UNAUTHORIZED'),
+        id,
+        request.method === 'HEAD',
+      ),
+    );
   }
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     // The contract's METHOD_NOT_ALLOWED, as a Status body like every other answer (mailsort's and recall's shape).
-    const notAllowed = new RpcError(Code.UNIMPLEMENTED, 'METHOD_NOT_ALLOWED', 'this method is not allowed on this path',
-      { httpStatus: 405, headers: { allow: 'GET, HEAD' } });
+    const notAllowed = new RpcError(
+      Code.UNIMPLEMENTED,
+      'METHOD_NOT_ALLOWED',
+      'this method is not allowed on this path',
+      { httpStatus: 405, headers: { allow: 'GET, HEAD' } },
+    );
     return withPrivateHeaders(api.errorResponse(notAllowed, id, false));
   }
   const context: OwnerContext = { env, url, assertion: auth.bypassed ? null : ownerAssertion(request), outcome: null };
@@ -166,7 +195,9 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   }
   const asset = await env.ASSETS.fetch(request);
   // Only a 200 that is not the single-page fallback (index.html) may be cached.
-  const cacheable = url.pathname.startsWith('/assets/') && asset.status === 200
-    && !(asset.headers.get('content-type') ?? '').toLowerCase().startsWith('text/html');
+  const cacheable =
+    url.pathname.startsWith('/assets/') &&
+    asset.status === 200 &&
+    !(asset.headers.get('content-type') ?? '').toLowerCase().startsWith('text/html');
   return withPrivateHeaders(asset, cacheable ? { csp: STRICT_CSP, cacheControl: IMMUTABLE } : { csp: STRICT_CSP });
 }

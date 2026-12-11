@@ -134,12 +134,21 @@ export function frontDoorError<E>(
 }
 
 /** The API request forwarded to the object, with the request ID and without the dropped headers. */
-async function forward<E>(options: FrontDoorOptions<E>, request: Request, env: E, requestId: string): Promise<Response> {
+async function forward<E>(
+  options: FrontDoorOptions<E>,
+  request: Request,
+  env: E,
+  requestId: string,
+): Promise<Response> {
   const headers = new Headers(request.headers);
   for (const name of options.api.dropHeaders ?? []) headers.delete(name);
   headers.set(options.api.requestIdHeader, requestId);
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
-  const forwarded = new Request(request.url, { method: request.method, headers, ...(hasBody ? { body: await request.arrayBuffer() } : {}) });
+  const forwarded = new Request(request.url, {
+    method: request.method,
+    headers,
+    ...(hasBody ? { body: await request.arrayBuffer() } : {}),
+  });
   return options.api.target(env).fetch(forwarded);
 }
 
@@ -182,7 +191,8 @@ async function route<E>(options: FrontDoorOptions<E>, context: RouteContext<E>):
     if (!SAFE.has(request.method)) {
       if ((await options.checkCsrf(request, env, auth.bypassed)) === 'failed') return refuse('CSRF_FAILED');
       const length = Number(request.headers.get('content-length') ?? '0');
-      if (Number.isFinite(length) && length > options.api.maxBodyBytes) return refuse('BAD_REQUEST', 'the request body is too large');
+      if (Number.isFinite(length) && length > options.api.maxBodyBytes)
+        return refuse('BAD_REQUEST', 'the request body is too large');
     }
     try {
       // The object logs its own refusals; its answer is passed on as it is.
@@ -191,7 +201,8 @@ async function route<E>(options: FrontDoorOptions<E>, context: RouteContext<E>):
       return refuse('UNAVAILABLE');
     }
   };
-  if (options.api.mixins?.some((path) => url.pathname === path || url.pathname.startsWith(`${path}:`)) === true) return api();
+  if (options.api.mixins?.some((path) => url.pathname === path || url.pathname.startsWith(`${path}:`)) === true)
+    return api();
   const owned = await options.owner?.({ ...context, bypassed: auth.bypassed });
   if (owned !== undefined) return owned;
   const { prefix } = options.api;
@@ -217,7 +228,10 @@ export function createFrontDoor<E>(options: FrontDoorOptions<E>): (request: Requ
     const url = new URL(request.url);
     const requestId = newRequestId();
     const head = request.method === 'HEAD';
-    const fail = (error: RpcError): Routed => ({ response: options.errorResponse(error, requestId, head), reason: error.reason });
+    const fail = (error: RpcError): Routed => ({
+      response: options.errorResponse(error, requestId, head),
+      reason: error.reason,
+    });
     const methodNotAllowed = (allow: string): Routed =>
       fail(frontDoorError(options, 'METHOD_NOT_ALLOWED', { httpStatus: 405, headers: { allow } }));
     let routed: Routed;

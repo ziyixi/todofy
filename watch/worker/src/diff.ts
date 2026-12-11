@@ -41,7 +41,10 @@ function multisetDiff(before: readonly string[], after: readonly string[]): Diff
   return {
     added,
     removed,
-    ops: [...removed.map((text) => ({ kind: 'removed' as const, text })), ...added.map((text) => ({ kind: 'added' as const, text }))],
+    ops: [
+      ...removed.map((text) => ({ kind: 'removed' as const, text })),
+      ...added.map((text) => ({ kind: 'added' as const, text })),
+    ],
     approximate: true,
   };
 }
@@ -61,7 +64,10 @@ export function diffLines(before: readonly string[], after: readonly string[], m
   const n = a.length;
   const m = b.length;
   if (n === 0 || m === 0) {
-    const ops = [...a.map((text) => ({ kind: 'removed' as const, text })), ...b.map((text) => ({ kind: 'added' as const, text }))];
+    const ops = [
+      ...a.map((text) => ({ kind: 'removed' as const, text })),
+      ...b.map((text) => ({ kind: 'added' as const, text })),
+    ];
     return { added: [...b], removed: [...a], ops, approximate: false };
   }
   const limit = Math.min(n + m, maxEdits);

@@ -15,7 +15,11 @@ export async function fetchHandler(request: Request, env: Env): Promise<Response
     if (path === '/health/live' && ['GET', 'HEAD'].includes(request.method)) {
       return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
     }
-    if (env.MAINTENANCE_MODE === 'true' && !['GET', 'HEAD'].includes(request.method) && path !== BACKUP_PREFIX + '/reconcile-writer') {
+    if (
+      env.MAINTENANCE_MODE === 'true' &&
+      !['GET', 'HEAD'].includes(request.method) &&
+      path !== BACKUP_PREFIX + '/reconcile-writer'
+    ) {
       // Before authentication, as always: the owner API answers its google.rpc.Status, every other path its envelope.
       if (path.startsWith(API_PREFIX) || path === '/api/csrf') return refusedResponse('MAINTENANCE');
       return privateResponse(json({ error: { code: 'maintenance', message: '维护中，请稍后重试' } }, 503));
@@ -39,7 +43,8 @@ export async function fetchHandler(request: Request, env: Env): Promise<Response
       const relogin = accessRelogin(request, error.refusal);
       if (relogin !== null) return privateResponse(relogin);
     }
-    if (error instanceof HttpError) return privateResponse(json({ error: { code: error.code, message: error.message } }, error.status));
+    if (error instanceof HttpError)
+      return privateResponse(json({ error: { code: error.code, message: error.message } }, error.status));
     // Provider errors can include SQL, keys, or URLs. Do not reflect or log them.
     return privateResponse(json({ error: { code: 'service_unavailable', message: '服务暂不可用，请稍后重试' } }, 503));
   }

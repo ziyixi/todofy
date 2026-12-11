@@ -27,7 +27,16 @@
  */
 import { ChangeSchema, type Change } from '@ziyixi/proto/recall/archive/v1/archive_pb';
 import type { CaptureDiagnostic } from '@ziyixi/proto/recall/ingest/v1/diagnostic_pb';
-import { IngestBatchSchema, IngestItem_Kind, IngestItemSchema, IngestResultSchema, RejectedItemSchema, type DocumentItem, type IngestItem, type VisitItem } from '@ziyixi/proto/recall/ingest/v1/ingest_pb';
+import {
+  IngestBatchSchema,
+  IngestItem_Kind,
+  IngestItemSchema,
+  IngestResultSchema,
+  RejectedItemSchema,
+  type DocumentItem,
+  type IngestItem,
+  type VisitItem,
+} from '@ziyixi/proto/recall/ingest/v1/ingest_pb';
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { fieldRules, fromWire, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
@@ -39,10 +48,28 @@ import { blobKey, deleteBlobs, putText, sha256Hex, storedText, textBlobPath, typ
 import { saveCaptureDiagnostic } from './diagnostic.ts';
 import { documentChange, visitChange } from './feed.ts';
 import { indexedPart, writeIndexRow } from './fts.ts';
-import { BATCH_MAX_JSON_BYTES, CLOCK_SKEW_RECORDED_MS, DAILY_ROW_BUDGET, ITEM_CLOCK_LEEWAY_MS, OVER_BUDGET_JITTER_MS, VERSION_PART_MAX, VISIT_MAX_MS } from './limits.ts';
+import {
+  BATCH_MAX_JSON_BYTES,
+  CLOCK_SKEW_RECORDED_MS,
+  DAILY_ROW_BUDGET,
+  ITEM_CLOCK_LEEWAY_MS,
+  OVER_BUDGET_JITTER_MS,
+  VERSION_PART_MAX,
+  VISIT_MAX_MS,
+} from './limits.ts';
 import { screenshotBytes } from './screenshot.ts';
 import { ownerPatterns, readDenylist } from './settings.ts';
-import { addDelta, hostKey, nextUtcMidnight, utcDay, type CounterDeltas, type DocumentRow, type PageRow, type Store, type VisitRow } from './store.ts';
+import {
+  addDelta,
+  hostKey,
+  nextUtcMidnight,
+  utcDay,
+  type CounterDeltas,
+  type DocumentRow,
+  type PageRow,
+  type Store,
+  type VisitRow,
+} from './store.ts';
 
 export type RejectReason = 'invalid_item' | 'id_conflict' | 'unsupported_item';
 
@@ -73,7 +100,12 @@ interface Device {
 interface Envelope {
   readonly batchId: string;
   readonly sentMs: number;
-  readonly device: Device & { readonly version: string; readonly queued: number; readonly lastError: string; readonly mobile: boolean };
+  readonly device: Device & {
+    readonly version: string;
+    readonly queued: number;
+    readonly lastError: string;
+    readonly mobile: boolean;
+  };
   readonly items: readonly unknown[];
   readonly diagnostic: CaptureDiagnostic | undefined;
 }
@@ -115,7 +147,14 @@ export interface DocumentPlan {
   readonly truncated: boolean;
   readonly stored: StoredText;
   readonly blobPath: string;
-  readonly screenshot: { readonly bytes: Uint8Array; readonly sha256: string; readonly path: string; readonly width: number; readonly height: number; readonly mediaType: 'image/webp' | 'image/jpeg' } | null;
+  readonly screenshot: {
+    readonly bytes: Uint8Array;
+    readonly sha256: string;
+    readonly path: string;
+    readonly width: number;
+    readonly height: number;
+    readonly mediaType: 'image/webp' | 'image/jpeg';
+  } | null;
 }
 
 export type Plan = VisitPlan | DocumentPlan;
@@ -195,19 +234,34 @@ function readEnvelope(text: string): Envelope {
   }
   const { device, sentTime } = batch;
   // A strict read has both (REQUIRED, non_null); the rule the IDL cannot state: each version part at most 65535.
-  if (device === undefined || sentTime === undefined || device.extensionVersion.split('.').some((part) => Number(part) > VERSION_PART_MAX)) {
+  if (
+    device === undefined ||
+    sentTime === undefined ||
+    device.extensionVersion.split('.').some((part) => Number(part) > VERSION_PART_MAX)
+  ) {
     throw new BatchError('BAD_REQUEST');
   }
   const diagnostic = batch.diagnostic;
-  if (diagnostic !== undefined && (
-    items.length !== 0 || diagnostic.startTime === undefined || diagnostic.reportTime === undefined ||
-    timestampMs(diagnostic.reportTime) < timestampMs(diagnostic.startTime) ||
-    new Set(diagnostic.steps.map((step) => step.stage)).size !== diagnostic.steps.length
-  )) throw new BatchError('BAD_REQUEST');
+  if (
+    diagnostic !== undefined &&
+    (items.length !== 0 ||
+      diagnostic.startTime === undefined ||
+      diagnostic.reportTime === undefined ||
+      timestampMs(diagnostic.reportTime) < timestampMs(diagnostic.startTime) ||
+      new Set(diagnostic.steps.map((step) => step.stage)).size !== diagnostic.steps.length)
+  )
+    throw new BatchError('BAD_REQUEST');
   return {
     batchId: batch.batchId,
     sentMs: timestampMs(sentTime),
-    device: { id: device.deviceId, label: device.label, version: device.extensionVersion, queued: device.queuedCount, lastError: device.lastErrorCode, mobile: device.mobile },
+    device: {
+      id: device.deviceId,
+      label: device.label,
+      version: device.extensionVersion,
+      queued: device.queuedCount,
+      lastError: device.lastErrorCode,
+      mobile: device.mobile,
+    },
     items,
     diagnostic,
   };
@@ -346,13 +400,24 @@ export async function planVisit(item: VisitItem, { envelope, patterns, ownHosts,
     plan = { ...base, pageId: await pageIdOf(root), url: root, urlTruncated: false, title: '' };
   } else {
     const url = cutUrl(scrubUrl(item.url));
-    plan = { ...base, pageId: item.pageId, url: url.url, urlTruncated: item.urlTruncated || url.truncated, title: cutText(scrubText(item.title)) };
+    plan = {
+      ...base,
+      pageId: item.pageId,
+      url: url.url,
+      urlTruncated: item.urlTruncated || url.truncated,
+      title: cutText(scrubText(item.title)),
+    };
   }
   const row = visitRow(plan, 1, 0, 0, envelope.device);
-  return renders(() => visitChange({ ...row, page_id: plan.pageId, host_key: hostKey(plan.site) })) ? { kind: 'plan', plan } : INVALID;
+  return renders(() => visitChange({ ...row, page_id: plan.pageId, host_key: hostKey(plan.site) }))
+    ? { kind: 'plan', plan }
+    : INVALID;
 }
 
-export async function planDocument(item: DocumentItem, { envelope, patterns, ownHosts, skewMs }: Planning): Promise<Outcome> {
+export async function planDocument(
+  item: DocumentItem,
+  { envelope, patterns, ownHosts, skewMs }: Planning,
+): Promise<Outcome> {
   if (item.captureTime === undefined) return INVALID;
   const captureMs = timestampMs(item.captureTime);
   const parsed = parseUrl(item.url);
@@ -367,7 +432,12 @@ export async function planDocument(item: DocumentItem, { envelope, patterns, own
   const width = item.screenshotWidth;
   const height = item.screenshotHeight;
   const bytes = image === '' ? null : screenshotBytes(image, width, height, mediaType);
-  if ((image !== '' && bytes === null) || (image === '' && (width !== 0 || height !== 0)) || (image === '' && text.text.trim() === '')) return INVALID;
+  if (
+    (image !== '' && bytes === null) ||
+    (image === '' && (width !== 0 || height !== 0)) ||
+    (image === '' && text.text.trim() === '')
+  )
+    return INVALID;
   const blobPath = textBlobPath(captureMs, item.id);
   const plan: DocumentPlan = {
     kind: 'document',
@@ -385,10 +455,22 @@ export async function planDocument(item: DocumentItem, { envelope, patterns, own
     truncated: item.textTruncated || text.truncated,
     stored: await storedText(text.text),
     blobPath,
-    screenshot: bytes === null ? null : { bytes, width, height, mediaType, sha256: await sha256Hex(bytes), path: blobPath.replace('.txt.gz', mediaType === 'image/jpeg' ? '.jpg' : '.webp') },
+    screenshot:
+      bytes === null
+        ? null
+        : {
+            bytes,
+            width,
+            height,
+            mediaType,
+            sha256: await sha256Hex(bytes),
+            path: blobPath.replace('.txt.gz', mediaType === 'image/jpeg' ? '.jpg' : '.webp'),
+          },
   };
   const row = documentRow(plan, 1, 0, 0, envelope.device);
-  return renders(() => documentChange({ ...row, page_id: plan.pageId, host_key: hostKey(plan.site) })) ? { kind: 'plan', plan } : INVALID;
+  return renders(() => documentChange({ ...row, page_id: plan.pageId, host_key: hostKey(plan.site) }))
+    ? { kind: 'plan', plan }
+    : INVALID;
 }
 
 /**
@@ -413,7 +495,8 @@ async function planItem(raw: unknown, planning: Planning): Promise<Outcome> {
     throw error;
   }
   if (item.kind === IngestItem_Kind.VISIT && item.visit !== undefined) return planVisit(item.visit, planning);
-  if (item.kind === IngestItem_Kind.DOCUMENT && item.document !== undefined) return planDocument(item.document, planning);
+  if (item.kind === IngestItem_Kind.DOCUMENT && item.document !== undefined)
+    return planDocument(item.document, planning);
   return INVALID;
 }
 
@@ -421,7 +504,9 @@ async function planItem(raw: unknown, planning: Planning): Promise<Outcome> {
 
 /** When the page was last deleted (its newest tombstone), or null. */
 function deletedAt(store: Store, pageId: string): number | null {
-  return store.one<{ t: number | null }>(`SELECT max(seq_ms) AS t FROM tombstones WHERE page_id = ?`, pageId)?.t ?? null;
+  return (
+    store.one<{ t: number | null }>(`SELECT max(seq_ms) AS t FROM tombstones WHERE page_id = ?`, pageId)?.t ?? null
+  );
 }
 
 function livePage(store: Store, pageId: string): PageRow | undefined {
@@ -473,7 +558,14 @@ function createPage(store: Store, totals: CounterDeltas, seed: PageSeed): PageRo
 }
 
 /** Adds a visit (or a revision's growth) to its site's totals, creating the site's row with its first page. */
-function addToSite(store: Store, site: string, visits: number, focusDelta: number, startMs: number, endMs: number): void {
+function addToSite(
+  store: Store,
+  site: string,
+  visits: number,
+  focusDelta: number,
+  startMs: number,
+  endMs: number,
+): void {
   store.run(
     `INSERT INTO sites (host, host_key, first_visit_ms, last_visit_ms, visit_count, focus_seconds) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT (host) DO UPDATE SET visit_count = visit_count + excluded.visit_count, focus_seconds = focus_seconds + excluded.focus_seconds,
@@ -497,7 +589,14 @@ interface Applied {
   readonly captured?: boolean;
 }
 
-function applyVisit(store: Store, totals: CounterDeltas, plan: VisitPlan, nextSeq: () => number, now: number, device: Device): Applied {
+function applyVisit(
+  store: Store,
+  totals: CounterDeltas,
+  plan: VisitPlan,
+  nextSeq: () => number,
+  now: number,
+  device: Device,
+): Applied {
   const deleted = deletedAt(store, plan.pageId);
   if (deleted !== null && plan.serverStartMs < deleted) return { outcome: 'skip' };
   const existing = store.one<{ revision: number; page_rowid: number; focus_seconds: number; start_ms: number }>(
@@ -538,10 +637,14 @@ function applyVisit(store: Store, totals: CounterDeltas, plan: VisitPlan, nextSe
   if (found !== undefined) {
     // Only what changes: the newest visit gives the page its URL and title (its index row is not rewritten for a title
     // alone, fts.ts) and its latest time (indexed twice).
-    const changes: Record<string, string | number> = { visit_count: found.visit_count + added, focus_seconds: found.focus_seconds + focusDelta };
+    const changes: Record<string, string | number> = {
+      visit_count: found.visit_count + added,
+      focus_seconds: found.focus_seconds + focusDelta,
+    };
     if (found.first_visit_ms === null || plan.startMs < found.first_visit_ms) changes['first_visit_ms'] = plan.startMs;
     if (found.last_visit_ms === null || plan.endMs > found.last_visit_ms) changes['last_visit_ms'] = plan.endMs;
-    if (found.last_visit_ms === null || plan.endMs >= found.last_visit_ms) Object.assign(changes, { url: plan.url, url_truncated: row.url_truncated, title: plan.title });
+    if (found.last_visit_ms === null || plan.endMs >= found.last_visit_ms)
+      Object.assign(changes, { url: plan.url, url_truncated: row.url_truncated, title: plan.title });
     store.update('pages', 'rowid', found.rowid, changes);
   }
   addToSite(store, plan.site, added, focusDelta, plan.startMs, plan.endMs);
@@ -553,29 +656,49 @@ function applyVisit(store: Store, totals: CounterDeltas, plan: VisitPlan, nextSe
 /** Stable IDs are immutable; only consecutive identical snapshots of the same visit are redundant. */
 export function documentSkip(store: Store, plan: DocumentPlan, compareLatest = true): Applied | null {
   const existing = store.one<{ page_rowid: number; visit: string; text_sha256: string; screenshot_sha256: string }>(
-    `SELECT page_rowid, visit, text_sha256, screenshot_sha256 FROM documents WHERE id = ?`, plan.id,
+    `SELECT page_rowid, visit, text_sha256, screenshot_sha256 FROM documents WHERE id = ?`,
+    plan.id,
   );
   if (existing !== undefined) {
     const holder = pageIdOfRowid(store, existing.page_rowid);
     if (holder === undefined) return { outcome: 'skip' };
-    return holder === plan.pageId && existing.visit === plan.visitId && existing.text_sha256 === plan.stored.textSha256 && existing.screenshot_sha256 === (plan.screenshot?.sha256 ?? '')
-      ? { outcome: 'skip' } : { outcome: 'id_conflict' };
+    return holder === plan.pageId &&
+      existing.visit === plan.visitId &&
+      existing.text_sha256 === plan.stored.textSha256 &&
+      existing.screenshot_sha256 === (plan.screenshot?.sha256 ?? '')
+      ? { outcome: 'skip' }
+      : { outcome: 'id_conflict' };
   }
   const deleted = deletedAt(store, plan.pageId);
   if (deleted !== null && plan.serverCaptureMs < deleted) return { outcome: 'skip' };
   if (!compareLatest) return null;
   const previous = store.one<{ text_sha256: string; screenshot_sha256: string }>(
-    `SELECT text_sha256, screenshot_sha256 FROM documents WHERE visit = ? ORDER BY capture_ms DESC, id DESC LIMIT 1`, plan.visitId,
+    `SELECT text_sha256, screenshot_sha256 FROM documents WHERE visit = ? ORDER BY capture_ms DESC, id DESC LIMIT 1`,
+    plan.visitId,
   );
-  return previous?.text_sha256 === plan.stored.textSha256 && previous.screenshot_sha256 === (plan.screenshot?.sha256 ?? '') ? { outcome: 'skip', captured: true } : null;
+  return previous?.text_sha256 === plan.stored.textSha256 &&
+    previous.screenshot_sha256 === (plan.screenshot?.sha256 ?? '')
+    ? { outcome: 'skip', captured: true }
+    : null;
 }
 
-function applyDocument(store: Store, totals: CounterDeltas, plan: DocumentPlan, nextSeq: () => number, now: number, device: Device): Applied {
+function applyDocument(
+  store: Store,
+  totals: CounterDeltas,
+  plan: DocumentPlan,
+  nextSeq: () => number,
+  now: number,
+  device: Device,
+): Applied {
   const skip = documentSkip(store, plan);
   if (skip !== null) return skip;
   let page = livePage(store, plan.pageId);
   if (page === undefined) {
-    store.run(`INSERT INTO sites (host, host_key) VALUES (?, ?) ON CONFLICT (host) DO NOTHING`, plan.site, hostKey(plan.site));
+    store.run(
+      `INSERT INTO sites (host, host_key) VALUES (?, ?) ON CONFLICT (host) DO NOTHING`,
+      plan.site,
+      hostKey(plan.site),
+    );
     page = createPage(store, totals, { ...plan, visit: null });
   }
   const row = documentRow(plan, nextSeq(), now, page.rowid, device);
@@ -587,14 +710,21 @@ function applyDocument(store: Store, totals: CounterDeltas, plan: DocumentPlan, 
     Object.assign(changes, { latest_document: plan.id, latest_capture_ms: plan.captureMs });
   }
   // A visual-only snapshot never replaces the latest searchable text.
-  const latestText = page.latest_text_document === null ? undefined : store.one<{ capture_ms: number }>(`SELECT capture_ms FROM documents WHERE id = ?`, page.latest_text_document);
+  const latestText =
+    page.latest_text_document === null
+      ? undefined
+      : store.one<{ capture_ms: number }>(`SELECT capture_ms FROM documents WHERE id = ?`, page.latest_text_document);
   if (plan.text.trim() !== '' && (latestText === undefined || plan.captureMs >= latestText.capture_ms)) {
     const indexed = indexedPart(plan.text);
     if (page.latest_text_sha256 !== plan.stored.textSha256 || page.text_indexed === 0) {
       writeIndexRow(store, page.rowid, page.title, page.url, indexed.text, true);
       addDelta(totals, 'indexed_text_bytes', indexed.bytes - page.text_indexed);
     }
-    Object.assign(changes, { latest_text_document: plan.id, latest_text_sha256: plan.stored.textSha256, text_indexed: indexed.bytes });
+    Object.assign(changes, {
+      latest_text_document: plan.id,
+      latest_text_sha256: plan.stored.textSha256,
+      text_indexed: indexed.bytes,
+    });
   }
   store.update('pages', 'rowid', page.rowid, changes);
   return { outcome: 'stored', captured: true };
@@ -623,13 +753,22 @@ export function skipKnownTexts(store: Store, entries: readonly { outcome: Outcom
     const plan = entry.outcome.plan;
     const prior = seen.get(plan.id);
     if (prior !== undefined) {
-      entry.outcome = prior.pageId === plan.pageId && prior.visitId === plan.visitId && prior.stored.textSha256 === plan.stored.textSha256 && prior.screenshot?.sha256 === plan.screenshot?.sha256
-        ? { kind: 'skip', captured: true } : { kind: 'reject', reason: 'id_conflict' };
+      entry.outcome =
+        prior.pageId === plan.pageId &&
+        prior.visitId === plan.visitId &&
+        prior.stored.textSha256 === plan.stored.textSha256 &&
+        prior.screenshot?.sha256 === plan.screenshot?.sha256
+          ? { kind: 'skip', captured: true }
+          : { kind: 'reject', reason: 'id_conflict' };
       continue;
     }
     seen.set(plan.id, plan);
     const skip = documentSkip(store, plan, false);
-    if (skip !== null) entry.outcome = skip.outcome === 'skip' ? { kind: 'skip', captured: skip.captured === true } : { kind: 'reject', reason: 'id_conflict' };
+    if (skip !== null)
+      entry.outcome =
+        skip.outcome === 'skip'
+          ? { kind: 'skip', captured: skip.captured === true }
+          : { kind: 'reject', reason: 'id_conflict' };
   }
 }
 
@@ -649,7 +788,15 @@ export async function ingestBatch(ctx: IngestContext, body: ArrayBuffer): Promis
   const denylist = readDenylist(store);
   if (ctx.paused === true) {
     // pause_capture: a well-formed batch is taken and dropped, no row and no object written (counts only in the log).
-    console.log(JSON.stringify({ event: 'upload', batch_id: envelope.batchId, request_id: ctx.requestId, dropped: envelope.items.length, code: 'capture_paused' }));
+    console.log(
+      JSON.stringify({
+        event: 'upload',
+        batch_id: envelope.batchId,
+        request_id: ctx.requestId,
+        dropped: envelope.items.length,
+        code: 'capture_paused',
+      }),
+    );
     const result = create(IngestResultSchema, {
       acceptedCount: envelope.items.length,
       denylistPatterns: [...denylist.patterns],
@@ -658,7 +805,12 @@ export async function ingestBatch(ctx: IngestContext, body: ArrayBuffer): Promis
     });
     return machineJson(JSON.stringify(toWire(IngestResultSchema, result)));
   }
-  const planning: Planning = { envelope, patterns: ownerPatterns(denylist), ownHosts: ctx.ownHosts, skewMs: envelope.sentMs - now };
+  const planning: Planning = {
+    envelope,
+    patterns: ownerPatterns(denylist),
+    ownHosts: ctx.ownHosts,
+    skewMs: envelope.sentMs - now,
+  };
   const entries: { readonly id: string; outcome: Outcome }[] = [];
   for (const raw of envelope.items) entries.push({ id: rawItemId(raw), outcome: await planItem(raw, planning) });
   skipKnownTexts(store, entries);
@@ -667,7 +819,11 @@ export async function ingestBatch(ctx: IngestContext, body: ArrayBuffer): Promis
       if (outcome.kind === 'plan' && outcome.plan.kind === 'document') {
         await putText(ctx.bucket, outcome.plan.blobPath, outcome.plan.stored);
         const image = outcome.plan.screenshot;
-        if (image !== null) await ctx.bucket.put(blobKey(image.path), image.bytes, { sha256: image.sha256, httpMetadata: { contentType: image.mediaType } });
+        if (image !== null)
+          await ctx.bucket.put(blobKey(image.path), image.bytes, {
+            sha256: image.sha256,
+            httpMetadata: { contentType: image.mediaType },
+          });
       }
     }
   } catch {
@@ -675,7 +831,14 @@ export async function ingestBatch(ctx: IngestContext, body: ArrayBuffer): Promis
       store.pushError('r2_unavailable');
       store.chargeRows(day);
     });
-    console.log(JSON.stringify({ event: 'upload', batch_id: envelope.batchId, request_id: ctx.requestId, code: 'r2_unavailable' }));
+    console.log(
+      JSON.stringify({
+        event: 'upload',
+        batch_id: envelope.batchId,
+        request_id: ctx.requestId,
+        code: 'r2_unavailable',
+      }),
+    );
     return machineError('UNAVAILABLE', ctx.requestId, { 'retry-after': '60' });
   }
   if (ctx.failBeforeCommit?.() === true) throw new Error('test_crash_before_commit');
@@ -715,7 +878,8 @@ export async function ingestBatch(ctx: IngestContext, body: ArrayBuffer): Promis
       let applied: Applied;
       if (outcome.kind === 'skip') applied = { outcome: 'skip', captured: outcome.captured === true };
       else if (outcome.kind === 'reject') applied = { outcome: outcome.reason };
-      else if (outcome.plan.kind === 'visit') applied = applyVisit(store, totals, outcome.plan, seqs.next, now, envelope.device);
+      else if (outcome.plan.kind === 'visit')
+        applied = applyVisit(store, totals, outcome.plan, seqs.next, now, envelope.device);
       else applied = applyDocument(store, totals, outcome.plan, seqs.next, now, envelope.device);
       if (applied.outcome === 'stored' || applied.outcome === 'skip') accepted += 1;
       else rejected.push({ id, reason: applied.outcome });
@@ -752,7 +916,17 @@ export async function ingestBatch(ctx: IngestContext, body: ArrayBuffer): Promis
   }
   // Counts and codes only: never a URL, host, title or text.
   const rowsWritten = store.rowsWritten - writtenBefore;
-  console.log(JSON.stringify({ event: 'upload', batch_id: envelope.batchId, request_id: ctx.requestId, accepted, rejected: rejected.length, rows_written: rowsWritten, code: 'ok' }));
+  console.log(
+    JSON.stringify({
+      event: 'upload',
+      batch_id: envelope.batchId,
+      request_id: ctx.requestId,
+      accepted,
+      rejected: rejected.length,
+      rows_written: rowsWritten,
+      code: 'ok',
+    }),
+  );
   const result = create(IngestResultSchema, {
     acceptedCount: accepted,
     rejected: rejected.map((item) => create(RejectedItemSchema, item)),

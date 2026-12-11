@@ -1,22 +1,40 @@
-import { QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient, type Query } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
-import type { AttentionItem, CloudflareView, FlowsView, GuardLevel, HomeView, OpsView, QuotaPlan, QuotaResource, ShellFields, ViewId } from '../../../worker/src/api-types.ts'
-import { ApiError, api, type ItemState } from './client'
-import { applyAttentionResult } from './attention-cache'
+import {
+  QueryClient,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type Query,
+} from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
+import type {
+  AttentionItem,
+  CloudflareView,
+  FlowsView,
+  GuardLevel,
+  HomeView,
+  OpsView,
+  QuotaPlan,
+  QuotaResource,
+  ShellFields,
+  ViewId,
+} from '../../../worker/src/api-types.ts';
+import { ApiError, api, type ItemState } from './client';
+import { applyAttentionResult } from './attention-cache';
 
 /**
  * Only the visible view is read, every 5 minutes while the page is visible (the cron updates the data
  * every 30); a view's query is disabled while another tab is shown, so hidden views never poll.
  */
-export const VIEW_INTERVAL_MS = 5 * 60_000
-export const REGISTRY_KEY = ['v2', 'registry'] as const
-export const viewKey = (view: ViewId) => ['v2', view] as const
+export const VIEW_INTERVAL_MS = 5 * 60_000;
+export const REGISTRY_KEY = ['v2', 'registry'] as const;
+export const viewKey = (view: ViewId) => ['v2', view] as const;
 
 export interface ViewData {
-  home: HomeView
-  flows: FlowsView
-  cloudflare: CloudflareView
-  ops: OpsView
+  home: HomeView;
+  flows: FlowsView;
+  cloudflare: CloudflareView;
+  ops: OpsView;
 }
 
 const FETCH: { readonly [V in ViewId]: () => Promise<ViewData[V]> } = {
@@ -24,12 +42,12 @@ const FETCH: { readonly [V in ViewId]: () => Promise<ViewData[V]> } = {
   flows: () => api.flows(),
   cloudflare: () => api.cloudflare(),
   ops: () => api.ops(),
-}
+};
 
 /** Retry only failures that can heal by themselves; a 4xx will not change on a second try. */
 function shouldRetry(failures: number, error: unknown): boolean {
-  if (failures >= 2) return false
-  return !(error instanceof ApiError) || error.status === 0 || error.status >= 500
+  if (failures >= 2) return false;
+  return !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
 }
 
 export function createQueryClient(): QueryClient {
@@ -38,17 +56,17 @@ export function createQueryClient(): QueryClient {
       queries: { retry: shouldRetry, staleTime: 60_000 },
       mutations: { retry: false },
     },
-  })
+  });
 }
 
 /** The public key of Home's VPS operations signing key: read once per page load while Home's own page (应用 › 个人控制台) is shown. */
 export function usePlatformOpsKey() {
-  return useQuery({ queryKey: ['platformOpsKey'], queryFn: () => api.platformOpsKey(), staleTime: Infinity })
+  return useQuery({ queryKey: ['platformOpsKey'], queryFn: () => api.platformOpsKey(), staleTime: Infinity });
 }
 
 /** The registry is static per build: fetched once per page load. */
 export function useRegistry() {
-  return useQuery({ queryKey: REGISTRY_KEY, queryFn: () => api.registry(), staleTime: Infinity, gcTime: Infinity })
+  return useQuery({ queryKey: REGISTRY_KEY, queryFn: () => api.registry(), staleTime: Infinity, gcTime: Infinity });
 }
 
 export function useView<V extends ViewId>(view: V, enabled: boolean) {
@@ -58,12 +76,13 @@ export function useView<V extends ViewId>(view: V, enabled: boolean) {
     enabled,
     refetchInterval: VIEW_INTERVAL_MS,
     refetchIntervalInBackground: false,
-  })
+  });
 }
 
 /** Every dynamic view but `except` (the registry never changes within a build). */
 function otherViews(except: ViewId | null) {
-  return (query: Query) => query.queryKey[0] === 'v2' && query.queryKey[1] !== 'registry' && query.queryKey[1] !== except
+  return (query: Query) =>
+    query.queryKey[0] === 'v2' && query.queryKey[1] !== 'registry' && query.queryKey[1] !== except;
 }
 
 /**
@@ -72,90 +91,92 @@ function otherViews(except: ViewId | null) {
  * read again, so 流程 and the apps' pages show the new statuses too.
  */
 export function useRefreshHome() {
-  const client = useQueryClient()
+  const client = useQueryClient();
   return useMutation({
     mutationFn: () => api.refreshHome(),
     onSuccess: (home) => {
-      client.setQueryData(viewKey('home'), home)
-      void client.invalidateQueries({ predicate: otherViews('home') })
+      client.setQueryData(viewKey('home'), home);
+      void client.invalidateQueries({ predicate: otherViews('home') });
     },
-  })
+  });
 }
 
 /** Refresh usage and advance the bounded configuration check, at most once a minute. */
 export function useRefreshCloudflare() {
-  const client = useQueryClient()
+  const client = useQueryClient();
   return useMutation({
     mutationFn: () => api.refreshCloudflare(),
     onSuccess: (cloudflare) => {
-      client.setQueryData(viewKey('cloudflare'), cloudflare)
-      void client.invalidateQueries({ predicate: otherViews('cloudflare') })
+      client.setQueryData(viewKey('cloudflare'), cloudflare);
+      void client.invalidateQueries({ predicate: otherViews('cloudflare') });
     },
-  })
+  });
 }
 
 export function useSwitchQuotaPlan() {
-  const client = useQueryClient()
+  const client = useQueryClient();
   return useMutation({
     mutationFn: (plan: QuotaPlan) => api.switchQuotaPlan(plan),
     onSuccess: (cloudflare) => {
-      client.setQueryData(viewKey('cloudflare'), cloudflare)
-      void client.invalidateQueries({ predicate: otherViews('cloudflare') })
+      client.setQueryData(viewKey('cloudflare'), cloudflare);
+      void client.invalidateQueries({ predicate: otherViews('cloudflare') });
     },
-  })
+  });
 }
 
 export function useStartCanary() {
-  const client = useQueryClient()
+  const client = useQueryClient();
   return useMutation({
     // One request_id per owner action (made in the client): the CSRF retry repeats the same request.
     mutationFn: (canaryId: string) => api.startCanary(canaryId),
     onSettled: () => client.invalidateQueries({ predicate: otherViews(null) }),
-  })
+  });
 }
 
 export function useRequestWebsiteSync() {
-  const client = useQueryClient()
+  const client = useQueryClient();
   return useMutation({
     mutationFn: (requestId: string) => api.requestWebsiteSync(requestId),
     onSettled: () => client.invalidateQueries({ predicate: otherViews(null) }),
-  })
+  });
 }
 
 export function useSetGuard() {
-  const client = useQueryClient()
+  const client = useQueryClient();
   return useMutation({
     mutationFn: ({ level, app }: { level: GuardLevel; app: string }) => api.setGuard(level, app),
     onSuccess: ({ guard }) => {
-      client.setQueryData<OpsView>(viewKey('ops'), (old) => (old ? { ...old, guard } : old))
-      client.setQueryData<CloudflareView>(viewKey('cloudflare'), (old) => (old ? { ...old, guard } : old))
+      client.setQueryData<OpsView>(viewKey('ops'), (old) => (old ? { ...old, guard } : old));
+      client.setQueryData<CloudflareView>(viewKey('cloudflare'), (old) => (old ? { ...old, guard } : old));
     },
     onSettled: () => client.invalidateQueries({ predicate: otherViews(null) }),
-  })
+  });
 }
 
 /** One owner action keeps its UUID across transport retries; every view reads the durable result. */
 export function useAttentionAction(onSaved: (item: AttentionItem) => void) {
-  const client = useQueryClient()
+  const client = useQueryClient();
   return useMutation({
     mutationFn: (action: { name: string; etag: string; requestId: string; restore: boolean }) =>
-      action.restore ? api.restoreAttention(action.name, action.etag, action.requestId)
+      action.restore
+        ? api.restoreAttention(action.name, action.etag, action.requestId)
         : api.dismissAttention(action.name, action.etag, action.requestId),
     onSuccess: (item, action) => {
-      onSaved(item)
-      client.setQueriesData<ShellFields>({ predicate: otherViews(null) }, old =>
-        old ? applyAttentionResult(old, action.etag, item) : old)
+      onSaved(item);
+      client.setQueriesData<ShellFields>({ predicate: otherViews(null) }, (old) =>
+        old ? applyAttentionResult(old, action.etag, item) : old,
+      );
     },
     onSettled: () => client.invalidateQueries({ predicate: otherViews(null) }),
-  })
+  });
 }
 
 // ---- the incident inbox's pages and the owner's passkeys -------------------------------------------------
 
-export const INBOX_KEY = ['v2', 'opsInbox'] as const
-export const itemsKey = (state: ItemState | null) => ['v2', 'opsItems', state ?? 'open'] as const
-export const itemKey = (id: string) => ['v2', 'opsItem', id] as const
-export const PASSKEYS_KEY = ['v2', 'passkeyStatus'] as const
+export const INBOX_KEY = ['v2', 'opsInbox'] as const;
+export const itemsKey = (state: ItemState | null) => ['v2', 'opsItems', state ?? 'open'] as const;
+export const itemKey = (id: string) => ['v2', 'opsItem', id] as const;
+export const PASSKEYS_KEY = ['v2', 'passkeyStatus'] as const;
 
 /**
  * The inbox: one shared read on every tab, for the 事项 badge (a page loaded on 用量 has it too). It polls every 5
@@ -168,14 +189,14 @@ export function useOpsInbox(shown: boolean) {
     queryFn: () => api.opsInbox(),
     refetchInterval: shown ? VIEW_INTERVAL_MS : false,
     refetchIntervalInBackground: false,
-  })
-  const wasShown = useRef(shown)
-  const { isStale, refetch } = query
+  });
+  const wasShown = useRef(shown);
+  const { isStale, refetch } = query;
   useEffect(() => {
-    if (shown && !wasShown.current && isStale) void refetch()
-    wasShown.current = shown
-  }, [shown, isStale, refetch])
-  return query
+    if (shown && !wasShown.current && isStale) void refetch();
+    wasShown.current = shown;
+  }, [shown, isStale, refetch]);
+  return query;
 }
 
 /** The 事项 tab's list: the open items, or those in `state`, a page of 50 at a time. */
@@ -188,15 +209,15 @@ export function useOpsItems(state: ItemState | null, enabled: boolean) {
     enabled,
     refetchInterval: VIEW_INTERVAL_MS,
     refetchIntervalInBackground: false,
-  })
+  });
 }
 
 export function useOpsItem(id: string | null) {
-  return useQuery({ queryKey: itemKey(id ?? ''), queryFn: () => api.opsItem(id ?? ''), enabled: id !== null })
+  return useQuery({ queryKey: itemKey(id ?? ''), queryFn: () => api.opsItem(id ?? ''), enabled: id !== null });
 }
 
 export function usePasskeyStatus(enabled: boolean) {
-  return useQuery({ queryKey: PASSKEYS_KEY, queryFn: () => api.passkeyStatus(), enabled })
+  return useQuery({ queryKey: PASSKEYS_KEY, queryFn: () => api.passkeyStatus(), enabled });
 }
 
 /**
@@ -204,18 +225,18 @@ export function usePasskeyStatus(enabled: boolean) {
  * item and Home's own views all show what it changed).
  */
 export function useOpsWrite<I, O>(write: (input: I) => Promise<O>) {
-  const client = useQueryClient()
+  const client = useQueryClient();
   return useMutation({
     mutationFn: write,
     onSettled: () => client.invalidateQueries({ predicate: otherViews(null) }),
-  })
+  });
 }
 
 // ---- an app's page and the backups --------------------------------------------------------------------------
 
-export const appRecordKey = (entry: string) => ['v2', 'appRecord', entry] as const
-export const BACKUP_STATUS_KEY = ['v2', 'backupStatus'] as const
-export const BACKUP_OVERVIEW_KEY = ['v2', 'backupOverview'] as const
+export const appRecordKey = (entry: string) => ['v2', 'appRecord', entry] as const;
+export const BACKUP_STATUS_KEY = ['v2', 'backupStatus'] as const;
+export const BACKUP_OVERVIEW_KEY = ['v2', 'backupOverview'] as const;
 
 /** An app's page beyond its status (GetAppRecord): read while the page is shown, every 5 minutes like the views. */
 export function useAppRecord(entry: string | null) {
@@ -225,22 +246,34 @@ export function useAppRecord(entry: string | null) {
     enabled: entry !== null,
     refetchInterval: VIEW_INTERVAL_MS,
     refetchIntervalInBackground: false,
-  })
+  });
 }
 
 /** Home's own backup (GetBackupStatus), on 备份 and on Home's own page. */
 export function useBackupStatus(enabled: boolean) {
-  return useQuery({ queryKey: BACKUP_STATUS_KEY, queryFn: () => api.backupStatus(), enabled, refetchInterval: VIEW_INTERVAL_MS, refetchIntervalInBackground: false })
+  return useQuery({
+    queryKey: BACKUP_STATUS_KEY,
+    queryFn: () => api.backupStatus(),
+    enabled,
+    refetchInterval: VIEW_INTERVAL_MS,
+    refetchIntervalInBackground: false,
+  });
 }
 
 /** Every backup's second copy and newest verification (GetBackupOverview), on 备份 and on an app's page. */
 export function useBackupOverview(enabled: boolean) {
-  return useQuery({ queryKey: BACKUP_OVERVIEW_KEY, queryFn: () => api.backupOverview(), enabled, refetchInterval: VIEW_INTERVAL_MS, refetchIntervalInBackground: false })
+  return useQuery({
+    queryKey: BACKUP_OVERVIEW_KEY,
+    queryFn: () => api.backupOverview(),
+    enabled,
+    refetchInterval: VIEW_INTERVAL_MS,
+    refetchIntervalInBackground: false,
+  });
 }
 
 // ---- the usage history -------------------------------------------------------------------------------------
 
-export const usageHistoryKey = (quota: QuotaResource, days: number) => ['v2', 'usageHistory', quota, days] as const
+export const usageHistoryKey = (quota: QuotaResource, days: number) => ['v2', 'usageHistory', quota, days] as const;
 
 /** 用量's history of one line (GetUsageHistory): read while the tab is shown, every 5 minutes like the views. */
 export function useUsageHistory(quota: QuotaResource, days: number, enabled: boolean) {
@@ -250,5 +283,5 @@ export function useUsageHistory(quota: QuotaResource, days: number, enabled: boo
     enabled,
     refetchInterval: VIEW_INTERVAL_MS,
     refetchIntervalInBackground: false,
-  })
+  });
 }

@@ -15,7 +15,14 @@ import type { TriggerConfig, TriggerKind } from './config.ts';
 import type { Content } from './content.ts';
 import { diffLines, type DiffResult } from './diff.ts';
 import { AVAILABLE } from './extract/structured.ts';
-import { CONTEXT_JSON_MAX, CONTEXT_LINES_MAX, CONTEXT_NEIGHBORS, DIFF_JSON_MAX, DIFF_LINE_MAX, DIFF_LINES_KEPT } from './limits.ts';
+import {
+  CONTEXT_JSON_MAX,
+  CONTEXT_LINES_MAX,
+  CONTEXT_NEIGHBORS,
+  DIFF_JSON_MAX,
+  DIFF_LINE_MAX,
+  DIFF_LINES_KEPT,
+} from './limits.ts';
 
 export type SuppressionCode = 'BELOW_THRESHOLD' | 'TRIGGER_NOT_MET' | 'FLICKER';
 
@@ -51,7 +58,10 @@ export function keptDiff(diff: DiffResult): KeptDiff {
   let bytes = 2;
   let cut = diff.ops.length > DIFF_LINES_KEPT;
   for (const op of diff.ops.slice(0, DIFF_LINES_KEPT)) {
-    const line = { kind: op.kind, text: op.text.length > DIFF_LINE_MAX ? `${op.text.slice(0, DIFF_LINE_MAX - 1)}…` : op.text };
+    const line = {
+      kind: op.kind,
+      text: op.text.length > DIFF_LINE_MAX ? `${op.text.slice(0, DIFF_LINE_MAX - 1)}…` : op.text,
+    };
     if (line.text !== op.text) cut = true;
     const size = encoder.encode(JSON.stringify(line)).byteLength + 1;
     if (bytes + size > DIFF_JSON_MAX) {
@@ -77,12 +87,21 @@ function counts(added: number, removed: number): string {
 }
 
 /** Freeze changed lines and their neighbors while the original compared texts still exist. */
-function contextLines(lines: readonly string[], changed: readonly string[], anchors: ReadonlySet<string>): { lines: string[]; truncated: boolean } {
+function contextLines(
+  lines: readonly string[],
+  changed: readonly string[],
+  anchors: ReadonlySet<string>,
+): { lines: string[]; truncated: boolean } {
   const changedLines = new Set(changed);
   const wanted = new Set<number>();
   for (let index = 0; index < lines.length; index++) {
     if (!changedLines.has(lines[index] ?? '') && !anchors.has(lines[index] ?? '')) continue;
-    for (let neighbor = Math.max(0, index - CONTEXT_NEIGHBORS); neighbor <= Math.min(lines.length - 1, index + CONTEXT_NEIGHBORS); neighbor++) wanted.add(neighbor);
+    for (
+      let neighbor = Math.max(0, index - CONTEXT_NEIGHBORS);
+      neighbor <= Math.min(lines.length - 1, index + CONTEXT_NEIGHBORS);
+      neighbor++
+    )
+      wanted.add(neighbor);
   }
   // Insertions/deletions still need context on the side without changed lines.
   if (wanted.size === 0) for (let index = 0; index < Math.min(lines.length, 5); index++) wanted.add(index);
@@ -94,7 +113,10 @@ function contextLines(lines: readonly string[], changed: readonly string[], anch
     const source = lines[index] ?? '';
     const line = source.length > DIFF_LINE_MAX ? `${source.slice(0, DIFF_LINE_MAX - 1)}…` : source;
     const size = encoder.encode(JSON.stringify(line)).byteLength + 1;
-    if (kept.length >= CONTEXT_LINES_MAX || bytes + size > CONTEXT_JSON_MAX) { truncated = true; break; }
+    if (kept.length >= CONTEXT_LINES_MAX || bytes + size > CONTEXT_JSON_MAX) {
+      truncated = true;
+      break;
+    }
     kept.push(line);
     bytes += size;
     if (line !== source) truncated = true;
@@ -114,10 +136,21 @@ function changeContext(before: Content, after: Content, diff: DiffResult) {
     }
     return around;
   };
-  const previous = contextLines(before.lines, diff.removed, diff.removed.length ? new Set() : anchors(after.lines, diff.added));
-  const current = contextLines(after.lines, diff.added, diff.added.length ? new Set() : anchors(before.lines, diff.removed));
-  return { beforeContext: previous.lines, afterContext: current.lines,
-    contextTruncated: previous.truncated || current.truncated || before.truncated === true || after.truncated === true };
+  const previous = contextLines(
+    before.lines,
+    diff.removed,
+    diff.removed.length ? new Set() : anchors(after.lines, diff.added),
+  );
+  const current = contextLines(
+    after.lines,
+    diff.added,
+    diff.added.length ? new Set() : anchors(before.lines, diff.removed),
+  );
+  return {
+    beforeContext: previous.lines,
+    afterContext: current.lines,
+    contextTruncated: previous.truncated || current.truncated || before.truncated === true || after.truncated === true,
+  };
 }
 
 /** The trigger on `current`, against the notified `baseline` and the `previous` check's text. */
@@ -127,7 +160,12 @@ export function evaluate(trigger: TriggerConfig, baseline: Content, previous: Co
   const removed = diff.removed.length;
   const context = changeContext(baseline, current, diff);
   const base = { kind: trigger.kind, added, removed, diff, previous: '', current: '', ...context };
-  const result = (fired: boolean, reason: SuppressionCode, summary: string, values: { previous?: string; current?: string } = {}): Evaluation => ({
+  const result = (
+    fired: boolean,
+    reason: SuppressionCode,
+    summary: string,
+    values: { previous?: string; current?: string } = {},
+  ): Evaluation => ({
     ...base,
     ...values,
     fired,
@@ -153,26 +191,52 @@ export function evaluate(trigger: TriggerConfig, baseline: Content, previous: Co
       const known = new Set(baseline.keys);
       const fresh = new Set(current.keys.filter((key) => !known.has(key)));
       const fired = fresh.size >= trigger.minItems;
-      return result(fired, 'TRIGGER_NOT_MET', fresh.size > 0 ? `新增 ${String(fresh.size)} 项` : counts(added, removed));
+      return result(
+        fired,
+        'TRIGGER_NOT_MET',
+        fresh.size > 0 ? `新增 ${String(fresh.size)} 项` : counts(added, removed),
+      );
     }
     case 'number': {
       const before = previous.number === null ? null : Number(previous.number);
       const notified = baseline.number === null ? null : Number(baseline.number);
       const value = current.number === null ? null : Number(current.number);
-      if (value === null) return result(false, 'TRIGGER_NOT_MET', '没有读到数值', { previous: previous.number ?? '', current: '' });
+      if (value === null)
+        return result(false, 'TRIGGER_NOT_MET', '没有读到数值', { previous: previous.number ?? '', current: '' });
       const rose = trigger.upper !== null && value >= trigger.upper && (before === null || before < trigger.upper);
       const fell = trigger.lower !== null && value <= trigger.lower && (before === null || before > trigger.lower);
-      const moved = trigger.changePercent > 0 && notified !== null && notified !== 0 && (Math.abs(value - notified) * 100) / Math.abs(notified) >= trigger.changePercent;
+      const moved =
+        trigger.changePercent > 0 &&
+        notified !== null &&
+        notified !== 0 &&
+        (Math.abs(value - notified) * 100) / Math.abs(notified) >= trigger.changePercent;
       const compared = rose || fell || !moved ? previous.number : baseline.number;
-      const summary = rose ? '数值升到上限以上' : fell ? '数值降到下限以下' : moved ? `数值变动超过 ${String(trigger.changePercent)}%` : before !== value ? '数值有变化，未达条件' : counts(added, removed);
-      return result(rose || fell || moved, 'TRIGGER_NOT_MET', summary, { previous: compared ?? '', current: current.number ?? '' });
+      const summary = rose
+        ? '数值升到上限以上'
+        : fell
+          ? '数值降到下限以下'
+          : moved
+            ? `数值变动超过 ${String(trigger.changePercent)}%`
+            : before !== value
+              ? '数值有变化，未达条件'
+              : counts(added, removed);
+      return result(rose || fell || moved, 'TRIGGER_NOT_MET', summary, {
+        previous: compared ?? '',
+        current: current.number ?? '',
+      });
     }
     case 'availability': {
       const before = previous.availability ?? '';
       const now = current.availability ?? '';
       const changed = before !== now;
       const fired = trigger.onlyWhenAvailable ? AVAILABLE.has(now) && !AVAILABLE.has(before) : changed;
-      const summary = fired ? (AVAILABLE.has(now) ? '可以购买了' : '供货状态变了') : changed ? '供货状态变了，未达条件' : counts(added, removed);
+      const summary = fired
+        ? AVAILABLE.has(now)
+          ? '可以购买了'
+          : '供货状态变了'
+        : changed
+          ? '供货状态变了，未达条件'
+          : counts(added, removed);
       return result(fired, 'TRIGGER_NOT_MET', summary, { previous: before, current: now });
     }
   }

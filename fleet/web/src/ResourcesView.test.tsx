@@ -18,10 +18,15 @@ afterEach(() => {
 });
 
 function show(nodes: Node[], summary: unknown = daySummary(), failed = false) {
-  const spy = vi.spyOn(client, 'summarizeNodeMetrics')
+  const spy = vi
+    .spyOn(client, 'summarizeNodeMetrics')
     .mockResolvedValue(fromWire(SummarizeNodeMetricsResponseSchema, summary).message);
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={query}><ResourcesView nodes={nodes} loading={false} failed={failed} /></QueryClientProvider>);
+  render(
+    <QueryClientProvider client={query}>
+      <ResourcesView nodes={nodes} loading={false} failed={failed} />
+    </QueryClientProvider>,
+  );
   return spy;
 }
 
@@ -38,11 +43,13 @@ describe('resources view', () => {
     expect(screen.queryByRole('heading', { name: '尚未收到节点指标' })).toBeNull();
     expect(spy).not.toHaveBeenCalled();
   });
-  it('keeps a filesystem role\'s colour when another role is absent', async () => {
+  it("keeps a filesystem role's colour when another role is absent", async () => {
     const summary = daySummary();
     show([NODE], { ...summary, series: summary.series.filter((s) => s.label !== 'root') });
     const disk = await screen.findByRole('group', { name: /^磁盘使用率/ });
-    expect(disk.querySelector<SVGPathElement>('[data-run="k3s"] path:last-child')?.style.stroke).toBe('var(--pc-series-2)');
+    expect(disk.querySelector<SVGPathElement>('[data-run="k3s"] path:last-child')?.style.stroke).toBe(
+      'var(--pc-series-2)',
+    );
   });
   it('draws the node charts and workload small multiples for the day', async () => {
     const spy = show([NODE]);
@@ -70,7 +77,12 @@ describe('resources view', () => {
   });
   it('says when a range has no workload data and keeps empty charts framed', async () => {
     const summary = daySummary();
-    show([NODE], { ...summary, series: summary.series.filter((s) => !s.metric.startsWith('workload_') && s.metric !== 'cpu_percent' && s.metric !== 'cpu_iowait_percent') });
+    show([NODE], {
+      ...summary,
+      series: summary.series.filter(
+        (s) => !s.metric.startsWith('workload_') && s.metric !== 'cpu_percent' && s.metric !== 'cpu_iowait_percent',
+      ),
+    });
     expect(await screen.findByText('此范围内没有工作负载数据。')).toBeVisible();
     const cpu = screen.getByRole('group', { name: /^CPU 使用率/ });
     expect(within(cpu).getByText('此范围内没有数据')).toBeVisible();

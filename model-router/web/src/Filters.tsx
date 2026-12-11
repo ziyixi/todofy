@@ -1,11 +1,11 @@
-import { Filter, RotateCcw } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
-import type { Model } from '@ziyixi/proto/modelrouter/inference/v1/inference_wire'
-import type { RequestFilters, TimeRange } from './api'
-import { modelLabel, stateLabel } from './format'
+import { Filter, RotateCcw } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import type { Model } from '@ziyixi/proto/modelrouter/inference/v1/inference_wire';
+import type { RequestFilters, TimeRange } from './api';
+import { modelLabel, stateLabel } from './format';
 
 export function defaultFilters(): RequestFilters {
-  return { days: 7, app: '', model: '', state: '', toTime: new Date().toISOString() }
+  return { days: 7, app: '', model: '', state: '', toTime: new Date().toISOString() };
 }
 
 export function Filters({
@@ -15,23 +15,23 @@ export function Filters({
   showState = true,
   utcDays = false,
 }: {
-  filters: RequestFilters
-  models: readonly Model[]
-  onChange: (value: RequestFilters) => void
-  showState?: boolean
-  utcDays?: boolean
+  filters: RequestFilters;
+  models: readonly Model[];
+  onChange: (value: RequestFilters) => void;
+  showState?: boolean;
+  utcDays?: boolean;
 }) {
-  const [draft, setDraft] = useState(filters)
+  const [draft, setDraft] = useState(filters);
   function apply(event: FormEvent) {
-    event.preventDefault()
-    const value = { ...draft, app: draft.app.trim(), toTime: new Date().toISOString() }
-    setDraft(value)
-    onChange(value)
+    event.preventDefault();
+    const value = { ...draft, app: draft.app.trim(), toTime: new Date().toISOString() };
+    setDraft(value);
+    onChange(value);
   }
   function reset() {
-    const value = defaultFilters()
-    setDraft(value)
-    onChange(value)
+    const value = defaultFilters();
+    setDraft(value);
+    onChange(value);
   }
   return (
     <form className="filters" onSubmit={apply} aria-label="筛选请求">
@@ -98,5 +98,5 @@ export function Filters({
         </button>
       )}
     </form>
-  )
+  );
 }

@@ -20,6 +20,16 @@ exports_files([
 
 npm_link_all_packages(name = "node_modules")
 
+# The repository's Prettier options and ignored files, read by every lint test (tools/bazel/lint/defs.bzl).
+js_library(
+    name = "prettier_config",
+    srcs = [
+        ".prettierignore",
+        ".prettierrc.yaml",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
 js_library(
     name = "toolchain_version_inputs",
     srcs = [

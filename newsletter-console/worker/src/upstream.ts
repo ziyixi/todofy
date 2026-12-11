@@ -27,8 +27,7 @@ const JSON_TYPE = /^application\/json\s*(;|$)/i;
  * a body or the assertion.
  */
 export type UpstreamOutcome =
-  | '2xx' | '3xx' | '4xx' | '5xx'
-  | 'timeout' | 'network' | 'not_json' | 'too_large' | 'not_configured';
+  '2xx' | '3xx' | '4xx' | '5xx' | 'timeout' | 'network' | 'not_json' | 'too_large' | 'not_configured';
 
 export interface Forwarded {
   /** The admitted request's URL: its path (an /api/v1/ binding the transcoder matched) and its query. */
@@ -58,8 +57,16 @@ export function upstreamOrigin(value: string | undefined): string | null {
   } catch {
     return null;
   }
-  const exact = url.protocol === 'https:' && url.hostname !== '' && url.port === '' && url.username === ''
-    && url.password === '' && url.pathname === '/' && url.search === '' && url.hash === '' && value === url.origin;
+  const exact =
+    url.protocol === 'https:' &&
+    url.hostname !== '' &&
+    url.port === '' &&
+    url.username === '' &&
+    url.password === '' &&
+    url.pathname === '/' &&
+    url.search === '' &&
+    url.hash === '' &&
+    value === url.origin;
   return exact ? url.origin : null;
 }
 
@@ -112,7 +119,9 @@ const failedRead = (error: unknown): UpstreamOutcome =>
 export async function forward(read: Forwarded): Promise<PreEncoded> {
   let outcome: UpstreamOutcome = 'not_configured';
   try {
-    return await exchange(read, (value) => { outcome = value; });
+    return await exchange(read, (value) => {
+      outcome = value;
+    });
   } finally {
     read.report?.(outcome);
   }
@@ -127,12 +136,14 @@ async function exchange(read: Forwarded, note: (outcome: UpstreamOutcome) => voi
   const send = read.fetch ?? ((request: Request) => globalThis.fetch(request));
   let response: Response;
   try {
-    response = await send(new Request(target, {
-      method: 'GET',
-      headers: { accept: 'application/json', 'cf-access-token': read.assertion },
-      redirect: 'manual',
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    }));
+    response = await send(
+      new Request(target, {
+        method: 'GET',
+        headers: { accept: 'application/json', 'cf-access-token': read.assertion },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      }),
+    );
   } catch (error) {
     note(failedRead(error));
     throw unavailable();

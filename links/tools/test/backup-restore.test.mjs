@@ -12,10 +12,18 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { MAX_STATEMENT_BYTES, RESTORE_ORDER, RestoreError, VERIFY_ROWS, readBackup, restoreConfig, restoreSql } from '../backup-restore.ts';
+import {
+  MAX_STATEMENT_BYTES,
+  RESTORE_ORDER,
+  RestoreError,
+  VERIFY_ROWS,
+  readBackup,
+  restoreConfig,
+  restoreSql,
+} from '../backup-restore.ts';
 
 // CLI children keep their minimal environment and use the pinned interpreter directly.
-const NODE_EXECUTABLE = process.env.JS_BINARY__NODE_BINARY ?? process.execPath
+const NODE_EXECUTABLE = process.env.JS_BINARY__NODE_BINARY ?? process.execPath;
 
 const TOOL = fileURLToPath(new URL('../backup-restore.ts', import.meta.url));
 const MIGRATIONS = fileURLToPath(new URL('../../migrations/', import.meta.url));
@@ -48,14 +56,28 @@ function seed(db, revisions = 3) {
     const target = `https://example.com/p/${String(n)}?q="x"&r=\\`;
     const description = n === 1 ? 'nul\0inside' : `Synthetic it's “quoted” 汉字 🙂\nline ${String(n)}`;
     const deleted = n % 13 === 0 ? 3000 : null;
-    insert.run(key, target, 'append', n % 2 ? 'public' : 'private', description, '["a","b"]', n % 11 ? null : 1800000000000,
-      1000 + n, 2000 + n, deleted, deleted && 4000000000000, revisions, 2000 + n, `e${String(n)}`);
+    insert.run(
+      key,
+      target,
+      'append',
+      n % 2 ? 'public' : 'private',
+      description,
+      '["a","b"]',
+      n % 11 ? null : 1800000000000,
+      1000 + n,
+      2000 + n,
+      deleted,
+      deleted && 4000000000000,
+      revisions,
+      2000 + n,
+      `e${String(n)}`,
+    );
     for (let r = 1; r <= revisions; r++)
       revision.run(key, r, 1000 + r, `${target}/r${String(r)}`, 'append', 'private', description, '[]', null);
   }
-  db.prepare("INSERT INTO request_log VALUES ('11111111-1111-4111-8111-111111111111','CreateLink','links/k0001',?,5)").run(
-    '{"name":"links/k0001","note":"a \\"quoted\\" reply"}',
-  );
+  db.prepare(
+    "INSERT INTO request_log VALUES ('11111111-1111-4111-8111-111111111111','CreateLink','links/k0001',?,5)",
+  ).run('{"name":"links/k0001","note":"a \\"quoted\\" reply"}');
 }
 
 function columns(db, table) {
@@ -110,7 +132,9 @@ function withBackup(run, options) {
 
 test('every table of migrations/ is restored', () => {
   const tables = migrated()
-    .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> 'd1_migrations'")
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> 'd1_migrations'",
+    )
     .all()
     .map((row) => row.name);
   assert.deepEqual([...tables].sort(), [...RESTORE_ORDER].sort());
@@ -149,7 +173,10 @@ test('a manifest of another format, without its links section or with other tabl
     assert.throws(() => readBackup(root), /no links section/);
     const fewer = { ...manifest.links, tables: manifest.links.tables.slice(0, 2) };
     writeFileSync(join(root, 'manifest.json'), JSON.stringify({ format: 'links-backup-v1', links: fewer }));
-    assert.throws(() => readBackup(root), (error) => error instanceof RestoreError && /unexpected tables/.test(error.message));
+    assert.throws(
+      () => readBackup(root),
+      (error) => error instanceof RestoreError && /unexpected tables/.test(error.message),
+    );
   }));
 
 test('the config names only a new database, outside the repository, and never overwrites', () => {
@@ -165,9 +192,23 @@ test('the config names only a new database, outside the repository, and never ov
   try {
     const out = join(directory, 'restore.toml');
     const run = (target) =>
-      spawnSync(NODE_EXECUTABLE, ['--preserve-symlinks-main', TOOL, 'config', '--database-name', 'links-restore', '--database-id', id, '--out', target], {
-        encoding: 'utf8',
-      });
+      spawnSync(
+        NODE_EXECUTABLE,
+        [
+          '--preserve-symlinks-main',
+          TOOL,
+          'config',
+          '--database-name',
+          'links-restore',
+          '--database-id',
+          id,
+          '--out',
+          target,
+        ],
+        {
+          encoding: 'utf8',
+        },
+      );
     assert.equal(run(out).status, 0);
     assert.equal(statSync(out).mode & 0o777, 0o600);
     assert.match(run(out).stderr, /exists or cannot be created; nothing was written/);
@@ -197,10 +238,25 @@ console.log(JSON.stringify([{ results: db.prepare(args[args.indexOf('--command')
   );
   const calls = join(root, 'calls.jsonl');
   const verify = () =>
-    spawnSync(NODE_EXECUTABLE, ['--preserve-symlinks-main', TOOL, 'verify', '--in', root, '--config', 'unused.toml', '--local', '--wrangler', `node ${wrangler}`], {
-      encoding: 'utf8',
-      env: { ...process.env, LINKS_TARGET: file, LINKS_CALLS: calls },
-    });
+    spawnSync(
+      NODE_EXECUTABLE,
+      [
+        '--preserve-symlinks-main',
+        TOOL,
+        'verify',
+        '--in',
+        root,
+        '--config',
+        'unused.toml',
+        '--local',
+        '--wrangler',
+        `node ${wrangler}`,
+      ],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, LINKS_TARGET: file, LINKS_CALLS: calls },
+      },
+    );
   return { file, verify, calls: () => readFileSync(calls, 'utf8').split('\n').filter(Boolean).length };
 }
 
@@ -208,7 +264,11 @@ test('the CLI writes the SQL owner-only, warns about a moving snapshot, and veri
   withBackup(
     (root) => {
       const out = join(root, 'restore.sql');
-      const written = execFileSync(NODE_EXECUTABLE, ['--preserve-symlinks-main', TOOL, 'sql', '--in', root, '--out', out], { encoding: 'utf8' });
+      const written = execFileSync(
+        NODE_EXECUTABLE,
+        ['--preserve-symlinks-main', TOOL, 'sql', '--in', root, '--out', out],
+        { encoding: 'utf8' },
+      );
       assert.equal(statSync(out).mode & 0o777, 0o600);
       assert.match(written, /^WARN the links changed while the backup ran/);
       assert.match(written, /PASS link_revisions rows=1200\nPASS request_log rows=1\nstatements=1601\nsql PASS\n$/);
@@ -224,10 +284,13 @@ test('the CLI writes the SQL owner-only, warns about a moving snapshot, and veri
       assert.equal(calls(), 1 + 1 + Math.floor(1200 / VERIFY_ROWS) + 1 + 1);
       const db = new DatabaseSync(file);
       db.exec("UPDATE link_revisions SET description = 'changed' WHERE key = 'k0300' AND revision = 2");
-      db.exec("DELETE FROM request_log");
+      db.exec('DELETE FROM request_log');
       const failed = verify();
       assert.equal(failed.status, 1);
-      assert.match(failed.stdout, /PASS links rows=400\/400\nFAIL link_revisions rows=1200\/1200 differing=1\nFAIL request_log rows=0\/1\nverify FAIL\n$/);
+      assert.match(
+        failed.stdout,
+        /PASS links rows=400\/400\nFAIL link_revisions rows=1200\/1200 differing=1\nFAIL request_log rows=0\/1\nverify FAIL\n$/,
+      );
       assert.doesNotMatch(failed.stdout, /changed|k0300/);
     },
     { mark: { start: 2399, end: 2400 } },
@@ -245,8 +308,15 @@ test('a revision its link row does not reach (an edit during the backup) is left
     revision.run('k0400', 1);
     backupOf(source, root, { mark: { start: 2401, end: 2402 } });
     const out = join(root, 'restore.sql');
-    const written = execFileSync(NODE_EXECUTABLE, ['--preserve-symlinks-main', TOOL, 'sql', '--in', root, '--out', out], { encoding: 'utf8' });
-    assert.match(written, /^WARN the links changed while the backup ran.*\nWARN 2 revisions newer than their link \(edits during the backup\) are left out\n/);
+    const written = execFileSync(
+      NODE_EXECUTABLE,
+      ['--preserve-symlinks-main', TOOL, 'sql', '--in', root, '--out', out],
+      { encoding: 'utf8' },
+    );
+    assert.match(
+      written,
+      /^WARN the links changed while the backup ran.*\nWARN 2 revisions newer than their link \(edits during the backup\) are left out\n/,
+    );
     assert.match(written, /statements=1601\nsql PASS\n$/);
     const { file, verify } = loaded(root, out);
     const passed = verify();
@@ -256,9 +326,16 @@ test('a revision its link row does not reach (an edit during the backup) is left
     source.exec("DELETE FROM link_revisions WHERE (key, revision) IN (VALUES ('k0002', 4), ('k0400', 1))");
     assert.deepEqual(dump(target), dump(source));
     // The app's next edit of k0002 and a create of k0400 write those revisions again without a collision.
-    for (const [key, number] of [['k0002', 4], ['k0400', 1]])
-      target.prepare(`INSERT INTO link_revisions (key, revision, create_time, target, path_mode, visibility, description,
-        tags, expire_time) VALUES (?, ?, 9100, 'https://example.com/next', 'exact', 'private', '', '[]', NULL)`).run(key, number);
+    for (const [key, number] of [
+      ['k0002', 4],
+      ['k0400', 1],
+    ])
+      target
+        .prepare(
+          `INSERT INTO link_revisions (key, revision, create_time, target, path_mode, visibility, description,
+        tags, expire_time) VALUES (?, ?, 9100, 'https://example.com/next', 'exact', 'private', '', '[]', NULL)`,
+        )
+        .run(key, number);
     target.close();
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -299,10 +376,26 @@ catch { process.exit(1); }`,
   return {
     store,
     download: (out, ...extra) =>
-      spawnSync(NODE_EXECUTABLE, ['--preserve-symlinks-main', TOOL, 'download', '--out', out, '--local', '--persist-to', '/unused', '--wrangler', `node ${stub}`, ...extra], {
-        encoding: 'utf8',
-        env: { ...process.env, LINKS_BUCKET: store, LINKS_CALLS: join(store, 'calls.jsonl') },
-      }),
+      spawnSync(
+        NODE_EXECUTABLE,
+        [
+          '--preserve-symlinks-main',
+          TOOL,
+          'download',
+          '--out',
+          out,
+          '--local',
+          '--persist-to',
+          '/unused',
+          '--wrangler',
+          `node ${stub}`,
+          ...extra,
+        ],
+        {
+          encoding: 'utf8',
+          env: { ...process.env, LINKS_BUCKET: store, LINKS_CALLS: join(store, 'calls.jsonl') },
+        },
+      ),
     calls: () =>
       readFileSync(join(store, 'calls.jsonl'), 'utf8')
         .split('\n')
@@ -389,4 +482,3 @@ test('restoreSql refuses a row exceeding MAX_STATEMENT_BYTES and readBackup/down
       }
     }
   }));
-

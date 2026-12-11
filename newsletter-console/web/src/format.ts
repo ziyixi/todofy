@@ -73,8 +73,15 @@ const NODE_NAMES: Readonly<Record<string, string>> = {
   publish: '发布',
 };
 const NODE_IDS: Readonly<Record<string, string>> = {
-  history: '历史', feeds: '订阅源', discovery: '搜集', candidates: '候选', selection: '选题', story_plan: '规划',
-  briefs: '简讯', deep: '深读', publish: '发布',
+  history: '历史',
+  feeds: '订阅源',
+  discovery: '搜集',
+  candidates: '候选',
+  selection: '选题',
+  story_plan: '规划',
+  briefs: '简讯',
+  deep: '深读',
+  publish: '发布',
 };
 /** A node's name: by its type, else by its ID, else the ID as it is. */
 export const nodeName = (node: { readonly type?: string; readonly node_id?: string }): string =>
@@ -106,10 +113,15 @@ const TRIGGERS: Readonly<Record<string, string>> = { scheduled: '每日', replay
 export const trigger = (value: string | undefined): string => TRIGGERS[value ?? ''] ?? value ?? '未记录';
 
 const PURPOSES: Readonly<Record<string, string>> = {
-  discovery: '搜集', selection: '选题', writer: '撰写', reviewer: '审校', repair_writer: '修订', repair_reviewer: '复审',
+  discovery: '搜集',
+  selection: '选题',
+  writer: '撰写',
+  reviewer: '审校',
+  repair_writer: '修订',
+  repair_reviewer: '复审',
 };
 export const purpose = (value: string | undefined): string | null =>
-  value === undefined || value === '' ? null : PURPOSES[value] ?? value;
+  value === undefined || value === '' ? null : (PURPOSES[value] ?? value);
 
 const CALL_STATES: Readonly<Record<string, Word>> = {
   running: { label: '进行中', tone: 'unknown' },
@@ -159,11 +171,19 @@ export const replicaState = (state: string | undefined): Word => lookup(REPLICA_
 /** Fleet's configuration states and words (fleet/web/src/NewsletterConfigView.tsx), so both pages say the same. */
 const CONFIG_STATES: Readonly<Record<string, Word & { readonly guidance: string }>> = {
   current: { label: '与上次检查目标一致', tone: 'ok', guidance: '自动检查继续运行；此处未核对检查之后的新发布。' },
-  pending: { label: '等待激活', tone: 'unknown', guidance: '生效配置与上次检查目标或固定版本不同，请等待下一次检查并核对结果。' },
+  pending: {
+    label: '等待激活',
+    tone: 'unknown',
+    guidance: '生效配置与上次检查目标或固定版本不同，请等待下一次检查并核对结果。',
+  },
   failed: { label: '配置检查失败', tone: 'warn', guidance: '请按错误码检查配置同步；本次失败不代表每日投递失败。' },
   stale: { label: '配置检查延迟', tone: 'warn', guidance: '超过 30 分钟没有检查，请核对配置同步进程。' },
   pinned: { label: '固定版本', tone: 'unknown', guidance: '当前配置符合固定版本，自动更新暂不跟随远端发布。' },
-  unobserved: { label: '尚未取得完整配置观测', tone: 'unknown', guidance: '请等待配置同步与观察器报告；旧版报告不包含这些字段。' },
+  unobserved: {
+    label: '尚未取得完整配置观测',
+    tone: 'unknown',
+    guidance: '请等待配置同步与观察器报告；旧版报告不包含这些字段。',
+  },
 };
 export const configState = (state: string | undefined) =>
   CONFIG_STATES[state ?? ''] ?? { label: state ?? '尚未取得完整配置观测', tone: 'warn' as Tone, guidance: '' };
@@ -174,12 +194,17 @@ const DRAIN_STATES: Readonly<Record<string, Word>> = {
   draining: { label: '排空中', tone: 'warn' },
   frozen: { label: '已冻结', tone: 'warn' },
 };
-export const drainState = (state: string | undefined): Word => lookup(DRAIN_STATES, state, { label: '未知', tone: 'unknown' });
+export const drainState = (state: string | undefined): Word =>
+  lookup(DRAIN_STATES, state, { label: '未知', tone: 'unknown' });
 
 /** Fleet's names of the unknown-record categories. */
 export const UNKNOWN_CATEGORIES: Readonly<Record<string, string>> = {
-  interrupted_activities: '运行中断', packets: '采编记录', workflow_attempts: '工作流步骤',
-  notion_entities: 'Notion 备份·创建', notion_versions: 'Notion 备份·更新', delivery: '邮件投递',
+  interrupted_activities: '运行中断',
+  packets: '采编记录',
+  workflow_attempts: '工作流步骤',
+  notion_entities: 'Notion 备份·创建',
+  notion_versions: 'Notion 备份·更新',
+  delivery: '邮件投递',
 };
 
 // ---- Editions -----------------------------------------------------------------------------------------------------
@@ -190,15 +215,26 @@ export const editionKind = (kind: string | undefined): string => EDITION_KINDS[k
 
 /** The email's own section labels (newsletter/src/newsletter/rendering.py `_KIND_LABELS`), so both say the same. */
 const SECTION_KINDS: Readonly<Record<string, string>> = {
-  world: '世界简报', ai_ml: 'AI / ML 进展', science: '科学进展', economy: '经济与产业', technology: '技术与工程',
-  health: '健康与公共卫生', feature: '研究与进展', context: '背景与观察',
+  world: '世界简报',
+  ai_ml: 'AI / ML 进展',
+  science: '科学进展',
+  economy: '经济与产业',
+  technology: '技术与工程',
+  health: '健康与公共卫生',
+  feature: '研究与进展',
+  context: '背景与观察',
 };
 export const sectionKind = (kind: string | undefined): string => SECTION_KINDS[kind ?? ''] ?? (kind || '栏目');
 
 /** How much of a source was read, in the email's words (rendering.py `_ACCESS_LABELS`). */
-const ACCESS_SCOPES: Readonly<Record<string, string>> = { metadata: '元数据', abstract: '摘要', full_text: '全文', dataset: '数据集' };
+const ACCESS_SCOPES: Readonly<Record<string, string>> = {
+  metadata: '元数据',
+  abstract: '摘要',
+  full_text: '全文',
+  dataset: '数据集',
+};
 export const accessScope = (scope: string | undefined): string | null =>
-  scope === undefined || scope === '' ? null : ACCESS_SCOPES[scope] ?? scope;
+  scope === undefined || scope === '' ? null : (ACCESS_SCOPES[scope] ?? scope);
 
 const PERSONAL_STATES: Readonly<Record<string, Word>> = {
   current: { label: '已读取', tone: 'ok' },
@@ -210,7 +246,8 @@ export const personalState = (state: string | undefined): Word => lookup(PERSONA
 
 /** A Notion database the backup writes. */
 const REPLICA_TARGETS: Readonly<Record<string, string>> = { editions: '简报库', materials: '材料库' };
-export const replicaTarget = (target: string | undefined): string => REPLICA_TARGETS[target ?? ''] ?? (target || '全部');
+export const replicaTarget = (target: string | undefined): string =>
+  REPLICA_TARGETS[target ?? ''] ?? (target || '全部');
 
 // ---- Sources ------------------------------------------------------------------------------------------------------
 
@@ -228,7 +265,11 @@ const SOURCE_CODES: Readonly<Record<string, Word>> = {
 export const sourceCode = (code: string | undefined): Word => lookup(SOURCE_CODES, code, NOT_RECORDED);
 
 const SOURCE_KINDS: Readonly<Record<string, string>> = {
-  feed: 'RSS', arxiv: 'arXiv', crossref: 'Crossref', hf_daily: 'HF 日报', current_events: '参照',
+  feed: 'RSS',
+  arxiv: 'arXiv',
+  crossref: 'Crossref',
+  hf_daily: 'HF 日报',
+  current_events: '参照',
 };
 export const sourceKind = (kind: string | undefined): string => SOURCE_KINDS[kind ?? ''] ?? (kind || '来源');
 
@@ -251,9 +292,13 @@ export function editorialOrder<T>(entries: readonly (readonly [string, T])[]): (
 
 /** Why the candidate pool left a candidate out (deduplicate's `dropped`). */
 const DROP_REASONS: Readonly<Record<string, string>> = {
-  history: '已见过', duplicate: '重复', research_cap: '研究名额已满', pool_cap: '候选池已满',
+  history: '已见过',
+  duplicate: '重复',
+  research_cap: '研究名额已满',
+  pool_cap: '候选池已满',
 };
-export const dropReason = (reason: string | undefined): string => DROP_REASONS[reason ?? ''] ?? (reason || '原因未记录');
+export const dropReason = (reason: string | undefined): string =>
+  DROP_REASONS[reason ?? ''] ?? (reason || '原因未记录');
 
 /** How far a headline consensus lead or a candidate marked must-know got; a published one says in which form. */
 const LEAD_STAGES: Readonly<Record<string, Word>> = {
@@ -315,12 +360,23 @@ export function stripDay(value: string | undefined): { day: string; weekday: str
 /** A month (YYYY-MM) as 2026年10月. */
 export function month(value: string | undefined): string {
   const match = /^(\d{4})-(\d{2})$/.exec(value ?? '');
-  return match ? `${match[1] ?? ''}年${String(Number(match[2]))}月` : value ?? '';
+  return match ? `${match[1] ?? ''}年${String(Number(match[2]))}月` : (value ?? '');
 }
 
 const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
-const clockSeconds = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-const dateTime = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+const clockSeconds = new Intl.DateTimeFormat('zh-CN', {
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+});
+const dateTime = new Intl.DateTimeFormat('zh-CN', {
+  month: 'numeric',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
 
 /** A time in the browser's time zone: 07:00, or 10月28日 07:00 with the date. */
 export function time(value: string | number | undefined, withDate = false, withSeconds = false): string {

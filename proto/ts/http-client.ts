@@ -20,7 +20,17 @@
  * when the body is not one (a proxy's HTML, an Access login page). The transport is the caller's: it adds
  * credentials, headers (CSRF) and retries, and it may throw for network failures.
  */
-import { create, type DescField, type DescMessage, type DescMethod, type JsonObject, type JsonValue, type Message, type MessageInitShape, type MessageShape } from '@bufbuild/protobuf';
+import {
+  create,
+  type DescField,
+  type DescMessage,
+  type DescMethod,
+  type JsonObject,
+  type JsonValue,
+  type Message,
+  type MessageInitShape,
+  type MessageShape,
+} from '@bufbuild/protobuf';
 import type { GenService, GenServiceMethods } from '@bufbuild/protobuf/codegenv2';
 import { FieldMaskError, updatePaths } from './field-mask.ts';
 import { expandTemplate, PathTemplateError } from './http-path.ts';
@@ -130,7 +140,11 @@ function queryKind(field: DescField): 'text' | 'message' | undefined {
     case 'message':
       return field.message.typeName === TIMESTAMP || field.message.typeName === FIELD_MASK ? 'text' : 'message';
     case 'list':
-      return field.listKind !== 'message' || field.message.typeName === TIMESTAMP || field.message.typeName === FIELD_MASK ? 'text' : undefined;
+      return field.listKind !== 'message' ||
+        field.message.typeName === TIMESTAMP ||
+        field.message.typeName === FIELD_MASK
+        ? 'text'
+        : undefined;
     default:
       return undefined;
   }
@@ -235,19 +249,34 @@ async function readError(response: Response): Promise<Error> {
     return new HttpResponseError(response.status, `HTTP ${String(response.status)} without a JSON body`);
   }
   const status = parseStatus(response.status, json);
-  return status === null ? new HttpResponseError(response.status, `HTTP ${String(response.status)} without a Status body`) : new RpcStatusError(status);
+  return status === null
+    ? new HttpResponseError(response.status, `HTTP ${String(response.status)} without a Status body`)
+    : new RpcStatusError(status);
 }
 
 /** A typed client of `service` over `send`. */
-export function createHttpClient<S extends GenServiceMethods>(service: GenService<S>, send: HttpSend, options: HttpClientOptions = {}): HttpClient<S> {
-  const primary = new Map(httpBindings(service as never).filter((b) => b.primary).map((b) => [b.method.localName, b]));
+export function createHttpClient<S extends GenServiceMethods>(
+  service: GenService<S>,
+  send: HttpSend,
+  options: HttpClientOptions = {},
+): HttpClient<S> {
+  const primary = new Map(
+    httpBindings(service as never)
+      .filter((b) => b.primary)
+      .map((b) => [b.method.localName, b]),
+  );
   const client: Record<string, (request: unknown) => Promise<unknown>> = {};
   for (const [name, binding] of primary) {
     const method = binding.method;
     client[name] = async (init) => {
       const message = create(method.input, init as never);
       const parts = encodeHttpRequest(binding, message);
-      const response = await send({ method, httpMethod: parts.httpMethod, url: urlOf(parts), body: parts.body === undefined ? undefined : JSON.stringify(parts.body) });
+      const response = await send({
+        method,
+        httpMethod: parts.httpMethod,
+        url: urlOf(parts),
+        body: parts.body === undefined ? undefined : JSON.stringify(parts.body),
+      });
       if (!response.ok) throw await readError(response);
       let json: unknown;
       try {

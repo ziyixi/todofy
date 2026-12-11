@@ -20,7 +20,9 @@ describe('节点时间线 (Timeline)', () => {
       name: 'runs/3',
       start_time: '2026-10-28T07:00:00Z',
       end_time: '2026-10-28T07:00:00Z',
-      nodes: [{ node_id: 'feeds', state: 'succeeded', start_time: '2026-10-28T07:00:00Z', end_time: '2026-10-28T07:00:00Z' }],
+      nodes: [
+        { node_id: 'feeds', state: 'succeeded', start_time: '2026-10-28T07:00:00Z', end_time: '2026-10-28T07:00:00Z' },
+      ],
     };
     rerender(<Timeline run={zeroSpanRun} />);
     expect(screen.getByText('这次运行还没有节点开始。')).toBeVisible();
@@ -136,7 +138,10 @@ describe('节点时间线 (Timeline)', () => {
   it('holds each item of a mapped node, never its whole span, to the budget', () => {
     // Discovery's directions run one after another, each under its own 240-second budget.
     const item = (n: number, from: string, to: string): RunNodeItem => ({
-      item_id: `0${String(n)}-direction`, state: 'succeeded', start_time: from, end_time: to,
+      item_id: `0${String(n)}-direction`,
+      state: 'succeeded',
+      start_time: from,
+      end_time: to,
     });
     const discovery = (last: string): RunNode => ({
       node_id: 'discovery',
@@ -153,7 +158,10 @@ describe('节点时间线 (Timeline)', () => {
       ],
     });
     const run = (last: string): Run => ({
-      name: 'runs/6', start_time: '2026-10-27T15:00:00Z', end_time: '2026-10-27T15:20:00Z', nodes: [discovery(last)],
+      name: 'runs/6',
+      start_time: '2026-10-27T15:00:00Z',
+      end_time: '2026-10-27T15:20:00Z',
+      nodes: [discovery(last)],
     });
     const { container, rerender } = render(<Timeline run={run('2026-10-27T15:10:30Z')} />);
     let row = screen.getByRole('list', { name: '节点时间线' }).querySelector('li');

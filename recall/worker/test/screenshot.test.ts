@@ -119,4 +119,3 @@ it('parses WebP RIFF VP8X, VP8 keyframe, VP8L lossless, odd-byte padding, and re
   ]);
   expect(screenshotBytes(withAnmf, 320, 240, 'image/webp')).toBeNull();
 });
-

@@ -5,7 +5,15 @@
  * Jitter is deterministic: a hash of the watch ID and the slot it is computed for, so the same inputs give the same
  * schedule (tests need no random seed) while different watches still spread over the ±10 % window.
  */
-import { BACKOFF_BASE_MS, BACKOFF_MAX_MS, HOST_SPACING_MS, JITTER, MINUTE, RETRY_AFTER_MAX_MS, URL_MIN_SPACING_MS } from './limits.ts';
+import {
+  BACKOFF_BASE_MS,
+  BACKOFF_MAX_MS,
+  HOST_SPACING_MS,
+  JITTER,
+  MINUTE,
+  RETRY_AFTER_MAX_MS,
+  URL_MIN_SPACING_MS,
+} from './limits.ts';
 
 /** FNV-1a over the UTF-16 code units of `text`, as a fraction in [0, 1). */
 export function unitHash(text: string): number {
@@ -40,7 +48,11 @@ export function confirmAt(watchId: string, now: number, delayMinutes: number): n
 }
 
 /** The earliest time a page may be fetched again, given its host's state and its own last fetch. */
-export function earliestFetch(now: number, host: { readonly next_at: number; readonly backoff_until: number | null } | null, lastFetchAt: number | null): number {
+export function earliestFetch(
+  now: number,
+  host: { readonly next_at: number; readonly backoff_until: number | null } | null,
+  lastFetchAt: number | null,
+): number {
   return Math.max(now, host?.next_at ?? 0, host?.backoff_until ?? 0, (lastFetchAt ?? 0) + URL_MIN_SPACING_MS);
 }
 

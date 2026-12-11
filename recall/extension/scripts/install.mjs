@@ -19,7 +19,10 @@ import { EXTENSION_ID, extensionIdOf, isChromeVersion, readTemplate } from './ma
 import { readZip } from './zip.mjs';
 
 export const DEFAULT_TARGET = join(homedir(), 'recall-extension');
-const OWN_BUILD = resolve(dirname(dirname(fileURLToPath(import.meta.url))), '../../bazel-bin/recall/extension/dist/extension');
+const OWN_BUILD = resolve(
+  dirname(dirname(fileURLToPath(import.meta.url))),
+  '../../bazel-bin/recall/extension/dist/extension',
+);
 /** The files every build has. */
 export const BUILD_FILES = ['manifest.json', 'sw.js', 'capture.js', 'options.html', 'options.js', 'options.css'];
 
@@ -32,9 +35,10 @@ export function checkBuild(folder) {
   try {
     manifest = JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8'));
   } catch {
-    return { error: 'the build\'s manifest.json does not parse' };
+    return { error: "the build's manifest.json does not parse" };
   }
-  if (typeof manifest.version !== 'string' || !isChromeVersion(manifest.version)) return { error: 'the build\'s version is not a Chrome version' };
+  if (typeof manifest.version !== 'string' || !isChromeVersion(manifest.version))
+    return { error: "the build's version is not a Chrome version" };
   if (manifest.key !== readTemplate().key || extensionIdOf(manifest.key) !== EXTENSION_ID) {
     return { error: 'the build has another key: Chrome would give it another ID and a new, empty outbox' };
   }
@@ -68,9 +72,12 @@ function unpack(source, folder) {
 export function installExtension(source, target) {
   const folder = resolve(target);
   if (/[/\\](Google ?Drive|CloudStorage)[/\\]/i.test(`${folder}/`)) {
-    throw new Error(`${folder} is in a synced folder: a cloud-only file there would fail to load; pick a folder such as ~/recall-extension`);
+    throw new Error(
+      `${folder} is in a synced folder: a cloud-only file there would fail to load; pick a folder such as ~/recall-extension`,
+    );
   }
-  if (!existsSync(source)) throw new Error(`no build at ${source}: run \`npm run build\` first, or pass a build folder or zip`);
+  if (!existsSync(source))
+    throw new Error(`no build at ${source}: run \`npm run build\` first, or pass a build folder or zip`);
   const next = `${folder}.next`;
   const previous = `${folder}.prev`;
   rmSync(next, { recursive: true, force: true });
@@ -100,8 +107,10 @@ function main(args) {
   const version = installExtension(source, target);
   console.log(`recall extension ${version} installed in ${target}`);
   if (firstInstall) {
-    console.log('First install: open chrome://extensions, turn on Developer mode, Load unpacked (⌘⇧G and the folder above),');
-    console.log('then open the extension\'s options, paste the ingest token and set the device label.');
+    console.log(
+      'First install: open chrome://extensions, turn on Developer mode, Load unpacked (⌘⇧G and the folder above),',
+    );
+    console.log("then open the extension's options, paste the ingest token and set the device label.");
   } else {
     console.log('The running extension reloads into it within a minute (or at once from its options: 检查更新).');
   }

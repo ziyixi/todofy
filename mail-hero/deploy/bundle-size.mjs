@@ -10,8 +10,8 @@
 // map D1 rows to its messages, and the error copy). Raise it only in the commit that needs it, saying why there.
 //
 //   node ../deploy/bundle-size.mjs "$RUNNER_TEMP/mail-hero-bundle"     (from cloudflare/, after the dry run's --outdir)
-import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.mjs'
+import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.mjs';
 
-export const BUDGET_GZIP_BYTES = 274 * 1024
+export const BUDGET_GZIP_BYTES = 274 * 1024;
 
-if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('Mail Hero', process.argv[2], BUDGET_GZIP_BYTES)
+if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('Mail Hero', process.argv[2], BUDGET_GZIP_BYTES);

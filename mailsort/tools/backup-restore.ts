@@ -26,8 +26,17 @@ import { dirname, resolve } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import {
-  BACKUP_PREFIX, bucketOf, bucketThrough, chosenBackup, familyRows, fetchParts, privateDirectory, readManifestFile, required,
-  RestoreError, runTool,
+  BACKUP_PREFIX,
+  bucketOf,
+  bucketThrough,
+  chosenBackup,
+  familyRows,
+  fetchParts,
+  privateDirectory,
+  readManifestFile,
+  required,
+  RestoreError,
+  runTool,
 } from '../../tools/backup-restore/restore-kit.mts';
 
 export { RestoreError };
@@ -62,27 +71,37 @@ export interface Manifest {
 }
 export type Value = string | number | null | Uint8Array;
 
-const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const count = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 /** The manifest's structure, checked as the restore in the object checks it. */
 export function checkManifest(manifest: Manifest, prefix: string): Manifest {
   if (manifest.format !== FORMAT) throw new RestoreError(`manifest.json: format is not ${FORMAT}`);
-  if (!count(manifest.schema_version) || !Array.isArray(manifest.tables)) throw new RestoreError('manifest.json: no schema version or tables');
+  if (!count(manifest.schema_version) || !Array.isArray(manifest.tables))
+    throw new RestoreError('manifest.json: no schema version or tables');
   const names = new Set<string>();
   for (const table of manifest.tables) {
-    if (!IDENTIFIER.test(table.name) || names.has(table.name)) throw new RestoreError('manifest.json: an invalid or repeated table name');
+    if (!IDENTIFIER.test(table.name) || names.has(table.name))
+      throw new RestoreError('manifest.json: an invalid or repeated table name');
     names.add(table.name);
     const statements = [table.sql, ...table.indexes];
-    if (!new RegExp(`^CREATE TABLE "?${table.name}"?\\s*\\(`).test(table.sql) || statements.some((sql) => typeof sql !== 'string' || sql.includes(';'))
-      || !table.indexes.every((sql) => new RegExp(`^CREATE (UNIQUE )?INDEX [^;]* ON "?${table.name}"?\\s*\\(`).test(sql))) {
+    if (
+      !new RegExp(`^CREATE TABLE "?${table.name}"?\\s*\\(`).test(table.sql) ||
+      statements.some((sql) => typeof sql !== 'string' || sql.includes(';')) ||
+      !table.indexes.every((sql) => new RegExp(`^CREATE (UNIQUE )?INDEX [^;]* ON "?${table.name}"?\\s*\\(`).test(sql))
+    ) {
       throw new RestoreError(`${table.name}: an unexpected schema statement`);
     }
-    if (!table.columns.length || !table.columns.every((column) => IDENTIFIER.test(column))) throw new RestoreError(`${table.name}: invalid column name`);
+    if (!table.columns.length || !table.columns.every((column) => IDENTIFIER.test(column)))
+      throw new RestoreError(`${table.name}: invalid column name`);
     for (const part of table.parts) {
-      if (!part.key.startsWith(`${prefix}${table.name}/`) || part.key.split('/').includes('..')) throw new RestoreError('a part key leaves the backup');
-      if (!/^[0-9a-f]{64}$/.test(part.sha256) || !count(part.rows)) throw new RestoreError(`${part.key}: invalid part entry`);
+      if (!part.key.startsWith(`${prefix}${table.name}/`) || part.key.split('/').includes('..'))
+        throw new RestoreError('a part key leaves the backup');
+      if (!/^[0-9a-f]{64}$/.test(part.sha256) || !count(part.rows))
+        throw new RestoreError(`${part.key}: invalid part entry`);
     }
-    if (!count(table.rows) || table.parts.reduce((sum, part) => sum + part.rows, 0) !== table.rows) throw new RestoreError(`${table.name}: parts and rows disagree`);
+    if (!count(table.rows) || table.parts.reduce((sum, part) => sum + part.rows, 0) !== table.rows)
+      throw new RestoreError(`${table.name}: parts and rows disagree`);
   }
   if (!names.has('meta')) throw new RestoreError('manifest.json: no meta table');
   return manifest;
@@ -90,9 +109,12 @@ export function checkManifest(manifest: Manifest, prefix: string): Manifest {
 
 /** One stored JSON value back as SQLite's (worker/src/backup.ts encodeValue). */
 function decodeValue(value: unknown, where: string): Value {
-  if (value === null || typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))) return value;
-  if (typeof value === 'object' && 'blob' in value && typeof value.blob === 'string') return new Uint8Array(Buffer.from(value.blob, 'base64'));
-  if (typeof value === 'object' && 'real' in value && (value.real === 'Infinity' || value.real === '-Infinity')) return Number(value.real);
+  if (value === null || typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value)))
+    return value;
+  if (typeof value === 'object' && 'blob' in value && typeof value.blob === 'string')
+    return new Uint8Array(Buffer.from(value.blob, 'base64'));
+  if (typeof value === 'object' && 'real' in value && (value.real === 'Infinity' || value.real === '-Infinity'))
+    return Number(value.real);
   throw new RestoreError(`${where}: an unreadable value`);
 }
 
@@ -105,7 +127,10 @@ export function readBackup(root: string): { manifest: Manifest; prefix: string; 
   const rows = new Map<string, Value[][]>();
   for (const table of manifest.tables) {
     const values = familyRows(root, { ...table, width: table.columns.length }, { within: prefix });
-    rows.set(table.name, values.map((row) => row.map((value) => decodeValue(value, table.name))));
+    rows.set(
+      table.name,
+      values.map((row) => row.map((value) => decodeValue(value, table.name))),
+    );
   }
   return { manifest, prefix, rows };
 }
@@ -123,7 +148,9 @@ export function loadSqlite(root: string, out: string): { ok: boolean; lines: str
     for (const table of manifest.tables) db.exec(table.sql);
     for (const table of manifest.tables) for (const index of table.indexes) db.exec(index);
     for (const table of manifest.tables) {
-      const insert = db.prepare(`INSERT INTO ${quote(table.name)} (${table.columns.map(quote).join(', ')}) VALUES (${table.columns.map(() => '?').join(', ')})`);
+      const insert = db.prepare(
+        `INSERT INTO ${quote(table.name)} (${table.columns.map(quote).join(', ')}) VALUES (${table.columns.map(() => '?').join(', ')})`,
+      );
       for (const row of rows.get(table.name) ?? []) insert.run(...(row as SQLInputValue[]));
     }
     db.exec('COMMIT');
@@ -146,13 +173,20 @@ function download(root: string, args: string[]): string[] {
   const backup = chosenBackup(args, root, bucket, BACKUP_PREFIX, 'backups/2026-10-28T114100Z/');
   bucket.get(`${backup}manifest.json`, resolve(root, 'manifest.json'));
   const manifest = checkManifest(readManifestFile(root) as Manifest, backup);
-  fetchParts(bucket, root, backup, manifest.tables.flatMap((table) => table.parts.map((part) => part.key)));
+  fetchParts(
+    bucket,
+    root,
+    backup,
+    manifest.tables.flatMap((table) => table.parts.map((part) => part.key)),
+  );
   return [`backup ${backup}`, ...verify(root)];
 }
 
 function verify(root: string): string[] {
   const { manifest } = readBackup(root);
-  return manifest.tables.map((table) => `PASS ${table.name} rows=${String(table.rows)} parts=${String(table.parts.length)}`);
+  return manifest.tables.map(
+    (table) => `PASS ${table.name} rows=${String(table.rows)} parts=${String(table.parts.length)}`,
+  );
 }
 
 /** Every part, then the manifest, into `--bucket`; a prefix that already holds a manifest is refused. */
@@ -161,9 +195,13 @@ function upload(root: string, args: string[]): string[] {
   const { manifest, prefix } = readBackup(root);
   if (bucket.has(`${prefix}manifest.json`, resolve(root, '.existing-manifest.json')))
     throw new RestoreError(`${bucket.name} already holds ${prefix}manifest.json; nothing was uploaded`);
-  for (const table of manifest.tables) for (const part of table.parts) bucket.put(part.key, resolve(root, 'parts', part.key), 'application/gzip');
+  for (const table of manifest.tables)
+    for (const part of table.parts) bucket.put(part.key, resolve(root, 'parts', part.key), 'application/gzip');
   bucket.put(`${prefix}manifest.json`, resolve(root, 'manifest.json'), 'application/json');
-  return [`uploaded ${prefix} to ${bucket.name}`, ...manifest.tables.map((table) => `PASS ${table.name} parts=${String(table.parts.length)}`)];
+  return [
+    `uploaded ${prefix} to ${bucket.name}`,
+    ...manifest.tables.map((table) => `PASS ${table.name} parts=${String(table.parts.length)}`),
+  ];
 }
 
 runTool(import.meta.url, {

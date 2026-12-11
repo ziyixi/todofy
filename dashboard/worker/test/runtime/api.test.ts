@@ -32,7 +32,12 @@ describe('Access end to end', () => {
       return Response.json(issuer.jwks);
     });
     const as = async (email: string | null, path: string = PATHS.ops) =>
-      h?.fetch(path, email === null ? {} : { headers: { 'cf-access-jwt-assertion': await issuer.sign(accessClaims(ISSUER, AUDIENCE, email)) } });
+      h?.fetch(
+        path,
+        email === null
+          ? {}
+          : { headers: { 'cf-access-jwt-assertion': await issuer.sign(accessClaims(ISSUER, AUDIENCE, email)) } },
+      );
 
     expect((await as(null))?.status).toBe(401);
     expect((await as('someone@example.com'))?.status).toBe(401);
@@ -62,7 +67,12 @@ describe('Access end to end', () => {
     const post = (origin: string, csrfToken = token) =>
       h?.fetch(PATHS.guard, {
         method: 'POST',
-        headers: { 'cf-access-jwt-assertion': jwt, origin, 'x-csrf-token': csrfToken, 'content-type': 'application/json' },
+        headers: {
+          'cf-access-jwt-assertion': jwt,
+          origin,
+          'x-csrf-token': csrfToken,
+          'content-type': 'application/json',
+        },
         body: '{"level":"shed","app":"mail-hero"}',
       });
     expect((await post('http://127.0.0.1'))?.status).toBe(403);
@@ -81,7 +91,15 @@ describe('the ops and cloudflare views', () => {
     expect(before.overall).toEqual({ level: 'unknown', items: [] });
     expect(before.apps['mail-hero']).toMatchObject({ entry: 'mail-hero', reachable: null, status: null });
     expect(before.usage).toMatchObject({ status: 'unavailable', rows: [] });
-    expect(before.canary).toMatchObject({ id: 'mail-todofy', hour_utc: 16, today: null, active: null, recent: [], manual_today: 0, manual_limit: 3 });
+    expect(before.canary).toMatchObject({
+      id: 'mail-todofy',
+      hour_utc: 16,
+      today: null,
+      active: null,
+      recent: [],
+      manual_today: 0,
+      manual_limit: 3,
+    });
     expect(before.refresh).toMatchObject({ last_tick_at: null, refreshed: false });
 
     await h.tick(NOW - 60_000);
@@ -93,7 +111,12 @@ describe('the ops and cloudflare views', () => {
     expect(after.usage.status).toBe('ok');
     expect(after.usage.rows.map((row) => row.id)).toEqual(FREE_QUOTA_RESOURCES);
     // The fake GraphQL answers `ai: []` like the live account: no AI calls today reads 0, not 无数据.
-    expect(after.usage.rows.find((row) => row.id === 'ai_neurons')).toMatchObject({ used: 0, percent: 0, limit: 10_000, breakdown: [] });
+    expect(after.usage.rows.find((row) => row.id === 'ai_neurons')).toMatchObject({
+      used: 0,
+      percent: 0,
+      limit: 10_000,
+      breakdown: [],
+    });
     for (const row of after.usage.rows) expect(row.source).toMatch(/^https:\/\/developers\.cloudflare\.com\//);
     expectValid('OpsStatus', after.apps['mail-hero'].status);
     expectValid('OpsStatus', after.apps.todofy.status);
@@ -115,7 +138,10 @@ describe('the ops and cloudflare views', () => {
     await h.tick(NOW - 4 * 3_600_000);
     const stale = await h.snapshot();
     expect(stale.digest.items).toEqual([]);
-    expect(stale.overall).toEqual({ level: 'warning', items: [{ source: 'dashboard', code: 'tick_stale', severity: 'warning' }] });
+    expect(stale.overall).toEqual({
+      level: 'warning',
+      items: [{ source: 'dashboard', code: 'tick_stale', severity: 'warning' }],
+    });
   });
 
   it('keeps 10 minutes between status() polls across home refreshes and ticks', async () => {
@@ -131,7 +157,10 @@ describe('the ops and cloudflare views', () => {
     expect(Date.parse((await h.snapshot()).apps.todofy.checked_at ?? '')).toBe(polledAt);
     // The next tick, 35 minutes after the refresh, polls again.
     await h.tick(polledAt + 35 * 60_000);
-    expect((await h.called()).filter((call) => call.endsWith('.status')).sort()).toEqual(['mail-hero.status', 'todofy.status']);
+    expect((await h.called()).filter((call) => call.endsWith('.status')).sort()).toEqual([
+      'mail-hero.status',
+      'todofy.status',
+    ]);
   });
 
   it('polls stale statuses on a home refresh and says when analytics is not configured', async () => {
@@ -143,7 +172,11 @@ describe('the ops and cloudflare views', () => {
     expect(cloudflare.status).toBe(200);
     const snap = await h.snapshot();
     expect(snap.usage.status).toBe('not_configured');
-    expect(snap.overall.items).toContainEqual({ source: 'dashboard', code: 'usage_not_configured', severity: 'warning' });
+    expect(snap.overall.items).toContainEqual({
+      source: 'dashboard',
+      code: 'usage_not_configured',
+      severity: 'warning',
+    });
     expect(h.analytics.requests).toEqual([]);
   });
 
@@ -152,7 +185,9 @@ describe('the ops and cloudflare views', () => {
     for (const path of ['/api/v2/home', '/api/v2/ops', '/api/v2/registry', '/api/v2/csrf']) {
       const response = await h.fetch(path);
       expect(response.status).toBe(410);
-      expect(await response.json()).toMatchObject({ error: { code: 'not_found', message: '个人控制台已更新，请刷新页面' } });
+      expect(await response.json()).toMatchObject({
+        error: { code: 'not_found', message: '个人控制台已更新，请刷新页面' },
+      });
     }
     for (const path of ['/api/v2/guard', '/api/v2/canary']) {
       const response = await h.post(path, {});
@@ -178,14 +213,22 @@ describe('the VPS operations signing key', () => {
     };
     const first = await read();
     expect(first).toMatchObject({
-      name: 'platformOpsKey', key_id: expect.stringMatching(/^home_[0-9a-f]{12}$/) as string, public_key: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) as string,
+      name: 'platformOpsKey',
+      key_id: expect.stringMatching(/^home_[0-9a-f]{12}$/) as string,
+      public_key: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) as string,
     });
     // The id is the public key's fingerprint, and the key is kept.
-    const raw = Uint8Array.from(atob(first.public_key.replaceAll('-', '+').replaceAll('_', '/')), (char) => char.charCodeAt(0));
-    const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', raw)).slice(0, 6), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    const raw = Uint8Array.from(atob(first.public_key.replaceAll('-', '+').replaceAll('_', '/')), (char) =>
+      char.charCodeAt(0),
+    );
+    const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', raw)).slice(0, 6), (byte) =>
+      byte.toString(16).padStart(2, '0'),
+    ).join('');
     expect(first.key_id).toBe(`home_${digest}`);
     expect(await read()).toEqual(first);
-    const rotated = await h.post('/api/v1/platformOpsKey:rotate', { request_id: '0d8f7a9e-1c2b-4d3e-8f4a-5b6c7d8e9f0b' });
+    const rotated = await h.post('/api/v1/platformOpsKey:rotate', {
+      request_id: '0d8f7a9e-1c2b-4d3e-8f4a-5b6c7d8e9f0b',
+    });
     expect(rotated.status).toBe(403);
     expect(JSON.stringify(await rotated.json())).toContain('PASSKEY_REQUIRED');
     expect(await read()).toEqual(first);
@@ -205,7 +248,8 @@ describe('ticks and storage bounds', () => {
 
   it('keeps canary runs 60 days and shows the last 14', async () => {
     h = await startFlows();
-    const day = (offset: number): string => new Date(Date.parse('2026-07-01T00:00:00Z') + offset * 86_400_000).toISOString().slice(0, 10);
+    const day = (offset: number): string =>
+      new Date(Date.parse('2026-07-01T00:00:00Z') + offset * 86_400_000).toISOString().slice(0, 10);
     for (let i = 0; i < 16; i++) {
       await h.tick(`${day(i)}T16:00:00Z`);
       await h.tick(`${day(i)}T16:30:00Z`);

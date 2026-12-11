@@ -16,7 +16,15 @@
  * `second_copy_pull`, which no backup holds either.
  */
 import {
-  copyDue, copyFacts, copyOps, OBJECTS_PER_STEP, runCopy, type BackupObjects, type CopyDeps, type CopyFacts, type SourceObject,
+  copyDue,
+  copyFacts,
+  copyOps,
+  OBJECTS_PER_STEP,
+  runCopy,
+  type BackupObjects,
+  type CopyDeps,
+  type CopyFacts,
+  type SourceObject,
 } from '@ziyixi/backup-copy';
 import { BACKUP_KEY, BACKUP_ROOT, BACKUP_STALE_MS, LATEST, type BackupState, type BackupStorage } from './backup.ts';
 import { manifestParts } from './backup-verify.ts';
@@ -39,8 +47,16 @@ export function copyObjects(manifest: string, prefix: string): SourceObject[] | 
 
 function deps(storage: BackupStorage, bucket: R2Bucket | undefined, copies: BackupObjects | undefined): CopyDeps {
   const backup = storage.kv.get<BackupState>(BACKUP_KEY);
-  const newest = backup?.last_key && backup.last_backup_at !== null ? { prefix: backup.last_key, backup_at: backup.last_backup_at } : null;
-  return { kv: storage.kv, copies, source: { bucket, objects: copyObjects, pullRoot: BACKUP_ROOT, pullLatest: LATEST }, newest };
+  const newest =
+    backup?.last_key && backup.last_backup_at !== null
+      ? { prefix: backup.last_key, backup_at: backup.last_backup_at }
+      : null;
+  return {
+    kv: storage.kv,
+    copies,
+    source: { bucket, objects: copyObjects, pullRoot: BACKUP_ROOT, pullLatest: LATEST },
+    newest,
+  };
 }
 
 /** A backup job runs: the copy waits (its steps keep the Alarm coming). */
@@ -49,17 +65,30 @@ function held(storage: BackupStorage): boolean {
 }
 
 /** Runs the copy's step due at `now`, if any; answers when the next is due. */
-export function runSecondCopy(storage: BackupStorage, bucket: R2Bucket | undefined, copies: BackupObjects | undefined, now: number): Promise<number> {
+export function runSecondCopy(
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+  copies: BackupObjects | undefined,
+  now: number,
+): Promise<number> {
   return runCopy(deps(storage, bucket, copies), now, held(storage));
 }
 
 /** When the copy's next step is due: Infinity without the binding, while a backup job runs, or with nothing to copy. */
-export function secondCopyDue(storage: BackupStorage, bucket: R2Bucket | undefined, copies: BackupObjects | undefined): number {
+export function secondCopyDue(
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+  copies: BackupObjects | undefined,
+): number {
   return copyDue(deps(storage, bucket, copies), held(storage));
 }
 
 /** The copy's facts: `not_configured` without the binding (or the bucket). */
-export function secondCopyFacts(storage: BackupStorage, bucket: R2Bucket | undefined, copies: BackupObjects | undefined): CopyFacts {
+export function secondCopyFacts(
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+  copies: BackupObjects | undefined,
+): CopyFacts {
   return copyFacts(deps(storage, bucket, copies));
 }
 
@@ -78,7 +107,11 @@ export interface SecondCopyCondition {
  */
 export function secondCopyConditions(facts: CopyFacts | null, now: number): SecondCopyCondition[] {
   if (facts === null) return [];
-  return copyOps(facts, now, BACKUP_STALE_MS).warnings.map((warning) => ({ code: warning.code, severity: 'warning' as const, metrics: warning.metrics }));
+  return copyOps(facts, now, BACKUP_STALE_MS).warnings.map((warning) => ({
+    code: warning.code,
+    severity: 'warning' as const,
+    metrics: warning.metrics,
+  }));
 }
 
 /** `second_copy_stale` at `now`: what GetBackupStatus and the backup overview say of Home's own copy. */

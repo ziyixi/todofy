@@ -1,5 +1,5 @@
-import Markdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
+import Markdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 const components: Components = {
   a: ({ href, children }) =>
@@ -10,7 +10,7 @@ const components: Components = {
     ) : (
       <span>{children}</span>
     ),
-  img: ({ alt }) => <span className="muted">{alt || "Image omitted"}</span>,
+  img: ({ alt }) => <span className="muted">{alt || 'Image omitted'}</span>,
 };
 
 export default function DescriptionMarkdown({ children }: { children: string }) {

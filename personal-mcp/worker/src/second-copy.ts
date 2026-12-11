@@ -13,7 +13,14 @@
  * owner's restore to find. The check's state is the KV key `second_copy_pull`, also one of STATE_KEYS.
  */
 import {
-  copyDue, copyFacts, copyOps, runCopy, type BackupObjects, type CopyDeps, type CopyFacts, type SourceObject,
+  copyDue,
+  copyFacts,
+  copyOps,
+  runCopy,
+  type BackupObjects,
+  type CopyDeps,
+  type CopyFacts,
+  type SourceObject,
 } from '@ziyixi/backup-copy';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { BACKUP_KEY, BACKUP_ROOT, BACKUP_STALE_MS, LATEST, type BackupState, type BackupStorage } from './backup.ts';
@@ -23,28 +30,50 @@ import { manifestParts } from './backup-verify.ts';
 export function copyObjects(manifest: string, prefix: string): SourceObject[] | string {
   const parts = manifestParts(manifest, prefix);
   if (typeof parts === 'string') return parts === 'too_many_parts' ? 'too_many_objects' : parts;
-  return parts.map(part => ({ key: part.key, bytes: part.bytes }));
+  return parts.map((part) => ({ key: part.key, bytes: part.bytes }));
 }
 
 function deps(storage: BackupStorage, bucket: R2Bucket | undefined, copies: BackupObjects | undefined): CopyDeps {
   const backup = storage.kv.get<BackupState>(BACKUP_KEY);
-  const newest = backup?.last_key && backup.last_backup_at !== null ? { prefix: backup.last_key, backup_at: backup.last_backup_at } : null;
-  return { kv: storage.kv, copies, source: { bucket, objects: copyObjects, pullRoot: BACKUP_ROOT, pullLatest: LATEST }, newest };
+  const newest =
+    backup?.last_key && backup.last_backup_at !== null
+      ? { prefix: backup.last_key, backup_at: backup.last_backup_at }
+      : null;
+  return {
+    kv: storage.kv,
+    copies,
+    source: { bucket, objects: copyObjects, pullRoot: BACKUP_ROOT, pullLatest: LATEST },
+    newest,
+  };
 }
 
 /** One copy step due at `now`; answers when the next is due. `held`: a backup job runs. */
-export function runSecondCopy(storage: BackupStorage, bucket: R2Bucket | undefined, copies: BackupObjects | undefined,
-  now: number, held: boolean): Promise<number> {
+export function runSecondCopy(
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+  copies: BackupObjects | undefined,
+  now: number,
+  held: boolean,
+): Promise<number> {
   return runCopy(deps(storage, bucket, copies), now, held);
 }
 
 /** When the next copy step is due: Infinity without the binding, while `held`, or with nothing to copy. */
-export function secondCopyDue(storage: BackupStorage, bucket: R2Bucket | undefined, copies: BackupObjects | undefined, held: boolean): number {
+export function secondCopyDue(
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+  copies: BackupObjects | undefined,
+  held: boolean,
+): number {
   return copyDue(deps(storage, bucket, copies), held);
 }
 
 /** The status's view: not_configured without the binding. */
-export function secondCopyFacts(storage: BackupStorage, bucket: R2Bucket | undefined, copies: BackupObjects | undefined): CopyFacts {
+export function secondCopyFacts(
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+  copies: BackupObjects | undefined,
+): CopyFacts {
   return copyFacts(deps(storage, bucket, copies));
 }
 
@@ -55,5 +84,8 @@ export function secondCopyFacts(storage: BackupStorage, bucket: R2Bucket | undef
 export function secondCopyOps(facts: CopyFacts | null, now: number) {
   if (facts === null) return { counters: {}, signals: [] };
   const { counters, warnings } = copyOps(facts, now, BACKUP_STALE_MS);
-  return { counters, signals: warnings.map(warning => ({ code: warning.code, severity: Severity.WARNING, metrics: warning.metrics })) };
+  return {
+    counters,
+    signals: warnings.map((warning) => ({ code: warning.code, severity: Severity.WARNING, metrics: warning.metrics })),
+  };
 }

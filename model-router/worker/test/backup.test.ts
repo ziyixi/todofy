@@ -6,10 +6,34 @@ import { test, onTestFinished } from 'vitest';
 import { URL } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import {
-  backupStep, bodyKey, drillDue, drillReport, drillTurn, manualPrefix, newBackup, newDrillState, pageKey, planDailyPrune, pruneManualStep,
-  pruneStep, scratchTableSql, BODIES_PER_STEP, DAILY_KEEP, DRILL_ATTEMPTS, DRILL_PASS_INTERVAL_MS, DRILL_RETRY_DELAY_MS,
-  DRILL_RETRY_INTERVAL_MS, DRILL_STALE_MS, DRILL_TABLE, MANUAL_PREFIX, PRUNE_KEYS_PER_STEP, type BackupEnv, type BackupComplete,
-  type DrillOutcome, type DrillState, type RequestRow,
+  backupStep,
+  bodyKey,
+  drillDue,
+  drillReport,
+  drillTurn,
+  manualPrefix,
+  newBackup,
+  newDrillState,
+  pageKey,
+  planDailyPrune,
+  pruneManualStep,
+  pruneStep,
+  scratchTableSql,
+  BODIES_PER_STEP,
+  DAILY_KEEP,
+  DRILL_ATTEMPTS,
+  DRILL_PASS_INTERVAL_MS,
+  DRILL_RETRY_DELAY_MS,
+  DRILL_RETRY_INTERVAL_MS,
+  DRILL_STALE_MS,
+  DRILL_TABLE,
+  MANUAL_PREFIX,
+  PRUNE_KEYS_PER_STEP,
+  type BackupEnv,
+  type BackupComplete,
+  type DrillOutcome,
+  type DrillState,
+  type RequestRow,
 } from '../src/backup.ts';
 import { Store, monthlyCostSql } from '../src/store.ts';
 import { backupPrefix, readMetadata, restoreSql, verifyFiles } from '../../tools/backup-restore.ts';
@@ -23,17 +47,22 @@ const DAY = 86_400_000;
 class Database {
   readonly sql = new DatabaseSync(':memory:');
   readonly queries: string[] = [];
-  constructor() { this.sql.exec(SCHEMA); }
+  constructor() {
+    this.sql.exec(SCHEMA);
+  }
   prepare(query: string) {
     const sql = this.sql;
     const queries = this.queries;
     let values: (string | number | null)[] = [];
     return {
-      bind(...bindings: (string | number | null)[]) { values = bindings; return this; },
+      bind(...bindings: (string | number | null)[]) {
+        values = bindings;
+        return this;
+      },
       first(column?: string) {
         queries.push(query);
         const result = sql.prepare(query).get(...values) as Record<string, unknown> | undefined;
-        return Promise.resolve(result ? (column ? result[column] ?? null : result) : null);
+        return Promise.resolve(result ? (column ? (result[column] ?? null) : result) : null);
       },
       all() {
         queries.push(query);
@@ -43,7 +72,8 @@ class Database {
   }
   insert(row: RequestRow) {
     const columns = Object.keys(row);
-    this.sql.prepare(`INSERT INTO requests (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`)
+    this.sql
+      .prepare(`INSERT INTO requests (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`)
       .run(...columns.map((column) => row[column]!));
   }
 }
@@ -70,10 +100,24 @@ class Bucket {
     if (this.failList) return Promise.reject(new Error('synthetic_list_failure'));
     const keys = [...this.objects.keys()].filter((key) => key.startsWith(prefix)).sort();
     if (!delimiter)
-      return Promise.resolve({ objects: keys.slice(0, limit).map((key) => ({ key })), delimitedPrefixes: [] as string[], truncated: keys.length > limit });
-    const prefixes = [...new Set(keys.map((key) => key.slice(prefix.length)).filter((rest) => rest.includes(delimiter))
-      .map((rest) => prefix + rest.slice(0, rest.indexOf(delimiter) + delimiter.length)))];
-    return Promise.resolve({ objects: [], delimitedPrefixes: prefixes.slice(0, limit), truncated: prefixes.length > limit });
+      return Promise.resolve({
+        objects: keys.slice(0, limit).map((key) => ({ key })),
+        delimitedPrefixes: [] as string[],
+        truncated: keys.length > limit,
+      });
+    const prefixes = [
+      ...new Set(
+        keys
+          .map((key) => key.slice(prefix.length))
+          .filter((rest) => rest.includes(delimiter))
+          .map((rest) => prefix + rest.slice(0, rest.indexOf(delimiter) + delimiter.length)),
+      ),
+    ];
+    return Promise.resolve({
+      objects: [],
+      delimitedPrefixes: prefixes.slice(0, limit),
+      truncated: prefixes.length > limit,
+    });
   }
   heads: string[] = [];
   head(key: string) {
@@ -95,14 +139,24 @@ class Bucket {
       size: object.bytes.length,
       httpMetadata: object.httpMetadata,
       customMetadata: object.customMetadata,
-      json() { return Promise.resolve(JSON.parse(new TextDecoder().decode(object.bytes)) as unknown); },
+      json() {
+        return Promise.resolve(JSON.parse(new TextDecoder().decode(object.bytes)) as unknown);
+      },
     });
   }
-  async put(key: string, value: BodyInit, options: { httpMetadata?: Record<string, string>; customMetadata?: Record<string, string> } = {}) {
+  async put(
+    key: string,
+    value: BodyInit,
+    options: { httpMetadata?: Record<string, string>; customMetadata?: Record<string, string> } = {},
+  ) {
     this.puts.push(key);
     if (key === this.failPut) throw new Error('synthetic_storage_failure');
     const bytes = new Uint8Array(await new Response(value).arrayBuffer());
-    this.objects.set(key, { bytes, httpMetadata: options.httpMetadata ?? {}, customMetadata: options.customMetadata ?? {} });
+    this.objects.set(key, {
+      bytes,
+      httpMetadata: options.httpMetadata ?? {},
+      customMetadata: options.customMetadata ?? {},
+    });
     return { key, size: bytes.length };
   }
 }
@@ -117,11 +171,20 @@ function environment() {
 function row(index: number, changes: Partial<RequestRow> = {}): RequestRow {
   const id = `synthetic-${index}`;
   return {
-    id, app: 'newsletter', model: 'models/sol-6-1', state: 'succeeded',
-    started_ms: NOW - 1000, completed_ms: NOW - 500,
-    body_key: `requests/newsletter/${id}.json`, content_expire_ms: NOW + DAY,
+    id,
+    app: 'newsletter',
+    model: 'models/sol-6-1',
+    state: 'succeeded',
+    started_ms: NOW - 1000,
+    completed_ms: NOW - 500,
+    body_key: `requests/newsletter/${id}.json`,
+    content_expire_ms: NOW + DAY,
     input_hash: `synthetic-hash-${index}`,
-    generation_json: JSON.stringify({ output: '', usage: { input_tokens: index, available: true }, historical_value: "汉字 'quoted'\nkept" }),
+    generation_json: JSON.stringify({
+      output: '',
+      usage: { input_tokens: index, available: true },
+      historical_value: "汉字 'quoted'\nkept",
+    }),
     ...changes,
   };
 }
@@ -162,7 +225,8 @@ test('pages all completed log columns, fixes the initial row range, and copies a
   for (let index = 0; index < 205; index += 1) {
     const saved = row(index, { content_expire_ms: index < 25 ? NOW + DAY : NOW - DAY });
     db.insert(saved);
-    if (index < 25) source.seed(saved.body_key, JSON.stringify({ input: `Synthetic input ${index}`, output: '合成输出' }));
+    if (index < 25)
+      source.seed(saved.body_key, JSON.stringify({ input: `Synthetic input ${index}`, output: '合成输出' }));
   }
   db.insert(row(999, { state: 'running', completed_ms: null }));
   let cursor = (await backupStep(env, newBackup(NOW), NOW)).next!;
@@ -174,20 +238,34 @@ test('pages all completed log columns, fixes the initial row range, and copies a
     const result = await backupStep(env, cursor, NOW + step);
     assert.ok(source.gets.length - gets <= BODIES_PER_STEP);
     assert.ok(backups.puts.length - puts <= BODIES_PER_STEP);
-    if (result.finished) { done = true; break; }
+    if (result.finished) {
+      done = true;
+      break;
+    }
     cursor = result.next!;
   }
   assert.ok(done);
   assert.deepEqual(marker(backups), {
-    requests: 205, bodies: 25,
+    requests: 205,
+    bodies: 25,
     body_bytes: [...source.objects.values()].reduce((sum, object) => sum + object.bytes.length, 0),
-    started_ms: NOW, completed_ms: marker(backups).completed_ms, page_count: 3,
+    started_ms: NOW,
+    completed_ms: marker(backups).completed_ms,
+    page_count: 3,
   });
-  const restored = [0, 1, 2].flatMap((page) => new TextDecoder().decode(gunzipSync(backups.objects.get(pageKey(cursor.prefix, page))!.bytes))
-    .trim().split('\n').map((line) => JSON.parse(line) as RequestRow));
+  const restored = [0, 1, 2].flatMap((page) =>
+    new TextDecoder()
+      .decode(gunzipSync(backups.objects.get(pageKey(cursor.prefix, page))!.bytes))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as RequestRow),
+  );
   assert.equal(restored.length, 205);
   assert.deepEqual(restored[0], row(0));
-  assert.equal(restored.some((saved) => saved.id === 'synthetic-999' || saved.id === 'synthetic-1000'), false);
+  assert.equal(
+    restored.some((saved) => saved.id === 'synthetic-999' || saved.id === 'synthetic-1000'),
+    false,
+  );
   assert.ok(db.queries.every((query) => !query.includes('OFFSET')));
 });
 
@@ -208,11 +286,17 @@ test('skips expired/unavailable bodies and never exports conversations or enviro
   assert.equal(marker(backups).requests, 4);
   assert.equal(marker(backups).bodies, 1);
   assert.deepEqual(source.gets, [kept.body_key]);
-  assert.equal([...backups.objects.keys()].some((key) => key.includes('conversations')), false);
+  assert.equal(
+    [...backups.objects.keys()].some((key) => key.includes('conversations')),
+    false,
+  );
   const metadata = new TextDecoder().decode(gunzipSync(backups.objects.get(pageKey(newBackup(NOW).prefix, 0))!.bytes));
   assert.equal(metadata.includes('synthetic-secret'), false);
   assert.equal(metadata.includes('_backup_rowid'), false);
-  assert.deepEqual(backups.objects.get(bodyKey(newBackup(NOW).prefix, kept.body_key))!.bytes, source.objects.get(kept.body_key)!.bytes);
+  assert.deepEqual(
+    backups.objects.get(bodyKey(newBackup(NOW).prefix, kept.body_key))!.bytes,
+    source.objects.get(kept.body_key)!.bytes,
+  );
 });
 
 test('a failed body batch leaves no completion marker and repeats safely from the unchanged cursor', async () => {
@@ -261,11 +345,18 @@ test('restores gzip pages and exact body files into empty resources without chan
   const { db, source, backups, env } = environment();
   const target = new Database();
   const targetBodies = new Bucket();
-  onTestFinished(() => { db.sql.close(); target.sql.close(); });
+  onTestFinished(() => {
+    db.sql.close();
+    target.sql.close();
+  });
   for (let index = 0; index < 103; index += 1) {
-    const saved = row(index, { state: index === 0 ? 'failed' : 'succeeded', content_expire_ms: index < 3 ? NOW + DAY : NOW - DAY });
+    const saved = row(index, {
+      state: index === 0 ? 'failed' : 'succeeded',
+      content_expire_ms: index < 3 ? NOW + DAY : NOW - DAY,
+    });
     db.insert(saved);
-    if (index < 3) source.seed(saved.body_key, JSON.stringify({ input: "Synthetic 'quoted' 汉字\ninput", output: String(index) }));
+    if (index < 3)
+      source.seed(saved.body_key, JSON.stringify({ input: "Synthetic 'quoted' 汉字\ninput", output: String(index) }));
   }
   await finish(env);
   const directory = localCopy(backups, newBackup(NOW).prefix);
@@ -276,9 +367,15 @@ test('restores gzip pages and exact body files into empty resources without chan
   for (const key of backup.bodyKeys) await targetBodies.put(key, readFileSync(join(directory, 'bodies', key)));
   assert.equal(target.sql.prepare('SELECT count(*) AS n FROM requests').get()!.n, 103);
   assert.equal(targetBodies.objects.size, 3);
-  assert.deepEqual(target.sql.prepare('SELECT * FROM requests ORDER BY rowid').all(), db.sql.prepare('SELECT * FROM requests ORDER BY rowid').all());
+  assert.deepEqual(
+    target.sql.prepare('SELECT * FROM requests ORDER BY rowid').all(),
+    db.sql.prepare('SELECT * FROM requests ORDER BY rowid').all(),
+  );
   for (const [key, original] of source.objects) assert.deepEqual(targetBodies.objects.get(key)!.bytes, original.bytes);
-  assert.equal(target.sql.prepare('SELECT content_expire_ms FROM requests WHERE id = ?').get('synthetic-0')!.content_expire_ms, NOW + DAY);
+  assert.equal(
+    target.sql.prepare('SELECT content_expire_ms FROM requests WHERE id = ?').get('synthetic-0')!.content_expire_ms,
+    NOW + DAY,
+  );
 });
 
 test('restore refuses missing pages and mismatched completion counts or body bytes', async () => {
@@ -317,11 +414,25 @@ test('a manual copy takes the same steps under manual/<start>/, never a daily pr
   assert.equal(manual.prefix, 'manual/2026-10-28T075025Z/');
   assert.equal(manualPrefix(started), manual.prefix);
   assert.match(manual.prefix, MANUAL_PREFIX);
-  for (const wrong of ['manual/2026-10-28T07:50:25Z/', 'manual/2026-10-28/', 'daily/2026-10-28/', 'manual/2026-10-28T075025Z'])
+  for (const wrong of [
+    'manual/2026-10-28T07:50:25Z/',
+    'manual/2026-10-28/',
+    'daily/2026-10-28/',
+    'manual/2026-10-28T075025Z',
+  ])
     assert.doesNotMatch(wrong, MANUAL_PREFIX);
   const result = await finish(env, manual);
-  assert.deepEqual(result.counts, { requests: 1, bodies: 1, body_bytes: source.objects.get(saved.body_key)!.bytes.length });
-  assert.deepEqual(marker(backups, manual.prefix), { ...result.counts, started_ms: started, completed_ms: marker(backups, manual.prefix).completed_ms, page_count: 1 });
+  assert.deepEqual(result.counts, {
+    requests: 1,
+    bodies: 1,
+    body_bytes: source.objects.get(saved.body_key)!.bytes.length,
+  });
+  assert.deepEqual(marker(backups, manual.prefix), {
+    ...result.counts,
+    started_ms: started,
+    completed_ms: marker(backups, manual.prefix).completed_ms,
+    page_count: 1,
+  });
   for (const [key, value] of daily) assert.deepEqual(backups.objects.get(key), value, `${key} is unchanged`);
   const directory = localCopy(backups, manual.prefix);
   onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
@@ -339,7 +450,10 @@ test('the cleanup deletes every manual copy but the kept ones, a bounded batch p
   backups.seed('daily/2026-10-27/complete.json', '{}');
   backups.seed('manual/2026-10-20T010203Z/complete.json', '{}');
   for (let index = 0; index < PRUNE_KEYS_PER_STEP + 5; index += 1)
-    backups.seed(`manual/2026-10-21T010203Z/bodies/requests/todofy/synthetic-${String(index).padStart(5, '0')}.json`, '{}');
+    backups.seed(
+      `manual/2026-10-21T010203Z/bodies/requests/todofy/synthetic-${String(index).padStart(5, '0')}.json`,
+      '{}',
+    );
   const bucket = backups as unknown as R2Bucket;
   let steps = 0;
   while (await pruneManualStep(bucket, [kept, open])) {
@@ -347,9 +461,16 @@ test('the cleanup deletes every manual copy but the kept ones, a bounded batch p
     assert.ok(steps < 10);
   }
   // 1,005 + 1 objects in two copies: three deleting steps of at most 1,000 keys, then one that finds none.
-  assert.deepEqual(backups.deletes.map((keys) => keys.length), [1, PRUNE_KEYS_PER_STEP, 5]);
+  assert.deepEqual(
+    backups.deletes.map((keys) => keys.length),
+    [1, PRUNE_KEYS_PER_STEP, 5],
+  );
   assert.equal(steps, 3);
-  assert.deepEqual([...backups.objects.keys()].sort(), ['daily/2026-10-27/complete.json', `${kept}complete.json`, `${open}requests/00000.ndjson.gz`]);
+  assert.deepEqual([...backups.objects.keys()].sort(), [
+    'daily/2026-10-27/complete.json',
+    `${kept}complete.json`,
+    `${open}requests/00000.ndjson.gz`,
+  ]);
   // Nothing to keep: every manual copy goes, the daily ones stay.
   while (await pruneManualStep(bucket, []));
   assert.deepEqual([...backups.objects.keys()], ['daily/2026-10-27/complete.json']);
@@ -381,7 +502,11 @@ test('the daily prune keeps the newest seven complete daily copies and the one b
   backups.seed('daily/notes.txt', '');
   const doomed = await planDailyPrune(bucket, current);
   assert.deepEqual(doomed, [
-    `daily/${day(400)}/`, `daily/${day(371)}/`, `daily/${day(370)}/`, `daily/${day(8)}/`, `daily/${day(3)}/`,
+    `daily/${day(400)}/`,
+    `daily/${day(371)}/`,
+    `daily/${day(370)}/`,
+    `daily/${day(8)}/`,
+    `daily/${day(3)}/`,
     `manual/${day(8)}T235959Z/`,
   ]);
   assert.equal(backups.lists, 2, 'one listing of the daily copies and one of the manual ones');
@@ -391,10 +516,17 @@ test('the daily prune keeps the newest seven complete daily copies and the one b
     assert.ok(step < 20);
     left = await pruneStep(bucket, left);
   }
-  const prefixes = new Set([...backups.objects.keys()].map((key) => key.slice(0, key.indexOf('/', key.indexOf('/') + 1) + 1)));
-  assert.deepEqual([...prefixes].filter((prefix) => prefix.startsWith('daily/')).sort(),
-    [...[0, 1, 2, 4, 5, 6, 7].map((offset) => `daily/${day(offset)}/`), current].sort());
-  assert.deepEqual([...prefixes].filter((prefix) => prefix.startsWith('manual/')).sort(), [`manual/${day(7)}T000000Z/`, `manual/${day(0)}T120000Z/`]);
+  const prefixes = new Set(
+    [...backups.objects.keys()].map((key) => key.slice(0, key.indexOf('/', key.indexOf('/') + 1) + 1)),
+  );
+  assert.deepEqual(
+    [...prefixes].filter((prefix) => prefix.startsWith('daily/')).sort(),
+    [...[0, 1, 2, 4, 5, 6, 7].map((offset) => `daily/${day(offset)}/`), current].sort(),
+  );
+  assert.deepEqual([...prefixes].filter((prefix) => prefix.startsWith('manual/')).sort(), [
+    `manual/${day(7)}T000000Z/`,
+    `manual/${day(0)}T120000Z/`,
+  ]);
   assert.ok(backups.objects.has('daily/notes.txt'), 'nothing but copy prefixes is touched');
   // Fewer than seven complete copies: every one stays, and so does every manual copy.
   const young = new Bucket();
@@ -413,8 +545,15 @@ test('a daily prune step deletes a bounded batch of one copy and keeps it listed
   assert.deepEqual(left, ['daily/2026-01-02/', 'daily/2026-01-03/']);
   left = await pruneStep(bucket, left);
   assert.deepEqual(left, ['daily/2026-01-03/']);
-  assert.deepEqual(backups.deletes.map((keys) => keys.length), [PRUNE_KEYS_PER_STEP, 3]);
-  assert.deepEqual(await pruneStep(bucket, ['daily/../', 'models/x/']), ['models/x/'], 'a name that is not a copy is dropped');
+  assert.deepEqual(
+    backups.deletes.map((keys) => keys.length),
+    [PRUNE_KEYS_PER_STEP, 3],
+  );
+  assert.deepEqual(
+    await pruneStep(bucket, ['daily/../', 'models/x/']),
+    ['models/x/'],
+    'a name that is not a copy is dropped',
+  );
   assert.deepEqual(await pruneStep(bucket, left), []);
   assert.deepEqual([...backups.objects.keys()], []);
   backups.failList = true;
@@ -423,7 +562,10 @@ test('a daily prune step deletes a bounded batch of one copy and keeps it listed
 
 test('the restore tool downloads a daily copy by date or the manual one by its prefix, never both', () => {
   assert.equal(backupPrefix(['download', '--date', '2026-10-28', '--out', '/private/x']), 'daily/2026-10-28/');
-  assert.equal(backupPrefix(['download', '--backup', 'manual/2026-10-28T075025Z', '--out', '/private/x']), 'manual/2026-10-28T075025Z/');
+  assert.equal(
+    backupPrefix(['download', '--backup', 'manual/2026-10-28T075025Z', '--out', '/private/x']),
+    'manual/2026-10-28T075025Z/',
+  );
   for (const [args, code] of [
     [['download', '--out', '/private/x'], /usage_date_or_backup/],
     [['download', '--date', '2026-10-28', '--backup', 'manual/2026-10-28T075025Z'], /usage_date_or_backup/],
@@ -432,27 +574,34 @@ test('the restore tool downloads a daily copy by date or the manual one by its p
     [['download', '--backup', 'manual/2026-10-28T075025Z/'], /invalid_backup_prefix/],
     [['download', '--backup', 'manual/../daily/2026-10-28'], /invalid_backup_prefix/],
     [['download', '--backup', '--out'], /required_option_backup/],
-  ] as const) assert.throws(() => backupPrefix([...args]), code, args.join(' '));
+  ] as const)
+    assert.throws(() => backupPrefix([...args]), code, args.join(' '));
 });
 
-test('monthlyCost uses each provider\'s partial index and preserves exact monthly spend totals', async () => {
+test("monthlyCost uses each provider's partial index and preserves exact monthly spend totals", async () => {
   const baseline = new Database();
   const indexed = new Database();
   indexed.sql.exec(OPENAI_INDEX);
   indexed.sql.exec(CLAUDE_INDEX);
-  onTestFinished(() => { baseline.sql.close(); indexed.sql.close(); });
+  onTestFinished(() => {
+    baseline.sql.close();
+    indexed.sql.close();
+  });
 
   const monthNow = Date.UTC(2026, 10, 24, 12, 0, 0);
   const inMonth = Date.UTC(2026, 10, 15, 0, 0, 0);
   const priorMonth = Date.UTC(2026, 9, 31, 23, 59, 0);
   const seed = (id: string, model: string, started_ms: number, cost: number) => {
-    for (const database of [baseline, indexed]) database.insert(row(0, {
-      id,
-      model,
-      started_ms,
-      completed_ms: started_ms,
-      generation_json: JSON.stringify({ generation: { usage: { estimated_cost_microusd: cost } } }),
-    }));
+    for (const database of [baseline, indexed])
+      database.insert(
+        row(0, {
+          id,
+          model,
+          started_ms,
+          completed_ms: started_ms,
+          generation_json: JSON.stringify({ generation: { usage: { estimated_cost_microusd: cost } } }),
+        }),
+      );
   };
 
   for (let i = 0; i < 40; i += 1) seed(`anth-${i}`, 'claude-haiku-5-5', inMonth + i, 50_000);
@@ -462,17 +611,27 @@ test('monthlyCost uses each provider\'s partial index and preserves exact monthl
   seed('oai-1', 'openai/gpt-6.1-sol', inMonth + 100, 1200);
   seed('oai-2', 'openai/gpt-6-astra', inMonth + 200, 3400);
 
-  for (const [provider, expected] of [['openai', 4600], ['anthropic', 2_000_000]] as const) {
+  for (const [provider, expected] of [
+    ['openai', 4600],
+    ['anthropic', 2_000_000],
+  ] as const) {
     const baselineCost = await new Store({ DB: baseline } as never).monthlyCost(provider, monthNow);
     const indexedCost = await new Store({ DB: indexed } as never).monthlyCost(provider, monthNow);
     assert.equal(indexedCost, expected, provider);
     assert.equal(indexedCost, baselineCost, provider);
   }
 
-  for (const [models, index] of [["model GLOB 'openai/*'", 'requests_openai_started'], ["model GLOB 'claude-*'", 'requests_claude_started']] as const) {
-    const plan = indexed.sql.prepare(`EXPLAIN QUERY PLAN ${monthlyCostSql(models)}`)
+  for (const [models, index] of [
+    ["model GLOB 'openai/*'", 'requests_openai_started'],
+    ["model GLOB 'claude-*'", 'requests_claude_started'],
+  ] as const) {
+    const plan = indexed.sql
+      .prepare(`EXPLAIN QUERY PLAN ${monthlyCostSql(models)}`)
       .all(Date.UTC(2026, 10, 1), Date.UTC(2026, 11, 1)) as Array<{ detail: string }>;
-    assert.ok(plan.some((step) => step.detail.includes(index)), JSON.stringify(plan));
+    assert.ok(
+      plan.some((step) => step.detail.includes(index)),
+      JSON.stringify(plan),
+    );
   }
 });
 
@@ -485,7 +644,10 @@ class Scratch {
     return { one: () => rows[0] as Record<string, unknown>, toArray: () => rows };
   }
   tables(): string[] {
-    return this.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((table) => String(table.name));
+    return this.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all()
+      .map((table) => String(table.name));
   }
 }
 
@@ -505,11 +667,15 @@ async function drill(env: BackupEnv, scratch: Scratch, state: DrillState, now = 
 async function drilledBackup(rows = 205, bodies = 25) {
   const fixture = environment();
   const scratch = new Scratch();
-  onTestFinished(() => { fixture.db.sql.close(); scratch.db.close(); });
+  onTestFinished(() => {
+    fixture.db.sql.close();
+    scratch.db.close();
+  });
   for (let index = 0; index < rows; index += 1) {
     const saved = row(index, { content_expire_ms: index < bodies ? NOW + DAY : NOW - DAY });
     fixture.db.insert(saved);
-    if (index < bodies) fixture.source.seed(saved.body_key, JSON.stringify({ input: `Synthetic drill input ${index}` }));
+    if (index < bodies)
+      fixture.source.seed(saved.body_key, JSON.stringify({ input: `Synthetic drill input ${index}` }));
   }
   await finish(fixture.env);
   return { ...fixture, scratch, prefix: newBackup(NOW).prefix };
@@ -538,13 +704,34 @@ test('a drill restores the newest complete daily copy into a scratch table made 
 test('each fault of a copy ends the drill with its finding, and only those raise restore_drill_failed', async () => {
   const cases: [string, (fixture: Awaited<ReturnType<typeof drilledBackup>>) => void, DrillOutcome][] = [
     ['no copy', ({ backups }) => backups.objects.clear(), 'no_backup'],
-    ['a marker without its counts', ({ backups, prefix }) => backups.seed(`${prefix}complete.json`, '{"requests":1}'), 'manifest_invalid'],
-    ['a marker that is not JSON', ({ backups, prefix }) => backups.seed(`${prefix}complete.json`, 'not json'), 'manifest_invalid'],
+    [
+      'a marker without its counts',
+      ({ backups, prefix }) => backups.seed(`${prefix}complete.json`, '{"requests":1}'),
+      'manifest_invalid',
+    ],
+    [
+      'a marker that is not JSON',
+      ({ backups, prefix }) => backups.seed(`${prefix}complete.json`, 'not json'),
+      'manifest_invalid',
+    ],
     ['a missing page', ({ backups, prefix }) => backups.objects.delete(pageKey(prefix, 1)), 'part_missing'],
     ['a page that is not gzip', ({ backups, prefix }) => backups.seed(pageKey(prefix, 2), 'plain'), 'gzip_invalid'],
-    ['a missing body', ({ backups, prefix }) => backups.objects.delete(bodyKey(prefix, row(3).body_key)), 'part_missing'],
-    ['a truncated body', ({ backups, prefix }) => backups.seed(bodyKey(prefix, row(4).body_key), '{}'), 'size_mismatch'],
-    ['a marker with another count', ({ backups, prefix }) => backups.seed(`${prefix}complete.json`, JSON.stringify({ ...marker(backups), requests: 204 })), 'count_mismatch'],
+    [
+      'a missing body',
+      ({ backups, prefix }) => backups.objects.delete(bodyKey(prefix, row(3).body_key)),
+      'part_missing',
+    ],
+    [
+      'a truncated body',
+      ({ backups, prefix }) => backups.seed(bodyKey(prefix, row(4).body_key), '{}'),
+      'size_mismatch',
+    ],
+    [
+      'a marker with another count',
+      ({ backups, prefix }) =>
+        backups.seed(`${prefix}complete.json`, JSON.stringify({ ...marker(backups), requests: 204 })),
+      'count_mismatch',
+    ],
   ];
   for (const [name, corrupt, outcome] of cases) {
     const fixture = await drilledBackup(205, 5);
@@ -574,7 +761,11 @@ test('a line the restore would refuse or the live schema rejects is row_invalid,
     const text = new TextDecoder().decode(gunzipSync(page.bytes));
     fixture.backups.seed(pageKey(fixture.prefix, 0), '');
     fixture.backups.objects.get(pageKey(fixture.prefix, 0))!.bytes = new Uint8Array(gzipSync(`${text}${line}\n`));
-    if (outcome === 'count_mismatch') fixture.backups.seed(`${fixture.prefix}complete.json`, JSON.stringify({ ...marker(fixture.backups), requests: 4 }));
+    if (outcome === 'count_mismatch')
+      fixture.backups.seed(
+        `${fixture.prefix}complete.json`,
+        JSON.stringify({ ...marker(fixture.backups), requests: 4 }),
+      );
     const { state } = await drill(fixture.env, fixture.scratch, newDrillState(NOW));
     assert.equal(state.last?.outcome, outcome, name);
   }
@@ -605,7 +796,8 @@ test('a copy pruned while the drill reads it is planned again, not reported', as
   assert.equal(planned.run?.prefix, prefix);
   // Seven newer daily copies completed meanwhile and the prune took this one, a newer one is there.
   const newer = 'daily/2026-11-05/';
-  for (const [key, value] of [...backups.objects]) if (key.startsWith(prefix)) backups.objects.set(newer + key.slice(prefix.length), value);
+  for (const [key, value] of [...backups.objects])
+    if (key.startsWith(prefix)) backups.objects.set(newer + key.slice(prefix.length), value);
   for (const key of [...backups.objects.keys()]) if (key.startsWith(prefix)) backups.objects.delete(key);
   const { state } = await drill(env, scratch, planned);
   assert.equal(state.last?.outcome, 'ok');
@@ -615,13 +807,35 @@ test('a copy pruned while the drill reads it is planned again, not reported', as
 test('drills are due monthly after a pass, daily after anything else, and go stale 35 days without a pass', () => {
   const armed = newDrillState(NOW);
   assert.equal(drillDue(armed, NOW), true);
-  const passed: DrillState = { ...armed, last: { ended_ms: NOW, outcome: 'ok', requests: 1, bodies: 0 }, passed_ms: NOW };
+  const passed: DrillState = {
+    ...armed,
+    last: { ended_ms: NOW, outcome: 'ok', requests: 1, bodies: 0 },
+    passed_ms: NOW,
+  };
   assert.equal(drillDue(passed, NOW + DRILL_PASS_INTERVAL_MS - 1), false);
   assert.equal(drillDue(passed, NOW + DRILL_PASS_INTERVAL_MS), true);
   const failed: DrillState = { ...passed, last: { ...passed.last!, outcome: 'part_missing' } };
   assert.equal(drillDue(failed, NOW + DRILL_RETRY_INTERVAL_MS - 1), false);
   assert.equal(drillDue(failed, NOW + DRILL_RETRY_INTERVAL_MS), true);
-  assert.equal(drillDue({ ...failed, run: { started_ms: NOW, prefix: null, complete: null, page: 0, requests: 0, bodies: 0, body_bytes: 0, failures: 0 } }, NOW), true);
+  assert.equal(
+    drillDue(
+      {
+        ...failed,
+        run: {
+          started_ms: NOW,
+          prefix: null,
+          complete: null,
+          page: 0,
+          requests: 0,
+          bodies: 0,
+          body_bytes: 0,
+          failures: 0,
+        },
+      },
+      NOW,
+    ),
+    true,
+  );
   assert.deepEqual(drillReport(null, NOW), { failed: false, stale: false, passedAgeHours: null });
   assert.equal(drillReport(armed, NOW + DRILL_STALE_MS).stale, false);
   assert.equal(drillReport(armed, NOW + DRILL_STALE_MS + 1).stale, true);
@@ -633,7 +847,8 @@ test('drills are due monthly after a pass, daily after anything else, and go sta
 test('the scratch table takes the live CREATE statement under its own name, and refuses another statement', () => {
   const live = new Database();
   onTestFinished(() => live.sql.close());
-  const statement = live.sql.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'requests'").get()!.sql as string;
+  const statement = live.sql.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'requests'").get()!
+    .sql as string;
   assert.match(scratchTableSql(statement), new RegExp(`^CREATE TABLE ${DRILL_TABLE} \\(`));
   assert.equal(scratchTableSql('CREATE TABLE "requests"(id TEXT)'), `CREATE TABLE ${DRILL_TABLE} (id TEXT)`);
   assert.throws(() => scratchTableSql('CREATE TABLE other (id TEXT)'));

@@ -39,13 +39,26 @@ export async function serveFakeUpstream(up: FakeUpstream, port = 0): Promise<{ s
           response.writeHead(404).end('unknown synthetic mail\n');
           return;
         }
-        up.gmail.deliver(message({ ...mail, id: `${mail.id.slice(0, 10)}${Date.now().toString(16).slice(-6)}`, receivedAt: up.gmail.clock() }));
+        up.gmail.deliver(
+          message({
+            ...mail,
+            id: `${mail.id.slice(0, 10)}${Date.now().toString(16).slice(-6)}`,
+            receivedAt: up.gmail.clock(),
+          }),
+        );
         response.writeHead(204).end();
         return;
       }
       const headers = new Headers();
-      for (const [key, value] of Object.entries(request.headers)) if (typeof value === 'string') headers.set(key, value);
-      const answer = await up.handle(new Request(`http://127.0.0.1${request.url ?? '/'}`, { method: request.method ?? 'GET', headers, ...(raw.length > 0 ? { body: raw } : {}) }));
+      for (const [key, value] of Object.entries(request.headers))
+        if (typeof value === 'string') headers.set(key, value);
+      const answer = await up.handle(
+        new Request(`http://127.0.0.1${request.url ?? '/'}`, {
+          method: request.method ?? 'GET',
+          headers,
+          ...(raw.length > 0 ? { body: raw } : {}),
+        }),
+      );
       response.writeHead(answer.status, Object.fromEntries(answer.headers));
       response.end(new Uint8Array(await answer.arrayBuffer()));
     })();
@@ -58,5 +71,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   const up = new FakeUpstream();
   up.gmail.grants.set(DEV_REFRESH_TOKEN, 'https://www.googleapis.com/auth/gmail.modify');
   const { origin } = await serveFakeUpstream(up, Number(process.argv[2] ?? '8796'));
-  console.log(`fake Gmail and Model Router on ${origin} (DEV_FAKE_UPSTREAM); POST ${origin}/__fake/deliver?mail=newsletterZh delivers a synthetic mail`);
+  console.log(
+    `fake Gmail and Model Router on ${origin} (DEV_FAKE_UPSTREAM); POST ${origin}/__fake/deliver?mail=newsletterZh delivers a synthetic mail`,
+  );
 }

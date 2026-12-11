@@ -2,7 +2,16 @@
 // shaped like real ones, long hostile inputs in linear time, well-formed and idempotent output. Every synthetic token is
 // assembled at run time, so no file of this public repository holds a string a secret scanner would take for a key.
 import { describe, expect, it } from 'vitest';
-import { googleDocumentIdIndex, isSecretParameter, isTokenSegment, luhn, REDACTED, scrubText, scrubUrl, SECRET_PARAMETERS } from '../../shared/scrub.ts';
+import {
+  googleDocumentIdIndex,
+  isSecretParameter,
+  isTokenSegment,
+  luhn,
+  REDACTED,
+  scrubText,
+  scrubUrl,
+  SECRET_PARAMETERS,
+} from '../../shared/scrub.ts';
 
 /** A synthetic token: a prefix and `length` characters cycling through upper case, lower case and digits. */
 function token(prefix: string, length: number, alphabet = 'AbCdEfGhJkMnPqRsTuVwXyZ0123456789'): string {
@@ -54,7 +63,8 @@ describe('token patterns', () => {
 
   it('leaves a token-like run inside a longer word alone, and words that only resemble a prefix', () => {
     expect(scrubText(`x${TOKENS['aws'] ?? ''}`)).toBe(`x${TOKENS['aws'] ?? ''}`);
-    for (const plain of ['ghost_town', 'recall_export_', 'skeleton_live', 'AIzaShort', 'eyJustAWord']) expect(scrubText(plain)).toBe(plain);
+    for (const plain of ['ghost_town', 'recall_export_', 'skeleton_live', 'AIzaShort', 'eyJustAWord'])
+      expect(scrubText(plain)).toBe(plain);
   });
 
   it('redacts a PEM private key block, and a block whose END line was cut off', () => {
@@ -62,7 +72,9 @@ describe('token patterns', () => {
     const begin = join('-----BEGIN ', 'RSA PRIVATE KEY-----');
     const end = join('-----END ', 'RSA PRIVATE KEY-----');
     expect(scrubText(`before\n${begin}\n${body}${end}\nafter`)).toBe(`before\n${REDACTED}\nafter`);
-    expect(scrubText(`${join('-----BEGIN ', 'PRIVATE KEY-----')}\n${body}${join('-----END ', 'PRIVATE KEY-----')}`)).toBe(REDACTED);
+    expect(
+      scrubText(`${join('-----BEGIN ', 'PRIVATE KEY-----')}\n${body}${join('-----END ', 'PRIVATE KEY-----')}`),
+    ).toBe(REDACTED);
     expect(scrubText(`${join('-----BEGIN ', 'OPENSSH PRIVATE KEY-----')}\n${body}`)).toBe(REDACTED);
     // A public key or a certificate is not a secret.
     const certificate = `${join('-----BEGIN ', 'CERTIFICATE-----')}\n${body}${join('-----END ', 'CERTIFICATE-----')}`;
@@ -86,7 +98,9 @@ describe('token patterns', () => {
     const all = Object.values(TOKENS).join(' and ');
     const once = scrubText(`${all} password=Synthetic-Pa55word`);
     expect(scrubText(once)).toBe(once);
-    expect(once).not.toMatch(/AKIA|gh[pousr]_|github_pat|cf(?:k|ut|at|ast)_|recall_(?:ingest|export)_|xox|xapp|AIza|_live_|eyJ|sk-|npm_|glpat|hf_|pypi-|ya29/);
+    expect(once).not.toMatch(
+      /AKIA|gh[pousr]_|github_pat|cf(?:k|ut|at|ast)_|recall_(?:ingest|export)_|xox|xapp|AIza|_live_|eyJ|sk-|npm_|glpat|hf_|pypi-|ya29/,
+    );
   });
 });
 
@@ -119,7 +133,14 @@ describe('card and social security numbers', () => {
 
   it('redacts a dashed social security number, never the numbers that are not issued', () => {
     expect(scrubText(`ssn ${join('123-', '45-', '6789')} on file`)).toBe(`ssn ${REDACTED} on file`);
-    for (const plain of [join('000-', '12-', '3456'), join('666-', '12-', '3456'), join('900-', '12-', '3456'), join('123-', '00-', '4567'), join('123-', '45-', '0000'), '2026-10-10']) {
+    for (const plain of [
+      join('000-', '12-', '3456'),
+      join('666-', '12-', '3456'),
+      join('900-', '12-', '3456'),
+      join('123-', '00-', '4567'),
+      join('123-', '45-', '0000'),
+      '2026-10-10',
+    ]) {
       expect(scrubText(plain), plain).toBe(plain);
     }
   });
@@ -128,10 +149,14 @@ describe('card and social security numbers', () => {
 describe('secret query parameters', () => {
   it('replaces the value of every listed parameter, ignoring case, raw and in order', () => {
     for (const name of SECRET_PARAMETERS) {
-      expect(scrubUrl(`https://example.com/cb?a=1&${name}=synthetic&b=2`), name).toBe(`https://example.com/cb?a=1&${name}=${REDACTED}&b=2`);
+      expect(scrubUrl(`https://example.com/cb?a=1&${name}=synthetic&b=2`), name).toBe(
+        `https://example.com/cb?a=1&${name}=${REDACTED}&b=2`,
+      );
       expect(isSecretParameter(name.toUpperCase())).toBe(true);
     }
-    expect(scrubUrl('https://bucket.example.com/f.pdf?X-Amz-Signature=abc&X-Amz-Credential=def&x-goog-signature=ghi&v=1')).toBe(
+    expect(
+      scrubUrl('https://bucket.example.com/f.pdf?X-Amz-Signature=abc&X-Amz-Credential=def&x-goog-signature=ghi&v=1'),
+    ).toBe(
       `https://bucket.example.com/f.pdf?X-Amz-Signature=${REDACTED}&X-Amz-Credential=${REDACTED}&x-goog-signature=${REDACTED}&v=1`,
     );
     expect(scrubUrl('https://example.com/?%74oken=abc')).toBe(`https://example.com/?%74oken=${REDACTED}`);
@@ -140,20 +165,44 @@ describe('secret query parameters', () => {
   });
 
   it('compares names without case, `-` and `_`, and takes every name that ends like a secret', () => {
-    for (const name of ['reset_password_token', 'confirmation_token', 'accessToken', 'refreshToken', 'csrf-token', 'Client_Secret', 'X-Goog-Signature', 'db_password', 'AWSAccessKey', 'oobCode', 'ticket', 'SAMLResponse']) {
-      expect(scrubUrl(`https://example.com/cb?${name}=synthetic-value&page=2`), name).toBe(`https://example.com/cb?${name}=${REDACTED}&page=2`);
+    for (const name of [
+      'reset_password_token',
+      'confirmation_token',
+      'accessToken',
+      'refreshToken',
+      'csrf-token',
+      'Client_Secret',
+      'X-Goog-Signature',
+      'db_password',
+      'AWSAccessKey',
+      'oobCode',
+      'ticket',
+      'SAMLResponse',
+    ]) {
+      expect(scrubUrl(`https://example.com/cb?${name}=synthetic-value&page=2`), name).toBe(
+        `https://example.com/cb?${name}=${REDACTED}&page=2`,
+      );
     }
-    for (const name of ['q', 'page', 'monkey', 'tokenizer', 'sort', 'v']) expect(isSecretParameter(name), name).toBe(false);
+    for (const name of ['q', 'page', 'monkey', 'tokenizer', 'sort', 'v'])
+      expect(isSecretParameter(name), name).toBe(false);
   });
 
   it('redacts the token of a short name such as `?t=` and keeps its ordinary values', () => {
-    expect(scrubUrl(`https://example.com/login/magic?t=${token('', 32)}`)).toBe(`https://example.com/login/magic?t=${REDACTED}`);
-    expect(scrubUrl(`https://example.com/a?k=${token('', 24, 'abcdef0123456789')}`)).toBe(`https://example.com/a?k=${REDACTED}`);
-    expect(scrubUrl('https://video.example.com/watch?v=dQw4w9WgXcQ&t=42s')).toBe('https://video.example.com/watch?v=dQw4w9WgXcQ&t=42s');
+    expect(scrubUrl(`https://example.com/login/magic?t=${token('', 32)}`)).toBe(
+      `https://example.com/login/magic?t=${REDACTED}`,
+    );
+    expect(scrubUrl(`https://example.com/a?k=${token('', 24, 'abcdef0123456789')}`)).toBe(
+      `https://example.com/a?k=${REDACTED}`,
+    );
+    expect(scrubUrl('https://video.example.com/watch?v=dQw4w9WgXcQ&t=42s')).toBe(
+      'https://video.example.com/watch?v=dQw4w9WgXcQ&t=42s',
+    );
   });
 
   it('scrubs a hash router query and route', () => {
-    expect(scrubUrl(`https://app.example.com/#/reset/${token('', 24)}?token=abc&tab=2`)).toBe(`https://app.example.com/#/reset/${REDACTED}?token=${REDACTED}&tab=2`);
+    expect(scrubUrl(`https://app.example.com/#/reset/${token('', 24)}?token=abc&tab=2`)).toBe(
+      `https://app.example.com/#/reset/${REDACTED}?token=${REDACTED}&tab=2`,
+    );
   });
 });
 
@@ -211,7 +260,9 @@ describe('path segments', () => {
     }
     // Only there: the same ID elsewhere, or in another position, is redacted.
     expect(scrubUrl(`https://docs.example.com/document/d/${id}/edit`)).toContain(REDACTED);
-    expect(scrubUrl(`https://docs.google.com/document/d/${id}/${id}`)).toBe(`https://docs.google.com/document/d/${id}/${REDACTED}`);
+    expect(scrubUrl(`https://docs.google.com/document/d/${id}/${id}`)).toBe(
+      `https://docs.google.com/document/d/${id}/${REDACTED}`,
+    );
     expect(googleDocumentIdIndex('docs.google.com', ['', 'document', 'u'])).toBe(-1);
   });
 

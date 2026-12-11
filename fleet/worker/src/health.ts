@@ -28,21 +28,33 @@ function newsletterOutcomes(newsletter: Report['newsletter'], now: number): ops.
   const signals: ops.Signal[] = [];
   const state = newsletter.latest_delivery_state;
   const since = newsletter.latest_delivery_time == null ? {} : { since: newsletter.latest_delivery_time };
-  if (state === 'provider_accepted') signals.push({ code: 'newsletter_delivery_accepted', severity: 'info', ...since, metrics: {} });
-  if (state === 'rejected') signals.push({ code: 'newsletter_delivery_rejected', severity: 'warning', ...since, metrics: {} });
-  if (deliveryOverdue(newsletter, now)) signals.push({ code: 'newsletter_delivery_overdue', severity: 'warning', ...since, metrics: {} });
+  if (state === 'provider_accepted')
+    signals.push({ code: 'newsletter_delivery_accepted', severity: 'info', ...since, metrics: {} });
+  if (state === 'rejected')
+    signals.push({ code: 'newsletter_delivery_rejected', severity: 'warning', ...since, metrics: {} });
+  if (deliveryOverdue(newsletter, now))
+    signals.push({ code: 'newsletter_delivery_overdue', severity: 'warning', ...since, metrics: {} });
 
   const unknownCount = newsletter.unknown_count ?? 0;
   // The revision names the batch, so Home reopens a dismissed reminder only when new records appear.
   const revision = newsletter.unknown_revision == null ? {} : { unknown_revision: newsletter.unknown_revision };
-  if (unknownCount > 0) signals.push({ code: 'newsletter_unknown', severity: 'info', metrics: { unknown_count: unknownCount, ...revision } });
+  if (unknownCount > 0)
+    signals.push({
+      code: 'newsletter_unknown',
+      severity: 'info',
+      metrics: { unknown_count: unknownCount, ...revision },
+    });
   const byKind = newsletter.unknown_by_kind;
   const sum = (kinds: readonly string[]): number => kinds.reduce((total, kind) => total + (byKind?.[kind] ?? 0), 0);
   // A legacy observer does not classify, so every unknown record may be a side effect, a delivery's as well.
   const delivery = byKind ? sum(DELIVERY_KINDS) : unknownCount;
   const notion = byKind ? sum(NOTION_KINDS) : 0;
   if (delivery + notion > 0) {
-    signals.push({ code: 'newsletter_side_effect_unknown', severity: 'warning', metrics: { count: delivery + notion, delivery, notion, ...revision } });
+    signals.push({
+      code: 'newsletter_side_effect_unknown',
+      severity: 'warning',
+      metrics: { count: delivery + notion, delivery, notion, ...revision },
+    });
   }
   return signals;
 }
@@ -69,8 +81,12 @@ export const DAEMON_UNKNOWN_GRACE_MS = FRESH_MS;
  * is no longer known, which counts as long-standing.
  */
 export function statusSnapshot(
-  app: 'fleet' | 'newsletter' | 'codex-gateway', report: Report | null, receivedAt: number | null,
-  now: number, publicHost: string, since: (code: string) => number | null = () => null,
+  app: 'fleet' | 'newsletter' | 'codex-gateway',
+  report: Report | null,
+  receivedAt: number | null,
+  now: number,
+  publicHost: string,
+  since: (code: string) => number | null = () => null,
 ): ops.OpsStatus {
   const age = freshness(receivedAt, now);
   const signals: ops.Signal[] = [];
@@ -84,17 +100,19 @@ export function statusSnapshot(
   if (age === 'fresh' && report) {
     if (app === 'codex-gateway') {
       const runtime = workload(report, app);
-      if (!runtime || runtime.process_state !== 'running' || runtime.health_state !== 'healthy') add('codex_gateway_unavailable', 'critical');
+      if (!runtime || runtime.process_state !== 'running' || runtime.health_state !== 'healthy')
+        add('codex_gateway_unavailable', 'critical');
       if (!runtime || !releaseReady(runtime)) add('deployment_pending');
     } else if (app === 'newsletter') {
       const runtime = workload(report, 'newsletter');
-      const healthy = runtime?.process_state === 'running'
-        && runtime.health_state !== 'unsupported'
-        && runtimeHealthReady(runtime)
-        && report.cluster.state === 'ready'
-        && report.cluster.ready_count === 1
-        && report.newsletter.state === 'healthy'
-        && report.newsletter.worker_healthy === true;
+      const healthy =
+        runtime?.process_state === 'running' &&
+        runtime.health_state !== 'unsupported' &&
+        runtimeHealthReady(runtime) &&
+        report.cluster.state === 'ready' &&
+        report.cluster.ready_count === 1 &&
+        report.newsletter.state === 'healthy' &&
+        report.newsletter.worker_healthy === true;
       if (!healthy) add('newsletter_unavailable', 'critical');
       if (!runtime || !releaseReady(runtime)) add('deployment_pending');
       if (['draining', 'frozen'].includes(report.newsletter.drain_state)) add('newsletter_paused', 'info');
@@ -104,9 +122,11 @@ export function statusSnapshot(
     } else {
       for (const code of reportCodes(report)) {
         if (code.startsWith('newsletter_')) continue;
-        const unobserved = /^daemon_.+_unknown$/.test(code) && (since(code) ?? -Infinity) > now - DAEMON_UNKNOWN_GRACE_MS;
-        const critical = (code.startsWith('daemon_') && !unobserved)
-          || ['cluster_unavailable', 'release_failed', 'release_held'].includes(code);
+        const unobserved =
+          /^daemon_.+_unknown$/.test(code) && (since(code) ?? -Infinity) > now - DAEMON_UNKNOWN_GRACE_MS;
+        const critical =
+          (code.startsWith('daemon_') && !unobserved) ||
+          ['cluster_unavailable', 'release_failed', 'release_held'].includes(code);
         add(code, critical ? 'critical' : code === 'release_in_progress' ? 'info' : 'warning');
       }
     }
@@ -116,7 +136,8 @@ export function statusSnapshot(
   if (age === 'fresh' && report) {
     if (app === 'newsletter') {
       Object.assign(counters, configCounters(report.newsletter.config_sync, now));
-      for (const [key, count] of Object.entries(report.newsletter.unknown_by_kind ?? {})) counters[`unknown_${key}`] = count;
+      for (const [key, count] of Object.entries(report.newsletter.unknown_by_kind ?? {}))
+        counters[`unknown_${key}`] = count;
       for (const key of ['queued_count', 'inflight_count', 'unknown_count', 'unknown_revision'] as const) {
         const value = report.newsletter[key];
         if (typeof value === 'number') counters[key] = value;
@@ -126,17 +147,25 @@ export function statusSnapshot(
       if (typeof report.memory_used_percent === 'number') counters.memory_used_percent = report.memory_used_percent;
     }
   }
-  const rank = (severity: ops.Severity): number => severity === 'critical' ? 0 : severity === 'warning' ? 1 : 2;
+  const rank = (severity: ops.Severity): number => (severity === 'critical' ? 0 : severity === 'warning' ? 1 : 2);
   signals.sort((a, b) => rank(a.severity) - rank(b.severity) || a.code.localeCompare(b.code));
   const modes: { maintenance: boolean } & Record<string, boolean> = { maintenance: false };
-  if (app === 'newsletter') modes.deployment_paused = age === 'fresh' && report !== null && ['draining', 'frozen'].includes(report.newsletter.drain_state);
+  if (app === 'newsletter')
+    modes.deployment_paused =
+      age === 'fresh' && report !== null && ['draining', 'frozen'].includes(report.newsletter.drain_state);
   return {
     version: 'ops-v1',
     app,
     generated_at: new Date(now).toISOString(),
     // Historical outcomes and configuration checks do not change process availability.
-    health: signals.some((item) => item.severity !== 'info' && item.code !== 'newsletter_side_effect_unknown'
-      && !item.code.startsWith('newsletter_config_')) ? 'degraded' : 'ok',
+    health: signals.some(
+      (item) =>
+        item.severity !== 'info' &&
+        item.code !== 'newsletter_side_effect_unknown' &&
+        !item.code.startsWith('newsletter_config_'),
+    )
+      ? 'degraded'
+      : 'ok',
     modes,
     guard: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
     signals,

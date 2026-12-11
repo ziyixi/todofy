@@ -131,7 +131,10 @@ export function recurrenceRule(text: string, start: string): { rule: RecurrenceR
       /^every (?:(\d{1,3}) weeks? )?(mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)$/.exec(
         plain,
       );
-    const annual = /^every (\d{1,2})(?:st|nd|rd|th) (jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/.exec(plain);
+    const annual =
+      /^every (\d{1,2})(?:st|nd|rd|th) (jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/.exec(
+        plain,
+      );
     if (interval) {
       const frequencies = {
         day: RRule.DAILY,
@@ -150,7 +153,10 @@ export function recurrenceRule(text: string, start: string): { rule: RecurrenceR
         byweekday: [byweekday],
       };
       // A newly entered biweekly rule starts on the next named weekday, then repeats every N weeks.
-      const first = new RRule({ freq: RRule.WEEKLY, byweekday: [byweekday], dtstart: ruleStart }, true).after(ruleStart, true);
+      const first = new RRule({ freq: RRule.WEEKLY, byweekday: [byweekday], dtstart: ruleStart }, true).after(
+        ruleStart,
+        true,
+      );
       if (!first) throw new TaskDateError('Recurrence has no next occurrence');
       ruleStart = first;
     } else if (plain === 'every 30th') {

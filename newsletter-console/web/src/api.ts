@@ -2,7 +2,10 @@ import { queryOptions } from '@tanstack/react-query';
 import { BackupStatusSchema } from '@ziyixi/proto/newsletter/ui/v1/backup_status_pb';
 import { EditionRenderingSchema, EditionSchema } from '@ziyixi/proto/newsletter/ui/v1/edition_pb';
 import {
-  ListEditionsResponseSchema, ListModelCallsResponseSchema, ListRunsResponseSchema, NewsletterUiService,
+  ListEditionsResponseSchema,
+  ListModelCallsResponseSchema,
+  ListRunsResponseSchema,
+  NewsletterUiService,
   SummarizeModelUsageResponseSchema,
 } from '@ziyixi/proto/newsletter/ui/v1/newsletter_ui_service_pb';
 import { OverviewSchema } from '@ziyixi/proto/newsletter/ui/v1/overview_pb';
@@ -11,7 +14,10 @@ import { SourceCatalogSchema } from '@ziyixi/proto/newsletter/ui/v1/source_catal
 import type { BackupStatus } from '@ziyixi/proto/newsletter/ui/v1/backup_status_wire';
 import type { Edition, EditionRendering } from '@ziyixi/proto/newsletter/ui/v1/edition_wire';
 import type {
-  ListEditionsResponse, ListModelCallsResponse, ListRunsResponse, SummarizeModelUsageResponse,
+  ListEditionsResponse,
+  ListModelCallsResponse,
+  ListRunsResponse,
+  SummarizeModelUsageResponse,
 } from '@ziyixi/proto/newsletter/ui/v1/newsletter_ui_service_wire';
 import type { Overview } from '@ziyixi/proto/newsletter/ui/v1/overview_wire';
 import type { Run } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
@@ -19,7 +25,9 @@ import type { SourceCatalog } from '@ziyixi/proto/newsletter/ui/v1/source_catalo
 import { createHttpClient } from '@ziyixi/proto/http-client';
 import { toWire } from '@ziyixi/proto/wire-json';
 
-export const client = createHttpClient(NewsletterUiService, (call) => fetch(call.url, { method: call.httpMethod, body: call.body, credentials: 'same-origin', redirect: 'error' }));
+export const client = createHttpClient(NewsletterUiService, (call) =>
+  fetch(call.url, { method: call.httpMethod, body: call.body, credentials: 'same-origin', redirect: 'error' }),
+);
 
 /**
  * The reads the pages make, as wire JSON (snake_case fields, enum names): the client reads each answer leniently into
@@ -50,8 +58,10 @@ export const read = {
 export const RUNNING_REFETCH_MS = 30_000;
 
 /** One run's read, the same wherever it is shown (the overview's flow and the run's page share it). */
-export const runQuery = (name: string) => queryOptions({
-  queryKey: ['run', name],
-  queryFn: () => read.run(name),
-  refetchInterval: (query) => (query.state.data?.state === 'running' || query.state.data?.state === 'queued' ? RUNNING_REFETCH_MS : false),
-});
+export const runQuery = (name: string) =>
+  queryOptions({
+    queryKey: ['run', name],
+    queryFn: () => read.run(name),
+    refetchInterval: (query) =>
+      query.state.data?.state === 'running' || query.state.data?.state === 'queued' ? RUNNING_REFETCH_MS : false,
+  });

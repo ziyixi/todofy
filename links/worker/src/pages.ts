@@ -6,7 +6,13 @@
 import type { Resolvable } from './resolve.ts';
 import type { RestProblem } from './targets.ts';
 
-const ESCAPES: Readonly<Record<string, string>> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const ESCAPES: Readonly<Record<string, string>> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
 
 /** Text for HTML content and double-quoted attributes. */
 export function escapeHtml(text: string): string {

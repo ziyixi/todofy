@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from "react";
-import { Plus } from "lucide-react";
-import { api, describeError, type Task } from "../api";
-import { todayDate } from "../dates";
-import { taskDropOrder } from "../task-order";
-import "./task-children.css";
-import { TaskDragProvider } from "./TaskDrag";
-import { TaskChildRow } from "./TaskChildRow";
-import { useDeleteConfirmation } from "../useDeleteConfirmation";
+import { useEffect, useRef, useState } from 'react';
+import { Plus } from 'lucide-react';
+import { api, describeError, type Task } from '../api';
+import { todayDate } from '../dates';
+import { taskDropOrder } from '../task-order';
+import './task-children.css';
+import { TaskDragProvider } from './TaskDrag';
+import { TaskChildRow } from './TaskChildRow';
+import { useDeleteConfirmation } from '../useDeleteConfirmation';
 
 export function TaskChildren({
   task,
@@ -33,17 +33,15 @@ export function TaskChildren({
   const [children, setChildren] = useState<Task[]>([]);
   // GetTask counts the children, so a task without any reads nothing here.
   const [loading, setLoading] = useState(task.childCount > 0);
-  const [page, setPage] = useState("");
-  const [adding, setAdding] = useState<"task" | "step" | null>(null);
+  const [page, setPage] = useState('');
+  const [adding, setAdding] = useState<'task' | 'step' | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const addTrigger = useRef<HTMLButtonElement | null>(null);
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState('');
   const [minutes, setMinutes] = useState(30);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
-  const [deleting, setDeleting] = useState("");
-  const deletion = useDeleteConfirmation(Boolean(deleting), busy, () =>
-    setDeleting(""),
-  );
+  const [deleting, setDeleting] = useState('');
+  const deletion = useDeleteConfirmation(Boolean(deleting), busy, () => setDeleting(''));
   // A successful add renews requestId; return to the re-enabled composer for the next item.
   useEffect(() => {
     if (adding) input.current?.focus();
@@ -74,7 +72,7 @@ export function TaskChildren({
   async function add() {
     if (!adding || !title.trim() || busy || loading) return;
     onBusy(true);
-    onError("");
+    onError('');
     try {
       const child = await api.createTask({
         requestId,
@@ -86,11 +84,11 @@ export function TaskChildren({
           sectionId: task.sectionId,
           priority: 4,
           kind: adding,
-          durationMinutes: adding === "step" ? minutes : 0,
+          durationMinutes: adding === 'step' ? minutes : 0,
         },
       });
       setChildren((current) => [...current, child]);
-      setTitle("");
+      setTitle('');
       setRequestId(crypto.randomUUID());
       onChanged();
     } catch (reason) {
@@ -101,7 +99,7 @@ export function TaskChildren({
   }
   async function finish(child: Task) {
     onBusy(true);
-    onError("");
+    onError('');
     try {
       const error = await onComplete(child);
       if (error) {
@@ -109,9 +107,7 @@ export function TaskChildren({
         return;
       }
       const saved = await api.getTask({ name: child.name });
-      setChildren((current) =>
-        current.map((value) => (value.id === saved.id ? saved : value)),
-      );
+      setChildren((current) => current.map((value) => (value.id === saved.id ? saved : value)));
       onChanged();
     } catch (reason) {
       onError(describeError(reason));
@@ -122,13 +118,11 @@ export function TaskChildren({
   async function remove(child: Task) {
     if (busy) return;
     onBusy(true);
-    onError("");
+    onError('');
     try {
       await onDelete(child);
-      setChildren((current) =>
-        current.filter((value) => value.id !== child.id),
-      );
-      setDeleting("");
+      setChildren((current) => current.filter((value) => value.id !== child.id));
+      setDeleting('');
       onChanged();
     } catch (reason) {
       onError(describeError(reason));
@@ -163,13 +157,13 @@ export function TaskChildren({
     );
     if (sortOrder === undefined || sortOrder === moving.sortOrder) return false;
     onBusy(true);
-    onError("");
+    onError('');
     try {
       const saved = await api.updateTask({
         requestId: crypto.randomUUID(),
         etag: moving.etag,
         task: { name: moving.name, sortOrder },
-        updateMask: { paths: ["sort_order"] },
+        updateMask: { paths: ['sort_order'] },
       });
       setChildren((current) =>
         current
@@ -189,9 +183,7 @@ export function TaskChildren({
     <TaskDragProvider
       onError={onError}
       onDrop={async (moving, target) =>
-        target.kind === "row"
-          ? reorder(moving, target.task, target.position === "after")
-          : false
+        target.kind === 'row' ? reorder(moving, target.task, target.position === 'after') : false
       }
     >
       <section className="task-children" aria-label="Subtasks and steps">
@@ -200,23 +192,13 @@ export function TaskChildren({
             Reading subtasks and steps…
           </span>
         )}
-        {(["step", "task"] as const).map((kind) => {
-          const rows = children.filter(
-            (child) => (child.kind || "task") === kind,
-          );
+        {(['step', 'task'] as const).map((kind) => {
+          const rows = children.filter((child) => (child.kind || 'task') === kind);
           return (
-            <section
-              className="task-child-group"
-              aria-label={kind === "step" ? "Steps" : "Subtasks"}
-              key={kind}
-            >
+            <section className="task-child-group" aria-label={kind === 'step' ? 'Steps' : 'Subtasks'} key={kind}>
               <h3>
-                {kind === "step" ? "Steps" : "Subtasks"}
-                <span>
-                  {loading
-                    ? "…"
-                    : `${rows.filter((child) => child.completed).length}/${rows.length}`}
-                </span>
+                {kind === 'step' ? 'Steps' : 'Subtasks'}
+                <span>{loading ? '…' : `${rows.filter((child) => child.completed).length}/${rows.length}`}</span>
                 <button
                   type="button"
                   className="text-button task-child-add-trigger"
@@ -228,14 +210,14 @@ export function TaskChildren({
                   }}
                 >
                   <Plus size={15} />
-                  {kind === "step" ? "Add step" : "Add subtask"}
+                  {kind === 'step' ? 'Add step' : 'Add subtask'}
                 </button>
               </h3>
               {(loading || !rows.length) && (
                 <p className="muted child-empty">
-                  {kind === "step"
-                    ? "Add a small action to arrange in your week."
-                    : "Add another outcome or part of this task."}
+                  {kind === 'step'
+                    ? 'Add a small action to arrange in your week.'
+                    : 'Add another outcome or part of this task.'}
                 </p>
               )}
               {rows.map((child) => (
@@ -250,20 +232,12 @@ export function TaskChildren({
                   onDelete={() => setDeleting(child.id)}
                   confirmation={
                     deleting === child.id && (
-                      <div
-                        className="child-delete-confirm"
-                        role="alert"
-                        onKeyDown={deletion.onKeyDown}
-                      >
+                      <div className="child-delete-confirm" role="alert" onKeyDown={deletion.onKeyDown}>
                         <span>
-                          Delete this {kind === "step" ? "step" : "subtask"}
-                          {child.childCount ? " and its children" : ""}?
+                          Delete this {kind === 'step' ? 'step' : 'subtask'}
+                          {child.childCount ? ' and its children' : ''}?
                         </span>
-                        <button
-                          type="button"
-                          className="text-button"
-                          onClick={() => setDeleting("")}
-                        >
+                        <button type="button" className="text-button" onClick={() => setDeleting('')}>
                           Keep
                         </button>
                         <button
@@ -273,7 +247,7 @@ export function TaskChildren({
                           disabled={busy}
                           onClick={() => void remove(child)}
                         >
-                          Delete {kind === "step" ? "step" : "subtask"}
+                          Delete {kind === 'step' ? 'step' : 'subtask'}
                         </button>
                       </div>
                     )
@@ -286,37 +260,31 @@ export function TaskChildren({
                     <Plus size={15} />
                     <input
                       ref={input}
-                      aria-label={kind === "step" ? "New step" : "New subtask"}
-                      placeholder={
-                        kind === "step"
-                          ? "Add an executable step"
-                          : "Add subtask"
-                      }
+                      aria-label={kind === 'step' ? 'New step' : 'New subtask'}
+                      placeholder={kind === 'step' ? 'Add an executable step' : 'Add subtask'}
                       value={title}
                       disabled={busy}
                       onChange={(event) => setTitle(event.target.value)}
                       onKeyDown={(event) => {
                         if (event.nativeEvent.isComposing) return;
-                        if (event.key === "Escape") {
+                        if (event.key === 'Escape') {
                           event.preventDefault();
                           event.stopPropagation();
                           setAdding(null);
                           addTrigger.current?.focus();
-                        } else if (event.key === "Enter") {
+                        } else if (event.key === 'Enter') {
                           event.preventDefault();
                           event.stopPropagation();
                           void add();
                         }
                       }}
                     />
-                    {kind === "step" && (
+                    {kind === 'step' && (
                       <select
                         aria-label="Step estimate"
                         value={minutes}
                         disabled={busy}
-                        onChange={(event) =>
-                          setMinutes(Number(event.target.value))
-                        }
+                        onChange={(event) => setMinutes(Number(event.target.value))}
                       >
                         {[15, 30, 45, 60, 90, 120].map((value) => (
                           <option value={value} key={value}>
@@ -340,12 +308,7 @@ export function TaskChildren({
           );
         })}
         {page && (
-          <button
-            type="button"
-            className="text-button"
-            disabled={busy}
-            onClick={() => void more()}
-          >
+          <button type="button" className="text-button" disabled={busy} onClick={() => void more()}>
             Load more children
           </button>
         )}

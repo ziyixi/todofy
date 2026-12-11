@@ -1,49 +1,22 @@
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
-import {
-  DragDropProvider,
-  DragOverlay,
-  useDragOperation,
-} from "@dnd-kit/react";
-import { useSortable } from "@dnd-kit/react/sortable";
-import { SortableKeyboardPlugin } from "@dnd-kit/dom/sortable";
-import { pointerIntersection } from "@dnd-kit/collision";
-import {
-  ArrowLeft,
-  ChevronLeft,
-  ChevronRight,
-  GripVertical,
-} from "lucide-react";
-import {
-  addDays,
-  displayedTitle,
-  effectiveArea,
-  formattedMinutes,
-  taskIndex,
-} from "./domain";
-import { unplannedDue, unplannedText } from "./deadlines";
-import {
-  dragHandle,
-  dragInstructions,
-  spokenDrags,
-  type SpokenName,
-} from "./drag-announcements";
-import { FocusBlock, focusTitle, type FocusBlockProps } from "./FocusBlock";
-import type { RecordWrite } from "./FocusEntries";
-import { areaColor, outcomeForTask } from "./planning-outcomes";
-import { moved, pendingStep, predictMove, withRecord } from "./plan-updates";
-import { planVisibility } from "./plan-visibility";
-import { planningSensors } from "./row-drag";
-import { readableDate } from "./PlanningCalendar";
-import { LoggedTime } from "./StatusMarks";
-import { words } from "./i18n";
-import type { IdlePause } from "./useIdlePause";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { DragDropProvider, DragOverlay, useDragOperation } from '@dnd-kit/react';
+import { useSortable } from '@dnd-kit/react/sortable';
+import { SortableKeyboardPlugin } from '@dnd-kit/dom/sortable';
+import { pointerIntersection } from '@dnd-kit/collision';
+import { ArrowLeft, ChevronLeft, ChevronRight, GripVertical } from 'lucide-react';
+import { addDays, displayedTitle, effectiveArea, formattedMinutes, taskIndex } from './domain';
+import { unplannedDue, unplannedText } from './deadlines';
+import { dragHandle, dragInstructions, spokenDrags, type SpokenName } from './drag-announcements';
+import { FocusBlock, focusTitle, type FocusBlockProps } from './FocusBlock';
+import type { RecordWrite } from './FocusEntries';
+import { areaColor, outcomeForTask } from './planning-outcomes';
+import { moved, pendingStep, predictMove, withRecord } from './plan-updates';
+import { planVisibility } from './plan-visibility';
+import { planningSensors } from './row-drag';
+import { readableDate } from './PlanningCalendar';
+import { LoggedTime } from './StatusMarks';
+import { words } from './i18n';
+import type { IdlePause } from './useIdlePause';
 import type {
   Area,
   DayPlan,
@@ -56,16 +29,14 @@ import type {
   PlusActions,
   RunOperation,
   SavedEntry,
-} from "./model";
+} from './model';
 
 /** What a Focus drag says: the dragged step's title, and the place it is over. */
 export function focusDragName(language: Language): SpokenName {
   return (data, as) => {
-    if (as === "target" && typeof data?.position === "number")
-      return language === "zh"
-        ? `第 ${data.position + 1} 项`
-        : `position ${data.position + 1}`;
-    return typeof data?.title === "string" ? data.title : undefined;
+    if (as === 'target' && typeof data?.position === 'number')
+      return language === 'zh' ? `第 ${data.position + 1} 项` : `position ${data.position + 1}`;
+    return typeof data?.title === 'string' ? data.title : undefined;
   };
 }
 
@@ -82,7 +53,7 @@ interface Props {
   /** Shows another day. */
   onNavigate?: (date: string) => void;
   /** Opens the host's statistics page, its GTD Time tab. */
-  onOpenGtd?: (tab?: "overview" | "time") => void;
+  onOpenGtd?: (tab?: 'overview' | 'time') => void;
   language: Language;
   busy: boolean;
   /** Day cards whose queue write is not yet confirmed. */
@@ -102,16 +73,11 @@ interface Props {
   complete: (task: PlanningTask) => void;
   onOpenPlan: () => void;
   /** A timer command; Start sends the chosen pomodoro length, none to count up, and the task's area. */
-  onTimer: (
-    action: "start" | "pause" | "resume" | "stop",
-    taskId: string,
-    targetSeconds?: number,
-    area?: Area,
-  ) => void;
+  onTimer: (action: 'start' | 'pause' | 'resume' | 'stop', taskId: string, targetSeconds?: number, area?: Area) => void;
   /** Pause when away's toggle, shown after the Timer select; absent without the API or a host setting. */
-  idlePause?: IdlePause["toggle"];
+  idlePause?: IdlePause['toggle'];
   /** The away question while it waits: the session's card answers it in Resume's place, as the timer bar does. */
-  away?: IdlePause["question"];
+  away?: IdlePause['question'];
 }
 
 /**
@@ -119,22 +85,13 @@ interface Props {
  * Tasks and kept while Focus is open. The previous day stays dimmed while the next one loads.
  */
 export function FocusView(props: Props) {
-  const {
-    focus,
-    onNavigate = () => {},
-    language,
-    actions,
-    run,
-    written = 0,
-  } = props;
+  const { focus, onNavigate = () => {}, language, actions, run, written = 0 } = props;
   const text = words(language);
   const today = focus.date;
   const date = props.date ?? today;
   const onToday = date === today;
   const read = useFocusDay(actions, date, written, onToday);
-  const current: FocusRange | undefined = onToday
-    ? { days: [focus], tasks: focus.tasks, today }
-    : read.range;
+  const current: FocusRange | undefined = onToday ? { days: [focus], tasks: focus.tasks, today } : read.range;
   // Keep the last day on screen while another one loads.
   const last = useRef<FocusRange | undefined>(undefined);
   useEffect(() => {
@@ -154,13 +111,7 @@ export function FocusView(props: Props) {
     );
   return (
     <>
-      <FocusToolbar
-        date={date}
-        today={today}
-        language={language}
-        onNavigate={onNavigate}
-        onOpenGtd={props.onOpenGtd}
-      />
+      <FocusToolbar date={date} today={today} language={language} onNavigate={onNavigate} onOpenGtd={props.onOpenGtd} />
       {read.failed && (
         <div className="plus-error" role="alert">
           <span>{text.loadFailed}</span>
@@ -169,16 +120,11 @@ export function FocusView(props: Props) {
       )}
       {shown ? (
         <div
-          className={`plus-focus-range ${waiting ? "is-loading" : ""}`}
+          className={`plus-focus-range ${waiting ? 'is-loading' : ''}`}
           aria-busy={(!onToday && read.loading) || undefined}
           inert={waiting || undefined}
         >
-          <FocusDay
-            {...props}
-            day={shown.days[0]!}
-            tasks={shown.tasks}
-            writeRecord={writeRecord}
-          />
+          <FocusDay {...props} day={shown.days[0]!} tasks={shown.tasks} writeRecord={writeRecord} />
         </div>
       ) : (
         !read.failed && (
@@ -195,17 +141,10 @@ export function FocusView(props: Props) {
  * Other days from Tasks, cached while Focus is open. Confirmed writes refresh the displayed day;
  * record writes also merge into every cached day.
  */
-function useFocusDay(
-  actions: PlusActions,
-  date: string,
-  written: number,
-  skip: boolean,
-) {
-  const cache = useRef(
-    new Map<string, { range: FocusRange; written: number }>(),
-  );
+function useFocusDay(actions: PlusActions, date: string, written: number, skip: boolean) {
+  const cache = useRef(new Map<string, { range: FocusRange; written: number }>());
   const [, setReads] = useState(0);
-  const [failed, setFailed] = useState("");
+  const [failed, setFailed] = useState('');
   const [attempt, setAttempt] = useState(0);
   const saved = skip ? undefined : cache.current.get(date);
   const fresh = saved?.written === written;
@@ -216,7 +155,7 @@ function useFocusDay(
       (range) => {
         if (!current) return;
         cache.current.set(date, { range, written });
-        setFailed("");
+        setFailed('');
         setReads((count) => count + 1);
       },
       () => {
@@ -232,21 +171,18 @@ function useFocusDay(
     loading: !skip && !fresh && failed !== date,
     failed: !skip && failed === date,
     retry() {
-      setFailed("");
+      setFailed('');
       setAttempt((count) => count + 1);
     },
     merge(result: SavedEntry | DeletedEntry) {
-      const entry = "savedEntry" in result ? result.savedEntry : undefined;
-      const removed =
-        "deletedEntry" in result ? result.deletedEntry : undefined;
+      const entry = 'savedEntry' in result ? result.savedEntry : undefined;
+      const removed = 'deletedEntry' in result ? result.deletedEntry : undefined;
       for (const [range, value] of cache.current)
         cache.current.set(range, {
           ...value,
           range: {
             ...value.range,
-            days: value.range.days.map((day) =>
-              withRecord(day, entry, removed),
-            ),
+            days: value.range.days.map((day) => withRecord(day, entry, removed)),
           },
         });
       setReads((count) => count + 1);
@@ -266,41 +202,25 @@ function FocusToolbar({
   today: string;
   language: Language;
   onNavigate: (date: string) => void;
-  onOpenGtd?: (tab?: "overview" | "time") => void;
+  onOpenGtd?: (tab?: 'overview' | 'time') => void;
 }) {
   const text = words(language);
   return (
     <div className="plus-focus-toolbar">
-      <nav
-        className="plus-focus-nav"
-        aria-label={language === "zh" ? "选择日期" : "Choose dates"}
-      >
-        <button
-          aria-label={text.previousDay}
-          onClick={() => onNavigate(addDays(date, -1))}
-        >
+      <nav className="plus-focus-nav" aria-label={language === 'zh' ? '选择日期' : 'Choose dates'}>
+        <button aria-label={text.previousDay} onClick={() => onNavigate(addDays(date, -1))}>
           <ChevronLeft size={18} />
         </button>
-        <button
-          aria-label={text.nextDay}
-          onClick={() => onNavigate(addDays(date, 1))}
-        >
+        <button aria-label={text.nextDay} onClick={() => onNavigate(addDays(date, 1))}>
           <ChevronRight size={18} />
         </button>
-        <button
-          className="plus-focus-today"
-          disabled={date === today}
-          onClick={() => onNavigate(today)}
-        >
+        <button className="plus-focus-today" disabled={date === today} onClick={() => onNavigate(today)}>
           {text.today}
         </button>
       </nav>
       {onOpenGtd && (
-        <button
-          className="plus-focus-statistics"
-          onClick={() => onOpenGtd("time")}
-        >
-          {language === "zh" ? "查看统计" : "View statistics"}
+        <button className="plus-focus-statistics" onClick={() => onOpenGtd('time')}>
+          {language === 'zh' ? '查看统计' : 'View statistics'}
         </button>
       )}
     </div>
@@ -335,7 +255,7 @@ function FocusDay({
   away,
 }: Props & {
   day: DayPlan;
-  tasks: FocusRange["tasks"];
+  tasks: FocusRange['tasks'];
   writeRecord: RecordWrite;
 }) {
   const text = words(language);
@@ -346,21 +266,16 @@ function FocusDay({
   const list = useRef<HTMLOListElement>(null);
   // A step reordered keeps keyboard focus on its grip, though React moves its node.
   const [focusMoved, setFocusMoved] = useState<string>();
-  const plugins = useMemo(
-    () => spokenDrags(language, focusDragName(language)),
-    [language],
-  );
+  const plugins = useMemo(() => spokenDrags(language, focusDragName(language)), [language]);
   useEffect(() => {
     if (!focusMoved || !list.current) return;
     setFocusMoved(undefined);
     // Only where focus was lost or is still in the list; never pulled back from elsewhere.
-    const active = (list.current.getRootNode() as Document | ShadowRoot)
-      .activeElement;
-    if (active && active !== document.body && !list.current.contains(active))
-      return;
-    [...list.current.querySelectorAll<HTMLElement>(".plus-focus-slot")]
+    const active = (list.current.getRootNode() as Document | ShadowRoot).activeElement;
+    if (active && active !== document.body && !list.current.contains(active)) return;
+    [...list.current.querySelectorAll<HTMLElement>('.plus-focus-slot')]
       .find((slot) => slot.dataset.taskId === focusMoved)
-      ?.querySelector<HTMLElement>(".plus-focus-grip")
+      ?.querySelector<HTMLElement>('.plus-focus-grip')
       ?.focus();
   }, [focusMoved]);
   // Counting up is the default: Start, work, then complete the step, which saves its time.
@@ -370,10 +285,7 @@ function FocusDay({
   const byId = taskIndex(plan.tasks);
   const queue = day.taskIds.filter((id) => !day.completedTaskIds.includes(id));
   const minutesOf = (id: string) =>
-    focus.estimates[id] ??
-    byId.get(id)?.estimatedMinutes ??
-    tasks[id]?.estimatedMinutes ??
-    0;
+    focus.estimates[id] ?? byId.get(id)?.estimatedMinutes ?? tasks[id]?.estimatedMinutes ?? 0;
   const totalMinutes = queue.reduce((sum, id) => sum + minutesOf(id), 0);
   // The day's records, and the session when it counts on this day.
   const logged = day.entries.reduce((sum, entry) => sum + entry.seconds, 0);
@@ -385,30 +297,19 @@ function FocusDay({
         (id) => !day.taskIds.includes(id) && !day.completedTaskIds.includes(id),
       );
   const session = focus.timer?.day === day.date ? focus : undefined;
-  const unknown = queue.filter(
-    (id) => !minutesOf(id) && !byId.get(id)?.planningFlags?.includes("quick"),
-  ).length;
-  let stepLabel = language === "zh" ? "个步骤" : "steps";
-  if (language === "en" && queue.length === 1) stepLabel = "step";
+  const unknown = queue.filter((id) => !minutesOf(id) && !byId.get(id)?.planningFlags?.includes('quick')).length;
+  let stepLabel = language === 'zh' ? '个步骤' : 'steps';
+  if (language === 'en' && queue.length === 1) stepLabel = 'step';
   // A hint only: something that should have started has nothing planned this week. Only what
   // Plan shows counts, so the jump to Review finds every one.
-  const due = unplannedDue(
-    planVisibility(plan).tasks,
-    days,
-    focus.date,
-    plan.dependencies,
-  );
+  const due = unplannedDue(planVisibility(plan).tasks, days, focus.date, plan.dependencies);
   const openPlan = (
     <button className="plus-button" onClick={onOpenPlan}>
       <ArrowLeft size={15} />
-      {language === "zh" ? "调整计划" : "Adjust plan"}
+      {language === 'zh' ? '调整计划' : 'Adjust plan'}
     </button>
   );
-  const block = (
-    id: string,
-    index: number,
-    mode: "today" | "readonly" | "done",
-  ): FocusBlockProps => ({
+  const block = (id: string, index: number, mode: 'today' | 'readonly' | 'done'): FocusBlockProps => ({
     mode,
     taskId: id,
     task: byId.get(id),
@@ -417,27 +318,17 @@ function FocusDay({
     focus,
     date: day.date,
     // A future day has nothing to log yet.
-    records: future
-      ? undefined
-      : day.entries.filter((entry) => entry.taskId === id),
+    records: future ? undefined : day.entries.filter((entry) => entry.taskId === id),
     language,
     busy,
     pending,
     actions,
     writeRecord,
-    settling:
-      mode === "today" &&
-      Boolean(completing?.has(id) || pending?.has(pendingStep(day.date, id))),
+    settling: mode === 'today' && Boolean(completing?.has(id) || pending?.has(pendingStep(day.date, id))),
     onTimer: (action, taskId) => {
       const task = byId.get(taskId);
-      if (action !== "start") onTimer(action, taskId);
-      else if (task)
-        onTimer(
-          action,
-          taskId,
-          targetSeconds || undefined,
-          effectiveArea(task, plan.tasks),
-        );
+      if (action !== 'start') onTimer(action, taskId);
+      else if (task) onTimer(action, taskId, targetSeconds || undefined, effectiveArea(task, plan.tasks));
     },
     away,
     editTask,
@@ -449,24 +340,20 @@ function FocusDay({
   const steps = (
     <ol
       ref={list}
-      className={`plus-focus-stack ${isToday ? "is-sortable" : ""}`}
+      className={`plus-focus-stack ${isToday ? 'is-sortable' : ''}`}
       aria-label={
         isToday
-          ? language === "zh"
-            ? "今天的步骤"
+          ? language === 'zh'
+            ? '今天的步骤'
             : "Today's steps"
-          : `${language === "zh" ? "步骤" : "Steps"}: ${readableDate(day.date, language)}`
+          : `${language === 'zh' ? '步骤' : 'Steps'}: ${readableDate(day.date, language)}`
       }
     >
       {queue.map((id, index) =>
         isToday ? (
-          <SortableFocusBlock
-            key={id}
-            {...block(id, index, "today")}
-            hint={hintId}
-          />
+          <SortableFocusBlock key={id} {...block(id, index, 'today')} hint={hintId} />
         ) : (
-          <FocusBlock key={id} {...block(id, index, "readonly")} />
+          <FocusBlock key={id} {...block(id, index, 'readonly')} />
         ),
       )}
     </ol>
@@ -486,12 +373,7 @@ function FocusDay({
           )}
           {(logged > 0 || session) && (
             <span>
-              ·{" "}
-              <LoggedTime
-                seconds={logged}
-                session={session}
-                label={text.logged}
-              />
+              · <LoggedTime seconds={logged} session={session} label={text.logged} />
             </span>
           )}
         </div>
@@ -499,32 +381,21 @@ function FocusDay({
           <div className="plus-focus-controls">
             {isToday && (
               <label className="plus-focus-duration">
-                {language === "zh" ? "计时" : "Timer"}
+                {language === 'zh' ? '计时' : 'Timer'}
                 <select
-                  aria-label={language === "zh" ? "计时方式" : "Timer duration"}
+                  aria-label={language === 'zh' ? '计时方式' : 'Timer duration'}
                   value={targetSeconds}
                   disabled={busy || Boolean(focus.timer)}
-                  onChange={(event) =>
-                    setTargetSeconds(Number(event.target.value))
-                  }
+                  onChange={(event) => setTargetSeconds(Number(event.target.value))}
                 >
-                  <option value={0}>
-                    {language === "zh" ? "正计时" : "Count up"}
-                  </option>
-                  <option value={25 * 60}>
-                    {language === "zh" ? "25 分钟" : "25 min"}
-                  </option>
-                  <option value={50 * 60}>
-                    {language === "zh" ? "50 分钟" : "50 min"}
-                  </option>
+                  <option value={0}>{language === 'zh' ? '正计时' : 'Count up'}</option>
+                  <option value={25 * 60}>{language === 'zh' ? '25 分钟' : '25 min'}</option>
+                  <option value={50 * 60}>{language === 'zh' ? '50 分钟' : '50 min'}</option>
                 </select>
               </label>
             )}
             {isToday && idlePause && (
-              <label
-                className="plus-completed-toggle"
-                title={text.pauseWhenAwayHint}
-              >
+              <label className="plus-completed-toggle" title={text.pauseWhenAwayHint}>
                 <input
                   type="checkbox"
                   checked={idlePause.checked}
@@ -533,25 +404,19 @@ function FocusDay({
                 {text.pauseWhenAway}
               </label>
             )}
-            {isToday && idlePause?.refused && (
-              <span className="plus-idle-refused">{text.awayRefused}</span>
-            )}
+            {isToday && idlePause?.refused && <span className="plus-idle-refused">{text.awayRefused}</span>}
             {openPlan}
           </div>
         )}
       </div>
       {isToday && focus.finishedPomodoro && (
         <p className="plus-muted" role="status">
-          {formattedMinutes(focus.finishedPomodoro.targetSeconds / 60)}{" "}
-          {language === "zh" ? "专注已完成" : "focus completed"}
+          {formattedMinutes(focus.finishedPomodoro.targetSeconds / 60)}{' '}
+          {language === 'zh' ? '专注已完成' : 'focus completed'}
         </p>
       )}
       {isToday && due.past + due.window + due.dependencies > 0 && (
-        <button
-          className="planning-runway plus-focus-runway"
-          title={text.showInPlan}
-          onClick={onShowStart}
-        >
+        <button className="planning-runway plus-focus-runway" title={text.showInPlan} onClick={onShowStart}>
           {unplannedText(due, language)}
         </button>
       )}
@@ -564,10 +429,8 @@ function FocusDay({
           sensors={planningSensors}
           onDragEnd={({ canceled, operation }) => {
             if (canceled) return;
-            const source = operation.source?.data as
-              { taskId?: string; position?: number } | undefined;
-            const target = operation.target?.data as
-              { taskId?: string; position?: number } | undefined;
+            const source = operation.source?.data as { taskId?: string; position?: number } | undefined;
+            const target = operation.target?.data as { taskId?: string; position?: number } | undefined;
             if (
               !source?.taskId ||
               source.position === undefined ||
@@ -592,16 +455,11 @@ function FocusDay({
           </span>
           {steps}
           {/* Finish preview cleanup at once, keeping dnd-kit's keyboard focus restoration. */}
-          <DragOverlay
-            style={{ pointerEvents: "none" }}
-            dropAnimation={() => undefined}
-          >
+          <DragOverlay style={{ pointerEvents: 'none' }} dropAnimation={() => undefined}>
             {(source) => {
-              const id = String(source.data?.taskId ?? "");
+              const id = String(source.data?.taskId ?? '');
               const task = byId.get(id);
-              const outcome = task
-                ? outcomeForTask(task, plan.tasks)
-                : undefined;
+              const outcome = task ? outcomeForTask(task, plan.tasks) : undefined;
               return (
                 <div
                   className="planning-step-overlay plus-focus-overlay"
@@ -609,16 +467,12 @@ function FocusDay({
                   inert
                   style={
                     {
-                      "--area-color": task
-                        ? areaColor(task, plan.tasks)
-                        : "var(--plus-area-none)",
+                      '--area-color': task ? areaColor(task, plan.tasks) : 'var(--plus-area-none)',
                     } as CSSProperties
                   }
                 >
-                  <strong>{String(source.data?.title ?? "")}</strong>
-                  {outcome && outcome.id !== id && (
-                    <small>{displayedTitle(outcome.title)}</small>
-                  )}
+                  <strong>{String(source.data?.title ?? '')}</strong>
+                  {outcome && outcome.id !== id && <small>{displayedTitle(outcome.title)}</small>}
                 </div>
               );
             }}
@@ -628,11 +482,7 @@ function FocusDay({
       {queue.length === 0 && (
         <section className="plus-focus-empty">
           <p>
-            {isToday
-              ? language === "zh"
-                ? "今天还没有安排步骤。"
-                : "No steps planned for today."
-              : text.noStepsDay}
+            {isToday ? (language === 'zh' ? '今天还没有安排步骤。' : 'No steps planned for today.') : text.noStepsDay}
           </p>
           {openPlan}
         </section>
@@ -645,7 +495,7 @@ function FocusDay({
           {/* Never inside the queue: completed steps are not reordered or started. */}
           <ul className="plus-focus-stack">
             {day.completedTaskIds.map((id, index) => (
-              <FocusBlock key={id} {...block(id, index, "done")} />
+              <FocusBlock key={id} {...block(id, index, 'done')} />
             ))}
           </ul>
         </section>
@@ -658,7 +508,7 @@ function FocusDay({
           {/* Read-only: only their records change here. */}
           <ul className="plus-focus-stack">
             {others.map((id, index) => (
-              <FocusBlock key={id} {...block(id, index, "readonly")} />
+              <FocusBlock key={id} {...block(id, index, 'readonly')} />
             ))}
           </ul>
         </section>
@@ -680,15 +530,13 @@ function SortableFocusBlock({
 }) {
   const { taskId, index: position, language, busy, settling = false } = props;
   const title = focusTitle(props.task, props.known, language);
-  const timed =
-    props.focus.timer?.taskId === taskId &&
-    props.focus.timer.day === props.date;
+  const timed = props.focus.timer?.taskId === taskId && props.focus.timer.day === props.date;
   const { ref, handleRef, isDragSource } = useSortable({
     id: `focus:${taskId}`,
     index: position,
     group: `focus:${props.date}`,
-    type: "focus-step",
-    accept: "focus-step",
+    type: 'focus-step',
+    accept: 'focus-step',
     // As in Week: the arrows step between steps, and nothing moves the DOM while dragging.
     plugins: [SortableKeyboardPlugin],
     collisionDetector: pointerIntersection,
@@ -700,12 +548,10 @@ function SortableFocusBlock({
   const { source, target } = useDragOperation();
   const from = source?.data?.position as number | undefined;
   const insert =
-    target?.id === `focus:${taskId}` &&
-    source?.id !== target.id &&
-    from !== undefined
+    target?.id === `focus:${taskId}` && source?.id !== target.id && from !== undefined
       ? position < from
-        ? "before"
-        : "after"
+        ? 'before'
+        : 'after'
       : undefined;
   return (
     <FocusBlock
@@ -724,12 +570,12 @@ function SortableFocusBlock({
           aria-disabled={settling || undefined}
           title={
             timed
-              ? language === "zh"
-                ? "先结束当前计时再移动"
-                : "Stop the current session before moving this step"
+              ? language === 'zh'
+                ? '先结束当前计时再移动'
+                : 'Stop the current session before moving this step'
               : undefined
           }
-          aria-label={`${language === "zh" ? "移动步骤：" : "Move step: "}${title}${settling ? `, ${words(language).updating}` : ""}`}
+          aria-label={`${language === 'zh' ? '移动步骤：' : 'Move step: '}${title}${settling ? `, ${words(language).updating}` : ''}`}
         >
           <GripVertical size={14} />
         </button>

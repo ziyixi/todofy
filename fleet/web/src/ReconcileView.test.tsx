@@ -5,8 +5,13 @@ import { ReconcileView } from './ReconcileView.tsx';
 import { ACTIONS_RECONCILE_URL, REBUILD_DOC_URL } from './deployment.ts';
 
 const PLAN: ReconcilePlan = {
-  name: 'reconcilePlan', state: 'clean', base_release: 'releases/6b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e',
-  base_etag: 'version-1', fingerprint: 'a'.repeat(64), observed_at: '2026-10-03T00:00:00Z', changes: [],
+  name: 'reconcilePlan',
+  state: 'clean',
+  base_release: 'releases/6b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e',
+  base_etag: 'version-1',
+  fingerprint: 'a'.repeat(64),
+  observed_at: '2026-10-03T00:00:00Z',
+  changes: [],
 };
 
 afterEach(cleanup);
@@ -18,10 +23,21 @@ describe('runtime repair guidance', () => {
     expect(screen.queryByText(/当前无需修复/)).toBeNull();
   });
   it('links a bounded repair to Actions and leaves a host recovery path', () => {
-    render(<ReconcileView plan={{ ...PLAN, state: 'repairable', changes: [{ resource_key: 'newsletter', action: 'update', reason_code: 'RUNTIME_FIELDS_CHANGED' }] }} />);
+    render(
+      <ReconcileView
+        plan={{
+          ...PLAN,
+          state: 'repairable',
+          changes: [{ resource_key: 'newsletter', action: 'update', reason_code: 'RUNTIME_FIELDS_CHANGED' }],
+        }}
+      />,
+    );
     expect(screen.getByText(/修复当前已接受的版本/)).toBeVisible();
     expect(screen.getByRole('link', { name: '打开 GitHub 检查／修复' })).toHaveAttribute('href', ACTIONS_RECONCILE_URL);
-    expect(screen.getByRole('link', { name: 'daemon 或宿主不可达时的恢复步骤' })).toHaveAttribute('href', REBUILD_DOC_URL);
+    expect(screen.getByRole('link', { name: 'daemon 或宿主不可达时的恢复步骤' })).toHaveAttribute(
+      'href',
+      REBUILD_DOC_URL,
+    );
   });
   it('states that a clean check does not restart and explains manual pause', () => {
     const view = render(<ReconcileView plan={PLAN} />);

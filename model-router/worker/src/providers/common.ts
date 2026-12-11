@@ -7,8 +7,22 @@ export function apiKey(context: ProviderContext, provider: 'OPENAI' | 'ANTHROPIC
   return secretFor(context.env, providers[provider]) || null;
 }
 
-export function providerStatus(code: number, message: string, reason?: string, retryAfterSeconds = 0): { code: number; message: string; reason: string; retryAfterSeconds: number } {
-  const reasons: Record<number, string> = { 1: 'MODEL_CANCELLED', 3: 'MODEL_INVALID_REQUEST', 4: 'MODEL_TIMEOUT', 7: 'MODEL_AUTH', 8: 'MODEL_QUOTA', 9: 'MODEL_NOT_CONFIGURED', 13: 'MODEL_INVALID_ANSWER', 14: 'MODEL_UNAVAILABLE' };
+export function providerStatus(
+  code: number,
+  message: string,
+  reason?: string,
+  retryAfterSeconds = 0,
+): { code: number; message: string; reason: string; retryAfterSeconds: number } {
+  const reasons: Record<number, string> = {
+    1: 'MODEL_CANCELLED',
+    3: 'MODEL_INVALID_REQUEST',
+    4: 'MODEL_TIMEOUT',
+    7: 'MODEL_AUTH',
+    8: 'MODEL_QUOTA',
+    9: 'MODEL_NOT_CONFIGURED',
+    13: 'MODEL_INVALID_ANSWER',
+    14: 'MODEL_UNAVAILABLE',
+  };
   return { code, message, reason: reason ?? reasons[code] ?? 'MODEL_UNAVAILABLE', retryAfterSeconds };
 }
 
@@ -31,8 +45,24 @@ export function parseRetryAfter(value: string | null, nowMs = Date.now()): numbe
 }
 
 export function httpError(provider: string, status: number, headers?: Headers): ReturnType<typeof providerStatus> {
-  const code = status === 401 || status === 403 ? 7 : status === 429 ? 8 : status === 408 ? 4 : status >= 500 || status === 409 ? 14 : [400, 413, 422].includes(status) ? 3 : 9;
-  return providerStatus(code, `${provider}_http_${String(status)}`, status === 429 ? 'MODEL_RATE_LIMIT' : undefined, parseRetryAfter(headers?.get('retry-after') ?? null));
+  const code =
+    status === 401 || status === 403
+      ? 7
+      : status === 429
+        ? 8
+        : status === 408
+          ? 4
+          : status >= 500 || status === 409
+            ? 14
+            : [400, 413, 422].includes(status)
+              ? 3
+              : 9;
+  return providerStatus(
+    code,
+    `${provider}_http_${String(status)}`,
+    status === 429 ? 'MODEL_RATE_LIMIT' : undefined,
+    parseRetryAfter(headers?.get('retry-after') ?? null),
+  );
 }
 
 export function parseSchema(value: string): Record<string, unknown> | null {
@@ -47,8 +77,17 @@ export function deadlineSignal(context: ProviderContext, capMs = 840_000): { sig
   const abort = (): void => controller.abort(context.signal.reason);
   if (context.signal.aborted) abort();
   else context.signal.addEventListener('abort', abort, { once: true });
-  const timer = setTimeout(() => controller.abort(new Error('provider_deadline')), Math.max(0, Math.min(capMs, context.deadlineMs - Date.now())));
-  return { signal: controller.signal, clear: () => { clearTimeout(timer); context.signal.removeEventListener('abort', abort); } };
+  const timer = setTimeout(
+    () => controller.abort(new Error('provider_deadline')),
+    Math.max(0, Math.min(capMs, context.deadlineMs - Date.now())),
+  );
+  return {
+    signal: controller.signal,
+    clear: () => {
+      clearTimeout(timer);
+      context.signal.removeEventListener('abort', abort);
+    },
+  };
 }
 
 /** Cap responses before JSON parsing; provider error bodies are never retained or logged. */
@@ -73,6 +112,9 @@ export async function readJson(response: Response, maxBytes = 4 * 1024 * 1024): 
   }
   const bytes = new Uint8Array(size);
   let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
   return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
 }

@@ -5,16 +5,36 @@
  */
 import { expect, it } from 'vitest';
 import {
-  DRILL_DEADLINE_MS, DRILL_INTERVAL_MS, DRILL_KEY, DRILL_POLL_MS, DRILL_RETRY_MS, DRILL_STALE_MS, drillDue, drillOps,
-  drillRecord, drillTick, RESTORE_MAX_ERRORS, type DrillRecord, type DrillScratch, type RestoreState, type SqlBackupConfig,
-  sqlBackup, sqlRestore, startDrill,
+  DRILL_DEADLINE_MS,
+  DRILL_INTERVAL_MS,
+  DRILL_KEY,
+  DRILL_POLL_MS,
+  DRILL_RETRY_MS,
+  DRILL_STALE_MS,
+  drillDue,
+  drillOps,
+  drillRecord,
+  drillTick,
+  RESTORE_MAX_ERRORS,
+  type DrillRecord,
+  type DrillScratch,
+  type RestoreState,
+  type SqlBackupConfig,
+  sqlBackup,
+  sqlRestore,
+  startDrill,
 } from '../src/index.ts';
 import { Bucket, NOW, objectStorage, PREFIX, runJob } from './helpers.ts';
 
 const SCHEMA = 'CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);';
 const config: SqlBackupConfig = {
-  format: 'synthetic-drill-v1', schemaVersion: 1, runMinute: 5 * 60 + 23, excludedTables: [], excluded: { tables: [], kv: ['backup', 'restore'] },
-  order: 'rowid', kvSkip: ['backup', 'restore'],
+  format: 'synthetic-drill-v1',
+  schemaVersion: 1,
+  runMinute: 5 * 60 + 23,
+  excludedTables: [],
+  excluded: { tables: [], kv: ['backup', 'restore'] },
+  order: 'rowid',
+  kvSkip: ['backup', 'restore'],
 };
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -37,7 +57,8 @@ async function setup() {
   } satisfies DrillScratch;
   /** The scratch's Alarm: the restore's steps until it ends. */
   const runScratch = async () => {
-    for (let next: number | null = clock, steps = 0; next !== null && steps < 50; steps++) next = await restore.restoreStep(scratch.storage, bucket.bucket, next);
+    for (let next: number | null = clock, steps = 0; next !== null && steps < 50; steps++)
+      next = await restore.restoreStep(scratch.storage, bucket.bucket, next);
   };
   /** The main object's Alarm at `now`. */
   const tick = (now: number) => {
@@ -49,7 +70,11 @@ async function setup() {
 
 /** A scratch whose state is set by the test; `failing` makes the next call throw. */
 function fakeScratch() {
-  const scratch = { state: null as RestoreState | null, refusal: null as string | null, failing: false, starts: 0,
+  const scratch = {
+    state: null as RestoreState | null,
+    refusal: null as string | null,
+    failing: false,
+    starts: 0,
     drillStart() {
       if (scratch.failing) return Promise.reject(new Error('synthetic unavailable'));
       scratch.starts += 1;
@@ -58,13 +83,26 @@ function fakeScratch() {
     drillState() {
       if (scratch.failing) return Promise.reject(new Error('synthetic unavailable'));
       return Promise.resolve(scratch.state);
-    } };
+    },
+  };
   return scratch;
 }
 
 const ended = (phase: 'done' | 'failed', overrides: Partial<RestoreState> = {}): RestoreState => ({
-  backup: PREFIX, phase, drill: true, started_at: NOW, finished_at: NOW, backup_created_at: '2026-11-28T05:23:00Z', schema_version: 1,
-  tables: [], next: { table: 0, part: 0 }, loaded: { items: 3, kv: 1 }, errors: 0, error_code: '', verification: [], ...overrides,
+  backup: PREFIX,
+  phase,
+  drill: true,
+  started_at: NOW,
+  finished_at: NOW,
+  backup_created_at: '2026-11-28T05:23:00Z',
+  schema_version: 1,
+  tables: [],
+  next: { table: 0, part: 0 },
+  loaded: { items: 3, kv: 1 },
+  errors: 0,
+  error_code: '',
+  verification: [],
+  ...overrides,
 });
 
 it('drills the newest backup in the scratch, keeps the outcome, reports it and starts again after 30 days', async () => {
@@ -74,7 +112,12 @@ it('drills the newest backup in the scratch, keeps the outcome, reports it and s
   expect(drillOps(null, NOW, severity)).toEqual({ counters: {}, signals: [] });
 
   let record = await tick(NOW);
-  expect(record).toEqual({ since: NOW, running: { started_at: NOW, checked_at: NOW }, last: null, last_passed_at: null });
+  expect(record).toEqual({
+    since: NOW,
+    running: { started_at: NOW, checked_at: NOW },
+    last: null,
+    last_passed_at: null,
+  });
   expect(main.storage.kv.get(DRILL_KEY)).toEqual(record);
   expect(drillDue(record, NOW)).toBe(NOW + DRILL_POLL_MS);
   // Not done yet: read back again later.
@@ -85,10 +128,17 @@ it('drills the newest backup in the scratch, keeps the outcome, reports it and s
   expect(scratch.db.prepare('SELECT count(*) AS n FROM items').get()).toEqual({ n: 0 });
   const done = NOW + 2 * DRILL_POLL_MS;
   record = await tick(done);
-  expect(record).toEqual({ since: NOW, running: null, last_passed_at: done,
-    last: { started_at: NOW, finished_at: done, backup: PREFIX, code: '', rows: 4 } });
+  expect(record).toEqual({
+    since: NOW,
+    running: null,
+    last_passed_at: done,
+    last: { started_at: NOW, finished_at: done, backup: PREFIX, code: '', rows: 4 },
+  });
   expect(drillDue(record, done)).toBe(done + DRILL_INTERVAL_MS);
-  expect(drillOps(record, done + 5 * HOUR, severity)).toEqual({ counters: { restore_drill_age_hours: 5 }, signals: [] });
+  expect(drillOps(record, done + 5 * HOUR, severity)).toEqual({
+    counters: { restore_drill_age_hours: 5 },
+    signals: [],
+  });
 
   // The next month's drill starts over the scratch's ended state.
   const next = done + DRILL_INTERVAL_MS;
@@ -103,11 +153,17 @@ it('keeps a refused start and a failed restore as failed drills, tried again aft
   const { bucket, main, tick } = await setup();
   bucket.objects.clear();
   let record = await tick(NOW);
-  expect(record).toEqual({ since: NOW, running: null, last_passed_at: null,
-    last: { started_at: NOW, finished_at: NOW, backup: '', code: 'backup_not_found', rows: 0 } });
+  expect(record).toEqual({
+    since: NOW,
+    running: null,
+    last_passed_at: null,
+    last: { started_at: NOW, finished_at: NOW, backup: '', code: 'backup_not_found', rows: 0 },
+  });
   expect(drillDue(record, NOW)).toBe(NOW + DRILL_RETRY_MS);
-  expect(drillOps(record, NOW + 2 * HOUR, severity)).toEqual({ counters: {}, signals: [
-    { code: 'restore_drill_failed', severity: 'warning', metrics: { backup_not_found: 1, age_hours: 2 } }] });
+  expect(drillOps(record, NOW + 2 * HOUR, severity)).toEqual({
+    counters: {},
+    signals: [{ code: 'restore_drill_failed', severity: 'warning', metrics: { backup_not_found: 1, age_hours: 2 } }],
+  });
 
   const again = await setup();
   await again.tick(NOW);
@@ -152,30 +208,60 @@ it('tries a scratch that cannot be reached again in 5 minutes, without a failed 
   const scratch = fakeScratch();
   scratch.failing = true;
   let record: DrillRecord = await drillTick(kv, scratch, NOW);
-  expect(record).toEqual({ since: NOW, running: null, last: null, last_passed_at: null, retry_at: NOW + DRILL_POLL_MS });
+  expect(record).toEqual({
+    since: NOW,
+    running: null,
+    last: null,
+    last_passed_at: null,
+    retry_at: NOW + DRILL_POLL_MS,
+  });
   expect(drillDue(record, NOW)).toBe(NOW + DRILL_POLL_MS);
   expect(drillOps(record, NOW, severity)).toEqual({ counters: {}, signals: [] });
 
   scratch.failing = false;
   record = await drillTick(kv, scratch, NOW + DRILL_POLL_MS);
-  expect(record).toEqual({ since: NOW, running: { started_at: NOW + DRILL_POLL_MS, checked_at: NOW + DRILL_POLL_MS }, last: null,
-    last_passed_at: null });
+  expect(record).toEqual({
+    since: NOW,
+    running: { started_at: NOW + DRILL_POLL_MS, checked_at: NOW + DRILL_POLL_MS },
+    last: null,
+    last_passed_at: null,
+  });
   scratch.failing = true;
   record = await drillTick(kv, scratch, NOW + 2 * DRILL_POLL_MS);
   expect(record).toMatchObject({ running: { started_at: NOW + DRILL_POLL_MS }, retry_at: NOW + 3 * DRILL_POLL_MS });
 });
 
 it('reports a drill that has not passed for 35 days as stale', () => {
-  const never: DrillRecord = { since: NOW, running: { started_at: NOW, checked_at: NOW }, last: null, last_passed_at: null };
+  const never: DrillRecord = {
+    since: NOW,
+    running: { started_at: NOW, checked_at: NOW },
+    last: null,
+    last_passed_at: null,
+  };
   expect(drillOps(never, NOW + DRILL_STALE_MS, severity).signals).toEqual([]);
   expect(drillOps(never, NOW + DRILL_STALE_MS + 1, severity).signals).toEqual([
-    { code: 'restore_drill_stale', severity: 'warning', metrics: { has_passed: 0 } }]);
+    { code: 'restore_drill_stale', severity: 'warning', metrics: { has_passed: 0 } },
+  ]);
 
   const passed = NOW + DAY;
-  const failedSince: DrillRecord = { since: NOW, running: null, last_passed_at: passed,
-    last: { started_at: passed + DRILL_INTERVAL_MS, finished_at: passed + DRILL_INTERVAL_MS, backup: '', code: 'backup_not_found', rows: 0 } };
+  const failedSince: DrillRecord = {
+    since: NOW,
+    running: null,
+    last_passed_at: passed,
+    last: {
+      started_at: passed + DRILL_INTERVAL_MS,
+      finished_at: passed + DRILL_INTERVAL_MS,
+      backup: '',
+      code: 'backup_not_found',
+      rows: 0,
+    },
+  };
   const now = passed + DRILL_STALE_MS + HOUR;
-  expect(drillOps(failedSince, now, severity)).toEqual({ counters: { restore_drill_age_hours: 841 }, signals: [
-    { code: 'restore_drill_failed', severity: 'warning', metrics: { backup_not_found: 1, age_hours: 121 } },
-    { code: 'restore_drill_stale', severity: 'warning', metrics: { age_hours: 841, has_passed: 1 } }] });
+  expect(drillOps(failedSince, now, severity)).toEqual({
+    counters: { restore_drill_age_hours: 841 },
+    signals: [
+      { code: 'restore_drill_failed', severity: 'warning', metrics: { backup_not_found: 1, age_hours: 121 } },
+      { code: 'restore_drill_stale', severity: 'warning', metrics: { age_hours: 841, has_passed: 1 } },
+    ],
+  });
 });

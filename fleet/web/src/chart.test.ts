@@ -39,9 +39,15 @@ describe('chart geometry', () => {
     const start = new Date(2025, 0, 15).getTime();
     const end = new Date(2026, 11, 15).getTime();
     const x = (t: number): number => ((t - start) / (end - start)) * 2000;
-    expect(timeTicks(start, end, 'two_years', x).map((t) => t.label)).toEqual(
-      ['4月', '7月', '10月', '2026年', '4月', '7月', '10月'],
-    );
+    expect(timeTicks(start, end, 'two_years', x).map((t) => t.label)).toEqual([
+      '4月',
+      '7月',
+      '10月',
+      '2026年',
+      '4月',
+      '7月',
+      '10月',
+    ]);
     const narrow = timeTicks(start, end, 'two_years', (t) => ((t - start) / (end - start)) * 260, 72);
     expect(narrow.map((t) => t.label)).toContain('2026年');
   });

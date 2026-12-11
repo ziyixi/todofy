@@ -20,7 +20,12 @@ export type OwnerCounts = Readonly<Record<OwnerClass, number>>;
  * The cap the agent's `kind` of `op` would pass with `counts` so far, or null: a proposal counts only towards its
  * round's, a run towards every one.
  */
-export function agentCapHit(policy: OpsPolicy, counts: DayCounts, op: PolicyOp, kind: 'run' | 'proposal'): AgentCap | null {
+export function agentCapHit(
+  policy: OpsPolicy,
+  counts: DayCounts,
+  op: PolicyOp,
+  kind: 'run' | 'proposal',
+): AgentCap | null {
   const caps = policy.policy.agent_caps;
   if (counts.round >= caps.ops_per_round) return 'ops_per_round';
   if (kind === 'proposal') return null;
@@ -42,9 +47,13 @@ export function ownerCapHit(policy: OpsPolicy, counts: OwnerCounts, kind: OwnerC
   const total = counts.approve_t2 + counts.approve_code_fix + counts.close_or_shelve + counts.other;
   if (total >= caps.total) return true;
   switch (kind) {
-    case 'approve_t2': return counts.approve_t2 >= caps.approve_t2;
-    case 'approve_code_fix': return counts.approve_code_fix >= caps.approve_code_fix;
-    case 'close_or_shelve': return counts.close_or_shelve >= caps.close_or_shelve;
-    case 'other': return false;
+    case 'approve_t2':
+      return counts.approve_t2 >= caps.approve_t2;
+    case 'approve_code_fix':
+      return counts.approve_code_fix >= caps.approve_code_fix;
+    case 'close_or_shelve':
+      return counts.close_or_shelve >= caps.close_or_shelve;
+    case 'other':
+      return false;
   }
 }

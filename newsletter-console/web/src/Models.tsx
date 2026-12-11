@@ -20,7 +20,15 @@ export function labelled(columns: number): (index: number) => boolean {
   return (index) => index === columns - 1 || (index % step === 0 && columns - 1 - index >= step / 2);
 }
 
-function Tiles({ totals, days, timed }: { totals: UsageTotals | undefined; days: readonly ModelUsageDay[]; timed: number }) {
+function Tiles({
+  totals,
+  days,
+  timed,
+}: {
+  totals: UsageTotals | undefined;
+  days: readonly ModelUsageDay[];
+  timed: number;
+}) {
   const models = [...new Set(days.map((day) => day.model).filter((model): model is string => Boolean(model)))];
   const cost = microUsd(totals?.estimated_cost_microusd);
   const input = totals?.input_tokens ?? 0;
@@ -30,22 +38,35 @@ function Tiles({ totals, days, timed }: { totals: UsageTotals | undefined; days:
     <dl className="tiles" aria-label="用量">
       <div>
         <dt>调用</dt>
-        <dd className="value">{count(calls)}<span className="unit"> 次</span></dd>
-        <dd>失败 {totals?.failed_count ?? 0} · 用量不完整 {totals?.partial_count ?? 0}</dd>
+        <dd className="value">
+          {count(calls)}
+          <span className="unit"> 次</span>
+        </dd>
+        <dd>
+          失败 {totals?.failed_count ?? 0} · 用量不完整 {totals?.partial_count ?? 0}
+        </dd>
       </div>
       <div>
         <dt>输入 tokens</dt>
         <dd className="value">{count(input)}</dd>
-        <dd>缓存命中 {count(cached)}{input > 0 ? `（${String(Math.round((cached / input) * 100))}%）` : ''}</dd>
+        <dd>
+          缓存命中 {count(cached)}
+          {input > 0 ? `（${String(Math.round((cached / input) * 100))}%）` : ''}
+        </dd>
       </div>
       <div>
         <dt>输出 tokens</dt>
         <dd className="value">{count(totals?.output_tokens ?? 0)}</dd>
-        <dd>{calls === 0 ? '没有调用' : totals?.complete ? '每次调用都有完整用量' : '有调用的用量未完整记录，这是下限'}</dd>
+        <dd>
+          {calls === 0 ? '没有调用' : totals?.complete ? '每次调用都有完整用量' : '有调用的用量未完整记录，这是下限'}
+        </dd>
       </div>
       <div>
         <dt>模型</dt>
-        <dd className="value">{models.length}<span className="unit"> 个</span></dd>
+        <dd className="value">
+          {models.length}
+          <span className="unit"> 个</span>
+        </dd>
         <dd className="models-list">{models.length ? models.join('、') : '没有调用'}</dd>
       </div>
       <div>
@@ -55,8 +76,13 @@ function Tiles({ totals, days, timed }: { totals: UsageTotals | undefined; days:
       </div>
       <div>
         <dt>有用时记录</dt>
-        <dd className="value">{count(timed)}<span className="unit"> / {count(calls)} 次</span></dd>
-        <dd>{calls === 0 ? '没有调用' : timed < calls ? '更早的调用上线前未记录用时' : '每次调用都有开始与结束时间'}</dd>
+        <dd className="value">
+          {count(timed)}
+          <span className="unit"> / {count(calls)} 次</span>
+        </dd>
+        <dd>
+          {calls === 0 ? '没有调用' : timed < calls ? '更早的调用上线前未记录用时' : '每次调用都有开始与结束时间'}
+        </dd>
       </div>
     </dl>
   );
@@ -69,32 +95,69 @@ function Bars({ stacked }: { stacked: Stacked }) {
   return (
     <>
       <ul className="legend" aria-label="模型">
-        {models.map((model) => <li key={model}><span className={`swatch series-${String(series(model))}`} aria-hidden="true" />{model}</li>)}
+        {models.map((model) => (
+          <li key={model}>
+            <span className={`swatch series-${String(series(model))}`} aria-hidden="true" />
+            {model}
+          </li>
+        ))}
       </ul>
       <div className="bars">
         <div className="bars-scale" aria-hidden="true">
-          {ticks.map((tick) => <span key={tick} style={{ bottom: `${String((tick / top) * 100)}%` }}>{tick === 0 ? '0' : count(tick)}</span>)}
+          {ticks.map((tick) => (
+            <span key={tick} style={{ bottom: `${String((tick / top) * 100)}%` }}>
+              {tick === 0 ? '0' : count(tick)}
+            </span>
+          ))}
         </div>
-        <svg className="bars-plot" viewBox={`0 0 ${String(WIDTH)} ${String(HEIGHT)}`} preserveAspectRatio="none" role="img"
-          aria-label={`每日 tokens（输入加输出），按模型堆叠，共 ${String(columns.length)} 天；数值见下方表格`}>
+        <svg
+          className="bars-plot"
+          viewBox={`0 0 ${String(WIDTH)} ${String(HEIGHT)}`}
+          preserveAspectRatio="none"
+          role="img"
+          aria-label={`每日 tokens（输入加输出），按模型堆叠，共 ${String(columns.length)} 天；数值见下方表格`}
+        >
           {ticks.map((tick) => {
             const y = HEIGHT - (tick / top) * HEIGHT;
-            return <line key={tick} className="bars-grid" x1={0} x2={WIDTH} y1={y} y2={y} vectorEffect="non-scaling-stroke" />;
+            return (
+              <line
+                key={tick}
+                className="bars-grid"
+                x1={0}
+                x2={WIDTH}
+                y1={y}
+                y2={y}
+                vectorEffect="non-scaling-stroke"
+              />
+            );
           })}
           {columns.map((column, index) => (
             <g key={column.date}>
               <title>{`${issueDate(column.date)}：${column.total ? `${count(column.total)} tokens` : '没有调用'}${column.segments.map((segment) => `\n${segment.model} ${count(segment.value)}`).join('')}`}</title>
               {column.segments.map((segment) => {
                 const rect = segmentRect(stacked, index, segment, WIDTH, HEIGHT);
-                return <rect key={segment.model} className={`series-${String(series(segment.model))}`} x={rect.x} y={rect.y} width={rect.width} height={rect.height} />;
+                return (
+                  <rect
+                    key={segment.model}
+                    className={`series-${String(series(segment.model))}`}
+                    x={rect.x}
+                    y={rect.y}
+                    width={rect.width}
+                    height={rect.height}
+                  />
+                );
               })}
             </g>
           ))}
         </svg>
         <div className="bars-axis" aria-hidden="true">
-          {columns.map((column, index) => (shows(index) ? (
-            <span key={column.date} style={{ left: `${String(((index + 0.5) / columns.length) * 100)}%` }}>{axisDate(column.date)}</span>
-          ) : null))}
+          {columns.map((column, index) =>
+            shows(index) ? (
+              <span key={column.date} style={{ left: `${String(((index + 0.5) / columns.length) * 100)}%` }}>
+                {axisDate(column.date)}
+              </span>
+            ) : null,
+          )}
         </div>
       </div>
     </>
@@ -109,20 +172,40 @@ function DayTable({ days }: { days: readonly ModelUsageDay[] }) {
         <table>
           <thead>
             <tr>
-              <th scope="col">日期</th><th scope="col">模型</th><th scope="col" className="num">调用</th><th scope="col" className="num">失败</th>
-              <th scope="col" className="num">输入</th><th scope="col" className="num">缓存命中</th><th scope="col" className="num">输出</th>
+              <th scope="col">日期</th>
+              <th scope="col">模型</th>
+              <th scope="col" className="num">
+                调用
+              </th>
+              <th scope="col" className="num">
+                失败
+              </th>
+              <th scope="col" className="num">
+                输入
+              </th>
+              <th scope="col" className="num">
+                缓存命中
+              </th>
+              <th scope="col" className="num">
+                输出
+              </th>
             </tr>
           </thead>
           <tbody>
             {days.map((day) => (
               <tr key={`${day.issue_date ?? ''}/${day.model ?? ''}`}>
                 <td>{issueDate(day.issue_date)}</td>
-                <td><code>{day.model || '未记录'}</code></td>
+                <td>
+                  <code>{day.model || '未记录'}</code>
+                </td>
                 <td className="num">{day.usage?.call_count ?? 0}</td>
                 <td className="num">{day.usage?.failed_count ?? 0}</td>
                 <td className="num">{count(day.usage?.input_tokens ?? 0)}</td>
                 <td className="num">{count(day.usage?.cached_input_tokens ?? 0)}</td>
-                <td className="num">{count(day.usage?.output_tokens ?? 0)}{day.usage?.complete ? '' : '（下限）'}</td>
+                <td className="num">
+                  {count(day.usage?.output_tokens ?? 0)}
+                  {day.usage?.complete ? '' : '（下限）'}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -148,13 +231,26 @@ function Nodes({ nodes }: { nodes: readonly ModelUsageNode[] }) {
         <h2 id="nodes-title">按节点</h2>
         <p className="muted">每次调用的用时；预算是范围内最新一次运行冻结的节点预算</p>
       </header>
-      {nodes.length === 0 ? <p className="muted">这段时间没有模型调用。</p> : (
+      {nodes.length === 0 ? (
+        <p className="muted">这段时间没有模型调用。</p>
+      ) : (
         <div className="table-scroll">
           <table className="node-usage">
             <thead>
               <tr>
-                <th scope="col">节点 · 用途</th><th scope="col" className="num">调用</th><th scope="col" className="num">中位用时</th>
-                <th scope="col" className="num">最长 / 预算</th><th scope="col" className="num">Tokens 输入 / 输出</th>
+                <th scope="col">节点 · 用途</th>
+                <th scope="col" className="num">
+                  调用
+                </th>
+                <th scope="col" className="num">
+                  中位用时
+                </th>
+                <th scope="col" className="num">
+                  最长 / 预算
+                </th>
+                <th scope="col" className="num">
+                  Tokens 输入 / 输出
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -169,12 +265,16 @@ function Nodes({ nodes }: { nodes: readonly ModelUsageNode[] }) {
                     </th>
                     <td className="num">
                       {usage?.call_count ?? 0}
-                      {usage?.failed_count ? <span className="cell-sub bad-text">失败 {usage.failed_count}</span> : null}
+                      {usage?.failed_count ? (
+                        <span className="cell-sub bad-text">失败 {usage.failed_count}</span>
+                      ) : null}
                     </td>
                     <td className="num">{callSeconds(node.median_seconds)}</td>
                     <td className="num">
                       {node.max_seconds === undefined ? NOT_RECORDED : callSeconds(node.max_seconds)}
-                      {node.budget_seconds ? <span className="muted"> / {wholeSeconds(node.budget_seconds)}</span> : null}
+                      {node.budget_seconds ? (
+                        <span className="muted"> / {wholeSeconds(node.budget_seconds)}</span>
+                      ) : null}
                       {note ? <span className="cell-sub warn-text">{note}</span> : null}
                     </td>
                     <td className="num">
@@ -209,7 +309,9 @@ export function ModelsPage({ days }: { days: UsageRange }) {
         </div>
         <nav className="segmented" aria-label="时间范围">
           {RANGES.map((range) => (
-            <a key={range} href={modelsHref(range)} aria-current={range === days ? 'page' : undefined}>{range} 天</a>
+            <a key={range} href={modelsHref(range)} aria-current={range === days ? 'page' : undefined}>
+              {range} 天
+            </a>
           ))}
         </nav>
       </header>
@@ -223,9 +325,11 @@ export function ModelsPage({ days }: { days: UsageRange }) {
               <h2 id="usage-title">每日 tokens</h2>
               <p className="muted">输入加输出，按模型堆叠；没有柱的日子没有调用</p>
             </header>
-            {data.first_issue_date
-              ? <Bars stacked={stackByModel(data.days ?? [], data.first_issue_date, data.last_issue_date)} />
-              : <p className="muted">还没有运行。</p>}
+            {data.first_issue_date ? (
+              <Bars stacked={stackByModel(data.days ?? [], data.first_issue_date, data.last_issue_date)} />
+            ) : (
+              <p className="muted">还没有运行。</p>
+            )}
             {data.days?.length ? <DayTable days={data.days} /> : null}
           </section>
           <Nodes nodes={data.nodes ?? []} />

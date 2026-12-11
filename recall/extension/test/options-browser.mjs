@@ -86,7 +86,10 @@ export async function checkOrionOptions({ webkit, expect, folder }) {
     await context.route('**/*', async (route) => {
       const url = new URL(route.request().url());
       if (url.href === diagnosticUrl) {
-        await route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head><title>Synthetic diagnostic page</title></head><body><h1>Synthetic diagnostic page</h1><p id="article">Synthetic public page for capture diagnostics.</p><script>${fixture}</script></body></html>` });
+        await route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><html><head><title>Synthetic diagnostic page</title></head><body><h1>Synthetic diagnostic page</h1><p id="article">Synthetic public page for capture diagnostics.</p><script>${fixture}</script></body></html>`,
+        });
         return;
       }
       if (url.origin === base) {
@@ -176,10 +179,13 @@ export async function checkOrionOptions({ webkit, expect, folder }) {
               if (captureRace === 'spa') history.replaceState({}, '', '/account?capture-race=1');
               const innerText = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'innerText').get;
               window.__test.captureBodyReads = 0;
-              Object.defineProperty(document.body, 'innerText', { configurable: true, get() {
-                window.__test.captureBodyReads++;
-                return innerText.call(this);
-              } });
+              Object.defineProperty(document.body, 'innerText', {
+                configurable: true,
+                get() {
+                  window.__test.captureBodyReads++;
+                  return innerText.call(this);
+                },
+              });
             }
             const listener = window.__test.listeners.message?.[0];
             if (!listener) throw Error('content_listener_not_installed');
@@ -258,9 +264,18 @@ export async function checkOrionOptions({ webkit, expect, folder }) {
     );
   }
   async function getDiagnostic(h) {
-    return h.page.evaluate(() => new Promise((resolve) => window.__test.listeners.message[0](
-      { type: 'diagnostic-status' }, { id: 'synthetic-recall-extension' }, resolve,
-    ))).then((answer) => answer.diagnostic);
+    return h.page
+      .evaluate(
+        () =>
+          new Promise((resolve) =>
+            window.__test.listeners.message[0](
+              { type: 'diagnostic-status' },
+              { id: 'synthetic-recall-extension' },
+              resolve,
+            ),
+          ),
+      )
+      .then((answer) => answer.diagnostic);
   }
   async function captureCase(waitForMinute) {
     const h = await start();
@@ -291,7 +306,9 @@ export async function checkOrionOptions({ webkit, expect, folder }) {
     });
     await h.page.clock.fastForward(11000);
     await expect.poll(() => h.page.evaluate(() => window.__test.local.capture_status)).toMatchObject({ text: 'saved' });
-    await expect.poll(() => h.batches.flatMap((batch) => batch.items).filter((item) => item.kind === 'document').length).toBe(1);
+    await expect
+      .poll(() => h.batches.flatMap((batch) => batch.items).filter((item) => item.kind === 'document').length)
+      .toBe(1);
     await expect.poll(() => getStatus(h)).toMatchObject({ queued: 0 });
     await h.page.clock.fastForward(51000);
     await expect
@@ -400,18 +417,30 @@ export async function checkOrionOptions({ webkit, expect, folder }) {
       await h.page.clock.fastForward(5100);
       await expect.poll(() => getStatus(h)).toMatchObject({ focused: true });
       await h.page.clock.fastForward(11000);
-      await expect.poll(() => h.page.evaluate(() => window.__test.local.capture_status)).toMatchObject({ text: 'saved' });
-      await expect.poll(() => h.batches.flatMap((batch) => batch.items).filter((item) => item.kind === 'document').length).toBe(1);
+      await expect
+        .poll(() => h.page.evaluate(() => window.__test.local.capture_status))
+        .toMatchObject({ text: 'saved' });
+      await expect
+        .poll(() => h.batches.flatMap((batch) => batch.items).filter((item) => item.kind === 'document').length)
+        .toBe(1);
       await expect.poll(() => getStatus(h)).toMatchObject({ queued: 0 });
       await h.page.clock.fastForward(60000);
-      await expect.poll(() => h.page.evaluate(() => window.__test.local.capture_status)).toMatchObject({ text: 'unchanged' });
+      await expect
+        .poll(() => h.page.evaluate(() => window.__test.local.capture_status))
+        .toMatchObject({ text: 'unchanged' });
       const document = h.batches.flatMap((batch) => batch.items).find((item) => item.kind === 'document').document;
       expect(document.text).toContain('Actual visible DOM text from the published capture script.');
       expect(document.screenshot_width).toBeGreaterThan(0);
       expect(document.screenshot_jpeg_base64 || document.screenshot_webp_base64).toBeTruthy();
       expect(h.batches.flatMap((batch) => batch.items).filter((item) => item.kind === 'document')).toHaveLength(1);
       expect(h.errors).toEqual([]);
-      results.push({ case: 'unanswered startup query cannot prevent event-driven DOM and screenshot upload', passed: true, documents: 1, duplicateDocuments: 0, errors: h.errors });
+      results.push({
+        case: 'unanswered startup query cannot prevent event-driven DOM and screenshot upload',
+        passed: true,
+        documents: 1,
+        duplicateDocuments: 0,
+        errors: h.errors,
+      });
       await h.context.close();
     }
     {
@@ -464,8 +493,20 @@ export async function checkOrionOptions({ webkit, expect, folder }) {
           request.onsuccess = () => {
             const db = request.result;
             const tx = db.transaction('outbox', 'readwrite');
-            tx.objectStore('outbox').put({ id: '1b156876-f516-499a-8fd4-9f492ea904f0', kind: 'document', json: '{"synthetic":"not part of diagnosis"}', bytes: 38, version: 1, attempts: 0, queued: Date.now(), heldUntil: Date.now() + 600000 });
-            tx.oncomplete = () => { db.close(); resolve(); };
+            tx.objectStore('outbox').put({
+              id: '1b156876-f516-499a-8fd4-9f492ea904f0',
+              kind: 'document',
+              json: '{"synthetic":"not part of diagnosis"}',
+              bytes: 38,
+              version: 1,
+              attempts: 0,
+              queued: Date.now(),
+              heldUntil: Date.now() + 600000,
+            });
+            tx.oncomplete = () => {
+              db.close();
+              resolve();
+            };
           };
         });
       });
@@ -474,7 +515,9 @@ export async function checkOrionOptions({ webkit, expect, folder }) {
       await h.page.clock.fastForward(5100);
       await expect.poll(() => getStatus(h)).toMatchObject({ focused: true });
       await h.page.clock.fastForward(11000);
-      await expect.poll(() => h.page.evaluate(() => window.__test.local.capture_status)).toMatchObject({ text: 'saved' });
+      await expect
+        .poll(() => h.page.evaluate(() => window.__test.local.capture_status))
+        .toMatchObject({ text: 'saved' });
       await h.page.clock.fastForward(60000);
       await expect.poll(() => getStatus(h)).toMatchObject({ queued: 1 });
       await expect(h.options.locator('#diagnostic-send')).toBeEnabled();
@@ -483,37 +526,54 @@ export async function checkOrionOptions({ webkit, expect, folder }) {
       const batch = h.batches.find((batch) => batch.diagnostic);
       expect(batch.items).toEqual([]);
       expect(batch.device.queued_count).toBe(1);
-      expect(batch.diagnostic.steps).toEqual(expect.arrayContaining([
-        expect.objectContaining({ stage: 'open_test_page', state: 'returned' }),
-        expect.objectContaining({ stage: 'capture_store', state: 'returned' }),
-      ]));
-      for (const content of [token, diagnosticUrl, 'not part of diagnosis', 'Synthetic diagnostic page']) expect(JSON.stringify(batch.diagnostic)).not.toContain(content);
+      expect(batch.diagnostic.steps).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ stage: 'open_test_page', state: 'returned' }),
+          expect.objectContaining({ stage: 'capture_store', state: 'returned' }),
+        ]),
+      );
+      for (const content of [token, diagnosticUrl, 'not part of diagnosis', 'Synthetic diagnostic page'])
+        expect(JSON.stringify(batch.diagnostic)).not.toContain(content);
       expect((await getStatus(h)).queued).toBe(1);
       await expect(h.options.locator('button[type=submit]')).toBeEnabled();
       expect(h.errors).toEqual([]);
-      results.push({ case: 'diagnostic created tab captures beyond a pre-start unanswered query and preserves held outbox', passed: true, queuedUnchanged: 1 });
+      results.push({
+        case: 'diagnostic created tab captures beyond a pre-start unanswered query and preserves held outbox',
+        passed: true,
+        queuedUnchanged: 1,
+      });
       await h.context.close();
     }
     {
       const h = await start();
       await fillAndSave(h);
       await h.page.waitForFunction(() => window.__test.local.upload?.lastUploadAt > 0);
-      await h.page.evaluate(() => { window.__test.omitSenderIdentity = true; });
+      await h.page.evaluate(() => {
+        window.__test.omitSenderIdentity = true;
+      });
       await h.options.locator('#diagnostic-start').click();
       await expect.poll(() => h.page.evaluate(() => window.__test.createdUrl)).toBe(diagnosticUrl);
       await expect.poll(() => getStatus(h)).toMatchObject({ focused: true });
       await h.page.clock.fastForward(11000);
-      await expect.poll(() => h.page.evaluate(() => window.__test.local.capture_status)).toMatchObject({ text: 'saved' });
+      await expect
+        .poll(() => h.page.evaluate(() => window.__test.local.capture_status))
+        .toMatchObject({ text: 'saved' });
       await h.page.clock.fastForward(60000);
       await expect.poll(() => getDiagnostic(h)).toMatchObject({ alarmEvents: 1 });
-      await expect.poll(() => getDiagnostic(h)).toMatchObject({ steps: expect.arrayContaining([expect.objectContaining({ stage: 'capture_store', state: 'returned' })]) });
+      await expect
+        .poll(() => getDiagnostic(h))
+        .toMatchObject({
+          steps: expect.arrayContaining([expect.objectContaining({ stage: 'capture_store', state: 'returned' })]),
+        });
       await h.options.locator('#diagnostic-send').click();
       await expect(h.options.locator('#diagnostic-feedback')).toContainText('诊断已发送');
       const report = h.batches.find((batch) => batch.diagnostic).diagnostic;
-      expect(report.steps).toEqual(expect.arrayContaining([
-        expect.objectContaining({ stage: 'probe_reply', state: 'returned', result: 'object' }),
-        expect.objectContaining({ stage: 'capture_store', state: 'returned' }),
-      ]));
+      expect(report.steps).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ stage: 'probe_reply', state: 'returned', result: 'object' }),
+          expect.objectContaining({ stage: 'capture_store', state: 'returned' }),
+        ]),
+      );
       expect(report.alarm_event_count).toBe(1);
       expect(report.tab_event_count).toBeGreaterThan(0);
       expect(JSON.stringify(report)).not.toContain(token);
@@ -542,9 +602,11 @@ export async function checkOrionOptions({ webkit, expect, folder }) {
       await h.page.clock.fastForward(5100);
       await expect.poll(() => getStatus(h)).toMatchObject({ focused: true });
       const focusStart = await h.page.evaluate(() => window.__test.local.mirror.open.start);
-      const untilCapture = focusStart + 10100 - await h.page.evaluate(() => Date.now());
+      const untilCapture = focusStart + 10100 - (await h.page.evaluate(() => Date.now()));
       if (untilCapture > 0) await h.page.clock.runFor(untilCapture);
-      await expect.poll(() => h.batches.flatMap((batch) => batch.items).filter((item) => item.kind === 'document').length).toBe(1);
+      await expect
+        .poll(() => h.batches.flatMap((batch) => batch.items).filter((item) => item.kind === 'document').length)
+        .toBe(1);
       const snapshot = h.batches.flatMap((batch) => batch.items).find((item) => item.kind === 'document').document;
       expect(snapshot.text).toContain('Synthetic public page for capture diagnostics.');
       expect(snapshot.screenshot_jpeg_base64 || snapshot.screenshot_webp_base64).toBeTruthy();
@@ -556,7 +618,13 @@ export async function checkOrionOptions({ webkit, expect, folder }) {
       await expect.poll(() => h.page.evaluate(() => window.__test.local.capture_status?.text)).toBe('unchanged');
       expect(h.batches.flatMap((batch) => batch.items).filter((item) => item.kind === 'document')).toHaveLength(1);
       expect(h.errors).toEqual([]);
-      results.push({ case: 'thirteen tab events with unanswered injection completion still automatically upload real DOM and image at ten seconds', passed: true, tabEvents: 13, documents: 1, duplicateDocuments: 0 });
+      results.push({
+        case: 'thirteen tab events with unanswered injection completion still automatically upload real DOM and image at ten seconds',
+        passed: true,
+        tabEvents: 13,
+        documents: 1,
+        duplicateDocuments: 0,
+      });
       await h.context.close();
     }
     for (const reply of ['void', 'promise', 'not_injected']) {
@@ -586,25 +654,39 @@ export async function checkOrionOptions({ webkit, expect, folder }) {
           // A resolved native Promise must work before the callback timeout is advanced.
           await expect.poll(() => getStatus(h)).toMatchObject({ focused: true });
         } else {
-          await expect.poll(async () => {
-            await h.page.clock.fastForward(5100);
-            return (await getStatus(h)).focused;
-          }, { timeout: 15000 }).toBe(true);
+          await expect
+            .poll(
+              async () => {
+                await h.page.clock.fastForward(5100);
+                return (await getStatus(h)).focused;
+              },
+              { timeout: 15000 },
+            )
+            .toBe(true);
         }
         // Stop at the first capture deadline; jumping past its message timeout would outrun real DOM I/O.
-        const untilCapture = activatedAt + 10100 - await h.page.evaluate(() => Date.now());
+        const untilCapture = activatedAt + 10100 - (await h.page.evaluate(() => Date.now()));
         if (untilCapture > 0) await h.page.clock.fastForward(untilCapture);
         // No further five-second injection timeout or owner upload action is advanced here.
         await expect.poll(() => h.page.evaluate(() => window.__test.local.capture_status?.text)).toBe('saved');
-        await expect.poll(() => h.batches.flatMap((batch) => batch.items).filter((item) => item.kind === 'document').length).toBe(1);
+        await expect
+          .poll(() => h.batches.flatMap((batch) => batch.items).filter((item) => item.kind === 'document').length)
+          .toBe(1);
         await expect.poll(() => getStatus(h)).toMatchObject({ queued: 0 });
         const emptyUploads = h.batches.filter((batch) => batch.items.length === 0).length;
         await h.page.clock.fastForward(60000);
-        await expect.poll(async () => {
-          await h.page.clock.fastForward(5100);
-          return h.page.evaluate(() => window.__test.local.capture_status?.text);
-        }, { timeout: 15000 }).toBe('unchanged');
-        await expect.poll(() => h.batches.flatMap((batch) => batch.items).filter((item) => item.kind === 'document').length).toBe(1);
+        await expect
+          .poll(
+            async () => {
+              await h.page.clock.fastForward(5100);
+              return h.page.evaluate(() => window.__test.local.capture_status?.text);
+            },
+            { timeout: 15000 },
+          )
+          .toBe('unchanged');
+        await expect
+          .poll(() => h.batches.flatMap((batch) => batch.items).filter((item) => item.kind === 'document').length)
+          .toBe(1);
         const document = h.batches.flatMap((batch) => batch.items).find((item) => item.kind === 'document').document;
         expect(document.text).toContain('Actual visible DOM text from the published capture script.');
         expect(document.screenshot_width).toBeGreaterThan(0);
@@ -614,7 +696,16 @@ export async function checkOrionOptions({ webkit, expect, folder }) {
         expect(h.batches.filter((batch) => batch.items.length === 0)).toHaveLength(emptyUploads);
       }
       expect(h.errors).toEqual([]);
-      results.push({ case: reply === 'not_injected' ? 'no injection or completion cannot save content' : 'actual DOM capture with ' + reply + ' return and no injection callback', passed: true, documents: reply === 'not_injected' ? 0 : 1, duplicateDocuments: 0, automaticUpload: reply !== 'not_injected' });
+      results.push({
+        case:
+          reply === 'not_injected'
+            ? 'no injection or completion cannot save content'
+            : 'actual DOM capture with ' + reply + ' return and no injection callback',
+        passed: true,
+        documents: reply === 'not_injected' ? 0 : 1,
+        duplicateDocuments: 0,
+        automaticUpload: reply !== 'not_injected',
+      });
       await h.context.close();
     }
     {
@@ -628,24 +719,37 @@ export async function checkOrionOptions({ webkit, expect, folder }) {
         return at;
       });
       await expect.poll(() => getStatus(h)).toMatchObject({ focused: true });
-      const untilCapture = activatedAt + 10100 - await h.page.evaluate(() => Date.now());
+      const untilCapture = activatedAt + 10100 - (await h.page.evaluate(() => Date.now()));
       if (untilCapture > 0) await h.page.clock.fastForward(untilCapture);
-      await expect.poll(() => h.batches.flatMap((batch) => batch.items).filter((item) => item.kind === 'document').length).toBe(1);
+      await expect
+        .poll(() => h.batches.flatMap((batch) => batch.items).filter((item) => item.kind === 'document').length)
+        .toBe(1);
       const document = h.batches.flatMap((batch) => batch.items).find((item) => item.kind === 'document').document;
       expect(document.text).toContain('Actual visible DOM text from the published capture script.');
       expect(document.screenshot_jpeg_base64 || document.screenshot_webp_base64).toBeTruthy();
-      await h.page.evaluate(() => { window.__test.tab.active = false; });
+      await h.page.evaluate(() => {
+        window.__test.tab.active = false;
+      });
       await h.article.goto(base + '/blank.html');
       await h.page.waitForFunction(() => window.__test.visibility.includes(false));
       // No minute alarm or manual upload is advanced after the actual pagehide.
-      await expect.poll(() => h.batches.flatMap((batch) => batch.items).filter((item) => item.kind === 'visit').length).toBe(1);
+      await expect
+        .poll(() => h.batches.flatMap((batch) => batch.items).filter((item) => item.kind === 'visit').length)
+        .toBe(1);
       await expect.poll(() => getStatus(h)).toMatchObject({ focused: false, queued: 0 });
       const items = h.batches.flatMap((batch) => batch.items);
       expect(items.filter((item) => item.kind === 'document')).toHaveLength(1);
       const visit = items.find((item) => item.kind === 'visit').visit;
       expect(Date.parse(visit.focus_spans.at(-1).end_time) - activatedAt).toBeLessThan(60000);
       expect(h.errors).toEqual([]);
-      results.push({ case: 'actual pagehide uploads the ended visit before the next minute without duplicating its text or image', passed: true, documents: 1, images: 1, visits: 1, automaticUpload: true });
+      results.push({
+        case: 'actual pagehide uploads the ended visit before the next minute without duplicating its text or image',
+        passed: true,
+        documents: 1,
+        images: 1,
+        visits: 1,
+        automaticUpload: true,
+      });
       await h.context.close();
     }
     for (const captureRace of ['spa', 'navigation']) {
@@ -659,15 +763,22 @@ export async function checkOrionOptions({ webkit, expect, folder }) {
         return at;
       });
       await expect.poll(() => getStatus(h)).toMatchObject({ focused: true });
-      await h.page.evaluate((race) => { window.__test.captureRace = race; }, captureRace);
-      const untilCapture = activatedAt + 10100 - await h.page.evaluate(() => Date.now());
+      await h.page.evaluate((race) => {
+        window.__test.captureRace = race;
+      }, captureRace);
+      const untilCapture = activatedAt + 10100 - (await h.page.evaluate(() => Date.now()));
       if (untilCapture > 0) await h.page.clock.fastForward(untilCapture);
       await expect.poll(() => h.page.evaluate(() => window.__test.local.capture_status?.text)).toBe('failed');
       // The real listener saw the changed URL/document before readPage could touch the body getter.
       expect(await h.article.evaluate(() => window.__test.captureBodyReads)).toBe(0);
       expect(h.batches.flatMap((batch) => batch.items).filter((item) => item.kind === 'document')).toEqual([]);
       expect(h.errors).toEqual([]);
-      results.push({ case: captureRace + ' between probe and guarded capture never reads the new body', passed: true, bodyReads: 0, documents: 0 });
+      results.push({
+        case: captureRace + ' between probe and guarded capture never reads the new body',
+        passed: true,
+        bodyReads: 0,
+        documents: 0,
+      });
       await h.context.close();
     }
     await captureCase(false);

@@ -7,7 +7,8 @@ export async function sha256Bytes(bytes: Uint8Array): Promise<string> {
 
 /** Verify whole R2 objects with bounded memory; no object-sized buffer. */
 export async function sha256Stream(stream: ReadableStream<Uint8Array>): Promise<{ sha256: string; bytes: number }> {
-  const hash = sha256.create(), reader = stream.getReader();
+  const hash = sha256.create(),
+    reader = stream.getReader();
   let bytes = 0;
   try {
     for (;;) {
@@ -21,5 +22,8 @@ export async function sha256Stream(stream: ReadableStream<Uint8Array>): Promise<
   } catch (error) {
     await reader.cancel().catch(() => {});
     throw error;
-  } finally { hash.destroy(); reader.releaseLock(); }
+  } finally {
+    hash.destroy();
+    reader.releaseLock();
+  }
 }

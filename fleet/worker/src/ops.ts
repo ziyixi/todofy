@@ -8,19 +8,25 @@ export class Ops extends WorkerEntrypoint<Env> {
   async status(): Promise<ops.OpsStatus> {
     return this.env.FLEET.get(this.env.FLEET.idFromName(OBJECT_NAME)).status('fleet', Date.now());
   }
-  setGuard(): never { throw new Error('invalid_input'); }
+  setGuard(): never {
+    throw new Error('invalid_input');
+  }
 }
 
 export class NewsletterOps extends WorkerEntrypoint<Env> {
   async status(): Promise<ops.OpsStatus> {
     return this.env.FLEET.get(this.env.FLEET.idFromName(OBJECT_NAME)).status('newsletter', Date.now());
   }
-  setGuard(): never { throw new Error('invalid_input'); }
+  setGuard(): never {
+    throw new Error('invalid_input');
+  }
 }
 
 export class CodexGatewayOps extends WorkerEntrypoint<Env> {
   async status(): Promise<ops.OpsStatus> {
     return this.env.FLEET.get(this.env.FLEET.idFromName(OBJECT_NAME)).status('codex-gateway', Date.now());
   }
-  setGuard(): never { throw new Error('invalid_input'); }
+  setGuard(): never {
+    throw new Error('invalid_input');
+  }
 }

@@ -60,13 +60,26 @@ export class DecisionTokens {
    */
   issue(hash: string, item: number, etag: string, now: number, validMs: number): void {
     this.sql.exec('DELETE FROM ops_tokens WHERE expires_at <= ? OR used_at IS NOT NULL', now);
-    this.sql.exec('DELETE FROM ops_tokens WHERE hash IN (SELECT hash FROM ops_tokens ORDER BY issued_at DESC LIMIT -1 OFFSET ?)', TOKENS_MAX - 1);
-    this.sql.exec('INSERT INTO ops_tokens (hash, item, etag, issued_at, expires_at, used_at) VALUES (?, ?, ?, ?, ?, NULL)', hash, item, etag, now, now + validMs);
+    this.sql.exec(
+      'DELETE FROM ops_tokens WHERE hash IN (SELECT hash FROM ops_tokens ORDER BY issued_at DESC LIMIT -1 OFFSET ?)',
+      TOKENS_MAX - 1,
+    );
+    this.sql.exec(
+      'INSERT INTO ops_tokens (hash, item, etag, issued_at, expires_at, used_at) VALUES (?, ?, ?, ?, ?, NULL)',
+      hash,
+      item,
+      etag,
+      now,
+      now + validMs,
+    );
   }
 
   /** Spends the token of `hash` for item `item` at version `etag`: marked used when it was valid, whatever comes next. */
   spend(hash: string, item: number, etag: string, now: number): TokenCheck {
-    const row = this.readRows<TokenRow>('SELECT item, etag, expires_at, used_at FROM ops_tokens WHERE hash = ?', hash)[0];
+    const row = this.readRows<TokenRow>(
+      'SELECT item, etag, expires_at, used_at FROM ops_tokens WHERE hash = ?',
+      hash,
+    )[0];
     if (row?.item !== item || row.etag !== etag) return 'token_invalid';
     if (row.used_at !== null) return 'token_used';
     if (row.expires_at <= now) return 'token_expired';

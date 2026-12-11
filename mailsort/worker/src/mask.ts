@@ -29,7 +29,14 @@ export function mask(text: string, max: number): string {
   // Addresses before scheme-less URLs: `a@mail.example.com?` must become [email]?, not a@[link mail.example.com].
   const masked = text
     .replace(FULL_WIDTH_DIGITS, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0xfee0))
-    .replace(URL_PATTERN, (_match, host: string) => `[link ${host.toLowerCase().replace(/^www\./, '').replace(/\.$/, '')}]`)
+    .replace(
+      URL_PATTERN,
+      (_match, host: string) =>
+        `[link ${host
+          .toLowerCase()
+          .replace(/^www\./, '')
+          .replace(/\.$/, '')}]`,
+    )
     .replace(EMAIL_PATTERN, '[email]')
     .replace(BARE_URL_PATTERN, (_match, host: string) => `[link ${host.toLowerCase()}]`)
     .replace(DIGITS_PATTERN, '[number]');
@@ -88,14 +95,18 @@ export function listIdOf(header: string): string {
  */
 export async function senderHash(address: string): Promise<string> {
   if (address === '') return '';
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`mailsort-sender:${address.toLowerCase()}`)));
+  const digest = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`mailsort-sender:${address.toLowerCase()}`)),
+  );
   return Array.from(digest.slice(0, 8), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 /** A short code for the address the mail came in through: stable, but not the address. */
 export async function aliasCode(address: string): Promise<string> {
   if (address === '') return '';
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`mailsort-alias:${address}`)));
+  const digest = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`mailsort-alias:${address}`)),
+  );
   return `to-${Array.from(digest.slice(0, 3), (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
 }
 

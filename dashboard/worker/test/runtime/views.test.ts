@@ -6,10 +6,30 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { BREAKDOWN_UNCLASSIFIED } from '../../src/api-types.ts';
-import { type AttentionItem, type CloudflareView, type FlowsView, type HomeView, type OpsView, type Registry, type ViewId } from '../../src/api-types.ts';
+import {
+  type AttentionItem,
+  type CloudflareView,
+  type FlowsView,
+  type HomeView,
+  type OpsView,
+  type Registry,
+  type ViewId,
+} from '../../src/api-types.ts';
 import { REGISTRY, entryProbe, outboundPerTick, viewBodyBudget, viewRowsRead } from '../../src/registry.ts';
 import { REALISTIC_USAGE, SYNTHETIC_D1, SYNTHETIC_NS, usageWithScripts } from '../graphql-fixture.ts';
-import { GRAPHQL, NOW, PATHS, PROBES, WEBSITE_PROBE, answerProbes, reportingApps, reportingStatus, startFlows, status, type FlowHarness } from './flows.ts';
+import {
+  GRAPHQL,
+  NOW,
+  PATHS,
+  PROBES,
+  WEBSITE_PROBE,
+  answerProbes,
+  reportingApps,
+  reportingStatus,
+  startFlows,
+  status,
+  type FlowHarness,
+} from './flows.ts';
 
 let h: FlowHarness | undefined;
 afterEach(async () => {
@@ -23,7 +43,10 @@ function attentionFacts(items: readonly AttentionItem[]) {
   return items.map((item) => {
     if (item.name !== undefined) expect(item.name).toMatch(/^attentionItems\/[A-Za-z0-9_-]+$/);
     if (item.etag !== undefined) expect(item.etag).toMatch(/^a1-[0-9a-f-]{36}$/);
-    const facts = { ...item }; delete facts.name; delete facts.etag; delete facts.dismissed_at;
+    const facts = { ...item };
+    delete facts.name;
+    delete facts.etag;
+    delete facts.dismissed_at;
     return facts;
   });
 }
@@ -60,15 +83,41 @@ describe('GetRegistry', () => {
     expect(first).toMatchObject({ status: 200, etag: '"test"' });
     expect(first.bytes).toBeLessThanOrEqual(viewBodyBudget('registry'));
     // The design's entries in their order; an app added since (tools/new_app.py) may join anywhere.
-    const design = ['mail-hero', 'todofy', 'links', 'watch', 'website', 'notion-publish', 'newsletter', 'home', 'fleet', 'platform-runtime', 'mailsort', 'recall', 'tasks', 'personal-mcp', 'codex-gateway', 'model-router', 'newsletter-console', 'storage', 'self-hosted'];
+    const design = [
+      'mail-hero',
+      'todofy',
+      'links',
+      'watch',
+      'website',
+      'notion-publish',
+      'newsletter',
+      'home',
+      'fleet',
+      'platform-runtime',
+      'mailsort',
+      'recall',
+      'tasks',
+      'personal-mcp',
+      'codex-gateway',
+      'model-router',
+      'newsletter-console',
+      'storage',
+      'self-hosted',
+    ];
     const ids = first.body?.entries.map((e) => e.id) ?? [];
     expect(ids.filter((id) => design.includes(id))).toEqual(design);
     expect(ids).toEqual(REGISTRY.entries.map((e) => e.id));
     expect(first.body?.entries.find((entry) => entry.id === 'personal-mcp')).toMatchObject({
-      group: 'services', access: true, status_type: 'ops_v1', scripts: ['personal-mcp'],
+      group: 'services',
+      access: true,
+      status_type: 'ops_v1',
+      scripts: ['personal-mcp'],
     });
     expect(first.body?.entries.find((entry) => entry.id === 'storage')).toMatchObject({
-      group: 'apps', access: true, status_type: 'ops_v1', scripts: ['storage'],
+      group: 'apps',
+      access: true,
+      status_type: 'ops_v1',
+      scripts: ['storage'],
     });
     const text = JSON.stringify(first.body);
     for (const url of Object.values(PROBES)) expect(text).not.toContain(new URL(url).pathname);
@@ -83,10 +132,20 @@ describe('GetHomeView and RefreshHomeView', () => {
   it('is honest before the first tick: unknown, never checked and 未接入', async () => {
     h = await mockupDay();
     const home = await view<HomeView>(h, 'home');
-    expect(home).toMatchObject({ name: 'homeView', build: 'test', rev: 0, attention: { level: 'unknown', items: [], held: [] } });
+    expect(home).toMatchObject({
+      name: 'homeView',
+      build: 'test',
+      rev: 0,
+      attention: { level: 'unknown', items: [], held: [] },
+    });
     const levels = Object.fromEntries(home.entries.map((e) => [e.id, [e.level, e.reason]]));
     // Every tile, a new app's too; the design's ones by name.
-    expect(Object.keys(levels).sort()).toEqual(REGISTRY.entries.filter((e) => e.group !== 'hidden').map((e) => e.id).sort());
+    expect(Object.keys(levels).sort()).toEqual(
+      REGISTRY.entries
+        .filter((e) => e.group !== 'hidden')
+        .map((e) => e.id)
+        .sort(),
+    );
     for (const level of Object.values(levels)) expect(level).toEqual(['unknown', 'never_checked']);
     expect(levels).toMatchObject({
       'mail-hero': ['unknown', 'never_checked'],
@@ -122,7 +181,10 @@ describe('GetHomeView and RefreshHomeView', () => {
     expect(home.attention).toEqual({ level: 'ok', items: [], info: [], held: [] });
     expect(home.badges).toEqual({ home: 0, flows: 0, cloudflare: 0, ops: 0 });
     const tiles = Object.fromEntries(home.entries.map((e) => [e.id, e]));
-    expect(tiles['mail-hero']).toMatchObject({ level: 'ok', metric: { kind: 'counter', name: 'ingest_today_messages', value: 41 } });
+    expect(tiles['mail-hero']).toMatchObject({
+      level: 'ok',
+      metric: { kind: 'counter', name: 'ingest_today_messages', value: 41 },
+    });
     expect(tiles.todofy).toMatchObject({ level: 'ok', metric: { kind: 'counter', name: 'received_24h', value: 63 } });
     expect(tiles.website?.level).toBe('ok');
     expect(tiles.website?.metric?.kind).toBe('latency');
@@ -137,8 +199,18 @@ describe('GetHomeView and RefreshHomeView', () => {
       ['daily-newsletter', 'ok', false],
       ['web-watch', 'ok', false],
     ]);
-    expect(home.cloudflare).toMatchObject({ usage_status: 'ok', workers: REGISTRY.workers.length, errors_today: 3, guard_level: 'normal' });
-    expect(home.cloudflare.quota.map((q) => q.id)).toEqual(['workers_requests', 'd1_rows_read', 'ai_neurons', 'r2_storage']);
+    expect(home.cloudflare).toMatchObject({
+      usage_status: 'ok',
+      workers: REGISTRY.workers.length,
+      errors_today: 3,
+      guard_level: 'normal',
+    });
+    expect(home.cloudflare.quota.map((q) => q.id)).toEqual([
+      'workers_requests',
+      'd1_rows_read',
+      'ai_neurons',
+      'r2_storage',
+    ]);
     // Home creates no daily task in Tasks: the retired summary stays neutral.
     expect(home.digest).toEqual({ last_sent_at: null, accepted: null });
 
@@ -164,7 +236,9 @@ describe('GetHomeView and RefreshHomeView', () => {
     expect(await h.called()).toEqual([]);
     expect(h.outboundLog).toHaveLength(Object.keys(PROBES).length);
     // The next status poll is 10 minutes after the last one.
-    expect(Date.parse(second.refresh.next_refresh_at) - Date.parse(refreshed.refresh.last_refresh_at ?? '')).toBeGreaterThanOrEqual(10 * MIN - MIN);
+    expect(
+      Date.parse(second.refresh.next_refresh_at) - Date.parse(refreshed.refresh.last_refresh_at ?? ''),
+    ).toBeGreaterThanOrEqual(10 * MIN - MIN);
   });
 
   it('shows a failing website on its tile, its flow and (as one observed item) the strip; the digest is unchanged', async () => {
@@ -173,12 +247,28 @@ describe('GetHomeView and RefreshHomeView', () => {
     await h.tick(NOW - 31 * MIN);
     await h.tick(NOW - MIN);
     const home = await view<HomeView>(h, 'home');
-    expect(home.entries.find((e) => e.id === 'website')).toMatchObject({ level: 'critical', reason: 'http_status', consecutive_failures: 2, metric: null });
-    expect(home.flows.find((f) => f.id === 'site-publish')).toMatchObject({ level: 'critical', first_issue: { stage: 'serve', code: 'http_status' } });
+    expect(home.entries.find((e) => e.id === 'website')).toMatchObject({
+      level: 'critical',
+      reason: 'http_status',
+      consecutive_failures: 2,
+      metric: null,
+    });
+    expect(home.flows.find((f) => f.id === 'site-publish')).toMatchObject({
+      level: 'critical',
+      first_issue: { stage: 'serve', code: 'http_status' },
+    });
     // The strip says what the tile says (F1): one observed item, not one per stage; the badge counts it.
     expect(home.attention.level).toBe('critical');
     expect(attentionFacts(home.attention.items)).toEqual([
-      { source: 'website', code: 'http_status', severity: 'critical', since: null, metrics: {}, target: { view: 'home', entry: 'website' }, observed: 'critical' },
+      {
+        source: 'website',
+        code: 'http_status',
+        severity: 'critical',
+        since: null,
+        metrics: {},
+        target: { view: 'home', entry: 'website' },
+        observed: 'critical',
+      },
     ]);
     expect(home.badges).toEqual({ home: 1, flows: 0, cloudflare: 0, ops: 0 });
     // The digest to Todofy keeps v1's item set.
@@ -200,13 +290,30 @@ describe('the probes and the links tile', () => {
   it('shows a broken links host on its tile while its Ops entrypoint still answers, and as one observed item', async () => {
     h = await mockupDay();
     // Something other than the links Worker answers 200 with HTML (a Custom Domain or a route gone astray).
-    h.routes.set(PROBES.links, () => new Response('<html></html>', { headers: { 'content-type': 'text/html; charset=utf-8' } }));
+    h.routes.set(
+      PROBES.links,
+      () => new Response('<html></html>', { headers: { 'content-type': 'text/html; charset=utf-8' } }),
+    );
     await h.tick(NOW - 31 * MIN);
     await h.tick(NOW - MIN);
     const home = await view<HomeView>(h, 'home');
-    expect(home.entries.find((e) => e.id === 'links')).toMatchObject({ level: 'critical', reason: 'content_type', consecutive_failures: 2, metric: null, top_signals: [] });
+    expect(home.entries.find((e) => e.id === 'links')).toMatchObject({
+      level: 'critical',
+      reason: 'content_type',
+      consecutive_failures: 2,
+      metric: null,
+      top_signals: [],
+    });
     expect(attentionFacts(home.attention.items)).toEqual([
-      { source: 'links', code: 'content_type', severity: 'critical', since: null, metrics: {}, target: { view: 'home', entry: 'links' }, observed: 'critical' },
+      {
+        source: 'links',
+        code: 'content_type',
+        severity: 'critical',
+        since: null,
+        metrics: {},
+        target: { view: 'home', entry: 'links' },
+        observed: 'critical',
+      },
     ]);
     expect(home.badges).toEqual({ home: 1, flows: 0, cloudflare: 0, ops: 0 });
     // No flow names the app, and the digest to Todofy keeps v1's item set.
@@ -216,15 +323,24 @@ describe('the probes and the links tile', () => {
 
   it('shows a stale, failed links backup on its tile and in the strip, and no flow repeats it', async () => {
     h = await mockupDay();
-    const failed = await status('links', { health: 'degraded', signals: [
-      { code: 'backup_stale', severity: 'critical', metrics: { age_seconds: 345_600, has_backup: 1 } },
-      { code: 'backup_failed', severity: 'warning', metrics: {} },
-    ] });
+    const failed = await status('links', {
+      health: 'degraded',
+      signals: [
+        { code: 'backup_stale', severity: 'critical', metrics: { age_seconds: 345_600, has_backup: 1 } },
+        { code: 'backup_failed', severity: 'warning', metrics: {} },
+      ],
+    });
     await h.answer('links', 'status', { value: failed });
     await h.tick(NOW - MIN);
     const home = await view<HomeView>(h, 'home');
-    expect(home.entries.find((e) => e.id === 'links')).toMatchObject({ level: 'critical', reason: 'backup_stale', metric: null });
-    expect(home.attention.items.filter((item) => item.source === 'links').map((item) => [item.code, item.severity])).toEqual([
+    expect(home.entries.find((e) => e.id === 'links')).toMatchObject({
+      level: 'critical',
+      reason: 'backup_stale',
+      metric: null,
+    });
+    expect(
+      home.attention.items.filter((item) => item.source === 'links').map((item) => [item.code, item.severity]),
+    ).toEqual([
       ['backup_stale', 'critical'],
       ['backup_failed', 'warning'],
     ]);
@@ -243,15 +359,27 @@ describe('GetCloudflareView and RefreshCloudflareView', () => {
     expect(await h.lastRowsRead()).toBeLessThanOrEqual(viewRowsRead('cloudflare'));
     expect(cf.usage.rows).toHaveLength(14);
     expect(cf.workers).toHaveLength(REGISTRY.workers.length);
-    expect(cf.workers.find((worker) => worker.script === 'storage')).toMatchObject({ entry: 'storage', requests: 0, errors: 0 });
+    expect(cf.workers.find((worker) => worker.script === 'storage')).toMatchObject({
+      entry: 'storage',
+      requests: 0,
+      errors: 0,
+    });
     expect(cf.workers.filter((w) => w.entry === null)).toHaveLength(0);
     expect(cf.historical_workers?.length ?? 0).toBe(Math.max(0, count - 5));
     expect(cf.workers_truncated).toBe(false);
     expect(cf.resources.map((r) => r.kind)).toEqual(['d1', 'd1', 'do', 'do', 'do', 'r2', 'r2']);
-    expect(cf.resources.find((r) => r.id === 'mail-hero-store')).toMatchObject({ resource: 'mail-hero-store', entry: 'mail-hero' });
+    expect(cf.resources.find((r) => r.id === 'mail-hero-store')).toMatchObject({
+      resource: 'mail-hero-store',
+      entry: 'mail-hero',
+    });
     expect(Object.keys(cf.guard.apps).sort()).toEqual(['mail-hero', 'todofy', 'watch']);
     if (count >= 5) {
-      expect(cf.workers.find((w) => w.script === 'todofy-core')).toMatchObject({ entry: 'todofy', requests: 96, do_requests: 632, cpu_p99_us: 6207 });
+      expect(cf.workers.find((w) => w.script === 'todofy-core')).toMatchObject({
+        entry: 'todofy',
+        requests: 96,
+        do_requests: 632,
+        cpu_p99_us: 6207,
+      });
       // Errors first, then requests.
       const errors = cf.workers.map((w) => w.errors);
       expect(errors).toEqual([...errors].sort((a, b) => b - a));
@@ -266,7 +394,8 @@ describe('GetCloudflareView and RefreshCloudflareView', () => {
     };
     const [db0, db1] = REALISTIC_USAGE.d1Databases ?? [];
     const [ns0, ns1, ns2] = REALISTIC_USAGE.doNamespaces ?? [];
-    if (db0 === undefined || db1 === undefined || ns0 === undefined || ns1 === undefined || ns2 === undefined) throw new Error('fixture');
+    if (db0 === undefined || db1 === undefined || ns0 === undefined || ns1 === undefined || ns2 === undefined)
+      throw new Error('fixture');
     h = await startFlows({
       usage: {
         ...REALISTIC_USAGE,
@@ -281,7 +410,8 @@ describe('GetCloudflareView and RefreshCloudflareView', () => {
     await h.tick(NOW - MIN);
     const cf = await view<CloudflareView>(h, 'cloudflare');
     // An unregistered item has its kind and no resource (the page reads 未登记).
-    const items = (id: string) => (cf.usage.rows.find((r) => r.id === id)?.breakdown ?? []).map((item) => [item.kind, item.resource ?? null]);
+    const items = (id: string) =>
+      (cf.usage.rows.find((r) => r.id === id)?.breakdown ?? []).map((item) => [item.kind, item.resource ?? null]);
     expect(items('d1_rows_read')).toEqual([
       ['d1', 'mail-hero-db'],
       ['d1', null],
@@ -295,13 +425,25 @@ describe('GetCloudflareView and RefreshCloudflareView', () => {
       ['r2', 'mail-hero-store'],
       ['r2', null],
     ]);
-    expect(cf.usage.rows.find((r) => r.id === 'r2_class_a')?.breakdown.at(-1)).toEqual({ name: BREAKDOWN_UNCLASSIFIED, value: 5, kind: 'r2' });
+    expect(cf.usage.rows.find((r) => r.id === 'r2_class_a')?.breakdown.at(-1)).toEqual({
+      name: BREAKDOWN_UNCLASSIFIED,
+      value: 5,
+      kind: 'r2',
+    });
     expect(cf.usage.rows.find((r) => r.id === 'd1_rows_read')?.breakdown[1]?.name).toBe(SYNTHETIC_D1[1]);
     expect(cf.usage.rows.find((r) => r.id === 'do_rows_written')?.breakdown[2]?.name).toBe(SYNTHETIC_NS[2]);
     // Script items keep only their name and value.
-    expect(cf.usage.rows.find((r) => r.id === 'do_requests')?.breakdown.every((item) => !('kind' in item) && !('resource' in item))).toBe(true);
+    expect(
+      cf.usage.rows
+        .find((r) => r.id === 'do_requests')
+        ?.breakdown.every((item) => !('kind' in item) && !('resource' in item)),
+    ).toBe(true);
     // The same join as the resource table.
-    expect(cf.resources.filter((r) => r.kind === 'do').map((r) => r.resource)).toEqual(['mail-coordinator', 'todofy-core-do', null]);
+    expect(cf.resources.filter((r) => r.kind === 'do').map((r) => r.resource)).toEqual([
+      'mail-coordinator',
+      'todofy-core-do',
+      null,
+    ]);
     // 首页's mini bars still carry no contributors.
     const home = await view<HomeView>(h, 'home');
     expect(home.cloudflare.quota.every((q) => q.breakdown.length === 0)).toBe(true);
@@ -311,7 +453,10 @@ describe('GetCloudflareView and RefreshCloudflareView', () => {
     h = await startFlows({ usage: REALISTIC_USAGE, bindings: { CANARY_UTC_HOUR: '23' } });
     await h.tick(NOW - 31 * MIN);
     // The next answer lacks notion-publish (as after 00:00 UTC for an idle cron Worker).
-    h.analytics.answer = { ...REALISTIC_USAGE, scripts: (REALISTIC_USAGE.scripts ?? []).filter((s) => s.script !== 'ziyixi-notion-publish') };
+    h.analytics.answer = {
+      ...REALISTIC_USAGE,
+      scripts: (REALISTIC_USAGE.scripts ?? []).filter((s) => s.script !== 'ziyixi-notion-publish'),
+    };
     const refreshed = await refreshedView<CloudflareView>(h, 'cloudflare');
     expect(refreshed.refresh.refreshed).toBe(true);
     expect(h.analytics.requests).toHaveLength(2);
@@ -349,25 +494,47 @@ describe('GetFlowsView, GetOpsView and the mutations', () => {
     ]);
 
     // Mail Hero's delivery force-paused: 已暂停 on 投递, a held tag, no alarm.
-    await h.answer('mail-hero', 'status', { value: await status('mail-hero', { health: 'degraded', signals: [{ code: 'force_send_paused', severity: 'warning', metrics: {} }] }) });
+    await h.answer('mail-hero', 'status', {
+      value: await status('mail-hero', {
+        health: 'degraded',
+        signals: [{ code: 'force_send_paused', severity: 'warning', metrics: {} }],
+      }),
+    });
     await h.tick(NOW - 2 * MIN);
     const held = await view<FlowsView>(h, 'flows');
-    expect(held.flows[0]?.stages.find((s) => s.id === 'deliver')).toMatchObject({ level: 'held', held: true, reason: 'force_send_paused' });
-    expect(held.attention.held).toEqual([{ entry: 'mail-hero', code: 'force_send_paused', target: { view: 'flows', flow: 'mail-to-task', stage: 'deliver', entry: 'mail-hero' } }]);
+    expect(held.flows[0]?.stages.find((s) => s.id === 'deliver')).toMatchObject({
+      level: 'held',
+      held: true,
+      reason: 'force_send_paused',
+    });
+    expect(held.attention.held).toEqual([
+      {
+        entry: 'mail-hero',
+        code: 'force_send_paused',
+        target: { view: 'flows', flow: 'mail-to-task', stage: 'deliver', entry: 'mail-hero' },
+      },
+    ]);
     expect(held.badges.flows).toBe(0);
   });
 
   it('marks the delivery stage failed when the canary fails there, and targets the item at it', async () => {
     const start = NOW - 40 * MIN;
     h = await mockupDay({ CANARY_UTC_HOUR: String(new Date(start).getUTCHours()) });
-    await h.answer('mail-hero', 'canaryDelivery', { value: { state: 'failed', attempts: 3, last_http_status: 400, error_code: 'http_400' } });
+    await h.answer('mail-hero', 'canaryDelivery', {
+      value: { state: 'failed', attempts: 3, last_http_status: 400, error_code: 'http_400' },
+    });
     await h.tick(start);
     await h.tick(NOW - 5 * MIN);
     const flows = await view<FlowsView>(h, 'flows');
     const deliver = flows.flows[0]?.stages.find((s) => s.id === 'deliver');
     expect(deliver).toMatchObject({ level: 'critical', reason: 'canary_failed', canary: 'failed' });
     expect(flows.flows[0]?.stages.find((s) => s.id === 'consume')?.canary).toBe('unverified');
-    expect(flows.attention.items).toContainEqual(expect.objectContaining({ code: 'canary_not_delivered', target: { view: 'flows', flow: 'mail-to-task', stage: 'deliver' } }));
+    expect(flows.attention.items).toContainEqual(
+      expect.objectContaining({
+        code: 'canary_not_delivered',
+        target: { view: 'flows', flow: 'mail-to-task', stage: 'deliver' },
+      }),
+    );
     expect(flows.badges.flows).toBe(1);
   });
 
@@ -382,23 +549,25 @@ describe('GetFlowsView, GetOpsView and the mutations', () => {
     // Every ops-v1 app in registry order, reachable and answering as itself; the design's apps by name.
     const rows = ops.apps.map((a) => [a.entry, a.reachable, a.status?.app]);
     expect(rows).toEqual(REGISTRY.entries.filter((e) => e.status.type === 'ops_v1').map((e) => [e.id, true, e.id]));
-    expect(rows.map(([entry]) => entry)).toEqual(expect.arrayContaining([
-      'mail-hero',
-      'todofy',
-      'links',
-      'watch',
-      'notion-publish',
-      'newsletter',
-      'fleet',
-      'mailsort',
-      'recall',
-      'tasks',
-      'personal-mcp',
-      'codex-gateway',
-      'model-router',
-      'newsletter-console',
-      'storage',
-    ]));
+    expect(rows.map(([entry]) => entry)).toEqual(
+      expect.arrayContaining([
+        'mail-hero',
+        'todofy',
+        'links',
+        'watch',
+        'notion-publish',
+        'newsletter',
+        'fleet',
+        'mailsort',
+        'recall',
+        'tasks',
+        'personal-mcp',
+        'codex-gateway',
+        'model-router',
+        'newsletter-console',
+        'storage',
+      ]),
+    );
     expect(ops.canary).toMatchObject({ id: 'mail-todofy', enabled: true, manual_limit: 3 });
     expect(ops.digest).toMatchObject({ enabled: false, last_sent_at: null, next_due_at: null });
     await h.called();
@@ -429,7 +598,12 @@ describe('GetFlowsView, GetOpsView and the mutations', () => {
 
   it('switches between Free and Paid quota plans, clears Free alerts and shed, and preserves idempotency', async () => {
     h = await startFlows({
-      usage: { ...REALISTIC_USAGE, doNamespaces: [{ id: SYNTHETIC_NS[0], activeTimeUs: 90_000_000_000, rowsRead: 12_100, rowsWritten: 1040 }], workersCpuUs: 6_000_000_000, monthFactor: 2 },
+      usage: {
+        ...REALISTIC_USAGE,
+        doNamespaces: [{ id: SYNTHETIC_NS[0], activeTimeUs: 90_000_000_000, rowsRead: 12_100, rowsWritten: 1040 }],
+        workersCpuUs: 6_000_000_000,
+        monthFactor: 2,
+      },
       bindings: { CANARY_UTC_HOUR: '23' },
     });
     answerProbes(h);
@@ -453,23 +627,44 @@ describe('GetFlowsView, GetOpsView and the mutations', () => {
     expect(paidView.usage.billing_period_start).toBe('2026-09-24');
     expect(paidView.usage.billing_period_end).toBe('2026-10-23');
     expect(paidView.usage.rows.every((r) => !r.guard_trigger)).toBe(true);
-    expect(paidView.usage.rows.find((r) => r.id === 'workers_cpu_ms')).toMatchObject({ period: 'monthly', unit: 'milliseconds', used: 6_000_000, limit: 30_000_000 });
-    expect(paidView.usage.rows.find((r) => r.id === 'do_duration')).toMatchObject({ period: 'monthly', limit: 400_000 });
-    expect(paidView.usage.alternate_rows?.find((r) => r.id === 'do_duration')).toMatchObject({ period: 'daily', limit: 13_000 });
+    expect(paidView.usage.rows.find((r) => r.id === 'workers_cpu_ms')).toMatchObject({
+      period: 'monthly',
+      unit: 'milliseconds',
+      used: 6_000_000,
+      limit: 30_000_000,
+    });
+    expect(paidView.usage.rows.find((r) => r.id === 'do_duration')).toMatchObject({
+      period: 'monthly',
+      limit: 400_000,
+    });
+    expect(paidView.usage.alternate_rows?.find((r) => r.id === 'do_duration')).toMatchObject({
+      period: 'daily',
+      limit: 13_000,
+    });
     expect(paidView.guard.desired.level).toBe('normal');
     expect(paidView.attention.items.some((item) => item.code === 'do_namespace_duration_high')).toBe(false);
 
     // Same request_id replays cleanly; different plan or reused ID is rejected; HomeView follows active plan.
     const replay = await h.post('/api/v1/cloudflareView:switchQuotaPlan', { plan: 'paid', request_id: requestId });
     expect(replay.status).toBe(200);
-    expect((await h.post('/api/v1/cloudflareView:switchQuotaPlan', { plan: 'free', request_id: requestId })).status).toBe(400);
+    expect(
+      (await h.post('/api/v1/cloudflareView:switchQuotaPlan', { plan: 'free', request_id: requestId })).status,
+    ).toBe(400);
     const home = await view<HomeView>(h, 'home');
     expect(home.cloudflare.plan).toBe('paid');
     expect(home.cloudflare.billing_period_start).toBe('2026-09-24');
     expect(home.cloudflare.billing_period_end).toBe('2026-10-23');
     expect(home.cloudflare.guard_level).toBe('normal');
-    expect(home.cloudflare.quota.map((r) => r.id)).toEqual(['workers_requests', 'workers_cpu_ms', 'do_duration', 'd1_rows_read']);
-    expect(home.cloudflare.quota.find((r) => r.id === 'workers_requests')).toMatchObject({ period: 'monthly', limit: 10_000_000 });
+    expect(home.cloudflare.quota.map((r) => r.id)).toEqual([
+      'workers_requests',
+      'workers_cpu_ms',
+      'do_duration',
+      'd1_rows_read',
+    ]);
+    expect(home.cloudflare.quota.find((r) => r.id === 'workers_requests')).toMatchObject({
+      period: 'monthly',
+      limit: 10_000_000,
+    });
   });
 });
 
@@ -491,7 +686,9 @@ describe('budgets of a view', () => {
       expect(answer.bytes, name).toBeLessThanOrEqual(viewBodyBudget(name));
       rows[name] = await h.lastRowsRead();
     }
-    expect(Object.entries(rows).map(([name, n]) => [name, Math.min(n, viewRowsRead(name as ViewId))])).toEqual(Object.entries(rows));
+    expect(Object.entries(rows).map(([name, n]) => [name, Math.min(n, viewRowsRead(name as ViewId))])).toEqual(
+      Object.entries(rows),
+    );
   });
 });
 

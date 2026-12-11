@@ -18,14 +18,27 @@ export const VERIFY_DUE_DAYS = 30;
 
 /** The due conditions at `now`: one per verifying app whose newest verification is too old or missing. */
 export function verifyDueConditions(registry: RegistryDef, overview: BackupOverview, now: number): InboxCondition[] {
-  const verifying = new Set(registry.operations.filter((operation) => operation.id === 'backup_verify').map((operation) => operation.entry));
+  const verifying = new Set(
+    registry.operations.filter((operation) => operation.id === 'backup_verify').map((operation) => operation.entry),
+  );
   const home = registry.entries.find((entry) => entry.status.type === 'self')?.id;
   return overview.apps.flatMap((app): InboxCondition[] => {
     if (!verifying.has(app.entry) || app.backup?.last_backup_time === undefined) return [];
     const ended = app.backup.verification?.end_time;
     const at = ended === undefined ? null : Date.parse(ended);
     if (at !== null && Number.isFinite(at) && now - at < VERIFY_DUE_DAYS * DAY_MS) return [];
-    const metrics = at === null || !Number.isFinite(at) ? { has_verify: 0 } : { has_verify: 1, age_seconds: Math.floor((now - at) / 1000) };
-    return [{ source: app.entry === home ? 'dashboard' : app.entry, code: VERIFY_DUE_CODE, severity: 'info', metrics, since: null }];
+    const metrics =
+      at === null || !Number.isFinite(at)
+        ? { has_verify: 0 }
+        : { has_verify: 1, age_seconds: Math.floor((now - at) / 1000) };
+    return [
+      {
+        source: app.entry === home ? 'dashboard' : app.entry,
+        code: VERIFY_DUE_CODE,
+        severity: 'info',
+        metrics,
+        since: null,
+      },
+    ];
   });
 }

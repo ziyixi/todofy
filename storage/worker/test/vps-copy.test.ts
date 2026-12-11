@@ -10,8 +10,22 @@ import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DrillSource } from '../src/drill.ts';
 import {
-  CHECK_MS, COPY_KEEP, COPY_ROOT, COPY_STALE_MS, COPY_STEP_PARTS, copyDue, copyOps, copyRetention, copyState, copyStep, copyWanted,
-  ERROR_RETRY_MS, retryDelay, RETRY_MAX_MS, type CopyBucket, type VpsCopyState,
+  CHECK_MS,
+  COPY_KEEP,
+  COPY_ROOT,
+  COPY_STALE_MS,
+  COPY_STEP_PARTS,
+  copyDue,
+  copyOps,
+  copyRetention,
+  copyState,
+  copyStep,
+  copyWanted,
+  ERROR_RETRY_MS,
+  retryDelay,
+  RETRY_MAX_MS,
+  type CopyBucket,
+  type VpsCopyState,
 } from '../src/vps-copy.ts';
 
 const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
@@ -23,8 +37,12 @@ class NodeDigestStream extends WritableStream<ArrayBufferView> {
     const hash = createHash('sha256');
     const digest = Promise.withResolvers<ArrayBuffer>();
     super({
-      write(chunk: ArrayBufferView) { hash.update(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)); },
-      close() { digest.resolve(new Uint8Array(hash.digest()).buffer); },
+      write(chunk: ArrayBufferView) {
+        hash.update(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+      },
+      close() {
+        digest.resolve(new Uint8Array(hash.digest()).buffer);
+      },
     });
     this.digest = digest.promise;
   }
@@ -38,7 +56,9 @@ class NodeFixedLengthStream extends TransformStream<Uint8Array, Uint8Array> {
         if (seen > length) throw new TypeError('too many bytes');
         controller.enqueue(chunk);
       },
-      flush() { if (seen !== length) throw new TypeError('too few bytes'); },
+      flush() {
+        if (seen !== length) throw new TypeError('too few bytes');
+      },
     });
   }
 }
@@ -55,7 +75,9 @@ afterAll(() => {
 let lines: Record<string, unknown>[] = [];
 beforeEach(() => {
   lines = [];
-  vi.spyOn(console, 'log').mockImplementation((line: string) => { lines.push(JSON.parse(line) as Record<string, unknown>); });
+  vi.spyOn(console, 'log').mockImplementation((line: string) => {
+    lines.push(JSON.parse(line) as Record<string, unknown>);
+  });
 });
 
 const NOW = Date.parse('2026-12-10T11:30:00Z');
@@ -66,14 +88,20 @@ function memoryKv() {
   const map = new Map<string, unknown>();
   const kv = {
     get: (key: string): unknown => map.get(key),
-    put: (key: string, value: unknown): void => { map.set(key, structuredClone(value)); },
+    put: (key: string, value: unknown): void => {
+      map.set(key, structuredClone(value));
+    },
   };
   return kv as unknown as Pick<DurableObjectStorage['kv'], 'get' | 'put'>;
 }
 
-const stream = (bytes: Uint8Array): ReadableStream<Uint8Array> => new ReadableStream({
-  start(controller) { controller.enqueue(bytes); controller.close(); },
-});
+const stream = (bytes: Uint8Array): ReadableStream<Uint8Array> =>
+  new ReadableStream({
+    start(controller) {
+      controller.enqueue(bytes);
+      controller.close();
+    },
+  });
 
 /** The Dropbox namespace: a backup of `parts` parts (manifest last), with failures to inject. */
 class Source implements DrillSource {
@@ -82,27 +110,54 @@ class Source implements DrillSource {
   opened: string[] = [];
 
   add(prefix: string, parts: number): void {
-    const keys = Array.from({ length: parts }, (_, index) => `${prefix}newsletter/items/${String(index + 1).padStart(5, '0')}.ndjson.gz`);
+    const keys = Array.from(
+      { length: parts },
+      (_, index) => `${prefix}newsletter/items/${String(index + 1).padStart(5, '0')}.ndjson.gz`,
+    );
     const list = keys.map((key, index) => {
       const data = new TextEncoder().encode(`synthetic part ${String(index)}`);
       this.objects.set(key, data);
       return { key, rows: 1, bytes: data.byteLength, sha256: sha256(data) };
     });
-    const manifest = { format: 'vps-backup-v1', databases: [{ name: 'newsletter' }],
-      tables: [{ name: 'newsletter/items', database: 'newsletter', table: 'items', columns: ['rowid', 'body'], rows: parts, parts: list }] };
+    const manifest = {
+      format: 'vps-backup-v1',
+      databases: [{ name: 'newsletter' }],
+      tables: [
+        {
+          name: 'newsletter/items',
+          database: 'newsletter',
+          table: 'items',
+          columns: ['rowid', 'body'],
+          rows: parts,
+          parts: list,
+        },
+      ],
+    };
     this.objects.set(prefix + 'manifest.json', new TextEncoder().encode(JSON.stringify(manifest)));
   }
 
   newest(): Promise<{ backup: string; manifest: Uint8Array } | null> {
-    if (this.failOpens > 0) { this.failOpens--; return Promise.reject(new Error('synthetic provider failure')); }
-    const backups = [...this.objects.keys()].filter((key) => key.endsWith('/manifest.json')).sort().reverse();
+    if (this.failOpens > 0) {
+      this.failOpens--;
+      return Promise.reject(new Error('synthetic provider failure'));
+    }
+    const backups = [...this.objects.keys()]
+      .filter((key) => key.endsWith('/manifest.json'))
+      .sort()
+      .reverse();
     const key = backups[0];
     if (key === undefined) return Promise.resolve(null);
-    return Promise.resolve({ backup: key.slice(0, -'manifest.json'.length), manifest: this.objects.get(key) ?? new Uint8Array() });
+    return Promise.resolve({
+      backup: key.slice(0, -'manifest.json'.length),
+      manifest: this.objects.get(key) ?? new Uint8Array(),
+    });
   }
 
   open(key: string): Promise<ReadableStream<Uint8Array> | null> {
-    if (this.failOpens > 0) { this.failOpens--; return Promise.reject(new Error('synthetic provider failure')); }
+    if (this.failOpens > 0) {
+      this.failOpens--;
+      return Promise.reject(new Error('synthetic provider failure'));
+    }
     this.opened.push(key);
     const data = this.objects.get(key);
     return Promise.resolve(data === undefined ? null : stream(data));
@@ -113,17 +168,30 @@ class Source implements DrillSource {
 class Bucket implements CopyBucket {
   readonly objects = new Map<string, Uint8Array>();
 
-  async put(key: string, value: ReadableStream | ArrayBuffer | ArrayBufferView | string | null | Blob, options?: R2PutOptions): Promise<R2Object> {
-    if (!(value instanceof ReadableStream || value instanceof Uint8Array || typeof value === 'string')) throw new Error('unexpected synthetic value');
-    const data = value instanceof ReadableStream ? new Uint8Array(await new Response(value).arrayBuffer())
-      : typeof value === 'string' ? new TextEncoder().encode(value) : value;
-    if (typeof options?.sha256 === 'string' && sha256(data) !== options.sha256) throw new Error('put: The SHA-256 checksum you specified did not match');
+  async put(
+    key: string,
+    value: ReadableStream | ArrayBuffer | ArrayBufferView | string | null | Blob,
+    options?: R2PutOptions,
+  ): Promise<R2Object> {
+    if (!(value instanceof ReadableStream || value instanceof Uint8Array || typeof value === 'string'))
+      throw new Error('unexpected synthetic value');
+    const data =
+      value instanceof ReadableStream
+        ? new Uint8Array(await new Response(value).arrayBuffer())
+        : typeof value === 'string'
+          ? new TextEncoder().encode(value)
+          : value;
+    if (typeof options?.sha256 === 'string' && sha256(data) !== options.sha256)
+      throw new Error('put: The SHA-256 checksum you specified did not match');
     this.objects.set(key, data);
     return {} as R2Object;
   }
 
   list(options?: R2ListOptions): Promise<R2Objects> {
-    const objects = [...this.objects.keys()].filter((key) => key.startsWith(options?.prefix ?? '')).sort().map((key) => ({ key }));
+    const objects = [...this.objects.keys()]
+      .filter((key) => key.startsWith(options?.prefix ?? ''))
+      .sort()
+      .map((key) => ({ key }));
     return Promise.resolve({ objects, truncated: false, delimitedPrefixes: [] } as unknown as R2Objects);
   }
 
@@ -177,7 +245,12 @@ describe('the second copy of a VPS backup', () => {
     source.failOpens = 1;
     await copyStep(deps, NOW + 1000);
     expect(state()).toMatchObject({ errors: 1, due: NOW + 1000 + ERROR_RETRY_MS, run: { next: COPY_STEP_PARTS } });
-    expect(lines.at(-1)).toEqual({ event: 'vps_copy', failed: 'provider_error', prefix: PREFIX, next: COPY_STEP_PARTS });
+    expect(lines.at(-1)).toEqual({
+      event: 'vps_copy',
+      failed: 'provider_error',
+      prefix: PREFIX,
+      next: COPY_STEP_PARTS,
+    });
     // Not due yet: nothing happens.
     await copyStep(deps, NOW + 2000);
     expect(state().errors).toBe(1);
@@ -235,7 +308,11 @@ describe('the copies kept', () => {
     await bucket.put('backups/2026-11-01T061300Z/manifest.json', '{}');
     const deleted = await copyRetention(bucket);
     expect(deleted).toEqual([day(1), day(2)]);
-    const copies = new Set([...bucket.objects.keys()].filter((key) => key.startsWith(COPY_ROOT)).map((key) => key.split('/').slice(1, 3).join('/') + '/'));
+    const copies = new Set(
+      [...bucket.objects.keys()]
+        .filter((key) => key.startsWith(COPY_ROOT))
+        .map((key) => key.split('/').slice(1, 3).join('/') + '/'),
+    );
     expect([...copies].sort()).toEqual([...Array.from({ length: COPY_KEEP }, (_, i) => day(i + 3)), day(20)].sort());
     // Storage's own backups beside them are not the copies'.
     expect(bucket.objects.has('backups/2026-11-01T061300Z/manifest.json')).toBe(true);
@@ -245,17 +322,23 @@ describe('the copies kept', () => {
 describe('the copy in Ops', () => {
   const base: VpsCopyState = { since: NOW, at: null, copied: null, run: null, errors: 0, due: NOW };
 
-  it('reports the newest copy\'s age', () => {
+  it("reports the newest copy's age", () => {
     expect(copyOps(null, NOW, NOW)).toEqual({ counters: {}, signals: [] });
-    expect(copyOps({ ...base, at: NOW - 5 * 3_600_000 }, NOW - 6 * 3_600_000, NOW).counters).toEqual({ vps_copy_age_hours: 5 });
+    expect(copyOps({ ...base, at: NOW - 5 * 3_600_000 }, NOW - 6 * 3_600_000, NOW).counters).toEqual({
+      vps_copy_age_hours: 5,
+    });
   });
 
   it('warns once a newer backup waited past the stale time', () => {
     const stale = { code: 'vps_copy_stale', severity: Severity.WARNING };
     expect(copyOps(base, NOW + COPY_STALE_MS, NOW + COPY_STALE_MS).signals).toEqual([]);
-    expect(copyOps(base, NOW + COPY_STALE_MS, NOW + COPY_STALE_MS + 1).signals).toEqual([{ ...stale, metrics: { has_copy: 0 } }]);
+    expect(copyOps(base, NOW + COPY_STALE_MS, NOW + COPY_STALE_MS + 1).signals).toEqual([
+      { ...stale, metrics: { has_copy: 0 } },
+    ]);
     const copied = { ...base, at: NOW };
-    expect(copyOps(copied, NOW + 3 * CHECK_MS, NOW + COPY_STALE_MS + 1).signals).toEqual([{ ...stale, metrics: { has_copy: 1 } }]);
+    expect(copyOps(copied, NOW + 3 * CHECK_MS, NOW + COPY_STALE_MS + 1).signals).toEqual([
+      { ...stale, metrics: { has_copy: 1 } },
+    ]);
     // No newer backup: the VPS job stopped, which vps_backup_stale reports, not the copy.
     expect(copyOps(copied, NOW - 1000, NOW + 10 * COPY_STALE_MS).signals).toEqual([]);
   });

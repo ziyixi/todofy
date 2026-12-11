@@ -20,13 +20,23 @@ export type Fingerprinted = Pick<PlanOption, 'plan_id' | 'version' | 'type' | 'o
 export async function fingerprintOf(option: Fingerprinted, signature: string): Promise<string> {
   const params = Object.entries(option.params).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const scope = [...option.scope].sort();
-  const text = JSON.stringify([FORMAT, option.plan_id, option.version, option.type, option.op, option.target, params, scope, signature]);
+  const text = JSON.stringify([
+    FORMAT,
+    option.plan_id,
+    option.version,
+    option.type,
+    option.op,
+    option.target,
+    params,
+    scope,
+    signature,
+  ]);
   return (await sha256(text)).slice(0, FINGERPRINT_DIGITS);
 }
 
 /** Whether the stored `option` still has the fingerprint the item's current signature gives it. */
 export async function fingerprintHolds(option: PlanOption, item: Pick<Item, 'signature'>): Promise<boolean> {
-  return await fingerprintOf(option, item.signature) === option.fingerprint;
+  return (await fingerprintOf(option, item.signature)) === option.fingerprint;
 }
 
 /** A placeholder fingerprint for the shape check before the real ones are known. */
@@ -44,17 +54,29 @@ function options(plan: FixPlan): PlanOption[] {
 export async function sealPlan(draft: unknown, item: Pick<Item, 'signature' | 'plan'>): Promise<FixPlan | null> {
   if (typeof draft !== 'object' || draft === null || Array.isArray(draft)) return null;
   const raw = draft as Record<string, unknown>;
-  const drafts = [raw.recommendation, ...(Array.isArray(raw.alternatives) ? raw.alternatives as unknown[] : [])];
-  const given = (option: unknown): boolean => typeof option === 'object' && option !== null
-    && ['plan_id', 'version', 'fingerprint'].some((key) => Object.hasOwn(option, key));
+  const drafts = [raw.recommendation, ...(Array.isArray(raw.alternatives) ? (raw.alternatives as unknown[]) : [])];
+  const given = (option: unknown): boolean =>
+    typeof option === 'object' &&
+    option !== null &&
+    ['plan_id', 'version', 'fingerprint'].some((key) => Object.hasOwn(option, key));
   if (drafts.some(given)) return null;
   const version = 1 + Math.max(0, ...(item.plan === null ? [] : options(item.plan).map((option) => option.version)));
-  const stamp = (option: unknown, index: number): unknown => typeof option === 'object' && option !== null
-    ? { ...option, plan_id: newId('p'), version, fingerprint: placeholder(index) } : option;
-  const shaped = checkPlan({ ...raw, recommendation: stamp(raw.recommendation, 0), alternatives: Array.isArray(raw.alternatives)
-    ? (raw.alternatives as unknown[]).map((option, index) => stamp(option, index + 1)) : raw.alternatives });
+  const stamp = (option: unknown, index: number): unknown =>
+    typeof option === 'object' && option !== null
+      ? { ...option, plan_id: newId('p'), version, fingerprint: placeholder(index) }
+      : option;
+  const shaped = checkPlan({
+    ...raw,
+    recommendation: stamp(raw.recommendation, 0),
+    alternatives: Array.isArray(raw.alternatives)
+      ? (raw.alternatives as unknown[]).map((option, index) => stamp(option, index + 1))
+      : raw.alternatives,
+  });
   if (shaped === null) return null;
-  const seal = async (option: PlanOption): Promise<PlanOption> => ({ ...option, fingerprint: await fingerprintOf(option, item.signature) });
+  const seal = async (option: PlanOption): Promise<PlanOption> => ({
+    ...option,
+    fingerprint: await fingerprintOf(option, item.signature),
+  });
   return checkPlan({
     ...shaped,
     recommendation: await seal(shaped.recommendation),
@@ -72,5 +94,7 @@ export function hoursOf(params: Readonly<Record<string, Scalar>>): number | null
   const keys = Object.keys(params);
   if (keys.length === 0) return null;
   const hours = params.hours;
-  return keys.length === 1 && typeof hours === 'number' && Number.isSafeInteger(hours) && hours >= 1 ? hours : 'invalid';
+  return keys.length === 1 && typeof hours === 'number' && Number.isSafeInteger(hours) && hours >= 1
+    ? hours
+    : 'invalid';
 }

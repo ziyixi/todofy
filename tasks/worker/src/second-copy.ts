@@ -42,7 +42,12 @@ function deps(env: CopyEnv, kv: CopyKv): CopyDeps {
     backup?.last_key && backup.last_backup_at !== null
       ? { prefix: backup.last_key, backup_at: backup.last_backup_at }
       : null;
-  return { kv, copies: env.BACKUP_COPIES, source: { bucket: env.BACKUPS, objects: copyObjects, pullRoot: BACKUP_ROOT, pullLatest: LATEST }, newest };
+  return {
+    kv,
+    copies: env.BACKUP_COPIES,
+    source: { bucket: env.BACKUPS, objects: copyObjects, pullRoot: BACKUP_ROOT, pullLatest: LATEST },
+    newest,
+  };
 }
 
 /** One copy step due at `now`; answers when the next is due. `held`: a backup job runs. */

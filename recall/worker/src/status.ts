@@ -9,11 +9,28 @@
  * Codes, counts, labels and times only. The same facts feed ops-v1 (ops-status.ts).
  */
 import { create } from '@ziyixi/proto/protobuf';
-import { ArchiveConsumerSchema, DeviceStatusSchema, RejectedItemsSchema, ServiceStatusSchema, type ArchiveConsumer, type DeviceStatus, type RejectedItems, type ServiceStatus } from '@ziyixi/proto/recall/ui/v1/status_pb';
+import {
+  ArchiveConsumerSchema,
+  DeviceStatusSchema,
+  RejectedItemsSchema,
+  ServiceStatusSchema,
+  type ArchiveConsumer,
+  type DeviceStatus,
+  type RejectedItems,
+  type ServiceStatus,
+} from '@ziyixi/proto/recall/ui/v1/status_pb';
 import { backupMessage, retentionPause } from './backup.ts';
 import { readCaptureDiagnostic } from './diagnostic.ts';
 import { behindCount, oldestUnsynced } from './feed.ts';
-import { DAILY_READ_BUDGET, DAILY_ROW_BUDGET, DAY, MIB, REJECTED_WINDOW_DAYS, STALE_MS, STORAGE_BUDGET_MIB } from './limits.ts';
+import {
+  DAILY_READ_BUDGET,
+  DAILY_ROW_BUDGET,
+  DAY,
+  MIB,
+  REJECTED_WINDOW_DAYS,
+  STALE_MS,
+  STORAGE_BUDGET_MIB,
+} from './limits.ts';
 import { time } from './model.ts';
 import { readRetention } from './settings.ts';
 import { utcDay, type ConsumerRow, type DeviceRow, type Store } from './store.ts';
@@ -35,7 +52,10 @@ export function consumers(store: Store): ConsumerRow[] {
 }
 
 /** Refused items of the last REJECTED_WINDOW_DAYS UTC days (today included), by reason, with the latest time. */
-export function rejectedItems(store: Store, now: number): { readonly reason: string; readonly count: number; readonly lastMs: number }[] {
+export function rejectedItems(
+  store: Store,
+  now: number,
+): { readonly reason: string; readonly count: number; readonly lastMs: number }[] {
   const totals = new Map<string, { count: number; lastMs: number }>();
   for (let day = 0; day < REJECTED_WINDOW_DAYS; day++) {
     for (const [reason, refusal] of Object.entries(store.usage(utcDay(now - day * DAY)).refused)) {
@@ -48,7 +68,11 @@ export function rejectedItems(store: Store, now: number): { readonly reason: str
 
 /** The first visit of a live page, or null. */
 export function firstVisitMs(store: Store): number | null {
-  return store.one<{ start_ms: number }>(`SELECT v.start_ms AS start_ms FROM visits v JOIN pages p ON p.rowid = v.page_rowid ORDER BY v.start_ms LIMIT 1`)?.start_ms ?? null;
+  return (
+    store.one<{ start_ms: number }>(
+      `SELECT v.start_ms AS start_ms FROM visits v JOIN pages p ON p.rowid = v.page_rowid ORDER BY v.start_ms LIMIT 1`,
+    )?.start_ms ?? null
+  );
 }
 
 function deviceMessage(row: DeviceConnection, now: number): DeviceStatus {
@@ -82,10 +106,17 @@ function consumerMessage(store: Store, row: ConsumerRow, now: number): ArchiveCo
 }
 
 /** `secrets`: whether a Worker secret holds a digest of each route's token too. */
-export function serviceStatus(store: Store, now: number, build: string, secrets: Readonly<Record<TokenRoute, boolean>>): ServiceStatus {
+export function serviceStatus(
+  store: Store,
+  now: number,
+  build: string,
+  secrets: Readonly<Record<TokenRoute, boolean>>,
+): ServiceStatus {
   const oldestIndexed = store.getMeta('oldest_indexed_text_ms');
   const today = store.usage(utcDay(now));
-  const rejected: RejectedItems[] = rejectedItems(store, now).map((item) => create(RejectedItemsSchema, { reason: item.reason, count: item.count, lastTime: time(item.lastMs) }));
+  const rejected: RejectedItems[] = rejectedItems(store, now).map((item) =>
+    create(RejectedItemsSchema, { reason: item.reason, count: item.count, lastTime: time(item.lastMs) }),
+  );
   const retention = readRetention(store);
   return create(ServiceStatusSchema, {
     name: 'serviceStatus',
@@ -108,7 +139,10 @@ export function serviceStatus(store: Store, now: number, build: string, secrets:
     build,
     rejectedItems: rejected,
     dropboxBackup: backupMessage(store),
-    machineTokens: [...TOKEN_ROUTES.map((route) => tokenMessage(store, route, now, secrets[route])), ...namedTokens(store).map(namedTokenMessage)],
+    machineTokens: [
+      ...TOKEN_ROUTES.map((route) => tokenMessage(store, route, now, secrets[route])),
+      ...namedTokens(store).map(namedTokenMessage),
+    ],
     textRetentionDays: retention ?? 0,
     archivedTextCount: store.counter('archived_count'),
     textRetentionPausedReason: retention === null ? '' : retentionPause(store),

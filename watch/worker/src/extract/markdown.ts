@@ -23,14 +23,20 @@ function inline(line: string, keepLinks: boolean, base: string): string {
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/<\/?[A-Za-z][^>]*>/g, ' ')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(/\[([^\]]*)\]\(([^)\s]*)(?:\s+"[^"]*")?\)/g, (_, label: string, href: string) => (keepLinks && href !== '' ? `${label} <${resolve(href, base)}>` : label))
+    .replace(/\[([^\]]*)\]\(([^)\s]*)(?:\s+"[^"]*")?\)/g, (_, label: string, href: string) =>
+      keepLinks && href !== '' ? `${label} <${resolve(href, base)}>` : label,
+    )
     .replace(/(\*\*|__|~~|`)/g, '')
     .replace(/(^|\s)[*_](\S[^*_]*\S|\S)[*_](?=\s|$|[.,;:!?])/g, '$1$2')
     .trim();
 }
 
 /** The lines of a markdown document. */
-export function markdownLines(markdown: string, keepLinks: boolean, base: string): { lines: string[]; truncated: boolean } {
+export function markdownLines(
+  markdown: string,
+  keepLinks: boolean,
+  base: string,
+): { lines: string[]; truncated: boolean } {
   const lines: string[] = [];
   let truncated = false;
   let text = markdown.replace(/\r\n?/g, '\n');
@@ -38,12 +44,23 @@ export function markdownLines(markdown: string, keepLinks: boolean, base: string
   text = text.replace(/^---\n[\s\S]*?\n---\n/, '');
   for (const raw of text.split('\n')) {
     let line = raw.trim();
-    if (line === '' || /^(```|~~~)/.test(line) || /^[-*_]{3,}$/.test(line) || /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/.test(line)) continue;
+    if (
+      line === '' ||
+      /^(```|~~~)/.test(line) ||
+      /^[-*_]{3,}$/.test(line) ||
+      /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/.test(line)
+    )
+      continue;
     line = line
       .replace(/^#{1,6}\s+/, '')
       .replace(/^>\s?/, '')
       .replace(/^(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?/, '');
-    if (line.startsWith('|')) line = line.replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim()).join(' | ');
+    if (line.startsWith('|'))
+      line = line
+        .replace(/^\||\|$/g, '')
+        .split('|')
+        .map((cell) => cell.trim())
+        .join(' | ');
     const out = inline(line, keepLinks, base);
     if (out === '') continue;
     if (lines.length >= LINES_MAX) {

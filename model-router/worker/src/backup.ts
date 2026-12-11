@@ -117,7 +117,10 @@ async function readPage(env: BackupEnv, cursor: BackupCursor): Promise<RequestRo
   const object = await env.BACKUPS.get(pageKey(cursor.prefix, cursor.page));
   if (!object) throw new Error('backup_metadata_page_missing');
   const text = await new Response(object.body.pipeThrough(new DecompressionStream('gzip'))).text();
-  return text.split('\n').filter(Boolean).map((line) => JSON.parse(line) as RequestRow);
+  return text
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as RequestRow);
 }
 
 /** A failed step leaves its input cursor unchanged; retrying it writes the same bounded keys. */
@@ -141,7 +144,9 @@ export async function backupStep(env: BackupEnv, cursor: BackupCursor, now = Dat
   if (next.phase === 'metadata') {
     const page = await env.DB.prepare(
       "SELECT rowid AS _backup_rowid, * FROM requests WHERE rowid > ? AND rowid <= ? AND state != 'running' ORDER BY rowid LIMIT ?",
-    ).bind(next.after_rowid, next.max_rowid, METADATA_PAGE_SIZE).all<RequestRow & { _backup_rowid: number }>();
+    )
+      .bind(next.after_rowid, next.max_rowid, METADATA_PAGE_SIZE)
+      .all<RequestRow & { _backup_rowid: number }>();
     if (page.results.length === 0) {
       const complete: BackupComplete = {
         ...next.counts,
@@ -229,7 +234,10 @@ async function copyPrefixes(bucket: R2Bucket, root: string): Promise<string[]> {
  * job's parts go with the older copies, as they never restore. Reads two listings and at most one head per daily copy.
  */
 export async function planDailyPrune(bucket: R2Bucket, current: string | null): Promise<string[]> {
-  const daily = (await copyPrefixes(bucket, DAILY_ROOT)).filter((prefix) => DAILY_PREFIX.test(prefix)).sort().reverse();
+  const daily = (await copyPrefixes(bucket, DAILY_ROOT))
+    .filter((prefix) => DAILY_PREFIX.test(prefix))
+    .sort()
+    .reverse();
   const kept: string[] = [];
   for (const prefix of daily) {
     if (kept.length === DAILY_KEEP) break;
@@ -266,7 +274,14 @@ export function isCount(value: unknown): value is number {
 export function validCompletion(value: unknown): value is BackupComplete {
   if (!value || typeof value !== 'object') return false;
   const marker = value as Partial<BackupComplete>;
-  return [marker.page_count, marker.requests, marker.bodies, marker.body_bytes, marker.started_ms, marker.completed_ms].every(isCount);
+  return [
+    marker.page_count,
+    marker.requests,
+    marker.bodies,
+    marker.body_bytes,
+    marker.started_ms,
+    marker.completed_ms,
+  ].every(isCount);
 }
 
 /**
@@ -277,8 +292,11 @@ export function restorableRow(value: unknown): value is RequestRow {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const row = value as Record<string, unknown>;
   if (typeof row.id !== 'string' || row.state === 'running') return false;
-  return Object.entries(row).every(([column, field]) => /^[a-z_][a-z0-9_]*$/.test(column)
-    && (field === null || typeof field === 'string' || (typeof field === 'number' && Number.isFinite(field))));
+  return Object.entries(row).every(
+    ([column, field]) =>
+      /^[a-z_][a-z0-9_]*$/.test(column) &&
+      (field === null || typeof field === 'string' || (typeof field === 'number' && Number.isFinite(field))),
+  );
 }
 
 /**
@@ -359,7 +377,10 @@ export function drillDue(state: DrillState, now: number): boolean {
 }
 
 /** The drill's part of Ops: whether the newest drill found a fault, whether a pass is overdue, and its age. */
-export function drillReport(state: DrillState | null, now: number): { failed: boolean; stale: boolean; passedAgeHours: number | null } {
+export function drillReport(
+  state: DrillState | null,
+  now: number,
+): { failed: boolean; stale: boolean; passedAgeHours: number | null } {
   if (!state) return { failed: false, stale: false, passedAgeHours: null };
   const failed = state.last !== null && state.last.outcome !== 'ok' && !DRILL_NOT_RUN.includes(state.last.outcome);
   const since = state.passed_ms ?? state.first_ms;
@@ -372,14 +393,20 @@ export function drillReport(state: DrillState | null, now: number): { failed: bo
 
 /** The newest daily copy whose `complete.json` is there, or null. */
 export async function newestCompleteDaily(bucket: R2Bucket): Promise<string | null> {
-  const daily = (await copyPrefixes(bucket, DAILY_ROOT)).filter((prefix) => DAILY_PREFIX.test(prefix)).sort().reverse();
+  const daily = (await copyPrefixes(bucket, DAILY_ROOT))
+    .filter((prefix) => DAILY_PREFIX.test(prefix))
+    .sort()
+    .reverse();
   for (const prefix of daily) if ((await bucket.head(`${prefix}complete.json`)) !== null) return prefix;
   return null;
 }
 
 /** The scratch table's CREATE statement: the live table's own, renamed. */
 export function scratchTableSql(liveSql: string): string {
-  const renamed = liveSql.replace(/^CREATE TABLE\s+(?:"requests"|`requests`|\[requests\]|requests)\s*\(/i, `CREATE TABLE ${DRILL_TABLE} (`);
+  const renamed = liveSql.replace(
+    /^CREATE TABLE\s+(?:"requests"|`requests`|\[requests\]|requests)\s*\(/i,
+    `CREATE TABLE ${DRILL_TABLE} (`,
+  );
   if (renamed === liveSql) throw new DrillFinding('scratch_error');
   return renamed;
 }
@@ -404,7 +431,9 @@ async function planDrill(env: BackupEnv, sql: SqlStorage, run: DrillRun): Promis
     throw new DrillFinding('manifest_invalid');
   }
   if (!validCompletion(marker)) throw new DrillFinding('manifest_invalid');
-  const live = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'requests'").first<{ sql: string | null }>();
+  const live = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'requests'").first<{
+    sql: string | null;
+  }>();
   if (!live?.sql) throw new DrillFinding('scratch_error');
   const create = scratchTableSql(live.sql);
   try {
@@ -464,13 +493,21 @@ async function drillPage(env: BackupEnv, sql: SqlStorage, run: DrillRun, complet
     for (const row of rows) {
       sql.exec(`DELETE FROM ${DRILL_TABLE} WHERE id = ?`, row.id);
       const columns = Object.keys(row);
-      sql.exec(`INSERT INTO ${DRILL_TABLE} (${columns.map((column) => `"${column}"`).join(',')}) VALUES (${columns.map(() => '?').join(',')})`,
-        ...columns.map((column) => row[column] ?? null));
+      sql.exec(
+        `INSERT INTO ${DRILL_TABLE} (${columns.map((column) => `"${column}"`).join(',')}) VALUES (${columns.map(() => '?').join(',')})`,
+        ...columns.map((column) => row[column] ?? null),
+      );
     }
   } catch {
     throw new DrillFinding('row_invalid');
   }
-  return { ...run, page: run.page + 1, requests: run.requests + rows.length, bodies: run.bodies + retained.length, body_bytes: run.body_bytes + bytes };
+  return {
+    ...run,
+    page: run.page + 1,
+    requests: run.requests + rows.length,
+    bodies: run.bodies + retained.length,
+    body_bytes: run.body_bytes + bytes,
+  };
 }
 
 function drillCheck(sql: SqlStorage, run: DrillRun, complete: BackupComplete): DrillOutcome {
@@ -487,7 +524,9 @@ function drillCheck(sql: SqlStorage, run: DrillRun, complete: BackupComplete): D
 
 function ended(state: DrillState, run: DrillRun, outcome: DrillOutcome, now: number, sql: SqlStorage): DrillTurn {
   dropScratch(sql);
-  console.log(JSON.stringify({ event: 'restore_drill', outcome, pages: run.page, requests: run.requests, bodies: run.bodies }));
+  console.log(
+    JSON.stringify({ event: 'restore_drill', outcome, pages: run.page, requests: run.requests, bodies: run.bodies }),
+  );
   return {
     state: {
       ...state,
@@ -504,10 +543,23 @@ function ended(state: DrillState, run: DrillRun, outcome: DrillOutcome, now: num
  * else the state to store and when to wake. A step's provider failure is tried again a minute later from the same
  * step, DRILL_ATTEMPTS in a row end the drill as `provider_error`; a finding ends it at once.
  */
-export async function drillTurn(env: BackupEnv, sql: SqlStorage, state: DrillState, now: number): Promise<DrillTurn | null> {
+export async function drillTurn(
+  env: BackupEnv,
+  sql: SqlStorage,
+  state: DrillState,
+  now: number,
+): Promise<DrillTurn | null> {
   if (!drillDue(state, now)) return null;
-  const run: DrillRun = state.run
-    ?? { started_ms: now, prefix: null, complete: null, page: 0, requests: 0, bodies: 0, body_bytes: 0, failures: 0 };
+  const run: DrillRun = state.run ?? {
+    started_ms: now,
+    prefix: null,
+    complete: null,
+    page: 0,
+    requests: 0,
+    bodies: 0,
+    body_bytes: 0,
+    failures: 0,
+  };
   try {
     let next: DrillRun;
     if (run.prefix === null || run.complete === null) next = await planDrill(env, sql, run);

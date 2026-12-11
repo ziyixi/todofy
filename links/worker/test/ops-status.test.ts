@@ -45,11 +45,20 @@ test('no complete backup for four days and the last job failed: degraded, stale 
 });
 
 test('before the first backup, without the bucket, and without the database', () => {
-  const never = linksStatus({ now: NOW, host, database: true, backup: { status: 'never', last_backup_at: null, since: null } });
+  const never = linksStatus({
+    now: NOW,
+    host,
+    database: true,
+    backup: { status: 'never', last_backup_at: null, since: null },
+  });
   expect(never).toMatchObject({ health: 'ok', signals: [], counters: { database_ready: 1 }, last_backup_at: null });
   expect(linksStatus({ now: NOW, host, database: true, backup: null })).toEqual(never);
   const down = linksStatus({ now: NOW, host: null, database: false, backup: null });
-  expect(down).toMatchObject({ health: 'down', signals: [{ code: 'status_unavailable', severity: 'critical' }], counters: {} });
+  expect(down).toMatchObject({
+    health: 'down',
+    signals: [{ code: 'status_unavailable', severity: 'critical' }],
+    counters: {},
+  });
   expect(down.ui_url).toBeNull();
   for (const answer of [never, down]) expect(validate(SCHEMA, 'OpsStatus', answer)).toEqual([]);
 });
@@ -64,8 +73,16 @@ test('auth: missing Access config answers 503 ACCESS_NOT_CONFIGURED and non-bypa
   expect(response.status).toBe(503);
   expect(await response.text()).toContain('ACCESS_NOT_CONFIGURED');
 
-  expect(allowedOrigins(unconfiguredEnv, new URL('http://127.0.0.1/_/api/v1/links'), false)).toEqual(['https://s.example.org']);
-  expect(allowedOrigins({ DB: {} as D1Database, ASSETS: {} as Fetcher }, new URL('https://s.example.org/_/api/v1/links'), false)).toEqual([]);
+  expect(allowedOrigins(unconfiguredEnv, new URL('http://127.0.0.1/_/api/v1/links'), false)).toEqual([
+    'https://s.example.org',
+  ]);
+  expect(
+    allowedOrigins(
+      { DB: {} as D1Database, ASSETS: {} as Fetcher },
+      new URL('https://s.example.org/_/api/v1/links'),
+      false,
+    ),
+  ).toEqual([]);
 
   const validCsrfRequest = new Request('https://s.example.org/_/api/v1/links', {
     method: 'POST',
@@ -179,4 +196,3 @@ test('backup-runner: recovers from state_corrupt, records empty schema_unmigrate
   expect(manifest.links.change_mark.start.update_time).toBe(100);
   expect(manifest.links.change_mark.end.update_time).toBe(250);
 });
-

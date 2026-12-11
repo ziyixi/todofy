@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from "react";
-import { Plus, Trash2 } from "lucide-react";
-import type { KeyResult, Objective } from "@ziyixi/proto/tasks/ui/v1/goals_pb";
-import { api, describeError } from "../api";
-import { Dialog } from "./Dialog";
+import { useState, type FormEvent } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import type { KeyResult, Objective } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
+import { api, describeError } from '../api';
+import { Dialog } from './Dialog';
 
 type SavedGoal = Objective | KeyResult;
 interface EditorProps {
@@ -10,31 +10,21 @@ interface EditorProps {
   objectives: readonly Objective[];
   objective?: Objective;
   keyResult?: KeyResult;
-  kind: "objective" | "keyResult";
+  kind: 'objective' | 'keyResult';
   onClose: () => void;
   onSaved: (goal: SavedGoal) => Promise<void>;
 }
 
 /** A draft belongs to this opening of the editor; background reads never replace the owner's typing. */
-export function GoalEditor({
-  year,
-  objectives,
-  objective,
-  keyResult,
-  kind,
-  onClose,
-  onSaved,
-}: EditorProps) {
-  const item = kind === "objective" ? objective : keyResult;
-  const [title, setTitle] = useState(item?.title ?? "");
-  const [description, setDescription] = useState(objective?.description ?? "");
-  const [objectiveId, setObjectiveId] = useState(
-    keyResult?.objectiveId ?? objective?.id ?? objectives[0]?.id ?? "",
-  );
-  const [resultKind, setResultKind] = useState(keyResult?.kind || "outcome");
-  const [floorText, setFloorText] = useState(keyResult?.floorText ?? "");
-  const [targetText, setTargetText] = useState(keyResult?.targetText ?? "");
-  const [notes, setNotes] = useState(keyResult?.notes ?? "");
+export function GoalEditor({ year, objectives, objective, keyResult, kind, onClose, onSaved }: EditorProps) {
+  const item = kind === 'objective' ? objective : keyResult;
+  const [title, setTitle] = useState(item?.title ?? '');
+  const [description, setDescription] = useState(objective?.description ?? '');
+  const [objectiveId, setObjectiveId] = useState(keyResult?.objectiveId ?? objective?.id ?? objectives[0]?.id ?? '');
+  const [resultKind, setResultKind] = useState(keyResult?.kind || 'outcome');
+  const [floorText, setFloorText] = useState(keyResult?.floorText ?? '');
+  const [targetText, setTargetText] = useState(keyResult?.targetText ?? '');
+  const [notes, setNotes] = useState(keyResult?.notes ?? '');
   const [milestones, setMilestones] = useState(
     () =>
       keyResult?.milestones.map((milestone) => ({
@@ -43,18 +33,18 @@ export function GoalEditor({
         completed: milestone.completed,
       })) ?? [],
   );
-  const [sourceUrl, setSourceUrl] = useState(item?.sourceUrl ?? "");
+  const [sourceUrl, setSourceUrl] = useState(item?.sourceUrl ?? '');
   const [archived, setArchived] = useState(item?.archived ?? false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
   const [requestId] = useState(() => crypto.randomUUID());
   async function save(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
-    setError("");
+    setError('');
     try {
       let saved: SavedGoal;
-      if (kind === "objective") {
+      if (kind === 'objective') {
         const values = {
           name: objective?.name,
           title: title.trim(),
@@ -68,7 +58,7 @@ export function GoalEditor({
               etag: objective.etag,
               requestId,
               updateMask: {
-                paths: ["title", "description", "source_url", "archived"],
+                paths: ['title', 'description', 'source_url', 'archived'],
               },
             })
           : await api.createObjective({
@@ -95,15 +85,15 @@ export function GoalEditor({
               requestId,
               updateMask: {
                 paths: [
-                  "title",
-                  "objective_id",
-                  "kind",
-                  "floor_text",
-                  "target_text",
-                  "notes",
-                  "milestones",
-                  "source_url",
-                  "archived",
+                  'title',
+                  'objective_id',
+                  'kind',
+                  'floor_text',
+                  'target_text',
+                  'notes',
+                  'milestones',
+                  'source_url',
+                  'archived',
                 ],
               },
             })
@@ -119,7 +109,7 @@ export function GoalEditor({
   }
   return (
     <Dialog
-      title={`${item ? "Edit" : "Add"} ${kind === "objective" ? "objective" : "key result"}`}
+      title={`${item ? 'Edit' : 'Add'} ${kind === 'objective' ? 'objective' : 'key result'}`}
       className="goal-editor"
       onClose={onClose}
     >
@@ -134,7 +124,7 @@ export function GoalEditor({
             onChange={(event) => setTitle(event.target.value)}
           />
         </label>
-        {kind === "objective" ? (
+        {kind === 'objective' ? (
           <label>
             Description
             <textarea
@@ -149,25 +139,18 @@ export function GoalEditor({
             <div className="goal-form-pair">
               <label>
                 Objective
-                <select
-                  required
-                  value={objectiveId}
-                  onChange={(event) => setObjectiveId(event.target.value)}
-                >
+                <select required value={objectiveId} onChange={(event) => setObjectiveId(event.target.value)}>
                   {objectives.map((value) => (
                     <option key={value.id} value={value.id}>
                       {value.title}
-                      {value.archived ? " · Archived" : ""}
+                      {value.archived ? ' · Archived' : ''}
                     </option>
                   ))}
                 </select>
               </label>
               <label>
                 Kind
-                <select
-                  value={resultKind}
-                  onChange={(event) => setResultKind(event.target.value)}
-                >
+                <select value={resultKind} onChange={(event) => setResultKind(event.target.value)}>
                   <option value="outcome">Outcome</option>
                   <option value="routine">Routine</option>
                   <option value="exploration">Exploration</option>
@@ -194,14 +177,9 @@ export function GoalEditor({
             </label>
             <label>
               Notes
-              <textarea
-                rows={3}
-                maxLength={8000}
-                value={notes}
-                onChange={(event) => setNotes(event.target.value)}
-              />
+              <textarea rows={3} maxLength={8000} value={notes} onChange={(event) => setNotes(event.target.value)} />
             </label>
-            {resultKind === "outcome" && (
+            {resultKind === 'outcome' && (
               <fieldset className="goal-milestone-fields">
                 <legend>Milestones</legend>
                 {milestones.map((milestone, index) => (
@@ -214,9 +192,7 @@ export function GoalEditor({
                       onChange={(event) =>
                         setMilestones((current) =>
                           current.map((value, position) =>
-                            position === index
-                              ? { ...value, title: event.target.value }
-                              : value,
+                            position === index ? { ...value, title: event.target.value } : value,
                           ),
                         )
                       }
@@ -225,11 +201,7 @@ export function GoalEditor({
                       className="icon-button"
                       type="button"
                       aria-label={`Remove milestone ${index + 1}`}
-                      onClick={() =>
-                        setMilestones((current) =>
-                          current.filter((_, position) => position !== index),
-                        )
-                      }
+                      onClick={() => setMilestones((current) => current.filter((_, position) => position !== index))}
                     >
                       <Trash2 size={15} />
                     </button>
@@ -239,12 +211,7 @@ export function GoalEditor({
                   <button
                     type="button"
                     className="text-button"
-                    onClick={() =>
-                      setMilestones((current) => [
-                        ...current,
-                        { id: "", title: "", completed: false },
-                      ])
-                    }
+                    onClick={() => setMilestones((current) => [...current, { id: '', title: '', completed: false }])}
                   >
                     <Plus size={14} />
                     Add milestone
@@ -266,11 +233,7 @@ export function GoalEditor({
         </label>
         {item && (
           <label className="goal-checkbox">
-            <input
-              type="checkbox"
-              checked={archived}
-              onChange={(event) => setArchived(event.target.checked)}
-            />
+            <input type="checkbox" checked={archived} onChange={(event) => setArchived(event.target.checked)} />
             Archived
           </label>
         )}
@@ -280,16 +243,11 @@ export function GoalEditor({
           </p>
         )}
         <footer className="goal-form-actions">
-          <button
-            className="secondary-button"
-            type="button"
-            onClick={onClose}
-            disabled={busy}
-          >
+          <button className="secondary-button" type="button" onClick={onClose} disabled={busy}>
             Cancel
           </button>
           <button className="primary-button" disabled={busy || !title.trim()}>
-            {busy ? "Saving…" : "Save"}
+            {busy ? 'Saving…' : 'Save'}
           </button>
         </footer>
       </form>
@@ -310,12 +268,12 @@ export function GoalFocusEditor({
   const [end, setEnd] = useState(keyResult.focusEndMonth);
   const [text, setText] = useState(keyResult.focusText);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
   const [requestId] = useState(() => crypto.randomUUID());
   async function save(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
-    setError("");
+    setError('');
     try {
       const saved = await api.updateKeyResult({
         keyResult: {
@@ -327,7 +285,7 @@ export function GoalFocusEditor({
         etag: keyResult.etag,
         requestId,
         updateMask: {
-          paths: ["focus_start_month", "focus_end_month", "focus_text"],
+          paths: ['focus_start_month', 'focus_end_month', 'focus_text'],
         },
       });
       await onSaved(saved);
@@ -339,11 +297,7 @@ export function GoalFocusEditor({
     }
   }
   return (
-    <Dialog
-      title="Adjust current focus"
-      className="goal-editor"
-      onClose={onClose}
-    >
+    <Dialog title="Adjust current focus" className="goal-editor" onClose={onClose}>
       <form className="goal-form" onSubmit={(event) => void save(event)}>
         <div className="goal-form-pair">
           <label>
@@ -384,9 +338,9 @@ export function GoalFocusEditor({
           type="button"
           className="text-button"
           onClick={() => {
-            setStart("");
-            setEnd("");
-            setText("");
+            setStart('');
+            setEnd('');
+            setText('');
           }}
         >
           Clear focus
@@ -397,16 +351,11 @@ export function GoalFocusEditor({
           </p>
         )}
         <footer className="goal-form-actions">
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={onClose}
-            disabled={busy}
-          >
+          <button type="button" className="secondary-button" onClick={onClose} disabled={busy}>
             Cancel
           </button>
           <button className="primary-button" disabled={busy}>
-            {busy ? "Saving…" : "Save"}
+            {busy ? 'Saving…' : 'Save'}
           </button>
         </footer>
       </form>

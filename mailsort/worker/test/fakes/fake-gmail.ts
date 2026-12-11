@@ -42,15 +42,35 @@ export interface RecordedLedger {
   readonly baseSpam?: boolean;
 }
 
-const SYSTEM_LABELS = ['INBOX', 'SENT', 'DRAFT', 'SPAM', 'TRASH', 'UNREAD', 'STARRED', 'IMPORTANT', 'CHAT', 'CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL', 'CATEGORY_UPDATES', 'CATEGORY_FORUMS', 'CATEGORY_PERSONAL'];
+const SYSTEM_LABELS = [
+  'INBOX',
+  'SENT',
+  'DRAFT',
+  'SPAM',
+  'TRASH',
+  'UNREAD',
+  'STARRED',
+  'IMPORTANT',
+  'CHAT',
+  'CATEGORY_PROMOTIONS',
+  'CATEGORY_SOCIAL',
+  'CATEGORY_UPDATES',
+  'CATEGORY_FORUMS',
+  'CATEGORY_PERSONAL',
+];
 
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-const gmailError = (status: number, reason: string) => json({ error: { code: status, message: reason, errors: [{ reason }], status: reason } }, status);
+const gmailError = (status: number, reason: string) =>
+  json({ error: { code: status, message: reason, errors: [{ reason }], status: reason } }, status);
 
 export class FakeGmail {
   readonly messages = new Map<string, FakeMessage>();
-  readonly labels = new Map<string, { id: string; name: string; type: 'system' | 'user'; labelListVisibility?: string; messageListVisibility?: string }>();
+  readonly labels = new Map<
+    string,
+    { id: string; name: string; type: 'system' | 'user'; labelListVisibility?: string; messageListVisibility?: string }
+  >();
   /** User labels the Worker created (labels.create). */
   readonly createdByWorker = new Set<string>();
   /** User labels the test's owner made with the name of a label of mailsort's, for mailsort to adopt. */
@@ -102,7 +122,9 @@ export class FakeGmail {
   deliver(message: Omit<FakeMessage, 'labelIds'> & { labelIds: string[] }): void {
     const stored: FakeMessage = { ...message, labelIds: new Set(message.labelIds) };
     this.messages.set(message.id, stored);
-    this.record({ messagesAdded: [{ message: { id: message.id, threadId: message.threadId, labelIds: [...stored.labelIds] } }] });
+    this.record({
+      messagesAdded: [{ message: { id: message.id, threadId: message.threadId, labelIds: [...stored.labelIds] } }],
+    });
   }
 
   /** The owner changes labels by hand (in Gmail's own UI): history records, as Gmail writes them. */
@@ -147,24 +169,50 @@ export class FakeGmail {
     for (const label of added) message.labelIds.add(label);
     for (const label of removed) message.labelIds.delete(label);
     const labels = [...message.labelIds];
-    if (added.length > 0) this.record({ labelsAdded: [{ message: { id: messageId, labelIds: labels }, labelIds: added }] });
-    if (removed.length > 0) this.record({ labelsRemoved: [{ message: { id: messageId, labelIds: labels }, labelIds: removed }] });
+    if (added.length > 0)
+      this.record({ labelsAdded: [{ message: { id: messageId, labelIds: labels }, labelIds: added }] });
+    if (removed.length > 0)
+      this.record({ labelsRemoved: [{ message: { id: messageId, labelIds: labels }, labelIds: removed }] });
     return true;
   }
 
   /** Every request Google would get. `url` is the real Google URL; `planned` is recorded with it (RecordedCall). */
-  handle(method: string, url: URL, headers: Headers, body: string, planned?: readonly string[], priorityDeletes?: readonly string[], ledgerRows?: readonly RecordedLedger[]): Response {
+  handle(
+    method: string,
+    url: URL,
+    headers: Headers,
+    body: string,
+    planned?: readonly string[],
+    priorityDeletes?: readonly string[],
+    ledgerRows?: readonly RecordedLedger[],
+  ): Response {
     const response = this.answer(method, url, headers, body, planned, priorityDeletes, ledgerRows);
     this.afterCall?.(method, url);
     return response;
   }
 
-  private answer(method: string, url: URL, headers: Headers, body: string, planned: readonly string[] | undefined, priorityDeletes: readonly string[] | undefined, ledgerRows: readonly RecordedLedger[] | undefined): Response {
-    this.calls.push({ method, url: url.toString(), body, ...(planned === undefined ? {} : { planned }), ...(priorityDeletes === undefined ? {} : { priorityDeletes }), ...(ledgerRows === undefined ? {} : { ledgerRows }) });
+  private answer(
+    method: string,
+    url: URL,
+    headers: Headers,
+    body: string,
+    planned: readonly string[] | undefined,
+    priorityDeletes: readonly string[] | undefined,
+    ledgerRows: readonly RecordedLedger[] | undefined,
+  ): Response {
+    this.calls.push({
+      method,
+      url: url.toString(),
+      body,
+      ...(planned === undefined ? {} : { planned }),
+      ...(priorityDeletes === undefined ? {} : { priorityDeletes }),
+      ...(ledgerRows === undefined ? {} : { ledgerRows }),
+    });
     if (url.host === 'oauth2.googleapis.com' && url.pathname === '/token' && method === 'POST') {
       const form = new URLSearchParams(body);
       const scope = this.grants.get(form.get('refresh_token') ?? '');
-      if (form.get('grant_type') !== 'refresh_token' || scope === undefined) return json({ error: 'invalid_grant', error_description: 'Token has been expired or revoked.' }, 400);
+      if (form.get('grant_type') !== 'refresh_token' || scope === undefined)
+        return json({ error: 'invalid_grant', error_description: 'Token has been expired or revoked.' }, 400);
       const token = `ya29.synthetic-${String(this.nextToken++)}`;
       this.accessTokens.set(token, scope);
       return json({ access_token: token, expires_in: 3599, scope, token_type: 'Bearer' });
@@ -173,9 +221,14 @@ export class FakeGmail {
     const auth = /^Bearer (.+)$/.exec(headers.get('authorization') ?? '')?.[1];
     const scope = auth === undefined ? undefined : this.accessTokens.get(auth);
     if (scope === undefined) return gmailError(401, 'authError');
-    if (this.failWith !== null) return gmailError(this.failWith, this.failWith === 429 ? 'rateLimitExceeded' : 'backendError');
+    if (this.failWith !== null)
+      return gmailError(this.failWith, this.failWith === 429 ? 'rateLimitExceeded' : 'backendError');
     const injected = this.failWhen?.(method, url) ?? null;
-    if (injected !== null) return gmailError(injected, injected === 429 ? 'rateLimitExceeded' : injected >= 500 ? 'backendError' : 'failedPrecondition');
+    if (injected !== null)
+      return gmailError(
+        injected,
+        injected === 429 ? 'rateLimitExceeded' : injected >= 500 ? 'backendError' : 'failedPrecondition',
+      );
     const writable = scope.split(' ').includes('https://www.googleapis.com/auth/gmail.modify');
     const path = url.pathname.replace(/^\/gmail\/v1\/users\/me\//, '');
     const parts = path.split('/');
@@ -198,26 +251,61 @@ export class FakeGmail {
     if (method === 'GET' && path === 'messages') {
       const since = this.clock() - 2 * 86_400_000;
       const label = url.searchParams.get('labelIds') ?? 'INBOX';
-      const excluded = new Set(url.searchParams.get('q')?.includes('-label:P1')
-        ? [...this.labels.values()].filter((value) => /^P[1-4]$/.test(value.name)).map((value) => value.id) : []);
+      const excluded = new Set(
+        url.searchParams.get('q')?.includes('-label:P1')
+          ? [...this.labels.values()].filter((value) => /^P[1-4]$/.test(value.name)).map((value) => value.id)
+          : [],
+      );
       if (url.searchParams.get('q')?.includes('-in:sent') === true) excluded.add('SENT');
-      const ids = [...this.messages.values()].filter((m) => m.labelIds.has(label) && (label === 'UNREAD' || m.internalDate >= since) && ![...m.labelIds].some((id) => excluded.has(id)) && (label === 'SPAM' || !m.labelIds.has('SPAM')) && !m.labelIds.has('TRASH')).map((m) => ({ id: m.id, threadId: m.threadId }));
+      const ids = [...this.messages.values()]
+        .filter(
+          (m) =>
+            m.labelIds.has(label) &&
+            (label === 'UNREAD' || m.internalDate >= since) &&
+            ![...m.labelIds].some((id) => excluded.has(id)) &&
+            (label === 'SPAM' || !m.labelIds.has('SPAM')) &&
+            !m.labelIds.has('TRASH'),
+        )
+        .map((m) => ({ id: m.id, threadId: m.threadId }));
       const offset = Number(url.searchParams.get('pageToken') ?? '0');
       const max = Number(url.searchParams.get('maxResults') ?? '100');
-      return json({ messages: ids.slice(offset, offset + max), resultSizeEstimate: ids.length, ...(offset + max < ids.length ? { nextPageToken: String(offset + max) } : {}) });
+      return json({
+        messages: ids.slice(offset, offset + max),
+        resultSizeEstimate: ids.length,
+        ...(offset + max < ids.length ? { nextPageToken: String(offset + max) } : {}),
+      });
     }
     if (method === 'GET' && parts[0] === 'messages' && parts.length === 2) {
       const message = this.messages.get(parts[1] ?? '');
       if (message === undefined) return gmailError(404, 'notFound');
       const format = url.searchParams.get('format');
-      const payload = format === 'metadata' ? { mimeType: (message.payload as { mimeType?: string }).mimeType, headers: (message.payload as { headers?: unknown }).headers } : message.payload;
-      return json({ id: message.id, threadId: message.threadId, labelIds: [...message.labelIds], snippet: message.snippet, internalDate: String(message.internalDate), payload });
+      const payload =
+        format === 'metadata'
+          ? {
+              mimeType: (message.payload as { mimeType?: string }).mimeType,
+              headers: (message.payload as { headers?: unknown }).headers,
+            }
+          : message.payload;
+      return json({
+        id: message.id,
+        threadId: message.threadId,
+        labelIds: [...message.labelIds],
+        snippet: message.snippet,
+        internalDate: String(message.internalDate),
+        payload,
+      });
     }
     if (method === 'GET' && path === 'labels') return json({ labels: [...this.labels.values()] });
     if (method === 'DELETE' && parts[0] === 'labels' && parts.length === 2) {
       if (!writable) return gmailError(403, 'insufficientPermissions');
       const id = parts[1] ?? '';
-      if (!/^Label_[0-9]{1,24}$/.test(id) || url.toString() !== `https://gmail.googleapis.com/gmail/v1/users/me/labels/${id}` || body !== '' || !priorityDeletes?.includes(id)) return gmailError(403, 'forbidden');
+      if (
+        !/^Label_[0-9]{1,24}$/.test(id) ||
+        url.toString() !== `https://gmail.googleapis.com/gmail/v1/users/me/labels/${id}` ||
+        body !== '' ||
+        !priorityDeletes?.includes(id)
+      )
+        return gmailError(403, 'forbidden');
       const label = this.labels.get(id);
       if (label === undefined || label.type !== 'user') return gmailError(404, 'notFound');
       this.labels.delete(id);
@@ -237,13 +325,17 @@ export class FakeGmail {
       const label = this.labels.get(parts[1] ?? '');
       if (label === undefined || label.type !== 'user') return gmailError(404, 'notFound');
       const { name } = JSON.parse(body) as { name: string };
-      if ([...this.labels.values()].some((other) => other.id !== label.id && other.name === name)) return gmailError(409, 'duplicate');
+      if ([...this.labels.values()].some((other) => other.id !== label.id && other.name === name))
+        return gmailError(409, 'duplicate');
       label.name = name;
       return json(label);
     }
     if (method === 'POST' && parts[0] === 'messages' && parts[2] === 'modify') {
       if (!writable) return gmailError(403, 'insufficientPermissions');
-      const { addLabelIds = [], removeLabelIds = [] } = JSON.parse(body) as { addLabelIds?: string[]; removeLabelIds?: string[] };
+      const { addLabelIds = [], removeLabelIds = [] } = JSON.parse(body) as {
+        addLabelIds?: string[];
+        removeLabelIds?: string[];
+      };
       if (!this.applyModify(parts[1] ?? '', addLabelIds, removeLabelIds)) return gmailError(404, 'notFound');
       const message = this.messages.get(parts[1] ?? '');
       return json({ id: parts[1], labelIds: [...(message?.labelIds ?? [])] });

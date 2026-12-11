@@ -7,9 +7,11 @@
  */
 
 /** BlobPath of recall.archive.v1, for the texts recall writes. */
-export const TEXT_BLOB_PATH = /^[0-9]{4}\/(0[1-9]|1[0-2])\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.txt\.gz$/;
+export const TEXT_BLOB_PATH =
+  /^[0-9]{4}\/(0[1-9]|1[0-2])\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.txt\.gz$/;
 /** BlobPath of recall.archive.v1 (any blob a newer recall may write: other extensions). */
-export const BLOB_PATH = /^[0-9]{4}\/(0[1-9]|1[0-2])\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}([.][a-z0-9]{1,16}){1,3}$/;
+export const BLOB_PATH =
+  /^[0-9]{4}\/(0[1-9]|1[0-2])\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}([.][a-z0-9]{1,16}){1,3}$/;
 export const TEXT_MEDIA_TYPE = 'text/plain; charset=utf-8';
 
 /** The archive path of a document's text: the capture's UTC year and month, the document's UUID. */
@@ -25,11 +27,15 @@ export function blobKey(path: string): string {
 
 /** The document UUID a text blob path names, or null. */
 export function documentIdOfPath(path: string): string | null {
-  return (TEXT_BLOB_PATH.test(path) || /^[0-9]{4}\/(0[1-9]|1[0-2])\/[0-9a-f-]{36}\.(?:webp|jpg)$/.test(path)) ? (path.split('/')[2] ?? '').slice(0, 36) : null;
+  return TEXT_BLOB_PATH.test(path) || /^[0-9]{4}\/(0[1-9]|1[0-2])\/[0-9a-f-]{36}\.(?:webp|jpg)$/.test(path)
+    ? (path.split('/')[2] ?? '').slice(0, 36)
+    : null;
 }
 
 export function hex(bytes: ArrayBuffer | Uint8Array): string {
-  return Array.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return Array.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
 }
 
 export async function sha256Hex(bytes: BufferSource): Promise<string> {
@@ -61,12 +67,20 @@ export interface StoredText {
 export async function storedText(text: string): Promise<StoredText> {
   const utf8 = new TextEncoder().encode(text);
   const compressed = await gzip(utf8);
-  return { gzip: compressed, sha256: await sha256Hex(compressed), textBytes: utf8.byteLength, textSha256: await sha256Hex(utf8) };
+  return {
+    gzip: compressed,
+    sha256: await sha256Hex(compressed),
+    textBytes: utf8.byteLength,
+    textSha256: await sha256Hex(utf8),
+  };
 }
 
 /** Writes a text at its path; R2 refuses the write unless the bytes it received have the given SHA-256. */
 export async function putText(bucket: R2Bucket, path: string, stored: StoredText): Promise<void> {
-  await bucket.put(blobKey(path), stored.gzip, { sha256: stored.sha256, httpMetadata: { contentType: 'application/gzip' } });
+  await bucket.put(blobKey(path), stored.gzip, {
+    sha256: stored.sha256,
+    httpMetadata: { contentType: 'application/gzip' },
+  });
 }
 
 /** A stored text read back (gunzipped and decoded), or null when R2 has no such object. */
@@ -104,6 +118,9 @@ export async function readBounded(stream: ReadableStream<unknown>, limit: number
   }
   const result = new Uint8Array(size);
   let offset = 0;
-  for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.length; }
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.length;
+  }
   return result;
 }

@@ -4,13 +4,17 @@ import { createMailClient, readHomeSnapshot, type ContentToolEnv } from './conte
 import { createTasksClient, type TaskToolEnv } from './tasks.ts';
 
 export const SOURCE_NAMES = ['task.changed', 'task.must_start', 'mail.ready', 'service.attention'] as const;
-export type SourceName = typeof SOURCE_NAMES[number];
+export type SourceName = (typeof SOURCE_NAMES)[number];
 export type SourceState =
   | { name: 'task.changed'; cursor: string }
   | { name: 'task.must_start'; ids: readonly string[]; revision: number }
   | { name: 'mail.ready'; cursor: string }
   | { name: 'service.attention'; seq: number };
-export interface SourceEvent { id: string; name: SourceName; data: Record<string, unknown> }
+export interface SourceEvent {
+  id: string;
+  name: SourceName;
+  data: Record<string, unknown>;
+}
 export type SourceEnv = TaskToolEnv & Pick<ContentToolEnv, 'TODOFY_MAIL' | 'HOME'>;
 /**
  * The error code a restore (restore.ts) gives every event source. A business source's next check takes a new baseline
@@ -63,10 +67,16 @@ export async function baselineSource(name: SourceName, env: SourceEnv, previous?
  * store may have used the next ones after the backup: the revision moves to the minutes since the epoch, above any it
  * could have reached.
  */
-export async function rebaselineSource(name: SourceName, previous: SourceState, env: SourceEnv, now: number): Promise<SourceState> {
+export async function rebaselineSource(
+  name: SourceName,
+  previous: SourceState,
+  env: SourceEnv,
+  now: number,
+): Promise<SourceState> {
   const state = await baselineSource(name, env, previous);
   return state.name === 'task.must_start'
-    ? { ...state, revision: Math.max(state.revision, Math.floor(now / MUST_START_INTERVAL_MS)) } : state;
+    ? { ...state, revision: Math.max(state.revision, Math.floor(now / MUST_START_INTERVAL_MS)) }
+    : state;
 }
 
 /**
@@ -92,18 +102,25 @@ export async function pollSource(
         latest.set(id, { id, etag: change.task?.etag ?? '', deleted: change.deleted });
       }
       const ownChanges = readOwnChanges();
-      const changes = [...latest.values()].filter(change => change.deleted || ownChanges.get(change.id) !== change.etag);
-      return { state: { name: state.name, cursor: result.nextPageToken },
+      const changes = [...latest.values()].filter(
+        (change) => change.deleted || ownChanges.get(change.id) !== change.etag,
+      );
+      return {
+        state: { name: state.name, cursor: result.nextPageToken },
         events: changes.length ? [{ id: `task_changed_${result.nextPageToken}`, name, data: { changes } }] : [],
-        more: result.hasMore };
+        more: result.hasMore,
+      };
     }
     case 'task.must_start': {
       const ids = await mustStartIds(env);
       const previous = new Set(state.ids);
-      const added = ids.filter(id => !previous.has(id));
+      const added = ids.filter((id) => !previous.has(id));
       const revision = state.revision + (added.length ? 1 : 0);
-      return { state: { name: state.name, ids, revision }, events: added.length
-        ? [{ id: `must_start_${String(revision)}`, name, data: { task_ids: added } }] : [], more: false };
+      return {
+        state: { name: state.name, ids, revision },
+        events: added.length ? [{ id: `must_start_${String(revision)}`, name, data: { task_ids: added } }] : [],
+        more: false,
+      };
     }
     case 'mail.ready': {
       const result = await createMailClient(env).pollMailReady({ cursor: state.cursor });
@@ -115,16 +132,27 @@ export async function pollSource(
         const id = `mail_${item.eventId}`;
         events.set(id, { id, name, data: { event_id: item.eventId, ready_time: readyTime } });
       }
-      return { state: { name: state.name, cursor: result.cursor }, events: [...events.values()],
-        more: result.cursor !== state.cursor };
+      return {
+        state: { name: state.name, cursor: result.cursor },
+        events: [...events.values()],
+        more: result.cursor !== state.cursor,
+      };
     }
     case 'service.attention': {
       const result = await readHomeSnapshot(env, state.seq);
       const events = result.attention
-        .filter(({ occurrence_seq, item }) => occurrence_seq > state.seq && item.source !== 'personal-mcp'
-          && item.target.entry !== 'personal-mcp' && item.target.script !== 'personal-mcp')
-        .map(({ occurrence_seq, item }): SourceEvent => ({ id: `attention_${String(occurrence_seq)}`, name,
-          data: { occurrence_seq, source: item.source, code: item.code } }));
+        .filter(
+          ({ occurrence_seq, item }) =>
+            occurrence_seq > state.seq &&
+            item.source !== 'personal-mcp' &&
+            item.target.entry !== 'personal-mcp' &&
+            item.target.script !== 'personal-mcp',
+        )
+        .map(({ occurrence_seq, item }): SourceEvent => ({
+          id: `attention_${String(occurrence_seq)}`,
+          name,
+          data: { occurrence_seq, source: item.source, code: item.code },
+        }));
       return { state: { name: state.name, seq: result.head_seq }, events, more: false };
     }
   }

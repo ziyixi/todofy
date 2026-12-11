@@ -46,15 +46,25 @@ function storedSettings(store: Store): Partial<SettingsValue> {
 
 export function readSettings(store: Store): SettingsValue {
   const stored = storedSettings(store);
-  const mode = stored.mode === 'off' || stored.mode === 'live' || stored.mode === 'shadow' ? stored.mode : DEFAULTS.mode;
-  const number = (value: unknown, fallback: number) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
+  const mode =
+    stored.mode === 'off' || stored.mode === 'live' || stored.mode === 'shadow' ? stored.mode : DEFAULTS.mode;
+  const number = (value: unknown, fallback: number) =>
+    typeof value === 'number' && Number.isFinite(value) ? value : fallback;
   return {
     mode,
-    classificationProvider: stored.classificationProvider === 'claude' || stored.classificationProvider === 'openai' || stored.classificationProvider === 'google' ? stored.classificationProvider : 'codex',
-    ...(typeof stored.classificationModel === 'string' && stored.classificationModel ? { classificationModel: stored.classificationModel } : {}),
+    classificationProvider:
+      stored.classificationProvider === 'claude' ||
+      stored.classificationProvider === 'openai' ||
+      stored.classificationProvider === 'google'
+        ? stored.classificationProvider
+        : 'codex',
+    ...(typeof stored.classificationModel === 'string' && stored.classificationModel
+      ? { classificationModel: stored.classificationModel }
+      : {}),
     ...(typeof stored.classificationEffort === 'string' ? { classificationEffort: stored.classificationEffort } : {}),
     classificationIntervalMinutes: CLASSIFICATION_INTERVAL_MINUTES.includes(stored.classificationIntervalMinutes ?? 0)
-      ? stored.classificationIntervalMinutes ?? DEFAULTS.classificationIntervalMinutes : DEFAULTS.classificationIntervalMinutes,
+      ? (stored.classificationIntervalMinutes ?? DEFAULTS.classificationIntervalMinutes)
+      : DEFAULTS.classificationIntervalMinutes,
     runWriteLimit: number(stored.runWriteLimit, DEFAULTS.runWriteLimit),
     dailyWriteLimit: number(stored.dailyWriteLimit, DEFAULTS.dailyWriteLimit),
     etag: typeof stored.etag === 'string' ? stored.etag : 'initial',
@@ -66,13 +76,21 @@ export function writeSettings(store: Store, value: Omit<SettingsValue, 'etag'>, 
   if (previous !== value.classificationIntervalMinutes) {
     const nextAt = Number(store.getMeta('next_model_at') ?? 0);
     // Only an ordinary cadence wait can move. Pending retry/deferred times and provider quota holds stay intact.
-    const waiting = store.count('SELECT count(*) AS n FROM pending WHERE attempts > 0 OR deferred > 0 OR not_before > ?', now);
+    const waiting = store.count(
+      'SELECT count(*) AS n FROM pending WHERE attempts > 0 OR deferred > 0 OR not_before > ?',
+      now,
+    );
     const month = utcDay(now).slice(0, 7);
-    const held = value.classificationProvider === 'claude'
-      ? store.getMeta('claude_limited_month') === month || store.claudeUsage(month).cost_micros >= CLAUDE_MONTHLY_LIMIT_MICROS
-      : store.getMeta(`${value.classificationProvider}_error`) === `${value.classificationProvider}_quota`;
+    const held =
+      value.classificationProvider === 'claude'
+        ? store.getMeta('claude_limited_month') === month ||
+          store.claudeUsage(month).cost_micros >= CLAUDE_MONTHLY_LIMIT_MICROS
+        : store.getMeta(`${value.classificationProvider}_error`) === `${value.classificationProvider}_quota`;
     if (Number.isFinite(nextAt) && nextAt > now && waiting === 0 && !held) {
-      store.setMeta('next_model_at', String(Math.max(now, nextAt + (value.classificationIntervalMinutes - previous) * MINUTE)));
+      store.setMeta(
+        'next_model_at',
+        String(Math.max(now, nextAt + (value.classificationIntervalMinutes - previous) * MINUTE)),
+      );
     }
   }
   const next = { ...value, etag: newEtag(now) };
@@ -84,7 +102,8 @@ export function writeSettings(store: Store, value: Omit<SettingsValue, 'etag'>, 
 export function adoptClassificationInterval(store: Store, now: number): SettingsValue {
   const value = readSettings(store);
   return CLASSIFICATION_INTERVAL_MINUTES.includes(storedSettings(store).classificationIntervalMinutes ?? 0)
-    ? value : writeSettings(store, value, now);
+    ? value
+    : writeSettings(store, value, now);
 }
 
 /** The mode in force: the lower of the owner's and the deployment's. */

@@ -11,7 +11,10 @@ function documentedRows(sectionHeading: string): Map<string, string[]> {
   for (const line of body.split('\n')) {
     const match = /^\| `([a-z0-9_]+)` \|(.*)\|$/.exec(line);
     if (match?.[1] === undefined || match[2] === undefined) continue;
-    rows.set(match[1], match[2].split('|').map((cell) => cell.trim()));
+    rows.set(
+      match[1],
+      match[2].split('|').map((cell) => cell.trim()),
+    );
   }
   return rows;
 }

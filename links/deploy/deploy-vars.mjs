@@ -15,17 +15,26 @@
 // each input of that mode (Actions sets GITHUB_* itself).
 // deploy-vars-inputs exec: GITHUB_SHA
 // deploy-vars-inputs secrets: LINKS_ACCESS_OWNER LINKS_ACCESS_OWNER_ALIASES
-import { BUILD_SHA, workerDeploy } from '../../tools/cloud-config/worker-deploy.mjs'
+import { BUILD_SHA, workerDeploy } from '../../tools/cloud-config/worker-deploy.mjs';
 
 const deploy = workerDeploy(import.meta.url, {
   worker: 'links',
   injected: [BUILD_SHA],
   owner: 'LINKS_ACCESS_OWNER',
   guard: { database_id: 'zeros', ACCESS_AUDIENCE: 'zeros' },
-})
+});
 
 export const {
-  CONFIG, INJECTED, SettingError, injectedVars, wranglerArgs, generateSecrets, placeholderIn, writeSecrets, refusal, run,
-} = deploy
+  CONFIG,
+  INJECTED,
+  SettingError,
+  injectedVars,
+  wranglerArgs,
+  generateSecrets,
+  placeholderIn,
+  writeSecrets,
+  refusal,
+  run,
+} = deploy;
 
-deploy.main()
+deploy.main();

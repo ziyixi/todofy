@@ -1,89 +1,101 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest'
-import { APPS, GROUPS, appName, appUrl, mountAppSwitcher } from '../src/index.ts'
+import { afterEach, describe, expect, it } from 'vitest';
+import { APPS, GROUPS, appName, appUrl, mountAppSwitcher } from '../src/index.ts';
 
 function setup(current = 'watch', extra = undefined as Parameters<typeof mountAppSwitcher>[1]['extra']) {
-  const slot = document.createElement('div')
-  document.body.append(slot)
-  const unmount = mountAppSwitcher(slot, extra === undefined ? { current } : { current, extra })
-  const button = slot.querySelector<HTMLButtonElement>('.pc-switcher-button')
-  const menu = slot.querySelector<HTMLElement>('.pc-switcher-menu')
-  if (button === null || menu === null) throw new Error('switcher not rendered')
-  return { slot, unmount, button, menu, links: () => [...menu.querySelectorAll('a')] }
+  const slot = document.createElement('div');
+  document.body.append(slot);
+  const unmount = mountAppSwitcher(slot, extra === undefined ? { current } : { current, extra });
+  const button = slot.querySelector<HTMLButtonElement>('.pc-switcher-button');
+  const menu = slot.querySelector<HTMLElement>('.pc-switcher-menu');
+  if (button === null || menu === null) throw new Error('switcher not rendered');
+  return { slot, unmount, button, menu, links: () => [...menu.querySelectorAll('a')] };
 }
 
 function key(target: Element, name: string) {
-  target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }))
+  target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
 }
 
-afterEach(() => document.body.replaceChildren())
+afterEach(() => document.body.replaceChildren());
 
 describe('app switcher', () => {
-  it("names the current app on a closed button that controls the list", () => {
-    const { button, menu } = setup('watch')
-    expect(button.textContent).toBe('网页监视')
-    expect(button.getAttribute('aria-label')).toBe('网页监视，切换应用')
-    expect(button.getAttribute('aria-expanded')).toBe('false')
-    expect(button.getAttribute('aria-controls')).toBe(menu.id)
-    expect(menu.hidden).toBe(true)
-    expect(button.querySelector('.pc-chip')?.className).toBe('pc-chip pc-hue-blue')
-  })
+  it('names the current app on a closed button that controls the list', () => {
+    const { button, menu } = setup('watch');
+    expect(button.textContent).toBe('网页监视');
+    expect(button.getAttribute('aria-label')).toBe('网页监视，切换应用');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(button.getAttribute('aria-controls')).toBe(menu.id);
+    expect(menu.hidden).toBe(true);
+    expect(button.querySelector('.pc-chip')?.className).toBe('pc-chip pc-hue-blue');
+  });
 
   it('lists every app by group, links each to its page and marks only the current one', () => {
-    const { menu, links } = setup('fleet')
-    const headings = [...menu.querySelectorAll('h2')].map((heading) => heading.textContent)
-    expect(headings).toEqual(GROUPS.filter((group) => APPS.some((app) => app.group === group.id)).map((group) => group.name))
+    const { menu, links } = setup('fleet');
+    const headings = [...menu.querySelectorAll('h2')].map((heading) => heading.textContent);
+    expect(headings).toEqual(
+      GROUPS.filter((group) => APPS.some((app) => app.group === group.id)).map((group) => group.name),
+    );
     expect(links().map((link) => link.getAttribute('href'))).toEqual(
       GROUPS.flatMap((group) => APPS.filter((app) => app.group === group.id)).map((app) => appUrl(app, location)),
-    )
-    const current = links().filter((link) => link.getAttribute('aria-current') === 'page')
-    expect(current.map((link) => link.textContent)).toEqual(['服务器'])
-  })
+    );
+    const current = links().filter((link) => link.getAttribute('aria-current') === 'page');
+    expect(current.map((link) => link.textContent)).toEqual(['服务器']);
+  });
 
   it('opens on click with focus on the current app, and closes on a second click', () => {
-    const { button, menu, links } = setup('recall')
-    button.click()
-    expect(menu.hidden).toBe(false)
-    expect(button.getAttribute('aria-expanded')).toBe('true')
-    expect(document.activeElement).toBe(links().find((link) => link.textContent === '浏览记录'))
-    button.click()
-    expect(menu.hidden).toBe(true)
-  })
+    const { button, menu, links } = setup('recall');
+    button.click();
+    expect(menu.hidden).toBe(false);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(links().find((link) => link.textContent === '浏览记录'));
+    button.click();
+    expect(menu.hidden).toBe(true);
+  });
 
   it('moves with the arrows, wraps, and closes on Escape with focus back on the button', () => {
-    const { button, menu, links } = setup('home')
-    button.focus()
-    key(button, 'ArrowUp')
-    expect(document.activeElement).toBe(links().at(-1))
-    key(menu, 'ArrowDown')
-    expect(document.activeElement).toBe(links()[0])
-    key(menu, 'End')
-    expect(document.activeElement).toBe(links().at(-1))
-    key(menu, 'Escape')
-    expect(menu.hidden).toBe(true)
-    expect(document.activeElement).toBe(button)
-  })
+    const { button, menu, links } = setup('home');
+    button.focus();
+    key(button, 'ArrowUp');
+    expect(document.activeElement).toBe(links().at(-1));
+    key(menu, 'ArrowDown');
+    expect(document.activeElement).toBe(links()[0]);
+    key(menu, 'End');
+    expect(document.activeElement).toBe(links().at(-1));
+    key(menu, 'Escape');
+    expect(menu.hidden).toBe(true);
+    expect(document.activeElement).toBe(button);
+  });
 
   it('closes when a pointer goes down outside it', () => {
-    const { button, menu } = setup()
-    button.click()
-    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
-    expect(menu.hidden).toBe(true)
-  })
+    const { button, menu } = setup();
+    button.click();
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    expect(menu.hidden).toBe(true);
+  });
 
   it('adds a private app to its group and can name it current', () => {
-    const extra = [{ id: 'private', name: '私有应用', group: 'research', icon: 'chart-candlestick', hue: 'violet', host: 'private', path: '/' }] as const
-    const { button, menu } = setup('private', extra)
-    expect(button.textContent).toBe('私有应用')
-    expect([...menu.querySelectorAll('h2')].map((heading) => heading.textContent)).toContain('研究')
-    expect(appName('private', extra)).toBe('私有应用')
-  })
+    const extra = [
+      {
+        id: 'private',
+        name: '私有应用',
+        group: 'research',
+        icon: 'chart-candlestick',
+        hue: 'violet',
+        host: 'private',
+        path: '/',
+      },
+    ] as const;
+    const { button, menu } = setup('private', extra);
+    expect(button.textContent).toBe('私有应用');
+    expect([...menu.querySelectorAll('h2')].map((heading) => heading.textContent)).toContain('研究');
+    expect(appName('private', extra)).toBe('私有应用');
+  });
 
   it('refuses an unknown app and removes itself on unmount', () => {
-    const slot = document.createElement('div')
-    expect(() => mountAppSwitcher(slot, { current: 'nope' })).toThrow(/unknown app/)
-    const { slot: mounted, unmount } = setup()
-    unmount()
-    expect(mounted.children.length).toBe(0)
-  })
-})
+    const slot = document.createElement('div');
+    expect(() => mountAppSwitcher(slot, { current: 'nope' })).toThrow(/unknown app/);
+    const { slot: mounted, unmount } = setup();
+    unmount();
+    expect(mounted.children.length).toBe(0);
+  });
+});

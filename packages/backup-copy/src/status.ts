@@ -10,8 +10,18 @@ export type CopyStatus = 'not_configured' | 'waiting' | 'copying' | 'ok' | 'fail
 export const COPY_STATUSES: readonly CopyStatus[] = ['not_configured', 'waiting', 'copying', 'ok', 'failed'];
 /** The codes a job ends failed with: the closed keys of `second_copy_failed`'s metric. */
 export const COPY_FAILURES: readonly string[] = [
-  'storage_error', 'caller_not_allowed', 'quota_exceeded', 'object_too_large', 'bad_request', 'key_invalid',
-  'copy_conflict', 'part_missing', 'part_mismatch', 'manifest_missing', 'manifest_invalid', 'too_many_objects',
+  'storage_error',
+  'caller_not_allowed',
+  'quota_exceeded',
+  'object_too_large',
+  'bad_request',
+  'key_invalid',
+  'copy_conflict',
+  'part_missing',
+  'part_mismatch',
+  'manifest_missing',
+  'manifest_invalid',
+  'too_many_objects',
 ];
 
 export interface CopyFacts {
@@ -33,9 +43,20 @@ export function copyFacts(deps: CopyDeps): CopyFacts {
   const state = deps.kv.get<CopyState>(COPY_KEY);
   const copied = state?.copied ?? null;
   const code = state?.failed?.code ?? null;
-  const status: CopyStatus = state?.job ? 'copying' : code !== null ? 'failed'
-    : copied !== null && copied.prefix === deps.newest?.prefix ? 'ok' : 'waiting';
-  return { status, copied_at: copied?.copied_at ?? null, backup_at: copied?.backup_at ?? null, code, since: state?.since ?? null };
+  const status: CopyStatus = state?.job
+    ? 'copying'
+    : code !== null
+      ? 'failed'
+      : copied !== null && copied.prefix === deps.newest?.prefix
+        ? 'ok'
+        : 'waiting';
+  return {
+    status,
+    copied_at: copied?.copied_at ?? null,
+    backup_at: copied?.backup_at ?? null,
+    code,
+    since: state?.since ?? null,
+  };
 }
 
 export interface CopyWarning {
@@ -49,7 +70,11 @@ export interface CopyWarning {
  * second_copy_stale when the backup the newest complete copy holds completed more than `staleMs` ago (`age_seconds`),
  * or there is none `staleMs` after the copy found its binding (`has_copy` 0). Nothing when not configured.
  */
-export function copyOps(facts: CopyFacts, now: number, staleMs: number): { counters: Record<string, number>; warnings: CopyWarning[] } {
+export function copyOps(
+  facts: CopyFacts,
+  now: number,
+  staleMs: number,
+): { counters: Record<string, number>; warnings: CopyWarning[] } {
   const counters: Record<string, number> = {};
   const warnings: CopyWarning[] = [];
   if (facts.status === 'not_configured') return { counters, warnings };
@@ -60,8 +85,13 @@ export function copyOps(facts: CopyFacts, now: number, staleMs: number): { count
   if (facts.code !== null) warnings.push({ code: 'second_copy_failed', metrics: { [facts.code]: 1 } });
   const since = facts.backup_at ?? facts.since;
   if (since !== null && now - since > staleMs) {
-    warnings.push({ code: 'second_copy_stale', metrics: facts.backup_at === null ? { has_copy: 0 }
-      : { age_seconds: Math.max(Math.floor((now - facts.backup_at) / 1000), 0), has_copy: 1 } });
+    warnings.push({
+      code: 'second_copy_stale',
+      metrics:
+        facts.backup_at === null
+          ? { has_copy: 0 }
+          : { age_seconds: Math.max(Math.floor((now - facts.backup_at) / 1000), 0), has_copy: 1 },
+    });
   }
   return { counters, warnings };
 }

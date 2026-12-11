@@ -53,10 +53,16 @@ export function vpsConfigured(kv: Kv, key: string | undefined, now: number): voi
 
 /** The fixed client when `hash` is the configured key's digest; null for any other key or without one. */
 export async function vpsClient(key: string | undefined, hash: string): Promise<ClientRow | null> {
-  if (key === undefined || !KEY.test(key) || hash !== await digest(key)) return null;
+  if (key === undefined || !KEY.test(key) || hash !== (await digest(key))) return null;
   return {
-    id: VPS_CLIENT_ID, label: 'VPS backup', namespace: VPS_NAMESPACE, access: Client_Access.READ_WRITE, token_sha256: hash,
-    create_time: 0, revoked: 0, last_use_time: 0,
+    id: VPS_CLIENT_ID,
+    label: 'VPS backup',
+    namespace: VPS_NAMESPACE,
+    access: Client_Access.READ_WRITE,
+    token_sha256: hash,
+    create_time: 0,
+    revoked: 0,
+    last_use_time: 0,
   };
 }
 
@@ -69,9 +75,16 @@ export function manifestCommitted(header: string | null): boolean {
   if (header === null) return false;
   try {
     const value = JSON.parse(header) as unknown;
-    if (typeof value !== 'object' || value === null || !('objects' in value) || !Array.isArray(value.objects)) return false;
-    return (value.objects as unknown[]).some((object) => typeof object === 'object' && object !== null && 'key' in object
-      && typeof object.key === 'string' && MANIFEST.test(object.key));
+    if (typeof value !== 'object' || value === null || !('objects' in value) || !Array.isArray(value.objects))
+      return false;
+    return (value.objects as unknown[]).some(
+      (object) =>
+        typeof object === 'object' &&
+        object !== null &&
+        'key' in object &&
+        typeof object.key === 'string' &&
+        MANIFEST.test(object.key),
+    );
   } catch {
     return false;
   }
@@ -89,7 +102,11 @@ export function vpsOps(state: VpsBackupState | null, now: number) {
   if (state === null) return { counters, signals };
   if (state.at !== null) counters.vps_backup_age_hours = Math.max(Math.floor((now - state.at) / 3_600_000), 0);
   if (now - (state.at ?? state.since) > VPS_STALE_MS) {
-    signals.push({ code: 'vps_backup_stale', severity: Severity.WARNING, metrics: { has_backup: state.at === null ? 0 : 1 } });
+    signals.push({
+      code: 'vps_backup_stale',
+      severity: Severity.WARNING,
+      metrics: { has_backup: state.at === null ? 0 : 1 },
+    });
   }
   return { counters, signals };
 }

@@ -20,8 +20,29 @@ import { DurableObject } from 'cloudflare:workers';
 import type { CopyFacts } from '@ziyixi/backup-copy';
 import type { GuardLevel, GuardState, OpsReportItem, OpsStatus, SetGuardInput } from '@ziyixi/proto/ops/v1/ops_wire';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
-import { CANARY_MANUAL_PER_DAY, GUARD_CLEAR_PERCENT, GUARD_SHED_PERCENT, REFRESH_MIN_INTERVAL_SECONDS, type AppErrorCode, type CanaryRun, type CloudflareView, type OpsApp, type CanaryState, type Digest, type GuardAppView, type GuardView, type QuotaPlan, type QuotaRow, type Usage } from './api-types.ts';
-import { CLOUDFLARE_REFRESH_MIN_SECONDS, PROBE_MIN_INTERVAL_SECONDS, type ShellFields, type ViewId } from './api-types.ts';
+import {
+  CANARY_MANUAL_PER_DAY,
+  GUARD_CLEAR_PERCENT,
+  GUARD_SHED_PERCENT,
+  REFRESH_MIN_INTERVAL_SECONDS,
+  type AppErrorCode,
+  type CanaryRun,
+  type CloudflareView,
+  type OpsApp,
+  type CanaryState,
+  type Digest,
+  type GuardAppView,
+  type GuardView,
+  type QuotaPlan,
+  type QuotaRow,
+  type Usage,
+} from './api-types.ts';
+import {
+  CLOUDFLARE_REFRESH_MIN_SECONDS,
+  PROBE_MIN_INTERVAL_SECONDS,
+  type ShellFields,
+  type ViewId,
+} from './api-types.ts';
 import { CANARY_RECENT_RUNS } from './idl.ts';
 import {
   CANARY_RETENTION_MS,
@@ -41,19 +62,49 @@ import {
   type CanaryRecord,
 } from './canary.ts';
 import { analyticsConfigured, buildSha, canaryEnabled, canaryHour, publicHost } from './config.ts';
-import { candidates, configurationDrift, finalizeItems, itemKey, STATUS_SIGNAL_MAX_AGE_MS, TICK_STALE_MS, type Candidate } from './digest.ts';
+import {
+  candidates,
+  configurationDrift,
+  finalizeItems,
+  itemKey,
+  STATUS_SIGNAL_MAX_AGE_MS,
+  TICK_STALE_MS,
+  type Candidate,
+} from './digest.ts';
 import { nextWatch, storedWatch, type CapabilityReport, type CapabilityWatch } from './capability-report.ts';
 import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { backupVerifyOutcome, runVerify, startBackupVerify, verifyDue } from './backup-verify.ts';
 import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
 import { backupOverview } from './backup-overview.ts';
 import {
-  backupStatusView, DRILL_OBJECT, drillRecord, drillTick, homeDrillDue, RESTORE_RUNNING, restoreDue, restoreState, restoreStep, restoreUnfinished,
-  startHomeDrill, startRestore, type RestoreRefusal, type RestoreState,
+  backupStatusView,
+  DRILL_OBJECT,
+  drillRecord,
+  drillTick,
+  homeDrillDue,
+  RESTORE_RUNNING,
+  restoreDue,
+  restoreState,
+  restoreStep,
+  restoreUnfinished,
+  startHomeDrill,
+  startRestore,
+  type RestoreRefusal,
+  type RestoreState,
 } from './restore.ts';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
-import { NO_DIGEST, NO_META, NO_STATUS, NO_USAGE, type DigestDoc, type MetaDoc, type ProbeDoc, type StatusDoc, type UsageDoc } from './docs.ts';
+import {
+  NO_DIGEST,
+  NO_META,
+  NO_STATUS,
+  NO_USAGE,
+  type DigestDoc,
+  type MetaDoc,
+  type ProbeDoc,
+  type StatusDoc,
+  type UsageDoc,
+} from './docs.ts';
 import type { Env } from './env.ts';
 import {
   NO_APPLIED,
@@ -95,8 +146,20 @@ import { isSecurityCode } from './items/brief.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
 import { ITEM_SCHEMA, type InboxPolicy, type Item, type Via } from './items/schema.ts';
 import {
-  hashProof, PASSKEY_SCHEMA, passkeyConfig, Passkeys, type AssertionInput, type CreationOptions, type PasskeyOutcome, type PasskeyStatusView,
-  type PasskeyView, type ProofCheck, type ProofRefusal, type ProofView, type RegistrationInput, type RequestOptions,
+  hashProof,
+  PASSKEY_SCHEMA,
+  passkeyConfig,
+  Passkeys,
+  type AssertionInput,
+  type CreationOptions,
+  type PasskeyOutcome,
+  type PasskeyStatusView,
+  type PasskeyView,
+  type ProofCheck,
+  type ProofRefusal,
+  type ProofView,
+  type RegistrationInput,
+  type RequestOptions,
 } from './passkeys.ts';
 import { ItemStore } from './items/store.ts';
 import { GUARD_CODES, guardConditions, pruneGuardrails } from './guardrails/conditions.ts';
@@ -110,17 +173,53 @@ import { GUARD_SCHEMA } from './guardrails/schema.ts';
 import { PLATFORM_OPS_KEY_SCHEMA, PlatformOpsKey } from './platform-ops-key.ts';
 import { platformOps } from './platform-ops-client.ts';
 import { Switches } from './guardrails/switches.ts';
-import { FIX_RUNS_OPEN, OpsCalls, REPORT_PREFIX, type OpsMethod, type OpsRole, type StoredReport } from './ops-calls.ts';
+import {
+  FIX_RUNS_OPEN,
+  OpsCalls,
+  REPORT_PREFIX,
+  type OpsMethod,
+  type OpsRole,
+  type StoredReport,
+} from './ops-calls.ts';
 import { OpsHome, type HomeAnswer, type HomeDecision } from './ops-home.ts';
-import { inboxPolicy, loadOpsPolicy, POLICY_INVALID_CODE, POLICY_MISSING, policyConditions, securityOf, type OpsPolicy, type PolicyState } from './ops-policy.ts';
-import { ATTENTION_ROW_LIMIT, ATTENTION_SCHEMA, AttentionState, NEWSLETTER_BATCH_CODES, migrateAttentionSequence, newsletterBatchCleared, type AttentionCondition } from './attention-state.ts';
+import {
+  inboxPolicy,
+  loadOpsPolicy,
+  POLICY_INVALID_CODE,
+  POLICY_MISSING,
+  policyConditions,
+  securityOf,
+  type OpsPolicy,
+  type PolicyState,
+} from './ops-policy.ts';
+import {
+  ATTENTION_ROW_LIMIT,
+  ATTENTION_SCHEMA,
+  AttentionState,
+  NEWSLETTER_BATCH_CODES,
+  migrateAttentionSequence,
+  newsletterBatchCleared,
+  type AttentionCondition,
+} from './attention-state.ts';
 import type { ReadHomeResponse, ReadUsageResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_service_wire';
-import { AddUsageWindowResponseSchema, EndUsageWindowResponseSchema, UsageHistorySchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
+import {
+  AddUsageWindowResponseSchema,
+  EndUsageWindowResponseSchema,
+  UsageHistorySchema,
+} from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import { ReadHomeResponseSchema, ReadUsageResponseSchema } from '@ziyixi/proto/dashboard/mcp/v1/home_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type { HomeView } from './api-types.ts';
 import type { Attention, AttentionItem, Badges } from './api-types.ts';
-import { asAnyStatus, OPS_APPS, opsCanaryDelivery, opsCanaryResult, opsSetGuard, opsStartCanary, opsStatus } from './ops-client.ts';
+import {
+  asAnyStatus,
+  OPS_APPS,
+  opsCanaryDelivery,
+  opsCanaryResult,
+  opsSetGuard,
+  opsStartCanary,
+  opsStatus,
+} from './ops-client.ts';
 import { callWebsiteRequest, callWebsiteSyncStatus, unconfirmedWebsiteRequest } from './website-sync.ts';
 import type { WebsiteSyncRequestResult } from './api-types.ts';
 import { PROBE_ERRORS, nextProbeDoc, probeDue, probeStatusDoc, probeUrl, type ProbeTarget } from './probe.ts';
@@ -128,11 +227,31 @@ import { REGISTRY, entryProbe, ownedDoNamespaces, viewBodyBudget } from './regis
 import { homeCatalog, joinPrivateCatalog } from './private-catalog.ts';
 import type { RegistryDef } from './registry-types.ts';
 import type { DesiredState } from './drift.ts';
-import { HOUR_MS, MINUTE_MS, PAID_BILLING_ANCHOR_DAY, billingPeriod, iso, isoOrNull, utcDay, utcMonthStart } from './time.ts';
+import {
+  HOUR_MS,
+  MINUTE_MS,
+  PAID_BILLING_ANCHOR_DAY,
+  billingPeriod,
+  iso,
+  isoOrNull,
+  utcDay,
+  utcMonthStart,
+} from './time.ts';
 import { fetchUsage, type UsageErrorCode } from './usage.ts';
 import {
-  ALL_LINES, forecastsView, headlineOf, lineOfItem, USAGE_SCHEMA, UsageStore, windowStartOf, windowValid, windowView, type ForecastDoc, type QuotaLine,
-  type WindowAsk, type WindowVia,
+  ALL_LINES,
+  forecastsView,
+  headlineOf,
+  lineOfItem,
+  USAGE_SCHEMA,
+  UsageStore,
+  windowStartOf,
+  windowValid,
+  windowView,
+  type ForecastDoc,
+  type QuotaLine,
+  type WindowAsk,
+  type WindowVia,
 } from './usage-history.ts';
 import type { ViewBody } from './view-body.ts';
 import { cloudflareResponse, flowsResponse, fnv1a, homeResponse, opsResponse, serializeView, shell } from './views.ts';
@@ -158,7 +277,10 @@ export const GUARD_APPS: readonly OpsApp[] = OPS_APPS.filter((app) => {
  * Remove after 2026-11-01, when every deployed store has run it (the first start of any later release does).
  */
 export function migrateGuardApplied(storage: DurableObjectStorage): void {
-  const sql = storage.sql.exec<{ sql: string }>("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'guard_applied'").toArray()[0]?.sql ?? '';
+  const sql =
+    storage.sql
+      .exec<{ sql: string }>("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'guard_applied'")
+      .toArray()[0]?.sql ?? '';
   if (!sql.includes('CHECK')) return;
   storage.transactionSync(() => {
     storage.sql.exec(
@@ -191,7 +313,9 @@ export function dropRemovedApps(storage: DurableObjectStorage): void {
   storage.transactionSync(() => {
     storage.sql.exec(`DELETE FROM guard_applied WHERE app NOT IN (${OPS_APPS_SQL})`);
     storage.sql.exec(`DELETE FROM state WHERE key GLOB 'status:*' AND substr(key, 8) NOT IN (${OPS_APPS_SQL})`);
-    storage.sql.exec(`DELETE FROM state WHERE key GLOB 'guard_override:*' AND substr(key, 16) NOT IN (${OPS_APPS_SQL})`);
+    storage.sql.exec(
+      `DELETE FROM state WHERE key GLOB 'guard_override:*' AND substr(key, 16) NOT IN (${OPS_APPS_SQL})`,
+    );
   });
 }
 
@@ -209,7 +333,15 @@ function probeTargets(registry: RegistryDef): readonly (ProbeTarget & { readonly
     const probe = entryProbe(entry);
     if (probe === null) return [];
     const { url, expect, content_type, body } = probe;
-    return [{ id: entry.id, url, expect, ...(content_type === undefined ? {} : { content_type }), ...(body === undefined ? {} : { body }) }];
+    return [
+      {
+        id: entry.id,
+        url,
+        expect,
+        ...(content_type === undefined ? {} : { content_type }),
+        ...(body === undefined ? {} : { body }),
+      },
+    ];
   });
 }
 
@@ -277,12 +409,20 @@ export const SCHEMA = [
 export type StartCanaryOutcome =
   | { readonly ok: true; readonly run: CanaryRun }
   | { readonly ok: false; readonly code: 'canary_disabled' | 'canary_active' | 'canary_limit' | 'request_id_reused' };
-export type GuardOverrideOutcome = { readonly ok: true; readonly guard: GuardView } | { readonly ok: false; readonly code: 'request_id_reused' | 'guard_unavailable' };
-export type SwitchQuotaPlanOutcome = { readonly ok: true; readonly body: string; readonly etag: string } | { readonly ok: false; readonly code: 'request_id_reused' };
-export type WebsiteSyncOutcome = { readonly ok: true; readonly request: WebsiteSyncRequestResult } | { readonly ok: false; readonly code: 'request_id_reused' };
-export type AttentionMutationOutcome = { readonly ok: true; readonly item: AttentionItem }
+export type GuardOverrideOutcome =
+  | { readonly ok: true; readonly guard: GuardView }
+  | { readonly ok: false; readonly code: 'request_id_reused' | 'guard_unavailable' };
+export type SwitchQuotaPlanOutcome =
+  | { readonly ok: true; readonly body: string; readonly etag: string }
+  | { readonly ok: false; readonly code: 'request_id_reused' };
+export type WebsiteSyncOutcome =
+  | { readonly ok: true; readonly request: WebsiteSyncRequestResult }
+  | { readonly ok: false; readonly code: 'request_id_reused' };
+export type AttentionMutationOutcome =
+  | { readonly ok: true; readonly item: AttentionItem }
   | { readonly ok: false; readonly code: 'request_id_reused' | 'attention_changed' };
-export type RestoreBackupOutcome = { readonly ok: true; readonly status: BackupStatus } | { readonly ok: false; readonly code: RestoreRefusal };
+export type RestoreBackupOutcome =
+  { readonly ok: true; readonly status: BackupStatus } | { readonly ok: false; readonly code: RestoreRefusal };
 /** GetPlatformOpsKey's answer (dashboard.ui.v1 PlatformOpsKey): the public part only. */
 export interface PlatformOpsKeyView {
   readonly name: 'platformOpsKey';
@@ -302,7 +442,8 @@ export type StartAssertionOutcome = PasskeyOutcome<{ readonly options: RequestOp
 export type VerifyAssertionOutcome = PasskeyOutcome<{ readonly proof: ProofView }>;
 export type RemovePasskeyOutcome = PasskeyOutcome<{ readonly status: PasskeyStatusView }>;
 /** The usage windows' owner writes (AddUsageWindow, EndUsageWindow): the method output's wire JSON text, or a refusal. */
-export type UsageWindowOutcome = { readonly ok: true; readonly body: string }
+export type UsageWindowOutcome =
+  | { readonly ok: true; readonly body: string }
   | { readonly ok: false; readonly code: 'invalid_window' | 'window_limit' | 'window_not_found' | 'request_id_reused' };
 /** The usage history's key in `state`: the last forecasts and anomalies (usage-history.ts ForecastDoc). */
 export const USAGE_FORECAST_KEY = 'usage_forecast';
@@ -320,8 +461,15 @@ export const REQUEST_LOG_KEY = 'request_log';
 export const REQUEST_LOG_MAX = 16;
 export const REQUEST_LOG_TTL_MS = 24 * 60 * MINUTE_MS;
 type RequestMethod =
-  | 'run_canary' | 'override_guard' | 'switch_quota_plan' | 'dismiss_attention' | 'restore_attention' | 'website_sync' | 'rotate_platform_ops_key'
-  | 'add_usage_window' | 'end_usage_window';
+  | 'run_canary'
+  | 'override_guard'
+  | 'switch_quota_plan'
+  | 'dismiss_attention'
+  | 'restore_attention'
+  | 'website_sync'
+  | 'rotate_platform_ops_key'
+  | 'add_usage_window'
+  | 'end_usage_window';
 interface RequestLogEntry {
   readonly id: string;
   readonly method: RequestMethod;
@@ -427,14 +575,28 @@ export class HomeState extends DurableObject<Env> {
     this.desiredHash = fnv1a(JSON.stringify(this.desired));
     this.probed = probeTargets(this.registry);
     this.ownedDo = ownedDoNamespaces(this.registry);
-    this.attentionState = new AttentionState(ctx.storage, <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings));
-    this.inbox = new ItemStore(ctx.storage, <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings),
-      () => this.policyBounds);
-    this.guardSwitches = new Switches({ doc: (key) => this.doc<unknown>(key), putDoc: (key, value, now) => { this.putDoc(key, value, now); } });
+    this.attentionState = new AttentionState(
+      ctx.storage,
+      <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) =>
+        this.rows<T>(query, ...bindings),
+    );
+    this.inbox = new ItemStore(
+      ctx.storage,
+      <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) =>
+        this.rows<T>(query, ...bindings),
+      () => this.policyBounds,
+    );
+    this.guardSwitches = new Switches({
+      doc: (key) => this.doc<unknown>(key),
+      putDoc: (key, value, now) => {
+        this.putDoc(key, value, now);
+      },
+    });
     this.platformKey = new PlatformOpsKey(ctx.storage);
     this.queue = new OpQueue({
       storage: ctx.storage,
-      readRows: <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings),
+      readRows: <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) =>
+        this.rows<T>(query, ...bindings),
       registry: this.registry,
       env,
       inbox: this.inbox,
@@ -445,17 +607,37 @@ export class HomeState extends DurableObject<Env> {
       policy: () => this.policyState ?? POLICY_MISSING,
       switches: this.guardSwitches,
     });
-    const docs = { doc: (key: string) => this.doc<unknown>(key), putDoc: (key: string, value: unknown, now: number) => { this.putDoc(key, value, now); } };
-    const readRows = <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings);
+    const docs = {
+      doc: (key: string) => this.doc<unknown>(key),
+      putDoc: (key: string, value: unknown, now: number) => {
+        this.putDoc(key, value, now);
+      },
+    };
+    const readRows = <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) =>
+      this.rows<T>(query, ...bindings);
     this.passkeys = new Passkeys(ctx.storage, passkeyConfig(publicHost(env), env));
     // The self-test item's synthetic operations are declared to the guardrails only (guardrails/selftest.ts); Home's
     // pages spend the owner's passkey proofs through them.
     const guarded = withSelftestOps(this.registry);
-    const guardrails = new Guardrails({ storage: ctx.storage, readRows, docs, inbox: this.inbox, policy: () => this.policyState ?? POLICY_MISSING,
-      registry: guarded, proofs: this.passkeys });
+    const guardrails = new Guardrails({
+      storage: ctx.storage,
+      readRows,
+      docs,
+      inbox: this.inbox,
+      policy: () => this.policyState ?? POLICY_MISSING,
+      registry: guarded,
+      proofs: this.passkeys,
+    });
     const lastTickAt = (): number | null => (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at;
     this.usageHistory = new UsageStore(ctx.storage.sql, readRows, this.registry);
-    this.home = new OpsHome({ guardrails, registry: guarded, inbox: this.inbox, readRows, policy: () => this.policyState ?? POLICY_MISSING, lastTickAt });
+    this.home = new OpsHome({
+      guardrails,
+      registry: guarded,
+      inbox: this.inbox,
+      readRows,
+      policy: () => this.policyState ?? POLICY_MISSING,
+      lastTickAt,
+    });
     this.calls = new OpsCalls({
       guardrails,
       inbox: this.inbox,
@@ -465,7 +647,9 @@ export class HomeState extends DurableObject<Env> {
       lastTickAt,
       tickStaleMs: TICK_STALE_MS,
       report: (app) => this.doc<StoredReport>(`${REPORT_PREFIX}${app}`),
-      putReport: (app, report, now) => { this.putDoc(`${REPORT_PREFIX}${app}`, report, now); },
+      putReport: (app, report, now) => {
+        this.putDoc(`${REPORT_PREFIX}${app}`, report, now);
+      },
       fixRunsOpen: FIX_RUNS_OPEN,
       usageHeadline: (now) => headlineOf(this.todaysForecast(now)?.forecasts ?? []),
       infraChanges: (since, now) => changesView(storedChanges(this.doc<unknown>('infra_changes')), since, now),
@@ -499,8 +683,12 @@ export class HomeState extends DurableObject<Env> {
       if (!Number.isInteger(after) || after < 0 || after > 2_147_483_647) throw new Error('invalid_input');
       const home = this.buildView('home', at ?? Date.now(), false) as HomeView;
       const response: ReadHomeResponse = {
-        generated_at: home.generated_at, build: home.build, rev: home.rev, refresh: home.refresh,
-        entries: home.entries, ...this.attentionState.poll(after),
+        generated_at: home.generated_at,
+        build: home.build,
+        rev: home.rev,
+        refresh: home.refresh,
+        entries: home.entries,
+        ...this.attentionState.poll(after),
         control_unavailable_count: home.attention.control_unavailable_count ?? 0,
       };
       return toWire(ReadHomeResponseSchema, fromWire(ReadHomeResponseSchema, response).message);
@@ -540,7 +728,9 @@ export class HomeState extends DurableObject<Env> {
         const usage: Usage = {
           ...raw,
           rows: withBreakdownResources(raw.rows, this.registry),
-          ...(raw.alternate_rows === undefined ? {} : { alternate_rows: withBreakdownResources(raw.alternate_rows, this.registry) }),
+          ...(raw.alternate_rows === undefined
+            ? {}
+            : { alternate_rows: withBreakdownResources(raw.alternate_rows, this.registry) }),
         };
         const forecasts = forecastsView(this.todaysForecast(now)?.forecasts ?? []);
         return toWire(ReadUsageResponseSchema, fromWire(ReadUsageResponseSchema, { usage, forecasts }).message);
@@ -560,7 +750,8 @@ export class HomeState extends DurableObject<Env> {
   tick(scheduledTime: number): Promise<{ ran: boolean }> {
     return this.serialize(async () => {
       const armed = await this.ctx.storage.getAlarm();
-      if (armed === null || Math.min(this.queue.nextDue(), this.secondCopyDue(), this.drillDue(Date.now())) < armed) await this.scheduleAlarm();
+      if (armed === null || Math.min(this.queue.nextDue(), this.secondCopyDue(), this.drillDue(Date.now())) < armed)
+        await this.scheduleAlarm();
       if (restoreUnfinished(this.ctx.storage)) {
         console.log(JSON.stringify({ event: 'tick', ran: false, restore: 'unfinished' }));
         return { ran: false };
@@ -601,7 +792,9 @@ export class HomeState extends DurableObject<Env> {
           event: 'tick',
           ran: true,
           duration_ms: Date.now() - started,
-          status: Object.fromEntries(OPS_APPS.map((app) => [app, !due.includes(app) ? 'recent' : observed[app] === null ? 'failed' : 'ok'])),
+          status: Object.fromEntries(
+            OPS_APPS.map((app) => [app, !due.includes(app) ? 'recent' : observed[app] === null ? 'failed' : 'ok']),
+          ),
           probes,
           usage: usage ?? 'ok',
           drift: drift.outcome,
@@ -630,10 +823,13 @@ export class HomeState extends DurableObject<Env> {
   async view(view: ViewId, refresh: boolean, ifNoneMatch: string | null, at: number | null = null): Promise<ViewBody> {
     // A refresh writes observations and building a view records attention occurrences: neither while a restore fills
     // the tables. A refresh waits its turn, maybe behind a RestoreBackup that starts one, so each checks right before.
-    const refreshed = refresh && (view === 'home' || view === 'cloudflare') ? await this.serialize(() => {
-      this.refuseWhileRestoring();
-      return this.refreshScope(view, at ?? Date.now());
-    }) : false;
+    const refreshed =
+      refresh && (view === 'home' || view === 'cloudflare')
+        ? await this.serialize(() => {
+            this.refuseWhileRestoring();
+            return this.refreshScope(view, at ?? Date.now());
+          })
+        : false;
     this.refuseWhileRestoring();
     const now = at ?? Date.now();
     this.rowsRead = 0;
@@ -694,7 +890,12 @@ export class HomeState extends DurableObject<Env> {
    * OverrideGuard for one app: force shed for 24 h, or clear and suppress the automatic shed until 00:00 UTC. With a
    * `requestId` already answered (AIP-155), the first answer again.
    */
-  setGuardOverride(app: OpsApp, level: GuardLevel, at: number | null = null, requestId: string | null = null): Promise<GuardOverrideOutcome> {
+  setGuardOverride(
+    app: OpsApp,
+    level: GuardLevel,
+    at: number | null = null,
+    requestId: string | null = null,
+  ): Promise<GuardOverrideOutcome> {
     return this.serialize(async (): Promise<GuardOverrideOutcome> => {
       this.refuseWhileRestoring();
       const now = at ?? Date.now();
@@ -708,7 +909,11 @@ export class HomeState extends DurableObject<Env> {
       const replaced = this.doc<GuardOverrideDoc>(`guard_override:${app}`)?.run_id;
       if (replaced !== undefined) this.queue.ledger.markUndone(replaced, now);
       this.putDoc(`guard_override:${app}`, ownerOverride(level, now), now);
-      const calls = await this.applyGuard(now, perApp((id) => this.statusDoc(id).status?.guard ?? null), app);
+      const calls = await this.applyGuard(
+        now,
+        perApp((id) => this.statusDoc(id).status?.guard ?? null),
+        app,
+      );
       this.runDigest(now, (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at);
       this.bumpRev(now);
       console.log(JSON.stringify({ event: 'guard_override', level, guard_calls: calls }));
@@ -746,7 +951,10 @@ export class HomeState extends DurableObject<Env> {
         },
         now,
       );
-      const guard = await this.runGuard(now, perApp((app) => this.statusDoc(app).status));
+      const guard = await this.runGuard(
+        now,
+        perApp((app) => this.statusDoc(app).status),
+      );
       this.refreshForecast(now);
       this.runDigest(now, meta.last_tick_at);
       console.log(JSON.stringify({ event: 'quota_plan', plan, guard: guard.desired.level, guard_calls: guard.calls }));
@@ -761,23 +969,52 @@ export class HomeState extends DurableObject<Env> {
   /** Website receipts persist across all retries; other mutation answers expire after 24 h. */
   private replay(requestId: string | null, method: RequestMethod, now: number, inputKey?: string): unknown {
     if (requestId === null) return null;
-    const website = this.ctx.storage.sql.exec<{ answer: string }>('SELECT answer FROM website_sync_requests WHERE request_id = ?', requestId).toArray()[0];
-    if (website !== undefined) return method === 'website_sync' ? JSON.parse(website.answer) as WebsiteSyncRequestResult : 'reused';
-    const entry = (this.doc<{ entries: RequestLogEntry[] }>(REQUEST_LOG_KEY)?.entries ?? []).find((e) => e.id === requestId && now - e.at < REQUEST_LOG_TTL_MS);
+    const website = this.ctx.storage.sql
+      .exec<{ answer: string }>('SELECT answer FROM website_sync_requests WHERE request_id = ?', requestId)
+      .toArray()[0];
+    if (website !== undefined)
+      return method === 'website_sync' ? (JSON.parse(website.answer) as WebsiteSyncRequestResult) : 'reused';
+    const entry = (this.doc<{ entries: RequestLogEntry[] }>(REQUEST_LOG_KEY)?.entries ?? []).find(
+      (e) => e.id === requestId && now - e.at < REQUEST_LOG_TTL_MS,
+    );
     if (entry === undefined) return null;
-    return entry.method === method && (inputKey === undefined || entry.input_key === inputKey) ? entry.answer : 'reused';
+    return entry.method === method && (inputKey === undefined || entry.input_key === inputKey)
+      ? entry.answer
+      : 'reused';
   }
 
   /** Keeps a success's answer under its request_id: the newest REQUEST_LOG_MAX of the last 24 hours. */
-  private remember(requestId: string | null, method: RequestMethod, answer: unknown, now: number, inputKey?: string): void {
+  private remember(
+    requestId: string | null,
+    method: RequestMethod,
+    answer: unknown,
+    now: number,
+    inputKey?: string,
+  ): void {
     if (requestId === null) return;
     if (method === 'website_sync') {
       // Website receipts cannot be evicted by the ordinary mutation log's sixteen-entry bound.
-      this.ctx.storage.sql.exec('INSERT INTO website_sync_requests (request_id, at, answer) VALUES (?, ?, ?) ON CONFLICT (request_id) DO UPDATE SET answer = excluded.answer', requestId, now, JSON.stringify(answer));
+      this.ctx.storage.sql.exec(
+        'INSERT INTO website_sync_requests (request_id, at, answer) VALUES (?, ?, ?) ON CONFLICT (request_id) DO UPDATE SET answer = excluded.answer',
+        requestId,
+        now,
+        JSON.stringify(answer),
+      );
       return;
     }
-    const kept = (this.doc<{ entries: RequestLogEntry[] }>(REQUEST_LOG_KEY)?.entries ?? []).filter((e) => e.id !== requestId && now - e.at < REQUEST_LOG_TTL_MS);
-    this.putDoc(REQUEST_LOG_KEY, { entries: [{ id: requestId, method, at: now, answer, ...(inputKey === undefined ? {} : { input_key: inputKey }) }, ...kept].slice(0, REQUEST_LOG_MAX) }, now);
+    const kept = (this.doc<{ entries: RequestLogEntry[] }>(REQUEST_LOG_KEY)?.entries ?? []).filter(
+      (e) => e.id !== requestId && now - e.at < REQUEST_LOG_TTL_MS,
+    );
+    this.putDoc(
+      REQUEST_LOG_KEY,
+      {
+        entries: [
+          { id: requestId, method, at: now, answer, ...(inputKey === undefined ? {} : { input_key: inputKey }) },
+          ...kept,
+        ].slice(0, REQUEST_LOG_MAX),
+      },
+      now,
+    );
   }
 
   /** Persist uncertainty before dispatch: loss of the external response can never cause a second POST. */
@@ -797,23 +1034,42 @@ export class HomeState extends DurableObject<Env> {
     }
     if (replay === null) this.remember(requestId, 'website_sync', unconfirmedWebsiteRequest(requestId), now);
     const result = await callWebsiteRequest(this.env, requestId, replay !== null);
-    const request = result.ok ? result.value : (replay as WebsiteSyncRequestResult | null) ?? unconfirmedWebsiteRequest(requestId, result.code);
+    const request = result.ok
+      ? result.value
+      : ((replay as WebsiteSyncRequestResult | null) ?? unconfirmedWebsiteRequest(requestId, result.code));
     this.remember(requestId, 'website_sync', request, now);
     this.bumpRev(now);
     return { ok: true, request };
   }
 
-  dismissAttention(name: string, etag: string, requestId: string, at: number | null = null): Promise<AttentionMutationOutcome> {
+  dismissAttention(
+    name: string,
+    etag: string,
+    requestId: string,
+    at: number | null = null,
+  ): Promise<AttentionMutationOutcome> {
     return this.changeAttention(name, etag, requestId, true, at);
   }
-  restoreAttention(name: string, etag: string, requestId: string, at: number | null = null): Promise<AttentionMutationOutcome> {
+  restoreAttention(
+    name: string,
+    etag: string,
+    requestId: string,
+    at: number | null = null,
+  ): Promise<AttentionMutationOutcome> {
     return this.changeAttention(name, etag, requestId, false, at);
   }
   /** The change is published only by the next scheduled digest (its key includes the dispositions), never here. */
-  private changeAttention(name: string, etag: string, requestId: string, dismiss: boolean, at: number | null): Promise<AttentionMutationOutcome> {
+  private changeAttention(
+    name: string,
+    etag: string,
+    requestId: string,
+    dismiss: boolean,
+    at: number | null,
+  ): Promise<AttentionMutationOutcome> {
     return this.serialize((): AttentionMutationOutcome => {
       this.refuseWhileRestoring();
-      const now = at ?? Date.now(), method = dismiss ? 'dismiss_attention' : 'restore_attention';
+      const now = at ?? Date.now(),
+        method = dismiss ? 'dismiss_attention' : 'restore_attention';
       const inputKey = JSON.stringify([name, etag]);
       const replay = this.replay(requestId, method, now, inputKey);
       if (replay === 'reused') return { ok: false, code: 'request_id_reused' };
@@ -907,7 +1163,13 @@ export class HomeState extends DurableObject<Env> {
       return this.home.decide(input, at ?? Date.now());
     });
   }
-  setOpsSwitch(name: string, value: string, proof: string | undefined, requestId: string, at: number | null = null): Promise<HomeAnswer<unknown>> {
+  setOpsSwitch(
+    name: string,
+    value: string,
+    proof: string | undefined,
+    requestId: string,
+    at: number | null = null,
+  ): Promise<HomeAnswer<unknown>> {
     return this.serialize(() => {
       this.refuseWhileRestoring();
       return this.home.setSwitch(name, value, proof, requestId, at ?? Date.now());
@@ -919,7 +1181,12 @@ export class HomeState extends DurableObject<Env> {
       return this.home.undo(name, requestId, at ?? Date.now());
     });
   }
-  clearOpsIncident(name: string, proof: string | undefined, requestId: string, at: number | null = null): Promise<HomeAnswer<unknown>> {
+  clearOpsIncident(
+    name: string,
+    proof: string | undefined,
+    requestId: string,
+    at: number | null = null,
+  ): Promise<HomeAnswer<unknown>> {
     return this.serialize(() => {
       this.refuseWhileRestoring();
       return this.home.clear(name, proof, requestId, at ?? Date.now());
@@ -939,8 +1206,16 @@ export class HomeState extends DurableObject<Env> {
       const history = this.usageHistory.history(line, days, this.doc<UsageDoc>('usage') ?? NO_USAGE, now);
       const forecast = this.todaysForecast(now);
       const value = {
-        name: 'usageHistory', generated_at: iso(now), quota: line, days: history.days, first_day: history.first_day, windows: history.windows,
-        forecasts: forecastsView(forecast?.forecasts ?? []), anomalies: forecast?.anomalies ?? [], forecast_at: isoOrNull(forecast?.at), plan: this.activePlan(),
+        name: 'usageHistory',
+        generated_at: iso(now),
+        quota: line,
+        days: history.days,
+        first_day: history.first_day,
+        windows: history.windows,
+        forecasts: forecastsView(forecast?.forecasts ?? []),
+        anomalies: forecast?.anomalies ?? [],
+        forecast_at: isoOrNull(forecast?.at),
+        plan: this.activePlan(),
       };
       return JSON.stringify(toWire(UsageHistorySchema, fromWire(UsageHistorySchema, value).message));
     });
@@ -959,10 +1234,18 @@ export class HomeState extends DurableObject<Env> {
       if (replay === 'reused') return { ok: false, code: 'request_id_reused' };
       if (replay !== null) return { ok: true, body: replay as string };
       if (!windowValid(ask, now)) return { ok: false, code: 'invalid_window' };
-      const added = this.usageHistory.add({ id: `w-${crypto.randomUUID()}`, ...ask, via: 'owner_home', run_id: null, created_at: now }, now);
+      const added = this.usageHistory.add(
+        { id: `w-${crypto.randomUUID()}`, ...ask, via: 'owner_home', run_id: null, created_at: now },
+        now,
+      );
       if (!added.ok) return { ok: false, code: added.code };
       this.usageChanged(now);
-      const body = JSON.stringify(toWire(AddUsageWindowResponseSchema, fromWire(AddUsageWindowResponseSchema, { window: windowView(added.window, now) }).message));
+      const body = JSON.stringify(
+        toWire(
+          AddUsageWindowResponseSchema,
+          fromWire(AddUsageWindowResponseSchema, { window: windowView(added.window, now) }).message,
+        ),
+      );
       this.remember(requestId, 'add_usage_window', body, now, inputKey);
       return { ok: true, body };
     });
@@ -986,7 +1269,9 @@ export class HomeState extends DurableObject<Env> {
       if (before?.run_id != null) this.queue.ledger.markUndone(before.run_id, now);
       this.usageChanged(now);
       const window = ended.window === null ? null : windowView(ended.window, now);
-      const body = JSON.stringify(toWire(EndUsageWindowResponseSchema, fromWire(EndUsageWindowResponseSchema, { window }).message));
+      const body = JSON.stringify(
+        toWire(EndUsageWindowResponseSchema, fromWire(EndUsageWindowResponseSchema, { window }).message),
+      );
       this.remember(requestId, 'end_usage_window', body, now, name);
       return { ok: true, body };
     });
@@ -1017,8 +1302,11 @@ export class HomeState extends DurableObject<Env> {
   backupOverview(at: number | null = null): BackupOverview {
     this.refuseWhileRestoring();
     const now = at ?? Date.now();
-    return backupOverview(this.registry, this.statusDocs(),
-      backupStatusView(this.ctx.storage, this.env.HOME_BACKUPS, this.secondCopyFacts(), now, { restore: false }));
+    return backupOverview(
+      this.registry,
+      this.statusDocs(),
+      backupStatusView(this.ctx.storage, this.env.HOME_BACKUPS, this.secondCopyFacts(), now, { restore: false }),
+    );
   }
 
   /**
@@ -1076,10 +1364,14 @@ export class HomeState extends DurableObject<Env> {
   /** The main object's drill call (@ziyixi/backup-kit drillTick): start a drill in the scratch, or read it back. */
   private async drillStep(now: number): Promise<void> {
     const scratch = this.env.HOME.get(this.env.HOME.idFromName(DRILL_OBJECT));
-    await drillTick(this.ctx.storage.kv, {
-      drillStart: () => scratch.drillStart(),
-      drillState: () => scratch.drillState(),
-    }, now);
+    await drillTick(
+      this.ctx.storage.kv,
+      {
+        drillStart: () => scratch.drillStart(),
+        drillState: () => scratch.drillState(),
+      },
+      now,
+    );
   }
 
   // ---- the key of the VPS operations method (platform-ops-key.ts) ---------------------------------------------
@@ -1092,7 +1384,12 @@ export class HomeState extends DurableObject<Env> {
     return this.serialize(async (): Promise<PlatformOpsKeyView> => {
       this.refuseWhileRestoring();
       const key = await this.platformKey.current(at ?? Date.now());
-      return { name: 'platformOpsKey', key_id: key.key_id, public_key: key.public_key, created_at: iso(key.created_at) };
+      return {
+        name: 'platformOpsKey',
+        key_id: key.key_id,
+        public_key: key.public_key,
+        created_at: iso(key.created_at),
+      };
     });
   }
 
@@ -1101,7 +1398,11 @@ export class HomeState extends DurableObject<Env> {
    * exactly that key (purpose `rotate_platform_ops_key` with its id), spent in the key's own transaction. A repeated
    * request_id answers the key the first request made.
    */
-  rotatePlatformOpsKey(proof: string | undefined, requestId: string, at: number | null = null): Promise<RotatePlatformOpsKeyOutcome> {
+  rotatePlatformOpsKey(
+    proof: string | undefined,
+    requestId: string,
+    at: number | null = null,
+  ): Promise<RotatePlatformOpsKeyOutcome> {
     return this.serialize(async (): Promise<RotatePlatformOpsKeyOutcome> => {
       this.refuseWhileRestoring();
       const now = at ?? Date.now();
@@ -1111,10 +1412,17 @@ export class HomeState extends DurableObject<Env> {
       const hash = proof === undefined ? null : await hashProof(proof);
       const rotated = await this.platformKey.rotate((keyId): ProofCheck | 'passkey_required' => {
         if (proof === undefined) return 'passkey_required';
-        return hash === null ? 'proof_unknown' : this.passkeys.consumeProof(hash, { kind: 'rotate_platform_ops_key', key_id: keyId }, now);
+        return hash === null
+          ? 'proof_unknown'
+          : this.passkeys.consumeProof(hash, { kind: 'rotate_platform_ops_key', key_id: keyId }, now);
       }, now);
       if (!rotated.ok) return rotated;
-      const key: PlatformOpsKeyView = { name: 'platformOpsKey', key_id: rotated.key.key_id, public_key: rotated.key.public_key, created_at: iso(rotated.key.created_at) };
+      const key: PlatformOpsKeyView = {
+        name: 'platformOpsKey',
+        key_id: rotated.key.key_id,
+        public_key: rotated.key.public_key,
+        created_at: iso(rotated.key.created_at),
+      };
       this.remember(requestId, 'rotate_platform_ops_key', key, now);
       console.log(JSON.stringify({ event: 'platform_ops_key_rotated', key_id: key.key_id }));
       return { ok: true, key };
@@ -1169,9 +1477,12 @@ export class HomeState extends DurableObject<Env> {
       this.inbox.prune(now);
       pruneGuardrails(this.ctx.storage.sql, this.policyState ?? POLICY_MISSING, now);
       this.usageHistory.prune(now);
-      if (backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due <= now) await runBackup(this.ctx.storage, this.env.HOME_BACKUPS, now);
-      else if (verifyDue(this.ctx.storage, this.env.HOME_BACKUPS) <= now) await runVerify(this.ctx.storage, this.env.HOME_BACKUPS, now);
-      else if (this.secondCopyDue() <= now) await runSecondCopy(this.ctx.storage, this.env.HOME_BACKUPS, this.env.BACKUP_COPIES, now);
+      if (backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due <= now)
+        await runBackup(this.ctx.storage, this.env.HOME_BACKUPS, now);
+      else if (verifyDue(this.ctx.storage, this.env.HOME_BACKUPS) <= now)
+        await runVerify(this.ctx.storage, this.env.HOME_BACKUPS, now);
+      else if (this.secondCopyDue() <= now)
+        await runSecondCopy(this.ctx.storage, this.env.HOME_BACKUPS, this.env.BACKUP_COPIES, now);
       else if (this.drillDue(now) <= now) await this.drillStep(now);
       else {
         const step = await this.queue.step(now);
@@ -1186,9 +1497,15 @@ export class HomeState extends DurableObject<Env> {
    * work it does; without one, disarms it. While a restore is unfinished no run is due.
    */
   private async scheduleAlarm(): Promise<void> {
-    const due = restoreDue(this.ctx.storage, Date.now())
-      ?? Math.min(backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due, verifyDue(this.ctx.storage, this.env.HOME_BACKUPS),
-        this.secondCopyDue(), this.drillDue(Date.now()), this.queue.nextDue());
+    const due =
+      restoreDue(this.ctx.storage, Date.now()) ??
+      Math.min(
+        backupStatus(this.ctx.storage, this.env.HOME_BACKUPS).due,
+        verifyDue(this.ctx.storage, this.env.HOME_BACKUPS),
+        this.secondCopyDue(),
+        this.drillDue(Date.now()),
+        this.queue.nextDue(),
+      );
     if (Number.isFinite(due)) await this.ctx.storage.setAlarm(Math.max(due, Date.now() + CONTINUE_MS));
     else await this.ctx.storage.deleteAlarm();
   }
@@ -1237,7 +1554,13 @@ export class HomeState extends DurableObject<Env> {
         return this.usageWindowRun(run, now);
       case 'backup_verify':
         // It only records the run; the Alarm's verification steps read the bucket (alarmStep).
-        return startBackupVerify(this.ctx.storage, this.env.HOME_BACKUPS, run.run_id, now, restoreUnfinished(this.ctx.storage));
+        return startBackupVerify(
+          this.ctx.storage,
+          this.env.HOME_BACKUPS,
+          run.run_id,
+          now,
+          restoreUnfinished(this.ctx.storage),
+        );
     }
   }
 
@@ -1251,7 +1574,9 @@ export class HomeState extends DurableObject<Env> {
       case 'usage_window': {
         // Its window is written in one step with nothing sent: found, it started; else it never did.
         const window = this.usageHistory.byRun(run.run_id);
-        return window === null ? { state: 'lost', code: 'interrupted' } : { state: 'succeeded', started_at: window.created_at, effect_until: window.ends_at };
+        return window === null
+          ? { state: 'lost', code: 'interrupted' }
+          : { state: 'succeeded', started_at: window.created_at, effect_until: window.ends_at };
       }
       case 'backup_verify':
         // Running, ended, or lost (`run_lost`) when its start never recorded it: never a second start.
@@ -1271,7 +1596,8 @@ export class HomeState extends DurableObject<Env> {
     if (this.runExists(id)) return this.canaryRunState(run);
     if (!canaryEnabled(this.env)) return { state: 'refused', code: 'canary_disabled' };
     if (this.activeRun() !== null) return { state: 'refused', code: 'canary_active' };
-    if (this.queueCanaries(utcDay(now)) >= HOME_OPERATIONS.canary_run.per_utc_day) return { state: 'refused', code: 'daily_cap' };
+    if (this.queueCanaries(utcDay(now)) >= HOME_OPERATIONS.canary_run.per_utc_day)
+      return { state: 'refused', code: 'daily_cap' };
     const stale = CANARY_APPS.filter((app) => statusDue(this.statusDoc(app), now));
     if (stale.length > 0) await this.pollStatuses(now, stale);
     const record = await this.advance(newRun(id, 'manual', now), now);
@@ -1305,15 +1631,32 @@ export class HomeState extends DurableObject<Env> {
    * day the item is about (usage-history.ts windowStartOf); the forecasts and the digest judged again.
    */
   private usageWindowRun(run: LedgerRow, now: number): RunOutcome {
-    const end = run.until === null ? null : Math.min(run.until, now + HOME_OPERATIONS.usage_window.until_max_hours * HOUR_MS);
+    const end =
+      run.until === null ? null : Math.min(run.until, now + HOME_OPERATIONS.usage_window.until_max_hours * HOUR_MS);
     if (end === null || end <= now) return { state: 'refused', code: 'dispatch_expired' };
     const item = run.item === null ? null : this.inbox.get(run.item);
     const via: WindowVia = run.via === 'ops' ? 'agent' : run.via === 'ops_owner' ? 'owner_mcp' : 'owner_home';
-    const added = this.usageHistory.add({ id: run.run_id, quota: lineOfItem(item), starts_at: windowStartOf(item, now), ends_at: end, extra: null, via,
-      run_id: run.run_id, created_at: now }, now);
+    const added = this.usageHistory.add(
+      {
+        id: run.run_id,
+        quota: lineOfItem(item),
+        starts_at: windowStartOf(item, now),
+        ends_at: end,
+        extra: null,
+        via,
+        run_id: run.run_id,
+        created_at: now,
+      },
+      now,
+    );
     if (!added.ok) return { state: 'refused', code: added.code };
     this.usageChanged(now);
-    return { state: 'succeeded', started_at: now, effect_until: end, counters: { all_lines: added.window.quota === ALL_LINES ? 1 : 0 } };
+    return {
+      state: 'succeeded',
+      started_at: now,
+      effect_until: end,
+      counters: { all_lines: added.window.quota === ALL_LINES ? 1 : 0 },
+    };
   }
 
   /** SwitchQuotaPlan's work toward the other plan (the anchor day unchanged): the guard and the digest judged again. */
@@ -1321,7 +1664,10 @@ export class HomeState extends DurableObject<Env> {
     const meta = this.doc<MetaDoc>('meta') ?? NO_META;
     const plan: QuotaPlan = this.activePlan() === 'paid' ? 'free' : 'paid';
     this.putDoc('meta', { ...meta, quota_plan: plan, rev: (meta.rev ?? 0) + 1 }, now);
-    await this.runGuard(now, perApp((app) => this.statusDoc(app).status));
+    await this.runGuard(
+      now,
+      perApp((app) => this.statusDoc(app).status),
+    );
     this.refreshForecast(now);
     this.runDigest(now, meta.last_tick_at);
     return { state: 'succeeded', counters: { paid: plan === 'paid' ? 1 : 0 } };
@@ -1336,7 +1682,8 @@ export class HomeState extends DurableObject<Env> {
    */
   private async shedRun(run: LedgerRow, now: number): Promise<RunOutcome> {
     const app = run.app as OpsApp;
-    if (!this.canGuard(app) || this.statusDoc(app).status === null) return { state: 'refused', code: 'guard_unavailable' };
+    if (!this.canGuard(app) || this.statusDoc(app).status === null)
+      return { state: 'refused', code: 'guard_unavailable' };
     const until = Math.min(run.until ?? now, now + OPS_LIMITS.guardMaxAheadSeconds * 1000);
     if (until <= now) return { state: 'refused', code: 'dispatch_expired' };
     const key = `guard_override:${app}`;
@@ -1345,9 +1692,18 @@ export class HomeState extends DurableObject<Env> {
       if (!this.shedReplaces(current, run, until)) return { state: 'refused', code: 'override_active' };
       if (current.run_id !== undefined) this.queue.ledger.markUndone(current.run_id, now);
     }
-    const override: GuardOverrideDoc = { level: 'shed', until, set_at: current?.run_id === run.run_id ? current.set_at : now, run_id: run.run_id };
+    const override: GuardOverrideDoc = {
+      level: 'shed',
+      until,
+      set_at: current?.run_id === run.run_id ? current.set_at : now,
+      run_id: run.run_id,
+    };
     this.putDoc(key, override, now);
-    await this.applyGuard(now, perApp((id) => this.statusDoc(id).status?.guard ?? null), app);
+    await this.applyGuard(
+      now,
+      perApp((id) => this.statusDoc(id).status?.guard ?? null),
+      app,
+    );
     this.bumpRev(now);
     const applied = this.applied(app);
     if (applied.last_call_at === now && applied.consecutive_failures > 0) {
@@ -1365,7 +1721,7 @@ export class HomeState extends DurableObject<Env> {
    */
   private shedReplaces(current: GuardOverrideDoc, run: LedgerRow, until: number): boolean {
     // Who set it: the owner on Home (no run id), else that run's connection; a run the ledger no longer holds counts as Home's.
-    const by: Via = current.run_id === undefined ? 'home' : this.queue.ledger.get(current.run_id)?.via ?? 'home';
+    const by: Via = current.run_id === undefined ? 'home' : (this.queue.ledger.get(current.run_id)?.via ?? 'home');
     if (run.via === 'ops' && by !== 'ops') return false;
     if (current.level !== 'shed') return true;
     return (by !== 'home' || run.via === 'home') && current.until < until;
@@ -1378,7 +1734,11 @@ export class HomeState extends DurableObject<Env> {
     const key = `guard_override:${app}`;
     if (this.doc<GuardOverrideDoc>(key)?.run_id !== of.run_id) return { state: 'succeeded', counters: { changed: 0 } };
     this.deleteDoc(key);
-    await this.applyGuard(now, perApp((id) => this.statusDoc(id).status?.guard ?? null), app);
+    await this.applyGuard(
+      now,
+      perApp((id) => this.statusDoc(id).status?.guard ?? null),
+      app,
+    );
     this.bumpRev(now);
     return { state: 'succeeded', counters: { changed: 1 } };
   }
@@ -1399,9 +1759,17 @@ export class HomeState extends DurableObject<Env> {
       const previous = this.statusDoc(app);
       let doc: StatusDoc = result.ok
         ? { checked_at: now, ok: true, error: null, consecutive_failures: 0, status: result.value, status_at: now }
-        : { ...previous, checked_at: now, ok: false, error: result.code, consecutive_failures: previous.consecutive_failures + 1 };
+        : {
+            ...previous,
+            checked_at: now,
+            ok: false,
+            error: result.code,
+            consecutive_failures: previous.consecutive_failures + 1,
+          };
       if (app === 'notion-publish' && sync !== null) {
-        const evidence = sync.ok ? sync.value : previous.website_sync && { ...previous.website_sync, error_code: sync.code };
+        const evidence = sync.ok
+          ? sync.value
+          : previous.website_sync && { ...previous.website_sync, error_code: sync.code };
         doc = { ...doc, ...(evidence ? { website_sync: evidence } : {}) };
       }
       this.putDoc(`status:${app}`, doc, now);
@@ -1451,7 +1819,12 @@ export class HomeState extends DurableObject<Env> {
     this.putDoc('usage', doc, now);
     if (result.ok) {
       // Worker discovery (design-v2.md §4): one document, rewritten with each successful answer.
-      const scripts = mergeScripts(this.doc<CfScriptsDoc>('cf_scripts'), result.data.scripts, result.data.workers_truncated, now);
+      const scripts = mergeScripts(
+        this.doc<CfScriptsDoc>('cf_scripts'),
+        result.data.scripts,
+        result.data.workers_truncated,
+        now,
+      );
       this.putDoc('cf_scripts', scripts, now);
     }
     return result.ok ? null : result.code;
@@ -1488,7 +1861,8 @@ export class HomeState extends DurableObject<Env> {
     const configured = analyticsConfigured(this.env);
     let doc = storedDrift(this.doc<DriftDoc>('drift'));
     let pending = storedRun(this.doc<DriftRunDoc>('drift_run'));
-    const contextChanged = doc.desired_hash !== this.desiredHash || (pending !== null && pending.desired_hash !== this.desiredHash);
+    const contextChanged =
+      doc.desired_hash !== this.desiredHash || (pending !== null && pending.desired_hash !== this.desiredHash);
     if (contextChanged) {
       recheck ||= doc.checked_at !== null || doc.last_run_day !== null || pending !== null;
       // Keep the last completed result and audit cursor while replacing the obsolete scheduling context.
@@ -1500,16 +1874,32 @@ export class HomeState extends DurableObject<Env> {
     let plan = driftPlan(now, pending, doc, configured, recheck);
     if (plan.kind === 'abandon') {
       // A run of an earlier day did not finish: that day failed, unless it already completed or gave up (failedDoc).
-      doc = failedDoc(doc, plan.run, { code: 'incomplete', step: plan.run.account === null ? 'account' : 'script' }, now, true);
+      doc = failedDoc(
+        doc,
+        plan.run,
+        { code: 'incomplete', step: plan.run.account === null ? 'account' : 'script' },
+        now,
+        true,
+      );
       this.putDoc('drift', doc, now);
       this.deleteDoc('drift_run');
       plan = driftPlan(now, null, doc, configured, recheck);
     }
     if (plan.kind !== 'start' && plan.kind !== 'continue') return { outcome: 'idle', calls: 0 };
     const run = plan.kind === 'start' ? newDriftRun(now, doc, this.desiredHash) : plan.run;
-    const result = await advanceRun(run, (this.env.CF_ANALYTICS_TOKEN ?? '').trim(), this.env.ACCOUNT_ID, (url, init) => globalThis.fetch(url, init), this.desired);
+    const result = await advanceRun(
+      run,
+      (this.env.CF_ANALYTICS_TOKEN ?? '').trim(),
+      this.env.ACCOUNT_ID,
+      (url, init) => globalThis.fetch(url, init),
+      this.desired,
+    );
     if (result.run.account !== null && (run.account === null || runComplete(result.run))) {
-      this.putDoc('cf_scripts', withLiveInventory(this.doc<CfScriptsDoc>('cf_scripts'), result.run.account.scripts, now), now);
+      this.putDoc(
+        'cf_scripts',
+        withLiveInventory(this.doc<CfScriptsDoc>('cf_scripts'), result.run.account.scripts, now),
+        now,
+      );
     }
     let outcome: string;
     if (runComplete(result.run)) {
@@ -1526,12 +1916,23 @@ export class HomeState extends DurableObject<Env> {
       this.deleteDoc('drift_run');
       outcome = 'too_large';
     } else {
-      doc = result.error === null ? { ...doc, running_day: result.run.day } : failedDoc(doc, result.run, result.error, now, false);
+      doc =
+        result.error === null
+          ? { ...doc, running_day: result.run.day }
+          : failedDoc(doc, result.run, result.error, now, false);
       this.putDoc('drift_run', result.run, now);
       outcome = result.error === null ? 'running' : `retry:${result.error.code}`;
     }
     this.putDoc('drift', doc, now);
-    console.log(JSON.stringify({ event: 'drift', outcome, calls: result.calls, findings: totalFindings(doc.counts), failed_days: doc.consecutive_failed_days }));
+    console.log(
+      JSON.stringify({
+        event: 'drift',
+        outcome,
+        calls: result.calls,
+        findings: totalFindings(doc.counts),
+        failed_days: doc.consecutive_failed_days,
+      }),
+    );
     return { outcome, calls: result.calls };
   }
 
@@ -1546,9 +1947,10 @@ export class HomeState extends DurableObject<Env> {
   /** Aggregate only the actual per-service targets; normal owner overrides can suppress every shed. */
   private summaryDesired(now: number): DesiredGuard {
     const targets = GUARD_APPS.filter((app) => this.canGuard(app)).map((app) => this.currentDesired(now, app));
-    return targets.find(target => target.level === 'shed' && target.source === 'auto')
-      ?? targets.find(target => target.level === 'shed')
-      ?? { ...this.autoDesired(now), level: 'normal', until: null };
+    return (
+      targets.find((target) => target.level === 'shed' && target.source === 'auto') ??
+      targets.find((target) => target.level === 'shed') ?? { ...this.autoDesired(now), level: 'normal', until: null }
+    );
   }
 
   /** The automatic rule's target alone, before any app's owner override. */
@@ -1578,20 +1980,35 @@ export class HomeState extends DurableObject<Env> {
     return rows === usage.rows ? usage : { ...usage, rows };
   }
 
-  private async runGuard(now: number, observed: Record<OpsApp, OpsStatus | null>): Promise<{ desired: DesiredGuard; calls: number }> {
+  private async runGuard(
+    now: number,
+    observed: Record<OpsApp, OpsStatus | null>,
+  ): Promise<{ desired: DesiredGuard; calls: number }> {
     const usage = this.doc<UsageDoc>('usage');
     const auto = evaluateAuto(now, usage === null ? null : this.activeUsage(usage), this.doc<AutoGuard>('guard'));
     this.putDoc('guard', auto, now);
-    const calls = await this.applyGuard(now, perApp((app) => observed[app]?.guard ?? null));
+    const calls = await this.applyGuard(
+      now,
+      perApp((app) => observed[app]?.guard ?? null),
+    );
     return { desired: this.autoDesired(now), calls };
   }
 
   /** setGuard on each guarded app that supports it and needs it (§5.3 "Applying"), in parallel. */
-  private async applyGuard(now: number, observed: Record<OpsApp, GuardState | null>, only: OpsApp | null = null): Promise<number> {
+  private async applyGuard(
+    now: number,
+    observed: Record<OpsApp, GuardState | null>,
+    only: OpsApp | null = null,
+  ): Promise<number> {
     const inputs = perApp((app) => guardInput(this.currentDesired(now, app), now));
     const targets = GUARD_APPS.filter((app) => {
       const status = this.statusDoc(app).status;
-      return (only === null || only === app) && status !== null && status.capabilities.includes('guard') && needsApply(inputs[app], this.applied(app), observed[app]);
+      return (
+        (only === null || only === app) &&
+        status !== null &&
+        status.capabilities.includes('guard') &&
+        needsApply(inputs[app], this.applied(app), observed[app])
+      );
     });
     // An app that needs no call has nothing pending: earlier failures (for a level no longer wanted,
     // or already in place) stop counting.
@@ -1601,14 +2018,21 @@ export class HomeState extends DurableObject<Env> {
       const next = settled(applied);
       if (next !== applied) this.saveApplied(app, next);
     }
-    const results = await Promise.all(targets.map(async (app) => [app, await opsSetGuard(this.env, app, inputs[app])] as const));
+    const results = await Promise.all(
+      targets.map(async (app) => [app, await opsSetGuard(this.env, app, inputs[app])] as const),
+    );
     for (const [app, result] of results) {
       const previous = this.applied(app);
       this.saveApplied(
         app,
         result.ok
           ? { input: inputs[app], state: result.value, last_call_at: now, last_error: null, consecutive_failures: 0 }
-          : { ...previous, last_call_at: now, last_error: result.code, consecutive_failures: previous.consecutive_failures + 1 },
+          : {
+              ...previous,
+              last_call_at: now,
+              last_error: result.code,
+              consecutive_failures: previous.consecutive_failures + 1,
+            },
       );
     }
     return targets.length;
@@ -1643,12 +2067,16 @@ export class HomeState extends DurableObject<Env> {
         const td = this.statusDoc('todofy');
         const pre = startPrecondition(mh, td, now);
         if (pre.kind === 'skip') return finish(run, 'skipped', 'start', pre.code, now);
-        const next = pre.kind === 'wait' ? waitForStatus(run) : applyStart(run, await opsStartCanary(this.env, { run_id: run.run_id }), now);
+        const next =
+          pre.kind === 'wait'
+            ? waitForStatus(run)
+            : applyStart(run, await opsStartCanary(this.env, { run_id: run.run_id }), now);
         return applyDeadline(next, now);
       }
       case 'delivering': {
         const next = applyDelivery(run, await opsCanaryDelivery(this.env, run.event_id ?? ''), now);
-        if (next.phase === 'consuming') return applyResult(next, await opsCanaryResult(this.env, run.event_id ?? ''), now);
+        if (next.phase === 'consuming')
+          return applyResult(next, await opsCanaryResult(this.env, run.event_id ?? ''), now);
         return applyDeadline(next, now);
       }
       case 'consuming':
@@ -1698,7 +2126,11 @@ export class HomeState extends DurableObject<Env> {
    * they change: each digest run starts the clock of a capability a fresh status does not report and drops the clock
    * of one it reports.
    */
-  private refreshCapabilityWatch(watch: CapabilityWatch, statuses: Readonly<Record<string, StatusDoc>>, now: number): CapabilityWatch {
+  private refreshCapabilityWatch(
+    watch: CapabilityWatch,
+    statuses: Readonly<Record<string, StatusDoc>>,
+    now: number,
+  ): CapabilityWatch {
     const next = nextWatch(watch, statuses, now, STATUS_SIGNAL_MAX_AGE_MS, this.capabilities);
     if (JSON.stringify(next) !== JSON.stringify(watch)) this.putDoc(CAPABILITY_WATCH_KEY, next, now);
     return next;
@@ -1711,7 +2143,11 @@ export class HomeState extends DurableObject<Env> {
   private refreshForecast(now: number): void {
     const usage = this.doc<UsageDoc>('usage') ?? NO_USAGE;
     const plan = this.activePlan();
-    this.putDoc(USAGE_FORECAST_KEY, this.usageHistory.forecast(usage, plan, this.activeRows(usage), usageFresh(usage, now), now), now);
+    this.putDoc(
+      USAGE_FORECAST_KEY,
+      this.usageHistory.forecast(usage, plan, this.activeRows(usage), usageFresh(usage, now), now),
+      now,
+    );
   }
 
   /** The judgements computed today, or null (none since the UTC day began: a tick computes them first). */
@@ -1731,9 +2167,20 @@ export class HomeState extends DurableObject<Env> {
     const rawItems = finalizeItems(list, firstSeen, now, ATTENTION_ROW_LIMIT);
     // Records the attention episodes of this tick's conditions (the strip's sequence).
     const { resolved, observed } = this.projectAttention(now, { lastTickAt, candidates: list, items: rawItems });
-    const own = this.policyState === null ? [] : [...policyConditions(this.policyState), ...guardConditions(this.guardSwitches,
-      <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) => this.rows<T>(query, ...bindings), this.policyState, now),
-      ...(this.policyState.status === 'approved' ? this.verifyDue(now) : [])];
+    const own =
+      this.policyState === null
+        ? []
+        : [
+            ...policyConditions(this.policyState),
+            ...guardConditions(
+              this.guardSwitches,
+              <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) =>
+                this.rows<T>(query, ...bindings),
+              this.policyState,
+              now,
+            ),
+            ...(this.policyState.status === 'approved' ? this.verifyDue(now) : []),
+          ];
     this.projectInbox(now, [...rawItems, ...observedConditions(observed), ...own], resolved);
     const doc: DigestDoc = { items: rawItems };
     this.putDoc('digest', doc, now);
@@ -1746,8 +2193,11 @@ export class HomeState extends DurableObject<Env> {
    */
   private verifyDue(now: number): InboxCondition[] {
     try {
-      const overview = backupOverview(this.registry, this.statusDocs(),
-        backupStatusView(this.ctx.storage, this.env.HOME_BACKUPS, null, now, { restore: false }));
+      const overview = backupOverview(
+        this.registry,
+        this.statusDocs(),
+        backupStatusView(this.ctx.storage, this.env.HOME_BACKUPS, null, now, { restore: false }),
+      );
       return verifyDueConditions(this.registry, overview, now);
     } catch {
       return [];
@@ -1763,19 +2213,28 @@ export class HomeState extends DurableObject<Env> {
    * and stayed away is closed (project.ts), a security item excepted. It writes nothing the strip or readHome read; a
    * failure writes nothing and the digest goes on.
    */
-  private projectInbox(now: number, items: readonly InboxCondition[], resolved: (condition: AttentionCondition) => boolean): void {
-    const recovered = (app: string, code: string): boolean => app === 'dashboard' && code === POLICY_INVALID_CODE
-      ? (this.policyState?.policy ?? null) !== null
-      : app === 'dashboard' && GUARD_CODES.includes(code) ? true
-      : code === VERIFY_DUE_CODE ? true
-      : app === 'newsletter' && NEWSLETTER_BATCH_CODES.includes(code) ? this.newsletterBatchRecovered(code, now)
-      : resolved({ source: app, code, target: targetOf(app, code, this.registry) });
+  private projectInbox(
+    now: number,
+    items: readonly InboxCondition[],
+    resolved: (condition: AttentionCondition) => boolean,
+  ): void {
+    const recovered = (app: string, code: string): boolean =>
+      app === 'dashboard' && code === POLICY_INVALID_CODE
+        ? (this.policyState?.policy ?? null) !== null
+        : app === 'dashboard' && GUARD_CODES.includes(code)
+          ? true
+          : code === VERIFY_DUE_CODE
+            ? true
+            : app === 'newsletter' && NEWSLETTER_BATCH_CODES.includes(code)
+              ? this.newsletterBatchRecovered(code, now)
+              : resolved({ source: app, code, target: targetOf(app, code, this.registry) });
     const policy = this.policyState?.policy ?? null;
     const lastFull = this.inbox.lastFullRead();
     const closable = (item: Item): boolean => recoveredClosable(policy, lastFull, item);
     try {
       const result = projectItems(this.inbox, items, now, recovered, closable);
-      if (result.created + result.reopened + result.unavailable + result.recovered > 0) console.log(JSON.stringify({ event: 'items', ...result }));
+      if (result.created + result.reopened + result.unavailable + result.recovered > 0)
+        console.log(JSON.stringify({ event: 'items', ...result }));
     } catch {
       console.log(JSON.stringify({ event: 'items', outcome: 'exception' }));
     }
@@ -1787,7 +2246,9 @@ export class HomeState extends DurableObject<Env> {
    */
   private async pollProbes(now: number): Promise<Record<string, string>> {
     const due = this.probed.filter((probe) => probeDue(this.doc<ProbeDoc>(`probe:${probe.id}`), now));
-    const results = await Promise.all(due.map(async (probe) => [probe, await probeUrl(probe, undefined, undefined, asAnyStatus)] as const));
+    const results = await Promise.all(
+      due.map(async (probe) => [probe, await probeUrl(probe, undefined, undefined, asAnyStatus)] as const),
+    );
     const summary: Record<string, string> = {};
     for (const [probe, result] of results) {
       this.putDoc(`probe:${probe.id}`, nextProbeDoc(this.doc<ProbeDoc>(`probe:${probe.id}`), result, now), now);
@@ -1799,7 +2260,9 @@ export class HomeState extends DurableObject<Env> {
   /** Probe documents of entries that are no longer probed (registry change, `enabled: false`). */
   private dropOrphanProbes(): void {
     const keep = new Set(this.probed.map((probe) => `probe:${probe.id}`));
-    const keys = this.ctx.storage.sql.exec<{ key: string }>("SELECT key FROM state WHERE key >= 'probe:' AND key < 'probe;'").toArray();
+    const keys = this.ctx.storage.sql
+      .exec<{ key: string }>("SELECT key FROM state WHERE key >= 'probe:' AND key < 'probe;'")
+      .toArray();
     for (const { key } of keys) if (!keep.has(key)) this.deleteDoc(key);
   }
 
@@ -1822,10 +2285,17 @@ export class HomeState extends DurableObject<Env> {
       const statuses = OPS_APPS.filter((app) => statusDue(this.statusDoc(app), now));
       const probes = this.probed.filter((probe) => probeDue(this.doc<ProbeDoc>(`probe:${probe.id}`), now));
       if (statuses.length === 0 && probes.length === 0) return false;
-      await Promise.all([statuses.length > 0 ? this.pollStatuses(now, statuses) : Promise.resolve(), probes.length > 0 ? this.pollProbes(now) : Promise.resolve()]);
+      await Promise.all([
+        statuses.length > 0 ? this.pollStatuses(now, statuses) : Promise.resolve(),
+        probes.length > 0 ? this.pollProbes(now) : Promise.resolve(),
+      ]);
     } else {
       const usage = this.doc<UsageDoc>('usage') ?? NO_USAGE;
-      const due = analyticsConfigured(this.env) && (usage.last_attempt_at === null || now - usage.last_attempt_at >= CLOUDFLARE_REFRESH_MIN_MS || now < usage.last_attempt_at);
+      const due =
+        analyticsConfigured(this.env) &&
+        (usage.last_attempt_at === null ||
+          now - usage.last_attempt_at >= CLOUDFLARE_REFRESH_MIN_MS ||
+          now < usage.last_attempt_at);
       if (due) {
         await this.pollUsage(now);
         this.refreshForecast(now);
@@ -1851,10 +2321,12 @@ export class HomeState extends DurableObject<Env> {
       lastTickAt: meta.last_tick_at,
       analyticsConfigured: analyticsConfigured(this.env),
       statuses: this.statusDocs(),
-      probes: Object.fromEntries(this.probed.flatMap((probe) => {
-        const doc = this.doc<ProbeDoc>(`probe:${probe.id}`);
-        return doc === null ? [] : [[probe.id, doc] as const];
-      })),
+      probes: Object.fromEntries(
+        this.probed.flatMap((probe) => {
+          const doc = this.doc<ProbeDoc>(`probe:${probe.id}`);
+          return doc === null ? [] : [[probe.id, doc] as const];
+        }),
+      ),
       scripts: this.doc<CfScriptsDoc>('cf_scripts'),
       canaryRecent: this.recentRuns(),
     };
@@ -1867,14 +2339,24 @@ export class HomeState extends DurableObject<Env> {
 
   /** The statuses read from probe answers (`body: 'ops_v1'`, an app Home cannot bind), by entry id. */
   private probedStatuses(): Record<string, StatusDoc> {
-    return Object.fromEntries(this.probed.flatMap((probe) =>
-      probe.body === 'ops_v1' ? [[probe.id, probeStatusDoc(this.doc<ProbeDoc>(`probe:${probe.id}`))] as const] : []));
+    return Object.fromEntries(
+      this.probed.flatMap((probe) =>
+        probe.body === 'ops_v1' ? [[probe.id, probeStatusDoc(this.doc<ProbeDoc>(`probe:${probe.id}`))] as const] : [],
+      ),
+    );
   }
 
   /** Full cached conditions before the Ops view's 20-item bound. No provider call. */
   private currentItems(now: number, list: readonly Candidate[]): OpsReportItem[] {
     const cached = this.readCache?.get('#attention_since') as Map<string, number> | undefined;
-    const since = cached ?? new Map(this.rows<{ key: string; since: number }>('SELECT key,since FROM item_since').map((row) => [row.key, row.since]));
+    const since =
+      cached ??
+      new Map(
+        this.rows<{ key: string; since: number }>('SELECT key,since FROM item_since').map((row) => [
+          row.key,
+          row.since,
+        ]),
+      );
     this.readCache?.set('#attention_since', since);
     return finalizeItems(list, since, now, ATTENTION_ROW_LIMIT);
   }
@@ -1883,22 +2365,39 @@ export class HomeState extends DurableObject<Env> {
    * Build all raw explanations first; filtering sooner would recreate a dismissed item as "observed". Answers the
    * strip's `resolved` too, the recovery rule the inbox shares (projectInbox).
    */
-  private projectAttention(now: number, options: AttentionOptions = {}): {
-    attention: Attention; badges: Badges; resolved: (condition: AttentionCondition) => boolean; observed: readonly AttentionItem[];
+  private projectAttention(
+    now: number,
+    options: AttentionOptions = {},
+  ): {
+    attention: Attention;
+    badges: Badges;
+    resolved: (condition: AttentionCondition) => boolean;
+    observed: readonly AttentionItem[];
   } {
     const { lastTickAt, neverRan = false } = options;
     const tickAt = lastTickAt === undefined ? (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at : lastTickAt;
     const list = options.candidates ?? this.digestCandidates(now, tickAt);
-    const items = neverRan ? [] : options.items ?? this.currentItems(now, list);
+    const items = neverRan ? [] : (options.items ?? this.currentItems(now, list));
     const evaluation = this.evalInput(now);
-    const raw = attentionView({ now, neverRan, items, canaryEnabled: canaryEnabled(this.env), desired: this.summaryDesired(now),
-      ownerShedApps: GUARD_APPS.filter((app) => {
-        const target = this.currentDesired(now, app);
-        return this.canGuard(app) && target.level === 'shed' && target.source === 'owner';
-      }),
-      statuses: evaluation.statuses, ...(neverRan ? {} : { evaluation }) }, this.registry);
+    const raw = attentionView(
+      {
+        now,
+        neverRan,
+        items,
+        canaryEnabled: canaryEnabled(this.env),
+        desired: this.summaryDesired(now),
+        ownerShedApps: GUARD_APPS.filter((app) => {
+          const target = this.currentDesired(now, app);
+          return this.canGuard(app) && target.level === 'shed' && target.source === 'owner';
+        }),
+        statuses: evaluation.statuses,
+        ...(neverRan ? {} : { evaluation }),
+      },
+      this.registry,
+    );
     const active = new Set([...list.map(itemKey), ...raw.attention.items.map(itemKey)]);
-    const resolved = (condition: AttentionCondition): boolean => this.attentionResolved(condition, now, tickAt, active, evaluation);
+    const resolved = (condition: AttentionCondition): boolean =>
+      this.attentionResolved(condition, now, tickAt, active, evaluation);
     // The observed reasons before the owner's dismissals: the inbox keeps its own dispositions.
     const observed = raw.attention.items.filter((item) => item.observed !== undefined);
     return { ...this.attentionState.project(raw.attention, now, resolved), resolved, observed };
@@ -1906,21 +2405,37 @@ export class HomeState extends DurableObject<Env> {
 
   /** The digest items the owner has not dismissed: what the Ops view's digest lists. */
   private undismissed(items: readonly OpsReportItem[]): OpsReportItem[] {
-    return items.filter((item) => !this.attentionState.isDismissed({ ...item, target: targetOf(item.source, item.code, this.registry) }));
+    return items.filter(
+      (item) => !this.attentionState.isDismissed({ ...item, target: targetOf(item.source, item.code, this.registry) }),
+    );
   }
 
   /** Whether a Newsletter batch item's records are gone, by a fresh and successful status read (projectInbox). */
   private newsletterBatchRecovered(code: string, now: number): boolean {
-    const doc = this.statusDoc('newsletter'), status = freshStatus(doc, now);
+    const doc = this.statusDoc('newsletter'),
+      status = freshStatus(doc, now);
     return doc.ok === true && status !== null && newsletterBatchCleared(code, status.counters);
   }
 
   /** A missing/unavailable source is not evidence that its prior business condition recovered. */
-  private attentionResolved(condition: AttentionCondition, now: number, tickAt: number | null, active: ReadonlySet<string>, evaluation: EvalInput): boolean {
+  private attentionResolved(
+    condition: AttentionCondition,
+    now: number,
+    tickAt: number | null,
+    active: ReadonlySet<string>,
+    evaluation: EvalInput,
+  ): boolean {
     const code = condition.code === 'unreachable' ? 'app_unreachable' : condition.code;
-    const scriptsFresh = evaluation.scripts !== null && usageFresh({ fetched_at: evaluation.scripts.observed_at, day: evaluation.scripts.day, rows: [] }, now);
+    const scriptsFresh =
+      evaluation.scripts !== null &&
+      usageFresh({ fetched_at: evaluation.scripts.observed_at, day: evaluation.scripts.day, rows: [] }, now);
     if (condition.target.script !== undefined) {
-      return scriptsFresh && workerRows(evaluation.scripts, now, this.registry).some((row) => row.script === condition.target.script && row.level === 'ok');
+      return (
+        scriptsFresh &&
+        workerRows(evaluation.scripts, now, this.registry).some(
+          (row) => row.script === condition.target.script && row.level === 'ok',
+        )
+      );
     }
     if (active.has(`${condition.source}:${code}`)) return false;
     const probe = evaluation.probes[condition.source];
@@ -1930,24 +2445,42 @@ export class HomeState extends DurableObject<Env> {
     // A probed tile's error rate (an app's too) resolves only with fresh analytics, never with its Ops answer.
     if (condition.code === 'error_rate') return scriptsFresh;
     if (OPS_APPS.includes(condition.source as OpsApp)) {
-      const app = condition.source as OpsApp, doc = evaluation.statuses[app], status = freshStatus(doc, now);
+      const app = condition.source as OpsApp,
+        doc = evaluation.statuses[app],
+        status = freshStatus(doc, now);
       if (doc?.ok !== true || status === null) return false;
       // Stable batches retain their disposition even through a temporary zero count.
-      if (NEWSLETTER_BATCH_CODES.includes(condition.code)) return status.counters.unknown_revision === undefined && status.counters.unknown_count === 0;
-      if (condition.code === 'guard_apply_failed') return this.applied(app).last_call_at !== null && this.applied(app).consecutive_failures === 0;
-      if (status.health === 'down' || status.signals.some((signal) => signal.code.endsWith('_unavailable') || ['host_never_seen', 'host_stale', 'host_missing'].includes(signal.code))) return false;
+      if (NEWSLETTER_BATCH_CODES.includes(condition.code))
+        return status.counters.unknown_revision === undefined && status.counters.unknown_count === 0;
+      if (condition.code === 'guard_apply_failed')
+        return this.applied(app).last_call_at !== null && this.applied(app).consecutive_failures === 0;
+      if (
+        status.health === 'down' ||
+        status.signals.some(
+          (signal) =>
+            signal.code.endsWith('_unavailable') ||
+            ['host_never_seen', 'host_stale', 'host_missing'].includes(signal.code),
+        )
+      )
+        return false;
       return true;
     }
     if (condition.code.startsWith('drift_') || condition.code === 'config_drift') {
       const drift = storedDrift(this.doc<DriftDoc>('drift'));
       const fresh = drift.checked_at !== null && now - drift.checked_at <= 48 * HOUR_MS && drift.last_error === null;
-      return fresh && (condition.code === 'config_drift' ? configurationFindings(drift.counts) === 0 : drift.consecutive_failed_days === 0);
+      return (
+        fresh &&
+        (condition.code === 'config_drift'
+          ? configurationFindings(drift.counts) === 0
+          : drift.consecutive_failed_days === 0)
+      );
     }
     if (condition.source === 'cloudflare' || condition.code.startsWith('usage_')) {
       const usage = this.doc<UsageDoc>('usage') ?? NO_USAGE;
       return usage.consecutive_failures === 0 && usageFresh(usage, now);
     }
-    if (condition.source === 'dashboard' && ACTIONS_CODES.includes(condition.code)) return actionsResolved(storedActions(this.doc<unknown>('actions')), condition.code);
+    if (condition.source === 'dashboard' && ACTIONS_CODES.includes(condition.code))
+      return actionsResolved(storedActions(this.doc<unknown>('actions')), condition.code);
     if (condition.source === 'dashboard') return tickAt !== null && now - tickAt <= 75 * MINUTE_MS;
     return probe?.ok === true && now - probe.checked_at <= 60 * MINUTE_MS;
   }
@@ -1957,7 +2490,8 @@ export class HomeState extends DurableObject<Env> {
     const meta = this.doc<MetaDoc>('meta') ?? NO_META;
     const homeAt = meta.last_refresh_home_at ?? null;
     const cloudflareAt = meta.last_refresh_cloudflare_at ?? null;
-    const neverRan = meta.last_tick_at === null && meta.last_refresh_at === null && homeAt === null && cloudflareAt === null;
+    const neverRan =
+      meta.last_tick_at === null && meta.last_refresh_at === null && homeAt === null && cloudflareAt === null;
     const { attention, badges } = this.projectAttention(now, { lastTickAt: meta.last_tick_at, neverRan });
     let lastRefreshAt: number | null;
     let nextRefreshAt: number;
@@ -1977,7 +2511,10 @@ export class HomeState extends DurableObject<Env> {
     } else if (view === 'cloudflare') {
       lastRefreshAt = cloudflareAt;
       const attempt = (this.doc<UsageDoc>('usage') ?? NO_USAGE).last_attempt_at;
-      nextRefreshAt = Math.max(attempt === null ? now : attempt + CLOUDFLARE_REFRESH_MIN_MS, cloudflareAt === null ? now : cloudflareAt + CLOUDFLARE_REFRESH_MIN_MS);
+      nextRefreshAt = Math.max(
+        attempt === null ? now : attempt + CLOUDFLARE_REFRESH_MIN_MS,
+        cloudflareAt === null ? now : cloudflareAt + CLOUDFLARE_REFRESH_MIN_MS,
+      );
     } else {
       lastRefreshAt = homeAt === null ? cloudflareAt : cloudflareAt === null ? homeAt : Math.max(homeAt, cloudflareAt);
       nextRefreshAt = now;
@@ -2018,7 +2555,14 @@ export class HomeState extends DurableObject<Env> {
           );
         case 'ops': {
           const digest = this.doc<DigestDoc>('digest') ?? NO_DIGEST;
-          return opsResponse(base, this.guardView(now), this.canaryView(now), this.digestView(digest), this.statusDocs(), this.registry);
+          return opsResponse(
+            base,
+            this.guardView(now),
+            this.canaryView(now),
+            this.digestView(digest),
+            this.statusDocs(),
+            this.registry,
+          );
         }
       }
     } finally {
@@ -2064,7 +2608,10 @@ export class HomeState extends DurableObject<Env> {
       const applied = this.applied(app);
       const status = this.statusDoc(app);
       const seen = status.status;
-      const fromStatus = seen !== null && status.status_at !== null && (applied.last_call_at === null || status.status_at > applied.last_call_at);
+      const fromStatus =
+        seen !== null &&
+        status.status_at !== null &&
+        (applied.last_call_at === null || status.status_at > applied.last_call_at);
       const owner = activeOverride(this.doc<GuardOverrideDoc>(`guard_override:${app}`), now);
       const wanted = this.currentDesired(now, app);
       return {
@@ -2072,11 +2619,18 @@ export class HomeState extends DurableObject<Env> {
         last_call_at: isoOrNull(applied.last_call_at),
         last_error: applied.last_error,
         desired: { level: wanted.level, reason: wanted.reason, until: isoOrNull(wanted.until), source: wanted.source },
-        ...(owner === null ? {} : { override: { level: owner.level, until: iso(owner.until), set_at: iso(owner.set_at) } }),
+        ...(owner === null
+          ? {}
+          : { override: { level: owner.level, until: iso(owner.until), set_at: iso(owner.set_at) } }),
       };
     };
     return {
-      desired: { level: desired.level, reason: desired.reason, until: isoOrNull(desired.until), source: desired.source },
+      desired: {
+        level: desired.level,
+        reason: desired.reason,
+        until: isoOrNull(desired.until),
+        source: desired.source,
+      },
       // Deprecated: overrides are per app (apps[].override) since 2026-10-04, so there is no global one.
       override: null,
       thresholds: { shed_percent: GUARD_SHED_PERCENT, clear_percent: GUARD_CLEAR_PERCENT },
@@ -2144,7 +2698,8 @@ export class HomeState extends DurableObject<Env> {
       // With Home's self-test rules and operations, in memory only (guardrails/selftest.ts).
       this.policyState = withSelftest(state);
       this.policyBounds = inboxPolicy(this.policyState);
-      if (state.status === 'invalid') console.log(JSON.stringify({ event: 'ops_policy', outcome: 'OPS_POLICY_INVALID' }));
+      if (state.status === 'invalid')
+        console.log(JSON.stringify({ event: 'ops_policy', outcome: 'OPS_POLICY_INVALID' }));
     });
     return this.policyLoad;
   }
@@ -2171,7 +2726,10 @@ export class HomeState extends DurableObject<Env> {
   private recentRuns(): CanaryRecord[] {
     const cached = this.readCache?.get('#recent_runs') as CanaryRecord[] | undefined;
     if (cached !== undefined) return cached;
-    const runs = this.rows<CanaryRow>('SELECT * FROM canary_runs ORDER BY created_at DESC LIMIT ?', CANARY_RECENT_RUNS).map(fromRow);
+    const runs = this.rows<CanaryRow>(
+      'SELECT * FROM canary_runs ORDER BY created_at DESC LIMIT ?',
+      CANARY_RECENT_RUNS,
+    ).map(fromRow);
     this.readCache?.set('#recent_runs', runs);
     return runs;
   }
@@ -2220,7 +2778,9 @@ export class HomeState extends DurableObject<Env> {
   }
 
   private activeRun(): CanaryRecord | null {
-    const row = this.rows<CanaryRow>("SELECT * FROM canary_runs WHERE phase != 'done' ORDER BY created_at DESC LIMIT 1")[0];
+    const row = this.rows<CanaryRow>(
+      "SELECT * FROM canary_runs WHERE phase != 'done' ORDER BY created_at DESC LIMIT 1",
+    )[0];
     return row === undefined ? null : fromRow(row);
   }
 
@@ -2233,13 +2793,19 @@ export class HomeState extends DurableObject<Env> {
 
   /** The owner's manual runs of `day` (RunCanary): the queue's own canaries are counted apart (queueCanaries). */
   private manualCount(day: string): number {
-    const row = this.rows<{ n: number }>(`SELECT count(*) AS n FROM canary_runs WHERE day = ? AND kind = 'manual' AND run_id NOT GLOB '${QUEUE_CANARY_PREFIX}*'`, day)[0];
+    const row = this.rows<{ n: number }>(
+      `SELECT count(*) AS n FROM canary_runs WHERE day = ? AND kind = 'manual' AND run_id NOT GLOB '${QUEUE_CANARY_PREFIX}*'`,
+      day,
+    )[0];
     return row?.n ?? 0;
   }
 
   /** The queue's canary runs of `day` (`canary_run`). */
   private queueCanaries(day: string): number {
-    const row = this.rows<{ n: number }>(`SELECT count(*) AS n FROM canary_runs WHERE day = ? AND kind = 'manual' AND run_id GLOB '${QUEUE_CANARY_PREFIX}*'`, day)[0];
+    const row = this.rows<{ n: number }>(
+      `SELECT count(*) AS n FROM canary_runs WHERE day = ? AND kind = 'manual' AND run_id GLOB '${QUEUE_CANARY_PREFIX}*'`,
+      day,
+    )[0];
     return row?.n ?? 0;
   }
 
@@ -2289,7 +2855,9 @@ export class HomeState extends DurableObject<Env> {
   /** Keeps item_since to the active keys: new keys start now, inactive ones are forgotten. */
   private syncSince(keys: readonly string[], now: number): Map<string, number> {
     const active = new Set(keys);
-    const stored = this.ctx.storage.sql.exec<{ key: string; since: number }>('SELECT key, since FROM item_since').toArray();
+    const stored = this.ctx.storage.sql
+      .exec<{ key: string; since: number }>('SELECT key, since FROM item_since')
+      .toArray();
     const map = new Map<string, number>();
     for (const row of stored) {
       if (active.has(row.key)) map.set(row.key, row.since);
@@ -2326,7 +2894,10 @@ function canaryOutcome(run: CanaryRecord): RunOutcome {
 }
 
 function fromRow(row: CanaryRow): CanaryRecord {
-  const doc = JSON.parse(row.doc) as Pick<CanaryRecord, 'delivery' | 'consumer' | 'polls' | 'start_wait' | 'start_code' | 'last_call_error'>;
+  const doc = JSON.parse(row.doc) as Pick<
+    CanaryRecord,
+    'delivery' | 'consumer' | 'polls' | 'start_wait' | 'start_code' | 'last_call_error'
+  >;
   return {
     run_id: row.run_id,
     kind: row.kind as CanaryRecord['kind'],

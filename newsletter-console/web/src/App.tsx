@@ -19,7 +19,8 @@ import '@ziyixi/ui-shell/shell.css';
 import './style.css';
 
 /** What the console knows about its connection to Newsletter, from the overview read. */
-export type Link = 'checking' | 'connected' | 'not_configured' | 'unavailable' | 'signed_out' | 'unreachable' | 'failed';
+export type Link =
+  'checking' | 'connected' | 'not_configured' | 'unavailable' | 'signed_out' | 'unreachable' | 'failed';
 
 /**
  * The connection state of an overview read. The Worker answers NOT_CONFIGURED when it has no Newsletter origin or no
@@ -72,40 +73,71 @@ function Notice({ link }: { link: Exclude<Link, 'connected'> }) {
   const home = <a href={import.meta.env.VITE_HOME_URL}>{appName('home')}</a>;
   switch (link) {
     case 'checking':
-      return <p role="status" className="muted">正在连接 Newsletter…</p>;
+      return (
+        <p role="status" className="muted">
+          正在连接 Newsletter…
+        </p>
+      );
     case 'not_configured':
       return (
         <>
-          <h2><span className="mark none" aria-hidden="true">{SHAPES.none}</span>尚未接通</h2>
+          <h2>
+            <span className="mark none" aria-hidden="true">
+              {SHAPES.none}
+            </span>
+            尚未接通
+          </h2>
           <p>控制台已就位，但还不能把读取转给 Newsletter：它的地址未配置，或这次请求没有可以转交的登录。</p>
         </>
       );
     case 'unavailable':
       return (
         <>
-          <h2><span className="mark bad" aria-hidden="true">{SHAPES.bad}</span>无法连接 Newsletter 服务</h2>
+          <h2>
+            <span className="mark bad" aria-hidden="true">
+              {SHAPES.bad}
+            </span>
+            无法连接 Newsletter 服务
+          </h2>
           <p>主机、隧道或正在进行的发布都会造成这种情况。Notion 中的备份仍可阅读。</p>
-          <p className="muted">主机与发布状态见 {fleet}，各项服务见 {home}。</p>
+          <p className="muted">
+            主机与发布状态见 {fleet}，各项服务见 {home}。
+          </p>
         </>
       );
     case 'signed_out':
       return (
         <>
-          <h2><span className="mark warn" aria-hidden="true">{SHAPES.warn}</span>登录已过期</h2>
+          <h2>
+            <span className="mark warn" aria-hidden="true">
+              {SHAPES.warn}
+            </span>
+            登录已过期
+          </h2>
           <p>请刷新页面，重新通过 Cloudflare Access 登录。</p>
         </>
       );
     case 'unreachable':
       return (
         <>
-          <h2><span className="mark warn" aria-hidden="true">{SHAPES.warn}</span>无法连接控制台，或登录已过期</h2>
+          <h2>
+            <span className="mark warn" aria-hidden="true">
+              {SHAPES.warn}
+            </span>
+            无法连接控制台，或登录已过期
+          </h2>
           <p>请检查网络后刷新页面；登录过期时，刷新会打开 Cloudflare Access 的登录页。</p>
         </>
       );
     case 'failed':
       return (
         <>
-          <h2><span className="mark warn" aria-hidden="true">{SHAPES.warn}</span>无法读取</h2>
+          <h2>
+            <span className="mark warn" aria-hidden="true">
+              {SHAPES.warn}
+            </span>
+            无法读取
+          </h2>
           <p>控制台未能读取 Newsletter 的回答，稍后再试。</p>
         </>
       );
@@ -125,7 +157,9 @@ function AttentionLine({ overview }: { overview: Overview }) {
   const attention = attentionOf(overview);
   return (
     <p className={`attention ${attention.tone}`} role="status">
-      <span className="shape" aria-hidden="true">{SHAPES[attention.tone]}</span>
+      <span className="shape" aria-hidden="true">
+        {SHAPES[attention.tone]}
+      </span>
       <span className="attention-text">{attention.text}</span>
       {attention.run ? <a href={runHref(attention.run)}>查看运行 →</a> : null}
     </p>
@@ -172,30 +206,47 @@ export function App() {
   });
   const link = linkOf(overview.isPending && overview.fetchStatus !== 'idle', overview.data ? null : overview.error);
   // A failed refresh keeps the pages of the last good read; say so rather than show them as current.
-  const failedRefresh = overview.data && overview.isRefetchError
-    ? FAILED_REFRESH[linkOf(false, overview.error)] ?? '无法读取' : null;
+  const failedRefresh =
+    overview.data && overview.isRefetchError ? (FAILED_REFRESH[linkOf(false, overview.error)] ?? '无法读取') : null;
   const generated = overview.data?.generate_time;
   const current = tabOf(route);
   const runPage = route.page === 'backup' ? 'backup' : route.page === 'runs' || route.page === 'run' ? 'runs' : null;
-  const pageName = route.page === 'backup' ? '备份' : TABS.find((tab) => tab.page === current)?.name ?? '';
+  const pageName = route.page === 'backup' ? '备份' : (TABS.find((tab) => tab.page === current)?.name ?? '');
   useEffect(() => {
     document.title = `${pageName} · ${appName('newsletter-console')}`;
   }, [pageName]);
 
   return (
     <>
-      <a className="skip" href="#main" onClick={skipToMain}>跳到正文</a>
+      <a className="skip" href="#main" onClick={skipToMain}>
+        跳到正文
+      </a>
       <header className="pc-appbar">
         <div className="pc-appbar-inner">
           <Brand />
           <nav className="pc-tabs" aria-label="页面">
             {TABS.map((tab) => (
-              <a key={tab.page} className="pc-tab" href={tab.href} aria-current={tab.page === current ? 'page' : undefined}>{tab.name}</a>
+              <a
+                key={tab.page}
+                className="pc-tab"
+                href={tab.href}
+                aria-current={tab.page === current ? 'page' : undefined}
+              >
+                {tab.name}
+              </a>
             ))}
           </nav>
           <div className="pc-appbar-end">
-            {generated ? <p className="muted data-time">数据时间 <time dateTime={generated}>{time(generated)}</time></p> : null}
-            <button type="button" disabled={fetching} onClick={() => void queryClient.refetchQueries({ type: 'active' })}>
+            {generated ? (
+              <p className="muted data-time">
+                数据时间 <time dateTime={generated}>{time(generated)}</time>
+              </p>
+            ) : null}
+            <button
+              type="button"
+              disabled={fetching}
+              onClick={() => void queryClient.refetchQueries({ type: 'active' })}
+            >
               {fetching ? '正在刷新' : '刷新'}
             </button>
           </div>
@@ -205,7 +256,14 @@ export function App() {
         <nav className="pc-subtabs" aria-label="运行的页面">
           <div className="pc-subtabs-inner">
             {RUN_PAGES.map((page) => (
-              <a key={page.page} className="pc-subtab" href={page.href} aria-current={page.page === runPage ? 'page' : undefined}>{page.name}</a>
+              <a
+                key={page.page}
+                className="pc-subtab"
+                href={page.href}
+                aria-current={page.page === runPage ? 'page' : undefined}
+              >
+                {page.name}
+              </a>
             ))}
           </div>
         </nav>
@@ -220,15 +278,23 @@ export function App() {
           </p>
         ) : null}
         <main id="main" tabIndex={-1}>
-          {link === 'connected' && overview.data
-            ? <Page route={route} overview={overview.data} />
-            : <section className={`card state${link === 'unavailable' ? ' wide' : ''}`} aria-live="polite"><Notice link={link === 'connected' ? 'checking' : link} /></section>}
+          {link === 'connected' && overview.data ? (
+            <Page route={route} overview={overview.data} />
+          ) : (
+            <section className={`card state${link === 'unavailable' ? ' wide' : ''}`} aria-live="polite">
+              <Notice link={link === 'connected' ? 'checking' : link} />
+            </section>
+          )}
         </main>
         <footer>
           <a href={import.meta.env.VITE_HOME_URL}>返回{appName('home')}</a>
           <a href={import.meta.env.VITE_FLEET_URL}>{appName('fleet')}</a>
-          <span>引擎 <code>{short(overview.data?.engine_revision)}</code></span>
-          <span>配置 <code>{short(overview.data?.config?.active_revision)}</code></span>
+          <span>
+            引擎 <code>{short(overview.data?.engine_revision)}</code>
+          </span>
+          <span>
+            配置 <code>{short(overview.data?.config?.active_revision)}</code>
+          </span>
         </footer>
       </div>
     </>

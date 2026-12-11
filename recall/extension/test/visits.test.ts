@@ -31,7 +31,7 @@ describe('splitting', () => {
     expect((await openSpan(ctx, T0 + 40 * SECOND))?.visitId).toBe(visits[0]?.id);
   });
 
-  it('a hash router\'s routes are pages of their own', async () => {
+  it("a hash router's routes are pages of their own", async () => {
     const { browser, ctx } = await harness();
     const tab = browser.open(`${APP}/#/projects/7`);
     await reconcile(ctx, T0);
@@ -186,18 +186,27 @@ describe('what a visit records of its page', () => {
 
   it('a sensitive site by its site alone: its root URL, no title', async () => {
     const { browser, ctx } = await harness();
-    browser.open('https://mail.google.com/mail/u/0/#inbox/FMfcgzQXJWDsKmXbCdEfGh', { title: 'Inbox (3) - someone@example.com' });
+    browser.open('https://mail.google.com/mail/u/0/#inbox/FMfcgzQXJWDsKmXbCdEfGh', {
+      title: 'Inbox (3) - someone@example.com',
+    });
     await reconcile(ctx, T0);
     await reconcile(ctx, T0 + 5 * SECOND, { windowId: WINDOW_ID_NONE });
     const [visit] = await queuedVisits(ctx);
-    expect(visit).toMatchObject({ url: 'https://mail.google.com/', title: '', page_id: await pageIdOf('https://mail.google.com/') });
+    expect(visit).toMatchObject({
+      url: 'https://mail.google.com/',
+      title: '',
+      page_id: await pageIdOf('https://mail.google.com/'),
+    });
   });
 
-  it('the owner\'s patterns from recall\'s answer keep the URL and title (they only stop the text)', async () => {
+  it("the owner's patterns from recall's answer keep the URL and title (they only stop the text)", async () => {
     const { browser, ctx } = await harness();
     await ownerDenylist.set(ctx.chrome, { patterns: ['bank.example.com'], siteOnly: [], etag: 'e1' });
     browser.open('https://bank.example.com/accounts', { title: 'Accounts' });
     await reconcile(ctx, T0);
-    expect((await openVisits(ctx))[0]?.page).toMatchObject({ level: 'no_text', url: 'https://bank.example.com/accounts' });
+    expect((await openVisits(ctx))[0]?.page).toMatchObject({
+      level: 'no_text',
+      url: 'https://bank.example.com/accounts',
+    });
   });
 });

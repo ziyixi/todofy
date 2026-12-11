@@ -90,11 +90,24 @@ async function setup(bindings: Record<string, string> = {}): Promise<void> {
     errorCode: 0,
     badItems: false,
   });
-  for (const table of ['pending', 'decisions', 'ledger', 'usage', 'claude_usage', 'examples', 'review', 'flow', 'feedback', 'requests']) {
+  for (const table of [
+    'pending',
+    'decisions',
+    'ledger',
+    'usage',
+    'claude_usage',
+    'examples',
+    'review',
+    'flow',
+    'feedback',
+    'requests',
+  ]) {
     await h.sql(`DELETE FROM ${table}`);
   }
   await h.sql(`UPDATE labels SET enabled = 1, trust = 0`);
-  await h.sql(`DELETE FROM meta WHERE key NOT IN ('schema_version', 'priority_started_at', 'auth_state', 'auth_failures', 'auth_fingerprint', 'write_scope')`);
+  await h.sql(
+    `DELETE FROM meta WHERE key NOT IN ('schema_version', 'priority_started_at', 'auth_state', 'auth_failures', 'auth_fingerprint', 'write_scope')`,
+  );
   await h.sql(
     `INSERT INTO meta (key, value) VALUES ('settings', ?), ('history_cursor', ?), ('next_model_at', '0')`,
     JSON.stringify({ mode: 'live', classificationProvider: 'claude', classificationIntervalMinutes: 15, etag: 's1' }),
@@ -167,7 +180,10 @@ describe('write gates and retries', () => {
     const id = 'abc0000000000109';
     await intended(id);
     const settings = await h.api.getSettings({ name: 'settings' });
-    await h.sql(`INSERT INTO usage (day, applied) VALUES ('2026-10-01', ?) ON CONFLICT (day) DO UPDATE SET applied = excluded.applied`, settings.dailyWriteLimit);
+    await h.sql(
+      `INSERT INTO usage (day, applied) VALUES ('2026-10-01', ?) ON CONFLICT (day) DO UPDATE SET applied = excluded.applied`,
+      settings.dailyWriteLimit,
+    );
     const before = h.up.gmail.calls.length;
     await step();
     expect(h.up.gmail.calls.slice(before).filter((call) => call.url.includes(`/messages/${id}`))).toEqual([]);
@@ -210,7 +226,11 @@ describe('write gates and retries', () => {
 
   it('counts a retry against the same run cap as new mail', async () => {
     await setup();
-    await h.api.updateSettings({ settings: create(SettingsSchema, { name: 'settings', runWriteLimit: 1 }), updateMask: { paths: ['run_write_limit'] }, requestId: op() });
+    await h.api.updateSettings({
+      settings: create(SettingsSchema, { name: 'settings', runWriteLimit: 1 }),
+      updateMask: { paths: ['run_write_limit'] },
+      requestId: op(),
+    });
     const first = 'abc0000000000106';
     const second = 'abc0000000000107';
     const failing = failModifies(h, 503);
@@ -221,7 +241,16 @@ describe('write gates and retries', () => {
     const count = modifies(h).length;
     await step();
     expect(modifies(h).length - count).toBe(1);
-    expect(await h.sql(`SELECT state, count(*) AS n FROM ledger WHERE message_id IN (?, ?) GROUP BY state ORDER BY state`, first, second)).toEqual([{ state: 'applied', n: 1 }, { state: 'intended', n: 1 }]);
+    expect(
+      await h.sql(
+        `SELECT state, count(*) AS n FROM ledger WHERE message_id IN (?, ?) GROUP BY state ORDER BY state`,
+        first,
+        second,
+      ),
+    ).toEqual([
+      { state: 'applied', n: 1 },
+      { state: 'intended', n: 1 },
+    ]);
     expect(await h.api.getSettings({ name: 'settings' })).toMatchObject({ effectiveMode: Mode.LIVE });
     await step();
     expect(await ledger(first)).toEqual([{ state: 'applied', last_code: null }]);
@@ -230,8 +259,14 @@ describe('write gates and retries', () => {
 
   it('waits for the next UTC day at the daily cap without switching to shadow', async () => {
     await setup();
-    await h.api.updateSettings({ settings: create(SettingsSchema, { name: 'settings', dailyWriteLimit: 1 }), updateMask: { paths: ['daily_write_limit'] }, requestId: op() });
-    await h.sql(`INSERT INTO usage (day, applied) VALUES ('2026-10-01', 1) ON CONFLICT (day) DO UPDATE SET applied = 1`);
+    await h.api.updateSettings({
+      settings: create(SettingsSchema, { name: 'settings', dailyWriteLimit: 1 }),
+      updateMask: { paths: ['daily_write_limit'] },
+      requestId: op(),
+    });
+    await h.sql(
+      `INSERT INTO usage (day, applied) VALUES ('2026-10-01', 1) ON CONFLICT (day) DO UPDATE SET applied = 1`,
+    );
     deliver(h, { ...MAILS.bankEn, id: 'abc0000000000108' }, now + MINUTE);
     await step();
     expect(await ledger('abc0000000000108')).toEqual([]);
@@ -248,7 +283,12 @@ describe('write gates and retries', () => {
     deliver(h, { ...MAILS.bankEn, id }, now + MINUTE);
     await step();
     const gmailId = h.up.gmail.labelIdByName('P2') ?? '';
-    await h.sql(`INSERT INTO ledger (id, message_id, label_id, gmail_label_id, archived, origin, state, create_time) VALUES ('leftover', ?, 'p2', ?, 1, 'auto', 'intended', ?)`, id, gmailId, now);
+    await h.sql(
+      `INSERT INTO ledger (id, message_id, label_id, gmail_label_id, archived, origin, state, create_time) VALUES ('leftover', ?, 'p2', ?, 1, 'auto', 'intended', ?)`,
+      id,
+      gmailId,
+      now,
+    );
     await step();
     expect(modifies(h)).toEqual([]);
     expect(await ledger(id)).toEqual([{ state: 'failed', last_code: 'mode_changed' }]);
@@ -259,7 +299,8 @@ describe('read and model recovery', () => {
   it('skips a malformed/unreadable 400 and decides the message behind it', async () => {
     await setup();
     const poison = 'abc0000000000110';
-    h.up.gmail.failWhen = (method, url) => method === 'GET' && url.pathname.endsWith(`/messages/${poison}`) ? 400 : null;
+    h.up.gmail.failWhen = (method, url) =>
+      method === 'GET' && url.pathname.endsWith(`/messages/${poison}`) ? 400 : null;
     deliver(h, { ...MAILS.bankEn, id: poison }, now + MINUTE);
     deliver(h, { ...MAILS.bankEn, id: 'abc0000000000111' }, now + 2 * MINUTE);
     await step();
@@ -270,15 +311,18 @@ describe('read and model recovery', () => {
   it('backs off a persistent 500 per message and stops after the existing seven tries', async () => {
     await setup();
     const poison = 'abc0000000000112';
-    h.up.gmail.failWhen = (method, url) => method === 'GET' && url.pathname.endsWith(`/messages/${poison}`) ? 500 : null;
+    h.up.gmail.failWhen = (method, url) =>
+      method === 'GET' && url.pathname.endsWith(`/messages/${poison}`) ? 500 : null;
     deliver(h, { ...MAILS.bankEn, id: poison }, now + MINUTE);
     deliver(h, { ...MAILS.bankEn, id: 'abc0000000000113' }, now + 2 * MINUTE);
     await step();
-    expect(await h.sql(`SELECT attempts, not_before FROM pending WHERE message_id = ?`, poison)).toEqual([{ attempts: 1, not_before: now + 5 * MINUTE }]);
+    expect(await h.sql(`SELECT attempts, not_before FROM pending WHERE message_id = ?`, poison)).toEqual([
+      { attempts: 1, not_before: now + 5 * MINUTE },
+    ]);
     now += 30_000;
     await h.step(now);
     expect(await decision(h, 'abc0000000000113')).toMatchObject({ label_id: 'p2' });
-    for (let i = 0; i < 10 && await decision(h, poison) === undefined; i++) {
+    for (let i = 0; i < 10 && (await decision(h, poison)) === undefined; i++) {
       const [row] = await h.sql<{ not_before: number }>(`SELECT not_before FROM pending WHERE message_id = ?`, poison);
       now = Math.max(now + MINUTE, row?.not_before ?? 0);
       await h.step(now);
@@ -304,7 +348,10 @@ describe('read and model recovery', () => {
     const november = Date.parse('2026-11-01T00:00:00Z');
     expect(await decision(h, 'abc0000000000115')).toBeUndefined();
     expect(await h.sql(`SELECT attempts, not_before FROM pending`)).toEqual([{ attempts: 0, not_before: november }]);
-    await h.sql(`INSERT INTO examples (id, label_id, summary, origin, create_time) VALUES ('quota-example', 'p2', 'Synthetic statement', 'confirmation', ?)`, now);
+    await h.sql(
+      `INSERT INTO examples (id, label_id, summary, origin, create_time) VALUES ('quota-example', 'p2', 'Synthetic statement', 'confirmation', ?)`,
+      now,
+    );
     h.up.claude.spendLimit = false;
     await step();
     expect(h.up.claude.calls).toHaveLength(1);
@@ -324,7 +371,12 @@ describe('read and model recovery', () => {
       const row = (await h.sql<{ not_before: number }>(`SELECT not_before FROM pending WHERE message_id = ?`, id))[0];
       if (row !== undefined) now = row.not_before - 5 * MINUTE;
     }
-    expect(await decision(h, id)).toMatchObject({ outcome: 'unsure', unsure_reason: 'model_unavailable', label_id: null, shown: 0 });
+    expect(await decision(h, id)).toMatchObject({
+      outcome: 'unsure',
+      unsure_reason: 'model_unavailable',
+      label_id: null,
+      shown: 0,
+    });
     expect(modifies(h)).toEqual([]);
     expect(await h.sql(`SELECT id FROM review`)).toEqual([]);
   });
@@ -335,7 +387,12 @@ describe('read and model recovery', () => {
     deliver(h, { ...MAILS.bankEn, id: 'abc0000000000118' }, now + MINUTE);
     let injected = false;
     h.up.gmail.afterCall = (method, url) => {
-      if (!injected && method === 'GET' && url.pathname.endsWith('/messages') && url.searchParams.get('labelIds') === 'INBOX') {
+      if (
+        !injected &&
+        method === 'GET' &&
+        url.pathname.endsWith('/messages') &&
+        url.searchParams.get('labelIds') === 'INBOX'
+      ) {
         injected = true;
         deliver(h, { ...MAILS.bankEn, id: 'abc0000000000119' }, now);
       }
@@ -362,7 +419,14 @@ describe('read and model recovery', () => {
     const pass = await h.step(T0 + 20 * DAY);
     expect(pass.code).toBe('off');
     expect(h.up.gmail.calls).toHaveLength(before);
-    expect(await decision(h, id)).toMatchObject({ content_cleared: 1, sender_hash: hash, subject: null, sender: null, summary: null, sender_domain: null });
+    expect(await decision(h, id)).toMatchObject({
+      content_cleared: 1,
+      sender_hash: hash,
+      subject: null,
+      sender: null,
+      summary: null,
+      sender_domain: null,
+    });
   });
 });
 
@@ -373,7 +437,10 @@ describe('model failures', () => {
     deliver(h, mail(1), T0 + MINUTE);
     deliver(h, mail(2), T0 + MINUTE);
     expect(await h.step(T0 + 2 * MINUTE)).toMatchObject({ code: 'claude_rate_limit', decided: 0, deferred: 2 });
-    expect(await h.sql(`SELECT attempts, not_before FROM pending`)).toEqual([{ attempts: 0, not_before: T0 + 12 * MINUTE }, { attempts: 0, not_before: T0 + 12 * MINUTE }]);
+    expect(await h.sql(`SELECT attempts, not_before FROM pending`)).toEqual([
+      { attempts: 0, not_before: T0 + 12 * MINUTE },
+      { attempts: 0, not_before: T0 + 12 * MINUTE },
+    ]);
     expect(await nextModelAt()).toBe(T0 + 12 * MINUTE);
     await h.step(T0 + 7 * MINUTE);
     expect(h.up.claude.calls).toHaveLength(1);
@@ -414,7 +481,11 @@ describe('model failures', () => {
     expect(h.up.claude.calls).toHaveLength(1);
     fail('', 0);
     await h.clock(T0 + 31 * MINUTE);
-    await h.api.updateSettings({ settings: create(SettingsSchema, { name: 'settings', runWriteLimit: 10 }), updateMask: { paths: ['run_write_limit'] }, requestId: op() });
+    await h.api.updateSettings({
+      settings: create(SettingsSchema, { name: 'settings', runWriteLimit: 10 }),
+      updateMask: { paths: ['run_write_limit'] },
+      requestId: op(),
+    });
     expect(await nextModelAt()).toBe(T0 + 31 * MINUTE);
     expect(await h.step(T0 + 32 * MINUTE)).toMatchObject({ decided: 1, applied: 1 });
     expect(h.up.claude.calls).toHaveLength(2);
@@ -452,7 +523,11 @@ describe('model failures', () => {
 
   it('holds a Codex spend limit hourly like configuration, not for the rest of the month', async () => {
     await setup();
-    await h.api.updateSettings({ settings: create(SettingsSchema, { name: 'settings', classificationProvider: ClassificationProvider.CODEX }), updateMask: { paths: ['classification_provider'] }, requestId: op() });
+    await h.api.updateSettings({
+      settings: create(SettingsSchema, { name: 'settings', classificationProvider: ClassificationProvider.CODEX }),
+      updateMask: { paths: ['classification_provider'] },
+      requestId: op(),
+    });
     Object.assign(h.up.codex, { errorReason: 'MODEL_SPEND_LIMIT', errorCode: 8 });
     deliver(h, mail(1), T0 + MINUTE);
     expect(await h.step(T0 + 2 * MINUTE)).toMatchObject({ code: 'codex_spend_limit', decided: 0, deferred: 0 });
@@ -472,7 +547,7 @@ describe('model failures', () => {
       await h.step(at);
     }
     expect(h.up.claude.calls[0]).toHaveLength(3);
-    expect(h.up.claude.calls.slice(1).every(call => call.length === 1)).toBe(true);
+    expect(h.up.claude.calls.slice(1).every((call) => call.length === 1)).toBe(true);
     expect(await decision(h, mail(1).id)).toMatchObject({ outcome: 'applied', label_id: 'p2' });
     expect(await decision(h, mail(3).id)).toMatchObject({ outcome: 'applied', label_id: 'p2' });
     expect(await decision(h, mail(2).id)).toMatchObject({ outcome: 'unsure', unsure_reason: 'model_unavailable' });

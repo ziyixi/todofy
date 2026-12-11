@@ -25,8 +25,15 @@
  *
  * The rows keep their stored names: `intents`, and `recorded` for a created task.
  */
-import { CreateInboxTaskRequestSchema, CreateInboxTaskResponseSchema } from '@ziyixi/proto/tasks/inbox/v1/task_inbox_pb';
-import type { CreateInboxTaskRequest, InboxSubtask, TaskInboxService } from '@ziyixi/proto/tasks/inbox/v1/task_inbox_wire';
+import {
+  CreateInboxTaskRequestSchema,
+  CreateInboxTaskResponseSchema,
+} from '@ziyixi/proto/tasks/inbox/v1/task_inbox_pb';
+import type {
+  CreateInboxTaskRequest,
+  InboxSubtask,
+  TaskInboxService,
+} from '@ziyixi/proto/tasks/inbox/v1/task_inbox_wire';
 import { fromWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import type { TriggerKind } from './config.ts';
 import { utcDay } from './etiquette.ts';
@@ -73,18 +80,25 @@ export interface WatchLine {
   readonly paused: boolean;
 }
 
+// Only U+0000-U+001F, U+007F, U+2028, U+2029 and white space are replaced: a linear scan, whatever the input.
+// eslint-disable-next-line no-control-regex -- the control characters are what oneLine removes
+const LINE_BREAKS = /[\u0000-\u001f\u007f\u2028\u2029\s]+/gu;
+
 /**
  * A title's text: control characters, the line and paragraph separators and runs of white space become one space,
  * at most `max` code points.
  */
 export function oneLine(text: string, max: number): string {
-  // Only U+0000-U+001F, U+007F, U+2028, U+2029 and white space are replaced: a linear scan, whatever the input.
   // A lone surrogate becomes U+FFFD first (Tasks refuses text that is not well formed).
-  // eslint-disable-next-line no-control-regex
-  const flat = text.toWellFormed().replace(/[\u0000-\u001f\u007f\u2028\u2029\s]+/gu, ' ').trim();
+  const flat = text.toWellFormed().replace(LINE_BREAKS, ' ').trim();
   // Code points (an emoji sequence may be cut between its points).
   const points = Array.from(flat);
-  return points.length <= max ? flat : `${points.slice(0, max - 1).join('').trimEnd()}…`;
+  return points.length <= max
+    ? flat
+    : `${points
+        .slice(0, max - 1)
+        .join('')
+        .trimEnd()}…`;
 }
 
 function changeCount(line: WatchLine): number {
@@ -95,7 +109,9 @@ function changeCount(line: WatchLine): number {
 
 /** `<name> · 数值 2 次变化 · 检查失效`: the owner's name, each trigger type with its count, and the watch's trouble. */
 export function lineTitle(line: WatchLine): string {
-  const kinds = [...line.changes].filter(([, n]) => n > 0).sort(([a, n], [b, m]) => m - n || KIND_ORDER.indexOf(a) - KIND_ORDER.indexOf(b));
+  const kinds = [...line.changes]
+    .filter(([, n]) => n > 0)
+    .sort(([a, n], [b, m]) => m - n || KIND_ORDER.indexOf(a) - KIND_ORDER.indexOf(b));
   const parts = kinds.map(([kind, n]) => `${TRIGGER_LABELS[kind]} ${String(n)} 次变化`);
   if (line.broken) parts.push('检查失效');
   if (line.paused) parts.push(`已自动暂停（失效 ${String(Math.round(AUTO_PAUSE_AFTER_MS / DAY))} 天）`);
@@ -134,21 +150,34 @@ export function taskName(name: string, uri: string, host: string): string {
 
 /** Most changes first, then by watch ID: the same lines always give the same task. */
 export function orderLines(lines: readonly WatchLine[]): WatchLine[] {
-  return [...lines].sort((a, b) => changeCount(b) - changeCount(a) || (a.watchId < b.watchId ? -1 : a.watchId > b.watchId ? 1 : 0));
+  return [...lines].sort(
+    (a, b) => changeCount(b) - changeCount(a) || (a.watchId < b.watchId ? -1 : a.watchId > b.watchId ? 1 : 0),
+  );
 }
 
 const watchLink = (host: string, watchId: string): string => `https://${host}/watches/${watchId}`;
 
 /** The digest of `day`: one task, one subtask per watch; past SUBTASKS_MAX watches the last subtask names the rest. */
-export function digestTask(requestId: string, day: string, lines: readonly WatchLine[], host: string): CreateInboxTaskRequest {
+export function digestTask(
+  requestId: string,
+  day: string,
+  lines: readonly WatchLine[],
+  host: string,
+): CreateInboxTaskRequest {
   const ordered = orderLines(lines);
-  const subtask = (line: WatchLine): InboxSubtask => ({ title: lineTitle(line), description: watchLink(host, line.watchId) });
+  const subtask = (line: WatchLine): InboxSubtask => ({
+    title: lineTitle(line),
+    description: watchLink(host, line.watchId),
+  });
   const subtasks =
     ordered.length <= SUBTASKS_MAX
       ? ordered.map(subtask)
       : [
           ...ordered.slice(0, SUBTASKS_MAX - 1).map(subtask),
-          { title: `另有 ${String(ordered.length - SUBTASKS_MAX + 1)} 个监视有变化或问题`, description: `https://${host}/` },
+          {
+            title: `另有 ${String(ordered.length - SUBTASKS_MAX + 1)} 个监视有变化或问题`,
+            description: `https://${host}/`,
+          },
         ];
   return {
     request_id: requestId,
@@ -160,7 +189,11 @@ export function digestTask(requestId: string, day: string, lines: readonly Watch
 
 /** An urgent change of one watch: its own task. */
 export function urgentTask(requestId: string, line: WatchLine, host: string): CreateInboxTaskRequest {
-  return { request_id: requestId, title: lineTitle(line), description: `网页监视 · 紧急变化\n${watchLink(host, line.watchId)}` };
+  return {
+    request_id: requestId,
+    title: lineTitle(line),
+    description: `网页监视 · 紧急变化\n${watchLink(host, line.watchId)}`,
+  };
 }
 
 /** TaskInbox's text rules (tasks/worker/src/inbox.ts), in UTF-16 code units: a title of 1 to 500 once trimmed. */
@@ -199,7 +232,11 @@ export function backoffMs(attempts: number): number {
  * codes: invalid_input is final, daily_limit (nothing was created) waits for the next UTC day, anything else (its
  * storage, a deploy, a lost answer) is retried with the same request.
  */
-export function outcomeOf(result: { readonly answer: unknown } | { readonly error: unknown }, attempts: number, now: number): Outcome {
+export function outcomeOf(
+  result: { readonly answer: unknown } | { readonly error: unknown },
+  attempts: number,
+  now: number,
+): Outcome {
   if ('answer' in result) {
     try {
       const answer = fromWire(CreateInboxTaskResponseSchema, result.answer).message;
@@ -211,7 +248,13 @@ export function outcomeOf(result: { readonly answer: unknown } | { readonly erro
   }
   const message = result.error instanceof Error ? result.error.message : '';
   if (message === 'invalid_input') return { kind: 'refused', code: 'invalid_input' };
-  if (message === 'daily_limit') return { kind: 'retry', code: 'daily_limit', afterMs: Math.max((Math.floor(now / DAY) + 1) * DAY - now, INTENT_RETRY_BASE_MS), unrecorded: true };
+  if (message === 'daily_limit')
+    return {
+      kind: 'retry',
+      code: 'daily_limit',
+      afterMs: Math.max((Math.floor(now / DAY) + 1) * DAY - now, INTENT_RETRY_BASE_MS),
+      unrecorded: true,
+    };
   return { kind: 'retry', code: 'unavailable', afterMs: backoffMs(attempts), unrecorded: false };
 }
 
@@ -264,7 +307,8 @@ export class TasksSink implements NotificationSink {
    */
   private slotsTaken(now: number): number {
     const open = this.store.one<{ n: number }>(`SELECT count(*) AS n FROM intents WHERE state = 'open'`)?.n ?? 0;
-    const created = this.store.one<{ n: number }>(`SELECT count(*) AS n FROM intents WHERE recorded_at >= ?`, dayStart(now))?.n ?? 0;
+    const created =
+      this.store.one<{ n: number }>(`SELECT count(*) AS n FROM intents WHERE recorded_at >= ?`, dayStart(now))?.n ?? 0;
     return open + created;
   }
 
@@ -288,30 +332,52 @@ export class TasksSink implements NotificationSink {
     const taken: number[] = [];
     for (const event of events) {
       taken.push(event.id);
-      const line = byWatch.get(event.watchId) ?? { changes: new Map<TriggerKind, number>(), broken: false, paused: false };
+      const line = byWatch.get(event.watchId) ?? {
+        changes: new Map<TriggerKind, number>(),
+        broken: false,
+        paused: false,
+      };
       byWatch.set(event.watchId, line);
       if (event.kind === 'watch_broken') line.broken = true;
       else if (event.kind === 'watch_paused') line.paused = true;
       else {
-        const kind = event.changeId === null ? undefined : this.store.one<ChangeKindRow>(`SELECT id, trigger_kind FROM changes WHERE id = ?`, event.changeId)?.trigger_kind;
+        const kind =
+          event.changeId === null
+            ? undefined
+            : this.store.one<ChangeKindRow>(`SELECT id, trigger_kind FROM changes WHERE id = ?`, event.changeId)
+                ?.trigger_kind;
         const known: TriggerKind = kind !== undefined && isTriggerKind(kind) ? kind : 'any_change';
         line.changes.set(known, (line.changes.get(known) ?? 0) + 1);
       }
     }
     const lines: WatchLine[] = [];
     for (const [watchId, line] of byWatch) {
-      const row = this.store.one<{ settings: string; host: string }>(`SELECT settings, host FROM watches WHERE id = ?`, watchId);
+      const row = this.store.one<{ settings: string; host: string }>(
+        `SELECT settings, host FROM watches WHERE id = ?`,
+        watchId,
+      );
       if (row === undefined) continue;
       const settings = JSON.parse(row.settings) as { display_name?: unknown; uri?: unknown };
       const name = typeof settings.display_name === 'string' ? settings.display_name : '';
       // Never the watched site: a name that holds its URL or host becomes `监视 <id>` (taskName).
-      lines.push({ watchId, name: taskName(name, typeof settings.uri === 'string' ? settings.uri : '', row.host), ...line });
+      lines.push({
+        watchId,
+        name: taskName(name, typeof settings.uri === 'string' ? settings.uri : '', row.host),
+        ...line,
+      });
     }
     return { lines, taken };
   }
 
   /** Freezes `request` with the outbox rows it took; false when TaskInbox would refuse it. */
-  private freeze(intentId: string, request: CreateInboxTaskRequest, kind: 'digest' | 'urgent', day: string, eventIds: readonly number[], now: number): boolean {
+  private freeze(
+    intentId: string,
+    request: CreateInboxTaskRequest,
+    kind: 'digest' | 'urgent',
+    day: string,
+    eventIds: readonly number[],
+    now: number,
+  ): boolean {
     const payload = freezeTask(request);
     if (payload === null) {
       console.log(JSON.stringify({ event: 'task_refused_locally', kind, intent: intentId, events: eventIds.length }));
@@ -348,7 +414,9 @@ export class TasksSink implements NotificationSink {
         folded.flatMap((row) => (JSON.parse(row.event_ids) as number[]).filter((id) => !own.has(id))),
       );
       const { lines, taken } = this.lines([...events, ...carried]);
-      const frozen = lines.length === 0 || this.freeze(`digest-${day}`, digestTask(crypto.randomUUID(), day, lines, this.host), 'digest', day, taken, now);
+      const frozen =
+        lines.length === 0 ||
+        this.freeze(`digest-${day}`, digestTask(crypto.randomUUID(), day, lines, this.host), 'digest', day, taken, now);
       if (frozen) {
         for (const row of folded) {
           this.store.run(
@@ -377,7 +445,8 @@ export class TasksSink implements NotificationSink {
       const { lines, taken: ids } = this.lines(watchEvents);
       const [line] = lines;
       const first = watchEvents.map((event) => event.changeId ?? '').sort()[0];
-      if (line !== undefined && first !== undefined) this.freeze(`urgent-${first}`, urgentTask(crypto.randomUUID(), line, this.host), 'urgent', day, ids, now);
+      if (line !== undefined && first !== undefined)
+        this.freeze(`urgent-${first}`, urgentTask(crypto.randomUUID(), line, this.host), 'urgent', day, ids, now);
       taken.push(...ids);
     }
     return taken;
@@ -436,11 +505,22 @@ export class TasksSink implements NotificationSink {
       );
     }
     // IDs, kinds, counts and codes only.
-    console.log(JSON.stringify({ event: 'task', intent: row.intent_id, kind: row.kind, events: row.events, attempts, outcome: outcome.kind, code: outcome.code }));
+    console.log(
+      JSON.stringify({
+        event: 'task',
+        intent: row.intent_id,
+        kind: row.kind,
+        events: row.events,
+        attempts,
+        outcome: outcome.kind,
+        code: outcome.code,
+      }),
+    );
   }
 
   nextAt(now: number): number | null {
-    const retry = this.store.one<{ at: number | null }>(`SELECT min(next_at) AS at FROM intents WHERE state = 'open'`)?.at ?? null;
+    const retry =
+      this.store.one<{ at: number | null }>(`SELECT min(next_at) AS at FROM intents WHERE state = 'open'`)?.at ?? null;
     const digest = this.digestDone(utcDay(now)) ? digestTime(now) + DAY : Math.max(digestTime(now), now);
     return retry === null ? digest : Math.min(retry, digest);
   }

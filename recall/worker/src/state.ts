@@ -58,11 +58,25 @@ import { dropboxEndpoints } from './dropbox.ts';
 import { buildSha, publicHost, REQUEST_ID_HEADER, type Env } from './env.ts';
 import { feedAnswer } from './feed.ts';
 import { ingestBatch } from './ingest.ts';
-import { ALARM_BACKLOG_MS, ARCHIVE_INTERVAL_MS, ARCHIVE_SUBREQUESTS, DRILL_SUBREQUESTS, MAX_BODY_BYTES, WAKE_MS } from './limits.ts';
+import {
+  ALARM_BACKLOG_MS,
+  ARCHIVE_INTERVAL_MS,
+  ARCHIVE_SUBREQUESTS,
+  DRILL_SUBREQUESTS,
+  MAX_BODY_BYTES,
+  WAKE_MS,
+} from './limits.ts';
 import { activePause, OpRunStore, parseRunId } from './ops-catalog.ts';
 import { recallStatus } from './ops-status.ts';
 import { API_DOMAIN, localize, REASONS } from './reasons.ts';
-import { demoteStep, indexOverBudget, maintenanceAllowed, nextDailyRun, purgeStep, retentionStep } from './retention.ts';
+import {
+  demoteStep,
+  indexOverBudget,
+  maintenanceAllowed,
+  nextDailyRun,
+  purgeStep,
+  retentionStep,
+} from './retention.ts';
 import { SearchCache } from './search.ts';
 import { Store, utcDay, type RowMeter } from './store.ts';
 import { heldDigests, pruneTokens, secretDigests, type RouteDigests, type TokenRoute } from './tokens.ts';
@@ -161,7 +175,10 @@ export class RecallState extends DurableObject<Env> {
 
   /** Whether a Worker secret holds a digest of each route's token. */
   private secretTokens(): Record<TokenRoute, boolean> {
-    return { ingest: secretDigests(this.env, 'ingest').length > 0, export: secretDigests(this.env, 'export').length > 0 };
+    return {
+      ingest: secretDigests(this.env, 'ingest').length > 0,
+      export: secretDigests(this.env, 'export').length > 0,
+    };
   }
 
   /** The hosts recall never records: its own (PUBLIC_HOST) and the extension's build constant. */
@@ -218,7 +235,9 @@ export class RecallState extends DurableObject<Env> {
           this.store.chargeRows(utcDay(now));
           return more;
         });
-        const deferred = !allowed && (this.store.one(`SELECT 1 AS x FROM purges LIMIT 1`) !== undefined || indexOverBudget(this.store));
+        const deferred =
+          !allowed &&
+          (this.store.one(`SELECT 1 AS x FROM purges LIMIT 1`) !== undefined || indexOverBudget(this.store));
         this.transact(() => {
           if (this.runs.begin(dropboxAllows(this.store, now))) skipBackoff(this.store);
         });
@@ -229,7 +248,10 @@ export class RecallState extends DurableObject<Env> {
         settled = true;
         this.charge();
         // The monthly read-back, after a pass that wrote everything, within what is left of the pass's subrequests.
-        const drill = archive.state === 'done' && archive.subrequests + DRILL_SUBREQUESTS <= ARCHIVE_SUBREQUESTS ? await drillPass(this.backup(now)) : 'idle';
+        const drill =
+          archive.state === 'done' && archive.subrequests + DRILL_SUBREQUESTS <= ARCHIVE_SUBREQUESTS
+            ? await drillPass(this.backup(now))
+            : 'idle';
         this.charge();
         // After the pass, so that what it just confirmed counts; within the same maintenance allowance.
         const retaining = allowed && (await retentionStep(this.store, this.env.STORE, this.transact, now));
@@ -238,7 +260,8 @@ export class RecallState extends DurableObject<Env> {
         if (archive.state === 'more') next = Math.min(next, now + ALARM_BACKLOG_MS);
         else if (archive.state === 'retry') next = Math.min(next, archive.at);
         // A change committed while the pass ran (a deletion's tombstone) waits for the next hourly pass at most.
-        else if (connected(this.store) && this.store.headSeq() > scannedSeq(this.store)) next = Math.min(next, now + ARCHIVE_INTERVAL_MS);
+        else if (connected(this.store) && this.store.headSeq() > scannedSeq(this.store))
+          next = Math.min(next, now + ARCHIVE_INTERVAL_MS);
         // An archive_sync_now run accepted while this pass ran: the next pass begins it at once, unless Dropbox asked to wait.
         if (this.runs.queued() && dropboxAllows(this.store, now)) next = Math.min(next, now + WAKE_MS);
         result = { next, purging, demoting, retaining, deferred, archive: archive.state, drill, code: 'ok' };
@@ -248,11 +271,28 @@ export class RecallState extends DurableObject<Env> {
           // Only a failure before the archive pass settled fails the running run; one its pass left running goes on.
           if (!settled) this.runs.fail('alarm_failed', now);
         });
-        result = { next: now + ALARM_BACKLOG_MS, purging: false, demoting: false, retaining: false, deferred: false, archive: 'idle', drill: 'idle', code: 'alarm_failed' };
+        result = {
+          next: now + ALARM_BACKLOG_MS,
+          purging: false,
+          demoting: false,
+          retaining: false,
+          deferred: false,
+          archive: 'idle',
+          drill: 'idle',
+          code: 'alarm_failed',
+        };
       }
       // Counts and codes only.
       console.log(
-        JSON.stringify({ event: 'alarm', purging: result.purging, demoting: result.demoting, retaining: result.retaining, deferred: result.deferred, archive: result.archive, code: result.code }),
+        JSON.stringify({
+          event: 'alarm',
+          purging: result.purging,
+          demoting: result.demoting,
+          retaining: result.retaining,
+          deferred: result.deferred,
+          archive: result.archive,
+          code: result.code,
+        }),
       );
       if (!this.manual()) await this.ctx.storage.setAlarm(Math.max(result.next, Date.now() + WAKE_MS));
       return result;
@@ -307,7 +347,9 @@ export class RecallState extends DurableObject<Env> {
       this.store.chargeRows(utcDay(now));
       return page;
     });
-    console.log(JSON.stringify({ event: 'feed', request_id: requestId, status: answer.status, reason: answer.reason ?? null }));
+    console.log(
+      JSON.stringify({ event: 'feed', request_id: requestId, status: answer.status, reason: answer.reason ?? null }),
+    );
     return answer;
   }
 
@@ -320,8 +362,12 @@ export class RecallState extends DurableObject<Env> {
     const id = documentIdOfPath(path);
     const live =
       id !== null &&
-      this.store.one(`SELECT 1 AS x FROM documents d JOIN pages p ON p.rowid = d.page_rowid WHERE d.id = ? AND (d.blob_path = ? OR d.screenshot_path = ?) AND d.archived_ms IS NULL`, id, path, path) !==
-        undefined;
+      this.store.one(
+        `SELECT 1 AS x FROM documents d JOIN pages p ON p.rowid = d.page_rowid WHERE d.id = ? AND (d.blob_path = ? OR d.screenshot_path = ?) AND d.archived_ms IS NULL`,
+        id,
+        path,
+        path,
+      ) !== undefined;
     if (!live) {
       this.charge();
       return 'deleted';
@@ -419,10 +465,17 @@ export class RecallState extends DurableObject<Env> {
     const result = await api.handle(request, ctx, requestId);
     // A read answers without a transaction of its own; its rows read still count.
     this.charge();
-    if (result === null) return api.errorResponse(new RpcError(REASONS.NOT_FOUND.code, 'NOT_FOUND', REASONS.NOT_FOUND.message), requestId, request.method === 'HEAD');
+    if (result === null)
+      return api.errorResponse(
+        new RpcError(REASONS.NOT_FOUND.code, 'NOT_FOUND', REASONS.NOT_FOUND.message),
+        requestId,
+        request.method === 'HEAD',
+      );
     if (result.error !== undefined) {
       // One line per refused request: the request ID, status and reason only (never a path, query or body).
-      console.log(JSON.stringify({ request_id: requestId, status: result.response.status, reason: result.error.reason }));
+      console.log(
+        JSON.stringify({ request_id: requestId, status: result.response.status, reason: result.error.reason }),
+      );
     }
     return result.response;
   }

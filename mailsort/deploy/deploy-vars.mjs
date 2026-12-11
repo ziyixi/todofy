@@ -23,7 +23,7 @@
 // each input of that mode (Actions sets GITHUB_* itself).
 // deploy-vars-inputs exec: MAILSORT_MODE GITHUB_SHA
 // deploy-vars-inputs secrets: MAILSORT_ACCESS_OWNER MAILSORT_ACCESS_OWNER_ALIASES
-import { BUILD_SHA, workerDeploy } from '../../tools/cloud-config/worker-deploy.mjs'
+import { BUILD_SHA, workerDeploy } from '../../tools/cloud-config/worker-deploy.mjs';
 
 const deploy = workerDeploy(import.meta.url, {
   worker: 'mailsort',
@@ -31,11 +31,20 @@ const deploy = workerDeploy(import.meta.url, {
   owner: 'MAILSORT_ACCESS_OWNER',
   ownerOnly: ['GMAIL_CLIENT_ID', 'GMAIL_CLIENT_SECRET', 'GMAIL_REFRESH_TOKEN'],
   guard: { ACCESS_AUDIENCE: 'required' },
-})
+});
 
 export const {
-  CONFIG, INJECTED, OWNER_ONLY_SECRETS, SettingError, injectedVars, wranglerArgs, generateSecrets, placeholderIn,
-  writeSecrets, refusal, run,
-} = deploy
+  CONFIG,
+  INJECTED,
+  OWNER_ONLY_SECRETS,
+  SettingError,
+  injectedVars,
+  wranglerArgs,
+  generateSecrets,
+  placeholderIn,
+  writeSecrets,
+  refusal,
+  run,
+} = deploy;
 
-deploy.main()
+deploy.main();

@@ -103,7 +103,11 @@ const encodePath = (segments: readonly string[]): string => segments.map(encodeU
  * BAD_PATH when the rest is malformed (restSegments), the result is longer than LOCATION_MAX, or it would leave the
  * target's origin.
  */
-export function destination(target: string, mode: PathMode, rest: string): { readonly url: string } | { readonly problem: RestProblem } {
+export function destination(
+  target: string,
+  mode: PathMode,
+  rest: string,
+): { readonly url: string } | { readonly problem: RestProblem } {
   const segments = restSegments(rest);
   if (segments === null) return { problem: 'BAD_PATH' };
   let url: URL | null;
@@ -114,7 +118,8 @@ export function destination(target: string, mode: PathMode, rest: string): { rea
   } else if (mode === 'append') {
     url = parsed(target);
     origin = url?.origin;
-    if (url !== null && segments.length > 0) url.pathname = `${url.pathname.replace(/\/$/, '')}/${encodePath(segments)}`;
+    if (url !== null && segments.length > 0)
+      url.pathname = `${url.pathname.replace(/\/$/, '')}/${encodePath(segments)}`;
   } else {
     const at = target.indexOf(PATH_PLACEHOLDER);
     const query = [target.indexOf('?'), target.indexOf('#')].filter((index) => index !== -1);
@@ -123,7 +128,14 @@ export function destination(target: string, mode: PathMode, rest: string): { rea
     url = parsed(target.slice(0, at) + value + target.slice(at + PATH_PLACEHOLDER.length));
     origin = parsed(target.replace(PATH_PLACEHOLDER, ''))?.origin;
   }
-  if (url === null || origin === undefined || url.origin !== origin || url.protocol !== 'https:' || url.username !== '' || url.password !== '') {
+  if (
+    url === null ||
+    origin === undefined ||
+    url.origin !== origin ||
+    url.protocol !== 'https:' ||
+    url.username !== '' ||
+    url.password !== ''
+  ) {
     return { problem: 'BAD_PATH' };
   }
   return url.href.length <= LOCATION_MAX ? { url: url.href } : { problem: 'BAD_PATH' };

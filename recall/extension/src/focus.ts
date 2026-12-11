@@ -49,7 +49,10 @@ async function tabPage(ctx: Context, tabId: number): Promise<TabPage | null> {
       const probe = await probePage(ctx, tabId);
       return probe?.visible ? { tabId, documentId: probe.documentId, url: probe.url, title: tab.title ?? '' } : null;
     }
-    const [tab, frame] = await Promise.all([ctx.chrome.tabs.get(tabId), ctx.chrome.webNavigation.getFrame({ tabId, frameId: 0 })]);
+    const [tab, frame] = await Promise.all([
+      ctx.chrome.tabs.get(tabId),
+      ctx.chrome.webNavigation.getFrame({ tabId, frameId: 0 }),
+    ]);
     if (frame === null || frame.documentLifecycle !== 'active' || tab.incognito) return null;
     return { tabId, documentId: frame.documentId, url: tab.url ?? frame.url, title: tab.title ?? '' };
   } catch {
@@ -74,10 +77,13 @@ async function focusTarget(ctx: Context, state: FocusState, candidateTabId?: num
   if (ctx.mobile) {
     // The event already identifies a tab. Recheck its current foreground state before querying Orion again.
     if (candidateTabId !== undefined) tab = await tabPage(ctx, candidateTabId);
-    if (tab === null && state.open !== null && state.open.tabId !== candidateTabId) tab = await tabPage(ctx, state.open.tabId);
+    if (tab === null && state.open !== null && state.open.tabId !== candidateTabId)
+      tab = await tabPage(ctx, state.open.tabId);
     if (tab === null && (candidateTabId !== undefined || state.open !== null)) {
-      if (candidateTabId !== undefined) await observe(ctx, { stage: 'focus_target', state: 'returned', result: 'hidden' }, candidateTabId);
-      if (state.open !== null && state.open.tabId !== candidateTabId) await observe(ctx, { stage: 'focus_target', state: 'returned', result: 'hidden' }, state.open.tabId);
+      if (candidateTabId !== undefined)
+        await observe(ctx, { stage: 'focus_target', state: 'returned', result: 'hidden' }, candidateTabId);
+      if (state.open !== null && state.open.tabId !== candidateTabId)
+        await observe(ctx, { stage: 'focus_target', state: 'returned', result: 'hidden' }, state.open.tabId);
       return null;
     }
   }
@@ -97,7 +103,11 @@ async function focusTarget(ctx: Context, state: FocusState, candidateTabId?: num
     }
   }
   const page = await pageOf(tab.url, await currentDenylist(ctx));
-  await observe(ctx, { stage: 'focus_target', state: 'returned', result: page === null ? 'excluded' : 'visible' }, tab.tabId);
+  await observe(
+    ctx,
+    { stage: 'focus_target', state: 'returned', result: page === null ? 'excluded' : 'visible' },
+    tab.tabId,
+  );
   return page === null ? null : { tab, page };
 }
 
@@ -113,11 +123,15 @@ export async function loadFocus(ctx: Context, at: number, candidateTabId?: numbe
   const state = await focusState.get(ctx.chrome);
   if (state !== undefined) return state;
   const stale = await mirror.get(ctx.chrome);
-  const fresh: FocusState = { open: null, windowId: ctx.mobile ? -1 : await focusedWindow(ctx), idle: ctx.mobile ? 'active' : await ctx.chrome.idle.queryState(IDLE_SECONDS) };
+  const fresh: FocusState = {
+    open: null,
+    windowId: ctx.mobile ? -1 : await focusedWindow(ctx),
+    idle: ctx.mobile ? 'active' : await ctx.chrome.idle.queryState(IDLE_SECONDS),
+  };
   // An iOS event page may be recreated between minute beats while the same document remains visible.
   if (ctx.mobile && stale.open !== null && at >= stale.lastBeat && at - stale.lastBeat <= GAP_MS) {
     const target = await focusTarget(ctx, { ...fresh, open: stale.open }, candidateTabId);
-    if (target !== null && await keepsSpan(ctx, stale.open, target, at)) {
+    if (target !== null && (await keepsSpan(ctx, stale.open, target, at))) {
       const resumed = { ...fresh, open: stale.open };
       await saveFocus(ctx, resumed, at);
       return resumed;
@@ -158,7 +172,10 @@ function retitle(visit: Visit, title: string): boolean {
 /** Opens a span on the target, in the tab's open visit when it is still the same visit, else in a new one. */
 async function openSpan(ctx: Context, { tab, page }: Target, at: number): Promise<Span> {
   let visit = await visitOfTab(ctx.db, tab.tabId);
-  if (visit !== undefined && (visit.documentId !== tab.documentId || visit.page.pageId !== page.pageId || visitOver(visit, at))) {
+  if (
+    visit !== undefined &&
+    (visit.documentId !== tab.documentId || visit.page.pageId !== page.pageId || visitOver(visit, at))
+  ) {
     await endVisit(ctx, visit, at);
     visit = undefined;
   }
@@ -173,7 +190,12 @@ async function openSpan(ctx: Context, { tab, page }: Target, at: number): Promis
 async function keepsSpan(ctx: Context, open: Span, target: Target, at: number): Promise<boolean> {
   if (open.tabId !== target.tab.tabId || open.documentId !== target.tab.documentId) return false;
   const visit = await getVisit(ctx.db, open.visitId);
-  if (visit === undefined || visit.page.pageId !== target.page.pageId || at - firstFocus(visit, open.start) >= VISIT_MAX_MS) return false;
+  if (
+    visit === undefined ||
+    visit.page.pageId !== target.page.pageId ||
+    at - firstFocus(visit, open.start) >= VISIT_MAX_MS
+  )
+    return false;
   if (retitle(visit, titleOf(target.page, target.tab.title))) await saveVisit(ctx.db, visit);
   return true;
 }
@@ -182,7 +204,12 @@ async function keepsSpan(ctx: Context, open: Span, target: Target, at: number): 
  * Makes the open span follow Chrome's state at `at`: `change` is what the event said (the focused window, the idle
  * state), `endAt` an earlier end for a span that closes (going idle).
  */
-export async function reconcile(ctx: Context, at: number, change: Partial<Pick<FocusState, 'windowId' | 'idle'>> & { readonly tabId?: number } = {}, endAt?: number): Promise<void> {
+export async function reconcile(
+  ctx: Context,
+  at: number,
+  change: Partial<Pick<FocusState, 'windowId' | 'idle'>> & { readonly tabId?: number } = {},
+  endAt?: number,
+): Promise<void> {
   const { tabId, ...stateChange } = change;
   const state: FocusState = { ...(await loadFocus(ctx, at, tabId)), ...stateChange };
   const { lastBeat } = await mirror.get(ctx.chrome);
@@ -271,7 +298,13 @@ export async function releaseFocus(ctx: Context, at: number): Promise<void> {
 }
 
 /** A hidden iOS document ends its span at the event time, before suspension; visible resumes use a fresh probe. */
-export async function pageVisibility(ctx: Context, tabId: number, documentId: string, visible: boolean, at: number): Promise<void> {
+export async function pageVisibility(
+  ctx: Context,
+  tabId: number,
+  documentId: string,
+  visible: boolean,
+  at: number,
+): Promise<void> {
   if (!ctx.mobile) return;
   if (!visible) {
     // pagehide can itself wake a recreated event page. Its exact document identity closes the mirrored span

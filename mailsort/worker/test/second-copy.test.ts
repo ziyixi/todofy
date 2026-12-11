@@ -20,10 +20,20 @@ function backup(tables: number, parts = 1) {
   const objects = new Map<string, Uint8Array>();
   const keys: string[] = [];
   const manifest = {
-    format: BACKUP_FORMAT, object: 'mailsort-v1', started_at: '2026-11-28T11:41:00Z', created_at: '2026-11-28T11:41:30Z',
-    schema_version: 1, trigger: 'scheduled',
+    format: BACKUP_FORMAT,
+    object: 'mailsort-v1',
+    started_at: '2026-11-28T11:41:00Z',
+    created_at: '2026-11-28T11:41:30Z',
+    schema_version: 1,
+    trigger: 'scheduled',
     tables: Array.from({ length: tables }, (_, table) => ({
-      name: `t${String(table)}`, sql: '', indexes: [], columns: ['rowid'], key: ['rowid'], rows: parts, bytes: 0,
+      name: `t${String(table)}`,
+      sql: '',
+      indexes: [],
+      columns: ['rowid'],
+      key: ['rowid'],
+      rows: parts,
+      bytes: 0,
       parts: Array.from({ length: parts }, (_, part) => {
         const key = `${PREFIX}t${String(table)}/${String(part + 1).padStart(5, '0')}.ndjson.gz`;
         const data = new TextEncoder().encode(`synthetic ${key}\n`);
@@ -38,8 +48,17 @@ function backup(tables: number, parts = 1) {
   const bucket = {
     get: (key: string) => {
       const data = objects.get(key);
-      return Promise.resolve(data === undefined ? null : { size: data.byteLength, etag: 'e', body: new Blob([data.slice()]).stream(),
-        arrayBuffer: () => Promise.resolve(data.slice().buffer), text: () => Promise.resolve(new TextDecoder().decode(data)) });
+      return Promise.resolve(
+        data === undefined
+          ? null
+          : {
+              size: data.byteLength,
+              etag: 'e',
+              body: new Blob([data.slice()]).stream(),
+              arrayBuffer: () => Promise.resolve(data.slice().buffer),
+              text: () => Promise.resolve(new TextDecoder().decode(data)),
+            },
+      );
     },
     head: (key: string) => {
       const data = objects.get(key);
@@ -50,7 +69,12 @@ function backup(tables: number, parts = 1) {
 }
 
 /** Steps the copy from `at` while a step is due; answers the calls each step made. */
-async function drive(env: Parameters<typeof runSecondCopy>[0], kv: Kv, copies: FakeBackupObjects, at: number): Promise<number[]> {
+async function drive(
+  env: Parameters<typeof runSecondCopy>[0],
+  kv: Kv,
+  copies: FakeBackupObjects,
+  at: number,
+): Promise<number[]> {
   const perStep: number[] = [];
   for (let due = await runSecondCopy(env, kv, at, false); Number.isFinite(due);) {
     const before = copies.calls.length;
@@ -100,17 +124,29 @@ it('finds a lost answer by its metadata, takes an existing key as copied, and re
   await drive({ BACKUPS: bucket, BACKUP_COPIES: copies }, kv, copies, NOW);
   expect(copies.calls.filter((call) => call.key === first).map((call) => call.method)).toEqual(['create', 'stat']);
   expect(copies.calls.filter((call) => call.key === second).map((call) => call.method)).toEqual(['create', 'stat']);
-  expect(kv.get<CopyState>(COPY_KEY)).toMatchObject({ job: null, copied: null, failed: { prefix: PREFIX, code: 'copy_conflict' } });
+  expect(kv.get<CopyState>(COPY_KEY)).toMatchObject({
+    job: null,
+    copied: null,
+    failed: { prefix: PREFIX, code: 'copy_conflict' },
+  });
 });
 
 it('reports the copy to Ops: two counters, and warnings with the severity of a warning; nothing unbound', () => {
   expect(secondCopyOps(null, NOW)).toEqual({ counters: {}, signals: [] });
-  expect(secondCopyOps({ status: 'not_configured', copied_at: null, backup_at: null, code: null, since: null }, NOW))
-    .toEqual({ counters: {}, signals: [] });
+  expect(
+    secondCopyOps({ status: 'not_configured', copied_at: null, backup_at: null, code: null, since: null }, NOW),
+  ).toEqual({ counters: {}, signals: [] });
   const ok = { status: 'ok' as const, copied_at: NOW, backup_at: NOW - 1000, code: null, since: NOW - 5000 };
-  expect(secondCopyOps(ok, NOW)).toEqual({ counters: { second_copy_at_ms: NOW, second_copy_backup_at_ms: NOW - 1000 }, signals: [] });
+  expect(secondCopyOps(ok, NOW)).toEqual({
+    counters: { second_copy_at_ms: NOW, second_copy_backup_at_ms: NOW - 1000 },
+    signals: [],
+  });
   expect(secondCopyOps({ ...ok, status: 'failed', code: 'storage_error' }, NOW + BACKUP_STALE_MS).signals).toEqual([
     { code: 'second_copy_failed', severity: Severity.WARNING, metrics: { storage_error: 1 } },
-    { code: 'second_copy_stale', severity: Severity.WARNING, metrics: { age_seconds: BACKUP_STALE_MS / 1000 + 1, has_copy: 1 } },
+    {
+      code: 'second_copy_stale',
+      severity: Severity.WARNING,
+      metrics: { age_seconds: BACKUP_STALE_MS / 1000 + 1, has_copy: 1 },
+    },
   ]);
 });

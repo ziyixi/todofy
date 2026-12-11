@@ -15,7 +15,14 @@ import { fakes, type CoreReply } from './helpers.ts';
 const EVENT_ID = 'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710016';
 // ops.catalog.v1 on the same entrypoint: a synthetic run as the core answers it.
 const RUN_ID = 'op-2026-01-02-0a1b2c3d';
-const RUN_INPUT = { run_id: RUN_ID, op: 'retry_stuck_events', target: null, until: null, reason: 'synthetic', via: 'agent' } as const;
+const RUN_INPUT = {
+  run_id: RUN_ID,
+  op: 'retry_stuck_events',
+  target: null,
+  until: null,
+  reason: 'synthetic',
+  via: 'agent',
+} as const;
 const RUN = {
   run_id: RUN_ID,
   op: 'retry_stuck_events',
@@ -60,12 +67,29 @@ describe('the Ops entrypoint (contracts/ops-v1)', () => {
   });
 
   it("adds the fingerprints of the vaulted secrets it holds to the core's status, never a value", async () => {
-    const secrets = { MAIL_WEBHOOK_TOKEN_SHA256: 'synthetic-webhook-digest', REPORT_BASIC_AUTH_SHA256: 'synthetic-report-digest' };
+    const secrets = {
+      MAIL_WEBHOOK_TOKEN_SHA256: 'synthetic-webhook-digest',
+      REPORT_BASIC_AUTH_SHA256: 'synthetic-report-digest',
+    };
     const { env } = fakes(secrets, () => ({ ok: degraded }));
     const status = await new Ops({} as ExecutionContext, env).status();
     expect(status.credentials).toEqual([
-      { name: 'MAIL_WEBHOOK_TOKEN_SHA256', fingerprint: await credentialFingerprint('todofy', 'MAIL_WEBHOOK_TOKEN_SHA256', secrets.MAIL_WEBHOOK_TOKEN_SHA256) },
-      { name: 'REPORT_BASIC_AUTH_SHA256', fingerprint: await credentialFingerprint('todofy', 'REPORT_BASIC_AUTH_SHA256', secrets.REPORT_BASIC_AUTH_SHA256) },
+      {
+        name: 'MAIL_WEBHOOK_TOKEN_SHA256',
+        fingerprint: await credentialFingerprint(
+          'todofy',
+          'MAIL_WEBHOOK_TOKEN_SHA256',
+          secrets.MAIL_WEBHOOK_TOKEN_SHA256,
+        ),
+      },
+      {
+        name: 'REPORT_BASIC_AUTH_SHA256',
+        fingerprint: await credentialFingerprint(
+          'todofy',
+          'REPORT_BASIC_AUTH_SHA256',
+          secrets.REPORT_BASIC_AUTH_SHA256,
+        ),
+      },
     ]);
     expect({ ...status, credentials: undefined }).toEqual({ ...degraded, credentials: undefined });
     expect(valid(OpsStatusSchema, status)).toBe(true);
@@ -87,7 +111,7 @@ describe('the Ops entrypoint (contracts/ops-v1)', () => {
     expect(core[0]?.args).toEqual([EVENT_ID]);
   });
 
-  it('passes runOp input on as JSON text and getOpRun by run ID, returning the core\'s OpRun', async () => {
+  it("passes runOp input on as JSON text and getOpRun by run ID, returning the core's OpRun", async () => {
     const { ops, core } = entrypoint(() => ({ ok: RUN }));
     const run = await ops.runOp(RUN_INPUT);
     expect(run).toEqual(RUN);
@@ -124,9 +148,9 @@ describe('the Ops entrypoint (contracts/ops-v1)', () => {
   it('refuses what it cannot pass on without waking the core', async () => {
     const { ops, core } = entrypoint(() => ({ ok: shed }));
     expect(await rejection(ops.canaryResult(7 as unknown as string))).toBe('invalid_input');
-    expect(await rejection(ops.setGuard(undefined as unknown as { level: 'normal'; reason: string; until: null }))).toBe(
-      'invalid_input',
-    );
+    expect(
+      await rejection(ops.setGuard(undefined as unknown as { level: 'normal'; reason: string; until: null })),
+    ).toBe('invalid_input');
     const cyclic: Record<string, unknown> = {};
     cyclic['self'] = cyclic;
     expect(await rejection(ops.setGuard(cyclic as never))).toBe('invalid_input');
@@ -138,7 +162,9 @@ describe('the Ops entrypoint (contracts/ops-v1)', () => {
 
 describe('the entrypoints other Workers bind', () => {
   it('are Ops and Mail: no ops digest on Ops, and none of the entrypoints retired on 2026-10-21', () => {
-    const methods = Object.getOwnPropertyNames(Ops.prototype).filter((name) => name !== 'constructor' && name !== 'call');
+    const methods = Object.getOwnPropertyNames(Ops.prototype).filter(
+      (name) => name !== 'constructor' && name !== 'call',
+    );
     expect(methods.sort()).toEqual(['canaryResult', 'getOpRun', 'runOp', 'setGuard', 'status']);
     const named = Object.keys(entrypoints).filter((name) => name !== 'default');
     expect(named.sort()).toEqual(['Mail', 'Ops']);

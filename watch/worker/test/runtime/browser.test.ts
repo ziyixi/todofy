@@ -28,7 +28,11 @@ describe('the browser tier', () => {
     const url = 'https://spa.example.com/app';
     h.browser.pages.set(url, page('App', '<p>Rendered by JavaScript: 42 items in stock.</p>'));
     h.browser.msUsed = 200_000;
-    const created = await h.api.createWatch({ watchId: 'spa', requestId: op(), watch: { displayName: 'spa', uri: url, fetcher: Watch_Fetcher.BROWSER } });
+    const created = await h.api.createWatch({
+      watchId: 'spa',
+      requestId: op(),
+      watch: { displayName: 'spa', uri: url, fetcher: Watch_Fetcher.BROWSER },
+    });
     expect(created.checkIntervalMinutes).toBe(0);
     await h.run(T0);
     expect(h.browser.calls).toEqual([url]);
@@ -64,7 +68,11 @@ describe('the browser tier', () => {
     h.browser.msUsed = 10_000;
     const url = 'https://spa2.example.com/app';
     h.browser.pages.set(url, page('App', '<p>Another page that needs JavaScript to show its text.</p>'));
-    await h.api.createWatch({ watchId: 'spa2', requestId: op(), watch: { displayName: 'spa2', uri: url, fetcher: Watch_Fetcher.BROWSER } });
+    await h.api.createWatch({
+      watchId: 'spa2',
+      requestId: op(),
+      watch: { displayName: 'spa2', uri: url, fetcher: Watch_Fetcher.BROWSER },
+    });
     await h.run(day);
     expect((await h.api.getWatch({ name: 'watches/spa2' })).health?.lastFailure).toBe(FailureReason.JS_QUOTA_EXHAUSTED);
     expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).browserQuotaExhausted).toBe(true);
@@ -84,7 +92,11 @@ describe('the browser tier', () => {
     h.browser.pages.set(url, `<p>${'x'.repeat(2 * 1024 * 1024 + 10)}</p>`);
     h.browser.msUsed = 30_000;
     await h.clock(day);
-    await h.api.createWatch({ watchId: 'bigspa', requestId: op(), watch: { displayName: 'b', uri: url, fetcher: Watch_Fetcher.BROWSER } });
+    await h.api.createWatch({
+      watchId: 'bigspa',
+      requestId: op(),
+      watch: { displayName: 'b', uri: url, fetcher: Watch_Fetcher.BROWSER },
+    });
     const before = h.browser.calls.length;
     for (let i = 0; i < 20; i++) {
       await h.clock(day + i * HOUR);
@@ -97,7 +109,9 @@ describe('the browser tier', () => {
     expect(renders).toBe(16);
     expect(status.browserUsedMs).toBe(renders * 30_000);
     expect(status.browserQuotaExhausted).toBe(true);
-    expect((await h.api.getWatch({ name: 'watches/bigspa' })).health?.lastFailure).toBe(FailureReason.JS_QUOTA_EXHAUSTED);
+    expect((await h.api.getWatch({ name: 'watches/bigspa' })).health?.lastFailure).toBe(
+      FailureReason.JS_QUOTA_EXHAUSTED,
+    );
   });
 
   it('refuses a render that ended on a URL a watch may not fetch (an IP literal, the own zone)', async () => {
@@ -107,7 +121,11 @@ describe('the browser tier', () => {
     h.browser.finalUrls.set(url, 'https://10.0.0.1/admin');
     h.browser.msUsed = 10_000;
     await h.clock(day);
-    await h.api.createWatch({ watchId: 'moving', requestId: op(), watch: { displayName: 'm', uri: url, fetcher: Watch_Fetcher.BROWSER } });
+    await h.api.createWatch({
+      watchId: 'moving',
+      requestId: op(),
+      watch: { displayName: 'm', uri: url, fetcher: Watch_Fetcher.BROWSER },
+    });
     await h.run(day);
     expect((await h.api.getWatch({ name: 'watches/moving' })).health?.lastFailure).toBe(FailureReason.REDIRECT_REFUSED);
   });
@@ -118,7 +136,11 @@ describe('the browser tier', () => {
     h.browser.pages.set(url, '<html><body><div id="root"></div></body></html>');
     h.browser.msUsed = 10_000;
     await h.clock(day);
-    await h.api.createWatch({ watchId: 'shell', requestId: op(), watch: { displayName: 'shell', uri: url, fetcher: Watch_Fetcher.BROWSER } });
+    await h.api.createWatch({
+      watchId: 'shell',
+      requestId: op(),
+      watch: { displayName: 'shell', uri: url, fetcher: Watch_Fetcher.BROWSER },
+    });
     await h.run(day);
     const watch = await h.api.getWatch({ name: 'watches/shell' });
     expect(watch.health?.lastFailure).toBe(FailureReason.TOO_SHORT);
@@ -126,7 +148,17 @@ describe('the browser tier', () => {
   });
 
   it('refuses a browser interval under 6 hours', async () => {
-    const error = await h.api.createWatch({ requestId: op(), watch: { displayName: 'x', uri: 'https://spa3.example.com/', fetcher: Watch_Fetcher.BROWSER, checkIntervalMinutes: 60 } }).catch((reason: unknown) => reason);
+    const error = await h.api
+      .createWatch({
+        requestId: op(),
+        watch: {
+          displayName: 'x',
+          uri: 'https://spa3.example.com/',
+          fetcher: Watch_Fetcher.BROWSER,
+          checkIntervalMinutes: 60,
+        },
+      })
+      .catch((reason: unknown) => reason);
     expect((error as { status?: { reason?: string } }).status?.reason).toBe('INVALID_INTERVAL');
   });
 });

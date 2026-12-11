@@ -5,7 +5,10 @@ import { createHash } from 'node:crypto';
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { DocumentItemSchema, FocusSpanSchema, VisitItemSchema } from '@ziyixi/proto/recall/ingest/v1/ingest_pb';
-import { CreateMachineTokenRequestSchema, RegenerateMachineTokenRequestSchema } from '@ziyixi/proto/recall/ui/v1/recall_ui_service_pb';
+import {
+  CreateMachineTokenRequestSchema,
+  RegenerateMachineTokenRequestSchema,
+} from '@ziyixi/proto/recall/ui/v1/recall_ui_service_pb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pageIdOf } from '../../shared/url.ts';
 import { handlers, type ApiContext } from '../src/api.ts';
@@ -25,12 +28,35 @@ import {
 import { contentDigest, documentIdOfPath, readBounded, sha256Hex, storedText, textBlobPath } from '../src/blobs.ts';
 import { DROPBOX, DropboxError } from '../src/dropbox.ts';
 import type { Env } from '../src/env.ts';
-import { documentSkip, fromNewerBuild, planDocument, planVisit, skipKnownTexts, type DocumentPlan, type Outcome, type Planning } from '../src/ingest.ts';
+import {
+  documentSkip,
+  fromNewerBuild,
+  planDocument,
+  planVisit,
+  skipKnownTexts,
+  type DocumentPlan,
+  type Outcome,
+  type Planning,
+} from '../src/ingest.ts';
 import { DAY, HOUR, ITEM_CLOCK_LEEWAY_MS, MINUTE, SECOND, VISIT_MAX_MS } from '../src/limits.ts';
 import { checkBearer, forgetHeldDigests } from '../src/machine.ts';
 import { ownerPatterns, readDenylist } from '../src/settings.ts';
 import { hostKey, SCHEMA_VERSION } from '../src/store.ts';
-import { addNamedToken, deleteNamedToken, deleteToken, heldDigests, namedTokens, newToken, pruneTokens, secretDigests, storeToken, tokenDigest, tokenMessage, tokenRoute, type RouteDigests } from '../src/tokens.ts';
+import {
+  addNamedToken,
+  deleteNamedToken,
+  deleteToken,
+  heldDigests,
+  namedTokens,
+  newToken,
+  pruneTokens,
+  secretDigests,
+  storeToken,
+  tokenDigest,
+  tokenMessage,
+  tokenRoute,
+  type RouteDigests,
+} from '../src/tokens.ts';
 import { memoryStore } from './sqlite.ts';
 
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -51,10 +77,16 @@ describe('tokens', () => {
   it('keeps only the digest; a regeneration keeps the old one 24 hours, a revocation not at all', () => {
     const store = memoryStore();
     storeToken(store, 'ingest', 'a'.repeat(64), T0, false);
-    expect(store.getMeta('token_ingest')).toBe(JSON.stringify({ digest: 'a'.repeat(64), created_ms: T0, previous: null, previous_until_ms: null }));
+    expect(store.getMeta('token_ingest')).toBe(
+      JSON.stringify({ digest: 'a'.repeat(64), created_ms: T0, previous: null, previous_until_ms: null }),
+    );
     storeToken(store, 'ingest', 'b'.repeat(64), T0 + HOUR, false);
     expect(heldDigests(store, T0 + HOUR)).toEqual({ ingest: ['b'.repeat(64), 'a'.repeat(64)], export: [] });
-    expect(tokenMessage(store, 'ingest', T0 + HOUR, false)).toMatchObject({ name: 'machineTokens/ingest', token: '', previousExpireTime: { seconds: BigInt((T0 + HOUR + DAY) / 1000) } });
+    expect(tokenMessage(store, 'ingest', T0 + HOUR, false)).toMatchObject({
+      name: 'machineTokens/ingest',
+      token: '',
+      previousExpireTime: { seconds: BigInt((T0 + HOUR + DAY) / 1000) },
+    });
     expect(heldDigests(store, T0 + HOUR + DAY)).toEqual({ ingest: ['b'.repeat(64)], export: [] });
     pruneTokens(store, T0 + HOUR + DAY);
     expect(store.getMeta('token_ingest')).not.toContain('a'.repeat(64));
@@ -67,7 +99,16 @@ describe('tokens', () => {
   });
 
   it('reads the Worker-secret digests of a route, lower-case hex only', () => {
-    expect(secretDigests({ INGEST_TOKEN_SHA256: ` ${'A'.repeat(64)} `, INGEST_TOKEN_SHA256_PREVIOUS: 'not-a-digest', EXPORT_TOKEN_SHA256: 'e'.repeat(64) }, 'ingest')).toEqual(['a'.repeat(64)]);
+    expect(
+      secretDigests(
+        {
+          INGEST_TOKEN_SHA256: ` ${'A'.repeat(64)} `,
+          INGEST_TOKEN_SHA256_PREVIOUS: 'not-a-digest',
+          EXPORT_TOKEN_SHA256: 'e'.repeat(64),
+        },
+        'ingest',
+      ),
+    ).toEqual(['a'.repeat(64)]);
     expect(secretDigests({}, 'export')).toEqual([]);
   });
 });
@@ -89,10 +130,15 @@ describe("the Worker's check", () => {
     const env = { RECALL: { idFromName: () => 'id', get: () => stub }, ...secrets } as unknown as Env;
     return { env, calls: () => calls };
   }
-  const request = (token: string | null) => new Request('https://recall.example.com/api/machine/v1/changes', { headers: token === null ? {} : { authorization: `Bearer ${token}` } });
+  const request = (token: string | null) =>
+    new Request('https://recall.example.com/api/machine/v1/changes', {
+      headers: token === null ? {} : { authorization: `Bearer ${token}` },
+    });
 
   it("accepts a Worker secret's token without asking RecallState", async () => {
-    const { env, calls } = worker(() => ({ ingest: [], export: [] }), { EXPORT_TOKEN_SHA256: digest('recall_export_secret') });
+    const { env, calls } = worker(() => ({ ingest: [], export: [] }), {
+      EXPORT_TOKEN_SHA256: digest('recall_export_secret'),
+    });
     expect(await checkBearer(request('recall_export_secret'), env, 'export')).toBe('ok');
     expect(calls()).toBe(0);
     expect(await checkBearer(request('recall_export_other'), env, 'export')).toBe('refused');
@@ -114,7 +160,8 @@ describe("the Worker's check", () => {
     expect(await checkBearer(request('recall_ingest_new'), env, 'ingest')).toBe('ok');
     expect(calls()).toBe(2);
     // A flood of wrong tokens asks RecallState at most once per 10 seconds.
-    for (let i = 0; i < 50; i++) expect(await checkBearer(request(`recall_ingest_wrong${String(i)}`), env, 'ingest')).toBe('refused');
+    for (let i = 0; i < 50; i++)
+      expect(await checkBearer(request(`recall_ingest_wrong${String(i)}`), env, 'ingest')).toBe('refused');
     expect(calls()).toBe(2);
     // The revoked token works at most a minute in an isolate that kept it.
     vi.setSystemTime(T0 + 10 * SECOND + MINUTE);
@@ -148,34 +195,57 @@ describe("the Worker's check", () => {
 
 // Two matching requests can overlap while WebCrypto hashes their independently generated tokens.
 describe('overlapping token requests', () => {
-  it.each(['named', 'legacy'] as const)('shows only the stored %s token when the same request overlaps', async (kind) => {
-    const store = memoryStore();
-    const context = { store, now: NOW, transact: <T>(run: () => T): T => run(), secretTokens: { ingest: false, export: false } } as ApiContext;
-    const release: (() => void)[] = [];
-    const hashing = vi.spyOn(crypto.subtle, 'digest').mockImplementation((_algorithm, bytes) => {
-      const input = ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : new Uint8Array(bytes);
-      const hashed = Uint8Array.from(createHash('sha256').update(input).digest()).buffer;
-      return new Promise<ArrayBuffer>((resolve) => { release.push(() => { resolve(hashed); }); });
-    });
-    const requestId = crypto.randomUUID();
-    const start = kind === 'named'
-      ? () => handlers.createMachineToken(create(CreateMachineTokenRequestSchema, { machineToken: { label: 'Phone' }, requestId }), context)
-      : () => handlers.regenerateMachineToken(create(RegenerateMachineTokenRequestSchema, { name: 'machineTokens/ingest', requestId }), context);
-    const first = start();
-    const second = start();
-    expect(release).toHaveLength(2);
-    release.shift()?.();
-    const winner = await first;
-    release.shift()?.();
-    const replay = await second;
-    hashing.mockRestore();
-    if (!('token' in winner)) throw new Error('expected a token resource');
-    expect(winner.token).toMatch(/^recall_ingest_[A-Za-z0-9_-]{43}$/);
-    expect(replay).toMatchObject({ name: winner.name, token: '' });
-    expect(heldDigests(store, NOW).ingest).toContain(await tokenDigest(winner.token));
-    expect(namedTokens(store)).toHaveLength(kind === 'named' ? 1 : 0);
-    expect(JSON.stringify(store.all(`SELECT * FROM requests`))).not.toContain(winner.token);
-  });
+  it.each(['named', 'legacy'] as const)(
+    'shows only the stored %s token when the same request overlaps',
+    async (kind) => {
+      const store = memoryStore();
+      const context = {
+        store,
+        now: NOW,
+        transact: <T>(run: () => T): T => run(),
+        secretTokens: { ingest: false, export: false },
+      } as ApiContext;
+      const release: (() => void)[] = [];
+      const hashing = vi.spyOn(crypto.subtle, 'digest').mockImplementation((_algorithm, bytes) => {
+        const input = ArrayBuffer.isView(bytes)
+          ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+          : new Uint8Array(bytes);
+        const hashed = Uint8Array.from(createHash('sha256').update(input).digest()).buffer;
+        return new Promise<ArrayBuffer>((resolve) => {
+          release.push(() => {
+            resolve(hashed);
+          });
+        });
+      });
+      const requestId = crypto.randomUUID();
+      const start =
+        kind === 'named'
+          ? () =>
+              handlers.createMachineToken(
+                create(CreateMachineTokenRequestSchema, { machineToken: { label: 'Phone' }, requestId }),
+                context,
+              )
+          : () =>
+              handlers.regenerateMachineToken(
+                create(RegenerateMachineTokenRequestSchema, { name: 'machineTokens/ingest', requestId }),
+                context,
+              );
+      const first = start();
+      const second = start();
+      expect(release).toHaveLength(2);
+      release.shift()?.();
+      const winner = await first;
+      release.shift()?.();
+      const replay = await second;
+      hashing.mockRestore();
+      if (!('token' in winner)) throw new Error('expected a token resource');
+      expect(winner.token).toMatch(/^recall_ingest_[A-Za-z0-9_-]{43}$/);
+      expect(replay).toMatchObject({ name: winner.name, token: '' });
+      expect(heldDigests(store, NOW).ingest).toContain(await tokenDigest(winner.token));
+      expect(namedTokens(store)).toHaveLength(kind === 'named' ? 1 : 0);
+      expect(JSON.stringify(store.all(`SELECT * FROM requests`))).not.toContain(winner.token);
+    },
+  );
 });
 
 // Upgrade the actual preceding layout, preserving its legacy credentials, device and feed identity.
@@ -187,17 +257,32 @@ describe('schema 6 device upgrade', () => {
     store.run(`DROP INDEX documents_device`);
     store.setMeta('schema_version', '4');
     store.setMeta('token_ingest', 'synthetic-existing-digest');
-    store.run(`INSERT INTO devices (id, label, extension_version, first_seen_ms, last_seen_ms) VALUES (?, ?, ?, ?, ?)`,
-      '5d0c3b52-8a5e-4f8e-9b8e-2d7c1a6f4e10', 'Desktop', '2026.1011.900', 10, 20);
+    store.run(
+      `INSERT INTO devices (id, label, extension_version, first_seen_ms, last_seen_ms) VALUES (?, ?, ?, ?, ?)`,
+      '5d0c3b52-8a5e-4f8e-9b8e-2d7c1a6f4e10',
+      'Desktop',
+      '2026.1011.900',
+      10,
+      20,
+    );
     const feedId = store.getMeta('feed_id');
     store.migrate();
     store.migrate();
     expect(store.getMeta('schema_version')).toBe(String(SCHEMA_VERSION));
     expect(store.getMeta('feed_id')).toBe(feedId);
     expect(store.getMeta('token_ingest')).toBe('synthetic-existing-digest');
-    expect(store.one(`SELECT label, mobile, first_seen_ms, last_seen_ms FROM devices`)).toEqual({ label: 'Desktop', mobile: 0, first_seen_ms: 10, last_seen_ms: 20 });
-    expect(store.one(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'visits_device'`)).toEqual({ name: 'visits_device' });
-    expect(store.one(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'documents_device'`)).toEqual({ name: 'documents_device' });
+    expect(store.one(`SELECT label, mobile, first_seen_ms, last_seen_ms FROM devices`)).toEqual({
+      label: 'Desktop',
+      mobile: 0,
+      first_seen_ms: 10,
+      last_seen_ms: 20,
+    });
+    expect(store.one(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'visits_device'`)).toEqual({
+      name: 'visits_device',
+    });
+    expect(store.one(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'documents_device'`)).toEqual({
+      name: 'documents_device',
+    });
   });
 });
 
@@ -306,7 +391,12 @@ describe('backup helpers', () => {
 
     const blob = { path: '2026/10/7c2e9f41-3b6a-4d5e-8f10-2a9b4c6d8e01.txt.gz', sha256: 'a'.repeat(64), size: 10 };
     await expect(readArchive(baseCtx, blob)).rejects.toThrow(DropboxError);
-    store.run(`INSERT INTO archive_blobs (path, target, content_hash) VALUES (?, ?, ?)`, blob.path, 'other-target', 'h'.repeat(64));
+    store.run(
+      `INSERT INTO archive_blobs (path, target, content_hash) VALUES (?, ?, ?)`,
+      blob.path,
+      'other-target',
+      'h'.repeat(64),
+    );
     await expect(readArchive(baseCtx, blob)).rejects.toMatchObject({ code: 'archive_other_target' });
   });
 });
@@ -322,7 +412,14 @@ describe('ingest planning and deduplication helpers', () => {
       envelope: {
         batchId: '44444444-4444-4444-8444-444444444444',
         sentMs: T0,
-        device: { id: '55555555-5555-4555-8555-555555555555', label: 'MacBook', version: '2026.1010.900', queued: 0, lastError: '', mobile: false },
+        device: {
+          id: '55555555-5555-4555-8555-555555555555',
+          label: 'MacBook',
+          version: '2026.1010.900',
+          queued: 0,
+          lastError: '',
+          mobile: false,
+        },
         items: [],
         diagnostic: undefined,
       },
@@ -352,16 +449,26 @@ describe('ingest planning and deduplication helpers', () => {
       revision: 1,
     });
     const planned = await planVisit(validVisit, ctx);
-    expect(planned).toMatchObject({ kind: 'plan', plan: { kind: 'visit', id: V1, focusSeconds: 5, site: 'docs.example.com' } });
+    expect(planned).toMatchObject({
+      kind: 'plan',
+      plan: { kind: 'visit', id: V1, focusSeconds: 5, site: 'docs.example.com' },
+    });
 
     // Own host is skipped ('never').
     const ownVisit = create(VisitItemSchema, { ...validVisit, url: 'https://recall.example.com/settings' });
     expect(await planVisit(ownVisit, ctx)).toEqual({ kind: 'skip' });
 
     // Built-in site-only host reduces to root URL without title.
-    const siteOnlyVisit = create(VisitItemSchema, { ...validVisit, url: 'https://mail.google.com/mail/u/0/#inbox', title: 'Inbox' });
+    const siteOnlyVisit = create(VisitItemSchema, {
+      ...validVisit,
+      url: 'https://mail.google.com/mail/u/0/#inbox',
+      title: 'Inbox',
+    });
     const siteOnlyPlan = await planVisit(siteOnlyVisit, ctx);
-    expect(siteOnlyPlan).toMatchObject({ kind: 'plan', plan: { kind: 'visit', level: 'site_only', url: 'https://mail.google.com/', title: '' } });
+    expect(siteOnlyPlan).toMatchObject({
+      kind: 'plan',
+      plan: { kind: 'visit', level: 'site_only', url: 'https://mail.google.com/', title: '' },
+    });
 
     // Out-of-order spans, future beyond leeway, or excessive span duration are rejected.
     const reversed = create(VisitItemSchema, {
@@ -372,13 +479,20 @@ describe('ingest planning and deduplication helpers', () => {
 
     const future = create(VisitItemSchema, {
       ...validVisit,
-      focusSpans: [create(FocusSpanSchema, { startTime: timestampFromMs(T0), endTime: timestampFromMs(T0 + ITEM_CLOCK_LEEWAY_MS + 1000) })],
+      focusSpans: [
+        create(FocusSpanSchema, {
+          startTime: timestampFromMs(T0),
+          endTime: timestampFromMs(T0 + ITEM_CLOCK_LEEWAY_MS + 1000),
+        }),
+      ],
     });
     expect(await planVisit(future, ctx)).toEqual({ kind: 'reject', reason: 'invalid_item' });
 
     const tooLong = create(VisitItemSchema, {
       ...validVisit,
-      focusSpans: [create(FocusSpanSchema, { startTime: timestampFromMs(T0 - VISIT_MAX_MS - 1000), endTime: timestampFromMs(T0) })],
+      focusSpans: [
+        create(FocusSpanSchema, { startTime: timestampFromMs(T0 - VISIT_MAX_MS - 1000), endTime: timestampFromMs(T0) }),
+      ],
     });
     expect(await planVisit(tooLong, ctx)).toEqual({ kind: 'reject', reason: 'invalid_item' });
   });
@@ -403,20 +517,32 @@ describe('ingest planning and deduplication helpers', () => {
     if (outcome.kind !== 'plan' || outcome.plan.kind !== 'document') throw new Error('expected document plan');
 
     // Empty text without screenshot or with both webp and jpeg is rejected.
-    expect(await planDocument(create(DocumentItemSchema, { ...validDoc, text: '   ' }), ctx)).toEqual({ kind: 'reject', reason: 'invalid_item' });
-    expect(await planDocument(create(DocumentItemSchema, { ...validDoc, screenshotWebpBase64: 'aa==', screenshotJpegBase64: 'bb==' }), ctx)).toEqual({
+    expect(await planDocument(create(DocumentItemSchema, { ...validDoc, text: '   ' }), ctx)).toEqual({
+      kind: 'reject',
+      reason: 'invalid_item',
+    });
+    expect(
+      await planDocument(
+        create(DocumentItemSchema, { ...validDoc, screenshotWebpBase64: 'aa==', screenshotJpegBase64: 'bb==' }),
+        ctx,
+      ),
+    ).toEqual({
       kind: 'reject',
       reason: 'invalid_item',
     });
     // Non-record host skips capture.
-    expect(await planDocument(create(DocumentItemSchema, { ...validDoc, url: 'https://mail.google.com/mail' }), ctx)).toEqual({ kind: 'skip' });
+    expect(
+      await planDocument(create(DocumentItemSchema, { ...validDoc, url: 'https://mail.google.com/mail' }), ctx),
+    ).toEqual({ kind: 'skip' });
 
     // Duplicate IDs in the same batch: identical skips as captured, differing content rejects as id_conflict.
     const store = memoryStore();
     const sameEntry: { outcome: Outcome } = { outcome: { kind: 'plan', plan: outcome.plan } };
     const dupIdentical: { outcome: Outcome } = { outcome: { kind: 'plan', plan: { ...outcome.plan } } };
     const otherStored = await storedText('Different text');
-    const dupConflict: { outcome: Outcome } = { outcome: { kind: 'plan', plan: { ...outcome.plan, stored: otherStored } } };
+    const dupConflict: { outcome: Outcome } = {
+      outcome: { kind: 'plan', plan: { ...outcome.plan, stored: otherStored } },
+    };
     skipKnownTexts(store, [sameEntry, dupIdentical, dupConflict]);
     expect(sameEntry.outcome.kind).toBe('plan');
     expect(dupIdentical.outcome).toEqual({ kind: 'skip', captured: true });
@@ -465,4 +591,3 @@ describe('ingest planning and deduplication helpers', () => {
     expect(documentSkip(store, { ...plan, id: D2 }, false)).toBeNull();
   });
 });
-

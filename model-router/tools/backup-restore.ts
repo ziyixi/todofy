@@ -9,7 +9,15 @@ import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import {
-  bodyKey, hasRetainedBody, isCount, MANUAL_PREFIX, pageKey, restorableRow, validCompletion, type BackupComplete, type RequestRow,
+  bodyKey,
+  hasRetainedBody,
+  isCount,
+  MANUAL_PREFIX,
+  pageKey,
+  restorableRow,
+  validCompletion,
+  type BackupComplete,
+  type RequestRow,
 } from '../worker/src/backup.ts';
 
 const APP = resolve(import.meta.dirname, '..');
@@ -38,10 +46,12 @@ export function readMetadata(directory: string): LocalBackup {
     }
   }
   if (rows.length !== complete.requests) throw new RestoreError('backup_request_count_mismatch');
-  const bodyKeys = rows.filter((row) => hasRetainedBody(row, complete.started_ms)).map((row) => {
-    bodyKey('', row.body_key);
-    return row.body_key;
-  });
+  const bodyKeys = rows
+    .filter((row) => hasRetainedBody(row, complete.started_ms))
+    .map((row) => {
+      bodyKey('', row.body_key);
+      return row.body_key;
+    });
   if (bodyKeys.length !== complete.bodies) throw new RestoreError('backup_body_count_mismatch');
   return { complete, rows, bodyKeys };
 }
@@ -60,13 +70,19 @@ function literal(value: unknown): string {
 
 /** Explicit columns preserve every SELECT * value, including historical generation JSON and expiry. */
 export function restoreSql(backup: LocalBackup): string {
-  return backup.rows.map((row) => {
-    const columns = Object.keys(row);
-    if (!columns.every((column) => /^[a-z_][a-z0-9_]*$/.test(column))) throw new RestoreError('invalid_backup_column');
-    const line = `INSERT INTO requests (${columns.map((column) => `"${column}"`).join(',')}) VALUES (${columns.map((column) => literal(row[column])).join(',')});`;
-    if (new TextEncoder().encode(line).length > MAX_SQL_BYTES) throw new RestoreError('backup_row_exceeds_d1_statement_limit');
-    return line;
-  }).join('\n') + '\n';
+  return (
+    backup.rows
+      .map((row) => {
+        const columns = Object.keys(row);
+        if (!columns.every((column) => /^[a-z_][a-z0-9_]*$/.test(column)))
+          throw new RestoreError('invalid_backup_column');
+        const line = `INSERT INTO requests (${columns.map((column) => `"${column}"`).join(',')}) VALUES (${columns.map((column) => literal(row[column])).join(',')});`;
+        if (new TextEncoder().encode(line).length > MAX_SQL_BYTES)
+          throw new RestoreError('backup_row_exceeds_d1_statement_limit');
+        return line;
+      })
+      .join('\n') + '\n'
+  );
 }
 
 function wrangler(args: string[]): string {
@@ -87,7 +103,8 @@ function option(args: string[], key: string): string {
 function privateDirectory(path: string): string {
   const directory = resolve(path);
   const fromRepo = relative(REPO, directory);
-  if (fromRepo === '' || (fromRepo !== '..' && !fromRepo.startsWith('../') && !isAbsolute(fromRepo))) throw new RestoreError('backup_directory_must_be_outside_checkout');
+  if (fromRepo === '' || (fromRepo !== '..' && !fromRepo.startsWith('../') && !isAbsolute(fromRepo)))
+    throw new RestoreError('backup_directory_must_be_outside_checkout');
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   chmodSync(directory, 0o700);
   return directory;
@@ -121,11 +138,29 @@ function download(prefix: string, directory: string): void {
   const backup = readMetadata(directory);
   for (const key of backup.bodyKeys) get(`bodies/${key}`, `bodies/${key}`);
   verifyFiles(backup, directory);
-  console.log(JSON.stringify({ requests: backup.complete.requests, bodies: backup.complete.bodies, body_bytes: backup.complete.body_bytes }));
+  console.log(
+    JSON.stringify({
+      requests: backup.complete.requests,
+      bodies: backup.complete.bodies,
+      body_bytes: backup.complete.body_bytes,
+    }),
+  );
 }
 
 function databaseCount(config: string): number {
-  const result = JSON.parse(wrangler(['d1', 'execute', 'DB', '--config', config, '--command', 'SELECT count(*) AS n FROM requests', '--json', '--remote'])) as { results?: { n?: number }[] }[];
+  const result = JSON.parse(
+    wrangler([
+      'd1',
+      'execute',
+      'DB',
+      '--config',
+      config,
+      '--command',
+      'SELECT count(*) AS n FROM requests',
+      '--json',
+      '--remote',
+    ]),
+  ) as { results?: { n?: number }[] }[];
   const found = result[0]?.results?.[0]?.n;
   if (!isCount(found)) throw new RestoreError('invalid_restore_count_response');
   return found;
@@ -141,25 +176,40 @@ function restore(directory: string, config: string, bucket: string): void {
   writeFileSync(sqlFile, restoreSql(backup), { mode: 0o600 });
   let uploaded = 0;
   for (const key of backup.bodyKeys) {
-    wrangler(['r2', 'object', 'put', `${bucket}/${key}`, '--file', resolve(directory, 'bodies', key), '--content-type', 'application/json', '--remote']);
+    wrangler([
+      'r2',
+      'object',
+      'put',
+      `${bucket}/${key}`,
+      '--file',
+      resolve(directory, 'bodies', key),
+      '--content-type',
+      'application/json',
+      '--remote',
+    ]);
     uploaded += 1;
   }
   if (backup.rows.length) wrangler(['d1', 'execute', 'DB', '--config', config, '--file', sqlFile, '--remote']);
   const restored = databaseCount(config);
-  if (restored !== backup.complete.requests || uploaded !== backup.complete.bodies) throw new RestoreError('restore_count_mismatch');
-  console.log(JSON.stringify({ restored_requests: restored, uploaded_bodies: uploaded, body_bytes: backup.complete.body_bytes }));
+  if (restored !== backup.complete.requests || uploaded !== backup.complete.bodies)
+    throw new RestoreError('restore_count_mismatch');
+  console.log(
+    JSON.stringify({ restored_requests: restored, uploaded_bodies: uploaded, body_bytes: backup.complete.body_bytes }),
+  );
 }
 
 function main(args: string[]): void {
   const command = args[0];
   if (command === 'download') download(backupPrefix(args), privateDirectory(option(args, '--out')));
-  else if (command === 'restore') restore(privateDirectory(option(args, '--in')), resolve(option(args, '--config')), option(args, '--bucket'));
+  else if (command === 'restore')
+    restore(privateDirectory(option(args, '--in')), resolve(option(args, '--config')), option(args, '--bucket'));
   else throw new RestoreError('usage_download_or_restore');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { main(process.argv.slice(2)); }
-  catch (error) {
+  try {
+    main(process.argv.slice(2));
+  } catch (error) {
     console.error(error instanceof RestoreError ? error.message : 'invalid_backup_or_command');
     process.exitCode = 1;
   }

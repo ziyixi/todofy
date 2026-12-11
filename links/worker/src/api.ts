@@ -59,30 +59,69 @@ export type Reason = Exclude<keyof typeof ErrorReason | keyof typeof CommonReaso
  * Each reason's code (errors.proto lists the same), its developer message and its user-facing copy (the
  * LocalizedMessage). Exhaustive: a new ErrorReason fails the typecheck until it is mapped here.
  */
-export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly message: string; readonly zh: string }>> = {
-  UNAUTHORIZED: { code: Code.UNAUTHENTICATED, message: 'no valid Cloudflare Access login for the owner', zh: '未登录或凭据无效' },
-  ACCESS_NOT_CONFIGURED: { code: Code.UNAVAILABLE, message: 'the Access settings are incomplete', zh: 'Cloudflare Access 配置不完整' },
-  NOT_CONFIGURED: { code: Code.UNAVAILABLE, message: 'a required secret is missing', zh: '服务缺少必需的密钥配置' },
-  CSRF_FAILED: { code: Code.PERMISSION_DENIED, message: 'the CSRF token or Origin is not valid', zh: '页面安全令牌已失效，请刷新后重试' },
-  BAD_REQUEST: { code: Code.INVALID_ARGUMENT, message: 'the request is not valid', zh: '请求格式不正确' },
-  NOT_FOUND: { code: Code.NOT_FOUND, message: 'no such resource', zh: '找不到这个短链接' },
-  METHOD_NOT_ALLOWED: { code: Code.UNIMPLEMENTED, message: 'this method is not allowed on this path', zh: '不支持该请求方法' },
-  UNAVAILABLE: { code: Code.UNAVAILABLE, message: 'the service is unavailable; repeat the request', zh: '服务暂时不可用，请稍后再试' },
-  INTERNAL: { code: Code.INTERNAL, message: 'internal error', zh: '服务出错了，请稍后刷新页面' },
-  LINK_EXISTS: { code: Code.ALREADY_EXISTS, message: 'a link holds this key', zh: '这个短链接已存在' },
-  LINK_DELETED: { code: Code.FAILED_PRECONDITION, message: 'the link is deleted', zh: '这个短链接已删除，请先恢复' },
-  NOT_DELETED: { code: Code.ALREADY_EXISTS, message: 'the link is not deleted', zh: '这个短链接没有被删除' },
-  ETAG_MISMATCH: { code: Code.ABORTED, message: 'the link changed since the etag', zh: '这个短链接已在别处修改' },
-  INVALID_KEY: { code: Code.INVALID_ARGUMENT, message: 'not a valid key', zh: '短链接名只能用小写字母、数字和连字符（不能以连字符开头，最多 63 个字符）' },
-  RESERVED_KEY: { code: Code.INVALID_ARGUMENT, message: 'the key is reserved', zh: '这个名字保留给服务自身使用' },
-  INVALID_TARGET: { code: Code.INVALID_ARGUMENT, message: 'not a target a link may point to', zh: '目标必须是 https 网址（不含用户名和密码，最多 2048 个字符，不能指向本站）' },
-  LINKS_FULL: { code: Code.FAILED_PRECONDITION, message: 'the store holds the most links it may', zh: '短链接数量已达上限' },
-  REVISION_NOT_FOUND: { code: Code.NOT_FOUND, message: 'the link has no such kept revision', zh: '找不到这个历史版本' },
-};
+export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly message: string; readonly zh: string }>> =
+  {
+    UNAUTHORIZED: {
+      code: Code.UNAUTHENTICATED,
+      message: 'no valid Cloudflare Access login for the owner',
+      zh: '未登录或凭据无效',
+    },
+    ACCESS_NOT_CONFIGURED: {
+      code: Code.UNAVAILABLE,
+      message: 'the Access settings are incomplete',
+      zh: 'Cloudflare Access 配置不完整',
+    },
+    NOT_CONFIGURED: { code: Code.UNAVAILABLE, message: 'a required secret is missing', zh: '服务缺少必需的密钥配置' },
+    CSRF_FAILED: {
+      code: Code.PERMISSION_DENIED,
+      message: 'the CSRF token or Origin is not valid',
+      zh: '页面安全令牌已失效，请刷新后重试',
+    },
+    BAD_REQUEST: { code: Code.INVALID_ARGUMENT, message: 'the request is not valid', zh: '请求格式不正确' },
+    NOT_FOUND: { code: Code.NOT_FOUND, message: 'no such resource', zh: '找不到这个短链接' },
+    METHOD_NOT_ALLOWED: {
+      code: Code.UNIMPLEMENTED,
+      message: 'this method is not allowed on this path',
+      zh: '不支持该请求方法',
+    },
+    UNAVAILABLE: {
+      code: Code.UNAVAILABLE,
+      message: 'the service is unavailable; repeat the request',
+      zh: '服务暂时不可用，请稍后再试',
+    },
+    INTERNAL: { code: Code.INTERNAL, message: 'internal error', zh: '服务出错了，请稍后刷新页面' },
+    LINK_EXISTS: { code: Code.ALREADY_EXISTS, message: 'a link holds this key', zh: '这个短链接已存在' },
+    LINK_DELETED: { code: Code.FAILED_PRECONDITION, message: 'the link is deleted', zh: '这个短链接已删除，请先恢复' },
+    NOT_DELETED: { code: Code.ALREADY_EXISTS, message: 'the link is not deleted', zh: '这个短链接没有被删除' },
+    ETAG_MISMATCH: { code: Code.ABORTED, message: 'the link changed since the etag', zh: '这个短链接已在别处修改' },
+    INVALID_KEY: {
+      code: Code.INVALID_ARGUMENT,
+      message: 'not a valid key',
+      zh: '短链接名只能用小写字母、数字和连字符（不能以连字符开头，最多 63 个字符）',
+    },
+    RESERVED_KEY: { code: Code.INVALID_ARGUMENT, message: 'the key is reserved', zh: '这个名字保留给服务自身使用' },
+    INVALID_TARGET: {
+      code: Code.INVALID_ARGUMENT,
+      message: 'not a target a link may point to',
+      zh: '目标必须是 https 网址（不含用户名和密码，最多 2048 个字符，不能指向本站）',
+    },
+    LINKS_FULL: {
+      code: Code.FAILED_PRECONDITION,
+      message: 'the store holds the most links it may',
+      zh: '短链接数量已达上限',
+    },
+    REVISION_NOT_FOUND: {
+      code: Code.NOT_FOUND,
+      message: 'the link has no such kept revision',
+      zh: '找不到这个历史版本',
+    },
+  };
 
 export function linksError(reason: Reason, current?: LinkRow): RpcError {
   const { code, message } = REASONS[reason];
-  return new RpcError(code, reason, message, { details: current === undefined ? [] : [errorDetail(LinkSchema, linkMessage(current))] });
+  return new RpcError(code, reason, message, {
+    details: current === undefined ? [] : [errorDetail(LinkSchema, linkMessage(current))],
+  });
 }
 
 export function isReason(value: string): value is Reason {
@@ -117,7 +156,12 @@ function keyOf(name: string): string {
   throw linksError(normalized.problem === 'RESERVED_KEY' ? 'NOT_FOUND' : 'INVALID_KEY');
 }
 
-const MODES: Readonly<Record<number, PathMode>> = { [Link_PathMode.UNSPECIFIED]: 'exact', [Link_PathMode.EXACT]: 'exact', [Link_PathMode.APPEND]: 'append', [Link_PathMode.TEMPLATE]: 'template' };
+const MODES: Readonly<Record<number, PathMode>> = {
+  [Link_PathMode.UNSPECIFIED]: 'exact',
+  [Link_PathMode.EXACT]: 'exact',
+  [Link_PathMode.APPEND]: 'append',
+  [Link_PathMode.TEMPLATE]: 'template',
+};
 const VISIBILITY: Readonly<Record<number, 'private' | 'public'>> = {
   [Link_Visibility.UNSPECIFIED]: 'private',
   [Link_Visibility.PRIVATE]: 'private',
@@ -132,7 +176,10 @@ function codePoints(text: string): number {
 /** The tags as stored (a JSON array), lower-cased; null when they break the rule (TAGS_MAX distinct TAG_PATTERN). */
 function tagsValue(tags: readonly string[]): string | null {
   const lowered = tags.map(asciiLower);
-  const valid = lowered.length <= TAGS_MAX && new Set(lowered).size === lowered.length && lowered.every((tag) => TAG_PATTERN.test(tag));
+  const valid =
+    lowered.length <= TAGS_MAX &&
+    new Set(lowered).size === lowered.length &&
+    lowered.every((tag) => TAG_PATTERN.test(tag));
   return valid ? JSON.stringify(lowered) : null;
 }
 
@@ -144,16 +191,26 @@ type ValueProblem = 'INVALID_TARGET' | 'BAD_REQUEST';
  * create passes every field and no base), each checked against its rule. The target is checked against the
  * resulting mode, so a mask that changes only the mode still needs a target that fits it.
  */
-function contentOf(link: Link, paths: '*' | readonly string[], base: LinkContent | null, host: string): LinkContent | ValueProblem {
+function contentOf(
+  link: Link,
+  paths: '*' | readonly string[],
+  base: LinkContent | null,
+  host: string,
+): LinkContent | ValueProblem {
   const take = (field: string) => base === null || paths === '*' || paths.includes(field);
   const mode = take('path_mode') ? MODES[link.pathMode] : base?.path_mode;
   const visibility = take('visibility') ? VISIBILITY[link.visibility] : base?.visibility;
   const tags = take('tags') ? tagsValue(link.tags) : (base?.tags ?? null);
   const description = take('description') ? link.description : (base?.description ?? '');
-  if (mode === undefined || visibility === undefined || tags === null || codePoints(description) > DESCRIPTION_MAX) return 'BAD_REQUEST';
+  if (mode === undefined || visibility === undefined || tags === null || codePoints(description) > DESCRIPTION_MAX)
+    return 'BAD_REQUEST';
   const target = checkTarget(take('target') ? link.target : (base?.target ?? ''), mode, host);
   if (target === null) return 'INVALID_TARGET';
-  const expire = take('expire_time') ? (link.expireTime === undefined ? null : timestampMs(link.expireTime)) : (base?.expire_time ?? null);
+  const expire = take('expire_time')
+    ? link.expireTime === undefined
+      ? null
+      : timestampMs(link.expireTime)
+    : (base?.expire_time ?? null);
   return { target, path_mode: mode, visibility, description, tags, expire_time: expire };
 }
 
@@ -174,7 +231,11 @@ function pageSize(value: number, max: number): number {
 }
 
 /** The cursor of an AIP-158 page token made for `parameters`; BAD_REQUEST for any other string. */
-function cursorOf<T>(token: string, parameters: Readonly<Record<string, string | boolean>>, read: (cursor: unknown) => T | null): T | null {
+function cursorOf<T>(
+  token: string,
+  parameters: Readonly<Record<string, string | boolean>>,
+  read: (cursor: unknown) => T | null,
+): T | null {
   if (token === '') return null;
   try {
     return read(decodePageToken(token, parameters)) ?? bad();
@@ -205,7 +266,11 @@ function wireOf<Desc extends DescMessage>(schema: Desc, message: MessageShape<De
 const respondLink = (row: LinkRow) => wireOf(LinkSchema, linkMessage(row));
 
 /** A store outcome as the rpc's answer: the value built, the logged first response, or the failure's error. */
-function settle<Desc extends DescMessage, T>(schema: Desc, outcome: store.Outcome<T>, build: (value: T) => MessageShape<Desc>): MessageShape<Desc> {
+function settle<Desc extends DescMessage, T>(
+  schema: Desc,
+  outcome: store.Outcome<T>,
+  build: (value: T) => MessageShape<Desc>,
+): MessageShape<Desc> {
   switch (outcome.kind) {
     case 'ok':
       return build(outcome.value);
@@ -214,7 +279,12 @@ function settle<Desc extends DescMessage, T>(schema: Desc, outcome: store.Outcom
     case 'failed': {
       const { reason, current } = outcome.failure;
       // AIP-155: an ID names one request; reused for another rpc or resource it is refused, never answered.
-      if (reason === 'REQUEST_ID_REUSED') throw new RpcError(REASONS.BAD_REQUEST.code, 'BAD_REQUEST', 'the request_id was used for another request (another method or resource)');
+      if (reason === 'REQUEST_ID_REUSED')
+        throw new RpcError(
+          REASONS.BAD_REQUEST.code,
+          'BAD_REQUEST',
+          'the request_id was used for another request (another method or resource)',
+        );
       throw linksError(reason, current);
     }
   }
@@ -268,8 +338,12 @@ export const handlers: ServiceHandlers<ShapeOf<typeof LinksUiService>, ApiContex
     const literals = filterLiterals(request.filter);
     // AIP-158: a token continues only the list it was made for (page_size may change between pages).
     const parameters = { filter: request.filter, show_deleted: request.showDeleted };
-    const after = cursorOf(request.pageToken, parameters, (cursor) => (typeof cursor === 'string' && KEY_PATTERN.test(cursor) ? cursor : null));
-    const page = await dependency(() => store.listLinks(env.DB, { after, literals, showDeleted: request.showDeleted, size }, now));
+    const after = cursorOf(request.pageToken, parameters, (cursor) =>
+      typeof cursor === 'string' && KEY_PATTERN.test(cursor) ? cursor : null,
+    );
+    const page = await dependency(() =>
+      store.listLinks(env.DB, { after, literals, showDeleted: request.showDeleted, size }, now),
+    );
     const last = page.rows[page.rows.length - 1];
     const next = page.more && last !== undefined ? encodePageToken(last.key, parameters) : '';
     return create(ListLinksResponseSchema, { links: page.rows.map((row) => linkMessage(row)), nextPageToken: next });
@@ -280,7 +354,9 @@ export const handlers: ServiceHandlers<ShapeOf<typeof LinksUiService>, ApiContex
     const normalized = normalizeKey(request.linkId);
     if (!('key' in normalized)) throw linksError(normalized.problem);
     const content = contentOrThrow(contentOf(request.link ?? bad(), '*', null, hostOf(env)));
-    const outcome = await dependency(() => store.createLink(writeContext(env, now, request.requestId), normalized.key, content, respondLink));
+    const outcome = await dependency(() =>
+      store.createLink(writeContext(env, now, request.requestId), normalized.key, content, respondLink),
+    );
     return settle(LinkSchema, outcome, (row) => linkMessage(row));
   },
 
@@ -291,48 +367,63 @@ export const handlers: ServiceHandlers<ShapeOf<typeof LinksUiService>, ApiContex
     const paths = updatePaths(request.updateMask);
     const host = hostOf(env);
     const merge = (row: LinkRow) => contentOrThrow(contentOf(link, paths, row, host));
-    const outcome = await dependency(() => store.updateLink(writeContext(env, now, request.requestId), key, link.etag, merge, respondLink));
+    const outcome = await dependency(() =>
+      store.updateLink(writeContext(env, now, request.requestId), key, link.etag, merge, respondLink),
+    );
     return settle(LinkSchema, outcome, (row) => linkMessage(row));
   },
 
   /** AIP-164: a soft delete that answers the deleted link; NOT_FOUND (with the link) when it is deleted already. */
   async deleteLink(request, { env, now }) {
     const key = keyOf(request.name);
-    const outcome = await dependency(() => store.deleteLink(writeContext(env, now, request.requestId), key, request.etag, respondLink));
+    const outcome = await dependency(() =>
+      store.deleteLink(writeContext(env, now, request.requestId), key, request.etag, respondLink),
+    );
     return settle(LinkSchema, outcome, (row) => linkMessage(row));
   },
 
   /** AIP-164: NOT_DELETED, ALREADY_EXISTS (409), when the link is not deleted. */
   async undeleteLink(request, { env, now }) {
     const key = keyOf(request.name);
-    const outcome = await dependency(() => store.undeleteLink(writeContext(env, now, request.requestId), key, request.etag, respondLink));
+    const outcome = await dependency(() =>
+      store.undeleteLink(writeContext(env, now, request.requestId), key, request.etag, respondLink),
+    );
     return settle(LinkSchema, outcome, (row) => linkMessage(row));
   },
 
   async listLinkRevisions(request, { env, now }) {
     const key = keyOf(request.name);
     const size = pageSize(request.pageSize, REVISIONS_KEPT);
-    const before = cursorOf(request.pageToken, { name: key }, (cursor) => (typeof cursor === 'number' && Number.isInteger(cursor) && cursor > 0 ? cursor : null));
+    const before = cursorOf(request.pageToken, { name: key }, (cursor) =>
+      typeof cursor === 'number' && Number.isInteger(cursor) && cursor > 0 ? cursor : null,
+    );
     const page = await dependency(() => store.listRevisions(env.DB, key, before, size, now));
     if (page.row === null) throw linksError('NOT_FOUND');
     const row = page.row;
     const last = page.revisions[page.revisions.length - 1];
     const next = page.more && last !== undefined ? encodePageToken(last.revision, { name: key }) : '';
-    return create(ListLinkRevisionsResponseSchema, { links: page.revisions.map((revision) => linkMessage(row, revision)), nextPageToken: next });
+    return create(ListLinkRevisionsResponseSchema, {
+      links: page.revisions.map((revision) => linkMessage(row, revision)),
+      nextPageToken: next,
+    });
   },
 
   async rollbackLink(request, { env, now }) {
     const key = keyOf(request.name);
     if (!/^[1-9][0-9]{0,8}$/.test(request.revisionId)) throw linksError('REVISION_NOT_FOUND');
     const revision = Number(request.revisionId);
-    const outcome = await dependency(() => store.rollbackLink(writeContext(env, now, request.requestId), key, revision, request.etag, respondLink));
+    const outcome = await dependency(() =>
+      store.rollbackLink(writeContext(env, now, request.requestId), key, revision, request.etag, respondLink),
+    );
     return settle(LinkSchema, outcome, (row) => linkMessage(row));
   },
 
   /** Every valid line is imported in one batch; every other line is reported with its reason. */
   async importLinks(request, { env, now }) {
     if (request.content.length > IMPORT_CHARS_MAX) bad();
-    const lines = request.content.split('\n').map((line, index) => ({ text: line.replace(/\r$/, ''), number: index + 1 }));
+    const lines = request.content
+      .split('\n')
+      .map((line, index) => ({ text: line.replace(/\r$/, ''), number: index + 1 }));
     const filled = lines.filter((line) => line.text.trim() !== '');
     if (filled.length > IMPORT_LINES_MAX) bad();
     const host = hostOf(env);
@@ -358,7 +449,9 @@ export const handlers: ServiceHandlers<ShapeOf<typeof LinksUiService>, ApiContex
       });
     };
     const outcome = await dependency(() =>
-      store.importLinks(writeContext(env, now, request.requestId), items, request.overwrite, (result) => wireOf(ImportLinksResponseSchema, answer(result))),
+      store.importLinks(writeContext(env, now, request.requestId), items, request.overwrite, (result) =>
+        wireOf(ImportLinksResponseSchema, answer(result)),
+      ),
     );
     return settle(ImportLinksResponseSchema, outcome, answer);
   },
@@ -366,7 +459,9 @@ export const handlers: ServiceHandlers<ShapeOf<typeof LinksUiService>, ApiContex
   /** JSON Lines of a page of live links, written directly from the rows (model.ts linkWire equals toWire of each). */
   async exportLinks(request, { env }) {
     const size = pageSize(request.pageSize, EXPORT_PAGE);
-    const after = cursorOf(request.pageToken, {}, (cursor) => (typeof cursor === 'string' && KEY_PATTERN.test(cursor) ? cursor : null));
+    const after = cursorOf(request.pageToken, {}, (cursor) =>
+      typeof cursor === 'string' && KEY_PATTERN.test(cursor) ? cursor : null,
+    );
     const page = await dependency(() => store.exportLinks(env.DB, after, size));
     const last = page.rows[page.rows.length - 1];
     return create(ExportLinksResponseSchema, {

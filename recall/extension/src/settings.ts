@@ -10,7 +10,17 @@ import { countHeld, countItems, countVisits, getToken, setToken } from './db.ts'
 import { LABEL_MAX_CHARS } from './limits.ts';
 import type { SaveAnswer, SaveRequest, Status } from './messages.ts';
 import type { Denylist } from './page.ts';
-import { captureStatus, focusState, getDevice, lastError, mirror, ownerDenylist, setDevice, uploadState, type Device } from './store.ts';
+import {
+  captureStatus,
+  focusState,
+  getDevice,
+  lastError,
+  mirror,
+  ownerDenylist,
+  setDevice,
+  uploadState,
+  type Device,
+} from './store.ts';
 
 /** An ingest token as recall's 设置 → 插件口令 makes it: 32 random bytes in base64url after the prefix. */
 const INGEST_TOKEN = /^recall_ingest_[A-Za-z0-9_-]{43}$/;
@@ -26,12 +36,22 @@ export function parseServer(text: string): string | null {
     return null;
   }
   const secure = url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK.has(url.hostname));
-  if (!secure || url.username !== '' || url.password !== '' || url.pathname !== '/' || url.search !== '' || url.hash !== '') return null;
+  if (
+    !secure ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.pathname !== '/' ||
+    url.search !== '' ||
+    url.hash !== ''
+  )
+    return null;
   return url.origin;
 }
 
 /** The ingest token from what the owner pasted, or why it is not one. */
-export function parseToken(text: string): { readonly token: string } | { readonly error: 'token_export' | 'token_invalid' } {
+export function parseToken(
+  text: string,
+): { readonly token: string } | { readonly error: 'token_export' | 'token_invalid' } {
   const token = text.trim();
   if (INGEST_TOKEN.test(token)) return { token };
   return { error: EXPORT_TOKEN.test(token) ? 'token_export' : 'token_invalid' };
@@ -53,7 +73,10 @@ export function ownHosts(server: string): string[] {
 /** The denylist in force: the owner's two lists from recall's last answer and recall's own hosts. */
 export async function currentDenylist(ctx: Context): Promise<Denylist> {
   const [owner, device] = await Promise.all([ownerDenylist.get(ctx.chrome), getDevice(ctx.chrome, ctx.uuid)]);
-  return { patterns: { siteOnly: compilePatterns(owner.siteOnly), noText: compilePatterns(owner.patterns) }, ownHosts: ownHosts(device.server) };
+  return {
+    patterns: { siteOnly: compilePatterns(owner.siteOnly), noText: compilePatterns(owner.patterns) },
+    ownHosts: ownHosts(device.server),
+  };
 }
 
 /** Saves the options. A new token or server lifts a refused token's stop and the backoff, so the next flush uploads. */
@@ -104,7 +127,10 @@ export async function status(ctx: Context): Promise<Status> {
     focused: focus?.open !== null && focus?.open !== undefined,
     lastFocusCheckAt: savedFocus.lastBeat,
     localVisitCount,
-    capabilities: { script: ctx.mobile ? features.tabs.executeScript !== undefined : features.scripting !== undefined, screenshot: features.tabs.captureVisibleTab !== undefined },
+    capabilities: {
+      script: ctx.mobile ? features.tabs.executeScript !== undefined : features.scripting !== undefined,
+      screenshot: features.tabs.captureVisibleTab !== undefined,
+    },
     version: manifest.version,
     versionName: manifest.version_name ?? '',
     deviceId: device.id,

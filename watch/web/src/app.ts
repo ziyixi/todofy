@@ -11,33 +11,33 @@
  *
  * Mobile first, light and dark from the system (the shared tokens), plain DOM (no framework), and nothing but the page's own API.
  */
-import { appName, mountAppSwitcher } from '@ziyixi/ui-shell'
-import { el } from '@ziyixi/ui-dom'
-import { renderAdd } from './views/add.ts'
-import { renderDetail } from './views/detail.ts'
-import { renderHealth } from './views/health.ts'
-import { renderInbox } from './views/inbox.ts'
-import { renderWatches } from './views/watches.ts'
+import { appName, mountAppSwitcher } from '@ziyixi/ui-shell';
+import { el } from '@ziyixi/ui-dom';
+import { renderAdd } from './views/add.ts';
+import { renderDetail } from './views/detail.ts';
+import { renderHealth } from './views/health.ts';
+import { renderInbox } from './views/inbox.ts';
+import { renderWatches } from './views/watches.ts';
 
 /** What the views need from the browser, replaceable in tests. */
 export interface Host {
-  readonly now: () => number
-  readonly confirm: (message: string) => boolean
+  readonly now: () => number;
+  readonly confirm: (message: string) => boolean;
 }
 
 const browserHost: Host = {
   now: () => Date.now(),
   confirm: (message) => window.confirm(message),
-}
+};
 
 export interface ViewContext {
-  readonly main: HTMLElement
-  readonly host: Host
+  readonly main: HTMLElement;
+  readonly host: Host;
   /** Goes to a path of the UI (history entry, then render). */
-  readonly go: (path: string) => void
+  readonly go: (path: string) => void;
 }
 
-type View = (ctx: ViewContext, ...params: string[]) => Promise<void>
+type View = (ctx: ViewContext, ...params: string[]) => Promise<void>;
 
 const ROUTES: readonly (readonly [RegExp, View])[] = [
   [/^\/$/, renderInbox],
@@ -45,61 +45,72 @@ const ROUTES: readonly (readonly [RegExp, View])[] = [
   [/^\/watches\/([a-z][a-z0-9-]{0,39})$/, renderDetail],
   [/^\/status$/, renderHealth],
   [/^\/new$/, renderAdd],
-]
+];
 
 const TABS: readonly (readonly [string, string])[] = [
   ['/', '变化'],
   ['/watches', '监视'],
   ['/status', '运行'],
-]
+];
 
 /** "监视 · 网页监视": the page, then the app, as every app names its browser tab. */
 function pageTitle(path: string): string {
-  const page = path === '/new' ? '添加' : TABS.find(([target]) => (target === '/' ? path === '/' : path.startsWith(target)))?.[1]
-  return page === undefined ? appName('watch') : `${page} · ${appName('watch')}`
+  const page =
+    path === '/new' ? '添加' : TABS.find(([target]) => (target === '/' ? path === '/' : path.startsWith(target)))?.[1];
+  return page === undefined ? appName('watch') : `${page} · ${appName('watch')}`;
 }
 
 /** Mounts the UI into `root` and renders the current path; resolves when the first view has rendered. */
 export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<void> {
-  const main = el('main', { id: 'view' })
-  const nav = el('nav', { class: 'pc-tabs tabs', 'aria-label': '页面' })
-  const end = el('div', { class: 'pc-appbar-end' })
-  const toastBox = el('div', { id: 'toast', class: 'toast', role: 'status', 'aria-live': 'polite', hidden: true })
+  const main = el('main', { id: 'view' });
+  const nav = el('nav', { class: 'pc-tabs tabs', 'aria-label': '页面' });
+  const end = el('div', { class: 'pc-appbar-end' });
+  const toastBox = el('div', { id: 'toast', class: 'toast', role: 'status', 'aria-live': 'polite', hidden: true });
   // The shared app bar: the app switcher in place of the name, the tabs, and 添加 as the page's action (not a tab).
-  const brand = el('span', { class: 'pc-switcher' })
-  root.replaceChildren(el('header', { class: 'pc-appbar top' }, el('div', { class: 'pc-appbar-inner' }, brand, nav, end)), main, toastBox)
-  mountAppSwitcher(brand, { current: 'watch' })
+  const brand = el('span', { class: 'pc-switcher' });
+  root.replaceChildren(
+    el('header', { class: 'pc-appbar top' }, el('div', { class: 'pc-appbar-inner' }, brand, nav, end)),
+    main,
+    toastBox,
+  );
+  mountAppSwitcher(brand, { current: 'watch' });
 
   const link = (target: string, label: string, active: boolean, className: string) => {
-    const node = el('a', { href: target, class: className, ...(active ? { 'aria-current': 'page' } : {}) }, label)
+    const node = el('a', { href: target, class: className, ...(active ? { 'aria-current': 'page' } : {}) }, label);
     node.addEventListener('click', (event) => {
-      event.preventDefault()
-      go(target)
-    })
-    return node
-  }
+      event.preventDefault();
+      go(target);
+    });
+    return node;
+  };
 
   const render = async (): Promise<void> => {
-    const path = window.location.pathname
-    nav.replaceChildren(...TABS.map(([target, label]) => link(target, label, target === '/' ? path === '/' : path.startsWith(target), 'pc-tab')))
-    end.replaceChildren(link('/new', '添加', path === '/new', 'add'))
-    document.title = pageTitle(path)
-    const route = ROUTES.map(([pattern, view]) => [pattern.exec(path), view] as const).find(([match]) => match !== null)
-    main.replaceChildren()
+    const path = window.location.pathname;
+    nav.replaceChildren(
+      ...TABS.map(([target, label]) =>
+        link(target, label, target === '/' ? path === '/' : path.startsWith(target), 'pc-tab'),
+      ),
+    );
+    end.replaceChildren(link('/new', '添加', path === '/new', 'add'));
+    document.title = pageTitle(path);
+    const route = ROUTES.map(([pattern, view]) => [pattern.exec(path), view] as const).find(
+      ([match]) => match !== null,
+    );
+    main.replaceChildren();
     if (route === undefined) {
-      main.append(el('p', { class: 'empty' }, '找不到这个页面。'))
-      return
+      main.append(el('p', { class: 'empty' }, '找不到这个页面。'));
+      return;
     }
-    const [match, view] = route
-    await view(ctx, ...(match?.slice(1) ?? []))
-  }
+    const [match, view] = route;
+    await view(ctx, ...(match?.slice(1) ?? []));
+  };
   const go = (path: string) => {
-    window.history.pushState(null, '', path)
-    void render()
-  }
-  const ctx: ViewContext = { main, host, go }
+    window.history.pushState(null, '', path);
+    void render();
+  };
+  const ctx: ViewContext = { main, host, go };
   window.addEventListener('popstate', () => {
-    void render()
-  })
-  return render()
+    void render();
+  });
+  return render();
 }

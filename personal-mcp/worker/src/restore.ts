@@ -19,13 +19,31 @@
  * replays from its cursor unless Watch no longer accepts it (watch-events.ts). Then the store backs itself up at once.
  */
 import {
-  DRILL_OBJECT, drillDue, drillRecord, drillTick, RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, RESTORE_STEP_PARTS, sqlRestore,
-  startDrill, type DrillRecord, type RestoreState, type Verification,
+  DRILL_OBJECT,
+  drillDue,
+  drillRecord,
+  drillTick,
+  RESTORE_MAX_ERRORS,
+  RESTORE_RETRY_MS,
+  RESTORE_STEP_BYTES,
+  RESTORE_STEP_PARTS,
+  sqlRestore,
+  startDrill,
+  type DrillRecord,
+  type RestoreState,
+  type Verification,
 } from '@ziyixi/backup-kit';
 import { BACKUP_FORMAT, backupJob, backupStatus, MANIFEST, type BackupStorage } from './backup.ts';
 import { RESTORED } from './events.ts';
 
-export { RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, RESTORE_STEP_PARTS, type RestoreState, type Verification };
+export {
+  RESTORE_MAX_ERRORS,
+  RESTORE_RETRY_MS,
+  RESTORE_STEP_BYTES,
+  RESTORE_STEP_PARTS,
+  type RestoreState,
+  type Verification,
+};
 export { DRILL_OBJECT, drillRecord, drillTick, type DrillRecord };
 /**
  * Work entry numbers and etags a restored store skips. A Work notice's event ID holds its entry's number, and a Dot may
@@ -53,24 +71,39 @@ function count(sql: SqlStorage, table: string): number {
 /** delivery_totals, which the deliveries triggers rebuilt while the rows went in, against the deliveries by state. */
 function deliveryTotals(sql: SqlStorage, tables: ReadonlySet<string>): Verification[] {
   if (!tables.has('deliveries')) return [];
-  const byState = (query: string) => JSON.stringify(sql.exec<{ state: string; n: number }>(query).toArray().map(row => [row.state, row.n]));
+  const byState = (query: string) =>
+    JSON.stringify(
+      sql
+        .exec<{ state: string; n: number }>(query)
+        .toArray()
+        .map((row) => [row.state, row.n]),
+    );
   const expected = byState('SELECT state, count(*) AS n FROM deliveries GROUP BY state ORDER BY state');
   const rebuilt = byState('SELECT state, count AS n FROM delivery_totals WHERE count <> 0 ORDER BY state');
-  return [{ name: 'delivery_totals', expected: count(sql, 'deliveries'),
-    restored: sql.exec<{ n: number | null }>('SELECT sum(count) AS n FROM delivery_totals').one().n ?? 0, ok: expected === rebuilt }];
+  return [
+    {
+      name: 'delivery_totals',
+      expected: count(sql, 'deliveries'),
+      restored: sql.exec<{ n: number | null }>('SELECT sum(count) AS n FROM delivery_totals').one().n ?? 0,
+      ok: expected === rebuilt,
+    },
+  ];
 }
 
 /** The event sources' marks and the Work numbers that must not be handed out again, in the last step's transaction. */
 function freshStart(sql: SqlStorage, state: RestoreState): void {
-  const tables = new Set(state.tables.map(table => table.name));
+  const tables = new Set(state.tables.map((table) => table.name));
   // Checked at once: the business sources take their new baselines, the Watch source reads on from its cursor.
   if (tables.has('event_sources')) sql.exec('UPDATE event_sources SET error_code=?, checked_at=0', RESTORED);
   // Never below the backup's sequence: entries after its last row may have been numbered (and sent) already.
-  const sequence = state.tables.find(table => table.name === 'work_entries')?.sequence ?? 0;
+  const sequence = state.tables.find((table) => table.name === 'work_entries')?.sequence ?? 0;
   if (tables.has('work_entries')) {
     sql.exec("DELETE FROM sqlite_sequence WHERE name='work_entries'");
-    sql.exec("INSERT INTO sqlite_sequence VALUES ('work_entries', max((SELECT coalesce(max(seq), 0) FROM work_entries), ?) + ?)",
-      sequence, WORK_SEQ_GAP);
+    sql.exec(
+      "INSERT INTO sqlite_sequence VALUES ('work_entries', max((SELECT coalesce(max(seq), 0) FROM work_entries), ?) + ?)",
+      sequence,
+      WORK_SEQ_GAP,
+    );
   }
   if (tables.has('work')) sql.exec('UPDATE work SET etag = etag + ?', WORK_SEQ_GAP);
 }
@@ -85,7 +118,11 @@ export const { restoreState, restoreUnfinished, restoreDue, restoreStep } = rest
  * DRILL_OBJECT: starts (or resumes) a drill of the newest complete backup with this same restore, into that empty
  * object; null, or the start's refusal. The caller arms the scratch's Alarm on null.
  */
-export function startStoreDrill(storage: BackupStorage, bucket: R2Bucket | undefined, now: number): Promise<string | null> {
+export function startStoreDrill(
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+  now: number,
+): Promise<string | null> {
   return startDrill(restore, storage, bucket, now);
 }
 
@@ -97,10 +134,16 @@ export function storeDrillDue(storage: BackupStorage, bucket: R2Bucket | undefin
 
 export function restoreView(state: RestoreState | undefined): RestoreView | null {
   if (!state) return null;
-  return { backup: state.backup, phase: state.phase, started_at: new Date(state.started_at).toISOString(),
+  return {
+    backup: state.backup,
+    phase: state.phase,
+    started_at: new Date(state.started_at).toISOString(),
     finished_at: state.finished_at === null ? null : new Date(state.finished_at).toISOString(),
-    backup_created_at: state.backup_created_at, parts: { ...restore.restoreProgress(state) },
-    error_code: state.error_code, verification: state.verification };
+    backup_created_at: state.backup_created_at,
+    parts: { ...restore.restoreProgress(state) },
+    error_code: state.error_code,
+    verification: state.verification,
+  };
 }
 
 type Started = { status: number; error?: string; message?: string; restore?: RestoreView | null };
@@ -116,7 +159,12 @@ const NOT_EMPTY = 'A restore only fills an empty store: point the app at a new o
  * from a complete backup whose tables and columns this release has. An unfinished restore resumes for the same backup
  * (a failed one runs again). The caller arms the Alarm on 202.
  */
-export async function startRestore(storage: BackupStorage, bucket: R2Bucket | undefined, backup: unknown, now: number): Promise<Started> {
+export async function startRestore(
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+  backup: unknown,
+  now: number,
+): Promise<Started> {
   if (!bucket) return refused(503, 'backups_not_bound', 'This deployment has no BACKUPS bucket.');
   // The owner names the backup: an empty name is not the newest one here.
   const named = typeof backup === 'string' && backup !== '' ? backup : 'none';
@@ -124,19 +172,34 @@ export async function startRestore(storage: BackupStorage, bucket: R2Bucket | un
   if (started.ok) return { status: 202, restore: restoreView(started.state) };
   switch (started.code) {
     case 'invalid_backup':
-      return refused(400, 'invalid_backup', 'Name a backup as backups/<job start>/, for example backups/2026-10-28T052300Z/.');
+      return refused(
+        400,
+        'invalid_backup',
+        'Name a backup as backups/<job start>/, for example backups/2026-10-28T052300Z/.',
+      );
     case 'restore_running':
-      return refused(409, 'restore_unfinished',
-        `A restore of ${restoreState(storage)?.backup ?? 'another backup'} is unfinished; resume it with the same backup.`);
+      return refused(
+        409,
+        'restore_unfinished',
+        `A restore of ${restoreState(storage)?.backup ?? 'another backup'} is unfinished; resume it with the same backup.`,
+      );
     case 'store_not_empty':
       return refused(409, 'store_not_empty', NOT_EMPTY);
     case 'backup_not_found':
       return refused(404, 'backup_not_found', `${named} has no manifest: it is not a complete backup.`);
     case 'backup_unreadable':
-      return refused(422, 'backup_unreadable', `${named}${MANIFEST} is not ${BACKUP_FORMAT} with every part inside its backup.`);
+      return refused(
+        422,
+        'backup_unreadable',
+        `${named}${MANIFEST} is not ${BACKUP_FORMAT} with every part inside its backup.`,
+      );
     case 'backup_unsupported':
-      return refused(422, 'backup_schema_unsupported', started.table === undefined
-        ? 'The backup is newer than this release: deploy the release that made it first.'
-        : `This release has no table ${started.table} with the backup's columns.`);
+      return refused(
+        422,
+        'backup_schema_unsupported',
+        started.table === undefined
+          ? 'The backup is newer than this release: deploy the release that made it first.'
+          : `This release has no table ${started.table} with the backup's columns.`,
+      );
   }
 }

@@ -10,10 +10,25 @@ import { fieldRules, formatMatches } from '@ziyixi/proto/wire-json';
 import type { OpsSeverity } from '../api-types.ts';
 
 /** The states of the inbox's diagram (machine.ts has its edges). */
-export const ITEM_STATES = ['new', 'in_progress', 'fixed_pending_verify', 'closed', 'harmless', 'needs_owner', 'approved_pending_fix', 'shelved'] as const;
+export const ITEM_STATES = [
+  'new',
+  'in_progress',
+  'fixed_pending_verify',
+  'closed',
+  'harmless',
+  'needs_owner',
+  'approved_pending_fix',
+  'shelved',
+] as const;
 export type ItemState = (typeof ITEM_STATES)[number];
 /** The states in which an item is still open (closed, harmless and shelved are not): the brief's, and an explaining item's. */
-export const OPEN_STATES: readonly ItemState[] = ['new', 'in_progress', 'fixed_pending_verify', 'needs_owner', 'approved_pending_fix'];
+export const OPEN_STATES: readonly ItemState[] = [
+  'new',
+  'in_progress',
+  'fixed_pending_verify',
+  'needs_owner',
+  'approved_pending_fix',
+];
 /** The connection a write came through: the agent's `/ops`, Duet's `/ops-owner`, or the owner on Home's pages. */
 export const VIAS = ['ops', 'ops_owner', 'home'] as const;
 export type Via = (typeof VIAS)[number];
@@ -227,7 +242,11 @@ export interface InboxPolicy {
    * metrics (a missing metric fails) and, when it names explaining codes, one of them is in `open`: the codes of the open
    * items (OPEN_STATES) of the item's own source.
    */
-  harmlessMs(ruleId: string | undefined, item: Pick<Item, 'app' | 'code' | 'evidence'>, open: ReadonlySet<string>): number | null;
+  harmlessMs(
+    ruleId: string | undefined,
+    item: Pick<Item, 'app' | 'code' | 'evidence'>,
+    open: ReadonlySet<string>,
+  ): number | null;
 }
 
 /** Whether `item` is one of Home's own self-test items: its code on Home's own source, never an app's signal of that code. */
@@ -286,12 +305,20 @@ export function isTimestampText(value: unknown): value is string {
 const FINGERPRINT = /^[0-9a-f]{16,64}$/;
 
 function plain(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
-    ? (value as Record<string, unknown>) : null;
+  return typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.getPrototypeOf(value) === Object.prototype
+    ? (value as Record<string, unknown>)
+    : null;
 }
 
 /** The object when it has exactly `keys` (each optional key in `optional` may be absent). */
-function shaped(value: unknown, keys: readonly string[], optional: readonly string[] = []): Record<string, unknown> | null {
+function shaped(
+  value: unknown,
+  keys: readonly string[],
+  optional: readonly string[] = [],
+): Record<string, unknown> | null {
   const object = plain(value);
   if (object === null) return null;
   const present = Object.keys(object);
@@ -309,7 +336,8 @@ function codeMap<T>(value: unknown, max: number, valid: (entry: unknown) => entr
 }
 
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
-const isScalar = (value: unknown): value is Scalar => isNumber(value) || typeof value === 'boolean' || isCode(value) || isId(value);
+const isScalar = (value: unknown): value is Scalar =>
+  isNumber(value) || typeof value === 'boolean' || isCode(value) || isId(value);
 /**
  * Characters a reader may not see, or that change how the text around them reads: control and format characters
  * (zero-width ones, bidirectional controls and Unicode tags among them), private-use and unassigned code points, lone
@@ -317,7 +345,8 @@ const isScalar = (value: unknown): value is Scalar => isNumber(value) || typeof 
  * carry any bytes after a visible character, the combining grapheme joiner, Hangul fillers), the blank Braille pattern,
  * and every space but U+0020 (widths a reader cannot tell apart).
  */
-const UNSAFE = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Default_Ignorable_Code_Point}\u{2028}\u{2029}\u{2800}\u{A0}\u{1680}\u{2000}-\u{200A}\u{202F}\u{205F}\u{3000}]/u;
+const UNSAFE =
+  /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Default_Ignorable_Code_Point}\u{2028}\u{2029}\u{2800}\u{A0}\u{1680}\u{2000}-\u{200A}\u{202F}\u{205F}\u{3000}]/u;
 /** A letter or a digit: text without one reads blank, or as nothing but marks. */
 const LEGIBLE = /[\p{L}\p{N}]/u;
 
@@ -326,12 +355,19 @@ const LEGIBLE = /[\p{L}\p{N}]/u;
  * a newline.
  */
 export function isText(value: unknown, max: number, multiline = false): value is string {
-  return typeof value === 'string' && LEGIBLE.test(value) && Array.from(value).length <= max && !UNSAFE.test(multiline ? value.replaceAll('\n', '') : value);
+  return (
+    typeof value === 'string' &&
+    LEGIBLE.test(value) &&
+    Array.from(value).length <= max &&
+    !UNSAFE.test(multiline ? value.replaceAll('\n', '') : value)
+  );
 }
 
 function agentText(value: unknown, max: number, multiline: boolean): AgentText | null {
   const object = shaped(value, ['text', 'agent_authored']);
-  return object !== null && object.agent_authored === true && isText(object.text, max, multiline) ? { text: object.text, agent_authored: true } : null;
+  return object !== null && object.agent_authored === true && isText(object.text, max, multiline)
+    ? { text: object.text, agent_authored: true }
+    : null;
 }
 
 /** Bounded scalars by Code keys: an operation's parameters, an audit row's. */
@@ -343,8 +379,12 @@ export function checkParams(value: unknown): Record<string, Scalar> | null {
 const SCOPE_PATH = /^[A-Za-z0-9_.[\]-]+(\/[A-Za-z0-9_.[\]-]+)*$/;
 
 export function isScopePath(value: unknown): value is string {
-  return typeof value === 'string' && value.length <= SCOPE_PATH_MAX && SCOPE_PATH.test(value)
-    && value.split('/').every((segment) => segment !== '.' && segment !== '..');
+  return (
+    typeof value === 'string' &&
+    value.length <= SCOPE_PATH_MAX &&
+    SCOPE_PATH.test(value) &&
+    value.split('/').every((segment) => segment !== '.' && segment !== '..')
+  );
 }
 
 /** An option's scope: distinct file paths, at most SCOPE_MAX; absent is none. */
@@ -355,25 +395,54 @@ function checkScope(value: unknown): string[] | null {
 }
 
 function checkOption(value: unknown): PlanOption | null {
-  const object = shaped(value, ['type', 'op', 'target', 'params', 'summary', 'plan_id', 'version', 'fingerprint'], ['scope']);
+  const object = shaped(
+    value,
+    ['type', 'op', 'target', 'params', 'summary', 'plan_id', 'version', 'fingerprint'],
+    ['scope'],
+  );
   if (object === null) return null;
   const { type, op, target, plan_id, version, fingerprint } = object;
   const params = checkParams(object.params);
   const summary = agentText(object.summary, SUMMARY_MAX, true);
   const scope = checkScope(object.scope);
-  if (!PLAN_TYPES.includes(type as PlanType) || params === null || summary === null || scope === null || !isSource(target) || !isId(plan_id)) return null;
-  if (typeof fingerprint !== 'string' || !FINGERPRINT.test(fingerprint) || !Number.isSafeInteger(version) || (version as number) < 1) return null;
+  if (
+    !PLAN_TYPES.includes(type as PlanType) ||
+    params === null ||
+    summary === null ||
+    scope === null ||
+    !isSource(target) ||
+    !isId(plan_id)
+  )
+    return null;
+  if (
+    typeof fingerprint !== 'string' ||
+    !FINGERPRINT.test(fingerprint) ||
+    !Number.isSafeInteger(version) ||
+    (version as number) < 1
+  )
+    return null;
   // A runtime operation names its catalog operation; the other kinds name none.
   if (type === 'runtime_op' ? !isCode(op) : op !== '') return null;
   // A code change names the files it touches, and only a code change names any.
-  if ((type === 'code_change') !== (scope.length > 0)) return null;
-  return { type: type as PlanType, op: op as string, target, params, scope, summary, plan_id, version: version as number, fingerprint };
+  if ((type === 'code_change') !== scope.length > 0) return null;
+  return {
+    type: type as PlanType,
+    op: op as string,
+    target,
+    params,
+    scope,
+    summary,
+    plan_id,
+    version: version as number,
+    fingerprint,
+  };
 }
 
 /** A complete fix plan, or null: every field present and in its bounds, every option's id distinct. */
 export function checkPlan(value: unknown): FixPlan | null {
   const object = shaped(value, ['conclusion', 'root_cause', 'recommendation', 'alternatives', 'consequence']);
-  if (object === null || !Array.isArray(object.alternatives) || object.alternatives.length > ALTERNATIVES_MAX) return null;
+  if (object === null || !Array.isArray(object.alternatives) || object.alternatives.length > ALTERNATIVES_MAX)
+    return null;
   const conclusion = agentText(object.conclusion, CONCLUSION_MAX, false);
   const rootCause = agentText(object.root_cause, ROOT_CAUSE_MAX, true);
   const consequence = agentText(object.consequence, CONSEQUENCE_MAX, true);
@@ -381,7 +450,7 @@ export function checkPlan(value: unknown): FixPlan | null {
   const alternatives = (object.alternatives as unknown[]).map(checkOption);
   if (conclusion === null || rootCause === null || consequence === null || recommendation === null) return null;
   if (alternatives.some((option) => option === null)) return null;
-  const options = [recommendation, ...alternatives as PlanOption[]];
+  const options = [recommendation, ...(alternatives as PlanOption[])];
   if (new Set(options.map((option) => option.plan_id)).size !== options.length) return null;
   if (new Set(options.map((option) => option.fingerprint)).size !== options.length) return null;
   return { conclusion, root_cause: rootCause, recommendation, alternatives: alternatives as PlanOption[], consequence };
@@ -390,7 +459,8 @@ export function checkPlan(value: unknown): FixPlan | null {
 /** Evidence of the closed schema, or null. */
 export function checkEvidence(value: unknown): Evidence | null {
   const object = shaped(value, ['codes', 'metrics', 'times', 'ids']);
-  if (object === null || !Array.isArray(object.codes) || object.codes.length > LIST_MAX || !object.codes.every(isCode)) return null;
+  if (object === null || !Array.isArray(object.codes) || object.codes.length > LIST_MAX || !object.codes.every(isCode))
+    return null;
   const metrics = codeMap(object.metrics, METRICS_MAX, isNumber);
   const times = codeMap(object.times, LIST_MAX, isTimestampText);
   const ids = codeMap(object.ids, LIST_MAX, isId);

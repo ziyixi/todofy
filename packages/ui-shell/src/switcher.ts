@@ -4,131 +4,136 @@
  * gives it an empty element and calls the returned function to remove it. Keyboard: Enter/Space/ArrowDown open
  * and focus the current app, arrows and Home/End move, Escape or Tab out closes and returns focus to the button.
  */
-import { APPS, GROUPS, appUrl, type ShellApp } from './apps.ts'
-import { icon } from './icons.ts'
+import { APPS, GROUPS, appUrl, type ShellApp } from './apps.ts';
+import { icon } from './icons.ts';
 
 export interface SwitcherOptions {
   /** The current app's id (an APPS id, or one of `extra`). */
-  readonly current: string
+  readonly current: string;
   /** Apps outside the public list (a private app adds itself), placed in their group after the public ones. */
-  readonly extra?: readonly ShellApp[]
+  readonly extra?: readonly ShellApp[];
 }
 
-let instances = 0
+let instances = 0;
 
 function chip(app: ShellApp): HTMLSpanElement {
-  const element = document.createElement('span')
-  element.className = `pc-chip pc-hue-${app.hue}`
-  element.append(icon(app.icon))
-  return element
+  const element = document.createElement('span');
+  element.className = `pc-chip pc-hue-${app.hue}`;
+  element.append(icon(app.icon));
+  return element;
 }
 
 /** Renders the switcher into `slot` (replacing its children) and returns a function that removes it. */
 export function mountAppSwitcher(slot: HTMLElement, options: SwitcherOptions): () => void {
-  const apps = [...APPS, ...(options.extra ?? [])]
-  const current = apps.find((app) => app.id === options.current)
-  if (current === undefined) throw new Error(`unknown app ${options.current}`)
-  const menuId = `pc-switcher-menu-${++instances}`
+  const apps = [...APPS, ...(options.extra ?? [])];
+  const current = apps.find((app) => app.id === options.current);
+  if (current === undefined) throw new Error(`unknown app ${options.current}`);
+  const menuId = `pc-switcher-menu-${++instances}`;
 
-  const root = document.createElement('div')
-  root.className = 'pc-switcher'
+  const root = document.createElement('div');
+  root.className = 'pc-switcher';
 
-  const button = document.createElement('button')
-  button.type = 'button'
-  button.className = 'pc-switcher-button'
-  button.setAttribute('aria-expanded', 'false')
-  button.setAttribute('aria-controls', menuId)
-  button.setAttribute('aria-label', `${current.name}，切换应用`)
-  const name = document.createElement('span')
-  name.className = 'pc-switcher-name'
-  name.textContent = current.name
-  button.append(chip(current), name, icon('chevron-down', 'pc-icon pc-switcher-caret'))
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'pc-switcher-button';
+  button.setAttribute('aria-expanded', 'false');
+  button.setAttribute('aria-controls', menuId);
+  button.setAttribute('aria-label', `${current.name}，切换应用`);
+  const name = document.createElement('span');
+  name.className = 'pc-switcher-name';
+  name.textContent = current.name;
+  button.append(chip(current), name, icon('chevron-down', 'pc-icon pc-switcher-caret'));
 
-  const menu = document.createElement('nav')
-  menu.id = menuId
-  menu.className = 'pc-switcher-menu'
-  menu.setAttribute('aria-label', '个人云应用')
-  menu.hidden = true
+  const menu = document.createElement('nav');
+  menu.id = menuId;
+  menu.className = 'pc-switcher-menu';
+  menu.setAttribute('aria-label', '个人云应用');
+  menu.hidden = true;
   for (const group of GROUPS) {
-    const members = apps.filter((app) => app.group === group.id)
-    if (members.length === 0) continue
-    const section = document.createElement('section')
-    const heading = document.createElement('h2')
-    heading.className = 'pc-switcher-group'
-    heading.textContent = group.name
-    const list = document.createElement('ul')
+    const members = apps.filter((app) => app.group === group.id);
+    if (members.length === 0) continue;
+    const section = document.createElement('section');
+    const heading = document.createElement('h2');
+    heading.className = 'pc-switcher-group';
+    heading.textContent = group.name;
+    const list = document.createElement('ul');
     for (const app of members) {
-      const item = document.createElement('li')
-      const link = document.createElement('a')
-      link.href = appUrl(app, location)
-      link.className = 'pc-switcher-link'
-      const label = document.createElement('span')
-      label.textContent = app.name
-      link.append(chip(app), label)
+      const item = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = appUrl(app, location);
+      link.className = 'pc-switcher-link';
+      const label = document.createElement('span');
+      label.textContent = app.name;
+      link.append(chip(app), label);
       if (app.id === current.id) {
-        link.setAttribute('aria-current', 'page')
-        link.append(icon('check', 'pc-icon pc-switcher-here'))
+        link.setAttribute('aria-current', 'page');
+        link.append(icon('check', 'pc-icon pc-switcher-here'));
       }
-      item.append(link)
-      list.append(item)
+      item.append(link);
+      list.append(item);
     }
-    section.append(heading, list)
-    menu.append(section)
+    section.append(heading, list);
+    menu.append(section);
   }
-  root.append(button, menu)
+  root.append(button, menu);
 
-  const links = () => [...menu.querySelectorAll<HTMLAnchorElement>('a')]
-  const isOpen = () => !menu.hidden
+  const links = () => [...menu.querySelectorAll<HTMLAnchorElement>('a')];
+  const isOpen = () => !menu.hidden;
 
   function open(focus: 'current' | 'first' | 'last' = 'current') {
-    menu.hidden = false
-    button.setAttribute('aria-expanded', 'true')
-    const all = links()
-    const target = focus === 'last' ? all.at(-1) : focus === 'first' ? all[0] : (all.find((link) => link.hasAttribute('aria-current')) ?? all[0])
-    target?.focus()
+    menu.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    const all = links();
+    const target =
+      focus === 'last'
+        ? all.at(-1)
+        : focus === 'first'
+          ? all[0]
+          : (all.find((link) => link.hasAttribute('aria-current')) ?? all[0]);
+    target?.focus();
   }
 
   function close(returnFocus: boolean) {
-    if (!isOpen()) return
-    menu.hidden = true
-    button.setAttribute('aria-expanded', 'false')
-    if (returnFocus) button.focus()
+    if (!isOpen()) return;
+    menu.hidden = true;
+    button.setAttribute('aria-expanded', 'false');
+    if (returnFocus) button.focus();
   }
 
-  button.addEventListener('click', () => (isOpen() ? close(false) : open()))
+  button.addEventListener('click', () => (isOpen() ? close(false) : open()));
   button.addEventListener('keydown', (event) => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault()
-      open(event.key === 'ArrowUp' ? 'last' : 'current')
+      event.preventDefault();
+      open(event.key === 'ArrowUp' ? 'last' : 'current');
     }
-  })
+  });
   menu.addEventListener('keydown', (event) => {
-    const all = links()
-    const index = all.indexOf(document.activeElement as HTMLAnchorElement)
+    const all = links();
+    const index = all.indexOf(document.activeElement as HTMLAnchorElement);
     const move = (next: number) => {
-      event.preventDefault()
-      all[(next + all.length) % all.length]?.focus()
-    }
-    if (event.key === 'ArrowDown') move(index + 1)
-    else if (event.key === 'ArrowUp') move(index - 1)
-    else if (event.key === 'Home') move(0)
-    else if (event.key === 'End') move(all.length - 1)
+      event.preventDefault();
+      all[(next + all.length) % all.length]?.focus();
+    };
+    if (event.key === 'ArrowDown') move(index + 1);
+    else if (event.key === 'ArrowUp') move(index - 1);
+    else if (event.key === 'Home') move(0);
+    else if (event.key === 'End') move(all.length - 1);
     else if (event.key === 'Escape') {
-      event.preventDefault()
-      close(true)
+      event.preventDefault();
+      close(true);
     }
-  })
+  });
   root.addEventListener('focusout', (event) => {
-    if (isOpen() && !root.contains(event.relatedTarget as Node | null)) close(false)
-  })
+    if (isOpen() && !root.contains(event.relatedTarget as Node | null)) close(false);
+  });
   const outside = (event: PointerEvent) => {
-    if (isOpen() && !root.contains(event.target as Node)) close(false)
-  }
-  document.addEventListener('pointerdown', outside)
+    if (isOpen() && !root.contains(event.target as Node)) close(false);
+  };
+  document.addEventListener('pointerdown', outside);
 
-  slot.replaceChildren(root)
+  slot.replaceChildren(root);
   return () => {
-    document.removeEventListener('pointerdown', outside)
-    root.remove()
-  }
+    document.removeEventListener('pointerdown', outside);
+    root.remove();
+  };
 }

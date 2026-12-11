@@ -5,7 +5,10 @@
  */
 import { ITEMS_MAX, JSON_PATH_STEPS_MAX, LINE_MAX } from '../limits.ts';
 
-export type PathStep = { readonly kind: 'name'; readonly name: string } | { readonly kind: 'index'; readonly index: number } | { readonly kind: 'all' };
+export type PathStep =
+  | { readonly kind: 'name'; readonly name: string }
+  | { readonly kind: 'index'; readonly index: number }
+  | { readonly kind: 'all' };
 
 /** The steps of a path, or null when it is outside the subset. An empty path is the whole document. */
 export function parsePath(path: string): PathStep[] | null {
@@ -41,7 +44,8 @@ export function evaluatePath(document: unknown, steps: readonly PathStep[]): unk
     const next: unknown[] = [];
     for (const value of current) {
       if (step.kind === 'name') {
-        if (typeof value === 'object' && value !== null && !Array.isArray(value) && Object.hasOwn(value, step.name)) next.push((value as Record<string, unknown>)[step.name]);
+        if (typeof value === 'object' && value !== null && !Array.isArray(value) && Object.hasOwn(value, step.name))
+          next.push((value as Record<string, unknown>)[step.name]);
       } else if (step.kind === 'index') {
         if (Array.isArray(value) && step.index < value.length) next.push(value[step.index]);
       } else if (Array.isArray(value)) {

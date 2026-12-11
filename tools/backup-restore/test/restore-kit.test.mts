@@ -39,7 +39,11 @@ function scratch(): { root: string; app: string; cleanup: () => void } {
   const repository = mkdtempSync(join(tmpdir(), 'restore-kit-'));
   const app = join(repository, 'app');
   mkdirSync(app);
-  return { root: join(repository, '..', `${repository.split('/').at(-1) ?? ''}-out`), app, cleanup: () => rmSync(repository, { recursive: true, force: true }) };
+  return {
+    root: join(repository, '..', `${repository.split('/').at(-1) ?? ''}-out`),
+    app,
+    cleanup: () => rmSync(repository, { recursive: true, force: true }),
+  };
 }
 
 function part(root: string, key: string, rows: unknown[], text?: string) {
@@ -71,23 +75,61 @@ test('options, keys, bucket names and SQL literals', () => {
 test("a family's rows are checked part by part against the manifest", () => {
   const root = mkdtempSync(join(tmpdir(), 'restore-kit-parts-'));
   try {
-    const first = part(root, `${PREFIX}t/00001.ndjson.gz`, [[1, 'a'], [2, 'b']]);
+    const first = part(root, `${PREFIX}t/00001.ndjson.gz`, [
+      [1, 'a'],
+      [2, 'b'],
+    ]);
     const second = part(root, `${PREFIX}t/00002.ndjson.gz`, [[3, null]]);
     const family = { name: 't', width: 2, rows: 3, parts: [first, second] };
-    assert.deepEqual(familyRows(root, family, { within: PREFIX }), [[1, 'a'], [2, 'b'], [3, null]]);
+    assert.deepEqual(familyRows(root, family, { within: PREFIX }), [
+      [1, 'a'],
+      [2, 'b'],
+      [3, null],
+    ]);
     assert.throws(() => familyRows(root, { ...family, rows: 4 }), refused(/^t: parts hold 3 rows, manifest says 4$/));
-    assert.throws(() => familyRows(root, { ...family, width: 3 }), refused(/00001\.ndjson\.gz: a row does not match the manifest's columns/));
-    assert.throws(() => familyRows(root, family, { value: (value) => value !== null }), refused(/00002\.ndjson\.gz: a row does not match/));
-    assert.throws(() => familyRows(root, { ...family, parts: [{ ...first, rows: 5 }, second] }), refused(/2 rows, manifest says 5/));
-    assert.throws(() => familyRows(root, { ...family, parts: [{ ...first, sha256: '0'.repeat(64) }] }), refused(/SHA-256 differs from the manifest/));
-    assert.throws(() => familyRows(root, { ...family, parts: [{ ...first, key: `${PREFIX}t/00009.ndjson.gz` }] }), refused(/00009\.ndjson\.gz: missing/));
-    assert.throws(() => familyRows(root, { ...family, parts: [{ ...first, key: '../x' }] }), refused(/a part key leaves the download directory/));
-    assert.throws(() => familyRows(root, family, { within: 'backups/2026-10-29T000000Z/' }), refused(/a part key leaves the backup/));
+    assert.throws(
+      () => familyRows(root, { ...family, width: 3 }),
+      refused(/00001\.ndjson\.gz: a row does not match the manifest's columns/),
+    );
+    assert.throws(
+      () => familyRows(root, family, { value: (value) => value !== null }),
+      refused(/00002\.ndjson\.gz: a row does not match/),
+    );
+    assert.throws(
+      () => familyRows(root, { ...family, parts: [{ ...first, rows: 5 }, second] }),
+      refused(/2 rows, manifest says 5/),
+    );
+    assert.throws(
+      () => familyRows(root, { ...family, parts: [{ ...first, sha256: '0'.repeat(64) }] }),
+      refused(/SHA-256 differs from the manifest/),
+    );
+    assert.throws(
+      () => familyRows(root, { ...family, parts: [{ ...first, key: `${PREFIX}t/00009.ndjson.gz` }] }),
+      refused(/00009\.ndjson\.gz: missing/),
+    );
+    assert.throws(
+      () => familyRows(root, { ...family, parts: [{ ...first, key: '../x' }] }),
+      refused(/a part key leaves the download directory/),
+    );
+    assert.throws(
+      () => familyRows(root, family, { within: 'backups/2026-10-29T000000Z/' }),
+      refused(/a part key leaves the backup/),
+    );
     const broken = part(root, `${PREFIX}t/00003.ndjson.gz`, [], 'not json\n');
-    assert.throws(() => familyRows(root, { ...family, rows: 0, parts: [broken] }), refused(/not a readable gzip NDJSON part/));
+    assert.throws(
+      () => familyRows(root, { ...family, rows: 0, parts: [broken] }),
+      refused(/not a readable gzip NDJSON part/),
+    );
     writeFileSync(join(root, 'parts', `${PREFIX}t/00004.ndjson.gz`), 'plain');
-    const plain = { key: `${PREFIX}t/00004.ndjson.gz`, rows: 0, sha256: createHash('sha256').update('plain').digest('hex') };
-    assert.throws(() => familyRows(root, { ...family, rows: 0, parts: [plain] }), refused(/not a readable gzip NDJSON part/));
+    const plain = {
+      key: `${PREFIX}t/00004.ndjson.gz`,
+      rows: 0,
+      sha256: createHash('sha256').update('plain').digest('hex'),
+    };
+    assert.throws(
+      () => familyRows(root, { ...family, rows: 0, parts: [plain] }),
+      refused(/not a readable gzip NDJSON part/),
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -109,8 +151,14 @@ test('the backup a download chooses: --backup, or the one latest.json names', ()
     assert.equal(chosenBackup([], root, bucket), PREFIX);
     assert.deepEqual(fetched, ['latest.json']);
     assert.equal(chosenBackup(['--backup', `${PREFIX}//`], root, bucket), PREFIX);
-    assert.throws(() => chosenBackup(['--backup', 'manual/2026-10-28T052300Z'], root, bucket), refused(/not a prefix like backups\/2026-10-28T052300Z\//));
-    assert.equal(chosenBackup(['--backup', 'manual/2026-10-28T052300Z'], root, bucket, /^(?:backups|manual)\/[0-9TZ-]+\/$/), 'manual/2026-10-28T052300Z/');
+    assert.throws(
+      () => chosenBackup(['--backup', 'manual/2026-10-28T052300Z'], root, bucket),
+      refused(/not a prefix like backups\/2026-10-28T052300Z\//),
+    );
+    assert.equal(
+      chosenBackup(['--backup', 'manual/2026-10-28T052300Z'], root, bucket, /^(?:backups|manual)\/[0-9TZ-]+\/$/),
+      'manual/2026-10-28T052300Z/',
+    );
     const keys: string[] = [];
     fetchParts({ ...bucket, get: (key) => keys.push(key) }, root, PREFIX, [`${PREFIX}t/00001.ndjson.gz`]);
     assert.deepEqual(keys, [`${PREFIX}t/00001.ndjson.gz`]);
@@ -126,16 +174,25 @@ test('downloads and outputs are owner-only and never inside the repository', asy
   try {
     const directory = privateDirectory(app, root);
     assert.equal(statSync(directory).mode & 0o777, 0o700);
-    assert.throws(() => privateDirectory(app, join(app, 'restore')), refused(/the download directory is inside the repository/));
+    assert.throws(
+      () => privateDirectory(app, join(app, 'restore')),
+      refused(/the download directory is inside the repository/),
+    );
     // A real app's repository is its parent: the tool's own checkout.
     assert.throws(() => privateDirectory(KIT, join(dirname(KIT), 'restore')), refused(/inside the repository/));
     const out = join(directory, 'restore.sql');
     await privateText(app, out, 'SELECT 1;\n');
     assert.equal(readFileSync(out, 'utf8'), 'SELECT 1;\n');
     assert.equal(statSync(out).mode & 0o777, 0o600);
-    await assert.rejects(privateText(app, out, 'again'), refused(/the output exists or cannot be created; nothing was written/));
+    await assert.rejects(
+      privateText(app, out, 'again'),
+      refused(/the output exists or cannot be created; nothing was written/),
+    );
     assert.equal(readFileSync(out, 'utf8'), 'SELECT 1;\n');
-    await assert.rejects(privateText(app, join(app, 'restore.sql'), 'x'), refused(/the output is inside the repository/));
+    await assert.rejects(
+      privateText(app, join(app, 'restore.sql'), 'x'),
+      refused(/the output is inside the repository/),
+    );
     rmSync(directory, { recursive: true, force: true });
   } finally {
     cleanup();
@@ -147,22 +204,43 @@ test("the restore target's config names only the new database and refuses produc
   try {
     const account = 'a'.repeat(32);
     const live = '11111111-2222-3333-4444-555555555555';
-    writeFileSync(join(app, 'wrangler.toml'), [
-      'name = "app"', `account_id = "${account}"`, '', '[[d1_databases]]', 'binding = "DB"', 'database_name = "app-db"',
-      `database_id = "${live}"`, '', '[vars]', 'X = "1"', '',
-    ].join('\n'));
+    writeFileSync(
+      join(app, 'wrangler.toml'),
+      [
+        'name = "app"',
+        `account_id = "${account}"`,
+        '',
+        '[[d1_databases]]',
+        'binding = "DB"',
+        'database_name = "app-db"',
+        `database_id = "${live}"`,
+        '',
+        '[vars]',
+        'X = "1"',
+        '',
+      ].join('\n'),
+    );
     const id = '66666666-7777-8888-9999-AAAAAAAAAAAA';
     const config = restoreConfig(app, 'app-restore', id);
     assert.match(config, /^# The restore target of app\/tools\/backup-restore\.ts config \(app\/docs\/backup\.md\)/);
     assert.match(config, new RegExp(`^account_id = "${account}"$`, 'm'));
     assert.match(config, /^database_name = "app-restore"$/m);
     assert.match(config, new RegExp(`^database_id = "${id.toLowerCase()}"$`, 'm'));
-    assert.match(config, new RegExp(`^migrations_dir = ${JSON.stringify(join(app, 'migrations')).replaceAll('/', '\\/')}$`, 'm'));
+    assert.match(
+      config,
+      new RegExp(`^migrations_dir = ${JSON.stringify(join(app, 'migrations')).replaceAll('/', '\\/')}$`, 'm'),
+    );
     assert.doesNotMatch(config, /\[vars\]|^name =/m);
     assert.throws(() => restoreConfig(app, 'app-restore', live), refused(/that is the production database/));
     assert.throws(() => restoreConfig(app, 'app-db', id), refused(/that is the production database/));
-    assert.throws(() => restoreConfig(app, 'app-restore', 'not-a-uuid'), refused(/--database-id is not a D1 database id/));
-    assert.throws(() => restoreConfig(app, 'App Restore', id), refused(/--database-name must be the new database's name/));
+    assert.throws(
+      () => restoreConfig(app, 'app-restore', 'not-a-uuid'),
+      refused(/--database-id is not a D1 database id/),
+    );
+    assert.throws(
+      () => restoreConfig(app, 'App Restore', id),
+      refused(/--database-name must be the new database's name/),
+    );
     writeFileSync(join(app, 'wrangler.toml'), 'name = "app"\n');
     assert.throws(() => restoreConfig(app, 'app-restore', id), refused(/has no account_id or DB database/));
   } finally {
@@ -175,14 +253,17 @@ test("wrangler runs in the app's directory through --wrangler, never echoing its
   try {
     // A stand-in that logs its arguments and directory, answers d1 execute with a fixed result, and fails on demand.
     const fake = join(app, 'wrangler.mjs');
-    writeFileSync(fake, [
-      "import { appendFileSync, writeFileSync } from 'node:fs';",
-      'const args = process.argv.slice(2);',
-      "appendFileSync(process.env.KIT_LOG, `${process.cwd()} ${args.join(' ')}\\n`);",
-      "if (process.env.KIT_FAIL) { console.error('secret detail'); process.exit(1); }",
-      "if (args[0] === 'r2' && args[2] === 'get') writeFileSync(args[args.indexOf('--file') + 1], 'object');",
-      "if (args[0] === 'd1') console.log(JSON.stringify(args.includes('odd') ? [{}] : [{ results: [{ n: 2 }] }]));",
-    ].join('\n'));
+    writeFileSync(
+      fake,
+      [
+        "import { appendFileSync, writeFileSync } from 'node:fs';",
+        'const args = process.argv.slice(2);',
+        "appendFileSync(process.env.KIT_LOG, `${process.cwd()} ${args.join(' ')}\\n`);",
+        "if (process.env.KIT_FAIL) { console.error('secret detail'); process.exit(1); }",
+        "if (args[0] === 'r2' && args[2] === 'get') writeFileSync(args[args.indexOf('--file') + 1], 'object');",
+        "if (args[0] === 'd1') console.log(JSON.stringify(args.includes('odd') ? [{}] : [{ results: [{ n: 2 }] }]));",
+      ].join('\n'),
+    );
     chmodSync(fake, 0o700);
     const log = join(app, 'calls.log');
     process.env.KIT_LOG = log;
@@ -194,17 +275,29 @@ test("wrangler runs in the app's directory through --wrangler, never echoing its
     bucket.put('k', file, 'application/json');
     assert.equal(bucket.has('k', join(app, 'probe')), true);
     const calls = readFileSync(log, 'utf8');
-    assert.match(calls, new RegExp(`^${app} r2 object get app-backups/latest.json --file ${file} --local --persist-to /tmp/state$`, 'm'));
-    assert.match(calls, /^\S+ r2 object put app-backups\/k --file \S+ --content-type application\/json --local --persist-to \/tmp\/state$/m);
+    assert.match(
+      calls,
+      new RegExp(`^${app} r2 object get app-backups/latest.json --file ${file} --local --persist-to /tmp/state$`, 'm'),
+    );
+    assert.match(
+      calls,
+      /^\S+ r2 object put app-backups\/k --file \S+ --content-type application\/json --local --persist-to \/tmp\/state$/m,
+    );
     assert.deepEqual(d1Query(app, [...wrangler, '--config', 'restore.toml', '--remote'], 'SELECT 1'), [{ n: 2 }]);
-    assert.match(readFileSync(log, 'utf8'), /d1 execute DB --json --config restore\.toml --remote --command SELECT 1$/m);
+    assert.match(
+      readFileSync(log, 'utf8'),
+      /d1 execute DB --json --config restore\.toml --remote --command SELECT 1$/m,
+    );
     assert.throws(() => d1Query(app, wrangler, 'SELECT 1'), refused(/verify needs --config/));
     assert.throws(() => d1Query(app, [...wrangler, '--config', 'c'], 'odd'), refused(/unexpected result shape/));
     process.env.KIT_FAIL = '1';
     const failing = bucketThrough(app, [...wrangler, '--remote'], 'app-backups');
     assert.throws(() => failing.get('latest.json', file), refused(/^wrangler r2 object get failed: latest\.json$/));
     assert.equal(failing.has('k', join(app, 'probe')), false);
-    assert.throws(() => d1Query(app, [...wrangler, '--config', 'c'], 'SELECT 1'), refused(/^wrangler d1 execute failed$/));
+    assert.throws(
+      () => d1Query(app, [...wrangler, '--config', 'c'], 'SELECT 1'),
+      refused(/^wrangler d1 execute failed$/),
+    );
   } finally {
     delete process.env.KIT_LOG;
     delete process.env.KIT_FAIL;

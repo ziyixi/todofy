@@ -17,13 +17,17 @@ describe('node telemetry model', () => {
   it('ignores an unusable summary and points outside the range', () => {
     expect(toGrid({})).toBeNull();
     const summary = daySummary();
-    const grid = toGrid({ ...summary, series: [{ metric: 'cpu_percent', points: [{ time: '2020-01-01T00:00:00Z', mean: 5, max: 5 }] }] });
+    const grid = toGrid({
+      ...summary,
+      series: [{ metric: 'cpu_percent', points: [{ time: '2020-01-01T00:00:00Z', mean: 5, max: 5 }] }],
+    });
     expect(grid?.mean.get('cpu_percent')?.every((v) => v === null)).toBe(true);
   });
   it('derives filesystem percent only where both sides exist', () => {
     const summary = daySummary();
-    const series = summary.series.map((s) => (s.metric === 'filesystem_available_bytes' && s.label === 'k3s'
-      ? { ...s, points: s.points.slice(1) } : s));
+    const series = summary.series.map((s) =>
+      s.metric === 'filesystem_available_bytes' && s.label === 'k3s' ? { ...s, points: s.points.slice(1) } : s,
+    );
     const grid = toGrid({ ...summary, series });
     if (!grid) throw new Error('no grid');
     const k3s = filesystemPercent(grid, 'k3s');

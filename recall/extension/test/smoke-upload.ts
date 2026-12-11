@@ -53,12 +53,25 @@ async function forward(origin: string, request: FakeRequest): Promise<Response> 
 async function sentJson(request: FakeRequest): Promise<unknown> {
   const body = request.init.body;
   if (!(body instanceof ArrayBuffer)) throw new TypeError('smoke: an upload without a gzip body');
-  return JSON.parse(await new Response(new Blob([body]).stream().pipeThrough(new DecompressionStream('gzip'))).text()) as unknown;
+  return JSON.parse(
+    await new Response(new Blob([body]).stream().pipeThrough(new DecompressionStream('gzip'))).text(),
+  ) as unknown;
 }
 
 /** Focus on a new tab showing `page` at `at`, and its text captured ten seconds later when it has one. */
-async function visit(h: Harness, page: { url: string; title: string; description?: string; text?: string }, at: number): Promise<void> {
-  h.browser.script = () => ({ build: h.ctx.build, title: page.title, description: page.description ?? '', text: page.text ?? '', textTruncated: false, hasPasswordField: false });
+async function visit(
+  h: Harness,
+  page: { url: string; title: string; description?: string; text?: string },
+  at: number,
+): Promise<void> {
+  h.browser.script = () => ({
+    build: h.ctx.build,
+    title: page.title,
+    description: page.description ?? '',
+    text: page.text ?? '',
+    textTruncated: false,
+    hasPasswordField: false,
+  });
   h.browser.open(page.url, { title: page.title });
   await reconcile(h.ctx, at);
   if (page.text === undefined) return;
@@ -70,7 +83,8 @@ async function visit(h: Harness, page: { url: string; title: string; description
 async function main(): Promise<void> {
   const origin = process.env['RECALL_SMOKE_ORIGIN'] ?? '';
   const token = process.env['RECALL_SMOKE_INGEST_TOKEN'] ?? '';
-  if (!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(origin) || !token.startsWith('recall_ingest_')) throw new Error('smoke: set RECALL_SMOKE_ORIGIN (loopback) and RECALL_SMOKE_INGEST_TOKEN');
+  if (!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(origin) || !token.startsWith('recall_ingest_'))
+    throw new Error('smoke: set RECALL_SMOKE_ORIGIN (loopback) and RECALL_SMOKE_INGEST_TOKEN');
 
   const h = await harness();
   const start = Date.now() - 7 * MINUTE;

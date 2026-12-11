@@ -76,6 +76,10 @@ export async function mailInbox(env: Env): Promise<{ pending: number; carried: n
 export async function collectDay(env: Env, now: number): Promise<string> {
   const day = localDate(now, accountZone(env));
   const mail = await mailInbox(env);
-  await storage(() => env.DB.prepare(COLLECT).bind(now, day, mail?.carried ?? null).run());
+  await storage(() =>
+    env.DB.prepare(COLLECT)
+      .bind(now, day, mail?.carried ?? null)
+      .run(),
+  );
   return day;
 }

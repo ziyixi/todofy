@@ -1,15 +1,35 @@
 // shared/url.ts: normalization, the page ID (against the archive contract's fixtures) and the length bounds.
 // Synthetic URLs on example.com, example.org and example.net only.
 import { describe, expect, it } from 'vitest';
-import { cutText, cutUrl, cutUtf8, normalizeUrl, pageIdOf, rootUrl, siteOf, TEXT_MAX_CHARS, URL_MAX_CHARS, utf8Bytes } from '../../shared/url.ts';
+import {
+  cutText,
+  cutUrl,
+  cutUtf8,
+  normalizeUrl,
+  pageIdOf,
+  rootUrl,
+  siteOf,
+  TEXT_MAX_CHARS,
+  URL_MAX_CHARS,
+  utf8Bytes,
+} from '../../shared/url.ts';
 
 describe('normalizeUrl', () => {
   it('keeps http(s) only, lower-cases the host, drops a default port and user-info', () => {
-    expect(normalizeUrl('HTTPS://Docs.Example.COM:443/Guide/Durable-Objects')?.url).toBe('https://docs.example.com/Guide/Durable-Objects');
+    expect(normalizeUrl('HTTPS://Docs.Example.COM:443/Guide/Durable-Objects')?.url).toBe(
+      'https://docs.example.com/Guide/Durable-Objects',
+    );
     expect(normalizeUrl('http://example.com:80/')?.url).toBe('http://example.com/');
     expect(normalizeUrl('http://example.com:8080/a')?.url).toBe('http://example.com:8080/a');
     expect(normalizeUrl('https://user:secret@example.com/x')?.url).toBe('https://example.com/x');
-    for (const other of ['chrome://settings', 'file:///etc/hosts', 'chrome-extension://abc/page.html', 'about:blank', 'not a url', 'data:text/plain,x']) {
+    for (const other of [
+      'chrome://settings',
+      'file:///etc/hosts',
+      'chrome-extension://abc/page.html',
+      'about:blank',
+      'not a url',
+      'data:text/plain,x',
+    ]) {
       expect(normalizeUrl(other), other).toBeNull();
     }
   });
@@ -21,7 +41,8 @@ describe('normalizeUrl', () => {
   });
 
   it('removes tracking parameters, ignoring case, and keeps the rest raw and in order', () => {
-    const url = 'https://news.example.org/story?id=7&utm_source=feed&UTM_Medium=x&b=%E4%B8%AD&fbclid=abc&gclid=1&q=a+b&ref_src=twsrc&_hsenc=p&yclid=9';
+    const url =
+      'https://news.example.org/story?id=7&utm_source=feed&UTM_Medium=x&b=%E4%B8%AD&fbclid=abc&gclid=1&q=a+b&ref_src=twsrc&_hsenc=p&yclid=9';
     expect(normalizeUrl(url)?.url).toBe('https://news.example.org/story?id=7&b=%E4%B8%AD&q=a+b');
     expect(normalizeUrl('https://example.com/?utm_campaign=only')?.url).toBe('https://example.com/');
     expect(normalizeUrl('https://example.com/?a=1&&b=2&')?.url).toBe('https://example.com/?a=1&b=2');
@@ -34,15 +55,26 @@ describe('normalizeUrl', () => {
   });
 
   it("drops a host's trailing dot, keeps an underscore, and records no host the archive's Site format cannot carry", () => {
-    expect(normalizeUrl('https://example.com./a')).toMatchObject({ url: 'https://example.com/a', host: 'example.com', site: 'example.com' });
+    expect(normalizeUrl('https://example.com./a')).toMatchObject({
+      url: 'https://example.com/a',
+      host: 'example.com',
+      site: 'example.com',
+    });
     expect(normalizeUrl('https://Example.COM..:8443/a')?.url).toBe('https://example.com:8443/a');
-    expect(normalizeUrl('https://my_team.example.com/wiki/a')).toMatchObject({ url: 'https://my_team.example.com/wiki/a', site: 'my_team.example.com' });
-    for (const odd of ['http://a!b.example.com/', 'http://a~b.example.com/', 'http://./', 'http://-.example.com/']) expect(normalizeUrl(odd), odd).toBeNull();
+    expect(normalizeUrl('https://my_team.example.com/wiki/a')).toMatchObject({
+      url: 'https://my_team.example.com/wiki/a',
+      site: 'my_team.example.com',
+    });
+    for (const odd of ['http://a!b.example.com/', 'http://a~b.example.com/', 'http://./', 'http://-.example.com/'])
+      expect(normalizeUrl(odd), odd).toBeNull();
   });
 
   it('names the host and the site (without a leading www.)', () => {
     expect(normalizeUrl('https://www.example.com/x')).toMatchObject({ host: 'www.example.com', site: 'example.com' });
-    expect(normalizeUrl('https://gist.example.com/x')).toMatchObject({ host: 'gist.example.com', site: 'gist.example.com' });
+    expect(normalizeUrl('https://gist.example.com/x')).toMatchObject({
+      host: 'gist.example.com',
+      site: 'gist.example.com',
+    });
     expect(normalizeUrl('http://[::1]:8000/x')).toMatchObject({ host: '[::1]', site: '[::1]' });
     expect(siteOf('www.')).toBe('www.');
   });
@@ -57,7 +89,9 @@ describe('normalizeUrl', () => {
 describe('the page ID', () => {
   it('is the first 16 bytes of the SHA-256 of the normalized URL (the contract fixtures)', async () => {
     expect(await pageIdOf('https://docs.example.com/guide/durable-objects')).toBe('3cb732b26093d5571ec48a363db593b2');
-    expect(await pageIdOf('https://news.example.org/2026/10/sqlite-fts5-chinese')).toBe('f9735ed632fb5291d9bc44726777dbd8');
+    expect(await pageIdOf('https://news.example.org/2026/10/sqlite-fts5-chinese')).toBe(
+      'f9735ed632fb5291d9bc44726777dbd8',
+    );
   });
 
   it('comes from the whole URL, not its cut', async () => {
@@ -92,6 +126,7 @@ describe('length bounds', () => {
   });
 
   it('counts UTF-8 bytes like TextEncoder', () => {
-    for (const text of ['', 'abc', '中文', 'a😀b', 'é', '\ud800x']) expect(utf8Bytes(text), text).toBe(new TextEncoder().encode(text).byteLength);
+    for (const text of ['', 'abc', '中文', 'a😀b', 'é', '\ud800x'])
+      expect(utf8Bytes(text), text).toBe(new TextEncoder().encode(text).byteLength);
   });
 });

@@ -47,13 +47,22 @@ export function extensionIdOf(key) {
 
 /** Orion's file installer can run a nonpersistent MV2 background script, without module service workers. */
 export function buildOrionManifest(template, identity) {
-  const { minimum_chrome_version: ignoredChromeVersion, host_permissions: hosts, background: ignoredBackground, action, ...base } = buildManifest(template, identity);
+  const {
+    minimum_chrome_version: ignoredChromeVersion,
+    host_permissions: hosts,
+    background: ignoredBackground,
+    action,
+    ...base
+  } = buildManifest(template, identity);
   void ignoredChromeVersion;
   void ignoredBackground;
   return {
     ...base,
     manifest_version: 2,
-    permissions: [...base.permissions.filter((permission) => permission !== 'idle' && permission !== 'scripting'), ...hosts],
+    permissions: [
+      ...base.permissions.filter((permission) => permission !== 'idle' && permission !== 'scripting'),
+      ...hosts,
+    ],
     background: { scripts: ['sw.js'], persistent: false },
     browser_action: action,
   };

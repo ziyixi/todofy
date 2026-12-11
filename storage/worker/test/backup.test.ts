@@ -7,12 +7,44 @@
 import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  BACKUP_FORMAT, BACKUP_STALE_MS, CONTINUE_MS, ERROR_RETRY_MS, EXCLUDED_TABLES, FAILED_RETRY_MS, KEEP, LATEST, MANIFEST, MAX_FAILED_JOBS,
-  SCHEMA_VERSION, SECRET_METADATA_KEYS, STEP_BYTES, backupOps, backupStatus, encodeValue, nextRun, rowLine, runBackup, storeIsEmpty, storeTables,
+  BACKUP_FORMAT,
+  BACKUP_STALE_MS,
+  CONTINUE_MS,
+  ERROR_RETRY_MS,
+  EXCLUDED_TABLES,
+  FAILED_RETRY_MS,
+  KEEP,
+  LATEST,
+  MANIFEST,
+  MAX_FAILED_JOBS,
+  SCHEMA_VERSION,
+  SECRET_METADATA_KEYS,
+  STEP_BYTES,
+  backupOps,
+  backupStatus,
+  encodeValue,
+  nextRun,
+  rowLine,
+  runBackup,
+  storeIsEmpty,
+  storeTables,
   timestamp,
 } from '../src/backup.ts';
 import { OpRunStore } from '../src/op-runs.ts';
-import { MemoryBucket, backupJob, backupRows, backupStep as step, closeStores, dump, json, partLines, seed, stateStore, type Manifest, type Step } from './backup-fixture.ts';
+import {
+  MemoryBucket,
+  backupJob,
+  backupRows,
+  backupStep as step,
+  closeStores,
+  dump,
+  json,
+  partLines,
+  seed,
+  stateStore,
+  type Manifest,
+  type Step,
+} from './backup-fixture.ts';
 
 const DAY = 86_400_000;
 const SLOT = Date.parse('2026-11-28T06:13:00Z');
@@ -39,15 +71,25 @@ describe('values and clock', () => {
   it('reports a stale backup and a failed job to Ops, and nothing without the bucket', () => {
     const now = SLOT + DAY;
     expect(backupOps(null, now)).toEqual({ counters: {}, signals: [], lastBackupAt: null });
-    expect(backupOps({ status: 'ok', last_backup_at: SLOT, last_key: PREFIX, since: SLOT - 30 * DAY }, now))
-      .toEqual({ counters: { backup_age_seconds: 86_400 }, signals: [], lastBackupAt: '2026-11-28T06:13:00.000Z' });
-    expect(backupOps({ status: 'failed', last_backup_at: now - BACKUP_STALE_MS - 1000, last_key: PREFIX, since: 0 }, now).signals).toEqual([
+    expect(backupOps({ status: 'ok', last_backup_at: SLOT, last_key: PREFIX, since: SLOT - 30 * DAY }, now)).toEqual({
+      counters: { backup_age_seconds: 86_400 },
+      signals: [],
+      lastBackupAt: '2026-11-28T06:13:00.000Z',
+    });
+    expect(
+      backupOps({ status: 'failed', last_backup_at: now - BACKUP_STALE_MS - 1000, last_key: PREFIX, since: 0 }, now)
+        .signals,
+    ).toEqual([
       { code: 'backup_stale', severity: CRITICAL, metrics: { age_seconds: 3 * 86_400 + 1, has_backup: 1 } },
       { code: 'backup_failed', severity: WARNING, metrics: {} },
     ]);
     // Before the first complete backup, counted from the first job.
-    expect(backupOps({ status: 'running', last_backup_at: null, last_key: '', since: now - DAY }, now).signals).toEqual([]);
-    expect(backupOps({ status: 'failed', last_backup_at: null, last_key: '', since: now - 4 * DAY }, now).signals).toEqual([
+    expect(backupOps({ status: 'running', last_backup_at: null, last_key: '', since: now - DAY }, now).signals).toEqual(
+      [],
+    );
+    expect(
+      backupOps({ status: 'failed', last_backup_at: null, last_key: '', since: now - 4 * DAY }, now).signals,
+    ).toEqual([
       { code: 'backup_stale', severity: CRITICAL, metrics: { has_backup: 0 } },
       { code: 'backup_failed', severity: WARNING, metrics: {} },
     ]);
@@ -55,16 +97,29 @@ describe('values and clock', () => {
 });
 
 describe('the daily job', () => {
-  it("takes every table by its primary key, and writes nothing for a new store that holds only its own key", async () => {
+  it('takes every table by its primary key, and writes nothing for a new store that holds only its own key', async () => {
     const store = stateStore();
     const bucket = new MemoryBucket();
     // Ops refuses a run on a new object too (here an operation it has no host for): a refused run is no data.
-    const run = (runId: string, runs: OpRunStore) => runs.run({ run_id: runId, op: 'scan_sizes', target: null, until: null, reason: 'scan_stale', via: 'agent' }, SLOT);
-    expect(run('op-2026-11-28-00000001', new OpRunStore(store.storage, {}))).toMatchObject({ state: 'refused', code: 'unknown_op' });
+    const run = (runId: string, runs: OpRunStore) =>
+      runs.run(
+        { run_id: runId, op: 'scan_sizes', target: null, until: null, reason: 'scan_stale', via: 'agent' },
+        SLOT,
+      );
+    expect(run('op-2026-11-28-00000001', new OpRunStore(store.storage, {}))).toMatchObject({
+      state: 'refused',
+      code: 'unknown_op',
+    });
     expect(EXCLUDED_TABLES).toEqual([]);
     expect(SECRET_METADATA_KEYS).toEqual(['connection', 'pending', 'cursor_key']);
     expect(storeTables(store.storage.sql).map((table) => [table.name, table.key])).toEqual([
-      ['cleanup_batches', ['namespace', 'manifest_id']], ['cleanup_entries', ['namespace', 'manifest_id', 'position']], ['clients', ['id']], ['metadata', ['key']], ['namespaces', ['namespace']], ['op_runs', ['run_id']], ['recent_failures', ['slot']],
+      ['cleanup_batches', ['namespace', 'manifest_id']],
+      ['cleanup_entries', ['namespace', 'manifest_id', 'position']],
+      ['clients', ['id']],
+      ['metadata', ['key']],
+      ['namespaces', ['namespace']],
+      ['op_runs', ['run_id']],
+      ['recent_failures', ['slot']],
       ['usage_daily', ['day', 'client_id', 'operation', 'outcome']],
     ]);
     expect(storeIsEmpty(store.storage.sql)).toBe(true);
@@ -77,7 +132,9 @@ describe('the daily job', () => {
     // A pending Dropbox authorization is no data either; a started operation run is.
     store.store.set('pending', { state: 'synthetic' });
     expect(storeIsEmpty(store.storage.sql)).toBe(true);
-    const started = new OpRunStore(store.storage, { scan_sizes: { refusal: () => null, start: () => 'synthetic-ref', progress: () => ({ state: 'running' }) } });
+    const started = new OpRunStore(store.storage, {
+      scan_sizes: { refusal: () => null, start: () => 'synthetic-ref', progress: () => ({ state: 'running' }) },
+    });
     expect(run('op-2026-11-28-00000002', started)).toMatchObject({ state: 'running' });
     expect(storeIsEmpty(store.storage.sql)).toBe(false);
     store.database.exec('DELETE FROM op_runs WHERE outcome IS NULL');
@@ -91,39 +148,69 @@ describe('the daily job', () => {
     const bucket = new MemoryBucket();
     seed(store);
     const source = dump(store.database);
-    expect(backupStatus(store.storage, bucket.bucket)).toEqual({ facts: { status: 'never', last_backup_at: null, last_key: '', since: null }, due: 0 });
+    expect(backupStatus(store.storage, bucket.bucket)).toEqual({
+      facts: { status: 'never', last_backup_at: null, last_key: '', since: null },
+      due: 0,
+    });
 
     const first = await step(store, bucket, SLOT);
     expect(first.due).toBe(SLOT + CONTINUE_MS);
     expect(first.state?.job?.prefix).toBe(PREFIX);
     // The fewest rows first (then by name), so the small tables share the first step.
-    expect(first.state?.job?.tables?.map((table) => table.name)).toEqual(['cleanup_batches', 'cleanup_entries', 'op_runs', 'recent_failures', 'namespaces', 'clients', 'metadata', 'usage_daily']);
-    const steps = [first, ...await backupJob(store, bucket, first.due)];
+    expect(first.state?.job?.tables?.map((table) => table.name)).toEqual([
+      'cleanup_batches',
+      'cleanup_entries',
+      'op_runs',
+      'recent_failures',
+      'namespaces',
+      'clients',
+      'metadata',
+      'usage_daily',
+    ]);
+    const steps = [first, ...(await backupJob(store, bucket, first.due))];
     expect(steps.length).toBeGreaterThan(2);
     // Each step stored at most STEP_BYTES of rows, plus the row that crossed it.
     const known = new Set<string>();
     for (const done of steps.slice(0, -1)) {
-      const parts = (done.state?.job?.tables ?? []).flatMap((table) => table.parts).filter((part) => !known.has(part.key));
+      const parts = (done.state?.job?.tables ?? [])
+        .flatMap((table) => table.parts)
+        .filter((part) => !known.has(part.key));
       let bytes = 0;
       let largest = 0;
       for (const part of parts) {
         known.add(part.key);
-        for (const line of partLines(bucket, part)) { bytes += line.length + 1; largest = Math.max(largest, line.length + 1); }
+        for (const line of partLines(bucket, part)) {
+          bytes += line.length + 1;
+          largest = Math.max(largest, line.length + 1);
+        }
       }
       expect(bytes).toBeLessThanOrEqual(STEP_BYTES + largest);
     }
     const last = steps.at(-1);
-    expect(last?.state).toMatchObject({ status: 'ok', last_backup_at: last?.at, last_key: PREFIX, failed_jobs: 0, job: null, since: SLOT });
+    expect(last?.state).toMatchObject({
+      status: 'ok',
+      last_backup_at: last?.at,
+      last_key: PREFIX,
+      failed_jobs: 0,
+      job: null,
+      since: SLOT,
+    });
     expect(last?.due).toBe(SLOT + DAY);
     expect(json(bucket, LATEST)).toEqual({ key: PREFIX });
 
     const manifest = json<Manifest>(bucket, `${PREFIX}${MANIFEST}`);
-    expect(manifest).toMatchObject({ format: BACKUP_FORMAT, schema_version: SCHEMA_VERSION, started_at: '2026-11-28T06:13:00Z',
-      excluded: { tables: [], metadata_keys: SECRET_METADATA_KEYS } });
+    expect(manifest).toMatchObject({
+      format: BACKUP_FORMAT,
+      schema_version: SCHEMA_VERSION,
+      started_at: '2026-11-28T06:13:00Z',
+      excluded: { tables: [], metadata_keys: SECRET_METADATA_KEYS },
+    });
     const rows = backupRows(bucket, manifest);
     for (const table of manifest.tables) {
       expect(table.sql).toMatch(new RegExp(`^CREATE TABLE ${table.name}[ (]`));
-      const expected = (source[table.name] ?? []).filter((row) => table.name !== 'metadata' || !SECRET_METADATA_KEYS.includes(row[0] as string));
+      const expected = (source[table.name] ?? []).filter(
+        (row) => table.name !== 'metadata' || !SECRET_METADATA_KEYS.includes(row[0] as string),
+      );
       expect(rows[table.name], table.name).toEqual(expected);
       expect(table.rows).toBe(expected.length);
     }
@@ -132,7 +219,8 @@ describe('the daily job', () => {
     const secret = store.store.get('cursor_key') as string;
     for (const object of bucket.objects.values()) {
       const text = new TextDecoder().decode(object.data[0] === 0x1f ? gunzipSync(object.data) : object.data);
-      for (const value of ['synthetic-private-refresh', 'synthetic-private-verifier', secret]) expect(text).not.toContain(value);
+      for (const value of ['synthetic-private-refresh', 'synthetic-private-verifier', secret])
+        expect(text).not.toContain(value);
     }
     expect((await step(store, bucket, SLOT + DAY - 1)).state?.job).toBeNull();
   });
@@ -147,7 +235,11 @@ describe('the daily job', () => {
     const failed = await step(store, bucket, SLOT);
     expect(failed.due).toBe(SLOT + ERROR_RETRY_MS);
     expect(failed.state?.job?.errors).toBe(1);
-    expect(failed.state?.job?.tables?.filter((table) => table.done).map((table) => table.name)).toEqual(['cleanup_batches', 'cleanup_entries', 'op_runs']);
+    expect(failed.state?.job?.tables?.filter((table) => table.done).map((table) => table.name)).toEqual([
+      'cleanup_batches',
+      'cleanup_entries',
+      'op_runs',
+    ]);
     const steps = await backupJob(store, bucket, SLOT + ERROR_RETRY_MS);
     expect(steps.at(-1)?.state?.status).toBe('ok');
     const rows = backupRows(bucket, json<Manifest>(bucket, `${PREFIX}${MANIFEST}`));
@@ -177,7 +269,10 @@ describe('the daily job', () => {
   it('keeps the newest complete backups and deletes older ones and incomplete leftovers, in a few R2 calls', async () => {
     const store = stateStore();
     const bucket = new MemoryBucket();
-    const older = Array.from({ length: KEEP + 1 }, (_, index) => `backups/2020-01-${String(index + 1).padStart(2, '0')}T061300Z/`);
+    const older = Array.from(
+      { length: KEEP + 1 },
+      (_, index) => `backups/2020-01-${String(index + 1).padStart(2, '0')}T061300Z/`,
+    );
     for (const prefix of older) {
       await bucket.put(`${prefix}${MANIFEST}`, '{}');
       await bucket.put(`${prefix}tables/metadata/00001.ndjson.gz`, 'x');
@@ -185,7 +280,11 @@ describe('the daily job', () => {
     await bucket.put('backups/2020-02-01T061300Z/tables/metadata/00001.ndjson.gz', 'incomplete');
     seed(store, 10);
     await backupJob(store, bucket, SLOT);
-    const prefixes = new Set([...bucket.objects.keys()].filter((key) => key.startsWith('backups/')).map((key) => key.split('/').slice(0, 2).join('/') + '/'));
+    const prefixes = new Set(
+      [...bucket.objects.keys()]
+        .filter((key) => key.startsWith('backups/'))
+        .map((key) => key.split('/').slice(0, 2).join('/') + '/'),
+    );
     expect(prefixes.size).toBe(KEEP);
     expect(prefixes.has(PREFIX)).toBe(true);
     expect(prefixes.has(older[0] ?? '')).toBe(false);

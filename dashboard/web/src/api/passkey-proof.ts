@@ -4,55 +4,56 @@
  * registration of a new passkey while the deployment's window is open. Every failure is a sentence for the owner,
  * never the browser's own text.
  */
-import type { PasskeyPurpose } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
-import { PASSKEY_FAILURES, refusalText } from '../lib/ops-labels'
-import { createPasskey, getPasskey } from '../lib/passkey'
-import { api, toApiError } from './client'
+import type { PasskeyPurpose } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import { PASSKEY_FAILURES, refusalText } from '../lib/ops-labels';
+import { createPasskey, getPasskey } from '../lib/passkey';
+import { api, toApiError } from './client';
 
-export type Proved = { readonly ok: true; readonly proof: string } | { readonly ok: false; readonly message: string }
+export type Proved = { readonly ok: true; readonly proof: string } | { readonly ok: false; readonly message: string };
 
 /**
  * A failure of the owner API as the owner reads it: a guardrails' or a passkey proof's refusal by its closed code, any
  * other by its message.
  */
 export function failureText(error: unknown): string {
-  const failure = toApiError(error)
-  if (failure.code === 'no_passkeys') return '还没有登记通行密钥：先在「应用 › 个人控制台」页的「通行密钥」里登记一个。'
-  const coded = failure.code === 'ops_refused' || failure.code === 'passkey_required'
-  return coded && failure.detail !== null ? refusalText(failure.detail) : failure.message
+  const failure = toApiError(error);
+  if (failure.code === 'no_passkeys')
+    return '还没有登记通行密钥：先在「应用 › 个人控制台」页的「通行密钥」里登记一个。';
+  const coded = failure.code === 'ops_refused' || failure.code === 'passkey_required';
+  return coded && failure.detail !== null ? refusalText(failure.detail) : failure.message;
 }
 
 /** A proof for exactly `purpose` from one of the owner's passkeys, or why there is none. */
 export async function proveWithPasskey(purpose: PasskeyPurpose): Promise<Proved> {
-  let options
+  let options;
   try {
-    options = (await api.startPasskeyAssertion(purpose)).options
+    options = (await api.startPasskeyAssertion(purpose)).options;
   } catch (error) {
-    return { ok: false, message: failureText(error) }
+    return { ok: false, message: failureText(error) };
   }
-  const asserted = await getPasskey(options)
-  if (!asserted.ok) return { ok: false, message: PASSKEY_FAILURES[asserted.failure] }
+  const asserted = await getPasskey(options);
+  if (!asserted.ok) return { ok: false, message: PASSKEY_FAILURES[asserted.failure] };
   try {
-    return { ok: true, proof: (await api.verifyPasskeyAssertion(asserted.value)).proof.proof }
+    return { ok: true, proof: (await api.verifyPasskeyAssertion(asserted.value)).proof.proof };
   } catch (error) {
-    return { ok: false, message: failureText(error) }
+    return { ok: false, message: failureText(error) };
   }
 }
 
 /** Registers this device's passkey under `label`; null when it is done, else why not. */
 export async function registerPasskey(label: string): Promise<string | null> {
-  let options
+  let options;
   try {
-    options = (await api.startPasskeyRegistration()).options
+    options = (await api.startPasskeyRegistration()).options;
   } catch (error) {
-    return failureText(error)
+    return failureText(error);
   }
-  const created = await createPasskey(options)
-  if (!created.ok) return PASSKEY_FAILURES[created.failure]
+  const created = await createPasskey(options);
+  if (!created.ok) return PASSKEY_FAILURES[created.failure];
   try {
-    await api.finishPasskeyRegistration(created.value, label)
-    return null
+    await api.finishPasskeyRegistration(created.value, label);
+    return null;
   } catch (error) {
-    return failureText(error)
+    return failureText(error);
   }
 }

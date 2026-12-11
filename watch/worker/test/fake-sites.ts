@@ -79,7 +79,8 @@ export class FakeSites {
     const count = (this.counts.get(url.href) ?? 0) + 1;
     this.counts.set(url.href, count);
     const route = this.routes.get(url.href);
-    if (route === undefined) return new Response('not found', { status: 404, headers: { 'content-type': 'text/plain' } });
+    if (route === undefined)
+      return new Response('not found', { status: 404, headers: { 'content-type': 'text/plain' } });
     const answer = typeof route === 'function' ? await route(request, count) : route;
     if (answer.delayMs !== undefined) await new Promise((resolve) => setTimeout(resolve, answer.delayMs));
     const status = answer.status ?? 200;
@@ -96,21 +97,42 @@ export function page(title: string, content: string, extra = ''): string {
 }
 
 /** An RSS 2.0 feed of `items`. */
-export function rss(items: readonly { readonly guid: string; readonly title: string; readonly link: string; readonly description?: string }[]): string {
+export function rss(
+  items: readonly {
+    readonly guid: string;
+    readonly title: string;
+    readonly link: string;
+    readonly description?: string;
+  }[],
+): string {
   return `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Example feed</title><link>https://news.example.org/</link>${items
-    .map((item) => `<item><guid>${item.guid}</guid><title>${item.title}</title><link>${item.link}</link><description><![CDATA[${item.description ?? ''}]]></description></item>`)
+    .map(
+      (item) =>
+        `<item><guid>${item.guid}</guid><title>${item.title}</title><link>${item.link}</link><description><![CDATA[${item.description ?? ''}]]></description></item>`,
+    )
     .join('')}</channel></rss>`;
 }
 
 /** An Atom feed of `entries`. */
-export function atom(entries: readonly { readonly id: string; readonly title: string; readonly link: string }[]): string {
+export function atom(
+  entries: readonly { readonly id: string; readonly title: string; readonly link: string }[],
+): string {
   return `<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Example</title>${entries
-    .map((entry) => `<entry><id>${entry.id}</id><title type="text">${entry.title}</title><link rel="alternate" href="${entry.link}"/><updated>2026-10-01T00:00:00Z</updated></entry>`)
+    .map(
+      (entry) =>
+        `<entry><id>${entry.id}</id><title type="text">${entry.title}</title><link rel="alternate" href="${entry.link}"/><updated>2026-10-01T00:00:00Z</updated></entry>`,
+    )
     .join('')}</feed>`;
 }
 
 /** A product page with schema.org JSON-LD. */
 export function productPage(name: string, price: string, availability: string): string {
-  const ld = JSON.stringify({ '@context': 'https://schema.org', '@type': 'Product', name, sku: 'SKU-1', offers: { '@type': 'Offer', price, priceCurrency: 'CNY', availability: `https://schema.org/${availability}` } });
+  const ld = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name,
+    sku: 'SKU-1',
+    offers: { '@type': 'Offer', price, priceCurrency: 'CNY', availability: `https://schema.org/${availability}` },
+  });
   return page(name, `<h1>${name}</h1><p>价格 ¥${price}</p>`, `<script type="application/ld+json">${ld}</script>`);
 }

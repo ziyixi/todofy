@@ -1,5 +1,5 @@
-import type { GtdReport } from "@ziyixi/proto/tasks/ui/v1/gtd_pb";
-import { loggedTime, percentage } from "./model";
+import type { GtdReport } from '@ziyixi/proto/tasks/ui/v1/gtd_pb';
+import { loggedTime, percentage } from './model';
 
 function CompletionMetric({
   title,
@@ -15,11 +15,7 @@ function CompletionMetric({
   const planned = total !== undefined && total > 0;
   return (
     <div className="gtd-metric">
-      <dt>
-        {planned
-          ? title
-          : `${title === "Committed Tasks" ? "Tasks" : "Steps"} completed`}
-      </dt>
+      <dt>{planned ? title : `${title === 'Committed Tasks' ? 'Tasks' : 'Steps'} completed`}</dt>
       <dd>
         {planned ? (
           <>
@@ -31,34 +27,20 @@ function CompletionMetric({
       </dd>
       {planned ? (
         <>
-          <span className="gtd-metric-detail">
-            {percentage(done, total)}% complete
-          </span>
-          <progress
-            value={done}
-            max={total}
-            aria-label={`${title} completion`}
-          />
+          <span className="gtd-metric-detail">{percentage(done, total)}% complete</span>
+          <progress value={done} max={total} aria-label={`${title} completion`} />
           <small>{completions} completions in this period</small>
         </>
       ) : (
         <small>
-          {total === undefined
-            ? "Plan history is not available for this period"
-            : "No planned items in this period"}
+          {total === undefined ? 'Plan history is not available for this period' : 'No planned items in this period'}
         </small>
       )}
     </div>
   );
 }
 
-export function CompletionMetrics({
-  report,
-  time = false,
-}: {
-  report: GtdReport;
-  time?: boolean;
-}) {
+export function CompletionMetrics({ report, time = false }: { report: GtdReport; time?: boolean }) {
   return (
     <>
       <dl className="gtd-metrics">
@@ -79,10 +61,8 @@ export function CompletionMetrics({
             <dt>Recorded time</dt>
             <dd>{loggedTime(report.recordedSeconds)}</dd>
             <small>
-              Work {loggedTime(report.workSeconds)} · Personal{" "}
-              {loggedTime(report.personalSeconds)}
-              {report.unassignedSeconds > 0 &&
-                ` · No area ${loggedTime(report.unassignedSeconds)}`}
+              Work {loggedTime(report.workSeconds)} · Personal {loggedTime(report.personalSeconds)}
+              {report.unassignedSeconds > 0 && ` · No area ${loggedTime(report.unassignedSeconds)}`}
             </small>
           </div>
         ) : (
@@ -94,13 +74,12 @@ export function CompletionMetrics({
         )}
       </dl>
       <p className="gtd-note gtd-metric-note">
-        Task rates count each week starting in these dates, through its
-        Saturday. Steps use scheduled dates; Routine is separate.
+        Task rates count each week starting in these dates, through its Saturday. Steps use scheduled dates; Routine is
+        separate.
       </p>
       {report.unclassifiedCompletionCount > 0 && (
         <p className="gtd-note">
-          {report.unclassifiedCompletionCount} older completions have no task
-          properties and are not assigned a type.
+          {report.unclassifiedCompletionCount} older completions have no task properties and are not assigned a type.
         </p>
       )}
     </>

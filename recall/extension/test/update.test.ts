@@ -41,7 +41,7 @@ describe('installedUpdate', () => {
     }
   });
 
-  it('reads both files from the extension\'s own folder, uncached', async () => {
+  it("reads both files from the extension's own folder, uncached", async () => {
     const { browser, ctx } = await harness();
     const seen: { url: string; init?: RequestInit }[] = [];
     browser.files.set('BUILD', NEWER);
@@ -50,7 +50,10 @@ describe('installedUpdate', () => {
     const watched = {
       ...ctx,
       fetch: (input: string | URL | Request, init?: RequestInit) => {
-        seen.push({ url: typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, ...(init === undefined ? {} : { init }) });
+        seen.push({
+          url: typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+          ...(init === undefined ? {} : { init }),
+        });
         return fetch(input, init);
       },
     };

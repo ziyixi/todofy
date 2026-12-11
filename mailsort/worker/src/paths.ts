@@ -7,7 +7,15 @@
  * to get) tells a reader nothing, a key like `finance-invest` repeats the meaning. Chinese words become English through
  * a small fixed glossary; a word outside it becomes a short hash of itself, still stable.
  */
-import { DISPLAY_NAME_MAX, LABEL_DEPTH_MAX, LABEL_ID_PATTERN, LABEL_NAME_MAX, LABEL_SEGMENT_MAX, LEGACY_LABEL_ROOT, NONE } from './limits.ts';
+import {
+  DISPLAY_NAME_MAX,
+  LABEL_DEPTH_MAX,
+  LABEL_ID_PATTERN,
+  LABEL_NAME_MAX,
+  LABEL_SEGMENT_MAX,
+  LEGACY_LABEL_ROOT,
+  NONE,
+} from './limits.ts';
 
 /** Whether `text` has a control character (C0, DEL or C1). */
 function hasControlChar(text: string): boolean {

@@ -24,7 +24,8 @@ export type StubApp = OpsApp;
 
 /** Every ops-v1 app Home binds, with its binding, in registry order: a stub Worker each, a new app's included. */
 const STUBS: readonly { readonly app: StubApp; readonly binding: string }[] = REGISTRY.entries.flatMap((entry) =>
-  entry.status.type === 'ops_v1' ? [{ app: entry.id as StubApp, binding: entry.status.binding }] : []);
+  entry.status.type === 'ops_v1' ? [{ app: entry.id as StubApp, binding: entry.status.binding }] : [],
+);
 /** The stub apps, in registry order. */
 export const STUB_APPS: readonly StubApp[] = STUBS.map(({ app }) => app);
 
@@ -37,7 +38,12 @@ export function perStubApp<T>(make: (app: StubApp) => T): Record<StubApp, T> {
 export const SYNTHETIC_SYNC = {
   observed_at: '2026-10-01T14:00:00Z',
   next_check_at: '2026-10-02T14:00:00Z',
-  last_check: { checked_at: '2026-10-01T14:00:00Z', decision: 'unchanged', run_id: '12001', run_url: 'https://github.com/example/cloud/actions/runs/12001' },
+  last_check: {
+    checked_at: '2026-10-01T14:00:00Z',
+    decision: 'unchanged',
+    run_id: '12001',
+    run_url: 'https://github.com/example/cloud/actions/runs/12001',
+  },
 } as const;
 
 /** The methods of `app`'s Ops entrypoint (the generated services it implements): the stubs expose exactly these. */
@@ -60,7 +66,7 @@ interface PolicyText {
  * types (runtime/tsconfig.json) do not have, so it is not part of this suite's type check.
  */
 async function policyText(): Promise<PolicyText> {
-  return await import(pathToFileURL(join(ROOT, 'src/ops-policy.ts')).href) as PolicyText;
+  return (await import(pathToFileURL(join(ROOT, 'src/ops-policy.ts')).href)) as PolicyText;
 }
 
 /**
@@ -71,12 +77,24 @@ async function policyText(): Promise<PolicyText> {
  */
 export async function agentPolicyBindings(): Promise<Record<string, string>> {
   const { canonicalJson, splitOpsPolicy } = await policyText();
-  const value = JSON.parse(await readFile(join(ROOT, 'test/fixtures/ops-policy.json'), 'utf8')) as Record<string, unknown> & { ops: unknown[] };
+  const value = JSON.parse(await readFile(join(ROOT, 'test/fixtures/ops-policy.json'), 'utf8')) as Record<
+    string,
+    unknown
+  > & { ops: unknown[] };
   delete value.sha256;
   value.status = 'approved';
-  for (const op of ['refresh', 'canary_run', 'website_sync']) value.ops.push({ agent_per_day: 7, app: 'home', effects: [], op, tier: 'T1', undo: 'idempotent' });
+  for (const op of ['refresh', 'canary_run', 'website_sync'])
+    value.ops.push({ agent_per_day: 7, app: 'home', effects: [], op, tier: 'T1', undo: 'idempotent' });
   // Home's window of expected usage, with its declared bound (dashboard/app.toml).
-  value.ops.push({ agent_per_day: 7, app: 'home', effects: [], op: 'usage_window', tier: 'T1', undo: 'expires', until_max_hours: 72 });
+  value.ops.push({
+    agent_per_day: 7,
+    app: 'home',
+    effects: [],
+    op: 'usage_window',
+    tier: 'T1',
+    undo: 'expires',
+    until_max_hours: 72,
+  });
   const sha256 = createHash('sha256').update(canonicalJson(value)).digest('hex');
   return splitOpsPolicy(canonicalJson({ ...value, sha256 }));
 }
@@ -88,7 +106,10 @@ export async function agentPolicyBindings(): Promise<Record<string, string>> {
  */
 export async function opsAgentPolicyBindings(status: 'draft' | 'approved'): Promise<Record<string, string>> {
   const { canonicalJson, splitOpsPolicy } = await policyText();
-  const value = JSON.parse(await readFile(join(ROOT, 'test/fixtures/ops-policy.json'), 'utf8')) as Record<string, unknown> & {
+  const value = JSON.parse(await readFile(join(ROOT, 'test/fixtures/ops-policy.json'), 'utf8')) as Record<
+    string,
+    unknown
+  > & {
     policy: { windows: Record<string, unknown>; defaults: Record<string, unknown> };
   };
   delete value.sha256;
@@ -104,10 +125,18 @@ export async function opsAgentPolicyBindings(status: 'draft' | 'approved'): Prom
  * Stores the agent mode `value` in HomeState's `state` as of `at` (src/guardrails/switches.ts): allow_t1 as the owner
  * raises it on Home (a policy's default is never above read-only), a lower one as the owner's command leaves it.
  */
-export async function storeAgentMode(home: QueueProbe, value: 'off' | 'read_only' | 'allow_t1', at: number): Promise<void> {
+export async function storeAgentMode(
+  home: QueueProbe,
+  value: 'off' | 'read_only' | 'allow_t1',
+  at: number,
+): Promise<void> {
   const via = value === 'allow_t1' ? 'home' : 'ops_owner';
-  await home.probeSelect('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at',
-    'ops_switches', JSON.stringify({ agent_mode: { value, at, via, reason: value === 'allow_t1' ? 'synthetic' : 'command' } }), at);
+  await home.probeSelect(
+    'INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at',
+    'ops_switches',
+    JSON.stringify({ agent_mode: { value, at, via, reason: value === 'allow_t1' ? 'synthetic' : 'command' } }),
+    at,
+  );
 }
 
 /**
@@ -123,16 +152,20 @@ async function defaults(app: string): Promise<Record<string, unknown>> {
       canaryDelivery: await fixture('CanaryDelivery/delivered.json'),
     };
   }
-  if (app === 'notion-publish') return { status: await fixture('OpsStatus/notion-publish-ok.json'), getSyncStatus: SYNTHETIC_SYNC };
+  if (app === 'notion-publish')
+    return { status: await fixture('OpsStatus/notion-publish-ok.json'), getSyncStatus: SYNTHETIC_SYNC };
   // recall has no guard: its setGuard always refuses, and Home never calls it.
   if (app === 'tasks') return { status: await fixture('OpsStatus/tasks-ok.json') };
-  if (app === 'model-router') return { status: JSON.parse(await readFile(join(ROOT, 'test/fixtures/model-router-ok.json'), 'utf8')) as unknown };
-  if (app === 'personal-mcp') return { status: JSON.parse(await readFile(join(ROOT, 'test/fixtures/personal-mcp-ok.json'), 'utf8')) as unknown };
+  if (app === 'model-router')
+    return { status: JSON.parse(await readFile(join(ROOT, 'test/fixtures/model-router-ok.json'), 'utf8')) as unknown };
+  if (app === 'personal-mcp')
+    return { status: JSON.parse(await readFile(join(ROOT, 'test/fixtures/personal-mcp-ok.json'), 'utf8')) as unknown };
   if (app === 'recall') return { status: await fixture('OpsStatus/recall-ok.json') };
   // The links app has no guard either: its setGuard always refuses.
   if (app === 'links') return { status: await fixture('OpsStatus/links-ok.json') };
   // Neither do Storage and the Newsletter console (Home's own synthetic fixtures of their answers).
-  if (app === 'storage' || app === 'newsletter-console') return { status: JSON.parse(await readFile(join(ROOT, `test/fixtures/${app}-ok.json`), 'utf8')) as unknown };
+  if (app === 'storage' || app === 'newsletter-console')
+    return { status: JSON.parse(await readFile(join(ROOT, `test/fixtures/${app}-ok.json`), 'utf8')) as unknown };
   if (app === 'fleet' || app === 'newsletter' || app === 'codex-gateway') {
     return { status: await fixture(`OpsStatus/${app}-ok.json`), setGuard: await fixture('GuardState/normal.json') };
   }
@@ -147,7 +180,10 @@ async function defaults(app: string): Promise<Record<string, unknown>> {
     };
   }
   // Any other app (one tools/new_app.py made answers status() alone): healthy, with nothing to report.
-  const healthy = JSON.parse(await readFile(join(ROOT, 'test/fixtures/newsletter-console-ok.json'), 'utf8')) as Record<string, unknown>;
+  const healthy = JSON.parse(await readFile(join(ROOT, 'test/fixtures/newsletter-console-ok.json'), 'utf8')) as Record<
+    string,
+    unknown
+  >;
   return { status: { ...healthy, app } };
 }
 
@@ -247,13 +283,22 @@ export interface QueueProbe {
 
 /** One call of Home's ops.catalog.v1 client (src/op-catalog-client.ts) through "op-catalog-probe". */
 export type CatalogClientCall =
-  | { readonly method: 'runOp'; readonly app: StubApp; readonly input: unknown; readonly status: unknown; readonly now: number }
+  | {
+      readonly method: 'runOp';
+      readonly app: StubApp;
+      readonly input: unknown;
+      readonly status: unknown;
+      readonly now: number;
+    }
   | { readonly method: 'getOpRun'; readonly app: StubApp; readonly runId: string; readonly status: unknown };
 
-export type OpsBinding = 'AGENT' | 'OWNER' | 'NO_ROLE' | 'FORGED_ROLE' | 'LISTED_ROLE' | 'REPORT' | 'REPORT_PUBLIC' | 'REPORT_NO_APP';
+export type OpsBinding =
+  'AGENT' | 'OWNER' | 'NO_ROLE' | 'FORGED_ROLE' | 'LISTED_ROLE' | 'REPORT' | 'REPORT_PUBLIC' | 'REPORT_NO_APP';
 
 /** The bindings of "ops-agent-probe" (option `opsAgent`). */
-export const OPS_BINDINGS: Readonly<Record<OpsBinding, { name: string; entrypoint: string; props?: Record<string, unknown> }>> = {
+export const OPS_BINDINGS: Readonly<
+  Record<OpsBinding, { name: string; entrypoint: string; props?: Record<string, unknown> }>
+> = {
   AGENT: { name: 'home', entrypoint: 'OpsAgentApi', props: { role: 'agent' } },
   OWNER: { name: 'home', entrypoint: 'OpsAgentApi', props: { role: 'owner' } },
   NO_ROLE: { name: 'home', entrypoint: 'OpsAgentApi' },
@@ -314,7 +359,14 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const probe = options.catalogClient === true ? await bundleCatalogProbe() : null;
   const fakeCopies = options.copies === true ? await fakeBackupObjectsScript() : null;
   const home = options.queueProbe === true ? await bundleQueueProbe() : await bundle();
-  const stubs = await Promise.all(STUBS.map(async ({ app }) => ({ name: app, modules: true, script: await stubScript(app), compatibilityDate: COMPATIBILITY_DATE })));
+  const stubs = await Promise.all(
+    STUBS.map(async ({ app }) => ({
+      name: app,
+      modules: true,
+      script: await stubScript(app),
+      compatibilityDate: COMPATIBILITY_DATE,
+    })),
+  );
   // Each app's binding to its stub's Ops entrypoint, and the relay's WebsiteSync beside notion-publish's.
   const appBindings = {
     ...Object.fromEntries(STUBS.map(({ app, binding }) => [binding, { name: app, entrypoint: 'Ops' }])),
@@ -333,41 +385,56 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           modules: true,
           script: home,
           compatibilityDate: COMPATIBILITY_DATE,
-          durableObjects: { HOME: { className: options.queueProbe === true ? 'HomeQueueProbe' : 'HomeState', useSQLite: true } },
+          durableObjects: {
+            HOME: { className: options.queueProbe === true ? 'HomeQueueProbe' : 'HomeState', useSQLite: true },
+          },
           ...(options.backups === true ? { r2Buckets: { HOME_BACKUPS: 'home-backups' } } : {}),
           serviceBindings: {
             ...appBindings,
-            ...(fakeCopies === null ? {} : { BACKUP_COPIES: { name: 'storage-copies', entrypoint: 'BackupObjects', props: HOME_COPY_PROPS } }),
-            ASSETS: () => new Response('<!doctype html><title>home</title>', { headers: { 'content-type': 'text/html' } }),
+            ...(fakeCopies === null
+              ? {}
+              : { BACKUP_COPIES: { name: 'storage-copies', entrypoint: 'BackupObjects', props: HOME_COPY_PROPS } }),
+            ASSETS: () =>
+              new Response('<!doctype html><title>home</title>', { headers: { 'content-type': 'text/html' } }),
           },
           bindings,
           outboundService: (request: Request) => outbound(request),
         },
         ...stubs,
         // Storage's BackupObjects, faked (option `copies`): a Worker of its own beside the Ops stub named storage.
-        ...(fakeCopies === null ? [] : [{ name: 'storage-copies', modules: true, script: fakeCopies, compatibilityDate: COMPATIBILITY_DATE }]),
-        ...(probe === null ? [] : [{
-          name: 'op-catalog-probe',
-          modules: true,
-          script: probe,
-          compatibilityDate: COMPATIBILITY_DATE,
-          serviceBindings: {
-            MAIL_HERO: { name: 'mail-hero', entrypoint: 'Ops' },
-            TODOFY: { name: 'todofy', entrypoint: 'Ops' },
-            WATCH: { name: 'watch', entrypoint: 'Ops' },
-          },
-        }]),
-        ...(options.opsAgent === true ? [{
-          name: 'ops-agent-probe',
-          modules: true,
-          compatibilityDate: COMPATIBILITY_DATE,
-          script: `export default { async fetch(request, env) {
+        ...(fakeCopies === null
+          ? []
+          : [{ name: 'storage-copies', modules: true, script: fakeCopies, compatibilityDate: COMPATIBILITY_DATE }]),
+        ...(probe === null
+          ? []
+          : [
+              {
+                name: 'op-catalog-probe',
+                modules: true,
+                script: probe,
+                compatibilityDate: COMPATIBILITY_DATE,
+                serviceBindings: {
+                  MAIL_HERO: { name: 'mail-hero', entrypoint: 'Ops' },
+                  TODOFY: { name: 'todofy', entrypoint: 'Ops' },
+                  WATCH: { name: 'watch', entrypoint: 'Ops' },
+                },
+              },
+            ]),
+        ...(options.opsAgent === true
+          ? [
+              {
+                name: 'ops-agent-probe',
+                modules: true,
+                compatibilityDate: COMPATIBILITY_DATE,
+                script: `export default { async fetch(request, env) {
             const { binding, method, input } = await request.json()
             try { return Response.json({ ok: await env[binding][method](input) }) }
             catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'not_an_error' }) }
           } }`,
-          serviceBindings: { ...OPS_BINDINGS },
-        }] : []),
+                serviceBindings: { ...OPS_BINDINGS },
+              },
+            ]
+          : []),
         // Calls a stub's Ops method over the same kind of binding "home" has (tests of the stubs).
         {
           name: 'ops-probe',
@@ -397,12 +464,17 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       await home.scheduled({ scheduledTime: at, cron: '*/30 * * * *' });
     },
     async scenario(app, value) {
-      const response = await (await stub(app)).fetch('http://stub/__scenario', { method: 'POST', body: JSON.stringify(value) });
+      const response = await (
+        await stub(app)
+      ).fetch('http://stub/__scenario', { method: 'POST', body: JSON.stringify(value) });
       if (response.status !== 204) throw new Error(`scenario ${app}: ${String(response.status)}`);
     },
     async rpc(app, method, ...args) {
       const probe = await mf.getWorker('ops-probe');
-      const response = await probe.fetch('http://probe/', { method: 'POST', body: JSON.stringify({ app, method, args }) });
+      const response = await probe.fetch('http://probe/', {
+        method: 'POST',
+        body: JSON.stringify({ app, method, args }),
+      });
       return (await response.json()) as { ok?: unknown; error?: string };
     },
     async calls(app) {
@@ -421,12 +493,17 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     },
     async storage(path, init) {
       if (options.copies !== true) throw new Error('startHarness({ copies: true }) adds the fake BackupObjects');
-      return (await mf.getWorker('storage-copies')).fetch(`http://storage${path}`, init as never) as unknown as Promise<Response>;
+      return (await mf.getWorker('storage-copies')).fetch(
+        `http://storage${path}`,
+        init as never,
+      ) as unknown as Promise<Response>;
     },
     async ops(binding, method, input) {
       if (options.opsAgent !== true) throw new Error('startHarness({ opsAgent: true }) adds the ops agent probe');
       const worker = await mf.getWorker('ops-agent-probe');
-      return (await (await worker.fetch('http://probe/', { method: 'POST', body: JSON.stringify({ binding, method, input }) })).json()) as { ok?: unknown; error?: string };
+      return (await (
+        await worker.fetch('http://probe/', { method: 'POST', body: JSON.stringify({ binding, method, input }) })
+      ).json()) as { ok?: unknown; error?: string };
     },
     async rebind(bindings) {
       await mf.setOptions(configure({ ...base, ...bindings }));

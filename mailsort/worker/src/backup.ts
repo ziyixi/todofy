@@ -157,7 +157,6 @@ export interface BackupState {
   job: Job | null;
 }
 
-
 /** The daily start after `now`; with `skipToday`, the next UTC day's (a job just finished). */
 export function nextRun(now: number, skipToday = false): number {
   return nextDaily(now, BACKUP_RUN_AT_MINUTES, skipToday);
@@ -179,33 +178,46 @@ export function storeTables(store: Store): { name: string; sql: string }[] {
 
 /** Whether the store holds none of the owner's records: no row in any table a new object does not fill by itself. */
 export function storeEmpty(store: Store): boolean {
-  return storeTables(store).every((table) => SELF_FILLED.has(table.name) || store.one(`SELECT 1 AS x FROM ${sqlName(table.name)} LIMIT 1`) === undefined);
+  return storeTables(store).every(
+    (table) =>
+      SELF_FILLED.has(table.name) || store.one(`SELECT 1 AS x FROM ${sqlName(table.name)} LIMIT 1`) === undefined,
+  );
 }
 
 /** The schema of every table: its statement, indexes, columns and key. Views and triggers are not expected. */
 export function planTables(store: Store): TableSchema[] {
-  const objects = store.all<{ type: string; name: string; tbl_name: string; sql: string | null }>(`SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY rowid`)
-    .filter((row) => !row.name.startsWith('sqlite_') && !row.name.startsWith('_cf_') && !row.tbl_name.startsWith('_cf_'));
+  const objects = store
+    .all<{ type: string; name: string; tbl_name: string; sql: string | null }>(
+      `SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY rowid`,
+    )
+    .filter(
+      (row) => !row.name.startsWith('sqlite_') && !row.name.startsWith('_cf_') && !row.tbl_name.startsWith('_cf_'),
+    );
   if (objects.some((row) => row.type !== 'table' && row.type !== 'index')) throw new Error('unsupported_schema');
-  return objects.filter((row) => row.type === 'table').map((table) => {
-    const info = store.all<{ name: string; type: string; pk: number }>(`PRAGMA table_info(${sqlName(table.name)})`);
-    const columns = info.map((column) => column.name);
-    for (const column of columns) sqlName(column);
-    const primary = info.filter((column) => column.pk > 0).sort((a, b) => a.pk - b.pk);
-    // A WITHOUT ROWID table is read in primary key order; an INTEGER PRIMARY KEY is the rowid itself.
-    const withoutRowid = /\)\s*WITHOUT\s+ROWID\s*$/i.test(table.sql ?? '');
-    const alias = !withoutRowid && primary.length === 1 && primary[0]?.type.toUpperCase() === 'INTEGER' ? primary[0].name : null;
-    const ordered = withoutRowid || alias !== null;
-    const key = withoutRowid ? primary.map((column) => column.name) : [alias ?? 'rowid'];
-    return {
-      name: table.name,
-      sql: table.sql ?? '',
-      // Automatic indexes (a UNIQUE or PRIMARY KEY constraint) have no statement: the table's own makes them again.
-      indexes: objects.filter((row) => row.type === 'index' && row.tbl_name === table.name && row.sql !== null).map((row) => row.sql ?? ''),
-      columns: ordered ? columns : ['rowid', ...columns],
-      key,
-    };
-  });
+  return objects
+    .filter((row) => row.type === 'table')
+    .map((table) => {
+      const info = store.all<{ name: string; type: string; pk: number }>(`PRAGMA table_info(${sqlName(table.name)})`);
+      const columns = info.map((column) => column.name);
+      for (const column of columns) sqlName(column);
+      const primary = info.filter((column) => column.pk > 0).sort((a, b) => a.pk - b.pk);
+      // A WITHOUT ROWID table is read in primary key order; an INTEGER PRIMARY KEY is the rowid itself.
+      const withoutRowid = /\)\s*WITHOUT\s+ROWID\s*$/i.test(table.sql ?? '');
+      const alias =
+        !withoutRowid && primary.length === 1 && primary[0]?.type.toUpperCase() === 'INTEGER' ? primary[0].name : null;
+      const ordered = withoutRowid || alias !== null;
+      const key = withoutRowid ? primary.map((column) => column.name) : [alias ?? 'rowid'];
+      return {
+        name: table.name,
+        sql: table.sql ?? '',
+        // Automatic indexes (a UNIQUE or PRIMARY KEY constraint) have no statement: the table's own makes them again.
+        indexes: objects
+          .filter((row) => row.type === 'index' && row.tbl_name === table.name && row.sql !== null)
+          .map((row) => row.sql ?? ''),
+        columns: ordered ? columns : ['rowid', ...columns],
+        key,
+      };
+    });
 }
 
 function base64(bytes: Uint8Array): string {
@@ -226,7 +238,17 @@ function readState(kv: Kv): BackupState | undefined {
 }
 
 function newState(): BackupState {
-  return { since: null, next_run: 0, failed_jobs: 0, status: 'never', last_backup_at: null, last_key: '', error_code: '', manual: null, job: null };
+  return {
+    since: null,
+    next_run: 0,
+    failed_jobs: 0,
+    status: 'never',
+    last_backup_at: null,
+    last_key: '',
+    error_code: '',
+    manual: null,
+    job: null,
+  };
 }
 
 /**
@@ -261,7 +283,9 @@ export function backupFacts(bucket: R2Bucket | undefined, kv: Kv): BackupFacts |
 /** The newest complete backup, its prefix and when it completed (ms), or null before the first (second-copy.ts). */
 export function backupLatest(kv: Kv): { prefix: string; backup_at: number } | null {
   const state = readState(kv);
-  return state?.last_key && state.last_backup_at !== null ? { prefix: state.last_key, backup_at: state.last_backup_at } : null;
+  return state?.last_key && state.last_backup_at !== null
+    ? { prefix: state.last_key, backup_at: state.last_backup_at }
+    : null;
 }
 
 /**
@@ -275,7 +299,12 @@ export function resetBackup(kv: Kv): void {
 // ---- backup_now (op-runs.ts) ---------------------------------------------------------------------------------------
 
 /** What backup_now decides by, at `now` (op-runs.ts BackupNowFacts). */
-export function manualFacts(bucket: R2Bucket | undefined, kv: Kv, store: Store, now: number): {
+export function manualFacts(
+  bucket: R2Bucket | undefined,
+  kv: Kv,
+  store: Store,
+  now: number,
+): {
   configured: boolean;
   empty: boolean;
   active: boolean;
@@ -284,7 +313,12 @@ export function manualFacts(bucket: R2Bucket | undefined, kv: Kv, store: Store, 
   const state = readState(kv);
   // The scheduled job is due (or there is no state yet: the first one starts at once): the next Alarm starts it anyway.
   const active = state === undefined || state.job !== null || (state.manual ?? null) !== null || state.next_run <= now;
-  return { configured: bucket !== undefined, empty: storeEmpty(store), active, lastComplete: state?.last_backup_at ?? null };
+  return {
+    configured: bucket !== undefined,
+    empty: storeEmpty(store),
+    active,
+    lastComplete: state?.last_backup_at ?? null,
+  };
 }
 
 /**
@@ -314,12 +348,18 @@ export function dropManual(kv: Kv, runId: string): void {
  * Ops' view (ops-status.ts): the counter backup_age_seconds and the last backup's time once there is one, and the
  * signals backup_stale (critical) and backup_failed (warning, the last job failed). Nothing without the bucket.
  */
-export function backupOps(facts: BackupFacts | null, now: number): {
+export function backupOps(
+  facts: BackupFacts | null,
+  now: number,
+): {
   counters: Record<string, number>;
   signals: { code: string; severity: Severity; metrics: Record<string, number> }[];
   lastBackupAt: number | null;
 } {
-  const { counters, signals } = kitBackupOps<Severity>(facts, now, { critical: Severity.CRITICAL, warning: Severity.WARNING });
+  const { counters, signals } = kitBackupOps<Severity>(facts, now, {
+    critical: Severity.CRITICAL,
+    warning: Severity.WARNING,
+  });
   return { counters, signals, lastBackupAt: facts?.last_backup_at ?? null };
 }
 
@@ -368,7 +408,11 @@ export async function runBackup(deps: BackupDeps, now: number): Promise<{ runnin
     if (storeEmpty(store)) {
       // Nothing to keep: a manual run fails (its store emptied since it was accepted); the schedule looks again later.
       if (manual === undefined) state.next_run = now + BACKUP_EMPTY_RECHECK_MS;
-      commit(deps, state, manual === undefined ? null : { runId: manual, succeeded: false, code: 'store_empty', counters: {} });
+      commit(
+        deps,
+        state,
+        manual === undefined ? null : { runId: manual, succeeded: false, code: 'store_empty', counters: {} },
+      );
       log({ skipped: 'empty_store', trigger: manual === undefined ? 'scheduled' : 'manual' });
       return { running: false, due: state.next_run };
     }
@@ -408,7 +452,9 @@ export async function runBackup(deps: BackupDeps, now: number): Promise<{ runnin
     job.errors += 1;
     job.next_step = now + BACKUP_STEP_RETRY_MS;
     log({ error: error instanceof Error ? error.name : 'unknown', step, errors: job.errors });
-    if (job.errors >= BACKUP_MAX_ERRORS) failure = error instanceof Error && error.message === 'unsupported_schema' ? 'unsupported_schema' : 'storage_error';
+    if (job.errors >= BACKUP_MAX_ERRORS)
+      failure =
+        error instanceof Error && error.message === 'unsupported_schema' ? 'unsupported_schema' : 'storage_error';
   }
   if (failure !== '') {
     log({ failed: failure, prefix: job.prefix, trigger: job.manual === undefined ? 'scheduled' : 'manual' });
@@ -451,7 +497,12 @@ async function exportStep(store: Store, bucket: R2Bucket, job: Job): Promise<voi
     const keyAt = cursor.key.map((column) => cursor.columns.indexOf(column));
     while (!cursor.done && budget > 0 && parts < BACKUP_STEP_PARTS) {
       const after = cursor.after === null ? '' : `WHERE (${keyList}) > (${cursor.key.map(() => '?').join(', ')})`;
-      const rows = store.all(`SELECT ${select} FROM ${sqlName(cursor.name)} ${after} ORDER BY ${keyList} LIMIT ?`, ...(cursor.after ?? []), BACKUP_PART_ROWS)
+      const rows = store
+        .all(
+          `SELECT ${select} FROM ${sqlName(cursor.name)} ${after} ORDER BY ${keyList} LIMIT ?`,
+          ...(cursor.after ?? []),
+          BACKUP_PART_ROWS,
+        )
         .map((row) => cursor.columns.map((_, index) => row[`c${String(index)}`] ?? null));
       const lines: string[] = [];
       let bytes = 0;
@@ -466,7 +517,8 @@ async function exportStep(store: Store, bucket: R2Bucket, job: Job): Promise<voi
         last = keyAt.map((index) => row[index] as Value);
       }
       // The cursor moves only once its part is stored.
-      if (lines.length > 0) cursor.parts.push(await storePart(bucket, partKey(job.prefix, cursor.name, cursor.parts.length + 1), lines));
+      if (lines.length > 0)
+        cursor.parts.push(await storePart(bucket, partKey(job.prefix, cursor.name, cursor.parts.length + 1), lines));
       budget -= bytes;
       parts += 1;
       cursor.after = last;
@@ -500,7 +552,10 @@ async function finish(deps: BackupDeps, state: BackupState, job: Job, now: numbe
   const json = { httpMetadata: { contentType: 'application/json' } };
   // A repeat after a failed latest.json leaves the complete backup as it is.
   if ((await bucket.head(job.prefix + MANIFEST)) === null) {
-    await bucket.put(job.prefix + MANIFEST, JSON.stringify(manifest, null, 1), { ...json, customMetadata: { [TRIGGER]: trigger } });
+    await bucket.put(job.prefix + MANIFEST, JSON.stringify(manifest, null, 1), {
+      ...json,
+      customMetadata: { [TRIGGER]: trigger },
+    });
   }
   await bucket.put(LATEST, JSON.stringify({ key: job.prefix }), json);
   state.job = null;
@@ -516,7 +571,12 @@ async function finish(deps: BackupDeps, state: BackupState, job: Job, now: numbe
   log({ done: job.prefix, trigger, tables: manifest.tables.length, rows });
   if (job.manual === undefined) return null;
   const parts = manifest.tables.flatMap((table) => table.parts);
-  return { runId: job.manual, succeeded: true, code: null, counters: { rows, parts: parts.length, bytes: parts.reduce((sum, part) => sum + part.bytes, 0) } };
+  return {
+    runId: job.manual,
+    succeeded: true,
+    code: null,
+    counters: { rows, parts: parts.length, bytes: parts.reduce((sum, part) => sum + part.bytes, 0) },
+  };
 }
 
 /**
@@ -529,12 +589,19 @@ export async function applyRetention(bucket: R2Bucket, current: string, trigger:
   const prefixes: string[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_LIST_PAGES; page++) {
-    const listed = await bucket.list({ prefix: BACKUP_ROOT, delimiter: '/', ...(cursor === undefined ? {} : { cursor }) });
+    const listed = await bucket.list({
+      prefix: BACKUP_ROOT,
+      delimiter: '/',
+      ...(cursor === undefined ? {} : { cursor }),
+    });
     prefixes.push(...listed.delimitedPrefixes);
     if (!listed.truncated) break;
     cursor = listed.cursor;
   }
-  const older = prefixes.filter((prefix) => prefix < current).sort().reverse();
+  const older = prefixes
+    .filter((prefix) => prefix < current)
+    .sort()
+    .reverse();
   let scheduled = trigger === 'scheduled' ? 1 : 0;
   let manual = trigger === 'manual';
   const retired: string[] = [];

@@ -31,7 +31,11 @@ function readList(store: Store, key: string): string[] {
 }
 
 export function readDenylist(store: Store): Denylist {
-  return { patterns: readList(store, 'denylist'), siteOnly: readList(store, 'denylist_site_only'), etag: store.getMeta('denylist_etag') ?? 'initial' };
+  return {
+    patterns: readList(store, 'denylist'),
+    siteOnly: readList(store, 'denylist_site_only'),
+    etag: store.getMeta('denylist_etag') ?? 'initial',
+  };
 }
 
 /** Whether a number of days is a retention window the owner may choose. */
@@ -61,7 +65,8 @@ export interface SettingsChange {
 export function writeSettings(store: Store, change: SettingsChange, now: number): Denylist {
   if (change.patterns !== undefined) store.setMeta('denylist', JSON.stringify(change.patterns));
   if (change.siteOnly !== undefined) store.setMeta('denylist_site_only', JSON.stringify(change.siteOnly));
-  if (change.retentionDays !== undefined) store.setMeta(RETENTION_KEY, change.retentionDays === null ? 'off' : String(change.retentionDays));
+  if (change.retentionDays !== undefined)
+    store.setMeta(RETENTION_KEY, change.retentionDays === null ? 'off' : String(change.retentionDays));
   store.setMeta('denylist_etag', newEtag(now));
   return readDenylist(store);
 }

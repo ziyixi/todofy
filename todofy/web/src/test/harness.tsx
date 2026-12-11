@@ -1,22 +1,22 @@
-import { QueryClientProvider } from '@tanstack/react-query'
-import { render } from '@testing-library/react'
-import { createMemoryRouter, RouterProvider } from 'react-router'
-import { vi } from 'vitest'
-import { createQueryClient } from '../queryClient'
-import { routes } from '../routes'
-import { dailyMetrics, overview } from './fixtures'
+import { QueryClientProvider } from '@tanstack/react-query';
+import { render } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { vi } from 'vitest';
+import { createQueryClient } from '../queryClient';
+import { routes } from '../routes';
+import { dailyMetrics, overview } from './fixtures';
 
 export interface Call {
-  method: string
-  path: string
-  search: string
-  headers: Record<string, string>
-  body: unknown
+  method: string;
+  path: string;
+  search: string;
+  headers: Record<string, string>;
+  body: unknown;
 }
 
 /** A JSON body (200), `{status, body}`, or an Error to make fetch itself fail. */
-type Reply = object
-type Handler = Reply | ((call: Call) => Reply)
+type Reply = object;
+type Handler = Reply | ((call: Call) => Reply);
 
 /** The google.rpc.Status the gateway answers an error with: ErrorInfo, LocalizedMessage, RequestInfo, typed details. */
 export function apiError(status: number, reason: string, requestId = 'req-test-1', details: object[] = []) {
@@ -35,11 +35,11 @@ export function apiError(status: number, reason: string, requestId = 'req-test-1
         ],
       },
     },
-  }
+  };
 }
 
 function isReply(value: unknown): value is { status: number; body?: unknown } {
-  return typeof value === 'object' && value !== null && 'status' in value && typeof value.status === 'number'
+  return typeof value === 'object' && value !== null && 'status' in value && typeof value.status === 'number';
 }
 
 /**
@@ -48,14 +48,31 @@ function isReply(value: unknown): value is { status: number; body?: unknown } {
  * defaults so every page can render.
  */
 export function mockApi(handlers: Record<string, Handler>) {
-  const calls: Call[] = []
+  const calls: Call[] = [];
   const table: Record<string, Handler> = {
     'GET /api/v1/serviceStatus': overview(),
     'GET /api/v1/modelSettings': {
-      settings: { name: 'modelSettings', email_model: 'gemini-3.5-flash-lite', report_model: 'gemini-3.8-flash', etag: '0' },
+      settings: {
+        name: 'modelSettings',
+        email_model: 'gemini-3.5-flash-lite',
+        report_model: 'gemini-3.8-flash',
+        etag: '0',
+      },
       models: [
-        { id: 'gemini-3.5-flash-lite', display_name: 'Gemini 3.5 Flash-Lite', provider: 'google', configured: true, kind: 'text' },
-        { id: 'gemini-3.8-flash', display_name: 'Gemini 3.8 Flash', provider: 'google', configured: true, kind: 'text' },
+        {
+          id: 'gemini-3.5-flash-lite',
+          display_name: 'Gemini 3.5 Flash-Lite',
+          provider: 'google',
+          configured: true,
+          kind: 'text',
+        },
+        {
+          id: 'gemini-3.8-flash',
+          display_name: 'Gemini 3.8 Flash',
+          provider: 'google',
+          configured: true,
+          kind: 'text',
+        },
         { id: 'gpt-6.1-sol', display_name: 'Sol 6.1', provider: 'codex', configured: true, kind: 'text' },
         { id: 'openai/gpt-6.1-sol', display_name: 'Sol 6.1', provider: 'openai', configured: true, kind: 'text' },
         { id: 'openai/gpt-6-astra', display_name: 'GPT-6 Astra', provider: 'openai', configured: false, kind: 'text' },
@@ -63,34 +80,40 @@ export function mockApi(handlers: Record<string, Handler>) {
     },
     'GET /api/v1/metricDays': dailyMetrics(),
     ...handlers,
-  }
+  };
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
-    const url = new URL(String(input), 'https://todofy.example.test')
-    const method = init.method ?? 'GET'
-    const headers = Object.fromEntries(new Headers(init.headers).entries())
-    const path = decodeURIComponent(url.pathname)
-    const call: Call = { method, path, search: url.search, headers, body: init.body ? JSON.parse(String(init.body)) : undefined }
-    calls.push(call)
-    const handler = table[`${method} ${path}`]
-    if (handler === undefined) throw new Error(`Unexpected request ${method} ${path}`)
-    const reply = typeof handler === 'function' ? handler(call) : handler
-    if (reply instanceof Error) throw reply
-    const { status, body } = isReply(reply) ? reply : { status: 200, body: reply }
-    return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
-  })
-  vi.stubGlobal('fetch', fetchMock)
+    const url = new URL(String(input), 'https://todofy.example.test');
+    const method = init.method ?? 'GET';
+    const headers = Object.fromEntries(new Headers(init.headers).entries());
+    const path = decodeURIComponent(url.pathname);
+    const call: Call = {
+      method,
+      path,
+      search: url.search,
+      headers,
+      body: init.body ? JSON.parse(String(init.body)) : undefined,
+    };
+    calls.push(call);
+    const handler = table[`${method} ${path}`];
+    if (handler === undefined) throw new Error(`Unexpected request ${method} ${path}`);
+    const reply = typeof handler === 'function' ? handler(call) : handler;
+    if (reply instanceof Error) throw reply;
+    const { status, body } = isReply(reply) ? reply : { status: 200, body: reply };
+    return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  });
+  vi.stubGlobal('fetch', fetchMock);
 
-  return { calls, fetchMock }
+  return { calls, fetchMock };
 }
 
 export function renderApp(path: string) {
-  const client = createQueryClient()
-  client.setDefaultOptions({ queries: { retry: false, staleTime: Infinity } })
-  const router = createMemoryRouter(routes, { initialEntries: [path] })
+  const client = createQueryClient();
+  client.setDefaultOptions({ queries: { retry: false, staleTime: Infinity } });
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
   const view = render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
-  )
-  return { ...view, router, client }
+  );
+  return { ...view, router, client };
 }

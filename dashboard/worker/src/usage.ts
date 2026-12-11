@@ -10,7 +10,19 @@ import { BREAKDOWN_UNCLASSIFIED, type QuotaResource, type QuotaRow } from './api
 import { WORKERS_QUERY_LIMIT, type StorageKind } from './api-types.ts';
 import { QUOTA_BREAKDOWN_MAX } from './idl.ts';
 import { ALLOWANCES, DO_DURATION_GB, FREE_QUOTA_RESOURCES, PAID_ALLOWANCES, PAID_QUOTA_RESOURCES } from './limits.ts';
-import { DAY_MS, HOUR_MS, PAID_BILLING_ANCHOR_DAY, billingPeriod, daysInUtcMonth, isoSeconds, round1, startOfUtcDay, startOfUtcMonth, utcDay, utcMonthStart } from './time.ts';
+import {
+  DAY_MS,
+  HOUR_MS,
+  PAID_BILLING_ANCHOR_DAY,
+  billingPeriod,
+  daysInUtcMonth,
+  isoSeconds,
+  round1,
+  startOfUtcDay,
+  startOfUtcMonth,
+  utcDay,
+  utcMonthStart,
+} from './time.ts';
 
 export const GRAPHQL_URL = 'https://api.cloudflare.com/client/v4/graphql';
 export const GRAPHQL_TIMEOUT_MS = 15_000;
@@ -71,17 +83,42 @@ type Dataset = keyof typeof DATASET_LIMITS;
  * that dataset, see withoutFailedOptionalDatasets), leaves only their own rows without data instead of
  * refusing the whole answer: Workers AI and monthly Paid datasets never gate the Free rows.
  */
-const OPTIONAL_DATASETS: ReadonlySet<Dataset> = new Set<Dataset>(['ai', 'workersMonth', 'd1Month', 'doInvMonth', 'doPerMonth', 'r2opsPaid']);
+const OPTIONAL_DATASETS: ReadonlySet<Dataset> = new Set<Dataset>([
+  'ai',
+  'workersMonth',
+  'd1Month',
+  'doInvMonth',
+  'doPerMonth',
+  'r2opsPaid',
+]);
 
 /** R2 operation classes (R2 pricing). Any other actionType counts as Class A (cautious). */
 export const R2_CLASS_A: ReadonlySet<string> = new Set([
-  'ListBuckets', 'PutBucket', 'ListObjects', 'PutObject', 'CopyObject', 'CompleteMultipartUpload',
-  'CreateMultipartUpload', 'LifecycleStorageTierTransition', 'ListMultipartUploads', 'UploadPart',
-  'UploadPartCopy', 'ListParts', 'PutBucketEncryption', 'PutBucketCors', 'PutBucketLifecycleConfiguration',
+  'ListBuckets',
+  'PutBucket',
+  'ListObjects',
+  'PutObject',
+  'CopyObject',
+  'CompleteMultipartUpload',
+  'CreateMultipartUpload',
+  'LifecycleStorageTierTransition',
+  'ListMultipartUploads',
+  'UploadPart',
+  'UploadPartCopy',
+  'ListParts',
+  'PutBucketEncryption',
+  'PutBucketCors',
+  'PutBucketLifecycleConfiguration',
 ]);
 export const R2_CLASS_B: ReadonlySet<string> = new Set([
-  'HeadBucket', 'HeadObject', 'GetObject', 'UsageSummary', 'GetBucketEncryption', 'GetBucketLocation',
-  'GetBucketCors', 'GetBucketLifecycleConfiguration',
+  'HeadBucket',
+  'HeadObject',
+  'GetObject',
+  'UsageSummary',
+  'GetBucketEncryption',
+  'GetBucketLocation',
+  'GetBucketCors',
+  'GetBucketLifecycleConfiguration',
 ]);
 export const R2_FREE: ReadonlySet<string> = new Set(['DeleteObject', 'DeleteBucket', 'AbortMultipartUpload']);
 /**
@@ -91,7 +128,8 @@ export const R2_FREE: ReadonlySet<string> = new Set(['DeleteObject', 'DeleteBuck
  */
 export const R2_ASSUMED_CLASS_A: ReadonlySet<string> = new Set(['DeleteObjects']);
 
-export type UsageErrorCode = `http_${string}` | 'graphql_error' | 'network_error' | 'timeout' | 'invalid_response' | 'not_configured';
+export type UsageErrorCode =
+  `http_${string}` | 'graphql_error' | 'network_error' | 'timeout' | 'invalid_response' | 'not_configured';
 
 /** One script's day so far (UTC), from `workers` and `doInv` (design-v2.md §4 "Discovery"). */
 export interface ScriptUsage {
@@ -116,10 +154,20 @@ export interface ScriptUsage {
 
 /** Per-resource rows of the same response, keyed by the GraphQL identifier. */
 export interface ResourceUsage {
-  readonly d1: readonly { readonly id: string; readonly size_bytes: number | null; readonly rows_read: number; readonly rows_written: number }[];
+  readonly d1: readonly {
+    readonly id: string;
+    readonly size_bytes: number | null;
+    readonly rows_read: number;
+    readonly rows_written: number;
+  }[];
   readonly do: readonly { readonly id: string; readonly rows_read: number; readonly rows_written: number }[];
   /** `unclassified`: R2 operations without a bucket name. */
-  readonly r2: readonly { readonly id: string; readonly size_bytes: number | null; readonly class_a: number; readonly class_b: number }[];
+  readonly r2: readonly {
+    readonly id: string;
+    readonly size_bytes: number | null;
+    readonly class_a: number;
+    readonly class_b: number;
+  }[];
 }
 
 export interface UsageData {
@@ -296,7 +344,12 @@ interface Measured {
   readonly breakdown: Map<string, number>;
 }
 
-function sumBy(rows: readonly unknown[], dataset: Dataset, value: (row: unknown) => number, by: (row: unknown) => string): Measured {
+function sumBy(
+  rows: readonly unknown[],
+  dataset: Dataset,
+  value: (row: unknown) => number,
+  by: (row: unknown) => string,
+): Measured {
   const breakdown = new Map<string, number>();
   let used = 0;
   for (const row of rows) {
@@ -357,7 +410,8 @@ function quotaRow(
 ): QuotaRow {
   const used = measured.used === null ? null : round1(measured.used);
   const projected = projection(allowance.period, used, now, window, allowance.limit);
-  const percentOf = (value: number | null): number | null => (value === null ? null : round1((value / allowance.limit) * 100));
+  const percentOf = (value: number | null): number | null =>
+    value === null ? null : round1((value / allowance.limit) * 100);
   return {
     id,
     period: allowance.period,
@@ -386,7 +440,10 @@ function isOwnDoInvocation(row: unknown, owned?: ReadonlyMap<string, string>): b
   return owner === undefined || owner === dimension(row, 'scriptName');
 }
 
-function classifyR2Ops(rows: readonly unknown[], limit: number): {
+function classifyR2Ops(
+  rows: readonly unknown[],
+  limit: number,
+): {
   readonly classA: Measured;
   readonly classB: Measured;
   readonly unclassified: number;
@@ -406,7 +463,8 @@ function classifyR2Ops(rows: readonly unknown[], limit: number): {
       classB.set(name, (classB.get(name) ?? 0) + requests);
       continue;
     }
-    if (typeof action !== 'string' || !(R2_CLASS_A.has(action) || R2_ASSUMED_CLASS_A.has(action))) unclassified += requests;
+    if (typeof action !== 'string' || !(R2_CLASS_A.has(action) || R2_ASSUMED_CLASS_A.has(action)))
+      unclassified += requests;
     sumA += requests;
     classA.set(name, (classA.get(name) ?? 0) + requests);
   }
@@ -444,11 +502,21 @@ export function parseUsage(body: unknown, now: number, options: ParseUsageOption
   const namespace = (row: unknown): string => dimension(row, 'namespaceId');
   const bucket = (row: unknown): string => dimension(row, 'bucketName');
 
-  measured.set('workers_requests', sumBy(sets.workers, 'workers', (r) => field(r, 'sum', 'requests'), script));
-  measured.set('d1_rows_read', sumBy(sets.d1, 'd1', (r) => field(r, 'sum', 'rowsRead'), database));
-  measured.set('d1_rows_written', sumBy(sets.d1, 'd1', (r) => field(r, 'sum', 'rowsWritten'), database));
+  measured.set(
+    'workers_requests',
+    sumBy(sets.workers, 'workers', (r) => field(r, 'sum', 'requests'), script),
+  );
+  measured.set(
+    'd1_rows_read',
+    sumBy(sets.d1, 'd1', (r) => field(r, 'sum', 'rowsRead'), database),
+  );
+  measured.set(
+    'd1_rows_written',
+    sumBy(sets.d1, 'd1', (r) => field(r, 'sum', 'rowsWritten'), database),
+  );
   const d1Storage = sumBy(sets.d1s, 'd1s', (r) => field(r, 'max', 'databaseSizeBytes'), database);
-  const storageEmpty = (m: Measured, rows: readonly unknown[]): Measured => (rows.length === 0 ? { ...m, used: null } : m);
+  const storageEmpty = (m: Measured, rows: readonly unknown[]): Measured =>
+    rows.length === 0 ? { ...m, used: null } : m;
   measured.set('d1_storage', storageEmpty(d1Storage, sets.d1s));
   measured.set('d1_database_max', {
     ...d1Storage,
@@ -463,10 +531,21 @@ export function parseUsage(body: unknown, now: number, options: ParseUsageOption
     'do_duration',
     sumBy(sets.doPer, 'doPer', (r) => (field(r, 'sum', 'activeTime') / 1e6) * DO_DURATION_GB, namespace),
   );
-  measured.set('do_rows_read', sumBy(sets.doPer, 'doPer', (r) => field(r, 'sum', 'rowsRead'), namespace));
-  measured.set('do_rows_written', sumBy(sets.doPer, 'doPer', (r) => field(r, 'sum', 'rowsWritten'), namespace));
+  measured.set(
+    'do_rows_read',
+    sumBy(sets.doPer, 'doPer', (r) => field(r, 'sum', 'rowsRead'), namespace),
+  );
+  measured.set(
+    'do_rows_written',
+    sumBy(sets.doPer, 'doPer', (r) => field(r, 'sum', 'rowsWritten'), namespace),
+  );
   // An answered `[]` is a day without AI calls: 0 used, not "no data" (only a missing dataset is null).
-  const ai = sumBy(sets.ai, 'ai', (r) => field(r, 'sum', 'totalNeurons'), (r) => dimension(r, 'modelId'));
+  const ai = sumBy(
+    sets.ai,
+    'ai',
+    (r) => field(r, 'sum', 'totalNeurons'),
+    (r) => dimension(r, 'modelId'),
+  );
   measured.set('ai_neurons', missing.has('ai') ? { ...ai, used: null } : ai);
   const doStorage = sets.doSto.map((r) => field(r, 'max', 'storedBytes'));
   measured.set('do_storage', {
@@ -478,7 +557,12 @@ export function parseUsage(body: unknown, now: number, options: ParseUsageOption
   const r2Free = classifyR2Ops(sets.r2ops, DATASET_LIMITS.r2ops);
   measured.set('r2_class_a', r2Free.classA);
   measured.set('r2_class_b', r2Free.classB);
-  const r2Storage = sumBy(sets.r2sto, 'r2sto', (r) => field(r, 'max', 'payloadSize') + field(r, 'max', 'metadataSize'), bucket);
+  const r2Storage = sumBy(
+    sets.r2sto,
+    'r2sto',
+    (r) => field(r, 'max', 'payloadSize') + field(r, 'max', 'metadataSize'),
+    bucket,
+  );
   measured.set('r2_storage', storageEmpty(r2Storage, sets.r2sto));
 
   const missingMeasured = (): Measured => ({ used: null, truncated: false, breakdown: new Map() });
@@ -491,15 +575,27 @@ export function parseUsage(body: unknown, now: number, options: ParseUsageOption
     paidMeasured.set('workers_requests', missingMeasured());
     paidMeasured.set('workers_cpu_ms', missingMeasured());
   } else {
-    paidMeasured.set('workers_requests', sumBy(sets.workersMonth, 'workersMonth', (r) => field(r, 'sum', 'requests'), script));
-    paidMeasured.set('workers_cpu_ms', sumBy(sets.workersMonth, 'workersMonth', (r) => field(r, 'sum', 'cpuTimeUs') / 1000, script));
+    paidMeasured.set(
+      'workers_requests',
+      sumBy(sets.workersMonth, 'workersMonth', (r) => field(r, 'sum', 'requests'), script),
+    );
+    paidMeasured.set(
+      'workers_cpu_ms',
+      sumBy(sets.workersMonth, 'workersMonth', (r) => field(r, 'sum', 'cpuTimeUs') / 1000, script),
+    );
   }
   if (missing.has('d1Month')) {
     paidMeasured.set('d1_rows_read', missingMeasured());
     paidMeasured.set('d1_rows_written', missingMeasured());
   } else {
-    paidMeasured.set('d1_rows_read', sumBy(sets.d1Month, 'd1Month', (r) => field(r, 'sum', 'rowsRead'), database));
-    paidMeasured.set('d1_rows_written', sumBy(sets.d1Month, 'd1Month', (r) => field(r, 'sum', 'rowsWritten'), database));
+    paidMeasured.set(
+      'd1_rows_read',
+      sumBy(sets.d1Month, 'd1Month', (r) => field(r, 'sum', 'rowsRead'), database),
+    );
+    paidMeasured.set(
+      'd1_rows_written',
+      sumBy(sets.d1Month, 'd1Month', (r) => field(r, 'sum', 'rowsWritten'), database),
+    );
   }
   const ownDoInvMonth = sets.doInvMonth.filter((r) => isOwnDoInvocation(r, options.ownedDoNamespaces));
   paidMeasured.set(
@@ -516,9 +612,18 @@ export function parseUsage(body: unknown, now: number, options: ParseUsageOption
     paidMeasured.set('do_rows_read', missingMeasured());
     paidMeasured.set('do_rows_written', missingMeasured());
   } else {
-    paidMeasured.set('do_duration', sumBy(sets.doPerMonth, 'doPerMonth', (r) => (field(r, 'sum', 'activeTime') / 1e6) * DO_DURATION_GB, namespace));
-    paidMeasured.set('do_rows_read', sumBy(sets.doPerMonth, 'doPerMonth', (r) => field(r, 'sum', 'rowsRead'), namespace));
-    paidMeasured.set('do_rows_written', sumBy(sets.doPerMonth, 'doPerMonth', (r) => field(r, 'sum', 'rowsWritten'), namespace));
+    paidMeasured.set(
+      'do_duration',
+      sumBy(sets.doPerMonth, 'doPerMonth', (r) => (field(r, 'sum', 'activeTime') / 1e6) * DO_DURATION_GB, namespace),
+    );
+    paidMeasured.set(
+      'do_rows_read',
+      sumBy(sets.doPerMonth, 'doPerMonth', (r) => field(r, 'sum', 'rowsRead'), namespace),
+    );
+    paidMeasured.set(
+      'do_rows_written',
+      sumBy(sets.doPerMonth, 'doPerMonth', (r) => field(r, 'sum', 'rowsWritten'), namespace),
+    );
   }
   if (missing.has('r2opsPaid')) {
     paidMeasured.set('r2_class_a', missingMeasured());
@@ -571,12 +676,17 @@ interface ScriptAcc {
   do_script_exception: number;
 }
 
-const maxOrNull = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.max(a, b));
+const maxOrNull = (a: number | null, b: number | null): number | null =>
+  a === null ? b : b === null ? a : Math.max(a, b);
 
-function statusBucket(status: string, errors: number): 'ok' | 'exceeded_resources' | 'client_disconnected' | 'script_exception' | null {
+function statusBucket(
+  status: string,
+  errors: number,
+): 'ok' | 'exceeded_resources' | 'client_disconnected' | 'script_exception' | null {
   if (status === UNKNOWN_DIMENSION) return null;
   if (status === 'success' || status === 'ok') return 'ok';
-  if (status === 'exceededResources' || status === 'exceededCpu' || status === 'exceededMemory') return 'exceeded_resources';
+  if (status === 'exceededResources' || status === 'exceededCpu' || status === 'exceededMemory')
+    return 'exceeded_resources';
   if (status === 'clientDisconnected') return 'client_disconnected';
   if (status === 'scriptThrewException' || status === 'scriptException') return 'script_exception';
   return errors > 0 ? 'script_exception' : null;
@@ -658,7 +768,10 @@ function parseScripts(workers: readonly unknown[], doInv: readonly unknown[]): S
       ...(v.do_client_disconnected > 0 ? { do_client_disconnected: v.do_client_disconnected } : {}),
       ...(v.do_script_exception > 0 ? { do_script_exception: v.do_script_exception } : {}),
     }))
-    .sort((a, b) => b.requests - a.requests || (b.do_requests ?? 0) - (a.do_requests ?? 0) || a.script.localeCompare(b.script));
+    .sort(
+      (a, b) =>
+        b.requests - a.requests || (b.do_requests ?? 0) - (a.do_requests ?? 0) || a.script.localeCompare(b.script),
+    );
 }
 
 /** D1 by databaseId (analytics ∪ storage), DO by namespaceId, R2 by bucketName (operations ∪ storage). */
@@ -693,9 +806,13 @@ function parseResources(sets: Record<Dataset, unknown[]>): ResourceUsage {
 
   const r2 = new Map<string, { size_bytes: number | null; class_a: number; class_b: number }>();
   const r2Row = (row: unknown) => {
-    const name = isObject(row) && isObject(row.dimensions) && typeof row.dimensions.bucketName === 'string' && row.dimensions.bucketName !== ''
-      ? row.dimensions.bucketName.slice(0, 80)
-      : 'unclassified';
+    const name =
+      isObject(row) &&
+      isObject(row.dimensions) &&
+      typeof row.dimensions.bucketName === 'string' &&
+      row.dimensions.bucketName !== ''
+        ? row.dimensions.bucketName.slice(0, 80)
+        : 'unclassified';
     let entry = r2.get(name);
     if (entry === undefined) {
       entry = { size_bytes: null, class_a: 0, class_b: 0 };
@@ -717,9 +834,12 @@ function parseResources(sets: Record<Dataset, unknown[]>): ResourceUsage {
     entry.size_bytes = (entry.size_bytes ?? 0) + field(row, 'max', 'payloadSize') + field(row, 'max', 'metadataSize');
   }
 
-  const bySize = <T extends { id: string; size_bytes: number | null }>(a: T, b: T): number => (b.size_bytes ?? -1) - (a.size_bytes ?? -1) || a.id.localeCompare(b.id);
+  const bySize = <T extends { id: string; size_bytes: number | null }>(a: T, b: T): number =>
+    (b.size_bytes ?? -1) - (a.size_bytes ?? -1) || a.id.localeCompare(b.id);
   return {
-    d1: [...d1].map(([id, v]) => ({ id, ...v, rows_read: round1(v.rows_read), rows_written: round1(v.rows_written) })).sort(bySize),
+    d1: [...d1]
+      .map(([id, v]) => ({ id, ...v, rows_read: round1(v.rows_read), rows_written: round1(v.rows_written) }))
+      .sort(bySize),
     do: [...dObj]
       .map(([id, v]) => ({ id, rows_read: round1(v.rows_read), rows_written: round1(v.rows_written) }))
       .sort((a, b) => b.rows_written - a.rows_written || b.rows_read - a.rows_read || a.id.localeCompare(b.id)),

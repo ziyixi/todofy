@@ -4,15 +4,15 @@
  * serves; app statuses and guard states are the contracts/ops-v1 fixtures. No real account data:
  * resource IDs, numbers and times are made up (magnitudes follow the mockup: ~700 requests a day).
  */
-import mailHeroDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json'
-import mailHeroOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-ok.json'
-import todofyDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/todofy-degraded.json'
-import todofyOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/todofy-ok.json'
-import shedMailHero from '../../../../contracts/ops-v1/fixtures/GuardState/shed-mail-hero.json'
-import shedTodofy from '../../../../contracts/ops-v1/fixtures/GuardState/shed-todofy.json'
-import guardNormal from '../../../../contracts/ops-v1/fixtures/GuardState/normal.json'
-import codexGatewayOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/codex-gateway-ok.json'
-import type { CanaryRun, CanaryView, GuardState, OpsStatus, QuotaRow, Usage } from '../../../worker/src/api-types.ts'
+import mailHeroDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-degraded.json';
+import mailHeroOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/mail-hero-ok.json';
+import todofyDegraded from '../../../../contracts/ops-v1/fixtures/OpsStatus/todofy-degraded.json';
+import todofyOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/todofy-ok.json';
+import shedMailHero from '../../../../contracts/ops-v1/fixtures/GuardState/shed-mail-hero.json';
+import shedTodofy from '../../../../contracts/ops-v1/fixtures/GuardState/shed-todofy.json';
+import guardNormal from '../../../../contracts/ops-v1/fixtures/GuardState/normal.json';
+import codexGatewayOk from '../../../../contracts/ops-v1/fixtures/OpsStatus/codex-gateway-ok.json';
+import type { CanaryRun, CanaryView, GuardState, OpsStatus, QuotaRow, Usage } from '../../../worker/src/api-types.ts';
 import type {
   AttentionItem,
   CloudflareView,
@@ -29,41 +29,53 @@ import type {
   ShellFields,
   StageState,
   WorkerRow,
-} from '../../../worker/src/api-types.ts'
-import { HOME_QUOTA_IDS } from '../../../worker/src/api-types.ts'
-import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire'
+} from '../../../worker/src/api-types.ts';
+import { HOME_QUOTA_IDS } from '../../../worker/src/api-types.ts';
+import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import type {
-  AppBackup, AppRecord, BackupOverview, OpsInbox, OpsItem, OpsItemSummary, OpsPlanOption, OpsSwitch, PasskeyStatus, UsageHistory,
-} from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
-import type { UsageDay } from '../../../worker/src/api-types.ts'
-import { REGISTRY, registryView } from '../../../worker/src/registry.ts'
+  AppBackup,
+  AppRecord,
+  BackupOverview,
+  OpsInbox,
+  OpsItem,
+  OpsItemSummary,
+  OpsPlanOption,
+  OpsSwitch,
+  PasskeyStatus,
+  UsageHistory,
+} from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import type { UsageDay } from '../../../worker/src/api-types.ts';
+import { REGISTRY, registryView } from '../../../worker/src/registry.ts';
 
 /** The fixed "now" of every test: 2026-09-29 17:00 UTC (01:00 on 9-30 in Asia/Shanghai). */
-export const NOW = new Date('2026-09-29T17:00:00.000Z')
-export const BUILD = '0123456789abcdef0123456789abcdef01234567'
+export const NOW = new Date('2026-09-29T17:00:00.000Z');
+export const BUILD = '0123456789abcdef0123456789abcdef01234567';
 /** A synthetic public key of Home's VPS operations signing key (GetPlatformOpsKey): no deployment's. */
 export const PLATFORM_OPS_KEY = {
-  name: 'platformOpsKey', key_id: 'home_0a1b2c3d4e5f', public_key: 'c3ludGhldGljLXB1YmxpYy1rZXktZm9yLXRoZS11aQA', created_at: '2026-09-28T08:00:00.000Z',
-} as const satisfies PlatformOpsKey
+  name: 'platformOpsKey',
+  key_id: 'home_0a1b2c3d4e5f',
+  public_key: 'c3ludGhldGljLXB1YmxpYy1rZXktZm9yLXRoZS11aQA',
+  created_at: '2026-09-28T08:00:00.000Z',
+} as const satisfies PlatformOpsKey;
 /** The last tick: 00:30 on 9-30 in Asia/Shanghai ("今天 00:30"). */
-const TICK = '2026-09-29T16:30:04.000Z'
-const SNAPSHOT_AT = '2026-09-29T16:30:01.000Z'
-const ACTIVE_HOUR = '2026-09-29T16:00:00.000Z'
+const TICK = '2026-09-29T16:30:04.000Z';
+const SNAPSHOT_AT = '2026-09-29T16:30:01.000Z';
+const ACTIVE_HOUR = '2026-09-29T16:00:00.000Z';
 
 export const status = {
   mailHeroOk: { ...(mailHeroOk as unknown as OpsStatus), generated_at: SNAPSHOT_AT },
   mailHeroDegraded: mailHeroDegraded as unknown as OpsStatus,
   todofyOk: { ...(todofyOk as unknown as OpsStatus), generated_at: SNAPSHOT_AT },
   todofyDegraded: todofyDegraded as unknown as OpsStatus,
-}
+};
 export const guards = {
   normal: guardNormal as unknown as GuardState,
   shedMailHero: shedMailHero as unknown as GuardState,
   shedTodofy: shedTodofy as unknown as GuardState,
-}
+};
 
 export function registry(): Registry {
-  return registryView(BUILD)
+  return registryView(BUILD);
 }
 
 function appSnapshot(
@@ -80,18 +92,21 @@ function appSnapshot(
     status: snapshot,
     status_at: SNAPSHOT_AT,
     ...patch,
-  }
+  };
 }
 
 export function withCodex(): Scenario {
-  const base = healthy()
-  const nowIso = NOW.toISOString()
-  const snapshot: OpsStatus = { ...(codexGatewayOk as unknown as OpsStatus), generated_at: nowIso }
+  const base = healthy();
+  const nowIso = NOW.toISOString();
+  const snapshot: OpsStatus = { ...(codexGatewayOk as unknown as OpsStatus), generated_at: nowIso };
   return {
     ...base,
     home: { ...base.home, entries: [...base.home.entries, entry('codex-gateway', { checked_at: nowIso })] },
-    ops: { ...base.ops, apps: [...base.ops.apps, appSnapshot('codex-gateway', snapshot, { checked_at: nowIso, status_at: nowIso })] },
-  }
+    ops: {
+      ...base.ops,
+      apps: [...base.ops.apps, appSnapshot('codex-gateway', snapshot, { checked_at: nowIso, status_at: nowIso })],
+    },
+  };
 }
 
 // ---- shell ----------------------------------------------------------------------------------------
@@ -111,7 +126,7 @@ export function shell(patch: Partial<ShellFields> = {}): ShellFields {
       refreshed: false,
     },
     ...patch,
-  }
+  };
 }
 
 function attentionItem(
@@ -121,7 +136,7 @@ function attentionItem(
   target: AttentionItem['target'],
   patch: Partial<AttentionItem> = {},
 ): AttentionItem {
-  return { source, code, severity, since: null, metrics: {}, target, ...patch }
+  return { source, code, severity, since: null, metrics: {}, target, ...patch };
 }
 
 /** Todofy's Gemini budget at 82 %: the one warning of the mockup. */
@@ -131,7 +146,7 @@ export const GEMINI_ITEM: AttentionItem = attentionItem(
   'warning',
   { view: 'flows', flow: 'mail-to-task', stage: 'consume', entry: 'todofy' },
   { since: '2026-09-29T03:20:00.000Z', metrics: { percent: 82.4 } },
-)
+);
 
 export const UNREACHABLE_ITEM: AttentionItem = attentionItem(
   'todofy',
@@ -139,15 +154,15 @@ export const UNREACHABLE_ITEM: AttentionItem = attentionItem(
   'critical',
   { view: 'ops', entry: 'todofy' },
   { since: '2026-09-29T16:00:01.000Z', metrics: { consecutive_failures: 2 } },
-)
+);
 
 function warned(items: AttentionItem[], badges: Partial<ShellFields['badges']>): Partial<ShellFields> {
-  const critical = items.some((item) => item.severity === 'critical')
-  const unknown = items.some((item) => item.observed === 'unknown')
+  const critical = items.some((item) => item.severity === 'critical');
+  const unknown = items.some((item) => item.observed === 'unknown');
   return {
     attention: { level: critical ? 'critical' : unknown ? 'unknown' : 'warning', items, info: [], held: [] },
     badges: { home: 0, flows: 0, cloudflare: 0, ops: 0, ...badges },
-  }
+  };
 }
 
 // ---- quota ----------------------------------------------------------------------------------------
@@ -164,12 +179,12 @@ export const IDS = {
   todofyCore: 'e4da3b7fbbce4a5c9f7e0000000000ee',
   homeState: '1679091c5a884faf9fb50000000000ff',
   unknownNs: '0123456789abcdef0123456789abcdef',
-} as const
+} as const;
 
-const DOCS = 'https://developers.cloudflare.com/workers/platform/limits/'
+const DOCS = 'https://developers.cloudflare.com/workers/platform/limits/';
 
 function row(partial: Partial<QuotaRow> & Pick<QuotaRow, 'id' | 'period' | 'unit' | 'limit'>): QuotaRow {
-  const used = partial.used === undefined ? 0 : partial.used
+  const used = partial.used === undefined ? 0 : partial.used;
   return {
     used,
     percent: used === null ? null : Math.round((used / partial.limit) * 1000) / 10,
@@ -180,7 +195,7 @@ function row(partial: Partial<QuotaRow> & Pick<QuotaRow, 'id' | 'period' | 'unit
     breakdown: [],
     source: DOCS,
     ...partial,
-  }
+  };
 }
 
 const dailyRow = (
@@ -189,14 +204,10 @@ const dailyRow = (
   limit: number,
   used: number,
   patch: Partial<QuotaRow> = {},
-): QuotaRow => row({ id, period: 'daily', unit, limit, used, ...patch })
+): QuotaRow => row({ id, period: 'daily', unit, limit, used, ...patch });
 
-const storageRow = (
-  id: QuotaRow['id'],
-  limit: number,
-  used: number,
-  breakdown: QuotaRow['breakdown'] = [],
-): QuotaRow => row({ id, period: 'storage', unit: 'bytes', limit, used, breakdown })
+const storageRow = (id: QuotaRow['id'], limit: number, used: number, breakdown: QuotaRow['breakdown'] = []): QuotaRow =>
+  row({ id, period: 'storage', unit: 'bytes', limit, used, breakdown });
 
 export function quotaRows(overrides: Partial<Record<QuotaRow['id'], Partial<QuotaRow>>> = {}): QuotaRow[] {
   const rows: QuotaRow[] = [
@@ -253,14 +264,14 @@ export function quotaRows(overrides: Partial<Record<QuotaRow['id'], Partial<Quot
       { name: 'todofy-backups', value: 52_000_000, kind: 'r2', resource: 'todofy-backups' },
       { name: 'scratch-bucket', value: 4_000_000, kind: 'r2' },
     ]),
-  ]
+  ];
   return rows.map((item) => {
-    const patch = overrides[item.id]
-    if (!patch) return item
-    const merged = { ...item, ...patch }
-    const percent = merged.used === null ? null : Math.round((merged.used / merged.limit) * 1000) / 10
-    return { ...merged, percent: patch.percent !== undefined ? patch.percent : percent }
-  })
+    const patch = overrides[item.id];
+    if (!patch) return item;
+    const merged = { ...item, ...patch };
+    const percent = merged.used === null ? null : Math.round((merged.used / merged.limit) * 1000) / 10;
+    return { ...merged, percent: patch.percent !== undefined ? patch.percent : percent };
+  });
 }
 
 function usage(patch: Partial<Usage> = {}): Usage {
@@ -298,7 +309,7 @@ function usage(patch: Partial<Usage> = {}): Usage {
       r2_class_b: { guard_trigger: false },
       d1_database_max: { limit: 10_000_000_000, used: 38_900_000, percent: 0.4 },
     }).filter((r) => r.id !== 'workers_requests'),
-  ]
+  ];
   return {
     status: 'ok',
     fetched_at: '2026-09-29T16:30:02.000Z',
@@ -314,7 +325,7 @@ function usage(patch: Partial<Usage> = {}): Usage {
     billing_period_start: '2026-09-24',
     billing_period_end: '2026-10-23',
     ...patch,
-  }
+  };
 }
 
 export const UNAVAILABLE_USAGE: Usage = usage({
@@ -326,7 +337,7 @@ export const UNAVAILABLE_USAGE: Usage = usage({
   last_error_at: '2026-09-29T16:30:02.000Z',
   consecutive_failures: 5,
   rows: [],
-})
+});
 
 // ---- entries (首页) --------------------------------------------------------------------------------
 
@@ -340,15 +351,18 @@ function entry(id: string, patch: Partial<EntryState> = {}): EntryState {
     top_signals: [],
     metric: null,
     ...patch,
-  }
+  };
 }
 
 const unmonitoredEntry = (id: string, patch: Partial<EntryState> = {}): EntryState =>
-  entry(id, { level: 'unmonitored', checked_at: null, ...patch })
+  entry(id, { level: 'unmonitored', checked_at: null, ...patch });
 
 function entries(patch: Record<string, Partial<EntryState>> = {}): EntryState[] {
   return [
-    entry('mail-hero', { metric: { kind: 'counter', name: 'ingest_today_messages', value: 37 }, ...patch['mail-hero'] }),
+    entry('mail-hero', {
+      metric: { kind: 'counter', name: 'ingest_today_messages', value: 37 },
+      ...patch['mail-hero'],
+    }),
     entry('todofy', { metric: { kind: 'counter', name: 'received_24h', value: 41 }, ...patch.todofy }),
     entry('links', { metric: { kind: 'latency', ms: 40 }, ...patch.links }),
     entry('website', { metric: { kind: 'latency', ms: 180 }, ...patch.website }),
@@ -357,7 +371,7 @@ function entries(patch: Record<string, Partial<EntryState>> = {}): EntryState[] 
     // The Newsletter console's own availability and Storage, through their Ops entrypoints.
     entry('newsletter-console', patch['newsletter-console']),
     entry('storage', patch.storage),
-  ]
+  ];
 }
 
 // ---- flows ----------------------------------------------------------------------------------------
@@ -375,11 +389,11 @@ function stage(id: string, patch: Partial<StageState> = {}): StageState {
     probe: null,
     checked_at: patch.level === 'unmonitored' ? null : TICK,
     ...patch,
-  }
+  };
 }
 
-const IDLE_DELIVERY: CanaryRun['delivery'] = { state: null, attempts: 0, last_http_status: null, error_code: null }
-const IDLE_CONSUMER: CanaryRun['consumer'] = { state: null, waiting_code: null, error_code: null }
+const IDLE_DELIVERY: CanaryRun['delivery'] = { state: null, attempts: 0, last_http_status: null, error_code: null };
+const IDLE_CONSUMER: CanaryRun['consumer'] = { state: null, waiting_code: null, error_code: null };
 
 function canaryRun(partial: Partial<CanaryRun> & Pick<CanaryRun, 'run_id' | 'day' | 'created_at'>): CanaryRun {
   return {
@@ -400,7 +414,7 @@ function canaryRun(partial: Partial<CanaryRun> & Pick<CanaryRun, 'run_id' | 'day
     start_code: null,
     last_call_error: null,
     ...partial,
-  }
+  };
 }
 
 export const RUN_OK_TODAY = canaryRun({
@@ -411,7 +425,7 @@ export const RUN_OK_TODAY = canaryRun({
   delivered_at: '2026-09-29T16:02:09.000Z',
   completed_at: '2026-09-29T16:06:01.000Z',
   finished_at: '2026-09-29T16:06:02.000Z',
-})
+});
 
 export const RUN_FAILED_TODAY = canaryRun({
   run_id: 'canary-2026-09-29',
@@ -425,14 +439,14 @@ export const RUN_FAILED_TODAY = canaryRun({
   delivery: { state: 'failed', attempts: 4, last_http_status: 503, error_code: 'http_503' },
   consumer: IDLE_CONSUMER,
   polls: 5,
-})
+});
 
 /** 14 scheduled runs, 9-16 … 9-29; the one on 9-22 skipped because Todofy paused processing. */
 function recentRuns(today: CanaryRun = RUN_OK_TODAY): CanaryRun[] {
-  const runs: CanaryRun[] = [today]
+  const runs: CanaryRun[] = [today];
   for (let date = 28; date >= 16; date -= 1) {
-    const day = `2026-09-${String(date).padStart(2, '0')}`
-    const created = `${day}T16:00:04.000Z`
+    const day = `2026-09-${String(date).padStart(2, '0')}`;
+    const created = `${day}T16:00:04.000Z`;
     runs.push(
       date === 22
         ? canaryRun({
@@ -447,9 +461,9 @@ function recentRuns(today: CanaryRun = RUN_OK_TODAY): CanaryRun[] {
             consumer: IDLE_CONSUMER,
           })
         : canaryRun({ run_id: `canary-${day}`, day, created_at: created, finished_at: `${day}T16:06:00.000Z` }),
-    )
+    );
   }
-  return runs
+  return runs;
 }
 
 export function canaryView(patch: Partial<CanaryView> = {}): CanaryView {
@@ -464,7 +478,7 @@ export function canaryView(patch: Partial<CanaryView> = {}): CanaryView {
     manual_today: 0,
     manual_limit: 3,
     ...patch,
-  }
+  };
 }
 
 function flowState(
@@ -485,15 +499,15 @@ function flowState(
     unclassified: [],
     canary: null,
     ...patch,
-  }
+  };
 }
 
 function flowStates(options: { geminiWarning?: boolean; todofyDown?: boolean } = {}): FlowState[] {
-  const todofyLevel = options.todofyDown ? 'critical' : options.geminiWarning ? 'warning' : 'ok'
-  const consumeReason = options.todofyDown ? 'unreachable' : options.geminiWarning ? 'gemini_budget_80' : null
+  const todofyLevel = options.todofyDown ? 'critical' : options.geminiWarning ? 'warning' : 'ok';
+  const consumeReason = options.todofyDown ? 'unreachable' : options.geminiWarning ? 'gemini_budget_80' : null;
   const consumeSignals = options.geminiWarning
     ? [{ code: 'gemini_budget_80', severity: 'warning' as const, since: GEMINI_ITEM.since, metrics: { percent: 82.4 } }]
-    : []
+    : [];
   return [
     flowState(
       'mail-to-task',
@@ -508,8 +522,19 @@ function flowStates(options: { geminiWarning?: boolean; todofyDown?: boolean } =
           ],
           analytics: { requests: 268, errors: 0, error_percent: 0, last_active_hour: ACTIVE_HOUR },
         }),
-        stage('parse', { counters: [{ name: 'jobs_pending', value: 0 }, { name: 'oldest_pending_age_seconds', value: 0 }] }),
-        stage('deliver', { canary: 'verified', counters: [{ name: 'delivery_failed', value: 0 }, { name: 'blocked_waiting', value: 0 }] }),
+        stage('parse', {
+          counters: [
+            { name: 'jobs_pending', value: 0 },
+            { name: 'oldest_pending_age_seconds', value: 0 },
+          ],
+        }),
+        stage('deliver', {
+          canary: 'verified',
+          counters: [
+            { name: 'delivery_failed', value: 0 },
+            { name: 'blocked_waiting', value: 0 },
+          ],
+        }),
         stage('consume', {
           level: todofyLevel,
           reason: consumeReason,
@@ -548,7 +573,7 @@ function flowStates(options: { geminiWarning?: boolean; todofyDown?: boolean } =
     ),
     // Todofy's personal items, then the engine (unseen in these fixtures); Notion is a backup copy, not a stage.
     flowState('daily-newsletter', 1, 2, [stage('report'), stage('fetch', { level: 'unmonitored' })]),
-  ]
+  ];
 }
 
 // ---- Cloudflare -----------------------------------------------------------------------------------
@@ -570,13 +595,20 @@ function worker(script: string, entryId: string | null, patch: Partial<WorkerRow
     last_seen_day: '2026-09-29',
     last_active_hour: ACTIVE_HOUR,
     ...patch,
-  }
+  };
 }
 
 /** The five Workers of the mockup, errors first then requests (the Worker's order). */
 export function workerRows(): WorkerRow[] {
   return [
-    worker('todofy', 'todofy', { requests: 214, errors: 2, error_percent: 0.9, subrequests: 58, cpu_p50_us: 900, cpu_p99_us: 3_600 }),
+    worker('todofy', 'todofy', {
+      requests: 214,
+      errors: 2,
+      error_percent: 0.9,
+      subrequests: 58,
+      cpu_p50_us: 900,
+      cpu_p99_us: 3_600,
+    }),
     worker('ziyixi-notion-publish', 'notion-publish', {
       requests: 16,
       errors: 1,
@@ -586,17 +618,38 @@ export function workerRows(): WorkerRow[] {
       cpu_p99_us: 8_400,
       last_active_hour: ACTIVE_HOUR,
     }),
-    worker('mail-hero', 'mail-hero', { requests: 268, subrequests: 41, cpu_p50_us: 1_100, cpu_p99_us: 4_800, do_requests: 612, do_errors: 0 }),
-    worker('home', 'home', { requests: 118, subrequests: 29, cpu_p50_us: 800, cpu_p99_us: 2_900, do_requests: 136, do_errors: 0 }),
-    worker('todofy-core', 'todofy', { requests: 96, subrequests: 37, cpu_p50_us: 1_400, cpu_p99_us: 6_200, do_requests: 632, do_errors: 0 }),
-  ]
+    worker('mail-hero', 'mail-hero', {
+      requests: 268,
+      subrequests: 41,
+      cpu_p50_us: 1_100,
+      cpu_p99_us: 4_800,
+      do_requests: 612,
+      do_errors: 0,
+    }),
+    worker('home', 'home', {
+      requests: 118,
+      subrequests: 29,
+      cpu_p50_us: 800,
+      cpu_p99_us: 2_900,
+      do_requests: 136,
+      do_errors: 0,
+    }),
+    worker('todofy-core', 'todofy', {
+      requests: 96,
+      subrequests: 37,
+      cpu_p50_us: 1_400,
+      cpu_p99_us: 6_200,
+      do_requests: 632,
+      do_errors: 0,
+    }),
+  ];
 }
 
 /** `count` unregistered Workers (a busy account), for the table's layout and counts. */
 export function manyWorkers(count: number): WorkerRow[] {
   return Array.from({ length: count }, (_, index) =>
     worker(`worker-${String(index + 1).padStart(2, '0')}`, null, { requests: 100 - index, subrequests: index }),
-  )
+  );
 }
 
 /** The drift panel: a check this morning that found nothing (synthetic). */
@@ -616,7 +669,7 @@ export function driftView(patch: Partial<Drift> = {}): Drift {
     last_error_at: null,
     consecutive_failed_days: 0,
     ...patch,
-  }
+  };
 }
 
 /** Synthetic findings of every kind (names only, as the Worker sends them). */
@@ -624,8 +677,15 @@ export const DRIFT_FINDINGS: DriftFinding[] = [
   { category: 'scripts', script: 'synthetic-orphan', name: 'synthetic-orphan', kind: 'extra' },
   { category: 'custom_domains', script: 'home', name: 'stray.example.com', kind: 'extra' },
   { category: 'bindings', script: 'watch', name: 'SYNTHETIC_KEY', kind: 'missing', expected: 'secret_text' },
-  { category: 'personal', script: 'mail-hero', name: 'SYNTHETIC_PERSONAL', kind: 'changed', expected: 'secret_text', actual: 'plain_text' },
-]
+  {
+    category: 'personal',
+    script: 'mail-hero',
+    name: 'SYNTHETIC_PERSONAL',
+    kind: 'changed',
+    expected: 'secret_text',
+    actual: 'plain_text',
+  },
+];
 
 function guardView(patch: Partial<GuardView> = {}): GuardView {
   return {
@@ -637,7 +697,7 @@ function guardView(patch: Partial<GuardView> = {}): GuardView {
       todofy: { state: guards.normal, last_call_at: null, last_error: null },
     },
     ...patch,
-  }
+  };
 }
 
 export function guardActive(): GuardView {
@@ -647,57 +707,64 @@ export function guardActive(): GuardView {
       'mail-hero': { state: guards.shedMailHero, last_call_at: '2026-09-29T14:05:00.000Z', last_error: null },
       todofy: { state: guards.shedTodofy, last_call_at: '2026-09-29T14:05:00.000Z', last_error: 'timeout' },
     },
-  })
+  });
 }
 
 // ---- scenarios ------------------------------------------------------------------------------------
 
 export interface Scenario {
-  registry: Registry
-  home: HomeView
-  flows: FlowsView
-  cloudflare: CloudflareView
-  ops: OpsView
+  registry: Registry;
+  home: HomeView;
+  flows: FlowsView;
+  cloudflare: CloudflareView;
+  ops: OpsView;
   /** The inbox's pages (GetOpsInbox, ListOpsItems, GetOpsItem) and the passkeys; absent: an empty inbox. */
-  inbox?: OpsInbox
-  items?: OpsItemSummary[]
-  item?: OpsItem
-  passkeys?: PasskeyStatus
+  inbox?: OpsInbox;
+  items?: OpsItemSummary[];
+  item?: OpsItem;
+  passkeys?: PasskeyStatus;
   /** 用量's history (GetUsageHistory); absent: usageHistory(). */
-  usageHistory?: UsageHistory
+  usageHistory?: UsageHistory;
   /** The apps' records (GetAppRecord) by entry; absent: appRecord(entry); null: the read fails. */
-  records?: Readonly<Record<string, AppRecord | null>>
+  records?: Readonly<Record<string, AppRecord | null>>;
   /** Home's own backup (GetBackupStatus); absent: backupStatus(). */
-  backup?: BackupStatus
+  backup?: BackupStatus;
   /** Every backup's second copy and verification (GetBackupOverview); absent: backupOverview(); null: the read fails. */
-  overview?: BackupOverview | null
+  overview?: BackupOverview | null;
 }
 
 function scenario(
   shellPatch: Partial<ShellFields>,
   parts: {
-    entries?: EntryState[]
-    flows?: FlowState[]
-    usage?: Usage
-    workers?: WorkerRow[]
-    guard?: GuardView
-    canary?: CanaryView
-    apps?: OpsView['apps']
-    drift?: Drift
+    entries?: EntryState[];
+    flows?: FlowState[];
+    usage?: Usage;
+    workers?: WorkerRow[];
+    guard?: GuardView;
+    canary?: CanaryView;
+    apps?: OpsView['apps'];
+    drift?: Drift;
   } = {},
 ): Scenario {
-  const base = shell(shellPatch)
-  const flows = parts.flows ?? flowStates()
-  const use = parts.usage ?? usage()
-  const workers = parts.workers ?? workerRows()
-  const guard = parts.guard ?? guardView()
+  const base = shell(shellPatch);
+  const flows = parts.flows ?? flowStates();
+  const use = parts.usage ?? usage();
+  const workers = parts.workers ?? workerRows();
+  const guard = parts.guard ?? guardView();
   return {
     registry: registry(),
     home: {
       name: 'homeView',
       ...base,
       entries: parts.entries ?? entries(),
-      flows: flows.map(({ id, level, partial, coverage, first_issue, freshness }) => ({ id, level, partial, coverage, first_issue, freshness })),
+      flows: flows.map(({ id, level, partial, coverage, first_issue, freshness }) => ({
+        id,
+        level,
+        partial,
+        coverage,
+        first_issue,
+        freshness,
+      })),
       cloudflare: {
         usage_status: use.status,
         fetched_at: use.fetched_at,
@@ -721,11 +788,56 @@ function scenario(
       workers_omitted: 0,
       workers_truncated: false,
       resources: [
-        { kind: 'd1', id: IDS.unknownDb, resource: null, entry: null, size_bytes: 38_900_000, requests: null, rows_read: 5_210, rows_written: 318 },
-        { kind: 'd1', id: IDS.otherDb, resource: null, entry: null, size_bytes: 7_300_000, requests: null, rows_read: 1_932, rows_written: 168 },
-        { kind: 'do', id: IDS.unknownNs, resource: null, entry: null, size_bytes: null, requests: null, rows_read: 4_100, rows_written: 1_020 },
-        { kind: 'r2', id: 'mail-hero-store', resource: 'mail-hero-store', entry: 'mail-hero', size_bytes: 781_000_000, requests: null, class_a: 15_900, class_b: 52_800 },
-        { kind: 'r2', id: 'unclassified', resource: null, entry: null, size_bytes: null, requests: null, class_a: 1_340, class_b: 5_300 },
+        {
+          kind: 'd1',
+          id: IDS.unknownDb,
+          resource: null,
+          entry: null,
+          size_bytes: 38_900_000,
+          requests: null,
+          rows_read: 5_210,
+          rows_written: 318,
+        },
+        {
+          kind: 'd1',
+          id: IDS.otherDb,
+          resource: null,
+          entry: null,
+          size_bytes: 7_300_000,
+          requests: null,
+          rows_read: 1_932,
+          rows_written: 168,
+        },
+        {
+          kind: 'do',
+          id: IDS.unknownNs,
+          resource: null,
+          entry: null,
+          size_bytes: null,
+          requests: null,
+          rows_read: 4_100,
+          rows_written: 1_020,
+        },
+        {
+          kind: 'r2',
+          id: 'mail-hero-store',
+          resource: 'mail-hero-store',
+          entry: 'mail-hero',
+          size_bytes: 781_000_000,
+          requests: null,
+          class_a: 15_900,
+          class_b: 52_800,
+        },
+        {
+          kind: 'r2',
+          id: 'unclassified',
+          resource: null,
+          entry: null,
+          size_bytes: null,
+          requests: null,
+          class_a: 1_340,
+          class_b: 5_300,
+        },
       ],
       do_storage_bytes: 12_400_000,
       guard,
@@ -735,18 +847,23 @@ function scenario(
       ...base,
       guard,
       canary: parts.canary ?? canaryView(),
-      digest: { items: [], enabled: false, last_sent_at: null, last_generated_at: null, last_receipt: null, last_error: null, next_due_at: null },
-      apps: parts.apps ?? [
-        appSnapshot('mail-hero', status.mailHeroOk),
-        appSnapshot('todofy', status.todofyOk),
-      ],
+      digest: {
+        items: [],
+        enabled: false,
+        last_sent_at: null,
+        last_generated_at: null,
+        last_receipt: null,
+        last_error: null,
+        next_due_at: null,
+      },
+      apps: parts.apps ?? [appSnapshot('mail-hero', status.mailHeroOk), appSnapshot('todofy', status.todofyOk)],
     },
-  }
+  };
 }
 
 /** Everything fine. */
 export function healthy(): Scenario {
-  return scenario({})
+  return scenario({});
 }
 
 /** One warning: Todofy's Gemini budget at 82 % (mail flow › Todofy 摘要). */
@@ -760,26 +877,34 @@ export function oneWarning(): Scenario {
       },
     }),
     flows: flowStates({ geminiWarning: true }),
-  })
+  });
 }
 
 /** Todofy's status() failed twice: critical tile, stages and strip; its last good status in 应用详情. */
 export function todofyUnreachable(): Scenario {
   const base = scenario(warned([UNREACHABLE_ITEM], { ops: 1 }), {
-    entries: entries({ todofy: { level: 'critical', reason: 'unreachable', consecutive_failures: 2, checked_at: TICK } }),
+    entries: entries({
+      todofy: { level: 'critical', reason: 'unreachable', consecutive_failures: 2, checked_at: TICK },
+    }),
     flows: flowStates({ todofyDown: true }),
-  })
+  });
   return {
     ...base,
     ops: {
       ...base.ops,
       apps: base.ops.apps.map((app) =>
         app.entry === 'todofy'
-          ? { ...app, reachable: false, error: 'timeout', consecutive_failures: 2, status_at: '2026-09-29T15:30:01.000Z' }
+          ? {
+              ...app,
+              reachable: false,
+              error: 'timeout',
+              consecutive_failures: 2,
+              status_at: '2026-09-29T15:30:01.000Z',
+            }
           : app,
       ),
     },
-  }
+  };
 }
 
 /**
@@ -790,61 +915,79 @@ export function observedOnly(): Scenario {
   const items: AttentionItem[] = [
     attentionItem('todofy', 'unreachable', 'warning', { view: 'home', entry: 'todofy' }, { observed: 'unknown' }),
     attentionItem('website', 'http_status', 'warning', { view: 'home', entry: 'website' }, { observed: 'warning' }),
-  ]
+  ];
   return scenario(warned(items, { home: 2 }), {
     entries: entries({
       todofy: { level: 'unknown', reason: 'unreachable', consecutive_failures: 1, checked_at: TICK },
       website: { level: 'warning', reason: 'http_status', consecutive_failures: 1, checked_at: TICK, metric: null },
     }),
-  })
+  });
 }
 
 /** The analytics token is rejected: no usage, no Worker rows. */
 export function analyticsUnavailable(): Scenario {
-  const item = attentionItem('dashboard', 'usage_unavailable', 'warning', { view: 'cloudflare' }, { since: '2026-09-29T14:30:02.000Z' })
-  return scenario(warned([item], { cloudflare: 1 }), { usage: UNAVAILABLE_USAGE, workers: [] })
+  const item = attentionItem(
+    'dashboard',
+    'usage_unavailable',
+    'warning',
+    { view: 'cloudflare' },
+    { since: '2026-09-29T14:30:02.000Z' },
+  );
+  return scenario(warned([item], { cloudflare: 1 }), { usage: UNAVAILABLE_USAGE, workers: [] });
 }
 
 /** The drift check found four differences (one of each kind) and its item is on the strip. */
 export function configDrift(): Scenario {
-  const item = attentionItem('dashboard', 'config_drift', 'warning', { view: 'cloudflare' }, {
-    since: '2026-09-29T02:30:05.000Z',
-    metrics: { total: 4, scripts: 1, custom_domains: 1, bindings: 1, personal: 1 },
-  })
+  const item = attentionItem(
+    'dashboard',
+    'config_drift',
+    'warning',
+    { view: 'cloudflare' },
+    {
+      since: '2026-09-29T02:30:05.000Z',
+      metrics: { total: 4, scripts: 1, custom_domains: 1, bindings: 1, personal: 1 },
+    },
+  );
   return scenario(warned([item], { cloudflare: 1 }), {
     drift: driftView({
       status: 'drift',
       counts: { scripts: 1, custom_domains: 1, routes: 0, crons: 0, bindings: 1, workers_dev: 0, personal: 1 },
       findings: DRIFT_FINDINGS,
     }),
-  })
+  });
 }
 
 /** `count` Workers in the table (0: a new account or a quiet day). */
 export function withWorkers(count: number): Scenario {
-  return scenario({}, { workers: count === 0 ? [] : manyWorkers(count) })
+  return scenario({}, { workers: count === 0 ? [] : manyWorkers(count) });
 }
 
 /** D1 rows read at 84 %: the auto guard shed both apps (Todofy's setGuard timed out). */
 export function guardShed(): Scenario {
-  const guard = guardActive()
-  return scenario({}, {
-    guard,
-    apps: [
-      appSnapshot('mail-hero', { ...status.mailHeroOk, guard: guards.shedMailHero }),
-      appSnapshot('todofy', { ...status.todofyOk, guard: guards.shedTodofy }),
-    ],
-  })
+  const guard = guardActive();
+  return scenario(
+    {},
+    {
+      guard,
+      apps: [
+        appSnapshot('mail-hero', { ...status.mailHeroOk, guard: guards.shedMailHero }),
+        appSnapshot('todofy', { ...status.todofyOk, guard: guards.shedTodofy }),
+      ],
+    },
+  );
 }
 
 /** Both apps degraded with their contract signals (应用详情). */
 export function degradedApps(): Scenario {
-  return scenario({}, {
-    apps: [
-      appSnapshot('mail-hero', { ...status.mailHeroDegraded, guard: guards.normal }),
-      appSnapshot('todofy', { ...status.todofyDegraded, guard: guards.normal }),
-    ],
-  })
+  return scenario(
+    {},
+    {
+      apps: [
+        appSnapshot('mail-hero', { ...status.mailHeroDegraded, guard: guards.normal }),
+        appSnapshot('todofy', { ...status.todofyDegraded, guard: guards.normal }),
+      ],
+    },
+  );
 }
 
 /** A manual canary in progress: queued, waiting for delivery. */
@@ -860,35 +1003,52 @@ export function canaryActive(): Scenario {
     delivery: { state: 'pending', attempts: 1, last_http_status: 503, error_code: 'http_503' },
     consumer: IDLE_CONSUMER,
     polls: 1,
-  })
-  return scenario({}, { canary: canaryView({ today: active, active, recent: [active, ...recentRuns().slice(1)], manual_today: 1 }) })
+  });
+  return scenario(
+    {},
+    { canary: canaryView({ today: active, active, recent: [active, ...recentRuns().slice(1)], manual_today: 1 }) },
+  );
 }
 
 /** CANARY_ENABLED=false with a run still in progress (polled to its end); the strip's info item. */
 export function canaryDisabled(): Scenario {
-  const base = canaryActive()
-  const info = attentionItem('dashboard', 'canary_disabled', 'info', { view: 'ops' })
-  const canary = { ...base.ops.canary, enabled: false, next_scheduled_at: null }
-  const attention = { ...base.ops.attention, info: [info] }
-  const mail = base.flows.flows[0]!
+  const base = canaryActive();
+  const info = attentionItem('dashboard', 'canary_disabled', 'info', { view: 'ops' });
+  const canary = { ...base.ops.canary, enabled: false, next_scheduled_at: null };
+  const attention = { ...base.ops.attention, info: [info] };
+  const mail = base.flows.flows[0]!;
   return {
     ...base,
     home: { ...base.home, attention },
-    flows: { ...base.flows, attention, flows: [{ ...mail, canary: { ...canary, last_ok_at: null } }, ...base.flows.flows.slice(1)] },
+    flows: {
+      ...base.flows,
+      attention,
+      flows: [{ ...mail, canary: { ...canary, last_ok_at: null } }, ...base.flows.flows.slice(1)],
+    },
     ops: { ...base.ops, attention, canary },
-  }
+  };
 }
 
 /** Today's canary failed at delivery with HTTP 503. */
 export function canaryFailed(): Scenario {
-  const canary = canaryView({ today: RUN_FAILED_TODAY, recent: recentRuns(RUN_FAILED_TODAY), manual_today: 1 })
-  const base = scenario({}, { canary })
-  const mail = base.flows.flows[0]!
-  const stages = mail.stages.map((item) => (item.id === 'deliver' ? { ...item, level: 'critical' as const, reason: 'canary_failed', canary: 'failed' as const } : item))
+  const canary = canaryView({ today: RUN_FAILED_TODAY, recent: recentRuns(RUN_FAILED_TODAY), manual_today: 1 });
+  const base = scenario({}, { canary });
+  const mail = base.flows.flows[0]!;
+  const stages = mail.stages.map((item) =>
+    item.id === 'deliver'
+      ? { ...item, level: 'critical' as const, reason: 'canary_failed', canary: 'failed' as const }
+      : item,
+  );
   return {
     ...base,
-    flows: { ...base.flows, flows: [{ ...mail, level: 'critical', stages, canary: { ...canary, last_ok_at: null } }, ...base.flows.flows.slice(1)] },
-  }
+    flows: {
+      ...base.flows,
+      flows: [
+        { ...mail, level: 'critical', stages, canary: { ...canary, last_ok_at: null } },
+        ...base.flows.flows.slice(1),
+      ],
+    },
+  };
 }
 
 /**
@@ -896,21 +1056,33 @@ export function canaryFailed(): Scenario {
  * recorded yet, so it is partial (fewer than half its stages seen) and has no freshness.
  */
 export function withPartialSite(patch: Partial<FlowState> = {}): Scenario {
-  const base = healthy()
-  const partial = { partial: true, coverage: { monitored: 1, total: 3 }, freshness: { kind: 'none' as const, at: null } }
-  const flows = base.flows.flows.map((flow) => flow.id !== 'site-publish' ? flow : {
-    ...flow,
-    ...partial,
-    stages: flow.stages.map((s) => (s.id === 'serve' ? stage('serve', { level: 'unmonitored' }) : s)),
-    ...patch,
-  })
-  const summaries = base.home.flows.map((summary) => summary.id !== 'site-publish' ? summary : {
-    ...summary,
-    ...partial,
-    ...(patch.level ? { level: patch.level } : {}),
-    ...(patch.first_issue !== undefined ? { first_issue: patch.first_issue } : {}),
-  })
-  return { ...base, flows: { ...base.flows, flows }, home: { ...base.home, flows: summaries } }
+  const base = healthy();
+  const partial = {
+    partial: true,
+    coverage: { monitored: 1, total: 3 },
+    freshness: { kind: 'none' as const, at: null },
+  };
+  const flows = base.flows.flows.map((flow) =>
+    flow.id !== 'site-publish'
+      ? flow
+      : {
+          ...flow,
+          ...partial,
+          stages: flow.stages.map((s) => (s.id === 'serve' ? stage('serve', { level: 'unmonitored' }) : s)),
+          ...patch,
+        },
+  );
+  const summaries = base.home.flows.map((summary) =>
+    summary.id !== 'site-publish'
+      ? summary
+      : {
+          ...summary,
+          ...partial,
+          ...(patch.level ? { level: patch.level } : {}),
+          ...(patch.first_issue !== undefined ? { first_issue: patch.first_issue } : {}),
+        },
+  );
+  return { ...base, flows: { ...base.flows, flows }, home: { ...base.home, flows: summaries } };
 }
 
 /**
@@ -918,7 +1090,7 @@ export function withPartialSite(patch: Partial<FlowState> = {}): Scenario {
  * Access-protected host shown as a link, never probed.
  */
 export function withLinkOnly(): Scenario {
-  const base = healthy()
+  const base = healthy();
   const linkOnly = {
     id: 'link-demo',
     name: 'Link Demo',
@@ -932,12 +1104,12 @@ export function withLinkOnly(): Scenario {
     tile_metric: null,
     app_only_signals: [],
     order: 3,
-  } as const
+  } as const;
   return {
     ...base,
     registry: registryView(BUILD, { ...REGISTRY, entries: [...REGISTRY.entries, linkOnly] }),
     home: { ...base.home, entries: [...base.home.entries, entry('link-demo', { level: 'link', checked_at: null })] },
-  }
+  };
 }
 
 // ---- the incident inbox and the passkeys (dashboard.ui.v1 OpsInbox, OpsItem, PasskeyStatus) ---------------
@@ -945,67 +1117,172 @@ export function withLinkOnly(): Scenario {
 /** A synthetic plan option of a synthetic item. */
 export function planOption(patch: Partial<OpsPlanOption> = {}): OpsPlanOption {
   return {
-    plan_id: 'plan-synthetic-1', fingerprint: '0123456789abcdef', version: 1, type: 'runtime_op', op: 'shed', target: 'mail-hero', params: { hours: 3 },
-    scope: [], summary: '合成：延后后台任务 3 小时，等用量回落。', approvable: true, home_only: false, op_title: '延后后台任务', ...patch,
-  }
+    plan_id: 'plan-synthetic-1',
+    fingerprint: '0123456789abcdef',
+    version: 1,
+    type: 'runtime_op',
+    op: 'shed',
+    target: 'mail-hero',
+    params: { hours: 3 },
+    scope: [],
+    summary: '合成：延后后台任务 3 小时，等用量回落。',
+    approvable: true,
+    home_only: false,
+    op_title: '延后后台任务',
+    ...patch,
+  };
 }
 
 /** A synthetic item that needs the owner, as a list shows it. */
 export function itemSummary(patch: Partial<OpsItemSummary> = {}): OpsItemSummary {
   return {
-    name: 'opsItems/M-17', etag: 'i1-synthetic', app: 'mail-hero', code: 'pending_stale', severity: 'warning', state: 'needs_owner', active: true,
-    security: false, opened_at: '2026-09-29T14:00:00.000Z', state_at: '2026-09-29T15:00:00.000Z', shelved_until: null,
-    conclusion: '合成：投递积压超过一小时，影响任务及时创建。', recommendation: planOption(), ...patch,
-  }
+    name: 'opsItems/M-17',
+    etag: 'i1-synthetic',
+    app: 'mail-hero',
+    code: 'pending_stale',
+    severity: 'warning',
+    state: 'needs_owner',
+    active: true,
+    security: false,
+    opened_at: '2026-09-29T14:00:00.000Z',
+    state_at: '2026-09-29T15:00:00.000Z',
+    shelved_until: null,
+    conclusion: '合成：投递积压超过一小时，影响任务及时创建。',
+    recommendation: planOption(),
+    ...patch,
+  };
 }
 
 export function opsSwitch(name: 'agent_mode' | 'mcp_command', patch: Partial<OpsSwitch> = {}): OpsSwitch {
   return {
-    name: `opsSwitches/${name}`, value: name === 'agent_mode' ? 'allow_t1' : 'allow', stored: name === 'agent_mode' ? 'allow_t1' : 'allow',
-    changed_at: '2026-09-20T08:00:00.000Z', changed_via: 'home', reason: 'owner', blocked_by: [], ...patch,
-  }
+    name: `opsSwitches/${name}`,
+    value: name === 'agent_mode' ? 'allow_t1' : 'allow',
+    stored: name === 'agent_mode' ? 'allow_t1' : 'allow',
+    changed_at: '2026-09-20T08:00:00.000Z',
+    changed_via: 'home',
+    reason: 'owner',
+    blocked_by: [],
+    ...patch,
+  };
 }
 
 /** The inbox: nothing needs the owner unless `patch` says so. */
 export function opsInbox(patch: Partial<OpsInbox> = {}): OpsInbox {
   return {
-    name: 'opsInbox', generated_at: NOW.toISOString(), policy: 'active', needs_owner: [], needs_owner_omitted: 0, activity: [], changes: [],
-    switches: [opsSwitch('agent_mode'), opsSwitch('mcp_command')], incidents: [],
+    name: 'opsInbox',
+    generated_at: NOW.toISOString(),
+    policy: 'active',
+    needs_owner: [],
+    needs_owner_omitted: 0,
+    activity: [],
+    changes: [],
+    switches: [opsSwitch('agent_mode'), opsSwitch('mcp_command')],
+    incidents: [],
     health: {
-      last_round_result: 'ok', last_round_at: '2026-09-29T13:35:00.000Z', round_running: false, agent_stopped: false, agent_missing: false,
-      brief_read_at: '2026-09-29T14:00:00.000Z', last_tick_at: TICK,
+      last_round_result: 'ok',
+      last_round_at: '2026-09-29T13:35:00.000Z',
+      round_running: false,
+      agent_stopped: false,
+      agent_missing: false,
+      brief_read_at: '2026-09-29T14:00:00.000Z',
+      last_tick_at: TICK,
     },
-    states: {}, ...patch,
-  }
+    states: {},
+    ...patch,
+  };
 }
 
 /** A synthetic item in full. */
 export function opsItem(patch: Partial<OpsItem> = {}): OpsItem {
-  const option = planOption()
+  const option = planOption();
   return {
-    name: 'opsItems/M-17', etag: 'i1-synthetic', app: 'mail-hero', code: 'pending_stale', object: '', severity: 'warning', state: 'needs_owner', active: true,
-    security: false, first_seen: '2026-09-29T12:00:00.000Z', opened_at: '2026-09-29T14:00:00.000Z', critical_at: null, last_seen: '2026-09-29T16:30:00.000Z',
-    state_at: '2026-09-29T15:00:00.000Z', attempts: 1, harmless_until: null, shelved_until: null, reason: null,
+    name: 'opsItems/M-17',
+    etag: 'i1-synthetic',
+    app: 'mail-hero',
+    code: 'pending_stale',
+    object: '',
+    severity: 'warning',
+    state: 'needs_owner',
+    active: true,
+    security: false,
+    first_seen: '2026-09-29T12:00:00.000Z',
+    opened_at: '2026-09-29T14:00:00.000Z',
+    critical_at: null,
+    last_seen: '2026-09-29T16:30:00.000Z',
+    state_at: '2026-09-29T15:00:00.000Z',
+    attempts: 1,
+    harmless_until: null,
+    shelved_until: null,
+    reason: null,
     evidence: { codes: ['pending_stale'], metrics: { waiting_deliveries: 12 }, times: {}, ids: {} },
     plan: {
-      conclusion: '合成：投递积压超过一小时，影响任务及时创建。', root_cause: '合成：消费者答 503，重试按退避等待。', consequence: '合成：积压继续增长。',
-      options: [option, planOption({ plan_id: 'plan-synthetic-2', fingerprint: 'fedcba9876543210', type: 'code_change', op: '', target: 'mail-hero', params: {},
-        scope: ['mail-hero/cloudflare/src/native/pipeline.ts'], summary: '合成：把重试上限改为可配置。', op_title: null })],
+      conclusion: '合成：投递积压超过一小时，影响任务及时创建。',
+      root_cause: '合成：消费者答 503，重试按退避等待。',
+      consequence: '合成：积压继续增长。',
+      options: [
+        option,
+        planOption({
+          plan_id: 'plan-synthetic-2',
+          fingerprint: 'fedcba9876543210',
+          type: 'code_change',
+          op: '',
+          target: 'mail-hero',
+          params: {},
+          scope: ['mail-hero/cloudflare/src/native/pipeline.ts'],
+          summary: '合成：把重试上限改为可配置。',
+          op_title: null,
+        }),
+      ],
     },
-    approved: null, owner_note: null, runs: [],
+    approved: null,
+    owner_note: null,
+    runs: [],
     history: [
-      { at: '2026-09-29T15:00:00.000Z', via: 'ops', item: 'opsItems/M-17', app: 'mail-hero', code: 'pending_stale', op: 'escalate', result: 'ok', verify: null, op_title: null },
-      { at: '2026-09-29T14:30:00.000Z', via: 'ops', item: 'opsItems/M-17', app: 'mail-hero', code: 'pending_stale', op: 'start', result: 'ok', verify: null, op_title: null },
+      {
+        at: '2026-09-29T15:00:00.000Z',
+        via: 'ops',
+        item: 'opsItems/M-17',
+        app: 'mail-hero',
+        code: 'pending_stale',
+        op: 'escalate',
+        result: 'ok',
+        verify: null,
+        op_title: null,
+      },
+      {
+        at: '2026-09-29T14:30:00.000Z',
+        via: 'ops',
+        item: 'opsItems/M-17',
+        app: 'mail-hero',
+        code: 'pending_stale',
+        op: 'start',
+        result: 'ok',
+        verify: null,
+        op_title: null,
+      },
     ],
-    decisions: ['approve', 'reject', 'shelve', 'close', 'owner_done'], shelve_until_max: '2026-10-13T17:00:00.000Z', incidents: [], ...patch,
-  }
+    decisions: ['approve', 'reject', 'shelve', 'close', 'owner_done'],
+    shelve_until_max: '2026-10-13T17:00:00.000Z',
+    incidents: [],
+    ...patch,
+  };
 }
 
 export function passkeyStatus(patch: Partial<PasskeyStatus> = {}): PasskeyStatus {
   return {
-    name: 'passkeyStatus', registration_open_until: null, max_passkeys: 4,
-    passkeys: [{ name: 'passkeys/c3ludGhldGlj', label: 'phone', created_at: '2026-09-20T08:00:00.000Z', last_used_at: '2026-09-28T09:00:00.000Z' }], ...patch,
-  }
+    name: 'passkeyStatus',
+    registration_open_until: null,
+    max_passkeys: 4,
+    passkeys: [
+      {
+        name: 'passkeys/c3ludGhldGlj',
+        label: 'phone',
+        created_at: '2026-09-20T08:00:00.000Z',
+        last_used_at: '2026-09-28T09:00:00.000Z',
+      },
+    ],
+    ...patch,
+  };
 }
 
 /**
@@ -1015,32 +1292,92 @@ export function passkeyStatus(patch: Partial<PasskeyStatus> = {}): PasskeyStatus
  */
 export function usageHistory(patch: Partial<UsageHistory> = {}): UsageHistory {
   const days: UsageDay[] = Array.from({ length: 30 }, (_, k) => {
-    const day = new Date(Date.UTC(2026, 8, 29 - 30 + k)).toISOString().slice(0, 10)
-    const used = k === 29 ? 12_000 : k === 22 ? 9600 : 3000 + (k % 7) * 100
-    const baseline = k >= 28 ? 3000 + (k % 7) * 100 : null
+    const day = new Date(Date.UTC(2026, 8, 29 - 30 + k)).toISOString().slice(0, 10);
+    const used = k === 29 ? 12_000 : k === 22 ? 9600 : 3000 + (k % 7) * 100;
+    const baseline = k >= 28 ? 3000 + (k % 7) * 100 : null;
     return {
-      day, used, baseline, high: k === 29 || k === 22, explained: k === 22, partial: false,
-      top: [{ app: 'mail-hero', name: null, value: Math.round(used * 0.6) }, { app: null, name: 'retired-worker', value: Math.round(used * 0.1) }],
-    }
-  })
+      day,
+      used,
+      baseline,
+      high: k === 29 || k === 22,
+      explained: k === 22,
+      partial: false,
+      top: [
+        { app: 'mail-hero', name: null, value: Math.round(used * 0.6) },
+        { app: null, name: 'retired-worker', value: Math.round(used * 0.1) },
+      ],
+    };
+  });
   return {
-    name: 'usageHistory', generated_at: NOW.toISOString(), quota: 'do_requests', first_day: '2026-08-30', plan: 'paid', forecast_at: '2026-09-29T16:30:00.000Z',
-    days: [...days, { day: '2026-09-29', used: 2100, baseline: null, high: false, explained: false, partial: true, top: [] }],
+    name: 'usageHistory',
+    generated_at: NOW.toISOString(),
+    quota: 'do_requests',
+    first_day: '2026-08-30',
+    plan: 'paid',
+    forecast_at: '2026-09-29T16:30:00.000Z',
+    days: [
+      ...days,
+      { day: '2026-09-29', used: 2100, baseline: null, high: false, explained: false, partial: true, top: [] },
+    ],
     windows: [
-      { name: 'usageWindows/w-synthetic-open', quota: 'do_requests', starts_at: '2026-09-29T12:00:00.000Z', ends_at: '2026-10-01T12:00:00.000Z',
-        expected_extra: 40_000, via: 'owner_home', created_at: '2026-09-29T11:00:00.000Z', open: true },
-      { name: 'usageWindows/op-synthetic', quota: null, starts_at: '2026-09-21T00:00:00.000Z', ends_at: '2026-09-22T00:00:00.000Z',
-        expected_extra: null, via: 'agent', created_at: '2026-09-21T00:00:00.000Z', open: false },
+      {
+        name: 'usageWindows/w-synthetic-open',
+        quota: 'do_requests',
+        starts_at: '2026-09-29T12:00:00.000Z',
+        ends_at: '2026-10-01T12:00:00.000Z',
+        expected_extra: 40_000,
+        via: 'owner_home',
+        created_at: '2026-09-29T11:00:00.000Z',
+        open: true,
+      },
+      {
+        name: 'usageWindows/op-synthetic',
+        quota: null,
+        starts_at: '2026-09-21T00:00:00.000Z',
+        ends_at: '2026-09-22T00:00:00.000Z',
+        expected_extra: null,
+        via: 'agent',
+        created_at: '2026-09-21T00:00:00.000Z',
+        open: false,
+      },
     ],
     forecasts: [
-      { quota: 'do_requests', used: 700_000, limit: 1_000_000, period_end: '2026-10-23', period_days_left: 24, rate: 25_000, rate_days: 7, window_extra: 40_000,
-        days_left: 10.4, runs_out: true, remaining_at_period_end: -340_000, window_ends_at: '2026-10-01T12:00:00.000Z', remaining_after_window: 165_000, windows: 1 },
-      { quota: 'workers_requests', used: 1_000_000, limit: 10_000_000, period_end: '2026-10-23', period_days_left: 24, rate: 50_000, rate_days: 7, window_extra: 0,
-        days_left: null, runs_out: false, remaining_at_period_end: 7_800_000, window_ends_at: null, remaining_after_window: null, windows: 0 },
+      {
+        quota: 'do_requests',
+        used: 700_000,
+        limit: 1_000_000,
+        period_end: '2026-10-23',
+        period_days_left: 24,
+        rate: 25_000,
+        rate_days: 7,
+        window_extra: 40_000,
+        days_left: 10.4,
+        runs_out: true,
+        remaining_at_period_end: -340_000,
+        window_ends_at: '2026-10-01T12:00:00.000Z',
+        remaining_after_window: 165_000,
+        windows: 1,
+      },
+      {
+        quota: 'workers_requests',
+        used: 1_000_000,
+        limit: 10_000_000,
+        period_end: '2026-10-23',
+        period_days_left: 24,
+        rate: 50_000,
+        rate_days: 7,
+        window_extra: 0,
+        days_left: null,
+        runs_out: false,
+        remaining_at_period_end: 7_800_000,
+        window_ends_at: null,
+        remaining_after_window: null,
+        windows: 0,
+      },
     ],
     anomalies: [{ quota: 'do_requests', day: '2026-09-28', used: 12_000, baseline: 3100, ratio: 3.9 }],
     ...patch,
-  }
+  };
 }
 
 // ---- an app's page and the backups (dashboard.ui.v1 AppRecord, common.backup.v1 BackupStatus) ---------------------
@@ -1053,24 +1390,35 @@ export function appRecord(entry: string, patch: Partial<AppRecord> = {}): AppRec
   return {
     name: `appRecords/${entry}`,
     generated_at: NOW.toISOString(),
-    operations: REGISTRY.operations.filter((operation) => operation.entry === entry).map((operation) => ({
-      id: operation.id, title: operation.title, description: operation.description, tier: operation.tier, undo: operation.undo,
-      until_max_hours: operation.until_max_hours, per_utc_day: operation.per_utc_day,
-      home_only: operation.via !== null && operation.via.every((via) => via === 'owner_home'), runs: [],
-    })),
+    operations: REGISTRY.operations
+      .filter((operation) => operation.entry === entry)
+      .map((operation) => ({
+        id: operation.id,
+        title: operation.title,
+        description: operation.description,
+        tier: operation.tier,
+        undo: operation.undo,
+        until_max_hours: operation.until_max_hours,
+        per_utc_day: operation.per_utc_day,
+        home_only: operation.via !== null && operation.via.every((via) => via === 'owner_home'),
+        runs: [],
+      })),
     items: [],
     items_omitted: 0,
     ...patch,
-  }
+  };
 }
 
 /** Home's own daily backup: the last one complete an hour before NOW, its second copy made, no verification yet. */
 export function backupStatus(patch: Partial<BackupStatus> = {}): BackupStatus {
   return {
-    name: 'backupStatus', state: 'succeeded', last_backup_time: '2026-09-29T16:00:00Z', last_backup: 'backups/2026-09-29T155800Z/',
+    name: 'backupStatus',
+    state: 'succeeded',
+    last_backup_time: '2026-09-29T16:00:00Z',
+    last_backup: 'backups/2026-09-29T155800Z/',
     second_copy: { state: 'succeeded', copy_time: '2026-09-29T16:00:20Z', backup_time: '2026-09-29T16:00:00Z' },
     ...patch,
-  }
+  };
 }
 
 /**
@@ -1079,5 +1427,5 @@ export function backupStatus(patch: Partial<BackupStatus> = {}): BackupStatus {
  * shows the same).
  */
 export function backupOverview(apps: readonly AppBackup[] = []): BackupOverview {
-  return { name: 'backupOverview', apps: [...apps, { entry: 'home', status_at: null, backup: backupStatus() }] }
+  return { name: 'backupOverview', apps: [...apps, { entry: 'home', status_at: null, backup: backupStatus() }] };
 }

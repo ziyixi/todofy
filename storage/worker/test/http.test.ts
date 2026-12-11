@@ -36,7 +36,11 @@ describe('owner gates', () => {
   it('rejects missing owner authentication before observing body or calling the object', async () => {
     const { env, get } = environment();
     const request = new Request('https://storage.example.test/api/v1/clients', { method: 'POST' });
-    Object.defineProperty(request, 'body', { get() { throw new Error('body was observed before authorization'); } });
+    Object.defineProperty(request, 'body', {
+      get() {
+        throw new Error('body was observed before authorization');
+      },
+    });
     const response = await handleRequest(request, env);
     expect(response.status).toBe(401);
     expect(get).not.toHaveBeenCalled();
@@ -46,7 +50,11 @@ describe('owner gates', () => {
     const fixture = environment();
     const env = { ...fixture.env, DEV_AUTH_BYPASS: 'true' };
     const request = new Request('http://127.0.0.1/api/v1/clients', { method: 'POST' });
-    Object.defineProperty(request, 'body', { get() { throw new Error('body was observed before CSRF'); } });
+    Object.defineProperty(request, 'body', {
+      get() {
+        throw new Error('body was observed before CSRF');
+      },
+    });
     const response = await handleRequest(request, env);
     expect(response.status).toBe(403);
     expect(fixture.get).not.toHaveBeenCalled();
@@ -54,12 +62,18 @@ describe('owner gates', () => {
 
   it('serves health, console HTML and script on GET/HEAD, blocks cf-ray local bypass, and answers 503 when unconfigured', async () => {
     const fixture = environment();
-    const health = await handleRequest(new Request('https://storage.example.test/health'), { ...fixture.env, BUILD_SHA: 'synthetic-sha' });
+    const health = await handleRequest(new Request('https://storage.example.test/health'), {
+      ...fixture.env,
+      BUILD_SHA: 'synthetic-sha',
+    });
     expect(health.status).toBe(200);
     expect(await health.json()).toEqual({ ok: true, build_sha: 'synthetic-sha' });
 
     const devEnv: Env = { ...fixture.env, DEV_AUTH_BYPASS: 'true' };
-    const spoofed = await handleRequest(new Request('http://127.0.0.1/', { headers: { 'cf-ray': 'synthetic-ray' } }), devEnv);
+    const spoofed = await handleRequest(
+      new Request('http://127.0.0.1/', { headers: { 'cf-ray': 'synthetic-ray' } }),
+      devEnv,
+    );
     expect(spoofed.status).toBe(404);
 
     const getPage = await handleRequest(new Request('http://127.0.0.1/'), devEnv);
@@ -76,11 +90,17 @@ describe('owner gates', () => {
     expect(getScript.headers.get('content-type')).toBe('text/javascript; charset=utf-8');
     expect(await getScript.text()).toBe(SCRIPT);
 
-    const headScript = await handleRequest(new Request('http://127.0.0.1/assets/storage.js', { method: 'HEAD' }), devEnv);
+    const headScript = await handleRequest(
+      new Request('http://127.0.0.1/assets/storage.js', { method: 'HEAD' }),
+      devEnv,
+    );
     expect(headScript.status).toBe(200);
     expect(await headScript.text()).toBe('');
 
-    const unconfigured = await handleRequest(new Request('https://storage.example.test/api/v1/settings'), { ...fixture.env, ACCESS_ISSUER: '' });
+    const unconfigured = await handleRequest(new Request('https://storage.example.test/api/v1/settings'), {
+      ...fixture.env,
+      ACCESS_ISSUER: '',
+    });
     expect(unconfigured.status).toBe(503);
     expect(await unconfigured.text()).toContain('UNAVAILABLE');
   });
@@ -99,7 +119,9 @@ describe('error responses and bounded JSON reads', () => {
 
   it('rejects null, oversized, or malformed JSON bodies', async () => {
     await expect(readJson(new Response(null))).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
-    await expect(readJson(new Response(JSON.stringify({ key: 'a'.repeat(64) })), 16)).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
+    await expect(readJson(new Response(JSON.stringify({ key: 'a'.repeat(64) })), 16)).rejects.toMatchObject({
+      reason: 'BAD_REQUEST',
+    });
     await expect(readJson(new Response('{invalid-json'))).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
     await expect(readJson(new Response('{"ok":true}'), 32)).resolves.toEqual({ ok: true });
   });
@@ -130,7 +152,10 @@ describe('owner client handlers', () => {
     };
     expect(firstPage.clients).toHaveLength(1);
     expect(firstPage.nextPageToken).not.toBe('');
-    const secondPage = (await handlers.listClients({ pageSize: 100, pageToken: firstPage.nextPageToken } as never, context)) as {
+    const secondPage = (await handlers.listClients(
+      { pageSize: 100, pageToken: firstPage.nextPageToken } as never,
+      context,
+    )) as {
       clients: { name: string }[];
       nextPageToken: string;
     };
@@ -144,45 +169,87 @@ describe('owner client handlers', () => {
     const context = ownerContext(store);
     const requestId = '00000000-0000-4000-8000-000000000001';
 
-    await expect(handlers.createClient({ requestId } as never, context)).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
+    await expect(handlers.createClient({ requestId } as never, context)).rejects.toMatchObject({
+      reason: 'BAD_REQUEST',
+    });
     for (const label of ['bad\u0007label', 'bad\u007flabel']) {
-      await expect(handlers.createClient({
-        requestId, client: { label, namespace: 'synthetic', access: Client_Access.READ_WRITE },
-      } as never, context)).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
+      await expect(
+        handlers.createClient(
+          {
+            requestId,
+            client: { label, namespace: 'synthetic', access: Client_Access.READ_WRITE },
+          } as never,
+          context,
+        ),
+      ).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
     }
-    await expect(handlers.createClient({
-      requestId, client: { label: 'Synthetic', namespace: 'synthetic', access: Client_Access.UNSPECIFIED },
-    } as never, context)).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
+    await expect(
+      handlers.createClient(
+        {
+          requestId,
+          client: { label: 'Synthetic', namespace: 'synthetic', access: Client_Access.UNSPECIFIED },
+        } as never,
+        context,
+      ),
+    ).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
 
-    const created = (await handlers.createClient({
-      requestId, client: { label: 'Synthetic', namespace: 'synthetic', access: Client_Access.READ_WRITE },
-    } as never, context)) as { apiKey: string };
+    const created = (await handlers.createClient(
+      {
+        requestId,
+        client: { label: 'Synthetic', namespace: 'synthetic', access: Client_Access.READ_WRITE },
+      } as never,
+      context,
+    )) as { apiKey: string };
     expect(created.apiKey).toMatch(/^sto_/);
 
-    const replayed = (await handlers.createClient({
-      requestId, client: { label: 'Synthetic', namespace: 'synthetic', access: Client_Access.READ_WRITE },
-    } as never, context)) as { apiKey: string };
+    const replayed = (await handlers.createClient(
+      {
+        requestId,
+        client: { label: 'Synthetic', namespace: 'synthetic', access: Client_Access.READ_WRITE },
+      } as never,
+      context,
+    )) as { apiKey: string };
     expect(replayed.apiKey).toBe('');
 
-    await expect(handlers.createClient({
-      requestId, client: { label: 'Different', namespace: 'synthetic', access: Client_Access.READ_WRITE },
-    } as never, context)).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
+    await expect(
+      handlers.createClient(
+        {
+          requestId,
+          client: { label: 'Different', namespace: 'synthetic', access: Client_Access.READ_WRITE },
+        } as never,
+        context,
+      ),
+    ).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
 
     await handlers.deleteClient({ name: 'clients/' + requestId } as never, context);
-    await expect(handlers.createClient({
-      requestId, client: { label: 'Synthetic', namespace: 'synthetic', access: Client_Access.READ_WRITE },
-    } as never, context)).rejects.toMatchObject({ code: Code.NOT_FOUND, reason: 'NOT_FOUND' });
+    await expect(
+      handlers.createClient(
+        {
+          requestId,
+          client: { label: 'Synthetic', namespace: 'synthetic', access: Client_Access.READ_WRITE },
+        } as never,
+        context,
+      ),
+    ).rejects.toMatchObject({ code: Code.NOT_FOUND, reason: 'NOT_FOUND' });
 
     for (let index = 0; index < 64; index++) {
-      seedNamespaceAndKey({
-        id: '00000000-0000-4000-8000-' + String(index + 10).padStart(12, '0'),
-        token_sha256: String(index + 10).padStart(64, '0'),
-      }, store);
+      seedNamespaceAndKey(
+        {
+          id: '00000000-0000-4000-8000-' + String(index + 10).padStart(12, '0'),
+          token_sha256: String(index + 10).padStart(64, '0'),
+        },
+        store,
+      );
     }
-    await expect(handlers.createClient({
-      requestId: '00000000-0000-4000-8000-000000000099',
-      client: { label: 'Overflow', namespace: 'synthetic', access: Client_Access.READ_ONLY },
-    } as never, context)).rejects.toMatchObject({ code: Code.RESOURCE_EXHAUSTED, reason: 'CLIENT_LIMIT' });
+    await expect(
+      handlers.createClient(
+        {
+          requestId: '00000000-0000-4000-8000-000000000099',
+          client: { label: 'Overflow', namespace: 'synthetic', access: Client_Access.READ_ONLY },
+        } as never,
+        context,
+      ),
+    ).rejects.toMatchObject({ code: Code.RESOURCE_EXHAUSTED, reason: 'CLIENT_LIMIT' });
   });
 
   it('returns 400 for malformed client resource names and 404 for absent or already revoked clients', async () => {
@@ -196,9 +263,9 @@ describe('owner client handlers', () => {
         expect.objectContaining({ httpStatus: 400, reason: 'BAD_REQUEST' }),
       );
     }
-    expect(() => handlers.deleteClient({ name: 'clients/00000000-0000-4000-8000-000000000099' } as never, context)).toThrow(
-      expect.objectContaining({ httpStatus: 404, reason: 'NOT_FOUND' }),
-    );
+    expect(() =>
+      handlers.deleteClient({ name: 'clients/00000000-0000-4000-8000-000000000099' } as never, context),
+    ).toThrow(expect.objectContaining({ httpStatus: 404, reason: 'NOT_FOUND' }));
 
     await handlers.deleteClient({ name: 'clients/' + id } as never, context);
     expect(() => handlers.deleteClient({ name: 'clients/' + id } as never, context)).toThrow(
@@ -210,11 +277,24 @@ describe('owner client handlers', () => {
 describe('machine gate', () => {
   it('answers malformed application keys at the edge without waking the Durable Object', async () => {
     const { env, get } = environment();
-    for (const authorization of [null, '', 'Bearer', 'Basic ' + 'a'.repeat(47), 'Bearer sto_' + 'a'.repeat(42), 'Bearer sto_' + 'a'.repeat(44), 'bearer sto_' + 'a'.repeat(43)]) {
+    for (const authorization of [
+      null,
+      '',
+      'Bearer',
+      'Basic ' + 'a'.repeat(47),
+      'Bearer sto_' + 'a'.repeat(42),
+      'Bearer sto_' + 'a'.repeat(44),
+      'bearer sto_' + 'a'.repeat(43),
+    ]) {
       const request = new Request('https://storage.example.test/api/storage/v1/stat', {
-        method: 'POST', headers: authorization === null ? {} : { authorization },
+        method: 'POST',
+        headers: authorization === null ? {} : { authorization },
       });
-      Object.defineProperty(request, 'body', { get() { throw new Error('body was observed before the key format check'); } });
+      Object.defineProperty(request, 'body', {
+        get() {
+          throw new Error('body was observed before the key format check');
+        },
+      });
       const response = await handleRequest(request, env);
       expect(response.status).toBe(401);
       expect(response.headers.get('content-type')).toMatch(/^application\/json/);
@@ -227,9 +307,13 @@ describe('machine gate', () => {
     const { env, get } = environment();
     const forwarded = vi.fn(() => Promise.resolve(Response.json({}, { status: 401 })));
     get.mockReturnValue({ fetch: forwarded });
-    const response = await handleRequest(new Request('https://storage.example.test/api/storage/v1/stat', {
-      method: 'POST', headers: { authorization: 'Bearer sto_' + 'a'.repeat(43) },
-    }), env);
+    const response = await handleRequest(
+      new Request('https://storage.example.test/api/storage/v1/stat', {
+        method: 'POST',
+        headers: { authorization: 'Bearer sto_' + 'a'.repeat(43) },
+      }),
+      env,
+    );
     expect(response.status).toBe(401);
     expect(forwarded).toHaveBeenCalledOnce();
   });
@@ -273,4 +357,3 @@ describe('owner console', () => {
     expect(SCRIPT).toContain("e.key==='Escape'");
   });
 });
-

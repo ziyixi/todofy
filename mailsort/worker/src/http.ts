@@ -46,7 +46,13 @@ export const handleRequest = createFrontDoor<Env>({
   checkCsrf,
   reasons: REASONS,
   errorResponse,
-  api: { prefix: API_PREFIX, mixins: [BACKUP_STATUS_PATH], maxBodyBytes: MAX_BODY_BYTES, target: mailsort, requestIdHeader: REQUEST_ID_HEADER },
+  api: {
+    prefix: API_PREFIX,
+    mixins: [BACKUP_STATUS_PATH],
+    maxBodyBytes: MAX_BODY_BYTES,
+    target: mailsort,
+    requestIdHeader: REQUEST_ID_HEADER,
+  },
   assets: (env) => env.ASSETS,
   owner: ({ url, fail }) => {
     if (url.pathname !== '/api/v1' && !url.pathname.startsWith(OLD_API_PREFIX)) return Promise.resolve(undefined);

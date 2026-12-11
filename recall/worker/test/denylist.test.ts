@@ -17,7 +17,8 @@ import {
   type Pattern,
 } from '../../shared/denylist.ts';
 
-const compiled = (texts: readonly string[]): Pattern[] => texts.map((text) => parsePattern(text)).filter((p): p is Pattern => p !== null);
+const compiled = (texts: readonly string[]): Pattern[] =>
+  texts.map((text) => parsePattern(text)).filter((p): p is Pattern => p !== null);
 /** The owner's no-text patterns. */
 const owner = (...texts: string[]): OwnerPatterns => ({ noText: compiled(texts), siteOnly: [] });
 const none = NO_OWNER_PATTERNS;
@@ -27,7 +28,17 @@ describe('patterns', () => {
     expect(parsePattern('example.com')).toEqual({ host: 'example.com', path: '' });
     expect(parsePattern('example.com/account/')).toEqual({ host: 'example.com', path: '/account' });
     expect(parsePattern('sub.example.co.uk/a/b')).toEqual({ host: 'sub.example.co.uk', path: '/a/b' });
-    for (const bad of ['', 'https://example.com', 'Example.com', 'example.com?x=1', 'example.com/#a', 'exa mple.com', '-example.com', 'example.com/a b', 'x'.repeat(201)]) {
+    for (const bad of [
+      '',
+      'https://example.com',
+      'Example.com',
+      'example.com?x=1',
+      'example.com/#a',
+      'exa mple.com',
+      '-example.com',
+      'example.com/a b',
+      'x'.repeat(201),
+    ]) {
       expect(parsePattern(bad), bad).toBeNull();
     }
     expect(patternText({ host: 'example.com', path: '/a' })).toBe('example.com/a');
@@ -95,7 +106,9 @@ describe('levels', () => {
     expect(routePaths('/', '#/accounts/123?tab=2')).toEqual(['/', '/accounts/123']);
     expect(routePaths('/app', '#!settings')).toEqual(['/app', '/settings']);
     expect(routePaths('/a', '#section')).toEqual(['/a']);
-    expect(denyLevel('portal.bank.example', routePaths('/', '#/accounts/123'), owner('portal.bank.example/accounts'))).toBe('no_text');
+    expect(
+      denyLevel('portal.bank.example', routePaths('/', '#/accounts/123'), owner('portal.bank.example/accounts')),
+    ).toBe('no_text');
     expect(denyLevel('app.example.com', routePaths('/', '#/login'), none)).toBe('no_text');
     expect(denyLevelOfUrl('https://www.facebook.com/#!/messages/t/1', none)).toBe('site_only');
     expect(denyLevelOfUrl('https://app.example.com/#/reports', none)).toBe('record');
@@ -112,7 +125,10 @@ describe('levels', () => {
   });
 
   it("records the owner's site-only patterns by their site alone, the strictest of the owner's two lists winning", () => {
-    const both: OwnerPatterns = { siteOnly: compiled(['bank.example.net', 'example.org/vault']), noText: compiled(['example.net']) };
+    const both: OwnerPatterns = {
+      siteOnly: compiled(['bank.example.net', 'example.org/vault']),
+      noText: compiled(['example.net']),
+    };
     expect(denyLevel('www.bank.example.net', '/accounts/1', both)).toBe('site_only');
     expect(denyLevel('shop.example.net', '/cart', both)).toBe('no_text');
     expect(denyLevel('example.org', '/vault/item', both)).toBe('site_only');

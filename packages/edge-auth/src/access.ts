@@ -208,7 +208,8 @@ function isLocal(request: Request, hosts: unknown): boolean {
   const url = requestUrl(request);
   if (url === null) return false;
   if (hosts === 'loopback-http') return url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname);
-  if (hosts === 'dot-localhost') return url.hostname.endsWith('.localhost') && url.hostname.length > '.localhost'.length;
+  if (hosts === 'dot-localhost')
+    return url.hostname.endsWith('.localhost') && url.hostname.length > '.localhost'.length;
   return false;
 }
 
@@ -260,11 +261,16 @@ function normaliseConfig(policy: UncheckedPolicy): Config | null {
 
   const ttlMs = policy.jwks?.ttlMs ?? DEFAULT_TTL_MS;
   const cooldownMs = policy.jwks?.refreshCooldownMs ?? DEFAULT_COOLDOWN_MS;
-  if (!inRange(policy.nbfLeewaySeconds, MAX_NBF_LEEWAY_SECONDS) || !inRange(ttlMs, MAX_JWKS_MS) || !inRange(cooldownMs, MAX_JWKS_MS)) {
+  if (
+    !inRange(policy.nbfLeewaySeconds, MAX_NBF_LEEWAY_SECONDS) ||
+    !inRange(ttlMs, MAX_JWKS_MS) ||
+    !inRange(cooldownMs, MAX_JWKS_MS)
+  ) {
     return null;
   }
   const { emptyHeader, cookie } = policy.tokenSource ?? {};
-  if ((emptyHeader !== 'missing' && emptyHeader !== 'use-cookie') || (cookie !== 'first' && cookie !== 'last')) return null;
+  if ((emptyHeader !== 'missing' && emptyHeader !== 'use-cookie') || (cookie !== 'first' && cookie !== 'last'))
+    return null;
 
   const audienceMatch = policy.audienceMatch ?? 'member';
   if (audienceMatch !== 'member' && audienceMatch !== 'exact') return null;
@@ -274,7 +280,8 @@ function normaliseConfig(policy: UncheckedPolicy): Config | null {
     .split(',')
     .map((id) => id.trim())
     .filter((id) => id !== '');
-  if (serviceTokens.length > ACCESS_MAX_SERVICE_TOKENS || !serviceTokens.every((id) => SERVICE_TOKEN_ID.test(id))) return null;
+  if (serviceTokens.length > ACCESS_MAX_SERVICE_TOKENS || !serviceTokens.every((id) => SERVICE_TOKEN_ID.test(id)))
+    return null;
   // A machine-only policy (no owner, no aliases, at least one service token) accepts only those tokens.
   const machineOnly = owner === '' && aliases.length === 0 && serviceTokens.length > 0;
   if (!machineOnly && !validEmail(owner)) return null;
@@ -352,19 +359,25 @@ function claimsProblem(claims: JsonObject, config: Config): AccessFailureDetail 
 }
 
 /** Who the token identifies: the owner (`'owner'`), a listed service token (its client ID), or why nobody. */
-function identity(claims: JsonObject, config: Config): 'owner' | { readonly serviceToken: string } | AccessFailureDetail {
+function identity(
+  claims: JsonObject,
+  config: Config,
+): 'owner' | { readonly serviceToken: string } | AccessFailureDetail {
   const problem = claimsProblem(claims, config);
   if (problem !== null) return problem;
   const { sub, email } = claims;
   if (Object.hasOwn(claims, 'email')) {
     if (typeof sub !== 'string' || sub === '') return 'claims';
     const owner =
-      typeof email === 'string' && ASCII_EMAIL.test(email) && config.emails.has(config.caseInsensitive ? asciiLowerCase(email) : email);
+      typeof email === 'string' &&
+      ASCII_EMAIL.test(email) &&
+      config.emails.has(config.caseInsensitive ? asciiLowerCase(email) : email);
     return owner ? 'owner' : 'not_owner';
   }
   // A service token carries no email; Access sets `common_name` to its client ID and `sub` to "".
   const name = claims.common_name;
-  if (config.serviceTokens.size === 0 || typeof name !== 'string' || !config.serviceTokens.has(name)) return 'not_owner';
+  if (config.serviceTokens.size === 0 || typeof name !== 'string' || !config.serviceTokens.has(name))
+    return 'not_owner';
   if (Object.hasOwn(claims, 'sub') && typeof sub !== 'string') return 'claims';
   return { serviceToken: name };
 }
@@ -396,10 +409,12 @@ async function importJwk(jwk: { n: string; e: string }): Promise<CryptoKey | nul
 
 /** The usable keys of a certs document. A kid listed more than once is dropped entirely (fail closed). */
 async function keysFromCerts(body: unknown): Promise<Map<string, CryptoKey>> {
-  const members = isJsonObject(body) && Array.isArray(body.keys) ? (body.keys as unknown[]).slice(0, MAX_JWKS_MEMBERS) : [];
+  const members =
+    isJsonObject(body) && Array.isArray(body.keys) ? (body.keys as unknown[]).slice(0, MAX_JWKS_MEMBERS) : [];
   const counts = new Map<string, number>();
   for (const member of members) {
-    if (isJsonObject(member) && typeof member.kid === 'string') counts.set(member.kid, (counts.get(member.kid) ?? 0) + 1);
+    if (isJsonObject(member) && typeof member.kid === 'string')
+      counts.set(member.kid, (counts.get(member.kid) ?? 0) + 1);
   }
   const keys = new Map<string, CryptoKey>();
   for (const member of members) {
@@ -466,7 +481,9 @@ export function createAccessVerifier(options: AccessVerifierOptions = {}): Acces
     const bypass = (policy as AccessPolicy | null | undefined)?.devBypass;
     if (bypass?.enabled === true) {
       if (isLocal(request, bypass.hosts)) {
-        return typeof bypass.principal === 'string' ? { ok: true, owner: bypass.principal, bypassed: true } : fail('not_configured');
+        return typeof bypass.principal === 'string'
+          ? { ok: true, owner: bypass.principal, bypassed: true }
+          : fail('not_configured');
       }
       if (bypass.whenNotLocal !== 'verify') return fail('dev_bypass_refused');
     }

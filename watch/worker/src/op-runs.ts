@@ -77,6 +77,7 @@ export {
  * The operations WatchState runs over ops.catalog.v1, as watch/app.toml `[[operations]]` declares them
  * (test/op-runs.test.ts compares the two); any other op is refused with `unknown_op`.
  */
+// prettier-ignore
 export const OPERATION_TABLE = {
   // BEGIN service-catalog operation-table
   backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
@@ -98,11 +99,22 @@ export interface BackupNowFacts {
 }
 /** Pure: why backup_now may not start now (a refusal code), or null. `startedToday` counts this UTC day's runs of it that
  * were not refused. */
-export function backupNowRefusal(input: Pick<RunOpInput, 'target' | 'until'>, facts: BackupNowFacts, startedToday: number, now: number): string | null {
+export function backupNowRefusal(
+  input: Pick<RunOpInput, 'target' | 'until'>,
+  facts: BackupNowFacts,
+  startedToday: number,
+  now: number,
+): string | null {
   const blocked = !facts.configured ? 'backup_unconfigured' : facts.empty ? 'store_empty' : null;
   return sharedBackupNowRefusal(
     input,
-    { blocked, startedToday, perUtcDay: OPERATION_TABLE.backup_now.perUtcDay, active: facts.active, lastComplete: facts.lastComplete },
+    {
+      blocked,
+      startedToday,
+      perUtcDay: OPERATION_TABLE.backup_now.perUtcDay,
+      active: facts.active,
+      lastComplete: facts.lastComplete,
+    },
     now,
   );
 }
@@ -113,7 +125,11 @@ export function pauseRefusal(input: Pick<RunOpInput, 'target' | 'until'>, now: n
 }
 
 /** pause_checks' meta rows: the run that set the pause, its end and when the pause began (epoch ms). */
-export const PAUSE_KEYS = { run: 'checks_paused_run', until: 'checks_paused_until', since: 'checks_paused_since' } as const;
+export const PAUSE_KEYS = {
+  run: 'checks_paused_run',
+  until: 'checks_paused_until',
+  since: 'checks_paused_since',
+} as const;
 /** pause_checks' pause in force at `now`: its end and when it began (a run that replaces it keeps that), or null. */
 export function activePause(store: Pick<Store, 'getMeta'>, now: number): { until: number; since: number } | null {
   return sharedActivePause(store, PAUSE_KEYS, now);

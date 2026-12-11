@@ -10,12 +10,7 @@
  * the table lives (OP_RUNS_SCHEMA, in its migrations). Synchronous throughout, so the whole decision runs inside one
  * storage transaction.
  */
-import {
-  MAX_REFUSED,
-  MAX_RUNS,
-  REFUSED_RETENTION_MS,
-  RUN_RETENTION_MS,
-} from './operations.ts';
+import { MAX_REFUSED, MAX_RUNS, REFUSED_RETENTION_MS, RUN_RETENTION_MS } from './operations.ts';
 import {
   inputKey,
   isCatalogCode,
@@ -150,7 +145,14 @@ export class OpLedger {
     const row = this.row(request.runId);
     if (row === undefined) return null;
     if (row.input === key) return this.view(row, now);
-    return opRunAnswer({ runId: request.runId, op: request.op, state: 'refused', code: 'run_id_reused', startedAt: now, finishedAt: now });
+    return opRunAnswer({
+      runId: request.runId,
+      op: request.op,
+      state: 'refused',
+      code: 'run_id_reused',
+      startedAt: now,
+      finishedAt: now,
+    });
   }
 
   /**
@@ -169,7 +171,10 @@ export class OpLedger {
       const code = host === undefined ? 'unknown_op' : host.refusal(request, started, now);
       this.sql.run(`DELETE FROM op_runs WHERE outcome = 'refused' AND started_at < ?`, now - REFUSED_RETENTION_MS);
       // An old run without an end is settled as it is read (a job still on it stays), then goes with the others.
-      for (const row of this.rows(`SELECT ${COLUMNS} FROM op_runs WHERE outcome IS NULL AND started_at < ?`, now - RUN_RETENTION_MS)) {
+      for (const row of this.rows(
+        `SELECT ${COLUMNS} FROM op_runs WHERE outcome IS NULL AND started_at < ?`,
+        now - RUN_RETENTION_MS,
+      )) {
         this.view(row, now);
       }
       this.sql.run(`DELETE FROM op_runs WHERE finished_at IS NOT NULL AND started_at < ?`, now - RUN_RETENTION_MS);
@@ -177,7 +182,8 @@ export class OpLedger {
       if (held >= (code === null ? MAX_RUNS : MAX_REFUSED)) throw new LedgerFull();
       // The operation's earlier runs record how they ended before this start replaces what its host knows of them.
       if (code === null) {
-        for (const row of this.rows(`SELECT ${COLUMNS} FROM op_runs WHERE op = ? AND outcome IS NULL`, request.op)) this.view(row, now);
+        for (const row of this.rows(`SELECT ${COLUMNS} FROM op_runs WHERE op = ? AND outcome IS NULL`, request.op))
+          this.view(row, now);
       }
       this.sql.run(
         `INSERT INTO op_runs (run_id, input, op, day, started_at, outcome, code, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -247,7 +253,8 @@ export class OpLedger {
       });
     }
     const progress = host?.progress?.(row.run_id, now) ?? LOST;
-    if (progress.state === 'queued' || progress.state === 'running') return opRunAnswer({ ...base, state: progress.state });
+    if (progress.state === 'queued' || progress.state === 'running')
+      return opRunAnswer({ ...base, state: progress.state });
     // The job ended, or is gone without its end recorded (a restore of the backup the run was making, a binding that
     // went away, a bug): recorded now, so the run never reads as running forever.
     const code = progress.state === 'failed' ? (isCatalogCode(progress.code) ? progress.code : this.failureCode) : null;

@@ -104,8 +104,10 @@ export interface HarnessOptions {
 
 export async function startHarness(options: HarnessOptions): Promise<Harness> {
   const temp = await mkdtemp(join(tmpdir(), 'todofy-gateway-runtime-'));
-  const outbound = (request: Request): Response => options.routes?.get(request.url)?.() ?? new Response('no outbound fetch expected', { status: 599 });
-  const assets = (): Response => new Response('<!doctype html>', { headers: { 'content-type': 'text/html; charset=utf-8' } });
+  const outbound = (request: Request): Response =>
+    options.routes?.get(request.url)?.() ?? new Response('no outbound fetch expected', { status: 599 });
+  const assets = (): Response =>
+    new Response('<!doctype html>', { headers: { 'content-type': 'text/html; charset=utf-8' } });
   const answers = { owner_ui: {}, owner_api: {}, mail: {}, setup: null, ...options.answers };
   const mf = new Miniflare(
     convertV4MiniflareOptions({
@@ -147,7 +149,8 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
   await mf.ready;
   return {
     mf,
-    fetch: (path, init) => mf.dispatchFetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init } as never) as unknown as Promise<Response>,
+    fetch: (path, init) =>
+      mf.dispatchFetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init } as never) as unknown as Promise<Response>,
     async mail(path, init) {
       const tasks = await mf.getWorker('tasks');
       return tasks.fetch(`https://mail.internal${path}`, init as never) as unknown as Promise<Response>;

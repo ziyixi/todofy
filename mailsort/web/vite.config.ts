@@ -1,5 +1,5 @@
 /// <reference types="vitest/config" />
-import { defineConfig } from 'vite'
+import { defineConfig } from 'vite';
 
 export default defineConfig({
   // Served by the Worker "mailsort" (../wrangler.toml [assets]): the page at / (dist/index.html, also the single-page
@@ -28,4 +28,4 @@ export default defineConfig({
     css: false,
     restoreMocks: true,
   },
-})
+});

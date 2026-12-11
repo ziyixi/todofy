@@ -37,7 +37,16 @@ import {
   type Isolate,
   type Measurement,
 } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
-import { ALARM_BYTES_BUDGET, CHANGE_PAGE, DIFF_LINE_MAX, DIFF_LINES_KEPT, FETCH_MAX_BYTES, FETCH_TIMEOUT_MS, WATCH_PAGE, WATCHES_MAX } from '../../src/limits.ts';
+import {
+  ALARM_BYTES_BUDGET,
+  CHANGE_PAGE,
+  DIFF_LINE_MAX,
+  DIFF_LINES_KEPT,
+  FETCH_MAX_BYTES,
+  FETCH_TIMEOUT_MS,
+  WATCH_PAGE,
+  WATCHES_MAX,
+} from '../../src/limits.ts';
 import { accessClaims, testIssuer } from '../jwt.ts';
 import { HOUR, OBJECT_WORKER, op, PUBLIC_HOST, startHarness, SYNTHETIC_BINDINGS, T0, type Harness } from './harness.ts';
 
@@ -190,13 +199,23 @@ async function session({ h, meter: worker, object }: WatchIsolate, index: number
   const headers = { 'cf-access-jwt-assertion': token };
   let csrf = new Response();
   // The fetch handler's very first request (Access keys fetched, the RS256 key imported, the CSRF key derived).
-  const cold = await worker.measure(COLD_LABEL, async () => {
-    csrf = await h.fetch('/api/csrf', { headers });
-  }, 1);
+  const cold = await worker.measure(
+    COLD_LABEL,
+    async () => {
+      csrf = await h.fetch('/api/csrf', { headers });
+    },
+    1,
+  );
   const csrfToken = (await csrf.json<{ token: string }>()).token;
   if (index !== COLD_ISOLATES - 1) return [cold];
 
-  const mutationHeaders = { ...headers, 'content-type': 'application/json', origin: `https://${PUBLIC_HOST}`, 'x-csrf-token': csrfToken, cookie: (csrf.headers.get('set-cookie') ?? '').split(';')[0] ?? '' };
+  const mutationHeaders = {
+    ...headers,
+    'content-type': 'application/json',
+    origin: `https://${PUBLIC_HOST}`,
+    'x-csrf-token': csrfToken,
+    cookie: (csrf.headers.get('set-cookie') ?? '').split(';')[0] ?? '',
+  };
   setPages(h, 0);
   h.sites.html('https://huge.example.com/p', hugePage(-1));
   h.sites.html('https://hostile.example.com/p', hostilePage());
@@ -206,12 +225,22 @@ async function session({ h, meter: worker, object }: WatchIsolate, index: number
     const response = await h.fetch(`/api/v1/watches?watch_id=cpu-${String(n)}&request_id=${op()}`, {
       method: 'POST',
       headers: mutationHeaders,
-      body: JSON.stringify({ display_name: `Synthetic page ${String(n)}`, uri: pageUrl(n), stability: { skip_confirmation: n % 2 === 0 } }),
+      body: JSON.stringify({
+        display_name: `Synthetic page ${String(n)}`,
+        uri: pageUrl(n),
+        stability: { skip_confirmation: n % 2 === 0 },
+      }),
     });
-    if (response.status !== 200) throw new Error(`create ${String(n)}: ${String(response.status)} ${await response.text()}`);
+    if (response.status !== 200)
+      throw new Error(`create ${String(n)}: ${String(response.status)} ${await response.text()}`);
   }
   // CHANGE_PAGE changes with full diffs on one watch: the heaviest ListChanges page.
-  const diff = JSON.stringify(Array.from({ length: DIFF_LINES_KEPT }, (_, i) => ({ kind: i % 2 === 0 ? 'added' : 'removed', text: `${'x'.repeat(DIFF_LINE_MAX - 10)}${String(i).padStart(10, '0')}` })));
+  const diff = JSON.stringify(
+    Array.from({ length: DIFF_LINES_KEPT }, (_, i) => ({
+      kind: i % 2 === 0 ? 'added' : 'removed',
+      text: `${'x'.repeat(DIFF_LINE_MAX - 10)}${String(i).padStart(10, '0')}`,
+    })),
+  );
   for (let c = 0; c < CHANGE_PAGE; c++) {
     await h.sql(
       `INSERT INTO changes (id, watch_id, state, trigger_kind, summary, added, removed, diff, truncated, detect_time, resolve_time) VALUES (?, 'cpu-0', 'confirmed', 'any_change', '新增 100 行，删除 100 行', 100, 100, ?, 1, ?, ?)`,
@@ -242,7 +271,9 @@ async function session({ h, meter: worker, object }: WatchIsolate, index: number
       objectSamples.push(inner);
     }
     const result = [summarize(`${label}: ${HANDLER}`, workerSamples), summarize(`${label}: ${OBJECT}`, objectSamples)];
-    console.log(`cpu ${label}: fetch handler first ${(result[0]?.first ?? 0).toFixed(2)} ms, median ${(result[0]?.median ?? 0).toFixed(2)} ms; WatchState first ${(result[1]?.first ?? 0).toFixed(2)} ms, median ${(result[1]?.median ?? 0).toFixed(2)} ms`);
+    console.log(
+      `cpu ${label}: fetch handler first ${(result[0]?.first ?? 0).toFixed(2)} ms, median ${(result[0]?.median ?? 0).toFixed(2)} ms; WatchState first ${(result[1]?.first ?? 0).toFixed(2)} ms, median ${(result[1]?.median ?? 0).toFixed(2)} ms`,
+    );
     return result;
   }
 
@@ -266,32 +297,71 @@ async function session({ h, meter: worker, object }: WatchIsolate, index: number
 
   const api = [
     ...(await both(`GET watches (${String(WATCH_PAGE)})`, () => expectOk('/api/v1/watches'))),
-    ...(await both(`GET changes (${String(CHANGE_PAGE)} with ${String(DIFF_LINES_KEPT)} diff lines each)`, () => expectOk('/api/v1/watches/-/changes'))),
-    ...(await both('GET changes, the inbox filter', () => expectOk(`/api/v1/watches/-/changes?filter=${encodeURIComponent('state = NEW')}`))),
+    ...(await both(`GET changes (${String(CHANGE_PAGE)} with ${String(DIFF_LINES_KEPT)} diff lines each)`, () =>
+      expectOk('/api/v1/watches/-/changes'),
+    )),
+    ...(await both('GET changes, the inbox filter', () =>
+      expectOk(`/api/v1/watches/-/changes?filter=${encodeURIComponent('state = NEW')}`),
+    )),
     ...(await both('GET serviceStatus', () => expectOk('/api/v1/serviceStatus'))),
     ...(await both('PATCH a watch (mask)', () =>
-      expectOk(`/api/v1/watches/cpu-1?update_mask=display_name&request_id=${op()}`, { method: 'PATCH', headers: mutationHeaders, body: JSON.stringify({ display_name: 'Renamed' }) }),
+      expectOk(`/api/v1/watches/cpu-1?update_mask=display_name&request_id=${op()}`, {
+        method: 'PATCH',
+        headers: mutationHeaders,
+        body: JSON.stringify({ display_name: 'Renamed' }),
+      }),
     )),
     ...(await both('POST watches:preview (a 200 KiB page, cached)', () =>
-      expectOk('/api/v1/watches:preview', { method: 'POST', headers: mutationHeaders, body: JSON.stringify({ watch: { display_name: 'p', uri: 'https://medium.example.com/p' } }) }),
+      expectOk('/api/v1/watches:preview', {
+        method: 'POST',
+        headers: mutationHeaders,
+        body: JSON.stringify({ watch: { display_name: 'p', uri: 'https://medium.example.com/p' } }),
+      }),
     )),
     // ops.catalog.v1 through the Ops entrypoint, as Home calls it: a new run each time (no bucket here: refused, recorded).
     ...(await both('Ops runOp backup_now', async () => {
-      await h.opsRunOp({ run_id: `op-2026-10-01-${String(++runs).padStart(8, '0')}`, op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' });
+      await h.opsRunOp({
+        run_id: `op-2026-10-01-${String(++runs).padStart(8, '0')}`,
+        op: 'backup_now',
+        target: null,
+        until: null,
+        reason: 'backup_stale',
+        via: 'agent',
+      });
     })),
     ...(await both('Ops getOpRun', async () => {
       await h.opsGetOpRun('op-2026-10-01-00000001');
     })),
   ];
-  const largest = await h.fetch('/api/v1/watches:preview', { method: 'POST', headers: mutationHeaders, body: JSON.stringify({ watch: { display_name: 'p', uri: 'https://huge.example.com/p' } }) });
-  expect((await largest.json<{ fetch?: { body_bytes?: number } }>()).fetch?.body_bytes).toBeGreaterThan(FETCH_MAX_BYTES - 1024);
-  const huge = await both(HUGE_PREVIEW, () =>
-    expectOk('/api/v1/watches:preview', { method: 'POST', headers: mutationHeaders, body: JSON.stringify({ watch: { display_name: 'p', uri: 'https://huge.example.com/p' } }) }),
+  const largest = await h.fetch('/api/v1/watches:preview', {
+    method: 'POST',
+    headers: mutationHeaders,
+    body: JSON.stringify({ watch: { display_name: 'p', uri: 'https://huge.example.com/p' } }),
+  });
+  expect((await largest.json<{ fetch?: { body_bytes?: number } }>()).fetch?.body_bytes).toBeGreaterThan(
+    FETCH_MAX_BYTES - 1024,
   );
-  const hostileFirst = await h.fetch('/api/v1/watches:preview', { method: 'POST', headers: mutationHeaders, body: JSON.stringify({ watch: { display_name: 'p', uri: 'https://hostile.example.com/p' } }) });
-  expect((await hostileFirst.json<{ fetch?: { body_bytes?: number } }>()).fetch?.body_bytes).toBeGreaterThan(FETCH_MAX_BYTES - 16 * 1024);
+  const huge = await both(HUGE_PREVIEW, () =>
+    expectOk('/api/v1/watches:preview', {
+      method: 'POST',
+      headers: mutationHeaders,
+      body: JSON.stringify({ watch: { display_name: 'p', uri: 'https://huge.example.com/p' } }),
+    }),
+  );
+  const hostileFirst = await h.fetch('/api/v1/watches:preview', {
+    method: 'POST',
+    headers: mutationHeaders,
+    body: JSON.stringify({ watch: { display_name: 'p', uri: 'https://hostile.example.com/p' } }),
+  });
+  expect((await hostileFirst.json<{ fetch?: { body_bytes?: number } }>()).fetch?.body_bytes).toBeGreaterThan(
+    FETCH_MAX_BYTES - 16 * 1024,
+  );
   const hostile = await both(HOSTILE_PREVIEW, () =>
-    expectOk('/api/v1/watches:preview', { method: 'POST', headers: mutationHeaders, body: JSON.stringify({ watch: { display_name: 'p', uri: 'https://hostile.example.com/p' } }) }),
+    expectOk('/api/v1/watches:preview', {
+      method: 'POST',
+      headers: mutationHeaders,
+      body: JSON.stringify({ watch: { display_name: 'p', uri: 'https://hostile.example.com/p' } }),
+    }),
   );
 
   // The worst pass: every page just under FETCH_MAX_BYTES, as many as the byte budget allows (PAGES_PER_PASS).
@@ -301,51 +371,74 @@ async function session({ h, meter: worker, object }: WatchIsolate, index: number
   const started = performance.now();
   const worst = summarize(ALARM_WORST, [await object.cpu(pass)]);
   const wallMs = performance.now() - started;
-  console.log(`cpu WatchState alarm passes: first ${firstPass.first.toFixed(1)} ms, with changes ${changed.first.toFixed(1)} ms, the largest pages ${worst.first.toFixed(1)} ms (${(wallMs / 1000).toFixed(1)} s wall)`);
-  console.log(`cpu alarm passes ${JSON.stringify(passes.map(({ outcomes, requests, left }) => ({ outcomes, requests, left })))}`);
+  console.log(
+    `cpu WatchState alarm passes: first ${firstPass.first.toFixed(1)} ms, with changes ${changed.first.toFixed(1)} ms, the largest pages ${worst.first.toFixed(1)} ms (${(wallMs / 1000).toFixed(1)} s wall)`,
+  );
+  console.log(
+    `cpu alarm passes ${JSON.stringify(passes.map(({ outcomes, requests, left }) => ({ outcomes, requests, left })))}`,
+  );
 
   // Every check of the measured passes read its page (a failure, a timeout say, would hide that page's parse), and the
   // worst pass read all PAGES_PER_PASS pages, each a change, leaving the other due watches to the next alarm. A
   // failure names its code, and how often its page's request reached the fake site in the worst pass.
-  const failed = await h.sql<{ id: string; last_failure: string }>('SELECT id, last_failure FROM watches WHERE last_failure IS NOT NULL ORDER BY id');
-  const reached = (id: string) => h.sites.requests.slice(asked).filter(({ url }) => url === pageUrl(Number(id.slice('cpu-'.length)))).length;
-  const named = failed.map(({ id, last_failure }) => `${id} ${last_failure} (its page requested ${String(reached(id))}x in the worst pass)`);
+  const failed = await h.sql<{ id: string; last_failure: string }>(
+    'SELECT id, last_failure FROM watches WHERE last_failure IS NOT NULL ORDER BY id',
+  );
+  const reached = (id: string) =>
+    h.sites.requests.slice(asked).filter(({ url }) => url === pageUrl(Number(id.slice('cpu-'.length)))).length;
+  const named = failed.map(
+    ({ id, last_failure }) => `${id} ${last_failure} (its page requested ${String(reached(id))}x in the worst pass)`,
+  );
   const why = `failed checks: ${named.join(', ') || 'none'}; the worst pass took ${(wallMs / 1000).toFixed(1)} s`;
   const failures = passes.map(({ outcomes }) => (outcomes?.['failed'] ?? 0) + (outcomes?.['error'] ?? 0));
   expect({ failed, failures }, why).toEqual({ failed: [], failures: passes.map(() => 0) });
   const last = passes.at(-1);
-  expect({ outcomes: last?.outcomes, left: last?.left }, why).toEqual({ outcomes: { changed: PAGES_PER_PASS }, left: WATCHES_MAX - PAGES_PER_PASS });
+  expect({ outcomes: last?.outcomes, left: last?.left }, why).toEqual({
+    outcomes: { changed: PAGES_PER_PASS },
+    left: WATCHES_MAX - PAGES_PER_PASS,
+  });
   return [cold, firstPass, changed, ...api, ...huge, ...hostile, worst];
 }
 
 describe('CPU (Workers Free: 10 ms per request, 30 s per Durable Object invocation)', () => {
-  it('the fetch handler stays far below 10 ms and WatchState far below 30 s, on the alarm path too', { timeout: CPU_TEST_TIMEOUT_MS }, async () => {
-    const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);
-    const get = (label: string): Measurement => {
-      const measurement = reference.get(label);
-      if (measurement === undefined) throw new Error(`not measured: ${label}`);
-      return measurement;
-    };
-    console.log(
-      `cpu bounds (reference ms): fetch handler first < ${WORKER_COLD_BOUND_MS.toFixed(2)} (its very first request: the median of ${String(COLD_ISOLATES)} isolates), ` +
-        `median < ${WORKER_BOUND_MS.toFixed(2)}; WatchState API < ${OBJECT_API_BOUND_MS.toFixed(0)}, alarm pass and the largest preview < ${OBJECT_ALARM_BOUND_MS.toFixed(0)}`,
-    );
-    expect(get(COLD_LABEL).first, COLD_LABEL).toBeLessThan(WORKER_COLD_BOUND_MS);
-    for (const { label, first, median } of reference.values()) {
-      if (label.endsWith(`: ${HANDLER}`)) {
-        expect(first, `${label}, first run`).toBeLessThan(WORKER_COLD_BOUND_MS);
-        expect(median, `${label}, warm median`).toBeLessThan(WORKER_BOUND_MS);
-      } else if (label.endsWith(`: ${OBJECT}`) && !label.startsWith(HUGE_PREVIEW) && !label.startsWith(HOSTILE_PREVIEW)) {
-        expect(first, label).toBeLessThan(OBJECT_API_BOUND_MS);
+  it(
+    'the fetch handler stays far below 10 ms and WatchState far below 30 s, on the alarm path too',
+    { timeout: CPU_TEST_TIMEOUT_MS },
+    async () => {
+      const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);
+      const get = (label: string): Measurement => {
+        const measurement = reference.get(label);
+        if (measurement === undefined) throw new Error(`not measured: ${label}`);
+        return measurement;
+      };
+      console.log(
+        `cpu bounds (reference ms): fetch handler first < ${WORKER_COLD_BOUND_MS.toFixed(2)} (its very first request: the median of ${String(COLD_ISOLATES)} isolates), ` +
+          `median < ${WORKER_BOUND_MS.toFixed(2)}; WatchState API < ${OBJECT_API_BOUND_MS.toFixed(0)}, alarm pass and the largest preview < ${OBJECT_ALARM_BOUND_MS.toFixed(0)}`,
+      );
+      expect(get(COLD_LABEL).first, COLD_LABEL).toBeLessThan(WORKER_COLD_BOUND_MS);
+      for (const { label, first, median } of reference.values()) {
+        if (label.endsWith(`: ${HANDLER}`)) {
+          expect(first, `${label}, first run`).toBeLessThan(WORKER_COLD_BOUND_MS);
+          expect(median, `${label}, warm median`).toBeLessThan(WORKER_BOUND_MS);
+        } else if (
+          label.endsWith(`: ${OBJECT}`) &&
+          !label.startsWith(HUGE_PREVIEW) &&
+          !label.startsWith(HOSTILE_PREVIEW)
+        ) {
+          expect(first, label).toBeLessThan(OBJECT_API_BOUND_MS);
+        }
       }
-    }
-    const hugeObject = get(`${HUGE_PREVIEW}: ${OBJECT}`).first;
-    expect(hugeObject, 'the largest preview: WatchState').toBeLessThan(OBJECT_ALARM_BOUND_MS);
-    // Hostile text costs about what plain text of the same size does (measured: about the largest page's), so an alarm's
-    // 24 MiB of bodies stays seconds: never more than twice the plain page, and far below the alarm bound.
-    expect(get(`${HOSTILE_PREVIEW}: ${OBJECT}`).first, 'the hostile preview: WatchState').toBeLessThan(Math.max(2 * hugeObject, 0.05 * FREE_OBJECT_CPU_MS));
-    for (const label of [ALARM_FIRST, ALARM_CHANGED, ALARM_WORST]) expect(get(label).first, label).toBeLessThan(OBJECT_ALARM_BOUND_MS);
-    // The cold request, 6 API calls, 2 previews and 2 Ops calls in both isolates, 3 alarm passes.
-    expect(reference.size).toBe(1 + 2 * 10 + 3);
-  });
+      const hugeObject = get(`${HUGE_PREVIEW}: ${OBJECT}`).first;
+      expect(hugeObject, 'the largest preview: WatchState').toBeLessThan(OBJECT_ALARM_BOUND_MS);
+      // Hostile text costs about what plain text of the same size does (measured: about the largest page's), so an alarm's
+      // 24 MiB of bodies stays seconds: never more than twice the plain page, and far below the alarm bound.
+      expect(get(`${HOSTILE_PREVIEW}: ${OBJECT}`).first, 'the hostile preview: WatchState').toBeLessThan(
+        Math.max(2 * hugeObject, 0.05 * FREE_OBJECT_CPU_MS),
+      );
+      for (const label of [ALARM_FIRST, ALARM_CHANGED, ALARM_WORST])
+        expect(get(label).first, label).toBeLessThan(OBJECT_ALARM_BOUND_MS);
+      // The cold request, 6 API calls, 2 previews and 2 Ops calls in both isolates, 3 alarm passes.
+      expect(reference.size).toBe(1 + 2 * 10 + 3);
+    },
+  );
 });

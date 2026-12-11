@@ -24,7 +24,12 @@ function compiledSchema(schemaJson: string): CompiledSchema {
   const entry: CompiledSchema = {
     isArray,
     providerSchema: isArray
-      ? JSON.stringify({ type: 'object', properties: { result: schema }, required: ['result'], additionalProperties: false })
+      ? JSON.stringify({
+          type: 'object',
+          properties: { result: schema },
+          required: ['result'],
+          additionalProperties: false,
+        })
       : schemaJson,
     validator: new Validator(schema),
     badPattern: uncompiledPattern(schema),
@@ -48,7 +53,8 @@ export function callerOutput(schemaJson: string, output: string): string {
   try {
     const value = JSON.parse(output) as Record<string, unknown> | null;
     return value && typeof value === 'object' && !Array.isArray(value) && 'result' in value
-      ? JSON.stringify(value.result) : output;
+      ? JSON.stringify(value.result)
+      : output;
   } catch {
     return output;
   }
@@ -76,7 +82,8 @@ function uncompiledPattern(root: unknown): string | undefined {
     for (const [keyword, value] of Object.entries(schema)) {
       const at = `${pointer}/${escapePointer(keyword)}`;
       if (Array.isArray(value)) {
-        if (Object.hasOwn(schemaArrayKeyword, keyword)) value.forEach((item, index) => pending.push([item, `${at}/${index}`]));
+        if (Object.hasOwn(schemaArrayKeyword, keyword))
+          value.forEach((item, index) => pending.push([item, `${at}/${index}`]));
       } else if (Object.hasOwn(schemaMapKeyword, keyword) && value && typeof value === 'object') {
         for (const [name, child] of Object.entries(value)) {
           if (keyword === 'patternProperties' && !compiles(name)) return `${at}/${escapePointer(name)}`;
@@ -94,8 +101,7 @@ export function validateConfig(config: GenerateRequest): void {
   } catch {
     invalid('MODEL_NOT_FOUND', 'Choose a configured model.');
   }
-  if (route.provider === 'workers_ai')
-    invalid('MODEL_CAPABILITY_UNSUPPORTED', 'This model does not generate text.');
+  if (route.provider === 'workers_ai') invalid('MODEL_CAPABILITY_UNSUPPORTED', 'This model does not generate text.');
   if (config.effort && !route.efforts.includes(config.effort))
     invalid('PARAMETER_UNSUPPORTED', 'This model does not support the requested effort.');
   if (config.maxOutputTokens && route.provider === 'codex')
@@ -115,7 +121,10 @@ export function validateConfig(config: GenerateRequest): void {
       invalid('INVALID_SCHEMA', 'Use a valid standard JSON Schema.');
     }
     if (compiled.badPattern !== undefined)
-      invalid('INVALID_SCHEMA', `Output schema pattern at ${compiled.badPattern} is not a valid Unicode (u flag) regular expression.`);
+      invalid(
+        'INVALID_SCHEMA',
+        `Output schema pattern at ${compiled.badPattern} is not a valid Unicode (u flag) regular expression.`,
+      );
   }
 }
 const MAX_REPORTED_PROBLEMS = 5;
@@ -135,13 +144,22 @@ export function outputProblem(config: GenerateRequest, output: string): string |
   }
   const compiled = compiledSchema(config.outputSchemaJson);
   if (compiled.validator.validate(value).valid) return null;
-  compiled.detail ??= new Validator(JSON.parse(config.outputSchemaJson) as ConstructorParameters<typeof Validator>[0], '2019-09', false);
+  compiled.detail ??= new Validator(
+    JSON.parse(config.outputSchemaJson) as ConstructorParameters<typeof Validator>[0],
+    '2019-09',
+    false,
+  );
   const errors = compiled.detail.validate(value).errors;
   // Keep the innermost violations: a parent "does not match schema" entry only repeats its children, and a
   // `false` subschema's own entry only repeats the keyword (such as additionalProperties) that points to it.
-  const leaves = errors.filter(error => error.keyword !== 'false' && !errors.some(other => other !== error
-    && other.keywordLocation.startsWith(`${error.keywordLocation}/`)));
-  const shown = leaves.slice(0, MAX_REPORTED_PROBLEMS).map(error => `${error.instanceLocation.replace(/^#/, '') || '/'}: ${error.error}`);
+  const leaves = errors.filter(
+    (error) =>
+      error.keyword !== 'false' &&
+      !errors.some((other) => other !== error && other.keywordLocation.startsWith(`${error.keywordLocation}/`)),
+  );
+  const shown = leaves
+    .slice(0, MAX_REPORTED_PROBLEMS)
+    .map((error) => `${error.instanceLocation.replace(/^#/, '') || '/'}: ${error.error}`);
   const more = leaves.length > shown.length ? ` (+${leaves.length - shown.length} more)` : '';
   return shown.length ? `${shown.join(' ')}${more}` : 'The answer does not match the output schema.';
 }

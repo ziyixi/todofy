@@ -5,7 +5,14 @@
  */
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
-import { Link_PathMode, Link_PathModeSchema, Link_Visibility, Link_VisibilitySchema, LinkSchema, type Link } from '@ziyixi/proto/links/ui/v1/link_pb';
+import {
+  Link_PathMode,
+  Link_PathModeSchema,
+  Link_Visibility,
+  Link_VisibilitySchema,
+  LinkSchema,
+  type Link,
+} from '@ziyixi/proto/links/ui/v1/link_pb';
 import { wireEnum, type WireName } from '@ziyixi/proto/wire-json';
 import type { PathMode } from './targets.ts';
 
@@ -111,7 +118,12 @@ export function wireTime(ms: number): string {
  * empty description, no tags, an unset time), as the wire profile writes them.
  */
 export function linkWire(row: LinkRow): Record<string, unknown> {
-  const wire: Record<string, unknown> = { name: linkName(row.key), target: row.target, path_mode: row.path_mode, visibility: row.visibility };
+  const wire: Record<string, unknown> = {
+    name: linkName(row.key),
+    target: row.target,
+    path_mode: row.path_mode,
+    visibility: row.visibility,
+  };
   if (row.description !== '') wire['description'] = row.description;
   const tags = tagsOf(row.tags);
   if (tags.length > 0) wire['tags'] = tags;

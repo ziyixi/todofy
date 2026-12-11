@@ -1,11 +1,4 @@
-import {
-  createContext,
-  useContext,
-  useId,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-} from "react";
+import { createContext, useContext, useId, useState, type ComponentProps, type ReactNode } from 'react';
 import {
   DragDropProvider,
   DragOverlay,
@@ -13,19 +6,15 @@ import {
   PointerSensor,
   useDraggable,
   useDroppable,
-} from "@dnd-kit/react";
-import { Plugin } from "@dnd-kit/abstract";
-import {
-  AutoScroller,
-  PointerActivationConstraints,
-  type DragDropManager,
-} from "@dnd-kit/dom";
-import { pointerIntersection } from "@dnd-kit/collision";
-import { spokenDrags } from "@ziyixi/planning-ui/drag-announcements";
-import { Circle, CornerDownRight } from "lucide-react";
-import { describeError, type Task } from "../api";
-import type { TaskDrop, TaskDropPosition, TaskDropTarget } from "../task-drag";
-import "./task-drag.css";
+} from '@dnd-kit/react';
+import { Plugin } from '@dnd-kit/abstract';
+import { AutoScroller, PointerActivationConstraints, type DragDropManager } from '@dnd-kit/dom';
+import { pointerIntersection } from '@dnd-kit/collision';
+import { spokenDrags } from '@ziyixi/planning-ui/drag-announcements';
+import { Circle, CornerDownRight } from 'lucide-react';
+import { describeError, type Task } from '../api';
+import type { TaskDrop, TaskDropPosition, TaskDropTarget } from '../task-drag';
+import './task-drag.css';
 
 /**
  * dnd-kit re-measures a drop target that scrolls under the pointer, but publishes the new collision
@@ -38,8 +27,7 @@ class MeasuredTargets extends Plugin<DragDropManager> {
     super(manager);
     this.registerEffect(() => {
       if (!manager.dragOperation.status.dragging) return;
-      for (const droppable of manager.registry.droppables.value)
-        void droppable.shape;
+      for (const droppable of manager.registry.droppables.value) void droppable.shape;
       manager.collisionObserver.forceUpdate();
     });
   }
@@ -57,10 +45,7 @@ class StillSidebar extends Plugin<DragDropManager> {
     const autoScroller = manager.registry.plugins.get(AutoScroller);
     this.registerEffect(() => {
       const { x, y } = manager.dragOperation.position.current;
-      if (
-        manager.dragOperation.status.dragging &&
-        document.elementFromPoint(x, y)?.closest(".sidebar")
-      )
+      if (manager.dragOperation.status.dragging && document.elementFromPoint(x, y)?.closest('.sidebar'))
         autoScroller?.disable();
       else autoScroller?.enable();
     });
@@ -68,15 +53,14 @@ class StillSidebar extends Plugin<DragDropManager> {
 }
 
 const plugins = [
-  ...spokenDrags("en", (data, as) => {
+  ...spokenDrags('en', (data, as) => {
     if (!data) return;
     const { task, drop } = data as { task?: Task; drop?: TaskDrop };
-    if (as === "source") return task?.title;
-    if (drop?.kind === "row")
-      return `${drop.position === "inside" ? "Under" : drop.position} ${drop.task.title}`;
-    if (drop?.kind === "detach") return "Independent task";
-    if (drop?.kind === "day") return drop.date;
-    if (drop?.kind === "category") return drop.target.page;
+    if (as === 'source') return task?.title;
+    if (drop?.kind === 'row') return `${drop.position === 'inside' ? 'Under' : drop.position} ${drop.task.title}`;
+    if (drop?.kind === 'detach') return 'Independent task';
+    if (drop?.kind === 'day') return drop.date;
+    if (drop?.kind === 'category') return drop.target.page;
   }),
   MeasuredTargets,
   StillSidebar,
@@ -86,7 +70,7 @@ const sensors = [
   PointerSensor.configure({
     activatorElements: (source) => [source.element],
     activationConstraints: (event) =>
-      event.pointerType === "touch"
+      event.pointerType === 'touch'
         ? [new PointerActivationConstraints.Delay({ value: 120, tolerance: 8 })]
         : [new PointerActivationConstraints.Distance({ value: 6 })],
     // A finger drags only by a row's handle: on the row itself a swipe completes or reschedules and a still long
@@ -95,11 +79,10 @@ const sensors = [
       event.target instanceof Element &&
       (Boolean(
         event.target.closest(
-          "button:not(.task-open):not(.task-child-title):not(.drag-handle):not(.child-drag), input, textarea, select, a[href], [contenteditable=true]",
+          'button:not(.task-open):not(.task-child-title):not(.drag-handle):not(.child-drag), input, textarea, select, a[href], [contenteditable=true]',
         ),
       ) ||
-        (event.pointerType === "touch" &&
-          !event.target.closest(".drag-handle, .child-drag"))),
+        (event.pointerType === 'touch' && !event.target.closest('.drag-handle, .child-drag'))),
   }),
   KeyboardSensor,
 ];
@@ -138,12 +121,9 @@ export function TaskDragProvider({
         const animation = suspend();
         try {
           const changed = await onDrop(task, target);
-          if (changed !== false && target.kind === "row")
+          if (changed !== false && target.kind === 'row')
             setLastMove({
-              parentId:
-                target.position === "inside"
-                  ? target.task.id
-                  : target.task.parentId,
+              parentId: target.position === 'inside' ? target.task.id : target.task.parentId,
             });
           animation.resume();
         } catch (reason) {
@@ -156,22 +136,14 @@ export function TaskDragProvider({
     >
       <DragContext value={{ moving, lastMove }}>{children}</DragContext>
       {/* Finish preview cleanup immediately, retaining dnd-kit's keyboard focus restoration. */}
-      <DragOverlay
-        style={{ pointerEvents: "none" }}
-        dropAnimation={() => undefined}
-      >
+      <DragOverlay style={{ pointerEvents: 'none' }} dropAnimation={() => undefined}>
         {(source) =>
           source.data.task ? (
             <div className="task-drag-preview" aria-hidden inert>
-              <Circle
-                size={18}
-                className={`priority-${source.data.task.priority}`}
-              />
+              <Circle size={18} className={`priority-${source.data.task.priority}`} />
               <span>{source.data.task.title}</span>
               {carried(source.data.task) > 1 && (
-                <span className="task-drag-count">
-                  {carried(source.data.task)} tasks
-                </span>
+                <span className="task-drag-count">{carried(source.data.task)} tasks</span>
               )}
             </div>
           ) : null
@@ -209,17 +181,13 @@ function RowDropZone({
 }) {
   const { ref, isDropTarget } = useDroppable({
     id: `row:${task.id}:${position}`,
-    data: { drop: { kind: "row", task, position, peers } satisfies TaskDrop },
+    data: { drop: { kind: 'row', task, position, peers } satisfies TaskDrop },
     collisionDetector: pointerIntersection,
     disabled,
   });
   return (
-    <span
-      ref={ref}
-      className={`task-drop-zone drop-${position}${isDropTarget ? " is-over" : ""}`}
-      aria-hidden
-    >
-      {position === "inside" && isDropTarget && (
+    <span ref={ref} className={`task-drop-zone drop-${position}${isDropTarget ? ' is-over' : ''}`} aria-hidden>
+      {position === 'inside' && isDropTarget && (
         <span className="task-drop-hint">
           <CornerDownRight size={12} />
           Move under this task
@@ -244,29 +212,18 @@ export function TaskRowDropZones({
 }) {
   const { moving } = useTaskDragState();
   const rowDrops = useContext(RowDropsContext);
-  const disabled =
-    busy || !moving || moving.id === task.id || ancestors.includes(moving.id);
+  const disabled = busy || !moving || moving.id === task.id || ancestors.includes(moving.id);
   if (!rowDrops) return null;
   return (
     <>
-      <RowDropZone
-        task={task}
-        peers={peers}
-        position="before"
-        disabled={disabled || moving?.kind !== task.kind}
-      />
+      <RowDropZone task={task} peers={peers} position="before" disabled={disabled || moving?.kind !== task.kind} />
       <RowDropZone
         task={task}
         peers={peers}
         position="inside"
-        disabled={disabled || !inside || task.completed || task.kind === "step"}
+        disabled={disabled || !inside || task.completed || task.kind === 'step'}
       />
-      <RowDropZone
-        task={task}
-        peers={peers}
-        position="after"
-        disabled={disabled || moving?.kind !== task.kind}
-      />
+      <RowDropZone task={task} peers={peers} position="after" disabled={disabled || moving?.kind !== task.kind} />
     </>
   );
 }
@@ -276,26 +233,19 @@ export function TaskCategoryLink({
   children,
   className,
   ...props
-}: Omit<ComponentProps<"a">, "target"> & { target?: TaskDropTarget }) {
+}: Omit<ComponentProps<'a'>, 'target'> & { target?: TaskDropTarget }) {
   const id = useId();
   const { moving } = useTaskDragState();
   const { ref, isDropTarget } = useDroppable({
     id: `category:${id}`,
     data: {
-      drop: target
-        ? ({ kind: "category", target } satisfies TaskDrop)
-        : undefined,
+      drop: target ? ({ kind: 'category', target } satisfies TaskDrop) : undefined,
     },
     collisionDetector: pointerIntersection,
-    disabled: !target || !moving || moving.kind === "step",
+    disabled: !target || !moving || moving.kind === 'step',
   });
   return (
-    <a
-      {...props}
-      ref={ref}
-      className={className}
-      data-task-drop={isDropTarget || undefined}
-    >
+    <a {...props} ref={ref} className={className} data-task-drop={isDropTarget || undefined}>
       {children}
     </a>
   );
@@ -303,10 +253,10 @@ export function TaskCategoryLink({
 
 export function TaskDetachZone() {
   const { moving } = useTaskDragState();
-  const enabled = Boolean(moving?.parentId && moving.kind !== "step");
+  const enabled = Boolean(moving?.parentId && moving.kind !== 'step');
   const { ref, isDropTarget } = useDroppable({
-    id: "task:detach",
-    data: { drop: { kind: "detach" } satisfies TaskDrop },
+    id: 'task:detach',
+    data: { drop: { kind: 'detach' } satisfies TaskDrop },
     collisionDetector: pointerIntersection,
     disabled: !enabled,
   });
@@ -315,7 +265,7 @@ export function TaskDetachZone() {
       ref={ref}
       role="region"
       aria-label="Make independent task"
-      className={`task-detach-zone${isDropTarget ? " is-over" : ""}`}
+      className={`task-detach-zone${isDropTarget ? ' is-over' : ''}`}
     >
       Make independent task<span>Keep its project and dates.</span>
     </div>
@@ -326,7 +276,7 @@ export function TaskDetachZone() {
 export function TaskDayColumn({
   date,
   label,
-  className = "",
+  className = '',
   children,
 }: {
   date: string;
@@ -337,7 +287,7 @@ export function TaskDayColumn({
   const { moving } = useTaskDragState();
   const { ref, isDropTarget } = useDroppable({
     id: `day:${date}`,
-    data: { drop: { kind: "day", date } satisfies TaskDrop },
+    data: { drop: { kind: 'day', date } satisfies TaskDrop },
     collisionDetector: pointerIntersection,
     disabled: !moving,
   });
@@ -346,7 +296,7 @@ export function TaskDayColumn({
       ref={ref}
       aria-label={label}
       data-date={date}
-      className={`board-day ${className}${isDropTarget ? " is-over" : ""}`}
+      className={`board-day ${className}${isDropTarget ? ' is-over' : ''}`}
     >
       {children}
     </section>

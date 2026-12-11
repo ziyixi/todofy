@@ -6,17 +6,26 @@
 // A real deploy is refused while the committed D1 id or Access AUD is the all-zeros placeholder.
 // deploy-vars-inputs exec: GITHUB_SHA BUILD_SOURCE_TREE
 // deploy-vars-inputs secrets: TASKS_WORKER_SECRETS
-import { BUILD_SHA, BUILD_TREE, workerDeploy } from '../../tools/cloud-config/worker-deploy.mjs'
+import { BUILD_SHA, BUILD_TREE, workerDeploy } from '../../tools/cloud-config/worker-deploy.mjs';
 
 const deploy = workerDeploy(import.meta.url, {
   worker: 'tasks',
   injected: [BUILD_SHA, BUILD_TREE],
   owner: null,
   guard: { database_id: 'zeros', ACCESS_AUDIENCE: 'zeros' },
-})
+});
 
 export const {
-  CONFIG, INJECTED, SettingError, injectedVars, wranglerArgs, generateSecrets, placeholderIn, writeSecrets, refusal, run,
-} = deploy
+  CONFIG,
+  INJECTED,
+  SettingError,
+  injectedVars,
+  wranglerArgs,
+  generateSecrets,
+  placeholderIn,
+  writeSecrets,
+  refusal,
+  run,
+} = deploy;
 
-deploy.main()
+deploy.main();

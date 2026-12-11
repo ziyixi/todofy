@@ -26,17 +26,17 @@
 // event) but a regression gate on the codec, one for the three cases, which run the same codec paths: COLD_BOUND_MS is
 // 9.5 ms, about 1.5 times the largest first build, and WARM_BOUND_MS 4.5 ms. An injected 5 ms more in an isolate's
 // first build failed the largest case in 3 of 3 runs (11.6-11.7); the smaller cases then read 7.7-9.0 and passed.
-import test, { before } from 'node:test'
-import assert from 'node:assert/strict'
-import { COLD_ISOLATES, CPU_TEST_TIMEOUT_MS, measureInIsolates } from '../../../../tools/workerd-cpu/workerd-cpu.mts'
-import { bundle, startIsolate } from './isolate.mjs'
+import test, { before } from 'node:test';
+import assert from 'node:assert/strict';
+import { COLD_ISOLATES, CPU_TEST_TIMEOUT_MS, measureInIsolates } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
+import { bundle, startIsolate } from './isolate.mjs';
 
 /** The bound of an isolate's first build of an event (median of COLD_ISOLATES isolates), in reference milliseconds. */
-const COLD_BOUND_MS = 9.5
+const COLD_BOUND_MS = 9.5;
 /** The bound of a warm build (the median of COLD_ISOLATES isolates' warm medians), in reference milliseconds. */
-const WARM_BOUND_MS = 4.5
-const RUNS = 11
-const CASES = ['connection_test', 'attachments_105', 'largest_parsed']
+const WARM_BOUND_MS = 4.5;
+const RUNS = 11;
+const CASES = ['connection_test', 'attachments_105', 'largest_parsed'];
 
 const ENTRY = `
   import { buildPayload, syntheticTestMail } from './src/native/pipeline';
@@ -53,36 +53,55 @@ const ENTRY = `
     const payload = buildPayload('f8c1e9a0-1a98-4fb8-8ca1-4c0a3e71ffff', 'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e72ffff', '2026-10-01T08:00:00.000Z',
       structuredClone(mail), 'inbox@mail.example.org');
     return new Response(String(payload.length));
-  } };`
+  } };`;
 
 /** The bundle of ENTRY, built once for every case. */
-let script
+let script;
 
 /** A fresh isolate of ENTRY: its global scope ran (as before any request), and no event has been built in it yet. */
 function start() {
-  return startIsolate({ workers: [{ name: 'mail-hero-payload', modules: true, script, compatibilityDate: '2026-09-07' }], prefix: 'mail-hero-payload-cpu-' },
-    ['mail-hero-payload'], async mf => ({
+  return startIsolate(
+    {
+      workers: [{ name: 'mail-hero-payload', modules: true, script, compatibilityDate: '2026-09-07' }],
+      prefix: 'mail-hero-payload-cpu-',
+    },
+    ['mail-hero-payload'],
+    async (mf) => ({
       /** Builds the event of the case `name` and answers its length in bytes. */
       async build(name) {
-        const response = await mf.dispatchFetch(`http://payload/${name}`)
-        assert.equal(response.status, 200)
-        return Number(await response.text())
+        const response = await mf.dispatchFetch(`http://payload/${name}`);
+        assert.equal(response.status, 200);
+        return Number(await response.text());
       },
-    }))
+    }),
+  );
 }
 
 before(async () => {
-  script = await bundle({ contents: ENTRY, sourcefile: 'payload-cpu-entry.ts' })
-})
+  script = await bundle({ contents: ENTRY, sourcefile: 'payload-cpu-entry.ts' });
+});
 
 for (const name of CASES) {
-  test(`workerd buildPayload(${name}): an event's build stays within its CPU bounds, an isolate's first one too`, { timeout: CPU_TEST_TIMEOUT_MS }, async () => {
-    const label = `buildPayload(${name})`
-    const { reference } = await measureInIsolates(COLD_ISOLATES, start,
-      async ({ meter, build }) => [await meter.measure(label, async () => assert.ok(await build(name) <= 1024 * 1024), RUNS)])
-    console.log(`cpu bounds (reference ms, medians of ${COLD_ISOLATES} isolates): first build < ${COLD_BOUND_MS}, warm median < ${WARM_BOUND_MS}`)
-    const { first, median } = reference.get(label)
-    assert.ok(first < COLD_BOUND_MS, `${label}, the isolate's first build, the median of ${COLD_ISOLATES} isolates: ${first.toFixed(2)} reference ms`)
-    assert.ok(median < WARM_BOUND_MS, `${label}, warm median, the median of ${COLD_ISOLATES} isolates: ${median.toFixed(2)} reference ms`)
-  })
+  test(
+    `workerd buildPayload(${name}): an event's build stays within its CPU bounds, an isolate's first one too`,
+    { timeout: CPU_TEST_TIMEOUT_MS },
+    async () => {
+      const label = `buildPayload(${name})`;
+      const { reference } = await measureInIsolates(COLD_ISOLATES, start, async ({ meter, build }) => [
+        await meter.measure(label, async () => assert.ok((await build(name)) <= 1024 * 1024), RUNS),
+      ]);
+      console.log(
+        `cpu bounds (reference ms, medians of ${COLD_ISOLATES} isolates): first build < ${COLD_BOUND_MS}, warm median < ${WARM_BOUND_MS}`,
+      );
+      const { first, median } = reference.get(label);
+      assert.ok(
+        first < COLD_BOUND_MS,
+        `${label}, the isolate's first build, the median of ${COLD_ISOLATES} isolates: ${first.toFixed(2)} reference ms`,
+      );
+      assert.ok(
+        median < WARM_BOUND_MS,
+        `${label}, warm median, the median of ${COLD_ISOLATES} isolates: ${median.toFixed(2)} reference ms`,
+      );
+    },
+  );
 }

@@ -1,18 +1,18 @@
-import { useId, useState, type PointerEvent } from 'react'
-import type { UsageBucket } from '@ziyixi/proto/modelrouter/inference/v1/console_wire'
-import type { RequestFilters } from './api'
-import { count, money } from './format'
-import { usagePoints, type UsagePoint } from './usage'
+import { useId, useState, type PointerEvent } from 'react';
+import type { UsageBucket } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
+import type { RequestFilters } from './api';
+import { count, money } from './format';
+import { usagePoints, type UsagePoint } from './usage';
 
 interface Series {
-  label: string
-  values: readonly (number | null)[]
-  unpriced?: readonly number[]
+  label: string;
+  values: readonly (number | null)[];
+  unpriced?: readonly number[];
 }
-const WIDTH = 600
-const HEIGHT = 150
-const PAD = 12
-const utcLabel = (value: string, hourly: boolean) => (hourly ? value.slice(11, 16) : value.slice(5, 10))
+const WIDTH = 600;
+const HEIGHT = 150;
+const PAD = 12;
+const utcLabel = (value: string, hourly: boolean) => (hourly ? value.slice(11, 16) : value.slice(5, 10));
 
 function Trend({
   title,
@@ -22,51 +22,48 @@ function Trend({
   format,
   note,
 }: {
-  title: string
-  points: readonly UsagePoint[]
-  series: readonly Series[]
-  hourly: boolean
-  format: (value: number) => string
-  note: string
+  title: string;
+  points: readonly UsagePoint[];
+  series: readonly Series[];
+  hourly: boolean;
+  format: (value: number) => string;
+  note: string;
 }) {
-  const id = useId()
-  const [active, setActive] = useState<number | null>(null)
-  const peak = Math.max(
-    0,
-    ...series.flatMap((item) => item.values.filter((value): value is number => value !== null)),
-  )
-  const max = peak || 1
+  const id = useId();
+  const [active, setActive] = useState<number | null>(null);
+  const peak = Math.max(0, ...series.flatMap((item) => item.values.filter((value): value is number => value !== null)));
+  const max = peak || 1;
   const x = (index: number) =>
-    points.length === 1 ? WIDTH / 2 : PAD + (index / (points.length - 1)) * (WIDTH - PAD * 2)
-  const y = (value: number) => HEIGHT - PAD - (value / max) * (HEIGHT - PAD * 2)
+    points.length === 1 ? WIDTH / 2 : PAD + (index / (points.length - 1)) * (WIDTH - PAD * 2);
+  const y = (value: number) => HEIGHT - PAD - (value / max) * (HEIGHT - PAD * 2);
   function path(values: readonly (number | null)[]) {
-    let open = false
+    let open = false;
     return values
       .map((value, index) => {
         if (value === null) {
-          open = false
-          return ''
+          open = false;
+          return '';
         }
-        const segment = `${open ? 'L' : 'M'}${x(index)} ${y(value)}`
-        open = true
-        return segment
+        const segment = `${open ? 'L' : 'M'}${x(index)} ${y(value)}`;
+        open = true;
+        return segment;
       })
-      .join(' ')
+      .join(' ');
   }
   function valueText(item: Series, index: number): string {
-    const value = item.values[index]
-    const unpriced = item.unpriced?.[index] ?? 0
-    return `${value === null ? '未提供' : format(value ?? 0)}${unpriced ? ` · ${count(unpriced)} 次未计入` : ''}`
+    const value = item.values[index];
+    const unpriced = item.unpriced?.[index] ?? 0;
+    return `${value === null ? '未提供' : format(value ?? 0)}${unpriced ? ` · ${count(unpriced)} 次未计入` : ''}`;
   }
   function hover(event: PointerEvent<SVGSVGElement>) {
-    const bounds = event.currentTarget.getBoundingClientRect()
-    const position = ((event.clientX - bounds.left) / bounds.width) * WIDTH
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const position = ((event.clientX - bounds.left) / bounds.width) * WIDTH;
     setActive(
       Math.max(
         0,
         Math.min(points.length - 1, Math.round(((position - PAD) / (WIDTH - PAD * 2)) * (points.length - 1))),
       ),
-    )
+    );
   }
   return (
     <figure className="panel usage-trend" aria-labelledby={id}>
@@ -98,16 +95,13 @@ function Trend({
         onBlur={() => setActive(null)}
         onKeyDown={(event) => {
           if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-            event.preventDefault()
+            event.preventDefault();
             setActive((current) =>
               Math.max(
                 0,
-                Math.min(
-                  points.length - 1,
-                  (current ?? points.length - 1) + (event.key === 'ArrowLeft' ? -1 : 1),
-                ),
+                Math.min(points.length - 1, (current ?? points.length - 1) + (event.key === 'ArrowLeft' ? -1 : 1)),
               ),
-            )
+            );
           }
         }}
       >
@@ -126,19 +120,12 @@ function Trend({
             <path className="chart-line" d={path(item.values)} strokeDasharray={index ? '6 4' : undefined} />
             {item.values.map((value, position) =>
               value === null ? null : (
-                <circle
-                  key={points[position]?.time}
-                  cx={x(position)}
-                  cy={y(value)}
-                  r={active === position ? 4 : 2}
-                />
+                <circle key={points[position]?.time} cx={x(position)} cy={y(value)} r={active === position ? 4 : 2} />
               ),
             )}
           </g>
         ))}
-        {active !== null && (
-          <line className="chart-cursor" x1={x(active)} x2={x(active)} y1={PAD} y2={HEIGHT - PAD} />
-        )}
+        {active !== null && <line className="chart-cursor" x1={x(active)} x2={x(active)} y1={PAD} y2={HEIGHT - PAD} />}
       </svg>
       <div className="chart-axis small muted">
         <span>{utcLabel(points[0]?.time ?? '', hourly)}</span>
@@ -188,18 +175,12 @@ function Trend({
         </div>
       </details>
     </figure>
-  )
+  );
 }
 
-export function UsageTrends({
-  buckets,
-  filters,
-}: {
-  buckets: readonly UsageBucket[]
-  filters: RequestFilters
-}) {
-  const points = usagePoints(buckets, filters.days, filters.toTime)
-  const shared = { points, hourly: filters.days === 1 }
+export function UsageTrends({ buckets, filters }: { buckets: readonly UsageBucket[]; filters: RequestFilters }) {
+  const points = usagePoints(buckets, filters.days, filters.toTime);
+  const shared = { points, hourly: filters.days === 1 };
   return (
     <div className="usage-trends">
       <Trend
@@ -241,5 +222,5 @@ export function UsageTrends({
         note="显示已知估算小计，未计入次数随数值列出；订阅参考金额不计入 API 费用，也不代表账单。"
       />
     </div>
-  )
+  );
 }

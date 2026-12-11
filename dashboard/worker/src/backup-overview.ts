@@ -21,7 +21,9 @@ const MAX_TIME_MS = 8.64e15;
 
 /** A counter's epoch milliseconds as a Timestamp; null when it is absent or no instant. */
 function timeOf(value: number | undefined): string | null {
-  return value !== undefined && Number.isSafeInteger(value) && value >= 0 && value <= MAX_TIME_MS ? wireTime(value) : null;
+  return value !== undefined && Number.isSafeInteger(value) && value >= 0 && value <= MAX_TIME_MS
+    ? wireTime(value)
+    : null;
 }
 
 /** ops-v1's `last_backup_at` (whole seconds or milliseconds) as the wire profile writes a Timestamp; null when none. */
@@ -51,7 +53,8 @@ function appVerification(status: OpsStatus): BackupVerification | null {
   const endTime = timeOf(status.counters.backup_verify_at_ms);
   const backupTime = timeOf(status.counters.backup_verify_backup_at_ms);
   if (endTime === null || backupTime === null) return null;
-  const failed = status.counters.backup_verify_ok !== 1 || status.signals.some((signal) => signal.code === 'backup_verify_failed');
+  const failed =
+    status.counters.backup_verify_ok !== 1 || status.signals.some((signal) => signal.code === 'backup_verify_failed');
   return { result: failed ? 'failed' : 'passed', end_time: endTime, backup_time: backupTime };
 }
 
@@ -79,10 +82,15 @@ export function appBackup(entry: string, doc: StatusDoc | undefined): AppBackup 
  * entry's whose probe answers an OpsStatus (`body: 'ops_v1'`), in the registry's order, each from its stored status in
  * `statuses` (by entry id); Home's own is `home`, its BackupStatus without the restore.
  */
-export function backupOverview(registry: RegistryDef, statuses: Readonly<Record<string, StatusDoc>>, home: BackupStatus): BackupOverview {
+export function backupOverview(
+  registry: RegistryDef,
+  statuses: Readonly<Record<string, StatusDoc>>,
+  home: BackupStatus,
+): BackupOverview {
   const apps = registry.entries.flatMap((entry): AppBackup[] => {
     if (entry.status.type === 'self') return [{ entry: entry.id, status_at: null, backup: home }];
-    const reported = entry.status.type === 'ops_v1' || (entry.status.type === 'public_http' && entry.status.body === 'ops_v1');
+    const reported =
+      entry.status.type === 'ops_v1' || (entry.status.type === 'public_http' && entry.status.body === 'ops_v1');
     return reported ? [appBackup(entry.id, statuses[entry.id])] : [];
   });
   return { name: 'backupOverview', apps };

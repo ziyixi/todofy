@@ -42,7 +42,13 @@ interface Manifest {
   format: string;
   schema_version: number;
   created_at: string;
-  tables: { name: string; columns: string[]; rows: number; sequence: number | null; parts: { key: string; rows: number; sha256: string }[] }[];
+  tables: {
+    name: string;
+    columns: string[];
+    rows: number;
+    sequence: number | null;
+    parts: { key: string; rows: number; sha256: string }[];
+  }[];
   excluded: { tables: string[] };
 }
 
@@ -83,8 +89,11 @@ async function json(bucket: Bucket, key: string): Promise<unknown> {
 }
 
 /** A backup's rows by table, every part checked against its SHA-256 and row count. */
-async function backupRows(bucket: Bucket, prefix: string): Promise<{ manifest: Manifest; rows: Record<string, unknown[][]> }> {
-  const manifest = await json(bucket, `${prefix}${MANIFEST}`) as Manifest;
+async function backupRows(
+  bucket: Bucket,
+  prefix: string,
+): Promise<{ manifest: Manifest; rows: Record<string, unknown[][]> }> {
+  const manifest = (await json(bucket, `${prefix}${MANIFEST}`)) as Manifest;
   const rows: Record<string, unknown[][]> = {};
   for (const table of manifest.tables) {
     rows[table.name] = [];
@@ -111,32 +120,127 @@ function sequenceHead(state: unknown[][] | undefined): number {
 it('backs HomeState up from its Alarm and restores the newest backup into an empty Home, which then backs itself up', async () => {
   const source = await start();
   // Nothing before a tick: the Alarm is armed by the first tick after the release that bound the bucket.
-  expect(await backupStatus(source.home)).toEqual({ name: 'backupStatus', state: 'never', second_copy: { state: 'not_configured' } });
+  expect(await backupStatus(source.home)).toEqual({
+    name: 'backupStatus',
+    state: 'never',
+    second_copy: { state: 'not_configured' },
+  });
   // A degraded app, so the tick records attention occurrences.
-  await source.home.answer('mail-hero', 'status', { value: await fixture('OpsStatus/mail-hero-degraded.json') as OpsStatus });
+  await source.home.answer('mail-hero', 'status', {
+    value: (await fixture('OpsStatus/mail-hero-degraded.json')) as OpsStatus,
+  });
   await source.home.tick(NOW - HOUR);
   const backed = await until(source.home, (status) => status.state === 'succeeded');
   const last = backed.last_backup ?? '';
   expect(last).toMatch(/^backups\/\d{4}-\d{2}-\d{2}T\d{6}Z\/$/);
   expect(await json(source.bucket, LATEST)).toEqual({ key: last });
   const { manifest, rows } = await backupRows(source.bucket, last);
-  expect(manifest).toMatchObject({ format: FORMAT, schema_version: SCHEMA_VERSION, excluded: { tables: ['ops_tokens', 'platform_ops_key', 'passkey_challenges', 'passkeys'] } });
+  expect(manifest).toMatchObject({
+    format: FORMAT,
+    schema_version: SCHEMA_VERSION,
+    excluded: { tables: ['ops_tokens', 'platform_ops_key', 'passkey_challenges', 'passkeys'] },
+  });
   // HomeState's tables, all of them.
   expect(manifest.tables.map((table) => [table.name, table.columns])).toEqual([
-    ['attention_occurrences', ['rowid', 'key', 'name', 'source', 'code', 'target', 'signature', 'etag', 'dismissed_at', 'occurrence_seq']],
-    ['canary_runs', ['rowid', 'run_id', 'kind', 'day', 'phase', 'outcome', 'stage', 'code', 'event_id', 'created_at', 'queued_at', 'delivered_at',
-      'completed_at', 'finished_at', 'deadline_at', 'doc', 'canary_id']],
+    [
+      'attention_occurrences',
+      ['rowid', 'key', 'name', 'source', 'code', 'target', 'signature', 'etag', 'dismissed_at', 'occurrence_seq'],
+    ],
+    [
+      'canary_runs',
+      [
+        'rowid',
+        'run_id',
+        'kind',
+        'day',
+        'phase',
+        'outcome',
+        'stage',
+        'code',
+        'event_id',
+        'created_at',
+        'queued_at',
+        'delivered_at',
+        'completed_at',
+        'finished_at',
+        'deadline_at',
+        'doc',
+        'canary_id',
+      ],
+    ],
     ['guard_applied', ['rowid', 'app', 'input', 'state', 'last_call_at', 'last_error', 'consecutive_failures']],
     ['item_since', ['rowid', 'key', 'since']],
-    ['ops_audit', ['rowid', 'at', 'via', 'lease_id', 'request_id', 'item', 'rule_id', 'op', 'params', 'result', 'verify']],
+    [
+      'ops_audit',
+      ['rowid', 'at', 'via', 'lease_id', 'request_id', 'item', 'rule_id', 'op', 'params', 'result', 'verify'],
+    ],
     ['ops_fix_locks', ['rowid', 'item', 'lock_id', 'token_hash', 'taken_at', 'expires_at', 'approval', 'ci_failures']],
-    ['ops_items', ['rowid', 'number', 'app', 'code', 'object', 'severity', 'state', 'etag', 'signature', 'active', 'first_seen', 'opened_at',
-      'critical_at', 'last_seen', 'state_at', 'attempts', 'harmless_until', 'shelved_until', 'reason', 'evidence', 'plan', 'approved', 'owner_note', 'expects',
-      'linked_to', 'linked_until']],
+    [
+      'ops_items',
+      [
+        'rowid',
+        'number',
+        'app',
+        'code',
+        'object',
+        'severity',
+        'state',
+        'etag',
+        'signature',
+        'active',
+        'first_seen',
+        'opened_at',
+        'critical_at',
+        'last_seen',
+        'state_at',
+        'attempts',
+        'harmless_until',
+        'shelved_until',
+        'reason',
+        'evidence',
+        'plan',
+        'approved',
+        'owner_note',
+        'expects',
+        'linked_to',
+        'linked_until',
+      ],
+    ],
     ['ops_requests', ['rowid', 'request_id', 'at', 'digest', 'class', 'ok', 'result']],
     ['ops_rounds', ['rowid', 'lease_id', 'token_hash', 'slot', 'started_at', 'expires_at', 'ended_at', 'outcome']],
-    ['ops_runs', ['rowid', 'run_id', 'at', 'via', 'lease_id', 'request_id', 'item', 'rule_id', 'kind', 'app', 'op', 'tier', 'undo', 'target', 'until', 'params',
-      'undo_of', 'undone_at', 'state', 'baseline', 'next_at', 'calls', 'sends', 'code', 'started_at', 'finished_at', 'effect_until', 'counters']],
+    [
+      'ops_runs',
+      [
+        'rowid',
+        'run_id',
+        'at',
+        'via',
+        'lease_id',
+        'request_id',
+        'item',
+        'rule_id',
+        'kind',
+        'app',
+        'op',
+        'tier',
+        'undo',
+        'target',
+        'until',
+        'params',
+        'undo_of',
+        'undone_at',
+        'state',
+        'baseline',
+        'next_at',
+        'calls',
+        'sends',
+        'code',
+        'started_at',
+        'finished_at',
+        'effect_until',
+        'counters',
+      ],
+    ],
     ['state', ['rowid', 'key', 'doc', 'updated_at']],
     ['usage_days', ['rowid', 'quota', 'day', 'used', 'read_at', 'doc']],
     ['usage_windows', ['rowid', 'id', 'quota', 'starts_at', 'ends_at', 'extra', 'via', 'run_id', 'created_at']],
@@ -170,9 +274,12 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
   expect(stopped.restore).toMatchObject({ state: 'running' });
   expect(stopped.restore?.end_time).toBeUndefined();
   // Until it is done every other call is refused (the private read too: test/restore.test.ts), and a tick calls nothing.
-  for (const path of [PATHS.home, PATHS.ops]) expect(await reason(await target.home.fetch(path))).toBe('RESTORE_RUNNING');
+  for (const path of [PATHS.home, PATHS.ops])
+    expect(await reason(await target.home.fetch(path))).toBe('RESTORE_RUNNING');
   expect(await reason(await target.home.post(PATHS.refreshHome, {}))).toBe('RESTORE_RUNNING');
-  expect(await reason(await target.home.post(RESTORE, { backup: 'backups/2020-01-01T000000Z/' }))).toBe('RESTORE_RUNNING');
+  expect(await reason(await target.home.post(RESTORE, { backup: 'backups/2020-01-01T000000Z/' }))).toBe(
+    'RESTORE_RUNNING',
+  );
   await target.home.called();
   await target.home.tick(NOW);
   expect(await target.home.called()).toEqual([]);
@@ -186,8 +293,13 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
   expect(done.restore?.error_code).toBeUndefined();
   expect(done.restore?.loaded_part_count).toBe(done.restore?.part_count);
   // The wire profile leaves a count of 0 out.
-  expect(done.restore?.tables).toEqual(manifest.tables.map((table) => table.rows === 0 ? { table: table.name }
-    : { table: table.name, expected_row_count: table.rows, restored_row_count: table.rows }));
+  expect(done.restore?.tables).toEqual(
+    manifest.tables.map((table) =>
+      table.rows === 0
+        ? { table: table.name }
+        : { table: table.name, expected_row_count: table.rows, restored_row_count: table.rows },
+    ),
+  );
 
   // The restored Home backs itself up at once: the same rows, but its attention sequence moved past the backup's.
   const again = await until(target.home, (status) => status.state === 'succeeded');
@@ -196,10 +308,14 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
   const others = (state: unknown[][] | undefined) => state?.filter((row) => row[1] !== 'attention_sequence');
   expect({ ...restored.rows, state: others(restored.rows.state) }).toEqual({ ...rows, state: others(rows.state) });
   // And its item numbers past the backup's by their gap, in workerd's SQLite too.
-  expect(restored.manifest.tables.find((table) => table.name === 'ops_items')?.sequence).toBe((items?.sequence ?? 0) + ITEM_NUMBER_GAP);
+  expect(restored.manifest.tables.find((table) => table.name === 'ops_items')?.sequence).toBe(
+    (items?.sequence ?? 0) + ITEM_NUMBER_GAP,
+  );
   // A cursor the lost Home may have handed out after its backup is behind the restored head, never ahead of it.
   const namespace = await target.home.mf.getDurableObjectNamespace('HOME', 'home');
-  const stub = namespace.get(namespace.idFromName('home-v1')) as unknown as { readHome(after: number, at: number): Promise<ReadHomeResponse> };
+  const stub = namespace.get(namespace.idFromName('home-v1')) as unknown as {
+    readHome(after: number, at: number): Promise<ReadHomeResponse>;
+  };
   const read = await stub.readHome(head + 5, NOW);
   expect(read.head_seq).toBeGreaterThanOrEqual(head + ATTENTION_SEQUENCE_GAP);
   for (const occurrence of read.attention) expect(occurrence.occurrence_seq).toBeGreaterThan(head + 5);
@@ -213,8 +329,15 @@ it("drills its newest backup in the scratch object with Home's own restore, whic
   const namespace = await home.mf.getDurableObjectNamespace('HOME', 'home');
   // Its refusals (only the scratch answers the drill's calls, which answers no other) are in test/restore.test.ts: the
   // test's own stubs cannot read a rejected call.
-  type Drill = { drillState(): Promise<{ drill?: true; phase: string; backup: string; error_code: string;
-    verification: { name: string; ok: boolean }[] | null } | null> };
+  type Drill = {
+    drillState(): Promise<{
+      drill?: true;
+      phase: string;
+      backup: string;
+      error_code: string;
+      verification: { name: string; ok: boolean }[] | null;
+    } | null>;
+  };
   const scratch = namespace.get(namespace.idFromName(DRILL_OBJECT)) as unknown as Drill;
   // After the backup's verification, Home's Alarm starts a drill there; the scratch's own Alarm restores and verifies.
   let state = null as Awaited<ReturnType<Drill['drillState']>>;

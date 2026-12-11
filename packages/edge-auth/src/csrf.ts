@@ -3,7 +3,9 @@ export const CSRF_HEADER = 'X-CSRF-Token';
 export const CSRF_TOKEN = '1';
 export const CSRF_MAX_TOKEN_CHARS = 1024;
 
-export interface CsrfPolicy { readonly allowedOrigins: readonly string[] }
+export interface CsrfPolicy {
+  readonly allowedOrigins: readonly string[];
+}
 export type CsrfFailure = 'origin' | 'token' | 'content_type';
 export type CsrfResult = { readonly ok: true } | { readonly ok: false; readonly failure: CsrfFailure };
 

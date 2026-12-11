@@ -7,15 +7,15 @@
 // SVG code and the larger descriptors (import, export, MailFlow). Raise it only in the commit that needs it, saying
 // why there. December 7: the shared app switcher (@ziyixi/ui-shell: its menu, keyboard handling and app icons) adds
 // about 3 KiB, 65.6 KiB measured; budget 70.
-import { assetsJsSize, uiProblem } from '../../../tools/bundle-size/bundle-size.mjs'
+import { assetsJsSize, uiProblem } from '../../../tools/bundle-size/bundle-size.mjs';
 
-export const JS_BUDGET_GZIP_BYTES = 70 * 1024
+export const JS_BUDGET_GZIP_BYTES = 70 * 1024;
 
 /** Raw and gzip bytes of every .js file directly in `assetsDir`. */
-export const jsSize = assetsJsSize
+export const jsSize = assetsJsSize;
 
 /** null when the total fits the budget, else the problem. */
 export function jsBudgetProblem(size) {
-  const problem = uiProblem(size, JS_BUDGET_GZIP_BYTES)
-  return problem === null ? null : `the UI's JavaScript is ${problem}`
+  const problem = uiProblem(size, JS_BUDGET_GZIP_BYTES);
+  return problem === null ? null : `the UI's JavaScript is ${problem}`;
 }

@@ -10,16 +10,27 @@ export const REPORT_PATH = '/api/internal/fleet/v1/receipt';
 export const REPORT_KEY_ID = 'primary';
 export const FRESH_MS = 10 * 60_000;
 export const MISSING_MS = 20 * 60_000;
-const UNKNOWN_CATEGORIES = ['interrupted_activities', 'packets', 'workflow_attempts', 'notion_entities', 'notion_versions', 'delivery'];
+const UNKNOWN_CATEGORIES = [
+  'interrupted_activities',
+  'packets',
+  'workflow_attempts',
+  'notion_entities',
+  'notion_versions',
+  'delivery',
+];
 
 function validNewsletter(report: Report['newsletter']): boolean {
   const counts = report.unknown_by_kind;
   if (counts !== undefined || report.unknown_revision != null) {
-    if (!counts || report.unknown_revision == null
-      || Object.keys(counts).length !== UNKNOWN_CATEGORIES.length
-      || UNKNOWN_CATEGORIES.some((key) => !Object.hasOwn(counts, key))
-      || Object.values(counts).some((count) => !Number.isInteger(count) || count < 0)
-      || Object.values(counts).reduce((sum, count) => sum + count, 0) !== report.unknown_count) return false;
+    if (
+      !counts ||
+      report.unknown_revision == null ||
+      Object.keys(counts).length !== UNKNOWN_CATEGORIES.length ||
+      UNKNOWN_CATEGORIES.some((key) => !Object.hasOwn(counts, key)) ||
+      Object.values(counts).some((count) => !Number.isInteger(count) || count < 0) ||
+      Object.values(counts).reduce((sum, count) => sum + count, 0) !== report.unknown_count
+    )
+      return false;
   }
   return (report.latest_delivery_state != null) === (report.latest_delivery_time != null);
 }
@@ -49,8 +60,11 @@ export function parseReport(text: string, host: string, epoch: string, now: numb
     }
     if (typeof input === 'object' && input !== null && 'configured_daemons' in input) {
       const daemons = report.configured_daemons;
-      if (!daemons?.k3s || !daemons.ssh
-        || Object.entries(daemons).some(([name, daemon]) => report.daemons[name]?.state !== daemon.state)) {
+      if (
+        !daemons?.k3s ||
+        !daemons.ssh ||
+        Object.entries(daemons).some(([name, daemon]) => report.daemons[name]?.state !== daemon.state)
+      ) {
         throw new Error('invalid_configured_daemons');
       }
     }
@@ -70,10 +84,7 @@ export function parseReport(text: string, host: string, epoch: string, now: numb
   return report;
 }
 
-export function freshness(
-  received: number | null,
-  now: number,
-): 'never_seen' | 'fresh' | 'stale' | 'missing' {
+export function freshness(received: number | null, now: number): 'never_seen' | 'fresh' | 'stale' | 'missing' {
   if (received === null) return 'never_seen';
   const age = Math.max(0, now - received);
   if (age <= FRESH_MS) return 'fresh';
@@ -98,8 +109,10 @@ export function reportCodes(report: Report): string[] {
   }
   // Any observed filesystem: the observer's own volume (legacy percent) and, from metrics, the root and K3s ones.
   const filesystems = Object.values(report.metrics?.filesystems ?? {});
-  if ((report.disk_used_percent ?? 0) >= 90
-    || filesystems.some((fs) => fs.used_bytes >= 0.9 * (fs.used_bytes + fs.available_bytes))) {
+  if (
+    (report.disk_used_percent ?? 0) >= 90 ||
+    filesystems.some((fs) => fs.used_bytes >= 0.9 * (fs.used_bytes + fs.available_bytes))
+  ) {
     codes.push('disk_high');
   }
   if ((report.memory_used_percent ?? 0) >= 90) {

@@ -22,8 +22,11 @@ import type { StorageState } from './state.ts';
 export type WireObject = Record<string, unknown>;
 /** Rejects with a Storage reason only: StorageState's (state.ts sends only reasons), else INTERNAL. */
 async function reasoned<T>(call: () => Promise<T>): Promise<T> {
-  try { return await call(); }
-  catch (error) { throw new Error(error instanceof Error && /^[A-Z][A-Z_]{0,47}$/.test(error.message) ? error.message : 'INTERNAL'); }
+  try {
+    return await call();
+  } catch (error) {
+    throw new Error(error instanceof Error && /^[A-Z][A-Z_]{0,47}$/.test(error.message) ? error.message : 'INTERNAL');
+  }
 }
 
 export class BackupObjects extends WorkerEntrypoint<Env, CallerProps> {
@@ -42,11 +45,15 @@ export class BackupObjects extends WorkerEntrypoint<Env, CallerProps> {
   create(key: string, sizeBytes: number, contentHash: string, body: ReadableStream<Uint8Array>): Promise<WireObject> {
     return reasoned(async () => {
       let namespace: string;
-      try { namespace = this.namespace(); } catch (error) {
+      try {
+        namespace = this.namespace();
+      } catch (error) {
         await body.cancel().catch(() => undefined);
         throw error;
       }
-      return JSON.parse(await this.state().backupObjectCreate(namespace, key, sizeBytes, contentHash, body)) as WireObject;
+      return JSON.parse(
+        await this.state().backupObjectCreate(namespace, key, sizeBytes, contentHash, body),
+      ) as WireObject;
     });
   }
 
@@ -54,7 +61,7 @@ export class BackupObjects extends WorkerEntrypoint<Env, CallerProps> {
   stat(key: string): Promise<WireObject | null> {
     return reasoned(async () => {
       const answer = await this.state().backupObjectStat(this.namespace(), key);
-      return answer === null ? null : JSON.parse(answer) as WireObject;
+      return answer === null ? null : (JSON.parse(answer) as WireObject);
     });
   }
 
@@ -68,11 +75,16 @@ export class BackupObjects extends WorkerEntrypoint<Env, CallerProps> {
 
   /** Starts the cleanup of `.storage-cleanup/<manifestId>.json`, which the caller wrote; refused outside rolling retention. */
   retire(manifestId: string): Promise<WireObject> {
-    return reasoned(async () => JSON.parse(await this.state().backupObjectRetire(this.namespace(), manifestId)) as WireObject);
+    return reasoned(
+      async () => JSON.parse(await this.state().backupObjectRetire(this.namespace(), manifestId)) as WireObject,
+    );
   }
 
   /** One listing page under `prefix`, with the continuation of the HTTP list route. */
   list(prefix: string, cursor: string, pageSize: number): Promise<WireObject> {
-    return reasoned(async () => JSON.parse(await this.state().backupObjectList(this.namespace(), prefix, cursor, pageSize)) as WireObject);
+    return reasoned(
+      async () =>
+        JSON.parse(await this.state().backupObjectList(this.namespace(), prefix, cursor, pageSize)) as WireObject,
+    );
   }
 }

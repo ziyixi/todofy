@@ -65,7 +65,11 @@ const ASCII_MAIL = 'Dear customer, your "invoice" C:\\path is due.\r\n\t> quoted
 
 /** The largest legacy text D1 holds (a row is at most 2,000,000 bytes), in the form costliest for the gateway. */
 export function legacyText(): Record<string, unknown> {
-  return { name: `legacyTexts/${UUID(0)}`, create_time: AT, text: ASCII_MAIL.repeat(Math.ceil(1_900_000 / ASCII_MAIL.length)).slice(0, 1_900_000) };
+  return {
+    name: `legacyTexts/${UUID(0)}`,
+    create_time: AT,
+    text: ASCII_MAIL.repeat(Math.ceil(1_900_000 / ASCII_MAIL.length)).slice(0, 1_900_000),
+  };
 }
 
 export function metricDays(count: number): Record<string, unknown> {
@@ -91,9 +95,20 @@ const WINDOW = { computed_at: AT, window_start: '2026-09-27T08:00:00Z', window_e
 export function latestReports(): Record<string, unknown> {
   return {
     name: 'latestReports',
-    summary: { summary: text(12_000), task_count: 64, time_window_hours: 24, status: 'ok', model: 'gemini-3.8-flash', ...WINDOW },
+    summary: {
+      summary: text(12_000),
+      task_count: 64,
+      time_window_hours: 24,
+      status: 'ok',
+      model: 'gemini-3.8-flash',
+      ...WINDOW,
+    },
     recommendations: Array.from({ length: 10 }, (_, i) => ({
-      tasks: Array.from({ length: i + 1 }, (_, rank) => ({ rank: rank + 1, title: text(200, rank), reason: text(4000, rank + 1) })),
+      tasks: Array.from({ length: i + 1 }, (_, rank) => ({
+        rank: rank + 1,
+        title: text(200, rank),
+        reason: text(4000, rank + 1),
+      })),
       model: 'gemini-3.8-flash',
       task_count: 64,
       status: 'ok',
@@ -116,8 +131,22 @@ export function serviceStatus(): Record<string, unknown> {
     received_last_day_count: 42,
     next_alarm_time: AT,
     oldest_due_time: AT,
-    gemini: { day: '2026-09-28', token_budget: 3_000_000, reserved_tokens: 4096, used_tokens: 181_233, call_count: 41, models: ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.5-flash-lite'] },
-    backup: { state: 'ok', last_backup_time: AT, last_backup_key: 'backups/2026-09-27T100002Z/', last_backup_size_bytes: 1_843_200, last_backup_row_count: 52_311, next_backup_time: AT },
+    gemini: {
+      day: '2026-09-28',
+      token_budget: 3_000_000,
+      reserved_tokens: 4096,
+      used_tokens: 181_233,
+      call_count: 41,
+      models: ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.5-flash-lite'],
+    },
+    backup: {
+      state: 'ok',
+      last_backup_time: AT,
+      last_backup_key: 'backups/2026-09-27T100002Z/',
+      last_backup_size_bytes: 1_843_200,
+      last_backup_row_count: 52_311,
+      next_backup_time: AT,
+    },
   };
 }
 

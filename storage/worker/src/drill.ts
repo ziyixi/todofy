@@ -69,9 +69,21 @@ const NEWEST_TRIES = 3;
 const MAX_APP_COUNTERS = 12;
 
 export type DrillReason =
-  | 'no_backup' | 'manifest_invalid' | 'manifest_changed' | 'format_unsupported' | 'too_large' | 'part_missing'
-  | 'size_mismatch' | 'sha256_mismatch' | 'gzip_invalid' | 'rows_mismatch' | 'row_invalid' | 'count_mismatch'
-  | 'integrity_failed' | 'provider_error' | 'scratch_error';
+  | 'no_backup'
+  | 'manifest_invalid'
+  | 'manifest_changed'
+  | 'format_unsupported'
+  | 'too_large'
+  | 'part_missing'
+  | 'size_mismatch'
+  | 'sha256_mismatch'
+  | 'gzip_invalid'
+  | 'rows_mismatch'
+  | 'row_invalid'
+  | 'count_mismatch'
+  | 'integrity_failed'
+  | 'provider_error'
+  | 'scratch_error';
 /** Reasons that say the drill could not run, not that the backup is wrong: no restore_drill_failed, only a retry. */
 export const INCONCLUSIVE: ReadonlySet<DrillReason> = new Set<DrillReason>(['provider_error', 'scratch_error']);
 
@@ -151,10 +163,13 @@ export class DrillFailure extends Error {
   }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
-const reasonOf = (error: unknown, otherwise: DrillReason): DrillReason => error instanceof DrillFailure ? error.reason : otherwise;
-const hexOf = (digest: ArrayBuffer): string => Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+const reasonOf = (error: unknown, otherwise: DrillReason): DrillReason =>
+  error instanceof DrillFailure ? error.reason : otherwise;
+const hexOf = (digest: ArrayBuffer): string =>
+  Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 
 export function drillState(kv: Pick<DurableObjectStorage['kv'], 'get'>): DrillState | null {
   return kv.get<DrillState>(DRILL_KEY) ?? null;
@@ -195,7 +210,11 @@ function dueApp(state: DrillState, apps: readonly string[], now: number): string
  * value holds it (Tasks' `tasks`, the links app's `links`), and a `kv` family.
  */
 export function planOf(manifest: unknown, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
-  if (!isRecord(manifest) || typeof manifest.format !== 'string' || !/^[a-z][a-z0-9-]{0,47}-v\d+$/.test(manifest.format)) {
+  if (
+    !isRecord(manifest) ||
+    typeof manifest.format !== 'string' ||
+    !/^[a-z][a-z0-9-]{0,47}-v\d+$/.test(manifest.format)
+  ) {
     throw new DrillFailure('manifest_invalid');
   }
   let list: unknown = manifest.tables;
@@ -207,8 +226,15 @@ export function planOf(manifest: unknown, backup: string): { tables: PlanTable[]
   if (!Array.isArray(list)) throw new DrillFailure('format_unsupported');
   const families: { name: string; width: number; kv: boolean; rows: unknown; parts: unknown }[] = [];
   for (const table of list as unknown[]) {
-    if (!isRecord(table) || typeof table.name !== 'string' || table.name.length === 0 || table.name.length > 128
-      || !Array.isArray(table.columns) || table.columns.length === 0 || table.columns.some((column) => typeof column !== 'string')) {
+    if (
+      !isRecord(table) ||
+      typeof table.name !== 'string' ||
+      table.name.length === 0 ||
+      table.name.length > 128 ||
+      !Array.isArray(table.columns) ||
+      table.columns.length === 0 ||
+      table.columns.some((column) => typeof column !== 'string')
+    ) {
       throw new DrillFailure('manifest_invalid');
     }
     if (table.columns.length > MAX_WIDTH) throw new DrillFailure('format_unsupported');
@@ -223,12 +249,21 @@ export function planOf(manifest: unknown, backup: string): { tables: PlanTable[]
   const parts: PlanPart[] = [];
   let total = 0;
   for (const [index, family] of families.entries()) {
-    if (!Array.isArray(family.parts) || (family.rows !== undefined && !isCount(family.rows))) throw new DrillFailure('manifest_invalid');
+    if (!Array.isArray(family.parts) || (family.rows !== undefined && !isCount(family.rows)))
+      throw new DrillFailure('manifest_invalid');
     let rows = 0;
     for (const part of family.parts as unknown[]) {
-      if (!isRecord(part) || typeof part.key !== 'string' || !part.key.startsWith(backup) || part.key.length > 1024
-        || part.key.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')
-        || !isCount(part.rows) || !isCount(part.bytes) || typeof part.sha256 !== 'string' || !SHA256.test(part.sha256)) {
+      if (
+        !isRecord(part) ||
+        typeof part.key !== 'string' ||
+        !part.key.startsWith(backup) ||
+        part.key.length > 1024 ||
+        part.key.split('/').some((segment) => segment === '' || segment === '.' || segment === '..') ||
+        !isCount(part.rows) ||
+        !isCount(part.bytes) ||
+        typeof part.sha256 !== 'string' ||
+        !SHA256.test(part.sha256)
+      ) {
         throw new DrillFailure('manifest_invalid');
       }
       if (part.bytes > MAX_PART_BYTES || parts.length >= MAX_PARTS) throw new DrillFailure('too_large');
@@ -238,7 +273,11 @@ export function planOf(manifest: unknown, backup: string): { tables: PlanTable[]
     if (family.rows !== undefined && family.rows !== rows) throw new DrillFailure('manifest_invalid');
     total += rows;
     if (total > MAX_ROWS) throw new DrillFailure('too_large');
-    tables.push(family.kv ? { name: family.name, width: family.width, rows, kv: true } : { name: family.name, width: family.width, rows });
+    tables.push(
+      family.kv
+        ? { name: family.name, width: family.width, rows, kv: true }
+        : { name: family.name, width: family.width, rows },
+    );
   }
   return { tables, parts };
 }
@@ -267,35 +306,38 @@ export function measured(body: ReadableStream<Uint8Array>, part: Pick<PlanPart, 
   const writer = hasher.getWriter();
   let size = 0;
   let failure: Error | null = null;
-  const stream = new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      let chunk;
-      try {
-        chunk = await reader.read();
-      } catch {
-        failure = new SourceFailure();
-        controller.error(failure);
-        return;
-      }
-      if (chunk.done) {
-        await writer.close();
-        controller.close();
-        return;
-      }
-      size += chunk.value.byteLength;
-      if (size > part.bytes) {
-        failure = new DrillFailure('size_mismatch');
-        controller.error(failure);
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        let chunk;
+        try {
+          chunk = await reader.read();
+        } catch {
+          failure = new SourceFailure();
+          controller.error(failure);
+          return;
+        }
+        if (chunk.done) {
+          await writer.close();
+          controller.close();
+          return;
+        }
+        size += chunk.value.byteLength;
+        if (size > part.bytes) {
+          failure = new DrillFailure('size_mismatch');
+          controller.error(failure);
+          await reader.cancel().catch(() => undefined);
+          return;
+        }
+        await writer.write(chunk.value);
+        controller.enqueue(chunk.value);
+      },
+      async cancel() {
         await reader.cancel().catch(() => undefined);
-        return;
-      }
-      await writer.write(chunk.value);
-      controller.enqueue(chunk.value);
+      },
     },
-    async cancel() {
-      await reader.cancel().catch(() => undefined);
-    },
-  }, { highWaterMark: 0 });
+    { highWaterMark: 0 },
+  );
   return {
     stream,
     /** The failure the body itself raised (the provider, or too many bytes), if any. */
@@ -308,8 +350,14 @@ export function measured(body: ReadableStream<Uint8Array>, part: Pick<PlanPart, 
 }
 
 /** A part's lines, gunzipped as a stream; at most MAX_TEXT of text. A body failure wins over the gunzip's. */
-export async function* partLines(body: ReadableStream<Uint8Array>, failure: () => Error | null = () => null): AsyncGenerator<string> {
-  const reader = body.pipeThrough(new DecompressionStream('gzip')).pipeThrough(new TextDecoderStream('utf-8', { fatal: true, ignoreBOM: false })).getReader();
+export async function* partLines(
+  body: ReadableStream<Uint8Array>,
+  failure: () => Error | null = () => null,
+): AsyncGenerator<string> {
+  const reader = body
+    .pipeThrough(new DecompressionStream('gzip'))
+    .pipeThrough(new TextDecoderStream('utf-8', { fatal: true, ignoreBOM: false }))
+    .getReader();
   let rest = '';
   let total = 0;
   try {
@@ -367,7 +415,12 @@ export function rowOf(line: string, table: PlanTable): unknown[] {
 }
 
 /** Streams one part into the scratch, in batches; then its line count, size and SHA-256 must be the manifest's. */
-async function loadPart(body: ReadableStream<Uint8Array>, part: PlanPart, table: PlanTable, scratch: Scratch): Promise<void> {
+async function loadPart(
+  body: ReadableStream<Uint8Array>,
+  part: PlanPart,
+  table: PlanTable,
+  scratch: Scratch,
+): Promise<void> {
   const source = measured(body, part);
   let batch: unknown[][] = [];
   let text = 0;
@@ -400,7 +453,7 @@ function finished(state: DrillState, job: DrillJob, now: number, reason: DrillRe
     at: now,
     ok: reason === null,
     reason,
-    ok_at: reason === null ? now : previous?.ok_at ?? null,
+    ok_at: reason === null ? now : (previous?.ok_at ?? null),
     backup: job.backup === '' ? null : job.backup,
     tables: job.tables.length,
     rows: job.tables.reduce((sum, table) => sum + table.rows, 0),
@@ -409,8 +462,17 @@ function finished(state: DrillState, job: DrillJob, now: number, reason: DrillRe
     duration_ms: Math.max(now - job.started_at, 0),
   };
   state.job = null;
-  console.log(JSON.stringify({ event: 'restore_drill', app: job.app, ok: reason === null, reason, tables: job.tables.length,
-    parts: job.next, bytes: job.bytes }));
+  console.log(
+    JSON.stringify({
+      event: 'restore_drill',
+      app: job.app,
+      ok: reason === null,
+      reason,
+      tables: job.tables.length,
+      parts: job.next,
+      bytes: job.bytes,
+    }),
+  );
 }
 
 export interface DrillDeps {
@@ -440,7 +502,16 @@ export async function drillStep(deps: DrillDeps, now: number): Promise<void> {
 
 async function start(state: DrillState, app: string, deps: DrillDeps, now: number): Promise<void> {
   const job: DrillJob = {
-    app, backup: '', manifest_sha256: '', started_at: now, tables: [], parts: 0, next: 0, errors: 0, due: now + CONTINUE_MS, bytes: 0,
+    app,
+    backup: '',
+    manifest_sha256: '',
+    started_at: now,
+    tables: [],
+    parts: 0,
+    next: 0,
+    errors: 0,
+    due: now + CONTINUE_MS,
+    bytes: 0,
   };
   let newest;
   try {
@@ -459,8 +530,10 @@ async function start(state: DrillState, app: string, deps: DrillDeps, now: numbe
     if (newest.manifest.byteLength > MAX_MANIFEST_BYTES) throw new DrillFailure('too_large');
     const plan = manifestOf(newest.manifest, newest.backup);
     planned = {
-      ...planned, manifest_sha256: hexOf(await crypto.subtle.digest('SHA-256', newest.manifest)),
-      tables: plan.tables, parts: plan.parts.length,
+      ...planned,
+      manifest_sha256: hexOf(await crypto.subtle.digest('SHA-256', newest.manifest)),
+      tables: plan.tables,
+      parts: plan.parts.length,
     };
   } catch (error) {
     finished(state, planned, now, reasonOf(error, 'manifest_invalid'));
@@ -527,7 +600,9 @@ async function load(state: DrillState, job: DrillJob, deps: DrillDeps, now: numb
       } catch (error) {
         if (!(error instanceof SourceFailure)) throw error;
         // The provider failed mid-part: drop the part's rows already in (a fresh table's rowids are 1..n), then retry.
-        const before = parts.slice(0, job.next).reduce((sum, earlier) => sum + (earlier.table === part.table ? earlier.rows : 0), 0);
+        const before = parts
+          .slice(0, job.next)
+          .reduce((sum, earlier) => sum + (earlier.table === part.table ? earlier.rows : 0), 0);
         try {
           await deps.scratch.drillTrim(part.table, before);
         } catch {
@@ -595,12 +670,25 @@ export interface OwnDrill {
 export function drillOps(state: DrillState | null, apps: readonly string[], now: number, own?: OwnDrill | null) {
   const counters: Record<string, number> = {};
   const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
-  const results = state === null ? [] : apps.map((app) => {
-    const result = state.apps[app];
-    return { app, okAt: result?.ok_at ?? null, since: state.since,
-      failed: result !== undefined && result.reason !== null && !INCONCLUSIVE.has(result.reason) };
-  });
-  if (own) results.push({ app: SELF, okAt: own.last_passed_at, since: own.since, failed: own.last !== null && own.last.code !== '' });
+  const results =
+    state === null
+      ? []
+      : apps.map((app) => {
+          const result = state.apps[app];
+          return {
+            app,
+            okAt: result?.ok_at ?? null,
+            since: state.since,
+            failed: result !== undefined && result.reason !== null && !INCONCLUSIVE.has(result.reason),
+          };
+        });
+  if (own)
+    results.push({
+      app: SELF,
+      okAt: own.last_passed_at,
+      since: own.since,
+      failed: own.last !== null && own.last.code !== '',
+    });
   if (results.length === 0) return { counters, signals };
   let failed = 0;
   let stale = 0;
@@ -649,7 +737,12 @@ export async function readBounded(body: ReadableStream<Uint8Array>, maxBytes: nu
   return all;
 }
 
-const emptyBody = (): ReadableStream<Uint8Array> => new ReadableStream({ start(controller) { controller.close(); } });
+const emptyBody = (): ReadableStream<Uint8Array> =>
+  new ReadableStream({
+    start(controller) {
+      controller.close();
+    },
+  });
 
 const notFound = (error: unknown) => error instanceof RpcError && error.code === Code.NOT_FOUND;
 
@@ -678,7 +771,10 @@ export function dropboxSource(dropbox: Pick<Dropbox, 'json' | 'download'>, names
       let answer: Record<string, unknown>;
       try {
         answer = await dropbox.json('files/list_folder', {
-          path: providerRoot(namespace) + '/backups', recursive: false, include_deleted: false, limit: 2000,
+          path: providerRoot(namespace) + '/backups',
+          recursive: false,
+          include_deleted: false,
+          limit: 2000,
         });
       } catch (error) {
         if (notFound(error)) return null;

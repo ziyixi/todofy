@@ -32,7 +32,12 @@ export async function pageOf(rawUrl: string, denylist: Denylist): Promise<PageIn
   const normalized = normalizeUrl(rawUrl);
   if (normalized === null) return null;
   const parsed = new URL(normalized.url);
-  const level = denyLevel(normalized.host, routePaths(parsed.pathname, parsed.hash), denylist.patterns, denylist.ownHosts);
+  const level = denyLevel(
+    normalized.host,
+    routePaths(parsed.pathname, parsed.hash),
+    denylist.patterns,
+    denylist.ownHosts,
+  );
   if (level === 'never') return null;
   if (level === 'site_only') {
     const root = rootUrl(normalized.url) ?? normalized.url;

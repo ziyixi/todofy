@@ -12,15 +12,15 @@
 // or warning carries in words): 205.7 KiB as Bazel's node measures it, over the 205 it had. Raised to 212 KiB on
 // 2026-12-10 for the second copy's retention hold (its label, metrics and guidance): 210.2 KiB as Bazel's node measures
 // it, over the 210 it had.
-import { assetsJsSize, uiProblem } from '../../../tools/bundle-size/bundle-size.mjs'
+import { assetsJsSize, uiProblem } from '../../../tools/bundle-size/bundle-size.mjs';
 
-export const JS_BUDGET_GZIP_BYTES = 212 * 1024
+export const JS_BUDGET_GZIP_BYTES = 212 * 1024;
 
 /** Raw and gzip bytes of every .js file directly in `assetsDir`. */
-export const jsSize = assetsJsSize
+export const jsSize = assetsJsSize;
 
 /** null when the total fits the budget, else the problem. */
 export function jsBudgetProblem(size) {
-  const problem = uiProblem(size, JS_BUDGET_GZIP_BYTES)
-  return problem === null ? null : `the UI's JavaScript is ${problem}`
+  const problem = uiProblem(size, JS_BUDGET_GZIP_BYTES);
+  return problem === null ? null : `the UI's JavaScript is ${problem}`;
 }

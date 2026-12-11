@@ -6,7 +6,12 @@ const ISSUER = 'https://team-name.cloudflareaccess.com';
 const AUDIENCE = 'aud-1';
 const HOST = 'todofy.example.com';
 const ALIAS = 'owner.alias@example.net';
-const RS256 = { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' };
+const RS256 = {
+  name: 'RSASSA-PKCS1-v1_5',
+  modulusLength: 2048,
+  publicExponent: new Uint8Array([1, 0, 1]),
+  hash: 'SHA-256',
+};
 
 function b64url(bytes: Uint8Array): string {
   let binary = '';
@@ -37,7 +42,15 @@ interface TokenOptions {
 
 async function token({ key = issuerKey, header = {}, claims = {} }: TokenOptions = {}): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  const body = { iss: ISSUER, aud: [AUDIENCE], email: 'owner@example.com', sub: 'owner-id', iat: now, exp: now + 600, ...claims };
+  const body = {
+    iss: ISSUER,
+    aud: [AUDIENCE],
+    email: 'owner@example.com',
+    sub: 'owner-id',
+    iat: now,
+    exp: now + 600,
+    ...claims,
+  };
   const signingInput = `${encodeJson({ alg: 'RS256', kid: 'test-key', typ: 'JWT', ...header })}.${encodeJson(body)}`;
   const signature = await crypto.subtle.sign(RS256.name, key.privateKey, new TextEncoder().encode(signingInput));
   return `${signingInput}.${b64url(new Uint8Array(signature))}`;
@@ -92,7 +105,11 @@ describe('Access JWT', () => {
 
   it('maps an alias login to the canonical owner', async () => {
     const { env, core } = fakes(accessVars(), () => uiOk({ name: 'serviceStatus' }));
-    const response = await send(env, { 'cf-access-jwt-assertion': await token({ claims: { email: ALIAS } }) }, '/api/v1/serviceStatus');
+    const response = await send(
+      env,
+      { 'cf-access-jwt-assertion': await token({ claims: { email: ALIAS } }) },
+      '/api/v1/serviceStatus',
+    );
     expect(response.status).toBe(200);
     expect(core[0]?.args[0]).toBe('owner@example.com');
   });
@@ -153,7 +170,9 @@ describe('Access JWT', () => {
       'loopback outside local dev': { ACCESS_ISSUER: 'http://127.0.0.1:9000', DEV_ACCESS_LOOPBACK_ISSUER: 'true' },
       'no audience': { ACCESS_AUDIENCE: ' ' },
       'no owner': { ACCESS_OWNER: undefined },
-      'nine aliases': { ACCESS_OWNER_ALIASES: Array.from({ length: 9 }, (_, i) => `a${String(i)}@example.com`).join(',') },
+      'nine aliases': {
+        ACCESS_OWNER_ALIASES: Array.from({ length: 9 }, (_, i) => `a${String(i)}@example.com`).join(','),
+      },
       'aliases too long': { ACCESS_OWNER_ALIASES: `${'a'.repeat(2040)}@example.com` },
       'non-ASCII owner': { ACCESS_OWNER: '\u212Aate@example.com' },
       'non-ASCII alias': { ACCESS_OWNER_ALIASES: 'kim@example.net, \u212Aim@example.net' },
@@ -173,15 +192,29 @@ describe('Access JWT', () => {
     expect(await status(env, await token())).toBe(200);
 
     const loopback = 'http://127.0.0.1:9000';
-    const local = fakes(accessVars({ TODOFY_PUBLIC_HOST: 'todofy.localhost', ACCESS_ISSUER: loopback, DEV_ACCESS_LOOPBACK_ISSUER: 'true' }));
-    const response = await send(local.env, { 'cf-access-jwt-assertion': await token({ claims: { iss: loopback } }) }, '/', 'todofy.localhost');
+    const local = fakes(
+      accessVars({
+        TODOFY_PUBLIC_HOST: 'todofy.localhost',
+        ACCESS_ISSUER: loopback,
+        DEV_ACCESS_LOOPBACK_ISSUER: 'true',
+      }),
+    );
+    const response = await send(
+      local.env,
+      { 'cf-access-jwt-assertion': await token({ claims: { iss: loopback } }) },
+      '/',
+      'todofy.localhost',
+    );
     expect(response.status).toBe(200);
     expect(certs).toHaveBeenLastCalledWith(`${loopback}/cdn-cgi/access/certs`, expect.anything());
   });
 
   it('matches the owner case-insensitively for ASCII only: a Kelvin-sign login is not the owner', async () => {
     // U+212A KELVIN SIGN lowercases to ASCII 'k' with String.prototype.toLowerCase.
-    const { env, core } = fakes(accessVars({ ACCESS_OWNER: ' Kate@Example.com ', ACCESS_OWNER_ALIASES: 'kim@example.net' }), () => uiOk({ name: 'serviceStatus' }));
+    const { env, core } = fakes(
+      accessVars({ ACCESS_OWNER: ' Kate@Example.com ', ACCESS_OWNER_ALIASES: 'kim@example.net' }),
+      () => uiOk({ name: 'serviceStatus' }),
+    );
     for (const email of ['\u212Aate@example.com', '\u212AATE@EXAMPLE.COM', '\u212Aim@example.net']) {
       const response = await send(env, { 'cf-access-jwt-assertion': await token({ claims: { email } }) });
       expect(response.status, email).toBe(401);
@@ -189,20 +222,28 @@ describe('Access JWT', () => {
     }
     expect(core).toHaveLength(0);
     for (const email of ['KATE@example.com', 'Kim@Example.NET']) {
-      const response = await send(env, { 'cf-access-jwt-assertion': await token({ claims: { email } }) }, '/api/v1/serviceStatus');
+      const response = await send(
+        env,
+        { 'cf-access-jwt-assertion': await token({ claims: { email } }) },
+        '/api/v1/serviceStatus',
+      );
       expect(response.status, email).toBe(200);
     }
     expect(core.map((call) => call.args[0])).toEqual(['kate@example.com', 'kate@example.com']);
   });
 
   it('bypasses Access only in local dev and never for a request that came through the edge', async () => {
-    const local = fakes({ DEV_AUTH_BYPASS: 'true', ACCESS_OWNER: 'Owner@Example.com' }, () => uiOk({ name: 'serviceStatus' }));
+    const local = fakes({ DEV_AUTH_BYPASS: 'true', ACCESS_OWNER: 'Owner@Example.com' }, () =>
+      uiOk({ name: 'serviceStatus' }),
+    );
     const response = await send(local.env, {}, '/api/v1/serviceStatus', 'todofy.localhost');
     expect(response.status).toBe(200);
     expect(local.core[0]?.args[0]).toBe('owner@example.com');
 
     // The bypass principal uses the verifier's ASCII-only fold: a Kelvin sign is not turned into 'k'.
-    const kelvin = fakes({ DEV_AUTH_BYPASS: 'true', ACCESS_OWNER: '\u212AATE@Example.com' }, () => uiOk({ name: 'serviceStatus' }));
+    const kelvin = fakes({ DEV_AUTH_BYPASS: 'true', ACCESS_OWNER: '\u212AATE@Example.com' }, () =>
+      uiOk({ name: 'serviceStatus' }),
+    );
     expect((await send(kelvin.env, {}, '/api/v1/serviceStatus', 'todofy.localhost')).status).toBe(200);
     expect(kelvin.core[0]?.args[0]).toBe('\u212Aate@example.com');
 
@@ -231,7 +272,9 @@ describe('Access JWT', () => {
 
   it('answers 503 unavailable when the certs answer with a redirect, and never follows it', async () => {
     const { env } = fakes(accessVars());
-    certs.mockImplementationOnce(() => Promise.resolve(new Response(null, { status: 302, headers: { location: 'https://evil.example/certs' } })));
+    certs.mockImplementationOnce(() =>
+      Promise.resolve(new Response(null, { status: 302, headers: { location: 'https://evil.example/certs' } })),
+    );
     const response = await send(env, { 'cf-access-jwt-assertion': await token() });
     expect(response.status).toBe(503);
     expect(await statusReason(response)).toBe('UNAVAILABLE');
@@ -240,7 +283,10 @@ describe('Access JWT', () => {
   });
 
   it('refuses a crit header and keys that are not RS256 signing keys of at least 2048 bits', async () => {
-    const small = (await crypto.subtle.generateKey({ ...RS256, modulusLength: 1024 }, true, ['sign', 'verify'])) as CryptoKeyPair;
+    const small = (await crypto.subtle.generateKey({ ...RS256, modulusLength: 1024 }, true, [
+      'sign',
+      'verify',
+    ])) as CryptoKeyPair;
     jwks = [
       ...jwks,
       await publicJwk(small, 'small'),
@@ -301,7 +347,12 @@ describe('signing key cache', () => {
     const { env } = fakes(accessVars({ JWKS_REFRESH_COOLDOWN_MS: '2000' }));
     const { default: worker } = await import('../src/index.ts');
     const request = async (jwt: string): Promise<number> =>
-      (await worker.fetch(new Request(`https://${HOST}/`, { headers: { 'cf-access-jwt-assertion': jwt } }) as never, env)).status;
+      (
+        await worker.fetch(
+          new Request(`https://${HOST}/`, { headers: { 'cf-access-jwt-assertion': jwt } }) as never,
+          env,
+        )
+      ).status;
 
     for (let i = 0; i < 3; i++) expect(await request(await token())).toBe(200);
     expect(certs).toHaveBeenCalledTimes(1);

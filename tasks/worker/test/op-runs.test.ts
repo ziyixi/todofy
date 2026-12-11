@@ -184,7 +184,10 @@ describe('the op ledger', () => {
       finished_at: '2026-11-28T12:00:00.000Z',
     });
     host.refusal = 'backup_unconfigured';
-    expect(store.run(input('op-2026-11-28-0003'), NOW)).toMatchObject({ state: 'refused', code: 'backup_unconfigured' });
+    expect(store.run(input('op-2026-11-28-0003'), NOW)).toMatchObject({
+      state: 'refused',
+      code: 'backup_unconfigured',
+    });
     host.refusal = null;
     // Refused runs do not count toward the day's one run.
     expect(store.run(input('op-2026-11-28-0004'), NOW)).toMatchObject({ state: 'running' });
@@ -249,7 +252,9 @@ describe('backup_now', () => {
   it('refuses a target or an until, a missing bucket, a running job and a recent backup, without starting it', () => {
     const { kv, store } = backupNow();
     kv.state = daily();
-    expect(store.run(input('op-2026-11-28-0101', { target: 'tasks' }), NOW)).toMatchObject({ code: 'invalid_argument' });
+    expect(store.run(input('op-2026-11-28-0101', { target: 'tasks' }), NOW)).toMatchObject({
+      code: 'invalid_argument',
+    });
     expect(store.run(input('op-2026-11-28-0102', { until: '2026-11-28T13:00:00Z' }), NOW)).toMatchObject({
       code: 'invalid_argument',
     });
@@ -280,7 +285,12 @@ describe('backup_now', () => {
     // The daily schedule, status and failure count stay as they were; the job is the run's, under manual/.
     const { job, manual, ...rest } = kv.current;
     expect({ ...rest, job: null }).toEqual(daily());
-    expect(job).toMatchObject({ prefix: `${MANUAL_ROOT}2026-11-28T120000Z/`, run_id: run, planned: false, started_at: NOW });
+    expect(job).toMatchObject({
+      prefix: `${MANUAL_ROOT}2026-11-28T120000Z/`,
+      run_id: run,
+      planned: false,
+      started_at: NOW,
+    });
     const started = { run_id: run, outcome: null, code: '', finished_at: null, tables: 0, rows: 0, bytes: 0 };
     expect(manual).toEqual(started);
     // The day's one run started: another is refused (daily_cap before busy), the same one answered again.
@@ -329,10 +339,13 @@ describe('backup_now', () => {
       kv.state = { ...state, ...dailyChange, job: null, manual: { ...state.manual, ...change } };
     };
     // As the runner ends it: the status reports the failure too (backup_failed).
-    end({ outcome: 'failed', code: 'storage_error', finished_at: NOW + 3 * 60_000 }, {
-      status: 'failed',
-      error_code: 'storage_error',
-    });
+    end(
+      { outcome: 'failed', code: 'storage_error', finished_at: NOW + 3 * 60_000 },
+      {
+        status: 'failed',
+        error_code: 'storage_error',
+      },
+    );
     expect(store.read(first, NOW + HOUR)).toMatchObject({
       state: 'failed',
       code: 'storage_error',
@@ -344,7 +357,10 @@ describe('backup_now', () => {
     const second = 'op-2026-11-29-0303';
     expect(store.run(input(second), NOW + DAY)).toMatchObject({ state: 'queued' });
     const at = NOW + DAY + 60_000;
-    end({ outcome: 'succeeded', finished_at: at, tables: 21, rows: 5, bytes: 700 }, { last_backup_at: at, status: 'ok' });
+    end(
+      { outcome: 'succeeded', finished_at: at, tables: 21, rows: 5, bytes: 700 },
+      { last_backup_at: at, status: 'ok' },
+    );
     expect(store.run(input('op-2026-11-30-0304'), NOW + 2 * DAY)).toMatchObject({ state: 'queued' });
     expect(kv.state?.manual).toMatchObject({ run_id: 'op-2026-11-30-0304', outcome: null });
     expect(store.read(second, NOW + 2 * DAY + HOUR)).toMatchObject({

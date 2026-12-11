@@ -27,7 +27,16 @@ describe('page tokens', () => {
   test('a hand-made, truncated or oversized token is refused', () => {
     const token = encodePageToken(cursor, {});
     const forged = btoa(JSON.stringify({ v: 1, c: cursor, p: 'ffffffff' })).replace(/=+$/, '');
-    for (const bad of ['', '1790000000000~w-35773', token.slice(0, -3), `${token}!`, forged, 'e30', 'bnVsbA', 'A'.repeat(MAX_TOKEN_CHARS + 1)]) {
+    for (const bad of [
+      '',
+      '1790000000000~w-35773',
+      token.slice(0, -3),
+      `${token}!`,
+      forged,
+      'e30',
+      'bnVsbA',
+      'A'.repeat(MAX_TOKEN_CHARS + 1),
+    ]) {
       expect(() => decodePageToken(bad, {}), bad.slice(0, 40)).toThrow(PageTokenError);
     }
   });

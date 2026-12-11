@@ -16,7 +16,18 @@ import { OWN_SUFFIXES } from './deployment.ts';
 export { OWN_SUFFIXES } from './deployment.ts';
 
 /** Suffixes that never name a public site (RFC 6761, RFC 6762, RFC 8375 and common private ones). */
-const LOCAL_SUFFIXES = ['localhost', 'local', 'internal', 'intranet', 'lan', 'home', 'corp', 'home.arpa', 'invalid', 'onion'];
+const LOCAL_SUFFIXES = [
+  'localhost',
+  'local',
+  'internal',
+  'intranet',
+  'lan',
+  'home',
+  'corp',
+  'home.arpa',
+  'invalid',
+  'onion',
+];
 
 export type UriProblem = 'INVALID_URI';
 

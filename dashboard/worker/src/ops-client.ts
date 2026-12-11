@@ -22,7 +22,17 @@ import {
   StartCanaryResultSchema,
 } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
-import { fieldRules, formatMatches, fromWire, fromWireArguments, toWire, toWireArguments, wireEnum, WireJsonError, type WireOf } from '@ziyixi/proto/wire-json';
+import {
+  fieldRules,
+  formatMatches,
+  fromWire,
+  fromWireArguments,
+  toWire,
+  toWireArguments,
+  wireEnum,
+  WireJsonError,
+  type WireOf,
+} from '@ziyixi/proto/wire-json';
 import type { AppErrorCode, OpsApp } from './api-types.ts';
 import type { Env } from './env.ts';
 import { REGISTRY } from './registry.ts';
@@ -58,7 +68,8 @@ export function isOpsSource(value: string): boolean {
 }
 
 /** A call's value, or its closed error code: the contract's and Home's own, plus `E` where a method rejects with more. */
-export type OpsCall<T, E extends string = never> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly code: AppErrorCode | E };
+export type OpsCall<T, E extends string = never> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly code: AppErrorCode | E };
 
 const TIMEOUT = Symbol('timeout');
 
@@ -96,7 +107,10 @@ export async function callOps<T, E extends string = never>(
     if (error instanceof MissingBinding) return { ok: false, code: 'not_configured' };
     const message = error instanceof Error ? error.message : '';
     if ((codes as readonly string[]).includes(message)) return { ok: false, code: message as E };
-    return { ok: false, code: (OPS_ERROR_CODES as readonly string[]).includes(message) ? (message as ops.ErrorCode) : 'unavailable' };
+    return {
+      ok: false,
+      code: (OPS_ERROR_CODES as readonly string[]).includes(message) ? (message as ops.ErrorCode) : 'unavailable',
+    };
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
@@ -216,7 +230,11 @@ export function opsStatus(env: Bindings, app: OpsApp): Promise<OpsCall<ops.OpsSt
 }
 
 /** setGuard only on an entry the registry guards (`status.guard`); any other is refused before a call. */
-export async function opsSetGuard(env: Bindings, app: OpsApp, input: ops.SetGuardInput): Promise<OpsCall<ops.GuardState>> {
+export async function opsSetGuard(
+  env: Bindings,
+  app: OpsApp,
+  input: ops.SetGuardInput,
+): Promise<OpsCall<ops.GuardState>> {
   if (OPS_SOURCES.get(app)?.guard !== true) return refused;
   const args = encode(OpsService.method.setGuard, [input]);
   if (args === null) return refused;
@@ -224,18 +242,27 @@ export async function opsSetGuard(env: Bindings, app: OpsApp, input: ops.SetGuar
   return callOps(() => opsBinding(env, app)?.setGuard(sent) ?? missing(), asGuardState);
 }
 
-export async function opsStartCanary(env: Bindings, input: ops.StartCanaryInput): Promise<OpsCall<ops.StartCanaryResult>> {
+export async function opsStartCanary(
+  env: Bindings,
+  input: ops.StartCanaryInput,
+): Promise<OpsCall<ops.StartCanaryResult>> {
   const args = encode(CanaryProducerService.method.startCanary, [input]);
   if (args === null) return refused;
   const sent = args[0] as ops.StartCanaryInput;
-  return callOps(() => (env.MAIL_HERO as Bindings['MAIL_HERO'] | undefined)?.startCanary(sent) ?? missing(), asStartCanaryResult);
+  return callOps(
+    () => (env.MAIL_HERO as Bindings['MAIL_HERO'] | undefined)?.startCanary(sent) ?? missing(),
+    asStartCanaryResult,
+  );
 }
 
 export async function opsCanaryDelivery(env: Bindings, eventId: string): Promise<OpsCall<ops.CanaryDelivery>> {
   const args = encode(CanaryProducerService.method.canaryDelivery, [eventId]);
   if (args === null) return refused;
   const sent = args[0] as string;
-  return callOps(() => (env.MAIL_HERO as Bindings['MAIL_HERO'] | undefined)?.canaryDelivery(sent) ?? missing(), asCanaryDelivery);
+  return callOps(
+    () => (env.MAIL_HERO as Bindings['MAIL_HERO'] | undefined)?.canaryDelivery(sent) ?? missing(),
+    asCanaryDelivery,
+  );
 }
 
 export async function opsCanaryResult(env: Bindings, eventId: string): Promise<OpsCall<ops.CanaryResult>> {

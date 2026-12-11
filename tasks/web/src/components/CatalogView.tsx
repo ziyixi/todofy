@@ -1,7 +1,7 @@
-import { ListFilter, Plus, Star, Tag } from "lucide-react";
-import type { Catalog, CatalogItem, CatalogKind } from "../api";
-import { routeHref } from "../routes";
-import { CatalogMenu } from "./CatalogMenu";
+import { ListFilter, Plus, Star, Tag } from 'lucide-react';
+import type { Catalog, CatalogItem, CatalogKind } from '../api';
+import { routeHref } from '../routes';
+import { CatalogMenu } from './CatalogMenu';
 
 export function CatalogView({
   catalog,
@@ -16,14 +16,14 @@ export function CatalogView({
 }) {
   const groups = [
     {
-      kind: "label" as const,
-      title: "Labels",
+      kind: 'label' as const,
+      title: 'Labels',
       items: catalog.labels,
       icon: Tag,
     },
     {
-      kind: "filter" as const,
-      title: "Filters",
+      kind: 'filter' as const,
+      title: 'Filters',
       items: catalog.filters,
       icon: ListFilter,
     },
@@ -37,23 +37,13 @@ export function CatalogView({
         <section key={kind}>
           <header className="catalog-heading">
             <h2>{title}</h2>
-            <button
-              className="icon-button"
-              onClick={() => onEdit(kind)}
-              aria-label={`Add ${kind}`}
-            >
+            <button className="icon-button" onClick={() => onEdit(kind)} aria-label={`Add ${kind}`}>
               <Plus size={17} />
             </button>
           </header>
-          {items.length === 0 && (
-            <p className="muted catalog-empty">
-              {`No ${title.toLowerCase()} yet.`}
-            </p>
-          )}
+          {items.length === 0 && <p className="muted catalog-empty">{`No ${title.toLowerCase()} yet.`}</p>}
           {items.map((item) => {
-            const count = catalog.taskCounts?.find(
-              (entry) => entry.view === kind && entry.id === item.id,
-            )?.count;
+            const count = catalog.taskCounts?.find((entry) => entry.view === kind && entry.id === item.id)?.count;
             return (
               <CatalogMenu
                 key={item.id}
@@ -73,12 +63,12 @@ export function CatalogView({
                     <Icon
                       size={18}
                       style={{
-                        color: "color" in item ? item.color : undefined,
+                        color: 'color' in item ? item.color : undefined,
                       }}
                     />
                     <span>
                       {item.title}
-                      {"query" in item && <small>{item.query}</small>}
+                      {'query' in item && <small>{item.query}</small>}
                     </span>
                     {count !== undefined && (
                       <span className="category-count" aria-hidden="true">

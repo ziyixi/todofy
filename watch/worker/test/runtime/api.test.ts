@@ -53,18 +53,27 @@ describe('the HTTP surface', () => {
   });
 
   it('refuses a mutation without the CSRF token or from another origin, before reading it', async () => {
-    const plain = await h.fetch('/api/v1/watches', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ display_name: 'x', uri: URL_A }) });
+    const plain = await h.fetch('/api/v1/watches', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ display_name: 'x', uri: URL_A }),
+    });
     expect(plain.status).toBe(403);
     expect(reasonOf(await plain.json())).toBe('CSRF_FAILED');
     const token = await (await h.fetch('/api/csrf')).json<{ token: string }>();
-    const foreign = await h.fetch('/api/v1/watches', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example.com', 'x-csrf-token': token.token }, body: '{}' });
+    const foreign = await h.fetch('/api/v1/watches', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://evil.example.com', 'x-csrf-token': token.token },
+      body: '{}',
+    });
     expect(foreign.status).toBe(403);
     await foreign.text();
     expect((await h.api.listWatches({})).watches).toEqual([]);
     // One log line per refusal: request ID, status and reason, never a path or a URL.
     const lines = h.logs.filter((line) => line.includes('CSRF_FAILED'));
     expect(lines.length).toBeGreaterThan(0);
-    for (const line of lines) expect(Object.keys(JSON.parse(line) as object).sort()).toEqual(['reason', 'request_id', 'status']);
+    for (const line of lines)
+      expect(Object.keys(JSON.parse(line) as object).sort()).toEqual(['reason', 'request_id', 'status']);
   });
 
   it('local development only: /__dev/clock and /__dev/step drive WatchState with manual alarms over loopback', async () => {
@@ -101,7 +110,11 @@ describe('the HTTP surface', () => {
 
 describe('watches', () => {
   it('CreateWatch: the defaults, the normalized URI, a generated ID, WATCH_EXISTS with the current watch', async () => {
-    const created = await h.api.createWatch({ watchId: 'alpha', requestId: op(), watch: { displayName: ' Alpha ', uri: `${URL_A}#section` } });
+    const created = await h.api.createWatch({
+      watchId: 'alpha',
+      requestId: op(),
+      watch: { displayName: ' Alpha ', uri: `${URL_A}#section` },
+    });
     expect(created.name).toBe('watches/alpha');
     expect(created.displayName).toBe(' Alpha ');
     expect(created.uri).toBe(URL_A);
@@ -109,9 +122,14 @@ describe('watches', () => {
     expect(created.etag).not.toBe('');
     expect(Number(created.createTime?.seconds) * 1000).toBe(T0);
     expect(Number(created.health?.nextCheckTime?.seconds) * 1000).toBe(T0);
-    const generated = await h.api.createWatch({ requestId: op(), watch: { displayName: 'b', uri: 'https://api-b.example.com/' } });
+    const generated = await h.api.createWatch({
+      requestId: op(),
+      watch: { displayName: 'b', uri: 'https://api-b.example.com/' },
+    });
     expect(generated.name).toMatch(/^watches\/w[a-z0-9]{9}$/);
-    const error = await rejection(h.api.createWatch({ watchId: 'alpha', requestId: op(), watch: { displayName: 'again', uri: URL_A } }));
+    const error = await rejection(
+      h.api.createWatch({ watchId: 'alpha', requestId: op(), watch: { displayName: 'again', uri: URL_A } }),
+    );
     expect(reasonOf(error)).toBe('WATCH_EXISTS');
     expect(error instanceof RpcStatusError && readDetail(error.status, WatchSchema)?.name).toBe('watches/alpha');
   });
@@ -140,7 +158,14 @@ describe('watches', () => {
       [{ displayName: 'x', uri: 'https://user:pass@api-a.example.com/' }, 'INVALID_URI'],
       [{ displayName: 'x', uri: 'https://api-a.example.com:8443/' }, 'INVALID_URI'],
       [{ displayName: 'x', uri: URL_A, source: { html: { includeSelectors: ['div:has(p)'] } } }, 'INVALID_SELECTOR'],
-      [{ displayName: 'x', uri: URL_A, source: { html: { includeSelectors: Array.from({ length: 11 }, (_, i) => `p.c${String(i)}`) } } }, 'INVALID_SELECTOR'],
+      [
+        {
+          displayName: 'x',
+          uri: URL_A,
+          source: { html: { includeSelectors: Array.from({ length: 11 }, (_, i) => `p.c${String(i)}`) } },
+        },
+        'INVALID_SELECTOR',
+      ],
       [{ displayName: 'x', uri: URL_A, source: { feed: {}, json: {} } }, 'INVALID_SOURCE'],
       [{ displayName: 'x', uri: URL_A, source: { json: { path: '$..items' } } }, 'INVALID_SOURCE'],
       [{ displayName: 'x', uri: URL_A, trigger: { anyChange: {}, newItem: {} } }, 'INVALID_TRIGGER'],
@@ -155,52 +180,94 @@ describe('watches', () => {
       [{ displayName: 'x', uri: URL_A, stability: { confirmDelayMinutes: 5 } }, 'BAD_REQUEST'],
     ];
     for (const [watch, expected] of cases) {
-      expect(await reason(h.api.createWatch({ requestId: op(), watch: watch as never })), JSON.stringify(watch)).toBe(expected);
+      expect(await reason(h.api.createWatch({ requestId: op(), watch: watch as never })), JSON.stringify(watch)).toBe(
+        expected,
+      );
     }
-    expect(await reason(h.api.createWatch({ watchId: 'Upper', requestId: op(), watch: { displayName: 'x', uri: URL_A } }))).toBe('INVALID_WATCH_ID');
+    expect(
+      await reason(h.api.createWatch({ watchId: 'Upper', requestId: op(), watch: { displayName: 'x', uri: URL_A } })),
+    ).toBe('INVALID_WATCH_ID');
     // http: with the owner's allowance.
-    const http = await h.api.createWatch({ requestId: op(), watch: { displayName: 'x', uri: 'http://api-a.example.com/', fetchPolicy: { allowHttp: true } } });
+    const http = await h.api.createWatch({
+      requestId: op(),
+      watch: { displayName: 'x', uri: 'http://api-a.example.com/', fetchPolicy: { allowHttp: true } },
+    });
     expect(http.uri).toBe('http://api-a.example.com/');
     expect((await h.api.listWatches({})).watches).toHaveLength(1);
   });
 
   it('UpdateWatch: a mask replaces only its fields, a stale etag is ABORTED with the current watch, and a request ID replays', async () => {
-    const created = await h.api.createWatch({ watchId: 'upd', requestId: op(), watch: { displayName: 'Before', uri: URL_A, notifyPolicy: 2, normalize: { maskNumbers: true } } });
+    const created = await h.api.createWatch({
+      watchId: 'upd',
+      requestId: op(),
+      watch: { displayName: 'Before', uri: URL_A, notifyPolicy: 2, normalize: { maskNumbers: true } },
+    });
     const requestId = op();
-    const updated = await h.api.updateWatch({ watch: { name: 'watches/upd', etag: created.etag, displayName: 'After' }, updateMask: { paths: ['display_name', 'etag'] }, requestId });
+    const updated = await h.api.updateWatch({
+      watch: { name: 'watches/upd', etag: created.etag, displayName: 'After' },
+      updateMask: { paths: ['display_name', 'etag'] },
+      requestId,
+    });
     expect(updated.displayName).toBe('After');
     expect(updated.notifyPolicy).toBe(2);
     expect(updated.normalize?.maskNumbers).toBe(true);
     expect(updated.etag).not.toBe(created.etag);
     // The same request again answers the first response and changes nothing.
-    const replay = await h.api.updateWatch({ watch: { name: 'watches/upd', etag: created.etag, displayName: 'Other' }, updateMask: { paths: ['display_name', 'etag'] }, requestId });
+    const replay = await h.api.updateWatch({
+      watch: { name: 'watches/upd', etag: created.etag, displayName: 'Other' },
+      updateMask: { paths: ['display_name', 'etag'] },
+      requestId,
+    });
     expect(replay.displayName).toBe('After');
     expect(replay.etag).toBe(updated.etag);
     // The same ID for another rpc is refused.
     expect(await reason(h.api.pauseWatch({ name: 'watches/upd', requestId }))).toBe('BAD_REQUEST');
     // The mask names `etag`, so the client sends it (it sends only the masked fields).
-    const stale = await rejection(h.api.updateWatch({ watch: { name: 'watches/upd', etag: created.etag, displayName: 'Lost' }, updateMask: { paths: ['display_name', 'etag'] }, requestId: op() }));
+    const stale = await rejection(
+      h.api.updateWatch({
+        watch: { name: 'watches/upd', etag: created.etag, displayName: 'Lost' },
+        updateMask: { paths: ['display_name', 'etag'] },
+        requestId: op(),
+      }),
+    );
     expect(reasonOf(stale)).toBe('ETAG_MISMATCH');
     expect(stale instanceof RpcStatusError && readDetail(stale.status, WatchSchema)?.displayName).toBe('After');
     // A nested path.
-    const nested = await h.api.updateWatch({ watch: { name: 'watches/upd', normalize: { ignoredLines: ['noise'] } }, updateMask: { paths: ['normalize.ignored_lines'] }, requestId: op() });
+    const nested = await h.api.updateWatch({
+      watch: { name: 'watches/upd', normalize: { ignoredLines: ['noise'] } },
+      updateMask: { paths: ['normalize.ignored_lines'] },
+      requestId: op(),
+    });
     expect(nested.normalize?.ignoredLines).toEqual(['noise']);
     expect(nested.normalize?.maskNumbers).toBe(true);
     // Without a mask every field the owner sets is replaced.
-    const all = await h.api.updateWatch({ watch: { name: 'watches/upd', displayName: 'Whole', uri: URL_A }, requestId: op() });
+    const all = await h.api.updateWatch({
+      watch: { name: 'watches/upd', displayName: 'Whole', uri: URL_A },
+      requestId: op(),
+    });
     expect(all.notifyPolicy).toBe(0);
     expect(all.normalize).toBeUndefined();
-    expect(await reason(h.api.updateWatch({ watch: { name: 'watches/missing', displayName: 'x', uri: URL_A }, requestId: op() }))).toBe('NOT_FOUND');
+    expect(
+      await reason(
+        h.api.updateWatch({ watch: { name: 'watches/missing', displayName: 'x', uri: URL_A }, requestId: op() }),
+      ),
+    ).toBe('NOT_FOUND');
   });
 
   it('Pause, Resume, Check, Delete with etags; Delete takes the changes along', async () => {
     h.sites.html(URL_A, page('A', '<p>Some text that stays the same for this test.</p>'));
-    const created = await h.api.createWatch({ watchId: 'life', requestId: op(), watch: { displayName: 'Life', uri: URL_A } });
+    const created = await h.api.createWatch({
+      watchId: 'life',
+      requestId: op(),
+      watch: { displayName: 'Life', uri: URL_A },
+    });
     const paused = await h.api.pauseWatch({ name: 'watches/life', etag: created.etag, requestId: op() });
     expect(paused.state).toBe(Watch_State.PAUSED);
     expect(paused.pauseReason).toBe(Watch_PauseReason.OWNER);
     expect(paused.health?.nextCheckTime).toBeUndefined();
-    expect(await reason(h.api.resumeWatch({ name: 'watches/life', etag: created.etag, requestId: op() }))).toBe('ETAG_MISMATCH');
+    expect(await reason(h.api.resumeWatch({ name: 'watches/life', etag: created.etag, requestId: op() }))).toBe(
+      'ETAG_MISMATCH',
+    );
     // A paused watch is not checked; CheckWatch checks it once and it stays paused.
     await h.run(T0 + HOUR);
     expect(h.sites.requestsTo(URL_A)).toEqual([]);
@@ -221,7 +288,14 @@ describe('watches', () => {
   it('ListWatches: newest first, a filter on the name and the URI, page tokens bound to the filter', async () => {
     for (let n = 0; n < 5; n++) {
       await h.clock(T0 + n * MINUTE);
-      await h.api.createWatch({ watchId: `list-${String(n)}`, requestId: op(), watch: { displayName: n % 2 === 0 ? `Even ${String(n)}` : `Odd ${String(n)}`, uri: `https://list${String(n)}.example.com/` } });
+      await h.api.createWatch({
+        watchId: `list-${String(n)}`,
+        requestId: op(),
+        watch: {
+          displayName: n % 2 === 0 ? `Even ${String(n)}` : `Odd ${String(n)}`,
+          uri: `https://list${String(n)}.example.com/`,
+        },
+      });
     }
     await h.clock(T0);
     const first = await h.api.listWatches({ pageSize: 2 });
@@ -230,8 +304,12 @@ describe('watches', () => {
     expect(second.watches.map((watch) => watch.name)).toEqual(['watches/list-2', 'watches/list-1']);
     const filtered = await h.api.listWatches({ filter: 'even' });
     expect(filtered.watches.map((watch) => watch.name)).toEqual(['watches/list-4', 'watches/list-2', 'watches/list-0']);
-    expect((await h.api.listWatches({ filter: '"list3.example"' })).watches.map((watch) => watch.name)).toEqual(['watches/list-3']);
-    expect(await reason(h.api.listWatches({ pageSize: 2, pageToken: first.nextPageToken, filter: 'even' }))).toBe('BAD_REQUEST');
+    expect((await h.api.listWatches({ filter: '"list3.example"' })).watches.map((watch) => watch.name)).toEqual([
+      'watches/list-3',
+    ]);
+    expect(await reason(h.api.listWatches({ pageSize: 2, pageToken: first.nextPageToken, filter: 'even' }))).toBe(
+      'BAD_REQUEST',
+    );
     expect(await reason(h.api.listWatches({ filter: 'a OR b' }))).toBe('BAD_REQUEST');
     expect(await reason(h.api.listWatches({ pageSize: -1 }))).toBe('BAD_REQUEST');
   });
@@ -241,7 +319,16 @@ describe('changes', () => {
   it('the inbox across watches, the drawer, acknowledge rules, and page tokens', async () => {
     const url = 'https://changes.example.com/p';
     h.sites.html(url, page('C', '<p>Line one of the synthetic page.</p><p>Line two.</p>'));
-    await h.api.createWatch({ watchId: 'chg', requestId: op(), watch: { displayName: '变化', uri: url, stability: { skipConfirmation: true }, trigger: { anyChange: { minChangedLines: 3 } } } });
+    await h.api.createWatch({
+      watchId: 'chg',
+      requestId: op(),
+      watch: {
+        displayName: '变化',
+        uri: url,
+        stability: { skipConfirmation: true },
+        trigger: { anyChange: { minChangedLines: 3 } },
+      },
+    });
     await h.run(T0);
     h.sites.html(url, page('C', '<p>Line one of the synthetic page, edited.</p><p>Line two.</p>'));
     await h.run(T0 + 8 * HOUR);
@@ -264,14 +351,23 @@ describe('changes', () => {
     const name = inbox.changes[0]?.name ?? '';
     const acknowledged = await h.api.acknowledgeChange({ name, requestId: op() });
     expect(acknowledged.state).toBe(Change_State.ACKNOWLEDGED);
-    expect((await h.api.acknowledgeChange({ name, requestId: op() })).acknowledgeTime).toEqual(acknowledged.acknowledgeTime);
-    const suppressed = await rejection(h.api.acknowledgeChange({ name: drawer.changes[0]?.name ?? '', requestId: op() }));
+    expect((await h.api.acknowledgeChange({ name, requestId: op() })).acknowledgeTime).toEqual(
+      acknowledged.acknowledgeTime,
+    );
+    const suppressed = await rejection(
+      h.api.acknowledgeChange({ name: drawer.changes[0]?.name ?? '', requestId: op() }),
+    );
     expect(reasonOf(suppressed)).toBe('BAD_REQUEST');
     expect(suppressed instanceof RpcStatusError && suppressed.status.httpStatus).toBe(400);
     expect((await h.api.getChange({ name })).state).toBe(Change_State.ACKNOWLEDGED);
     expect(await reason(h.api.getChange({ name: 'watches/chg/changes/0000000000000000' }))).toBe('NOT_FOUND');
     const status = await h.api.getServiceStatus({ name: 'serviceStatus' });
-    expect([status.activeWatchCount, status.newChangeCount, status.suppressedChangeCount, status.browserEnabled]).toEqual([1, 0, 1, false]);
+    expect([
+      status.activeWatchCount,
+      status.newChangeCount,
+      status.suppressedChangeCount,
+      status.browserEnabled,
+    ]).toEqual([1, 0, 1, false]);
     expect(status.build).toBe('test');
     expect(status.fetchCountToday).toBeGreaterThan(0);
   });

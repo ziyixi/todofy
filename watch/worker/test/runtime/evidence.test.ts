@@ -17,14 +17,20 @@ import { HOUR, MINUTE, op, startHarness, T0, type Harness } from './harness.ts';
 let mf: Miniflare;
 let persistence: string;
 let h: Harness;
-const JPEG = [0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 2, 0, 3, 1, 1, 0x11, 0, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0, 0, 0xff, 0xd9];
-const HTML = '<html><head><title>Synthetic evidence</title><meta name="description" content="Synthetic metadata"></head><body><h1>Version 123</h1><a href="/details">Details</a></body></html>';
+const JPEG = [
+  0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 2, 0, 3, 1, 1, 0x11, 0, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0, 0, 0xff, 0xd9,
+];
+const HTML =
+  '<html><head><title>Synthetic evidence</title><meta name="description" content="Synthetic metadata"></head><body><h1>Version 123</h1><a href="/details">Details</a></body></html>';
 
 beforeAll(async () => {
   persistence = await mkdtemp(join(tmpdir(), 'watch-evidence-'));
   // The single race hook changes the Watch setting after an actual R2 put, without a production test hook.
   const bundle = await build({
-    ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`] } : {}), stdin: { resolveDir: process.cwd(), contents: `
+    ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`] } : {}),
+    stdin: {
+      resolveDir: process.cwd(),
+      contents: `
     import { DurableObject } from 'cloudflare:workers';
     import { Store } from './src/store.ts';
     import { saveEvidence, latestEvidence, readEvidence, readEvidenceImage, cleanEvidence } from './src/evidence.ts';
@@ -137,16 +143,36 @@ beforeAll(async () => {
       }
     }
     export default {fetch(request,env) { return env.PROBE.getByName(new URL(request.url).searchParams.get('fixture')).fetch(request); }};
-  ` }, bundle: true, format: 'esm', platform: 'browser', target: 'es2024', write: false,
-  mainFields: ['browser','module','main'], external: ['cloudflare:workers','node:buffer'], logLevel: 'silent' });
+  `,
+    },
+    bundle: true,
+    format: 'esm',
+    platform: 'browser',
+    target: 'es2024',
+    write: false,
+    mainFields: ['browser', 'module', 'main'],
+    external: ['cloudflare:workers', 'node:buffer'],
+    logLevel: 'silent',
+  });
   const script = bundle.outputFiles[0]?.text;
   if (!script) throw new Error('Missing evidence persistence probe bundle');
-  mf = new Miniflare(convertV4MiniflareOptions({ resourcePersistencePath: persistence, workers: [{
-    name: 'evidence-probe', modules: true, script, compatibilityDate: '2026-09-08',
-    compatibilityFlags: ['nodejs_compat'],
-    durableObjects: { PROBE: { className: 'EvidenceProbe', useSQLite: true } }, r2Buckets: ['EVIDENCE_STORE'],
-    outboundService: () => new Response('synthetic_only', { status: 502 }),
-  }] }));
+  mf = new Miniflare(
+    convertV4MiniflareOptions({
+      resourcePersistencePath: persistence,
+      workers: [
+        {
+          name: 'evidence-probe',
+          modules: true,
+          script,
+          compatibilityDate: '2026-09-08',
+          compatibilityFlags: ['nodejs_compat'],
+          durableObjects: { PROBE: { className: 'EvidenceProbe', useSQLite: true } },
+          r2Buckets: ['EVIDENCE_STORE'],
+          outboundService: () => new Response('synthetic_only', { status: 502 }),
+        },
+      ],
+    }),
+  );
   await mf.ready;
   h = await startHarness({ evidence: true });
 });
@@ -162,33 +188,60 @@ interface CaptureResult {
   captures: number;
   evidenceEvents: number;
 }
-async function capture(fixture: string, now: number, input: { html?: string; image?: number[]; imageError?: string; editDuringPut?: boolean; pauseDuringPut?: boolean; pinBaseline?: boolean } = {}) {
+async function capture(
+  fixture: string,
+  now: number,
+  input: {
+    html?: string;
+    image?: number[];
+    imageError?: string;
+    editDuringPut?: boolean;
+    pauseDuringPut?: boolean;
+    pinBaseline?: boolean;
+  } = {},
+) {
   const response = await mf.dispatchFetch(`https://probe.invalid/capture?fixture=${fixture}`, {
-    method: 'POST', body: JSON.stringify({ html: HTML, now, ...input }),
+    method: 'POST',
+    body: JSON.stringify({ html: HTML, now, ...input }),
   });
   expect(response.status, await response.clone().text()).toBe(200);
-  return await response.json() as CaptureResult;
+  return (await response.json()) as CaptureResult;
 }
 async function read(fixture: string, name: string) {
-  const response = await mf.dispatchFetch(`https://probe.invalid/read?fixture=${fixture}&name=${encodeURIComponent(name)}`);
+  const response = await mf.dispatchFetch(
+    `https://probe.invalid/read?fixture=${fixture}&name=${encodeURIComponent(name)}`,
+  );
   expect(response.status).toBe(200);
-  return fromWire(SnapshotSchema, await response.json() as Record<string, unknown>, { strict: true }).message;
+  return fromWire(SnapshotSchema, (await response.json()) as Record<string, unknown>, { strict: true }).message;
 }
 async function image(fixture: string, name: string) {
-  const response = await mf.dispatchFetch(`https://probe.invalid/image?fixture=${fixture}&name=${encodeURIComponent(`${name}/image`)}`);
+  const response = await mf.dispatchFetch(
+    `https://probe.invalid/image?fixture=${fixture}&name=${encodeURIComponent(`${name}/image`)}`,
+  );
   expect(response.status).toBe(200);
-  return fromWire(SnapshotImageSchema, await response.json() as Record<string, unknown>, { strict: true }).message;
+  return fromWire(SnapshotImageSchema, (await response.json()) as Record<string, unknown>, { strict: true }).message;
 }
 
 describe('real SQLite and R2 capture storage', () => {
   it('keeps rich capture payloads out of SQLite preview metadata while reusing the cached page', async () => {
-    const html = HTML.replace('Details</a>', 'Details about this synthetic item, including its stable release notes and complete descriptive preview text.</a>');
+    const html = HTML.replace(
+      'Details</a>',
+      'Details about this synthetic item, including its stable release notes and complete descriptive preview text.</a>',
+    );
     const response = await mf.dispatchFetch('https://probe.invalid/preview-cache?fixture=preview-cache', {
-      method: 'POST', body: JSON.stringify({ now: T0, html }),
+      method: 'POST',
+      body: JSON.stringify({ now: T0, html }),
     });
     expect(response.status).toBe(200);
-    const cached = await response.json() as { hasEvidence: boolean; metadataBytes: number; containsReadingText: boolean;
-      cachedBody: string; cached: boolean; extractedLines: string[]; failure: number };
+    const cached = (await response.json()) as {
+      hasEvidence: boolean;
+      metadataBytes: number;
+      containsReadingText: boolean;
+      cachedBody: string;
+      cached: boolean;
+      extractedLines: string[];
+      failure: number;
+    };
     expect(cached.hasEvidence).toBe(false);
     expect(cached.metadataBytes).toBeLessThan(2048);
     expect(cached.containsReadingText).toBe(false);
@@ -201,36 +254,67 @@ describe('real SQLite and R2 capture storage', () => {
   it('defers a different-host session until the existing 20-second slot without exhausting the day', async () => {
     const session = async (now: number, uri: string) => {
       const response = await mf.dispatchFetch('https://probe.invalid/session?fixture=session-spacing', {
-        method: 'POST', body: JSON.stringify({ now, uri }),
+        method: 'POST',
+        body: JSON.stringify({ now, uri }),
       });
       expect(response.status).toBe(200);
-      return await response.json() as { result: { kind: string; until?: number; fetched: boolean }; launches: number; ledger: { browser_ms: number; browser_exhausted: number } };
+      return (await response.json()) as {
+        result: { kind: string; until?: number; fetched: boolean };
+        launches: number;
+        ledger: { browser_ms: number; browser_exhausted: number };
+      };
     };
     const first = await session(T0, 'https://first-session.example.com/page');
-    expect(first).toMatchObject({ result: { kind: 'answer' }, launches: 1, ledger: { browser_ms: 1000, browser_exhausted: 0 } });
+    expect(first).toMatchObject({
+      result: { kind: 'answer' },
+      launches: 1,
+      ledger: { browser_ms: 1000, browser_exhausted: 0 },
+    });
     const second = await session(T0 + 19_999, 'https://second-session.example.com/page');
-    expect(second).toMatchObject({ result: { kind: 'deferred', until: T0 + 20_000, fetched: false }, launches: 1,
-      ledger: { browser_ms: 1000, browser_exhausted: 0 } });
+    expect(second).toMatchObject({
+      result: { kind: 'deferred', until: T0 + 20_000, fetched: false },
+      launches: 1,
+      ledger: { browser_ms: 1000, browser_exhausted: 0 },
+    });
     const ready = await session(T0 + 20_000, 'https://second-session.example.com/page');
-    expect(ready).toMatchObject({ result: { kind: 'answer' }, launches: 2, ledger: { browser_ms: 2000, browser_exhausted: 0 } });
+    expect(ready).toMatchObject({
+      result: { kind: 'answer' },
+      launches: 2,
+      ledger: { browser_ms: 2000, browser_exhausted: 0 },
+    });
   });
 
   it('reads captured Markdown, metadata and exact JPEG bytes, and reuses unchanged content', async () => {
     const saved = await capture('reuse', T0, { image: JPEG });
     const snapshot = await read('reuse', saved.latest);
-    expect(snapshot).toMatchObject({ title: 'Synthetic evidence', contentAvailable: true, contentTruncated: false,
-      imageAvailable: true, imageWidth: 3, imageHeight: 2, imageMimeType: 'image/jpeg' });
+    expect(snapshot).toMatchObject({
+      title: 'Synthetic evidence',
+      contentAvailable: true,
+      contentTruncated: false,
+      imageAvailable: true,
+      imageWidth: 3,
+      imageHeight: 2,
+      imageMimeType: 'image/jpeg',
+    });
     expect(snapshot.markdown).toContain('# Version 123');
-    expect(snapshot.links).toContainEqual(expect.objectContaining({ text: 'Details', url: 'https://synthetic.example.com/details' }));
-    expect(snapshot.metadata).toContainEqual(expect.objectContaining({ name: 'description', content: 'Synthetic metadata' }));
+    expect(snapshot.links).toContainEqual(
+      expect.objectContaining({ text: 'Details', url: 'https://synthetic.example.com/details' }),
+    );
+    expect(snapshot.metadata).toContainEqual(
+      expect.objectContaining({ name: 'description', content: 'Synthetic metadata' }),
+    );
     const screenshot = await image('reuse', saved.latest);
     expect(screenshot.available).toBe(true);
-    expect(Array.from(atob(screenshot.jpegBase64), char => char.charCodeAt(0))).toEqual(JPEG);
+    expect(Array.from(atob(screenshot.jpegBase64), (char) => char.charCodeAt(0))).toEqual(JPEG);
     const bucket = await mf.getR2Bucket('EVIDENCE_STORE');
-    const objects = (await bucket.list()).objects.map(object => object.key).sort();
+    const objects = (await bucket.list()).objects.map((object) => object.key).sort();
     const repeated = await capture('reuse', T0 + HOUR, { image: JPEG });
-    expect(repeated).toMatchObject({ pair: { before: saved.latest, after: saved.latest }, captures: 1, evidenceEvents: 0 });
-    expect((await bucket.list()).objects.map(object => object.key).sort()).toEqual(objects);
+    expect(repeated).toMatchObject({
+      pair: { before: saved.latest, after: saved.latest },
+      captures: 1,
+      evidenceEvents: 0,
+    });
+    expect((await bucket.list()).objects.map((object) => object.key).sort()).toEqual(objects);
   });
 
   it('keeps an image-only change as a distinct capture and evidence event', async () => {
@@ -238,14 +322,20 @@ describe('real SQLite and R2 capture storage', () => {
     const changedImage = [...JPEG];
     changedImage[25] = 1;
     const after = await capture('image-change', T0 + HOUR, { image: changedImage });
-    expect(after).toMatchObject({ pair: { before: before.latest, after: after.latest }, captures: 2, evidenceEvents: 1 });
+    expect(after).toMatchObject({
+      pair: { before: before.latest, after: after.latest },
+      captures: 2,
+      evidenceEvents: 1,
+    });
     expect(after.latest).not.toBe(before.latest);
     const first = await read('image-change', before.latest);
     const second = await read('image-change', after.latest);
     expect(second.markdown).toBe(first.markdown);
     expect(second.contentSha256).toBe(first.contentSha256);
     expect(second.imageSha256).not.toBe(first.imageSha256);
-    expect(Array.from(atob((await image('image-change', after.latest)).jpegBase64), char => char.charCodeAt(0))).toEqual(changedImage);
+    expect(
+      Array.from(atob((await image('image-change', after.latest)).jpegBase64), (char) => char.charCodeAt(0)),
+    ).toEqual(changedImage);
   });
 
   it('keeps valid text readable when no screenshot was recorded or a screenshot failed', async () => {
@@ -257,7 +347,11 @@ describe('real SQLite and R2 capture storage', () => {
       expect(snapshot.markdown).toContain('Version 123');
       expect(snapshot.imageAvailable).toBe(false);
       expect(snapshot.imageError).toBe(imageError || 'not_recorded');
-      expect(await image(fixture, saved.latest)).toMatchObject({ available: false, error: imageError || 'not_recorded', jpegBase64: '' });
+      expect(await image(fixture, saved.latest)).toMatchObject({
+        available: false,
+        error: imageError || 'not_recorded',
+        jpegBase64: '',
+      });
     }
   });
 
@@ -266,7 +360,11 @@ describe('real SQLite and R2 capture storage', () => {
     const snapshot = await read('missing-image', old.latest);
     const bucket = await mf.getR2Bucket('EVIDENCE_STORE');
     await bucket.delete(`images/${snapshot.imageSha256}.jpg`);
-    expect(await image('missing-image', old.latest)).toMatchObject({ available: false, error: 'unavailable', jpegBase64: '' });
+    expect(await image('missing-image', old.latest)).toMatchObject({
+      available: false,
+      error: 'unavailable',
+      jpegBase64: '',
+    });
     expect((await read('missing-image', old.latest)).contentAvailable).toBe(true);
   });
 
@@ -276,16 +374,23 @@ describe('real SQLite and R2 capture storage', () => {
     const oldest = await capture('retention', T0, { image: uniqueImage });
     const oldestSnapshot = await read('retention', oldest.latest);
     const firstShared = await capture('retention', T0 + HOUR, {
-      html: HTML.replace('Version 123', 'Version 1'), image: JPEG,
+      html: HTML.replace('Version 123', 'Version 1'),
+      image: JPEG,
     });
     let latest = firstShared;
-    for (let version = 2; version <= 21; version++) latest = await capture('retention', T0 + version * HOUR, {
-      html: HTML.replace('Version 123', `Version ${String(version)}`), image: JPEG,
-    });
+    for (let version = 2; version <= 21; version++)
+      latest = await capture('retention', T0 + version * HOUR, {
+        html: HTML.replace('Version 123', `Version ${String(version)}`),
+        image: JPEG,
+      });
     // Each capture finishes cleanEvidence after saveEvidence returns, at a serialized storage boundary.
     expect(latest.captures).toBe(20);
     expect(await read('retention', oldest.latest)).toMatchObject({ contentAvailable: false, contentError: 'expired' });
-    expect(await image('retention', oldest.latest)).toMatchObject({ available: false, error: 'expired', jpegBase64: '' });
+    expect(await image('retention', oldest.latest)).toMatchObject({
+      available: false,
+      error: 'expired',
+      jpegBase64: '',
+    });
     const bucket = await mf.getR2Bucket('EVIDENCE_STORE');
     const documentKey = (name: string) => `captures/synthetic/${name.split('/').at(-1) ?? ''}.json`;
     expect(await bucket.get(documentKey(oldest.latest))).toBeNull();
@@ -307,17 +412,26 @@ describe('real SQLite and R2 capture storage', () => {
     const pinned = await capture('pinned-baseline', T0, { image: pinnedImage, pinBaseline: true });
     const pinnedSnapshot = await read('pinned-baseline', pinned.latest);
     const unused = await capture('pinned-baseline', T0 + HOUR, {
-      html: HTML.replace('Version 123', 'Version 1'), image: unusedImage,
+      html: HTML.replace('Version 123', 'Version 1'),
+      image: unusedImage,
     });
     const unusedSnapshot = await read('pinned-baseline', unused.latest);
     let latest = unused;
-    for (let version = 2; version <= 22; version++) latest = await capture('pinned-baseline', T0 + version * HOUR, {
-      html: HTML.replace('Version 123', `Version ${String(version)}`), image: JPEG,
-    });
+    for (let version = 2; version <= 22; version++)
+      latest = await capture('pinned-baseline', T0 + version * HOUR, {
+        html: HTML.replace('Version 123', `Version ${String(version)}`),
+        image: JPEG,
+      });
     expect(latest.captures).toBe(21);
-    expect(await read('pinned-baseline', pinned.latest)).toMatchObject({ contentAvailable: true, markdown: pinnedSnapshot.markdown });
+    expect(await read('pinned-baseline', pinned.latest)).toMatchObject({
+      contentAvailable: true,
+      markdown: pinnedSnapshot.markdown,
+    });
     expect((await image('pinned-baseline', pinned.latest)).available).toBe(true);
-    expect(await read('pinned-baseline', unused.latest)).toMatchObject({ contentAvailable: false, contentError: 'expired' });
+    expect(await read('pinned-baseline', unused.latest)).toMatchObject({
+      contentAvailable: false,
+      contentError: 'expired',
+    });
     const bucket = await mf.getR2Bucket('EVIDENCE_STORE');
     const documentKey = (name: string) => `captures/synthetic/${name.split('/').at(-1) ?? ''}.json`;
     expect(await bucket.get(documentKey(pinned.latest))).not.toBeNull();
@@ -327,26 +441,51 @@ describe('real SQLite and R2 capture storage', () => {
   });
 
   it('compares captures by title and masked Markdown, not link queries, metadata or relative times', async () => {
-    const html = '<html><head><title>Synthetic evidence</title><meta name="description" content="First"></head><body><h1>Version 123</h1>'
-      + '<p>Updated 3 minutes ago</p><a href="/details?session=one">Details</a><img src="/chart.png?sig=one" alt="Chart"></body></html>';
+    const html =
+      '<html><head><title>Synthetic evidence</title><meta name="description" content="First"></head><body><h1>Version 123</h1>' +
+      '<p>Updated 3 minutes ago</p><a href="/details?session=one">Details</a><img src="/chart.png?sig=one" alt="Chart"></body></html>';
     const first = await capture('noise', T0, { html });
-    const noisy = html.replace('First', 'Second').replace('3 minutes', '5 minutes').replace('session=one', 'session=two').replace('sig=one', 'sig=two');
-    expect(await capture('noise', T0 + HOUR, { html: noisy })).toMatchObject({ pair: { before: first.latest, after: first.latest }, captures: 1, evidenceEvents: 0 });
+    const noisy = html
+      .replace('First', 'Second')
+      .replace('3 minutes', '5 minutes')
+      .replace('session=one', 'session=two')
+      .replace('sig=one', 'sig=two');
+    expect(await capture('noise', T0 + HOUR, { html: noisy })).toMatchObject({
+      pair: { before: first.latest, after: first.latest },
+      captures: 1,
+      evidenceEvents: 0,
+    });
     const changed = await capture('noise', T0 + 2 * HOUR, { html: noisy.replace('Version 123', 'Version 124') });
-    expect(changed).toMatchObject({ pair: { before: first.latest, after: changed.latest }, captures: 2, evidenceEvents: 1 });
+    expect(changed).toMatchObject({
+      pair: { before: first.latest, after: changed.latest },
+      captures: 2,
+      evidenceEvents: 1,
+    });
     // What is stored stays unmasked: the comparison alone ignores the noise.
     expect((await read('noise', changed.latest)).markdown).toContain('session=two');
   });
 
   it('keeps checking the ordinary rules when the private bucket fails, leaving that check without capture refs', async () => {
     const check = async (now: number, html: string, outage = false) => {
-      const response = await mf.dispatchFetch('https://probe.invalid/check?fixture=outage', { method: 'POST', body: JSON.stringify({ now, html, outage }) });
+      const response = await mf.dispatchFetch('https://probe.invalid/check?fixture=outage', {
+        method: 'POST',
+        body: JSON.stringify({ now, html, outage }),
+      });
       expect(response.status, await response.clone().text()).toBe(200);
-      return await response.json() as { outcome: string; failure: string | null; latest: string; changes: { before_evidence: string; after_evidence: string }[] };
+      return (await response.json()) as {
+        outcome: string;
+        failure: string | null;
+        latest: string;
+        changes: { before_evidence: string; after_evidence: string }[];
+      };
     };
     const first = await check(T0, page('Synthetic release', '<h1>Version 1</h1><p>Registration is closed.</p>'));
     expect(first).toMatchObject({ outcome: 'unchanged', failure: null });
-    const changed = await check(T0 + 2 * HOUR, page('Synthetic release', '<h1>Version 2</h1><p>Registration is closed.</p>'), true);
+    const changed = await check(
+      T0 + 2 * HOUR,
+      page('Synthetic release', '<h1>Version 2</h1><p>Registration is closed.</p>'),
+      true,
+    );
     expect(changed).toMatchObject({ outcome: 'changed', failure: null, latest: first.latest });
     expect(changed.changes).toEqual([{ before_evidence: first.latest, after_evidence: '' }]);
   });
@@ -354,7 +493,9 @@ describe('real SQLite and R2 capture storage', () => {
   it('keeps an owner settings edit during R2 upload from accepting a stale capture', async () => {
     const before = await capture('edit-during-put', T0, { image: JPEG });
     const rejected = await capture('edit-during-put', T0 + HOUR, {
-      html: HTML.replace('Version 123', 'Version 124'), image: JPEG, editDuringPut: true,
+      html: HTML.replace('Version 123', 'Version 124'),
+      image: JPEG,
+      editDuringPut: true,
     });
     expect(rejected).toMatchObject({ pair: null, latest: before.latest, evidenceEvents: 0 });
     expect((await read('edit-during-put', before.latest)).markdown).toContain('Version 123');
@@ -363,7 +504,9 @@ describe('real SQLite and R2 capture storage', () => {
   it('preserves an owner pause made during an evidence upload', async () => {
     await capture('pause-during-put', T0, { image: JPEG });
     const paused = await capture('pause-during-put', T0 + HOUR, {
-      html: HTML.replace('Version 123', 'Version 124'), image: JPEG, pauseDuringPut: true,
+      html: HTML.replace('Version 123', 'Version 124'),
+      image: JPEG,
+      pauseDuringPut: true,
     });
     expect(paused.state).toBe('paused');
   });
@@ -371,16 +514,27 @@ describe('real SQLite and R2 capture storage', () => {
 
 describe('normal Watch pipeline evidence feed', () => {
   it('retains page evidence even when a typed business rule suppresses a change', async () => {
-    const client = createHttpClient(WatchUiService, call => h.serviceFetch(call.url, {
-      method: call.httpMethod, ...(call.body === undefined ? {} : { body: call.body, headers: { 'content-type': 'application/json' } }),
-    }));
+    const client = createHttpClient(WatchUiService, (call) =>
+      h.serviceFetch(call.url, {
+        method: call.httpMethod,
+        ...(call.body === undefined ? {} : { body: call.body, headers: { 'content-type': 'application/json' } }),
+      }),
+    );
     const uri = 'https://suppressed-evidence.example.com/page';
     h.sites.html(uri, page('Synthetic release', '<h1>Version 1</h1><p>Registration is closed.</p>'));
-    await client.createWatch({ requestId: op(), watchId: 'suppressed-evidence', watch: {
-      displayName: 'Synthetic release', uri, notifyPolicy: Watch_NotifyPolicy.NONE, checkIntervalMinutes: 60,
-      source: { html: { includeSelectors: ['main'] } }, trigger: { textAppears: { text: 'Registration is open' } },
-      stability: { skipConfirmation: true },
-    } });
+    await client.createWatch({
+      requestId: op(),
+      watchId: 'suppressed-evidence',
+      watch: {
+        displayName: 'Synthetic release',
+        uri,
+        notifyPolicy: Watch_NotifyPolicy.NONE,
+        checkIntervalMinutes: 60,
+        source: { html: { includeSelectors: ['main'] } },
+        trigger: { textAppears: { text: 'Registration is open' } },
+        stability: { skipConfirmation: true },
+      },
+    });
     await h.run(T0);
     const first = await client.getWatch({ name: 'watches/suppressed-evidence' });
     expect(first.latestSnapshot).toMatch(/^watches\/suppressed-evidence\/snapshots\/[a-z0-9]{16}$/);
@@ -411,29 +565,47 @@ describe('normal Watch pipeline evidence feed', () => {
     await h.clock(now);
     const uri = 'https://cleanup-evidence.example.com/page';
     h.sites.html(uri, page('Synthetic cleanup', '<p>Version 1 is available.</p>'));
-    await h.api.createWatch({ watchId: 'cleanup-rows', requestId: op(), watch: {
-      displayName: 'Synthetic cleanup', uri, notifyPolicy: Watch_NotifyPolicy.NONE,
-      checkIntervalMinutes: 60, stability: { skipConfirmation: true },
-    } });
+    await h.api.createWatch({
+      watchId: 'cleanup-rows',
+      requestId: op(),
+      watch: {
+        displayName: 'Synthetic cleanup',
+        uri,
+        notifyPolicy: Watch_NotifyPolicy.NONE,
+        checkIntervalMinutes: 60,
+        stability: { skipConfirmation: true },
+      },
+    });
     await h.run(now);
-    await h.sql(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<999)
+    await h.sql(
+      `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<999)
       INSERT INTO evidence_snapshots (id,watch_id,created_at,sha,object_key,image_key,ready)
-      SELECT printf('other%011d',i),printf('unrelated-%d',i/20),?,'synthetic',printf('captures/unrelated/%d.json',i),'',1 FROM n`, now);
-    await h.sql(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<18)
+      SELECT printf('other%011d',i),printf('unrelated-%d',i/20),?,'synthetic',printf('captures/unrelated/%d.json',i),'',1 FROM n`,
+      now,
+    );
+    await h.sql(
+      `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<18)
       INSERT INTO evidence_snapshots (id,watch_id,created_at,sha,object_key,image_key,ready)
-      SELECT printf('%016d',i),'cleanup-rows',?,'synthetic',printf('captures/cleanup-rows/seed-%d.json',i),'',1 FROM n`, now - HOUR);
+      SELECT printf('%016d',i),'cleanup-rows',?,'synthetic',printf('captures/cleanup-rows/seed-%d.json',i),'',1 FROM n`,
+      now - HOUR,
+    );
     h.sites.html(uri, page('Synthetic cleanup', '<p>Version 2 is available.</p>'));
     await h.rows();
     const checked = await h.step(now + 2 * HOUR);
     await h.step(now + 2 * HOUR + 1000);
     const rows = await h.rows();
-    console.log(`evidence rows: read ${String(rows.read)}, wrote ${String(rows.written)} with 1000 unrelated snapshots`);
+    console.log(
+      `evidence rows: read ${String(rows.read)}, wrote ${String(rows.written)} with 1000 unrelated snapshots`,
+    );
     expect(checked.outcomes?.['changed']).toBe(1);
     expect(rows.read).toBeLessThan(500);
     expect(rows.written).toBeLessThan(80);
-    expect(await h.sql('SELECT count(*) AS n FROM evidence_snapshots WHERE watch_id=?', 'cleanup-rows')).toEqual([{ n: 20 }]);
-    expect(await h.sql("SELECT count(*) AS n FROM evidence_snapshots WHERE watch_id LIKE 'unrelated-%'"))
-      .toEqual([{ n: 1000 }]);
+    expect(await h.sql('SELECT count(*) AS n FROM evidence_snapshots WHERE watch_id=?', 'cleanup-rows')).toEqual([
+      { n: 20 },
+    ]);
+    expect(await h.sql("SELECT count(*) AS n FROM evidence_snapshots WHERE watch_id LIKE 'unrelated-%'")).toEqual([
+      { n: 1000 },
+    ]);
   });
   it('captures an existing HTTP watch once before reusing its legacy validators', async () => {
     const now = T0 + 8 * HOUR;
@@ -442,23 +614,37 @@ describe('normal Watch pipeline evidence feed', () => {
     const name = `watches/${id}`;
     const uri = 'https://legacy-validators.example.com/page';
     const modified = 'Thu, 01 Oct 2026 00:00:00 GMT';
-    h.sites.set(uri, request => request.headers.get('if-none-match') === '"stable"' || request.headers.get('if-modified-since') === modified
-      ? { status: 304 }
-      : { headers: { 'content-type': 'text/html', etag: '"stable"', 'last-modified': modified },
-        body: page('Synthetic legacy page', '<h1>Stable release</h1><p>Registration is closed.</p>') });
-    await h.api.createWatch({ watchId: id, requestId: op(), watch: {
-      displayName: 'Synthetic legacy page', uri, notifyPolicy: Watch_NotifyPolicy.NONE,
-      checkIntervalMinutes: 60, stability: { skipConfirmation: true },
-    } });
+    h.sites.set(uri, (request) =>
+      request.headers.get('if-none-match') === '"stable"' || request.headers.get('if-modified-since') === modified
+        ? { status: 304 }
+        : {
+            headers: { 'content-type': 'text/html', etag: '"stable"', 'last-modified': modified },
+            body: page('Synthetic legacy page', '<h1>Stable release</h1><p>Registration is closed.</p>'),
+          },
+    );
+    await h.api.createWatch({
+      watchId: id,
+      requestId: op(),
+      watch: {
+        displayName: 'Synthetic legacy page',
+        uri,
+        notifyPolicy: Watch_NotifyPolicy.NONE,
+        checkIntervalMinutes: 60,
+        stability: { skipConfirmation: true },
+      },
+    });
     await h.run(now);
     // Keep the old normalized baseline/validators, with the empty evidence references of a pre-upgrade watch.
     await h.sql('DELETE FROM evidence_snapshots WHERE watch_id=?', id);
     await h.sql("UPDATE snapshots SET evidence_ref='' WHERE watch_id=?", id);
     const [original] = await h.sql<{ baseline_id: number }>('SELECT baseline_id FROM watches WHERE id=?', id);
     expect((await h.api.getWatch({ name })).latestSnapshot).toBe('');
-    const client = createHttpClient(WatchUiService, call => h.serviceFetch(call.url, {
-      method: call.httpMethod, ...(call.body === undefined ? {} : { body: call.body, headers: { 'content-type': 'application/json' } }),
-    }));
+    const client = createHttpClient(WatchUiService, (call) =>
+      h.serviceFetch(call.url, {
+        method: call.httpMethod,
+        ...(call.body === undefined ? {} : { body: call.body, headers: { 'content-type': 'application/json' } }),
+      }),
+    );
     const baseline = await client.pollWatchEvents({ baseline: true });
 
     // Enrichment does not bypass the existing minimum spacing, even for an owner-requested check.
@@ -474,7 +660,9 @@ describe('normal Watch pipeline evidence feed', () => {
     expect(enriched.latestSnapshot).toMatch(/^watches\/legacy-validators\/snapshots\/[a-z0-9]{16}$/);
     expect((await client.getSnapshot({ name: enriched.latestSnapshot })).markdown).toContain('# Stable release');
     expect(await h.sql('SELECT baseline_id FROM watches WHERE id=?', id)).toEqual([original]);
-    expect((await client.pollWatchEvents({ cursor: baseline.cursor })).events.filter(event => event.watch === name)).toEqual([]);
+    expect(
+      (await client.pollWatchEvents({ cursor: baseline.cursor })).events.filter((event) => event.watch === name),
+    ).toEqual([]);
 
     await h.clock(now + 4 * HOUR);
     await h.run(now + 4 * HOUR);
@@ -485,7 +673,9 @@ describe('normal Watch pipeline evidence feed', () => {
     expect(unchanged.health?.lastOutcome).toBe(WatchHealth_Outcome.NOT_MODIFIED);
     expect((await h.api.listChanges({ parent: name })).changes).toEqual([]);
 
-    h.sites.html(uri, page('Synthetic legacy page', '<h1>New release</h1><p>Registration is closed.</p>'), { etag: '"updated"' });
+    h.sites.html(uri, page('Synthetic legacy page', '<h1>New release</h1><p>Registration is closed.</p>'), {
+      etag: '"updated"',
+    });
     await h.clock(now + 6 * HOUR);
     await h.run(now + 6 * HOUR);
     const changed = await h.api.getWatch({ name });
@@ -496,5 +686,4 @@ describe('normal Watch pipeline evidence feed', () => {
     expect((await client.getSnapshot({ name: changed.latestSnapshot })).markdown).toContain('# New release');
     await h.api.pauseWatch({ name, requestId: op() });
   });
-
 });

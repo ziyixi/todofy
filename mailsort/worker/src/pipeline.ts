@@ -11,7 +11,14 @@ import { comparisonModel, recordComparison } from './comparison.ts';
 import { modelRouterBinding, modeCeiling, type Env, type ModeName } from './env.ts';
 import { applyFeedback } from './feedback.ts';
 import { countFlow, skipOutcome, stageOf } from './flow.ts';
-import { GmailRefused, GoogleError, isMessageId, type AccessToken, type GmailClient, type HistoryPage } from './gmail.ts';
+import {
+  GmailRefused,
+  GoogleError,
+  isMessageId,
+  type AccessToken,
+  type GmailClient,
+  type HistoryPage,
+} from './gmail.ts';
 import { features, mask, senderHash, summaryOf, type Features } from './mask.ts';
 import {
   ALARM_BACKLOG_MS,
@@ -39,7 +46,12 @@ import {
 import { readMessage, type ReadMessage } from './mime.ts';
 import { P1_ID, PRIORITY_IDS, priorityGmailIds, priorityStartedAt } from './priority.ts';
 import { Budget, noteGoogleError, noteTokenOk, openSession, writeScope } from './session.ts';
-import { adoptClassificationInterval, effectiveMode, readSettings, type ClassificationProviderName } from './settings.ts';
+import {
+  adoptClassificationInterval,
+  effectiveMode,
+  readSettings,
+  type ClassificationProviderName,
+} from './settings.ts';
 import { CLAUDE_MONTHLY_LIMIT_MICROS, utcDay, type Store } from './store.ts';
 import { finishUnread, isUnreadPending, scanUnread } from './unread.ts';
 import { executeWrites, intend, type WriteContext, type WriteGate } from './writes.ts';
@@ -88,15 +100,26 @@ export function nextUtcMonth(now: number): number {
  * counts toward the Claude month like any request; a failure counts its mail as failed comparisons.
  */
 async function compareBatch(
-  env: Env, store: Store, transact: PassDeps['transact'], at: number, model: string, emails: readonly ClaudeEmail[],
-  prompt: { readonly baseText: string; readonly personalRules: string }, settings: ReturnType<typeof readSettings>,
+  env: Env,
+  store: Store,
+  transact: PassDeps['transact'],
+  at: number,
+  model: string,
+  emails: readonly ClaudeEmail[],
+  prompt: { readonly baseText: string; readonly personalRules: string },
+  settings: ReturnType<typeof readSettings>,
   primary: readonly ClaudeItem[],
 ): Promise<void> {
   let other: readonly ClaudeItem[] | null = null;
   let usage: Parameters<Store['addClaudeUsage']>[1] | undefined;
   try {
-    const answer = await classifyEmails(modelRouterBinding(env), 'claude', emails, { basePrompt: prompt.baseText, personalRules: prompt.personalRules },
-      { ...settings, classificationModel: model });
+    const answer = await classifyEmails(
+      modelRouterBinding(env),
+      'claude',
+      emails,
+      { basePrompt: prompt.baseText, personalRules: prompt.personalRules },
+      { ...settings, classificationModel: model },
+    );
     other = answer.items;
     usage = answer.usage;
   } catch (error) {
@@ -127,7 +150,13 @@ function deferModel(store: Store, until: number, now: number, transact: PassDeps
 // ---- sync -------------------------------------------------------------------------------------------------------------
 
 /** Reads history pages into `pending` and `feedback`; answers how many mails it queued. */
-async function sync(store: Store, gmail: GmailClient, budget: Budget, now: () => number, transact: <T>(fn: () => T) => T): Promise<{ queued: number; more: boolean }> {
+async function sync(
+  store: Store,
+  gmail: GmailClient,
+  budget: Budget,
+  now: () => number,
+  transact: <T>(fn: () => T) => T,
+): Promise<{ queued: number; more: boolean }> {
   const cursor = store.getMeta('history_cursor');
   if (cursor === null) {
     // Start incremental history here; the bounded recent listing covers mail already present.
@@ -150,7 +179,8 @@ async function sync(store: Store, gmail: GmailClient, budget: Budget, now: () =>
     try {
       answer = await gmail.history(start, token, HISTORY_PAGE_SIZE);
     } catch (error) {
-      if (error instanceof GoogleError && error.kind === 'not_found') return { queued: queued + (await resync(store, gmail, now, transact)), more: false };
+      if (error instanceof GoogleError && error.kind === 'not_found')
+        return { queued: queued + (await resync(store, gmail, now, transact)), more: false };
       throw error;
     }
     const owned = store.ownedGmailIds();
@@ -162,12 +192,20 @@ async function sync(store: Store, gmail: GmailClient, budget: Budget, now: () =>
         for (const added of record.messagesAdded ?? []) {
           const labels = added.message.labelIds ?? [];
           // An ID the guard would refuse can never be read: never queued (it would wait at the head forever).
-          if (isMessageId(added.message.id) && labels.includes('INBOX') && !labels.includes('SPAM') && !labels.some((label) => SKIP_LABELS.has(label))) {
+          if (
+            isMessageId(added.message.id) &&
+            labels.includes('INBOX') &&
+            !labels.includes('SPAM') &&
+            !labels.some((label) => SKIP_LABELS.has(label))
+          ) {
             store.enqueue(added.message.id, now());
             queued++;
           }
         }
-        for (const [change, list] of [['added', record.labelsAdded ?? []], ['removed', record.labelsRemoved ?? []]] as const) {
+        for (const [change, list] of [
+          ['added', record.labelsAdded ?? []],
+          ['removed', record.labelsRemoved ?? []],
+        ] as const) {
           for (const item of list) {
             for (const label of item.labelIds) {
               if (!owned.has(label) || store.decision(item.message.id) === undefined) continue;
@@ -199,7 +237,12 @@ async function sync(store: Store, gmail: GmailClient, budget: Budget, now: () =>
 function enqueueRecent(store: Store, ids: readonly string[], now: number): void {
   for (const id of ids) {
     const prior = store.decision(id);
-    if (prior?.outcome === 'skipped' && prior.decider === 'skip' && ['not_inbox', 'before_install'].includes(prior.unsure_reason) && prior.label_id === null) {
+    if (
+      prior?.outcome === 'skipped' &&
+      prior.decider === 'skip' &&
+      ['not_inbox', 'before_install'].includes(prior.unsure_reason) &&
+      prior.label_id === null
+    ) {
       countFlow(store, prior.decided_at, 'skipped', skipOutcome(prior.unsure_reason), null, -1);
       store.run(`DELETE FROM decisions WHERE message_id = ?`, id);
     }
@@ -212,7 +255,12 @@ function enqueueRecent(store: Store, ids: readonly string[], now: number): void 
  * first, so a mail that arrives between the two reads is in the list, after the cursor, or both (the pending key and
  * enqueue's check of decisions drop the repeat); read the other way round it would be in neither.
  */
-async function resync(store: Store, gmail: GmailClient, now: () => number, transact: <T>(fn: () => T) => T): Promise<number> {
+async function resync(
+  store: Store,
+  gmail: GmailClient,
+  now: () => number,
+  transact: <T>(fn: () => T) => T,
+): Promise<number> {
   const id = await gmail.currentHistoryId();
   const ids = await gmail.recentInbox(RESYNC_MAX);
   transact(() => {
@@ -244,7 +292,12 @@ type MailOutcome = 'decided' | 'skipped' | 'gone' | 'later' | 'stop';
 
 /** Puts a pending mail back with one more attempt and its backoff. Run inside a transaction. */
 function postpone(store: Store, messageId: string, attempts: number, now: number): void {
-  store.run(`UPDATE pending SET attempts = ?, not_before = ? WHERE message_id = ?`, attempts + 1, now + retryDelay(attempts + 1), messageId);
+  store.run(
+    `UPDATE pending SET attempts = ?, not_before = ? WHERE message_id = ?`,
+    attempts + 1,
+    now + retryDelay(attempts + 1),
+    messageId,
+  );
 }
 
 /** Auto writes may go out now: live in force (the owner's mode under the ceiling) and a write grant. */
@@ -258,7 +311,12 @@ export function writesLive(store: Store, ceiling: ModeName): boolean {
  * its label enabled and stays within the caps:
  * reaching the daily or run cap keeps its intent waiting for a later eligible pass. An owner's row (a review choice whose first try failed) is not capped.
  */
-export function alarmGate(store: Store, ceiling: ModeName, counter: { runWrites: number }, now: () => number): WriteGate {
+export function alarmGate(
+  store: Store,
+  ceiling: ModeName,
+  counter: { runWrites: number },
+  now: () => number,
+): WriteGate {
   return (row, label, peek = false) => {
     const unread = store.one(`SELECT 1 AS x FROM unread_batch WHERE ledger_id = ?`, row.id) !== undefined;
     if (unread) {
@@ -271,7 +329,8 @@ export function alarmGate(store: Store, ceiling: ModeName, counter: { runWrites:
     if (label.enabled !== 1) return 'label_disabled';
     const settings = readSettings(store);
     const at = now();
-    if (store.usage(utcDay(at)).applied >= settings.dailyWriteLimit || counter.runWrites >= settings.runWriteLimit) return 'wait';
+    if (store.usage(utcDay(at)).applied >= settings.dailyWriteLimit || counter.runWrites >= settings.runWriteLimit)
+      return 'wait';
     if (!peek) counter.runWrites++;
     return null;
   };
@@ -288,12 +347,21 @@ function readFailed(ctx: MailContext, messageId: string, attempts: number, error
   const { store } = ctx;
   const now = ctx.now();
   if (error instanceof GoogleError && error.kind === 'not_found') {
-    ctx.transact(() => { finishPending(store, messageId); });
+    ctx.transact(() => {
+      finishPending(store, messageId);
+    });
     return 'gone';
   }
   if (error instanceof GoogleError && (error.kind === 'rate' || error.kind === 'auth')) throw error;
-  const code = error instanceof GoogleError ? error.code : error instanceof GmailRefused ? 'gmail_guard_refused' : 'message_unexpected';
-  const final = error instanceof GmailRefused || (error instanceof GoogleError && (error.kind === 'bad_answer' || error.kind === 'too_large'));
+  const code =
+    error instanceof GoogleError
+      ? error.code
+      : error instanceof GmailRefused
+        ? 'gmail_guard_refused'
+        : 'message_unexpected';
+  const final =
+    error instanceof GmailRefused ||
+    (error instanceof GoogleError && (error.kind === 'bad_answer' || error.kind === 'too_large'));
   ctx.transact(() => {
     store.pushError(code);
     if (final || attempts + 1 >= MAIL_ATTEMPTS_MAX) recordSkip(store, messageId, messageId, 0, now, 'unreadable');
@@ -309,7 +377,8 @@ function readFailed(ctx: MailContext, messageId: string, attempts: number, error
  * mail is in the flow exactly once. Run inside a transaction.
  */
 function finishPending(store: Store, messageId: string, unreadState: 'skipped' | 'failed' = 'skipped'): void {
-  const deferredAt = store.one<{ deferred: number }>(`SELECT deferred FROM pending WHERE message_id = ?`, messageId)?.deferred ?? 0;
+  const deferredAt =
+    store.one<{ deferred: number }>(`SELECT deferred FROM pending WHERE message_id = ?`, messageId)?.deferred ?? 0;
   if (deferredAt > 0) countFlow(store, deferredAt, 'deferred', 'deferred', null, -1);
   store.run(`DELETE FROM pending WHERE message_id = ?`, messageId);
   finishUnread(store, messageId, unreadState);
@@ -329,11 +398,19 @@ function recordSkip(store: Store, id: string, threadId: string, receivedAt: numb
   finishPending(store, id, reason === 'unreadable' ? 'failed' : 'skipped');
 }
 
-interface Gathered { readonly features: Features; readonly senderHash: string; readonly summary: string; }
+interface Gathered {
+  readonly features: Features;
+  readonly senderHash: string;
+  readonly summary: string;
+}
 
 async function gather(read: ReadMessage): Promise<Gathered> {
   const masked = await features(read);
-  return { features: masked, senderHash: await senderHash(masked.senderAddress), summary: summaryOf(masked, EXAMPLE_SUMMARY_CHARS) };
+  return {
+    features: masked,
+    senderHash: await senderHash(masked.senderAddress),
+    summary: summaryOf(masked, EXAMPLE_SUMMARY_CHARS),
+  };
 }
 
 function retryDelay(attempts: number): number {
@@ -341,14 +418,27 @@ function retryDelay(attempts: number): number {
 }
 
 /** `spam`: the mail is in Spam (spam rescue); only P1-P3 take it out. */
-interface PreparedMail { readonly read: ReadMessage; readonly gathered: Awaited<ReturnType<typeof gather>>; readonly unread: boolean; readonly attempts: number; readonly spam: boolean; }
+interface PreparedMail {
+  readonly read: ReadMessage;
+  readonly gathered: Awaited<ReturnType<typeof gather>>;
+  readonly unread: boolean;
+  readonly attempts: number;
+  readonly spam: boolean;
+}
 
-async function prepareMail(ctx: MailContext, messageId: string, attempts: number, addedAt: number): Promise<PreparedMail | MailOutcome> {
+async function prepareMail(
+  ctx: MailContext,
+  messageId: string,
+  attempts: number,
+  addedAt: number,
+): Promise<PreparedMail | MailOutcome> {
   const { store, gmail } = ctx;
   const unread = isUnreadPending(store, messageId);
   if (unread && !writesLive(store, ctx.ceiling)) {
     // A paused explicit batch must retain its members without reading their contents.
-    ctx.transact(() => store.run(`UPDATE pending SET not_before = ? WHERE message_id = ?`, ctx.now() + ALARM_IDLE_MS, messageId));
+    ctx.transact(() =>
+      store.run(`UPDATE pending SET not_before = ? WHERE message_id = ?`, ctx.now() + ALARM_IDLE_MS, messageId),
+    );
     return 'later';
   }
   let read;
@@ -360,28 +450,38 @@ async function prepareMail(ctx: MailContext, messageId: string, attempts: number
   }
   const now = ctx.now();
   if (read === null) {
-    ctx.transact(() => { recordSkip(store, messageId, messageId, 0, now, 'unreadable'); });
+    ctx.transact(() => {
+      recordSkip(store, messageId, messageId, 0, now, 'unreadable');
+    });
     return 'skipped';
   }
   // Spam is a candidate only out of the Inbox and outside an explicit unread batch (which never lists it).
   const spam = read.labelIds.includes('SPAM');
   const inPlace = unread ? read.labelIds.includes('UNREAD') && !spam : read.labelIds.includes('INBOX') !== spam;
   if (!inPlace || read.labelIds.some((label) => SKIP_LABELS.has(label))) {
-    ctx.transact(() => { recordSkip(store, read.id, read.threadId, read.receivedAt, now, 'not_inbox'); });
+    ctx.transact(() => {
+      recordSkip(store, read.id, read.threadId, read.receivedAt, now, 'not_inbox');
+    });
     return 'skipped';
   }
   const priorityIds = priorityGmailIds(store);
-  if (read.labelIds.some(id => priorityIds.has(id))) {
-    ctx.transact(() => { finishPending(store, messageId); });
+  if (read.labelIds.some((id) => priorityIds.has(id))) {
+    ctx.transact(() => {
+      finishPending(store, messageId);
+    });
     return 'skipped';
   }
   // Normal intake stays recent. Its frozen enqueue time lets accepted mail survive provider/quota waits.
   if (!unread && (!Number.isFinite(read.receivedAt) || read.receivedAt <= 0)) {
-    ctx.transact(() => { recordSkip(store, read.id, read.threadId, 0, now, 'unreadable'); });
+    ctx.transact(() => {
+      recordSkip(store, read.id, read.threadId, 0, now, 'unreadable');
+    });
     return 'skipped';
   }
   if (!unread && read.receivedAt < addedAt - RECENT_CLASSIFICATION_AGE_MS) {
-    ctx.transact(() => { recordSkip(store, read.id, read.threadId, read.receivedAt, now, 'outside_recent_window'); });
+    ctx.transact(() => {
+      recordSkip(store, read.id, read.threadId, read.receivedAt, now, 'outside_recent_window');
+    });
     return 'skipped';
   }
   // Ineligible mail can leave the batch even when the Gmail write allowance is exhausted.
@@ -390,7 +490,13 @@ async function prepareMail(ctx: MailContext, messageId: string, attempts: number
     const settings = readSettings(store);
     const dayFull = store.usage(utcDay(at)).applied >= settings.dailyWriteLimit;
     if (dayFull || ctx.counter.runWrites >= settings.runWriteLimit) {
-      ctx.transact(() => store.run(`UPDATE pending SET not_before = ? WHERE message_id = ?`, dayFull ? nextUtcMidnight(at) : at + ALARM_IDLE_MS, messageId));
+      ctx.transact(() =>
+        store.run(
+          `UPDATE pending SET not_before = ? WHERE message_id = ?`,
+          dayFull ? nextUtcMidnight(at) : at + ALARM_IDLE_MS,
+          messageId,
+        ),
+      );
       return 'later';
     }
   }
@@ -398,7 +504,14 @@ async function prepareMail(ctx: MailContext, messageId: string, attempts: number
   return { read, gathered: await gather(read), unread, attempts, spam };
 }
 
-async function applyClassification(ctx: MailContext, prepared: PreparedMail, result: ClaudeItem, provider: ClassificationProviderName, model: string, writeNow = true): Promise<MailOutcome> {
+async function applyClassification(
+  ctx: MailContext,
+  prepared: PreparedMail,
+  result: ClaudeItem,
+  provider: ClassificationProviderName,
+  model: string,
+  writeNow = true,
+): Promise<MailOutcome> {
   const { store } = ctx;
   const { read, gathered: g, unread, spam } = prepared;
   const now = ctx.now();
@@ -410,17 +523,30 @@ async function applyClassification(ctx: MailContext, prepared: PreparedMail, res
   const labels = store.labels();
   const label = labels.find((item) => item.id === labelId);
   // A label missing from Gmail, or whose path names a Gmail label not its own, writes nothing until the owner acts.
-  const apply = !keptInSpam && label !== undefined && label.gmail_state !== 'missing' && label.gmail_name_taken !== 1 && writesLive(store, ctx.ceiling);
+  const apply =
+    !keptInSpam &&
+    label !== undefined &&
+    label.gmail_state !== 'missing' &&
+    label.gmail_name_taken !== 1 &&
+    writesLive(store, ctx.ceiling);
   // Fixed cadence: P1 remains visible in Inbox, P2-P4 are archived.
   const archive = label?.id !== P1_ID;
   const intent: { id: string | null } = { id: null };
   ctx.transact(() => {
     // Only a validated P1-P4 result reaches a recorded decision.
-    recordDecision(store, read, g, now, { outcome: apply ? 'applied' : 'suggested', label: labelId, decider: provider, model, reason: spam ? (keptInSpam ? 'spam_kept' : 'spam_rescued') : '', modelReason: mask(result.reason, 300) });
+    recordDecision(store, read, g, now, {
+      outcome: apply ? 'applied' : 'suggested',
+      label: labelId,
+      decider: provider,
+      model,
+      reason: spam ? (keptInSpam ? 'spam_kept' : 'spam_rescued') : '',
+      modelReason: mask(result.reason, 300),
+    });
     store.addUsage(utcDay(now), 'decided', 1);
     countFlow(store, now, stageOf(provider), apply ? (archive ? 'archived' : 'kept_in_inbox') : 'suggested', labelId);
     if (apply) intent.id = intend(store, read.id, label, archive, 'auto', now, read.labelIds);
-    if (unread && intent.id !== null) store.run(`UPDATE unread_batch SET ledger_id = ? WHERE message_id = ?`, intent.id, read.id);
+    if (unread && intent.id !== null)
+      store.run(`UPDATE unread_batch SET ledger_id = ? WHERE message_id = ?`, intent.id, read.id);
     finishPending(store, read.id, 'failed');
   });
   const ledgerId = intent.id;
@@ -444,17 +570,41 @@ interface Recorded {
 
 /** Masked decision content follows the existing 14-day retention; probabilities remain absent for Claude. */
 function recordDecision(store: Store, read: ReadMessage, gathered: Gathered, now: number, result: Recorded): void {
-  store.run(`INSERT OR REPLACE INTO decisions
+  store.run(
+    `INSERT OR REPLACE INTO decisions
     (message_id, thread_id, received_at, decided_at, outcome, label_id, top_label, decider, unsure_reason,
       model, model_reason, sender_hash, sender_domain, subject, sender, summary)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    read.id, read.threadId, read.receivedAt, now, result.outcome, result.label, result.label, result.decider,
-    result.reason, result.model, result.modelReason ?? null, gathered.senderHash || null,
-    gathered.features.senderDomain || null, gathered.features.subject, gathered.features.sender, gathered.summary);
+    read.id,
+    read.threadId,
+    read.receivedAt,
+    now,
+    result.outcome,
+    result.label,
+    result.label,
+    result.decider,
+    result.reason,
+    result.model,
+    result.modelReason ?? null,
+    gathered.senderHash || null,
+    gathered.features.senderDomain || null,
+    gathered.features.subject,
+    gathered.features.sender,
+    gathered.summary,
+  );
 }
 
-function writeContext(ctx: Pick<MailContext, 'store' | 'gmail' | 'budget' | 'now' | 'transact' | 'gate'>): WriteContext {
-  return { store: ctx.store, gmail: ctx.gmail, budget: ctx.budget, now: ctx.now, transact: ctx.transact, gate: ctx.gate };
+function writeContext(
+  ctx: Pick<MailContext, 'store' | 'gmail' | 'budget' | 'now' | 'transact' | 'gate'>,
+): WriteContext {
+  return {
+    store: ctx.store,
+    gmail: ctx.gmail,
+    budget: ctx.budget,
+    now: ctx.now,
+    transact: ctx.transact,
+    gate: ctx.gate,
+  };
 }
 
 // ---- daily work -------------------------------------------------------------------------------------------------------------
@@ -467,7 +617,8 @@ export function retain(store: Store, now: number): void {
   const day = utcDay(now);
   if (store.getMeta('pruned_day') === day) return;
   const limitedMonth = store.getMeta('claude_limited_month');
-  if (store.getMeta('claude_error') === 'claude_spend_limit' && limitedMonth !== null && limitedMonth < day.slice(0, 7)) store.deleteMeta('claude_error');
+  if (store.getMeta('claude_error') === 'claude_spend_limit' && limitedMonth !== null && limitedMonth < day.slice(0, 7))
+    store.deleteMeta('claude_error');
   store.prune(now);
   store.setMeta('pruned_day', day);
 }
@@ -488,7 +639,14 @@ export async function runPass(deps: PassDeps): Promise<PassResult> {
   if (mode === 'off') return { next: idle, mode, synced: 0, decided: 0, applied: 0, deferred: 0, code: 'off' };
 
   const budget = new Budget(ALARM_SUBREQUESTS);
-  const session = await openSession({ store, env: deps.env, fetch: deps.fetch, now: deps.now, budget, token: deps.token });
+  const session = await openSession({
+    store,
+    env: deps.env,
+    fetch: deps.fetch,
+    now: deps.now,
+    budget,
+    token: deps.token,
+  });
   if ('reason' in session) {
     return { next: idle, mode, synced: 0, decided: 0, applied: 0, deferred: 0, code: session.reason };
   }
@@ -502,7 +660,9 @@ export async function runPass(deps: PassDeps): Promise<PassResult> {
   try {
     const token = await gmail.ensureToken();
     deps.saveToken(token);
-    transact(() => { noteTokenOk(store, token); });
+    transact(() => {
+      noteTokenOk(store, token);
+    });
     const read = await sync(store, gmail, budget, deps.now, transact);
     synced = read.queued;
     backlog ||= read.more;
@@ -510,14 +670,37 @@ export async function runPass(deps: PassDeps): Promise<PassResult> {
     // writes begin only after the four priority identities are ready (a state restored from before them, even one
     // holding an unfinished label consolidation, stops here: api.ts refuses that setup until the owner resolves it).
     if (priorityStartedAt(store) === 0 || [...PRIORITY_IDS].some((id) => store.label(id) === undefined)) {
-      return { next: read.more ? deps.now() + ALARM_BACKLOG_MS : idle, mode, synced, decided: 0, applied: 0, deferred: 0, code: 'priority_setup_required' };
+      return {
+        next: read.more ? deps.now() + ALARM_BACKLOG_MS : idle,
+        mode,
+        synced,
+        decided: 0,
+        applied: 0,
+        deferred: 0,
+        code: 'priority_setup_required',
+      };
     }
 
-    if (budget.has(1) && await scanUnread(store, gmail, deps.now(), transact)) {
-      return { next: deps.now() + ALARM_BACKLOG_MS, mode, synced, decided: 0, applied: 0, deferred: 0, code: 'unread_scanning' };
+    if (budget.has(1) && (await scanUnread(store, gmail, deps.now(), transact))) {
+      return {
+        next: deps.now() + ALARM_BACKLOG_MS,
+        mode,
+        synced,
+        decided: 0,
+        applied: 0,
+        deferred: 0,
+        code: 'unread_scanning',
+      };
     }
 
-    const owned = new Map(store.labels().filter((label) => PRIORITY_IDS.has(label.id)).flatMap((label) => (label.gmail_state === 'linked' && label.gmail_id !== null ? [[label.gmail_id, label.id] as const] : [])));
+    const owned = new Map(
+      store
+        .labels()
+        .filter((label) => PRIORITY_IDS.has(label.id))
+        .flatMap((label) =>
+          label.gmail_state === 'linked' && label.gmail_id !== null ? [[label.gmail_id, label.id] as const] : [],
+        ),
+    );
     transact(() => applyFeedback(store, owned, deps.now()));
 
     // Retries of writes an earlier pass left `intended` come before new decisions, through the same gate and counted
@@ -534,26 +717,34 @@ export async function runPass(deps: PassDeps): Promise<PassResult> {
     let hold: number | null = null;
     const month = utcDay(deps.now()).slice(0, 7);
     const providerLimited = store.getMeta('claude_limited_month') === month;
-    if (provider === 'claude' && (providerLimited || store.claudeUsage(month).cost_micros >= CLAUDE_MONTHLY_LIMIT_MICROS)) {
+    if (
+      provider === 'claude' &&
+      (providerLimited || store.claudeUsage(month).cost_micros >= CLAUDE_MONTHLY_LIMIT_MICROS)
+    ) {
       deferred = deferModel(store, nextUtcMonth(deps.now()), deps.now(), transact);
       code = 'claude_spend_limit';
     } else if (deps.now() >= nextModelAt) {
-      const manualBatchPending = store.one(`SELECT 1 AS x FROM unread_batch b LEFT JOIN ledger l ON l.id = b.ledger_id
+      const manualBatchPending =
+        store.one(`SELECT 1 AS x FROM unread_batch b LEFT JOIN ledger l ON l.id = b.ledger_id
         WHERE b.state = 'pending' AND (b.ledger_id IS NULL OR l.state = 'intended') LIMIT 1`) !== undefined;
       if (!manualBatchPending && budget.has(MAIL_SUBREQUESTS + 2)) {
         const recent = await gmail.recentUnclassifiedInbox(RESYNC_MAX);
-        transact(() => { enqueueRecent(store, recent, deps.now()); });
+        transact(() => {
+          enqueueRecent(store, recent, deps.now());
+        });
       }
       // Spam rescue (owner 2026-12-07): recent Spam joins the same queue while writes are live, so a real mail Gmail
       // put there gets its priority. Decided mail is never listed again (enqueue skips it).
       if (!manualBatchPending && writesLive(store, ceiling) && budget.has(MAIL_SUBREQUESTS + 2)) {
         const spam = await gmail.recentSpam(SPAM_RESCUE_MAX);
-        transact(() => { enqueueRecent(store, spam, deps.now()); });
+        transact(() => {
+          enqueueRecent(store, spam, deps.now());
+        });
       }
       const prepared: PreparedMail[] = [];
       const due = store.due(deps.now(), DRAIN_MAX);
       // A mail that already failed goes alone, so one mail the model cannot answer never fails the mail beside it.
-      const retry = due.find(item => item.attempts > 0);
+      const retry = due.find((item) => item.attempts > 0);
       for (const item of retry === undefined ? due : [retry]) {
         if (!budget.has(MAIL_SUBREQUESTS + 1)) break;
         const result = await prepareMail(ctx, item.message_id, item.attempts, item.added_at);
@@ -566,13 +757,23 @@ export async function runPass(deps: PassDeps): Promise<PassResult> {
         try {
           budget.left--;
           const emails: ClaudeEmail[] = prepared.map(({ read, gathered: g, spam }) => ({
-            id: read.id, subject: g.features.subject, sender: g.features.sender,
-            received_at: new Date(read.receivedAt || at).toISOString(), evaluated_at: new Date(at).toISOString(),
-            time_zone: 'America/Los_Angeles', body: Array.from(g.features.body).slice(0, 12000).join(''),
+            id: read.id,
+            subject: g.features.subject,
+            sender: g.features.sender,
+            received_at: new Date(read.receivedAt || at).toISOString(),
+            evaluated_at: new Date(at).toISOString(),
+            time_zone: 'America/Los_Angeles',
+            body: Array.from(g.features.body).slice(0, 12000).join(''),
             body_truncated: read.bodyTruncated === true || Array.from(read.body).length > 12000,
             ...(spam ? { gmail_spam: true as const } : {}),
           }));
-          const recorded = await classifyEmails(modelRouterBinding(deps.env), provider, emails, { basePrompt: prompt.baseText, personalRules: prompt.personalRules }, settings);
+          const recorded = await classifyEmails(
+            modelRouterBinding(deps.env),
+            provider,
+            emails,
+            { basePrompt: prompt.baseText, personalRules: prompt.personalRules },
+            settings,
+          );
           answer = recorded;
           transact(() => {
             if (provider === 'claude') {
@@ -602,44 +803,63 @@ export async function runPass(deps: PassDeps): Promise<PassResult> {
             if (failure === null || failure.kind === 'content' || failure.kind === 'timeout') {
               for (const item of prepared) {
                 if (item.attempts + 1 >= (failure?.kind === 'content' ? BAD_ANSWER_ATTEMPTS_MAX : MAIL_ATTEMPTS_MAX)) {
-                  recordDecision(store, item.read, item.gathered, at, { outcome: 'unsure', label: null, decider: 'none', model: '', reason: 'model_unavailable' });
+                  recordDecision(store, item.read, item.gathered, at, {
+                    outcome: 'unsure',
+                    label: null,
+                    decider: 'none',
+                    model: '',
+                    reason: 'model_unavailable',
+                  });
                   store.addUsage(utcDay(at), 'decided', 1);
                   store.addUsage(utcDay(at), 'unsure', 1);
                   countFlow(store, at, 'no_model', 'unsure', null);
                   finishPending(store, item.read.id, 'failed');
-                }
-                else postpone(store, item.read.id, item.attempts, at);
+                } else postpone(store, item.read.id, item.attempts, at);
               }
             }
           });
-          if (provider === 'claude' && failure?.spendLimited === true) deferred = deferModel(store, nextUtcMonth(at), at, transact);
+          if (provider === 'claude' && failure?.spendLimited === true)
+            deferred = deferModel(store, nextUtcMonth(at), at, transact);
           // A configuration fix comes from the owner: try hourly, or at once after a settings save (api.ts).
           else if (failure?.kind === 'configuration') hold = at + CONFIGURATION_RETRY_MS;
           else if (failure?.kind === 'infrastructure') {
             // An outage or capacity limit is nobody's mail: the whole pass waits, 5 minutes doubling to an hour.
             const deferrals = Number(store.getMeta('model_deferrals') ?? 0) + 1;
             const backoff = Math.min(MODEL_DEFER_BASE_MS * 2 ** (deferrals - 1), MODEL_DEFER_MAX_MS);
-            transact(() => { store.setMeta('model_deferrals', String(deferrals)); });
-            deferred = deferModel(store, at + Math.max(failure.retryAfterMs, backoff, failure.quota ? QUOTA_WAIT_MS : 0), at, transact);
+            transact(() => {
+              store.setMeta('model_deferrals', String(deferrals));
+            });
+            deferred = deferModel(
+              store,
+              at + Math.max(failure.retryAfterMs, backoff, failure.quota ? QUOTA_WAIT_MS : 0),
+              at,
+              transact,
+            );
           }
           code = errorCode;
         }
         let stopped = false;
-        if (answer !== null) for (const item of answer.items) {
-          const original = prepared.find(value => value.read.id === item.id);
-          if (original === undefined) continue;
-          const outcome = await applyClassification(ctx, original, item, provider, answer.model, !stopped);
-          decided++;
-          if (outcome === 'stop') { stopped = true; code = 'gmail_stopped'; }
-        }
+        if (answer !== null)
+          for (const item of answer.items) {
+            const original = prepared.find((value) => value.read.id === item.id);
+            if (original === undefined) continue;
+            const outcome = await applyClassification(ctx, original, item, provider, answer.model, !stopped);
+            decided++;
+            if (outcome === 'stop') {
+              stopped = true;
+              code = 'gmail_stopped';
+            }
+          }
       }
       // Keep draining accepted pending work; only an empty queue begins the configured normal interval.
       const pending = store.count(`SELECT count(*) AS n FROM pending`);
       transact(() => {
         const at = deps.now();
-        const nextAt = hold ?? (pending > 0
-          ? Math.max(at, store.one<{ at: number }>('SELECT min(not_before) AS at FROM pending')?.at ?? at)
-          : at + readSettings(store).classificationIntervalMinutes * MINUTE);
+        const nextAt =
+          hold ??
+          (pending > 0
+            ? Math.max(at, store.one<{ at: number }>('SELECT min(not_before) AS at FROM pending')?.at ?? at)
+            : at + readSettings(store).classificationIntervalMinutes * MINUTE);
         store.setMeta('next_model_at', String(nextAt));
       });
       if (pending > 0 && store.due(deps.now(), 1).length > 0 && code === 'ok') backlog = true;

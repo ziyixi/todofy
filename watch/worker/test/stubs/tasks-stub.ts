@@ -9,7 +9,11 @@
  */
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { CreateInboxTaskRequestSchema } from '@ziyixi/proto/tasks/inbox/v1/task_inbox_pb';
-import type { CreateInboxTaskRequest, CreateInboxTaskResponse, TaskInboxService } from '@ziyixi/proto/tasks/inbox/v1/task_inbox_wire';
+import type {
+  CreateInboxTaskRequest,
+  CreateInboxTaskResponse,
+  TaskInboxService,
+} from '@ziyixi/proto/tasks/inbox/v1/task_inbox_wire';
 import { fromWire } from '@ziyixi/proto/wire-json';
 
 interface Scenario {
@@ -24,7 +28,10 @@ interface Scenario {
 
 const DAILY_LIMIT = 20;
 let scenario: Scenario = {};
-const created = new Map<string, { json: string; answer: CreateInboxTaskResponse; request: CreateInboxTaskRequest; day: string | null }>();
+const created = new Map<
+  string,
+  { json: string; answer: CreateInboxTaskResponse; request: CreateInboxTaskRequest; day: string | null }
+>();
 const calls: string[] = [];
 let invalid = 0;
 
@@ -44,7 +51,8 @@ export class TaskInbox extends WorkerEntrypoint<unknown, { source?: unknown }> i
     }
     const json = JSON.stringify(input);
     const existing = created.get(input.request_id);
-    if (existing !== undefined) return existing.json === json ? Promise.resolve({ ...existing.answer, replayed: true }) : refuse();
+    if (existing !== undefined)
+      return existing.json === json ? Promise.resolve({ ...existing.answer, replayed: true }) : refuse();
     if (scenario.create === 'throw') return Promise.reject(new Error('unavailable'));
     const day = scenario.day ?? null;
     const today = day === null ? 0 : [...created.values()].filter((entry) => entry.day === day).length;
@@ -68,7 +76,11 @@ export default {
       return new Response(null, { status: 204 });
     }
     if (url.pathname === '/__state') {
-      return Response.json({ invalid, calls: calls.splice(0), tasks: [...created.values()].map((entry) => entry.request) });
+      return Response.json({
+        invalid,
+        calls: calls.splice(0),
+        tasks: [...created.values()].map((entry) => entry.request),
+      });
     }
     return new Response('stub', { status: 404 });
   },

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 /** How long a repeated message stays cleared before it is set again. */
 export const ANNOUNCE_AGAIN_MS = 100;
@@ -10,14 +10,14 @@ export const ANNOUNCE_AGAIN_MS = 100;
  * text: screen readers often skip a region inserted together with its text.
  */
 export function useAnnouncement(): [string, (message: string) => void] {
-  const [text, setText] = useState("");
-  const shown = useRef("");
+  const [text, setText] = useState('');
+  const shown = useRef('');
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const announce = useCallback((message: string) => {
     clearTimeout(timer.current);
     if (message && message === shown.current) {
-      setText("");
+      setText('');
       timer.current = setTimeout(() => setText(message), ANNOUNCE_AGAIN_MS);
     } else setText(message);
     shown.current = message;

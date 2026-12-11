@@ -39,7 +39,8 @@ function value(answer: OpsAnswer, schema: typeof OpsStatusSchema | typeof OpRunS
   fromWire(schema, answer.ok as never, { strict: true });
   return answer.ok;
 }
-const opRun = async (harness: Harness, method: 'runOp' | 'getOpRun', arg: unknown) => value(await harness.ops(method, arg), OpRunSchema) as catalog.OpRun;
+const opRun = async (harness: Harness, method: 'runOp' | 'getOpRun', arg: unknown) =>
+  value(await harness.ops(method, arg), OpRunSchema) as catalog.OpRun;
 /**
  * Whether two runs started on the same UTC day by the object's own clock (their started_at): the daily limit counts that
  * day, so a test that crosses 00:00 UTC expects the next rule's refusal instead.
@@ -57,7 +58,17 @@ async function readState(harness: Harness): Promise<BackupState> {
 }
 async function putState(harness: Harness, fields: Partial<BackupState>): Promise<void> {
   const now = Date.now();
-  const state: BackupState = { since: now - 10 * DAY, next_run: now + 6 * HOUR, failed_jobs: 0, status: 'ok', last_backup_at: null, last_key: '', error_code: '', job: null, ...fields };
+  const state: BackupState = {
+    since: now - 10 * DAY,
+    next_run: now + 6 * HOUR,
+    failed_jobs: 0,
+    status: 'ok',
+    last_backup_at: null,
+    last_key: '',
+    error_code: '',
+    job: null,
+    ...fields,
+  };
   await (await bucket(harness)).put(STATE, JSON.stringify(state));
 }
 
@@ -65,7 +76,13 @@ it('runs backup_now from the Alarm to its end, kept apart from the schedule, and
   h = await startHarness({ backups: true });
   // The last job failed and the last complete backup is four days old; the scheduled retry is due in six hours.
   const now = Date.now();
-  await putState(h, { failed_jobs: 1, status: 'failed', last_backup_at: now - 4 * DAY, last_key: 'backups/2026-01-01T052500Z/', error_code: 'storage_error' });
+  await putState(h, {
+    failed_jobs: 1,
+    status: 'failed',
+    last_backup_at: now - 4 * DAY,
+    last_key: 'backups/2026-01-01T052500Z/',
+    error_code: 'storage_error',
+  });
   const written = await readState(h);
   // The owner's first request arms the Alarm, which finds nothing due and sleeps until the retry.
   for (const key of ['alpha', 'beta', 'gamma']) await createLink(h, key, { target: `https://example.com/${key}` });
@@ -75,13 +92,23 @@ it('runs backup_now from the Alarm to its end, kept apart from the schedule, and
   expect(before.signals.map((signal) => signal.code)).toEqual(['backup_stale', 'backup_failed']);
 
   const queued = await opRun(h, 'runOp', input('00000001'));
-  expect(queued).toMatchObject({ run_id: `op-${day}-00000001`, op: 'backup_now', state: 'queued', code: null, finished_at: null, counters: {} });
+  expect(queued).toMatchObject({
+    run_id: `op-${day}-00000001`,
+    op: 'backup_now',
+    state: 'queued',
+    code: null,
+    finished_at: null,
+    counters: {},
+  });
   // The same run_id answers the same run (queued, or running once the Alarm started its job); another input is
   // refused, and so is a second run this UTC day.
   const again = await opRun(h, 'runOp', input('00000001'));
   expect(again).toMatchObject({ run_id: queued.run_id, started_at: queued.started_at, finished_at: null });
   expect(['queued', 'running']).toContain(again.state);
-  expect(await opRun(h, 'runOp', input('00000001', { via: 'owner_home' }))).toMatchObject({ state: 'refused', code: 'run_id_reused' });
+  expect(await opRun(h, 'runOp', input('00000001', { via: 'owner_home' }))).toMatchObject({
+    state: 'refused',
+    code: 'run_id_reused',
+  });
   // Past 00:00 UTC since the run was queued, the open run refuses it.
   const capped = await opRun(h, 'runOp', input('00000002'));
   expect(capped).toMatchObject({ state: 'refused', code: sameDay(capped, queued) ? 'daily_cap' : 'busy' });
@@ -94,11 +121,17 @@ it('runs backup_now from the Alarm to its end, kept apart from the schedule, and
   let run = await h.alarmRun(2);
   expect(run.step).toBe('plan');
   expect(await opRun(h, 'getOpRun', queued.run_id)).toMatchObject({ state: 'running', finished_at: null });
-  expect((await readState(h)).job).toMatchObject({ run_id: queued.run_id, prefix: expect.stringMatching(/^backups\/\d{4}-\d{2}-\d{2}T\d{6}Z\/$/) as unknown });
+  expect((await readState(h)).job).toMatchObject({
+    run_id: queued.run_id,
+    prefix: expect.stringMatching(/^backups\/\d{4}-\d{2}-\d{2}T\d{6}Z\/$/) as unknown,
+  });
   // A job that runs does not clear the failure (Home's check that the condition is gone): only its success does.
   for (let runs = 3; run.step !== 'finish'; runs++) {
     expect(runs).toBeLessThan(20);
-    expect((await status(h)).signals.map((signal) => signal.code), run.step).toEqual(['backup_stale', 'backup_failed']);
+    expect(
+      (await status(h)).signals.map((signal) => signal.code),
+      run.step,
+    ).toEqual(['backup_stale', 'backup_failed']);
     await h.arm(true);
     run = await h.alarmRun(runs);
   }
@@ -107,19 +140,33 @@ it('runs backup_now from the Alarm to its end, kept apart from the schedule, and
   expect(await h.arm()).toBe(written.next_run);
   const done = await readState(h);
   expect(done).toMatchObject({ status: 'ok', error_code: '', failed_jobs: 1, next_run: written.next_run, job: null });
-  const manifest = await (await (await bucket(h)).get(`${done.last_key}${MANIFEST}`))?.json<{ links: { tables: { rows: number; bytes: number }[] } }>();
+  const manifest = await (
+    await (await bucket(h)).get(`${done.last_key}${MANIFEST}`)
+  )?.json<{ links: { tables: { rows: number; bytes: number }[] } }>();
   const rows = manifest?.links.tables.reduce((sum, table) => sum + table.rows, 0) ?? 0;
   const bytes = manifest?.links.tables.reduce((sum, table) => sum + table.bytes, 0) ?? 0;
   // Three links, their first revisions and the three create requests.
   expect(rows).toBe(9);
-  expect((await (await bucket(h)).head(`${done.last_key}${MANIFEST}`))?.customMetadata).toEqual({ trigger: MANUAL_TRIGGER });
+  expect((await (await bucket(h)).head(`${done.last_key}${MANIFEST}`))?.customMetadata).toEqual({
+    trigger: MANUAL_TRIGGER,
+  });
   const succeeded = await opRun(h, 'getOpRun', queued.run_id);
-  expect(succeeded).toEqual({ ...queued, state: 'succeeded', finished_at: new Date(done.last_backup_at ?? 0).toISOString(), counters: { rows, bytes } });
+  expect(succeeded).toEqual({
+    ...queued,
+    state: 'succeeded',
+    finished_at: new Date(done.last_backup_at ?? 0).toISOString(),
+    counters: { rows, bytes },
+  });
   expect(await opRun(h, 'runOp', input('00000001'))).toEqual(succeeded);
 
   // Home's next status: healthy again, the new backup's time.
   const after = await status(h);
-  expect(after).toMatchObject({ health: 'ok', signals: [], counters: { database_ready: 1 }, capabilities: ['op_catalog'] });
+  expect(after).toMatchObject({
+    health: 'ok',
+    signals: [],
+    counters: { database_ready: 1 },
+    capabilities: ['op_catalog'],
+  });
   expect(Date.parse(after.last_backup_at ?? '')).toBe(done.last_backup_at);
   // Past 00:00 UTC since the run was queued, the backup it just made refuses it.
   const later = await opRun(h, 'runOp', input('00000004'));
@@ -134,7 +181,17 @@ it('refuses while a backup job runs or is due and after a recent complete backup
   const due = await opRun(h, 'runOp', input('00000005'));
   expect(due).toMatchObject({ state: 'refused', code: 'busy' });
   const now = Date.now();
-  await putState(h, { job: { prefix: 'backups/2026-01-01T052500Z/', started_at: now, planned: false, schema_version: '', mark: null, errors: 0, cursors: [] } });
+  await putState(h, {
+    job: {
+      prefix: 'backups/2026-01-01T052500Z/',
+      started_at: now,
+      planned: false,
+      schema_version: '',
+      mark: null,
+      errors: 0,
+      cursors: [],
+    },
+  });
   expect(await opRun(h, 'runOp', input('00000006'))).toMatchObject({ state: 'refused', code: 'busy' });
   await putState(h, { next_run: now - 1000, last_backup_at: now - 2 * DAY });
   expect(await opRun(h, 'runOp', input('00000007'))).toMatchObject({ state: 'refused', code: 'busy' });

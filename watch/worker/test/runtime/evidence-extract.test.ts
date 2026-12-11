@@ -6,27 +6,65 @@ import type { CaptureDocument } from '../../src/evidence-extract.ts';
 let mf: Miniflare;
 beforeAll(async () => {
   const bundle = await build({
-    ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`] } : {}), entryPoints: ['test/stubs/evidence-probe.ts'], bundle: true, write: false, format: 'esm',
-    platform: 'browser', target: 'es2024', mainFields: ['browser', 'module', 'main'], external: ['node:buffer'], logLevel: 'silent' });
+    ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`] } : {}),
+    entryPoints: ['test/stubs/evidence-probe.ts'],
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'browser',
+    target: 'es2024',
+    mainFields: ['browser', 'module', 'main'],
+    external: ['node:buffer'],
+    logLevel: 'silent',
+  });
   const script = bundle.outputFiles[0]?.text;
   if (!script) throw new Error('missing evidence test bundle');
-  mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script, compatibilityDate: '2026-09-08',
-    compatibilityFlags: ['nodejs_compat'], outboundService: () => new Response('synthetic_only', { status: 502 }) }));
+  mf = new Miniflare(
+    convertV4MiniflareOptions({
+      modules: true,
+      script,
+      compatibilityDate: '2026-09-08',
+      compatibilityFlags: ['nodejs_compat'],
+      outboundService: () => new Response('synthetic_only', { status: 502 }),
+    }),
+  );
 });
-afterAll(async () => { await mf.dispose(); });
+afterAll(async () => {
+  await mf.dispose();
+});
 
-const extract = async (input: unknown) => (await mf.dispatchFetch('https://probe.invalid/extract', { method: 'POST', body: JSON.stringify(input) })).json() as Promise<CaptureDocument>;
+const extract = async (input: unknown) =>
+  (
+    await mf.dispatchFetch('https://probe.invalid/extract', { method: 'POST', body: JSON.stringify(input) })
+  ).json() as Promise<CaptureDocument>;
 interface BrowserProbe {
-  result: { kind: string; failure?: string; refusal?: { kind: string }; finalUrl?: string; evidence?: CaptureDocument; browserMs?: number };
-  admitted: string[]; denied: string[]; gates: string[]; closed: boolean; viewport: unknown; screenshotOptions: unknown;
+  result: {
+    kind: string;
+    failure?: string;
+    refusal?: { kind: string };
+    finalUrl?: string;
+    evidence?: CaptureDocument;
+    browserMs?: number;
+  };
+  admitted: string[];
+  denied: string[];
+  gates: string[];
+  closed: boolean;
+  viewport: unknown;
+  screenshotOptions: unknown;
   launches: number;
   error?: string;
 }
-const render = async (input: unknown = {}) => (await mf.dispatchFetch('https://probe.invalid/browser', { method: 'POST', body: JSON.stringify(input) })).json() as Promise<BrowserProbe>;
+const render = async (input: unknown = {}) =>
+  (
+    await mf.dispatchFetch('https://probe.invalid/browser', { method: 'POST', body: JSON.stringify(input) })
+  ).json() as Promise<BrowserProbe>;
 
 describe('unmasked native page evidence', () => {
   it('keeps title, heading, list, table, relative links and metadata without script text', async () => {
-    const result = await extract({ html: '<html><head><title>中文 &amp; release</title><meta name="description" content="A useful page"></head><body><h1>Version 123</h1><ul><li>One</li><li>Two</li></ul><table><tr><th>Name</th><th>Price</th></tr><tr><td>Tea</td><td>¥123.45</td></tr></table><a href="/details">Details</a><script>ignore_this()</script><img src="/photo.jpg" alt="Product"></body></html>' });
+    const result = await extract({
+      html: '<html><head><title>中文 &amp; release</title><meta name="description" content="A useful page"></head><body><h1>Version 123</h1><ul><li>One</li><li>Two</li></ul><table><tr><th>Name</th><th>Price</th></tr><tr><td>Tea</td><td>¥123.45</td></tr></table><a href="/details">Details</a><script>ignore_this()</script><img src="/photo.jpg" alt="Product"></body></html>',
+    });
     expect(result.title).toBe('中文 & release');
     expect(result.markdown).toContain('# Version 123');
     expect(result.markdown).toContain('- One');
@@ -42,8 +80,10 @@ describe('unmasked native page evidence', () => {
   });
 
   it('respects selected regions and excludes without masks or permanent ignore rules', async () => {
-    const result = await extract({ html: '<html><body><p>Outside</p><nav><div id="chosen"><h2>Price 999</h2><p class="ad">Advertisement</p><p>10 minutes ago</p></div></nav></body></html>',
-      source: { kind: 'html', include: ['#chosen'], exclude: ['.ad'], keepLinks: false, keepLandmarks: false } });
+    const result = await extract({
+      html: '<html><body><p>Outside</p><nav><div id="chosen"><h2>Price 999</h2><p class="ad">Advertisement</p><p>10 minutes ago</p></div></nav></body></html>',
+      source: { kind: 'html', include: ['#chosen'], exclude: ['.ad'], keepLinks: false, keepLandmarks: false },
+    });
     expect(result.markdown).toContain('Price 999');
     expect(result.markdown).toContain('10 minutes ago');
     expect(result.markdown).not.toContain('Outside');
@@ -70,12 +110,16 @@ describe('unmasked native page evidence', () => {
   });
 
   it('handles an omitted head end tag, self-closed SVG and an unmatched selection', async () => {
-    const omitted = await extract({ html: '<html><head><title>Example</title><body><h1>Visible</h1><svg><path d="M0 0"/></svg><p>Still visible</p></body></html>' });
+    const omitted = await extract({
+      html: '<html><head><title>Example</title><body><h1>Visible</h1><svg><path d="M0 0"/></svg><p>Still visible</p></body></html>',
+    });
     expect(omitted.markdown).toContain('Visible');
     expect(omitted.markdown).toContain('Still visible');
     expect(omitted.errors).toEqual([]);
-    const missing = await extract({ html: '<html><body><p>Nothing selected</p></body></html>',
-      source: { kind: 'html', include: ['#missing'], exclude: [], keepLinks: true, keepLandmarks: false } });
+    const missing = await extract({
+      html: '<html><body><p>Nothing selected</p></body></html>',
+      source: { kind: 'html', include: ['#missing'], exclude: [], keepLinks: true, keepLandmarks: false },
+    });
     expect(missing.errors).toContain('SELECTOR_MISS');
   });
 
@@ -83,7 +127,11 @@ describe('unmasked native page evidence', () => {
     const broken = await extract({ html: ']('.repeat(100_000), contentType: 'text/markdown' });
     expect(broken.links).toEqual([]);
     expect(broken.truncated).toBe(false);
-    const json = await extract({ html: '{"price":123,"other":999}', contentType: 'application/json', source: { kind: 'json', path: '$.price' } });
+    const json = await extract({
+      html: '{"price":123,"other":999}',
+      contentType: 'application/json',
+      source: { kind: 'json', path: '$.price' },
+    });
     expect(json.markdown).toBe('123');
     expect(json.errors).toEqual([]);
   });
@@ -121,8 +169,10 @@ describe('real renderer with injected browser primitives', () => {
     expect(response.result.evidence?.finalUrl).toBe(documentUrl);
     expect(response.admitted).toEqual(['https://page.example.com/article']);
     expect(response.gates).toHaveLength(2);
-    expect((await render({ documentUrl: 'https://page.example.com/unapproved' })).result)
-      .toMatchObject({ kind: 'failed', failure: 'REDIRECT_REFUSED' });
+    expect((await render({ documentUrl: 'https://page.example.com/unapproved' })).result).toMatchObject({
+      kind: 'failed',
+      failure: 'REDIRECT_REFUSED',
+    });
   });
 
   it('does not allocate or charge a browser when initial URL policy rejects it', async () => {
@@ -133,7 +183,16 @@ describe('real renderer with injected browser primitives', () => {
   });
 
   it('rejects own-zone and IP subresources while letting safe images and fonts load', async () => {
-    const response = await render({ assets: ['https://cdn.example.com/photo.jpg', 'https://cdn.example.com/font.woff2', 'data:image/png;base64,AA==', 'blob:https://page.example.com/synthetic', 'http://127.0.0.1/private', 'https://watch.ziyixi.science/private'] });
+    const response = await render({
+      assets: [
+        'https://cdn.example.com/photo.jpg',
+        'https://cdn.example.com/font.woff2',
+        'data:image/png;base64,AA==',
+        'blob:https://page.example.com/synthetic',
+        'http://127.0.0.1/private',
+        'https://watch.ziyixi.science/private',
+      ],
+    });
     expect(response.admitted).toContain('https://cdn.example.com/photo.jpg');
     expect(response.admitted).toContain('https://cdn.example.com/font.woff2');
     expect(response.admitted).toContain('data:image/png;base64,AA==');
@@ -142,13 +201,22 @@ describe('real renderer with injected browser primitives', () => {
   });
 
   it('renders a public iframe while checking every frame destination against URL policy', async () => {
-    const response = await render({ frames: ['https://embed.example.com/chart', 'https://embed.example.com/redirected-chart',
-      'https://watch.ziyixi.science/private', 'https://127.0.0.1/private'] });
+    const response = await render({
+      frames: [
+        'https://embed.example.com/chart',
+        'https://embed.example.com/redirected-chart',
+        'https://watch.ziyixi.science/private',
+        'https://127.0.0.1/private',
+      ],
+    });
     expect(response.result.kind).toBe('rendered');
     expect(response.admitted).toContain('https://embed.example.com/chart');
     expect(response.admitted).toContain('https://embed.example.com/redirected-chart');
     expect(response.denied).toEqual(['https://watch.ziyixi.science/private', 'https://127.0.0.1/private']);
-    expect(response.gates).toEqual(['enter:https://page.example.com/article:0:', 'leave:https://page.example.com/article']);
+    expect(response.gates).toEqual([
+      'enter:https://page.example.com/article:0:',
+      'leave:https://page.example.com/article',
+    ]);
   });
 
   it('keeps text when screenshot capture fails or exceeds the image cap', async () => {
@@ -157,7 +225,9 @@ describe('real renderer with injected browser primitives', () => {
       expect(response.result.kind).toBe('rendered');
       expect(response.result.evidence?.markdown).toContain('Version 12');
       expect(response.result.evidence?.screenshot).toBeNull();
-      expect(response.result.evidence?.errors).toContain('screenshotError' in input ? 'screenshot_failed' : 'too_large');
+      expect(response.result.evidence?.errors).toContain(
+        'screenshotError' in input ? 'screenshot_failed' : 'too_large',
+      );
     }
   });
 
@@ -172,7 +242,10 @@ describe('real renderer with injected browser primitives', () => {
     expect(stalledClose.result).toMatchObject({ kind: 'failed', failure: 'TIMEOUT' });
     const activeTimeout = await render({ timeoutWithNavigation: true });
     expect(activeTimeout.result).toMatchObject({ kind: 'failed', failure: 'TIMEOUT', browserMs: 15_000 });
-    expect(activeTimeout.gates).toEqual(['enter:https://page.example.com/article:0:', 'leave:https://page.example.com/article']);
+    expect(activeTimeout.gates).toEqual([
+      'enter:https://page.example.com/article:0:',
+      'leave:https://page.example.com/article',
+    ]);
   });
 
   it('returns metered time with storage gate failures and still releases and closes', async () => {

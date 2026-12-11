@@ -129,7 +129,17 @@ export const SITE_ONLY_PATTERNS: readonly string[] = [
 export const NO_TEXT_PATTERNS: readonly string[] = ['ziyixi.science'];
 
 /** Path segments (any position, ignoring case) of pages recorded without their text: sign-in and authorization. */
-export const NO_TEXT_SEGMENTS: readonly string[] = ['login', 'signin', 'sign-in', 'logout', 'oauth', 'oauth2', 'authorize', 'sso', 'saml'];
+export const NO_TEXT_SEGMENTS: readonly string[] = [
+  'login',
+  'signin',
+  'sign-in',
+  'logout',
+  'oauth',
+  'oauth2',
+  'authorize',
+  'sso',
+  'saml',
+];
 
 /** The owner's patterns, both lists together: at most this many, each at most PATTERN_MAX_CHARS. */
 export const OWNER_PATTERNS_MAX = 200;
@@ -217,7 +227,12 @@ export function routePaths(pathname: string, hash: string): string[] {
  * The level of a URL (its host and its paths: routePaths), given the owner's patterns and recall's own hosts (the
  * extension's build constant RECALL_HOST, the Worker's PUBLIC_HOST).
  */
-export function denyLevel(host: string, paths: string | readonly string[], owner: OwnerPatterns, ownHosts: readonly string[] = [RECALL_HOST]): DenyLevel {
+export function denyLevel(
+  host: string,
+  paths: string | readonly string[],
+  owner: OwnerPatterns,
+  ownHosts: readonly string[] = [RECALL_HOST],
+): DenyLevel {
   const bare = host.toLowerCase().replace(/\.+$/, '');
   const all = typeof paths === 'string' ? [paths] : paths;
   if (ownHosts.some((own) => own !== '' && hostMatches(bare, own))) return 'never';

@@ -30,7 +30,8 @@
  */
 
 /** One segment of a template. */
-export type TemplateSegment = { readonly kind: 'literal'; readonly value: string } | { readonly kind: 'wildcard' } | { readonly kind: 'rest' };
+export type TemplateSegment =
+  { readonly kind: 'literal'; readonly value: string } | { readonly kind: 'wildcard' } | { readonly kind: 'rest' };
 
 /** A variable: the field path it binds and the template segments it covers. */
 export interface TemplateVariable {
@@ -112,18 +113,22 @@ export function parseTemplate(source: string): PathTemplate {
     const equals = inner.indexOf('=');
     const path = equals === -1 ? inner : inner.slice(0, equals);
     const fieldPath = path.split('.');
-    if (!fieldPath.every((name) => IDENT.test(name))) throw new PathTemplateError(`not a field path: ${JSON.stringify(path)}`);
-    if (variables.some((v) => v.fieldPath.join('.') === path)) throw new PathTemplateError(`${path} is bound twice: ${source}`);
+    if (!fieldPath.every((name) => IDENT.test(name)))
+      throw new PathTemplateError(`not a field path: ${JSON.stringify(path)}`);
+    if (variables.some((v) => v.fieldPath.join('.') === path))
+      throw new PathTemplateError(`${path} is bound twice: ${source}`);
     const start = segments.length;
     const sub = equals === -1 ? ['*'] : inner.slice(equals + 1).split('/');
     for (const text of sub) {
-      if (text === '' || text.includes('{') || text.includes('}')) throw new PathTemplateError(`not a variable pattern: ${source}`);
+      if (text === '' || text.includes('{') || text.includes('}'))
+        throw new PathTemplateError(`not a variable pattern: ${source}`);
       segments.push(plainSegment(text));
     }
     variables.push({ fieldPath, start, end: segments.length });
   }
   const rest = segments.findIndex((s) => s.kind === 'rest');
-  if (rest !== -1 && rest !== segments.length - 1) throw new PathTemplateError(`"**" must be the last segment: ${source}`);
+  if (rest !== -1 && rest !== segments.length - 1)
+    throw new PathTemplateError(`"**" must be the last segment: ${source}`);
   return { source, segments, variables, verb };
 }
 
@@ -194,13 +199,15 @@ export function matchTemplate(template: PathTemplate, path: SplitPath): Bindings
 
 /** Orders two templates for matching: negative when `a` is more specific (tried first). */
 export function compareSpecificity(a: PathTemplate, b: PathTemplate): number {
-  const rank = (s: TemplateSegment | undefined) => (s === undefined ? -1 : s.kind === 'literal' ? 2 : s.kind === 'wildcard' ? 1 : 0);
+  const rank = (s: TemplateSegment | undefined) =>
+    s === undefined ? -1 : s.kind === 'literal' ? 2 : s.kind === 'wildcard' ? 1 : 0;
   for (let i = 0; i < Math.max(a.segments.length, b.segments.length); i++) {
     const diff = rank(b.segments[i]) - rank(a.segments[i]);
     if (diff !== 0) return diff;
     const left = a.segments[i];
     const right = b.segments[i];
-    if (left?.kind === 'literal' && right?.kind === 'literal' && left.value !== right.value) return left.value < right.value ? -1 : 1;
+    if (left?.kind === 'literal' && right?.kind === 'literal' && left.value !== right.value)
+      return left.value < right.value ? -1 : 1;
   }
   return 0;
 }
@@ -212,7 +219,10 @@ export function sameShape(a: PathTemplate, b: PathTemplate): boolean {
 
 /** Percent-encodes everything but [-_.~0-9a-zA-Z] (and `/` when `keepSlash`), as http.proto asks of a client. */
 function encode(value: string, keepSlash: boolean): string {
-  const encoded = encodeURIComponent(value).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+  const encoded = encodeURIComponent(value).replace(
+    /[!'()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
   return keepSlash ? encoded.replace(/%2F/g, '/') : encoded;
 }
 
@@ -263,6 +273,7 @@ export function expandTemplate(template: PathTemplate, values: Bindings): string
 
 function literalOf(template: PathTemplate, index: number): string {
   const segment = template.segments[index];
-  if (segment?.kind !== 'literal') throw new PathTemplateError(`an unnamed wildcard cannot be expanded: ${template.source}`);
+  if (segment?.kind !== 'literal')
+    throw new PathTemplateError(`an unnamed wildcard cannot be expanded: ${template.source}`);
   return segment.value;
 }

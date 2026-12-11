@@ -34,7 +34,16 @@ describe('DEV_NOW', () => {
 
   it('is null (the object reads its own clock) when unset or anything else', () => {
     expect(devNow({})).toBeNull();
-    for (const value of ['', '2026-10-01', '2026-10-01 12:00:00', '2026-10-01T12:00:00+02:00', '2026-10-01T12:00:00', '1759320000000', 'now', '2026-13-01T00:00:00Z']) {
+    for (const value of [
+      '',
+      '2026-10-01',
+      '2026-10-01 12:00:00',
+      '2026-10-01T12:00:00+02:00',
+      '2026-10-01T12:00:00',
+      '1759320000000',
+      'now',
+      '2026-13-01T00:00:00Z',
+    ]) {
       expect(devNow({ DEV_NOW: value }), value).toBeNull();
     }
   });

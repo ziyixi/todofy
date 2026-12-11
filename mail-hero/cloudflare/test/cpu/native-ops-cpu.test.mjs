@@ -24,75 +24,134 @@
 // (ops.catalog.v1, added 2026-11-28; locally, a loaded machine, medians of six isolates): first runs 1.4 and 0.2 ms
 // of reference time, warm medians about 0.3 ms. runOp of retry_failed_deliveries (added with it) is measured on its
 // refusal after the coordinator's D1 read; its pass is one more statement in the coordinator, not in the entrypoint.
-import test from 'node:test'
-import assert from 'node:assert/strict'
-import { COLD_ISOLATES, CPU_TEST_TIMEOUT_MS, FREE_CPU_MS, measureInIsolates } from '../../../../tools/workerd-cpu/workerd-cpu.mts'
-import { bundle, DASHBOARD_WORKER, ENV, migrate, opsCaller, startIsolate } from './isolate.mjs'
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  COLD_ISOLATES,
+  CPU_TEST_TIMEOUT_MS,
+  FREE_CPU_MS,
+  measureInIsolates,
+} from '../../../../tools/workerd-cpu/workerd-cpu.mts';
+import { bundle, DASHBOARD_WORKER, ENV, migrate, opsCaller, startIsolate } from './isolate.mjs';
 
-const COLD_LABEL = "status() as the isolate's first Ops call"
+const COLD_LABEL = "status() as the isolate's first Ops call";
 /** The bound of the isolate's first status() (the median of COLD_ISOLATES isolates), in reference milliseconds. */
-const COLD_BOUND_MS = 0.9 * FREE_CPU_MS
+const COLD_BOUND_MS = 0.9 * FREE_CPU_MS;
 /** The bound of every other call's first run, in reference milliseconds (today at most 2.7). */
-const FIRST_BOUND_MS = 0.8 * FREE_CPU_MS
+const FIRST_BOUND_MS = 0.8 * FREE_CPU_MS;
 /** The bound of a call's warm median, in reference milliseconds (today at most 2.2). */
-const WARM_BOUND_MS = 0.3 * FREE_CPU_MS
-const RUNS = 11
-const UNKNOWN_EVENT = '6d3b2f0e-4c1a-4b7e-8a52-0c9e7f1d2a31'
+const WARM_BOUND_MS = 0.3 * FREE_CPU_MS;
+const RUNS = 11;
+const UNKNOWN_EVENT = '6d3b2f0e-4c1a-4b7e-8a52-0c9e7f1d2a31';
 /** An op.catalog run this app does not offer: recorded once (refused), then answered from the ledger. */
-const UNKNOWN_OP = { run_id: 'op-2026-10-01-00000001', op: 'not_offered', target: null, until: null, reason: 'cpu_test', via: 'home' }
+const UNKNOWN_OP = {
+  run_id: 'op-2026-10-01-00000001',
+  op: 'not_offered',
+  target: null,
+  until: null,
+  reason: 'cpu_test',
+  via: 'home',
+};
 /** retry_failed_deliveries on a fresh install (archive mode): refused after the coordinator's one D1 read, then the same run. */
-const RETRY_OP = { run_id: 'op-2026-10-01-00000002', op: 'retry_failed_deliveries', target: null, until: null, reason: 'cpu_test', via: 'home' }
+const RETRY_OP = {
+  run_id: 'op-2026-10-01-00000002',
+  op: 'retry_failed_deliveries',
+  target: null,
+  until: null,
+  reason: 'cpu_test',
+  via: 'home',
+};
 
 /** A fresh Mail Hero isolate (its D1 migrated, its coordinator constructed) and a dashboard Worker calling its Ops. */
 function start(script) {
   const workers = [
-    { name: 'mail-hero', modules: true, script, compatibilityDate: '2026-09-07',
-      d1Databases: { DB: 'ops-cpu' }, r2Buckets: ['MAIL_STORE'],
+    {
+      name: 'mail-hero',
+      modules: true,
+      script,
+      compatibilityDate: '2026-09-07',
+      d1Databases: { DB: 'ops-cpu' },
+      r2Buckets: ['MAIL_STORE'],
       durableObjects: { COORDINATOR: { className: 'MailCoordinator', useSQLite: true } },
-      bindings: ENV, serviceBindings: { ASSETS: () => new Response('synthetic') } },
+      bindings: ENV,
+      serviceBindings: { ASSETS: () => new Response('synthetic') },
+    },
     DASHBOARD_WORKER,
-  ]
-  return startIsolate({ workers, prefix: 'mail-hero-ops-cpu-' }, ['mail-hero'], async mf => {
-    await migrate(mf)
+  ];
+  return startIsolate({ workers, prefix: 'mail-hero-ops-cpu-' }, ['mail-hero'], async (mf) => {
+    await migrate(mf);
     // Cloudflare meters the coordinator's invocations apart from the entrypoint's; here they share the isolate. So the
     // coordinator is constructed first, through a route that runs none of the ops code (its own /status), and the
     // first status() is the isolate's first run of the Ops code paths (the entrypoint's and /ops/status).
-    const coordinators = await mf.getDurableObjectNamespace('COORDINATOR', 'mail-hero')
-    const warmed = await coordinators.get(coordinators.idFromName('inbox-v1')).fetch('https://coordinator/status')
-    assert.equal(warmed.status, 200)
-    return { ops: await opsCaller(mf) }
-  })
+    const coordinators = await mf.getDurableObjectNamespace('COORDINATOR', 'mail-hero');
+    const warmed = await coordinators.get(coordinators.idFromName('inbox-v1')).fetch('https://coordinator/status');
+    assert.equal(warmed.status, 200);
+    return { ops: await opsCaller(mf) };
+  });
 }
 
 /** One isolate's session: its first status(), then every call's first run and warm runs. */
 async function session({ ops, meter }) {
-  const until = new Date(Date.now() + 3_600_000).toISOString()
+  const until = new Date(Date.now() + 3_600_000).toISOString();
   return [
     await meter.measure(COLD_LABEL, () => ops('status'), 1),
     await meter.measure('status()', async () => assert.equal((await ops('status')).app, 'mail-hero'), RUNS),
-    await meter.measure('setGuard(shed), the same input again', async () => assert.equal((await ops('setGuard', { level: 'shed', reason: 'd1_reads_high', until })).level, 'shed'), RUNS),
+    await meter.measure(
+      'setGuard(shed), the same input again',
+      async () =>
+        assert.equal((await ops('setGuard', { level: 'shed', reason: 'd1_reads_high', until })).level, 'shed'),
+      RUNS,
+    ),
     await meter.measure('status() while shed', () => ops('status'), RUNS),
-    await meter.measure('canaryDelivery(unknown)', async () => assert.equal((await ops('canaryDelivery', UNKNOWN_EVENT)).state, 'unknown'), RUNS),
-    await meter.measure('startCanary (archive mode: unavailable, no write)', async () => assert.equal((await ops('startCanary', { run_id: 'canary-2026-10-01' })).reason, 'no_endpoint'), RUNS),
-    await meter.measure('runOp(unknown op: refused, then the same run)', async () => assert.equal((await ops('runOp', UNKNOWN_OP)).code, 'unknown_op'), RUNS),
-    await meter.measure('getOpRun(that run)', async () => assert.equal((await ops('getOpRun', UNKNOWN_OP.run_id)).state, 'refused'), RUNS),
-    await meter.measure('runOp(retry_failed_deliveries in archive mode: refused after its read, then the same run)',
-      async () => assert.equal((await ops('runOp', RETRY_OP)).code, 'forwarding_off'), RUNS),
-  ]
+    await meter.measure(
+      'canaryDelivery(unknown)',
+      async () => assert.equal((await ops('canaryDelivery', UNKNOWN_EVENT)).state, 'unknown'),
+      RUNS,
+    ),
+    await meter.measure(
+      'startCanary (archive mode: unavailable, no write)',
+      async () => assert.equal((await ops('startCanary', { run_id: 'canary-2026-10-01' })).reason, 'no_endpoint'),
+      RUNS,
+    ),
+    await meter.measure(
+      'runOp(unknown op: refused, then the same run)',
+      async () => assert.equal((await ops('runOp', UNKNOWN_OP)).code, 'unknown_op'),
+      RUNS,
+    ),
+    await meter.measure(
+      'getOpRun(that run)',
+      async () => assert.equal((await ops('getOpRun', UNKNOWN_OP.run_id)).state, 'refused'),
+      RUNS,
+    ),
+    await meter.measure(
+      'runOp(retry_failed_deliveries in archive mode: refused after its read, then the same run)',
+      async () => assert.equal((await ops('runOp', RETRY_OP)).code, 'forwarding_off'),
+      RUNS,
+    ),
+  ];
 }
 
-test('workerd Ops: every call stays well below the Free CPU limit, the isolate\'s first one too', { timeout: CPU_TEST_TIMEOUT_MS }, async () => {
-  const script = await bundle()
-  const { reference } = await measureInIsolates(COLD_ISOLATES, () => start(script), session)
-  console.log(`cpu bounds (reference ms, medians of ${COLD_ISOLATES} isolates): the isolate's first status() < ${COLD_BOUND_MS}, ` +
-    `other first runs < ${FIRST_BOUND_MS}, warm medians < ${WARM_BOUND_MS}`)
-  assert.equal(reference.size, 9)
-  for (const { label, first, median } of reference.values()) {
-    if (label === COLD_LABEL) {
-      assert.ok(first < COLD_BOUND_MS, `${label}, the median of ${COLD_ISOLATES} isolates: ${first.toFixed(2)} reference ms`)
-      continue
+test(
+  "workerd Ops: every call stays well below the Free CPU limit, the isolate's first one too",
+  { timeout: CPU_TEST_TIMEOUT_MS },
+  async () => {
+    const script = await bundle();
+    const { reference } = await measureInIsolates(COLD_ISOLATES, () => start(script), session);
+    console.log(
+      `cpu bounds (reference ms, medians of ${COLD_ISOLATES} isolates): the isolate's first status() < ${COLD_BOUND_MS}, ` +
+        `other first runs < ${FIRST_BOUND_MS}, warm medians < ${WARM_BOUND_MS}`,
+    );
+    assert.equal(reference.size, 9);
+    for (const { label, first, median } of reference.values()) {
+      if (label === COLD_LABEL) {
+        assert.ok(
+          first < COLD_BOUND_MS,
+          `${label}, the median of ${COLD_ISOLATES} isolates: ${first.toFixed(2)} reference ms`,
+        );
+        continue;
+      }
+      assert.ok(first < FIRST_BOUND_MS, `${label}: first run ${first.toFixed(2)} reference ms`);
+      assert.ok(median < WARM_BOUND_MS, `${label}: warm median ${median.toFixed(2)} reference ms`);
     }
-    assert.ok(first < FIRST_BOUND_MS, `${label}: first run ${first.toFixed(2)} reference ms`)
-    assert.ok(median < WARM_BOUND_MS, `${label}: warm median ${median.toFixed(2)} reference ms`)
-  }
-})
+  },
+);

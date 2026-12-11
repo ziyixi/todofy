@@ -25,10 +25,30 @@
  * cannot stay off the dashboard.
  */
 import {
-  ACTIONS_CALLS_PER_TICK, CHANGES_CALLS_PER_TICK, DRIFT_CALLS_PER_TICK, VIEW_BODY_BUDGET, VIEW_BODY_PER_SOURCE, VIEW_BUDGET_SOURCES, VIEW_ROWS_READ,
-  type EntryGroup, type FlowGroup, type Registry, type RegistryEntry, type Stage, type TileMetricDef, type ViewId,
+  ACTIONS_CALLS_PER_TICK,
+  CHANGES_CALLS_PER_TICK,
+  DRIFT_CALLS_PER_TICK,
+  VIEW_BODY_BUDGET,
+  VIEW_BODY_PER_SOURCE,
+  VIEW_BUDGET_SOURCES,
+  VIEW_ROWS_READ,
+  type EntryGroup,
+  type FlowGroup,
+  type Registry,
+  type RegistryEntry,
+  type Stage,
+  type TileMetricDef,
+  type ViewId,
 } from './api-types.ts';
-import type { EntryDef, FlowDef, OperationDef, PublicProbe, RegistryDef, ResourceDef, WorkerDef } from './registry-types.ts';
+import type {
+  EntryDef,
+  FlowDef,
+  OperationDef,
+  PublicProbe,
+  RegistryDef,
+  ResourceDef,
+  WorkerDef,
+} from './registry-types.ts';
 import { OWNER_ZONE, RESOURCE_IDENTITIES } from './resource-identities.ts';
 
 /** Every registry host is this zone or one of its subdomains. */
@@ -46,6 +66,7 @@ const FLOW_GROUPS: readonly FlowGroup[] = [
   { id: 'content', name: '内容与发布', order: 2 },
 ];
 
+// prettier-ignore
 const ENTRIES: readonly EntryDef[] = [
   // BEGIN service-catalog entries
   {
@@ -330,6 +351,7 @@ const ENTRIES: readonly EntryDef[] = [
   },
 ];
 
+// prettier-ignore
 const WORKERS: readonly WorkerDef[] = [
   // BEGIN service-catalog workers
   { script: 'mail-hero', entry: 'mail-hero', role: '收件、投递与 UI' },
@@ -352,31 +374,156 @@ const WORKERS: readonly WorkerDef[] = [
 ];
 
 const RESOURCES: readonly ResourceDef[] = [
-  { id: 'model-router-db', kind: 'd1', name: 'Model Router 请求元数据', entry: 'model-router', match: RESOURCE_IDENTITIES['model-router-db'] ?? null },
-  { id: 'model-router-engine', kind: 'do', name: 'RouterEngine', entry: 'model-router', script: 'model-router', match: RESOURCE_IDENTITIES['model-router-engine'] ?? null, todo: '首次发布后记录 DO namespace 到 config/resources.toml' },
-  { id: 'model-router-request-bodies', kind: 'r2', name: 'Model Router 七天请求内容', entry: 'model-router', match: 'model-router-request-bodies' },
-  { id: 'model-router-backups', kind: 'r2', name: 'Model Router 每日备份', entry: 'model-router', match: 'model-router-backups' },
+  {
+    id: 'model-router-db',
+    kind: 'd1',
+    name: 'Model Router 请求元数据',
+    entry: 'model-router',
+    match: RESOURCE_IDENTITIES['model-router-db'] ?? null,
+  },
+  {
+    id: 'model-router-engine',
+    kind: 'do',
+    name: 'RouterEngine',
+    entry: 'model-router',
+    script: 'model-router',
+    match: RESOURCE_IDENTITIES['model-router-engine'] ?? null,
+    todo: '首次发布后记录 DO namespace 到 config/resources.toml',
+  },
+  {
+    id: 'model-router-request-bodies',
+    kind: 'r2',
+    name: 'Model Router 七天请求内容',
+    entry: 'model-router',
+    match: 'model-router-request-bodies',
+  },
+  {
+    id: 'model-router-backups',
+    kind: 'r2',
+    name: 'Model Router 每日备份',
+    entry: 'model-router',
+    match: 'model-router-backups',
+  },
   { id: 'infra-state', kind: 'r2', name: '基础设施状态存储', entry: 'home', match: 'infra-state' },
-  { id: 'fleet-state', kind: 'do', name: 'FleetState', entry: 'fleet', script: 'fleet', match: RESOURCE_IDENTITIES['fleet-state'] ?? null, todo: '首次 Fleet 发布后，记录 DO namespace 到 config/resources.toml' },
-  { id: 'mailsort-state', kind: 'do', name: 'MailsortState', entry: 'mailsort', script: 'mailsort', match: RESOURCE_IDENTITIES['mailsort-state'] ?? null, todo: '首次 mailsort 发布后，记录 DO namespace 到 config/resources.toml' },
-  { id: 'recall-state', kind: 'do', name: 'RecallState', entry: 'recall', script: 'recall', match: RESOURCE_IDENTITIES['recall-state'] ?? null, todo: '首次 recall 发布后，记录 DO namespace 到 config/resources.toml' },
-  { id: 'storage-state', kind: 'do', name: 'StorageState', entry: 'storage', script: 'storage', match: RESOURCE_IDENTITIES['storage-state'] ?? null, todo: '首次 Storage 发布后记录 DO namespace' },
-  { id: 'personal-mcp-subscriptions', kind: 'do', name: 'SubscriptionStore', entry: 'personal-mcp', script: 'personal-mcp', match: RESOURCE_IDENTITIES['personal-mcp-subscriptions'] ?? null },
-  { id: 'mail-hero-db', kind: 'd1', name: 'mail-hero 主库', entry: 'mail-hero', match: RESOURCE_IDENTITIES['mail-hero-db'] ?? null },
-  { id: 'todofy-db', kind: 'd1', name: 'todofy 主库', entry: 'todofy', match: RESOURCE_IDENTITIES['todofy-db'] ?? null },
-  { id: 'mail-coordinator', kind: 'do', name: 'MailCoordinator', entry: 'mail-hero', script: 'mail-hero', match: RESOURCE_IDENTITIES['mail-coordinator'] ?? null },
+  {
+    id: 'fleet-state',
+    kind: 'do',
+    name: 'FleetState',
+    entry: 'fleet',
+    script: 'fleet',
+    match: RESOURCE_IDENTITIES['fleet-state'] ?? null,
+    todo: '首次 Fleet 发布后，记录 DO namespace 到 config/resources.toml',
+  },
+  {
+    id: 'mailsort-state',
+    kind: 'do',
+    name: 'MailsortState',
+    entry: 'mailsort',
+    script: 'mailsort',
+    match: RESOURCE_IDENTITIES['mailsort-state'] ?? null,
+    todo: '首次 mailsort 发布后，记录 DO namespace 到 config/resources.toml',
+  },
+  {
+    id: 'recall-state',
+    kind: 'do',
+    name: 'RecallState',
+    entry: 'recall',
+    script: 'recall',
+    match: RESOURCE_IDENTITIES['recall-state'] ?? null,
+    todo: '首次 recall 发布后，记录 DO namespace 到 config/resources.toml',
+  },
+  {
+    id: 'storage-state',
+    kind: 'do',
+    name: 'StorageState',
+    entry: 'storage',
+    script: 'storage',
+    match: RESOURCE_IDENTITIES['storage-state'] ?? null,
+    todo: '首次 Storage 发布后记录 DO namespace',
+  },
+  {
+    id: 'personal-mcp-subscriptions',
+    kind: 'do',
+    name: 'SubscriptionStore',
+    entry: 'personal-mcp',
+    script: 'personal-mcp',
+    match: RESOURCE_IDENTITIES['personal-mcp-subscriptions'] ?? null,
+  },
+  {
+    id: 'mail-hero-db',
+    kind: 'd1',
+    name: 'mail-hero 主库',
+    entry: 'mail-hero',
+    match: RESOURCE_IDENTITIES['mail-hero-db'] ?? null,
+  },
+  {
+    id: 'todofy-db',
+    kind: 'd1',
+    name: 'todofy 主库',
+    entry: 'todofy',
+    match: RESOURCE_IDENTITIES['todofy-db'] ?? null,
+  },
+  {
+    id: 'mail-coordinator',
+    kind: 'do',
+    name: 'MailCoordinator',
+    entry: 'mail-hero',
+    script: 'mail-hero',
+    match: RESOURCE_IDENTITIES['mail-coordinator'] ?? null,
+  },
   // Defined in todofy-core; the gateway `todofy` binds it by script_name.
-  { id: 'todofy-core-do', kind: 'do', name: 'TodofyCore', entry: 'todofy', script: 'todofy-core', match: RESOURCE_IDENTITIES['todofy-core-do'] ?? null },
-  { id: 'home-state', kind: 'do', name: 'HomeState', entry: 'home', script: 'home', match: RESOURCE_IDENTITIES['home-state'] ?? null },
+  {
+    id: 'todofy-core-do',
+    kind: 'do',
+    name: 'TodofyCore',
+    entry: 'todofy',
+    script: 'todofy-core',
+    match: RESOURCE_IDENTITIES['todofy-core-do'] ?? null,
+  },
+  {
+    id: 'home-state',
+    kind: 'do',
+    name: 'HomeState',
+    entry: 'home',
+    script: 'home',
+    match: RESOURCE_IDENTITIES['home-state'] ?? null,
+  },
   // Created for the links app's first deploy (L2, 2026-10-01).
-  { id: 'links-db', kind: 'd1', name: 'links 短链接库', entry: 'links', match: RESOURCE_IDENTITIES['links-db'] ?? null },
+  {
+    id: 'links-db',
+    kind: 'd1',
+    name: 'links 短链接库',
+    entry: 'links',
+    match: RESOURCE_IDENTITIES['links-db'] ?? null,
+  },
   // The links app's daily backup Alarm (links/wrangler.toml BACKUP_ALARM).
-  { id: 'links-backup', kind: 'do', name: 'LinksBackup', entry: 'links', script: 'links', match: RESOURCE_IDENTITIES['links-backup'] ?? null },
+  {
+    id: 'links-backup',
+    kind: 'do',
+    name: 'LinksBackup',
+    entry: 'links',
+    script: 'links',
+    match: RESOURCE_IDENTITIES['links-backup'] ?? null,
+  },
   { id: 'tasks-db', kind: 'd1', name: 'Tasks 任务库', entry: 'tasks', match: RESOURCE_IDENTITIES['tasks-db'] ?? null },
   // Tasks' scheduled work (GTD counts, the Sunday review, the daily backup).
-  { id: 'tasks-jobs', kind: 'do', name: 'TaskJobs', entry: 'tasks', script: 'tasks', match: RESOURCE_IDENTITIES['tasks-jobs'] ?? null },
+  {
+    id: 'tasks-jobs',
+    kind: 'do',
+    name: 'TaskJobs',
+    entry: 'tasks',
+    script: 'tasks',
+    match: RESOURCE_IDENTITIES['tasks-jobs'] ?? null,
+  },
   // Created by the watch app's first deploy (W2, 2026-10-02); id read from the account's Durable Object namespace list.
-  { id: 'watch-state', kind: 'do', name: 'WatchState', entry: 'watch', script: 'watch', match: RESOURCE_IDENTITIES['watch-state'] ?? null },
+  {
+    id: 'watch-state',
+    kind: 'do',
+    name: 'WatchState',
+    entry: 'watch',
+    script: 'watch',
+    match: RESOURCE_IDENTITIES['watch-state'] ?? null,
+  },
   // IDs read from the account's D1, Durable Object namespace and R2 bucket lists (2026-09-30).
   { id: 'mail-hero-store', kind: 'r2', name: 'mail-hero 邮件存储', entry: 'mail-hero', match: 'mail-hero-store' },
   { id: 'mail-hero-backup', kind: 'r2', name: 'mail-hero 备份', entry: 'mail-hero', match: 'mail-hero-backups' },
@@ -388,7 +535,13 @@ const RESOURCES: readonly ResourceDef[] = [
   // Mailsort's own daily backups (mailsort/wrangler.toml BACKUPS), created by "Infra apply" before mailsort bound it.
   { id: 'mailsort-backups', kind: 'r2', name: 'mailsort 备份', entry: 'mailsort', match: 'mailsort-backups' },
   // The Personal MCP store's own daily backups (personal-mcp/wrangler.toml BACKUPS), created by "Infra apply" before it bound it.
-  { id: 'personal-mcp-backups', kind: 'r2', name: 'Personal MCP 备份', entry: 'personal-mcp', match: 'personal-mcp-backups' },
+  {
+    id: 'personal-mcp-backups',
+    kind: 'r2',
+    name: 'Personal MCP 备份',
+    entry: 'personal-mcp',
+    match: 'personal-mcp-backups',
+  },
   // The links app's own daily backups (links/wrangler.toml BACKUPS), created by "Infra apply" before links bound it.
   { id: 'links-backups', kind: 'r2', name: 'links 备份', entry: 'links', match: 'links-backups' },
   // Watch's private captured page text and screenshots (watch/wrangler.toml EVIDENCE_STORE).
@@ -431,7 +584,15 @@ const FLOWS: readonly FlowDef[] = [
         id: 'deliver',
         name: 'Webhook 投递',
         entry: 'mail-hero',
-        signals: ['endpoint_blocked', 'endpoint_paused', 'delivery_failed', 'policy_error', 'force_send_paused', 'send_paused', 'forwarding_off'],
+        signals: [
+          'endpoint_blocked',
+          'endpoint_paused',
+          'delivery_failed',
+          'policy_error',
+          'force_send_paused',
+          'send_paused',
+          'forwarding_off',
+        ],
         hold_signals: ['endpoint_paused', 'force_send_paused', 'send_paused', 'forwarding_off'],
         counters: ['delivery_failed', 'blocked_waiting'],
       },
@@ -470,10 +631,18 @@ const FLOWS: readonly FlowDef[] = [
     id: 'gtd',
     name: 'GTD 循环',
     group: 'mail',
-    description: '邮件在 Tasks 的 Mail 页转成任务后，Tasks 每日计数、每周日生成回顾任务；理清与组织在 Tasks 中手动完成。',
+    description:
+      '邮件在 Tasks 的 Mail 页转成任务后，Tasks 每日计数、每周日生成回顾任务；理清与组织在 Tasks 中手动完成。',
     order: 2,
     stages: [
-      { id: 'capture', name: '收集', entry: 'todofy', workers: ['todofy-core'], signals: [], counters: ['received_24h', 'carryover_open'] },
+      {
+        id: 'capture',
+        name: '收集',
+        entry: 'todofy',
+        workers: ['todofy-core'],
+        signals: [],
+        counters: ['received_24h', 'carryover_open'],
+      },
       {
         id: 'clarify',
         name: '理清',
@@ -512,7 +681,18 @@ const FLOWS: readonly FlowDef[] = [
     order: 1,
     stages: [
       { id: 'source', name: 'Notion', entry: null, signals: [], note: '内容源在面板之外' },
-      { id: 'publish', name: '内容同步', entry: 'notion-publish', signals: ['website_sync_stale', 'website_sync_failed', 'website_sync_blocked', 'website_sync_unconfirmed', 'website_sync_provider_unavailable'] },
+      {
+        id: 'publish',
+        name: '内容同步',
+        entry: 'notion-publish',
+        signals: [
+          'website_sync_stale',
+          'website_sync_failed',
+          'website_sync_blocked',
+          'website_sync_unconfirmed',
+          'website_sync_provider_unavailable',
+        ],
+      },
       { id: 'serve', name: '网站可用', entry: 'website', signals: [] },
     ],
     canary: null,
@@ -524,11 +704,32 @@ const FLOWS: readonly FlowDef[] = [
     id: 'daily-newsletter',
     name: '每日 Newsletter',
     group: 'content',
-    description: '每日 07:00（洛杉矶）采编并投递，可选读取 Todofy 个人事项；Notion 是异步备份，详情见 Newsletter 控制台。',
+    description:
+      '每日 07:00（洛杉矶）采编并投递，可选读取 Todofy 个人事项；Notion 是异步备份，详情见 Newsletter 控制台。',
     order: 2,
     stages: [
       { id: 'report', name: 'Todofy 个人事项', entry: 'todofy', workers: ['todofy'], signals: [] },
-      { id: 'fetch', name: '采编与投递', entry: 'newsletter', signals: ['host_never_seen', 'host_stale', 'host_missing', 'newsletter_unavailable', 'newsletter_side_effect_unknown', 'newsletter_unknown', 'newsletter_delivery_rejected', 'newsletter_delivery_overdue', 'newsletter_delivery_accepted', 'newsletter_paused', 'deployment_pending'], hold_signals: ['newsletter_paused'], counters: ['queued_count', 'inflight_count', 'unknown_count'], note: '监督进程与发布排空，不证明采编或模型成功' },
+      {
+        id: 'fetch',
+        name: '采编与投递',
+        entry: 'newsletter',
+        signals: [
+          'host_never_seen',
+          'host_stale',
+          'host_missing',
+          'newsletter_unavailable',
+          'newsletter_side_effect_unknown',
+          'newsletter_unknown',
+          'newsletter_delivery_rejected',
+          'newsletter_delivery_overdue',
+          'newsletter_delivery_accepted',
+          'newsletter_paused',
+          'deployment_pending',
+        ],
+        hold_signals: ['newsletter_paused'],
+        counters: ['queued_count', 'inflight_count', 'unknown_count'],
+        note: '监督进程与发布排空，不证明采编或模型成功',
+      },
     ],
     canary: null,
   },
@@ -540,9 +741,21 @@ const FLOWS: readonly FlowDef[] = [
     order: 3,
     stages: [
       { id: 'source', name: '网站', entry: null, signals: [], note: '被监视的网站在面板之外' },
-      { id: 'check', name: '检查', entry: 'watch', signals: ['scheduler_stale', 'watches_broken'], counters: ['fetches_today', 'watches_failing'] },
+      {
+        id: 'check',
+        name: '检查',
+        entry: 'watch',
+        signals: ['scheduler_stale', 'watches_broken'],
+        counters: ['fetches_today', 'watches_failing'],
+      },
       { id: 'inbox', name: '变化收件箱', entry: 'watch', signals: [], counters: ['changes_new'] },
-      { id: 'send', name: '交给 Tasks', entry: 'watch', signals: ['notify_unsettled'], counters: ['intents_sent_today'] },
+      {
+        id: 'send',
+        name: '交给 Tasks',
+        entry: 'watch',
+        signals: ['notify_unsettled'],
+        counters: ['intents_sent_today'],
+      },
     ],
     canary: null,
   },
@@ -552,6 +765,7 @@ const FLOWS: readonly FlowDef[] = [
  * The operations the apps declare (app.toml `[[operations]]`, docs/service-catalog.md "Operations"), in entry order.
  * Home answers an operation that is not here as not offered (op-catalog-client.ts).
  */
+// prettier-ignore
 const OPERATIONS: readonly OperationDef[] = [
   // BEGIN service-catalog operations
   {
@@ -1103,12 +1317,15 @@ export function entryOfScript(script: string, registry: RegistryDef = REGISTRY):
 /** The scripts a stage runs on: its `workers`, or all of its entry's workers. */
 export function stageScripts(stage: FlowDef['stages'][number], registry: RegistryDef = REGISTRY): readonly string[] {
   if (stage.entry === null) return [];
-  return stage.workers ?? registry.workers.filter((worker) => worker.entry === stage.entry).map((worker) => worker.script);
+  return (
+    stage.workers ?? registry.workers.filter((worker) => worker.entry === stage.entry).map((worker) => worker.script)
+  );
 }
 
 /** Flow ids a script takes part in (the Worker table's flow tags), by group order then flow order. */
 export function flowsOfScript(script: string, registry: RegistryDef = REGISTRY): string[] {
-  const groupOrder = (flow: FlowDef): number => registry.flow_groups.find((group) => group.id === flow.group)?.order ?? 99;
+  const groupOrder = (flow: FlowDef): number =>
+    registry.flow_groups.find((group) => group.id === flow.group)?.order ?? 99;
   return [...registry.flows]
     .sort((a, b) => groupOrder(a) - groupOrder(b) || a.order - b.order)
     .filter((flow) => flow.stages.some((stage) => stageScripts(stage, registry).includes(script)))
@@ -1123,8 +1340,14 @@ export function entryProbe(entry: EntryDef): PublicProbe | null {
 }
 
 /** A GraphQL identifier (databaseId, namespaceId, bucketName) → its registry resource, if mapped. */
-export function resourceByMatch(kind: ResourceDef['kind'], id: string, registry: RegistryDef = REGISTRY): ResourceDef | undefined {
-  return registry.resources.find((resource) => resource.kind === kind && resource.match !== null && resource.match === id);
+export function resourceByMatch(
+  kind: ResourceDef['kind'],
+  id: string,
+  registry: RegistryDef = REGISTRY,
+): ResourceDef | undefined {
+  return registry.resources.find(
+    (resource) => resource.kind === kind && resource.match !== null && resource.match === id,
+  );
 }
 
 /**
@@ -1152,7 +1375,16 @@ export function outboundPerTick(registry: RegistryDef = REGISTRY): number {
   const ops = registry.entries.filter((entry) => entry.status.type === 'ops_v1');
   const guarded = ops.filter((entry) => entry.status.type === 'ops_v1' && entry.status.guard);
   const canaries = registry.flows.filter((flow) => flow.canary !== null).length;
-  return statusCalls(registry) + probeCount(registry) + 1 + guarded.length + 2 * canaries + DRIFT_CALLS_PER_TICK + ACTIONS_CALLS_PER_TICK + CHANGES_CALLS_PER_TICK;
+  return (
+    statusCalls(registry) +
+    probeCount(registry) +
+    1 +
+    guarded.length +
+    2 * canaries +
+    DRIFT_CALLS_PER_TICK +
+    ACTIONS_CALLS_PER_TICK +
+    CHANGES_CALLS_PER_TICK
+  );
 }
 
 /** Outbound calls of one owner refresh: status() and probes of /home, or GraphQL and a drift batch of /cloudflare. */
@@ -1240,26 +1472,31 @@ export function registryView(build: string, registry: RegistryDef = REGISTRY): R
     build,
     entry_groups: registry.entry_groups.map(({ id, name, order }): EntryGroup => ({ id, name, order })),
     flow_groups: registry.flow_groups.map(({ id, name, order }): FlowGroup => ({ id, name, order })),
-    entries: registry.entries.map(
-      (entry): RegistryEntry => ({
-        id: entry.id,
-        name: entry.name,
-        description: entry.description,
-        group: entry.group,
-        icon: entry.icon,
-        accent: entry.accent,
-        url: entry.url,
-        access: entry.access,
-        tile_metric: tileMetricView(entry.tile_metric),
-        app_only_signals: entry.app_only_signals,
-        order: entry.order,
-        status_type: entry.status.type,
-        host: hostOf(entry.url),
-        scripts: registry.workers.filter((worker) => worker.entry === entry.id).map((worker) => worker.script),
-      }),
+    entries: registry.entries.map((entry): RegistryEntry => ({
+      id: entry.id,
+      name: entry.name,
+      description: entry.description,
+      group: entry.group,
+      icon: entry.icon,
+      accent: entry.accent,
+      url: entry.url,
+      access: entry.access,
+      tile_metric: tileMetricView(entry.tile_metric),
+      app_only_signals: entry.app_only_signals,
+      order: entry.order,
+      status_type: entry.status.type,
+      host: hostOf(entry.url),
+      scripts: registry.workers.filter((worker) => worker.entry === entry.id).map((worker) => worker.script),
+    })),
+    workers: registry.workers.map(({ script, entry, role }) => ({
+      script,
+      entry,
+      role,
+      flows: flowsOfScript(script, registry),
+    })),
+    resources: registry.resources.map(({ id, kind, name, entry, script }) =>
+      script === undefined ? { id, kind, name, entry } : { id, kind, name, entry, script },
     ),
-    workers: registry.workers.map(({ script, entry, role }) => ({ script, entry, role, flows: flowsOfScript(script, registry) })),
-    resources: registry.resources.map(({ id, kind, name, entry, script }) => (script === undefined ? { id, kind, name, entry } : { id, kind, name, entry, script })),
     flows: registry.flows.map((flow) => ({
       id: flow.id,
       name: flow.name,
