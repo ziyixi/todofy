@@ -855,6 +855,7 @@ struct CommitMeter: View {
         HStack(spacing: 8) {
             Text("\(count) of \(limit)").font(.system(size: 12)).monospacedDigit()
                 .foregroundStyle(count > limit ? Palette.danger : Palette.muted)
+                .lineLimit(1).fixedSize()
             HStack(spacing: 3) {
                 ForEach(0..<max(limit, count), id: \.self) { index in
                     Capsule()
@@ -863,6 +864,7 @@ struct CommitMeter: View {
                 }
             }
         }
+        .fixedSize()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title): \(count) of \(limit) commitments")
     }
