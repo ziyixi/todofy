@@ -12,11 +12,6 @@
       "count": 3
     }
   },
-  "src/diff.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "src/evidence-extract.ts": {
     "complexity": {
       "count": 1
