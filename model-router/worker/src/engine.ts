@@ -35,7 +35,14 @@ import {
   type RequestRecord,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { Store, DAY, CONTENT_DAYS, pendingPrivateCost, timestamp, type BatchRow } from './store.ts';
-import { admit, callerBudget, PROVIDER_STOP_MICROUSD, SPEND_PROVIDERS, type SpendProvider } from './budget.ts';
+import {
+  admit,
+  callerBudget,
+  callOverBound,
+  PROVIDER_STOP_MICROUSD,
+  SPEND_PROVIDERS,
+  type SpendProvider,
+} from './budget.ts';
 import {
   validateConfig,
   outputProblem,
@@ -445,6 +452,12 @@ async function completeGeneration(begun: Begun, store: Store, spendHooks: SpendH
   }
   if (limited && spendMonthSuffix !== null && cost > 0) {
     await spendHooks.recordMonthCost(limited, spendMonthSuffix, cost, recordedInD1);
+    // contracts/model-budget-v1's per-call premise (budget.ts callOverBound): a breach is evidence, never the call's fault.
+    const bound = callOverBound(app, cost);
+    if (bound !== null)
+      await store
+        .recordPremiseBreach({ month: spendMonthSuffix, app, kind: 'call', costMicrousd: cost, boundMicrousd: bound })
+        .catch(() => undefined);
   }
   return value;
 }
@@ -910,12 +923,16 @@ async function readBatch(name: string, app: string, env: Env, store: Store, hook
   if (row.state === 'running' || row.state === 'interrupted') {
     const settled = await store.settleBatch(settledBatch(id, app, row, read.results, usage)).catch(() => false);
     // A failed write leaves the reservation recorded: the next read settles it.
-    if (settled)
-      hooks.adjustMonthCost?.(
-        'anthropic',
-        new Date(row.startedMs).toISOString().slice(0, 7),
-        (usage.estimatedCostMicrousd ?? 0) - row.costMicrousd,
-      );
+    if (settled) {
+      const month = new Date(row.startedMs).toISOString().slice(0, 7);
+      const final = usage.estimatedCostMicrousd ?? 0;
+      hooks.adjustMonthCost?.('anthropic', month, final - row.costMicrousd);
+      // The batch premise: until now the row held the reservation, so a larger final estimate breaks it.
+      if (final > row.costMicrousd)
+        await store
+          .recordPremiseBreach({ month, app, kind: 'batch', costMicrousd: final, boundMicrousd: row.costMicrousd })
+          .catch(() => undefined);
+    }
   }
   return create(BatchSchema, {
     ...batch,

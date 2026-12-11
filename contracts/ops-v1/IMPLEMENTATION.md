@@ -594,7 +594,9 @@ a rejected latest send reports `newsletter_delivery_rejected`. These observation
 bounded two-day window, and RouterEngine backup and restore drill facts. Counters are `requests_today`,
 `succeeded_today`, `failed_today`, `interrupted` (the still-running count), known `backup_age_seconds`,
 `restore_drill_age_hours` once a drill passed (model-router/docs/backup.md 恢复演练) and Router's own
-`anthropic_estimated_month_usd` (model-router/docs/design.md "Anthropic estimate"). The capability is
+`anthropic_estimated_month_usd` (model-router/docs/design.md "Anthropic estimate"), and the model budget premise
+checks `budget_calls_over_bound_month` and `budget_batches_over_reservation_month` (D1 `budget_breaches`, at most a
+row per caller and kind; contracts/model-budget-v1 README "Premises"), left out when that read fails. The capability is
 `op_catalog`; shed is refused and normal returns normal. The maintenance/health mismatch is documented in the contract
 README and tracked in HANDOFF; this reference does not change that implementation.
 

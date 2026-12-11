@@ -86,6 +86,7 @@ proto_vitest_test(
     config = "//model-router/worker:test_config",
     data = [
         "//contracts/model-budget-v1:cases",
+        "//model-router/migrations:0009_budget_premise_breaches.sql_data",
         "//model-router/worker:node_modules/vitest",
         "//model-router/worker:package_json",
         "//model-router/worker:runtime_ops_kit_link",
@@ -94,7 +95,10 @@ proto_vitest_test(
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [":budget.test.ts"],
-    deps = ["//model-router/worker/src:module_group_2"],
+    deps = [
+        "//model-router/worker/src:module_group_2",
+        "//model-router/worker/src:store",
+    ],
 )
 
 proto_vitest_test(

@@ -1028,6 +1028,9 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     expect(status.counters.requests_today).toBe(1);
     // Router's own Anthropic estimate is always there; this request was not Claude, so the month is still zero.
     expect(status.counters.anthropic_estimated_month_usd).toBe(0);
+    // contracts/model-budget-v1's premises (migration 0009): nothing has broken them.
+    expect(status.counters.budget_calls_over_bound_month).toBe(0);
+    expect(status.counters.budget_batches_over_reservation_month).toBe(0);
     expect(JSON.stringify(status)).not.toContain('Synthetic private Ops input');
     const guard = await ops.fetch(origin + '/guard', { method: 'POST', body: JSON.stringify({ level: 'shed' }) });
     expect(guard.status).toBe(400);
@@ -1049,6 +1052,29 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
       severity: 'warning',
       metrics: { age_hours: 27 },
     });
+
+    // A call this month above mailsort's $0.05 per_call_usd warns until the bound is raised past it.
+    await harness.db
+      .prepare(
+        `INSERT INTO budget_breaches (month,app,kind,count,max_microusd,bound_microusd,last_ms)
+          VALUES (?,'mailsort','call',1,70000,50000,?)`,
+      )
+      .bind(new Date().toISOString().slice(0, 7), Date.now())
+      .run();
+    try {
+      const broken = (await (await ops.fetch(origin)).json()) as {
+        counters: Record<string, number>;
+        signals: { code: string; severity: string; metrics: Record<string, number> }[];
+      };
+      expect(broken.counters.budget_calls_over_bound_month).toBe(1);
+      expect(broken.signals).toContainEqual({
+        code: 'budget_premise_broken',
+        severity: 'warning',
+        metrics: { calls_over_bound: 1, batches_over_reservation: 0 },
+      });
+    } finally {
+      await harness.db.prepare('DELETE FROM budget_breaches').run();
+    }
   });
 });
 
@@ -1804,9 +1830,9 @@ describe('private batches', () => {
     const harness = await startHarness({ anthropic: true });
     try {
       const app = harness.forCaller('private-app');
-      // Other apps spent this month's Anthropic limit (150 USD) but one microusd; OpenAI's (80 USD) is spent.
-      await seedCost(harness, 149_999_999, { model: 'claude-sonnet-5-5', app: 'todofy' });
-      await seedCost(harness, 80_000_000, { model: 'openai/gpt-6-luna', app: 'console' });
+      // Other apps spent this month's Anthropic limit (budget.json, 95 USD) but one microusd; OpenAI's (10 USD) is spent.
+      await seedCost(harness, 94_999_999, { model: 'claude-sonnet-5-5', app: 'todofy' });
+      await seedCost(harness, 10_000_000, { model: 'openai/gpt-6-luna', app: 'console' });
       await expect(app.createBatch({ entries: [entry('e-1')] })).rejects.toMatchObject({
         status: {
           status: 'RESOURCE_EXHAUSTED',

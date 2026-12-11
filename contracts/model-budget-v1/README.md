@@ -38,17 +38,28 @@ What it buys:
 
 ## Premises the Router cannot prove here
 
-Each is named so the monthly bill check (the next step in
-`docs/history/handoff/2026-12-11-model-budget-contract.md`) can read it back:
+`month_bound` and `bill_within_budget` hold only while these do. The Router checks the first two on its own data as
+calls and batches settle; nothing reads the bill (an individual Console organization has no Admin API, and the owner
+keeps it), so the last two stay stated, not checked:
 
 - Every ordinary call costs at most its caller's `per_call_usd` (`CallsBounded`'s first half). The Router bounds
-  input and output size; tool loops and web search fees make the bound an estimate, not a proof.
+  input and output size; tool loops and web search fees make the bound an estimate, not a proof. Checked: a settled
+  ordinary call, through the Durable Object or the private stateless route, whose estimate is above its caller's
+  `per_call_usd` is recorded (`budget.ts` `callOverBound`, D1 `budget_breaches`, migration 0009).
 - A batch settles at or below its reservation (the second half): the reservation uses a token estimate of the text.
+  Checked: a private batch whose final estimate is above the reservation its request row held until it settled is
+  recorded the same way.
 - Admission sees the caller's whole spend and in-flight count. Calls through the `router-v1` Durable Object are counted
   from D1 (running rows not past their time) and admitted one at a time per caller; a private caller's ordinary calls
   on the stateless route are counted per isolate, so a caller spread over several isolates may run more than its
   limit at once, and its spend is read from a five-minute cache.
 - The bill is at most the Router's estimate (Router estimates ran about 25% above the Console bill in December 2026).
+
+A recorded breach shows in the Router's ops-v1 status, so Home sees it: counters `budget_calls_over_bound_month` and
+`budget_batches_over_reservation_month`, and the warning `budget_premise_broken` while either is above zero
+(`budget.ts` `premiseReport`). A call breach stays until the caller's `per_call_usd` is above the largest estimate
+recorded this UTC month (the gate then checks the bounds still add up) or the month ends; a batch breach stays a week
+after the last one. The check is evidence, never admission: it refuses no call.
 
 ## Cases
 

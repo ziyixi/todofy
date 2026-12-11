@@ -2,12 +2,25 @@
  * The Router's admission rule against contracts/model-budget-v1: on every case Lean exports (ordinary and reserved
  * calls, around each cap and in-flight limit) `admit` must answer as the contract does. budget.json must also name
  * exactly the callers the Router admits, so no caller runs without a cap; //model-router:budget_gate_test checks the caps
- * add up to the total.
+ * add up to the total. The contract's two premises the Router checks on its own settles (a call within its caller's
+ * per_call_usd, a batch within its reservation) are recorded and reported as the Ops status reads them.
  */
 import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { URL } from 'node:url';
 import { expect, it } from 'vitest';
-import { admit, BUDGET_CALLERS, callerBudget, PROVIDER_STOP_MICROUSD, ROUTER_CALLERS } from '../src/budget.ts';
+import {
+  admit,
+  BATCH_BREACH_MS,
+  BUDGET_CALLERS,
+  callerBudget,
+  callOverBound,
+  premiseReport,
+  PROVIDER_STOP_MICROUSD,
+  ROUTER_CALLERS,
+  type PremiseBreach,
+} from '../src/budget.ts';
+import { PREMISE_BREACH_UPSERT, PREMISE_BREACHES_SELECT } from '../src/store.ts';
 
 interface BudgetCase {
   kind: 'call' | 'reserved';
@@ -54,4 +67,66 @@ it('has a budget for exactly the callers the Router admits', () => {
   }
   expect(callerBudget('not-a-caller')).toMatchObject({ capMicrousd: 0, inflight: 0 });
   expect(Object.values(PROVIDER_STOP_MICROUSD).every((stop) => stop > 0)).toBe(true);
+});
+
+it("records a settled call above its caller's per_call_usd, and only that", () => {
+  const bound = callerBudget('mailsort').perCallMicrousd;
+  expect(bound).toBe(50_000);
+  expect(callOverBound('mailsort', bound)).toBeNull();
+  expect(callOverBound('mailsort', bound + 1)).toBe(bound);
+  // A caller budget.json does not name never starts a call; if one settled anyway, any cost breaks its zero bound.
+  expect(callOverBound('not-a-caller', 1)).toBe(0);
+});
+
+it('reports a call breach while the bound is still below it, a batch breach for a week', () => {
+  const now = Date.UTC(2026, 11, 11, 12);
+  const breach = (app: string, kind: PremiseBreach['kind'], maxMicrousd: number, lastMs: number, count = 1) => ({
+    app,
+    kind,
+    count,
+    maxMicrousd,
+    lastMs,
+  });
+  expect(premiseReport([], now)).toEqual({ calls: 0, batches: 0 });
+  expect(premiseReport([breach('mailsort', 'call', 60_000, now - 20 * 86_400_000, 3)], now)).toEqual({
+    calls: 3,
+    batches: 0,
+  });
+  // Raising mailsort's per_call_usd to $0.06 or more clears it: the largest recorded estimate fits again.
+  expect(premiseReport([breach('mailsort', 'call', 50_000, now)], now)).toEqual({ calls: 0, batches: 0 });
+  expect(premiseReport([breach('private-jobs', 'batch', 900_000, now - BATCH_BREACH_MS + 1, 2)], now)).toEqual({
+    calls: 0,
+    batches: 2,
+  });
+  expect(premiseReport([breach('private-jobs', 'batch', 900_000, now - BATCH_BREACH_MS)], now)).toEqual({
+    calls: 0,
+    batches: 0,
+  });
+});
+
+it("keeps one breach row per month, caller and kind, and reads the month's and the last week's batches", () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../../migrations/0009_budget_premise_breaches.sql', import.meta.url), 'utf8'));
+  const now = Date.UTC(2026, 11, 3, 12);
+  const upsert = db.prepare(PREMISE_BREACH_UPSERT);
+  upsert.run('2026-12', 'mailsort', 'call', 70_000, 50_000, now - 3_600_000);
+  upsert.run('2026-12', 'mailsort', 'call', 60_000, 50_000, now);
+  // A batch is booked in the month it started; one that settled above its reservation days later still shows.
+  upsert.run('2026-11', 'private-jobs', 'batch', 900_000, 800_000, now - 2 * 86_400_000);
+  upsert.run('2026-11', 'console', 'call', 600_000, 500_000, now - 3 * 86_400_000);
+  upsert.run('2026-10', 'private-jobs', 'batch', 900_000, 800_000, now - 40 * 86_400_000);
+  const rows = db.prepare(PREMISE_BREACHES_SELECT).all('2026-12', now - BATCH_BREACH_MS);
+  expect(rows).toEqual([
+    { app: 'private-jobs', kind: 'batch', count: 1, max_microusd: 900_000, last_ms: now - 2 * 86_400_000 },
+    { app: 'mailsort', kind: 'call', count: 2, max_microusd: 70_000, last_ms: now },
+  ]);
+  const breaches = rows.map((row) => ({
+    app: row.app as string,
+    kind: row.kind as PremiseBreach['kind'],
+    count: row.count as number,
+    maxMicrousd: row.max_microusd as number,
+    lastMs: row.last_ms as number,
+  }));
+  expect(premiseReport(breaches, now)).toEqual({ calls: 2, batches: 1 });
+  db.close();
 });

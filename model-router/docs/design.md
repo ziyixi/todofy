@@ -71,6 +71,13 @@ owner 的模型预算是每月一个总额，唯一的声明在 `worker/src/budg
 `total_usd`（$100），超了检查失败。在途数：经 DO 的调用方数 D1 里未超时的 running 记录，私有调用方数本 isolate 内的调用
 （多个 isolate 可能各自放行，是合同 README 写明的前提）。准入与登记对同一调用方串行，不会两次都按同一个数放行。
 估价不等于账单：在途调用和未知用量可能产生差额，Console 的月度花费上限仍是账单硬上限。
+
+合同证明的上界依赖两条 Router 自己能核对的前提，在结算时检查（`budget.ts` 的 `callOverBound` 与 `premiseReport`）：
+普通调用（经 DO 或私有无状态路由）结算后的估价超过调用方的 `per_call_usd`，或私有批处理结算后的估价超过它请求记录里
+一直占着的预留，就在 D1 `budget_breaches`（迁移 0009，每月每个调用方每种一行，按请求元数据的期限清理）记一笔。
+Ops 状态报计数 `budget_calls_over_bound_month`、`budget_batches_over_reservation_month`，任一大于 0 时报 warning
+`budget_premise_broken`：调用的那条在本月最大估价仍高于当前 `per_call_usd` 时一直在（调高 budget.json 后预算检查
+重新核对总和），批处理的那条在最后一次后保留 7 天。它只是证据，不拒绝任何调用；读失败时不报计数也不报警。
 赠送 API credit 可用于 Responses，与 Codex 订阅额度独立；达到上述限制或耗尽 credit 返回
 `MODEL_SPEND_LIMIT`，普通速率限制另行返回。不自动回退到另一个供应商。
 

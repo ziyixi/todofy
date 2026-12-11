@@ -82,3 +82,44 @@ export function admit(
   if (!(spent < cap)) return 'CALLER_SPEND_LIMIT';
   return inflight < inflightLimit ? 'admit' : 'CALLER_INFLIGHT_LIMIT';
 }
+
+/**
+ * contracts/model-budget-v1's premises the Router checks on its own data, since the bound it proves needs them: every
+ * settled ordinary call costs at most its caller's `per_call_usd` (`call`), and a private batch settles at or below its
+ * reservation (`batch`). engine.ts records each breach when the call or batch settles (migration 0009); the Ops status
+ * reports the month's breaches still in force.
+ */
+export type PremiseKind = 'call' | 'batch';
+
+/** A settled ordinary call's bound when its estimate breaks it, else null. */
+export function callOverBound(app: string, costMicrousd: number): number | null {
+  const bound = callerBudget(app).perCallMicrousd;
+  return costMicrousd > bound ? bound : null;
+}
+
+/** A month's recorded breaches of one caller and kind (store.ts premiseBreaches). */
+export interface PremiseBreach {
+  app: string;
+  kind: PremiseKind;
+  count: number;
+  maxMicrousd: number;
+  lastMs: number;
+}
+
+/** How long a batch breach stays in force: the reservation's estimate is code, so a fix shows within a week. */
+export const BATCH_BREACH_MS = 7 * 86_400_000;
+
+/**
+ * The breaches still in force: a call breach while its largest estimate is above the caller's current `per_call_usd`
+ * (raising the bound in budget.json, which the gate holds to the total, clears it), a batch breach for a week after the
+ * last one. Counts are the recorded calls and batches.
+ */
+export function premiseReport(breaches: readonly PremiseBreach[], now: number): { calls: number; batches: number } {
+  let calls = 0;
+  let batches = 0;
+  for (const breach of breaches) {
+    if (breach.kind === 'call' && breach.maxMicrousd > callerBudget(breach.app).perCallMicrousd) calls += breach.count;
+    if (breach.kind === 'batch' && now - breach.lastMs < BATCH_BREACH_MS) batches += breach.count;
+  }
+  return { calls, batches };
+}
