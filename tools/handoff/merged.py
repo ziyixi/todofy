@@ -27,6 +27,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TextIO
 
 from handoff_check import HANDOFF_DIR, HANDOFF_NAME, NONE, parse_header, shown, valid_date
 
@@ -234,7 +235,7 @@ def remote_files(repo: Path, remote: str, main: str) -> list[tuple[str, str, dic
     return listed
 
 
-def list_files(repo: Path, remote: str, main: str, out=None) -> int:
+def list_files(repo: Path, remote: str, main: str, out: TextIO | None = None) -> int:
     out = out or sys.stdout
     listed = remote_files(repo, remote, main)
     if not listed:

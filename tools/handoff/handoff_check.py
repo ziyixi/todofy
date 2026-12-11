@@ -46,6 +46,7 @@ import urllib.parse
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TextIO
 
 ROOT_MAX_BYTES = 6144
 HANDOFF_MAX_BYTES = 8192
@@ -449,7 +450,7 @@ def from_repo(repo: Path) -> tuple[Document | None, list[Document], list[Documen
     return root, handoffs, archives + archived, handoff_entries, archive_entries
 
 
-def report(findings: list[Finding], files: int, out=None, *, profile: str = "public") -> int:
+def report(findings: list[Finding], files: int, out: TextIO | None = None, *, profile: str = "public") -> int:
     out = out or sys.stdout
     errors, warnings = split(findings, profile=profile)
     switch = "PRIVATE_ROOT_RULES_ENFORCED" if profile == "private" else "ROOT_RULES_ENFORCED"

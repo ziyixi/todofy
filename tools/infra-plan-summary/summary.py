@@ -133,7 +133,7 @@ def base_action(word: str) -> str:
 
 
 def render(summary: dict[str, Any], show_all: bool = False) -> str:
-    counts = Counter()
+    counts: Counter[str] = Counter()
     for word, _ in summary["rows"]:
         if word.startswith("import"):
             counts["import"] += 1

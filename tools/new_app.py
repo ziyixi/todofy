@@ -80,7 +80,7 @@ def hue_names(root: Path) -> set[str]:
 
 
 def fields(
-    root: Path, app: str, name: str, description: str, role: str, group: str, icon: str, accent: str
+    root: Path, app: str, *, name: str, description: str, role: str, group: str, icon: str, accent: str
 ) -> dict[str, str]:
     """Every value the template names, from the arguments and the next free places in the existing manifests."""
     if not APP_ID.fullmatch(app):
@@ -199,7 +199,14 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     args = parser.parse_args(argv)
     try:
         values = fields(
-            root, args.app, args.name, args.description, args.role or args.name, args.group, args.icon, args.accent
+            root,
+            args.app,
+            name=args.name,
+            description=args.description,
+            role=args.role or args.name,
+            group=args.group,
+            icon=args.icon,
+            accent=args.accent,
         )
         format_app(root, write_app(root, values))
         try:
