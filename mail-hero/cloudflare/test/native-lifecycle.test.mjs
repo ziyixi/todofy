@@ -11,7 +11,6 @@ import {
   resolvedTerminalSQL,
   runLifecycle,
   safeTerminalSQL,
-  terminalAnchorSQL,
 } from '../src/native/lifecycle.ts';
 import { alertSignals, alertSnapshot, evaluateAlerts } from '../src/native/alerts.ts';
 import { currentSettings, patchSettings, previewRetention } from '../src/native/api-settings.ts';
@@ -27,15 +26,15 @@ class D1 {
       this.sqlite.exec(readFileSync(new URL(file, directory), 'utf8'));
   }
   prepare(sql) {
-    const db = this;
+    const { sqlite } = this;
     const make = (args) => ({
       bind: (...values) => make(values),
       async all() {
-        const results = db.sqlite
+        const results = sqlite
           .prepare(sql)
           .all(...args)
           .map((row) => ({ ...row }));
-        return { results, meta: { changes: Number(db.sqlite.prepare('SELECT changes() n').get().n) } };
+        return { results, meta: { changes: Number(sqlite.prepare('SELECT changes() n').get().n) } };
       },
       async run() {
         return this.all();
