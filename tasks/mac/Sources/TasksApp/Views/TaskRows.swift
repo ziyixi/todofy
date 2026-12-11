@@ -159,9 +159,22 @@ struct TaskRowView: View {
         }
     }
 
+    private var moreMenu: some View {
+        Menu {
+            TaskMenuItems(task: task, quickEdit: { quickEdit = true }, delete: { confirmDelete = true })
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .opacity(hover ? 1 : 0)
+        .accessibilityLabel("More actions for \(task.title)")
+    }
+
     private var row: some View {
         HStack(alignment: .top, spacing: context.board ? 6 : 8) {
-            if let expanded {
+            if let expanded, !context.board {
                 Button(action: toggle) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
                         .font(.system(size: 9, weight: .semibold))
@@ -201,7 +214,8 @@ struct TaskRowView: View {
                 }
                 if !context.compact { TaskMetadataView(task: task, today: model.today, board: context.board) }
             }
-            Spacer(minLength: 12)
+            .frame(maxWidth: context.board ? .infinity : nil, alignment: .leading)
+            Spacer(minLength: context.board ? 0 : 12)
             if !context.nested {
                 HStack(spacing: 6) {
                     if !parentTitle.isEmpty {
@@ -217,16 +231,11 @@ struct TaskRowView: View {
                 .frame(maxWidth: 180, alignment: .trailing)
                 .padding(.top, 2)
             }
-            Menu {
-                TaskMenuItems(task: task, quickEdit: { quickEdit = true }, delete: { confirmDelete = true })
-            } label: {
-                Image(systemName: "ellipsis")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .opacity(hover ? 1 : 0)
-            .accessibilityLabel("More actions for \(task.title)")
+            if !context.board { moreMenu }
+        }
+        // A board card is narrow: its menu floats over the corner instead of taking a column.
+        .overlay(alignment: .topTrailing) {
+            if context.board { moreMenu.background(Palette.surface, in: RoundedRectangle(cornerRadius: 4)).opacity(hover ? 1 : 0) }
         }
         .frame(minHeight: context.compact || context.nested ? 0 : 35, alignment: .topLeading)
         .padding(.top, context.compact ? 5 : (context.board ? 8 : 10))
