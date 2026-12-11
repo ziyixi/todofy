@@ -1,20 +1,10 @@
 {
-  ".github/scripts/test_backup_cleanups.py": {
-    "FURB167": 2
-  },
-  "packages/research-datasets/src/research_datasets/client.py": {
-    "C901": 1,
-    "PLR0915": 1
-  },
-  "packages/research-datasets/src/research_datasets/events.py": {
-    "PLR0915": 1
-  },
   "packages/research-datasets/src/research_datasets/extra_features.py": {
-    "C901": 3,
-    "PLR0915": 3
+    "C901": 2,
+    "PLR0915": 2
   },
   "packages/research-datasets/src/research_datasets/fundamentals_derived.py": {
-    "C901": 9,
+    "C901": 8,
     "PLR0915": 7
   },
   "packages/research-datasets/src/research_datasets/industry.py": {
@@ -24,15 +14,11 @@
     "PLR0915": 1
   },
   "packages/research-datasets/src/research_datasets/materialize.py": {
-    "C901": 3,
+    "C901": 2,
     "PLR0915": 2
   },
   "packages/research-datasets/src/research_datasets/panels.py": {
     "C901": 1,
-    "PLR0915": 1
-  },
-  "packages/research-datasets/src/research_datasets/raw_diagnostics.py": {
-    "C901": 2,
     "PLR0915": 1
   },
   "packages/research-datasets/src/research_datasets/release_features.py": {
@@ -40,45 +26,26 @@
     "PLR0915": 1
   },
   "packages/research-datasets/src/research_datasets/sec_events.py": {
-    "C901": 3,
-    "PLR0915": 3
+    "C901": 1,
+    "PLR0915": 2
   },
   "packages/research-datasets/src/research_datasets/stores.py": {
-    "C901": 4,
-    "PLR0915": 3
+    "C901": 3,
+    "PLR0915": 2
   },
   "packages/research-datasets/src/research_datasets/training.py": {
-    "C901": 4,
-    "PLR0915": 5
+    "C901": 3,
+    "PLR0915": 4
   },
   "packages/research-datasets/src/research_datasets/valuation.py": {
     "C901": 2,
     "PLR0915": 2
   },
   "packages/research-datasets/tests/reference.py": {
-    "C901": 4,
-    "PLR0915": 2
-  },
-  "packages/research-datasets/tests/test_sdk_v26.py": {
-    "PLR0915": 1
-  },
-  "packages/research-datasets/tests/test_sdk_v27.py": {
+    "C901": 3,
     "PLR0915": 1
   },
   "packages/research-datasets/tests/test_sec_events.py": {
     "PLR0915": 1
-  },
-  "proto/tools/gen_swift.py": {
-    "ISC004": 1
-  },
-  "tasks/mac/scripts/gen_tokens.py": {
-    "FURB167": 1,
-    "PIE810": 1
-  },
-  "tools/bazel/lean/export_cases.py": {
-    "TRY004": 1
-  },
-  "tools/code-backup/backup.py": {
-    "FURB162": 1
   }
 }
