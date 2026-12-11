@@ -74,8 +74,15 @@ interface TaskProgressRow {
   completed_step_count: number;
 }
 
-export async function getGtdReport(db: D1Database, input: GetGtdReportRequest, zone: string, now: number) {
-  if (input.name !== 'gtdReport') invalid('The report is named gtdReport');
+/** The report's days: the request's, or the current planning week; and its area. */
+interface ReportSpan {
+  start: string;
+  end: string;
+  days: string[];
+  area: string;
+}
+
+function reportSpan(input: GetGtdReportRequest, zone: string, now: number): ReportSpan {
   const defaultWeek = !input.startDay && !input.endDay ? planningWeekStart(localDate(now, zone)) : '';
   const start = defaultWeek || checkedDay(input.startDay, 'start_day');
   const end = defaultWeek ? addDays(defaultWeek, 6) : checkedDay(input.endDay, 'end_day');
@@ -83,13 +90,22 @@ export async function getGtdReport(db: D1Database, input: GetGtdReportRequest, z
   if (span < 0 || span > 30) invalid('Read 1 to 31 days');
   const area = checkedArea(input.area);
   const days = Array.from({ length: span + 1 }, (_, index) => addDays(start, index));
+  return { start, end, days, area };
+}
+
+/** The weeks whose Sunday is in the dates, by their Monday IDs; none when the dates hold no Sunday. */
+function reportWeeks({ start, end }: ReportSpan): { firstWeek: string; lastWeek: string } {
+  return { firstWeek: planningWeekId(addDays(start, 6)), lastWeek: planningWeekId(end) };
+}
+
+/** One batch: the reporting marker, completions per day, time per day, the plan's counts and the named tasks. */
+function readReport(db: D1Database, span: ReportSpan, zone: string) {
+  const { start, end, days, area } = span;
   // Each midnight is resolved in the account's zone, including 23/25-hour DST days.
   const midnight = (day: string) => Date.parse(zonedInstant(`${day}T00:00:00`, zone));
   const startAt = midnight(start);
   const endAt = midnight(addDays(end, 1));
-  // The weeks whose Sunday is in the dates, by their Monday IDs; none when the dates hold no Sunday.
-  const firstWeek = planningWeekId(addDays(start, 6));
-  const lastWeek = planningWeekId(end);
+  const { firstWeek, lastWeek } = reportWeeks(span);
   const boundaries = [startAt, ...days.slice(1).map(midnight), endAt];
   const ranges = days.map((day, index) => ({
     day,
@@ -97,7 +113,7 @@ export async function getGtdReport(db: D1Database, input: GetGtdReportRequest, z
     end: boundaries[index + 1],
   }));
   const values = [startAt, endAt, start, end, firstWeek, lastWeek, area];
-  const [marker, completionDays, timeDays, planCounts, progress] = await storage(() =>
+  return storage(() =>
     db.batch([
       db.prepare("SELECT started_at FROM gtd_reporting WHERE id='report'"),
       db
@@ -151,26 +167,54 @@ export async function getGtdReport(db: D1Database, input: GetGtdReportRequest, z
         .bind(...values),
     ]),
   );
+}
+
+function reportDay(day: string, count: DayCounts | undefined, time: DayTime | undefined) {
+  return create(GtdReportDaySchema, {
+    day,
+    taskCompletionCount: count?.task_count ?? 0,
+    stepCompletionCount: count?.step_count ?? 0,
+    routineCompletionCount: count?.routine_count ?? 0,
+    unclassifiedCompletionCount: count?.unclassified_count ?? 0,
+    recordedSeconds: time?.seconds ?? 0,
+    workSeconds: time?.work_seconds ?? 0,
+    personalSeconds: time?.personal_seconds ?? 0,
+    unassignedSeconds: time?.unassigned_seconds ?? 0,
+  });
+}
+
+function taskProgress(row: TaskProgressRow, zone: string) {
+  return create(GtdTaskProgressSchema, {
+    taskId: row.id,
+    title: row.title,
+    kind: row.kind,
+    parentId: row.parent_id,
+    parentTitle: row.parent_title,
+    parentDurationMinutes: row.parent_duration_minutes,
+    area: row.area,
+    routine: row.routine === 1,
+    durationMinutes: row.duration_minutes,
+    completionCount: row.completion_count,
+    recordedSeconds: row.recorded_seconds,
+    planned: row.planned === 1,
+    completed: row.completed === 1,
+    stepCount: row.step_count,
+    completedStepCount: row.completed_step_count,
+    lastCompletedDay: row.last_completed_at === null ? '' : localDate(row.last_completed_at, zone),
+  });
+}
+
+export async function getGtdReport(db: D1Database, input: GetGtdReportRequest, zone: string, now: number) {
+  if (input.name !== 'gtdReport') invalid('The report is named gtdReport');
+  const span = reportSpan(input, zone, now);
+  const { start, end, days, area } = span;
+  const [marker, completionDays, timeDays, planCounts, progress] = await readReport(db, span, zone);
   const counts = new Map((completionDays?.results as unknown as DayCounts[]).map((row) => [row.day, row]));
   const times = new Map((timeDays?.results as unknown as DayTime[]).map((row) => [row.day, row]));
-  const dayMessages = days.map((day) => {
-    const count = counts.get(day);
-    const time = times.get(day);
-    return create(GtdReportDaySchema, {
-      day,
-      taskCompletionCount: count?.task_count ?? 0,
-      stepCompletionCount: count?.step_count ?? 0,
-      routineCompletionCount: count?.routine_count ?? 0,
-      unclassifiedCompletionCount: count?.unclassified_count ?? 0,
-      recordedSeconds: time?.seconds ?? 0,
-      workSeconds: time?.work_seconds ?? 0,
-      personalSeconds: time?.personal_seconds ?? 0,
-      unassignedSeconds: time?.unassigned_seconds ?? 0,
-    });
-  });
+  const dayMessages = days.map((day) => reportDay(day, counts.get(day), times.get(day)));
   const startedAt = (marker?.results[0] as { started_at: number } | undefined)?.started_at;
   const completeHistory =
-    startedAt !== undefined && firstWeek >= addDays(planningWeekId(localDate(startedAt, zone)), 7);
+    startedAt !== undefined && reportWeeks(span).firstWeek >= addDays(planningWeekId(localDate(startedAt, zone)), 7);
   const plan = planCounts?.results[0] as {
     task_count: number;
     step_count: number;
@@ -216,25 +260,6 @@ export async function getGtdReport(db: D1Database, input: GetGtdReportRequest, z
     routineRecordedSeconds: [...times.values()].reduce((total, day) => total + day.routine_seconds, 0),
     days: dayMessages,
     tasksTruncated: taskRows.length > REPORT_TASKS,
-    tasks: taskRows.slice(0, REPORT_TASKS).map((row) =>
-      create(GtdTaskProgressSchema, {
-        taskId: row.id,
-        title: row.title,
-        kind: row.kind,
-        parentId: row.parent_id,
-        parentTitle: row.parent_title,
-        parentDurationMinutes: row.parent_duration_minutes,
-        area: row.area,
-        routine: row.routine === 1,
-        durationMinutes: row.duration_minutes,
-        completionCount: row.completion_count,
-        recordedSeconds: row.recorded_seconds,
-        planned: row.planned === 1,
-        completed: row.completed === 1,
-        stepCount: row.step_count,
-        completedStepCount: row.completed_step_count,
-        lastCompletedDay: row.last_completed_at === null ? '' : localDate(row.last_completed_at, zone),
-      }),
-    ),
+    tasks: taskRows.slice(0, REPORT_TASKS).map((row) => taskProgress(row, zone)),
   });
 }

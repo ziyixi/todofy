@@ -28,22 +28,46 @@ function secure(response: Response, build: string, cacheControl = 'private, no-s
   if (build) result.headers.set(BUILD_HEADER, build);
   return result;
 }
+/** An authenticated owner request: the CSRF token, Mail's proxy, the API, then the static assets. */
+async function ownerRoute(request: Request, context: ApiContext, requestId: string, build: string): Promise<Response> {
+  const { env } = context;
+  const path = new URL(request.url).pathname;
+  if (path === '/api/tasks/csrf' && request.method === 'GET') {
+    return secure(Response.json({ token: '1' }), build);
+  }
+  if (path.startsWith('/api/mail/')) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') await checkCsrf(request, env, context.bypassed);
+    return secure(await mailRequest(request, env, requestId), build);
+  }
+  if (path.startsWith('/api/')) {
+    const result = await api.handle(request, context, requestId);
+    return secure(
+      result?.response ?? api.errorResponse(new RpcError(Code.NOT_FOUND, 'NOT_FOUND', UNKNOWN_ROUTE), requestId),
+      build,
+    );
+  }
+  if (request.method !== 'GET' && request.method !== 'HEAD')
+    throw new RpcError(Code.UNIMPLEMENTED, 'METHOD_NOT_ALLOWED', 'Method not allowed', { httpStatus: 405 });
+  const response = await env.ASSETS.fetch(request);
+  const immutable = response.status === 200 && /^\/assets\/[^/]+-[\w-]+\.(?:js|css)$/.test(path);
+  return secure(response, build, immutable ? 'private, max-age=31536000, immutable' : 'private, no-store');
+}
 export async function ownerRequest(request: Request, env: Env): Promise<Response> {
   const requestId = crypto.randomUUID();
   let build = '';
   try {
     const auth = await authenticate(request, env);
-    if (!auth.ok && (auth.failure === 'missing_token' || auth.failure === 'invalid_token')) {
+    if (!auth.ok) {
+      const tokenFailure = auth.failure === 'missing_token' || auth.failure === 'invalid_token';
       // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
-      const relogin = accessRelogin(request, auth, requestId);
+      const relogin = tokenFailure ? accessRelogin(request, auth, requestId) : null;
       if (relogin !== null) return secure(relogin, build);
-    }
-    if (!auth.ok)
       throw new RpcError(
-        auth.failure === 'missing_token' || auth.failure === 'invalid_token' ? Code.UNAUTHENTICATED : Code.UNAVAILABLE,
+        tokenFailure ? Code.UNAUTHENTICATED : Code.UNAVAILABLE,
         'UNAUTHORIZED',
         'A valid owner session is required',
       );
+    }
     build = env.BUILD_TREE ?? env.BUILD_SHA ?? '';
     const context: ApiContext = {
       env,
@@ -52,26 +76,7 @@ export async function ownerRequest(request: Request, env: Env): Promise<Response
       bypassed: auth.bypassed,
       internal: false,
     };
-    const path = new URL(request.url).pathname;
-    if (path === '/api/tasks/csrf' && request.method === 'GET') {
-      return secure(Response.json({ token: '1' }), build);
-    }
-    if (path.startsWith('/api/mail/')) {
-      if (request.method !== 'GET' && request.method !== 'HEAD') await checkCsrf(request, env, auth.bypassed);
-      return secure(await mailRequest(request, env, requestId), build);
-    }
-    if (path.startsWith('/api/')) {
-      const result = await api.handle(request, context, requestId);
-      return secure(
-        result?.response ?? api.errorResponse(new RpcError(Code.NOT_FOUND, 'NOT_FOUND', UNKNOWN_ROUTE), requestId),
-        build,
-      );
-    }
-    if (request.method !== 'GET' && request.method !== 'HEAD')
-      throw new RpcError(Code.UNIMPLEMENTED, 'METHOD_NOT_ALLOWED', 'Method not allowed', { httpStatus: 405 });
-    const response = await env.ASSETS.fetch(request);
-    const immutable = response.status === 200 && /^\/assets\/[^/]+-[\w-]+\.(?:js|css)$/.test(path);
-    return secure(response, build, immutable ? 'private, max-age=31536000, immutable' : 'private, no-store');
+    return await ownerRoute(request, context, requestId, build);
   } catch (error) {
     return secure(
       api.errorResponse(

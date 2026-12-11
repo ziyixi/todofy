@@ -453,6 +453,14 @@ export interface SyncBackupStore {
   put(key: string, value: unknown): void;
 }
 
+/** What backup_now's refusal reads besides the request: the stored state, today's runs, the time, a running verify. */
+export interface BackupNowContext {
+  state: BackupState | undefined;
+  startedToday: number;
+  now: number;
+  verifying?: boolean;
+}
+
 /**
  * Why backup_now may not start now (a refusal code), or null, in this order: `invalid_argument` (a target or an
  * until), `backup_unconfigured` (no BACKUPS binding: Tasks then makes no backup at all, its only backup switch),
@@ -464,10 +472,7 @@ export interface SyncBackupStore {
 export function backupNowRefusal(
   env: Pick<Env, 'BACKUPS'>,
   request: Pick<RunOpInput, 'target' | 'until'>,
-  state: BackupState | undefined,
-  startedToday: number,
-  now: number,
-  verifying = false,
+  { state, startedToday, now, verifying = false }: BackupNowContext,
 ): string | null {
   if (request.target !== undefined || request.until !== undefined) return 'invalid_argument';
   if (!env.BACKUPS) return 'backup_unconfigured';
@@ -507,7 +512,8 @@ export function backupNowHost(
 ): OpHost {
   const state = () => store.get(STATE_KEY) as BackupState | undefined;
   return {
-    refusal: (request, startedToday, now) => backupNowRefusal(env, request, state(), startedToday, now, verifying()),
+    refusal: (request, startedToday, now) =>
+      backupNowRefusal(env, request, { state: state(), startedToday, now, verifying: verifying() }),
     start: (request, now) => {
       store.put(STATE_KEY, startManualBackup(state(), request.runId, now));
     },
