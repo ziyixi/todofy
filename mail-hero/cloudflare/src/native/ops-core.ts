@@ -48,7 +48,6 @@ import { secondCopyOps } from './second-copy.ts';
 import type { CopyFacts } from '@ziyixi/backup-copy';
 import { withSecretFingerprints } from '@ziyixi/ops-kit';
 
-type Row = Record<string, any>;
 type SeverityName = wire.Signal['severity'];
 export const MAIL_HERO_CAPABILITIES = ['canary_producer', 'guard', 'op_catalog'] as const;
 const ERROR_CODES: readonly string[] = wireEnum(ErrorCodeSchema, ErrorCode).names;
@@ -142,31 +141,48 @@ function guardOf(coordinator: CoordinatorOpsStatus | null) {
     : create(GuardStateSchema, { level: GuardLevel.NORMAL });
 }
 
-/** Pure: health, modes, signals and counters from the bounded reads (IMPLEMENTATION.md 2.4). */
-export function buildStatus({ time, env, coordinator, snapshot, active }: StatusInput): wire.OpsStatus {
-  const maintenance = env.MAINTENANCE_MODE === 'true',
-    forced = forceSendPaused(env);
-  const base = {
-    version: 'ops-v1',
-    app: 'mail-hero',
-    generatedAt: new Date(time).toISOString(),
-    uiUrl: uiURL(env.PUBLIC_HOST) ?? undefined,
-    capabilities: [...MAIL_HERO_CAPABILITIES],
+/** What buildStatus reads once the coordinator, the snapshot and the active alerts all answered. */
+interface StatusFacts {
+  time: number;
+  coordinator: CoordinatorOpsStatus;
+  snapshot: AlertSnapshot;
+  maintenance: boolean;
+  forced: boolean;
+  messageLimit: number | null;
+  byteLimit: number | null;
+  copies: ReturnType<typeof secondCopyOps>;
+}
+
+/** ingest_quota_80's metrics when today's intake reached 80% of either daily limit; null otherwise. */
+function ingestQuota({ coordinator, messageLimit, byteLimit }: StatusFacts): Record<string, number> | null {
+  if (!messageLimit || !byteLimit) return null;
+  const today = coordinator.ingest_today;
+  const percent = Math.round(Math.max(today.messages / messageLimit, today.bytes / byteLimit) * 1000) / 10;
+  if (percent < 80) return null;
+  return {
+    messages: today.messages,
+    bytes: today.bytes,
+    message_limit: messageLimit,
+    byte_limit: byteLimit,
+    percent,
   };
-  if (!coordinator || !snapshot || !active) {
-    // Modes from deployment variables only: the others were not read and are not guessed.
-    return toWire(
-      OpsStatusSchema,
-      create(OpsStatusSchema, {
-        ...base,
-        health: Health.DOWN,
-        modes: { maintenance, force_send_paused: forced },
-        guard: guardOf(coordinator),
-        signals: [{ code: 'status_unavailable', severity: Severity.CRITICAL }],
-      }),
-    );
-  }
-  const guard = coordinator.guard;
+}
+
+/** pause_sending's hold (contracts/ops-v1 IMPLEMENTATION.md §1): its end as seconds left, `since` when it began. */
+function pauseSignal({ coordinator, time }: StatusFacts): Signal | null {
+  const pause = coordinator.pause;
+  if (!pause || pause.until <= time) return null;
+  return create(SignalSchema, {
+    code: 'op_paused',
+    severity: Severity.INFO,
+    metrics: { seconds_left: Math.max(0, Math.ceil((pause.until - time) / 1000)) },
+    since: new Date(pause.since).toISOString(),
+  });
+}
+
+/** The signals in force, most severe first, then by code. */
+function statusSignals(facts: StatusFacts, active: NonNullable<StatusInput['active']>): Signal[] {
+  const { time, coordinator, snapshot } = facts;
   const view: AlertSnapshot = { ...snapshot };
   if (coordinator.capacity) {
     view.capacity_used_bytes = coordinator.capacity.used_bytes;
@@ -186,41 +202,19 @@ export function buildStatus({ time, env, coordinator, snapshot, active }: Status
     );
   };
   for (const signal of alertSignals(view, time)) if (signal.active) add(signal.code, signal.severity, signal.metrics);
-  if (maintenance) add('maintenance_mode', 'critical');
-  if (forced) add('force_send_paused', 'warning');
+  if (facts.maintenance) add('maintenance_mode', 'critical');
+  if (facts.forced) add('force_send_paused', 'warning');
   if (snapshot.send_paused) add('send_paused', 'warning');
-  const messageLimit = limit(env.INGEST_DAILY_MESSAGE_LIMIT, 300),
-    byteLimit = limit(env.INGEST_DAILY_BYTE_LIMIT, 256 * 1024 * 1024);
-  const today = coordinator.ingest_today;
-  if (messageLimit && byteLimit) {
-    const percent = Math.round(Math.max(today.messages / messageLimit, today.bytes / byteLimit) * 1000) / 10;
-    if (percent >= 80)
-      add('ingest_quota_80', 'warning', {
-        messages: today.messages,
-        bytes: today.bytes,
-        message_limit: messageLimit,
-        byte_limit: byteLimit,
-        percent,
-      });
-  }
+  const quota = ingestQuota(facts);
+  if (quota) add('ingest_quota_80', 'warning', quota);
   if (!snapshot.forwarding) add('forwarding_off', 'info');
   if (coordinator.backup_active) add('backup_active', 'info');
+  const guard = coordinator.guard;
   if (guard.level === 'shed' && guard.until)
     add('guard_shed', 'info', { seconds_left: Math.max(0, Math.ceil((Date.parse(guard.until) - time) / 1000)) });
-  // pause_sending's hold (contracts/ops-v1 IMPLEMENTATION.md §1): its end as seconds left, `since` when it began.
-  const pause = coordinator.pause;
-  if (pause && pause.until > time) {
-    signals.push(
-      create(SignalSchema, {
-        code: 'op_paused',
-        severity: Severity.INFO,
-        metrics: { seconds_left: Math.max(0, Math.ceil((pause.until - time) / 1000)) },
-        since: new Date(pause.since).toISOString(),
-      }),
-    );
-  }
-  const copies = secondCopyOps(coordinator.second_copy, time);
-  for (const warning of copies.warnings) add(warning.code, 'warning', warning.metrics);
+  const pause = pauseSignal(facts);
+  if (pause) signals.push(pause);
+  for (const warning of facts.copies.warnings) add(warning.code, 'warning', warning.metrics);
   // Another lineage's snapshots held from the rolling retention: restore or download them before it ends.
   const hold = coordinator.second_copy_retention;
   if (hold && hold.until > time)
@@ -230,13 +224,14 @@ export function buildStatus({ time, env, coordinator, snapshot, active }: Status
     });
   const rank = (signal: Signal) => RANK[SEVERITY.name(signal.severity) ?? 'info'];
   signals.sort((a, b) => rank(a) - rank(b) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
-  const health = maintenance
-    ? Health.DOWN
-    : signals.some((signal) => signal.severity !== Severity.INFO)
-      ? Health.DEGRADED
-      : Health.OK;
+  return signals;
+}
+
+/** The counters, numbers only and at most MAX_COUNTERS of them. */
+function statusCounters({ time, coordinator, snapshot, messageLimit, byteLimit, copies }: StatusFacts) {
+  const today = coordinator.ingest_today;
   const oldest = snapshot.oldest_pending_at ? Date.parse(snapshot.oldest_pending_at) : NaN;
-  const counters = numbers(
+  return numbers(
     {
       jobs_pending: coordinator.jobs_pending,
       jobs_failed: coordinator.jobs_failed,
@@ -261,6 +256,48 @@ export function buildStatus({ time, env, coordinator, snapshot, active }: Status
     },
     MAX_COUNTERS,
   );
+}
+
+/** Pure: health, modes, signals and counters from the bounded reads (IMPLEMENTATION.md 2.4). */
+export function buildStatus({ time, env, coordinator, snapshot, active }: StatusInput): wire.OpsStatus {
+  const maintenance = env.MAINTENANCE_MODE === 'true',
+    forced = forceSendPaused(env);
+  const base = {
+    version: 'ops-v1',
+    app: 'mail-hero',
+    generatedAt: new Date(time).toISOString(),
+    uiUrl: uiURL(env.PUBLIC_HOST) ?? undefined,
+    capabilities: [...MAIL_HERO_CAPABILITIES],
+  };
+  if (!coordinator || !snapshot || !active) {
+    // Modes from deployment variables only: the others were not read and are not guessed.
+    return toWire(
+      OpsStatusSchema,
+      create(OpsStatusSchema, {
+        ...base,
+        health: Health.DOWN,
+        modes: { maintenance, force_send_paused: forced },
+        guard: guardOf(coordinator),
+        signals: [{ code: 'status_unavailable', severity: Severity.CRITICAL }],
+      }),
+    );
+  }
+  const facts: StatusFacts = {
+    time,
+    coordinator,
+    snapshot,
+    maintenance,
+    forced,
+    messageLimit: limit(env.INGEST_DAILY_MESSAGE_LIMIT, 300),
+    byteLimit: limit(env.INGEST_DAILY_BYTE_LIMIT, 256 * 1024 * 1024),
+    copies: secondCopyOps(coordinator.second_copy, time),
+  };
+  const signals = statusSignals(facts, active);
+  const health = maintenance
+    ? Health.DOWN
+    : signals.some((signal) => signal.severity !== Severity.INFO)
+      ? Health.DEGRADED
+      : Health.OK;
   return toWire(
     OpsStatusSchema,
     create(OpsStatusSchema, {
@@ -271,11 +308,11 @@ export function buildStatus({ time, env, coordinator, snapshot, active }: Status
         force_send_paused: forced,
         send_paused: !!snapshot.send_paused,
         forwarding: !!snapshot.forwarding,
-        backup_active: !!coordinator.backup_active,
+        backup_active: coordinator.backup_active,
       },
       guard: guardOf(coordinator),
       signals: signals.slice(0, MAX_SIGNALS),
-      counters,
+      counters: statusCounters(facts),
       lastBackupAt: timestamp(snapshot.last_backup_at) ?? undefined,
     }),
   );
@@ -351,50 +388,74 @@ const unavailable = (reason: string): Started => started(StartCanaryResult_State
 /** The current default target: settings, current endpoint and its current revision (one row). */
 const TARGET_SQL = `SELECT s.mode,s.send_paused,e.id endpoint_id,e.paused,e.archived_at,e.current_revision_id,r.id revision_id,r.blocked_reason,r.blocked_until
   FROM app_settings s LEFT JOIN webhook_endpoints e ON e.id=s.current_endpoint_id LEFT JOIN endpoint_revisions r ON r.id=e.current_revision_id WHERE s.id=1`;
+/** TARGET_SQL's row: the endpoint and revision columns are null when the settings name none. */
+type TargetRow = {
+  mode: string;
+  send_paused: number;
+  endpoint_id: string | null;
+  paused: number | null;
+  archived_at: string | null;
+  current_revision_id: string | null;
+  revision_id: string | null;
+  blocked_reason: string | null;
+  blocked_until: string | null;
+};
+/** A revision's block holds sending until its recheck is due (no recheck time: until the owner clears it). */
+function blockInForce(row: Pick<TargetRow, 'blocked_reason' | 'blocked_until'>, time: number): boolean {
+  return !!row.blocked_reason && (!row.blocked_until || Date.parse(row.blocked_until) > time);
+}
+/** The revision the canary is queued for, or the answer that holds it (the owner's holds, then a missing target). */
+function canaryRevision(target: TargetRow, time: number): string | Started {
+  if (target.send_paused) return paused('settings_paused');
+  if (target.mode !== 'forward' || !target.endpoint_id || !target.revision_id) return unavailable('no_endpoint');
+  if (target.paused || target.archived_at) return paused('endpoint_paused');
+  if (blockInForce(target, time)) return paused('endpoint_blocked');
+  return target.revision_id;
+}
+/** The answer when the synthetic delivery was refused: capacity and a running backup are reasons, the rest
+ * `unavailable`. */
+async function refusedCanary(env: Env, error: unknown): Promise<Started> {
+  const code = error instanceof HttpError ? error.code : error instanceof Error ? error.message : '';
+  // The capacity reservation, or the capacity-guarded message or delivery insert, refused it.
+  if (['logical_capacity', 'message_not_found', 'message_changed'].includes(code)) return unavailable('capacity');
+  if (code === 'backup_in_progress') {
+    try {
+      if ((await backupStatus(env)).paused) return unavailable('backup_active');
+    } catch {
+      /* unavailable */
+    }
+  }
+  return opsError('unavailable');
+}
 
 /** startCanary(): idempotent per run_id; nothing is queued while sending would be held. At most two D1
  * reads before the synthetic delivery's own statements. */
 export async function startCanary(env: Env, input: unknown, time = Date.now()): Promise<wire.StartCanaryResult> {
   const runID = request(() => fromWireArguments(CanaryProducerService.method.startCanary, [input])).runId;
   const maintenance = env.MAINTENANCE_MODE === 'true';
-  let target: Row | null;
+  let target: TargetRow | null;
   try {
     // The run's own event first: a repeated call gets its event_id back even in maintenance, which
     // stops writes and background work, not this one-row read.
     const existing = await env.DB.prepare('SELECT event_id FROM deliveries WHERE action_request_id=?')
       .bind(canaryActionID(runID))
-      .first<Row>();
+      .first<{ event_id: string }>();
     if (existing) return queued(existing.event_id);
     if (maintenance) return unavailable('maintenance');
-    target = await env.DB.prepare(TARGET_SQL).first<Row>();
+    target = await env.DB.prepare(TARGET_SQL).first<TargetRow>();
   } catch {
     return maintenance ? unavailable('maintenance') : opsError('unavailable');
   }
   if (!target) opsError('unavailable');
   // The ops-v1 reason of the hold above the owner's: FORCE_SEND_PAUSED, or pause_sending's timed hold like it.
   if (forceSendPaused(env) || (await sendPauseUntil(env)) !== null) return paused('send_paused');
-  if (target!.send_paused) return paused('settings_paused');
-  if (target!.mode !== 'forward' || !target!.endpoint_id || !target!.revision_id) return unavailable('no_endpoint');
-  if (target!.paused || target!.archived_at) return paused('endpoint_paused');
-  if (target!.blocked_reason && (!target!.blocked_until || Date.parse(target!.blocked_until) > time))
-    return paused('endpoint_blocked');
+  const revisionID = canaryRevision(target, time);
+  if (typeof revisionID !== 'string') return revisionID;
   let eventID: string;
   try {
-    eventID = await withBackupWrite(env, () =>
-      requestDelivery(env, { kind: 'canary', revisionID: target!.revision_id, runID }),
-    );
+    eventID = await withBackupWrite(env, () => requestDelivery(env, { kind: 'canary', revisionID, runID }));
   } catch (error) {
-    const code = error instanceof HttpError ? error.code : error instanceof Error ? error.message : '';
-    // The capacity reservation, or the capacity-guarded message or delivery insert, refused it.
-    if (['logical_capacity', 'message_not_found', 'message_changed'].includes(code)) return unavailable('capacity');
-    if (code === 'backup_in_progress') {
-      try {
-        if ((await backupStatus(env)).paused) return unavailable('backup_active');
-      } catch {
-        /* unavailable */
-      }
-    }
-    return opsError('unavailable');
+    return await refusedCanary(env, error);
   }
   return queued(eventID);
 }
@@ -407,52 +468,86 @@ export const CANARY_DELIVERY_SQL = `SELECT d.state,d.attempt_count,d.created_at,
   FROM deliveries d JOIN messages m ON m.id=d.message_id JOIN endpoint_revisions r ON r.id=d.endpoint_revision_id
   JOIN webhook_endpoints e ON e.id=r.endpoint_id JOIN app_settings s ON s.id=1
   WHERE d.event_id=? AND m.canary_run_id IS NOT NULL`;
+/** CANARY_DELIVERY_SQL's row. */
+export type CanaryRow = {
+  state: string;
+  attempt_count: number;
+  created_at: string;
+  delivered_at: string | null;
+  last_error: string | null;
+  endpoint_paused: number;
+  archived_at: string | null;
+  send_paused: number;
+  blocked_reason: string | null;
+  blocked_until: string | null;
+  last_http_status: number | null;
+};
+type CanaryInit = MessageInitShape<typeof CanaryDeliverySchema>;
+const writeCanary = (fields: CanaryInit) => toWire(CanaryDeliverySchema, create(CanaryDeliverySchema, fields));
+/** The last attempt's HTTP status when it is one (100 to 599). */
+function httpStatus(value: number | null): number | undefined {
+  return value !== null && Number.isInteger(value) && value >= 100 && value <= 599 ? value : undefined;
+}
+/** A delivered, failed or cancelled event's answer; null while the event still waits. */
+function settledCanary(
+  row: CanaryRow,
+  facts: { attempts: number; lastHttpStatus: number | undefined; error: string | null },
+): CanaryInit | null {
+  const { attempts, lastHttpStatus, error } = facts;
+  if (row.state === 'delivered') {
+    return {
+      state: CanaryDelivery_State.DELIVERED,
+      attempts: Math.max(1, attempts),
+      lastHttpStatus,
+      deliveredAt: timestamp(row.delivered_at) ?? timestamp(row.created_at) ?? undefined,
+    };
+  }
+  if (row.state === 'failed' || row.state === 'cancelled') {
+    return {
+      state: CanaryDelivery_State.FAILED,
+      attempts,
+      lastHttpStatus,
+      errorCode: error ?? (row.state === 'cancelled' ? 'canary_cancelled' : 'delivery_failed'),
+    };
+  }
+  return null;
+}
+/** Whether any hold applies to a waiting event: the revision's block, a pause at any level, or maintenance. */
+function canaryHeld(
+  row: CanaryRow,
+  env: Pick<Env, 'FORCE_SEND_PAUSED' | 'MAINTENANCE_MODE'>,
+  holds: { blocked: boolean; opPaused: boolean },
+): boolean {
+  return (
+    holds.blocked ||
+    forceSendPaused(env) ||
+    holds.opPaused ||
+    env.MAINTENANCE_MODE === 'true' ||
+    !!row.send_paused ||
+    !!row.endpoint_paused ||
+    !!row.archived_at
+  );
+}
 /** Pure mapping of that row (null: no canary with this ID, also a real mail's event). A hold reads `paused`
  * exactly where the owner UI shows effective_state paused (api-common deliveryJSON) and startCanary would
  * answer paused: pauses, and a block of the event's revision that is not yet due for a recheck (then
  * `error_code` is the block code). */
 export function canaryDeliveryState(
-  row: Row | null,
+  row: CanaryRow | null,
   env: Pick<Env, 'FORCE_SEND_PAUSED' | 'MAINTENANCE_MODE'>,
   time = Date.now(),
   opPaused = false,
 ): wire.CanaryDelivery {
-  const write = (fields: MessageInitShape<typeof CanaryDeliverySchema>) =>
-    toWire(CanaryDeliverySchema, create(CanaryDeliverySchema, fields));
-  if (!row) return write({ state: CanaryDelivery_State.UNKNOWN });
-  const attempts = Math.max(0, Number(row.attempt_count) || 0);
-  const status = Number(row.last_http_status);
-  const lastHttpStatus =
-    row.last_http_status !== null && Number.isInteger(status) && status >= 100 && status <= 599 ? status : undefined;
+  if (!row) return writeCanary({ state: CanaryDelivery_State.UNKNOWN });
+  const attempts = Math.max(0, row.attempt_count || 0);
+  const lastHttpStatus = httpStatus(row.last_http_status);
   const error = isCode(row.last_error) ? row.last_error : null;
-  if (row.state === 'delivered') {
-    return write({
-      state: CanaryDelivery_State.DELIVERED,
-      attempts: Math.max(1, attempts),
-      lastHttpStatus,
-      deliveredAt: timestamp(row.delivered_at) ?? timestamp(row.created_at)!,
-    });
-  }
-  if (row.state === 'failed' || row.state === 'cancelled') {
-    return write({
-      state: CanaryDelivery_State.FAILED,
-      attempts,
-      lastHttpStatus,
-      errorCode: error ?? (row.state === 'cancelled' ? 'canary_cancelled' : 'delivery_failed'),
-    });
-  }
-  const blocked = !!row.blocked_reason && (!row.blocked_until || Date.parse(row.blocked_until) > time);
-  const held =
-    blocked ||
-    forceSendPaused(env) ||
-    opPaused ||
-    env.MAINTENANCE_MODE === 'true' ||
-    !!row.send_paused ||
-    !!row.endpoint_paused ||
-    !!row.archived_at;
+  const settled = settledCanary(row, { attempts, lastHttpStatus, error });
+  if (settled) return writeCanary(settled);
+  const blocked = blockInForce(row, time);
   const code = blocked && isCode(row.blocked_reason) ? row.blocked_reason : error;
-  return write({
-    state: held ? CanaryDelivery_State.PAUSED : CanaryDelivery_State.PENDING,
+  return writeCanary({
+    state: canaryHeld(row, env, { blocked, opPaused }) ? CanaryDelivery_State.PAUSED : CanaryDelivery_State.PENDING,
     attempts,
     lastHttpStatus,
     errorCode: code ?? undefined,
@@ -460,9 +555,9 @@ export function canaryDeliveryState(
 }
 export async function canaryDelivery(env: Env, eventID: unknown): Promise<wire.CanaryDelivery> {
   const { eventId } = request(() => fromWireArguments(CanaryProducerService.method.canaryDelivery, [eventID]));
-  let row: Row | null;
+  let row: CanaryRow | null;
   try {
-    row = await env.DB.prepare(CANARY_DELIVERY_SQL).bind(eventId).first<Row>();
+    row = await env.DB.prepare(CANARY_DELIVERY_SQL).bind(eventId).first<CanaryRow>();
   } catch {
     return opsError('unavailable');
   }
