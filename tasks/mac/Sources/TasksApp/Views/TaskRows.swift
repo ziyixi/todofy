@@ -241,7 +241,7 @@ struct TaskRowView: View {
         .overlay(alignment: .topTrailing) {
             if context.board { moreMenu.background(Palette.surface, in: RoundedRectangle(cornerRadius: 4)).opacity(hover ? 1 : 0) }
         }
-        .frame(minHeight: context.compact || context.nested ? 0 : 35, alignment: .topLeading)
+        .frame(minHeight: context.compact || context.nested || context.dayKnown ? 0 : 35, alignment: .topLeading)
         .padding(.top, context.compact ? 5 : (context.board ? 8 : 10))
         .padding(.bottom, context.compact ? 5 : (context.board ? 7 : 9))
         .padding(.horizontal, context.board ? 2 : 4)
