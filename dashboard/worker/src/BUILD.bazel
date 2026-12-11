@@ -465,6 +465,7 @@ ts_source_library(
     deps = [
         ":infra-changes",
         ":items/audit",
+        ":items/machine",
         ":items/schema",
         ":time",
     ],
