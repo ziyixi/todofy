@@ -25,6 +25,14 @@ enum PreviewSnapshots {
             await pause(2)
             capture(name, in: directory)
         }
+        // The Upcoming board too, then the layout as it was.
+        let defaults = UserDefaults.standard
+        let layout = defaults.string(forKey: "tasks.upcoming-layout")
+        defaults.set("board", forKey: "tasks.upcoming-layout")
+        model.route = Route(page: .upcoming)
+        await pause(1.5)
+        capture("upcoming-board", in: directory)
+        defaults.set(layout, forKey: "tasks.upcoming-layout")
         model.route = Route(page: .today)
         await pause(1.5)
         if let first = model.tasks.first(where: { $0.childCount > 0 }) ?? model.tasks.first {
