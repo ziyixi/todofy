@@ -13,7 +13,7 @@
  *   item). Nothing is written for a condition that did not change, but its last_seen every SEEN_STEP_MS. A closed item
  *   opens again when its signature changed or its condition had recovered since; a harmless one when its signature
  *   changed or its verdict expired. The attempts stay with the item.
- * - An absent condition is marked recovered only when `resolved` says so (the strip's own rule, state.ts
+ * - An absent condition is marked recovered only when `resolved` says so (the strip's own rule, state-views.ts
  *   attentionResolved): an unavailable source is not recovery.
  * - A shelved item whose shelving ended returns to needs_owner. A new or reopened item whose signal an operation on
  *   another item expected is linked to that item while the expectation holds.

@@ -280,7 +280,7 @@ outcome. Home reads that outcome back every 5 minutes while it runs and keeps th
   object refuses those two. Nothing is sent and no other app is called: the drill reads `HOME_BACKUPS` only.
 - The first drill (2026-12-10) found that a new store could not take production's backups (`backup_unsupported`):
   `canary_runs` there still has `canary_id`, unused since 2026-10-05, which every store made before then has and every
-  backup of it names. A new store creates that column too (`worker/src/state.ts` SCHEMA), so a release restores every
+  backup of it names. A new store creates that column too (`worker/src/state-store.ts` SCHEMA), so a release restores every
   backup it kept; a column a store keeps must stay in SCHEMA for as long as a backup may hold it.
 - Storage's monthly drill keeps reading Home's second copy in Dropbox as before; this one checks Home's own restore.
 

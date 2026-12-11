@@ -18,14 +18,6 @@
       "count": 1
     }
   },
-  "src/state.ts": {
-    "complexity": {
-      "count": 3
-    },
-    "max-lines": {
-      "count": 1
-    }
-  },
   "test/backup.test.ts": {
     "complexity": {
       "count": 2

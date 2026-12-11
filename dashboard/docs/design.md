@@ -16,7 +16,7 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | Source | Responsibility |
 | --- | --- |
 | `worker/src/index.ts`, `http.ts` | Thin fetch/scheduled handlers, owner authentication, mutation-header checks and shared HTTP transcoding |
-| `worker/src/state.ts` | SQLite HomeState, serialized operations, persisted observations and receipts |
+| `worker/src/state.ts`, `state-store.ts`, `state-views.ts`, `state-tick.ts` | SQLite HomeState (its RPC methods; its tables; its views; its tick and queue steps), serialized operations, persisted observations and receipts |
 | `worker/src/backup.ts`, `restore.ts` | HomeState's daily backup to its own bucket and a restore into an empty store ([backup](backup.md)) |
 | `worker/src/ops-client.ts` | Generated service calls, timeout/error mapping and wire validation |
 | `worker/src/op-catalog-client.ts` | ops.catalog.v1 runs of the operations the registry declares, without a caller yet (§12) |
