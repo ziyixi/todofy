@@ -37,6 +37,8 @@ SHARED = PurePosixPath("tools/config/ruff.toml")
 # Configurations that keep their own rules (they need not extend the shared one).
 OWN_STYLE = {PurePosixPath("newsletter/pyproject.toml")}
 CONFIG_NAMES = ("pyproject.toml", "ruff.toml", ".ruff.toml")
+# Settings with which an extending configuration would drop shared rules (adding rules with extend-select is fine).
+NARROWING = ("select", "ignore", "extend-ignore")
 
 
 def ruff() -> str | None:
@@ -91,6 +93,13 @@ def config_problems(configs: dict[PurePosixPath, dict]) -> list[str]:
             problems.append(f"{path} does not extend {SHARED}")
         if config["requires-python"] is not None and "target-version" not in config["ruff"]:
             problems.append(f"{path} has requires-python but no target-version (Ruff would take requires-python)")
+        lint = config["ruff"].get("lint", {})
+        narrowed = sorted(key for key in NARROWING if key in config["ruff"] or key in lint)
+        if narrowed:
+            problems.append(
+                f"{path} sets {', '.join(narrowed)}: the shared rules hold everywhere (silence one finding with a "
+                "`# noqa: <code>` that says why, or per-file-ignores for generated or test-only patterns)"
+            )
     return problems
 
 
@@ -200,6 +209,10 @@ class RatchetLogicTest(unittest.TestCase):
                 "requires-python": ">=3.14",
             },
             PurePosixPath("lib/ruff.toml"): {"ruff": {"line-length": 88}, "requires-python": None},
+            PurePosixPath("loose/ruff.toml"): {
+                "ruff": {"extend": "../tools/config/ruff.toml", "lint": {"ignore": ["BLE001"], "extend-select": ["D"]}},
+                "requires-python": None,
+            },
             PurePosixPath("newsletter/pyproject.toml"): {"ruff": {"line-length": 80}, "requires-python": ">=3.14"},
         }
         self.assertEqual(
@@ -207,6 +220,10 @@ class RatchetLogicTest(unittest.TestCase):
             [
                 "app/pyproject.toml has requires-python but no target-version (Ruff would take requires-python)",
                 "lib/ruff.toml does not extend tools/config/ruff.toml",
+                (
+                    "loose/ruff.toml sets ignore: the shared rules hold everywhere (silence one finding with a "
+                    "`# noqa: <code>` that says why, or per-file-ignores for generated or test-only patterns)"
+                ),
             ],
         )
 

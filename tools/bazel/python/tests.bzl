@@ -43,18 +43,20 @@ def unittest_test(name, srcs, modules, args = [], **kwargs):
         **kwargs
     )
 
-def ruff_test(name, command, config, paths, data = [], **kwargs):
+def ruff_test(name, command, config, paths, data = [], baseline = None, **kwargs):
     """Check declared paths using Ruff without a cache.
 
-    `check` passes while no file's count of a rule rises above .github/scripts/python_lint_baseline.json (the frozen
-    findings of code that predates a rule); `format` fails on any file Ruff would change.
+    `check` passes while no file's count of a rule rises above the frozen findings of code that predates a rule:
+    `baseline`, by default .github/scripts/python_lint_baseline.json (another repository, such as the private checkout,
+    passes its own, keyed by paths from its root); `format` fails on any file Ruff would change.
     """
+    baseline = baseline or _RUFF_BASELINE
     py_test(
         name = name,
         srcs = [_RUFF_MAIN],
         args = [_rootpath(_RUFF), _rootpath(config), command] + (["--check"] if command == "format" else []) + paths,
-        data = [config, _RUFF, _RUFF_BASE, _RUFF_BASELINE] + data,
-        env = {"RUFF_BASELINE": _rootpath(_RUFF_BASELINE)} if command == "check" else {},
+        data = [config, _RUFF, _RUFF_BASE, baseline] + data,
+        env = {"RUFF_BASELINE": _rootpath(baseline)} if command == "check" else {},
         legacy_create_init = False,
         main = _RUFF_MAIN,
         **kwargs

@@ -8,21 +8,23 @@
   ".github/scripts/docs_audit.py": {
     "RUF005": 1
   },
+  ".github/scripts/drift_desired.py": {
+    "FURB167": 1,
+    "PLW1510": 1
+  },
   ".github/scripts/infra_guard.py": {
     "C901": 1,
     "E501": 1,
     "UP037": 2
   },
+  ".github/scripts/private_catalog.py": {
+    "BLE001": 2
+  },
   ".github/scripts/private_lane.py": {
-    "RUF100": 1,
     "SIM108": 1
   },
   ".github/scripts/private_revision.py": {
-    "PLR0917": 1,
-    "RUF100": 1
-  },
-  ".github/scripts/private_source.py": {
-    "RUF100": 2
+    "PLR0917": 1
   },
   ".github/scripts/test_app_isolation.py": {
     "C901": 1,
@@ -32,11 +34,14 @@
     "SIM105": 1
   },
   ".github/scripts/test_audit_sources.py": {
-    "E501": 1
+    "E501": 1,
+    "FURB167": 1
   },
   ".github/scripts/test_bazel_ci.py": {
     "E501": 2,
     "I001": 1,
+    "PLC0206": 1,
+    "PLW1510": 1,
     "RUF005": 4,
     "RUF059": 2,
     "UP031": 1
@@ -50,6 +55,9 @@
   ".github/scripts/test_composite_actions.py": {
     "E501": 5
   },
+  ".github/scripts/test_doc_references.py": {
+    "FURB167": 1
+  },
   ".github/scripts/test_drift_desired.py": {
     "E501": 4,
     "RUF100": 2
@@ -57,6 +65,7 @@
   ".github/scripts/test_infra_config.py": {
     "E501": 2,
     "F401": 1,
+    "FURB167": 46,
     "RUF005": 2,
     "RUF012": 1,
     "RUF100": 2
@@ -72,6 +81,7 @@
   },
   ".github/scripts/test_personal_mcp_integration.py": {
     "E501": 2,
+    "FURB167": 7,
     "I001": 1
   },
   ".github/scripts/test_private_catalog.py": {
@@ -79,7 +89,9 @@
     "SIM117": 3
   },
   ".github/scripts/test_private_checkout.py": {
-    "E501": 2
+    "E501": 2,
+    "FURB167": 1,
+    "ISC004": 1
   },
   ".github/scripts/test_private_lane.py": {
     "RUF012": 1
@@ -93,6 +105,9 @@
     "RUF100": 1,
     "SIM117": 1
   },
+  ".github/scripts/test_python_lint.py": {
+    "PLW1510": 1
+  },
   ".github/scripts/test_reconcile_workflow.py": {
     "E402": 2,
     "E501": 1,
@@ -103,9 +118,18 @@
     "E731": 2,
     "PLR0917": 2
   },
+  ".github/scripts/test_rules_registry.py": {
+    "ISC004": 1
+  },
   ".github/scripts/test_shared_code.py": {
     "E402": 1,
     "E501": 1
+  },
+  ".github/scripts/test_tsconfig_strictness.py": {
+    "FURB167": 1
+  },
+  ".github/scripts/test_ui_check_coverage.py": {
+    "FURB167": 2
   },
   ".github/scripts/test_ui_shell_apps.py": {
     "E501": 1,
@@ -117,8 +141,12 @@
   ".github/scripts/test_worker_release_workflow.py": {
     "E501": 2
   },
+  ".github/scripts/test_workflow_lint.py": {
+    "PLW1510": 4
+  },
   ".github/scripts/test_wrangler_configs.py": {
     "E501": 12,
+    "FURB167": 14,
     "I001": 2,
     "RUF012": 1,
     "RUF100": 2
@@ -126,11 +154,17 @@
   ".github/scripts/workflow_sources.py": {
     "B023": 3,
     "B905": 1,
+    "FURB167": 10,
     "RUF005": 3,
     "UP033": 1
   },
+  "codex-gateway/src/codex_gateway/modelrouter.py": {
+    "BLE001": 4
+  },
   "codex-gateway/src/codex_gateway/runtime.py": {
+    "BLE001": 1,
     "RUF021": 1,
+    "S110": 1,
     "SIM105": 1
   },
   "codex-gateway/tests/image_probe.py": {
@@ -151,6 +185,7 @@
     "E501": 3,
     "I001": 2,
     "PLR0917": 3,
+    "PLW1510": 2,
     "SIM105": 1,
     "UP017": 2,
     "UP035": 1,
@@ -172,8 +207,11 @@
   },
   "infra/tests/test_infra_state.py": {
     "B905": 1,
+    "C408": 9,
     "F401": 1,
     "I001": 1,
+    "ISC004": 4,
+    "PIE810": 1,
     "PLR0917": 5,
     "RUF005": 2,
     "RUF059": 6,
@@ -184,24 +222,32 @@
     "SIM117": 1
   },
   "infra/tests/test_platform_export.py": {
-    "I001": 1
+    "I001": 1,
+    "PLW1510": 3
   },
   "infra/tests/test_reconcile.py": {
     "E501": 1
   },
   "mail-hero/deploy/backup/mailhero_backup.py": {
     "B905": 1,
+    "BLE001": 3,
     "C901": 1,
     "E501": 10,
+    "FURB162": 3,
+    "FURB167": 1,
     "I001": 1,
     "PLR0915": 1,
     "PLR0917": 1,
+    "PLW1510": 1,
+    "S110": 3,
     "SIM102": 1,
     "SIM105": 3,
     "SIM300": 1,
     "UP017": 2
   },
   "mail-hero/deploy/backup/native_backup.py": {
+    "BLE001": 1,
+    "FURB162": 1,
     "I001": 1,
     "RUF021": 3
   },
@@ -215,16 +261,15 @@
     "I001": 1
   },
   "mail-hero/deploy/cloudflare-admin.py": {
-    "I001": 1
+    "BLE001": 1,
+    "I001": 1,
+    "PLW1510": 1
   },
   "model-router/tools/check_connections.py": {
     "I001": 1
   },
   "model-router/tools/test/test_connections.py": {
     "I001": 1
-  },
-  "packages/py-jobkit/src/jobkit.py": {
-    "RUF100": 1
   },
   "packages/research-datasets/src/research_datasets/client.py": {
     "B905": 3,
@@ -259,8 +304,7 @@
     "C901": 9,
     "PLR0915": 7,
     "PLR0917": 5,
-    "RUF005": 2,
-    "RUF100": 1
+    "RUF005": 2
   },
   "packages/research-datasets/src/research_datasets/groups/domain.py": {
     "C901": 3,
@@ -285,8 +329,7 @@
   "packages/research-datasets/src/research_datasets/materialize.py": {
     "C901": 3,
     "E501": 1,
-    "PLR0915": 2,
-    "RUF100": 2
+    "PLR0915": 2
   },
   "packages/research-datasets/src/research_datasets/ml_publish.py": {
     "SIM105": 1
@@ -300,8 +343,7 @@
   },
   "packages/research-datasets/src/research_datasets/raw_diagnostics.py": {
     "C901": 2,
-    "PLR0915": 1,
-    "RUF100": 1
+    "PLR0915": 1
   },
   "packages/research-datasets/src/research_datasets/release_features.py": {
     "B905": 1,
@@ -407,9 +449,6 @@
   "platform/src/personal_cloud/backup/export.py": {
     "E501": 2
   },
-  "platform/src/personal_cloud/backup/recovery.py": {
-    "RUF100": 1
-  },
   "platform/src/personal_cloud/backup/restore.py": {
     "RUF021": 1
   },
@@ -417,11 +456,7 @@
     "C901": 1,
     "PLR0915": 1,
     "PLR0917": 1,
-    "RUF100": 3,
     "SIM105": 1
-  },
-  "platform/src/personal_cloud/deployment/ops_commands.py": {
-    "RUF100": 2
   },
   "platform/src/personal_cloud/deployment/reconcile.py": {
     "B905": 1
@@ -432,17 +467,11 @@
   "platform/src/personal_cloud/deployment/store.py": {
     "E501": 1
   },
-  "platform/src/personal_cloud/observer/collector.py": {
-    "RUF100": 2
-  },
   "platform/src/personal_cloud/observer/systemd_snapshot.py": {
     "SIM105": 1
   },
   "platform/src/personal_cloud/status_daemon/evidence.py": {
     "PLR0917": 1
-  },
-  "platform/src/personal_cloud/status_daemon/server.py": {
-    "RUF100": 1
   },
   "platform/tests/deployment/test_ops_commands.py": {
     "E731": 1
@@ -452,9 +481,11 @@
   },
   "proto/python/src/ziyixi_proto/http_routes.py": {
     "B905": 1,
+    "FURB167": 1,
     "UP035": 1
   },
   "proto/python/src/ziyixi_proto/wire_json.py": {
+    "DTZ001": 1,
     "PLR0917": 3
   },
   "proto/test/python/roundtrip.py": {
@@ -464,14 +495,20 @@
     "E501": 1
   },
   "proto/test/python/test_platform_runtime.py": {
+    "FURB167": 1,
     "I001": 1,
     "RUF005": 2
   },
+  "proto/test/python/test_selected_generation.py": {
+    "S102": 1
+  },
   "proto/tools/bazel_breaking.py": {
-    "I001": 1
+    "I001": 1,
+    "PLW1510": 1
   },
   "proto/tools/bazel_checks.py": {
-    "I001": 1
+    "I001": 1,
+    "PLW1510": 1
   },
   "proto/tools/bazel_codegen.py": {
     "I001": 1
@@ -496,32 +533,98 @@
   "proto/tools/wire_rules.py": {
     "C901": 1
   },
+  "todofy/tests/runtime/test_backup.py": {
+    "PLW1510": 2
+  },
+  "todofy/tests/runtime/test_metrics_daily.py": {
+    "ISC004": 1
+  },
   "todofy/tests/unit/mail_cases.py": {
     "C901": 1
   },
   "todofy/tests/unit/report_cases.py": {
     "PLR0917": 1
   },
+  "todofy/tests/unit/test_mail_received_schema_legacy.py": {
+    "DTZ001": 1
+  },
+  "todofy/tests/unit/test_notes_archive.py": {
+    "FLY002": 1
+  },
   "todofy/tests/unit/test_owner_ui.py": {
     "PLR0917": 1
+  },
+  "todofy/tests/unit/test_report_schema_legacy.py": {
+    "DTZ001": 1
+  },
+  "todofy/tests/unit/test_reports_retention.py": {
+    "ISC004": 1
+  },
+  "todofy/tools/backup_restore.py": {
+    "FURB167": 4,
+    "PLW1510": 1
+  },
+  "todofy/tools/legacy_migration/test_legacy_to_d1.py": {
+    "FURB167": 1
+  },
+  "todofy/tools/legacy_migration/test_roundtrip_d1.py": {
+    "PLW1510": 1
+  },
+  "todofy/tools/legacy_migration/verify_d1.py": {
+    "PLW1510": 1
+  },
+  "todofy/tools/test_backup_restore.py": {
+    "ISC004": 1
+  },
+  "todofy/worker/todofy/core/backup.py": {
+    "DTZ007": 1
+  },
+  "todofy/worker/todofy/core/ops.py": {
+    "FURB162": 1,
+    "PYI041": 1
   },
   "todofy/worker/todofy/core/report_schema.py": {
     "PLR0917": 2
   },
+  "todofy/worker/todofy/runtime/backup.py": {
+    "BLE001": 2
+  },
   "todofy/worker/todofy/runtime/coordinator.py": {
+    "BLE001": 10,
+    "ISC004": 3,
     "PLR0917": 3
   },
   "todofy/worker/todofy/runtime/ledger.py": {
     "PLR0917": 3
   },
+  "todofy/worker/todofy/runtime/mail.py": {
+    "BLE001": 1
+  },
+  "todofy/worker/todofy/runtime/metrics.py": {
+    "BLE001": 2,
+    "ISC004": 2
+  },
+  "todofy/worker/todofy/runtime/notes_archive.py": {
+    "BLE001": 2
+  },
   "todofy/worker/todofy/runtime/op_catalog.py": {
+    "ISC004": 1,
     "PLR0917": 1
   },
+  "todofy/worker/todofy/runtime/ops.py": {
+    "BLE001": 1,
+    "ISC004": 2
+  },
   "todofy/worker/todofy/runtime/owner_ui.py": {
+    "BLE001": 1,
     "PLR0917": 2
   },
   "todofy/worker/todofy/runtime/reports.py": {
+    "BLE001": 1,
     "PLR0917": 3
+  },
+  "todofy/worker/todofy/runtime/second_copy.py": {
+    "BLE001": 1
   },
   "tools/bazel/ci/graph_test.py": {
     "C901": 1,
@@ -531,6 +634,7 @@
   },
   "tools/bazel/ci/metrics.py": {
     "E501": 5,
+    "ISC004": 4,
     "PLR0917": 1
   },
   "tools/bazel/ci/plan.py": {
@@ -543,15 +647,11 @@
     "E501": 1
   },
   "tools/bazel/ci/private_target_index.py": {
-    "RUF100": 1,
     "SIM105": 1
   },
-  "tools/bazel/ci/private_test_summary.py": {
-    "RUF100": 1
-  },
   "tools/bazel/ci/releases.py": {
-    "PLR0917": 4,
-    "RUF100": 3
+    "FURB162": 1,
+    "PLR0917": 4
   },
   "tools/bazel/ci/test_ci.py": {
     "E501": 3,
@@ -579,11 +679,17 @@
     "I001": 1,
     "RUF100": 1
   },
+  "tools/cloud-bootstrap/bootstrap_inventory.py": {
+    "TRY004": 1
+  },
   "tools/cloud-bootstrap/cloud_api.py": {
     "PLR0917": 1
   },
   "tools/cloud-bootstrap/github_secrets.py": {
     "SIM108": 1
+  },
+  "tools/cloud-bootstrap/inventory_pr.py": {
+    "ISC004": 1
   },
   "tools/cloud-bootstrap/private_input.py": {
     "C901": 1,
@@ -600,13 +706,18 @@
   },
   "tools/cloud-bootstrap/tofu_bootstrap.py": {
     "C901": 1,
-    "I001": 1
+    "I001": 1,
+    "TRY004": 1
   },
   "tools/cloud-config/cloud_profile.py": {
     "E501": 1
   },
   "tools/cloud-config/generate.py": {
-    "C901": 1
+    "C901": 1,
+    "FURB167": 1
+  },
+  "tools/cloud-config/tests/test_cloud_config.py": {
+    "ISC004": 1
   },
   "tools/cloud-release/api.py": {
     "PLR0917": 1
@@ -630,13 +741,11 @@
   },
   "tools/cloud-release/tests/test_release.py": {
     "E501": 1,
+    "ISC004": 1,
     "RUF100": 1
   },
   "tools/cloud-release/tests/test_website_retirement.py": {
     "E402": 1
-  },
-  "tools/cloud-release/worker_release.py": {
-    "RUF100": 1
   },
   "tools/container-release/image.py": {
     "I001": 1
@@ -656,12 +765,20 @@
   "tools/handoff/test_merged.py": {
     "B905": 1
   },
+  "tools/infra-plan-summary/summary.py": {
+    "ISC004": 1
+  },
   "tools/infra-plan-summary/test_summary.py": {
     "RUF100": 1
   },
+  "tools/new-app/test_new_app.py": {
+    "PLW1510": 1
+  },
   "tools/new_app.py": {
     "E501": 2,
-    "PLR0917": 1
+    "FURB167": 4,
+    "PLR0917": 1,
+    "PLW1510": 1
   },
   "tools/service-catalog/catalog.py": {
     "B023": 2,
@@ -672,11 +789,13 @@
     "PLR0917": 1
   },
   "tools/service-catalog/ci_jobs.py": {
-    "E501": 3
+    "E501": 3,
+    "FURB167": 3
   },
   "tools/service-catalog/completeness.py": {
     "C901": 2,
     "E501": 13,
+    "FURB167": 1,
     "RUF100": 2
   },
   "tools/service-catalog/inventory.py": {
@@ -723,12 +842,6 @@
   "tools/vps-bootstrap/reader.py": {
     "RUF005": 4,
     "SIM105": 1
-  },
-  "tools/vps-bootstrap/repair.py": {
-    "RUF100": 1
-  },
-  "tools/vps-bootstrap/repair_gate.py": {
-    "RUF100": 1
   },
   "tools/vps-bootstrap/tests/test_binaries.py": {
     "E402": 5
