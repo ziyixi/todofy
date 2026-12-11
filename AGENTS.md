@@ -41,7 +41,9 @@
 - 应用从不互相导入代码、配置或测试工具。允许共享的只有 `contracts/`、`proto/`、`packages/`；
   `tools/` 只供测试、构建、部署脚本和应用自己 `tools/` 下的 owner 本机工具使用，生产源码与包不得导入应用或这些工具。
   各工具的共享配置（如 Worker 的 TypeScript 选项 `tools/config/tsconfig.worker.json`）放 `tools/config/`，应用的 tsconfig
-  用 `extends` 继承它、只写自己的 include/exclude，不再逐字复制。ESLint 规则只在 `tools/config/eslint.mjs` 的预设里
+  用 `extends` 继承它、只写自己的 include/exclude，不再逐字复制。每个 tsconfig（连同所继承的）至少打开两个基础
+  配置共有的严格选项，`.github/scripts/test_tsconfig_strictness.py` 只放过 `tsconfig_strictness_baseline.json` 里
+  仍缺的项（只减不增），新项目从底线起步。ESLint 规则只在 `tools/config/eslint.mjs` 的预设里
   （`worker`、`web`、`scripts`）：应用的 `eslint.config.js` 只导入这个预设模块，两个应用都要的规则加进预设，不在应用里各写一份；
   ESLint 及其插件只装在根 `package.json`（网站除外），应用的 `package.json` 不列。
   每个 TS/JS 文件都要落在某个 `eslint.config.js` 之下：`.github/scripts/test_lint_coverage.py` 只放过

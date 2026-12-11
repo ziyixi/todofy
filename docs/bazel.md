@@ -33,8 +33,11 @@ differs per app. It reads the conventional targets of `<app>/worker/test`: `type
 changes only the source paths in the bundle's comments. A Worker's `tsconfig.json` extends the shared flags in
 `tools/config/tsconfig.worker.json` and lists only what it includes; `worker_package` gives that base to the type checks
 (as a `ts_config` dependency of `:worker_config`), the lint and `application_sources`, so every action that reads the
-Worker's `tsconfig.json` also has the file it extends. A Worker whose flags differ (Personal MCP, Model Router) keeps its
-own.
+Worker's `tsconfig.json` also has the file it extends. A Worker whose flags differ (Personal MCP, Model Router) keeps
+its own. `.github/scripts/test_tsconfig_strictness.py` holds every tsconfig (with what it extends) to the compiler
+options both bases turn on (`strict`, `noUncheckedIndexedAccess`, `noFallthroughCasesInSwitch`, unused names,
+`verbatimModuleSyntax`, `isolatedModules`, `erasableSyntaxOnly`); `tsconfig_strictness_baseline.json` lists the gaps
+of older projects and only shrinks.
 
 Every `eslint.config.js` calls a preset of `tools/config/eslint.mjs` (`worker` for Workers, packages and typed tools,
 `web` for browser UIs, `scripts` for deploy scripts and owner tools outside every tsconfig) with its own directory and, at most, a few app-specific rule objects. `eslint_test`
