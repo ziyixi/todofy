@@ -26,6 +26,8 @@ import { isPhone, usePhone } from './phone';
 import { PULL_ACT, usePullToRefresh } from './usePullToRefresh';
 import { PhoneTabBar } from './components/PhoneTabBar';
 import { QuickAddSheet } from './components/QuickAddSheet';
+import { NotificationsDialog } from './components/NotificationsDialog';
+import { usePushSync } from './push';
 import { useOutdated } from './outdated';
 import { useLaunchQueue, type Launch } from './launch';
 import { TitleBar, useTitlebarOverlay } from './titlebar';
@@ -71,7 +73,9 @@ export function App() {
   const [showSidebar, setShowSidebar] = useState(false);
   // Quick add on a phone (QuickAddSheet), with the page's defaults; wider windows open the task dialog instead.
   const [quickAdd, setQuickAdd] = useState<{ defaults?: Partial<TaskDraft> }>();
+  const [notifications, setNotifications] = useState(false);
   const phone = usePhone();
+  usePushSync(catalog);
   // Each pull to refresh on a phone: the pages that read on their own take it as a refresh revision.
   const [pulls, setPulls] = useState(0);
   // Each new positive value opens Plan's weekly review checklist: the review link on load, then each review
@@ -162,10 +166,13 @@ export function App() {
     findSession();
   });
   // The installed app on a phone has no reload: a pull at the top reads the page and the counts again.
-  const pull = usePullToRefresh(phone && !editor && !quickAdd && !catalogEditor && !showSidebar, async () => {
-    setPulls((count) => count + 1);
-    await Promise.all([isListView(currentRoute.current.page) ? list.refresh() : undefined, loadCatalog()]);
-  });
+  const pull = usePullToRefresh(
+    phone && !editor && !quickAdd && !catalogEditor && !showSidebar && !notifications,
+    async () => {
+      setPulls((count) => count + 1);
+      await Promise.all([isListView(currentRoute.current.page) ? list.refresh() : undefined, loadCatalog()]);
+    },
+  );
   useEffect(() => {
     const change = () => {
       taskOpenSequence.current++;
@@ -338,6 +345,10 @@ export function App() {
           onEditCatalog={editCatalog}
           onCatalogSaved={refreshCatalog}
           onError={actions.setNotice}
+          onNotifications={() => {
+            setShowSidebar(false);
+            setNotifications(true);
+          }}
         />
         <SidebarResize />
         {showSidebar && (
@@ -485,6 +496,11 @@ export function App() {
             onAdd={() => void addTask()}
             showAdd={isListView(route.page) && route.page !== 'completed'}
           />
+        )}
+        {notifications && (
+          <ErrorBoundary>
+            <NotificationsDialog onClose={() => setNotifications(false)} />
+          </ErrorBoundary>
         )}
         {quickAdd && catalog.timeZone && (
           <ErrorBoundary>

@@ -1,5 +1,6 @@
 import {
   Archive,
+  Bell,
   CalendarDays,
   CalendarRange,
   ChartLine,
@@ -61,6 +62,7 @@ export function Sidebar({
   onEditCatalog,
   onCatalogSaved,
   onError,
+  onNotifications,
 }: {
   route: Route;
   catalog: Catalog;
@@ -69,6 +71,8 @@ export function Sidebar({
   onEditCatalog: (kind: CatalogKind, item?: CatalogItem) => void;
   onCatalogSaved: () => Promise<void>;
   onError: (message: string) => void;
+  /** Opens the Notifications dialog. */
+  onNotifications?: () => void;
 }) {
   const [projectsOpen, setProjectsOpen] = useState(() => {
     try {
@@ -320,6 +324,12 @@ export function Sidebar({
           <Archive size={20} />
           <span>{showArchived ? 'Show active projects' : 'Archived projects'}</span>
         </button>
+        {onNotifications && (
+          <button className="nav-item" onClick={onNotifications}>
+            <Bell size={20} />
+            <span>Notifications</span>
+          </button>
+        )}
       </div>
     </aside>
   );

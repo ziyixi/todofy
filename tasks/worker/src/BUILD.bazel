@@ -54,6 +54,7 @@ ts_source_library(
         ":mail",
         ":model",
         ":plan",
+        ":reminder-api",
         ":review",
         ":task-copy",
         ":task-order",
@@ -364,6 +365,27 @@ alias(
 )
 
 ts_source_library(
+    name = "reminder-api",
+    srcs = [":reminder-api.ts"],
+    deps = [
+        ":env",
+        ":errors",
+        ":jobs",
+        ":reminders",
+        ":web-push",
+        "//proto/tasks/ui/v1:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:protobuf-wkt",
+        "//proto/ts:rpc-status",
+    ],
+)
+
+alias(
+    name = "reminders",
+    actual = ":cycle_backup_runner",
+)
+
+ts_source_library(
     name = "model",
     srcs = [":model.ts"],
     deps = [
@@ -560,6 +582,11 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "web-push",
+    srcs = [":web-push.ts"],
+)
+
+ts_source_library(
     name = "cycle_backup_runner",
     srcs = [
         ":backup-runner.ts",
@@ -568,6 +595,7 @@ ts_source_library(
         ":gtd.ts",
         ":jobs.ts",
         ":mail.ts",
+        ":reminders.ts",
         ":review.ts",
         ":schedule.ts",
         ":second-copy.ts",
@@ -581,6 +609,7 @@ ts_source_library(
         ":receipts",
         ":task-read",
         ":task-write",
+        ":web-push",
         "//packages/backup-copy:lib",
         "//packages/backup-kit:lib",
         "//packages/task-dates:lib",
@@ -606,6 +635,7 @@ ts_source_library(
         ":api",
         ":auth",
         ":env",
+        ":reminder-api",
         "//packages/edge-auth:lib",
         "//proto/tasks/ui/v1:ts",
         "//proto/ts:http-transcoder",

@@ -316,6 +316,31 @@ js_library(
 )
 
 js_library(
+    name = "src__push",
+    srcs = [":push.ts"],
+    deps = [
+        ":src__api",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
+    name = "src__components__NotificationsDialog",
+    srcs = [
+        ":components/NotificationsDialog.tsx",
+        ":components/notifications.css",
+    ],
+    deps = [
+        ":src__api",
+        ":src__components__Dialog",
+        ":src__push",
+        "//proto/tasks/ui/v1:ts",
+        "//tasks/web:node_modules/lucide-react",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
     name = "src__useDeleteConfirmation",
     srcs = [":useDeleteConfirmation.ts"],
     deps = ["//tasks/web:node_modules/react"],
@@ -996,6 +1021,7 @@ js_library(
         ":src__components__CatalogView",
         ":src__components__ErrorBoundary",
         ":src__components__PhoneTabBar",
+        ":src__components__NotificationsDialog",
         ":src__components__QuickAddSheet",
         ":src__components__Sidebar",
         ":src__components__SidebarResize",
@@ -1008,6 +1034,7 @@ js_library(
         ":src__phone",
         ":src__routes",
         ":src__titlebar",
+        ":src__push",
         ":src__usePullToRefresh",
         ":src__useReturnRefresh",
         ":src__useTaskActions",
