@@ -54,6 +54,7 @@ describe('the build', () => {
       'options.js',
       'probe.js',
       'sw.js',
+      'tokens.css',
     ]);
     const manifest = JSON.parse(readFileSync(join(built.folder, 'manifest.json'), 'utf8'));
     expect([manifest.version, manifest.version_name]).toEqual(['2026.105.903', 'abc1234']);

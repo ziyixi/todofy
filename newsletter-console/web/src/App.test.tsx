@@ -150,8 +150,8 @@ describe('the console shell', () => {
     const css = readFileSync(join(import.meta.dirname, 'style.css'), 'utf8');
     expect(css).not.toContain('prefers-color-scheme');
     expect(css).not.toMatch(/^\s*color-scheme:/m);
-    // Only mail and chart images keep a white page under them (--light-content).
-    const own = css.replace(/\/\*[\s\S]*?\*\//g, '').replace('--light-content: #fff;', '');
+    // Even the white page under mail and chart images is a shared token (--pc-light-content).
+    const own = css.replace(/\/\*[\s\S]*?\*\//g, '');
     expect(own).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
     const page = readFileSync(join(import.meta.dirname, '..', 'index.html'), 'utf8');
     expect(page).toContain('<html lang="zh-CN" data-color-scheme="auto">');

@@ -122,6 +122,24 @@
   --pc-gain: #1d7348;
   --pc-loss: #a8322a;
 
+  /* A white ground for content drawn for a white page (mail bodies, chart images): the same in both schemes. */
+  --pc-light-content: #ffffff;
+
+  /* The recall extension's options page keeps its own palette (mailsort's grounds with recall's violet accent), named
+     here so that its stylesheet spells out no colour. Only recall/extension/src/options.css uses these. */
+  --pc-recall-options-bg: #f6f6f4;
+  --pc-recall-options-surface: #ffffff;
+  --pc-recall-options-sunken: #efefec;
+  --pc-recall-options-ink: #1d1d1f;
+  --pc-recall-options-muted: #6e6e73;
+  --pc-recall-options-line: #e5e5e1;
+  --pc-recall-options-accent: #56419a;
+  --pc-recall-options-accent-ink: #ffffff;
+  --pc-recall-options-accent-soft: #eae5f5;
+  --pc-recall-options-warn: #9a5b08;
+  --pc-recall-options-warn-soft: #fbf0df;
+  --pc-recall-options-danger: #b42318;
+
   /* Type. */
   --pc-font-sans:
     -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Noto Sans CJK SC',
@@ -234,6 +252,18 @@
     --pc-series-8: #6d665b;
     --pc-gain: #74c495;
     --pc-loss: #f0958a;
+    --pc-recall-options-bg: #141416;
+    --pc-recall-options-surface: #1c1c1f;
+    --pc-recall-options-sunken: #26262a;
+    --pc-recall-options-ink: #ececee;
+    --pc-recall-options-muted: #9b9ba1;
+    --pc-recall-options-line: #2e2e33;
+    --pc-recall-options-accent: #b9a8ea;
+    --pc-recall-options-accent-ink: #1b1433;
+    --pc-recall-options-accent-soft: #2e2842;
+    --pc-recall-options-warn: #f0b44c;
+    --pc-recall-options-warn-soft: #3a2c14;
+    --pc-recall-options-danger: #f97066;
     --pc-shadow-overlay: 0 12px 32px rgb(0 0 0 / 45%);
     --pc-backdrop: rgb(0 0 0 / 55%);
   }

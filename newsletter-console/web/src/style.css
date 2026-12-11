@@ -30,7 +30,7 @@
   --serif: var(--pc-font-read);
   --mono: var(--pc-font-mono);
   /* Mail and chart images are drawn for a white page, so they keep one in both schemes. */
-  --light-content: #fff;
+  --light-content: var(--pc-light-content);
 }
 *,
 *::before,
