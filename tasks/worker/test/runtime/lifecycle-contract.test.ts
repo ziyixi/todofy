@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { startHarness, type Harness } from './harness.ts';
 
-// The traces contracts/task-lifecycle-v1 exports (built by Lean, so Bazel passes the path): every call's answer and
+// The traces contracts/task-lifecycle-v2 exports (built by Lean, so Bazel passes the path): every call's answer and
 // the trace's tasks and dependencies after it, which the Worker must match exactly.
 interface Call {
   call: 'edit' | 'complete' | 'reopen' | 'delete' | 'undelete';
@@ -131,11 +131,11 @@ async function send(call: Call, id: string, etag: string): Promise<Response> {
 }
 
 test.skipIf(!contract)(
-  'every lifecycle call answers and leaves the tasks and dependencies as task-lifecycle-v1 says',
+  'every lifecycle call answers and leaves the tasks and dependencies as task-lifecycle-v2 says',
   { timeout: 600_000 },
   async () => {
     if (!contract) return;
-    expect(contract.contract).toBe('task-lifecycle-v1');
+    expect(contract.contract).toBe('task-lifecycle-v2');
     expect(contract.cases.length).toBeGreaterThan(50);
     for (const [number, trace] of contract.cases.entries()) {
       const ids = await setUp(trace);

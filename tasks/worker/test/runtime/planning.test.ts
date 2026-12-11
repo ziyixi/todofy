@@ -406,6 +406,35 @@ test('a recurring prerequisite is done after its next completion, and a reopened
   expect((await read(waiter)).dependencies?.map((value) => value.done ?? false)).toEqual([true, false]);
 });
 
+test('reopening gives back the dependencies the completion removed, unless one would close a cycle', async () => {
+  const lifecycle = async (task: Pick<Task, 'name'>, call: 'complete' | 'reopen') => {
+    const response = await harness.mutate('POST', `/api/tasks/v1/${task.name}:${call}`, {
+      etag: (await read(task)).etag,
+      request_id: randomUUID(),
+    });
+    expect(response.status, await response.clone().text()).toBe(200);
+    return response.json<Task>();
+  };
+  const waiter = await make({ title: 'Synthetic after the venue' });
+  const venue = await make({ title: 'Synthetic venue' });
+  const after = await make({ title: 'Synthetic after the waiter' });
+  await waitsFor(waiter, venue.id);
+  await waitsFor(after, waiter.id);
+  // A completed task waits for nothing; its Undo (a reopen) gives the dependency back, in the answer too.
+  await lifecycle(waiter, 'complete');
+  expect((await read(waiter)).dependencies ?? []).toEqual([]);
+  const reopened = await lifecycle(waiter, 'reopen');
+  expect(reopened.dependencies).toEqual([{ prerequisite_id: venue.id, title: 'Synthetic venue' }]);
+  expect(await edges(waiter.id)).toEqual([{ prerequisite_id: venue.id, baseline_count: 0, deleted: 0 }]);
+  // While the waiter is complete, `after` (which waits for it) no longer holds, so the venue may wait for `after`.
+  // Giving the waiter its dependency back would close waiter → venue → after → waiter: it stays removed.
+  await lifecycle(waiter, 'complete');
+  await waitsFor(await read(venue), after.id);
+  const again = await lifecycle(waiter, 'reopen');
+  expect(again.dependencies ?? []).toEqual([]);
+  expect(await edges(waiter.id)).toEqual([{ prerequisite_id: venue.id, baseline_count: 0, deleted: 1 }]);
+});
+
 test('a set that keeps a done dependency keeps it done; removed and added again, it waits again', async () => {
   const waiter = await make({ title: 'Synthetic after the next report' });
   const weekly = await make({ title: 'Synthetic recurring report', due_date: '2099-01-05', recurrence: 'every week' });

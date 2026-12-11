@@ -14,9 +14,9 @@ This file states, once, what each call does to a forest of tasks and their depen
    its deletion time, through every call but an undelete (`deleted_stays`), and an undelete brings back only tasks that
    one deletion removed, with that deletion's time (`undelete_only_its_stamp`); an edit touches only the title
    (`edit_only_title`); a completed task waits for nothing (`completed_waits_for_nothing`); a reopened task and its
-   ancestors are open (`reopen_opens_up`). On sample forests the kernel checks each Undo gives the earlier tasks back
-   exactly (`undo_*`); `main` checks the same on every Undo in every exported trace, and checks the invariants on
-   every state, before it writes anything.
+   ancestors are open (`reopen_opens_up`). On sample forests the kernel checks each Undo gives the earlier tasks and
+   dependencies back exactly (`undo_*`) and that no dependency comes back to close a cycle (`restore_skips_a_cycle`);
+   `main` checks the same Undos on every exported trace, and the invariants on every state, before it writes anything.
 3. **Teeth**: `main` refuses to write the cases unless each broken Worker in `flaws` answers differently on one.
 
 Not modelled: moves, recurring tasks (their completion moves dates instead of closing), Focus queue rows, and the
@@ -105,6 +105,21 @@ def mapTasks (s : State) (f : Nat → Task → Task) : State := { s with tasks :
 
 end State
 
+/-- Whether task `a` waits for task `b` through live dependencies, at most `fuel` of them in a row. -/
+def waitsFor (edges : List Edge) : Nat → Nat → Nat → Bool
+  | 0, _, _ => false
+  | fuel + 1, a, b => edges.any fun e => e.deletedAt.isNone && e.task == a && (e.pre == b || waitsFor edges fuel e.pre b)
+
+/-- Brings back, in their order, the removed dependencies `want` names, each unless its prerequisite already waits
+for its task through the live ones and those brought back before it: that would close a cycle, which the Worker
+never allows (UpdateTask refuses one). -/
+def restoreEdges (edges : List Edge) (want : Edge → Bool) : List Edge :=
+  (List.range edges.length).foldl (fun acc k =>
+    match acc[k]? with
+    | some e =>
+      if want e && !waitsFor acc (acc.length + 1) e.pre e.task then acc.set k { e with deletedAt := none } else acc
+    | none => acc) edges
+
 def bump (t : Task) : Task := { t with rev := t.rev + 1 }
 def closed (t : Task) (now : Nat) : Task := bump { t with done := true, doneAt := some now }
 def opened (t : Task) : Task := bump { t with done := false, doneAt := none }
@@ -122,16 +137,24 @@ def complete (s : State) (i now : Nat) : State :=
       if sub.contains e.task && e.deletedAt.isNone then { e with deletedAt := some now } else e }
 
 /-- Reopening opens the task, the tasks below it that its completion closed (they carry its completion time), and
-its complete ancestors: an open task never sits under a complete one it reopened. -/
+its complete ancestors: an open task never sits under a complete one it reopened. Each task it reopens with the
+completion gets back the dependencies that completion removed (they carry its time too) on tasks still live. -/
 def reopenBy (s : State) (i : Nat) (closedWith : Nat → Task → Bool) : State :=
   let up := s.above i
   s.mapTasks fun j t =>
     if j == i || closedWith j t || (up.contains j && t.done && t.deletedAt.isNone) then opened t else t
 
-def reopen (s : State) (i : Nat) : State :=
+def reopenTasks (s : State) (i : Nat) : State :=
   let stamp := (s.get i).bind (·.doneAt)
   let sub := s.below i
   s.reopenBy i fun j t => sub.contains j && j != i && t.done && t.doneAt == stamp
+
+def reopen (s : State) (i : Nat) : State :=
+  let stamp := (s.get i).bind (·.doneAt)
+  let sub := s.below i
+  let s' := s.reopenTasks i
+  { s' with edges := restoreEdges s'.edges fun e =>
+      stamp.isSome && e.deletedAt == stamp && sub.contains e.task && s'.live e.pre && (s'.get e.task).all (!·.done) }
 
 /-- A deletion stamps the live subtree, and every dependency it has or is waited for by, with one time. -/
 def delete (s : State) (i now : Nat) : State :=
@@ -143,16 +166,14 @@ def delete (s : State) (i now : Nat) : State :=
       else e }
 
 /-- An undelete clears exactly one deletion's stamp: the tasks it removed under `i`, then each dependency it removed
-whose two tasks are live again and whose waiting task is still open (a task completed since waits for nothing). -/
+whose two tasks are live again and whose waiting task is still open (a task completed since waits for nothing),
+unless it would close a cycle. -/
 def undeleteBy (s : State) (i d : Nat) (keep : State → Edge → Bool) : State :=
   let back := s.stamped d 33 i
   let s' := s.mapTasks fun j t =>
     if back.contains j && t.deletedAt == some d then bump { t with deletedAt := none } else t
-  let edges := s'.edges.map fun e =>
-    if e.deletedAt == some d && (back.contains e.task || back.contains e.pre) && keep s' e then
-      { e with deletedAt := none }
-    else e
-  { s' with edges }
+  { s' with edges := restoreEdges s'.edges fun e =>
+      e.deletedAt == some d && (back.contains e.task || back.contains e.pre) && keep s' e }
 
 def undelete (s : State) (i d : Nat) : State :=
   s.undeleteBy i d fun s' e => s'.live e.task && s'.live e.pre && (s'.get e.task).all (!·.done)
@@ -241,6 +262,9 @@ theorem refused_changes_nothing (s : State) (now : Nat) (c : Call) (h : (step s 
 theorem get_mapTasks (s : State) (f : Nat → Task → Task) (j : Nat) : (s.mapTasks f).get j = (s.get j).map (f j) := by
   simp [State.mapTasks, State.get, List.getElem?_mapIdx]
 
+/-- A reopen's tasks are the ones `reopenTasks` writes; it changes only dependencies besides. -/
+theorem reopen_get (s : State) (i j : Nat) : (s.reopen i).get j = (s.reopenTasks i).get j := rfl
+
 /-- A deleted task stays deleted, with its deletion time, through every call but an undelete. -/
 theorem deleted_stays (s : State) (now : Nat) (c : Call) (hc : ∀ i, c ≠ .undelete i) (j d : Nat)
     (hj : (s.get j).bind (·.deletedAt) = some d) : ((step s now c).2.get j).bind (·.deletedAt) = some d := by
@@ -264,7 +288,7 @@ theorem deleted_stays (s : State) (now : Nat) (c : Call) (hc : ∀ i, c ≠ .und
   | reopen i fresh =>
     simp only [step, State.guarded]
     split <;> (try split) <;> (try split) <;> (try exact hj) <;> (try split) <;> (try exact hj)
-    simp only [State.reopen, State.reopenBy]
+    simp only [reopen_get, State.reopenTasks, State.reopenBy]
     exact keep _ fun t ht => by split <;> simp_all [opened, bump]
   | delete i fresh =>
     simp only [step, State.guarded]
@@ -344,7 +368,7 @@ theorem reopen_opens_up (s : State) (now i : Nat) (fresh : Bool) (h : (step s no
   rw [hg] at h ⊢
   by_cases hdone : t0.done = true
   · rw [ite_eq_left_of_eq_true _ _ (eq_true hdone)]
-    simp only [State.reopen, State.reopenBy, get_mapTasks, ht, Option.map_some]
+    simp only [reopen_get, State.reopenTasks, State.reopenBy, get_mapTasks, ht, Option.map_some]
     rcases hj with rfl | ⟨hup, hl⟩
     · simp [opened, bump]
     · have hdel : t.deletedAt.isNone = true := by simp_all [State.live]
@@ -368,12 +392,32 @@ def sample : State :=
     edges := [{ task := 2, pre := 4, deletedAt := none }, { task := 4, pre := 1, deletedAt := none }] }
 
 /-- Completing 0 closes 1 and 2 with it (3 keeps its own time) and removes 2's dependency; Undo reopens exactly
-those, so every task is as it was. The removed dependency stays removed. -/
+those and gives the dependency back, so everything is as it was. -/
 theorem undo_complete_sample :
     let (a, s1) := step sample 5 (.complete 0 true)
     let (b, s2) := step s1 6 (.reopen 0 true)
-    a = .ok ∧ b = .ok ∧ sameTasks s2 sample = true ∧ s2.edges = s1.edges ∧
+    a = .ok ∧ b = .ok ∧ sameTasks s2 sample = true ∧ s2.edges = sample.edges ∧
       s1.edges.map (·.deletedAt) = [some 5, none] := by decide
+
+/-- A dependency a completion removed stays removed when its prerequisite was deleted since, and the deletion's own
+Undo does not bring it back either (it carries the completion's time). Undoing the deletion first, then the
+completion, gives it back. -/
+theorem removed_dependency_follows_its_stamp :
+    let s1 := (step sample 5 (.complete 2 true)).2
+    let s2 := (step s1 6 (.delete 4 true)).2
+    let s3 := (step s2 7 (.reopen 2 true)).2
+    let s4 := (step s2 7 (.undelete 4)).2
+    let s5 := (step s4 8 (.reopen 2 true)).2
+    s3.edges.map (·.deletedAt) = [some 5, some 6] ∧ s5.edges = sample.edges := by decide
+
+/-- A dependency comes back only if it closes no cycle: here 4 waits for 2 (added while 2 was complete, so 2 waited
+for nothing), and 2's own dependency on 4 stays removed when 2 reopens. -/
+theorem restore_skips_a_cycle :
+    let s : State := { sample with edges := [{ task := 2, pre := 4, deletedAt := some 5 }, { task := 4, pre := 2, deletedAt := none }],
+                                   tasks := sample.tasks.set 2 (node (some 1) 2 (some 5)) }
+    (step s 6 (.reopen 2 true)).2.edges.map (·.deletedAt) = [some 5, none] ∧
+      (step { s with edges := s.edges.set 1 { task := 4, pre := 2, deletedAt := some 3 } } 6 (.reopen 2 true)).2.edges.map
+        (·.deletedAt) = [none, some 3] := by decide
 
 /-- Completing a subtask and undoing it reopens only that subtask: its parent was open and stays open. -/
 theorem undo_complete_leaf_sample :
@@ -454,7 +498,8 @@ def Gen.forest (g : Gen) : State × Gen := Id.run do
     let (a, g4) := g.roll tasks.length
     let (b, g5) := g4.roll tasks.length
     g := g5
-    if a != b && !(edges.any fun e => e.task == a && e.pre == b) then
+    -- No cycle, as UpdateTask allows none.
+    if a != b && !(edges.any fun e => e.task == a && e.pre == b) && !waitsFor edges (edges.length + 1) b a then
       edges := edges ++ [{ task := a, pre := b, deletedAt := none }]
   return ({ tasks, edges }, g)
 
@@ -471,7 +516,7 @@ def Gen.trace (seed len : Nat) : Trace := Id.run do
   let mut undos : List (Nat × Nat × Nat) := []
   let mut last : Option (Nat × Call × State) := none
   for _ in List.range len do
-    let (kind, g1) := g.roll 11
+    let (kind, g1) := g.roll 12
     let (i, g2) := g1.roll n
     let (r, g3) := g2.roll 10
     g := g3
@@ -493,6 +538,11 @@ def Gen.trace (seed len : Nat) : Trace := Id.run do
       run := match start.edges[r % (max start.edges.length 1)]? with
         | some e => [.delete e.task true, .delete e.pre true, .undelete e.task]
         | none => [.delete i true]
+    else if kind == 11 then
+      -- A waiting task completed, its prerequisite deleted, the task reopened.
+      run := match start.edges[r % (max start.edges.length 1)]? with
+        | some e => [.complete e.task true, .delete e.pre true, .reopen e.task true]
+        | none => [.complete i true]
     else if kind ≤ 6 then
       match last with
       | some (k, c, before) =>
@@ -561,11 +611,9 @@ def invariant (s : State) : Option String :=
     some "a complete task still waits for something"
   else none
 
-/-- Undo gives back every task, and every dependency but those a completion in between removed. -/
-def undone (before after : State) (completedAt : List Nat) : Bool :=
-  sameTasks before after && before.edges.length == after.edges.length &&
-    (before.edges.zip after.edges).all fun (x, y) =>
-      x == y || (x.deletedAt.isNone && y.deletedAt.any (completedAt.contains ·))
+/-- Undo gives back every task and every dependency. -/
+def undone (before after : State) : Bool :=
+  sameTasks before after && before.edges == after.edges
 
 def problemsIn (t : Trace) : List String := Id.run do
   let states := t.start :: (replay step t).map (·.2)
@@ -577,10 +625,8 @@ def problemsIn (t : Trace) : List String := Id.run do
     let before := states.getD from_ t.start
     let after := states.getD (to + 1) t.start
     let span := (List.range (to + 1 - from_)).map (from_ + ·)
-    let completedAt := (span.filter fun k => match t.calls[k]? with | some (.complete ..) => true | _ => false).map
-      (· + 1)
     if !(span.filter (u ≤ ·)).all (answers.getD · .notFound == .ok) then out := out ++ ["an Undo was refused"]
-    else if closedDown before && !undone before after completedAt then
+    else if closedDown before && !undone before after then
       out := out ++ ["an Undo did not give the earlier tasks back"]
   return out
 
@@ -604,6 +650,16 @@ def flaws : List (String × (State → Nat → Call → Answer × State)) :=
           if t.done then (.precondition, s)
           else (.ok, { (s.complete i now) with tasks := s.tasks.mapIdx fun j t => if j == i then closed t now else t })
       | c => step s now c),
+   ("reopens without giving back the dependencies its completion removed",
+      overrideReopen fun s i => s.reopenTasks i),
+   ("gives a reopened task back every dependency it ever lost",
+      overrideReopen fun s i => let s' := s.reopenTasks i
+        { s' with edges := restoreEdges s'.edges fun e =>
+            e.deletedAt.isSome && e.task == i && s'.live e.pre && s'.live e.task }),
+   ("gives a reopened task back a dependency on a task deleted since",
+      overrideReopen fun s i => let stamp := (s.get i).bind (·.doneAt); let sub := s.below i; let s' := s.reopenTasks i
+        { s' with edges := restoreEdges s'.edges fun e =>
+            stamp.isSome && e.deletedAt == stamp && sub.contains e.task && (s'.get e.task).all (!·.done) }),
    ("keeps a completed task's dependencies", fun s now c => match c with
       | .complete i fresh => s.guarded i fresh fun t =>
           if t.done then (.precondition, s) else (.ok, { (s.complete i now) with edges := s.edges })
@@ -700,7 +756,7 @@ def caseJson (t : Trace) : String :=
     ",\n".intercalate ((replay step t).map fun (a, s) => afterJson a s) ++ "]}"
 
 def json : String :=
-  "{\"contract\":\"task-lifecycle-v1\",\"answers\":[\"ok\",\"not_found\",\"precondition\",\"conflict\"]," ++
+  "{\"contract\":\"task-lifecycle-v2\",\"answers\":[\"ok\",\"not_found\",\"precondition\",\"conflict\"]," ++
     "\"cases\":[\n" ++ ",\n".intercalate (traces.map caseJson) ++ "\n]}\n"
 
 end Cases
@@ -717,7 +773,7 @@ def main (args : List String) : IO UInt32 := do
     | IO.eprintln "usage: TaskLifecycle.lean <out.json>"; return 2
   let found := problems.eraseDups
   if !found.isEmpty then
-    for p in found do IO.eprintln s!"task-lifecycle-v1 cases: {p}"
+    for p in found do IO.eprintln s!"task-lifecycle-v2 cases: {p}"
     return 1
   IO.FS.writeFile out json
   return 0
