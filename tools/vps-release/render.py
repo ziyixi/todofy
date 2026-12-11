@@ -14,9 +14,7 @@ def render(root: Path, sha: str, images: dict[str, str]) -> dict:
     """Reuse the daemon renderer; release requests only choose reviewed fixed workloads."""
     profile, digests = verified_images(root, sha, images)
     workloads = [
-        Workload(
-            "newsletter", "newsletter", "newsletter", "newsletter-release", "newsletter"
-        ),
+        Workload("newsletter", "newsletter", "newsletter", "newsletter-release", "newsletter"),
         Workload(
             "platform-runtime",
             "platform-runtime",
@@ -56,16 +54,11 @@ def render(root: Path, sha: str, images: dict[str, str]) -> dict:
     )
     identity = release_id(sha, gateway_only=set(images) == {"codex-gateway"})
     targets = tuple(
-        pb.ReleaseTarget(
-            workload_key=key, source_sha=sha, image_digest=digest, request_id=identity
-        )
+        pb.ReleaseTarget(workload_key=key, source_sha=sha, image_digest=digest, request_id=identity)
         for key, digest in sorted(digests.items())
     )
     items = list(renderer.render(targets, identity))
     for resource in items:
-        if (
-            resource["kind"] == "ConfigMap"
-            and resource["metadata"]["name"] != "platform-runtime-config"
-        ):
+        if resource["kind"] == "ConfigMap" and resource["metadata"]["name"] != "platform-runtime-config":
             resource["data"]["phase"] = "applying"
     return {"apiVersion": "v1", "kind": "List", "items": items}

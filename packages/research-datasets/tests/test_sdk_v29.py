@@ -92,9 +92,7 @@ def _build_panel_version(
     n = len(sessions)
     market = rng.normal(3e-4, 0.01, n)
     sector_ret = {sic: rng.normal(0.0, 0.006, n) for sic in set(PANEL_SICS)}
-    prices: dict[str, tuple[np.ndarray, np.ndarray]] = {
-        ASSET_SPY: (400.0 * np.exp(np.cumsum(market)), np.full(n, 5e7))
-    }
+    prices: dict[str, tuple[np.ndarray, np.ndarray]] = {ASSET_SPY: (400.0 * np.exp(np.cumsum(market)), np.full(n, 5e7))}
     universe: list[dict[str, Any]] = [
         {
             "asset_id": ASSET_SPY,
@@ -192,9 +190,7 @@ def _mini_store(
         universe=universe,
         families={"daily_returns": daily},
         prices_adj=prices,
-        prices_raw=(prices if raw_prices is None else raw_prices).assign(
-            adjustment="raw"
-        ),
+        prices_raw=(prices if raw_prices is None else raw_prices).assign(adjustment="raw"),
     )
     return build_price_store(version, assets, sessions, benchmark_id=ASSET_SPY)
 
@@ -217,9 +213,7 @@ def _store_from_channels(
     )
 
 
-def _yang_zhang_reference(
-    store: PriceStore, window: int, min_periods: int
-) -> np.ndarray:
+def _yang_zhang_reference(store: PriceStore, window: int, min_periods: int) -> np.ndarray:
     o_all = store.channel("overnight_ret").astype(np.float64)
     op = store.channel("open_raw").astype(np.float64)
     hi = store.channel("high_raw").astype(np.float64)
@@ -235,9 +229,7 @@ def _yang_zhang_reference(
                 values = (o_all[a, d], op[a, d], hi[a, d], lo[a, d], cl[a, d])
                 if not all(math.isfinite(v) for v in values):
                     continue
-                if min(values[1:]) <= 0.0 or (
-                    math.isfinite(inv[a, d]) and inv[a, d] > 0.5
-                ):
+                if min(values[1:]) <= 0.0 or (math.isfinite(inv[a, d]) and inv[a, d] > 0.5):
                     continue
                 o = math.log1p(o_all[a, d])
                 c = math.log(cl[a, d] / op[a, d])
@@ -324,9 +316,7 @@ def _residual_vol_reference(
 
             def cov(u: list[float], v: list[float]) -> float:
                 mu, mv = sum(u) / n, sum(v) / n
-                return sum((p - mu) * (q - mv) for p, q in zip(u, v, strict=True)) / (
-                    n - 1
-                )
+                return sum((p - mu) * (q - mv) for p, q in zip(u, v, strict=True)) / (n - 1)
 
             var = cov(ys, ys) + b * b * cov(xs, xs) - 2 * b * cov(xs, ys)
             if use_z:
@@ -378,9 +368,7 @@ class TrainingContractGoldenTests(unittest.TestCase):
     def test_feature_group_builders_of_2_8_4_are_unchanged(self) -> None:
         expected = self.golden["operator_hashes"]
         self.assertEqual(len(expected["groups"]), 27)
-        self.assertEqual(
-            training_contract.operator_hash_contract(expected["groups"]), expected
-        )
+        self.assertEqual(training_contract.operator_hash_contract(expected["groups"]), expected)
 
     def test_default_server_bundle_columns_meta_and_values_are_frozen(self) -> None:
         fixtures = self.golden["fixtures"]
@@ -399,11 +387,7 @@ class TrainingContractGoldenTests(unittest.TestCase):
                     bad = {
                         col: miss
                         for col, fp in columns.items()
-                        if (
-                            miss := training_contract.fingerprint_mismatches(
-                                got[col], fp
-                            )
-                        )
+                        if (miss := training_contract.fingerprint_mismatches(got[col], fp))
                     }
                     self.assertEqual(bad, {}, f"{name}: {part} values changed")
         # The long fixture constrains the beta-based training targets, not only their names.
@@ -420,9 +404,7 @@ class TrainingContractGoldenTests(unittest.TestCase):
         values = np.array([np.nan, -0.02, 0.01, -0.05, 0.0, np.inf], dtype=np.float32)
         base = training_contract.column_fingerprint(values)
         # A last-bit difference (another platform's libm) is not a change.
-        bumped = np.where(
-            np.isfinite(values), np.nextafter(values, np.float32(1.0)), values
-        ).astype(np.float32)
+        bumped = np.where(np.isfinite(values), np.nextafter(values, np.float32(1.0)), values).astype(np.float32)
         same = training_contract.column_fingerprint(bumped)
         self.assertEqual(training_contract.fingerprint_mismatches(same, base), [])
         scaled = training_contract.column_fingerprint(values * np.float32(1.5))
@@ -433,16 +415,12 @@ class TrainingContractGoldenTests(unittest.TestCase):
         gap[4] = np.nan
         self.assertIn(
             "states",
-            training_contract.fingerprint_mismatches(
-                training_contract.column_fingerprint(gap), base
-            ),
+            training_contract.fingerprint_mismatches(training_contract.column_fingerprint(gap), base),
         )
         text = training_contract.column_fingerprint(np.array(["a", "b"], dtype=object))
         self.assertEqual(
             training_contract.fingerprint_mismatches(
-                training_contract.column_fingerprint(
-                    np.array(["a", "c"], dtype=object)
-                ),
+                training_contract.column_fingerprint(np.array(["a", "c"], dtype=object)),
                 text,
             ),
             ["digest"],
@@ -457,18 +435,14 @@ class DailyReturnsPanelTests(unittest.TestCase):
             "sampling": "weekly",
             "time_policy": "public_reconstructed",
             "horizons_trading_days": [5],
-            "feature_groups": {
-                "price_momentum_reversal": {"enabled": True, "windows": [1, 5]}
-            },
+            "feature_groups": {"price_momentum_reversal": {"enabled": True, "windows": [1, 5]}},
         }
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             version = _build_rich_synthetic_version(sessions=sessions)
             version._client = SimpleNamespace(cache_dir=root / "cache")
             local = load_training_bundle(version, progress=False, recipe_yaml=recipe)
-            metadata = build_server_training_bundle(
-                version, root / "bundle", recipe_yaml=recipe, cache_dir=root / "sc"
-            )
+            metadata = build_server_training_bundle(version, root / "bundle", recipe_yaml=recipe, cache_dir=root / "sc")
             prefix = f"datasets/{version.id}/training/{metadata['bundle_id']}"
             archive = root / prefix
             archive.parent.mkdir(parents=True)
@@ -478,22 +452,14 @@ class DailyReturnsPanelTests(unittest.TestCase):
                 **version.manifest,
                 "training_bundle": {"bundle_json": descriptor},
             }
-            (root / f"datasets/{version.id}/manifest.json").write_text(
-                json.dumps(manifest), encoding="utf-8"
-            )
+            (root / f"datasets/{version.id}/manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
             frozen_bytes = {p.name: p.read_bytes() for p in archive.iterdir()}
-            frozen = load_training_bundle(
-                research_datasets.load_local(root, version.id), progress=False
-            )
+            frozen = load_training_bundle(research_datasets.load_local(root, version.id), progress=False)
             as_of = sessions[44]
             panels = []
             for loaded in (local, frozen):
-                view = slice_training_view(
-                    loaded, as_of=as_of, fit_end=sessions[24], pad_to=128
-                )
-                panel = view.daily_returns_panel(
-                    lookback_sessions=40, yang_zhang_window=10
-                )
+                view = slice_training_view(loaded, as_of=as_of, fit_end=sessions[24], pad_to=128)
+                panel = view.daily_returns_panel(lookback_sessions=40, yang_zhang_window=10)
                 self.assertEqual(panel.sessions[-1], as_of)
                 self.assertEqual(len(panel.sessions), 40)
                 self.assertEqual(panel.asset_ids[0], ASSET_SPY)
@@ -506,38 +472,26 @@ class DailyReturnsPanelTests(unittest.TestCase):
                 prices = view.price_store
                 assert prices is not None
                 spy = prices.channel("ret_1d")[prices.benchmark_idx, 5:45]
-                np.testing.assert_array_equal(
-                    panel.returns[:, 0], spy.astype(np.float64)
-                )
+                np.testing.assert_array_equal(panel.returns[:, 0], spy.astype(np.float64))
                 self.assertEqual(panel.yang_zhang_vol.shape, (40, 3))
                 with self.assertRaisesRegex(ValueError, "LEAKAGE_GUARD"):
                     view.daily_returns_panel(as_of=sessions[45])
-                no_stores = slice_training_view(
-                    loaded, as_of=as_of, pad_to=128, include_stores=False
-                )
+                no_stores = slice_training_view(loaded, as_of=as_of, pad_to=128, include_stores=False)
                 with self.assertRaisesRegex(ValueError, "PriceStore is unavailable"):
                     no_stores.daily_returns_panel()
                 self.assertEqual(no_stores._sessions, tuple(sessions[:45]))
                 ai = view.anchors["asset_idx"].to_numpy()
                 si = view.anchors["session_idx"].to_numpy()
                 matrix = yang_zhang_volatility(prices, window=10)
-                np.testing.assert_array_equal(
-                    view.yang_zhang_at_anchors(window=10), matrix[ai, si]
-                )
+                np.testing.assert_array_equal(view.yang_zhang_at_anchors(window=10), matrix[ai, si])
                 panels.append(panel)
             for name in ("returns", "valid_mask", "coverage_ratio", "yang_zhang_vol"):
-                np.testing.assert_array_equal(
-                    getattr(panels[0], name), getattr(panels[1], name)
-                )
-            self.assertEqual(
-                {p.name: p.read_bytes() for p in archive.iterdir()}, frozen_bytes
-            )
+                np.testing.assert_array_equal(getattr(panels[0], name), getattr(panels[1], name))
+            self.assertEqual({p.name: p.read_bytes() for p in archive.iterdir()}, frozen_bytes)
 
             # The module function on an untruncated store reads nothing after as_of.
             store = local.price_store
-            base = daily_returns_panel(
-                store, as_of=as_of, lookback_sessions=30, yang_zhang_window=10
-            )
+            base = daily_returns_panel(store, as_of=as_of, lookback_sessions=30, yang_zhang_window=10)
             noisy = np.array(store.data, copy=True)
             noisy[:, 45:, :] = np.random.default_rng(3).normal(size=noisy[:, 45:].shape)
             corrupted = PriceStore(
@@ -546,15 +500,11 @@ class DailyReturnsPanelTests(unittest.TestCase):
                 sessions=store.sessions,
                 benchmark_idx=store.benchmark_idx,
             )
-            other = daily_returns_panel(
-                corrupted, as_of=as_of, lookback_sessions=30, yang_zhang_window=10
-            )
+            other = daily_returns_panel(corrupted, as_of=as_of, lookback_sessions=30, yang_zhang_window=10)
             for name in ("returns", "valid_mask", "yang_zhang_vol", "coverage_ratio"):
                 np.testing.assert_array_equal(getattr(base, name), getattr(other, name))
             self.assertEqual(base.asset_ids, other.asset_ids)
-            no_bench = PriceStore(
-                store.data, assets=store.assets, sessions=store.sessions
-            )
+            no_bench = PriceStore(store.data, assets=store.assets, sessions=store.sessions)
             with self.assertRaisesRegex(ValueError, "BENCHMARK_UNAVAILABLE"):
                 daily_returns_panel(no_bench, as_of=as_of)
             plain = daily_returns_panel(no_bench, as_of=as_of, include_benchmark=False)
@@ -618,9 +568,7 @@ class DailyReturnsPanelTests(unittest.TestCase):
             ASSET_1: (90 * np.exp(np.cumsum(rng.normal(0, 0.02, n))), np.full(n, 2e6)),
             ASSET_2: (30 * np.exp(np.cumsum(rng.normal(0, 0.02, n))), vols_2),
         }
-        p_df, dr_df = _make_price_rows(
-            sessions, prices, extra_dr_flags={(ASSET_1, k): {"tr_index": np.nan}}
-        )
+        p_df, dr_df = _make_price_rows(sessions, prices, extra_dr_flags={(ASSET_1, k): {"tr_index": np.nan}})
 
         def store_for(daily: pd.DataFrame) -> PriceStore:
             return _mini_store(sessions, p_df, daily, [ASSET_1, ASSET_2])
@@ -640,17 +588,13 @@ class DailyReturnsPanelTests(unittest.TestCase):
             int(np.count_nonzero((source == 0.0) & panel.valid_mask)),
         )
         np.testing.assert_array_equal(np.isnan(panel.returns), ~panel.valid_mask)
-        np.testing.assert_array_equal(
-            panel.coverage_ratio, panel.valid_mask.sum(axis=0) / float(n)
-        )
+        np.testing.assert_array_equal(panel.coverage_ratio, panel.valid_mask.sum(axis=0) / float(n))
         self.assertAlmostEqual(panel.coverage_ratio[c1], (n - 3) / n)
         frame = panel.to_frame()
         self.assertEqual(list(frame.columns), list(panel.asset_ids))
         self.assertTrue(np.isnan(frame.iloc[k][ASSET_1]))
 
-        strict = daily_returns_panel(
-            store, as_of=sessions[-1], lookback_sessions=504, min_obs_ratio=0.99
-        )
+        strict = daily_returns_panel(store, as_of=sessions[-1], lookback_sessions=504, min_obs_ratio=0.99)
         self.assertIn(ASSET_1, strict.dropped_asset_ids)
         self.assertEqual(strict.asset_ids[0], ASSET_SPY)
         self.assertLess(strict.coverage_ratio[0], 0.99)
@@ -677,38 +621,24 @@ class DailyReturnsPanelTests(unittest.TestCase):
         p_df, dr_df = _make_price_rows(sessions, prices)
         # ASSET_2's total-return levels only start at session 50, after as_of (35): the
         # store picks its basis over the whole horizon, so its returns up to as_of are NaN.
-        late = dr_df[
-            (dr_df.asset_id != ASSET_2) | (dr_df.date >= sessions[50].isoformat())
-        ]
+        late = dr_df[(dr_df.asset_id != ASSET_2) | (dr_df.date >= sessions[50].isoformat())]
         as_of = sessions[35]
         full = _mini_store(sessions, p_df, late, [ASSET_1, ASSET_2])
-        loose = daily_returns_panel(
-            full, as_of=as_of, lookback_sessions=504, min_obs_ratio=0.0
-        )
+        loose = daily_returns_panel(full, as_of=as_of, lookback_sessions=504, min_obs_ratio=0.0)
         c2 = loose.asset_ids.index(ASSET_2)
         self.assertEqual(int(np.isfinite(loose.returns[:, c2]).sum()), 0)
         self.assertEqual(loose.return_basis[c2], "unavailable")
-        self.assertEqual(
-            loose.return_basis[loose.asset_ids.index(ASSET_1)], "total_return"
-        )
+        self.assertEqual(loose.return_basis[loose.asset_ids.index(ASSET_1)], "total_return")
         default = daily_returns_panel(full, as_of=as_of, lookback_sessions=504)
         self.assertIn(ASSET_2, default.dropped_asset_ids)
         # After its levels start the same column is labelled by its real basis.
-        later = daily_returns_panel(
-            full, as_of=sessions[-1], lookback_sessions=20, min_obs_ratio=0.0
-        )
-        self.assertEqual(
-            later.return_basis[later.asset_ids.index(ASSET_2)], "total_return"
-        )
+        later = daily_returns_panel(full, as_of=sessions[-1], lookback_sessions=20, min_obs_ratio=0.0)
+        self.assertEqual(later.return_basis[later.asset_ids.index(ASSET_2)], "total_return")
         # Every column with a finite return is labelled by the basis its values came from.
-        vendor = _mini_store(
-            sessions, p_df, dr_df[dr_df.asset_id != ASSET_2], [ASSET_1, ASSET_2]
-        )
+        vendor = _mini_store(sessions, p_df, dr_df[dr_df.asset_id != ASSET_2], [ASSET_1, ASSET_2])
         for store, expected in ((full, "total_return"), (vendor, "vendor_adjusted")):
             for k in (5, 35, 60, n - 1):
-                p = daily_returns_panel(
-                    store, as_of=sessions[k], lookback_sessions=10, min_obs_ratio=0.0
-                )
+                p = daily_returns_panel(store, as_of=sessions[k], lookback_sessions=10, min_obs_ratio=0.0)
                 c = p.asset_ids.index(ASSET_2)
                 if np.isfinite(p.returns[:, c]).any():
                     self.assertEqual(p.return_basis[c], expected)
@@ -722,12 +652,8 @@ class YangZhangTests(unittest.TestCase):
         n_assets, n_sess = 3, 70
         open_ = np.exp(rng.normal(4.0, 0.2, (n_assets, n_sess)))
         close = open_ * np.exp(rng.normal(0.0, 0.015, (n_assets, n_sess)))
-        high = np.maximum(open_, close) * np.exp(
-            np.abs(rng.normal(0, 0.006, (n_assets, n_sess)))
-        )
-        low = np.minimum(open_, close) * np.exp(
-            -np.abs(rng.normal(0, 0.006, (n_assets, n_sess)))
-        )
+        high = np.maximum(open_, close) * np.exp(np.abs(rng.normal(0, 0.006, (n_assets, n_sess))))
+        low = np.minimum(open_, close) * np.exp(-np.abs(rng.normal(0, 0.006, (n_assets, n_sess))))
         overnight = rng.normal(0.0, 0.008, (n_assets, n_sess))
         invalid = np.zeros((n_assets, n_sess))
         invalid[1, 20] = 1.0
@@ -752,16 +678,12 @@ class YangZhangTests(unittest.TestCase):
         np.testing.assert_allclose(found, expected, rtol=1e-10, atol=0.0)
         self.assertTrue(np.isnan(found[:, :7]).all())
         default = yang_zhang_volatility(store, window=21)
-        np.testing.assert_allclose(
-            default, _yang_zhang_reference(store, 21, 17), rtol=1e-10
-        )
+        np.testing.assert_allclose(default, _yang_zhang_reference(store, 21, 17), rtol=1e-10)
         # The invalid bar is excluded: the reference skips it as well.
         self.assertTrue(np.isfinite(found[1, 20]))
         noisy = np.array(store.data, copy=True)
         noisy[:, 41:, :] = np.random.default_rng(9).normal(size=noisy[:, 41:].shape)
-        moved = PriceStore(
-            noisy, assets=store.assets, sessions=store.sessions, benchmark_idx=-1
-        )
+        moved = PriceStore(noisy, assets=store.assets, sessions=store.sessions, benchmark_idx=-1)
         np.testing.assert_array_equal(
             yang_zhang_volatility(moved, window=10, min_periods=8)[:, :41],
             found[:, :41],
@@ -800,15 +722,11 @@ class YangZhangTests(unittest.TestCase):
             split_dr.loc[dr_after, col] = split_dr.loc[dr_after, col] / 2.0
         stores = []
         for raw_prices, daily in ((p_df, dr_df), (raw, split_dr)):
-            stores.append(
-                _mini_store(sessions, p_df, daily, [ASSET_1], raw_prices=raw_prices)
-            )
+            stores.append(_mini_store(sessions, p_df, daily, [ASSET_1], raw_prices=raw_prices))
         plain, split = (yang_zhang_volatility(s, window=21)[0] for s in stores)
         self.assertTrue(np.isfinite(plain[40:]).all())
         np.testing.assert_allclose(split, plain, rtol=1e-5)
-        naive = np.log(
-            stores[1].channel("open_raw")[0, 40] / stores[1].channel("close_raw")[0, 39]
-        )
+        naive = np.log(stores[1].channel("open_raw")[0, 40] / stores[1].channel("close_raw")[0, 39])
         self.assertLess(naive, -0.5)
 
 
@@ -831,11 +749,7 @@ class SectorAdjustedLabelTests(unittest.TestCase):
                 self.assertTrue(np.isnan(adj[i]))
                 self.assertFalse(fallback[i])
                 continue
-            group = [
-                values[r]
-                for r in range(n)
-                if population[r] and sectors[r] == sectors[i]
-            ]
+            group = [values[r] for r in range(n) if population[r] and sectors[r] == sectors[i]]
             if sectors[i] < 12 and len(group) >= 5:
                 expected = values[i] - _robust_mean_reference(group)
                 self.assertFalse(fallback[i])
@@ -847,15 +761,11 @@ class SectorAdjustedLabelTests(unittest.TestCase):
         self.assertGreater(abs(np.mean(sector0) - _robust_mean_reference(sector0)), 0.5)
         ranks = gauss_rank_cross_section(adj, codes, population & np.isfinite(adj))
         self.assertTrue(np.isnan(ranks[17:]).all())
-        self.assertAlmostEqual(
-            float(np.nanmax(ranks)), float(norm_ppf_vec(np.array([16.5 / 17]))[0])
-        )
+        self.assertAlmostEqual(float(np.nanmax(ranks)), float(norm_ppf_vec(np.array([16.5 / 17]))[0]))
         # A second session is independent of the first.
         both_codes = np.concatenate([codes, np.ones(n, dtype=np.int64)])
         both_vals = np.concatenate([values, values * 3.0 + 1.0])
-        both_adj, _ = sector_beta_adjusted(
-            both_vals, both_codes, sectors + sectors, np.concatenate([population] * 2)
-        )
+        both_adj, _ = sector_beta_adjusted(both_vals, both_codes, sectors + sectors, np.concatenate([population] * 2))
         np.testing.assert_array_equal(both_adj[:n], adj)
 
 
@@ -874,9 +784,7 @@ class BarraResidualTests(unittest.TestCase):
             for key in ("y", "beta", "mcap", "rvol")
         }
         out["sectors"] = np.concatenate([np.asarray(s["sectors"]) for s in sessions])
-        out["codes"] = np.concatenate(
-            [np.full(len(s["y"]), i, dtype=np.int64) for i, s in enumerate(sessions)]
-        )
+        out["codes"] = np.concatenate([np.full(len(s["y"]), i, dtype=np.int64) for i, s in enumerate(sessions)])
         return out
 
     def _fit(self, data: dict[str, np.ndarray], y=None, **kwargs: Any):
@@ -927,9 +835,7 @@ class BarraResidualTests(unittest.TestCase):
         other = data["y"].copy()
         other[data["codes"] == 1] += rng.normal(0, 1.0, int((data["codes"] == 1).sum()))
         moved, _ = self._fit(data, y=other)
-        np.testing.assert_array_equal(
-            moved[data["codes"] == 0], plain[data["codes"] == 0]
-        )
+        np.testing.assert_array_equal(moved[data["codes"] == 0], plain[data["codes"] == 0])
 
     def test_market_cap_bound_single_sector_and_small_sessions(self) -> None:
         rng = np.random.default_rng(12)
@@ -1032,9 +938,7 @@ class ResidualVolatilityTests(unittest.TestCase):
                     if math.isnan(value):
                         self.assertTrue(math.isnan(got), (name, i))
                     else:
-                        self.assertAlmostEqual(
-                            got / value, 1.0, places=9, msg=(name, i)
-                        )
+                        self.assertAlmostEqual(got / value, 1.0, places=9, msg=(name, i))
         # Same 63-session trailing window, scaled to each horizon.
         ok = np.isfinite(found["capm_resid_vol_21d"])
         self.assertTrue(ok.any())
@@ -1061,9 +965,7 @@ class ResidualLabelViewTests(unittest.TestCase):
         mcap = np.array(
             [
                 (2e9 + 3e8 * position.get(str(a), 0)) * (1.0 + 0.001 * int(s))
-                for a, s in zip(
-                    anchors["asset_id"], anchors["session_idx"], strict=True
-                )
+                for a, s in zip(anchors["asset_id"], anchors["session_idx"], strict=True)
             ]
         )
         mcap[anchors["asset_id"].to_numpy() == ids[4]] = 1.7e14
@@ -1080,9 +982,7 @@ class ResidualLabelViewTests(unittest.TestCase):
         base = slice_training_view(loaded, as_of=as_of, pad_to=128)
         self.assertEqual(tuple(base.y.columns), loaded.labels_cols_order)
         self.assertNotIn("residual_labels", base.transform_state)
-        view = slice_training_view(
-            loaded, as_of=as_of, pad_to=128, residual_horizons=(21, 63)
-        )
+        view = slice_training_view(loaded, as_of=as_of, pad_to=128, residual_horizons=(21, 63))
         pd.testing.assert_frame_equal(view.y[list(base.y.columns)], base.y)
         again = slice_training_view(loaded, as_of=as_of, pad_to=128)
         pd.testing.assert_frame_equal(again.y, base.y)
@@ -1123,9 +1023,7 @@ class ResidualLabelViewTests(unittest.TestCase):
             self.assertLess(float(np.max(np.abs(capm[both] / rvol[both] - 1.0))), 1e-3)
             sector_vol = view.y[f"h{h}_fwd_sector_resid_vol"].to_numpy(float)
             fin = np.isfinite(sector_vol) & np.isfinite(capm)
-            self.assertLess(
-                float(np.median(sector_vol[fin] / math.sqrt(h) / capm[fin])), 1.0
-            )
+            self.assertLess(float(np.median(sector_vol[fin] / math.sqrt(h) / capm[fin])), 1.0)
 
         # Corrupting prices, labels and anchors after as_of leaves every derived value
         # visible at as_of unchanged.
@@ -1156,15 +1054,11 @@ class ResidualLabelViewTests(unittest.TestCase):
             derived_label_meta={},
             sparse_fit_cache={},
         )
-        other = slice_training_view(
-            corrupted, as_of=as_of, pad_to=128, residual_horizons=(63, 21)
-        )
+        other = slice_training_view(corrupted, as_of=as_of, pad_to=128, residual_horizons=(63, 21))
         for h in (21, 63):
             fwd, trail = residual_label_columns(h)
             for col in (*fwd, *trail):
-                np.testing.assert_array_equal(
-                    other.y[col].to_numpy(), view.y[col].to_numpy(), err_msg=col
-                )
+                np.testing.assert_array_equal(other.y[col].to_numpy(), view.y[col].to_numpy(), err_msg=col)
 
         with self.assertRaisesRegex(ValueError, "RESIDUAL_HORIZON_UNAVAILABLE"):
             slice_training_view(loaded, as_of=as_of, residual_horizons=(126,))
@@ -1173,9 +1067,7 @@ class ResidualLabelViewTests(unittest.TestCase):
 
     def test_causal_mask_folds_and_uniqueness_on_a_view(self) -> None:
         sessions = self.sessions
-        view = slice_training_view(
-            self.loaded, as_of=sessions[-1], fit_end=sessions[-60], pad_to=128
-        )
+        view = slice_training_view(self.loaded, as_of=sessions[-1], fit_end=sessions[-60], pad_to=128)
         si = view.anchors["session_idx"].to_numpy()
         train_end = sessions[int(np.unique(si)[-20])]
         te = sessions.index(train_end)
@@ -1185,22 +1077,16 @@ class ResidualLabelViewTests(unittest.TestCase):
         self.assertFalse(np.array_equal(m21, m63))
         for h, mask in ((21, m21), (63, m63)):
             self.assertTrue(np.all(si[mask] + h + 5 <= te))
-            exits = [
-                date.fromisoformat(v) for v in view.y.loc[mask, f"h{h}_exit_session"]
-            ]
+            exits = [date.fromisoformat(v) for v in view.y.loc[mask, f"h{h}_exit_session"]]
             self.assertTrue(all(d <= train_end for d in exits))
         trainable = view.y["trainable_63d"].to_numpy(bool)
         straddle = trainable & (si + 21 <= te) & (si + 63 > te)
         self.assertTrue(straddle.any())
         self.assertFalse(m63[straddle].any())
         # The owner's call shape without a calendar agrees on sampled sessions.
-        plain = causal_train_mask(
-            view.anchors, view.y, horizon=63, train_end=train_end, embargo_sessions=5
-        )
+        plain = causal_train_mask(view.anchors, view.y, horizon=63, train_end=train_end, embargo_sessions=5)
         np.testing.assert_array_equal(plain, m63)
-        exact = causal_train_mask(
-            view.anchors, view.y, horizon=63, train_end=train_end, calendar=sessions
-        )
+        exact = causal_train_mask(view.anchors, view.y, horizon=63, train_end=train_end, calendar=sessions)
         np.testing.assert_array_equal(exact, m63)
         np.testing.assert_array_equal(
             research_datasets.training.causal_train_mask(
@@ -1214,9 +1100,7 @@ class ResidualLabelViewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "LEAKAGE_GUARD"):
             early.causal_train_mask(horizon=21, train_end=sessions[-1])
         with self.assertRaises(TypeError):
-            view.causal_train_mask(
-                horizon=21, train_end=train_end, embargo_sessions=True
-            )
+            view.causal_train_mask(horizon=21, train_end=train_end, embargo_sessions=True)
         with self.assertRaises(KeyError):
             causal_train_mask(view.anchors, view.y, horizon=126, train_end=train_end)
         tampered = view.y.copy()
@@ -1257,15 +1141,11 @@ class ResidualLabelViewTests(unittest.TestCase):
             label_uniqueness_weights(view.anchors, view.y, horizon=21, rows=m21),
         )
         ai = view.anchors["asset_idx"].to_numpy()
-        after = np.flatnonzero(
-            view.y["trainable_21d"].to_numpy(bool) & ~m21 & (si < te) & (si + 21 > te)
-        )
+        after = np.flatnonzero(view.y["trainable_21d"].to_numpy(bool) & ~m21 & (si < te) & (si + 21 > te))
         self.assertTrue(len(after))
         flipped = dataclasses.replace(view, y=view.y.copy())
         flipped.y.iloc[after, flipped.y.columns.get_loc("trainable_21d")] = False
-        np.testing.assert_array_equal(
-            flipped.label_uniqueness_weights(horizon=21, train_end=train_end), w_fit
-        )
+        np.testing.assert_array_equal(flipped.label_uniqueness_weights(horizon=21, train_end=train_end), w_fit)
         same_asset = np.isin(ai, ai[after]) & m21
         self.assertFalse(
             np.array_equal(
@@ -1274,9 +1154,9 @@ class ResidualLabelViewTests(unittest.TestCase):
             )
         )
         np.testing.assert_array_equal(
-            view.label_uniqueness_weights(
-                horizon=21, train_end=train_end, rows=np.flatnonzero(m21)[:3]
-            )[np.flatnonzero(m21)[3:]],
+            view.label_uniqueness_weights(horizon=21, train_end=train_end, rows=np.flatnonzero(m21)[:3])[
+                np.flatnonzero(m21)[3:]
+            ],
             0.0,
         )
         with self.assertWarns(UserWarning):
@@ -1338,9 +1218,7 @@ class ResidualLabelViewTests(unittest.TestCase):
             cols = [*fwd, *trail]
             n_hist = len(historical.y)
             self.assertGreater(len(forecast.y), n_hist)
-            pd.testing.assert_frame_equal(
-                forecast.y[cols].iloc[:n_hist], historical.y[cols]
-            )
+            pd.testing.assert_frame_equal(forecast.y[cols].iloc[:n_hist], historical.y[cols])
             tail = forecast.anchors["signal_session"] == cutoff
             self.assertTrue(forecast.y.loc[tail, fwd].isna().all().all())
             self.assertTrue(np.isfinite(forecast.y.loc[tail, trail[0]]).all())
@@ -1353,14 +1231,10 @@ class ResidualLabelViewTests(unittest.TestCase):
                 recipe_yaml=PANEL_RECIPE,
                 next_session=following,
             )
-            cold_view = slice_training_view(
-                cold, as_of=cutoff, pad_to=128, residual_horizons=(21,)
-            )
+            cold_view = slice_training_view(cold, as_of=cutoff, pad_to=128, residual_horizons=(21,))
             self.assertEqual(len(cold_view.y), len(forecast.y))
             pd.testing.assert_frame_equal(cold_view.y[cols], forecast.y[cols])
-            self.assertEqual(
-                {p.name: p.read_bytes() for p in bundle_dir.iterdir()}, frozen_bytes
-            )
+            self.assertEqual({p.name: p.read_bytes() for p in bundle_dir.iterdir()}, frozen_bytes)
 
 
 class StaggeredFoldTests(unittest.TestCase):
@@ -1377,8 +1251,7 @@ class StaggeredFoldTests(unittest.TestCase):
         week_ends = [
             d
             for i, d in enumerate(calendar)
-            if i + 1 == len(calendar)
-            or calendar[i + 1].isocalendar()[:2] != d.isocalendar()[:2]
+            if i + 1 == len(calendar) or calendar[i + 1].isocalendar()[:2] != d.isocalendar()[:2]
         ]
         position = {d: i for i, d in enumerate(calendar)}
         loose = staggered_non_overlapping_folds(week_ends, horizon_weeks=13)
@@ -1388,9 +1261,7 @@ class StaggeredFoldTests(unittest.TestCase):
             for a, b in itertools.pairwise(fold.tolist())
         ]
         self.assertLess(min(gaps), 63)
-        strict = staggered_non_overlapping_folds(
-            week_ends, horizon_weeks=13, horizon_sessions=63, calendar=calendar
-        )
+        strict = staggered_non_overlapping_folds(week_ends, horizon_weeks=13, horizon_sessions=63, calendar=calendar)
         dropped = sum(len(f) for f in loose) - sum(len(f) for f in strict)
         self.assertGreater(dropped, 0)
         for fold in strict:
@@ -1430,9 +1301,7 @@ class UniquenessWeightTests(unittest.TestCase):
     def test_average_uniqueness_per_asset(self) -> None:
         rows = [(0, s) for s in range(0, 50, 5)]
         anchors, labels = self._frames(rows, 5)
-        np.testing.assert_allclose(
-            label_uniqueness_weights(anchors, labels, horizon=5), np.ones(10)
-        )
+        np.testing.assert_allclose(label_uniqueness_weights(anchors, labels, horizon=5), np.ones(10))
         anchors, labels = self._frames(rows, 10)
         weights = label_uniqueness_weights(anchors, labels, horizon=10)
         np.testing.assert_allclose(weights[1:-1], 0.5)
@@ -1474,9 +1343,7 @@ class UniquenessWeightTests(unittest.TestCase):
             }
         )
         train_end = cal[60]
-        mask = causal_train_mask(
-            anchors, labels, horizon=h, train_end=train_end, calendar=cal
-        )
+        mask = causal_train_mask(anchors, labels, horizon=h, train_end=train_end, calendar=cal)
         self.assertEqual(s[mask].tolist(), [0, 5, 10, 15, 20, 25, 30])
         # Only the row signalled at 45 (label ends at 66 > train_end) turns untrainable.
         late = labels.copy()
@@ -1488,9 +1355,7 @@ class UniquenessWeightTests(unittest.TestCase):
         # ... restricted to the training rows they cannot.
         for rows in (mask, np.flatnonzero(mask)):
             restricted = label_uniqueness_weights(anchors, labels, horizon=h, rows=rows)
-            restricted_late = label_uniqueness_weights(
-                anchors, late, horizon=h, rows=rows
-            )
+            restricted_late = label_uniqueness_weights(anchors, late, horizon=h, rows=rows)
             np.testing.assert_array_equal(restricted, restricted_late)
             self.assertTrue(np.all(restricted[~mask] == 0.0))
             self.assertTrue(np.all(restricted[mask] > 0.0))
@@ -1534,11 +1399,7 @@ class VersionAndExportTests(unittest.TestCase):
         self.assertEqual(research_datasets.MCAP_BOUND_USD, 2e13)
         self.assertEqual(len(RESIDUAL_FORWARD_SUFFIXES), 6)
         self.assertFalse(
-            any(
-                col.startswith("resid_vol_")
-                for h in (21, 63, 126)
-                for col in sum(residual_label_columns(h), ())
-            )
+            any(col.startswith("resid_vol_") for h in (21, 63, 126) for col in sum(residual_label_columns(h), ()))
         )
         self.assertIsInstance(_LoadedTrainingBundle.__dataclass_fields__, dict)
         with warnings.catch_warnings():

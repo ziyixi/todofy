@@ -34,25 +34,12 @@ with tempfile.TemporaryDirectory(prefix="infra-static-") as temporary:
     if args.tofu:
         lock = (root / ".terraform.lock.hcl").read_text()
         version = re.search(r'\bversion\s*=\s*"([^"]+)"', lock)[1]
-        provider_files = [
-            Path(name).absolute()
-            for group in args.provider_files
-            for name in shlex.split(group)
-        ]
-        binary = next(
-            path
-            for path in provider_files
-            if path.name.startswith("terraform-provider-cloudflare_v")
-        )
+        provider_files = [Path(name).absolute() for group in args.provider_files for name in shlex.split(group)]
+        binary = next(path for path in provider_files if path.name.startswith("terraform-provider-cloudflare_v"))
         if not binary.name.startswith("terraform-provider-cloudflare_v" + version):
             raise ValueError("The fixed provider must match the existing Infra lock")
         mirror = root / "provider-mirror"
-        installation = (
-            mirror
-            / "registry.opentofu.org/cloudflare/cloudflare"
-            / version
-            / args.platform
-        )
+        installation = mirror / "registry.opentofu.org/cloudflare/cloudflare" / version / args.platform
         installation.mkdir(parents=True)
         for source in provider_files:
             if source.name not in {
@@ -63,11 +50,7 @@ with tempfile.TemporaryDirectory(prefix="infra-static-") as temporary:
             }:
                 shutil.copy2(source, installation / source.name)
         cli_config = root / "static-tofu.rc"
-        cli_config.write_text(
-            'provider_installation { filesystem_mirror { path = "'
-            + str(mirror)
-            + '" } }\n'
-        )
+        cli_config.write_text('provider_installation { filesystem_mirror { path = "' + str(mirror) + '" } }\n')
         env = {
             "PATH": os.defpath,
             "TF_CLI_CONFIG_FILE": str(cli_config),

@@ -38,11 +38,7 @@ def rekey(store, previous, target, *, interrupted=False):
         raise GateError("REPAIR_ADMISSION_CONFLICT")
     store.deployment.freeze(target)
     after = store.deployment.status()
-    if (
-        after["request_key"] != target
-        or after["state"] != "frozen"
-        or quiet(after) != before
-    ):
+    if after["request_key"] != target or after["state"] != "frozen" or quiet(after) != before:
         raise GateError("REPAIR_HISTORY_CHANGED")
     return {"version": 1, "state": "frozen", "request_key": target, **before}
 

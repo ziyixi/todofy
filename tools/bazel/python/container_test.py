@@ -11,9 +11,7 @@ import tarfile
 from pathlib import Path
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument(
-    "--service", choices=("newsletter", "platform", "codex-gateway"), required=True
-)
+parser.add_argument("--service", choices=("newsletter", "platform", "codex-gateway"), required=True)
 parser.add_argument("--image", type=Path, required=True)
 parser.add_argument("--manifest", type=Path, required=True)
 args = parser.parse_args()
@@ -33,9 +31,7 @@ for relative in json.loads(args.manifest.read_text()):
     destination = root / path
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(workspace / path, destination)
-subprocess.run(
-    ["docker", "load", "--input", str(args.image)], check=True, capture_output=True
-)
+subprocess.run(["docker", "load", "--input", str(args.image)], check=True, capture_output=True)
 metadata = json.loads(
     subprocess.check_output(
         [
@@ -51,9 +47,7 @@ metadata = json.loads(
 if metadata["RootFS"]["Layers"] != config["rootfs"]["diff_ids"] or any(
     metadata["Config"].get(name) != value for name, value in config["config"].items()
 ):
-    raise ValueError(
-        "The loaded image differs from the declared filesystem or configuration"
-    )
+    raise ValueError("The loaded image differs from the declared filesystem or configuration")
 image_id = metadata["Id"]
 if not re.fullmatch(r"sha256:[0-9a-f]{64}", image_id):
     raise ValueError("Docker must return a fixed image identity")
@@ -133,9 +127,7 @@ else:
         )
     )
     if identity["source_sha"] != sha:
-        raise ValueError(
-            "Platform's installed source identity differs from its declared archive"
-        )
+        raise ValueError("Platform's installed source identity differs from its declared archive")
     run(
         [
             "docker",

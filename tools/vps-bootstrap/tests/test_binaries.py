@@ -79,20 +79,15 @@ class BinaryTests(unittest.TestCase):
             self.synthetic_root(),
             patch.object(binaries.urllib.request, "build_opener", return_value=opener),
         ):
-            self.assertEqual(
-                binaries.connector_preflight(VERSIONS), str(self.connector)
-            )
+            self.assertEqual(binaries.connector_preflight(VERSIONS), str(self.connector))
             self.assertFalse(self.connector.exists())
             binaries.install_connector(VERSIONS)
             inode = self.connector.stat().st_ino
-            with patch.object(
-                host, "write_file", side_effect=AssertionError("rewrite")
-            ):
+            with patch.object(host, "write_file", side_effect=AssertionError("rewrite")):
                 binaries.install_connector(VERSIONS)
             self.assertEqual(self.connector.stat().st_ino, inode)
         opener.open.assert_called_once_with(
-            "https://github.com/cloudflare/cloudflared/releases/download/2026.8.2/"
-            "cloudflared-linux-amd64",
+            "https://github.com/cloudflare/cloudflared/releases/download/2026.8.2/cloudflared-linux-amd64",
             timeout=30,
         )
         self.assertEqual(self.connector.read_bytes(), CONTENT)
@@ -130,9 +125,7 @@ class BinaryTests(unittest.TestCase):
                 self.connector.chmod(mode)
                 with (
                     self.synthetic_root(unsafe=self.connector, mode=mode),
-                    self.assertRaisesRegex(
-                        config.BootstrapError, "FOREIGN_PLATFORM_CONNECTOR"
-                    ),
+                    self.assertRaisesRegex(config.BootstrapError, "FOREIGN_PLATFORM_CONNECTOR"),
                 ):
                     binaries.connector_preflight(VERSIONS)
 
@@ -141,9 +134,7 @@ class BinaryTests(unittest.TestCase):
         with (
             self.synthetic_root(unsafe=self.connector.parent, owner=10001),
             patch.object(host, "directory") as directory,
-            self.assertRaisesRegex(
-                config.BootstrapError, "CONNECTOR_DIRECTORY_INVALID"
-            ),
+            self.assertRaisesRegex(config.BootstrapError, "CONNECTOR_DIRECTORY_INVALID"),
         ):
             binaries.install_connector(VERSIONS)
         directory.assert_not_called()
@@ -152,9 +143,7 @@ class BinaryTests(unittest.TestCase):
                 self.connector.parent.chmod(mode)
                 with (
                     self.synthetic_root(),
-                    self.assertRaisesRegex(
-                        config.BootstrapError, "CONNECTOR_DIRECTORY_INVALID"
-                    ),
+                    self.assertRaisesRegex(config.BootstrapError, "CONNECTOR_DIRECTORY_INVALID"),
                 ):
                     binaries.connector_preflight(VERSIONS)
                 self.assertEqual(self.connector.parent.stat().st_mode & 0o777, mode)
@@ -246,12 +235,8 @@ class BinaryTests(unittest.TestCase):
         self.connector.parent.mkdir(parents=True)
         with (
             self.synthetic_root(),
-            patch.object(
-                binaries.urllib.request, "build_opener", return_value=self.download()
-            ),
-            patch.object(
-                os, "replace", side_effect=OSError("synthetic replace failure")
-            ),
+            patch.object(binaries.urllib.request, "build_opener", return_value=self.download()),
+            patch.object(os, "replace", side_effect=OSError("synthetic replace failure")),
             self.assertRaises(OSError),
         ):
             binaries.install_connector(VERSIONS)

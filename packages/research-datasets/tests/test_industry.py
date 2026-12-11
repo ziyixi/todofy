@@ -152,9 +152,7 @@ class IndustryTest(unittest.TestCase):
                 "observation_sequence": 1,
             },
         ]
-        objects, _ = bundle._build_synthetic_bundle(
-            extra_families={"issuer_profiles": prof_rows}
-        )
+        objects, _ = bundle._build_synthetic_bundle(extra_families={"issuer_profiles": prof_rows})
 
         with (
             bundle.SyntheticDatasetServer(objects) as server,

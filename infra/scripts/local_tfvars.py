@@ -33,7 +33,9 @@ class Refused(ValueError):
 
 
 def get(token: str, path: str) -> dict:
-    request = urllib.request.Request(API + path, headers={"Authorization": "Bearer " + token, "Accept": "application/json"})
+    request = urllib.request.Request(
+        API + path, headers={"Authorization": "Bearer " + token, "Accept": "application/json"}
+    )
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             body = json.load(response)
@@ -61,7 +63,9 @@ def identity_source() -> dict:
             "mail_hero_app": resources["access_app_ids"]["mail-hero"],
         }
     except (ProfileError, KeyError):
-        raise Refused("public resource identities are missing or invalid; prepare config/resources.toml first") from None
+        raise Refused(
+            "public resource identities are missing or invalid; prepare config/resources.toml first"
+        ) from None
 
 
 def values(account_id: str, fetch) -> dict:

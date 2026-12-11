@@ -35,7 +35,7 @@ from rebuild_order import edges, plan
 # Release units whose job is not the plain Worker release: why each stays outside the generated regions.
 HAND_KEPT = {
     "dashboard": "Home binds every app: its own job (home_region) releases after all of them and holds for a pending "
-                 "private release",
+    "private release",
     "model-router": "waits for the Codex gateway's VPS release, which no binding names",
     "newsletter-console": "waits for the VPS release (its engine), which no binding names",
     "website": "a static site published by the website repository's workflow",
@@ -107,8 +107,11 @@ def output_name(unit: str) -> str:
 
 def outputs_region(catalog: Catalog) -> str:
     """The Changes job's output for each generated unit."""
-    return "\n".join(f"      {output_name(unit)}: ${{{{ steps.releases.outputs.{output_name(unit)} }}}}"
-                     for unit in sorted(units(catalog)) if unit not in HAND_KEPT)
+    return "\n".join(
+        f"      {output_name(unit)}: ${{{{ steps.releases.outputs.{output_name(unit)} }}}}"
+        for unit in sorted(units(catalog))
+        if unit not in HAND_KEPT
+    )
 
 
 def job(unit: str, after: list[str]) -> str:
@@ -119,7 +122,10 @@ def job(unit: str, after: list[str]) -> str:
         "needs.gate.result == 'success'",
         "(needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')",
         # A predecessor that releases in this run must succeed first; one that does not release does not hold it.
-        *(f"(needs.{other}-deploy.result == 'success' || needs.changes.outputs.{output_name(other)} != 'true')" for other in after),
+        *(
+            f"(needs.{other}-deploy.result == 'success' || needs.changes.outputs.{output_name(other)} != 'true')"
+            for other in after
+        ),
         "github.ref == 'refs/heads/main'",
         f"needs.changes.outputs.{output_name(unit)} == 'true' }}}}",
     ]
@@ -156,7 +162,10 @@ def home_region(catalog: Catalog) -> str:
         "needs.changes.result == 'success'",
         "needs.gate.result == 'success'",
         "(needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')",
-        *(f"(needs.{other}-deploy.result == 'success' || needs.changes.outputs.{output_name(other)} != 'true')" for other in after),
+        *(
+            f"(needs.{other}-deploy.result == 'success' || needs.changes.outputs.{output_name(other)} != 'true')"
+            for other in after
+        ),
         "github.ref == 'refs/heads/main'",
         f"needs.changes.outputs.{output_name(HOME)} == 'true'",
         "!(needs.changes.outputs.private_pending == 'true' && github.event_name == 'push') }}",
@@ -253,7 +262,10 @@ def release_steps_region(catalog: Catalog) -> str:
             f"        if: inputs.app == '{unit}' && steps.preflight.outputs.required == 'true'",
             f"        uses: ./.github/actions/release-{unit}",
             "        with:",
-            *(f"          {name}: {release_input(name)}" for name in ["required", *(i for i in inputs if i != "required")]),
+            *(
+                f"          {name}: {release_input(name)}"
+                for name in ["required", *(i for i in inputs if i != "required")]
+            ),
         ]
         steps.append("\n".join(lines))
     return "\n".join(steps)
@@ -261,8 +273,11 @@ def release_steps_region(catalog: Catalog) -> str:
 
 def release_url_region(catalog: Catalog) -> str:
     """The release environment's URL: the one unit release step that ran and outputs it."""
-    urls = [f"steps.{step_id(unit)}.outputs.url" for unit in released_units(catalog)
-            if release_action(catalog.root, unit, action_text(catalog, unit))[1]]
+    urls = [
+        f"steps.{step_id(unit)}.outputs.url"
+        for unit in released_units(catalog)
+        if release_action(catalog.root, unit, action_text(catalog, unit))[1]
+    ]
     return "      url: ${{ " + " || ".join(urls) + " }}"
 
 
@@ -290,9 +305,11 @@ def standard_action(catalog: Catalog, unit: str) -> str:
     `deploy/deploy-vars.mjs`, whose owner is Home's (ACCESS_OWNER from Home's identity secrets) and whose Access
     application, if any, gates the whole host. worker-deploy's literal inputs come from the app's files, as
     .github/scripts/test_composite_actions.py checks for every action that calls it."""
+
     def refuse(reason: str) -> CatalogError:
-        return CatalogError(f"release unit {unit}: {reason}, so it needs its own {action_path(unit)} (no first line "
-                            "GENERATED_ACTION)")
+        return CatalogError(
+            f"release unit {unit}: {reason}, so it needs its own {action_path(unit)} (no first line GENERATED_ACTION)"
+        )
 
     workers = [worker for worker in catalog.workers if worker["release"] == unit]
     if len(workers) != 1 or workers[0]["app"] != unit or workers[0]["config"] != f"{unit}/wrangler.toml":
@@ -305,9 +322,11 @@ def standard_action(catalog: Catalog, unit: str) -> str:
         raise refuse("the standard action passes the owner's identity, and the Worker declares no ACCESS_OWNER")
     prefix = script.upper().replace("-", "_")
     secrets_map = spec["github_secret"].lower().replace("_", "-")
-    environment = {f"{prefix}_ACCESS_OWNER": "dashboard-access-owner",
-                   f"{prefix}_ACCESS_OWNER_ALIASES": "dashboard-access-owner-aliases",
-                   spec["github_secret"]: secrets_map}
+    environment = {
+        f"{prefix}_ACCESS_OWNER": "dashboard-access-owner",
+        f"{prefix}_ACCESS_OWNER_ALIASES": "dashboard-access-owner-aliases",
+        spec["github_secret"]: secrets_map,
+    }
     rules = [rule for rule in catalog.access if rule["kind"] == "owner" and rule["worker"] == script]
     if any(rule["paths"] != [""] for rule in rules):
         raise refuse("the standard action checks a whole-host Access application only")
@@ -324,8 +343,16 @@ def standard_action(catalog: Catalog, unit: str) -> str:
         f"name: release-{unit}",
         f'description: "release-{unit}; called by the repository workflow."',
         "inputs:",
-        *(line for name in inputs for line in (f"  {name}:", f'    description: "{name.replace("-", " ")}"',
-                                               "    required: false", "    default: ''")),
+        *(
+            line
+            for name in inputs
+            for line in (
+                f"  {name}:",
+                f'    description: "{name.replace("-", " ")}"',
+                "    required: false",
+                "    default: ''",
+            )
+        ),
         "outputs:",
         "  url:",
         '    description: "url"',

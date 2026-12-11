@@ -1,0 +1,36 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/audit:sources.bzl", "source_subset")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
+
+# Every CSS file of the repository, except the website's (it has its own checks) and the private checkout's.
+source_subset(
+    name = "sources",
+    srcs = "//:repository_audit_files",
+    exclude_prefixes = [
+        "private/",
+        "website/",
+    ],
+    extensions = ["css"],
+)
+
+# Prettier's layout and stylelint's rules (check.mjs) over every CSS file; `CSS_CHECK=format bazel run` formats them in
+# the source tree, `CSS_CHECK=baseline bazel run` records lower frozen counts.
+js_test(
+    name = "check",
+    args = ["$(rootpath :sources)"],
+    data = [
+        "stylelint_baseline.json",
+        ":sources",
+        "//:node_modules/prettier",
+        "//:node_modules/stylelint",
+        "//:node_modules/stylelint-config-recommended",
+        "//:prettier_config",
+    ],
+    entry_point = "check.mjs",
+    tags = ["lint"],
+)
+
+source_audit_files(patterns = ["*"])
+
+scripts_lint()

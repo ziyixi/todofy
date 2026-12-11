@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2016 # each case's single-quoted edit is a Perl substitution, so its $1 stays literal
 # Proves that the lint and breaking rules catch what they are meant to (README.md, Rules): each case
 # copies the module to a temporary directory, applies one edit to one .proto file (task_inbox.proto unless
 # the case names another; the edit DELETE removes that file or directory instead), optionally replaces the copy's

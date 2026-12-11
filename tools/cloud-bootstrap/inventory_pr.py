@@ -42,10 +42,25 @@ def create(repository: Path, remote: str) -> str:
         _run(["git", "add", "--", *changed], work)
         _run(["git", "commit", "-m", "Record verified first-release Cloudflare identities"], work)
         _run(["git", "push", "origin", "HEAD:refs/heads/" + branch], work)
-        result = _run(["gh", "pr", "create", "--repo", remote, "--base", "main", "--head", branch,
-                       "--title", "Record verified Cloudflare bootstrap identities",
-                       "--body", "Record namespace IDs from the first verified full release and its exact mail rule. "
-                       "Only public inventory and generated files change. Merge after the full CI gate passes."], work)
+        result = _run(
+            [
+                "gh",
+                "pr",
+                "create",
+                "--repo",
+                remote,
+                "--base",
+                "main",
+                "--head",
+                branch,
+                "--title",
+                "Record verified Cloudflare bootstrap identities",
+                "--body",
+                "Record namespace IDs from the first verified full release and its exact mail rule. "
+                "Only public inventory and generated files change. Merge after the full CI gate passes.",
+            ],
+            work,
+        )
         # Explicit dispatch also works when a bot credential pushed the branch.
         _run(["gh", "workflow", "run", "ci.yml", "--repo", remote, "--ref", branch, "-f", "app=all"], work)
         return result

@@ -39,7 +39,11 @@ def ops_entrypoint_findings(configs: dict[str, dict], personal_mcp: str) -> list
                 findings.append(f"{where}: not Personal MCP")
             elif service.get("service") != HOME_WORKER:
                 findings.append(f"{where}: not Home's")
-            elif not isinstance(service.get("props"), dict) or set(service["props"]) != {"role"} or service["props"]["role"] not in {"agent", "owner"}:
+            elif (
+                not isinstance(service.get("props"), dict)
+                or set(service["props"]) != {"role"}
+                or service["props"]["role"] not in {"agent", "owner"}
+            ):
                 findings.append(f"{where}: props must be exactly role agent or owner")
             else:
                 if service["props"]["role"] in roles:
@@ -61,7 +65,9 @@ def home_only_findings(configs: dict[str, dict], home: str | None) -> list[str]:
                 findings.append(f"{path} {binding.get('name')}: binds Home's Durable Object")
         for service in config.get("services", []):
             if service.get("entrypoint") == "Ops":
-                findings.append(f"{path} {service.get('binding')}: binds an app's Ops entrypoint, which only Home calls")
+                findings.append(
+                    f"{path} {service.get('binding')}: binds an app's Ops entrypoint, which only Home calls"
+                )
     return findings
 
 

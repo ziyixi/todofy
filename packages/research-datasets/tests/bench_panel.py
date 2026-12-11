@@ -79,9 +79,7 @@ class BenchVersion:
         }
         everyone = [*self.ids, bench]
         stamp = days.values.astype("datetime64[ns]")
-        closes = 50 * np.exp(
-            np.cumsum(rng.normal(0, 0.02, (len(everyone), sessions)), axis=1)
-        )
+        closes = 50 * np.exp(np.cumsum(rng.normal(0, 0.02, (len(everyone), sessions)), axis=1))
         self.prices_frame = pd.DataFrame(
             {
                 "asset_id": np.repeat(everyone, sessions),
@@ -100,9 +98,7 @@ class BenchVersion:
                     "open_raw": self.prices_frame["open"],
                     "close_raw": self.prices_frame["close"],
                     "tr_index": (closes / closes[:, :1]).ravel(),
-                    "tr_status": np.where(
-                        rng.random(closes.size) < 0.001, "disputed", "ok"
-                    ),
+                    "tr_status": np.where(rng.random(closes.size) < 0.001, "disputed", "ok"),
                     "terminal_basis": "",
                     "cash_amount": 0.0,
                 }
@@ -122,19 +118,12 @@ class BenchVersion:
         self.checks = self._checks(months)
         self.facts = self._facts(rng, ciks, stamp)
 
-    def _observations(
-        self, rng: np.random.Generator, stamp: np.ndarray
-    ) -> pd.DataFrame:
+    def _observations(self, rng: np.random.Generator, stamp: np.ndarray) -> pd.DataFrame:
         """About 1,800 events per security, a tenth of them revised once."""
         events = len(self.ids) * 1650
         asset = rng.integers(0, len(self.ids), events)
-        source = rng.choice(
-            ["sec", "alpaca_news", "finnhub_news"], events, p=[0.2, 0.5, 0.3]
-        )
-        public = (
-            stamp[rng.integers(0, len(stamp), events)]
-            + (rng.integers(0, 24 * 3600, events) * 10**9) * NANOSECOND
-        )
+        source = rng.choice(["sec", "alpaca_news", "finnhub_news"], events, p=[0.2, 0.5, 0.3])
+        public = stamp[rng.integers(0, len(stamp), events)] + (rng.integers(0, 24 * 3600, events) * 10**9) * NANOSECOND
         revised = np.flatnonzero(rng.random(events) < 0.1)
         index = np.concatenate([np.arange(events), revised])
         sequence = np.concatenate([np.ones(events, int), np.full(len(revised), 2)])
@@ -151,15 +140,9 @@ class BenchVersion:
                 "form": rng.choice(["8-K", "10-Q", "4"], len(index)),
                 "items": "",
                 "filing_date": "",
-                "event_date": iso(public[index])
-                .astype(str)
-                .astype("<U10")
-                .astype(object),
+                "event_date": iso(public[index]).astype(str).astype("<U10").astype(object),
                 "asset_ids": [[item] for item in owner],
-                "asset_first_seen_at": [
-                    {item: clock}
-                    for item, clock in zip(owner, recorded_text, strict=True)
-                ],
+                "asset_first_seen_at": [{item: clock} for item, clock in zip(owner, recorded_text, strict=True)],
                 "content_first_seen_at": recorded_text,
                 "observation_recorded_at": recorded_text,
                 "public_time_precision": "second",
@@ -172,10 +155,7 @@ class BenchVersion:
     def _checks(self, months: Sequence[str]) -> pd.DataFrame:
         """One complete check per security, source and month."""
         starts = [f"{month}-01" for month in months]
-        ends = [
-            (pd.Timestamp(start) + pd.offsets.MonthEnd(0)).date().isoformat()
-            for start in starts
-        ]
+        ends = [(pd.Timestamp(start) + pd.offsets.MonthEnd(0)).date().isoformat() for start in starts]
         cells = len(self.ids) * len(months)
         frames = [
             pd.DataFrame(
@@ -194,15 +174,11 @@ class BenchVersion:
         ]
         return pd.concat(frames, ignore_index=True)
 
-    def _facts(
-        self, rng: np.random.Generator, ciks: Sequence[str], stamp: np.ndarray
-    ) -> pd.DataFrame:
+    def _facts(self, rng: np.random.Generator, ciks: Sequence[str], stamp: np.ndarray) -> pd.DataFrame:
         """Quarterly filings per issuer: current and prior-year values of every metric,
         a fifth of them saved twice."""
         issuers = sorted(set(ciks))
-        quarters = pd.date_range(
-            stamp[0] - np.timedelta64(400, "D"), stamp[-1], freq="QE"
-        )
+        quarters = pd.date_range(stamp[0] - np.timedelta64(400, "D"), stamp[-1], freq="QE")
         metrics = list(research_datasets.ALL_METRICS)
         units = list(research_datasets.ALL_METRICS.values())
         instant = np.isin(metrics, list(research_datasets.INSTANT_METRICS))
@@ -219,19 +195,10 @@ class BenchVersion:
         q4 = quarters.month.values[quarter] == 12
         kind = np.where(instant[metric], "instant", np.where(q4, "annual", "quarter"))
         length = np.where(kind == "annual", 364, 90) * np.timedelta64(1, "D")
-        public = (
-            quarters.values[quarter]
-            + (rng.integers(25, 60, len(issuer)) * 86400 * 10**9) * NANOSECOND
-        )
-        accession = np.char.add(
-            np.asarray(issuers)[issuer].astype(str), quarter.astype(str)
-        )
-        saved = np.concatenate(
-            [np.arange(len(issuer)), np.flatnonzero(rng.random(len(issuer)) < 0.2)]
-        )
-        sequence = np.concatenate(
-            [np.ones(len(issuer), int), np.full(len(saved) - len(issuer), 2)]
-        )
+        public = quarters.values[quarter] + (rng.integers(25, 60, len(issuer)) * 86400 * 10**9) * NANOSECOND
+        accession = np.char.add(np.asarray(issuers)[issuer].astype(str), quarter.astype(str))
+        saved = np.concatenate([np.arange(len(issuer)), np.flatnonzero(rng.random(len(issuer)) < 0.2)])
+        sequence = np.concatenate([np.ones(len(issuer), int), np.full(len(saved) - len(issuer), 2)])
         public_text = iso(public[saved])
         return pd.DataFrame(
             {
@@ -244,9 +211,7 @@ class BenchVersion:
                 "unit": np.asarray(units, dtype=object)[metric[saved]],
                 "currency": "USD",
                 "value": rng.integers(1, 10**9, len(saved)).astype(str).astype(object),
-                "period_start": np.datetime_as_string(
-                    ends[saved] - length[saved], "D"
-                ).astype(object),
+                "period_start": np.datetime_as_string(ends[saved] - length[saved], "D").astype(object),
                 "period_end": np.datetime_as_string(ends[saved], "D").astype(object),
                 "period_kind": kind[saved].astype(object),
                 "accession": accession[saved].astype(object),
@@ -254,9 +219,7 @@ class BenchVersion:
                 "public_date": public_text.astype(str).astype("<U10").astype(object),
                 "filed": public_text.astype(str).astype("<U10").astype(object),
                 "public_time_precision": "second",
-                "observed_at": iso(
-                    public[saved] + (sequence * 86400 * 10**9) * NANOSECOND
-                ),
+                "observed_at": iso(public[saved] + (sequence * 86400 * 10**9) * NANOSECOND),
                 "observation_sequence": sequence,
                 "is_retracted": False,
             }
@@ -268,9 +231,7 @@ class BenchVersion:
         ids = list(self.universe["asset_id"])
         if symbols is None or symbols == "all":
             return ids
-        named = dict(
-            zip(self.universe["symbol"], self.universe["asset_id"], strict=True)
-        )
+        named = dict(zip(self.universe["symbol"], self.universe["asset_id"], strict=True))
         values = [symbols] if isinstance(symbols, str) else list(symbols)
         return [named.get(value, value) for value in values]
 
@@ -310,9 +271,7 @@ class BenchVersion:
     ) -> pd.DataFrame:
         return self.family("daily_returns", symbols, start, end, columns=columns)
 
-    def fundamentals(
-        self, asset_ids: Sequence[str], metrics: Sequence[str] | None = None
-    ) -> pd.DataFrame:
+    def fundamentals(self, asset_ids: Sequence[str], metrics: Sequence[str] | None = None) -> pd.DataFrame:
         wanted = set(self.universe.set_index("asset_id").loc[list(asset_ids), "cik"])
         frame = self.facts[self.facts["cik"].isin(wanted)]
         return frame[frame["metric"].isin(metrics)] if metrics else frame
@@ -347,23 +306,16 @@ def main(argv: Sequence[str]) -> None:
     )
     daily = timed(
         "event and price features, daily",
-        lambda: research_datasets.daily_features(
-            version, version.ids, time_policy=POLICY, benchmark="BENCH"
-        ),
+        lambda: research_datasets.daily_features(version, version.ids, time_policy=POLICY, benchmark="BENCH"),
     )
     samples = daily[["asset_id", "signal_session", "decision_at"]].copy()
     del daily
-    metrics = {
-        kind: fundamentals.default_metrics(kind)
-        for kind in ("quarter", "annual", "instant")
-    }
+    metrics = {kind: fundamentals.default_metrics(kind) for kind in ("quarter", "annual", "instant")}
     timed(
         "fundamental features and ratios, daily",
         lambda: pd.concat(
             [
-                fundamentals.features_by_period(
-                    version, samples, metrics, time_policy=POLICY, provenance=False
-                ),
+                fundamentals.features_by_period(version, samples, metrics, time_policy=POLICY, provenance=False),
                 fundamentals.ratios_by_period(
                     version,
                     samples,

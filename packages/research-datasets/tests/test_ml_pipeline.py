@@ -26,9 +26,7 @@ class WeeklyContextTests(unittest.TestCase):
             context = weekly_run_context()
         self.assertEqual(
             context,
-            WeeklyRunContext(
-                "scheduled-run", "model-v2", "fixed-dataset", "a" * 64, 2, None
-            ),
+            WeeklyRunContext("scheduled-run", "model-v2", "fixed-dataset", "a" * 64, 2, None),
         )
         with self.assertRaises(FrozenInstanceError):
             context.run_id = "other"

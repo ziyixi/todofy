@@ -139,7 +139,12 @@ def handler(storage: Storage) -> type[BaseHTTPRequestHandler]:
                     prefix, cursor, size = request["prefix"], request["cursor"], request["page_size"]
                 except (ValueError, KeyError, TypeError):
                     return self.answer(HTTPStatus.BAD_REQUEST)
-                if not isinstance(prefix, str) or not isinstance(cursor, str) or not isinstance(size, int) or not 1 <= size <= 1000:
+                if (
+                    not isinstance(prefix, str)
+                    or not isinstance(cursor, str)
+                    or not isinstance(size, int)
+                    or not 1 <= size <= 1000
+                ):
                     return self.answer(HTTPStatus.BAD_REQUEST)
                 storage.count("lists")
                 return self.answer(HTTPStatus.OK, json.dumps(storage.page(prefix, cursor, size)).encode())

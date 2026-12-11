@@ -73,11 +73,7 @@ class ModelRouterError(Exception):
 
     def __init__(self, code: str, reason: str = "MODEL_ROUTER_FAILURE"):
         self.code = code if isinstance(code, str) and code in CODE else "UNKNOWN"
-        self.reason = (
-            reason
-            if re.fullmatch(r"[A-Z][A-Z0-9_]{1,63}", reason)
-            else "MODEL_ROUTER_FAILURE"
-        )
+        self.reason = reason if re.fullmatch(r"[A-Z][A-Z0-9_]{1,63}", reason) else "MODEL_ROUTER_FAILURE"
         super().__init__(self.code)
 
 
@@ -85,9 +81,7 @@ Transport = Callable[[HttpCall], Awaitable[HttpResult]]
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 Response = TypeVar("Response")
 _BINDINGS = {
-    binding.rpc: binding
-    for binding in HTTP_BINDINGS
-    if binding.service == "modelrouter.inference.v1.ModelService"
+    binding.rpc: binding for binding in HTTP_BINDINGS if binding.service == "modelrouter.inference.v1.ModelService"
 }
 
 
@@ -106,9 +100,7 @@ class ModelClient:
     def __init__(self, transport: Transport):
         self.transport = transport
 
-    async def _call(
-        self, rpc: str, request: object, response: type[Response] | None, timeout: float
-    ) -> Response:
+    async def _call(self, rpc: str, request: object, response: type[Response] | None, timeout: float) -> Response:
         binding = _BINDINGS[rpc]
         values = to_wire(request)
         path = binding.path_template
@@ -129,9 +121,7 @@ class ModelClient:
             path,
             None
             if body is None
-            else json.dumps(
-                body, ensure_ascii=False, allow_nan=False, separators=(",", ":")
-            ).encode(),
+            else json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode(),
             timeout,
         )
         result = await self.transport(call)
@@ -151,21 +141,15 @@ class ModelClient:
                 return cast(Response, None)
             return cast(Response, from_wire(response, value, strict=True).message)
         except (ValueError, UnicodeError, WireJsonError, RecursionError):
-            raise ModelRouterError(
-                "UNAVAILABLE", "MODEL_ROUTER_INVALID_RESPONSE"
-            ) from None
+            raise ModelRouterError("UNAVAILABLE", "MODEL_ROUTER_INVALID_RESPONSE") from None
 
     async def list_models(self) -> ListModelsResponse:
         """Read configured capabilities without starting inference."""
-        return await self._call(
-            "ListModels", ListModelsRequest(), ListModelsResponse, 30
-        )
+        return await self._call("ListModels", ListModelsRequest(), ListModelsResponse, 30)
 
     async def generate(self, request: GenerateRequest) -> Generation:
         """Wait for one final response with provider-normalized per-call usage."""
-        return await self._call(
-            "Generate", request, Generation, (request.timeout_ms or 110000) / 1000 + 15
-        )
+        return await self._call("Generate", request, Generation, (request.timeout_ms or 110000) / 1000 + 15)
 
     async def embed(self, request: EmbedRequest) -> Embedding:
         """Generate vectors in input order."""

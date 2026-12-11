@@ -3,6 +3,7 @@
 No network, authentication, handler dispatch or provider access. The transport authorizes first;
 applications implement only the capabilities they expose. Route sources are generated, never literals.
 """
+
 from __future__ import annotations
 
 import json
@@ -17,6 +18,7 @@ from .wire_json import WireJsonError, from_wire
 
 class HttpBinding(NamedTuple):
     """One generated binding to a typed RPC, including its original AIP path template."""
+
     service: str
     rpc: str
     method: str
@@ -40,7 +42,7 @@ def match_path(binding: HttpBinding, path: str) -> dict[str, str] | None:
         return None
     parts, names, cursor = [], [], 0
     for token in re.finditer(r"\{([a-z][a-z0-9_.]*)(?:=([^{}]+))?\}", binding.path_template):
-        parts.append(re.escape(binding.path_template[cursor:token.start()]))
+        parts.append(re.escape(binding.path_template[cursor : token.start()]))
         name, template = token.group(1), token.group(2) or "*"
         if name in names or "**" in template or "{" in template or "}" in template:
             raise ValueError("unsupported HTTP path template")
@@ -78,8 +80,9 @@ def decode_json_body(raw: bytes, *, max_bytes: int = 16384) -> dict:
     return value
 
 
-def decode_request(binding: HttpBinding, path: str, query: Iterable[tuple[str, str]],
-                   body: dict | None = None) -> object:
+def decode_request(
+    binding: HttpBinding, path: str, query: Iterable[tuple[str, str]], body: dict | None = None
+) -> object:
     """Decode generated HTTP bindings after authentication; no unknown, duplicate or overridden fields.
 
     The transport owns method selection, authentication and bounded byte reads. JSON bodies must be decoded

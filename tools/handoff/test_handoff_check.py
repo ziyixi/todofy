@@ -25,7 +25,9 @@ Updated: YYYY-MM-DD
 """
 
 
-def handoff(branch="claude/synthetic-work", status="in-progress", updated="2026-12-01", body="## Done\n\nNothing yet.\n"):
+def handoff(
+    branch="claude/synthetic-work", status="in-progress", updated="2026-12-01", body="## Done\n\nNothing yet.\n"
+):
     return f"# Synthetic work\n\nBranch: {branch}\nStatus: {status}\nUpdated: {updated}\n\n{body}"
 
 
@@ -201,7 +203,10 @@ class HandoffCheck(unittest.TestCase):
     def test_r5_header(self):
         cases = {
             "missing-branch": ("# X\n\nStatus: in-progress\nUpdated: 2026-12-01\n", [("R5", 0)]),
-            "late-header": ("# X\n\n## Done\n\nBranch: claude/x\nStatus: blocked\nUpdated: 2026-12-01\n", [("R5", 0)] * 3),
+            "late-header": (
+                "# X\n\n## Done\n\nBranch: claude/x\nStatus: blocked\nUpdated: 2026-12-01\n",
+                [("R5", 0)] * 3,
+            ),
             "bad-status": (handoff(status="done"), [("R5", 4)]),
             "bad-date": (handoff(updated="2026-13-01"), [("R5", 5)]),
             "none-in-progress": (handoff(branch="none"), [("R5", 3)]),
@@ -274,7 +279,11 @@ class HandoffCheck(unittest.TestCase):
         self.tree.write("handoff/private-words.md", handoff(body="## Done\n\n" + text))
         self.tree.write("docs/history/handoff/2026-12-02-private-words.md", archive(body="## Done\n\n" + text))
         self.tree.write("docs/history/handoff-2026-11-01.md", text)
-        offsets = {"HANDOFF.md": 5, "handoff/private-words.md": 9, "docs/history/handoff/2026-12-02-private-words.md": 9}
+        offsets = {
+            "HANDOFF.md": 5,
+            "handoff/private-words.md": 9,
+            "docs/history/handoff/2026-12-02-private-words.md": 9,
+        }
         findings = [finding for finding in self.tree.findings() if finding.rule == "R8"]
         found = {}
         for finding in findings:
@@ -344,7 +353,9 @@ class HandoffCheck(unittest.TestCase):
         self.tree.write("docs/history/handoff/nested/2026-12-02-x.md", archive(archived="2026-12-02"))
         self.tree.write("docs/history/handoff-2026-11-01.md", "# Daily\n")
         handoff_files = sorted(
-            path.relative_to(self.tree.root).as_posix() for path in (self.tree.root / "handoff").rglob("*") if path.is_file()
+            path.relative_to(self.tree.root).as_posix()
+            for path in (self.tree.root / "handoff").rglob("*")
+            if path.is_file()
         )
         archive_files = sorted(
             path.relative_to(self.tree.root).as_posix()

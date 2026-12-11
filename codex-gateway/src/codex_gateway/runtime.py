@@ -70,21 +70,15 @@ CONFIG_OVERRIDES = (
 )
 
 
-def runtime_overrides(
-    home: pathlib.Path, *, web_research: bool = False
-) -> tuple[str, ...]:
+def runtime_overrides(home: pathlib.Path, *, web_research: bool = False) -> tuple[str, ...]:
     disabled = [
-        {"path": str(home / "skills" / ".system" / name / "SKILL.md"), "enabled": False}
-        for name in SYSTEM_SKILLS
+        {"path": str(home / "skills" / ".system" / name / "SKILL.md"), "enabled": False} for name in SYSTEM_SKILLS
     ]
-    skills = ",".join(
-        "{path=" + json.dumps(item["path"]) + ",enabled=false}" for item in disabled
-    )
+    skills = ",".join("{path=" + json.dumps(item["path"]) + ",enabled=false}" for item in disabled)
     overrides = tuple(
         value
         for value in CONFIG_OVERRIDES
-        if not web_research
-        or value not in {'web_search="disabled"', "features.code_mode_host=false"}
+        if not web_research or value not in {'web_search="disabled"', "features.code_mode_host=false"}
     )
     web = ('web_search="live"', "features.code_mode_host=true") if web_research else ()
     return (*overrides, *web, "skills.config=[" + skills + "]")
@@ -124,11 +118,7 @@ def execution_error(error: BaseException) -> ModelError:
         data = error.args[0].model_dump(mode="json", by_alias=True)
     info = data
     if isinstance(data, dict):
-        info = (
-            data.get("codexErrorInfo")
-            or data.get("codex_error_info")
-            or data.get("errorInfo")
-        )
+        info = data.get("codexErrorInfo") or data.get("codex_error_info") or data.get("errorInfo")
     category = info.replace("_", "").lower() if isinstance(info, str) else ""
     http_status = None
     if isinstance(info, dict):
@@ -148,17 +138,11 @@ def execution_error(error: BaseException) -> ModelError:
         or isinstance(error, RpcError)
         and error.code in ("UNAUTHENTICATED", "PERMISSION_DENIED")
     ):
-        return ModelError(
-            code=16, reason="MODEL_AUTH", message="Model authentication unavailable"
-        )
+        return ModelError(code=16, reason="MODEL_AUTH", message="Model authentication unavailable")
     if category in ("usagelimitexceeded", "sessionbudgetexceeded"):
-        return ModelError(
-            code=8, reason="MODEL_QUOTA", message="Model usage limit reached"
-        )
+        return ModelError(code=8, reason="MODEL_QUOTA", message="Model usage limit reached")
     if category == "ratelimitexceeded" or http_status == 429:
-        return ModelError(
-            code=8, reason="MODEL_RATE_LIMIT", message="Model request rate is limited"
-        )
+        return ModelError(code=8, reason="MODEL_RATE_LIMIT", message="Model request rate is limited")
     if (
         category == "badrequest"
         or http_status in (400, 422)
@@ -170,15 +154,10 @@ def execution_error(error: BaseException) -> ModelError:
             message="Model rejected the invocation",
         )
     if category == "serveroverloaded" or (
-        isinstance(error, ServerBusyError)
-        and not isinstance(error, RetryLimitExceededError)
+        isinstance(error, ServerBusyError) and not isinstance(error, RetryLimitExceededError)
     ):
-        return ModelError(
-            code=14, reason="MODEL_BUSY", message="Model is temporarily busy"
-        )
-    return ModelError(
-        code=14, reason="MODEL_UNAVAILABLE", message="Model execution unavailable"
-    )
+        return ModelError(code=14, reason="MODEL_BUSY", message="Model is temporarily busy")
+    return ModelError(code=14, reason="MODEL_UNAVAILABLE", message="Model execution unavailable")
 
 
 async def _assert_no_skills(client: Any, workspace: pathlib.Path) -> None:

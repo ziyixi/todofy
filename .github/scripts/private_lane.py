@@ -243,8 +243,12 @@ def active_runs(api, repository, workflow, branch=None):
         runs = _list(_get(api, f"/repos/{repository}/actions/workflows/{workflow}/runs?{query}"), "workflow_runs")
         for run in runs[:RUNS]:
             identifier, number, event, status = (run.get(key) for key in ("id", "run_number", "event", "status"))
-            if (type(identifier) is not int or type(number) is not int or not isinstance(event, str)
-                    or not isinstance(status, str)):
+            if (
+                type(identifier) is not int
+                or type(number) is not int
+                or not isinstance(event, str)
+                or not isinstance(status, str)
+            ):
                 raise Refused(UNAVAILABLE)
             if status != "completed":
                 found[identifier] = run
@@ -305,8 +309,12 @@ def ci_green(api, repository, sha, branch):
     for run in runs[:GREEN_RUNS]:
         if type(run.get("id")) is not int or run["id"] <= 0:
             raise Refused(UNAVAILABLE)
-        if (run.get("head_sha") == sha and run.get("head_branch") == branch
-                and run.get("event") in ("push", "workflow_dispatch") and run.get("status") == "completed"):
+        if (
+            run.get("head_sha") == sha
+            and run.get("head_branch") == branch
+            and run.get("event") in ("push", "workflow_dispatch")
+            and run.get("status") == "completed"
+        ):
             kept.append(run)
     return bool(kept) and max(kept, key=lambda run: run["id"]).get("conclusion") == "success"
 
@@ -319,8 +327,10 @@ def home_owed(api, repository, git, sha, receipt):
     history (none, an unknown commit)."""
     if not _sha(receipt) or not git.is_ancestor(receipt, sha):
         return True
-    runs = _list(_get(api, f"/repos/{repository}/actions/workflows/ci.yml/runs?branch=main&per_page={OWED_RUNS}"),
-                 "workflow_runs")
+    runs = _list(
+        _get(api, f"/repos/{repository}/actions/workflows/ci.yml/runs?branch=main&per_page={OWED_RUNS}"),
+        "workflow_runs",
+    )
     for run in runs[:OWED_RUNS]:
         identifier, head, event = run.get("id"), run.get("head_sha"), run.get("event")
         if type(identifier) is not int or identifier <= 0 or not _sha(head) or not isinstance(event, str):
@@ -516,8 +526,13 @@ def admit(environment, api):
     rehearsal), the newest completed CI run there green and, when the plan selected a release, nothing else at the
     private release lock. A rehearsal answers as main would."""
     repository, sha, ref, attempt = _main_inputs(environment)
-    required = _planned(environment.get("LANE_PLAN_RESULT", ""), environment.get("LANE_RELEASE_REQUIRED", ""),
-                        environment.get("LANE_SHADOW_BASE", ""), sha, INPUT_INVALID)
+    required = _planned(
+        environment.get("LANE_PLAN_RESULT", ""),
+        environment.get("LANE_RELEASE_REQUIRED", ""),
+        environment.get("LANE_SHADOW_BASE", ""),
+        sha,
+        INPUT_INVALID,
+    )
     api = _Cached(api)
     if ref == MAIN and main_head(api, repository) != sha:
         reason = "superseded"
@@ -540,8 +555,9 @@ def settle(values):
         rehearsal = values["reason"] == "rehearsal"
         if not _sha(values["sha"]):
             raise Refused(NOT_SETTLED)
-        required = _planned(values["plan_result"], values["release_required"], values["shadow_base"], values["sha"],
-                            NOT_SETTLED)
+        required = _planned(
+            values["plan_result"], values["release_required"], values["shadow_base"], values["sha"], NOT_SETTLED
+        )
         if values["admit_result"] != "success" or values["admit_go"] not in ("true", "false"):
             raise Refused(NOT_SETTLED)
         go = values["admit_go"] == "true"
@@ -572,8 +588,10 @@ def settle(values):
 
 def lane_runs(api, repository):
     """The newest LANE_RUNS lane runs on main, newest first (by id)."""
-    runs = _list(_get(api, f"/repos/{repository}/actions/workflows/private-deploy.yml/runs?branch=main"
-                           f"&per_page={LANE_RUNS}"), "workflow_runs")
+    runs = _list(
+        _get(api, f"/repos/{repository}/actions/workflows/private-deploy.yml/runs?branch=main&per_page={LANE_RUNS}"),
+        "workflow_runs",
+    )
     kept = []
     for run in runs[:LANE_RUNS]:
         identifier, status = run.get("id"), run.get("status")
@@ -708,8 +726,11 @@ def _write_outputs(path, values):
 
 def _home_inputs(environment):
     """(revision, before, force, owed) of the home job's steps: R from this run's release result."""
-    revision = lane_revision(environment.get("LANE_RELEASE_RESULT", ""), environment.get("LANE_GITLINK", ""),
-                             environment.get("LANE_HOME_REVISION", ""))
+    revision = lane_revision(
+        environment.get("LANE_RELEASE_RESULT", ""),
+        environment.get("LANE_GITLINK", ""),
+        environment.get("LANE_HOME_REVISION", ""),
+    )
     force = _boolean(environment.get("LANE_FORCE_HOME", ""))
     owed = _boolean(environment.get("LANE_HOME_OWED", ""))
     return revision, environment.get("LANE_HOME_BEFORE", ""), force, owed
@@ -717,8 +738,9 @@ def _home_inputs(environment):
 
 def main(argv=None, *, api=None, git=None, environment=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("select", "home-plan", "home-compare", "admit", "settle", "reconcile",
-                                              "standing"))
+    parser.add_argument(
+        "operation", choices=("select", "home-plan", "home-compare", "admit", "settle", "reconcile", "standing")
+    )
     parser.add_argument("--github-output", required=True)
     args = parser.parse_args(argv)
     environment = os.environ if environment is None else environment
@@ -727,18 +749,21 @@ def main(argv=None, *, api=None, git=None, environment=None):
             api = api or private_source.GitHub(environment.get("GH_TOKEN", ""))
             values = select(environment, api, git or Git())
             _write_outputs(args.github_output, values)
-            print("PRIVATE_LANE_SELECT " + " ".join(
-                f"{key}={values[key]}" for key in ("proceed", "reason", "revision", "shadow_base")
-            ))
+            print(
+                "PRIVATE_LANE_SELECT "
+                + " ".join(f"{key}={values[key]}" for key in ("proceed", "reason", "revision", "shadow_base"))
+            )
             return 0
         if args.operation == "admit":
             api = api or private_source.GitHub(environment.get("GH_TOKEN", ""))
             values = admit(environment, api)
             _write_outputs(args.github_output, values)
             rehearsal = environment.get("GITHUB_REF") != MAIN
-            print("PRIVATE_LANE_ADMIT " + ("rehearsal=true " if rehearsal else "") + " ".join(
-                f"{key}={values[key]}" for key in ("go", "reason", "release_required", "attempt")
-            ))
+            print(
+                "PRIVATE_LANE_ADMIT "
+                + ("rehearsal=true " if rehearsal else "")
+                + " ".join(f"{key}={values[key]}" for key in ("go", "reason", "release_required", "attempt"))
+            )
             return 0
         if args.operation == "reconcile":
             api = api or private_source.GitHub(environment.get("GH_TOKEN", ""))
@@ -753,24 +778,26 @@ def main(argv=None, *, api=None, git=None, environment=None):
             print(f"PRIVATE_LANE_STANDING failed={_text(failed)}")
             return 0
         if args.operation == "settle":
-            line = settle({
-                "reason": environment.get("LANE_REASON", ""),
-                "sha": environment.get("GITHUB_SHA", ""),
-                "plan_result": environment.get("LANE_PLAN_RESULT", ""),
-                "release_required": environment.get("LANE_RELEASE_REQUIRED", ""),
-                "shadow_base": environment.get("LANE_SHADOW_BASE", ""),
-                "admit_result": environment.get("LANE_ADMIT_RESULT", ""),
-                "admit_go": environment.get("LANE_ADMIT_GO", ""),
-                "release_result": environment.get("LANE_RELEASE_RESULT", ""),
-                "gitlink": environment.get("LANE_GITLINK", ""),
-                "home_revision": environment.get("LANE_HOME_REVISION", ""),
-                "home_result": environment.get("LANE_HOME_RESULT", ""),
-                "home_used": environment.get("LANE_HOME_USED", ""),
-                "redeploy": environment.get("LANE_REDEPLOY", ""),
-                "home_reason": environment.get("LANE_HOME_REASON", ""),
-                "artifact_result": environment.get("LANE_HOME_ARTIFACT_RESULT", ""),
-                "deploy_result": environment.get("LANE_HOME_DEPLOY_RESULT", ""),
-            })
+            line = settle(
+                {
+                    "reason": environment.get("LANE_REASON", ""),
+                    "sha": environment.get("GITHUB_SHA", ""),
+                    "plan_result": environment.get("LANE_PLAN_RESULT", ""),
+                    "release_required": environment.get("LANE_RELEASE_REQUIRED", ""),
+                    "shadow_base": environment.get("LANE_SHADOW_BASE", ""),
+                    "admit_result": environment.get("LANE_ADMIT_RESULT", ""),
+                    "admit_go": environment.get("LANE_ADMIT_GO", ""),
+                    "release_result": environment.get("LANE_RELEASE_RESULT", ""),
+                    "gitlink": environment.get("LANE_GITLINK", ""),
+                    "home_revision": environment.get("LANE_HOME_REVISION", ""),
+                    "home_result": environment.get("LANE_HOME_RESULT", ""),
+                    "home_used": environment.get("LANE_HOME_USED", ""),
+                    "redeploy": environment.get("LANE_REDEPLOY", ""),
+                    "home_reason": environment.get("LANE_HOME_REASON", ""),
+                    "artifact_result": environment.get("LANE_HOME_ARTIFACT_RESULT", ""),
+                    "deploy_result": environment.get("LANE_HOME_DEPLOY_RESULT", ""),
+                }
+            )
             _write_outputs(args.github_output, {"settled": "true"})
             print(("::notice::" if line.startswith("PRIVATE_LANE_SETTLED") else "") + line)
             return 0

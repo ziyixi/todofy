@@ -88,9 +88,7 @@ _NON_COMMON_NAME_TOKENS = (
     " TRUST",
     " FUND",
 )
-_COMMON_SECURITY_TYPES = frozenset(
-    {"common", "common_presumed", "common_stock", "cs", "adr", "adrc", "nyrs"}
-)
+_COMMON_SECURITY_TYPES = frozenset({"common", "common_presumed", "common_stock", "cs", "adr", "adrc", "nyrs"})
 
 
 def _is_common_equity(row: Mapping[str, Any]) -> bool:
@@ -170,12 +168,7 @@ class _PriceBook:
                 work = work[work["adjustment"].astype(str) == "raw"]
             self._raw = self._build_series(work)
 
-        if (
-            all_df is not None
-            and not all_df.empty
-            and raw_df is not None
-            and not raw_df.empty
-        ):
+        if all_df is not None and not all_df.empty and raw_df is not None and not raw_df.empty:
             adj_work = all_df
             if "adjustment" in adj_work.columns:
                 adj_work = adj_work[adj_work["adjustment"].astype(str) == "all"]
@@ -229,9 +222,7 @@ class _PriceBook:
             out[aid] = (dedup_d, dedup_c)
         return out
 
-    def raw_close_at(
-        self, asset_id: str, session: date, max_lag_sessions: int = 5
-    ) -> tuple[float | None, date | None]:
+    def raw_close_at(self, asset_id: str, session: date, max_lag_sessions: int = 5) -> tuple[float | None, date | None]:
         series = self._raw.get(asset_id)
         if not series:
             return None, None
@@ -283,9 +274,7 @@ class _SplitAdjuster:
         self._split_index = split_index_by_asset
         self._prices = price_book
 
-    def factor(
-        self, asset_id: str, ref_date: date | None, signal_session: date
-    ) -> tuple[float, bool, str]:
+    def factor(self, asset_id: str, ref_date: date | None, signal_session: date) -> tuple[float, bool, str]:
         """Return ``(factor, unverified_flag, basis)``."""
         if ref_date is None or ref_date >= signal_session:
             basis = self.mode if self.mode != "vendor_bars" else "none"
@@ -359,10 +348,7 @@ def _is_share_changing_split(
     ):
         if old_rate >= 500.0 and new_rate >= 500.0:
             return False
-        return (
-            abs(old_rate - round(old_rate)) <= 1e-3
-            and abs(new_rate - round(new_rate)) <= 1e-3
-        )
+        return abs(old_rate - round(old_rate)) <= 1e-3 and abs(new_rate - round(new_rate)) <= 1e-3
     inv_or_dir = ratio if ratio >= 1.0 else 1.0 / ratio
     if abs(inv_or_dir - round(inv_or_dir)) <= 1e-4:
         return True
@@ -382,35 +368,21 @@ def _build_split_adjuster(
         ev_map: dict[str, list[tuple[date, float, bool]]] = {}
         if not split_events.empty:
             date_col = next(
-                (
-                    c
-                    for c in ("ex_date", "effect_date", "date")
-                    if c in split_events.columns
-                ),
+                (c for c in ("ex_date", "effect_date", "date") if c in split_events.columns),
                 None,
             )
             ratio_col = next(
-                (
-                    c
-                    for c in ("ratio_new_per_old", "split_ratio", "ratio")
-                    if c in split_events.columns
-                ),
+                (c for c in ("ratio_new_per_old", "split_ratio", "ratio") if c in split_events.columns),
                 None,
             )
-            if (
-                date_col is not None
-                and ratio_col is not None
-                and "asset_id" in split_events.columns
-            ):
+            if date_col is not None and ratio_col is not None and "asset_id" in split_events.columns:
                 for rec in split_events.to_dict("records"):
                     aid = str(rec.get("asset_id") or "")
                     d = _parse_date(rec.get(date_col))
                     r = _safe_positive_decimal_float(rec.get(ratio_col))
                     st = str(rec.get("status") or "")
                     if aid and d is not None and r is not None:
-                        ev_map.setdefault(aid, []).append(
-                            (d, r, st in {"disputed", "unverified"})
-                        )
+                        ev_map.setdefault(aid, []).append((d, r, st in {"disputed", "unverified"}))
         return _SplitAdjuster(
             mode="explicit",
             events_by_asset=ev_map,
@@ -425,25 +397,14 @@ def _build_split_adjuster(
 
     if isinstance(version_or_material, Mapping):
         families = version_or_material.get("manifest", {}).get("data_families") or {}
-        if (
-            "corporate_actions" in version_or_material
-            or "corporate_actions" in families
-        ):
+        if "corporate_actions" in version_or_material or "corporate_actions" in families:
             has_ca = True
             raw_ca = version_or_material.get("corporate_actions")
-            ca_df = (
-                raw_ca
-                if isinstance(raw_ca, pd.DataFrame)
-                else pd.DataFrame(raw_ca or [])
-            )
+            ca_df = raw_ca if isinstance(raw_ca, pd.DataFrame) else pd.DataFrame(raw_ca or [])
         elif "daily_returns" in version_or_material or "daily_returns" in families:
             has_dr = True
             raw_dr = version_or_material.get("daily_returns")
-            dr_df = (
-                raw_dr
-                if isinstance(raw_dr, pd.DataFrame)
-                else pd.DataFrame(raw_dr or [])
-            )
+            dr_df = raw_dr if isinstance(raw_dr, pd.DataFrame) else pd.DataFrame(raw_dr or [])
     else:
         families = version_or_material.manifest.get("data_families") or {}
         if isinstance(families, Mapping) and "corporate_actions" in families:
@@ -469,19 +430,11 @@ def _build_split_adjuster(
             # Deduplicate observation chains if present
             work = ca_df
             id_col = (
-                "action_uid"
-                if "action_uid" in work.columns
-                else ("action_id" if "action_id" in work.columns else None)
+                "action_uid" if "action_uid" in work.columns else ("action_id" if "action_id" in work.columns else None)
             )
             if id_col is not None and "observation_sequence" in work.columns:
-                role_cols = (
-                    [id_col, "asset_id", "role"]
-                    if "role" in work.columns
-                    else [id_col, "asset_id"]
-                )
-                work = work.sort_values("observation_sequence").drop_duplicates(
-                    role_cols, keep="last"
-                )
+                role_cols = [id_col, "asset_id", "role"] if "role" in work.columns else [id_col, "asset_id"]
+                work = work.sort_values("observation_sequence").drop_duplicates(role_cols, keep="last")
             if "is_retracted" in work.columns:
                 work = work[~work["is_retracted"].fillna(False).astype(bool)]
             if "status" in work.columns:
@@ -491,11 +444,7 @@ def _build_split_adjuster(
                 None,
             )
             ratio_col = next(
-                (
-                    c
-                    for c in ("split_ratio", "ratio_new_per_old", "ratio")
-                    if c in work.columns
-                ),
+                (c for c in ("split_ratio", "ratio_new_per_old", "ratio") if c in work.columns),
                 None,
             )
             if date_col is not None and ratio_col is not None:
@@ -503,12 +452,7 @@ def _build_split_adjuster(
                     role = str(rec.get("role") or "subject")
                     if role != "subject":
                         continue
-                    kind = str(
-                        rec.get("type")
-                        or rec.get("action_type")
-                        or rec.get("kind")
-                        or ""
-                    ).lower()
+                    kind = str(rec.get("type") or rec.get("action_type") or rec.get("kind") or "").lower()
                     if kind and kind not in {
                         "split",
                         "forward_split",
@@ -523,9 +467,7 @@ def _build_split_adjuster(
                     if kind == "stock_dividend":
                         rate = _safe_positive_decimal_float(rec.get("rate"))
                         is_legacy = str(rec.get("normalizer_version")) == "actions-v1"
-                        unknown_ratio = r is None or (
-                            is_legacy and (rate is None or rate >= 1.0)
-                        )
+                        unknown_ratio = r is None or (is_legacy and (rate is None or rate >= 1.0))
                     if unknown_ratio:
                         # A v1 freeze lacks the terms needed to verify a multiplier.
                         r = 1.0
@@ -547,11 +489,7 @@ def _build_split_adjuster(
             price_book=price_book,
         )
 
-    if (
-        has_dr
-        and not dr_df.empty
-        and {"asset_id", "date", "split_index"}.issubset(dr_df.columns)
-    ):
+    if has_dr and not dr_df.empty and {"asset_id", "date", "split_index"}.issubset(dr_df.columns):
         si_map: dict[str, list[tuple[date, float]]] = {}
         work = dr_df
         if "row_kind" in work.columns:
@@ -599,11 +537,7 @@ def _load_share_classes(
     else:
         zones = version_or_material.manifest.get("source_timezones") or {}
         families = version_or_material.manifest.get("data_families") or {}
-        if (
-            isinstance(families, Mapping)
-            and "share_classes" in families
-            and mapped_assets
-        ):
+        if isinstance(families, Mapping) and "share_classes" in families and mapped_assets:
             sc_df = version_or_material.share_classes(mapped_assets)
 
     if sc_df.empty or "cik" not in sc_df.columns:
@@ -616,17 +550,11 @@ def _load_share_classes(
         work["public_time_precision"] = "second"
     if "public_date" not in work.columns:
         work["public_date"] = (
-            work["filed"]
-            if "filed" in work.columns
-            else work["public_at"].astype(str).str.slice(0, 10)
+            work["filed"] if "filed" in work.columns else work["public_at"].astype(str).str.slice(0, 10)
         )
 
     pub_ns, invalid = clocks.public_clocks(work, zones)
-    obs_ns = (
-        clocks.instants(work["observed_at"].to_numpy(dtype=object))
-        if "observed_at" in work.columns
-        else pub_ns
-    )
+    obs_ns = clocks.instants(work["observed_at"].to_numpy(dtype=object)) if "observed_at" in work.columns else pub_ns
     avail_ns = clocks.available_at(pub_ns, invalid, time_policy, (obs_ns,))
 
     # Deduplicate observation chains per class_fact_id
@@ -703,9 +631,7 @@ def _cover_symbol_resolver(
         alias = _norm_symbol(symbol)
         aid = row.get("asset_id")
         if alias and aid:
-            alias_history.setdefault(alias, []).append(
-                (_parse_date(start), _parse_date(end), str(aid))
-            )
+            alias_history.setdefault(alias, []).append((_parse_date(start), _parse_date(end), str(aid)))
 
     exact_universe: dict[str, set[str]] = {}
     alias_universe: dict[str, set[str]] = {}
@@ -908,54 +834,25 @@ def valuation(
         list[date | None],
         list[str],
     ]:
-        src_val = (
-            derived
-            if derived is not None and f"{view}_value" in derived.columns
-            else full_derived
-        )
-        src_st = (
-            derived
-            if derived is not None and f"{view}_status" in derived.columns
-            else full_derived
-        )
+        src_val = derived if derived is not None and f"{view}_value" in derived.columns else full_derived
+        src_st = derived if derived is not None and f"{view}_status" in derived.columns else full_derived
         vals = src_val[f"{view}_value"].to_numpy(dtype="float64", copy=False)
-        sts = [
-            "metric_missing" if pd.isna(x) or not x else str(x)
-            for x in src_st[f"{view}_status"].tolist()
-        ]
+        sts = ["metric_missing" if pd.isna(x) or not x else str(x) for x in src_st[f"{view}_status"].tolist()]
         pes = [_parse_date(x) for x in full_derived[f"{view}_period_end"].tolist()]
-        ccys = [
-            "" if pd.isna(x) or not x else str(x)
-            for x in full_derived[f"{view}_currency"].tolist()
-        ]
+        ccys = ["" if pd.isna(x) or not x else str(x) for x in full_derived[f"{view}_currency"].tolist()]
         refs = [_parse_date(x) for x in full_derived[f"{view}_reference_date"].tolist()]
-        bases = [
-            "" if pd.isna(x) or not x else str(x)
-            for x in full_derived[f"{view}_basis"].tolist()
-        ]
+        bases = ["" if pd.isna(x) or not x else str(x) for x in full_derived[f"{view}_basis"].tolist()]
         return vals, sts, pes, ccys, refs, bases
 
     # Universe, symbol_history, and sibling securities per CIK
     if isinstance(version_or_material, Mapping):
         manifest = version_or_material.get("manifest", {})
         raw_uni = version_or_material.get("universe", [])
-        uni_records = (
-            raw_uni.to_dict("records")
-            if isinstance(raw_uni, pd.DataFrame)
-            else list(raw_uni)
-        )
+        uni_records = raw_uni.to_dict("records") if isinstance(raw_uni, pd.DataFrame) else list(raw_uni)
         raw_sh = version_or_material.get("symbol_history")
-        sh_records = (
-            raw_sh.to_dict("records")
-            if isinstance(raw_sh, pd.DataFrame)
-            else list(raw_sh or [])
-        )
+        sh_records = raw_sh.to_dict("records") if isinstance(raw_sh, pd.DataFrame) else list(raw_sh or [])
         raw_ih = version_or_material.get("issuer_history")
-        ih_records = (
-            raw_ih.to_dict("records")
-            if isinstance(raw_ih, pd.DataFrame)
-            else list(raw_ih or [])
-        )
+        ih_records = raw_ih.to_dict("records") if isinstance(raw_ih, pd.DataFrame) else list(raw_ih or [])
         cal_raw = version_or_material.get("calendar") or manifest.get("calendar") or []
     else:
         manifest = version_or_material.manifest
@@ -987,9 +884,7 @@ def valuation(
     symbol_by_asset: dict[str, str] = {}
     is_common_by_asset: dict[str, bool] = {}
     sh_windows_by_asset: dict[str, list[tuple[date | None, date | None]]] = {}
-    ih_windows_by_asset_cik: dict[
-        tuple[str, str], list[tuple[date | None, date | None]]
-    ] = {}
+    ih_windows_by_asset_cik: dict[tuple[str, str], list[tuple[date | None, date | None]]] = {}
     for row in sh_records:
         aid = str(row.get("asset_id") or "")
         if aid:
@@ -1016,11 +911,7 @@ def valuation(
     for row in ih_records:
         aid = str(row.get("asset_id") or "")
         cik_raw = str(row.get("cik") or "").strip()
-        if (
-            not aid
-            or not cik_raw.isdigit()
-            or str(row.get("status") or "") != "verified"
-        ):
+        if not aid or not cik_raw.isdigit() or str(row.get("status") or "") != "verified":
             continue
         cik_pad = cik_raw.zfill(10)
         if cik_pad not in mapped_cik_set:
@@ -1081,22 +972,14 @@ def valuation(
             and "daily_returns" not in families
             and all_needed_assets
         ):
-            all_df = projected_prices(
-                version_or_material, all_needed_assets, adjusted=True, fields=("close",)
-            )
+            all_df = projected_prices(version_or_material, all_needed_assets, adjusted=True, fields=("close",))
 
     price_book = _PriceBook(raw_df, all_df, cal_days)
     del raw_df, all_df
-    split_adj = _build_split_adjuster(
-        version_or_material, all_needed_assets, price_book, split_events
-    )
+    split_adj = _build_split_adjuster(version_or_material, all_needed_assets, price_book, split_events)
 
-    mapped_assets_for_family = list(
-        dict.fromkeys(a for aids in sibling_assets_by_cik.values() for a in aids)
-    )
-    cover_by_cik = _load_share_classes(
-        version_or_material, mapped_assets_for_family, set(mapped_ciks), time_policy
-    )
+    mapped_assets_for_family = list(dict.fromkeys(a for aids in sibling_assets_by_cik.values() for a in aids))
+    cover_by_cik = _load_share_classes(version_or_material, mapped_assets_for_family, set(mapped_ciks), time_policy)
     resolve_cover_symbol = _cover_symbol_resolver(uni_records, sh_records)
 
     # Load historical share states & debt reporting history from fundamental_states
@@ -1130,15 +1013,8 @@ def valuation(
                 rf = _parse_date(rec.get("reference_date")) or pe
                 val_f = float(rec.get("value", np.nan))
                 bs = str(rec.get("basis") or "")
-                if (
-                    pe is not None
-                    and rf is not None
-                    and math.isfinite(val_f)
-                    and val_f > 0
-                ):
-                    share_states_by_cik.setdefault(c, []).append(
-                        (av_ns, pe, rf, val_f, bs)
-                    )
+                if pe is not None and rf is not None and math.isfinite(val_f) and val_f > 0:
+                    share_states_by_cik.setdefault(c, []).append((av_ns, pe, rf, val_f, bs))
         for entries in share_states_by_cik.values():
             entries.sort(key=lambda item: item[0])
 
@@ -1157,9 +1033,7 @@ def valuation(
                     fx_lookup[(ccy, d)] = r
 
     # Pre-extract statement views
-    sh_i_v, sh_i_s, sh_i_pe, _, sh_i_ref, sh_i_basis = _col_values(
-        "shares_outstanding_i"
-    )
+    sh_i_v, sh_i_s, sh_i_pe, _, sh_i_ref, sh_i_basis = _col_values("shares_outstanding_i")
     sh_d_v, sh_d_s, sh_d_pe, _, sh_d_ref, _ = _col_values("shares_weighted_diluted_q")
     sh_q_v, sh_q_s, sh_q_pe, _, sh_q_ref, _ = _col_values("shares_weighted_basic_q")
     eq_v, eq_s, _, eq_c, _, _ = _col_values("equity_i")
@@ -1188,25 +1062,17 @@ def valuation(
             ih_wins = ih_windows_by_asset_cik.get((a, cik))
             if ih_wins:
                 used_ih = True
-                if not any(
-                    (vf is None or vf <= session) and (vt is None or vt >= session)
-                    for vf, vt in ih_wins
-                ):
+                if not any((vf is None or vf <= session) and (vt is None or vt >= session) for vf, vt in ih_wins):
                     continue
             wins = sh_windows_by_asset.get(a)
-            if not wins or any(
-                (vf is None or vf <= session) and (vt is None or vt >= session)
-                for vf, vt in wins
-            ):
+            if not wins or any((vf is None or vf <= session) and (vt is None or vt >= session) for vf, vt in wins):
                 active.append(a)
         if used_ih:
             return active
         return active if active else aids
 
     # Arrays for all outputs
-    out_vals: dict[str, np.ndarray] = {
-        name: np.full(n, np.nan, dtype="float64") for name in VALUATION_NAMES
-    }
+    out_vals: dict[str, np.ndarray] = {name: np.full(n, np.nan, dtype="float64") for name in VALUATION_NAMES}
     out_sts: dict[str, list[str]] = {name: [] for name in VALUATION_NAMES}
 
     prov_issuer_basis: list[str | None] = [None] * n
@@ -1260,11 +1126,7 @@ def valuation(
         # Base identity / check guard
         base_diag = sh_i_s[i]
         if not cik or base_diag in {"mapping_missing", "issuer_not_sec_filer"}:
-            st_fail = (
-                base_diag
-                if base_diag in {"mapping_missing", "issuer_not_sec_filer"}
-                else "mapping_missing"
-            )
+            st_fail = base_diag if base_diag in {"mapping_missing", "issuer_not_sec_filer"} else "mapping_missing"
             for name in VALUATION_NAMES:
                 out_sts[name].append(st_fail)
             continue
@@ -1282,9 +1144,7 @@ def valuation(
         cur_shares_asof: date | None = None
         used_cover_classes = False
 
-        cover_rows = _select_cover_accession(
-            cover_by_cik.get(cik, []), d_ns, time_policy
-        )
+        cover_rows = _select_cover_accession(cover_by_cik.get(cik, []), d_ns, time_policy)
         active_sibs = _active_siblings(cik, sig)
 
         if cover_rows:
@@ -1303,11 +1163,7 @@ def valuation(
 
             if not listed:
                 # Prefer sample row's own close when common equity; else primary active sibling
-                prim_aid = (
-                    aid
-                    if is_common_by_asset.get(aid, True)
-                    else (active_sibs[0] if active_sibs else aid)
-                )
+                prim_aid = aid if is_common_by_asset.get(aid, True) else (active_sibs[0] if active_sibs else aid)
                 px_p, _ = price_book.raw_close_at(prim_aid, sig)
                 if px_p is None:
                     mcap_iss_st = "price_unavailable"
@@ -1327,19 +1183,13 @@ def valuation(
                         prov_ref_date[i] = cr.ref_date
                     if max_age > stale_i_limit:
                         mcap_iss_st = "stale"
-                        mcap_sec_st = (
-                            "stale"
-                            if len(active_sibs) <= 1
-                            else "class_shares_unavailable"
-                        )
+                        mcap_sec_st = "stale" if len(active_sibs) <= 1 else "class_shares_unavailable"
                     else:
                         mcap_iss = total_val
                         cur_shares_adj = total_sh
                         cur_shares_asof = max(cr.as_of_date for cr in cover_rows)
                         mcap_iss_st = (
-                            "split_unverified"
-                            if any_unver
-                            else ("approximate" if len(cover_rows) > 1 else "ok")
+                            "split_unverified" if any_unver else ("approximate" if len(cover_rows) > 1 else "ok")
                         )
                         prov_issuer_basis[i] = "class_sum"
                         if len(active_sibs) <= 1:
@@ -1425,31 +1275,17 @@ def valuation(
                         mcap_sec_st = mcap_iss_st
                         prov_sec_basis[i] = "single_security"
                     else:
-                        mcap_sec_st = (
-                            "price_unavailable"
-                            if px_self is None
-                            else "class_shares_unavailable"
-                        )
+                        mcap_sec_st = "price_unavailable" if px_self is None else "class_shares_unavailable"
         else:
             # No share_classes rows -> use shares_outstanding_i, else shares_weighted_basic_q (approximate)
-            prim_aid = (
-                aid
-                if is_common_by_asset.get(aid, True)
-                else (active_sibs[0] if active_sibs else aid)
-            )
+            prim_aid = aid if is_common_by_asset.get(aid, True) else (active_sibs[0] if active_sibs else aid)
             px_iss, _ = price_book.raw_close_at(prim_aid, sig)
             if px_iss is None or px_self is None:
-                mcap_iss_st = (
-                    "price_unavailable" if px_iss is None else "shares_unavailable"
-                )
+                mcap_iss_st = "price_unavailable" if px_iss is None else "shares_unavailable"
                 mcap_sec_st = (
                     "price_unavailable"
                     if px_self is None
-                    else (
-                        "class_shares_unavailable"
-                        if len(active_sibs) > 1
-                        else mcap_iss_st
-                    )
+                    else ("class_shares_unavailable" if len(active_sibs) > 1 else mcap_iss_st)
                 )
             if px_iss is not None:
                 sh_val: float | None = None
@@ -1457,11 +1293,7 @@ def valuation(
                 sh_pe: date | None = None
                 sh_approx = False
                 sh_basis_label = ""
-                if (
-                    sh_i_s[i] in {"ok", "approximate"}
-                    and math.isfinite(sh_i_v[i])
-                    and sh_i_v[i] > 0
-                ):
+                if sh_i_s[i] in {"ok", "approximate"} and math.isfinite(sh_i_v[i]) and sh_i_v[i] > 0:
                     sh_val = float(sh_i_v[i])
                     sh_ref = sh_i_ref[i] or sh_i_pe[i]
                     sh_pe = sh_i_pe[i]
@@ -1511,20 +1343,12 @@ def valuation(
                     cur_shares_asof = sh_pe
                     mcap_iss = cur_shares_adj * px_iss
                     prov_issuer_basis[i] = sh_basis_label
-                    mcap_iss_st = (
-                        "split_unverified"
-                        if unv_iss
-                        else ("approximate" if sh_approx else "ok")
-                    )
+                    mcap_iss_st = "split_unverified" if unv_iss else ("approximate" if sh_approx else "ok")
                     if len(active_sibs) <= 1:
                         if px_self is not None:
                             f_sec, unv_sec, _ = split_adj.factor(aid, sh_ref, sig)
                             mcap_sec = sh_val * f_sec * px_self
-                            mcap_sec_st = (
-                                "split_unverified"
-                                if unv_sec
-                                else ("approximate" if sh_approx else "ok")
-                            )
+                            mcap_sec_st = "split_unverified" if unv_sec else ("approximate" if sh_approx else "ok")
                             prov_sec_basis[i] = "single_security"
                         else:
                             mcap_sec_st = "price_unavailable"
@@ -1533,8 +1357,7 @@ def valuation(
                 else:
                     fail_st = (
                         "shares_unavailable"
-                        if sh_i_s[i]
-                        in {"metric_missing", "not_captured", "period_unavailable"}
+                        if sh_i_s[i] in {"metric_missing", "not_captured", "period_unavailable"}
                         else sh_i_s[i]
                     )
                     mcap_iss_st = fail_st
@@ -1550,18 +1373,12 @@ def valuation(
         out_sts["market_cap_security"].append(mcap_sec_st)
 
         # 2. log_market_cap
-        if (
-            mcap_iss_st in _USABLE_VAL_STATUSES
-            and math.isfinite(mcap_iss)
-            and mcap_iss > 0.0
-        ):
+        if mcap_iss_st in _USABLE_VAL_STATUSES and math.isfinite(mcap_iss) and mcap_iss > 0.0:
             out_vals["log_market_cap"][i] = math.log(mcap_iss)
             out_sts["log_market_cap"].append(mcap_iss_st)
         else:
             out_sts["log_market_cap"].append(
-                mcap_iss_st
-                if mcap_iss_st not in _USABLE_VAL_STATUSES
-                else "invalid_value"
+                mcap_iss_st if mcap_iss_st not in _USABLE_VAL_STATUSES else "invalid_value"
             )
 
         # 3. Direct yields over market_cap_issuer
@@ -1573,9 +1390,7 @@ def valuation(
             ("fcf_yield", fcf_v, fcf_s, fcf_c),
             ("dividend_yield", div_v, div_s, div_c),
         ):
-            yv, ys = _yield_metric(
-                float(v_arr[i]), s_arr[i], c_arr[i], mcap_iss, mcap_iss_st, sig
-            )
+            yv, ys = _yield_metric(float(v_arr[i]), s_arr[i], c_arr[i], mcap_iss, mcap_iss_st, sig)
             out_vals[out_name][i] = yv
             out_sts[out_name].append(ys)
 
@@ -1598,14 +1413,8 @@ def valuation(
             ]
             latest_cf_pe = max(fresh_cf_pes) if fresh_cf_pes else None
 
-            def _is_superseded_stale(
-                st_l: str, pe_l: date | None, ref_pe: date | None = latest_cf_pe
-            ) -> bool:
-                return (
-                    st_l == "stale"
-                    and ref_pe is not None
-                    and (pe_l is None or pe_l < ref_pe)
-                )
+            def _is_superseded_stale(st_l: str, pe_l: date | None, ref_pe: date | None = latest_cf_pe) -> bool:
+                return st_l == "stale" and ref_pe is not None and (pe_l is None or pe_l < ref_pe)
 
             bad_leg = next(
                 (
@@ -1622,26 +1431,19 @@ def valuation(
                 ),
                 None,
             )
-            any_superseded = any(
-                _is_superseded_stale(st_l, pe_l) for _, st_l, pe_l, _, _ in legs
-            )
+            any_superseded = any(_is_superseded_stale(st_l, pe_l) for _, st_l, pe_l, _, _ in legs)
             present_legs = [leg for leg in legs if leg[1] in {"ok", "approximate"}]
             if bad_leg is not None:
                 out_sts["net_payout_yield"].append(bad_leg)
             elif not present_legs:
                 if any_superseded and mcap_iss > 0.0:
                     out_vals["net_payout_yield"][i] = 0.0
-                    out_sts["net_payout_yield"].append(
-                        _combine_status(mcap_iss_st, "approximate")
-                    )
+                    out_sts["net_payout_yield"].append(_combine_status(mcap_iss_st, "approximate"))
                 else:
                     out_sts["net_payout_yield"].append(div_s[i])
             else:
                 pes_present = [leg[2] for leg in present_legs if leg[2] is not None]
-                if (
-                    len(pes_present) != len(present_legs)
-                    or (max(pes_present) - min(pes_present)).days > 7
-                ):
+                if len(pes_present) != len(present_legs) or (max(pes_present) - min(pes_present)).days > 7:
                     out_sts["net_payout_yield"].append("period_mismatch")
                 else:
                     payout_usd = 0.0
@@ -1665,9 +1467,7 @@ def valuation(
                         )
                         out_vals["net_payout_yield"][i] = npy
                         out_sts["net_payout_yield"].append(
-                            _combine_status(
-                                mcap_iss_st, "approximate" if leg_approx else "ok"
-                            )
+                            _combine_status(mcap_iss_st, "approximate" if leg_approx else "ok")
                         )
 
         # 5. enterprise_value = market_cap_issuer + total_debt + minority_interest + preferred_stock - cash
@@ -1681,9 +1481,7 @@ def valuation(
         else:
             cash_pe_i = cash_pe[i]
             ev_bs_pe = cash_pe_i
-            cash_usd, ok_cash = _convert_currency(
-                float(cash_v[i]), cash_c[i], sig, fx_lookup
-            )
+            cash_usd, ok_cash = _convert_currency(float(cash_v[i]), cash_c[i], sig, fx_lookup)
             if not ok_cash or cash_usd is None:
                 ev_st = "fx_unavailable"
             elif cash_pe_i is None:
@@ -1697,9 +1495,7 @@ def valuation(
                     if debt_pe[i] is None or abs((debt_pe[i] - cash_pe_i).days) > 7:
                         debt_err = "period_mismatch"
                     else:
-                        d_conv, d_ok = _convert_currency(
-                            float(debt_v[i]), debt_c[i], sig, fx_lookup
-                        )
+                        d_conv, d_ok = _convert_currency(float(debt_v[i]), debt_c[i], sig, fx_lookup)
                         if not d_ok or d_conv is None:
                             debt_err = "fx_unavailable"
                         else:
@@ -1734,9 +1530,7 @@ def valuation(
                         if ope is None or abs((ope - cash_pe_i).days) > 7:
                             debt_err = "period_mismatch"
                             break
-                        oc, ook = _convert_currency(
-                            float(opt_v_arr[i]), opt_c_arr[i], sig, fx_lookup
-                        )
+                        oc, ook = _convert_currency(float(opt_v_arr[i]), opt_c_arr[i], sig, fx_lookup)
                         if not ook or oc is None:
                             debt_err = "fx_unavailable"
                             break
@@ -1744,9 +1538,7 @@ def valuation(
                         opt_approx = opt_approx or (ost == "approximate")
                     elif ost in {"metric_missing", "not_captured", "not_yet_available"}:
                         continue
-                    elif ost == "stale" and (
-                        opt_pe_arr[i] is None or opt_pe_arr[i] < cash_pe_i
-                    ):
+                    elif ost == "stale" and (opt_pe_arr[i] is None or opt_pe_arr[i] < cash_pe_i):
                         opt_approx = True
                         continue
                     else:
@@ -1786,9 +1578,7 @@ def valuation(
             if ev_bs_pe is None or dpe is None or abs((dpe - ev_bs_pe).days) > 7:
                 out_sts[out_name].append("period_mismatch")
                 continue
-            d_usd, d_ok = _convert_currency(
-                float(den_v_arr[i]), den_c_arr[i], sig, fx_lookup
-            )
+            d_usd, d_ok = _convert_currency(float(den_v_arr[i]), den_c_arr[i], sig, fx_lookup)
             if not d_ok or d_usd is None:
                 out_sts[out_name].append("fx_unavailable")
                 continue
@@ -1805,9 +1595,7 @@ def valuation(
         # 7. net_issuance_1y (split-adjusted shares now vs one year earlier)
         if cur_shares_adj is None or cur_shares_asof is None or cur_shares_adj <= 0.0:
             out_sts["net_issuance_1y"].append(
-                mcap_iss_st
-                if mcap_iss_st not in _USABLE_VAL_STATUSES
-                else "shares_unavailable"
+                mcap_iss_st if mcap_iss_st not in _USABLE_VAL_STATUSES else "shares_unavailable"
             )
         else:
             target_prev = _previous_year_date(cur_shares_asof)
@@ -1823,16 +1611,10 @@ def valuation(
                     tolerance_days=30,
                 )
                 if prior_cover:
-                    prim_aid = (
-                        aid
-                        if is_common_by_asset.get(aid, True)
-                        else (active_sibs[0] if active_sibs else aid)
-                    )
+                    prim_aid = aid if is_common_by_asset.get(aid, True) else (active_sibs[0] if active_sibs else aid)
                     tot_p = 0.0
                     for pcr in prior_cover:
-                        p_aid = (
-                            resolve_cover_symbol(pcr.trading_symbol, sig) or prim_aid
-                        )
+                        p_aid = resolve_cover_symbol(pcr.trading_symbol, sig) or prim_aid
                         f_p, unv_p, _ = split_adj.factor(p_aid, pcr.ref_date, sig)
                         prior_unver = prior_unver or unv_p
                         tot_p += pcr.shares * f_p
@@ -1841,16 +1623,11 @@ def valuation(
 
             if prior_adj is None:
                 # Look up shares_outstanding_i state history up to decision_ns
-                prim_aid = (
-                    aid
-                    if is_common_by_asset.get(aid, True)
-                    else (active_sibs[0] if active_sibs else aid)
-                )
+                prim_aid = aid if is_common_by_asset.get(aid, True) else (active_sibs[0] if active_sibs else aid)
                 vis_sh = [
                     entry
                     for entry in share_states_by_cik.get(cik, [])
-                    if entry[0] <= d_ns
-                    and entry[1] < cur_shares_asof - timedelta(days=300)
+                    if entry[0] <= d_ns and entry[1] < cur_shares_asof - timedelta(days=300)
                 ]
                 # Latest visible entry per period_end
                 by_pe: dict[date, tuple[int, date, date, float, str]] = {}
@@ -1890,27 +1667,15 @@ def valuation(
     cols_dict: dict[str, Any] = {}
     for name in VALUATION_NAMES:
         cols_dict[f"{name}_value"] = out_vals[name]
-        cols_dict[f"{name}_status"] = pd.Categorical(
-            out_sts[name], categories=list(FUNDAMENTAL_STATUSES)
-        )
+        cols_dict[f"{name}_status"] = pd.Categorical(out_sts[name], categories=list(FUNDAMENTAL_STATUSES))
     if provenance:
-        cols_dict["market_cap_issuer_basis"] = pd.Series(
-            prov_issuer_basis, index=samples.index, dtype="object"
-        )
-        cols_dict["market_cap_security_basis"] = pd.Series(
-            prov_sec_basis, index=samples.index, dtype="object"
-        )
+        cols_dict["market_cap_issuer_basis"] = pd.Series(prov_issuer_basis, index=samples.index, dtype="object")
+        cols_dict["market_cap_security_basis"] = pd.Series(prov_sec_basis, index=samples.index, dtype="object")
         cols_dict["valuation_price_raw"] = prov_price_raw
-        cols_dict["valuation_price_session"] = pd.Series(
-            prov_price_session, index=samples.index, dtype="object"
-        )
+        cols_dict["valuation_price_session"] = pd.Series(prov_price_session, index=samples.index, dtype="object")
         cols_dict["valuation_split_factor"] = prov_split_factor
-        cols_dict["valuation_split_basis"] = pd.Series(
-            prov_split_basis, index=samples.index, dtype="object"
-        )
-        cols_dict["valuation_shares_reference_date"] = pd.Series(
-            prov_ref_date, index=samples.index, dtype="object"
-        )
+        cols_dict["valuation_split_basis"] = pd.Series(prov_split_basis, index=samples.index, dtype="object")
+        cols_dict["valuation_shares_reference_date"] = pd.Series(prov_ref_date, index=samples.index, dtype="object")
 
     result = pd.concat([out, pd.DataFrame(cols_dict, index=samples.index)], axis=1)
     result.attrs.update(

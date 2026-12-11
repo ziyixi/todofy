@@ -42,9 +42,7 @@ def families(version: Any) -> Mapping[str, Any]:
 
 
 def records(universe: Any) -> list[Mapping[str, Any]]:
-    rows = (
-        universe.to_dict("records") if isinstance(universe, pd.DataFrame) else universe
-    )
+    rows = universe.to_dict("records") if isinstance(universe, pd.DataFrame) else universe
     return [row for row in rows or [] if isinstance(row, Mapping)]
 
 
@@ -58,20 +56,12 @@ def calendar(version_or_manifest: Any, sessions: Sequence[Any], **options: Any):
     half-day rules when ``calendar_closes_complete`` is absent or False."""
     manifest = getattr(version_or_manifest, "manifest", version_or_manifest)
     closes = manifest.get("calendar_closes") if isinstance(manifest, Mapping) else None
-    complete = (
-        bool(manifest.get("calendar_closes_complete"))
-        if isinstance(manifest, Mapping)
-        else False
-    )
+    complete = bool(manifest.get("calendar_closes_complete")) if isinstance(manifest, Mapping) else False
     options.setdefault("infer_early_closes", not complete)
-    return clocks.Calendar(
-        sessions, closes if isinstance(closes, Mapping) else None, **options
-    )
+    return clocks.Calendar(sessions, closes if isinstance(closes, Mapping) else None, **options)
 
 
-def membership_rule(
-    present: bool, universe: str, version_or_manifest: Any = None
-) -> str | None:
+def membership_rule(present: bool, universe: str, version_or_manifest: Any = None) -> str | None:
     """The membership rule ``universe`` asks for, or None for a static universe."""
     if not isinstance(universe, str) or not universe:
         raise ValueError('universe must be "pit", "static" or a rule version')
@@ -80,8 +70,7 @@ def membership_rule(
     if universe == "pit":
         target = (
             version_or_manifest["manifest"]
-            if isinstance(version_or_manifest, Mapping)
-            and "manifest" in version_or_manifest
+            if isinstance(version_or_manifest, Mapping) and "manifest" in version_or_manifest
             else version_or_manifest
         )
         rule_info = membership_months(target) if target is not None else {}
@@ -122,9 +111,7 @@ def default_assets(universe: Any, benchmark_ids: Iterable[str] = ()) -> list[str
 
 def unknown(count: int) -> pd.arrays.BooleanArray:
     """An all-NA membership column (static universe)."""
-    return pd.arrays.BooleanArray(
-        np.zeros(count, dtype=bool), np.ones(count, dtype=bool)
-    )
+    return pd.arrays.BooleanArray(np.zeros(count, dtype=bool), np.ones(count, dtype=bool))
 
 
 def sample_positions(
@@ -151,9 +138,7 @@ def sample_positions(
         return value.year, value.month
 
     keys = [period(value) for value in days]
-    positions = [
-        index for index in range(len(days) - 1) if keys[index] != keys[index + 1]
-    ]
+    positions = [index for index in range(len(days) - 1) if keys[index] != keys[index + 1]]
     if (
         next_session is not None
         and days
@@ -212,11 +197,7 @@ def latest_membership(
     frame = frame[frame["rule_version"].astype(str) == rule]
     exported = (rule_info or {}).get("export_rules")
     pit_rule = str((rule_info or {}).get("rule_version") or DEFAULT_UNIVERSE_RULE)
-    if (
-        frame.empty
-        and rule != pit_rule
-        and not (isinstance(exported, (list, tuple)) and rule in exported)
-    ):
+    if frame.empty and rule != pit_rule and not (isinstance(exported, (list, tuple)) and rule in exported):
         raise ValueError(f"Universe rule {rule!r} has no membership in this version")
     latest = (
         frame.assign(
@@ -236,9 +217,7 @@ def following_month(month: str) -> str:
     return f"{year + number // 12:04d}-{number % 12 + 1:02d}"
 
 
-def known_months(
-    latest: pd.DataFrame, rule_info: Mapping[str, Any] | None = None
-) -> list[str]:
+def known_months(latest: pd.DataFrame, rule_info: Mapping[str, Any] | None = None) -> list[str]:
     """Months with a regular latest observation and the manifest's first and last
     effective months of the rule."""
     found = list(latest.loc[~latest["warmup"], "effective_month"])
@@ -277,11 +256,7 @@ def in_universe(
     warm = found["warmup"].eq(True).to_numpy(dtype=bool)
     result = pd.array(found["member"].astype(object), dtype="boolean")
     month = found["effective_month"]
-    inside = (
-        month.between(min(bounds), max(bounds)).to_numpy(bool)
-        if bounds
-        else np.zeros(len(found), dtype=bool)
-    )
+    inside = month.between(min(bounds), max(bounds)).to_numpy(bool) if bounds else np.zeros(len(found), dtype=bool)
     absent = found["member"].isna().to_numpy()
     result[absent & inside] = False
     result[warm | (absent & ~inside)] = pd.NA
@@ -291,9 +266,7 @@ def in_universe(
 def read_membership(version: Any, asset_ids: Sequence[str]) -> pd.DataFrame | None:
     if "universe_membership" not in families(version) or not asset_ids:
         return None
-    return version.family(
-        "universe_membership", list(asset_ids), columns=list(MEMBERSHIP_COLUMNS)
-    )
+    return version.family("universe_membership", list(asset_ids), columns=list(MEMBERSHIP_COLUMNS))
 
 
 def membership_months(version_or_manifest: Any) -> Mapping[str, Any]:
@@ -330,9 +303,7 @@ def build_candidates(
     is not carried: the live row's membership is unknown (NA) and
     ``attrs["parameters"]["live_membership_unknown"]`` is True.
     """
-    benchmark_ids = (
-        list(map(str, version.resolve(benchmark))) if benchmark is not None else []
-    )
+    benchmark_ids = list(map(str, version.resolve(benchmark))) if benchmark is not None else []
     if symbols is None or symbols == "all":
         asset_ids = default_assets(version.universe, benchmark_ids)
     else:
@@ -340,12 +311,8 @@ def build_candidates(
     if not asset_ids:
         raise ValueError("No candidate securities selected")
     cal = calendar(version, version.calendar, next_session=next_session)
-    positions = signal_positions(
-        cal, start, end, sampling, include_final_session=include_final_session
-    )
-    rule = membership_rule(
-        "universe_membership" in families(version), universe, version
-    )
+    positions = signal_positions(cal, start, end, sampling, include_final_session=include_final_session)
+    rule = membership_rule("universe_membership" in families(version), universe, version)
     frame = candidate_frame(cal, asset_ids, positions, version.universe)
     total = len(frame)
     carried_from: str | None = None
@@ -369,9 +336,7 @@ def build_candidates(
             else:
                 # Membership more than one month stale is not carried: NA.
                 live_unknown = last is None or f"{live:%Y-%m}" > last
-        frame["in_universe"] = in_universe(
-            frame["asset_id"], entries, membership, rule, rule_info
-        )
+        frame["in_universe"] = in_universe(frame["asset_id"], entries, membership, rule, rule_info)
         if not keep_non_members:
             frame = frame[frame["in_universe"].fillna(False).to_numpy(dtype=bool)]
             frame = frame.reset_index(drop=True)
@@ -402,9 +367,7 @@ def candidate_frame(
     universe: Any,
 ) -> pd.DataFrame:
     """Asset-major grid of securities x signal positions with their decision clocks."""
-    rows = {
-        str(row["asset_id"]): row for row in records(universe) if row.get("asset_id")
-    }
+    rows = {str(row["asset_id"]): row for row in records(universe) if row.get("asset_id")}
     count, length = len(asset_ids), len(positions)
     symbols = [str(rows.get(asset, {}).get("symbol") or "") for asset in asset_ids]
     benchmarks = [flagged(rows.get(asset, {})) for asset in asset_ids]
@@ -412,9 +375,7 @@ def candidate_frame(
     decision = cal.decisions[tiled + 1]
     capture = np.where(decision == clocks.NAT, clocks.NAT, decision + clocks.GRACE_NS)
     entry_known = tiled + 1 < len(cal)
-    opens = np.where(
-        entry_known, cal.opens[np.minimum(tiled + 1, len(cal) - 1)], clocks.NAT
-    )
+    opens = np.where(entry_known, cal.opens[np.minimum(tiled + 1, len(cal) - 1)], clocks.NAT)
     if cal.next_session is not None:
         live = clocks.wall_instants([cal.next_session], LABEL_OPEN_TIME)[0]
         opens[~entry_known] = live
@@ -448,6 +409,4 @@ def ensure_samples(
         if not set(KEYS).issubset(candidates_or_symbols.columns):
             raise ValueError("Samples require asset_id and signal_session")
         return candidates_or_symbols.reset_index(drop=True)
-    return build_candidates(
-        version, candidates_or_symbols, start=start, end=end, universe="static"
-    )
+    return build_candidates(version, candidates_or_symbols, start=start, end=end, universe="static")

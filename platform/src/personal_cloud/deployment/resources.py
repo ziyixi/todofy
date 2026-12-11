@@ -39,11 +39,7 @@ def load() -> dict:
         or value.get("kind") != "List"
         or not isinstance(value.get("items"), list)
         or len(value["items"]) != len(NAMES)
-        or {
-            (item.get("kind"), item.get("metadata", {}).get("name"))
-            for item in value["items"]
-        }
-        != NAMES
+        or {(item.get("kind"), item.get("metadata", {}).get("name")) for item in value["items"]} != NAMES
     ):
         raise ValueError("invalid_resource_asset")
     return value
@@ -96,9 +92,7 @@ class Renderer:
             if item.adapter in {"newsletter", "personal-cloud", "codex-gateway"}
         }
         selected = [
-            item
-            for item in config.workloads
-            if item.adapter in {"newsletter", "personal-cloud", "codex-gateway"}
+            item for item in config.workloads if item.adapter in {"newsletter", "personal-cloud", "codex-gateway"}
         ]
         if (
             not {"newsletter", "personal-cloud"} <= set(self.workloads)
@@ -108,9 +102,7 @@ class Renderer:
         ):
             raise ValueError("unsupported_release_profile")
         self.asset = load() if asset is None else deepcopy(asset)
-        names = {
-            (item["kind"], item["metadata"]["name"]) for item in self.asset["items"]
-        }
+        names = {(item["kind"], item["metadata"]["name"]) for item in self.asset["items"]}
         legacy = {name for name in NAMES if not name[1].startswith("codex-gateway")}
         allowed = (NAMES,) if "codex-gateway" in self.workloads else (NAMES, legacy)
         if names not in allowed or len(self.asset["items"]) != len(names):
@@ -127,10 +119,7 @@ class Renderer:
         return tuple(
             source
             for source in self.asset["items"]
-            if (
-                workload := self.workloads.get(self.adapter(source["metadata"]["name"]))
-            )
-            and workload.key in selected
+            if (workload := self.workloads.get(self.adapter(source["metadata"]["name"]))) and workload.key in selected
         )
 
     def render(
@@ -188,20 +177,14 @@ class Renderer:
                     item["spec"]["suspend"] = False
                 pod = item["spec"]["jobTemplate"]["spec"]["template"]["spec"]
                 for container in (*pod.get("initContainers", []), *pod["containers"]):
-                    container["image"] = image(
-                        self.config, adapter, target.image_digest
-                    )
+                    container["image"] = image(self.config, adapter, target.image_digest)
                 if name == "platform-observer":
                     for container in (
                         *pod.get("initContainers", []),
                         *pod["containers"],
                     ):
                         variables = container.setdefault("env", [])
-                        variables[:] = [
-                            value
-                            for value in variables
-                            if value["name"] != "FLEET_EXPECTED_DAEMONS"
-                        ]
+                        variables[:] = [value for value in variables if value["name"] != "FLEET_EXPECTED_DAEMONS"]
                         variables.append(
                             {
                                 "name": "FLEET_EXPECTED_DAEMONS",
@@ -213,9 +196,7 @@ class Renderer:
                         )
                     for container in pod["containers"]:
                         runtime_url = (
-                            "http://"
-                            + self.workloads["personal-cloud"].deployment
-                            + ":8080/api/v1/nodeStatus"
+                            "http://" + self.workloads["personal-cloud"].deployment + ":8080/api/v1/nodeStatus"
                         )
                         runtime_configured = False
                         for env in container.get("env", []):
@@ -224,33 +205,25 @@ class Renderer:
                                 env["value"] = self.config.node_key
                             elif env["name"] == "FLEET_KUBE_NAMESPACE":
                                 env.pop("value", None)
-                                env["valueFrom"] = {
-                                    "fieldRef": {"fieldPath": "metadata.namespace"}
-                                }
+                                env["valueFrom"] = {"fieldRef": {"fieldPath": "metadata.namespace"}}
                             elif env["name"] == "FLEET_RUNTIME_URL":
                                 env.pop("valueFrom", None)
                                 env["value"] = runtime_url
                                 runtime_configured = True
                         if not runtime_configured:
-                            container.setdefault("env", []).append(
-                                {"name": "FLEET_RUNTIME_URL", "value": runtime_url}
-                            )
+                            container.setdefault("env", []).append({"name": "FLEET_RUNTIME_URL", "value": runtime_url})
             elif kind == "Deployment":
                 item["spec"]["strategy"] = {"type": "Recreate"}
                 item["spec"]["replicas"] = 1
                 pod = item["spec"]["template"]
                 if name != "newsletter-config-sync":
-                    item["spec"]["selector"]["matchLabels"] = {
-                        "app": workload.deployment
-                    }
+                    item["spec"]["selector"]["matchLabels"] = {"app": workload.deployment}
                     pod["metadata"]["labels"] = {"app": workload.deployment}
                 for container in (
                     *pod["spec"].get("initContainers", []),
                     *pod["spec"]["containers"],
                 ):
-                    container["image"] = image(
-                        self.config, adapter, target.image_digest
-                    )
+                    container["image"] = image(self.config, adapter, target.image_digest)
                     if name == "newsletter-config-sync":
                         for env in container.get("env", []):
                             if env["name"] == "NEWSLETTER_CONFIG_REPOSITORY":
@@ -259,8 +232,7 @@ class Renderer:
                         container["name"] = workload.container
                         values = (
                             {
-                                "NEWSLETTER_BOOTSTRAP_DRAIN_KEY": gate_key
-                                or "release-" + target.source_sha,
+                                "NEWSLETTER_BOOTSTRAP_DRAIN_KEY": gate_key or "release-" + target.source_sha,
                                 "NEWSLETTER_RELEASE_REQUEST_ID": target.request_id,
                             }
                             if adapter == "newsletter"
@@ -275,25 +247,16 @@ class Renderer:
                                 env.pop("valueFrom", None)
                                 env["value"] = values.pop(env["name"])
                         container.setdefault("env", []).extend(
-                            {"name": key, "value": value}
-                            for key, value in values.items()
+                            {"name": key, "value": value} for key, value in values.items()
                         )
             if kind in {"Deployment", "CronJob"}:
                 template = item["spec"]
                 if kind == "CronJob":
                     template = template["jobTemplate"]["spec"]
-                alias = (
-                    workload.key
-                    if kind == "Deployment" and name != "newsletter-config-sync"
-                    else name
-                )
+                alias = workload.key if kind == "Deployment" and name != "newsletter-config-sync" else name
                 item["metadata"].setdefault("labels", {})[DISCOVERY_LABEL] = alias
-                template["template"].setdefault("metadata", {}).setdefault(
-                    "labels", {}
-                )[DISCOVERY_LABEL] = alias
-                template["template"].setdefault("metadata", {}).setdefault(
-                    "annotations", {}
-                ).update(
+                template["template"].setdefault("metadata", {}).setdefault("labels", {})[DISCOVERY_LABEL] = alias
+                template["template"].setdefault("metadata", {}).setdefault("annotations", {}).update(
                     {
                         "personal-cloud/source-sha": target.source_sha,
                         "personal-cloud/image-digest": target.image_digest,

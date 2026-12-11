@@ -40,20 +40,13 @@ class ReaderTests(unittest.TestCase):
         self.home.chmod(0o750)
         self.directory = self.home / ".kube"
         self.path = self.directory / (reader.NAME + ".json")
-        self.owner = SimpleNamespace(
-            pw_name="readeruser", pw_uid=1000, pw_gid=1000, pw_dir=str(self.home)
-        )
+        self.owner = SimpleNamespace(pw_name="readeruser", pw_uid=1000, pw_gid=1000, pw_dir=str(self.home))
         self.calls = []
         self.existing = {}
         self.expiration = (
-            (datetime.now(UTC) + timedelta(hours=1))
-            .replace(microsecond=0)
-            .isoformat()
-            .replace("+00:00", "Z")
+            (datetime.now(UTC) + timedelta(hours=1)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
         )
-        self.token_response = {
-            "status": {"token": TOKEN, "expirationTimestamp": self.expiration}
-        }
+        self.token_response = {"status": {"token": TOKEN, "expirationTimestamp": self.expiration}}
         self.token_hook = None
 
     @contextlib.contextmanager
@@ -63,9 +56,7 @@ class ReaderTests(unittest.TestCase):
 
         def open_file(name, flags, mode=0o777, *, dir_fd=None):
             descriptor = original_open(name, flags, mode, dir_fd=dir_fd)
-            paths[descriptor] = (
-                (paths[dir_fd] / name) if dir_fd is not None else Path(name)
-            )
+            paths[descriptor] = (paths[dir_fd] / name) if dir_fd is not None else Path(name)
             return descriptor
 
         def file_stat(descriptor):
@@ -113,18 +104,11 @@ class ReaderTests(unittest.TestCase):
         self.path.chmod(0o600)
 
     def assert_no_grants(self):
-        self.assertFalse(
-            any(
-                argv[len(reader.KUBECTL)] in {"apply", "create"}
-                for argv, _ in self.calls
-            )
-        )
+        self.assertFalse(any(argv[len(reader.KUBECTL)] in {"apply", "create"} for argv, _ in self.calls))
 
     def test_native_rbac_has_only_exact_namespace_read_resources(self):
         objects = reader.resources(NAMESPACE)
-        self.assertEqual(
-            [obj["kind"] for obj in objects], ["ServiceAccount", "Role", "RoleBinding"]
-        )
+        self.assertEqual([obj["kind"] for obj in objects], ["ServiceAccount", "Role", "RoleBinding"])
         for obj in objects:
             self.assertEqual(
                 obj["metadata"],
@@ -189,9 +173,7 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(self.directory.stat().st_mode & 0o777, 0o700)
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
         chown.assert_called_with(unittest.mock.ANY, 1000, 1000)
-        self.assertEqual(
-            json.loads(self.path.read_text()), reader._kubeconfig(NAMESPACE, CA, TOKEN)
-        )
+        self.assertEqual(json.loads(self.path.read_text()), reader._kubeconfig(NAMESPACE, CA, TOKEN))
         self.assertFalse((self.directory / "config").exists())
         self.assertFalse(list(self.directory.glob("." + reader.NAME + "-*")))
         token_calls = [(argv, data) for argv, data in self.calls if "--raw" in argv]
@@ -206,13 +188,9 @@ class ReaderTests(unittest.TestCase):
                 "-",
             ],
         )
-        self.assertEqual(
-            json.loads(data)["spec"], {"audiences": [], "expirationSeconds": 31536000}
-        )
+        self.assertEqual(json.loads(data)["spec"], {"audiences": [], "expirationSeconds": 31536000})
         self.assertNotIn(TOKEN, json.dumps([call[0] for call in self.calls]))
-        self.assertNotIn(
-            TOKEN, json.dumps([json.loads(data) for _, data in self.calls if data])
-        )
+        self.assertNotIn(TOKEN, json.dumps([json.loads(data) for _, data in self.calls if data]))
 
     def test_exact_managed_renewal_preserves_existing_directory_and_default_config(
         self,
@@ -221,17 +199,13 @@ class ReaderTests(unittest.TestCase):
         default = self.directory / "config"
         default.write_bytes(b"existing unrelated default kubeconfig")
         original = default.stat().st_ino
-        self.existing = {
-            obj["kind"]: copy.deepcopy(obj) for obj in reader.resources(NAMESPACE)
-        }
+        self.existing = {obj["kind"]: copy.deepcopy(obj) for obj in reader.resources(NAMESPACE)}
         with self.synthetic_owner():
             self.assertEqual(reader.install_reader(NAMESPACE), self.expiration)
         self.assertEqual(self.directory.stat().st_mode & 0o777, 0o750)
         self.assertEqual(default.read_bytes(), b"existing unrelated default kubeconfig")
         self.assertEqual(default.stat().st_ino, original)
-        self.assertEqual(
-            json.loads(self.path.read_text())["users"][0]["user"]["token"], TOKEN
-        )
+        self.assertEqual(json.loads(self.path.read_text())["users"][0]["user"]["token"], TOKEN)
 
     def test_foreign_reader_file_never_reaches_api_or_overwrites(self):
         self.managed_file()
@@ -259,9 +233,7 @@ class ReaderTests(unittest.TestCase):
 
     def test_foreign_cluster_certificate_is_not_renewed(self):
         self.managed_file()
-        self.path.write_text(
-            json.dumps(reader._kubeconfig(NAMESPACE, "different-ca", OLD_TOKEN))
-        )
+        self.path.write_text(json.dumps(reader._kubeconfig(NAMESPACE, "different-ca", OLD_TOKEN)))
         with (
             self.synthetic_owner(),
             self.assertRaisesRegex(BootstrapError, "READER_CLUSTER_CONFLICT"),

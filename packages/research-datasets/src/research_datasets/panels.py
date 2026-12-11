@@ -124,21 +124,15 @@ def _live_limitations(parameters: Mapping[str, Any], carried: int) -> list[str]:
     return []
 
 
-def _price_frame(
-    frame: pd.DataFrame, fields: Sequence[str] = ("open", "close", "volume")
-) -> pd.DataFrame:
+def _price_frame(frame: pd.DataFrame, fields: Sequence[str] = ("open", "close", "volume")) -> pd.DataFrame:
     columns = ["asset_id", "date", *fields]
     required = set(columns)
     if not required.issubset(frame.columns):
-        raise ValueError(
-            f"Price material lacks columns: {sorted(required - set(frame.columns))}"
-        )
+        raise ValueError(f"Price material lacks columns: {sorted(required - set(frame.columns))}")
     result = frame[columns].copy()
     result["asset_id"] = result["asset_id"].astype(str)
     result["date"] = (
-        result["date"].dt.date
-        if pd.api.types.is_datetime64_any_dtype(result["date"])
-        else result["date"].map(_day)
+        result["date"].dt.date if pd.api.types.is_datetime64_any_dtype(result["date"]) else result["date"].map(_day)
     )
     if result.duplicated(["asset_id", "date"]).any():
         raise ValueError("Duplicate security/session prices")
@@ -147,9 +141,7 @@ def _price_frame(
     return result
 
 
-def _wide(
-    frame: pd.DataFrame, calendar: Sequence[date], assets: Sequence[str], column: str
-) -> pd.DataFrame:
+def _wide(frame: pd.DataFrame, calendar: Sequence[date], assets: Sequence[str], column: str) -> pd.DataFrame:
     """Sessions x securities matrix of one normalized price column."""
     if frame.empty:
         return pd.DataFrame(np.nan, index=list(calendar), columns=list(assets))
@@ -159,18 +151,12 @@ def _wide(
 
 def _news_versions(version: Any) -> pd.DataFrame | None:
     """Story keys of frozen article text versions, when the version has them."""
-    if "news_versions" not in _candidates.families(version) or not hasattr(
-        version, "family"
-    ):
+    if "news_versions" not in _candidates.families(version) or not hasattr(version, "family"):
         return None
-    return version.family(
-        "news_versions", columns=["event_id", "story_key", "provider_updated_at"]
-    )
+    return version.family("news_versions", columns=["event_id", "story_key", "provider_updated_at"])
 
 
-def _observations(
-    version: Any, specs: Sequence[EventSpec] | None = None
-) -> pd.DataFrame:
+def _observations(version: Any, specs: Sequence[EventSpec] | None = None) -> pd.DataFrame:
     """Frozen observation versions, projected to the columns the reduction and the
     specifications' filters read."""
     reader = version.event_observations
@@ -186,9 +172,7 @@ def _observations(
 
 def _rank_population(universe: Any, benchmark_ids: Iterable[str]) -> frozenset[str]:
     """Universe members ranked against each other: not flagged or passed as benchmarks."""
-    records = (
-        universe.to_dict("records") if isinstance(universe, pd.DataFrame) else universe
-    )
+    records = universe.to_dict("records") if isinstance(universe, pd.DataFrame) else universe
     members, flagged = set(), set(map(str, benchmark_ids))
     for row in records or []:
         if not isinstance(row, Mapping) or not row.get("asset_id"):
@@ -213,15 +197,9 @@ def material_from_version(
     """
     if str(version.id) != dataset_id:
         raise ValueError("Version does not match the explicit dataset UUID")
-    ids = list(
-        dict.fromkeys(
-            [*asset_ids, *([benchmark_id] if benchmark_id is not None else [])]
-        )
-    )
+    ids = list(dict.fromkeys([*asset_ids, *([benchmark_id] if benchmark_id is not None else [])]))
     # Ranks compare against the whole non-benchmark universe, so its checks are read too.
-    population = _rank_population(
-        version.universe, [benchmark_id] if benchmark_id is not None else []
-    )
+    population = _rank_population(version.universe, [benchmark_id] if benchmark_id is not None else [])
     material = {
         "manifest": version.manifest,
         "manifest_sha256": version.manifest_sha256,
@@ -290,9 +268,7 @@ def _feature_rows(
     volatility = returns.rolling(20, min_periods=20).std(ddof=1).where(consecutive)
     close = _wide(raw, calendar, asset_ids, "close")
     volume = _wide(raw, calendar, asset_ids, "volume")
-    dollars = (close * volume).where(
-        np.isfinite(close) & (close > 0) & np.isfinite(volume) & (volume >= 0)
-    )
+    dollars = (close * volume).where(np.isfinite(close) & (close > 0) & np.isfinite(volume) & (volume >= 0))
 
     def rows(frame: pd.DataFrame) -> np.ndarray:
         return frame.iloc[output].to_numpy().T.ravel()
@@ -307,9 +283,7 @@ def _feature_rows(
             "previous_decision_at": clocks.utc(np.tile(decisions[output], count)),
             "decision_at": clocks.utc(
                 np.tile(
-                    decisions[first + 1 : last + 2]
-                    if output_positions is None
-                    else decisions[output_positions + 1],
+                    decisions[first + 1 : last + 2] if output_positions is None else decisions[output_positions + 1],
                     count,
                 )
             ),
@@ -333,18 +307,11 @@ def _time_parameters(time_policy: str) -> dict[str, Any]:
     }
 
 
-def _feature_provenance(
-    features: pd.DataFrame, events: Mapping[str, Any]
-) -> dict[str, Any]:
+def _feature_provenance(features: pd.DataFrame, events: Mapping[str, Any]) -> dict[str, Any]:
     return {
-        "feature_masks": {
-            column: int(features[column].sum())
-            for column in features
-            if column.endswith("_missing")
-        },
+        "feature_masks": {column: int(features[column].sum()) for column in features if column.endswith("_missing")},
         "source_coverage_counts": {
-            source: _value_counts(features[f"{name}_coverage"])
-            for source, name in events["coverage_columns"].items()
+            source: _value_counts(features[f"{name}_coverage"]) for source, name in events["coverage_columns"].items()
         },
         "source_coverage": _coverage_summary(features, events["coverage_columns"]),
         "skipped_sources": dict(events["skipped_sources"]),
@@ -358,9 +325,7 @@ def _value_counts(column: pd.Series) -> dict[str, int]:
     return {str(key): int(value) for key, value in counts.items() if value}
 
 
-def _coverage_summary(
-    features: pd.DataFrame, columns: Mapping[str, str]
-) -> dict[str, Any]:
+def _coverage_summary(features: pd.DataFrame, columns: Mapping[str, str]) -> dict[str, Any]:
     """Per counted source (read from the named spec's columns): window labels, bases
     and the first countable signal session."""
     summary = {}
@@ -395,27 +360,13 @@ def _return_inputs(
     present = _candidates.families(version)
     ids = list(dict.fromkeys(map(str, asset_ids)))
     if "daily_returns" not in present:
-        return {
-            "all": _project_prices(
-                version, ids, adjusted=True, fields=("open", "close")
-            )
-        }
+        return {"all": _project_prices(version, ids, adjusted=True, fields=("open", "close"))}
     delistings = (
-        version.family("delistings", ids, columns=list(_labels.DELISTING_COLUMNS))
-        if "delistings" in present
-        else None
+        version.family("delistings", ids, columns=list(_labels.DELISTING_COLUMNS)) if "delistings" in present else None
     )
     known = {str(row["asset_id"]) for row in _candidates.records(version.universe)}
-    heirs = [
-        heir
-        for heir in _labels.successors(delistings).values()
-        if heir in known and heir not in ids
-    ]
-    dates = {
-        key: str(value)
-        for key, value in (("start", start), ("end", end))
-        if value is not None
-    }
+    heirs = [heir for heir in _labels.successors(delistings).values() if heir in known and heir not in ids]
+    dates = {key: str(value) for key, value in (("start", start), ("end", end)) if value is not None}
     daily = version.family(
         "daily_returns",
         [*ids, *dict.fromkeys(heirs)],
@@ -425,14 +376,10 @@ def _return_inputs(
     return {"daily_returns": daily, "delistings": delistings}
 
 
-def _series(
-    inputs: Mapping[str, Any], days: Sequence[date], assets: Sequence[str]
-) -> _labels.ReturnSeries:
+def _series(inputs: Mapping[str, Any], days: Sequence[date], assets: Sequence[str]) -> _labels.ReturnSeries:
     daily = inputs.get("daily_returns")
     if daily is None:
-        return _labels.vendor_series(
-            _price_frame(inputs["all"], ("open", "close")), days, assets
-        )
+        return _labels.vendor_series(_price_frame(inputs["all"], ("open", "close")), days, assets)
     delistings = inputs.get("delistings")
     heirs = list(_labels.successors(delistings).values())
     assets = list(dict.fromkeys([*assets, *heirs]))
@@ -533,17 +480,11 @@ def prepare(
             raise ValueError("Require start <= train_end < validation_end < end")
     if not isinstance(material, Mapping):
         material = material_from_version(material, dataset_id, asset_ids, benchmark_id)
-    rule = _candidates.membership_rule(
-        _membership_present(material), universe, material
-    )
+    rule = _candidates.membership_rule(_membership_present(material), universe, material)
     universe_basis = _candidates.require_pit(rule, allow_static_universe)
     manifest = material["manifest"]
     digest = material["manifest_sha256"]
-    if (
-        manifest["dataset_id"] != dataset_id
-        or len(digest) != 64
-        or any(c not in "0123456789abcdef" for c in digest)
-    ):
+    if manifest["dataset_id"] != dataset_id or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
         raise ValueError("Require the original frozen manifest and its SHA-256")
     calendar = list(map(_day, material["calendar"]))
     if not calendar or calendar != sorted(set(calendar)):
@@ -614,10 +555,7 @@ def prepare(
                 or not any(train_d < day <= val_d for day in kept)
                 or not any(day > val_d for day in kept)
             ):
-                raise ValueError(
-                    "Each split must contain at least one member row of the "
-                    "point-in-time universe"
-                )
+                raise ValueError("Each split must contain at least one member row of the point-in-time universe")
     splits = (
         _labels.split_membership(
             features[[*KEYS, "decision_at"]].assign(label_end=labels["label_end"]),
@@ -682,9 +620,7 @@ def prepare(
         if splits is not None:
             frames.append(("split_membership", splits))
         for name, frame in frames:
-            frame.to_parquet(
-                destination / f"{name}.parquet", index=False, engine="pyarrow"
-            )
+            frame.to_parquet(destination / f"{name}.parquet", index=False, engine="pyarrow")
         (destination / "run.json").write_text(json.dumps(run, indent=2) + "\n")
     return features, labels, splits, run
 
@@ -836,11 +772,7 @@ def forward_returns(
     benchmark_id = str(version.resolve(benchmark)[0])
     if isinstance(candidates_or_symbols, pd.DataFrame):
         origin = candidates_or_symbols.attrs.get("parameters")
-        if (
-            isinstance(origin, Mapping)
-            and "universe_rule" in origin
-            and origin["universe_rule"] != rule
-        ):
+        if isinstance(origin, Mapping) and "universe_rule" in origin and origin["universe_rule"] != rule:
             raise ValueError(
                 f"The candidates use universe {origin['universe_rule'] or 'static'} "
                 f"but forward_returns resolves {rule or 'static'}; pass the "
@@ -863,11 +795,7 @@ def forward_returns(
     asset_ids = list(dict.fromkeys(samples["asset_id"].astype(str)))
     n = len(cal)
     first = cal.days[min(int(signal.min()) + 1, n - 1)] if len(signal) else None
-    last = (
-        cal.days[min(int(signal.max()) + max(horizon_list), n - 1)]
-        if len(signal)
-        else None
-    )
+    last = cal.days[min(int(signal.max()) + max(horizon_list), n - 1)] if len(signal) else None
     labels = _label_rows(
         samples,
         _return_inputs(version, [*asset_ids, benchmark_id], first, last),
@@ -881,39 +809,23 @@ def forward_returns(
         rule=rule,
         months=_candidates.membership_months(version),
     )
-    universe_rows = {
-        str(row["asset_id"]): row for row in _candidates.records(version.universe)
-    }
+    universe_rows = {str(row["asset_id"]): row for row in _candidates.records(version.universe)}
     industry_names = {"ff12", "sic_division", "sic_major_group", "sic"}
     families = version.manifest.get("data_families") or {}
     has_profiles = isinstance(families, Mapping) and "issuer_profiles" in families
-    has_uni_sector = any(
-        universe_rows.get(str(a), {}).get("sector") is not None
-        for a in samples["asset_id"]
-    )
-    has_uni_sic = any(
-        universe_rows.get(str(a), {}).get("sic") is not None
-        for a in samples["asset_id"]
-    )
+    has_uni_sector = any(universe_rows.get(str(a), {}).get("sector") is not None for a in samples["asset_id"])
+    has_uni_sic = any(universe_rows.get(str(a), {}).get("sic") is not None for a in samples["asset_id"])
     group_samples = samples
     used_industry = any(name in industry_names for name in neutralize)
     sector_via_industry = (
-        "sector" in neutralize
-        and "sector" not in samples
-        and (has_profiles or (not has_uni_sector and has_uni_sic))
+        "sector" in neutralize and "sector" not in samples and (has_profiles or (not has_uni_sector and has_uni_sic))
     )
-    need_industry = sector_via_industry or any(
-        name in industry_names and name not in samples for name in neutralize
-    )
+    need_industry = sector_via_industry or any(name in industry_names and name not in samples for name in neutralize)
     if neutralize and need_industry:
         ind_policy = (
             _policy(time_policy)
             if time_policy is not None
-            else (
-                "observed_content"
-                if "decision_at" in samples.columns
-                else "public_reconstructed"
-            )
+            else ("observed_content" if "decision_at" in samples.columns else "public_reconstructed")
         )
         ind_df = _industry.industry(version, samples, time_policy=ind_policy)
         group_samples = samples.copy()
@@ -924,19 +836,12 @@ def forward_returns(
             group_samples["sector"] = ind_df["ff12"].to_numpy()
         used_industry = True
 
-    groups_from_universe = [
-        name
-        for name in dict.fromkeys(neutralize)
-        if name != "size" and name not in group_samples
-    ]
+    groups_from_universe = [name for name in dict.fromkeys(neutralize) if name != "size" and name not in group_samples]
     if neutralize:
-        benchmarks = {benchmark_id}.union(
-            asset for asset, row in universe_rows.items() if _candidates.flagged(row)
-        )
+        benchmarks = {benchmark_id}.union(asset for asset, row in universe_rows.items() if _candidates.flagged(row))
         eligible = ~samples["asset_id"].astype(str).isin(benchmarks).to_numpy(bool)
         groups = {
-            name: _labels.neutral_groups(group_samples, name, universe_rows)
-            for name in dict.fromkeys(neutralize)
+            name: _labels.neutral_groups(group_samples, name, universe_rows) for name in dict.fromkeys(neutralize)
         }
         labels = _labels.neutralize(labels, groups, horizon_list, eligible)
     # Candidates built here: rows outside the universe were dropped before labelling.
@@ -1005,24 +910,16 @@ def panel(
     fundamental and ratio blocks.
     """
     if fundamentals not in ("derived", "legacy", "none"):
-        raise ValueError(
-            f"fundamentals must be 'derived', 'legacy', or 'none', got {fundamentals!r}"
-        )
+        raise ValueError(f"fundamentals must be 'derived', 'legacy', or 'none', got {fundamentals!r}")
     if isinstance(include_extra, bool):
         extra_groups = list(DEFAULT_EXTRA_GROUPS) if include_extra else []
-    elif isinstance(include_extra, Sequence) and not isinstance(
-        include_extra, (str, bytes)
-    ):
+    elif isinstance(include_extra, Sequence) and not isinstance(include_extra, (str, bytes)):
         extra_groups = list(dict.fromkeys(include_extra))
         unknown_extra = [g for g in extra_groups if g not in EXTRA_GROUPS]
         if unknown_extra:
-            raise ValueError(
-                f"Unknown extra feature group(s) {unknown_extra}; valid groups are {EXTRA_GROUPS}"
-            )
+            raise ValueError(f"Unknown extra feature group(s) {unknown_extra}; valid groups are {EXTRA_GROUPS}")
     else:
-        raise TypeError(
-            "include_extra must be a bool or a sequence of extra feature group names"
-        )
+        raise TypeError("include_extra must be a bool or a sequence of extra feature group names")
     if not isinstance(include_release, (bool, str)):
         raise TypeError("include_release must be a bool or an extractor_version string")
     if isinstance(include_release, str) and not include_release.strip():
@@ -1053,11 +950,7 @@ def panel(
         time_policy=time_policy,
         benchmark=benchmark,
         next_session=next_session,
-        output_days=(
-            None
-            if sampling == "daily"
-            else sorted(candidates["signal_session"].unique())
-        ),
+        output_days=(None if sampling == "daily" else sorted(candidates["signal_session"].unique())),
     )
     rows = candidates.merge(
         daily.drop(columns=["previous_decision_at", "decision_at"]),
@@ -1076,19 +969,13 @@ def panel(
     sec_cov_cols = ["sec_coverage"] if "sec_coverage" in rows.columns else []
     sec_samples = rows[KEYS + ["decision_at", *sec_cov_cols]]
     families = _candidates.families(version)
-    cal_full = _candidates.calendar(
-        version, version.calendar, next_session=next_session
-    )
+    cal_full = _candidates.calendar(version, version.calendar, next_session=next_session)
     selected_assets = list(dict.fromkeys(candidates["asset_id"].astype(str)))
     derived_limitations: list[str] = []
     label_columns = [*KEYS, "decision_at", *neutralize]
     if "size" in neutralize:
-        label_columns.extend(
-            ("market_cap", "dollar_volume_21d_log", "raw_dollar_volume")
-        )
-    label_rows_input = rows[
-        [c for c in dict.fromkeys(label_columns) if c in rows]
-    ].copy()
+        label_columns.extend(("market_cap", "dollar_volume_21d_log", "raw_dollar_volume"))
+    label_rows_input = rows[[c for c in dict.fromkeys(label_columns) if c in rows]].copy()
 
     if (
         include_sec_events
@@ -1116,9 +1003,7 @@ def panel(
     if include_earnings and "earnings_announcements" in families:
         ann_df = version.family("earnings_announcements", selected_assets)
         bench_id = str(version.resolve(benchmark)[0]) if benchmark is not None else None
-        price_ids = list(
-            dict.fromkeys([*selected_assets, *([bench_id] if bench_id else [])])
-        )
+        price_ids = list(dict.fromkeys([*selected_assets, *([bench_id] if bench_id else [])]))
         dr_df = (
             version.family(
                 "daily_returns",
@@ -1133,22 +1018,14 @@ def panel(
             ("close",),
         )
         earn_obs_cal = (
-            version.family("earnings_observations", selected_assets)
-            if "earnings_observations" in families
-            else None
+            version.family("earnings_observations", selected_assets) if "earnings_observations" in families else None
         )
         ev_obs_cal = None
-        if (
-            "event_observations" in families
-            and earn_obs_cal is not None
-            and "event_uid" in earn_obs_cal
-        ):
+        if "event_observations" in families and earn_obs_cal is not None and "event_uid" in earn_obs_cal:
             uids = sorted(set(earn_obs_cal["event_uid"].astype(str)) - {""})
             if uids:
                 reader = getattr(version, "_earnings_event_observations", None)
-                ev_obs_cal = (
-                    reader(uids) if callable(reader) else _observations(version)
-                )
+                ev_obs_cal = reader(uids) if callable(reader) else _observations(version)
         earn_df = _sec_events.earnings_features(
             ann_df,
             sec_samples,
@@ -1174,29 +1051,18 @@ def panel(
             provenance=provenance_columns,
         )
         if "shares_outstanding_i_value" in derived.columns:
-            extra_fund_cols["shares_outstanding_value"] = derived[
-                "shares_outstanding_i_value"
-            ].to_numpy()
+            extra_fund_cols["shares_outstanding_value"] = derived["shares_outstanding_i_value"].to_numpy()
             if "shares_outstanding_i_status" in derived.columns:
-                extra_fund_cols["shares_outstanding_status"] = derived[
-                    "shares_outstanding_i_status"
-                ]
+                extra_fund_cols["shares_outstanding_status"] = derived["shares_outstanding_i_status"]
         manifest_lims = set(version.manifest.get("limitations", []))
-        derived_limitations = [
-            item
-            for item in derived.attrs.get("limitations", [])
-            if item not in manifest_lims
-        ]
+        derived_limitations = [item for item in derived.attrs.get("limitations", []) if item not in manifest_lims]
         ind: pd.DataFrame | None = None
         val: pd.DataFrame | None = None
         derived_part = len(parts)
         if include_fundamentals:
             ind = _industry.industry(version, samples, time_policy=fund_policy)
             parts.append(ind.drop(columns=KEYS))
-            if (
-                _industry.SIC_LIMITATION not in manifest_lims
-                and _industry.SIC_LIMITATION not in derived_limitations
-            ):
+            if _industry.SIC_LIMITATION not in manifest_lims and _industry.SIC_LIMITATION not in derived_limitations:
                 derived_limitations.append(_industry.SIC_LIMITATION)
         if include_ratios:
             factors = _fundamentals_derived.fundamental_factors(derived)
@@ -1211,13 +1077,9 @@ def panel(
             )
             parts.append(val.drop(columns=KEYS))
             if "market_cap_issuer_value" in val.columns:
-                extra_fund_cols["market_cap_issuer_value"] = val[
-                    "market_cap_issuer_value"
-                ].to_numpy()
+                extra_fund_cols["market_cap_issuer_value"] = val["market_cap_issuer_value"].to_numpy()
                 if "market_cap_issuer_status" in val.columns:
-                    extra_fund_cols["market_cap_issuer_status"] = val[
-                        "market_cap_issuer_status"
-                    ]
+                    extra_fund_cols["market_cap_issuer_status"] = val["market_cap_issuer_status"]
             if (
                 _valuation.VALUATION_LIMITATION not in manifest_lims
                 and _valuation.VALUATION_LIMITATION not in derived_limitations
@@ -1231,9 +1093,7 @@ def panel(
             and "market_cap_issuer_value" in val.columns
             and ("size" in neutralize or "market_cap_issuer_value" in neutralize)
         ):
-            label_rows_input["market_cap_issuer_value"] = val[
-                "market_cap_issuer_value"
-            ].to_numpy()
+            label_rows_input["market_cap_issuer_value"] = val["market_cap_issuer_value"].to_numpy()
         if ind is not None:
             for col in ("ff12", "sic_division", "sic_major_group", "sic"):
                 if col in neutralize and col in ind.columns:
@@ -1245,9 +1105,7 @@ def panel(
                 samples["asset_id"].astype(str).tolist(),
                 samples["signal_session"].tolist(),
             )
-            unique_ciks = [
-                c for c in dict.fromkeys(ciks_series.dropna().astype(str).tolist()) if c
-            ]
+            unique_ciks = [c for c in dict.fromkeys(ciks_series.dropna().astype(str).tolist()) if c]
             q_ledger = (
                 _fundamentals_derived.fiscal_quarters(
                     version,
@@ -1259,9 +1117,7 @@ def panel(
                 else pd.DataFrame()
             )
             raw_prices = _price_frame(
-                _project_prices(
-                    version, selected_assets, adjusted=False, fields=("close", "volume")
-                ),
+                _project_prices(version, selected_assets, adjusted=False, fields=("close", "volume")),
                 ("close",),
             )
             sue_df = _sec_events.sue_features(
@@ -1275,10 +1131,7 @@ def panel(
             del sue_df, raw_prices, q_ledger
     elif fundamentals == "legacy" and (include_fundamentals or include_ratios):
         # One read of the facts and one prepared engine serve features and ratios.
-        metrics = {
-            kind: _fundamentals.default_metrics(kind)
-            for kind in ("quarter", "annual", "instant")
-        }
+        metrics = {kind: _fundamentals.default_metrics(kind) for kind in ("quarter", "annual", "instant")}
         inputs = _fundamentals.FactInputs(
             version,
             samples["asset_id"],
@@ -1302,13 +1155,9 @@ def panel(
             )
             parts.append(fund.drop(columns=KEYS))
             if "instant_shares_outstanding_value" in fund.columns:
-                extra_fund_cols["shares_outstanding_value"] = fund[
-                    "instant_shares_outstanding_value"
-                ].to_numpy()
+                extra_fund_cols["shares_outstanding_value"] = fund["instant_shares_outstanding_value"].to_numpy()
                 if "instant_shares_outstanding_status" in fund.columns:
-                    extra_fund_cols["shares_outstanding_status"] = fund[
-                        "instant_shares_outstanding_status"
-                    ]
+                    extra_fund_cols["shares_outstanding_status"] = fund["instant_shares_outstanding_status"]
             del fund
 
         if include_ratios:
@@ -1323,17 +1172,9 @@ def panel(
             )
             stale = tuple(
                 [f"quarter_{name}_" for name in QUARTER_DEFAULT_EXCLUDED_RATIOS]
-                + [
-                    f"quarter_source_{name}_"
-                    for name in QUARTER_DEFAULT_EXCLUDED_METRICS
-                ]
+                + [f"quarter_source_{name}_" for name in QUARTER_DEFAULT_EXCLUDED_METRICS]
             )
-            parts.append(
-                ratios.drop(
-                    columns=KEYS
-                    + [column for column in ratios.columns if column.startswith(stale)]
-                )
-            )
+            parts.append(ratios.drop(columns=KEYS + [column for column in ratios.columns if column.startswith(stale)]))
             del ratios
 
     extra_family_names = (
@@ -1347,14 +1188,8 @@ def panel(
     extra_families_present = [f for f in extra_family_names if f in families]
     extra_coverage_counts: dict[str, dict[str, int]] = {}
     if extra_groups:
-        fund_frame = (
-            pd.DataFrame(extra_fund_cols, index=rows.index) if extra_fund_cols else None
-        )
-        extra_cand_cols = [
-            c
-            for c in (*KEYS, "decision_at", "in_universe", "is_benchmark")
-            if c in rows.columns
-        ]
+        fund_frame = pd.DataFrame(extra_fund_cols, index=rows.index) if extra_fund_cols else None
+        extra_cand_cols = [c for c in (*KEYS, "decision_at", "in_universe", "is_benchmark") if c in rows.columns]
         extra_df = _extra_features.extra_features(
             version,
             rows[extra_cand_cols],
@@ -1373,9 +1208,7 @@ def panel(
                 if cov_col in extra_df.columns:
                     vc = extra_df[cov_col].value_counts(dropna=False)
                     extra_coverage_counts[cov_col] = {
-                        ("null" if pd.isna(k) else str(k)): int(v)
-                        for k, v in vc.items()
-                        if int(v) > 0
+                        ("null" if pd.isna(k) else str(k)): int(v) for k, v in vc.items() if int(v) > 0
                     }
     extra_provenance = {
         "groups": extra_groups,
@@ -1385,17 +1218,13 @@ def panel(
 
     release_extractor_version: str | None = None
     if include_release is not False:
-        rel_fund_frame = (
-            pd.DataFrame(extra_fund_cols, index=rows.index) if extra_fund_cols else None
-        )
+        rel_fund_frame = pd.DataFrame(extra_fund_cols, index=rows.index) if extra_fund_cols else None
         rel_cand_cols = [c for c in (*KEYS, "decision_at") if c in rows.columns]
         rel_df = _release_features.release_features(
             version,
             rows[rel_cand_cols],
             time_policy=time_policy,
-            extractor_version=(
-                include_release if isinstance(include_release, str) else None
-            ),
+            extractor_version=(include_release if isinstance(include_release, str) else None),
             fundamentals=rel_fund_frame,
         )
         release_extractor_version = rel_df.attrs.get("extractor_version")
@@ -1435,13 +1264,8 @@ def panel(
         parts.append(lflags.drop(columns=KEYS))
         del lflags
     member = np.asarray(rows["in_universe"].fillna(rule is None), dtype=bool)
-    outside = (
-        int((~member).sum()) + candidates.attrs["counts"]["not_in_universe_dropped"]
-    )
-    masks = {
-        horizon: {**counts, "not_in_universe": outside}
-        for horizon, counts in labels.attrs["masks"].items()
-    }
+    outside = int((~member).sum()) + candidates.attrs["counts"]["not_in_universe_dropped"]
+    masks = {horizon: {**counts, "not_in_universe": outside} for horizon, counts in labels.attrs["masks"].items()}
     label_parameters = labels.attrs["parameters"]
     label_overlap = labels.attrs["label_overlap"]
     label_limitations = labels.attrs["limitations"]
@@ -1461,28 +1285,18 @@ def panel(
             **_time_parameters(time_policy),
             "fundamental_time_policy": fund_policy,
             "fundamentals": fundamentals,
-            "derivation_version": (
-                _fundamentals_derived.DERIVATION_VERSION
-                if fundamentals == "derived"
-                else None
-            ),
+            "derivation_version": (_fundamentals_derived.DERIVATION_VERSION if fundamentals == "derived" else None),
             "include_fundamentals": include_fundamentals,
             "include_ratios": include_ratios,
             "include_sec_events": include_sec_events,
             "include_earnings": include_earnings,
-            "include_extra": (
-                include_extra if isinstance(include_extra, bool) else extra_groups
-            ),
+            "include_extra": (include_extra if isinstance(include_extra, bool) else extra_groups),
             "include_release": include_release,
             "extractor_version": release_extractor_version,
             "provenance_columns": provenance_columns,
             "next_session": None if next_session is None else str(_day(next_session)),
-            "membership_carried_from": candidates.attrs["parameters"][
-                "membership_carried_from"
-            ],
-            "live_membership_unknown": candidates.attrs["parameters"][
-                "live_membership_unknown"
-            ],
+            "membership_carried_from": candidates.attrs["parameters"]["membership_carried_from"],
+            "live_membership_unknown": candidates.attrs["parameters"]["live_membership_unknown"],
             "keep_non_members": keep_non_members,
             **{
                 name: label_parameters[name]
@@ -1537,10 +1351,6 @@ def panel(
     if output_dir is not None:
         destination = Path(output_dir)
         destination.mkdir(parents=True, exist_ok=True)
-        combined.to_parquet(
-            destination / "panel.parquet", index=False, engine="pyarrow"
-        )
-        (destination / "provenance.json").write_text(
-            json.dumps(provenance, indent=2) + "\n"
-        )
+        combined.to_parquet(destination / "panel.parquet", index=False, engine="pyarrow")
+        (destination / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
     return combined

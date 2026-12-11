@@ -25,9 +25,7 @@ class Kubernetes(unittest.TestCase):
 
             def call_api(inner, path, method, **options):
                 identity = inner.configuration.get_api_key_with_prefix("BearerToken")
-                owner.calls.append(
-                    (path, method, options, identity, inner.configuration)
-                )
+                owner.calls.append((path, method, options, identity, inner.configuration))
                 return {
                     "metadata": {"resourceVersion": "123"},
                     "status": {"observedGeneration": 7},
@@ -36,14 +34,10 @@ class Kubernetes(unittest.TestCase):
             def close(inner):
                 pass
 
-        self.factory = patch(
-            "personal_cloud.deployment.kubernetes.client.ApiClient", SDK
-        )
+        self.factory = patch("personal_cloud.deployment.kubernetes.client.ApiClient", SDK)
         self.factory.start()
         self.addCleanup(self.factory.stop)
-        self.client = Client(
-            "personal-cloud", token_file=str(self.token), ca_file="synthetic-ca"
-        )
+        self.client = Client("personal-cloud", token_file=str(self.token), ca_file="synthetic-ca")
         self.addCleanup(self.client.close)
 
     def test_stable_namespace_api_projected_rotation_and_physical_field_casing(self):
@@ -111,13 +105,9 @@ class Kubernetes(unittest.TestCase):
             },
         )
         with self.assertRaises(ValueError):
-            self.client.apply(
-                {"kind": "Deployment", "metadata": {"namespace": "foreign"}}
-            )
+            self.client.apply({"kind": "Deployment", "metadata": {"namespace": "foreign"}})
         with self.assertRaises(ValueError):
-            self.client.apply(
-                {"kind": "Pod", "metadata": {"namespace": "personal-cloud"}}
-            )
+            self.client.apply({"kind": "Pod", "metadata": {"namespace": "personal-cloud"}})
         self.assertEqual(len(self.calls), 2)
 
     def test_plan_uses_official_server_side_dry_run_without_force(self):
@@ -201,9 +191,7 @@ class Kubernetes(unittest.TestCase):
                 patch.object(
                     self.client._api,
                     "call_api",
-                    side_effect=ApiException(
-                        status=status, reason="private-provider-body"
-                    ),
+                    side_effect=ApiException(status=status, reason="private-provider-body"),
                 ),
                 self.assertRaises(DependencyUnavailable) as error,
             ):
@@ -227,9 +215,7 @@ class KubernetesTransport(unittest.TestCase):
                     headers={"Content-Type": "application/json"},
                 )
 
-            active = Client(
-                "personal-cloud", token_file=str(token), ca_file="synthetic-ca"
-            )
+            active = Client("personal-cloud", token_file=str(token), ca_file="synthetic-ca")
             self.addCleanup(active.close)
             with patch(
                 "kubernetes.client.rest.urllib3.PoolManager.request",
@@ -262,9 +248,7 @@ class KubernetesTransport(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             token = Path(directory) / "token"
             token.write_text("first-synthetic-token-value")
-            active = Client(
-                "personal-cloud", token_file=str(token), ca_file="synthetic-ca"
-            )
+            active = Client("personal-cloud", token_file=str(token), ca_file="synthetic-ca")
             self.addCleanup(active.close)
             with patch(
                 "kubernetes.client.rest.urllib3.PoolManager.request",

@@ -88,9 +88,7 @@ def _manifest(objects: dict[str, bytes], **updates: object) -> dict[str, bytes]:
             "key": key,
             "sha256": hashlib.sha256(payload).hexdigest(),
             "size_bytes": len(payload),
-            "content_type": "text/x-python"
-            if key.endswith(".py")
-            else "application/octet-stream",
+            "content_type": "text/x-python" if key.endswith(".py") else "application/octet-stream",
         }
         for key, payload in objects.items()
         if not key.endswith("manifest.json")
@@ -105,9 +103,7 @@ def _observations() -> list[dict[str, object]]:
     for row in rows:
         row.update(title=f"T {row['event_uid']}", summary="", source_url="u://1")
     later = dict(rows[1], observation_sequence=2, asset_ids=[fixture.ASSET_A])
-    later.update(
-        observation_id="obs-news-1-2", observation_recorded_at=f"{S[9]}T15:00:00Z"
-    )
+    later.update(observation_id="obs-news-1-2", observation_recorded_at=f"{S[9]}T15:00:00Z")
     changed = dict(later, observation_sequence=3, title='Héllo "x" \\ y', summary="s")
     changed.update(
         observation_id="obs-news-1-3",
@@ -127,9 +123,7 @@ def v3_bundle() -> dict[str, bytes]:
     news = _read(objects, "news_versions")
     for name in ("headline_sha256", "summary_sha256"):
         news = _set(news, name, pa.array([name[0] * 64] * news.num_rows))
-    _write(
-        objects, "news_versions", _set(news, "version_id", surrogates.version_ids(news))
-    )
+    _write(objects, "news_versions", _set(news, "version_id", surrogates.version_ids(news)))
     schema = fixture.OBSERVATION_SCHEMA
     for name in TEXT:
         schema = schema.append(pa.field(name, pa.string()))
@@ -209,13 +203,8 @@ class SurrogateFormulaTest(unittest.TestCase):
             ["0000000101", "ifrs", "emoji \U0001f600", "EUR", "", "2025-12-31", "e"],
             ["0000000101", "us-gaap", "Cash", "USD", None, "2025-12-31", "f"],
         ]
-        table = pa.Table.from_pylist(
-            [dict(zip(surrogates.FACT_ID_FIELDS, row)) for row in values]
-        )
-        expected = [
-            hashlib.sha256(json.dumps(row, separators=(",", ":")).encode()).hexdigest()
-            for row in values
-        ]
+        table = pa.Table.from_pylist([dict(zip(surrogates.FACT_ID_FIELDS, row)) for row in values])
+        expected = [hashlib.sha256(json.dumps(row, separators=(",", ":")).encode()).hexdigest() for row in values]
         self.assertEqual(surrogates.fact_ids(table).to_pylist(), expected)
         self.assertEqual(surrogates.fact_ids(table.slice(0, 0)).to_pylist(), [])
 
@@ -225,8 +214,7 @@ class SurrogateFormulaTest(unittest.TestCase):
                 dict(
                     zip(
                         surrogates.FACT_ID_FIELDS,
-                        ["0000000101", "us-gaap", f"Tag{i}", "USD"]
-                        + [None if i == 3 else "", "2025-12-31", f'a"{i}'],
+                        ["0000000101", "us-gaap", f"Tag{i}", "USD"] + [None if i == 3 else "", "2025-12-31", f'a"{i}'],
                     )
                 )
                 for i in range(7)
@@ -261,19 +249,15 @@ class SurrogateFormulaTest(unittest.TestCase):
                 "event_id": "alpaca_news:42",
                 "provider_updated_at": "2026-02-05T21:00:00Z",
                 "headline_sha256": headline,
-                "summary_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6e"
-                "e57e6bcd85c67c9b8431b36fff21c437",
-                "id": "66a5e314790f6e0f9234410fbd1f3a35"
-                "16b0cd89e64901a65ae76af78b2fb073",
+                "summary_sha256": "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437",
+                "id": "66a5e314790f6e0f9234410fbd1f3a3516b0cd89e64901a65ae76af78b2fb073",
             },
             {
                 "event_id": "alpaca_news:42",
                 "provider_updated_at": "",
                 "headline_sha256": headline,
-                "summary_sha256": "761b7ad8ad439b2855fcbb611331c646"
-                "ef0870b0631247bba3f3025cb6df5a53",
-                "id": "67e238a63445256cb470012bffeb5927"
-                "68501c750c530ad36061ebf30b7f697a",
+                "summary_sha256": "761b7ad8ad439b2855fcbb611331c646ef0870b0631247bba3f3025cb6df5a53",
+                "id": "67e238a63445256cb470012bffeb592768501c750c530ad36061ebf30b7f697a",
             },
         ]
         self.assertEqual(
@@ -317,9 +301,7 @@ class ReleaseV4Test(unittest.TestCase):
             for family in ("fundamentals", "news_versions", "earnings_observations"):
                 with self.subTest(family=family):
                     expected = old.family(family).drop(
-                        columns=[
-                            c for c in CUTS[family] if c not in DERIVED.get(family, {})
-                        ],
+                        columns=[c for c in CUTS[family] if c not in DERIVED.get(family, {})],
                         errors="ignore",
                     )
                     assert_frame_equal(new.family(family), expected, check_exact=True)
@@ -331,9 +313,7 @@ class ReleaseV4Test(unittest.TestCase):
             )
             assert_frame_equal(
                 pd.concat(new.iter_fundamentals(), ignore_index=True),
-                pd.concat(old.iter_fundamentals(), ignore_index=True).drop(
-                    columns=["observation_id"]
-                ),
+                pd.concat(old.iter_fundamentals(), ignore_index=True).drop(columns=["observation_id"]),
                 check_exact=True,
             )
             assert_frame_equal(
@@ -374,9 +354,7 @@ class ReleaseV4Test(unittest.TestCase):
             self.assertTrue(expected.empty)
             self.assertIn("title", expected.columns)
             # On a v3 release the stored text is the text.
-            assert_frame_equal(
-                old.event_observations(with_text=True), old.event_observations()
-            )
+            assert_frame_equal(old.event_observations(with_text=True), old.event_observations())
 
     def test_missing_event_text_is_refused(self) -> None:
         objects = dict(self.v4)
@@ -431,9 +409,7 @@ class ReleaseV4Test(unittest.TestCase):
         ):
             expected = old.event_observations().drop(columns=cut, errors="ignore")
             for options in ({"with_text": True}, {}):
-                assert_frame_equal(
-                    new.event_observations(**options), expected, check_exact=True
-                )
+                assert_frame_equal(new.event_observations(**options), expected, check_exact=True)
 
     def test_fact_id_must_be_stored_or_derived(self) -> None:
         """Cutting fact_id without naming its formula is refused: no fact is dropped."""
@@ -540,12 +516,8 @@ class ReleaseV4Test(unittest.TestCase):
                                     period_kind=("quarter", "annual", "instant"),
                                     time_policy=policy,
                                 ),
-                                "ratios": ds.fundamental_ratios(
-                                    daily, time_policy=policy
-                                ),
-                                "derived": ds.derived_fundamentals(
-                                    daily, time_policy=policy, provenance=True
-                                ),
+                                "ratios": ds.fundamental_ratios(daily, time_policy=policy),
+                                "derived": ds.derived_fundamentals(daily, time_policy=policy, provenance=True),
                                 "panel": ds.panel(
                                     symbols,
                                     **window,
@@ -557,9 +529,7 @@ class ReleaseV4Test(unittest.TestCase):
                         )
                     for name, frame in outputs[0].items():
                         with self.subTest(output=name):
-                            assert_frame_equal(
-                                outputs[1][name], frame, check_exact=True
-                            )
+                            assert_frame_equal(outputs[1][name], frame, check_exact=True)
 
 
 if __name__ == "__main__":

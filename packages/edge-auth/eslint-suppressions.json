@@ -1,0 +1,12 @@
+{
+  "src/access.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "test/access.test.ts": {
+    "max-lines": {
+      "count": 1
+    }
+  }
+}

@@ -292,7 +292,11 @@ class Service:
 
 
 def reply(status=200, document=None, headers=None, body=None):
-    return status, json.dumps(document if document is not None else []).encode() if body is None else body, headers or {}
+    return (
+        status,
+        json.dumps(document if document is not None else []).encode() if body is None else body,
+        headers or {},
+    )
 
 
 class GitHubReads(unittest.TestCase):
@@ -368,8 +372,9 @@ class GitHubReads(unittest.TestCase):
                 raise TimeoutError("synthetic-private-value")
 
         sleeps = []
-        api = private_source.GitHub("synthetic-token", base="https://api.example.invalid", opener=Opener(),
-                                    sleep=sleeps.append)
+        api = private_source.GitHub(
+            "synthetic-token", base="https://api.example.invalid", opener=Opener(), sleep=sleeps.append
+        )
         with self.assertRaises(Refused) as caught:
             api(self.PATH)
         self.assertEqual(str(caught.exception), "PRIVATE_SOURCE_UNAVAILABLE")
@@ -414,12 +419,19 @@ class CommandLine(unittest.TestCase):
         for api, code in (
             (FakeApi([]), "PRIVATE_SOURCE_UNRELEASED"),
             (FakeApi([record(3, P3, A2)]), "PRIVATE_SOURCE_RECORD_INVALID"),
-            (FakeApi([record(3, P3)], failures={BASE: Refused("synthetic-private-value")}), "PRIVATE_SOURCE_UNAVAILABLE"),
-            (FakeApi([record(3, P3)], failures={BASE: RuntimeError("synthetic-private-value")}),
-             "PRIVATE_SOURCE_UNAVAILABLE"),
+            (
+                FakeApi([record(3, P3)], failures={BASE: Refused("synthetic-private-value")}),
+                "PRIVATE_SOURCE_UNAVAILABLE",
+            ),
+            (
+                FakeApi([record(3, P3)], failures={BASE: RuntimeError("synthetic-private-value")}),
+                "PRIVATE_SOURCE_UNAVAILABLE",
+            ),
         ):
             with self.subTest(code=code):
-                self.assertEqual(self.run_main(["released", "--source-sha", SOURCE], api), (1, "::error::" + code + "\n"))
+                self.assertEqual(
+                    self.run_main(["released", "--source-sha", SOURCE], api), (1, "::error::" + code + "\n")
+                )
         self.assertEqual(
             self.run_main(["released", "--source-sha", SOURCE, "--gitlink", A3], FakeApi([record(3, P3)])),
             (1, "::error::PRIVATE_SOURCE_INPUT_INVALID\n"),

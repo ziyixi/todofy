@@ -205,10 +205,7 @@ def _sequences(frame: pd.DataFrame) -> np.ndarray:
         values = column.to_numpy(dtype=np.int64)
     else:
         cells = column.to_numpy(dtype=object)
-        if not all(
-            isinstance(value, (int, np.integer)) and not isinstance(value, bool)
-            for value in cells
-        ):
+        if not all(isinstance(value, (int, np.integer)) and not isinstance(value, bool) for value in cells):
             raise error
         values = cells.astype(np.int64)
     if (values < 0).any():
@@ -239,9 +236,7 @@ class _Steps:
         self._sorted = keys * self._width + np.searchsorted(self._unique, times) + 1
 
     @classmethod
-    def count(
-        cls, keys: np.ndarray, starts: np.ndarray, ends: np.ndarray, domain: int
-    ) -> _Steps:
+    def count(cls, keys: np.ndarray, starts: np.ndarray, ends: np.ndarray, domain: int) -> _Steps:
         """How many ``[start, end)`` intervals of each key cover an instant; every key
         below ``domain`` starts at 0 from NAT."""
         closing = ends != NEVER
@@ -290,9 +285,7 @@ class _MetricSteps:
         cik, start, end = engine.cik[live], engine.start[live], engine.end[live]
         self.counts = _Steps.count(cik, start, end, domain)
         in_unit = engine.equals("unit", unit)[live]
-        self.unit_counts = _Steps.count(
-            cik[in_unit], start[in_unit], end[in_unit], domain
-        )
+        self.unit_counts = _Steps.count(cik[in_unit], start[in_unit], end[in_unit], domain)
         retracted = in_metric[engine.retracted_rows]
         self.retracted = _Steps.count(
             engine.cik[engine.retracted_rows[retracted]],
@@ -300,17 +293,8 @@ class _MetricSteps:
             engine.retracted_end[retracted],
             domain,
         )
-        valid_form = (
-            engine.annual_form_ok[live]
-            if period_kind == "annual"
-            else np.ones(len(live), dtype=bool)
-        )
-        dated = live[
-            in_unit
-            & engine.equals("period_kind", period_kind)[live]
-            & valid_form
-            & (engine.period[live] > 0)
-        ]
+        valid_form = engine.annual_form_ok[live] if period_kind == "annual" else np.ones(len(live), dtype=bool)
+        dated = live[in_unit & engine.equals("period_kind", period_kind)[live] & valid_form & (engine.period[live] > 0)]
         self.bucket_keys, bucket = np.unique(
             engine.cik[dated] * _PERIOD_SPAN + engine.period[dated],
             return_inverse=True,
@@ -319,12 +303,8 @@ class _MetricSteps:
         self.bucket_period = self.bucket_keys % _PERIOD_SPAN
         order = np.argsort(bucket, kind="stable")
         self.bucket_rows = dated[order]
-        self.bucket_offsets = np.searchsorted(
-            bucket[order], np.arange(len(self.bucket_keys) + 1)
-        )
-        self.buckets = _Steps.count(
-            bucket, engine.start[dated], engine.end[dated], len(self.bucket_keys)
-        )
+        self.bucket_offsets = np.searchsorted(bucket[order], np.arange(len(self.bucket_keys) + 1))
+        self.buckets = _Steps.count(bucket, engine.start[dated], engine.end[dated], len(self.bucket_keys))
         self.top = self._top(domain)
         self.results: dict[int, tuple[int, int, float, int]] = {}
 
@@ -392,9 +372,7 @@ class FactEngine:
     bucket's result is its latest report among those possible values.
     """
 
-    def __init__(
-        self, facts: pd.DataFrame, zones: Mapping[str, str], time_policy: str
-    ) -> None:
+    def __init__(self, facts: pd.DataFrame, zones: Mapping[str, str], time_policy: str) -> None:
         self.policy = clocks.policy(time_policy)
         frame = pd.DataFrame(facts).reset_index(drop=True)
         rows = len(frame)
@@ -417,16 +395,12 @@ class FactEngine:
             lambda value: clocks.day(value).toordinal() if value else 0,
             np.int64,
         )
-        cik = _per_value(
-            _column(frame, "cik", ""), lambda value: str(value).zfill(10), object
-        )
+        cik = _per_value(_column(frame, "cik", ""), lambda value: str(value).zfill(10), object)
         self.cik, self.cik_names = pd.factorize(pd.Series(cik, dtype=object))
         self.cik_index = {name: code for code, name in enumerate(self.cik_names)}
         metric = _column(frame, "metric")
         self.metric = metric
-        self.metric_codes, self.metric_names = pd.factorize(
-            pd.Series(metric, dtype=object), use_na_sentinel=False
-        )
+        self.metric_codes, self.metric_names = pd.factorize(pd.Series(metric, dtype=object), use_na_sentinel=False)
         self.fact_id = _column(frame, "fact_id")
         self.retracted = _per_value(_column(frame, "is_retracted", False), bool, bool)
         self.value = _column(frame, "value")
@@ -435,10 +409,7 @@ class FactEngine:
         self.tag_priority = _column(frame, "tag_priority", 0)
         self.annual_form_ok = _per_value(
             _column(frame, "form", ""),
-            lambda f: (
-                not (isinstance(f, str) and f)
-                or f.removesuffix("/A") in PERIODIC_ANNUAL_FORMS
-            ),
+            lambda f: not (isinstance(f, str) and f) or f.removesuffix("/A") in PERIODIC_ANNUAL_FORMS,
             bool,
         )
         chain = (
@@ -450,10 +421,7 @@ class FactEngine:
             else np.zeros(0, dtype=np.int64)
         )
         order = np.lexsort((self.sequence, chain))
-        if (
-            (chain[order][1:] == chain[order][:-1])
-            & (self.sequence[order][1:] == self.sequence[order][:-1])
-        ).any():
+        if ((chain[order][1:] == chain[order][:-1]) & (self.sequence[order][1:] == self.sequence[order][:-1])).any():
             raise ValueError("Duplicate observation_sequence for one fact")
         self.start = np.full(rows, NEVER, dtype=np.int64)
         self.end = np.full(rows, NEVER, dtype=np.int64)
@@ -472,19 +440,13 @@ class FactEngine:
         self._codes: dict[str, tuple[np.ndarray, np.ndarray]] = {}
         self._equals: dict[tuple[str, str], np.ndarray] = {}
 
-    def _intervals(
-        self, chain: np.ndarray
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def _intervals(self, chain: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Selected versions with their intervals; sets the unknown-clock intervals."""
         sequence = self.sequence
         if self.policy == "observed_content":
             known = np.flatnonzero(self.available != NAT)
-            order = known[
-                np.lexsort((sequence[known], self.available[known], chain[known]))
-            ]
-            highest = (
-                pd.Series(sequence[order]).groupby(chain[order]).cummax().to_numpy()
-            )
+            order = known[np.lexsort((sequence[known], self.available[known], chain[known]))]
+            highest = pd.Series(sequence[order]).groupby(chain[order]).cummax().to_numpy()
             before = np.full(len(order), -1, dtype=np.int64)
             before[1:] = highest[:-1]
             before[_starts(chain[order])] = -1
@@ -492,9 +454,7 @@ class FactEngine:
             group, time = chain[selected], self.available[selected]
             unknown = np.flatnonzero(self.available == NAT)
             observed = self.observed[unknown]
-            self.start[unknown] = np.where(
-                observed != NAT, observed - clocks.GRACE_NS, NAT
-            )
+            self.start[unknown] = np.where(observed != NAT, observed - clocks.GRACE_NS, NAT)
             # A version with an unknown clock counts until a newer version is selected.
             if len(selected) and len(unknown):
                 ranks = np.unique(sequence[np.r_[selected, unknown]])
@@ -506,17 +466,11 @@ class FactEngine:
                 )
                 inside = position < len(selected)
                 inside[inside] = group[position[inside]] == chain[unknown][inside]
-                self.end[unknown] = np.where(
-                    inside, time[np.minimum(position, len(selected) - 1)], NEVER
-                )
+                self.end[unknown] = np.where(inside, time[np.minimum(position, len(selected) - 1)], NEVER)
             return selected, time, _following(time, group, NEVER)
         known = np.flatnonzero(self.public != NAT)
         order = known[np.lexsort((sequence[known], chain[known]))]
-        first_saved = ~(
-            pd.DataFrame({"c": chain[order], "p": self.public[order]})
-            .duplicated(["c", "p"])
-            .to_numpy()
-        )
+        first_saved = ~(pd.DataFrame({"c": chain[order], "p": self.public[order]}).duplicated(["c", "p"]).to_numpy())
         selected = order[first_saved]
         selected = selected[np.lexsort((self.public[selected], chain[selected]))]
         group, time = chain[selected], self.public[selected]
@@ -553,9 +507,7 @@ class FactEngine:
         """Per fact row: whether column ``name`` equals ``text``."""
         if (name, text) not in self._equals:
             cells = _column(self.frame, name)
-            self._equals[name, text] = np.fromiter(
-                (cell == text for cell in cells), dtype=bool, count=len(cells)
-            )
+            self._equals[name, text] = np.fromiter((cell == text for cell in cells), dtype=bool, count=len(cells))
         return self._equals[name, text]
 
     def _tag_rank_key(self, row: int) -> tuple[int, int, str]:
@@ -567,42 +519,26 @@ class FactEngine:
         if t_str and t_str in order:
             return (0, order.index(t_str), t_str)
         prio = self.tag_priority[row]
-        prio_int = (
-            int(prio)
-            if isinstance(prio, (int, np.integer)) and not isinstance(prio, bool)
-            else 0
-        )
+        prio_int = int(prio) if isinstance(prio, (int, np.integer)) and not isinstance(prio, bool) else 0
         return (1, prio_int, t_str)
 
     def _bucket_result(self, rows: Sequence[int]) -> tuple[int, int, float, int]:
         """Status, selected row, value, and alternative-tag count of a bucket."""
         if any(self.available[row] == NAT for row in rows):
             return CLOCK_UNKNOWN, -1, np.nan, 0
-        report = [
-            self.public[row] if self.public[row] != NAT else self.observed[row]
-            for row in rows
-        ]
+        report = [self.public[row] if self.public[row] != NAT else self.observed[row] for row in rows]
         latest = max(report)
         candidates = [row for row, at in zip(rows, report, strict=True) if at == latest]
         best_tag = min(self._tag_rank_key(row) for row in candidates)
-        tag_candidates = [
-            row for row in candidates if self._tag_rank_key(row) == best_tag
-        ]
+        tag_candidates = [row for row in candidates if self._tag_rank_key(row) == best_tag]
         texts = [self.value[row] for row in tag_candidates]
         try:
-            values = (
-                {_decimal(text) for text in texts}
-                if all(isinstance(text, str) for text in texts)
-                else set()
-            )
+            values = {_decimal(text) for text in texts} if all(isinstance(text, str) for text in texts) else set()
         except (InvalidOperation, TypeError, ValueError):
             values = set()
         if not values or any(not value.is_finite() for value in values):
             return INVALID, -1, np.nan, 0
-        if (
-            len(values) != 1
-            or len({self.period_start[row] for row in tag_candidates}) != 1
-        ):
+        if len(values) != 1 or len({self.period_start[row] for row in tag_candidates}) != 1:
             return AMBIGUOUS, -1, np.nan, 0
         win_dec = next(iter(values))
         chosen = min(
@@ -634,16 +570,12 @@ class FactEngine:
             alt_count,
         )
 
-    def _result(
-        self, steps: _MetricSteps, position: int
-    ) -> tuple[int, int, float, int]:
+    def _result(self, steps: _MetricSteps, position: int) -> tuple[int, int, float, int]:
         cached = steps.results.get(position)
         if cached is None:
             bucket = steps.buckets.keys[position]
             instant = steps.buckets.times[position]
-            rows = steps.bucket_rows[
-                steps.bucket_offsets[bucket] : steps.bucket_offsets[bucket + 1]
-            ]
+            rows = steps.bucket_rows[steps.bucket_offsets[bucket] : steps.bucket_offsets[bucket + 1]]
             active = rows[(self.start[rows] <= instant) & (instant < self.end[rows])]
             cached = steps.results[position] = self._bucket_result(active.tolist())
         return cached
@@ -654,11 +586,7 @@ class FactEngine:
         issuer = steps.bucket_cik[bucket]
         while bucket >= 0 and steps.bucket_cik[bucket] == issuer:
             low, high = steps.buckets.span(bucket)
-            position = (
-                low
-                - 1
-                + int(np.searchsorted(steps.buckets.times[low:high], instant, "right"))
-            )
+            position = low - 1 + int(np.searchsorted(steps.buckets.times[low:high], instant, "right"))
             if position >= low and steps.buckets.values[position] > 0:
                 return position
             bucket -= 1
@@ -695,9 +623,7 @@ class FactEngine:
             np.where(retracted, RETRACTED, METRIC_MISSING),
         )
         dated = possible & in_unit & (bound > 0)
-        query, issuer, instant, bound = (
-            array[dated] for array in (query, issuer, instant, bound)
-        )
+        query, issuer, instant, bound = (array[dated] for array in (query, issuer, instant, bound))
         top = steps.top.values[steps.top.at(issuer, instant)]
         # The latest available period when it qualifies, else the largest stored period
         # at or below the limit; an empty bucket there means scanning lower periods.
@@ -714,9 +640,7 @@ class FactEngine:
         query, instant, bucket = (array[found] for array in (query, instant, bucket))
         position = steps.buckets.at(bucket, instant)
         for index in np.flatnonzero(steps.buckets.values[position] <= 0):
-            position[index] = self._scan_lower(
-                steps, int(bucket[index]), int(instant[index])
-            )
+            position[index] = self._scan_lower(steps, int(bucket[index]), int(instant[index]))
         # One result per distinct bucket step, broadcast to the samples that use it.
         found = position >= 0
         distinct, inverse = np.unique(position[found], return_inverse=True)
@@ -734,9 +658,7 @@ class FactEngine:
 class FactInputs:
     """Manifest, frozen universe and fact versions of one call, read once."""
 
-    def __init__(
-        self, version_or_material: Any, asset_ids: Any, metrics: Sequence[str]
-    ) -> None:
+    def __init__(self, version_or_material: Any, asset_ids: Any, metrics: Sequence[str]) -> None:
         if isinstance(version_or_material, Mapping):
             manifest = version_or_material["manifest"]
             universe = version_or_material["universe"]
@@ -744,11 +666,7 @@ class FactInputs:
         else:
             manifest = version_or_material.manifest
             universe = version_or_material.universe
-            records = (
-                universe.to_dict("records")
-                if isinstance(universe, pd.DataFrame)
-                else universe
-            )
+            records = universe.to_dict("records") if isinstance(universe, pd.DataFrame) else universe
             requested = set(asset_ids)
             mapped = [
                 row["asset_id"]
@@ -760,16 +678,8 @@ class FactInputs:
                 and row["cik"].isascii()
                 and row["cik"].isdigit()
             ]
-            facts = (
-                version_or_material.fundamentals(mapped, metrics=list(metrics))
-                if mapped
-                else pd.DataFrame()
-            )
-        universe = (
-            universe.to_dict("records")
-            if isinstance(universe, pd.DataFrame)
-            else universe
-        )
+            facts = version_or_material.fundamentals(mapped, metrics=list(metrics)) if mapped else pd.DataFrame()
+        universe = universe.to_dict("records") if isinstance(universe, pd.DataFrame) else universe
         self.frozen = {row["asset_id"]: row for row in universe}
         if len(self.frozen) != len(universe):
             raise ValueError("Frozen universe contains duplicate security UUIDs")
@@ -779,9 +689,7 @@ class FactInputs:
 
     def engine(self, time_policy: str) -> FactEngine:
         if time_policy not in self._engines:
-            self._engines[time_policy] = FactEngine(
-                self.facts, self.manifest.get("source_timezones", {}), time_policy
-            )
+            self._engines[time_policy] = FactEngine(self.facts, self.manifest.get("source_timezones", {}), time_policy)
         return self._engines[time_policy]
 
     def limitations(self) -> list[str]:
@@ -851,15 +759,10 @@ class _Samples:
             pe_ord = engine.period[chosen[picked]]
             dated = pe_ord > 0
             if dated.any():
-                age_vals = (self.signal[picked[dated]] - pe_ord[dated]).astype(
-                    np.float64
-                )
+                age_vals = (self.signal[picked[dated]] - pe_ord[dated]).astype(np.float64)
                 age_days[picked[dated]] = age_vals
                 stale_limit = LEGACY_STALE_AFTER_DAYS.get(period_kind, 200)
-                stale_rows = picked[dated][
-                    np.isin(status[picked[dated]], [OK, OK_OBSERVED])
-                    & (age_vals > stale_limit)
-                ]
+                stale_rows = picked[dated][np.isin(status[picked[dated]], [OK, OK_OBSERVED]) & (age_vals > stale_limit)]
                 status[stale_rows] = STALE
         return status, chosen, value, age_days, alt_count
 
@@ -928,9 +831,7 @@ def _features(
                 "status": pd.Categorical.from_codes(result[0], STATUSES),
             }
         data.update({f"{metric}_{name}": column for name, column in fields.items()})
-    result = pd.concat(
-        [samples[KEYS].copy(), pd.DataFrame(data, index=samples.index)], axis=1
-    )
+    result = pd.concat([samples[KEYS].copy(), pd.DataFrame(data, index=samples.index)], axis=1)
     result.attrs["parameters"] = {
         "metrics": dict(metrics),
         "period_kind": period_kind,
@@ -945,10 +846,7 @@ def _check_metrics(metrics: Any) -> dict[str, str]:
         not isinstance(metrics, Mapping)
         or not metrics
         or any(
-            not isinstance(metric, str)
-            or not metric
-            or not isinstance(unit, str)
-            or not unit
+            not isinstance(metric, str) or not metric or not isinstance(unit, str) or not unit
             for metric, unit in metrics.items()
         )
     ):
@@ -1013,12 +911,8 @@ class _Selection:
         self.chosen = result[1]
         self.value = result[2]
         self.picked = self.chosen >= 0
-        self.usable = np.isin(result[0], [OK, OK_OBSERVED, STALE]) & np.isfinite(
-            self.value
-        )
-        self.observed_only = self.picked & (
-            _pick(engine.public, self.chosen, NAT) == NAT
-        )
+        self.usable = np.isin(result[0], [OK, OK_OBSERVED, STALE]) & np.isfinite(self.value)
+        self.observed_only = self.picked & (_pick(engine.public, self.chosen, NAT) == NAT)
 
     def code(self, name: str) -> np.ndarray:
         return _pick(self.engine.codes(name)[0], self.chosen, -1)
@@ -1049,8 +943,7 @@ def _ratios(
     rows = _Samples(inputs, engine, samples)
     size = len(samples)
     current = {
-        metric: _Selection(engine, rows.evaluate(engine, metric, currency, period_kind))
-        for metric in RATIO_INPUTS
+        metric: _Selection(engine, rows.evaluate(engine, metric, currency, period_kind)) for metric in RATIO_INPUTS
     }
     revenue = current["revenue"]
     end = revenue.ordinals("period_end", np.flatnonzero(revenue.picked))
@@ -1080,17 +973,12 @@ def _ratios(
             "input_unavailable",
         )
         first(
-            ~np.logical_and.reduce(
-                [item.truthy(field) for item in selections for field in RATIO_BASIS]
-            ),
+            ~np.logical_and.reduce([item.truthy(field) for item in selections for field in RATIO_BASIS]),
             "basis_missing",
         )
         first(
             ~np.logical_and.reduce(
-                [
-                    item.equals("unit", currency) & item.equals("currency", currency)
-                    for item in selections
-                ]
+                [item.equals("unit", currency) & item.equals("currency", currency) for item in selections]
             ),
             "unit_mismatch",
         )
@@ -1098,8 +986,7 @@ def _ratios(
             base = selections[0].code(field)
             first(
                 np.logical_or.reduce(
-                    [np.zeros(size, dtype=bool)]
-                    + [item.code(field) != base for item in selections[1:]]
+                    [np.zeros(size, dtype=bool)] + [item.code(field) != base for item in selections[1:]]
                 ),
                 name,
             )
@@ -1138,10 +1025,7 @@ def _ratios(
             (
                 "prior_basis_mismatch",
                 lambda: np.logical_or.reduce(
-                    [
-                        prior.code(field) != revenue.code(field)
-                        for field in ("cik", "unit", "currency")
-                    ]
+                    [prior.code(field) != revenue.code(field) for field in ("cik", "unit", "currency")]
                 ),
             ),
             ("unverified_prior_period", lambda: _unverified(revenue, prior, good)),
@@ -1165,23 +1049,15 @@ def _ratios(
             ("prior", {"revenue": prior}),
         ):
             for metric, selection in selections.items():
-                columns = _feature_columns(
-                    engine, selection.result, (*FEATURE_FIELDS, *PROVENANCE)
-                )
+                columns = _feature_columns(engine, selection.result, (*FEATURE_FIELDS, *PROVENANCE))
                 for field in RATIO_REFERENCES:
                     data[f"{prefix}_{metric}_{field}"] = columns[field]
     names = np.asarray(RATIO_STATUSES, dtype=object)
     for metric in RATIO_METRICS:
         value, status = derived[metric]
         data[f"{metric}_value"] = value
-        data[f"{metric}_status"] = (
-            names[status]
-            if provenance
-            else pd.Categorical.from_codes(status, RATIO_STATUSES)
-        )
-    result = pd.concat(
-        [samples[KEYS].copy(), pd.DataFrame(data, index=samples.index)], axis=1
-    )
+        data[f"{metric}_status"] = names[status] if provenance else pd.Categorical.from_codes(status, RATIO_STATUSES)
+    result = pd.concat([samples[KEYS].copy(), pd.DataFrame(data, index=samples.index)], axis=1)
     result.attrs["parameters"] = {
         "currency": currency,
         "period_kind": period_kind,
@@ -1249,11 +1125,7 @@ def default_metrics(period_kind: str) -> dict[str, str]:
     if period_kind == "instant":
         return dict(INSTANT_METRICS)
     if period_kind == "quarter":
-        return {
-            name: unit
-            for name, unit in DURATION_METRICS.items()
-            if name not in QUARTER_DEFAULT_EXCLUDED_METRICS
-        }
+        return {name: unit for name, unit in DURATION_METRICS.items() if name not in QUARTER_DEFAULT_EXCLUDED_METRICS}
     if period_kind == "annual":
         return dict(DURATION_METRICS)
     return dict(ALL_METRICS)
@@ -1265,18 +1137,14 @@ def _period_kinds(period_kind: str | Sequence[str], every: Sequence[str]) -> lis
     return [period_kind] if isinstance(period_kind, str) else list(period_kind)
 
 
-def _merge_periods(
-    samples: pd.DataFrame, parts: Mapping[str, pd.DataFrame]
-) -> pd.DataFrame:
+def _merge_periods(samples: pd.DataFrame, parts: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
     merged = samples[KEYS].copy()
     for period_kind, part in parts.items():
         values = [column for column in part.columns if column not in KEYS]
         merged = pd.concat(
             [
                 merged,
-                part[values].rename(
-                    columns={column: f"{period_kind}_{column}" for column in values}
-                ),
+                part[values].rename(columns={column: f"{period_kind}_{column}" for column in values}),
             ],
             axis=1,
         )
@@ -1300,10 +1168,7 @@ def features_by_period(
     if inputs is None:
         wanted = dict.fromkeys(name for names in metrics.values() for name in names)
         inputs = FactInputs(version, samples["asset_id"], list(wanted))
-    parts = {
-        kind: _features(inputs, samples, names, kind, time_policy, provenance)
-        for kind, names in metrics.items()
-    }
+    parts = {kind: _features(inputs, samples, names, kind, time_policy, provenance) for kind, names in metrics.items()}
     if len(parts) == 1:
         return next(iter(parts.values()))
     merged = _merge_periods(samples, parts)
@@ -1330,10 +1195,7 @@ def ratios_by_period(
     _check_samples(samples)
     if inputs is None:
         inputs = FactInputs(version, samples["asset_id"], list(RATIO_INPUTS))
-    parts = {
-        kind: _ratios(inputs, samples, currency, kind, time_policy, provenance)
-        for kind in period_kinds
-    }
+    parts = {kind: _ratios(inputs, samples, currency, kind, time_policy, provenance) for kind in period_kinds}
     if len(parts) == 1:
         return next(iter(parts.values()))
     merged = _merge_periods(samples, parts)

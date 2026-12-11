@@ -35,6 +35,14 @@
       "count": 10
     }
   },
+  "ts/filter.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 1
+    }
+  },
   "ts/http-client.ts": {
     "@typescript-eslint/no-dynamic-delete": {
       "count": 1
@@ -55,6 +63,9 @@
     },
     "@typescript-eslint/restrict-plus-operands": {
       "count": 1
+    },
+    "max-depth": {
+      "count": 1
     }
   },
   "ts/wire-json.ts": {
@@ -63,6 +74,12 @@
     },
     "@typescript-eslint/no-unsafe-enum-comparison": {
       "count": 2
+    },
+    "complexity": {
+      "count": 3
+    },
+    "max-depth": {
+      "count": 1
     }
   },
   "ts/wire-rules.ts": {
@@ -74,6 +91,12 @@
     },
     "@typescript-eslint/no-unsafe-enum-comparison": {
       "count": 2
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
     }
   }
 }

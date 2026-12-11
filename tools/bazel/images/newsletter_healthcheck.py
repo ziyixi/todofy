@@ -25,9 +25,7 @@ if __name__ == "__main__":
     blobs.chmod(0o755)
 
     def read_blob(digest: str) -> dict:
-        return json.loads(
-            (args.out / "blobs" / digest.replace(":", "/", 1)).read_text()
-        )
+        return json.loads((args.out / "blobs" / digest.replace(":", "/", 1)).read_text())
 
     def write_blob(value: dict) -> tuple[str, int]:
         content = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
@@ -44,7 +42,5 @@ if __name__ == "__main__":
     index["manifests"][0].update(digest=image_digest, size=size)
     # index.json was hardlinked to the input. Replace it without mutating that input.
     (args.out / "index.json").unlink()
-    (args.out / "index.json").write_text(
-        json.dumps(index, sort_keys=True, separators=(",", ":"))
-    )
+    (args.out / "index.json").write_text(json.dumps(index, sort_keys=True, separators=(",", ":")))
     args.digest.write_text(image_digest + "\n")

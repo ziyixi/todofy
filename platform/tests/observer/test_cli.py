@@ -30,18 +30,14 @@ class CliTests(unittest.TestCase):
             ):
                 snapshot.write()
                 self.assertEqual(cli.main(), 0)
-            self.assertEqual(
-                json.loads(termination.read_bytes())["snapshot"], "READ_OK"
-            )
+            self.assertEqual(json.loads(termination.read_bytes())["snapshot"], "READ_OK")
 
     def test_unwritable_termination_file_does_not_interrupt_accepted_receipt(self):
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.object(cli, "run") as run,
             patch.dict(cli.os.environ, {}, clear=True),
-            patch.object(
-                snapshot, "TERMINATION_PATH", Path(directory) / "absent" / "file"
-            ),
+            patch.object(snapshot, "TERMINATION_PATH", Path(directory) / "absent" / "file"),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(cli.main(), 0)

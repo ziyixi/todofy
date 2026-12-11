@@ -21,8 +21,9 @@ def service(callee: str, entrypoint: str | None = None) -> dict:
 def worker(*callees: dict, durable: tuple[str, ...] = ()) -> dict:
     config: dict = {"services": list(callees)}
     if durable:
-        config["durable_objects"] = {"bindings": [{"name": f"D{i}", "class_name": "C", "script_name": host}
-                                                  for i, host in enumerate(durable)]}
+        config["durable_objects"] = {
+            "bindings": [{"name": f"D{i}", "class_name": "C", "script_name": host} for i, host in enumerate(durable)]
+        }
     return config
 
 
@@ -70,15 +71,18 @@ class RebuildDocTest(unittest.TestCase):
         if not path:
             self.skipTest("docs/rebuild.md is not staged in this run")
         current = Path(path).read_text()
-        self.assertEqual(rebuild_order.replace_doc_region(current, self.region), current,
-                         "run python3 tools/service-catalog/rebuild_order.py --write")
+        self.assertEqual(
+            rebuild_order.replace_doc_region(current, self.region),
+            current,
+            "run python3 tools/service-catalog/rebuild_order.py --write",
+        )
 
     def test_every_app_has_one_row_in_deploy_order_first(self) -> None:
         rows = [line.split(" | ")[0].removeprefix("| ") for line in self.region.splitlines() if line.startswith("| `")]
         self.assertEqual(sorted(rows), sorted(f"`{app}`" for app in self.catalog.platform))
         owner = {worker["script"]: worker["app"] for worker in self.catalog.workers}
         first = list(dict.fromkeys(owner[script] for script in self.plan.order))
-        self.assertEqual(rows[:len(first)], [f"`{app}`" for app in first])
+        self.assertEqual(rows[: len(first)], [f"`{app}`" for app in first])
 
     def test_private_workers_are_counted_not_named(self) -> None:
         for name in self.plan.external:
@@ -88,13 +92,18 @@ class RebuildDocTest(unittest.TestCase):
                     self.assertNotIn(entrypoint, self.region)
 
     def test_cells_say_what_is_declared_or_why_not(self) -> None:
-        self.assertEqual(rebuild_order.backup_cell({"form": "process", "name": "checkpoint", "every_hours": 1}),
-                         "进程 `checkpoint`，每 1 小时")
-        self.assertEqual(rebuild_order.backup_cell({"form": "binding", "name": "BACKUPS", "every_hours": None}),
-                         "R2 `BACKUPS`")
+        self.assertEqual(
+            rebuild_order.backup_cell({"form": "process", "name": "checkpoint", "every_hours": 1}),
+            "进程 `checkpoint`，每 1 小时",
+        )
+        self.assertEqual(
+            rebuild_order.backup_cell({"form": "binding", "name": "BACKUPS", "every_hours": None}), "R2 `BACKUPS`"
+        )
         self.assertEqual(rebuild_order.drill_cell({"by": "self", "job": "drill"}), "自带（`drill`）")
         self.assertEqual(rebuild_order.drill_cell({"by": "storage", "job": None}), "Storage 每月")
-        self.assertEqual(rebuild_order.skipped({"opt_out": "covered_by", "note": "x", "app": "storage"}), "随 `storage`")
+        self.assertEqual(
+            rebuild_order.skipped({"opt_out": "covered_by", "note": "x", "app": "storage"}), "随 `storage`"
+        )
         self.assertEqual(rebuild_order.skipped({"opt_out": "pending", "note": "还没做", "app": None}), "待补：还没做")
         block = {"state": "stateful", "note": None, "vps": {"volumes": ["a", "b"]}, "capabilities": {}}
         self.assertEqual(rebuild_order.state_cell(block), "有；卷 `a`、`b`")
@@ -104,9 +113,10 @@ class RebuildDocTest(unittest.TestCase):
     def test_a_doc_without_one_region_is_refused(self) -> None:
         with self.assertRaisesRegex(catalog.CatalogError, "needs one"):
             rebuild_order.replace_doc_region("# no region\n", "body")
-        self.assertEqual(rebuild_order.replace_doc_region(
-            f"x\n{rebuild_order.DOC_START}\nold\n{rebuild_order.DOC_END}\ny\n", "new"),
-            f"x\n{rebuild_order.DOC_START}\nnew\n{rebuild_order.DOC_END}\ny\n")
+        self.assertEqual(
+            rebuild_order.replace_doc_region(f"x\n{rebuild_order.DOC_START}\nold\n{rebuild_order.DOC_END}\ny\n", "new"),
+            f"x\n{rebuild_order.DOC_START}\nnew\n{rebuild_order.DOC_END}\ny\n",
+        )
 
 
 class SyntheticPlanTest(unittest.TestCase):
@@ -129,8 +139,7 @@ class SyntheticPlanTest(unittest.TestCase):
         self.assertEqual(result.order, ["a", "c", "b"])
 
     def test_outside_worker_is_a_placeholder_with_the_named_entrypoints(self) -> None:
-        result = rebuild_order.plan_for({"a": worker(service("private", "NotesApi")),
-                                         "b": worker(service("private"))})
+        result = rebuild_order.plan_for({"a": worker(service("private", "NotesApi")), "b": worker(service("private"))})
         self.assertEqual(result.external, ["private"])
         self.assertEqual(result.placeholders, {"private": ["NotesApi"]})
         self.assertEqual(result.order, ["a", "b"])

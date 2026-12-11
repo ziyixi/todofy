@@ -67,12 +67,7 @@ def _midnight_et_utc_iso(day: date) -> str:
 
 
 def _decision_utc(entry_day: date) -> pd.Timestamp:
-    return (
-        pd.Timestamp(entry_day)
-        .tz_localize("America/New_York")
-        .replace(hour=6, minute=0, second=0)
-        .tz_convert("UTC")
-    )
+    return pd.Timestamp(entry_day).tz_localize("America/New_York").replace(hour=6, minute=0, second=0).tz_convert("UTC")
 
 
 class SyntheticVersion:
@@ -132,23 +127,15 @@ class SyntheticVersion:
             if item in known:
                 out.append(str(item))
                 continue
-            matches = [
-                u
-                for u in self._universe
-                if str(u.get("symbol", "")).upper() == str(item).upper()
-            ]
+            matches = [u for u in self._universe if str(u.get("symbol", "")).upper() == str(item).upper()]
             if not matches:
                 raise DatasetError("SYMBOL_NOT_FOUND", f"Missing {item}")
-            active = [
-                u for u in matches if str(u.get("status", "active")).lower() == "active"
-            ]
+            active = [u for u in matches if str(u.get("status", "active")).lower() == "active"]
             chosen = active[0] if len(active) == 1 else matches[0]
             out.append(str(chosen["asset_id"]))
         return out
 
-    def prices(
-        self, symbols: Any = None, *, adjusted: bool = True, **_: Any
-    ) -> pd.DataFrame:
+    def prices(self, symbols: Any = None, *, adjusted: bool = True, **_: Any) -> pd.DataFrame:
         df = self._prices_adj if adjusted else self._prices_raw
         if df.empty or symbols is None or symbols == "all":
             return df.copy()
@@ -173,10 +160,7 @@ class SyntheticVersion:
                 ids = set(self.resolve(symbols))
                 df = df[df["asset_id"].astype(str).isin(ids)]
             elif spec.identity == "series_id" and "series_id" in df.columns:
-                sids = {
-                    s.upper()
-                    for s in ([symbols] if isinstance(symbols, str) else list(symbols))
-                }
+                sids = {s.upper() for s in ([symbols] if isinstance(symbols, str) else list(symbols))}
                 df = df[df["series_id"].astype(str).str.upper().isin(sids)]
             elif spec.identity == "cik":
                 ids = set(self.resolve(symbols))
@@ -330,12 +314,8 @@ class ExtraFeaturesTest(unittest.TestCase):
 
         # At signal session sessions[22] (decision on sessions[23]), usable rows are idx 0..21 (22 rows):
         # 21-row change compares idx 21 vs idx 0.
-        self.assertAlmostEqual(
-            feats.loc[22, "ref_d10y_21d"], ((4.50 + 0.02 * 21) - 4.50) / 100.0
-        )
-        self.assertAlmostEqual(
-            feats.loc[22, "ref_usd_ret_21d"], math.log((110.0 + 21) / 110.0)
-        )
+        self.assertAlmostEqual(feats.loc[22, "ref_d10y_21d"], ((4.50 + 0.02 * 21) - 4.50) / 100.0)
+        self.assertAlmostEqual(feats.loc[22, "ref_usd_ret_21d"], math.log((110.0 + 21) / 110.0))
 
         # Negative oil price at idx == 23 (usable on signal session sessions[24]) produces NaN log return.
         self.assertTrue(pd.isna(feats.loc[24, "ref_oil_ret_21d"]))
@@ -383,9 +363,7 @@ class ExtraFeaturesTest(unittest.TestCase):
             calendar=sessions,
             universe=universe,
             families={"daily_returns": pd.DataFrame(dr_rows)},
-            manifest_extra={
-                "reference": {"reference_etfs": [sym for _, sym, _ in etfs]}
-            },
+            manifest_extra={"reference": {"reference_etfs": [sym for _, sym, _ in etfs]}},
         )
         cands = _make_candidates(sessions, [ASSET_1])
         feats = market_etf_features(version, cands, time_policy="public_reconstructed")
@@ -394,9 +372,7 @@ class ExtraFeaturesTest(unittest.TestCase):
         row68 = feats.loc[68]
         self.assertAlmostEqual(row68["etf_mkt_ret_21d"], (1.001**21) - 1.0, places=9)
         self.assertAlmostEqual(row68["etf_mkt_ret_63d"], (1.001**63) - 1.0, places=9)
-        self.assertAlmostEqual(
-            row68["etf_size_ret_63d"], (1.002**63 - 1.0) - (1.0012**63 - 1.0), places=9
-        )
+        self.assertAlmostEqual(row68["etf_size_ret_63d"], (1.002**63 - 1.0) - (1.0012**63 - 1.0), places=9)
         self.assertAlmostEqual(
             row68["etf_breadth_ret_63d"],
             (1.0015**63 - 1.0) - (1.001**63 - 1.0),
@@ -533,12 +509,8 @@ class ExtraFeaturesTest(unittest.TestCase):
         )
         cands = _make_candidates(sessions[:2], [ASSET_1])
         self.assertEqual(cands.loc[0, "entry_session"], decision_day)
-        fund = pd.DataFrame(
-            {"market_cap_issuer_value": [1_000_000.0]}, index=cands.index
-        )
-        res = insider_features(
-            version, cands, time_policy="public_reconstructed", fundamentals=fund
-        )
+        fund = pd.DataFrame({"market_cap_issuer_value": [1_000_000.0]}, index=cands.index)
+        res = insider_features(version, cands, time_policy="public_reconstructed", fundamentals=fund)
 
         self.assertEqual(res.loc[0, "ins_coverage"], "covered")
         # 90d window: 2 buy filings, 2 buyers, 0 sellers, buy_value = 50,000, sell_value = 0.
@@ -644,9 +616,7 @@ class ExtraFeaturesTest(unittest.TestCase):
             families={"short_interest": si},
         )
         cands = _make_candidates(sessions, [ASSET_1])
-        res = short_interest_features(
-            version, cands, time_policy="public_reconstructed"
-        )
+        res = short_interest_features(version, cands, time_policy="public_reconstructed")
 
         # Decisions before 2018-01-12 06:00 ET are labeled before_archive with NaN values.
         early = res[cands["entry_session"] < date(2018, 1, 12)]
@@ -687,9 +657,7 @@ class ExtraFeaturesTest(unittest.TestCase):
                 {"asset_id": ASSET_2, "symbol": "BBB"},
             ],
             families={"short_interest": pd.DataFrame(rows)},
-            manifest_extra={
-                "reference": {"short_interest": {"first_settlement": "2017-12-29"}}
-            },
+            manifest_extra={"reference": {"short_interest": {"first_settlement": "2017-12-29"}}},
         )
         part_index = [
             {
@@ -701,9 +669,7 @@ class ExtraFeaturesTest(unittest.TestCase):
             }
             for i, row in enumerate(rows)
         ]
-        version.manifest.update(
-            part_index=part_index, files=[{"key": part["key"]} for part in part_index]
-        )
+        version.manifest.update(part_index=part_index, files=[{"key": part["key"]} for part in part_index])
         candidates = pd.concat(
             [
                 _make_candidates(sessions, [ASSET_1]),
@@ -712,9 +678,7 @@ class ExtraFeaturesTest(unittest.TestCase):
             ignore_index=True,
         )
         sliced = candidates[candidates["signal_session"] >= date(2018, 1, 1)]
-        check_dates = candidates["entry_session"].isin(
-            [date(2018, 1, 4), date(2018, 1, 5), date(2018, 1, 26)]
-        )
+        check_dates = candidates["entry_session"].isin([date(2018, 1, 4), date(2018, 1, 5), date(2018, 1, 26)])
 
         for policy, later_coverage in (
             ("public_reconstructed", "covered"),
@@ -723,9 +687,7 @@ class ExtraFeaturesTest(unittest.TestCase):
             with self.subTest(time_policy=policy):
                 full = short_interest_features(version, candidates, time_policy=policy)
                 with patch.object(version, "family", wraps=version.family) as family:
-                    by_year = short_interest_features(
-                        version, sliced, time_policy=policy
-                    )
+                    by_year = short_interest_features(version, sliced, time_policy=policy)
                 pd.testing.assert_frame_equal(full.loc[sliced.index], by_year)
                 family.assert_called_once_with("short_interest", [ASSET_1])
                 self.assertEqual(
@@ -737,28 +699,18 @@ class ExtraFeaturesTest(unittest.TestCase):
         self,
     ) -> None:
         settlement = date(2017, 12, 29)
-        sessions = [
-            d for d in _nyse_sessions(date(2017, 12, 26), 16) if d != settlement
-        ]
+        sessions = [d for d in _nyse_sessions(date(2017, 12, 26), 16) if d != settlement]
         version = SyntheticVersion(
             calendar=sessions,
             universe=[{"asset_id": ASSET_1, "symbol": "AAA"}],
-            families={
-                "short_interest": pd.DataFrame(
-                    columns=["settlement_date", "available_at"]
-                )
-            },
+            families={"short_interest": pd.DataFrame(columns=["settlement_date", "available_at"])},
         )
         candidates = _make_candidates(sessions, [ASSET_1])
-        result = short_interest_features(
-            version, candidates, time_policy="public_reconstructed"
-        )
+        result = short_interest_features(version, candidates, time_policy="public_reconstructed")
 
         self.assertEqual(
             result.loc[
-                candidates["entry_session"].isin(
-                    [date(2018, 1, 11), date(2018, 1, 12)]
-                ),
+                candidates["entry_session"].isin([date(2018, 1, 11), date(2018, 1, 12)]),
                 "si_coverage",
             ].tolist(),
             ["before_archive", "unlinked"],
@@ -793,9 +745,7 @@ class ExtraFeaturesTest(unittest.TestCase):
             {"shares_outstanding_value": [10_000_000.0] * len(cands)},
             index=cands.index,
         )
-        res = short_interest_features(
-            version, cands, time_policy="public_reconstructed", fundamentals=fund
-        )
+        res = short_interest_features(version, cands, time_policy="public_reconstructed", fundamentals=fund)
         usable = res[cands["entry_session"] >= date(2026, 1, 29)].iloc[0]
         self.assertEqual(usable["si_coverage"], "covered")
         self.assertTrue(bool(usable["si_split_flag"]))
@@ -828,9 +778,7 @@ class ExtraFeaturesTest(unittest.TestCase):
             families={"short_interest": si},
         )
         cands = _make_candidates(sessions, [ASSET_1])
-        strict_res = short_interest_features(
-            version, cands, time_policy="public_reconstructed"
-        )
+        strict_res = short_interest_features(version, cands, time_policy="public_reconstructed")
         self.assertTrue((strict_res["si_coverage"] == "unlinked").all())
         self.assertTrue(strict_res["si_shares"].isna().all())
 
@@ -1549,18 +1497,12 @@ class ExtraFeaturesTest(unittest.TestCase):
 
         labels = forward_returns(version, cands, benchmark="SPY", horizons=5)
         # Signal 2026-01-30 -> entry 2026-02-02 (Feb member!), 5d window spans 2026-02-02..2026-02-06 (includes Feb 4 exit).
-        mrg_row = labels[
-            (labels["asset_id"] == ASSET_2)
-            & (labels["signal_session"] == date(2026, 1, 30))
-        ].iloc[0]
+        mrg_row = labels[(labels["asset_id"] == ASSET_2) & (labels["signal_session"] == date(2026, 1, 30))].iloc[0]
         self.assertTrue(bool(mrg_row["delisted_in_window"]))
         self.assertEqual(mrg_row["terminal_basis"], "cash")
         self.assertAlmostEqual(mrg_row["asset_return"], 0.25, places=6)
 
-        perf_row = labels[
-            (labels["asset_id"] == ASSET_3)
-            & (labels["signal_session"] == date(2026, 1, 30))
-        ].iloc[0]
+        perf_row = labels[(labels["asset_id"] == ASSET_3) & (labels["signal_session"] == date(2026, 1, 30))].iloc[0]
         self.assertTrue(bool(perf_row["delisted_in_window"]))
         self.assertEqual(perf_row["terminal_basis"], "policy")
         self.assertAlmostEqual(perf_row["asset_return"], -0.30, places=6)
@@ -1678,9 +1620,7 @@ class ExtraFeaturesTest(unittest.TestCase):
                 start=ds.calendar[6],
                 end=ds.calendar[7],
             )
-            ranked = ds.extra_features(
-                cands, time_policy="public_reconstructed", ranks=True
-            )
+            ranked = ds.extra_features(cands, time_policy="public_reconstructed", ranks=True)
             self.assertIn("si_days_to_cover_rank", ranked.columns)
             day6 = ranked[cands["signal_session"] == date.fromisoformat(ds.calendar[6])]
             self.assertEqual(sorted(day6["si_days_to_cover_rank"].tolist()), [0.5, 1.0])

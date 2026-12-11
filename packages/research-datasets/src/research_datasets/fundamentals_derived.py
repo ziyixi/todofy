@@ -95,9 +95,7 @@ FACTOR_NAMES: tuple[str, ...] = (
     "current_ratio",
 )
 
-_ALL_SUFFIXES = frozenset(
-    {"q", "ttm", "fy", "i", "q_yoy", "ttm_yoy", "fy_yoy", "i_yoy"}
-)
+_ALL_SUFFIXES = frozenset({"q", "ttm", "fy", "i", "q_yoy", "ttm_yoy", "fy_yoy", "i_yoy"})
 
 
 def _prev_year_date(d: date) -> date:
@@ -128,12 +126,7 @@ def _valid_cik(value: Any) -> str | None:
     if not isinstance(value, str):
         return None
     stripped = value.strip()
-    if (
-        not stripped
-        or not stripped.isascii()
-        or not stripped.isdigit()
-        or len(stripped) > 10
-    ):
+    if not stripped or not stripped.isascii() or not stripped.isdigit() or len(stripped) > 10:
         return None
     padded = stripped.zfill(10)
     return padded if int(padded) > 0 else None
@@ -214,9 +207,7 @@ class PeriodValue:
         return number if np.isfinite(number) else float("nan")
 
 
-def _resolve_concept_and_rank(
-    taxonomy: Any, tag: Any, metric: Any
-) -> tuple[Concept, str, str, int] | None:
+def _resolve_concept_and_rank(taxonomy: Any, tag: Any, metric: Any) -> tuple[Concept, str, str, int] | None:
     tax_s = taxonomy.strip() if isinstance(taxonomy, str) else ""
     tag_s = tag.strip() if isinstance(tag, str) else ""
     if tax_s and tag_s:
@@ -245,9 +236,7 @@ def _resolve_concept_and_rank(
     return None
 
 
-def _normalize_unit(
-    concept: Concept, unit_raw: Any, currency_raw: Any
-) -> tuple[str, str] | None:
+def _normalize_unit(concept: Concept, unit_raw: Any, currency_raw: Any) -> tuple[str, str] | None:
     unit = unit_raw.strip() if isinstance(unit_raw, str) else ""
     currency = currency_raw.strip().upper() if isinstance(currency_raw, str) else ""
     if concept.unit_kind == "shares":
@@ -261,12 +250,7 @@ def _normalize_unit(
                 if currency and currency != prefix:
                     return None
                 return f"{prefix}/shares", prefix
-        if (
-            len(unit) == 3
-            and unit.isalpha()
-            and unit.isascii()
-            and (not currency or currency == unit.upper())
-        ):
+        if len(unit) == 3 and unit.isalpha() and unit.isascii() and (not currency or currency == unit.upper()):
             ccy = unit.upper()
             return f"{ccy}/shares", ccy
         return None
@@ -305,9 +289,7 @@ def normalize_facts(
         source_col = work["source"]
         if source_col.isna().any() or (source_col == "").any():
             work = work.copy()
-            work["source"] = source_col.where(
-                source_col.notna() & (source_col != ""), "sec"
-            )
+            work["source"] = source_col.where(source_col.notna() & (source_col != ""), "sec")
 
     zones = source_timezones or {}
     public_ns_arr, declared_invalid_arr = clocks.public_clocks(work, zones)
@@ -332,25 +314,15 @@ def normalize_facts(
     metrics = work["metric"].tolist() if "metric" in cols else [""] * n_rows
     units = work["unit"].tolist() if "unit" in cols else [""] * n_rows
     currencies = work["currency"].tolist() if "currency" in cols else [""] * n_rows
-    p_starts = (
-        work["period_start"].tolist() if "period_start" in cols else [None] * n_rows
-    )
+    p_starts = work["period_start"].tolist() if "period_start" in cols else [None] * n_rows
     p_ends = work["period_end"].tolist() if "period_end" in cols else [None] * n_rows
     p_kinds = work["period_kind"].tolist() if "period_kind" in cols else [""] * n_rows
     forms = work["form"].tolist() if "form" in cols else [""] * n_rows
     accessions = work["accession"].tolist() if "accession" in cols else [""] * n_rows
     fileds = work["filed"].tolist() if "filed" in cols else [None] * n_rows
-    pub_dates = (
-        work["public_date"].tolist() if "public_date" in cols else [None] * n_rows
-    )
-    sequences = (
-        work["observation_sequence"].tolist()
-        if "observation_sequence" in cols
-        else [1] * n_rows
-    )
-    retracted_list = (
-        work["is_retracted"].tolist() if "is_retracted" in cols else [False] * n_rows
-    )
+    pub_dates = work["public_date"].tolist() if "public_date" in cols else [None] * n_rows
+    sequences = work["observation_sequence"].tolist() if "observation_sequence" in cols else [1] * n_rows
+    retracted_list = work["is_retracted"].tolist() if "is_retracted" in cols else [False] * n_rows
     values = work["value"].tolist() if "value" in cols else [None] * n_rows
 
     chains: dict[tuple[str, str], list[FactVersion]] = {}
@@ -362,11 +334,7 @@ def normalize_facts(
         if not fact_id:
             continue
         seq = sequences[idx]
-        if (
-            not isinstance(seq, (int, np.integer))
-            or isinstance(seq, bool)
-            or int(seq) < 0
-        ):
+        if not isinstance(seq, (int, np.integer)) or isinstance(seq, bool) or int(seq) < 0:
             raise ValueError("Facts require a nonnegative observation_sequence")
         seq_int = int(seq)
 
@@ -378,9 +346,7 @@ def normalize_facts(
         if allowed_concepts is not None and concept.name not in allowed_concepts:
             continue
 
-        retracted = (
-            bool(retracted_list[idx]) if pd.notna(retracted_list[idx]) else False
-        )
+        retracted = bool(retracted_list[idx]) if pd.notna(retracted_list[idx]) else False
         unit_norm = _normalize_unit(concept, units[idx], currencies[idx])
         if unit_norm is None and not retracted:
             stats["dropped_unit_mismatch"] += 1
@@ -417,26 +383,18 @@ def normalize_facts(
                         dec_val = parsed
                 except (InvalidOperation, ValueError):
                     dec_val = None
-            elif isinstance(raw_val, (int, np.integer)) and not isinstance(
-                raw_val, bool
-            ):
+            elif isinstance(raw_val, (int, np.integer)) and not isinstance(raw_val, bool):
                 raw_str = str(int(raw_val))
                 dec_val = Decimal(int(raw_val))
 
         form_raw = forms[idx].strip() if isinstance(forms[idx], str) else ""
         form_base = form_raw.removesuffix("/A")
         p_kind_hint = p_kinds[idx].strip() if isinstance(p_kinds[idx], str) else ""
-        accession_s = (
-            accessions[idx].strip() if isinstance(accessions[idx], str) else ""
-        )
+        accession_s = accessions[idx].strip() if isinstance(accessions[idx], str) else ""
 
         filed_d = _parse_iso_date(fileds[idx]) or _parse_iso_date(pub_dates[idx])
         if filed_d is None and pub_ns != clocks.NAT:
-            filed_d = (
-                pd.Timestamp(pub_ns, unit="ns", tz="UTC")
-                .tz_convert(clocks.NEW_YORK)
-                .date()
-            )
+            filed_d = pd.Timestamp(pub_ns, unit="ns", tz="UTC").tz_convert(clocks.NEW_YORK).date()
         if not retracted and p_end is not None and filed_d is not None:
             max_future = 100 if concept.name == "dps_declared" else 7
             if (p_end - filed_d).days > max_future:
@@ -515,9 +473,7 @@ class _FiscalYearSlots:
     twelve_week_interims: bool = False
 
 
-def _relabel_period(
-    pv: PeriodValue, basis: str, *, force_approximate: bool = False
-) -> PeriodValue:
+def _relabel_period(pv: PeriodValue, basis: str, *, force_approximate: bool = False) -> PeriodValue:
     status = "approximate" if force_approximate and pv.usable else pv.status
     return PeriodValue(
         status=status,
@@ -615,9 +571,7 @@ def _fill_derived_fallbacks(
             continue
         cr = cr_map.get(key)
         if cr is not None:
-            cash_map[key] = _relabel_period(
-                cr, "incl_restricted", force_approximate=True
-            )
+            cash_map[key] = _relabel_period(cr, "incl_restricted", force_approximate=True)
 
     for c_name in ("gross_profit", "total_liabilities", "cash"):
         if not concept_periods[c_name]:
@@ -657,11 +611,7 @@ def _sanitize_unit_scales(
     ref_seq = 0
     for c_name in share_concepts:
         for pv in concept_periods.get(c_name, {}).values():
-            if (
-                pv.usable
-                and pv.decimal_value is not None
-                and pv.decimal_value >= Decimal(100000)
-            ):
+            if pv.usable and pv.decimal_value is not None and pv.decimal_value >= Decimal(100000):
                 refs_by_ord.setdefault(pv.period_end.toordinal(), []).append(
                     (ref_seq, float(pv.decimal_value), pv.reference_date)
                 )
@@ -674,9 +624,7 @@ def _sanitize_unit_scales(
         if not p_map:
             continue
         for key, pv in list(p_map.items()):
-            if not (
-                pv.usable and pv.decimal_value is not None and pv.decimal_value > 0
-            ):
+            if not (pv.usable and pv.decimal_value is not None and pv.decimal_value > 0):
                 continue
             ref_val: float | None = None
             if n_ref_ords:
@@ -703,11 +651,7 @@ def _sanitize_unit_scales(
                         for r_seq, r_flt, r_ref in refs_by_ord[r_ord]:
                             if d_min == best_dist and r_seq >= best_seq:
                                 continue
-                            f = (
-                                split_factor_fn(r_ref, pv.reference_date)
-                                if split_factor_fn is not None
-                                else 1.0
-                            )
+                            f = split_factor_fn(r_ref, pv.reference_date) if split_factor_fn is not None else 1.0
                             if f <= 0 or not math.isfinite(f):
                                 f = 1.0
                             cand = r_flt * f
@@ -720,9 +664,9 @@ def _sanitize_unit_scales(
             val_f = float(pv.decimal_value)
             if ref_val is None and 0.0 < val_f < 50_000.0:
                 ni_pv = concept_periods.get("net_income", {}).get(key)
-                eps_pv = concept_periods.get("eps_diluted", {}).get(
+                eps_pv = concept_periods.get("eps_diluted", {}).get(key) or concept_periods.get("eps_basic", {}).get(
                     key
-                ) or concept_periods.get("eps_basic", {}).get(key)
+                )
                 if (
                     ni_pv is not None
                     and eps_pv is not None
@@ -731,9 +675,7 @@ def _sanitize_unit_scales(
                     and ni_pv.decimal_value
                     and eps_pv.decimal_value
                 ):
-                    ref_val = abs(
-                        float(ni_pv.decimal_value) / float(eps_pv.decimal_value)
-                    )
+                    ref_val = abs(float(ni_pv.decimal_value) / float(eps_pv.decimal_value))
             if ref_val is None or ref_val <= 0.0 or val_f <= 0.0:
                 continue
             ratio = ref_val / val_f
@@ -765,29 +707,17 @@ def _sanitize_unit_scales(
         if not eps_map or not ni_map:
             continue
         for key, pv in list(eps_map.items()):
-            if not (
-                pv.usable and pv.decimal_value is not None and pv.decimal_value != 0
-            ):
+            if not (pv.usable and pv.decimal_value is not None and pv.decimal_value != 0):
                 continue
             ni_pv = ni_map.get(key)
-            if not (
-                ni_pv is not None
-                and ni_pv.usable
-                and ni_pv.decimal_value
-                and ni_pv.decimal_value != 0
-            ):
+            if not (ni_pv is not None and ni_pv.usable and ni_pv.decimal_value and ni_pv.decimal_value != 0):
                 continue
             sh_pv = (
                 concept_periods.get(sh_pref, {}).get(key)
                 or concept_periods.get("shares_weighted_basic", {}).get(key)
                 or concept_periods.get("shares_outstanding", {}).get((None, key[1]))
             )
-            if (
-                sh_pv is None
-                or not sh_pv.usable
-                or not sh_pv.decimal_value
-                or sh_pv.decimal_value <= 0
-            ):
+            if sh_pv is None or not sh_pv.usable or not sh_pv.decimal_value or sh_pv.decimal_value <= 0:
                 continue
             sh_f = float(sh_pv.decimal_value)
             if split_factor_fn is not None:
@@ -796,13 +726,9 @@ def _sanitize_unit_scales(
                     sh_f *= f
             ratio = abs(float(pv.decimal_value) * sh_f / float(ni_pv.decimal_value))
             if 500.0 <= ratio <= 2000.0:
-                eps_map[key] = _rescale_period_value(
-                    pv, Decimal("0.001"), "scaled_1e-3"
-                )
+                eps_map[key] = _rescale_period_value(pv, Decimal("0.001"), "scaled_1e-3")
             elif 500_000.0 <= ratio <= 2_000_000.0:
-                eps_map[key] = _rescale_period_value(
-                    pv, Decimal("0.000001"), "scaled_1e-6"
-                )
+                eps_map[key] = _rescale_period_value(pv, Decimal("0.000001"), "scaled_1e-6")
             elif 5e-4 <= ratio <= 2e-3:
                 eps_map[key] = _rescale_period_value(pv, Decimal(1000), "scaled_1e3")
             elif 5e-7 <= ratio <= 2e-6:
@@ -863,29 +789,16 @@ def _extract_split_events(
 
     if isinstance(version_or_material, Mapping):
         families = version_or_material.get("manifest", {}).get("data_families") or {}
-        if (
-            "corporate_actions" in version_or_material
-            or "corporate_actions" in families
-        ):
+        if "corporate_actions" in version_or_material or "corporate_actions" in families:
             has_ca = True
             raw_ca = version_or_material.get("corporate_actions")
-            ca_df = (
-                raw_ca
-                if isinstance(raw_ca, pd.DataFrame)
-                else pd.DataFrame(raw_ca or [])
-            )
+            ca_df = raw_ca if isinstance(raw_ca, pd.DataFrame) else pd.DataFrame(raw_ca or [])
         elif "daily_returns" in version_or_material or "daily_returns" in families:
             has_dr = True
             raw_dr = version_or_material.get("daily_returns")
-            dr_df = (
-                raw_dr
-                if isinstance(raw_dr, pd.DataFrame)
-                else pd.DataFrame(raw_dr or [])
-            )
+            dr_df = raw_dr if isinstance(raw_dr, pd.DataFrame) else pd.DataFrame(raw_dr or [])
     else:
-        families = (
-            getattr(version_or_material, "manifest", {}).get("data_families") or {}
-        )
+        families = getattr(version_or_material, "manifest", {}).get("data_families") or {}
         if isinstance(families, Mapping) and "corporate_actions" in families:
             has_ca = True
             ca_fn = getattr(version_or_material, "corporate_actions", None)
@@ -893,11 +806,7 @@ def _extract_split_events(
                 ca_df = ca_fn(aids or None)
             else:
                 fam_fn = getattr(version_or_material, "family", None)
-                ca_df = (
-                    fam_fn("corporate_actions", aids or None)
-                    if callable(fam_fn)
-                    else pd.DataFrame()
-                )
+                ca_df = fam_fn("corporate_actions", aids or None) if callable(fam_fn) else pd.DataFrame()
         elif isinstance(families, Mapping) and "daily_returns" in families:
             has_dr = True
             tr_fn = getattr(version_or_material, "total_returns", None)
@@ -905,29 +814,17 @@ def _extract_split_events(
                 dr_df = tr_fn(aids or None)
             else:
                 fam_fn = getattr(version_or_material, "family", None)
-                dr_df = (
-                    fam_fn("daily_returns", aids or None)
-                    if callable(fam_fn)
-                    else pd.DataFrame()
-                )
+                dr_df = fam_fn("daily_returns", aids or None) if callable(fam_fn) else pd.DataFrame()
 
     out: dict[str, list[tuple[date, float]]] = {}
     if has_ca and not ca_df.empty and "asset_id" in ca_df.columns:
         work = ca_df
         id_col = (
-            "action_uid"
-            if "action_uid" in work.columns
-            else ("action_id" if "action_id" in work.columns else None)
+            "action_uid" if "action_uid" in work.columns else ("action_id" if "action_id" in work.columns else None)
         )
         if id_col is not None and "observation_sequence" in work.columns:
-            role_cols = (
-                [id_col, "asset_id", "role"]
-                if "role" in work.columns
-                else [id_col, "asset_id"]
-            )
-            work = work.sort_values("observation_sequence").drop_duplicates(
-                role_cols, keep="last"
-            )
+            role_cols = [id_col, "asset_id", "role"] if "role" in work.columns else [id_col, "asset_id"]
+            work = work.sort_values("observation_sequence").drop_duplicates(role_cols, keep="last")
         if "is_retracted" in work.columns:
             work = work[~work["is_retracted"].fillna(False).astype(bool)]
         if "status" in work.columns:
@@ -937,11 +834,7 @@ def _extract_split_events(
             None,
         )
         ratio_col = next(
-            (
-                c
-                for c in ("split_ratio", "ratio_new_per_old", "ratio")
-                if c in work.columns
-            ),
+            (c for c in ("split_ratio", "ratio_new_per_old", "ratio") if c in work.columns),
             None,
         )
         if date_col is not None and ratio_col is not None:
@@ -952,9 +845,7 @@ def _extract_split_events(
                     continue
                 if str(rec.get("role") or "subject") != "subject":
                     continue
-                kind = str(
-                    rec.get("type") or rec.get("action_type") or rec.get("kind") or ""
-                ).lower()
+                kind = str(rec.get("type") or rec.get("action_type") or rec.get("kind") or "").lower()
                 if kind and kind not in {
                     "split",
                     "forward_split",
@@ -963,11 +854,7 @@ def _extract_split_events(
                 }:
                     continue
                 r_raw = pd.to_numeric(rec.get(ratio_col), errors="coerce")
-                r = (
-                    float(r_raw)
-                    if pd.notna(r_raw) and math.isfinite(float(r_raw))
-                    else 0.0
-                )
+                r = float(r_raw) if pd.notna(r_raw) and math.isfinite(float(r_raw)) else 0.0
                 if r <= 0.0 or r == 1.0:
                     continue
                 old_raw = pd.to_numeric(rec.get("old_rate"), errors="coerce")
@@ -983,11 +870,7 @@ def _extract_split_events(
             evs.sort(key=lambda item: item[0])
         return out
 
-    if (
-        has_dr
-        and not dr_df.empty
-        and {"asset_id", "date", "split_index"}.issubset(dr_df.columns)
-    ):
+    if has_dr and not dr_df.empty and {"asset_id", "date", "split_index"}.issubset(dr_df.columns):
         work = dr_df
         if "row_kind" in work.columns:
             work = work[work["row_kind"].astype(str) != "terminal"]
@@ -1024,11 +907,7 @@ def _cik_split_events(
 
     _, universe = _extract_manifest_and_universe(version_or_material)
     wanted = {c for c in (ciks or ()) if c} if ciks is not None else None
-    is_common = {
-        str(row.get("asset_id") or ""): _is_common_equity(row)
-        for row in universe
-        if row.get("asset_id")
-    }
+    is_common = {str(row.get("asset_id") or ""): _is_common_equity(row) for row in universe if row.get("asset_id")}
     asset_of_cik: dict[str, str] = {}
     for row in sorted(
         universe,
@@ -1062,14 +941,8 @@ def _cik_split_events(
                 asset_of_cik[cik] = aid
     if not asset_of_cik:
         return {}
-    asset_splits = _extract_split_events(
-        version_or_material, list(dict.fromkeys(asset_of_cik.values()))
-    )
-    return {
-        cik: asset_splits[aid]
-        for cik, aid in asset_of_cik.items()
-        if aid in asset_splits
-    }
+    asset_splits = _extract_split_events(version_or_material, list(dict.fromkeys(asset_of_cik.values())))
+    return {cik: asset_splits[aid] for cik, aid in asset_of_cik.items() if aid in asset_splits}
 
 
 class IssuerStateMachine:
@@ -1109,9 +982,7 @@ class IssuerStateMachine:
         else:
             self.target_views = tuple(dict.fromkeys(target_views))
 
-        self._parsed_views: list[tuple[str, str, str]] = [
-            (v, *parse_view_name(v)) for v in self.target_views
-        ]
+        self._parsed_views: list[tuple[str, str, str]] = [(v, *parse_view_name(v)) for v in self.target_views]
         self.record_quarters: tuple[str, ...] = tuple(dict.fromkeys(record_quarters))
         self._needs_fiscal_calendar = bool(self.record_quarters) or any(
             suffix not in {"i", "i_yoy"} for _, _, suffix in self._parsed_views
@@ -1159,9 +1030,7 @@ class IssuerStateMachine:
 
         self._refresh_views(batch_clock)
 
-    def _evaluate_base(
-        self, concept_name: str, start: date | None, end: date
-    ) -> PeriodValue | None:
+    def _evaluate_base(self, concept_name: str, start: date | None, end: date) -> PeriodValue | None:
         fact_ids = self.by_period.get((concept_name, start, end))
         if not fact_ids:
             return None
@@ -1250,9 +1119,7 @@ class IssuerStateMachine:
                 and con.decimal_value > 0
                 and tot.decimal_value < con.decimal_value * Decimal("0.5")
             ):
-                return _relabel_period(
-                    con, "contracts_override", force_approximate=True
-                )
+                return _relabel_period(con, "contracts_override", force_approximate=True)
             if tot is not None:
                 return _relabel_period(tot, "total")
             if con is not None:
@@ -1303,9 +1170,7 @@ class IssuerStateMachine:
             ocf = get("operating_cash_flow")
             capex = get("capex")
             if ocf is not None and capex is not None:
-                return _combine_period_add(
-                    ocf, capex, -1, "ocf_minus_capex", start, end
-                )
+                return _combine_period_add(ocf, capex, -1, "ocf_minus_capex", start, end)
             return None
 
         if name == "ebitda":
@@ -1367,20 +1232,12 @@ class IssuerStateMachine:
             pair = (v.period_start, v.period_end)
             duration_periods.add(pair)
             days = _inclusive_days(v.period_start, v.period_end)
-            if (
-                days in {84, 168, 252}
-                and v.form_base == "10-Q"
-                and v.decimal_value is not None
-            ):
+            if days in {84, 168, 252} and v.form_base == "10-Q" and v.decimal_value is not None:
                 interim_lengths.setdefault(v.period_start, set()).add(days)
             if self._is_annual_period_fact(v):
                 fy_periods.add(pair)
             elif 168 <= days <= 196 or 259 <= days <= 287:
-                if (
-                    not v.form_base
-                    or v.form_base in PERIODIC_QUARTER_FORMS
-                    or v.form_base in PERIODIC_ANNUAL_FORMS
-                ):
+                if not v.form_base or v.form_base in PERIODIC_QUARTER_FORMS or v.form_base in PERIODIC_ANNUAL_FORMS:
                     ytd_starts.add(v.period_start)
             elif 77 <= days <= 105:
                 quarter_periods.add(pair)
@@ -1403,9 +1260,7 @@ class IssuerStateMachine:
             else:
                 clusters.append([(s, prio)])
 
-        fy_starts = [
-            min(cluster, key=lambda item: (item[1], item[0]))[0] for cluster in clusters
-        ]
+        fy_starts = [min(cluster, key=lambda item: (item[1], item[0]))[0] for cluster in clusters]
 
         # Add standalone 3M starts only if not covered by an existing fiscal year window.
         # When an earlier comparative 3M period precedes an established FY start, infer
@@ -1447,9 +1302,7 @@ class IssuerStateMachine:
                     e4 = pe if e4 is None or pe > e4 else e4
 
             for qs, qe in q3m_periods:
-                if None not in (e1, e2, e3, e4) or (
-                    next_s is not None and qs >= next_s
-                ):
+                if None not in (e1, e2, e3, e4) or (next_s is not None and qs >= next_s):
                     break
                 if next_s is not None and qe >= next_s:
                     continue
@@ -1457,18 +1310,15 @@ class IssuerStateMachine:
                 if e1 is None and -3 <= offset <= 15:
                     e1 = qe
                 elif e2 is None and (
-                    (e1 is not None and abs((qs - (e1 + timedelta(days=1))).days) <= 3)
-                    or (74 <= offset <= 108)
+                    (e1 is not None and abs((qs - (e1 + timedelta(days=1))).days) <= 3) or (74 <= offset <= 108)
                 ):
                     e2 = qe
                 elif e3 is None and (
-                    (e2 is not None and abs((qs - (e2 + timedelta(days=1))).days) <= 3)
-                    or (165 <= offset <= 199)
+                    (e2 is not None and abs((qs - (e2 + timedelta(days=1))).days) <= 3) or (165 <= offset <= 199)
                 ):
                     e3 = qe
                 elif e4 is None and (
-                    (e3 is not None and abs((qs - (e3 + timedelta(days=1))).days) <= 3)
-                    or (256 <= offset <= 290)
+                    (e3 is not None and abs((qs - (e3 + timedelta(days=1))).days) <= 3) or (256 <= offset <= 290)
                 ):
                     e4 = qe
 
@@ -1529,11 +1379,7 @@ class IssuerStateMachine:
                     continue
                 start_matches = expected_day is not None and (
                     abs(ps - expected_day) <= 3
-                    or (
-                        abs(ps - expected_day) <= 5
-                        and expected_end is not None
-                        and abs((pe - expected_end).days) <= 3
-                    )
+                    or (abs(ps - expected_day) <= 5 and expected_end is not None and abs((pe - expected_end).days) <= 3)
                 )
                 if slot_first <= ps <= slot_last or start_matches:
                     key = (pe, ps)
@@ -1541,9 +1387,7 @@ class IssuerStateMachine:
                         best, match = key, pv
             return match
 
-        def pick_ytd(
-            fy_start: date, min_days: int, max_days: int, require_fy: bool = False
-        ) -> PeriodValue | None:
+        def pick_ytd(fy_start: date, min_days: int, max_days: int, require_fy: bool = False) -> PeriodValue | None:
             fy_day = fy_start.toordinal()
             lo = bisect_left(start_days, fy_day - 3)
             hi = bisect_right(start_days, fy_day + 3)
@@ -1566,9 +1410,7 @@ class IssuerStateMachine:
             approx: bool = False,
             long_q4: bool = False,
         ) -> PeriodValue | None:
-            assert (
-                cur_ytd.period_start is not None and prev_ytd.period_start is not None
-            )
+            assert cur_ytd.period_start is not None and prev_ytd.period_start is not None
             if abs((cur_ytd.period_start - prev_ytd.period_start).days) > 3:
                 return None
             d_start = prev_ytd.period_end + timedelta(days=1)
@@ -1606,22 +1448,12 @@ class IssuerStateMachine:
                 )
             if cur_ytd.currency != prev_ytd.currency:
                 return None
-            assert (
-                cur_ytd.decimal_value is not None and prev_ytd.decimal_value is not None
-            )
+            assert cur_ytd.decimal_value is not None and prev_ytd.decimal_value is not None
             target_ref = max(cur_ytd.reference_date, prev_ytd.reference_date)
-            cur_val = _scale_decimal_to_ref(
-                cur_ytd, spec.unit_kind, target_ref, self._split_factor_fn
-            )
-            prev_val = _scale_decimal_to_ref(
-                prev_ytd, spec.unit_kind, target_ref, self._split_factor_fn
-            )
+            cur_val = _scale_decimal_to_ref(cur_ytd, spec.unit_kind, target_ref, self._split_factor_fn)
+            prev_val = _scale_decimal_to_ref(prev_ytd, spec.unit_kind, target_ref, self._split_factor_fn)
             val = cur_val - prev_val
-            status = (
-                "approximate"
-                if approx or "approximate" in {cur_ytd.status, prev_ytd.status}
-                else "ok"
-            )
+            status = "approximate" if approx or "approximate" in {cur_ytd.status, prev_ytd.status} else "ok"
             return PeriodValue(
                 status=status,
                 decimal_value=val,
@@ -1704,8 +1536,7 @@ class IssuerStateMachine:
                     and q2.usable
                     and q3.usable
                     and fy_pv.usable
-                    and len({q1.currency, q2.currency, q3.currency, fy_pv.currency})
-                    == 1
+                    and len({q1.currency, q2.currency, q3.currency, fy_pv.currency}) == 1
                 ):
                     d_start = q3.period_end + timedelta(days=1)
                     d_end = fy_pv.period_end
@@ -1722,18 +1553,10 @@ class IssuerStateMachine:
                             q2.reference_date,
                             q3.reference_date,
                         )
-                        val = _scale_decimal_to_ref(
-                            fy_pv, spec.unit_kind, target_ref, self._split_factor_fn
-                        ) - (
-                            _scale_decimal_to_ref(
-                                q1, spec.unit_kind, target_ref, self._split_factor_fn
-                            )
-                            + _scale_decimal_to_ref(
-                                q2, spec.unit_kind, target_ref, self._split_factor_fn
-                            )
-                            + _scale_decimal_to_ref(
-                                q3, spec.unit_kind, target_ref, self._split_factor_fn
-                            )
+                        val = _scale_decimal_to_ref(fy_pv, spec.unit_kind, target_ref, self._split_factor_fn) - (
+                            _scale_decimal_to_ref(q1, spec.unit_kind, target_ref, self._split_factor_fn)
+                            + _scale_decimal_to_ref(q2, spec.unit_kind, target_ref, self._split_factor_fn)
+                            + _scale_decimal_to_ref(q3, spec.unit_kind, target_ref, self._split_factor_fn)
                         )
                         q4 = PeriodValue(
                             status="approximate",
@@ -1776,9 +1599,7 @@ class IssuerStateMachine:
                             and fy_pv.period_start == s
                             and _inclusive_days(s, fy_pv.period_end) in {364, 371}
                         ):
-                            weekly_q4 = subtract_ytd(
-                                fy_pv, ytd36, "fy_minus_ytd", long_q4=True
-                            )
+                            weekly_q4 = subtract_ytd(fy_pv, ytd36, "fy_minus_ytd", long_q4=True)
                             if weekly_q4 is not None and weekly_q4.usable:
                                 q4 = weekly_q4
             if q3 is not None:
@@ -1807,9 +1628,7 @@ class IssuerStateMachine:
             pv = period_map.get((ps, pe))
             if pv is not None:
                 prev = fy_by_end.get(pe)
-                if prev is None or (pv.period_start or date.min) >= (
-                    prev.period_start or date.min
-                ):
+                if prev is None or (pv.period_start or date.min) >= (prev.period_start or date.min):
                     fy_by_end[pe] = pv
 
         usable_quarters_by_end: dict[date, PeriodValue] = {}
@@ -1829,16 +1648,12 @@ class IssuerStateMachine:
             position = bisect_right(quarter_ends, latest)
             while position and quarter_ends[position - 1] >= earliest:
                 position -= 1
-                previous = usable_quarters_by_end[
-                    date.fromordinal(quarter_ends[position])
-                ]
+                previous = usable_quarters_by_end[date.fromordinal(quarter_ends[position])]
                 if previous.currency == current.currency:
                     return previous
             return None
 
-        candidate_ends: set[date] = set(fy_by_end) | {
-            pv.period_end for pv in quarters_map.values()
-        }
+        candidate_ends: set[date] = set(fy_by_end) | {pv.period_end for pv in quarters_map.values()}
         if spec.additive:
             ytd_by_end: dict[date, list[PeriodValue]] = {}
             periods_by_start: dict[int, list[tuple[int, int, PeriodValue]]] = {}
@@ -1850,16 +1665,12 @@ class IssuerStateMachine:
                 if in_ytd_range:
                     candidate_ends.add(pe)
                 if pv.usable:
-                    periods_by_start.setdefault(ps.toordinal(), []).append(
-                        (order, days, pv)
-                    )
+                    periods_by_start.setdefault(ps.toordinal(), []).append((order, days, pv))
                     if in_ytd_range:
                         ytd_by_end.setdefault(pe, []).append(pv)
             for ytd in ytd_by_end.values():
                 ytd.sort(
-                    key=lambda pv: _inclusive_days(
-                        pv.period_start or pv.period_end, pv.period_end
-                    ),
+                    key=lambda pv: _inclusive_days(pv.period_start or pv.period_end, pv.period_end),
                     reverse=True,
                 )
 
@@ -1897,11 +1708,7 @@ class IssuerStateMachine:
                     fy_prev = None
                     for end in reversed(annual_ends[annual_first:annual_last]):
                         annual = fy_by_end[date.fromordinal(end)]
-                        if (
-                            annual.usable
-                            and annual.period_start is not None
-                            and annual.currency == ytd_cur.currency
-                        ):
+                        if annual.usable and annual.period_start is not None and annual.currency == ytd_cur.currency:
                             fy_prev = annual
                             break
                     if fy_prev is None:
@@ -1912,14 +1719,8 @@ class IssuerStateMachine:
                     matches = []
                     for start in range(prior_start - 3, prior_start + 4):
                         for order, days, period in periods_by_start.get(start, ()):
-                            distance = abs(
-                                (period.period_end - expected_prior_end).days
-                            )
-                            if (
-                                period.currency == ytd_cur.currency
-                                and distance <= 7
-                                and abs(days - len_cur) <= 7
-                            ):
+                            distance = abs((period.period_end - expected_prior_end).days)
+                            if period.currency == ytd_cur.currency and distance <= 7 and abs(days - len_cur) <= 7:
                                 matches.append((distance, order, period))
                     if not matches:
                         continue
@@ -1933,17 +1734,8 @@ class IssuerStateMachine:
                         and ytd_cur.decimal_value is not None
                         and ytd_prev.decimal_value is not None
                     )
-                    val = (
-                        fy_prev.decimal_value
-                        + ytd_cur.decimal_value
-                        - ytd_prev.decimal_value
-                    )
-                    st = (
-                        "approximate"
-                        if "approximate"
-                        in {fy_prev.status, ytd_cur.status, ytd_prev.status}
-                        else "ok"
-                    )
+                    val = fy_prev.decimal_value + ytd_cur.decimal_value - ytd_prev.decimal_value
+                    st = "approximate" if "approximate" in {fy_prev.status, ytd_cur.status, ytd_prev.status} else "ok"
                     bridged = PeriodValue(
                         status=st,
                         decimal_value=val,
@@ -1978,16 +1770,8 @@ class IssuerStateMachine:
             q4 = usable_quarters_by_end.get(e)
             if q4 is not None and q4.period_start is not None:
                 q3 = prev_quarter(q4)
-                q2 = (
-                    prev_quarter(q3)
-                    if q3 is not None and q3.period_start is not None
-                    else None
-                )
-                q1 = (
-                    prev_quarter(q2)
-                    if q2 is not None and q2.period_start is not None
-                    else None
-                )
+                q2 = prev_quarter(q3) if q3 is not None and q3.period_start is not None else None
+                q1 = prev_quarter(q2) if q2 is not None and q2.period_start is not None else None
                 if (
                     q1 is not None
                     and q2 is not None
@@ -2003,27 +1787,12 @@ class IssuerStateMachine:
                     )
                     target_ref = max(q.reference_date for q in (q1, q2, q3, q4))
                     val = (
-                        _scale_decimal_to_ref(
-                            q1, spec.unit_kind, target_ref, self._split_factor_fn
-                        )
-                        + _scale_decimal_to_ref(
-                            q2, spec.unit_kind, target_ref, self._split_factor_fn
-                        )
-                        + _scale_decimal_to_ref(
-                            q3, spec.unit_kind, target_ref, self._split_factor_fn
-                        )
-                        + _scale_decimal_to_ref(
-                            q4, spec.unit_kind, target_ref, self._split_factor_fn
-                        )
+                        _scale_decimal_to_ref(q1, spec.unit_kind, target_ref, self._split_factor_fn)
+                        + _scale_decimal_to_ref(q2, spec.unit_kind, target_ref, self._split_factor_fn)
+                        + _scale_decimal_to_ref(q3, spec.unit_kind, target_ref, self._split_factor_fn)
+                        + _scale_decimal_to_ref(q4, spec.unit_kind, target_ref, self._split_factor_fn)
                     )
-                    st = (
-                        "approximate"
-                        if (
-                            is_eps
-                            or any(q.status == "approximate" for q in (q1, q2, q3, q4))
-                        )
-                        else "ok"
-                    )
+                    st = "approximate" if (is_eps or any(q.status == "approximate" for q in (q1, q2, q3, q4))) else "ok"
                     result[e] = PeriodValue(
                         status=st,
                         decimal_value=val,
@@ -2083,11 +1852,7 @@ class IssuerStateMachine:
             p_map = concept_periods.get(c_name, {})
             prior_pool_by_key: dict[tuple[date | None, date], PeriodValue] = {}
             for (ps, pe), pv in p_map.items():
-                if (
-                    ps is not None
-                    and 77 <= _inclusive_days(ps, pe) <= 105
-                    and pv.usable
-                ):
+                if ps is not None and 77 <= _inclusive_days(ps, pe) <= 105 and pv.usable:
                     prior_pool_by_key[(ps, pe)] = pv
             for pv in q_map.values():
                 if pv.usable:
@@ -2114,11 +1879,7 @@ class IssuerStateMachine:
                         and cand.currency == pv.currency
                         and cand.period_end < pv.period_end
                         and abs((cand.period_end - exp_end).days) <= 7
-                        and abs(
-                            _inclusive_days(cand.period_start, cand.period_end)
-                            - cur_days
-                        )
-                        <= 7
+                        and abs(_inclusive_days(cand.period_start, cand.period_end) - cur_days) <= 7
                     ]
                     prior_val = float("nan")
                     prior_end: date | None = None
@@ -2132,9 +1893,7 @@ class IssuerStateMachine:
                         )
                         prior_val = best_prior.float_value
                         prior_end = best_prior.period_end
-                    first_acc = (
-                        pv.accessions.split(",")[0].strip() if pv.accessions else ""
-                    )
+                    first_acc = pv.accessions.split(",")[0].strip() if pv.accessions else ""
                     self.quarter_ledger[ledger_key] = {
                         "cik": self.cik,
                         "concept": c_name,
@@ -2185,10 +1944,7 @@ class IssuerStateMachine:
 
     def _refresh_views(self, batch_clock: int) -> None:
         is_annual_only = self._is_currently_annual_only()
-        if (
-            not self.annual_only_steps
-            or self.annual_only_steps[-1][1] != is_annual_only
-        ):
+        if not self.annual_only_steps or self.annual_only_steps[-1][1] != is_annual_only:
             self.annual_only_steps.append((batch_clock, is_annual_only))
 
         concept_periods: dict[str, dict[tuple[date | None, date], PeriodValue]] = {}
@@ -2209,52 +1965,30 @@ class IssuerStateMachine:
         )
 
         # Use (start, end) order for ties in selectors that consume composite maps.
-        all_duration_keys = sorted(
-            {(ps, pe) for (_, ps, pe) in self._base_values if ps is not None}
-        )
-        all_instant_keys = sorted(
-            {(None, pe) for (_, ps, pe) in self._base_values if ps is None}
-        )
+        all_duration_keys = sorted({(ps, pe) for (_, ps, pe) in self._base_values if ps is not None})
+        all_instant_keys = sorted({(None, pe) for (_, ps, pe) in self._base_values if ps is None})
         for comp_name, comp_spec in COMPOSITES.items():
-            keys = (
-                all_instant_keys if comp_spec.kind == "instant" else all_duration_keys
-            )
+            keys = all_instant_keys if comp_spec.kind == "instant" else all_duration_keys
             comp_map: dict[tuple[date | None, date], PeriodValue] = {}
             for ps, pe in keys:
-                pv = self._evaluate_composite_period(
-                    comp_name, ps, pe, self._base_values, has_nci
-                )
+                pv = self._evaluate_composite_period(comp_name, ps, pe, self._base_values, has_nci)
                 if pv is not None:
                     comp_map[(ps, pe)] = pv
             if comp_map:
                 concept_periods[comp_name] = comp_map
-        _fill_derived_fallbacks(
-            concept_periods, all_duration_keys, all_instant_keys, has_nci
-        )
+        _fill_derived_fallbacks(concept_periods, all_duration_keys, all_instant_keys, has_nci)
         _sanitize_unit_scales(concept_periods, self._split_factor_fn)
 
-        slots_list, fy_periods = (
-            self._build_fiscal_calendar()
-            if self._needs_fiscal_calendar
-            else ([], set())
-        )
+        slots_list, fy_periods = self._build_fiscal_calendar() if self._needs_fiscal_calendar else ([], set())
 
-        needed_ttm = {
-            c_name
-            for _, c_name, suffix in self._parsed_views
-            if suffix in {"ttm", "ttm_yoy"}
-        }
+        needed_ttm = {c_name for _, c_name, suffix in self._parsed_views if suffix in {"ttm", "ttm_yoy"}}
         if "fcf" in needed_ttm:
             needed_ttm.update({"operating_cash_flow", "capex"})
         if "ebitda" in needed_ttm:
             needed_ttm.update({"operating_income", "d_and_a"})
 
         needed_quarters = (
-            {
-                c_name
-                for _, c_name, suffix in self._parsed_views
-                if suffix in {"q", "q_yoy", "ttm", "ttm_yoy"}
-            }
+            {c_name for _, c_name, suffix in self._parsed_views if suffix in {"q", "q_yoy", "ttm", "ttm_yoy"}}
             | set(self.record_quarters)
             | needed_ttm
         )
@@ -2301,16 +2035,9 @@ class IssuerStateMachine:
                             and abs((pa_v.period_start - pb_v.period_start).days) <= 3
                             and abs((pa_v.period_end - pb_v.period_end).days) <= 3
                         ):
-                            assert (
-                                pa_v.decimal_value is not None
-                                and pb_v.decimal_value is not None
-                            )
+                            assert pa_v.decimal_value is not None and pb_v.decimal_value is not None
                             val = pa_v.decimal_value + pb_v.decimal_value * sign
-                            st = (
-                                "approximate"
-                                if "approximate" in {pa_v.status, pb_v.status}
-                                else "ok"
-                            )
+                            st = "approximate" if "approximate" in {pa_v.status, pb_v.status} else "ok"
                             comp_q[q_key] = PeriodValue(
                                 status=st,
                                 decimal_value=val,
@@ -2319,14 +2046,10 @@ class IssuerStateMachine:
                                 period_start=pa_v.period_start,
                                 period_end=pa_v.period_end,
                                 basis=basis_label,
-                                accessions=_join_accessions(
-                                    pa_v.accessions, pb_v.accessions
-                                ),
+                                accessions=_join_accessions(pa_v.accessions, pb_v.accessions),
                                 tag=pa_v.tag,
                                 currency=pa_v.currency,
-                                reference_date=max(
-                                    pa_v.reference_date, pb_v.reference_date
-                                ),
+                                reference_date=max(pa_v.reference_date, pb_v.reference_date),
                             )
                 quarters_by_concept[c_name] = comp_q
 
@@ -2334,9 +2057,7 @@ class IssuerStateMachine:
             self._snapshot_callback(batch_clock, quarters_by_concept, concept_periods)
 
         if self._update_ledger:
-            self._update_quarter_ledger(
-                batch_clock, slots_list, concept_periods, quarters_by_concept
-            )
+            self._update_quarter_ledger(batch_clock, slots_list, concept_periods, quarters_by_concept)
 
         ttm_by_concept: dict[str, dict[date, PeriodValue]] = {}
         for c_name in needed_ttm:
@@ -2381,16 +2102,9 @@ class IssuerStateMachine:
                                 matching_b,
                                 key=lambda cand: abs((cand.period_end - e_a).days),
                             )
-                            assert (
-                                pa_v.decimal_value is not None
-                                and pb_v.decimal_value is not None
-                            )
+                            assert pa_v.decimal_value is not None and pb_v.decimal_value is not None
                             val = pa_v.decimal_value + pb_v.decimal_value * sign
-                            st = (
-                                "approximate"
-                                if "approximate" in {pa_v.status, pb_v.status}
-                                else "ok"
-                            )
+                            st = "approximate" if "approximate" in {pa_v.status, pb_v.status} else "ok"
                             comp_ttm[e_a] = PeriodValue(
                                 status=st,
                                 decimal_value=val,
@@ -2399,14 +2113,10 @@ class IssuerStateMachine:
                                 period_start=pa_v.period_start,
                                 period_end=pa_v.period_end,
                                 basis=basis_label,
-                                accessions=_join_accessions(
-                                    pa_v.accessions, pb_v.accessions
-                                ),
+                                accessions=_join_accessions(pa_v.accessions, pb_v.accessions),
                                 tag=pa_v.tag,
                                 currency=pa_v.currency,
-                                reference_date=max(
-                                    pa_v.reference_date, pb_v.reference_date
-                                ),
+                                reference_date=max(pa_v.reference_date, pb_v.reference_date),
                             )
                 ttm_by_concept[c_name] = comp_ttm
 
@@ -2421,10 +2131,7 @@ class IssuerStateMachine:
                 is_annual_only,
             )
             if chosen is None:
-                if (
-                    view_name in self.last_emitted
-                    and self.last_emitted[view_name][0] != "metric_missing"
-                ):
+                if view_name in self.last_emitted and self.last_emitted[view_name][0] != "metric_missing":
                     tombstone = (
                         "metric_missing",
                         None,
@@ -2471,11 +2178,7 @@ class IssuerStateMachine:
                 continue
             self.last_emitted[view_name] = signature
             num = chosen.float_value
-            status = (
-                "invalid_value"
-                if chosen.usable and not np.isfinite(num)
-                else chosen.status
-            )
+            status = "invalid_value" if chosen.usable and not np.isfinite(num) else chosen.status
             self.rows.append(
                 _StateRow(
                     self.cik,
@@ -2522,11 +2225,7 @@ class IssuerStateMachine:
             return max(instants, key=lambda pv: pv.period_end)
 
         if suffix == "fy":
-            fys = [
-                pv
-                for (ps, pe), pv in p_map.items()
-                if ps is not None and (ps, pe) in fy_periods
-            ]
+            fys = [pv for (ps, pe), pv in p_map.items() if ps is not None and (ps, pe) in fy_periods]
             if not fys:
                 if p_map:
                     latest = max(p_map.values(), key=lambda pv: pv.period_end)
@@ -2650,11 +2349,7 @@ class IssuerStateMachine:
         if base_suffix == "i":
             candidates = [pv for (ps, _), pv in p_map.items() if ps is None]
         elif base_suffix == "fy":
-            candidates = [
-                pv
-                for (ps, pe), pv in p_map.items()
-                if ps is not None and (ps, pe) in fy_periods
-            ]
+            candidates = [pv for (ps, pe), pv in p_map.items() if ps is not None and (ps, pe) in fy_periods]
         elif base_suffix == "ttm":
             candidates = list(ttm_map.values())
         else:  # "q"
@@ -2668,10 +2363,7 @@ class IssuerStateMachine:
 
         exp_end = _prev_year_date(cur.period_end)
         near_end = [
-            pv
-            for pv in candidates
-            if pv.period_end < cur.period_end
-            and abs((pv.period_end - exp_end).days) <= 7
+            pv for pv in candidates if pv.period_end < cur.period_end and abs((pv.period_end - exp_end).days) <= 7
         ]
         if base_suffix == "i":
             matched = near_end
@@ -2681,21 +2373,12 @@ class IssuerStateMachine:
             matched = [
                 pv
                 for pv in near_end
-                if pv.period_start is not None
-                and abs(_inclusive_days(pv.period_start, pv.period_end) - cur_days) <= 7
+                if pv.period_start is not None and abs(_inclusive_days(pv.period_start, pv.period_end) - cur_days) <= 7
             ]
 
         def _err(status_code: str, prior_pv: PeriodValue | None = None) -> PeriodValue:
-            acc = (
-                _join_accessions(cur.accessions, prior_pv.accessions)
-                if prior_pv is not None
-                else cur.accessions
-            )
-            avail = (
-                max(cur.available_ns, prior_pv.available_ns)
-                if prior_pv is not None
-                else cur.available_ns
-            )
+            acc = _join_accessions(cur.accessions, prior_pv.accessions) if prior_pv is not None else cur.accessions
+            avail = max(cur.available_ns, prior_pv.available_ns) if prior_pv is not None else cur.available_ns
             return PeriodValue(
                 status=status_code,
                 decimal_value=None,
@@ -2713,15 +2396,10 @@ class IssuerStateMachine:
         if not matched:
             has_unverified = any(
                 pv.period_end < cur.period_end
-                and (
-                    pv.period_end <= exp_end + timedelta(days=7)
-                    or abs((pv.period_end - exp_end).days) <= 60
-                )
+                and (pv.period_end <= exp_end + timedelta(days=7) or abs((pv.period_end - exp_end).days) <= 60)
                 for pv in candidates
             )
-            return _err(
-                "unverified_prior_period" if has_unverified else "prior_unavailable"
-            )
+            return _err("unverified_prior_period" if has_unverified else "prior_unavailable")
 
         prior = min(
             matched,
@@ -2741,9 +2419,7 @@ class IssuerStateMachine:
 
         assert cur.decimal_value is not None
         unit_kind = ALL_CONCEPTS[c_name].unit_kind
-        prior_val = _scale_decimal_to_ref(
-            prior, unit_kind, cur.reference_date, self._split_factor_fn
-        )
+        prior_val = _scale_decimal_to_ref(prior, unit_kind, cur.reference_date, self._split_factor_fn)
         if prior_val == 0:
             return _err("zero_prior", prior)
         if prior_val < 0:
@@ -2774,17 +2450,11 @@ def _extract_manifest_and_universe(
     else:
         manifest = getattr(version_or_material, "manifest", {})
         universe = getattr(version_or_material, "universe", [])
-    records = (
-        universe.to_dict("records")
-        if isinstance(universe, pd.DataFrame)
-        else list(universe)
-    )
+    records = universe.to_dict("records") if isinstance(universe, pd.DataFrame) else list(universe)
     return manifest, records
 
 
-def _optional_family(
-    version_or_material: Any, name: str, symbols: Sequence[str] | None = None
-) -> pd.DataFrame | None:
+def _optional_family(version_or_material: Any, name: str, symbols: Sequence[str] | None = None) -> pd.DataFrame | None:
     if isinstance(version_or_material, Mapping):
         frame = version_or_material.get(name)
         if frame is None:
@@ -2819,10 +2489,7 @@ def asset_at(version_or_material: Any, symbol: str, session: str | date) -> str 
             else pd.Series("verified", index=sym_hist.index)
         )
         matched = sym_hist[
-            (sym_col == target)
-            & (vf <= day_s)
-            & (day_s <= vt_eff)
-            & status.isin({"verified", "provisional"})
+            (sym_col == target) & (vf <= day_s) & (day_s <= vt_eff) & status.isin({"verified", "provisional"})
         ]
         if matched.empty:
             return None
@@ -2832,13 +2499,7 @@ def asset_at(version_or_material: Any, symbol: str, session: str | date) -> str 
         return ids[0] if len(ids) == 1 else None
 
     _, universe = _extract_manifest_and_universe(version_or_material)
-    ids = list(
-        dict.fromkeys(
-            str(row["asset_id"])
-            for row in universe
-            if str(row.get("symbol", "")).upper() == target
-        )
-    )
+    ids = list(dict.fromkeys(str(row["asset_id"]) for row in universe if str(row.get("symbol", "")).upper() == target))
     return ids[0] if len(ids) == 1 else None
 
 
@@ -2940,9 +2601,7 @@ def _iter_fact_frames(
     if wanted_ciks is not None:
         wanted_set = set(wanted_ciks)
         symbol_set: dict[str, None] = {
-            str(row["asset_id"]): None
-            for row in universe
-            if (_valid_cik(str(row.get("cik") or "")) in wanted_set)
+            str(row["asset_id"]): None for row in universe if (_valid_cik(str(row.get("cik") or "")) in wanted_set)
         }
         ih_df = _optional_family(version_or_material, "issuer_history")
         if ih_df is not None and not ih_df.empty:
@@ -2967,10 +2626,7 @@ def _format_state_frame(
     limitations: Sequence[str],
     annual_only_steps: Mapping[str, list[tuple[int, bool]]] | None = None,
 ) -> pd.DataFrame:
-    steps_attr = {
-        cik: [[int(ns), bool(flag)] for ns, flag in seq]
-        for cik, seq in (annual_only_steps or {}).items()
-    }
+    steps_attr = {cik: [[int(ns), bool(flag)] for ns, flag in seq] for cik, seq in (annual_only_steps or {}).items()}
     if not rows:
         empty = pd.DataFrame(columns=list(STATE_COLUMNS))
         empty["available_at"] = pd.to_datetime(empty["available_at"], utc=True)
@@ -2990,9 +2646,7 @@ def _format_state_frame(
     rows.clear()
     frame["available_at"] = pd.to_datetime(frame["available_at"], unit="ns", utc=True)
     frame["value"] = frame["value"].astype("float64")
-    frame["status"] = pd.Categorical(
-        frame["status"], categories=list(FUNDAMENTAL_STATUSES)
-    )
+    frame["status"] = pd.Categorical(frame["status"], categories=list(FUNDAMENTAL_STATUSES))
     for col in ("cik", "view", "basis", "tag", "currency"):
         frame[col] = frame[col].astype("category")
     frame.sort_values(["cik", "view", "available_at"], kind="mergesort", inplace=True)
@@ -3017,9 +2671,7 @@ def _state_cache_paths(
     if isinstance(version_or_material, Mapping):
         cache_root = version_or_material.get("cache_dir")
         manifest = version_or_material.get("manifest", {})
-        dataset_id = (
-            manifest.get("dataset_id") if isinstance(manifest, Mapping) else None
-        )
+        dataset_id = manifest.get("dataset_id") if isinstance(manifest, Mapping) else None
         manifest_sha = version_or_material.get("manifest_sha256")
     else:
         client = getattr(version_or_material, "_client", None)
@@ -3030,22 +2682,11 @@ def _state_cache_paths(
     if not cache_root or not dataset_id or not manifest_sha:
         return None
 
-    wanted_ciks = (
-        "ALL"
-        if ciks is None
-        else sorted({c for c in (_valid_cik(x) for x in ciks) if c is not None})
-    )
+    wanted_ciks = "ALL" if ciks is None else sorted({c for c in (_valid_cik(x) for x in ciks) if c is not None})
     views_key = "ALL" if target_views is None else list(target_views)
     payload = json.dumps({"ciks": wanted_ciks, "views": views_key}, sort_keys=True)
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
-    directory = (
-        Path(cache_root)
-        / "derived"
-        / str(dataset_id)
-        / str(manifest_sha)
-        / time_policy
-        / DERIVATION_VERSION
-    )
+    directory = Path(cache_root) / "derived" / str(dataset_id) / str(manifest_sha) / time_policy / DERIVATION_VERSION
     return directory / f"{digest}.parquet", directory / f"{digest}.meta.json"
 
 
@@ -3070,9 +2711,7 @@ def _load_cached_states(parquet_path: Path, meta_path: Path) -> pd.DataFrame | N
     except Exception:  # noqa: BLE001
         return None
     if frame.empty:
-        empty = _format_state_frame(
-            [], time_policy="", stats={}, limitations=(), annual_only_steps=None
-        )
+        empty = _format_state_frame([], time_policy="", stats={}, limitations=(), annual_only_steps=None)
         empty.attrs.clear()
         empty.attrs.update(meta)
         return empty
@@ -3092,18 +2731,14 @@ def _load_cached_states(parquet_path: Path, meta_path: Path) -> pd.DataFrame | N
         )
     frame["available_at"] = pd.to_datetime(frame["available_at"], utc=True)
     frame["value"] = frame["value"].astype("float64")
-    frame["status"] = pd.Categorical(
-        frame["status"], categories=list(FUNDAMENTAL_STATUSES)
-    )
+    frame["status"] = pd.Categorical(frame["status"], categories=list(FUNDAMENTAL_STATUSES))
     for col in ("cik", "view", "basis", "tag", "currency"):
         frame[col] = frame[col].astype("category")
     frame.attrs.update(meta)
     return frame
 
 
-def _save_cached_states(
-    frame: pd.DataFrame, parquet_path: Path, meta_path: Path
-) -> None:
+def _save_cached_states(frame: pd.DataFrame, parquet_path: Path, meta_path: Path) -> None:
     try:
         parquet_path.parent.mkdir(parents=True, exist_ok=True)
         cols: dict[str, Any] = {}
@@ -3111,11 +2746,7 @@ def _save_cached_states(
             if col in ("raw_value", "accessions"):
                 cols[col] = frame[col].astype("string")
             elif col in ("period_start", "period_end", "reference_date"):
-                cols[col] = (
-                    frame[col]
-                    .map(lambda d: d.isoformat() if isinstance(d, date) else None)
-                    .astype("string")
-                )
+                cols[col] = frame[col].map(lambda d: d.isoformat() if isinstance(d, date) else None).astype("string")
             else:
                 cols[col] = frame[col]
         serializable = pd.DataFrame(cols, index=frame.index, copy=False)
@@ -3147,20 +2778,13 @@ def _cik_batches_for_facts(
         if isinstance(version_or_material, Mapping)
         else getattr(version_or_material, "manifest", None)
     )
-    part_idx = (
-        manifest_obj.get("part_index") if isinstance(manifest_obj, Mapping) else None
-    )
+    part_idx = manifest_obj.get("part_index") if isinstance(manifest_obj, Mapping) else None
     has_cik_idx = isinstance(part_idx, Sequence) and any(
-        isinstance(item, Mapping)
-        and item.get("family") == "fundamentals"
-        and "first_cik" in item
-        for item in part_idx
+        isinstance(item, Mapping) and item.get("family") == "fundamentals" and "first_cik" in item for item in part_idx
     )
     if not has_cik_idx:
         return [unique_ciks]
-    return [
-        unique_ciks[i : i + batch_size] for i in range(0, len(unique_ciks), batch_size)
-    ]
+    return [unique_ciks[i : i + batch_size] for i in range(0, len(unique_ciks), batch_size)]
 
 
 def fundamental_states(
@@ -3220,21 +2844,14 @@ def fundamental_states(
     norm_concepts = (
         None
         if base_needed is None
-        else (
-            set(base_needed)
-            | {"revenue_total", "revenue_contracts", "net_income_parent"}
-        )
+        else (set(base_needed) | {"revenue_total", "revenue_contracts", "net_income_parent"})
     )
     split_events_by_cik = _cik_split_events(version_or_material, ciks)
     cik_batches = _cik_batches_for_facts(version_or_material, ciks, batch_size=128)
     batch_frames: list[pd.DataFrame] = []
     for cik_batch in cik_batches:
         manifest, frames = _iter_fact_frames(version_or_material, cik_batch)
-        zones = (
-            manifest.get("source_timezones", {})
-            if isinstance(manifest, Mapping)
-            else {}
-        )
+        zones = manifest.get("source_timezones", {}) if isinstance(manifest, Mapping) else {}
         by_cik_buffer: dict[str, list[FactVersion]] = {}
         for chunk in frames:
             if chunk is None or chunk.empty:
@@ -3257,14 +2874,8 @@ def fundamental_states(
             issuer_versions = by_cik_buffer.pop(cik)
             issuer_versions.sort(key=lambda v: (v.available_ns, v.observation_sequence))
             evs = split_events_by_cik.get(cik)
-            split_fn = (
-                (lambda d0, d1, _evs=evs: _split_ratio_between(_evs, d0, d1))
-                if evs
-                else None
-            )
-            machine = IssuerStateMachine(
-                cik, target_views=target_views, split_factor_fn=split_fn
-            )
+            split_fn = (lambda d0, d1, _evs=evs: _split_ratio_between(_evs, d0, d1)) if evs else None
+            machine = IssuerStateMachine(cik, target_views=target_views, split_factor_fn=split_fn)
             machine.ingest(issuer_versions)
             batch_rows.extend(machine.rows)
             if machine.annual_only_steps:
@@ -3302,21 +2913,16 @@ def fundamental_states(
             dropped_counts=dict(totals),
             limitations=list(limitations),
             annual_only_steps={
-                k: [[int(ns), bool(flag)] for ns, flag in steps]
-                for k, steps in sorted(annual_only_steps.items())
+                k: [[int(ns), bool(flag)] for ns, flag in steps] for k, steps in sorted(annual_only_steps.items())
             },
         )
     else:
         result = pd.concat(batch_frames, ignore_index=True)
         batch_frames.clear()
-        result["status"] = pd.Categorical(
-            result["status"], categories=list(FUNDAMENTAL_STATUSES)
-        )
+        result["status"] = pd.Categorical(result["status"], categories=list(FUNDAMENTAL_STATUSES))
         for col in ("cik", "view", "basis", "tag", "currency"):
             result[col] = result[col].astype("category")
-        result.sort_values(
-            ["cik", "view", "available_at"], kind="mergesort", inplace=True
-        )
+        result.sort_values(["cik", "view", "available_at"], kind="mergesort", inplace=True)
         result.reset_index(drop=True, inplace=True)
         result.attrs.update(
             time_policy=time_policy,
@@ -3324,8 +2930,7 @@ def fundamental_states(
             dropped_counts=dict(totals),
             limitations=list(limitations),
             annual_only_steps={
-                k: [[int(ns), bool(flag)] for ns, flag in steps]
-                for k, steps in sorted(annual_only_steps.items())
+                k: [[int(ns), bool(flag)] for ns, flag in steps] for k, steps in sorted(annual_only_steps.items())
             },
         )
     if cache_paths is not None:
@@ -3379,11 +2984,7 @@ def _fiscal_quarter_ledger(
     ledger_rows: list[dict[str, Any]] = []
     for cik_batch in _cik_batches_for_facts(version_or_material, ciks, batch_size=128):
         manifest, frames = _iter_fact_frames(version_or_material, cik_batch)
-        zones = (
-            manifest.get("source_timezones", {})
-            if isinstance(manifest, Mapping)
-            else {}
-        )
+        zones = manifest.get("source_timezones", {}) if isinstance(manifest, Mapping) else {}
         by_cik_buffer: dict[str, list[FactVersion]] = {}
         for chunk in frames:
             if chunk is None or chunk.empty:
@@ -3416,17 +3017,11 @@ def _fiscal_quarter_ledger(
             del issuer_versions, machine
         by_cik_buffer.clear()
 
-    out_columns = list(FISCAL_QUARTER_COLUMNS) + (
-        ["revisions"] if record_revisions else []
-    )
+    out_columns = list(FISCAL_QUARTER_COLUMNS) + (["revisions"] if record_revisions else [])
     if not ledger_rows:
         empty = pd.DataFrame(columns=out_columns)
-        empty["available_at_first"] = pd.to_datetime(
-            empty["available_at_first"], utc=True
-        )
-        empty["available_at_latest"] = pd.to_datetime(
-            empty["available_at_latest"], utc=True
-        )
+        empty["available_at_first"] = pd.to_datetime(empty["available_at_first"], utc=True)
+        empty["available_at_latest"] = pd.to_datetime(empty["available_at_latest"], utc=True)
         for col in ("value_first", "prior_year_value_first", "value_latest"):
             empty[col] = empty[col].astype("float64")
         empty["fiscal_quarter"] = empty["fiscal_quarter"].astype("int64")
@@ -3438,18 +3033,12 @@ def _fiscal_quarter_ledger(
         return empty
 
     out = pd.DataFrame(ledger_rows, columns=out_columns)
-    out["available_at_first"] = pd.to_datetime(
-        out["available_at_first"], unit="ns", utc=True
-    )
-    out["available_at_latest"] = pd.to_datetime(
-        out["available_at_latest"], unit="ns", utc=True
-    )
+    out["available_at_first"] = pd.to_datetime(out["available_at_first"], unit="ns", utc=True)
+    out["available_at_latest"] = pd.to_datetime(out["available_at_latest"], unit="ns", utc=True)
     for col in ("value_first", "prior_year_value_first", "value_latest"):
         out[col] = out[col].astype("float64")
     out["fiscal_quarter"] = out["fiscal_quarter"].astype("int64")
-    out["status_first"] = pd.Categorical(
-        out["status_first"], categories=list(FUNDAMENTAL_STATUSES)
-    )
+    out["status_first"] = pd.Categorical(out["status_first"], categories=list(FUNDAMENTAL_STATUSES))
     out.sort_values(["cik", "concept", "period_end"], kind="mergesort", inplace=True)
     out.reset_index(drop=True, inplace=True)
     out.attrs.update(
@@ -3479,9 +3068,7 @@ def _evaluate_check_diagnostics(
     if checks_df is None:
         return [_SampleCheckDiag(None, 2) for _ in range(n)]
 
-    by_cik: dict[
-        str, list[tuple[int, int, str, str, date | None, date | None, int]]
-    ] = {}
+    by_cik: dict[str, list[tuple[int, int, str, str, date | None, date | None, int]]] = {}
     if not checks_df.empty and "cik" in checks_df.columns:
         checked_ns_arr = (
             clocks.instants(checks_df["checked_at"].to_numpy(dtype=object))
@@ -3494,12 +3081,7 @@ def _evaluate_check_diagnostics(
             if cik is None:
                 continue
             seq_raw = row.get("check_sequence", idx)
-            seq = (
-                int(seq_raw)
-                if isinstance(seq_raw, (int, np.integer))
-                and not isinstance(seq_raw, bool)
-                else idx
-            )
+            seq = int(seq_raw) if isinstance(seq_raw, (int, np.integer)) and not isinstance(seq_raw, bool) else idx
             c_ns = int(checked_ns_arr[idx])
             st = str(row.get("status") or "")
             err = str(row.get("error_code") or "")
@@ -3521,11 +3103,7 @@ def _evaluate_check_diagnostics(
         entries = by_cik.get(cik, [])
         if time_policy == "observed_content":
             cutoff_ns = int(decision_ns[i])
-            visible = [
-                e
-                for e in entries
-                if e[1] != clocks.NAT and (e[1] - clocks.GRACE_NS) <= cutoff_ns
-            ]
+            visible = [e for e in entries if e[1] != clocks.NAT and (e[1] - clocks.GRACE_NS) <= cutoff_ns]
         else:
             visible = entries
 
@@ -3555,9 +3133,7 @@ def _evaluate_check_diagnostics(
     return diags
 
 
-def _is_annual_only_at(
-    steps: Sequence[Sequence[Any]] | None, decision_ns_val: int
-) -> bool:
+def _is_annual_only_at(steps: Sequence[Sequence[Any]] | None, decision_ns_val: int) -> bool:
     if not steps or decision_ns_val == clocks.NAT:
         return False
     flag = False
@@ -3608,21 +3184,13 @@ def derived_fundamentals(
             )
             out[f"{view}_age_days"] = pd.Series(dtype="float64", index=samples.index)
             if provenance:
-                out[f"{view}_period_end"] = pd.Series(
-                    dtype="object", index=samples.index
-                )
-                out[f"{view}_available_at"] = pd.Series(
-                    dtype="datetime64[ns, UTC]", index=samples.index
-                )
+                out[f"{view}_period_end"] = pd.Series(dtype="object", index=samples.index)
+                out[f"{view}_available_at"] = pd.Series(dtype="datetime64[ns, UTC]", index=samples.index)
                 out[f"{view}_basis"] = pd.Series(dtype="object", index=samples.index)
-                out[f"{view}_accessions"] = pd.Series(
-                    dtype="object", index=samples.index
-                )
+                out[f"{view}_accessions"] = pd.Series(dtype="object", index=samples.index)
                 out[f"{view}_tag"] = pd.Series(dtype="object", index=samples.index)
                 out[f"{view}_currency"] = pd.Series(dtype="object", index=samples.index)
-                out[f"{view}_reference_date"] = pd.Series(
-                    dtype="object", index=samples.index
-                )
+                out[f"{view}_reference_date"] = pd.Series(dtype="object", index=samples.index)
         out.attrs.update(
             parameters={
                 "views": list(selected_views),
@@ -3637,9 +3205,7 @@ def derived_fundamentals(
     asset_list = samples["asset_id"].astype(str).tolist()
     unique_assets = list(dict.fromkeys(asset_list))
     signal_days = [clocks.day(val) for val in samples["signal_session"].tolist()]
-    sample_ciks, missing_reasons = _resolve_sample_ciks(
-        version_or_material, asset_list, signal_days
-    )
+    sample_ciks, missing_reasons = _resolve_sample_ciks(version_or_material, asset_list, signal_days)
     mapped_ciks = sorted({c for c in sample_ciks if c})
 
     states = fundamental_states(
@@ -3648,9 +3214,7 @@ def derived_fundamentals(
         ciks=mapped_ciks,
         views=selected_views,
     )
-    annual_steps_map: Mapping[str, Sequence[Sequence[Any]]] = states.attrs.get(
-        "annual_only_steps", {}
-    )
+    annual_steps_map: Mapping[str, Sequence[Sequence[Any]]] = states.attrs.get("annual_only_steps", {})
 
     decision_ns = clocks.instants(samples["decision_at"].to_numpy(dtype=object))
     valid_decision = decision_ns != clocks.NAT
@@ -3689,11 +3253,7 @@ def derived_fundamentals(
         and not parse_view_name(v)[1].endswith("_yoy")
         for v in selected_views
     )
-    asset_split_events = (
-        _extract_split_events(version_or_material, unique_assets)
-        if need_split_ref
-        else {}
-    )
+    asset_split_events = _extract_split_events(version_or_material, unique_assets) if need_split_ref else {}
 
     # Convert each state's date once, before broadcasting it onto decision rows.
     join_cols = ["value", "status", "period_ordinal"]
@@ -3722,9 +3282,7 @@ def derived_fundamentals(
         rows = states.loc[states["view"].eq(view)]
         sub = rows.assign(
             period_ordinal=rows["period_end"].map(
-                lambda value: (
-                    day.toordinal() if (day := _parse_iso_date(value)) else np.nan
-                )
+                lambda value: day.toordinal() if (day := _parse_iso_date(value)) else np.nan
             )
         )
         joined = asof.asof_join(
@@ -3742,18 +3300,14 @@ def derived_fundamentals(
         has_state = eligible & pd.notna(final_status)
         no_state = eligible & ~has_state
         needs_new_parser = parser < spec_min_parser
-        final_status[no_state] = np.where(
-            needs_new_parser[no_state], "not_captured", "metric_missing"
-        )
+        final_status[no_state] = np.where(needs_new_parser[no_state], "not_captured", "metric_missing")
         if no_state.any():
             # No state at the decision stays metric_missing (or not_captured) even when
             # the frozen history has a later one: labelling it "not yet available" would
             # reveal that later state to the earlier decision.
             no_state_checked = no_state & pd.notna(overrides)
             final_status[no_state_checked] = overrides[no_state_checked]
-        final_status[
-            has_state & (final_status == "metric_missing") & needs_new_parser
-        ] = "not_captured"
+        final_status[has_state & (final_status == "metric_missing") & needs_new_parser] = "not_captured"
         final_status[~eligible] = "issuer_not_sec_filer"
         final_status[mapped & ~valid_decision] = "invalid_value"
         final_status[~mapped] = mapping_status[~mapped]
@@ -3777,9 +3331,7 @@ def derived_fundamentals(
         ):
             refs_col = joined["reference_date"].tolist()
             for r_i in range(len(vals)):
-                if final_status[r_i] not in {"ok", "approximate"} or not np.isfinite(
-                    vals[r_i]
-                ):
+                if final_status[r_i] not in {"ok", "approximate"} or not np.isfinite(vals[r_i]):
                     continue
                 evs = asset_split_events.get(asset_list[r_i])
                 if not evs:
@@ -3787,23 +3339,16 @@ def derived_fundamentals(
                 ref_d = _parse_iso_date(refs_col[r_i])
                 f = _split_ratio_between(evs, ref_d, signal_days[r_i])
                 if f != 1.0 and math.isfinite(f) and f > 0.0:
-                    vals[r_i] = (
-                        vals[r_i] / f
-                        if spec_obj.unit_kind == "per_share"
-                        else vals[r_i] * f
-                    )
+                    vals[r_i] = vals[r_i] / f if spec_obj.unit_kind == "per_share" else vals[r_i] * f
 
         new_cols[f"{view}_value"] = vals
-        new_cols[f"{view}_status"] = pd.Categorical(
-            final_status, categories=list(FUNDAMENTAL_STATUSES)
-        )
+        new_cols[f"{view}_status"] = pd.Categorical(final_status, categories=list(FUNDAMENTAL_STATUSES))
         new_cols[f"{view}_age_days"] = ages
         if provenance:
             cleared = {
                 i
                 for i, st_val in enumerate(final_status)
-                if st_val
-                in {"mapping_missing", "invalid_value", "issuer_not_sec_filer"}
+                if st_val in {"mapping_missing", "invalid_value", "issuer_not_sec_filer"}
             }
             pe_vals = [
                 None if i in cleared or (isinstance(v, float) and np.isnan(v)) else v
@@ -3833,25 +3378,13 @@ def derived_fundamentals(
                 None if i in cleared or (isinstance(v, float) and np.isnan(v)) else v
                 for i, v in enumerate(joined["reference_date"].tolist())
             ]
-            new_cols[f"{view}_period_end"] = pd.Series(
-                pe_vals, index=samples.index, dtype="object"
-            )
+            new_cols[f"{view}_period_end"] = pd.Series(pe_vals, index=samples.index, dtype="object")
             new_cols[f"{view}_available_at"] = avail_series
-            new_cols[f"{view}_basis"] = pd.Series(
-                basis_vals, index=samples.index, dtype="object"
-            )
-            new_cols[f"{view}_accessions"] = pd.Series(
-                acc_vals, index=samples.index, dtype="object"
-            )
-            new_cols[f"{view}_tag"] = pd.Series(
-                tag_vals, index=samples.index, dtype="object"
-            )
-            new_cols[f"{view}_currency"] = pd.Series(
-                cur_vals, index=samples.index, dtype="object"
-            )
-            new_cols[f"{view}_reference_date"] = pd.Series(
-                ref_vals, index=samples.index, dtype="object"
-            )
+            new_cols[f"{view}_basis"] = pd.Series(basis_vals, index=samples.index, dtype="object")
+            new_cols[f"{view}_accessions"] = pd.Series(acc_vals, index=samples.index, dtype="object")
+            new_cols[f"{view}_tag"] = pd.Series(tag_vals, index=samples.index, dtype="object")
+            new_cols[f"{view}_currency"] = pd.Series(cur_vals, index=samples.index, dtype="object")
+            new_cols[f"{view}_reference_date"] = pd.Series(ref_vals, index=samples.index, dtype="object")
 
     result = pd.concat(
         [out, pd.DataFrame(new_cols, index=samples.index)],
@@ -3907,18 +3440,13 @@ def fundamental_factors(derived: pd.DataFrame) -> pd.DataFrame:
             )
         vals = derived[v_col].to_numpy(dtype="float64", copy=False)
         sts = np.array(
-            [
-                "metric_missing" if pd.isna(x) or not x else str(x)
-                for x in derived[s_col]
-            ],
+            ["metric_missing" if pd.isna(x) or not x else str(x) for x in derived[s_col]],
             dtype=object,
         )
         if p_col in cols:
             pe_ords = np.array(
                 [
-                    float(d.toordinal())
-                    if (d := _parse_iso_date(x)) is not None
-                    else np.nan
+                    float(d.toordinal()) if (d := _parse_iso_date(x)) is not None else np.nan
                     for x in derived[p_col].tolist()
                 ],
                 dtype="float64",
@@ -3983,11 +3511,7 @@ def fundamental_factors(derived: pd.DataFrame) -> pd.DataFrame:
         nv, ns, np_ord, nc = view_data(num_view)
         dv, ds, dp_ord, dc = view_data(den_view)
         with np.errstate(over="ignore", invalid="ignore"):
-            matching = (
-                np.isfinite(np_ord)
-                & np.isfinite(dp_ord)
-                & (np.abs(np_ord - dp_ord) <= 7.0)
-            )
+            matching = np.isfinite(np_ord) & np.isfinite(dp_ord) & (np.abs(np_ord - dp_ord) <= 7.0)
         return finish_ratio(
             nv,
             dv,
@@ -4002,9 +3526,7 @@ def fundamental_factors(derived: pd.DataFrame) -> pd.DataFrame:
         ocfv, ocfs, ocfp, ocfc = view_data("operating_cash_flow_ttm")
         tav, tas, tap, tac = view_data("total_assets_i")
         with np.errstate(over="ignore", invalid="ignore"):
-            span = np.maximum(np.maximum(nip, ocfp), tap) - np.minimum(
-                np.minimum(nip, ocfp), tap
-            )
+            span = np.maximum(np.maximum(nip, ocfp), tap) - np.minimum(np.minimum(nip, ocfp), tap)
             numerator = niv - ocfv
         return finish_ratio(
             numerator,
@@ -4012,9 +3534,7 @@ def fundamental_factors(derived: pd.DataFrame) -> pd.DataFrame:
             (nis, ocfs, tas),
             np.isfinite(niv) & np.isfinite(ocfv) & np.isfinite(tav),
             np.isfinite(nip) & np.isfinite(ocfp) & np.isfinite(tap) & (span <= 7.0),
-            units_mismatch(nic, ocfc)
-            | units_mismatch(nic, tac)
-            | units_mismatch(ocfc, tac),
+            units_mismatch(nic, ocfc) | units_mismatch(nic, tac) | units_mismatch(ocfc, tac),
         )
 
     def _passthrough(view: str) -> tuple[np.ndarray, pd.Categorical]:
@@ -4022,9 +3542,7 @@ def fundamental_factors(derived: pd.DataFrame) -> pd.DataFrame:
         valid = usable(vs)
         finite = np.isfinite(vv)
         status = np.where(valid & ~finite, "invalid_value", vs)
-        return np.where(valid & finite, vv, np.nan), pd.Categorical(
-            status, categories=list(FUNDAMENTAL_STATUSES)
-        )
+        return np.where(valid & finite, vv, np.nan), pd.Categorical(status, categories=list(FUNDAMENTAL_STATUSES))
 
     computed: dict[str, tuple[np.ndarray, pd.Categorical]] = {
         "gross_margin_ttm": _ratio("gross_profit_ttm", "revenue_ttm"),

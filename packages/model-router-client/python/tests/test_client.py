@@ -38,18 +38,14 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
 
         client = models.ModelClient(transport)
         await client.create_conversation(
-            models.CreateConversationRequest(
-                name="conversations/fixture", model="gpt-6.1-sol"
-            )
+            models.CreateConversationRequest(name="conversations/fixture", model="gpt-6.1-sol")
         )
         self.assertEqual(calls[0].path, "/api/model/v1/conversations")
         self.assertEqual(
             json.loads(calls[0].body),
             {"name": "conversations/fixture", "model": "gpt-6.1-sol"},
         )
-        await client.close_conversation(
-            models.CloseConversationRequest(name="conversations/fixture")
-        )
+        await client.close_conversation(models.CloseConversationRequest(name="conversations/fixture"))
         self.assertEqual(calls[1].path, "/api/model/v1/conversations/fixture:close")
         self.assertEqual(json.loads(calls[1].body), {})
 
@@ -65,13 +61,9 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             return models.HttpResult(200, replies[len(calls) - 1])
 
         client = models.ModelClient(transport)
-        first = await client.await_turn(
-            models.AwaitTurnRequest(name="conversations/fixture")
-        )
+        first = await client.await_turn(models.AwaitTurnRequest(name="conversations/fixture"))
         self.assertTrue(first.pending)
-        second = await client.await_turn(
-            models.AwaitTurnRequest(name="conversations/fixture")
-        )
+        second = await client.await_turn(models.AwaitTurnRequest(name="conversations/fixture"))
         self.assertFalse(second.pending)
         self.assertEqual(second.output, "{}")
         self.assertEqual(calls[0].path, "/api/model/v1/conversations/fixture:awaitTurn")

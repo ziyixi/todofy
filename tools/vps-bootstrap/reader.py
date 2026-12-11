@@ -78,9 +78,7 @@ def resources(namespace):
                 "kind": "Role",
                 "name": NAME,
             },
-            "subjects": [
-                {"kind": "ServiceAccount", "name": NAME, "namespace": namespace}
-            ],
+            "subjects": [{"kind": "ServiceAccount", "name": NAME, "namespace": namespace}],
         },
     ]
 
@@ -94,8 +92,7 @@ def _owner():
     except KeyError:
         raise BootstrapError("READER_OWNER_INVALID") from None
     require(
-        re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", owner.pw_name)
-        and Path(owner.pw_dir) == HOME_ROOT / owner.pw_name,
+        re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", owner.pw_name) and Path(owner.pw_dir) == HOME_ROOT / owner.pw_name,
         "READER_HOME_INVALID",
     )
     host.real_path(owner.pw_dir)
@@ -111,9 +108,7 @@ def _directory(name, owner, *, parent=None, create=False):
         except FileExistsError:
             pass
     try:
-        descriptor = os.open(
-            name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent
-        )
+        descriptor = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
     except FileNotFoundError:
         if parent is not None and not create:
             return None
@@ -127,8 +122,7 @@ def _directory(name, owner, *, parent=None, create=False):
             os.fchmod(descriptor, 0o700)
             attributes = os.fstat(descriptor)
         require(
-            attributes.st_uid == owner.pw_uid
-            and not stat.S_IMODE(attributes.st_mode) & 0o022,
+            attributes.st_uid == owner.pw_uid and not stat.S_IMODE(attributes.st_mode) & 0o022,
             "READER_DIRECTORY_INVALID",
         )
         return descriptor
@@ -189,9 +183,7 @@ def _existing(directory, owner, namespace, certificate=None):
         except (ValueError, UnicodeError):
             raise BootstrapError("READER_FILE_CONFLICT") from None
     try:
-        existing_certificate = value["clusters"][0]["cluster"][
-            "certificate-authority-data"
-        ]
+        existing_certificate = value["clusters"][0]["cluster"]["certificate-authority-data"]
         existing_token = value["users"][0]["user"]["token"]
         require(
             isinstance(existing_certificate, str)
@@ -220,20 +212,11 @@ def _write(directory, owner, namespace, certificate, token):
         with os.fdopen(descriptor, "wb") as output:
             os.fchmod(output.fileno(), 0o600)
             os.fchown(output.fileno(), owner.pw_uid, owner.pw_gid)
-            output.write(
-                (
-                    json.dumps(
-                        _kubeconfig(namespace, certificate, token), sort_keys=True
-                    )
-                    + "\n"
-                ).encode()
-            )
+            output.write((json.dumps(_kubeconfig(namespace, certificate, token), sort_keys=True) + "\n").encode())
             output.flush()
             os.fsync(output.fileno())
         if _existing(directory, owner, namespace, certificate):
-            os.replace(
-                temporary, NAME + ".json", src_dir_fd=directory, dst_dir_fd=directory
-            )
+            os.replace(temporary, NAME + ".json", src_dir_fd=directory, dst_dir_fd=directory)
         else:
             # A fresh destination must still be absent; link refuses a concurrent foreign file.
             os.link(
@@ -287,11 +270,7 @@ def _ensure_resources(namespace):
             and metadata.get("namespace") == namespace
             and metadata.get("labels") == {MANAGED_LABEL: NAME}
             and not metadata.get("ownerReferences")
-            and all(
-                current.get(field) == value
-                for field, value in desired.items()
-                if field != "metadata"
-            ),
+            and all(current.get(field) == value for field, value in desired.items() if field != "metadata"),
             "READER_RESOURCE_CONFLICT",
         )
         if desired["kind"] == "ServiceAccount":
@@ -301,17 +280,12 @@ def _ensure_resources(namespace):
             )
     command(
         KUBECTL + ["apply", "--server-side", "--field-manager=" + NAME, "-f", "-"],
-        data=json.dumps(
-            {"apiVersion": "v1", "kind": "List", "items": selected}
-        ).encode(),
+        data=json.dumps({"apiVersion": "v1", "kind": "List", "items": selected}).encode(),
     )
 
 
 def _certificate(namespace):
-    result = command(
-        KUBECTL
-        + ["get", "configmap", "kube-root-ca.crt", "-n", namespace, "-o", "json"]
-    )
+    result = command(KUBECTL + ["get", "configmap", "kube-root-ca.crt", "-n", namespace, "-o", "json"])
     data = _response(result.stdout).get("data", {})
     require(isinstance(data, dict), "READER_CA_INVALID")
     value = data.get("ca.crt")
@@ -358,8 +332,7 @@ def _token(namespace):
         raise BootstrapError("READER_TOKEN_INVALID") from None
     now = datetime.now(UTC)
     require(
-        expires.tzinfo is not None
-        and now < expires <= now + timedelta(seconds=EXPIRATION_SECONDS + 60),
+        expires.tzinfo is not None and now < expires <= now + timedelta(seconds=EXPIRATION_SECONDS + 60),
         "READER_TOKEN_INVALID",
     )
     return token, expires.astimezone(UTC).isoformat().replace("+00:00", "Z")
@@ -368,8 +341,7 @@ def _token(namespace):
 def install_reader(namespace: str) -> str:
     """Create or renew the dedicated reader; return only its actual expiration timestamp."""
     require(
-        isinstance(namespace, str)
-        and re.fullmatch(r"[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?", namespace),
+        isinstance(namespace, str) and re.fullmatch(r"[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?", namespace),
         "READER_NAMESPACE_INVALID",
     )
     owner = _owner()
@@ -387,8 +359,7 @@ def install_reader(namespace: str) -> str:
         current = os.stat(".kube", dir_fd=home, follow_symlinks=False)
         opened = os.fstat(directory)
         require(
-            stat.S_ISDIR(current.st_mode)
-            and (current.st_dev, current.st_ino) == (opened.st_dev, opened.st_ino),
+            stat.S_ISDIR(current.st_mode) and (current.st_dev, current.st_ino) == (opened.st_dev, opened.st_ino),
             "READER_DIRECTORY_CHANGED",
         )
         _write(directory, owner, namespace, certificate, token)

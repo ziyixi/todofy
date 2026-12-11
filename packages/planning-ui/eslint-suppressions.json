@@ -2,11 +2,17 @@
   "src/AddStep.tsx": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
     }
   },
   "src/App.tsx": {
     "@typescript-eslint/no-misused-promises": {
       "count": 5
+    },
+    "complexity": {
+      "count": 1
     },
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
@@ -14,12 +20,26 @@
     "jsx-a11y/no-noninteractive-element-interactions": {
       "count": 1
     },
+    "max-lines-per-function": {
+      "count": 1
+    },
     "react-hooks/exhaustive-deps": {
       "count": 2
     }
   },
   "src/BetText.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    },
     "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/FocusBlock.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -33,6 +53,9 @@
     "jsx-a11y/no-noninteractive-element-interactions": {
       "count": 1
     },
+    "max-lines-per-function": {
+      "count": 1
+    },
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
@@ -41,11 +64,33 @@
     "@typescript-eslint/unbound-method": {
       "count": 1
     },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
     "react-hooks/refs": {
       "count": 6
     }
   },
+  "src/MailCategories.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/MiniTimer.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
   "src/PlanView.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    },
     "react-hooks/exhaustive-deps": {
       "count": 2
     },
@@ -53,16 +98,46 @@
       "count": 3
     }
   },
+  "src/PlanningCalendar.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/PlanningWeek.tsx": {
+    "complexity": {
+      "count": 3
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/ReviewBoard.tsx": {
+    "complexity": {
+      "count": 3
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
   "src/StepEditor.tsx": {
     "jsx-a11y/no-noninteractive-element-interactions": {
+      "count": 1
+    },
+    "max-lines-per-function": {
       "count": 1
     }
   },
   "src/TaskDependencies.tsx": {
+    "complexity": {
+      "count": 1
+    },
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
     },
     "jsx-a11y/no-autofocus": {
+      "count": 1
+    },
+    "max-lines-per-function": {
       "count": 1
     },
     "react-hooks/set-state-in-effect": {
@@ -70,6 +145,12 @@
     }
   },
   "src/TaskEditor.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
@@ -78,7 +159,26 @@
     "@typescript-eslint/no-misused-promises": {
       "count": 4
     },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
     "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "src/api.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/idle-pause.ts": {
+    "complexity": {
       "count": 1
     }
   },
@@ -88,6 +188,9 @@
     }
   },
   "src/useIdlePause.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    },
     "react-hooks/exhaustive-deps": {
       "count": 1
     },
@@ -121,6 +224,9 @@
     },
     "@typescript-eslint/require-await": {
       "count": 23
+    },
+    "max-lines": {
+      "count": 1
     }
   },
   "test/background-reads.test.tsx": {
@@ -234,6 +340,9 @@
     },
     "@typescript-eslint/unbound-method": {
       "count": 1
+    },
+    "max-params": {
+      "count": 1
     }
   },
   "test/mini-timer.test.tsx": {
@@ -295,6 +404,11 @@
     },
     "@typescript-eslint/require-await": {
       "count": 2
+    }
+  },
+  "test/review-lanes.test.ts": {
+    "max-depth": {
+      "count": 7
     }
   },
   "test/row-drag.test.ts": {

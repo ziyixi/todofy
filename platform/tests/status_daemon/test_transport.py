@@ -32,9 +32,7 @@ else:
 
 class ReaderTests(unittest.TestCase):
     def setUp(self):
-        self.config = Configuration(
-            "vps", "personal-cloud", (CONFIG,), "example/project"
-        )
+        self.config = Configuration("vps", "personal-cloud", (CONFIG,), "example/project")
         self.calls = []
         owner = self
 
@@ -73,9 +71,7 @@ class ReaderTests(unittest.TestCase):
         )
 
     def test_official_sdk_identity_and_monitor_token_have_separate_scopes(self):
-        with patch(
-            "personal_cloud.status_daemon.reader.Client", return_value=self.kube
-        ) as sdk:
+        with patch("personal_cloud.status_daemon.reader.Client", return_value=self.kube) as sdk:
             value = Reader(
                 self.config,
                 "monitor-only-synthetic-token",
@@ -85,9 +81,7 @@ class ReaderTests(unittest.TestCase):
                 transport=self.transport,
                 clock=lambda: AT,
             ).collect()
-        sdk.assert_called_once_with(
-            "personal-cloud", token_file="synthetic-token", ca_file="synthetic-ca"
-        )
+        sdk.assert_called_once_with("personal-cloud", token_file="synthetic-token", ca_file="synthetic-ca")
         self.assertEqual(value.state, "ready")
         kube = [item for item in self.calls if item[0] != MONITOR_URL]
         self.assertEqual(
@@ -205,9 +199,7 @@ class JSONTransport(unittest.TestCase):
             self.assertEqual(read_json(MONITOR_URL, {}, 10, 12, client=client), {})
         self.assertEqual((calls[0].method, str(calls[0].url)), ("GET", MONITOR_URL))
         self.assertEqual(calls[0].headers["Accept-Encoding"], "identity")
-        self.assertTrue(
-            all(value == 3 for value in calls[0].extensions["timeout"].values())
-        )
+        self.assertTrue(all(value == 3 for value in calls[0].extensions["timeout"].values()))
         active = self.client()
         with (
             active,
@@ -258,9 +250,7 @@ class API(unittest.TestCase):
                             process_state="unknown",
                             admission_state="unknown",
                             health_state="unknown",
-                            release=pb.ReleaseStatus(
-                                state="unknown", observed_at="2026-10-02T12:00:00Z"
-                            ),
+                            release=pb.ReleaseStatus(state="unknown", observed_at="2026-10-02T12:00:00Z"),
                             observed_at="2026-10-02T12:00:00Z",
                         ),
                     ),
@@ -281,9 +271,7 @@ class API(unittest.TestCase):
             with self.subTest(route=route), self.assertRaises(RpcError):
                 self.service.get(route)
         self.assertEqual(self.reads, 0)
-        self.assertEqual(
-            self.service.get("/api/v1/workloads/newsletter").workload_key, "newsletter"
-        )
+        self.assertEqual(self.service.get("/api/v1/workloads/newsletter").workload_key, "newsletter")
         self.assertEqual(self.service.get("/api/v1/workloads").next_page_token, "")
         self.assertEqual(self.reads, 1)
 
@@ -306,18 +294,12 @@ class API(unittest.TestCase):
         self,
     ):
         snapshot = self.cache.get()
-        second = replace(
-            snapshot.workloads[0], name="workloads/other", workload_key="other"
-        )
+        second = replace(snapshot.workloads[0], name="workloads/other", workload_key="other")
         self.cache.value = replace(snapshot, workloads=(*snapshot.workloads, second))
         self.service.keys = ("newsletter", "other")
         first = self.service.get("/api/v1/workloads?page_size=1")
-        self.assertEqual(
-            [item.workload_key for item in first.workloads], ["newsletter"]
-        )
-        last = self.service.get(
-            "/api/v1/workloads?page_size=1&page_token=" + first.next_page_token
-        )
+        self.assertEqual([item.workload_key for item in first.workloads], ["newsletter"])
+        last = self.service.get("/api/v1/workloads?page_size=1&page_token=" + first.next_page_token)
         self.assertEqual(
             ([item.workload_key for item in last.workloads], last.next_page_token),
             (["other"], ""),
@@ -330,13 +312,9 @@ class API(unittest.TestCase):
             etag="revision-a",
             update_time="2026-10-02T12:00:00Z",
         )
-        self.assertEqual(
-            self.service.get("/api/v1/nodeStatus").current_release.phase, "accepted"
-        )
+        self.assertEqual(self.service.get("/api/v1/nodeStatus").current_release.phase, "accepted")
         phase = "draining"
-        self.assertEqual(
-            self.service.get("/api/v1/nodeStatus").current_release.phase, "draining"
-        )
+        self.assertEqual(self.service.get("/api/v1/nodeStatus").current_release.phase, "draining")
         self.assertIsNone(self.cache.value.current_release)
         self.assertEqual(self.reads, 1)
 
@@ -382,9 +360,7 @@ class API(unittest.TestCase):
                 json={"value": 1},
                 headers={"Authorization": "Bearer synthetic-machine"},
             )
-            self.assertEqual(
-                (response.status_code, response.json()), (200, {"seen": {"value": 1}})
-            )
+            self.assertEqual((response.status_code, response.json()), (200, {"seen": {"value": 1}}))
             response = client.post(
                 "/api/v1/releases",
                 content=b'{"x":1,"x":2}',
@@ -458,9 +434,7 @@ class API(unittest.TestCase):
             def close(self):
                 pass
 
-        with TestClient(
-            create_app(service, Router()), raise_server_exceptions=False
-        ) as client:
+        with TestClient(create_app(service, Router()), raise_server_exceptions=False) as client:
             ok = client.get(
                 "/api/v1/reconcilePlan",
                 headers={"Authorization": "Bearer synthetic-machine"},
@@ -494,9 +468,7 @@ class API(unittest.TestCase):
             patch.object(daemon_server, "Reader") as reader_cls,
         ):
             self.assertEqual(
-                daemon_server.main(
-                    lambda _cfg, _svc: (_ for _ in ()).throw(ValueError("bad"))
-                ),
+                daemon_server.main(lambda _cfg, _svc: (_ for _ in ()).throw(ValueError("bad"))),
                 1,
             )
             reader_cls.return_value.close.assert_called_once_with()

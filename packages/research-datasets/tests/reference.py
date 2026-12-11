@@ -34,9 +34,7 @@ def story_keys(news_versions: pd.DataFrame | None) -> dict[tuple[str, str], str]
     """(source, event_id) -> story key of the article's earliest saved text version."""
     if news_versions is None or news_versions.empty:
         return {}
-    frame = news_versions.sort_values(
-        ["provider_updated_at", "story_key"], kind="stable", na_position="last"
-    )
+    frame = news_versions.sort_values(["provider_updated_at", "story_key"], kind="stable", na_position="last")
     keys: dict[tuple[str, str], str] = {}
     for row in frame.to_dict("records"):
         story, event_id, source = row["story_key"], row["event_id"], row.get("source")
@@ -149,9 +147,7 @@ class EventIndex:
                 story = _story(versions[-1]["row"], stories)
                 if policy == "public_reconstructed":
                     zone = clocks.source_zone(source, zones)
-                    self._reconstruct(
-                        placed, spec.name, uid, versions, assets, story, zone
-                    )
+                    self._reconstruct(placed, spec.name, uid, versions, assets, story, zone)
                 else:
                     self._observe(spec.name, uid, versions, assets, story)
         for key, entries in placed.items():
@@ -159,19 +155,13 @@ class EventIndex:
 
     def _reconstruct(self, placed, source, uid, versions, assets, story, zone) -> None:
         """``source`` is the spec name the counts are kept under."""
-        links = [
-            asset for asset in dict.fromkeys(versions[-1]["links"]) if asset in assets
-        ]
+        links = [asset for asset in dict.fromkeys(versions[-1]["links"]) if asset in assets]
         if not links:
             return
-        publics = [
-            version["public"] for version in versions if version["public"] is not None
-        ]
+        publics = [version["public"] for version in versions if version["public"] is not None]
         if publics:
             for asset in links:
-                placed.setdefault((asset, source), []).append(
-                    (min(publics), story, uid)
-                )
+                placed.setdefault((asset, source), []).append((min(publics), story, uid))
             return
         day = clocks.date_field(versions[-1]["row"], "event_date", "filing_date")
         if day is None:
@@ -179,9 +169,7 @@ class EventIndex:
                 self.undatable[source] = self.undatable.get(source, 0) + 1
             return
         start = pd.Timestamp(datetime.combine(day, time(), zone)).tz_convert("UTC")
-        end = pd.Timestamp(
-            datetime.combine(day + timedelta(days=1), time(), zone)
-        ).tz_convert("UTC")
+        end = pd.Timestamp(datetime.combine(day + timedelta(days=1), time(), zone)).tz_convert("UTC")
         for asset in links:
             self.missing.setdefault((asset, source), []).append((start, end))
 
@@ -191,10 +179,7 @@ class EventIndex:
             row, public = version["row"], version["public"]
             content = clocks.clock(row.get("content_first_seen_at"))
             recorded = clocks.clock(row.get("observation_recorded_at"))
-            invalid = (
-                row.get("public_time_precision") in {"second", "date"}
-                and public is None
-            )
+            invalid = row.get("public_time_precision") in {"second", "date"} and public is None
             available = None
             if content is not None and recorded is not None and not invalid:
                 available = max(
@@ -228,9 +213,7 @@ class EventIndex:
         for version in history:
             for asset, available in version["assets"].items():
                 key = (asset, source, uid)
-                if available is not None and (
-                    key not in self.first_known or available < self.first_known[key]
-                ):
+                if available is not None and (key not in self.first_known or available < self.first_known[key]):
                     self.first_known[key] = available
         for asset in set().union(*(version["assets"] for version in history)):
             self.histories.setdefault((asset, source), []).append((uid, history, story))
@@ -243,10 +226,7 @@ class EventIndex:
         if self.policy == "public_reconstructed":
             instants = self.placed.get(key, [])
             count = bisect_right(instants, decision) - bisect_right(instants, previous)
-            missing = any(
-                start <= decision and previous < end
-                for start, end in self.missing.get(key, [])
-            )
+            missing = any(start <= decision and previous < end for start, end in self.missing.get(key, []))
             return count, missing, False
         clock_missing = public_missing = False
         linked = []
@@ -255,8 +235,7 @@ class EventIndex:
                 (
                     version
                     for version in reversed(versions)
-                    if version["available"] is not None
-                    and version["available"] <= decision
+                    if version["available"] is not None and version["available"] <= decision
                 ),
                 None,
             )
@@ -264,17 +243,10 @@ class EventIndex:
             clock_missing |= any(
                 version["available"] is None
                 and version["sequence"] > sequence
-                and (
-                    version["recorded"] is None
-                    or version["recorded"] - CAPTURE_GRACE <= decision
-                )
+                and (version["recorded"] is None or version["recorded"] - CAPTURE_GRACE <= decision)
                 for version in versions
             )
-            if (
-                selected is None
-                or not selected["counts"]
-                or asset not in selected["assets"]
-            ):
+            if selected is None or not selected["counts"] or asset not in selected["assets"]:
                 continue
             available = selected["assets"][asset]
             if available is None:
@@ -284,9 +256,7 @@ class EventIndex:
                 continue
             public_missing |= selected["public_missing"]
             linked.append((self.first_known[(asset, source, uid)], story, uid))
-        count = sum(
-            previous < initial <= decision for initial, _ in first_of_story(linked)
-        )
+        count = sum(previous < initial <= decision for initial, _ in first_of_story(linked))
         return count, clock_missing, public_missing
 
 
@@ -339,11 +309,7 @@ def coverage(checks, source, previous, decision, zone, policy) -> tuple[str, str
     states: dict[date, tuple] = {}
     if policy == "observed_content":
         visible = [check for check in checks if check[0] <= deadline]
-        windowed = [
-            check
-            for check in visible
-            if check[1] is not None and check[1] <= last and check[2] >= first
-        ]
+        windowed = [check for check in visible if check[1] is not None and check[1] <= last and check[2] >= first]
         unbounded = [check for check in visible if check[1] is None]
         newest = max(unbounded, key=lambda check: check[0]) if unbounded else None
         if not windowed:
@@ -434,11 +400,7 @@ def features(
     for asset in computed:
         for position in range(max(0, first - 62), last + 1):
             previous = clocks.decision_at(calendar[position])
-            decision = (
-                clocks.decision_at(calendar[position + 1])
-                if position + 1 < len(calendar)
-                else pd.NaT
-            )
+            decision = clocks.decision_at(calendar[position + 1]) if position + 1 < len(calendar) else pd.NaT
             row: dict[str, Any] = {
                 "asset_id": asset,
                 "signal_session": calendar[position],
@@ -456,9 +418,7 @@ def features(
             }
             for spec in specs:
                 name = spec.name
-                count, clock_missing, public_missing = index.window(
-                    asset, name, previous, decision
-                )
+                count, clock_missing, public_missing = index.window(asset, name, previous, decision)
                 label, basis = covered[spec.source]
                 complete = basis and not clock_missing
                 row[f"{name}_events_1d"] = count if complete else pd.NA
@@ -494,9 +454,9 @@ def features(
             .groupby(frame["signal_session"])
             .rank(pct=True)
         )
-    frame = frame[
-        frame["asset_id"].isin(asset_ids) & (frame["signal_session"] >= calendar[first])
-    ].reset_index(drop=True)
+    frame = frame[frame["asset_id"].isin(asset_ids) & (frame["signal_session"] >= calendar[first])].reset_index(
+        drop=True
+    )
     summary = {
         "skipped_sources": dict(sorted(index.skipped.items())),
         "undatable_events": dict(sorted(index.undatable.items())),
@@ -556,11 +516,7 @@ def reference_labels(
             if _positive(row["close"]):
                 closes[key] = row["close"]
     latest: dict[str, dict[str, Any]] = {}
-    for row in (
-        []
-        if delistings is None
-        else delistings.sort_values("observation_sequence").to_dict("records")
-    ):
+    for row in [] if delistings is None else delistings.sort_values("observation_sequence").to_dict("records"):
         latest[row["asset_id"]] = row
     last = max(position for position, value in enumerate(days) if value <= cutoff)
     result = []
@@ -592,16 +548,10 @@ def reference_labels(
                         raw.get((asset, x - 1)),
                     )
                     worth = (
-                        value / previous * close_raw
-                        if _positive(previous) and close_raw is not None
-                        else float("nan")
+                        value / previous * close_raw if _positive(previous) and close_raw is not None else float("nan")
                     )
                     cash = info["cash_amount"]
-                    share = (
-                        cash / worth
-                        if pd.notna(cash) and pd.notna(worth) and worth > 0
-                        else float("nan")
-                    )
+                    share = cash / worth if pd.notna(cash) and pd.notna(worth) and worth > 0 else float("nan")
                     if not 0 < share < 1:  # a mixed consideration has both parts
                         share = float("nan")
                 a, b = closes.get((heir, x)), closes.get((heir, e))
@@ -638,22 +588,10 @@ def reference_labels(
         if asset != benchmark:
             legs.append((benchmark, t, e))
         disputed, vendor = (
-            sum(
-                status.get((who, k)) == state
-                for who, first, final in legs
-                for k in range(first + 1, final + 1)
-            )
+            sum(status.get((who, k)) == state for who, first, final in legs for k in range(first + 1, final + 1))
             for state in ("disputed", "vendor")
         )
-        state = (
-            ""
-            if beyond or daily is None
-            else "disputed"
-            if disputed
-            else "vendor"
-            if vendor
-            else "ok"
-        )
+        state = "" if beyond or daily is None else "disputed" if disputed else "vendor" if vendor else "ok"
         result.append(
             {
                 "asset_id": asset,
@@ -700,10 +638,7 @@ def reference_fundamental_features(
         not isinstance(metrics, Mapping)
         or not metrics
         or any(
-            not isinstance(metric, str)
-            or not metric
-            or not isinstance(unit, str)
-            or not unit
+            not isinstance(metric, str) or not metric or not isinstance(unit, str) or not unit
             for metric, unit in metrics.items()
         )
     ):
@@ -717,11 +652,7 @@ def reference_fundamental_features(
         facts = version_or_material["fundamentals"]
     else:
         manifest, universe = version_or_material.manifest, version_or_material.universe
-        records = (
-            universe.to_dict("records")
-            if isinstance(universe, pd.DataFrame)
-            else universe
-        )
+        records = universe.to_dict("records") if isinstance(universe, pd.DataFrame) else universe
         requested = set(samples["asset_id"])
         mapped = [
             row["asset_id"]
@@ -733,14 +664,8 @@ def reference_fundamental_features(
             and row["cik"].isascii()
             and row["cik"].isdigit()
         ]
-        facts = (
-            version_or_material.fundamentals(mapped, metrics=list(metrics))
-            if mapped
-            else pd.DataFrame()
-        )
-    universe = (
-        universe.to_dict("records") if isinstance(universe, pd.DataFrame) else universe
-    )
+        facts = version_or_material.fundamentals(mapped, metrics=list(metrics)) if mapped else pd.DataFrame()
+    universe = universe.to_dict("records") if isinstance(universe, pd.DataFrame) else universe
     frozen = {row["asset_id"]: row for row in universe}
     if len(frozen) != len(universe):
         raise ValueError("Frozen universe contains duplicate security UUIDs")
@@ -748,27 +673,17 @@ def reference_fundamental_features(
     for source_row in facts.to_dict("records"):
         row = {**source_row, "source": source_row.get("source", "sec")}
         sequence = row.get("observation_sequence")
-        if (
-            not isinstance(sequence, (int, np.integer))
-            or isinstance(sequence, bool)
-            or sequence < 0
-        ):
+        if not isinstance(sequence, (int, np.integer)) or isinstance(sequence, bool) or sequence < 0:
             raise ValueError("Facts require a nonnegative observation_sequence")
         public, observed = (
             clocks.public_clock(row, zones),
             clocks.clock(row.get("observed_at")),
         )
-        declared_invalid = (
-            row.get("public_time_precision") in {"second", "date"} and public is None
-        )
+        declared_invalid = row.get("public_time_precision") in {"second", "date"} and public is None
         available = public
         if time_policy == "observed_content":
             captured = None if observed is None else observed - CAPTURE_GRACE
-            available = (
-                max(captured, public)
-                if captured is not None and public is not None
-                else captured
-            )
+            available = max(captured, public) if captured is not None and public is not None else captured
             if declared_invalid:
                 available = None
         period_end_raw = row.get("period_end")
@@ -779,9 +694,7 @@ def reference_fundamental_features(
             _available=available,
             _period_end_day=period_end_day,
         )
-        chains.setdefault(
-            (str(row.get("cik", "")).zfill(10), row.get("metric"), row["fact_id"]), []
-        ).append(row)
+        chains.setdefault((str(row.get("cik", "")).zfill(10), row.get("metric"), row["fact_id"]), []).append(row)
     grouped: dict[tuple[str, Any], list[list[dict[str, Any]]]] = {}
     for (cik, metric, _), versions in chains.items():
         versions.sort(key=lambda row: row["observation_sequence"])
@@ -795,9 +708,7 @@ def reference_fundamental_features(
                     first_by_clock.setdefault(row["_public"], row)
                 elif not row.get("is_retracted", False):
                     unknown_v.append(row)
-            versions = unknown_v + sorted(
-                first_by_clock.values(), key=lambda row: row["_public"]
-            )
+            versions = unknown_v + sorted(first_by_clock.values(), key=lambda row: row["_public"])
         grouped.setdefault((cik, metric), []).append(versions)
 
     provenance = (
@@ -819,9 +730,7 @@ def reference_fundamental_features(
 
     # Memoize per (cik, metric, unit, decision, report_limit) so dual-class securities
     # (e.g. GOOG/GOOGL, BRK.A/BRK.B) and repeated evaluation keys share identical results.
-    eval_cache: dict[
-        tuple[str, str, str, pd.Timestamp | None, date | None, date], dict[str, Any]
-    ] = {}
+    eval_cache: dict[tuple[str, str, str, pd.Timestamp | None, date | None, date], dict[str, Any]] = {}
 
     def _tag_rank_key(metric_name: str, row: Mapping[str, Any]) -> tuple[int, int, str]:
         t_val = row.get("tag")
@@ -830,11 +739,7 @@ def reference_fundamental_features(
         if t_str and t_str in order:
             return (0, order.index(t_str), t_str)
         prio = row.get("tag_priority", 0)
-        prio_int = (
-            int(prio)
-            if isinstance(prio, (int, np.integer)) and not isinstance(prio, bool)
-            else 0
-        )
+        prio_int = int(prio) if isinstance(prio, (int, np.integer)) and not isinstance(prio, bool) else 0
         return (1, prio_int, t_str)
 
     def _eval_metric(
@@ -875,26 +780,15 @@ def reference_fundamental_features(
         else:
             selected, unknown, retracted = [], [], False
             for versions in grouped.get((cik_padded, metric), []):
-                eligible = [
-                    row
-                    for row in versions
-                    if row["_available"] is not None and row["_available"] <= decision
-                ]
+                eligible = [row for row in versions if row["_available"] is not None and row["_available"] <= decision]
                 chosen = eligible[-1] if eligible else None
                 if time_policy == "observed_content":
                     unknown.extend(
                         row
                         for row in versions
                         if row["_available"] is None
-                        and (
-                            row["_observed"] is None
-                            or row["_observed"] - CAPTURE_GRACE <= decision
-                        )
-                        and (
-                            chosen is None
-                            or row["observation_sequence"]
-                            > chosen["observation_sequence"]
-                        )
+                        and (row["_observed"] is None or row["_observed"] - CAPTURE_GRACE <= decision)
+                        and (chosen is None or row["observation_sequence"] > chosen["observation_sequence"])
                     )
                 elif chosen is None:
                     unknown.extend(row for row in versions if row["_public"] is None)
@@ -930,51 +824,31 @@ def reference_fundamental_features(
                 feature["status"] = "period_unavailable"
             else:
                 latest_period = max(row["_period_end_day"] for row in dated)
-                candidates = [
-                    row for row in dated if row["_period_end_day"] == latest_period
-                ]
+                candidates = [row for row in dated if row["_period_end_day"] == latest_period]
                 if any(row["_available"] is None for row in candidates):
                     feature["status"] = "clock_unknown"
                 else:
                     report_at = max(
-                        row["_public"]
-                        if row["_public"] is not None
-                        else row["_observed"]
-                        for row in candidates
+                        row["_public"] if row["_public"] is not None else row["_observed"] for row in candidates
                     )
                     candidates = [
                         row
                         for row in candidates
-                        if (
-                            row["_public"]
-                            if row["_public"] is not None
-                            else row["_observed"]
-                        )
-                        == report_at
+                        if (row["_public"] if row["_public"] is not None else row["_observed"]) == report_at
                     ]
                     best_tag = min(_tag_rank_key(metric, row) for row in candidates)
-                    tag_candidates = [
-                        row
-                        for row in candidates
-                        if _tag_rank_key(metric, row) == best_tag
-                    ]
+                    tag_candidates = [row for row in candidates if _tag_rank_key(metric, row) == best_tag]
                     try:
                         values = (
                             {Decimal(row["value"]) for row in tag_candidates}
-                            if all(
-                                isinstance(row.get("value"), str)
-                                for row in tag_candidates
-                            )
+                            if all(isinstance(row.get("value"), str) for row in tag_candidates)
                             else set()
                         )
                     except (InvalidOperation, TypeError, ValueError):
                         values = set()
                     if not values or any(not value.is_finite() for value in values):
                         feature["status"] = "invalid_value"
-                    elif (
-                        len(values) != 1
-                        or len({row.get("period_start") for row in tag_candidates}) != 1
-                    ):
+                    elif len(values) != 1 or len({row.get("period_start") for row in tag_candidates}) != 1:
                         feature["status"] = "ambiguous"
                     else:
                         win_dec = next(iter(values))
@@ -1008,9 +882,7 @@ def reference_fundamental_features(
                             raw_value=chosen["value"],
                             available_at=chosen["_available"],
                             public_clock_missing=chosen["_public"] is None,
-                            availability_basis="observed_only"
-                            if chosen["_public"] is None
-                            else time_policy,
+                            availability_basis="observed_only" if chosen["_public"] is None else time_policy,
                         )
                         stale_limit = LEGACY_STALE_AFTER_DAYS.get(period_kind, 200)
                         if not np.isfinite(number):
@@ -1020,11 +892,7 @@ def reference_fundamental_features(
                             if age_val > stale_limit:
                                 feature["status"] = "stale"
                             else:
-                                feature["status"] = (
-                                    "ok_observed_only"
-                                    if chosen["_public"] is None
-                                    else "ok"
-                                )
+                                feature["status"] = "ok_observed_only" if chosen["_public"] is None else "ok"
         prefixed = {f"{metric}_{name}": value for name, value in feature.items()}
         eval_cache[cache_key] = prefixed
         return prefixed
@@ -1034,10 +902,7 @@ def reference_fundamental_features(
         identity = frozen.get(sample["asset_id"], {})
         cik = str(identity.get("cik", ""))
         verified = (
-            identity.get("issuer_mapping_status") == "verified"
-            and cik.isdigit()
-            and len(cik) <= 10
-            and int(cik) > 0
+            identity.get("issuer_mapping_status") == "verified" and cik.isdigit() and len(cik) <= 10 and int(cik) > 0
         )
         cik_padded = cik.zfill(10) if verified else ""
         decision, signal = (
@@ -1052,11 +917,7 @@ def reference_fundamental_features(
         )
         features: dict[str, Any] = {}
         for metric, unit in metrics.items():
-            features.update(
-                _eval_metric(
-                    cik_padded, verified, metric, unit, decision, report_limit, signal
-                )
-            )
+            features.update(_eval_metric(cik_padded, verified, metric, unit, decision, report_limit, signal))
         results.append(features)
     columns = [
         f"{metric}_{name}"
@@ -1081,9 +942,7 @@ def reference_fundamental_features(
         axis=1,
     )
     for metric in metrics:
-        result[f"{metric}_available_at"] = pd.to_datetime(
-            result[f"{metric}_available_at"], utc=True
-        )
+        result[f"{metric}_available_at"] = pd.to_datetime(result[f"{metric}_available_at"], utc=True)
     result.attrs["parameters"] = {
         "metrics": dict(metrics),
         "period_kind": period_kind,
@@ -1162,26 +1021,17 @@ def reference_fundamental_ratios(
     ):
         for metric in names:
             for field in references:
-                result[f"{prefix}_{metric}_{field}"] = panel_df[
-                    f"{metric}_{field}"
-                ].array
+                result[f"{prefix}_{metric}_{field}"] = panel_df[f"{metric}_{field}"].array
 
     usable_statuses = {"ok", "ok_observed_only", "stale"}
 
     def input_status(row: Mapping[str, Any], names: Sequence[str]) -> str:
-        if any(
-            row[f"{name}_status"] not in usable_statuses
-            or not np.isfinite(row[f"{name}_value"])
-            for name in names
-        ):
+        if any(row[f"{name}_status"] not in usable_statuses or not np.isfinite(row[f"{name}_value"]) for name in names):
             return "input_unavailable"
         fields = ("cik", "period_start", "period_end", "unit", "currency", "accession")
         if any(not row[f"{name}_{field}"] for name in names for field in fields):
             return "basis_missing"
-        if any(
-            row[f"{name}_unit"] != currency or row[f"{name}_currency"] != currency
-            for name in names
-        ):
+        if any(row[f"{name}_unit"] != currency or row[f"{name}_currency"] != currency for name in names):
             return "unit_mismatch"
         for field, status in (
             ("cik", "issuer_mismatch"),
@@ -1192,19 +1042,12 @@ def reference_fundamental_ratios(
             if len({row[f"{name}_{field}"] for name in names}) != 1:
                 return status
         return (
-            "ok_observed_only"
-            if any(
-                row[f"{name}_availability_basis"] == "observed_only" for name in names
-            )
-            else "ok"
+            "ok_observed_only" if any(row[f"{name}_availability_basis"] == "observed_only" for name in names) else "ok"
         )
 
     def _prior_unverified(row: Mapping[str, Any], previous: Mapping[str, Any]) -> bool:
         for field in ("start", "end"):
-            if (
-                not row[f"revenue_period_{field}"]
-                or not previous[f"revenue_period_{field}"]
-            ):
+            if not row[f"revenue_period_{field}"] or not previous[f"revenue_period_{field}"]:
                 return True
         cur_s = clocks.day(row["revenue_period_start"])
         cur_e = clocks.day(row["revenue_period_end"])
@@ -1246,10 +1089,7 @@ def reference_fundamental_ratios(
         if status in {"ok", "ok_observed_only"}:
             if previous["revenue_status"] not in usable_statuses:
                 status = "prior_unavailable"
-            elif any(
-                previous[f"revenue_{field}"] != row[f"revenue_{field}"]
-                for field in ("cik", "unit", "currency")
-            ):
+            elif any(previous[f"revenue_{field}"] != row[f"revenue_{field}"] for field in ("cik", "unit", "currency")):
                 status = "prior_basis_mismatch"
             elif _prior_unverified(row, previous):
                 status = "unverified_prior_period"
@@ -1270,12 +1110,8 @@ def reference_fundamental_ratios(
                     status, growth = "nonfinite_result", np.nan
         values.update(revenue_yoy_value=growth, revenue_yoy_status=status)
         derived.append(values)
-    columns = [
-        f"{metric}_{field}" for metric in RATIO_METRICS for field in ("value", "status")
-    ]
-    result = pd.concat(
-        [result, pd.DataFrame(derived, index=samples.index, columns=columns)], axis=1
-    )
+    columns = [f"{metric}_{field}" for metric in RATIO_METRICS for field in ("value", "status")]
+    result = pd.concat([result, pd.DataFrame(derived, index=samples.index, columns=columns)], axis=1)
     result.attrs["parameters"] = {
         "currency": currency,
         "period_kind": period_kind,

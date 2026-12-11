@@ -367,7 +367,9 @@ def check(
             )
         size = len(document.data)
         if size > HANDOFF_MAX_BYTES:
-            findings.append(Finding(document.path, 0, "R4", f"is {size} bytes; a handoff file is at most {HANDOFF_MAX_BYTES}"))
+            findings.append(
+                Finding(document.path, 0, "R4", f"is {size} bytes; a handoff file is at most {HANDOFF_MAX_BYTES}")
+            )
         findings += header_rules(document, archive=False)
         slug = name.removesuffix(".md")
         if slug in archived_slugs:

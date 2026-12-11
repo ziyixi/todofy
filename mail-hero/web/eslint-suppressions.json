@@ -30,6 +30,12 @@
     }
   },
   "src/pages/DashboardPage.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
     "react-hooks/purity": {
       "count": 1
     },
@@ -48,6 +54,12 @@
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
     }
   },
   "src/pages/DeliveryPage.test.tsx": {
@@ -61,6 +73,12 @@
     },
     "@typescript-eslint/no-misused-promises": {
       "count": 4
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
     }
   },
   "src/pages/EndpointsPage.test.tsx": {
@@ -79,6 +97,12 @@
       "count": 7
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
       "count": 1
     },
     "react-hooks/exhaustive-deps": {
@@ -106,6 +130,12 @@
     "@typescript-eslint/no-misused-promises": {
       "count": 2
     },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
@@ -113,6 +143,12 @@
   "src/pages/MessagePage.tsx": {
     "@typescript-eslint/no-misused-promises": {
       "count": 5
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
     }
   },
   "src/pages/SettingsPage.test.tsx": {
@@ -127,8 +163,14 @@
     "@typescript-eslint/no-misused-promises": {
       "count": 5
     },
+    "complexity": {
+      "count": 1
+    },
     "jsx-a11y/label-has-associated-control": {
       "count": 3
+    },
+    "max-lines-per-function": {
+      "count": 1
     },
     "react-hooks/exhaustive-deps": {
       "count": 1
@@ -143,6 +185,9 @@
     },
     "@typescript-eslint/no-misused-promises": {
       "count": 3
+    },
+    "max-lines-per-function": {
+      "count": 1
     }
   },
   "src/test/fakeServer.ts": {

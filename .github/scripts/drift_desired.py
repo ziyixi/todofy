@@ -66,7 +66,12 @@ ZONES = (load_profile(REPO)["zone"],)
 # wrapper beside that Worker's config, at `<config directory>/deploy/deploy-vars.mjs`, so a new app's wrapper is found
 # there; WRAPPER_EXCEPTIONS names the units whose wrapper is elsewhere or serves two Workers.
 WRAPPER_EXCEPTIONS = {
-    "model-router": {"language": "js", "file": "model-router/tools/deploy-vars.mjs", "vars": "model-router", "secrets": "model-router"},
+    "model-router": {
+        "language": "js",
+        "file": "model-router/tools/deploy-vars.mjs",
+        "vars": "model-router",
+        "secrets": "model-router",
+    },
     "todofy": {
         "language": "py",
         "file": "todofy/deploy/deploy_vars.py",
@@ -185,8 +190,9 @@ def config_bindings(worker: str, config: dict) -> list[dict]:
 # dry-runs use. Only the names of the returned secrets are kept.
 def _placeholder(name: str) -> str:
     # The map's owner, not a Worker that borrows its identity from it (identity_from).
-    bundle = next((spec for spec in SECRET_SPECS.values()
-                   if spec["github_secret"] == name and "identity_from" not in spec), None)
+    bundle = next(
+        (spec for spec in SECRET_SPECS.values() if spec["github_secret"] == name and "identity_from" not in spec), None
+    )
     if bundle is not None:
         return json.dumps({binding: _placeholder(binding) for binding in bundle["required"]})
     if name.endswith("_ALIASES"):
@@ -232,7 +238,9 @@ def _js_wrapper(path: str, inputs: dict[str, str]) -> dict:
     if node is None:
         raise GeneratorError("Node.js is needed to read the JavaScript deploy-vars wrappers")
     env = {"PATH": os.environ.get("PATH", ""), "DRIFT_WRAPPER": str(REPO / path), "DRIFT_INPUTS": json.dumps(inputs)}
-    result = subprocess.run([node, "--input-type=module", "-e", JS_READER], capture_output=True, text=True, env=env, cwd=REPO)
+    result = subprocess.run(
+        [node, "--input-type=module", "-e", JS_READER], capture_output=True, text=True, env=env, cwd=REPO
+    )
     if result.returncode != 0:
         raise GeneratorError(f"could not read {path} (node exited {result.returncode})")
     return json.loads(result.stdout)
@@ -310,8 +318,10 @@ def build() -> dict:
                 raise GeneratorError(f"{path}: {host} is in no zone of ZONES")
         bindings = config_bindings(worker, config)
         bindings += deployed.get(worker, [])
-        bindings += [_binding(name, "secret_text", "manual", name in SECRET_SPECS[worker]["optional"])
-                     for name in MANUAL_SECRETS.get(worker, ())]
+        bindings += [
+            _binding(name, "secret_text", "manual", name in SECRET_SPECS[worker]["optional"])
+            for name in MANUAL_SECRETS.get(worker, ())
+        ]
         bindings += [_binding(name, "secret_text", "manual", True) for name in OWNER_MACHINE_SECRETS.get(worker, ())]
         names = [binding["name"] for binding in bindings]
         duplicates = sorted({name for name in names if names.count(name) > 1})
@@ -346,7 +356,10 @@ def main(argv: list[str]) -> int:
     if argv == ["--check"]:
         current = OUTPUT.read_text() if OUTPUT.exists() else ""
         if current != text:
-            print(f"{OUTPUT.relative_to(REPO)} is out of date: run python3 .github/scripts/drift_desired.py", file=sys.stderr)
+            print(
+                f"{OUTPUT.relative_to(REPO)} is out of date: run python3 .github/scripts/drift_desired.py",
+                file=sys.stderr,
+            )
             return 1
         print(f"{OUTPUT.relative_to(REPO)} is current.")
         return 0

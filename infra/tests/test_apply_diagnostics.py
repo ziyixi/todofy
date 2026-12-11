@@ -20,9 +20,7 @@ PRIVATE = "short-secret"
 def detail(status=403, errors=None, *, origin="https://api.cloudflare.com/client/v4"):
     return f'POST "{origin}/accounts/{"a" * 32}/private": {status} Error ' + json.dumps(
         {
-            "errors": errors
-            if errors is not None
-            else [{"code": 10000, "message": PRIVATE}],
+            "errors": errors if errors is not None else [{"code": 10000, "message": PRIVATE}],
             "result": {"value": PRIVATE},
         }
     )
@@ -90,13 +88,9 @@ class Diagnostics(unittest.TestCase):
         self,
     ):
         codes = [10000, True, "123", 1.5, -1, 100_000_000, 10000]
-        result = decode(
-            diagnostic(text=detail(errors=[{"code": code} for code in codes]))
-        )
+        result = decode(diagnostic(text=detail(errors=[{"code": code} for code in codes])))
         self.assertEqual(result[0]["api_codes"], [10000])
-        result = decode(
-            diagnostic(text=detail(errors=[{"code": code} for code in range(20)]))
-        )
+        result = decode(diagnostic(text=detail(errors=[{"code": code} for code in range(20)])))
         self.assertEqual(result[0]["api_codes"], list(range(parser.MAX_API_CODES)))
 
     def test_foreign_urls_timeouts_and_malformed_responses_never_imply_http_status(
@@ -106,8 +100,7 @@ class Diagnostics(unittest.TestCase):
             PRIVATE,
             'GET "https://other.invalid/private": 403 ' + PRIVATE,
             'POST "https://api.cloudflare.com/client/v4/private": 999 ' + PRIVATE,
-            'POST "https://api.cloudflare.com.evil.invalid/client/v4/private": 403 '
-            + PRIVATE,
+            'POST "https://api.cloudflare.com.evil.invalid/client/v4/private": 403 ' + PRIVATE,
             'POST "https://api.cloudflare.com/client/v4/private"\n: 403 ' + PRIVATE,
             detail(origin="http://api.cloudflare.com/client/v4"),
         ):
@@ -117,11 +110,7 @@ class Diagnostics(unittest.TestCase):
                     {"resource": RESOURCE, "http_status": None, "api_codes": []},
                 )
         self.assertEqual(
-            decode(
-                diagnostic(
-                    text='POST "https://api.cloudflare.com/client/v4/x": 429 HTML'
-                )
-            )[0],
+            decode(diagnostic(text='POST "https://api.cloudflare.com/client/v4/x": 429 HTML'))[0],
             {"resource": RESOURCE, "http_status": 429, "api_codes": []},
         )
 
@@ -130,9 +119,7 @@ class Diagnostics(unittest.TestCase):
         for version in (None, "0.1", "2.0", PRIVATE, 1):
             version_record = {**VERSION, "ui": version}
             self.assertEqual(
-                parser.diagnostics(
-                    [json.dumps(version_record), line], {RESOURCE: RESOURCE}
-                ),
+                parser.diagnostics([json.dumps(version_record), line], {RESOURCE: RESOURCE}),
                 [],
             )
         self.assertEqual(parser.diagnostics([line], {RESOURCE: RESOURCE}), [])
@@ -146,9 +133,7 @@ class Diagnostics(unittest.TestCase):
                 parser.diagnostics([json.dumps(VERSION), record], {RESOURCE: RESOURCE}),
                 [],
             )
-        self.assertIsNone(
-            decode(diagnostic(text="x" * (parser.MAX_DETAIL + 1)))[0]["http_status"]
-        )
+        self.assertIsNone(decode(diagnostic(text="x" * (parser.MAX_DETAIL + 1)))[0]["http_status"])
         duplicate_body = 'POST "https://api.cloudflare.com/client/v4/x": 403 {"errors":[],"errors":[{"code":1}]}'
         self.assertEqual(decode(diagnostic(text=duplicate_body))[0]["api_codes"], [])
 
@@ -179,18 +164,13 @@ class Driver(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "private.log"
-            log.write_text(
-                "\n".join((json.dumps(VERSION), json.dumps(diagnostic()))) + "\n"
-            )
+            log.write_text("\n".join((json.dumps(VERSION), json.dumps(diagnostic()))) + "\n")
             tofu = infra_state.Tofu({}, log)
 
             def run(*args):
                 self.assertIn("-json", args)
                 with log.open("a") as output:
-                    output.write(
-                        "\n".join((json.dumps(VERSION), json.dumps(diagnostic(raw))))
-                        + "\n"
-                    )
+                    output.write("\n".join((json.dumps(VERSION), json.dumps(diagnostic(raw)))) + "\n")
                 return 1
 
             with patch.object(tofu, "run", run), self.assertRaises(infra_state.Refused):

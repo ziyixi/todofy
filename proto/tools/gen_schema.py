@@ -259,7 +259,11 @@ class Package:
                 if not raw or path[:1] != [4] or len(path) not in (2, 4) or (len(path) == 4 and path[2] != 2):
                     continue
                 message = messages[path[1]]
-                key = prefix + message["name"] if len(path) == 2 else (prefix + message["name"], message["field"][path[3]]["name"])
+                key = (
+                    prefix + message["name"]
+                    if len(path) == 2
+                    else (prefix + message["name"], message["field"][path[3]]["name"])
+                )
                 self.comments[key] = comment_text(raw)
         # The messages being written in place, outermost first: a message that contains itself has no inline form.
         self.writing: list[str] = []
@@ -270,7 +274,9 @@ class Package:
                 file, _element = self.types[name]
                 foreign = file.get("package", "")
                 if foreign != self.package:
-                    return Package(self.image, foreign, inline=True, open=self.open).ref(name.removeprefix(foreign + "."))
+                    return Package(self.image, foreign, inline=True, open=self.open).ref(
+                        name.removeprefix(foreign + ".")
+                    )
             return {"$ref": f"#/$defs/{name}"}
         file, element = self.types[name]
         if "value" in element:  # an enum

@@ -111,6 +111,8 @@ catalog:
   "shiki": "4.4.3"
   "smol-toml": "1.9.0"
   "standardwebhooks": "1.1.1"
+  "stylelint": "18.2.0"
+  "stylelint-config-recommended": "19.1.0"
   "tsx": "4.23.15"
   "typescript": "6.0.3"
   "typescript-eslint": "8.71.0"

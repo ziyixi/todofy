@@ -94,11 +94,7 @@ def _sample_rows(
     rows: list[dict[str, Any]] = []
     for aid in asset_ids:
         for idx in session_indices:
-            cov = (
-                coverage.get((aid, idx), "checked")
-                if isinstance(coverage, dict)
-                else coverage
-            )
+            cov = coverage.get((aid, idx), "checked") if isinstance(coverage, dict) else coverage
             dec_ns = int(cal.decisions[idx + 1])
             rows.append(
                 {
@@ -123,9 +119,7 @@ class ClocksAndSecVocabularyTest(unittest.TestCase):
         ts_late = sec_public_clock("2026-01-22T22:45:00Z", "2026-01-23")
         self.assertEqual(ts_late, pd.Timestamp("2026-01-23T11:00:00Z"))
         self.assertEqual(sec_public_clock(ts_late, "2026-01-23"), ts_late)
-        self.assertEqual(
-            sec_public_clock(ts_late.isoformat(), date(2026, 1, 23)), ts_late
-        )
+        self.assertEqual(sec_public_clock(ts_late.isoformat(), date(2026, 1, 23)), ts_late)
 
         # Schedule 13D / Section 16 same-day exception (accepted 21:15 ET, same filing date)
         ts_same_day = sec_public_clock("2026-01-23T02:15:00Z", "2026-01-22")
@@ -200,9 +194,7 @@ class ClocksAndSecVocabularyTest(unittest.TestCase):
             ["results_release", "officer_director_change"],
         )
         self.assertEqual(classify_sec_filing("SC 13D"), ["activist_stake"])
-        self.assertEqual(
-            classify_sec_filing("SCHEDULE 13D/A"), ["activist_stake_amendment"]
-        )
+        self.assertEqual(classify_sec_filing("SCHEDULE 13D/A"), ["activist_stake_amendment"])
         self.assertEqual(classify_sec_filing("NT 10-Q"), ["late_filing_notice"])
         self.assertEqual(classify_sec_filing("25-NSE"), ["exchange_delisting_notice"])
         self.assertEqual(classify_sec_filing("15F-12G"), ["registration_termination"])
@@ -240,9 +232,7 @@ class TypedEventFeaturesTest(unittest.TestCase):
                     "public_at": dec_ts.isoformat().replace("+00:00", "Z"),
                     "public_time_precision": "second",
                     "content_first_seen_at": dec_ts.isoformat().replace("+00:00", "Z"),
-                    "observation_recorded_at": dec_ts.isoformat().replace(
-                        "+00:00", "Z"
-                    ),
+                    "observation_recorded_at": dec_ts.isoformat().replace("+00:00", "Z"),
                 },
                 {
                     "source": "sec",
@@ -254,12 +244,8 @@ class TypedEventFeaturesTest(unittest.TestCase):
                     "asset_ids": [ASSET_1],
                     "public_at": after_ts.isoformat().replace("+00:00", "Z"),
                     "public_time_precision": "second",
-                    "content_first_seen_at": after_ts.isoformat().replace(
-                        "+00:00", "Z"
-                    ),
-                    "observation_recorded_at": after_ts.isoformat().replace(
-                        "+00:00", "Z"
-                    ),
+                    "content_first_seen_at": after_ts.isoformat().replace("+00:00", "Z"),
+                    "observation_recorded_at": after_ts.isoformat().replace("+00:00", "Z"),
                 },
             ]
         )
@@ -275,18 +261,12 @@ class TypedEventFeaturesTest(unittest.TestCase):
         self.assertEqual(out.loc[0, "sec_kind_results_release_count_5s"], 1.0)
         self.assertAlmostEqual(out.loc[0, "sec_kind_results_release_days_since"], 0.0)
         self.assertEqual(out.loc[0, "sec_kind_officer_director_change_count_5s"], 0.0)
-        self.assertTrue(
-            pd.isna(out.loc[0, "sec_kind_officer_director_change_days_since"])
-        )
+        self.assertTrue(pd.isna(out.loc[0, "sec_kind_officer_director_change_days_since"]))
         # At signal 11 (next session): +1s event is now visible
         self.assertEqual(out.loc[1, "sec_kind_officer_director_change_count_5s"], 1.0)
 
     def test_typed_counts_windows_days_since_and_coverage_mask(self) -> None:
-        t_ev = (
-            pd.Timestamp(int(self.cal.decisions[65]), tz="UTC")
-            .isoformat()
-            .replace("+00:00", "Z")
-        )
+        t_ev = pd.Timestamp(int(self.cal.decisions[65]), tz="UTC").isoformat().replace("+00:00", "Z")
         obs = pd.DataFrame(
             [
                 {
@@ -340,11 +320,7 @@ class TypedEventFeaturesTest(unittest.TestCase):
     def test_bulk_kind_is_flagged_and_masked(self) -> None:
         rows = []
         for idx in range(25):
-            ts = (
-                pd.Timestamp(int(self.cal.decisions[idx + 5]), tz="UTC")
-                .isoformat()
-                .replace("+00:00", "Z")
-            )
+            ts = pd.Timestamp(int(self.cal.decisions[idx + 5]), tz="UTC").isoformat().replace("+00:00", "Z")
             rows.append(
                 {
                     "source": "sec",
@@ -409,18 +385,10 @@ class EarningsAndSueFeaturesTest(unittest.TestCase):
     def test_asof_primary_switches_only_after_reaction_known(self) -> None:
         # Preliminary 8-K on day 40 pre-open (08:00 ET), r0 = day 40, reaction_known_at = close of day 41
         d_prelim = self.cal.days[40]
-        rk_prelim = (
-            pd.Timestamp(int(self.cal.closes[41]), tz="UTC")
-            .isoformat()
-            .replace("+00:00", "Z")
-        )
+        rk_prelim = pd.Timestamp(int(self.cal.closes[41]), tz="UTC").isoformat().replace("+00:00", "Z")
         # Full release 8-K on day 50 pre-open (08:00 ET), r0 = day 50, reaction_known_at = close of day 51
         d_full = self.cal.days[50]
-        rk_full = (
-            pd.Timestamp(int(self.cal.closes[51]), tz="UTC")
-            .isoformat()
-            .replace("+00:00", "Z")
-        )
+        rk_full = pd.Timestamp(int(self.cal.closes[51]), tz="UTC").isoformat().replace("+00:00", "Z")
 
         # Give prelim a +2% abnormal return and full release a +8% abnormal return
         overrides = {
@@ -516,14 +484,8 @@ class EarningsAndSueFeaturesTest(unittest.TestCase):
         self,
     ) -> None:
         r_day = self.cal.days[30]
-        rk_ts = (
-            pd.Timestamp(int(self.cal.closes[31]), tz="UTC")
-            .isoformat()
-            .replace("+00:00", "Z")
-        )
-        adj = self._flat_prices(
-            [ASSET_1, BENCH], overrides={(ASSET_1, self.cal.days[31]): 105.0}
-        )
+        rk_ts = pd.Timestamp(int(self.cal.closes[31]), tz="UTC").isoformat().replace("+00:00", "Z")
+        adj = self._flat_prices([ASSET_1, BENCH], overrides={(ASSET_1, self.cal.days[31]): 105.0})
         # daily_returns has total-return index (+7% instead of vendor +5%)
         dr_rows = []
         for aid in (ASSET_1, BENCH):
@@ -589,11 +551,7 @@ class EarningsAndSueFeaturesTest(unittest.TestCase):
             # Pick nearest calendar session for reaction
             pub_date = date.fromisoformat(pub_d)
             r_pos = int(np.searchsorted(self.cal.days, pub_date, "left"))
-            rk = (
-                pd.Timestamp(int(self.cal.closes[r_pos + 1]), tz="UTC")
-                .isoformat()
-                .replace("+00:00", "Z")
-            )
+            rk = pd.Timestamp(int(self.cal.closes[r_pos + 1]), tz="UTC").isoformat().replace("+00:00", "Z")
             ann_rows.append(
                 {
                     "announcement_id": f"{CIK_1}:q{idx}",
@@ -628,9 +586,7 @@ class EarningsAndSueFeaturesTest(unittest.TestCase):
         )
         expected_lag_days = (date(2025, 7, 30) - dec_day).days
         self.assertEqual(str(out_lag.loc[0, "earn_next_basis"]), "prior_year_lag")
-        self.assertAlmostEqual(
-            out_lag.loc[0, "earn_days_until_next_est"], float(expected_lag_days)
-        )
+        self.assertAlmostEqual(out_lag.loc[0, "earn_days_until_next_est"], float(expected_lag_days))
         self.assertEqual(bool(out_lag.loc[0, "earn_next_within_5s"]), False)
         self.assertEqual(bool(out_lag.loc[0, "earn_next_within_21s"]), True)
 
@@ -710,9 +666,7 @@ class EarningsAndSueFeaturesTest(unittest.TestCase):
             (2025, 1, "2025-01-01", "2025-03-31", "2025-05-06", 1.58, 1330.0),
             (2025, 2, "2025-04-01", "2025-06-30", "2025-08-05", 1.85, 1460.0),
         ]
-        by_yq = {
-            (y, q): (ps, pe, fd, eps, rev) for y, q, ps, pe, fd, eps, rev in q_specs
-        }
+        by_yq = {(y, q): (ps, pe, fd, eps, rev) for y, q, ps, pe, fd, eps, rev in q_specs}
 
         facts: list[dict[str, Any]] = []
         for y, q, ps, pe, fd, eps, rev in q_specs:
@@ -883,9 +837,7 @@ class EarningsAndSueFeaturesTest(unittest.TestCase):
                 },
             ]
         )
-        raw_df = pd.DataFrame(
-            [{"asset_id": ASSET_1, "date": d, "close": 100.0} for d in self.cal.days]
-        )
+        raw_df = pd.DataFrame([{"asset_id": ASSET_1, "date": d, "close": 100.0} for d in self.cal.days])
         idx_before_8k = int(np.searchsorted(self.cal.days, date(2025, 3, 10), "left"))
         idx_after_8k = int(np.searchsorted(self.cal.days, date(2025, 4, 25), "left"))
         samples = _sample_rows(self.cal, [ASSET_1], [idx_before_8k, idx_after_8k])
@@ -945,9 +897,7 @@ class EarningsAndSueFeaturesTest(unittest.TestCase):
                     "available_at_first": pd.Timestamp(f"{fd_s}T20:30:00Z"),
                 }
             )
-        raw_df = pd.DataFrame(
-            [{"asset_id": ASSET_1, "date": d, "close": 100.0} for d in all_days]
-        )
+        raw_df = pd.DataFrame([{"asset_id": ASSET_1, "date": d, "close": 100.0} for d in all_days])
         i_trend = int(np.searchsorted(cal.days, date(2025, 5, 10), "left"))
         i_shock = int(np.searchsorted(cal.days, date(2025, 8, 10), "left"))
         samples = _sample_rows(cal, [ASSET_1], [i_trend, i_shock])
@@ -1021,9 +971,7 @@ class EarningsAndSueFeaturesTest(unittest.TestCase):
         )
 
         # Before first capture: empty
-        self.assertTrue(
-            earnings_calendar_asof(ev_obs, earn_obs, "2025-03-31T23:59:59Z").empty
-        )
+        self.assertTrue(earnings_calendar_asof(ev_obs, earn_obs, "2025-03-31T23:59:59Z").empty)
 
         # At 2025-04-05: both assets linked, initial estimate 1.50
         t1 = earnings_calendar_asof(ev_obs, earn_obs, "2025-04-05T12:00:00Z")
@@ -1035,9 +983,7 @@ class EarningsAndSueFeaturesTest(unittest.TestCase):
         self.assertEqual(t2["asset_id"].tolist(), [ASSET_1])
         self.assertAlmostEqual(t2.loc[0, "eps_estimate"], 1.50)
 
-        t2_all = earnings_calendar_asof(
-            ev_obs, earn_obs, "2025-04-12T12:00:00Z", include_unlinked=True
-        )
+        t2_all = earnings_calendar_asof(ev_obs, earn_obs, "2025-04-12T12:00:00Z", include_unlinked=True)
         unlinked = t2_all[t2_all["asset_id"] == ASSET_2]
         self.assertEqual(len(unlinked), 1)
         self.assertEqual(bool(unlinked.iloc[0]["still_linked"]), False)
@@ -1063,9 +1009,7 @@ class EarningsAndSueFeaturesTest(unittest.TestCase):
                     "reaction_session_initial": r_day.isoformat(),
                     "reaction_session": r_day.isoformat(),
                     "volume_ratio_reaction": 3.0,
-                    "reaction_known_at": pd.Timestamp(
-                        int(self.cal.closes[21]), tz="UTC"
-                    )
+                    "reaction_known_at": pd.Timestamp(int(self.cal.closes[21]), tz="UTC")
                     .isoformat()
                     .replace("+00:00", "Z"),
                     "is_primary_final": True,
@@ -1117,12 +1061,8 @@ class LookaheadInvarianceAndPanelIntegrationTest(unittest.TestCase):
                 ret = float(rng.normal(0.0005, 0.015))
                 px = max(5.0, px * (1.0 + ret))
                 tr = tr * (1.0 + ret)
-                raw_rows.append(
-                    {"asset_id": aid, "date": d, "open": px, "close": px, "volume": 1e6}
-                )
-                adj_rows.append(
-                    {"asset_id": aid, "date": d, "open": px, "close": px, "volume": 1e6}
-                )
+                raw_rows.append({"asset_id": aid, "date": d, "open": px, "close": px, "volume": 1e6})
+                adj_rows.append({"asset_id": aid, "date": d, "open": px, "close": px, "volume": 1e6})
                 dr_rows.append(
                     {
                         "asset_id": aid,
@@ -1150,10 +1090,7 @@ class LookaheadInvarianceAndPanelIntegrationTest(unittest.TestCase):
             form, items = kinds_pool[int(rng.integers(0, len(kinds_pool)))]
             f_day = days[day_idx]
             # Mix pre-open 06:00 ET, intraday, and late after-hours acceptances
-            pub_ns = (
-                int(cal.decisions[day_idx])
-                + int(rng.integers(0, 14)) * 3_600_000_000_000
-            )
+            pub_ns = int(cal.decisions[day_idx]) + int(rng.integers(0, 14)) * 3_600_000_000_000
             pub_iso = pd.Timestamp(pub_ns, tz="UTC").isoformat().replace("+00:00", "Z")
             cap_lag_ns = int(rng.choice([0, 2, 10, 48])) * 3_600_000_000_000
             cap_ns = pub_ns + cap_lag_ns
@@ -1180,9 +1117,7 @@ class LookaheadInvarianceAndPanelIntegrationTest(unittest.TestCase):
             # Half get a second observation later adding or removing the other asset
             if i % 2 == 0:
                 rec2_ns = cap_ns + int(rng.integers(24, 120)) * 3_600_000_000_000
-                rec2_iso = (
-                    pd.Timestamp(rec2_ns, tz="UTC").isoformat().replace("+00:00", "Z")
-                )
+                rec2_iso = pd.Timestamp(rec2_ns, tz="UTC").isoformat().replace("+00:00", "Z")
                 linked2 = [ASSET_1, ASSET_2] if i % 4 == 0 else []
                 fs_map2 = {a: cap_iso if a in linked else rec2_iso for a in linked2}
                 ev_rows.append(
@@ -1208,13 +1143,9 @@ class LookaheadInvarianceAndPanelIntegrationTest(unittest.TestCase):
         for q_i, ev_idx in enumerate([35, 75, 115, 145]):
             uid = f"finnhub_earnings:cal:{q_i}"
             obs1_ns = int(cal.decisions[max(2, ev_idx - 20)])
-            obs1_iso = (
-                pd.Timestamp(obs1_ns, tz="UTC").isoformat().replace("+00:00", "Z")
-            )
+            obs1_iso = pd.Timestamp(obs1_ns, tz="UTC").isoformat().replace("+00:00", "Z")
             obs2_ns = int(cal.decisions[max(4, ev_idx - 8)])
-            obs2_iso = (
-                pd.Timestamp(obs2_ns, tz="UTC").isoformat().replace("+00:00", "Z")
-            )
+            obs2_iso = pd.Timestamp(obs2_ns, tz="UTC").isoformat().replace("+00:00", "Z")
             ev_rows.append(
                 {
                     "source": "finnhub_earnings",
@@ -1300,31 +1231,21 @@ class LookaheadInvarianceAndPanelIntegrationTest(unittest.TestCase):
                             "announcement_id": f"{ciks[aid]}:{p_i}:{cand_j}",
                             "asset_id": aid,
                             "cik": ciks[aid],
-                            "kind": "8k_item_2_02"
-                            if cand_j == 0
-                            else "periodic_report",
+                            "kind": "8k_item_2_02" if cand_j == 0 else "periodic_report",
                             "role": "results_candidate",
                             "filing_date": days[idx].isoformat(),
-                            "public_at": pd.Timestamp(pub_ns, tz="UTC")
-                            .isoformat()
-                            .replace("+00:00", "Z"),
-                            "observed_available_at": pd.Timestamp(obs_ns, tz="UTC")
-                            .isoformat()
-                            .replace("+00:00", "Z"),
+                            "public_at": pd.Timestamp(pub_ns, tz="UTC").isoformat().replace("+00:00", "Z"),
+                            "observed_available_at": pd.Timestamp(obs_ns, tz="UTC").isoformat().replace("+00:00", "Z"),
                             "period_end_estimated": pe,
                             "period_end": pe,
                             "report_accession": f"rep-{p_i}",
                             "report_form": "10-Q",
-                            "report_public_at": pd.Timestamp(rep_ns, tz="UTC")
-                            .isoformat()
-                            .replace("+00:00", "Z"),
+                            "report_public_at": pd.Timestamp(rep_ns, tz="UTC").isoformat().replace("+00:00", "Z"),
                             "reaction_session_initial": days[idx].isoformat(),
                             "reaction_session": days[r_idx].isoformat(),
                             "reaction_basis": "confirmed",
                             "volume_ratio_reaction": 1.6 + 2.5 * cand_j + 0.2 * p_i,
-                            "reaction_known_at": pd.Timestamp(rk_ns, tz="UTC")
-                            .isoformat()
-                            .replace("+00:00", "Z"),
+                            "reaction_known_at": pd.Timestamp(rk_ns, tz="UTC").isoformat().replace("+00:00", "Z"),
                             "candidate_rank": cand_j + 1,
                             "candidate_count": 2,
                             "is_primary_final": cand_j == 1,
@@ -1355,9 +1276,7 @@ class LookaheadInvarianceAndPanelIntegrationTest(unittest.TestCase):
                         "cik": cik,
                         "concept": "eps_diluted",
                         "period_end": pe,
-                        "value_first": 1.10
-                        + 0.09 * q_idx
-                        + (0.03 if q_idx % 2 else -0.02),
+                        "value_first": 1.10 + 0.09 * q_idx + (0.03 if q_idx % 2 else -0.02),
                         "prior_year_value_first": 1.00 + 0.07 * q_idx,
                         "basis_first": "reported",
                         "status_first": "ok",
@@ -1371,9 +1290,7 @@ class LookaheadInvarianceAndPanelIntegrationTest(unittest.TestCase):
                         "cik": cik,
                         "concept": "revenue",
                         "period_end": pe,
-                        "value_first": 1000.0
-                        + 65.0 * q_idx
-                        + (25.0 if q_idx % 2 else -15.0),
+                        "value_first": 1000.0 + 65.0 * q_idx + (25.0 if q_idx % 2 else -15.0),
                         "prior_year_value_first": 920.0 + 55.0 * q_idx,
                         "basis_first": "reported",
                         "status_first": "ok",
@@ -1449,16 +1366,12 @@ class LookaheadInvarianceAndPanelIntegrationTest(unittest.TestCase):
 
             # Truncate event_observations to versions available by c_ns under observed_content
             # (for SEC rows: max(pub, max(cap, rec) - GRACE) <= c_ns; for finnhub_earnings: rec <= c_ns)
-            sec_avail = np.maximum(
-                ev_pub_ns, np.maximum(ev_cap_ns, ev_rec_ns) - GRACE_NS
-            )
+            sec_avail = np.maximum(ev_pub_ns, np.maximum(ev_cap_ns, ev_rec_ns) - GRACE_NS)
             is_fh = ev_df["source"].astype(str).to_numpy() == "finnhub_earnings"
             ev_keep = np.where(is_fh, ev_rec_ns <= c_ns, sec_avail <= c_ns)
             ev_trunc = ev_df.loc[ev_keep].copy().reset_index(drop=True)
 
-            earn_obs_trunc = (
-                earn_obs_df.loc[earn_obs_ns <= c_ns].copy().reset_index(drop=True)
-            )
+            earn_obs_trunc = earn_obs_df.loc[earn_obs_ns <= c_ns].copy().reset_index(drop=True)
 
             # Truncate and scrub earnings_announcements
             ann_avail = np.maximum(ann_pub_ns, ann_obs_ns - GRACE_NS)
@@ -1651,9 +1564,7 @@ class LookaheadInvarianceAndPanelIntegrationTest(unittest.TestCase):
         # Override event_observations (schema v2) and earnings_observations parts
         prefix = f"datasets/{bundle.DATASET_ID}"
         manifest_key = f"{prefix}/manifest.json"
-        manifest_obj = research_datasets.client.json.loads(
-            objects[manifest_key].decode("utf-8")
-        )
+        manifest_obj = research_datasets.client.json.loads(objects[manifest_key].decode("utf-8"))
         ev_obs_schema_v2 = bundle.pa.schema(
             [
                 *bundle.OBSERVATION_SCHEMA,
@@ -1687,17 +1598,13 @@ class LookaheadInvarianceAndPanelIntegrationTest(unittest.TestCase):
         )
         objects[earn_part_key] = earn_bytes
         manifest_obj["data_families"]["earnings_observations"]["rows"] = 1
-        manifest_obj["data_families"]["earnings_observations"]["bytes"] = len(
-            earn_bytes
-        )
+        manifest_obj["data_families"]["earnings_observations"]["bytes"] = len(earn_bytes)
         for entry in manifest_obj["files"]:
             if entry["key"] in (ev_obs_key, earn_part_key):
                 payload = objects[entry["key"]]
                 entry["sha256"] = bundle.hashlib.sha256(payload).hexdigest()
                 entry["size_bytes"] = len(payload)
-        objects[manifest_key] = research_datasets.client.json.dumps(
-            manifest_obj
-        ).encode("utf-8")
+        objects[manifest_key] = research_datasets.client.json.dumps(manifest_obj).encode("utf-8")
 
         with (
             bundle.SyntheticDatasetServer(objects) as server,
@@ -1746,9 +1653,7 @@ class LookaheadInvarianceAndPanelIntegrationTest(unittest.TestCase):
             # Label window (4, 9] DOES contain reaction session[5]!
             self.assertEqual(bool(aapl_rows.loc[0, "label_has_earnings_5d"]), True)
             # By signal session[7] (after reaction_known_at on session[6] close), EAR and ratio are known!
-            row_after = aapl_rows[
-                aapl_rows["signal_session"] == date.fromisoformat(sessions[7])
-            ].iloc[0]
+            row_after = aapl_rows[aapl_rows["signal_session"] == date.fromisoformat(sessions[7])].iloc[0]
             self.assertAlmostEqual(row_after["earn_volume_ratio"], 2.75)
             self.assertTrue(pd.notna(row_after["earn_ear"]))
 

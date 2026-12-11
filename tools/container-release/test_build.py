@@ -24,9 +24,7 @@ class ImageBuildIdentityTests(unittest.TestCase):
 
     def test_another_checkout_is_rejected_before_bazel_or_docker(self):
         with (
-            patch.object(
-                image_build.subprocess, "check_output", return_value="b" * 40 + "\n"
-            ) as read,
+            patch.object(image_build.subprocess, "check_output", return_value="b" * 40 + "\n") as read,
             patch.object(image_build.subprocess, "run") as run,
         ):
             with self.assertRaisesRegex(ValueError, "checked-out HEAD"):
@@ -62,12 +60,7 @@ class ImageBuildIdentityTests(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(ValueError, "identity does not match"):
                     image_build.build("newsletter", "a" * 40)
-                self.assertFalse(
-                    any(
-                        call.args[0][:2] == ["docker", "tag"]
-                        for call in run.call_args_list
-                    )
-                )
+                self.assertFalse(any(call.args[0][:2] == ["docker", "tag"] for call in run.call_args_list))
 
     def test_matching_checkout_and_loaded_image_tags_and_returns_identity(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -116,13 +109,9 @@ class ImageBuildIdentityTests(unittest.TestCase):
 class ImageReleaseTests(unittest.TestCase):
     def test_inspect_and_registry_digest_validate_docker_outputs(self):
         image_id = "sha256:" + "d" * 64
-        with patch.object(
-            image_release.subprocess, "check_output", return_value=image_id + "\n"
-        ):
+        with patch.object(image_release.subprocess, "check_output", return_value=image_id + "\n"):
             self.assertEqual(image_release.inspect("newsletter:ci"), image_id)
-        with patch.object(
-            image_release.subprocess, "check_output", return_value="not-a-digest\n"
-        ):
+        with patch.object(image_release.subprocess, "check_output", return_value="not-a-digest\n"):
             with self.assertRaisesRegex(ValueError, "Invalid tested image ID"):
                 image_release.inspect("newsletter:ci")
 
@@ -133,9 +122,7 @@ class ImageReleaseTests(unittest.TestCase):
             "check_output",
             return_value=json.dumps([pinned, "other/repo@sha256:" + "f" * 64]),
         ):
-            self.assertEqual(
-                image_release.registry_digest(f"{repo}:service", repo), pinned
-            )
+            self.assertEqual(image_release.registry_digest(f"{repo}:service", repo), pinned)
         for bad_list in ([], [pinned, f"{repo}@sha256:" + "1" * 64]):
             with (
                 self.subTest(digests=bad_list),
@@ -144,9 +131,7 @@ class ImageReleaseTests(unittest.TestCase):
                     "check_output",
                     return_value=json.dumps(bad_list),
                 ),
-                self.assertRaisesRegex(
-                    ValueError, "Published registry digest is unavailable or ambiguous"
-                ),
+                self.assertRaisesRegex(ValueError, "Published registry digest is unavailable or ambiguous"),
             ):
                 image_release.registry_digest(f"{repo}:service", repo)
 
@@ -169,9 +154,7 @@ class ImageReleaseTests(unittest.TestCase):
                     "check_output",
                     return_value=image_id + "\n",
                 ),
-                patch.object(
-                    image_release.subprocess, "run", side_effect=fake_docker_run
-                ),
+                patch.object(image_release.subprocess, "run", side_effect=fake_docker_run),
             ):
                 image_release.save("newsletter-ci:" + sha, sha, artifact_dir)
 
@@ -215,9 +198,7 @@ class ImageReleaseTests(unittest.TestCase):
                 ),
                 patch.object(image_release.subprocess, "run"),
             ):
-                with self.assertRaisesRegex(
-                    ValueError, "Loaded image differs from the tested image"
-                ):
+                with self.assertRaisesRegex(ValueError, "Loaded image differs from the tested image"):
                     image_release.publish(sha, artifact_dir, repo)
 
             oversized = root / "oversized"
@@ -295,9 +276,7 @@ class ImageReleaseTests(unittest.TestCase):
                 patch.object(image_release, "save") as mock_save,
             ):
                 image_release.main()
-                mock_save.assert_called_once_with(
-                    "newsletter-ci:" + sha, sha, artifact_dir
-                )
+                mock_save.assert_called_once_with("newsletter-ci:" + sha, sha, artifact_dir)
 
             fake_receipt = {
                 "source_sha": sha,
@@ -322,19 +301,13 @@ class ImageReleaseTests(unittest.TestCase):
                         "--github-output",
                     ],
                 ),
-                patch.object(
-                    image_release, "publish", return_value=fake_receipt
-                ) as mock_publish,
+                patch.object(image_release, "publish", return_value=fake_receipt) as mock_publish,
                 patch.dict(os.environ, {"GITHUB_OUTPUT": str(gh_out)}, clear=False),
             ):
                 image_release.main()
                 mock_publish.assert_called_once()
-                self.assertEqual(
-                    json.loads(receipt_file.read_text()), fake_receipt
-                )
-                self.assertEqual(
-                    gh_out.read_text(), f"image={fake_receipt['image']}\n"
-                )
+                self.assertEqual(json.loads(receipt_file.read_text()), fake_receipt)
+                self.assertEqual(gh_out.read_text(), f"image={fake_receipt['image']}\n")
 
             with (
                 patch.object(

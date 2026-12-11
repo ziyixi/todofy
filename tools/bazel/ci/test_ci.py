@@ -66,18 +66,14 @@ class GroupsTest(unittest.TestCase):
         self.assertEqual(groups["workerd-1"], ["//a:worker1", "//a:worker4"])
         self.assertEqual(groups["workerd-2"], ["//a:worker2"])
         self.assertEqual(groups["workerd-3"], ["//a:worker3"])
-        self.assertNotIn(
-            "//a:manual", [label for group in groups.values() for label in group]
-        )
+        self.assertNotIn("//a:manual", [label for group in groups.values() for label in group])
 
     def test_workerd_shards_share_one_cache_and_omit_empty_shards(self):
         xml = '<query><rule name="//a:worker" class="js_test"><list name="tags"><string value="workerd"/></list></rule></query>'
         groups = plan.target_groups(xml, {"//a:worker"})
         self.assertEqual(groups, {"workerd-1": ["//a:worker"]})
         self.assertEqual(
-            plan.ci_matrix(
-                {"node": [], **{shard: [] for shard in plan.WORKERD_SHARDS}}
-            ),
+            plan.ci_matrix({"node": [], **{shard: [] for shard in plan.WORKERD_SHARDS}}),
             {
                 "include": [
                     {"group": "node", "cache": "node"},
@@ -97,12 +93,8 @@ class GroupsTest(unittest.TestCase):
         }
         for seconds in ({}, {"//b:other": 40}, {label: 9 for label in labels}):
             with self.subTest(seconds=seconds):
-                self.assertEqual(
-                    plan.pack(reversed(labels), plan.WORKERD_SHARDS, seconds), expected
-                )
-        self.assertEqual(
-            plan.pack(["//a:w0"], plan.WORKERD_SHARDS, {}), {"workerd-1": ["//a:w0"]}
-        )
+                self.assertEqual(plan.pack(reversed(labels), plan.WORKERD_SHARDS, seconds), expected)
+        self.assertEqual(plan.pack(["//a:w0"], plan.WORKERD_SHARDS, {}), {"workerd-1": ["//a:w0"]})
 
     def test_recorded_times_are_packed_longest_first(self):
         seconds = {
@@ -130,9 +122,7 @@ class GroupsTest(unittest.TestCase):
 
     def test_unrecorded_labels_weigh_the_median_recorded_time(self):
         seconds = {"//a:x": 10, "//a:y": 20, "//a:z": 30, "//a:w": 40}
-        self.assertEqual(
-            plan.weights(["//a:new", "//a:x"], seconds), {"//a:new": 20, "//a:x": 10}
-        )
+        self.assertEqual(plan.weights(["//a:new", "//a:x"], seconds), {"//a:new": 20, "//a:x": 10})
         self.assertEqual(plan.weights(["//a:new"], {}), {"//a:new": 1})
         # Weighing 20, the new test ties y and sorts first; at 1 it would follow x onto the second shard.
         self.assertEqual(
@@ -147,18 +137,12 @@ class GroupsTest(unittest.TestCase):
             for label in sorted(seconds)
         ] + ['<rule name="//a:unit" class="js_test"/>']
         selected = {*seconds, "//a:unit", "//a:new"}
-        rules.append(
-            '<rule name="//a:new" class="js_test"><list name="tags"><string value="workerd"/></list></rule>'
-        )
-        expected = plan.target_groups(
-            "<query>" + "".join(rules) + "</query>", selected, seconds
-        )
+        rules.append('<rule name="//a:new" class="js_test"><list name="tags"><string value="workerd"/></list></rule>')
+        expected = plan.target_groups("<query>" + "".join(rules) + "</query>", selected, seconds)
         for order in (rules[::-1], rules[1::2] + rules[::2], rules[7:] + rules[:7]):
             with self.subTest(order=order[0]):
                 self.assertEqual(
-                    plan.target_groups(
-                        "<query>" + "".join(order) + "</query>", selected, seconds
-                    ),
+                    plan.target_groups("<query>" + "".join(order) + "</query>", selected, seconds),
                     expected,
                 )
         self.assertEqual(set(expected), {"node", *plan.WORKERD_SHARDS})
@@ -218,9 +202,7 @@ class GroupsTest(unittest.TestCase):
 
     def test_only_cpu_group_disables_test_result_caching(self):
         for group in plan.GROUPS:
-            command = runner.command(
-                "bazel", group, "/tmp/targets.txt", Path("/tmp/cache")
-            )
+            command = runner.command("bazel", group, "/tmp/targets.txt", Path("/tmp/cache"))
             self.assertEqual(command[:2], ["bazel", "test"])
             self.assertEqual("--nocache_test_results" in command, group == "cpu")
             parallel = group in ("node", "python", "check")
@@ -254,10 +236,7 @@ class MainAlwaysTest(unittest.TestCase):
                 ("node", "js_test", []),
             ]
         )
-        selected = {
-            "//a:" + name
-            for name in ("cpu", "image", "clock", "manual_cpu", "workerd", "node")
-        }
+        selected = {"//a:" + name for name in ("cpu", "image", "clock", "manual_cpu", "workerd", "node")}
         self.assertEqual(
             plan.main_always_targets(xml, selected),
             ["//a:clock", "//a:cpu", "//a:image"],
@@ -269,12 +248,8 @@ class MainAlwaysTest(unittest.TestCase):
     def test_a_rerun_leaf_that_bazel_could_cache_fails_even_when_unselected(self):
         for tags in (["cpu", "exclusive", "workerd"], ["container"], ["main_always"]):
             with self.subTest(tags=tags):
-                with self.assertRaisesRegex(
-                    ValueError, "//a:leaf.*external or no-cache"
-                ):
-                    plan.main_always_targets(
-                        self.xml([("leaf", "js_test", tags)]), set()
-                    )
+                with self.assertRaisesRegex(ValueError, "//a:leaf.*external or no-cache"):
+                    plan.main_always_targets(self.xml([("leaf", "js_test", tags)]), set())
 
     def test_the_tree_is_read_from_the_checked_out_commit(self):
         with patch.object(plan, "run", return_value="e" * 40) as run:
@@ -306,9 +281,7 @@ class SelectionTest(unittest.TestCase):
         self,
     ):
         with (
-            patch.object(
-                plan.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)
-            ),
+            patch.object(plan.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)),
             patch.object(plan, "run", return_value="old-commit") as run,
         ):
             before = plan.baseline_targets("old", "bazel", [], False)
@@ -450,9 +423,7 @@ class DispatchTest(unittest.TestCase):
         ]
 
     def roots_for(self, app, resume=False):
-        return plan.dispatch_check_roots(
-            self.roots, plan.dispatch_releases(self.catalog, app), app, resume
-        )
+        return plan.dispatch_check_roots(self.roots, plan.dispatch_releases(self.catalog, app), app, resume)
 
     def test_worker_dispatch_keeps_common_checks_and_only_that_application(self):
         self.assertEqual(set(self.roots_for("tasks")), {*self.common, "//tasks:check"})
@@ -480,9 +451,7 @@ class DispatchTest(unittest.TestCase):
 
     def test_gateway_resume_checks_platform_source_without_a_container_scope(self):
         roots = self.roots_for("codex-gateway", resume=True)
-        self.assertEqual(
-            set(roots), {*self.common, "//codex-gateway:check", "//platform:check"}
-        )
+        self.assertEqual(set(roots), {*self.common, "//codex-gateway:check", "//platform:check"})
         self.assertIn('except attr("tags", "container",', plan.leaf_query(roots, True))
         self.assertNotIn('"container"', plan.leaf_query(roots))
 
@@ -490,9 +459,7 @@ class DispatchTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no release target"):
             self.roots_for("missing")
         with self.assertRaisesRegex(ValueError, "no public :check"):
-            plan.dispatch_check_roots(
-                self.common, plan.dispatch_releases(self.catalog, "tasks"), "tasks"
-            )
+            plan.dispatch_check_roots(self.common, plan.dispatch_releases(self.catalog, "tasks"), "tasks")
 
     def test_resume_removes_images_before_the_single_td_call_but_keeps_the_catalog(
         self,
@@ -599,9 +566,7 @@ class ReleaseTest(unittest.TestCase):
             ),
         ]
         records = plan.release_metadata(self.metadata_xml(entries))
-        self.assertEqual(
-            {record["kind"] for record in records.values()}, plan.RELEASE_KINDS
-        )
+        self.assertEqual({record["kind"] for record in records.values()}, plan.RELEASE_KINDS)
         self.assertEqual(
             records["//website:release_relay"],
             {"app": "website-relay", "kind": "worker", "target": "//website:relay"},
@@ -802,27 +767,72 @@ class RecipeTest(unittest.TestCase):
         worker = ["artifact://tasks:tasks", "release:worker:tasks"]
         for name, recipe, releases in (
             ("worker release without a recipe", self.recipe(), self.releases(**{"//tasks:release": worker})),
-            ("two recipe-user tags", self.recipe(),
-             self.releases(**{"//tasks:release": [*worker, "recipe-user:worker", "recipe-user:image"]})),
-            ("another kind's recipe", self.recipe(), self.releases(**{"//tasks:release": [*worker, "recipe-user:image"]})),
+            (
+                "two recipe-user tags",
+                self.recipe(),
+                self.releases(**{"//tasks:release": [*worker, "recipe-user:worker", "recipe-user:image"]}),
+            ),
+            (
+                "another kind's recipe",
+                self.recipe(),
+                self.releases(**{"//tasks:release": [*worker, "recipe-user:image"]}),
+            ),
             ("no recipe facade", self.xml([]), self.releases()),
-            ("two canaries", self.recipe(),
-             self.releases(**{"//tasks:release": [*worker, "recipe-canary:worker", "recipe-user:worker"]})),
-            ("no canary", self.recipe(), self.releases(**{"//newsletter-console:release": [
-                "artifact://newsletter-console:newsletter-console", "recipe-user:worker",
-                "release:worker:newsletter-console"]})),
-            ("canary of another kind", self.recipe(),
-             self.releases(**{"//tasks:release": [*worker, "recipe-canary:image", "recipe-user:worker"]})),
-            ("image release naming a recipe", self.recipe(), self.releases(**{"//newsletter:release": [
-                "artifact://newsletter:newsletter", "recipe-user:worker", "release:image:newsletter"]})),
+            (
+                "two canaries",
+                self.recipe(),
+                self.releases(**{"//tasks:release": [*worker, "recipe-canary:worker", "recipe-user:worker"]}),
+            ),
+            (
+                "no canary",
+                self.recipe(),
+                self.releases(
+                    **{
+                        "//newsletter-console:release": [
+                            "artifact://newsletter-console:newsletter-console",
+                            "recipe-user:worker",
+                            "release:worker:newsletter-console",
+                        ]
+                    }
+                ),
+            ),
+            (
+                "canary of another kind",
+                self.recipe(),
+                self.releases(**{"//tasks:release": [*worker, "recipe-canary:image", "recipe-user:worker"]}),
+            ),
+            (
+                "image release naming a recipe",
+                self.recipe(),
+                self.releases(
+                    **{
+                        "//newsletter:release": [
+                            "artifact://newsletter:newsletter",
+                            "recipe-user:worker",
+                            "release:image:newsletter",
+                        ]
+                    }
+                ),
+            ),
             ("recipe facade that is not a filegroup", self.recipe(kind="genrule"), self.releases()),
-            ("recipe facade with a release tag", self.recipe(("recipe:worker", "release:worker:tasks")), self.releases()),
+            (
+                "recipe facade with a release tag",
+                self.recipe(("recipe:worker", "release:worker:tasks")),
+                self.releases(),
+            ),
             ("recipe facade naming a recipe", self.recipe(("recipe:worker", "recipe-user:worker")), self.releases()),
             ("recipe of a kind without recipes", self.recipe(("recipe:image",)), self.releases()),
             ("two recipe tags", self.recipe(("recipe:worker", "recipe:image")), self.releases()),
-            ("two recipes of one kind", self.xml([(self.RECIPE, ["recipe:worker"], "filegroup"),
-                                                  ("//tools:other_recipe", ["recipe:worker"], "filegroup")]),
-             self.releases()),
+            (
+                "two recipes of one kind",
+                self.xml(
+                    [
+                        (self.RECIPE, ["recipe:worker"], "filegroup"),
+                        ("//tools:other_recipe", ["recipe:worker"], "filegroup"),
+                    ]
+                ),
+                self.releases(),
+            ),
         ):
             with self.subTest(case=name), self.assertRaises(ValueError):
                 plan.recipe_metadata(recipe, releases)
@@ -846,11 +856,23 @@ class RecipeTest(unittest.TestCase):
 
     def test_release_all_is_the_exact_trailer_in_the_compared_commits(self):
         with tempfile.TemporaryDirectory() as temporary, contextlib.chdir(temporary):
+
             def git(*args, message=None):
                 return subprocess.run(
-                    ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
-                     "-c", "commit.gpgsign=false", *args],
-                    input=message, capture_output=True, text=True, check=True,
+                    [
+                        "git",
+                        "-c",
+                        "user.name=Fixture",
+                        "-c",
+                        "user.email=fixture@example.com",
+                        "-c",
+                        "commit.gpgsign=false",
+                        *args,
+                    ],
+                    input=message,
+                    capture_output=True,
+                    text=True,
+                    check=True,
                 ).stdout.strip()
 
             git("init", "-q")
@@ -866,8 +888,14 @@ class RecipeTest(unittest.TestCase):
                 git("commit", "-q", "--allow-empty", "-F", "-", message=message)
                 with self.subTest(message=message):
                     self.assertFalse(plan.release_all(base))
-            git("commit", "-q", "--allow-empty", "-F", "-",
-                message="Release everything\n\nWhy.\n\nRelease-All: true\nCo-Authored-By: Fixture <fixture@example.com>\n")
+            git(
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-F",
+                "-",
+                message="Release everything\n\nWhy.\n\nRelease-All: true\nCo-Authored-By: Fixture <fixture@example.com>\n",
+            )
             self.assertTrue(plan.release_all(base))
             # An earlier commit of the compared range still counts; without a base the whole graph is selected anyway.
             git("commit", "-q", "--allow-empty", "-m", "later")
@@ -877,19 +905,29 @@ class RecipeTest(unittest.TestCase):
 
     def test_a_push_plan_lists_the_affected_recipe_and_the_trailer(self):
         catalog = {
-            "//newsletter-console:release": {"app": "newsletter-console", "kind": "worker",
-                                             "target": "//newsletter-console:newsletter-console"},
+            "//newsletter-console:release": {
+                "app": "newsletter-console",
+                "kind": "worker",
+                "target": "//newsletter-console:newsletter-console",
+            },
             "//tasks:release": {"app": "tasks", "kind": "worker", "target": "//tasks:tasks"},
         }
-        recipes = {self.RECIPE: {"kind": "worker", "target": self.RECIPE,
-                                 "users": ["newsletter-console", "tasks"], "canary": "newsletter-console"}}
+        recipes = {
+            self.RECIPE: {
+                "kind": "worker",
+                "target": self.RECIPE,
+                "users": ["newsletter-console", "tasks"],
+                "canary": "newsletter-console",
+            }
+        }
         xml = '<query><rule name="//tasks/private:leaf_test" class="js_test"/></query>'
         for selected, trailer in (({self.RECIPE}, False), (set(), True), ({self.RECIPE, "//tasks:release"}, True)):
             with self.subTest(selected=selected, trailer=trailer), tempfile.TemporaryDirectory() as temporary:
                 output = Path(temporary) / "plan.json"
                 with (
-                    patch.object(sys, "argv", ["plan.py", "--base", "base", "--release-input-query",
-                                               "--output", str(output)]),
+                    patch.object(
+                        sys, "argv", ["plan.py", "--base", "base", "--release-input-query", "--output", str(output)]
+                    ),
                     patch.dict(plan.os.environ, {"GITHUB_OUTPUT": ""}),
                     patch.object(plan, "source_tree", return_value="d" * 40),
                     patch.object(plan, "check_scope", return_value=(["//tasks:check"], "q", xml)),
@@ -903,8 +941,7 @@ class RecipeTest(unittest.TestCase):
                     plan.main()
                 result = json.loads(output.read_text())
                 # The recipe facade is a Target Determinator candidate beside the releases and the leaves.
-                self.assertEqual(affected.call_args.args[4],
-                                 {"//tasks/private:leaf_test", *catalog, self.RECIPE})
+                self.assertEqual(affected.call_args.args[4], {"//tasks/private:leaf_test", *catalog, self.RECIPE})
                 release_all.assert_called_once_with("base")
                 self.assertEqual(result["recipes"], [recipes[self.RECIPE]] if self.RECIPE in selected else [])
                 self.assertEqual(result["release_all"], trailer)
@@ -950,10 +987,7 @@ class BaselineTest(unittest.TestCase):
             ) as git,
         ):
             self.assertEqual(plan.baseline()[0], "base")
-        self.assertEqual(
-            git.call_args.args[0], ["git", "merge-base", "origin/main", "head"]
-        )
-
+        self.assertEqual(git.call_args.args[0], ["git", "merge-base", "origin/main", "head"])
 
 
 class VerifiedPlanTest(unittest.TestCase):
@@ -963,13 +997,22 @@ class VerifiedPlanTest(unittest.TestCase):
     BASE = "b" * 40
     RECIPE_LABEL = "//tools/cloud-release:worker_recipe"
     CATALOG = {
-        "//newsletter-console:release": {"app": "newsletter-console", "kind": "worker",
-                                         "target": "//newsletter-console:newsletter-console"},
+        "//newsletter-console:release": {
+            "app": "newsletter-console",
+            "kind": "worker",
+            "target": "//newsletter-console:newsletter-console",
+        },
         "//platform:release": {"app": "platform", "kind": "image", "target": "//platform:platform"},
         "//tasks:release": {"app": "tasks", "kind": "worker", "target": "//tasks:tasks"},
     }
-    RECIPES = {RECIPE_LABEL: {"kind": "worker", "target": RECIPE_LABEL,
-                              "users": ["newsletter-console", "tasks"], "canary": "newsletter-console"}}
+    RECIPES = {
+        RECIPE_LABEL: {
+            "kind": "worker",
+            "target": RECIPE_LABEL,
+            "users": ["newsletter-console", "tasks"],
+            "canary": "newsletter-console",
+        }
+    }
     LEAVES = [
         ("//tasks:unit_test", "js_test", []),
         ("//tasks:clock_test", "js_test", ["main_always", "external"]),
@@ -1021,20 +1064,32 @@ class VerifiedPlanTest(unittest.TestCase):
             github_output = Path(temporary) / "github-output"
             verified_path = Path(temporary) / "verified-plan.json"
             verified_path.write_text(json.dumps(verified) if not isinstance(verified, str) else verified)
-            argv = ["plan.py", "--base", self.BASE, "--release-input-query", "--output", str(output),
-                    "--verified-plan", str(verified_path), *extra]
+            argv = [
+                "plan.py",
+                "--base",
+                self.BASE,
+                "--release-input-query",
+                "--output",
+                str(output),
+                "--verified-plan",
+                str(verified_path),
+                *extra,
+            ]
             with (
                 patch.object(sys, "argv", argv),
                 patch.dict(plan.os.environ, {"GITHUB_OUTPUT": str(github_output)}),
                 # Every Bazel, Git and Target Determinator call goes through a patched function below.
                 patch.object(plan, "run", side_effect=AssertionError("unexpected command")),
                 patch.object(plan, "source_tree", return_value=self.TREE),
-                patch.object(plan, "check_scope", return_value=(["//platform:check", "//tasks:check"], "q",
-                                                                self.xml())) as scope,
-                patch.object(plan, "release_scope", return_value=self.CATALOG if catalog is None else catalog)
-                as release_scope,
-                patch.object(plan, "recipe_scope", return_value=self.RECIPES if recipes is None else recipes)
-                as recipe_scope,
+                patch.object(
+                    plan, "check_scope", return_value=(["//platform:check", "//tasks:check"], "q", self.xml())
+                ) as scope,
+                patch.object(
+                    plan, "release_scope", return_value=self.CATALOG if catalog is None else catalog
+                ) as release_scope,
+                patch.object(
+                    plan, "recipe_scope", return_value=self.RECIPES if recipes is None else recipes
+                ) as recipe_scope,
                 patch.object(plan, "release_all", return_value=trailer) as release_all,
                 patch.object(plan, "baseline_targets", return_value=set(self.CATALOG)) as before,
                 patch.object(plan, "affected_targets", return_value=(set(selected), "native TD")) as affected,
@@ -1042,8 +1097,14 @@ class VerifiedPlanTest(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()) as stdout,
             ):
                 # Kept on the test so a refusal can still show which calls happened before it.
-                self.mocks = mocks = {"scope": scope, "release_scope": release_scope, "recipe_scope": recipe_scope,
-                                      "release_all": release_all, "before": before, "affected": affected}
+                self.mocks = mocks = {
+                    "scope": scope,
+                    "release_scope": release_scope,
+                    "recipe_scope": recipe_scope,
+                    "release_all": release_all,
+                    "before": before,
+                    "affected": affected,
+                }
                 plan.main()
             return json.loads(output.read_text()), github_output.read_text().splitlines(), mocks, stdout.getvalue()
 
@@ -1071,8 +1132,11 @@ class VerifiedPlanTest(unittest.TestCase):
         mocks["release_scope"].assert_called_once()
         mocks["recipe_scope"].assert_called_once()
         mocks["release_all"].assert_called_once_with(self.BASE)
-        self.assertIn('matrix={"include":[{"group":"container","cache":"container"},{"group":"cpu","cache":"cpu"},'
-                      '{"group":"node","cache":"node"}]}', written)
+        self.assertIn(
+            'matrix={"include":[{"group":"container","cache":"container"},{"group":"cpu","cache":"cpu"},'
+            '{"group":"node","cache":"node"}]}',
+            written,
+        )
         self.assertIn("has_work=true", written)
         self.assertIn("tree=" + self.TREE, written)
         self.assertIn("base=" + self.BASE, written)
@@ -1088,18 +1152,33 @@ class VerifiedPlanTest(unittest.TestCase):
         self.assertEqual(result["releases"], [self.CATALOG["//tasks:release"]])
 
     def test_full_scope_refuses_a_plan_that_does_not_match_this_commit(self):
-        other_catalog = {**self.CATALOG, "//links:release": {"app": "links", "kind": "worker", "target": "//links:links"}}
+        other_catalog = {
+            **self.CATALOG,
+            "//links:release": {"app": "links", "kind": "worker", "target": "//links:links"},
+        }
         changed_recipe = {self.RECIPE_LABEL: {**self.RECIPES[self.RECIPE_LABEL], "canary": "tasks"}}
         for name, branch, kwargs, message in (
             ("tree", self.branch_plan(tree="e" * 40), {}, "another code tree"),
             ("base", self.branch_plan(base="f" * 40), {}, "another cumulative base"),
             ("catalog differs", self.branch_plan(), {"catalog": other_catalog}, "release catalog differs"),
-            ("catalog order", self.branch_plan(release_catalog=list(reversed(self.branch_plan()["release_catalog"]))),
-             {}, "release catalog differs"),
-            ("release outside", self.branch_plan(releases=[{"app": "links", "kind": "worker", "target": "//links:links"}]),
-             {}, "outside this commit's catalog"),
-            ("release changed", self.branch_plan(releases=[{**self.CATALOG["//tasks:release"], "target": "//tasks:x"}]),
-             {}, "outside this commit's catalog"),
+            (
+                "catalog order",
+                self.branch_plan(release_catalog=list(reversed(self.branch_plan()["release_catalog"]))),
+                {},
+                "release catalog differs",
+            ),
+            (
+                "release outside",
+                self.branch_plan(releases=[{"app": "links", "kind": "worker", "target": "//links:links"}]),
+                {},
+                "outside this commit's catalog",
+            ),
+            (
+                "release changed",
+                self.branch_plan(releases=[{**self.CATALOG["//tasks:release"], "target": "//tasks:x"}]),
+                {},
+                "outside this commit's catalog",
+            ),
             ("recipe", self.branch_plan(), {"recipes": changed_recipe}, "recipes differ"),
             ("unchecked main_always", self.branch_plan(main_always=["//tasks:other_test"]), {}, "did not check"),
         ):
@@ -1132,8 +1211,16 @@ class VerifiedPlanTest(unittest.TestCase):
 
     def test_partial_scope_drops_the_leaves_the_branch_run_proved_and_keeps_main_always(self):
         # Main's cumulative base differs: Target Determinator selects more than the branch run checked.
-        selected = {"//tasks:unit_test", "//tasks:clock_test", "//tasks:bound_test", "//tasks:runtime_test",
-                    "//tasks:new_test", "//platform:image_test", "//tasks:release", "//platform:release"}
+        selected = {
+            "//tasks:unit_test",
+            "//tasks:clock_test",
+            "//tasks:bound_test",
+            "//tasks:runtime_test",
+            "//tasks:new_test",
+            "//platform:image_test",
+            "//tasks:release",
+            "//platform:release",
+        }
         branch = self.branch_plan(base="e" * 40)
         result, written, mocks, stdout = self.run_plan(branch, "--verified-scope", "partial", selected=selected)
         mocks["affected"].assert_called_once()
@@ -1157,8 +1244,9 @@ class VerifiedPlanTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "plan.json"
             with (
-                patch.object(sys, "argv", ["plan.py", "--base", self.BASE, "--release-input-query", "--output",
-                                           str(output)]),
+                patch.object(
+                    sys, "argv", ["plan.py", "--base", self.BASE, "--release-input-query", "--output", str(output)]
+                ),
                 patch.dict(plan.os.environ, {"GITHUB_OUTPUT": ""}),
                 patch.object(plan, "source_tree", return_value=self.TREE),
                 patch.object(plan, "check_scope", return_value=(["//tasks:check"], "q", self.xml())),
@@ -1172,11 +1260,15 @@ class VerifiedPlanTest(unittest.TestCase):
             ):
                 plan.main()
             fresh = json.loads(output.read_text())
-        self.assertEqual(sorted(label for group in fresh["groups"].values() for label in group),
-                         sorted(label for label in selected if label.endswith("_test")))
+        self.assertEqual(
+            sorted(label for group in fresh["groups"].values() for label in group),
+            sorted(label for label in selected if label.endswith("_test")),
+        )
         self.assertEqual(fresh["selector"], "native TD")
-        self.assertEqual({key: fresh[key] for key in ("releases", "main_always", "release_catalog", "recipes")},
-                         {key: result[key] for key in ("releases", "main_always", "release_catalog", "recipes")})
+        self.assertEqual(
+            {key: fresh[key] for key in ("releases", "main_always", "release_catalog", "recipes")},
+            {key: result[key] for key in ("releases", "main_always", "release_catalog", "recipes")},
+        )
 
     def empty_branch_plan(self, **changes):
         """A verified plan with nothing to run or release on main: its checks passed on the branch, none is
@@ -1213,17 +1305,37 @@ class VerifiedPlanTest(unittest.TestCase):
     def test_the_fast_lane_refuses_a_plan_with_anything_to_run_or_release_on_main(self):
         website = {"app": "website", "kind": "website", "target": "//website:website"}
         for name, branch, trailer, message in (
-            ("check", self.empty_branch_plan(groups={"cpu": ["//tasks:bound_test"]}, main_always=["//tasks:bound_test"]),
-             False, "PLAN_HAS_CHECKS"),
-            ("main_always leaf", self.empty_branch_plan(main_always=["//tasks:clock_test"]), False,
-             "PLAN_HAS_MAIN_ALWAYS"),
-            ("recipe check", self.empty_branch_plan(recipes=[self.RECIPES[self.RECIPE_LABEL]]), False,
-             "PLAN_HAS_RECIPES"),
+            (
+                "check",
+                self.empty_branch_plan(groups={"cpu": ["//tasks:bound_test"]}, main_always=["//tasks:bound_test"]),
+                False,
+                "PLAN_HAS_CHECKS",
+            ),
+            (
+                "main_always leaf",
+                self.empty_branch_plan(main_always=["//tasks:clock_test"]),
+                False,
+                "PLAN_HAS_MAIN_ALWAYS",
+            ),
+            (
+                "recipe check",
+                self.empty_branch_plan(recipes=[self.RECIPES[self.RECIPE_LABEL]]),
+                False,
+                "PLAN_HAS_RECIPES",
+            ),
             ("release all", self.empty_branch_plan(), True, "PLAN_RELEASE_ALL"),
-            ("worker artifact", self.empty_branch_plan(releases=[self.CATALOG["//tasks:release"]]), False,
-             "PLAN_HAS_ARTIFACTS"),
-            ("image artifact", self.empty_branch_plan(releases=[self.CATALOG["//platform:release"]]), False,
-             "PLAN_HAS_ARTIFACTS"),
+            (
+                "worker artifact",
+                self.empty_branch_plan(releases=[self.CATALOG["//tasks:release"]]),
+                False,
+                "PLAN_HAS_ARTIFACTS",
+            ),
+            (
+                "image artifact",
+                self.empty_branch_plan(releases=[self.CATALOG["//platform:release"]]),
+                False,
+                "PLAN_HAS_ARTIFACTS",
+            ),
             ("release without artifact", self.empty_branch_plan(releases=[website]), False, "PLAN_HAS_RELEASES"),
             ("tree", self.empty_branch_plan(tree="e" * 40), False, "another code tree"),
             ("base", self.empty_branch_plan(base="f" * 40), False, "another cumulative base"),
@@ -1236,8 +1348,14 @@ class VerifiedPlanTest(unittest.TestCase):
                     self.mocks[call].assert_not_called()
         self.assertEqual(
             set(plan.FAST_LANE_REFUSALS),
-            {"PLAN_HAS_CHECKS", "PLAN_HAS_MAIN_ALWAYS", "PLAN_HAS_RECIPES", "PLAN_RELEASE_ALL", "PLAN_HAS_ARTIFACTS",
-             "PLAN_HAS_RELEASES"},
+            {
+                "PLAN_HAS_CHECKS",
+                "PLAN_HAS_MAIN_ALWAYS",
+                "PLAN_HAS_RECIPES",
+                "PLAN_RELEASE_ALL",
+                "PLAN_HAS_ARTIFACTS",
+                "PLAN_HAS_RELEASES",
+            },
         )
 
     def test_the_fast_lane_refusal_reads_only_what_main_would_run_or_release(self):
@@ -1254,11 +1372,29 @@ class VerifiedPlanTest(unittest.TestCase):
             output = str(Path(temporary) / "plan.json")
             for argv in (
                 ["--base", self.BASE, "--release-input-query", "--fast-lane"],
-                ["--base", self.BASE, "--release-input-query", "--verified-plan", str(path), "--verified-scope",
-                 "partial", "--fast-lane"],
+                [
+                    "--base",
+                    self.BASE,
+                    "--release-input-query",
+                    "--verified-plan",
+                    str(path),
+                    "--verified-scope",
+                    "partial",
+                    "--fast-lane",
+                ],
                 ["--base", self.BASE, "--release-input-query", "--verified-plan", str(path), "--fast-lane"],
-                ["--base", self.BASE, "--release-input-query", "--app", "tasks", "--verified-plan", str(path),
-                 "--verified-scope", "full", "--fast-lane"],
+                [
+                    "--base",
+                    self.BASE,
+                    "--release-input-query",
+                    "--app",
+                    "tasks",
+                    "--verified-plan",
+                    str(path),
+                    "--verified-scope",
+                    "full",
+                    "--fast-lane",
+                ],
             ):
                 with (
                     self.subTest(argv=argv),
@@ -1280,9 +1416,20 @@ class VerifiedPlanTest(unittest.TestCase):
 
             def git(*args):
                 return subprocess.run(
-                    ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
-                     "-c", "commit.gpgsign=false", *args],
-                    cwd=repository, capture_output=True, text=True, check=True,
+                    [
+                        "git",
+                        "-c",
+                        "user.name=Fixture",
+                        "-c",
+                        "user.email=fixture@example.com",
+                        "-c",
+                        "commit.gpgsign=false",
+                        *args,
+                    ],
+                    cwd=repository,
+                    capture_output=True,
+                    text=True,
+                    check=True,
                 ).stdout.strip()
 
             git("init", "-q")
@@ -1297,28 +1444,49 @@ class VerifiedPlanTest(unittest.TestCase):
             verified = directory / "verified-plan.json"
             verified.write_text(json.dumps(self.empty_branch_plan(tree=tree, base=base)))
             output = directory / "plan.json"
-            command = [sys.executable, plan.__file__, "--bazel", str(stub), "--determinator", str(stub),
-                       "--base", base, "--output", str(output), "--release-input-query", 'attr(tags, "release:", //...)',
-                       "--verified-plan", str(verified), "--verified-scope", "full"]
-            environment = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(directory),
-                           "GITHUB_OUTPUT": str(directory / "github-output")}
-            result = subprocess.run([*command, "--fast-lane"], cwd=repository, env=environment, capture_output=True,
-                                    text=True, check=False)
+            command = [
+                sys.executable,
+                plan.__file__,
+                "--bazel",
+                str(stub),
+                "--determinator",
+                str(stub),
+                "--base",
+                base,
+                "--output",
+                str(output),
+                "--release-input-query",
+                'attr(tags, "release:", //...)',
+                "--verified-plan",
+                str(verified),
+                "--verified-scope",
+                "full",
+            ]
+            environment = {
+                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                "HOME": str(directory),
+                "GITHUB_OUTPUT": str(directory / "github-output"),
+            }
+            result = subprocess.run(
+                [*command, "--fast-lane"], cwd=repository, env=environment, capture_output=True, text=True, check=False
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertFalse(calls.exists(), "the fast lane called Bazel or Target Determinator")
             written = json.loads(output.read_text())
             self.assertEqual((written["tree"], written["base"], written["groups"]), (tree, base, {}))
             self.assertIn("has_work=false", (directory / "github-output").read_text().splitlines())
             # The stub is noticed: without the fast lane the full scope reads the catalog from Bazel first.
-            result = subprocess.run(command, cwd=repository, env=environment, capture_output=True, text=True,
-                                    check=False)
+            result = subprocess.run(
+                command, cwd=repository, env=environment, capture_output=True, text=True, check=False
+            )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(" query ", calls.read_text())
 
     def test_partial_scope_refuses_another_tree(self):
         with self.assertRaisesRegex(ValueError, "another code tree"):
-            self.run_plan(self.branch_plan(tree="e" * 40), "--verified-scope", "partial",
-                          selected={"//tasks:unit_test"})
+            self.run_plan(
+                self.branch_plan(tree="e" * 40), "--verified-scope", "partial", selected={"//tasks:unit_test"}
+            )
 
     def test_a_verified_plan_needs_its_scope_and_a_push_plan(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -1329,12 +1497,38 @@ class VerifiedPlanTest(unittest.TestCase):
                 ["--base", self.BASE, "--release-input-query", "--verified-plan", str(path)],
                 ["--base", self.BASE, "--release-input-query", "--verified-scope", "full"],
                 ["--base", self.BASE, "--verified-plan", str(path), "--verified-scope", "full"],
-                ["--base", self.BASE, "--release-input-query", "--app", "tasks", "--verified-plan", str(path),
-                 "--verified-scope", "full"],
-                ["--base", self.BASE, "--release-input-query", "--app", "platform", "--resume-vps-release",
-                 "--verified-plan", str(path), "--verified-scope", "partial"],
-                ["--base", self.BASE, "--release-input-query", "--verified-plan", str(path),
-                 "--verified-scope", "none"],
+                [
+                    "--base",
+                    self.BASE,
+                    "--release-input-query",
+                    "--app",
+                    "tasks",
+                    "--verified-plan",
+                    str(path),
+                    "--verified-scope",
+                    "full",
+                ],
+                [
+                    "--base",
+                    self.BASE,
+                    "--release-input-query",
+                    "--app",
+                    "platform",
+                    "--resume-vps-release",
+                    "--verified-plan",
+                    str(path),
+                    "--verified-scope",
+                    "partial",
+                ],
+                [
+                    "--base",
+                    self.BASE,
+                    "--release-input-query",
+                    "--verified-plan",
+                    str(path),
+                    "--verified-scope",
+                    "none",
+                ],
             ):
                 with (
                     self.subTest(argv=argv),

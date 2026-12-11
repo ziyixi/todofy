@@ -20,9 +20,7 @@ if __name__ == "__main__":
         root = Path(temporary)
         for source in args.manifest:
             shutil.copyfile(source, root / source.name)
-        raw = subprocess.check_output(
-            [str(args.kubectl.resolve()), "kustomize", str(root)]
-        )
+        raw = subprocess.check_output([str(args.kubectl.resolve()), "kustomize", str(root)])
     resources = {
         "apiVersion": "v1",
         "kind": "List",

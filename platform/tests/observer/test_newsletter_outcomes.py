@@ -106,9 +106,7 @@ class NewsletterOutcomeTests(unittest.TestCase):
             with self.subTest(config=config):
                 result = observe({**monitor(), "config_sync": config})
                 self.assertEqual(result["state"], "healthy")
-                self.assertEqual(
-                    result["config_sync"], {"error": "CONFIG_STATUS_UNAVAILABLE"}
-                )
+                self.assertEqual(result["config_sync"], {"error": "CONFIG_STATUS_UNAVAILABLE"})
 
     def test_legacy_monitor_preserves_health_without_inventing_outcomes(self):
         result = observe(monitor(1))
@@ -137,9 +135,7 @@ class NewsletterOutcomeTests(unittest.TestCase):
                     value["latest_delivery"]["state"] = state
                     value["worker_healthy"] = healthy
                     result = observe(value)
-                    self.assertEqual(
-                        result["state"], "healthy" if healthy else "unavailable"
-                    )
+                    self.assertEqual(result["state"], "healthy" if healthy else "unavailable")
                     self.assertEqual(result["latest_delivery_state"], state)
 
     def test_no_delivery_record_is_absent_not_a_success_or_failure(self):

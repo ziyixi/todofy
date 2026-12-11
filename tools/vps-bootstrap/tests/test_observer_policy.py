@@ -47,9 +47,7 @@ class ObserverPolicyTests(unittest.TestCase):
             patch.object(policy, "DESTINATION", self.destination),
             patch.object(policy, "ENABLED", self.enabled),
             patch.object(policy, "PROFILES", self.profiles),
-            patch.object(
-                policy, "secure_path", side_effect=lambda path, **kwargs: Path(path)
-            ),
+            patch.object(policy, "secure_path", side_effect=lambda path, **kwargs: Path(path)),
         )
 
     def enter_environment(self):
@@ -57,31 +55,18 @@ class ObserverPolicyTests(unittest.TestCase):
             self.enterContext(manager)
 
     def test_baseline_and_exact_send_only_methods_are_pinned(self):
-        self.assertEqual(
-            hashlib.sha256(self.content).hexdigest(), policy.PROFILE_SHA256
-        )
+        self.assertEqual(hashlib.sha256(self.content).hexdigest(), policy.PROFILE_SHA256)
         text = self.content.decode()
-        rules = [
-            line.strip()
-            for line in text.splitlines()
-            if line.lstrip().startswith("dbus")
-        ]
+        rules = [line.strip() for line in text.splitlines() if line.lstrip().startswith("dbus")]
         self.assertEqual(len(rules), 7)
-        self.assertTrue(
-            all(
-                rule.startswith("dbus (send) bus=system path=/org/freedesktop/")
-                for rule in rules
-            )
-        )
+        self.assertTrue(all(rule.startswith("dbus (send) bus=system path=/org/freedesktop/") for rule in rules))
         self.assertNotIn("member=GetAll", text)
         self.assertNotIn("member=Set", text)
         self.assertNotIn("dbus (receive", text)
         self.assertIn("deny mount,", text)
         self.assertIn("deny /sys/kernel/security/** rwklx,", text)
         for unit in ("k3s", "cloudflared", "ssh", "cloudflared_2dplatform"):
-            self.assertIn(
-                "path=/org/freedesktop/systemd1/unit/" + unit + "_2eservice", text
-            )
+            self.assertIn("path=/org/freedesktop/systemd1/unit/" + unit + "_2eservice", text)
 
     def test_syntax_failure_cannot_write_or_load_profile(self):
         self.enter_environment()
@@ -196,9 +181,7 @@ class ObserverPolicyTests(unittest.TestCase):
                 patch.object(
                     Path,
                     "stat",
-                    return_value=SimpleNamespace(
-                        st_uid=uid, st_gid=gid, st_mode=0o100000 | mode
-                    ),
+                    return_value=SimpleNamespace(st_uid=uid, st_gid=gid, st_mode=0o100000 | mode),
                 ),
                 self.assertRaisesRegex(BootstrapError, "OBSERVER_POLICY_PATH_INVALID"),
             ):

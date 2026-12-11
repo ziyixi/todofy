@@ -166,9 +166,7 @@ class ValuationTest(unittest.TestCase):
         self.assertEqual(resolve("abc-b", session), ASSET_B)
         self.assertIsNone(resolve("ABCA", session))
         self.assertEqual(resolve("ABCA", session + timedelta(days=1)), ASSET_B)
-        self.assertEqual(
-            _cover_symbol_resolver(universe, [])("ABCA", session), ASSET_SINGLE
-        )
+        self.assertEqual(_cover_symbol_resolver(universe, [])("ABCA", session), ASSET_SINGLE)
 
     def test_dual_class_market_cap_is_issuer_level(self) -> None:
         """Both share classes receive identical issuer market cap and class-specific security cap."""
@@ -249,9 +247,7 @@ class ValuationTest(unittest.TestCase):
                 (ASSET_B, "2025-05-05", "2025-05-06T10:00:00Z"),
             ]
         )
-        res = valuation(
-            material, samples, time_policy="public_reconstructed", provenance=True
-        )
+        res = valuation(material, samples, time_policy="public_reconstructed", provenance=True)
         # 1,000 * 600,000 + 2,000,000 * 400 = 600,000,000 + 800,000,000 = 1,400,000,000
         expected_issuer = 1_400_000_000.0
         self.assertAlmostEqual(res.loc[0, "market_cap_issuer_value"], expected_issuer)
@@ -266,18 +262,10 @@ class ValuationTest(unittest.TestCase):
         self.assertEqual(res.loc[1, "market_cap_security_status"], "ok")
 
         # Ratios use issuer market cap identically across both share classes
-        self.assertAlmostEqual(
-            res.loc[0, "book_to_market_value"], 50_000_000.0 / expected_issuer
-        )
-        self.assertAlmostEqual(
-            res.loc[1, "book_to_market_value"], 50_000_000.0 / expected_issuer
-        )
-        self.assertAlmostEqual(
-            res.loc[0, "earnings_yield_value"], 10_000_000.0 / expected_issuer
-        )
-        self.assertAlmostEqual(
-            res.loc[1, "earnings_yield_value"], 10_000_000.0 / expected_issuer
-        )
+        self.assertAlmostEqual(res.loc[0, "book_to_market_value"], 50_000_000.0 / expected_issuer)
+        self.assertAlmostEqual(res.loc[1, "book_to_market_value"], 50_000_000.0 / expected_issuer)
+        self.assertAlmostEqual(res.loc[0, "earnings_yield_value"], 10_000_000.0 / expected_issuer)
+        self.assertAlmostEqual(res.loc[1, "earnings_yield_value"], 10_000_000.0 / expected_issuer)
 
     def test_two_listed_classes_with_different_prices(self) -> None:
         """Symbol carry-back from a newer filing resolves pre-2019 cover rows without symbols."""
@@ -428,9 +416,7 @@ class ValuationTest(unittest.TestCase):
             ),
         }
         samples = _sample_rows([(ASSET_A, "2025-05-05", "2025-05-06T10:00:00Z")])
-        res = valuation(
-            material, samples, time_policy="public_reconstructed", provenance=True
-        )
+        res = valuation(material, samples, time_policy="public_reconstructed", provenance=True)
         # 300 * 150 + 400 * 152 + 50 * 150 (Class A primary) = 45000 + 60800 + 7500 = 113300
         self.assertAlmostEqual(res.loc[0, "market_cap_issuer_value"], 113_300.0)
         self.assertEqual(res.loc[0, "market_cap_issuer_status"], "approximate")
@@ -511,9 +497,7 @@ class ValuationTest(unittest.TestCase):
             ]
         )
         res = valuation(material, samples, time_policy="public_reconstructed")
-        self.assertEqual(
-            res.loc[0, "market_cap_security_status"], "class_shares_unavailable"
-        )
+        self.assertEqual(res.loc[0, "market_cap_security_status"], "class_shares_unavailable")
         self.assertTrue(np.isnan(res.loc[0, "market_cap_security_value"]))
         self.assertEqual(res.loc[1, "market_cap_security_status"], "ok")
         self.assertAlmostEqual(
@@ -583,9 +567,7 @@ class ValuationTest(unittest.TestCase):
                 (ASSET_SINGLE, "2025-05-12", "2025-05-13T10:00:00Z"),
             ]
         )
-        res = valuation(
-            material, samples, time_policy="public_reconstructed", provenance=True
-        )
+        res = valuation(material, samples, time_policy="public_reconstructed", provenance=True)
         self.assertAlmostEqual(res.loc[0, "market_cap_issuer_value"], 200_000_000.0)
         self.assertAlmostEqual(res.loc[1, "market_cap_issuer_value"], 200_000_000.0)
         self.assertEqual(res.loc[0, "market_cap_issuer_status"], "ok")
@@ -622,10 +604,7 @@ class ValuationTest(unittest.TestCase):
                 ]
             ),
             "raw": pd.DataFrame(
-                [
-                    {"asset_id": ASSET_SINGLE, "date": day, "close": 100.0}
-                    for day in ("2025-05-09", "2025-05-12")
-                ]
+                [{"asset_id": ASSET_SINGLE, "date": day, "close": 100.0} for day in ("2025-05-09", "2025-05-12")]
             ),
         }
         samples = _sample_rows(
@@ -664,9 +643,7 @@ class ValuationTest(unittest.TestCase):
                 )
                 for name in ("market_cap_issuer", "market_cap_security"):
                     self.assertEqual(res[f"{name}_status"].tolist(), ["ok", status])
-                    np.testing.assert_allclose(
-                        res[f"{name}_value"], [1e8, 1e8 * factor]
-                    )
+                    np.testing.assert_allclose(res[f"{name}_value"], [1e8, 1e8 * factor])
                 np.testing.assert_allclose(res["valuation_split_factor"], [1.0, factor])
 
     def test_statement_eps_reference_date_is_filing_date(self) -> None:
@@ -863,9 +840,7 @@ class ValuationTest(unittest.TestCase):
                 ]
             ),
             "fundamentals": pd.DataFrame(facts),
-            "raw": pd.DataFrame(
-                [{"asset_id": ASSET_SINGLE, "date": "2025-05-05", "close": 100.0}]
-            ),
+            "raw": pd.DataFrame([{"asset_id": ASSET_SINGLE, "date": "2025-05-05", "close": 100.0}]),
         }
         samples = _sample_rows([(ASSET_SINGLE, "2025-05-05", "2025-05-06T10:00:00Z")])
         split_events = pd.DataFrame(
@@ -878,9 +853,7 @@ class ValuationTest(unittest.TestCase):
                 }
             ]
         )
-        derived = derived_fundamentals(
-            material, samples, time_policy="public_reconstructed"
-        )
+        derived = derived_fundamentals(material, samples, time_policy="public_reconstructed")
         res = valuation(
             material,
             samples,
@@ -957,9 +930,7 @@ class ValuationTest(unittest.TestCase):
                 ]
             ),
             "fundamentals": pd.DataFrame(facts),
-            "raw": pd.DataFrame(
-                [{"asset_id": ASSET_SINGLE, "date": "2025-05-05", "close": 100.0}]
-            ),
+            "raw": pd.DataFrame([{"asset_id": ASSET_SINGLE, "date": "2025-05-05", "close": 100.0}]),
         }
         samples = _sample_rows([(ASSET_SINGLE, "2025-05-05", "2025-05-06T10:00:00Z")])
         res_no_fx = valuation(material, samples, time_policy="public_reconstructed")
@@ -967,14 +938,10 @@ class ValuationTest(unittest.TestCase):
         self.assertEqual(res_no_fx.loc[0, "book_to_market_status"], "fx_unavailable")
         self.assertTrue(np.isnan(res_no_fx.loc[0, "book_to_market_value"]))
 
-        fx = pd.DataFrame(
-            [{"currency": "EUR", "date": "2025-05-05", "rate_to_usd": 1.10}]
-        )
+        fx = pd.DataFrame([{"currency": "EUR", "date": "2025-05-05", "rate_to_usd": 1.10}])
         res_fx = valuation(material, samples, time_policy="public_reconstructed", fx=fx)
         self.assertEqual(res_fx.loc[0, "book_to_market_status"], "ok")
-        self.assertAlmostEqual(
-            res_fx.loc[0, "book_to_market_value"], 55_000.0 / 100_000.0
-        )
+        self.assertAlmostEqual(res_fx.loc[0, "book_to_market_value"], 55_000.0 / 100_000.0)
 
     def test_missing_price_and_stale_shares(self) -> None:
         cal = _business_days("2024-01-01", "2025-06-30")
@@ -1078,9 +1045,7 @@ class ValuationTest(unittest.TestCase):
             ),
         }
         samples = _sample_rows([(ASSET_SINGLE, "2025-05-15", "2025-05-16T10:00:00Z")])
-        res = valuation(
-            material, samples, time_policy="public_reconstructed", provenance=True
-        )
+        res = valuation(material, samples, time_policy="public_reconstructed", provenance=True)
         self.assertAlmostEqual(res.loc[0, "market_cap_issuer_value"], 200_000.0)
         self.assertEqual(res.loc[0, "market_cap_issuer_status"], "split_unverified")
         self.assertEqual(res.loc[0, "valuation_split_basis"], "vendor_bars")
@@ -1425,9 +1390,7 @@ class ValuationTest(unittest.TestCase):
         self.assertEqual(res.loc[0, "net_payout_yield_status"], "approximate")
         self.assertAlmostEqual(res.loc[0, "net_payout_yield_value"], 5000.0 / 100_000.0)
         self.assertEqual(res.loc[0, "enterprise_value_status"], "approximate")
-        self.assertAlmostEqual(
-            res.loc[0, "enterprise_value_value"], 100_000.0 + 10_000.0 - 20_000.0
-        )
+        self.assertAlmostEqual(res.loc[0, "enterprise_value_value"], 100_000.0 + 10_000.0 - 20_000.0)
         # Truly stale cash-flow issuer remains stale
         self.assertEqual(res.loc[1, "net_payout_yield_status"], "stale")
         self.assertTrue(np.isnan(res.loc[1, "net_payout_yield_value"]))
@@ -1541,9 +1504,7 @@ class ValuationTest(unittest.TestCase):
                 (ASSET_A, "2025-05-15", "2025-05-16T10:00:00Z"),
             ]
         )
-        res = valuation(
-            material, samples, time_policy="public_reconstructed", provenance=True
-        )
+        res = valuation(material, samples, time_policy="public_reconstructed", provenance=True)
         self.assertAlmostEqual(float(res.loc[0, "valuation_split_factor"]), 1.0)
         self.assertAlmostEqual(float(res.loc[0, "market_cap_issuer_value"]), 50_000.0)
         self.assertAlmostEqual(float(res.loc[1, "valuation_split_factor"]), 1.575)

@@ -39,8 +39,7 @@ def preflight(bundle):
     )
     distribution = platform.freedesktop_os_release()
     require(
-        distribution.get("ID") == "ubuntu"
-        and distribution.get("VERSION_ID") == "24.04",
+        distribution.get("ID") == "ubuntu" and distribution.get("VERSION_ID") == "24.04",
         "DISTRIBUTION_UNSUPPORTED",
     )
     for binary in (
@@ -51,20 +50,13 @@ def preflight(bundle):
         "ip6tables-restore",
     ):
         require(shutil.which(binary) is not None, "SYSTEM_PREREQUISITE_MISSING")
-    cloudflared = binaries.connector_preflight(
-        read_json(Path(bundle) / "versions.json")
-    )
+    cloudflared = binaries.connector_preflight(read_json(Path(bundle) / "versions.json"))
     for name in (
         "k3s.service",
         "cloudflared-platform.service",
     ):
         destination = host.real_path(Path("/etc/systemd/system") / name)
-        desired = (
-            (Path(bundle) / "units" / name)
-            .read_text()
-            .replace("@CLOUDFLARED@", cloudflared)
-            .encode()
-        )
+        desired = (Path(bundle) / "units" / name).read_text().replace("@CLOUDFLARED@", cloudflared).encode()
         if destination.exists():
             require(
                 destination.is_file() and destination.read_bytes() == desired,
@@ -74,8 +66,7 @@ def preflight(bundle):
     if configuration.exists():
         require(
             configuration.is_file()
-            and configuration.read_bytes()
-            == (Path(bundle) / "units/k3s-config.yaml").read_bytes(),
+            and configuration.read_bytes() == (Path(bundle) / "units/k3s-config.yaml").read_bytes(),
             "K3S_CONFIGURATION_CONFLICT",
         )
     node_address.preflight(bundle)

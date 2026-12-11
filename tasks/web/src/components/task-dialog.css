@@ -198,10 +198,7 @@
 .task-detail-dialog .task-child-add-trigger {
   font-size: 14px;
 }
-.task-detail-dialog
-  .task-child-row
-  .complete-button
-  > svg:first-child:not(:only-child) {
+.task-detail-dialog .task-child-row .complete-button > svg:first-child:not(:only-child) {
   width: 20px;
   height: 20px;
 }

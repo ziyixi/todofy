@@ -96,6 +96,4 @@ def patched_jwks() -> Any:
     def read(_request: Any, **_kwargs: Any) -> io.BytesIO:
         return io.BytesIO(json.dumps({"keys": [JWK]}).encode())
 
-    return mock.patch(
-        "jwt.jwks_client.urllib.request.OpenerDirector.open", side_effect=read
-    )
+    return mock.patch("jwt.jwks_client.urllib.request.OpenerDirector.open", side_effect=read)

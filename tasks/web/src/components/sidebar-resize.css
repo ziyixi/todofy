@@ -8,7 +8,7 @@
   touch-action: none;
 }
 .app-shell > .sidebar-resize::after {
-  content: "";
+  content: '';
   position: absolute;
   top: calc(50% - 22px);
   height: 44px;

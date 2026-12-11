@@ -45,9 +45,7 @@ PATHS = {
 
 def newsletter_container(runtime):
     deployment = next(
-        item
-        for item in runtime["items"]
-        if item["kind"] == "Deployment" and item["metadata"]["name"] == "newsletter"
+        item for item in runtime["items"] if item["kind"] == "Deployment" and item["metadata"]["name"] == "newsletter"
     )
     return deployment["spec"]["template"]["spec"]["containers"][0]
 
@@ -60,16 +58,9 @@ class BootstrapTests(unittest.TestCase):
         }
         runtime = prepare.render(ROOT, SHA, images)
         self.assertEqual(len(runtime["items"]), 14)
-        configured = next(
-            item
-            for item in runtime["items"]
-            if item["metadata"]["name"] == "platform-runtime-config"
-        )
+        configured = next(item for item in runtime["items"] if item["metadata"]["name"] == "platform-runtime-config")
         self.assertEqual(
-            {
-                item.key
-                for item in configuration(configured["data"]["runtime.json"]).workloads
-            },
+            {item.key for item in configuration(configured["data"]["runtime.json"]).workloads},
             {"newsletter", "platform-runtime", "codex-gateway"},
         )
         path, private = self.private()
@@ -98,9 +89,7 @@ class BootstrapTests(unittest.TestCase):
 
     def bundle(self):
         output = self.base / "public-bundle"
-        deployment = yaml.safe_load(
-            (ROOT / "platform/k3s/newsletter/deployment.yaml").read_text()
-        )
+        deployment = yaml.safe_load((ROOT / "platform/k3s/newsletter/deployment.yaml").read_text())
         for variable in deployment["spec"]["template"]["spec"]["containers"][0]["env"]:
             if variable["name"] == "NEWSLETTER_BOOTSTRAP_DRAIN_KEY":
                 variable["value"] = "release-" + SHA
@@ -174,11 +163,8 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn("--token-file %d/connector-token", connector_unit)
         self.assertNotIn("--token ", connector_unit)
         self.assertEqual(
-            connector_unit.replace("@CLOUDFLARED@", str(binaries.CONNECTOR))
-            .split("ExecStart=", 1)[1]
-            .splitlines()[0],
-            str(binaries.CONNECTOR)
-            + " --no-autoupdate tunnel run --token-file %d/connector-token",
+            connector_unit.replace("@CLOUDFLARED@", str(binaries.CONNECTOR)).split("ExecStart=", 1)[1].splitlines()[0],
+            str(binaries.CONNECTOR) + " --no-autoupdate tunnel run --token-file %d/connector-token",
         )
 
     def test_unsupported_or_missing_connector_pin_is_refused(self):
@@ -207,11 +193,7 @@ class BootstrapTests(unittest.TestCase):
         versions_path = bundle / "versions.json"
         manifest_path = bundle / "manifest.json"
         original = config.read_json(versions_path)
-        legacy = {
-            name: value
-            for name, value in original["k3s"].items()
-            if name in {"version", "linux_amd64_sha256"}
-        }
+        legacy = {name: value for name, value in original["k3s"].items() if name in {"version", "linux_amd64_sha256"}}
         for pinned in (original["k3s"], legacy):
             with self.subTest(runtime_metadata=len(pinned) == 4):
                 versions_path.write_text(json.dumps({**original, "k3s": pinned}))
@@ -227,11 +209,7 @@ class BootstrapTests(unittest.TestCase):
         original = config.read_json(versions_path)
         current = original["k3s"]
         invalid = (
-            {
-                name: value
-                for name, value in current.items()
-                if name != "linux_amd64_data_sha256"
-            },
+            {name: value for name, value in current.items() if name != "linux_amd64_data_sha256"},
             {**current, "linux_amd64_runtime_sha256": "not-a-checksum"},
             {**current, "linux_amd64_data_sha256": 42},
             {**current, "url": "https://example.invalid/runtime"},
@@ -250,12 +228,9 @@ class BootstrapTests(unittest.TestCase):
         daily = next(
             item
             for item in runtime["items"]
-            if item["kind"] == "CronJob"
-            and item["metadata"]["name"] == "newsletter-daily"
+            if item["kind"] == "CronJob" and item["metadata"]["name"] == "newsletter-daily"
         )
-        trigger = daily["spec"]["jobTemplate"]["spec"]["template"]["spec"][
-            "containers"
-        ][0]
+        trigger = daily["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
         self.assertEqual(trigger["command"][0], "newsletter-trigger")
         environment = {
             "NEWSLETTER_EDITOR_TOKEN": "synthetic-editor-token-32-characters",
@@ -294,9 +269,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(
-            json.loads(result.stdout), {"configuration": "valid", "send_enabled": True}
-        )
+        self.assertEqual(json.loads(result.stdout), {"configuration": "valid", "send_enabled": True})
         for invalid in ("true", "0"):
             with self.subTest(internal_http=invalid):
                 result = subprocess.run(
@@ -308,9 +281,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                     check=False,
                 )
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn(
-                    "NEWSLETTER_SERVICE_URL must be a fixed HTTPS origin", result.stderr
-                )
+                self.assertIn("NEWSLETTER_SERVICE_URL must be a fixed HTTPS origin", result.stderr)
 
     def test_bootstrap_and_daemon_keep_canonical_paths_under_another_host_state_root(
         self,
@@ -327,8 +298,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         for directory in ("platform", "newsletter"):
             (root / directory).symlink_to(ROOT / directory, target_is_directory=True)
         images = {
-            name: value.replace("ghcr.io/ziyixi/todofy-", "ghcr.io/example/project-")
-            for name, value in IMAGES.items()
+            name: value.replace("ghcr.io/ziyixi/todofy-", "ghcr.io/example/project-") for name, value in IMAGES.items()
         }
         normal = prepare.render(root, SHA, images)
         bundle = self.base / "full-bundle"
@@ -348,13 +318,10 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             )
             for service in ("newsletter", "platform")
             for item in normal["items"]
-            if item["kind"] == "ConfigMap"
-            and item["metadata"]["name"] == service + "-release"
+            if item["kind"] == "ConfigMap" and item["metadata"]["name"] == service + "-release"
         )
         applied = {
-            "items": Renderer(configuration(runtime_config), asset=normal).render(
-                targets, targets[0].request_id
-            )
+            "items": Renderer(configuration(runtime_config), asset=normal).render(targets, targets[0].request_id)
         }
         for stage, runtime in (
             ("normal", normal),
@@ -365,10 +332,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                 container = newsletter_container(runtime)
                 env = {item["name"]: item.get("value") for item in container["env"]}
                 self.assertEqual({key: env.get(key) for key in PATHS}, PATHS)
-                mounts = {
-                    item["name"]: item["mountPath"]
-                    for item in container["volumeMounts"]
-                }
+                mounts = {item["name"]: item["mountPath"] for item in container["volumeMounts"]}
                 self.assertEqual(
                     mounts,
                     {
@@ -376,11 +340,9 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                         "config": PATHS["NEWSLETTER_CONTENT_CONFIG_DIR"],
                     },
                 )
-                sync = next(
-                    item
-                    for item in runtime["items"]
-                    if item["metadata"]["name"] == "newsletter-config-sync"
-                )["spec"]["template"]["spec"]
+                sync = next(item for item in runtime["items"] if item["metadata"]["name"] == "newsletter-config-sync")[
+                    "spec"
+                ]["template"]["spec"]
                 initializer = sync["initContainers"][0]
                 self.assertEqual(initializer["image"], images["newsletter"])
                 self.assertEqual(sync["containers"][0]["image"], initializer["image"])
@@ -392,19 +354,13 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                     {item["name"]: item["value"] for item in initializer["env"]},
                     {
                         "NEWSLETTER_CONFIG_REPOSITORY": "example/project",
-                        "NEWSLETTER_CONTENT_CONFIG_DIR": PATHS[
-                            "NEWSLETTER_CONTENT_CONFIG_DIR"
-                        ],
+                        "NEWSLETTER_CONTENT_CONFIG_DIR": PATHS["NEWSLETTER_CONTENT_CONFIG_DIR"],
                     },
                 )
-                self.assertEqual(
-                    initializer["volumeMounts"], sync["containers"][0]["volumeMounts"]
-                )
-                observer = next(
-                    item
-                    for item in runtime["items"]
-                    if item["metadata"]["name"] == "platform-observer"
-                )["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+                self.assertEqual(initializer["volumeMounts"], sync["containers"][0]["volumeMounts"])
+                observer = next(item for item in runtime["items"] if item["metadata"]["name"] == "platform-observer")[
+                    "spec"
+                ]["jobTemplate"]["spec"]["template"]["spec"]
                 self.assertEqual(
                     [
                         item["image"]
@@ -415,9 +371,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                     ],
                     [images["platform"], images["platform"]],
                 )
-                self.assertEqual(
-                    observer["initContainers"][0]["securityContext"]["runAsUser"], 65534
-                )
+                self.assertEqual(observer["initContainers"][0]["securityContext"]["runAsUser"], 65534)
                 self.assertEqual(
                     observer["initContainers"][0]["env"],
                     [
@@ -434,9 +388,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         foundation = config.read_json(bundle / "foundation.json")
         for item in foundation["items"]:
             if item["kind"] == "PersistentVolume":
-                self.assertTrue(
-                    item["spec"]["hostPath"]["path"].startswith("/srv/alternate/")
-                )
+                self.assertTrue(item["spec"]["hostPath"]["path"].startswith("/srv/alternate/"))
 
     def test_unverified_image_is_refused_before_any_output_is_created(self):
         output = self.base / "rejected"
@@ -462,12 +414,8 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             for subject in resource.get("subjects", []):
                 self.assertEqual(subject["namespace"], "fresh-cloud")
             if resource["kind"] == "PersistentVolume":
-                self.assertEqual(
-                    resource["spec"]["claimRef"]["namespace"], "fresh-cloud"
-                )
-                self.assertTrue(
-                    resource["spec"]["hostPath"]["path"].startswith("/srv/fresh/")
-                )
+                self.assertEqual(resource["spec"]["claimRef"]["namespace"], "fresh-cloud")
+                self.assertTrue(resource["spec"]["hostPath"]["path"].startswith("/srv/fresh/"))
 
     def test_bundle_includes_canonical_list_only_observer_discovery_grants(self):
         directory = ROOT / "platform/k3s/observer-discovery"
@@ -476,19 +424,13 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             yaml.safe_load((directory / "kustomization.yaml").read_text())["resources"],
             ["rbac.yaml"],
         )
-        bootstrap = yaml.safe_load(
-            (ROOT / "platform/k3s/bootstrap/kustomization.yaml").read_text()
-        )
+        bootstrap = yaml.safe_load((ROOT / "platform/k3s/bootstrap/kustomization.yaml").read_text())
         self.assertIn("../observer-discovery", bootstrap["resources"])
         bundled = config.read_json(self.bundle() / "foundation.json")["items"]
         identities = [(item["kind"], item["metadata"]["name"]) for item in bundled]
         self.assertEqual(len(identities), len(set(identities)))
         names = {(item["kind"], item["metadata"]["name"]) for item in canonical}
-        grants = [
-            item
-            for item in bundled
-            if (item["kind"], item["metadata"]["name"]) in names
-        ]
+        grants = [item for item in bundled if (item["kind"], item["metadata"]["name"]) in names]
         self.assertEqual(grants, canonical)
         role, binding = canonical
         self.assertEqual(role["kind"], "ClusterRole")
@@ -528,41 +470,28 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             ],
         )
         runtime = prepare.render(ROOT, SHA, IMAGES)["items"]
-        self.assertFalse(
-            any(
-                item["kind"] in {"ClusterRole", "ClusterRoleBinding"}
-                for item in runtime
-            )
-        )
+        self.assertFalse(any(item["kind"] in {"ClusterRole", "ClusterRoleBinding"} for item in runtime))
 
     def test_credentials_are_owner_only_and_precisely_scoped(self):
         path, value = self.private()
         allowed = prepare.allowed_keys(ROOT)
         self.assertEqual(config.credentials(path, allowed), value)
         path.chmod(0o644)
-        with self.assertRaisesRegex(
-            config.BootstrapError, "CREDENTIAL_FILE_NOT_PRIVATE"
-        ):
+        with self.assertRaisesRegex(config.BootstrapError, "CREDENTIAL_FILE_NOT_PRIVATE"):
             config.credentials(path, allowed)
         path.chmod(0o600)
         for key in ("HOME", "OPENAI_API_KEY", "NEWSLETTER_DATA_DIR"):
             changed = json.loads(json.dumps(value))
             changed["newsletter_env"][key] = "private-value"
             path.write_text(json.dumps(changed))
-            with self.assertRaisesRegex(
-                config.BootstrapError, "CREDENTIAL_ENV_INVALID"
-            ):
+            with self.assertRaisesRegex(config.BootstrapError, "CREDENTIAL_ENV_INVALID"):
                 config.credentials(path, allowed)
 
     def test_monitor_has_a_distinct_identity_and_shared_trigger_auth_is_preserved(self):
         path, value = self.private()
-        value["newsletter_env"]["NEWSLETTER_MONITOR_TOKEN"] = value["platform_env"][
-            "PLATFORM_DEPLOY_TOKEN"
-        ]
+        value["newsletter_env"]["NEWSLETTER_MONITOR_TOKEN"] = value["platform_env"]["PLATFORM_DEPLOY_TOKEN"]
         path.write_text(json.dumps(value))
-        with self.assertRaisesRegex(
-            config.BootstrapError, "MONITOR_IDENTITY_NOT_DISTINCT"
-        ):
+        with self.assertRaisesRegex(config.BootstrapError, "MONITOR_IDENTITY_NOT_DISTINCT"):
             config.credentials(path, prepare.allowed_keys(ROOT))
 
     def test_runtime_rejected_machine_credentials_fail_bootstrap_preflight(self):
@@ -599,9 +528,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         value["newsletter_env"]["NEWSLETTER_OPS_TOKEN"] = "n" * 40
         value["platform_env"]["PLATFORM_OPS_TOKEN"] = "o" * 40
         # Synthetic: the unpadded base64url form of 32 zero bytes, not a real key.
-        value["platform_env"]["PLATFORM_OPS_PUBLIC_KEYS"] = json.dumps(
-            {"home_1": "A" * 43}
-        )
+        value["platform_env"]["PLATFORM_OPS_PUBLIC_KEYS"] = json.dumps({"home_1": "A" * 43})
         path.write_text(json.dumps(value))
         return path, value
 
@@ -609,9 +536,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         path, value = self.operations()
         allowed = prepare.allowed_keys(ROOT)
         self.assertIn("NEWSLETTER_OPS_TOKEN", allowed["newsletter"])
-        self.assertLessEqual(
-            {"PLATFORM_OPS_TOKEN", "PLATFORM_OPS_PUBLIC_KEYS"}, set(allowed["platform"])
-        )
+        self.assertLessEqual({"PLATFORM_OPS_TOKEN", "PLATFORM_OPS_PUBLIC_KEYS"}, set(allowed["platform"]))
         accepted = config.credentials(path, allowed)
         self.assertEqual(accepted, value)
         with patch.object(cluster, "apply") as apply:
@@ -619,10 +544,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                 {"namespace": "personal-cloud", "fleet_host": "fleet.example.invalid"},
                 accepted,
             )
-        secrets = {
-            item["metadata"]["name"]: set(item["data"])
-            for item in apply.call_args.args[0]["items"]
-        }
+        secrets = {item["metadata"]["name"]: set(item["data"]) for item in apply.call_args.args[0]["items"]}
         self.assertIn("NEWSLETTER_OPS_TOKEN", secrets["newsletter-settings"])
         self.assertLessEqual(
             {"PLATFORM_OPS_TOKEN", "PLATFORM_OPS_PUBLIC_KEYS"},
@@ -706,11 +628,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         for case, name, invalid, code in cases:
             with self.subTest(case=case):
                 path, value = self.operations()
-                field = (
-                    "newsletter_env"
-                    if name.startswith("NEWSLETTER")
-                    else "platform_env"
-                )
+                field = "newsletter_env" if name.startswith("NEWSLETTER") else "platform_env"
                 if invalid is None:
                     value[field].pop(name)
                 else:
@@ -737,18 +655,14 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         ):
             host.migrate(destination, {"data": source}, SHA)
             host.migrate(destination, {"data": source}, SHA)
-        self.assertEqual(
-            (source / "opaque.db").read_bytes(), b"synthetic private bytes"
-        )
+        self.assertEqual((source / "opaque.db").read_bytes(), b"synthetic private bytes")
         self.assertEqual(
             (destination / "newsletter/data/opaque.db").read_bytes(),
             b"synthetic private bytes",
         )
         self.assertEqual((destination / "platform").stat().st_mode & 0o777, 0o700)
         self.assertEqual((destination / "observer").stat().st_mode & 0o777, 0o700)
-        self.assertEqual(
-            (destination / ".bootstrap-state.json").stat().st_mode & 0o777, 0o600
-        )
+        self.assertEqual((destination / ".bootstrap-state.json").stat().st_mode & 0o777, 0o600)
 
     def test_migration_refuses_unknown_destination_and_symlinked_sources(self):
         destination = self.base / "state/newsletter/data"
@@ -770,21 +684,15 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         source = self.base / "source"
         responses = [
             CompletedProcess([], 0, b"abcdef\n", b""),
-            CompletedProcess(
-                [], 0, json.dumps([{"Source": str(source)}]).encode(), b""
-            ),
+            CompletedProcess([], 0, json.dumps([{"Source": str(source)}]).encode(), b""),
         ]
         with (
             patch.object(shutil, "which", return_value="/usr/bin/docker"),
             patch.object(host, "command", side_effect=responses) as command,
-            self.assertRaisesRegex(
-                config.BootstrapError, "LEGACY_CONTAINER_STILL_RUNNING"
-            ),
+            self.assertRaisesRegex(config.BootstrapError, "LEGACY_CONTAINER_STILL_RUNNING"),
         ):
             host.stopped_sources([source])
-        self.assertEqual(
-            command.call_args_list[1].args[0][2:4], ["--format", "{{json .Mounts}}"]
-        )
+        self.assertEqual(command.call_args_list[1].args[0][2:4], ["--format", "{{json .Mounts}}"])
 
     def test_firewall_owns_one_chain_and_never_changes_ssh_or_existing_chains(self):
         for ipv6 in (False, True):
@@ -817,17 +725,14 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         self.assertNotIn(private["fleet_key"], " ".join(args))
         payload = json.loads(kubectl.call_args.kwargs["data"])
         self.assertEqual(len(payload["items"]), 4)
-        self.assertTrue(
-            all(resource["kind"] == "Secret" for resource in payload["items"])
-        )
+        self.assertTrue(all(resource["kind"] == "Secret" for resource in payload["items"]))
 
     def test_restore_job_is_the_backup_pod_running_restore_for_newsletter_only(self):
         runtime = prepare.render(ROOT, SHA, IMAGES)
         backup = next(
             item
             for item in runtime["items"]
-            if item["kind"] == "CronJob"
-            and item["metadata"]["name"] == "platform-backup"
+            if item["kind"] == "CronJob" and item["metadata"]["name"] == "platform-backup"
         )
         job = cluster.restore_job(runtime, "personal-cloud")
         self.assertEqual(
@@ -852,18 +757,12 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                 }
             },
         )
-        self.assertIn(
-            "newsletter=/var/lib/newsletter/", variables["BACKUP_DATABASES"]["value"]
-        )
+        self.assertIn("newsletter=/var/lib/newsletter/", variables["BACKUP_DATABASES"]["value"])
         self.assertEqual(pod["volumes"], source["volumes"])
-        self.assertEqual(
-            job["spec"]["template"]["metadata"]["labels"], {"app": "platform-restore"}
-        )
+        self.assertEqual(job["spec"]["template"]["metadata"]["labels"], {"app": "platform-restore"})
         # The rendered CronJob itself is unchanged.
         self.assertEqual(
-            backup["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0][
-                "args"
-            ],
+            backup["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["args"],
             ["backup"],
         )
         with self.assertRaisesRegex(config.BootstrapError, "RESTORE_TEMPLATE_MISSING"):
@@ -872,48 +771,34 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
     def restore_run(self, statuses, log):
         bundle = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, bundle)
-        (bundle / "runtime.json").write_text(
-            json.dumps(prepare.render(ROOT, SHA, IMAGES))
-        )
+        (bundle / "runtime.json").write_text(json.dumps(prepare.render(ROOT, SHA, IMAGES)))
         calls = []
 
         def kubectl(args, *, data=None, timeout=60, check=True):
             calls.append((args, data))
             if args[2:4] == ["get", "job"]:
-                return CompletedProcess(
-                    args, 0, json.dumps({"status": statuses.pop(0)}).encode(), b""
-                )
+                return CompletedProcess(args, 0, json.dumps({"status": statuses.pop(0)}).encode(), b"")
             if args[2] == "logs":
                 return CompletedProcess(args, 0, log.encode(), b"")
             return CompletedProcess(args, 0, b"", b"")
 
         with patch.object(cluster, "kubectl", side_effect=kubectl):
             try:
-                return cluster.restore_state(
-                    bundle, "personal-cloud", sleep=lambda _: None
-                ), calls
+                return cluster.restore_state(bundle, "personal-cloud", sleep=lambda _: None), calls
             except config.BootstrapError as error:
                 return str(error), calls
 
     def test_restore_state_waits_for_the_job_and_answers_its_outcome(self):
-        line = json.dumps(
-            {"event": "vps_restore", "ok": True, "outcome": "restored", "rows": 3}
-        )
-        outcome, calls = self.restore_run(
-            [{}, {"active": 1}, {"succeeded": 1}], "starting\n" + line + "\n"
-        )
+        line = json.dumps({"event": "vps_restore", "ok": True, "outcome": "restored", "rows": 3})
+        outcome, calls = self.restore_run([{}, {"active": 1}, {"succeeded": 1}], "starting\n" + line + "\n")
         self.assertEqual(outcome, "restored")
         self.assertEqual(calls[0][0][2:5], ["delete", "job", "platform-restore"])
         self.assertEqual(calls[1][0], ["create", "-f", "-"])
-        self.assertEqual(
-            json.loads(calls[1][1])["metadata"]["name"], "platform-restore"
-        )
+        self.assertEqual(json.loads(calls[1][1])["metadata"]["name"], "platform-restore")
         self.assertEqual(sum(1 for args, _ in calls if args[2:4] == ["get", "job"]), 3)
 
     def test_a_failed_or_silent_restore_stops_the_install(self):
-        failed = json.dumps(
-            {"event": "vps_restore", "ok": False, "code": "list_refused"}
-        )
+        failed = json.dumps({"event": "vps_restore", "ok": False, "code": "list_refused"})
         silent = "no line\n"
         unknown = json.dumps({"event": "vps_restore", "ok": True, "outcome": "guessed"})
         for statuses, log in (
@@ -922,9 +807,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             ([{"succeeded": 1}], unknown),
         ):
             with self.subTest(log=log):
-                self.assertEqual(
-                    self.restore_run(statuses, log)[0], "STATE_RESTORE_FAILED"
-                )
+                self.assertEqual(self.restore_run(statuses, log)[0], "STATE_RESTORE_FAILED")
 
     INSTALL_STEPS = (
         (install, "preflight", str(binaries.CONNECTOR)),
@@ -957,9 +840,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             if name in skip:
                 continue
             if forbid:
-                stack.enter_context(
-                    patch.object(module, name, side_effect=AssertionError(name))
-                )
+                stack.enter_context(patch.object(module, name, side_effect=AssertionError(name)))
             elif record_order is not None:
 
                 def invoke(*args, _name=name, _result=result, **kwargs):
@@ -984,9 +865,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
         self.assertEqual(order, expected_order)
         events = [json.loads(line) for line in output.getvalue().splitlines()]
         self.assertEqual(events[-1]["status"], "complete_held")
-        self.assertTrue(
-            all(set(event) == {"event", "phase", "status"} for event in events)
-        )
+        self.assertTrue(all(set(event) == {"event", "phase", "status"} for event in events))
 
     def test_completed_bootstrap_is_a_noop_after_release_activation(self):
         bundle = self.bundle()
@@ -1109,9 +988,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             patch.object(cluster, "directory"),
             patch.object(cluster, "write_file"),
             patch.object(cluster, "command"),
-            patch.object(
-                cluster, "kubectl", return_value=CompletedProcess([], 0, b"ok", b"")
-            ),
+            patch.object(cluster, "kubectl", return_value=CompletedProcess([], 0, b"ok", b"")),
             self.assertRaisesRegex(config.BootstrapError, "KUBECONFIG_NOT_PRIVATE"),
         ):
             cluster.start(bundle)
@@ -1123,9 +1000,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             patch.object(cluster, "command"),
             patch.object(cluster.time, "monotonic", side_effect=[100.0, 101.0, 300.0]),
             patch.object(cluster.time, "sleep"),
-            patch.object(
-                cluster, "kubectl", return_value=CompletedProcess([], 1, b"", b"")
-            ),
+            patch.object(cluster, "kubectl", return_value=CompletedProcess([], 1, b"", b"")),
             self.assertRaisesRegex(config.BootstrapError, "K3S_READY_TIMEOUT"),
         ):
             cluster.start(bundle)
@@ -1179,15 +1054,11 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
                 ):
                     host.bootstrap_completed("b" * 64)
                 marker_owner = 10001
-                with self.assertRaisesRegex(
-                    config.BootstrapError, "BOOTSTRAP_COMPLETION_MARKER_INVALID"
-                ):
+                with self.assertRaisesRegex(config.BootstrapError, "BOOTSTRAP_COMPLETION_MARKER_INVALID"):
                     host.bootstrap_completed("a" * 64)
                 marker_owner = 0
                 marker.chmod(0o644)
-                with self.assertRaisesRegex(
-                    config.BootstrapError, "BOOTSTRAP_COMPLETION_MARKER_INVALID"
-                ):
+                with self.assertRaisesRegex(config.BootstrapError, "BOOTSTRAP_COMPLETION_MARKER_INVALID"):
                     host.bootstrap_completed("a" * 64)
 
     def test_legacy_units_are_disabled_after_preservation_without_removing_state(self):
@@ -1202,9 +1073,7 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
             command.call_args_list[-1].args[0],
             ["systemctl", "disable", "--now", "docker.socket"],
         )
-        self.assertTrue(
-            all("rm" not in call.args[0] for call in command.call_args_list)
-        )
+        self.assertTrue(all("rm" not in call.args[0] for call in command.call_args_list))
 
 
 if __name__ == "__main__":
