@@ -38,6 +38,10 @@ public struct WireRequest: Sendable, Hashable {
 public struct WireQueryItem: Sendable, Hashable {
     public let name: String
     public let value: String
+    public init(name: String, value: String) {
+        self.name = name
+        self.value = value
+    }
 }
 
 /// Sends a request and answers the status and body. The transport adds the origin, credentials and headers.
@@ -62,12 +66,17 @@ public struct RpcStatusError: Error, Sendable, Hashable, LocalizedError {
 public struct HttpResponseError: Error, Sendable, Hashable, LocalizedError {
     public let httpStatus: Int
     public let message: String
+    public init(httpStatus: Int, message: String) {
+        self.httpStatus = httpStatus
+        self.message = message
+    }
     public var errorDescription: String? { message }
 }
 
 /// Thrown before anything is sent when a request cannot be laid out by its binding.
 public struct HttpEncodeError: Error, Sendable, Hashable, LocalizedError {
     public let message: String
+    public init(message: String) { self.message = message }
     public var errorDescription: String? { message }
 }
 
