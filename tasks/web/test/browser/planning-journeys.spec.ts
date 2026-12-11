@@ -155,7 +155,7 @@ test('a dependency is added in the details, and completing its prerequisite in F
   await expect(waiting).toHaveCount(0);
   await expect(
     page.getByRole('region', { name: 'Committed', exact: true }).getByRole('button', {
-      name: /^Synthetic launch,.*Prerequisites completed$/u,
+      name: /^Synthetic launch, Prerequisites completed, /u,
     }),
   ).toBeVisible();
   expect(state.requests).toEqual([]);

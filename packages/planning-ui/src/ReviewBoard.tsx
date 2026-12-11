@@ -77,6 +77,10 @@ export function OutcomeCard({
   const priority = task.priority > 1 ? `P${5 - task.priority}` : language === 'zh' ? '未设优先级' : 'No priority';
   const title = displayedTitle(task.title);
   const facts = cardFacts({ task, today, language, waitsFor, dependenciesDone, untouched });
+  const counts = stepCounts(task, tasks, scheduledIds, language);
+  // Screen readers hear the status, then the deadline's date: only its weekday when the line ends in its month and
+  // day, the whole date when it does not.
+  const shown = facts.hasStatus ? facts.spoken : counts;
   const area = outcomeArea(task, tasks, language);
   return (
     <button
@@ -88,8 +92,9 @@ export function OutcomeCard({
       onDoubleClick={onOpen}
       onPointerEnter={markCut}
       onFocus={markCut}
-      // The name replaces the content, so it carries the area, status and pending state too.
-      aria-label={`${title}, ${area}, ${priority}${facts.spoken}${pending ? `, ${words(language).updating}` : ''}`}
+      // The name replaces the content: first what the card shows, in its order (title, then status or step counts), so
+      // the visible text is part of the name (WCAG 2.5.3); then the area, priority and pending state it shows as marks.
+      aria-label={`${title}, ${shown}, ${area}, ${priority}${pending ? `, ${words(language).updating}` : ''}`}
     >
       <Flag size={14} className="planning-priority-mark" data-priority={task.priority} aria-hidden="true">
         <title>{priority}</title>
@@ -101,9 +106,11 @@ export function OutcomeCard({
           </strong>
           {pending && <PendingMark language={language} />}
         </span>
+        {/* A space between the title and the line under it (not drawn in this flex column): text read off the card
+            keeps them two words, so the name above holds it word for word. */}{' '}
         <span className="planning-outcome-meta">
           {!facts.hasStatus ? (
-            <StepCounts task={task} tasks={tasks} scheduledIds={scheduledIds} language={language} />
+            <span className="planning-outcome-counts">{counts}</span>
           ) : (
             <span
               className="planning-outcome-status"
@@ -123,7 +130,7 @@ export function OutcomeCard({
 /**
  * A card's status, when it waits or should start; in Parked, else its untouched days when Todoist
  * says. The deadline part comes first, since the line ends in an ellipsis where the card is
- * narrow, and screen readers hear the part of the deadline the status does not already say.
+ * narrow; `spoken` is the line as shown, then the deadline's date for screen readers.
  */
 function cardFacts({
   task,
@@ -145,15 +152,15 @@ function cardFacts({
     if (line) status = [{ text: line }];
   }
   const dated = Boolean(task.deadline && state);
-  const line = statusLine(status);
-  let spoken = '';
-  if (line) spoken = `, ${line}${dated ? spokenDeadline({ text: line }, task.deadline, language) : ''}`;
   const [first, second] = status;
+  // The deadline part first: the line ends in an ellipsis where the card is narrow.
+  const shown = first && second ? [second, first] : status;
+  const deadline = dated ? spokenDeadline(shown.at(-1) ?? { text: '' }, task.deadline, language) : '';
   return {
-    status: first && second ? [second, first] : status,
+    status: shown,
     hasStatus: Boolean(state) || status.length > 0,
     dated,
-    spoken,
+    spoken: `${statusLine(shown)}${deadline}`,
   };
 }
 
@@ -161,21 +168,17 @@ function cardFacts({
 type StatusParts = ReturnType<typeof cardStatus>;
 
 /** A card's step counts: all of its steps, and those planned this week. */
-function StepCounts({
-  task,
-  tasks,
-  scheduledIds,
-  language,
-}: Pick<OutcomeCardProps, 'task' | 'tasks' | 'scheduledIds' | 'language'>) {
+function stepCounts(
+  task: OutcomeCardProps['task'],
+  tasks: OutcomeCardProps['tasks'],
+  scheduledIds: OutcomeCardProps['scheduledIds'],
+  language: OutcomeCardProps['language'],
+): string {
   const steps = outcomeSteps(task, tasks);
   const planned = steps.filter((step) => scheduledIds.has(step.id)).length;
-  return (
-    <span className="planning-outcome-counts">
-      {language === 'zh'
-        ? `${steps.length} 个步骤 · 已安排 ${planned}`
-        : `${steps.length} ${steps.length === 1 ? 'step' : 'steps'} · ${planned} planned`}
-    </span>
-  );
+  return language === 'zh'
+    ? `${steps.length} 个步骤 · 已安排 ${planned}`
+    : `${steps.length} ${steps.length === 1 ? 'step' : 'steps'} · ${planned} planned`;
 }
 
 /** One part of a card's status: its text, a quoted title, and the days past a deadline. */

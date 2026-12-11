@@ -400,18 +400,6 @@ button:disabled {
 .crumb a {
   text-decoration: none;
 }
-.strip li > a,
-.strip li > span {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 10px 0 8px;
-  border-radius: 8px 8px 0 0;
-  border-bottom: 2px solid transparent;
-  color: var(--fg);
-  text-decoration: none;
-}
 .budget.near > span {
   background: var(--warn-bar);
   opacity: 1;
@@ -479,7 +467,35 @@ button:disabled {
   grid-template-columns: repeat(14, minmax(0, 1fr));
   gap: 4px;
 }
-.strip li > a:hover {
+/* A day: its weekday over its cell (the link, or a plain mark before a run). The weekday sits outside the link so
+   that the link's name holds what the link shows (WCAG 2.5.3); the link still covers the whole day. */
+.strip li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 0 8px;
+  border-radius: 8px 8px 0 0;
+  border-bottom: 2px solid transparent;
+}
+.strip-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  color: var(--fg);
+  text-decoration: none;
+}
+a.strip-cell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+/* :where() keeps this hover the weight of `.strip li`, so the later list rules do not outrank an earlier, heavier
+   selector (stylelint no-descending-specificity); nothing else sets a strip day's background. */
+.strip li:where(:has(> a.strip-cell:hover)) {
   background: var(--surface-2);
 }
 .strip-weekday {
@@ -495,8 +511,7 @@ button:disabled {
   line-height: 1.5;
   color: var(--tone);
 }
-.strip li.today > a,
-.strip li.today > span {
+.strip li.today {
   background: var(--surface-2);
   border-bottom-color: var(--accent);
 }

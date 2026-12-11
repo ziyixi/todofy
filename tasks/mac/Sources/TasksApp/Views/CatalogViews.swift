@@ -141,10 +141,9 @@ struct CatalogPage: View {
                 group("Labels", kind: .label, items: model.catalog.labels.sorted { $0.sortOrder < $1.sortOrder }
                     .map { ($0.id, $0.title, $0.color, "", Route(page: .label, id: $0.id)) })
             }
-            .padding(28)
-            .frame(maxWidth: 820, alignment: .leading)
+            .pageColumn(Theme.listWidth)
         }
-        .background(Palette.bg)
+        .background(Palette.surface)
     }
 
     private func group(_ title: String, kind: CatalogKind,

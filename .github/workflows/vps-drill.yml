@@ -44,9 +44,9 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/personal-cloud-bazel/repository
-          key: bazel-9.3.1-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
+          key: bazel-9.3.3-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
           restore-keys: |
-            bazel-9.3.1-${{ runner.os }}-repository-
+            bazel-9.3.3-${{ runner.os }}-repository-
       # The images as the release builds them (tools/container-release/build.py), kept as OCI layouts: the drill's
       # local registry serves them by digest, so nothing is loaded into Docker or pushed.
       - name: Build this commit's images and the drill's synthetic inputs

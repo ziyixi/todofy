@@ -313,6 +313,7 @@ function ListStatus({ list, catalogLoading }: { list: Props['list']; catalogLoad
 
 function groupFor(page: Route['page']) {
   if (page === 'upcoming') return 'date';
+  if (page === 'today') return 'today';
   return page === 'project' ? 'section' : 'none';
 }
 

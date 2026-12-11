@@ -67,6 +67,7 @@ const EVENTS: Readonly<Record<string, string>> = {
   checkin_end: '结束一轮',
   fix_list: '领取修复',
   fix_lock: '锁定修复',
+  explain_lock: '领取待解释事项',
   fix_report: '回报修复',
   ci_failed: '修复的 CI 未通过',
   reports_missing: '修复没有回报',

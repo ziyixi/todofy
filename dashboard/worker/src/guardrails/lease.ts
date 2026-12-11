@@ -14,7 +14,8 @@
  * - A fix run takes no lease: ops_fix_list locks each approved item it hands out, for the policy's lock maximum, with
  *   its own id and token. Its report is taken while the lock is the item's last handout, whatever the window or the
  *   agent mode by then: under the lock, or after it ended while no newer one was taken (a merge on GitHub can land just
- *   before its end, and the run reports after its deploy). CI failures count per approval across runs.
+ *   before its end, and the run reports after its deploy). CI failures count per approval across runs. An item waiting
+ *   for the owner that the run may only explain is locked the same way, with `explain` for its approval (gate.ts).
  */
 import type { ReadRows } from '../items/audit.ts';
 import type { PolicySection } from '../ops-policy.ts';

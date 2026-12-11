@@ -129,10 +129,13 @@ export function startHomeDrill(
   return startDrill(restore, storage, bucket, now);
 }
 
-/** When the main object's next drill call is due: never before its first complete backup (backup_stale says that). */
-export function homeDrillDue(storage: BackupStorage, bucket: R2Bucket | undefined, now: number): number {
+/**
+ * When the main object's next drill call is due: never before its first complete backup (backup_stale says that), and
+ * at once after a failed drill kept under another release than `build` (drillTick's), so a fix is proved when it ships.
+ */
+export function homeDrillDue(storage: BackupStorage, bucket: R2Bucket | undefined, now: number, build: string): number {
   if ((backupStatus(storage, bucket).facts?.last_backup_at ?? null) === null) return Infinity;
-  return drillDue(drillRecord(storage.kv), now);
+  return drillDue(drillRecord(storage.kv), now, build);
 }
 
 /**

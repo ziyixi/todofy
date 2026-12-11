@@ -449,8 +449,8 @@ def check_release_inputs(fixture: Fixture) -> tuple[dict, dict, dict, dict]:
 
 
 def verify(bazel: str, determinator: str) -> dict:
-    if capture([bazel, "--version"], Path.cwd()) != "bazel 9.3.1":
-        raise RuntimeError("The integration fixture requires Bazel 9.3.1")
+    if capture([bazel, "--version"], Path.cwd()) != "bazel 9.3.3":
+        raise RuntimeError("The integration fixture requires Bazel 9.3.3")
     if capture([determinator, "--version"], Path.cwd()) != plan.TD_VERSION:
         raise RuntimeError("The integration fixture requires Target Determinator v0.34.0")
     with tempfile.TemporaryDirectory(prefix="bazel-root-scope-") as temporary:

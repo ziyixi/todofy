@@ -147,7 +147,7 @@ through that existing package, preserving one runtime. For a schema outside the 
 
 For raw pnpm/uv development, `node proto/tools/ensure.mjs` runs `bazel build //proto:materialized` from the
 repository root and copies that target's generated modules into the existing source export paths. It requires
-Bazel 9.3.1 on PATH; `BAZEL` can name its executable. Bazel decides freshness using the same graph as CI.
+Bazel 9.3.3 on PATH; `BAZEL` can name its executable. Bazel decides freshness using the same graph as CI.
 The script does not install dependencies or invoke generators. `materialized/manifest.json` records declared
 input hashes and generated output hashes; `.generated.json` is its ignored copy in the source tree.
 

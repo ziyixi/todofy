@@ -13,7 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
 import cloudflare
 import control
-from api import Api, ReleaseError
+from api import MAX_BYTES, Api, ReleaseError
 from cloudflare import (
     binding_differences,
     deployment_version,
@@ -102,6 +102,33 @@ class ApiMetadataTests(unittest.TestCase):
         for response in [{"success": False, "result": []}, [], {"result": []}]:
             with self.subTest(response=response), self.assertRaisesRegex(ReleaseError, "CLOUDFLARE_RESPONSE_INVALID"):
                 self.api(response).call("/accounts/demo/r2/buckets", include_metadata=True)
+
+    def test_a_comparison_is_read_only_from_its_page_without_files(self):
+        """GitHub lists a comparison's changed files, patches included, only on its first page, which passed MAX_BYTES
+        on a day of merges: a comparison is read from its second page of one commit, and any other comparison path
+        (the first page, another query) is refused before a request."""
+        compare = "/repos/example/cloud/compare/" + "d" * 40 + "..." + "e" * 40
+        paths = []
+
+        class Opener:
+            def open(self, request, timeout):
+                paths.append(request.full_url)
+                return io.BytesIO(json.dumps({"status": "ahead"}).encode())
+
+        api = Api("github", "synthetic-token", Opener())
+        self.assertEqual(api.call(compare + "?per_page=1&page=2"), {"status": "ahead"})
+        self.assertEqual(paths, ["https://api.github.com" + compare + "?per_page=1&page=2"])
+        for refused in (compare, compare + "?per_page=1", compare + "?per_page=1&page=1", compare + "?page=2&x=1"):
+            with self.subTest(path=refused), self.assertRaisesRegex(ReleaseError, "^PROVIDER_PATH_INVALID$"):
+                api.call(refused)
+        self.assertEqual(len(paths), 1)
+
+        class Large:
+            def open(self, request, timeout):
+                return io.BytesIO(b" " * (MAX_BYTES + 1))
+
+        with self.assertRaisesRegex(ReleaseError, "^PROVIDER_RESPONSE_TOO_LARGE$"):
+            Api("github", "synthetic-token", Large()).call(compare + "?per_page=1&page=2")
 
 
 class ReleaseTests(unittest.TestCase):
@@ -327,7 +354,7 @@ class ReleaseTests(unittest.TestCase):
         listing = (base + "/deployments?environment=production&task=deploy:dashboard&per_page=100", {})
 
         def compare(first, second):
-            return (base + "/compare/" + first + "..." + second, {})
+            return (base + "/compare/" + first + "..." + second + "?per_page=1&page=2", {})
 
         def receipt(sha):
             return [[{"id": 5, "sha": sha, "payload": {"format": "personal-cloud-release-v1"}}], [{"state": "success"}]]
@@ -864,6 +891,31 @@ class ReleaseTests(unittest.TestCase):
             os.environ.pop("TASKS_BUILD_SHA", None)
             os.environ.pop("TASKS_BUILD_TREE", None)
             self.assertEqual(operational_values("tasks", desired), {"PAUSED": "false"})
+
+    def test_an_unset_switch_is_missing_unless_its_wrapper_reads_unset_as_a_value(self):
+        desired = {
+            "bindings": [
+                {"name": "CANARY_ENABLED", "type": "plain_text", "source": "deploy"},
+                {"name": "PASSKEY_RECOVERY", "type": "plain_text", "source": "deploy"},
+            ]
+        }
+        for recovery in (None, ""):
+            env = {"DASHBOARD_CANARY_ENABLED": "true"}
+            if recovery is not None:
+                env["DASHBOARD_PASSKEY_RECOVERY"] = recovery
+            with patch.dict(os.environ, env):
+                if recovery is None:
+                    os.environ.pop("DASHBOARD_PASSKEY_RECOVERY", None)
+                self.assertEqual(
+                    operational_values("dashboard", desired), {"CANARY_ENABLED": "true", "PASSKEY_RECOVERY": "off"}
+                )
+        with patch.dict(os.environ, {"DASHBOARD_CANARY_ENABLED": "true", "DASHBOARD_PASSKEY_RECOVERY": "reset"}):
+            self.assertEqual(operational_values("dashboard", desired)["PASSKEY_RECOVERY"], "reset")
+        with (
+            patch.dict(os.environ, {"DASHBOARD_CANARY_ENABLED": "", "DASHBOARD_PASSKEY_RECOVERY": "off"}),
+            self.assertRaisesRegex(ReleaseError, "OPERATIONAL_INPUT_MISSING"),
+        ):
+            operational_values("dashboard", desired)
 
     def test_the_tree_is_read_from_the_source_only_when_a_worker_declares_it(self):
         configs = [{"name": "tasks"}]
