@@ -468,7 +468,9 @@ a.strip-cell::after {
   inset: 0;
   border-radius: inherit;
 }
-.strip li:has(> a.strip-cell:hover) {
+/* :where() keeps this hover the weight of `.strip li`, so the later list rules do not outrank an earlier, heavier
+   selector (stylelint no-descending-specificity); nothing else sets a strip day's background. */
+.strip li:where(:has(> a.strip-cell:hover)) {
   background: var(--surface-2);
 }
 .strip-weekday {
