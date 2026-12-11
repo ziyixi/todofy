@@ -15,8 +15,9 @@ Archived: 2026-12-11
   brief to relay.
   Wire JSON like the other binding contracts: the TypeScript wire codec is generated (`//proto/graph/review/v1:ts`,
   registered in `gen_wire_ts.py`); api-linter exceptions sit in the file's header, each with its reason.
-- The private gitlink moves to the private PR whose jobs leave a pack each day and take the verdicts back, and whose
-  gateway answers the new contract.
+- The private side (jobs that leave a pack each day and take the verdicts back, a gateway that answers the new
+  contract) is on the private main; another pin already moved the gitlink past it, so this PR leaves the gitlink as
+  main has it.
 
 ## Remaining
 
