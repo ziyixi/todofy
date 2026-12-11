@@ -155,6 +155,54 @@ async function json<T>(bucket: R2Bucket, key: string): Promise<T> {
   return await object.json<T>();
 }
 
+type Runtime = Awaited<ReturnType<typeof start>>;
+
+/** The manual backup's manifest and latest.json, its run's end with the backup's counters, and the status after. */
+async function expectManualBackup(rt: Runtime, id: string, prefix: string, doneAt: number): Promise<void> {
+  const manifest = await json<{
+    trigger: string;
+    tables: { name: string; rows: number; parts: { bytes: number }[] }[];
+    kv: { rows: number; parts: { bytes: number }[] };
+  }>(rt.bucket, `${prefix}${MANIFEST}`);
+  expect(manifest.trigger).toBe('manual');
+  expect((await rt.bucket.head(`${prefix}${MANIFEST}`))?.customMetadata).toEqual({ trigger: 'manual' });
+  expect(await json(rt.bucket, LATEST)).toEqual({ key: prefix });
+  const parts = [...manifest.tables.flatMap((table) => table.parts), ...manifest.kv.parts];
+  const ended = await rt.run('getOpRun', id);
+  expect(ended).toMatchObject({
+    state: 'succeeded',
+    code: null,
+    finished_at: new Date(doneAt).toISOString(),
+    counters: {
+      rows: manifest.tables.reduce((sum, table) => sum + table.rows, 0) + manifest.kv.rows,
+      parts: parts.length,
+      bytes: parts.reduce((sum, part) => sum + part.bytes, 0),
+    },
+  });
+  // The backup holds the ledger as the first step read it: its own run, still queued, and three refusals.
+  expect(manifest.tables.find((table) => table.name === 'op_runs')?.rows).toBe(4);
+  expect(await rt.status()).toMatchObject({
+    health: 'degraded',
+    last_backup_at: new Date(doneAt).toISOString(),
+  });
+}
+
+/** The scheduled job that fell due during a manual one: it starts at the next step, and every earlier backup stays. */
+async function expectScheduledAfter(
+  rt: Runtime,
+  from: number,
+  earlier: readonly (string | undefined)[],
+): Promise<void> {
+  const after = await rt.job('owner', from);
+  expect(after[0]?.state?.job).not.toHaveProperty('manual');
+  expect(after.at(-1)?.state).toMatchObject({
+    status: 'ok',
+    job: null,
+    next_run: nextRun(after.at(-1)?.at ?? 0, true),
+  });
+  expect(await prefixes(rt.bucket)).toEqual([...earlier, after.at(-1)?.state?.last_key]);
+}
+
 it('runs backup_now from queued to succeeded through Ops, idempotent per run_id, and leaves the daily schedule alone', async () => {
   const rt = await start();
   expect(await rt.status()).toMatchObject({ app: 'personal-mcp', capabilities: ['guard', 'op_catalog'] });
@@ -211,42 +259,9 @@ it('runs backup_now from queued to succeeded through Ops, idempotent per run_id,
     job: null,
     next_run: nextScheduled,
   });
-  const manifest = await json<{
-    trigger: string;
-    tables: { name: string; rows: number; parts: { bytes: number }[] }[];
-    kv: { rows: number; parts: { bytes: number }[] };
-  }>(rt.bucket, `${prefix}${MANIFEST}`);
-  expect(manifest.trigger).toBe('manual');
-  expect((await rt.bucket.head(`${prefix}${MANIFEST}`))?.customMetadata).toEqual({ trigger: 'manual' });
-  expect(await json(rt.bucket, LATEST)).toEqual({ key: prefix });
-  const parts = [...manifest.tables.flatMap((table) => table.parts), ...manifest.kv.parts];
-  const ended = await rt.run('getOpRun', id);
-  expect(ended).toMatchObject({
-    state: 'succeeded',
-    code: null,
-    finished_at: new Date(done?.at ?? 0).toISOString(),
-    counters: {
-      rows: manifest.tables.reduce((sum, table) => sum + table.rows, 0) + manifest.kv.rows,
-      parts: parts.length,
-      bytes: parts.reduce((sum, part) => sum + part.bytes, 0),
-    },
-  });
-  // The backup holds the ledger as the first step read it: its own run, still queued, and three refusals.
-  expect(manifest.tables.find((table) => table.name === 'op_runs')?.rows).toBe(4);
-  expect(await rt.status()).toMatchObject({
-    health: 'degraded',
-    last_backup_at: new Date(done?.at ?? 0).toISOString(),
-  });
-
+  await expectManualBackup(rt, id, prefix, done?.at ?? 0);
   // The scheduled job that fell due while it ran starts at the next step and keeps both backups.
-  const after = await rt.job('owner', (done?.at ?? 0) + CONTINUE_MS);
-  expect(after[0]?.state?.job).not.toHaveProperty('manual');
-  expect(after.at(-1)?.state).toMatchObject({
-    status: 'ok',
-    job: null,
-    next_run: nextRun(after.at(-1)?.at ?? 0, true),
-  });
-  expect(await prefixes(rt.bucket)).toEqual([scheduled?.last_key, prefix, after.at(-1)?.state?.last_key]);
+  await expectScheduledAfter(rt, (done?.at ?? 0) + CONTINUE_MS, [scheduled?.last_key, prefix]);
 }, 120_000);
 
 it('keeps only the newest manual backup, beside the scheduled ones it never counts against', async () => {

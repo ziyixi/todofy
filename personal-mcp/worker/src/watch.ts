@@ -96,14 +96,15 @@ function changeEvidence(change: Change) {
   };
 }
 
-export function registerWatchTools(
-  server: McpServer,
-  env: WatchToolEnv,
-  work: WorkStore,
-  beforeCreate: () => Promise<void>,
-): void {
-  const client = createWatchClient(env);
+/** What the watch tools share: the Watch client, the work store and the hook a create waits on. */
+interface WatchTools {
+  readonly client: ReturnType<typeof createWatchClient>;
+  readonly work: WorkStore;
+  readonly beforeCreate: () => Promise<void>;
+}
 
+/** Watch reads: a page of watches, one watch, and a preview of a page before it is watched. */
+function registerWatchReads(server: McpServer, { client }: WatchTools): void {
   server.registerTool(
     'watch_list',
     {
@@ -159,7 +160,10 @@ export function registerWatchTools(
         );
       }),
   );
+}
 
+/** Watch writes: a new watch and an update of its settings. */
+function registerWatchCreate(server: McpServer, { client, work, beforeCreate }: WatchTools): void {
   server.registerTool(
     'watch_create',
     {
@@ -246,7 +250,10 @@ export function registerWatchTools(
         ),
       ),
   );
+}
 
+/** Watch control and changes: pause, resume, check now or delete, and the changes a watch found. */
+function registerWatchControl(server: McpServer, { client, work }: WatchTools): void {
   server.registerTool(
     'watch_control',
     {
@@ -337,7 +344,10 @@ export function registerWatchTools(
         return { ...toWire(ListChangesResponseSchema, page), changes: page.changes.map(changeEvidence) };
       }),
   );
+}
 
+/** Watch content: a change read in full and the view of a watch. */
+function registerWatchContent(server: McpServer, { client }: WatchTools): void {
   server.registerTool(
     'watch_read',
     {
@@ -404,4 +414,18 @@ export function registerWatchTools(
         : reply;
     },
   );
+}
+
+export function registerWatchTools(
+  server: McpServer,
+  env: WatchToolEnv,
+  work: WorkStore,
+  beforeCreate: () => Promise<void>,
+): void {
+  const client = createWatchClient(env);
+  const tools: WatchTools = { client, work, beforeCreate };
+  registerWatchReads(server, tools);
+  registerWatchCreate(server, tools);
+  registerWatchControl(server, tools);
+  registerWatchContent(server, tools);
 }
