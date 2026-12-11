@@ -23,7 +23,7 @@ struct RootView: View {
                     TaskEditorSheet(request: request, timeZone: model.timeZone)
                         .id(request.id)
                         .environment(model)
-                        .inspectorColumnWidth(min: 340, ideal: 400, max: 560)
+                        .inspectorColumnWidth(min: 320, ideal: 360, max: 480)
                 }
             }
         }

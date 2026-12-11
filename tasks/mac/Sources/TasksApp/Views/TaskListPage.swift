@@ -16,16 +16,14 @@ struct TaskListPage: View {
     var body: some View {
         Group {
             if board {
-                VStack(alignment: .leading, spacing: 10) {
-                    top
-                    // feature: view.upcoming.board
-                    UpcomingBoard(start: model.effectiveUpcomingDate, context: context)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        top
+                        // feature: view.upcoming.board
+                        UpcomingBoard(start: model.effectiveUpcomingDate, context: context)
+                    }
+                    .pageColumn(Theme.boardWidth)
                 }
-                .frame(maxWidth: Theme.boardWidth, maxHeight: .infinity, alignment: .topLeading)
-                .padding(.horizontal, 32)
-                .padding(.top, 18)
-                .padding(.bottom, 20)
-                .frame(maxWidth: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -50,7 +48,8 @@ struct TaskListPage: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .padding(.leading, 32)
+                            .padding(.leading, 24)
+                            .padding(.top, 4)
                             .dropDestination(for: String.self) { ids, _ in
                                 // feature: task.drag.detach
                                 guard let id = ids.first, let task = model.tasks.first(where: { $0.id == id }) else { return false }
@@ -319,57 +318,74 @@ struct UpcomingBoard: View {
     let start: String
     let context: RowContext
 
+    /// Seven columns sharing the width, each at least 132 points; narrower windows scroll sideways (the web's
+    /// .upcoming-board grid). Columns are as tall as their cards, at least 220 points.
     var body: some View {
         let days = (0..<7).map { TaskDates.shift(start, days: $0) }
         let byDay = Dictionary(grouping: model.tasks) { TaskDates.due($0) }
         ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
                 ForEach(days, id: \.self) { day in
-                    let items = byDay[day] ?? []
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(day == model.today ? "Today" : TaskDates.shortWeekday(day)).font(.system(size: 12, weight: .semibold))
-                            Text(TaskDates.dayNumber(day)).font(.system(size: 16, weight: .bold))
-                            Spacer()
-                            if !items.isEmpty { Text("\(items.count)").font(.caption).foregroundStyle(Palette.muted) }
-                        }
-                        .foregroundStyle(day == model.today ? Palette.accent : Palette.fg)
-                        Divider()
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 0) {
-                                var columnContext = context
-                                let _ = columnContext.nested = true
-                                ForEach(items, id: \.id) { task in
-                                    TaskTreeRow(task: task, peers: items, context: columnContext)
-                                }
-                                Button {
-                                    model.addTask(on: day)
-                                } label: {
-                                    Label("Add task", systemImage: "plus").foregroundStyle(Palette.accent)
-                                }
-                                .buttonStyle(.plain)
-                                .padding(.vertical, 8)
-                                .accessibilityLabel("Add task on \(TaskDates.longDate(day))")
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    .padding(10)
-                    .frame(width: 264)
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(day == model.today ? Palette.accentBg.opacity(0.4) : Palette.surface))
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.border))
-                    .dropDestination(for: String.self) { ids, _ in
-                        Task {
-                            for id in ids {
-                                if let task = model.tasks.first(where: { $0.id == id }) { await model.dropOnDay(task, date: day) }
-                            }
-                        }
-                        return !ids.isEmpty
-                    }
+                    column(day, items: byDay[day] ?? [])
+                        .containerRelativeFrame(.horizontal) { length, _ in max(132, (length - 6 * 8) / 7) }
                 }
             }
-            .padding(.vertical, 6)
+            .padding(.top, 12)
+            .padding(.bottom, 6)
+        }
+        .scrollIndicators(.automatic)
+    }
+
+    private func column(_ day: String, items: [TaskItem]) -> some View {
+        let today = day == model.today
+        var columnContext = context
+        columnContext.nested = true
+        columnContext.board = true
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(today ? "Today" : TaskDates.shortWeekday(day))
+                    .fontWeight(.medium)
+                    .foregroundStyle(today ? Palette.accent : Palette.muted)
+                Text(TaskDates.dayNumber(day)).fontWeight(.semibold).foregroundStyle(Palette.fg)
+                Spacer(minLength: 0)
+                if !items.isEmpty { Text("\(items.count)").font(.system(size: 11)).foregroundStyle(Palette.subtle) }
+            }
+            .font(.system(size: 13))
+            .padding(.horizontal, 2)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+            .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+            ForEach(items, id: \.id) { task in
+                TaskTreeRow(task: task, peers: items, context: columnContext)
+            }
+            Button {
+                model.addTask(on: day)
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
+                    Text("Add task")
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.subtle)
+                .padding(.vertical, 6)
+                .padding(.horizontal, 2)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 4)
+            .accessibilityLabel("Add task on \(TaskDates.longDate(day))")
+        }
+        .padding(.horizontal, 6)
+        .padding(.bottom, 6)
+        .frame(maxWidth: .infinity, minHeight: 220, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Palette.surface2))
+        .dropDestination(for: String.self) { ids, _ in
+            Task {
+                for id in ids {
+                    if let task = model.tasks.first(where: { $0.id == id }) { await model.dropOnDay(task, date: day) }
+                }
+            }
+            return !ids.isEmpty
         }
     }
 }

@@ -228,20 +228,34 @@ struct ProjectSectionPicker: View {
     @Environment(AppModel.self) private var model
     @Binding var projectId: String
     @Binding var sectionId: String
+    /// A borderless value menu for the details panel's property rows.
+    var plain = false
 
     var body: some View {
-        Picker("Project", selection: Binding(
+        if plain {
+            ValueMenu(selection: selection, options: choices.map { (value: $0.tag, title: plainTitle($0.title)) })
+        } else {
+            Picker("Project", selection: selection) {
+                ForEach(choices, id: \.tag) { choice in
+                    Text(choice.title).tag(choice.tag)
+                }
+            }
+        }
+    }
+
+    private var selection: Binding<String> {
+        Binding(
             get: { "\(projectId)|\(sectionId)" },
             set: { value in
                 let parts = value.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
                 projectId = parts.first ?? ""
                 sectionId = parts.count > 1 ? parts[1] : ""
             }
-        )) {
-            ForEach(choices, id: \.tag) { choice in
-                Text(choice.title).tag(choice.tag)
-            }
-        }
+        )
+    }
+
+    private func plainTitle(_ title: String) -> String {
+        title.trimmingCharacters(in: .whitespaces)
     }
 
     private var choices: [(tag: String, title: String)] {
@@ -273,6 +287,37 @@ struct PriorityPicker: View {
                     .tag(value)
             }
         }
+    }
+}
+
+/// Priority as four small P1–P4 chips, like the web dialog's priority row.
+struct PriorityChips: View {
+    @Binding var priority: Int
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(1...4, id: \.self) { value in
+                let selected = (priority == 0 ? 4 : priority) == value
+                Button { priority = value } label: {
+                    Text("P\(value)")
+                        .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                        .foregroundStyle(selected ? Theme.priority(value) : Palette.muted)
+                        .frame(width: 30, height: 22)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5)
+                                .fill(selected ? Theme.priority(value).opacity(0.12) : Color.clear)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5)
+                                .strokeBorder(selected ? Theme.priority(value).opacity(0.5) : Palette.line)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Priority \(value)")
+            }
+        }
+        .padding(.vertical, 4)
     }
 }
 

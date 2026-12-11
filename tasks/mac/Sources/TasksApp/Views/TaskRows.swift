@@ -10,6 +10,9 @@ struct RowContext {
     var orderBy: String
     var nested = false
     var compact = false
+    /// A card in an Upcoming board column: smaller title; no description, project or date-only due (the column names
+    /// the day), as the web's .board-day rows.
+    var board = false
 }
 
 /// A task row with its expandable branch (TaskTreeRow): children are read when the row opens, Subtasks first, then
@@ -157,7 +160,7 @@ struct TaskRowView: View {
     }
 
     private var row: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: context.board ? 6 : 8) {
             if let expanded {
                 Button(action: toggle) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
@@ -185,19 +188,18 @@ struct TaskRowView: View {
             CompleteButton(task: task, busy: model.busyIds.contains(task.id), size: context.compact ? 15 : 18) {
                 Task { await model.complete(task) }
             }
-            .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 2) {
+            .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
                 Text(task.title)
-                    .font(context.compact ? .system(size: 13) : Theme.rowFont)
-                    .fontWeight(open ? .semibold : .regular)
+                    .font(context.compact || context.board ? .system(size: 13) : Theme.rowFont)
                     .foregroundStyle(task.completed ? Palette.muted : Palette.fg)
                     .strikethrough(task.completed, color: Palette.muted)
-                    .lineLimit(3)
-                    .lineSpacing(2)
+                    .lineLimit(context.board ? 4 : 3)
+                    .lineSpacing(context.board ? 2 : 3)
                 if !task.descriptionPreview.isEmpty, !context.nested {
-                    Text(task.descriptionPreview).font(.system(size: 12.5)).foregroundStyle(Palette.muted).lineLimit(1)
+                    Text(task.descriptionPreview).font(.system(size: 12)).foregroundStyle(Palette.subtle).lineLimit(1)
                 }
-                if !context.compact { TaskMetadataView(task: task, today: model.today).padding(.top, 2) }
+                if !context.compact { TaskMetadataView(task: task, today: model.today, board: context.board) }
             }
             Spacer(minLength: 12)
             if !context.nested {
@@ -226,12 +228,14 @@ struct TaskRowView: View {
             .opacity(hover ? 1 : 0)
             .accessibilityLabel("More actions for \(task.title)")
         }
-        .padding(.vertical, context.compact ? 5 : 10)
-        .padding(.horizontal, 10)
+        .frame(minHeight: context.compact || context.nested ? 0 : 35, alignment: .topLeading)
+        .padding(.top, context.compact ? 5 : (context.board ? 8 : 10))
+        .padding(.bottom, context.compact ? 5 : (context.board ? 7 : 9))
+        .padding(.horizontal, context.board ? 2 : 4)
         .background(
-            RoundedRectangle(cornerRadius: 8)
+            Rectangle()
                 .fill(model.selected.contains(task.id) || open ? Palette.accentBg
-                    : (hover ? Palette.hover.opacity(0.7) : Color.clear))
+                    : (hover ? (context.board ? Palette.surface : Palette.surface2) : Color.clear))
         )
         .overlay(alignment: dropTarget == .after ? .bottom : .top) {
             if let dropTarget, dropTarget != .inside {
@@ -239,10 +243,10 @@ struct TaskRowView: View {
             }
         }
         .overlay {
-            if dropTarget == .inside { RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.accent, lineWidth: 1.5) }
+            if dropTarget == .inside { Rectangle().strokeBorder(Palette.accent, lineWidth: 1.5) }
         }
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Palette.line).frame(height: 1).padding(.horizontal, 10).opacity(context.nested || open ? 0 : 1)
+            Rectangle().fill(Palette.line).frame(height: 1).opacity(context.nested && !context.board ? 0 : 1)
         }
         .contentShape(Rectangle())
         .onHover { hover = $0 }
@@ -305,15 +309,17 @@ struct TaskMetadataView: View {
     @Environment(AppModel.self) private var model
     let task: TaskItem
     let today: String
+    /// In a board column the day is the column's: show the due only when it has a clock time.
+    var board = false
 
     var body: some View {
-        let due = TaskDates.due(task)
+        let due = board && task.dueDatetime.isEmpty ? "" : TaskDates.due(task)
         let tags = Vocabulary.properties(task, today: today)
         let labels = task.labelIds.compactMap { id in model.catalog.labels.first { $0.id == id } }
         if !due.isEmpty || !task.recurrence.isEmpty || task.childCount > 0 || task.durationMinutes > 0 || !tags.isEmpty
             || !labels.isEmpty
         {
-            FlowLayout(spacing: 12) {
+            FlowLayout(spacing: 10) {
                 if !due.isEmpty {
                     let zone = task.dueTimezone.isEmpty ? model.timeZone : task.dueTimezone
                     let time = task.dueDatetime.isEmpty ? "" : " " + TaskDates.clock(task.dueDatetime, zone)

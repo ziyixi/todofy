@@ -55,21 +55,21 @@ struct Sidebar: View {
                     }
                     if projectsOpen { projectRows(parent: "", depth: 0) }
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 13)
                 .padding(.bottom, 12)
             }
             .scrollIndicators(.never)
-            Rectangle().fill(Palette.border).frame(height: 1).padding(.horizontal, 10)
+            Rectangle().fill(Palette.border).frame(height: 1).padding(.horizontal, 13)
             VStack(alignment: .leading, spacing: 1) {
-                item(Route(page: .catalog), "Labels & filters", "square.grid.2x2")
-                item(Route(page: .completed), "Completed tasks", "checkmark.circle")
+                item(Route(page: .catalog), "Labels & filters", "square.grid.2x2", small: true)
+                item(Route(page: .completed), "Completed tasks", "checkmark.circle", small: true)
                 SidebarItem(title: showArchived ? "Hide archived projects" : "Archived projects", icon: "archivebox",
-                            selected: showArchived) {
+                            selected: showArchived, small: true) {
                     showArchived.toggle()
                     projectsOpen = true
                 }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 13)
             .padding(.vertical, 8)
         }
         .background(Palette.bg)
@@ -136,11 +136,11 @@ struct Sidebar: View {
     /// One destination: selecting it routes there; Inbox, Today and projects take dropped tasks (TaskCategoryLink).
     @ViewBuilder
     private func item(_ route: Route, _ title: String, _ icon: String, count: Int? = nil, color: String = "",
-                      drop: Bool = false, indent: Int = 0, disclosure: Bool? = nil,
+                      drop: Bool = false, indent: Int = 0, disclosure: Bool? = nil, small: Bool = false,
                       toggle: @escaping () -> Void = {}) -> some View
     {
         let content = SidebarItem(title: title, icon: icon, color: color, count: count, selected: model.route == route,
-                                  indent: indent, disclosure: disclosure, toggle: toggle) {
+                                  indent: indent, disclosure: disclosure, small: small, toggle: toggle) {
             model.route = route
         }
         if drop {
@@ -166,6 +166,8 @@ struct SidebarItem: View {
     var selected = false
     var indent = 0
     var disclosure: Bool?
+    /// The footer's smaller rows (the web's sidebar footer links).
+    var small = false
     var toggle: () -> Void = {}
     let action: () -> Void
     @State private var hover = false
@@ -173,14 +175,14 @@ struct SidebarItem: View {
     var body: some View {
         HStack(spacing: 0) {
             Button(action: action) {
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     if indent > 0 { Spacer().frame(width: CGFloat(indent) * 14) }
                     mark.frame(width: 18)
                     Text(title).lineLimit(1)
                     Spacer(minLength: 4)
                     if let count, count > 0 {
-                        Text("\(count)").font(.system(size: 12)).monospacedDigit()
-                            .foregroundStyle(selected ? Palette.accentFg : Palette.subtle)
+                        Text("\(count)").font(.system(size: 12, weight: .regular)).monospacedDigit()
+                            .foregroundStyle(Palette.muted)
                             .help("\(count) open tasks")
                     }
                 }
@@ -199,12 +201,12 @@ struct SidebarItem: View {
                 .accessibilityLabel("\(disclosure ? "Collapse" : "Expand") \(title)")
             }
         }
-        .font(.system(size: 13.5, weight: selected ? .semibold : .regular))
-        .foregroundStyle(selected ? Palette.accentFg : Palette.fg2)
-        .padding(.leading, 10)
-        .padding(.trailing, disclosure == nil ? 10 : 4)
-        .frame(height: 30)
-        .background(RoundedRectangle(cornerRadius: 7).fill(selected ? Palette.accentBg : (hover ? Palette.hover : Color.clear)))
+        .font(.system(size: small ? 13 : 15, weight: selected ? .medium : .regular))
+        .foregroundStyle(selected ? Palette.accentFg : Palette.fg)
+        .padding(.leading, 12)
+        .padding(.trailing, disclosure == nil ? 12 : 4)
+        .frame(height: small ? 34 : 40)
+        .background(RoundedRectangle(cornerRadius: 5).fill(selected ? Palette.accentBg : (hover ? Palette.hover : Color.clear)))
         .onHover { hover = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -212,11 +214,11 @@ struct SidebarItem: View {
     @ViewBuilder
     private var mark: some View {
         if icon.isEmpty {
-            Circle().fill(color.isEmpty ? Palette.tasksGrey : Theme.color(hex: color)).frame(width: 8, height: 8)
+            Circle().fill(color.isEmpty ? Palette.tasksGrey : Theme.color(hex: color)).frame(width: 9, height: 9)
         } else {
             Image(systemName: icon)
-                .font(.system(size: 14))
-                .foregroundStyle(selected ? Palette.accentFg : (color.isEmpty ? Palette.muted : Theme.color(hex: color)))
+                .font(.system(size: small ? 14 : 16, weight: .light))
+                .foregroundStyle(selected ? Palette.accent : (color.isEmpty ? Palette.muted : Theme.color(hex: color)))
         }
     }
 }
@@ -228,18 +230,18 @@ struct SidebarAddButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Image(systemName: "plus")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Palette.onAccent)
-                    .frame(width: 20, height: 20)
+                    .frame(width: 22, height: 22)
                     .background(Circle().fill(Palette.accent))
-                Text("Add task").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Palette.accent)
+                Text("Add task").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.accent)
                 Spacer()
             }
-            .padding(.horizontal, 9)
-            .frame(height: 34)
-            .background(RoundedRectangle(cornerRadius: 7).fill(hover ? Palette.hover : Color.clear))
+            .padding(.horizontal, 10)
+            .frame(height: 42)
+            .background(RoundedRectangle(cornerRadius: 5).fill(hover ? Palette.hover : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -274,12 +276,12 @@ struct SidebarGroup<Action: View>: View {
             Spacer()
             action()
         }
-        .font(.system(size: 11.5, weight: .semibold))
-        .foregroundStyle(Palette.subtle)
-        .padding(.leading, 10)
+        .font(.system(size: 12))
+        .foregroundStyle(Palette.muted)
+        .padding(.leading, 12)
         .padding(.trailing, 4)
-        .padding(.top, 14)
-        .padding(.bottom, 4)
+        .padding(.top, 20)
+        .padding(.bottom, 6)
     }
 }
 
