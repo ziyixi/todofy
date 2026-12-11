@@ -913,9 +913,14 @@ strings, arrays and maps, at most 4 deep and 16 wide. A refusal is a closed code
 | `passkey_challenges` | At most 8 (issuing another drops the oldest): the SHA-256 of each challenge and of its proof, the ceremony, the purpose, and when each expires and was used |
 
 - **Registration** happens only while the registration window is open: the deployment variable
-  `PASSKEY_REGISTRATION_UNTIL` names the instant it closes, `closed` by default, at most 24 hours after the release
-  ([setup](setup.md#2-authentication-and-publication-inputs)). StartPasskeyRegistration issues a challenge (3 minutes,
-  with the registered credentials to exclude); FinishPasskeyRegistration checks the window and the cap again.
+  `PASSKEY_REGISTRATION_UNTIL` names the instant it closes, `closed` by default, at most 2 hours after the release
+  ([setup](setup.md#2-authentication-and-publication-inputs)). The first passkey needs only the window; every later
+  one takes a proof of a registered passkey (purpose `register_passkey`), which StartPasskeyRegistration spends. It
+  issues a challenge (3 minutes, with the registered credentials to exclude) that records whether a proof opened it;
+  FinishPasskeyRegistration checks the window, the cap and that record again, so a challenge opened without a proof
+  does not finish once a passkey is registered. The deployment variable `PASSKEY_RECOVERY` (`off` by default) set to
+  `reset` lets a registration in the window go without a proof, for an owner who has none of the registered devices;
+  the passkeys' panel says so while it is on.
 - **An assertion** is for one purpose, which its challenge stores and its proof carries back:
 
   | Purpose (`kind`) | Fields |
@@ -926,6 +931,18 @@ strings, arrays and maps, at most 4 deep and 16 wide. A refusal is a closed code
   | `clear_incident`: clearing one of the guardrails' incidents | `incident` |
   | `remove_passkey`: removing a passkey | `passkey` |
   | `rotate_platform_ops_key`: replacing the VPS operations signing key (§17) | `key_id`, the key in place |
+  | `register_passkey`: registering another passkey | none |
+  | `quota_plan`: switching the active quota plan (§19) | `value`, the plan |
+  | `guard_clear`: clearing an app's shed (OverrideGuard, level `normal`) | `app` |
+  | `undo`: undoing a change in effect on Home | `change`, its run id |
+  | `decide`: closing or shelving an item of the security class, or a critical one whose condition is present | `item`, `decision` (`close` or `shelve`) |
+
+  StartPasskeyAssertion issues a challenge only for a purpose its action can take now: HomeState asks the guardrails
+  (an option the owner may approve with that purpose, a switch going up with no incident holding it, an open incident,
+  an undoable change in effect, an item whose close or shelve takes a proof), the guard (an app whose status was seen
+  with the capability) and the signing key (the key in place), and the passkeys judge their own (a registration in the
+  window that takes a proof; a removal of a registered passkey, never the only one). Otherwise it answers
+  `purpose_closed`, or `last_passkey`, and no proof waits for an action that could not take it.
 
   VerifyPasskeyAssertion spends the challenge on the first answer that names it, a refused one included, checks the
   signature with the registered key and records the sign count, then answers a proof: 32 random bytes, valid once for
@@ -935,11 +952,18 @@ strings, arrays and maps, at most 4 deep and 16 wide. A refusal is a closed code
   `consumeProof(hash, purpose, now)` with the purpose built from what the action acts on, never from the proof; the
   answer is `ok` or `proof_unknown`, `proof_expired`, `proof_used` or `purpose_mismatch`, and the first check spends the
   proof, a mismatched one too. A proof of a passkey removed since is unknown.
-- **Removal** (RemovePasskey) takes a proof for that removal by any registered passkey, or an open window, and voids
-  the removed passkey's unused proofs.
+- **Removal** (RemovePasskey) takes a proof for that removal by any registered passkey, window or not, never removes
+  the only passkey (`last_passkey`, checked before the proof is spent and again with it), and voids the removed
+  passkey's unused proofs.
+- **The audit.** Every registration, removal and proof answered writes one row to Home's audit (`ops_audit` via `home`:
+  `passkey_registered`, `passkey_removed` or `passkey_proof`, with codes, ids and the passkey's label only; a proof's
+  item in the row's item column). 首页 lists the registrations and removals of the last 7 days and the proofs of the
+  last 24 hours (GetOpsInbox's `passkey_activity`, at most 20, newest first); Duet's brief carries the same rows among
+  its activity, and an item's record shows the proofs made for it.
 
 The owner API answers a refusal with a reason: `PASSKEY_REGISTRATION_CLOSED`, `PASSKEY_LIMIT`, `PASSKEY_EXISTS`,
-`NO_PASSKEYS`, or `PASSKEY_REFUSED` and `PASSKEY_REQUIRED` with the closed code in ErrorInfo's metadata `code`. The
+`NO_PASSKEYS`, or `PASSKEY_REFUSED`, `PASSKEY_REQUIRED` and `PASSKEY_PRECONDITION` (`last_passkey`, `purpose_closed`)
+with the closed code in ErrorInfo's metadata `code`. The
 ceremonies take no `request_id`: a repeated answer meets a spent challenge. Their bodies are why the API's body limit is
 2 KiB. The authenticator's own prompt does not show the purpose, so a page that asks for an assertion shows it before
 the ceremony and the proof's purpose after it. A backup leaves both tables out ([backup](backup.md)): a restored store
@@ -957,8 +981,9 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
 
 - **首页**: a line on the agent's health (Duet's last read of the brief, the last round, the agent mode, the policy when
   it is not approved) and, only while there are any, one line of the changes in effect: an operation's, each with its
-  end or 「直到你恢复」 and an undo where Home can run one (a shed so far), and a switch that Duet or Home's own triggers
-  lowered, until the owner raises it (as Duet's brief lists it). Then, in two columns on a wide screen and one on a
+  end or 「直到你恢复」 and an undo where Home can run one (a shed so far, with a passkey proof for that change: purpose
+  `undo`), and a switch that Duet or Home's own triggers lowered, until the owner raises it (as Duet's brief lists it);
+  and one line of what the owner's passkeys did lately (§18), linked to the passkeys. Then, in two columns on a wide screen and one on a
   phone, 「需要你处理」: the guardrails' open incidents, then the items that need the owner, critical first and the
   longest waiting next, each a card with one line of reason (the plan's conclusion, else the signal's name), its
   recommendation and one primary action. After them, under 条件已恢复, the items that need the owner but only wait for
@@ -1007,21 +1032,27 @@ mutation checked for Origin and CSRF (§6) and carrying its request id, counted 
   local midnight of that day), close with `not_needed` or `fixed_elsewhere`, or say it is done; the security class's
   items too (Duet sees only their count).
   An approval takes a passkey proof for exactly that option: purpose `approve`, or `home_op` for what only Home takes.
-  The guardrails spend it last, after every other check and a dry run of the inbox's own decision, so a stale page or
-  a draft policy leaves it unspent.
+  So does closing or shelving an item of the security class, or a critical one whose condition is present (`decide`,
+  for exactly that item and decision). The guardrails spend it last, after every other check and a dry run of the
+  inbox's own decision, so a stale page or a draft policy leaves it unspent.
+- **The guard and the quota plan.** Forcing an app's shed is a click; clearing one takes a passkey proof for that app
+  (`guard_clear`), and switching the active quota plan one for that plan (`quota_plan`): either changes what the guard
+  sheds. HomeState spends the proof after the request id's replay and the guard's own checks.
 - **Switches.** Down in one click (to any lower value, never above the value stored); up only with a passkey proof for
   that switch and value, and not while an incident that lowered it is open (`incident_open`). The value in effect stays
   within what the policy's state allows; the page says when it caps the value stored.
 - **Incidents** (an `/ops` call outside its windows, a cap used up, the agent's or the owner's) stay until the owner
   clears one with a passkey proof (`clear_incident`); its item recovers at Home's next tick.
 - **Passkeys**, on Home's own page (应用 › 个人控制台). The registered ones by label and time (no authenticator model),
-  each removable with a proof for its removal or, while the window is open, without one; this device's registration
-  only while the deployment's window is open, and otherwise one sentence on opening it (the variable is in setup).
+  each removable with a proof for its removal, the only one never (the panel suggests registering a second, such as a
+  security key); this device's registration only while the deployment's window is open, proved first by a registered
+  passkey once there is one (unless the recovery is on, which the panel warns of), and otherwise one sentence on
+  opening it (the variables are in setup).
 
 Every page states the purpose before a ceremony (the authenticator's own prompt does not), and a refusal is its closed
 code as a sentence: OPS_REFUSED for the guardrails' (`item_changed`, `plan_changed`, `proposal_open`, ...),
-PASSKEY_REQUIRED for a proof's (`passkey_required`, `proof_used`, `purpose_mismatch`, ...), with the code in ErrorInfo's
-metadata. Text an agent wrote or the owner's relayed words are shown as plain text, bounded as the inbox stored them
+PASSKEY_REQUIRED for a proof's (`passkey_required`, `proof_used`, `purpose_mismatch`, ...), PASSKEY_PRECONDITION for an
+action a proof cannot be asked for now (`last_passkey`, `purpose_closed`), with the code in ErrorInfo's metadata. Text an agent wrote or the owner's relayed words are shown as plain text, bounded as the inbox stored them
 and marked as whose they are; operations are named by their app's title (app.toml). The inbox (GetOpsInbox: at most 20
 items that need the owner with a count of the rest, 12 activity rows, 20 changes) is read once on any tab for 事项's
 badge, every five minutes while 首页 or 事项 is shown (and again on coming back to them once it is a minute old), an

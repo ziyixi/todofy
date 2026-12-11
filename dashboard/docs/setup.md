@@ -61,11 +61,19 @@ Shared owner-identity changes require checking the actual consumers through thei
 
 `DASHBOARD_PASSKEY_REGISTRATION_UNTIL` opens the passkey registration window ([passkeys](design.md#18-passkeys)):
 `closed` (also when unset or empty), or the RFC 3339 UTC instant, in whole seconds, at which the window closes, at most
-24 hours after the release that sends it. An instant already past sends `closed`; anything else fails the release. To
-register a passkey: set it to an instant an hour or so ahead, release Home, register on Home (应用 › 个人控制台, 通行密钥) before that instant, then
-set it back to `closed` and release again (the window also closes by itself at its instant). Then check that
-`GET /api/v1/passkeyStatus` lists only the passkeys you registered.
-Removing a passkey takes a proof by a registered passkey, or an open window.
+2 hours after the release that sends it. An instant already past sends `closed`; anything else fails the release. It
+is a variable of the `production` environment (the bootstrap creates it there), read only by the jobs that release
+into it. To register a passkey: set it to an instant an hour or so ahead, release Home, register on Home (应用 ›
+个人控制台, 通行密钥) before that instant, then set it back to `closed` and release again (the window also closes by
+itself at its instant). The first passkey needs only the window; each later one is proved first by a registered
+passkey on the same page. Then check that `GET /api/v1/passkeyStatus` lists only the passkeys you registered, and that
+首页's passkey line shows the registrations. Keep at least two (a second device or a security key): removing a passkey
+takes a proof by a registered passkey, and the last one cannot be removed.
+
+`DASHBOARD_PASSKEY_RECOVERY` is `off` (also when unset or empty) or `reset`; anything else fails the release. With
+`reset`, a registration in an open window needs no registered passkey's proof: only for an owner who has none of the
+registered devices. Set it together with a window, register, then set it back to `off` and release again; the
+passkeys' panel warns while it is on.
 
 Private services register in Home through the optional Worker secrets `PRIVATE_CATALOG` and `PRIVATE_CATALOG_01` to
 `PRIVATE_CATALOG_07`, without publishing their names or configuration in this repository: the release writes the
