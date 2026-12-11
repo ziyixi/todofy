@@ -1,8 +1,9 @@
 # Fix code-change items without the owner
 
 Branch: claude/project-thread-6s3z37
-Status: in-progress
+Status: merged
 Updated: 2026-12-11
+Archived: 2026-12-11
 
 The owner (2026-12-11): Duet's scheduled ops reports asked "fix it?" for items that development caused, and a
 "fix it" answer changed nothing, because no fix run ever took an approved code change (`FIX_RUNS_OPEN` was false).
@@ -24,7 +25,5 @@ The owner wants no approvals: code fixes run and merge behind machine gates; Due
 
 ## Remaining
 
-- Merge order: the private PR first, then this one, re-pinned to the private merge commit.
-- After the release: create the scheduled fix-run task in the owner's Claude project (it runs the private fix-run
-  prompt); at the next fix-run window check that the open code-change items were approved by the policy and taken,
-  and that the next full report names the outcome in one line without asking the owner.
+- Merged after the private change it pins. The first fix-run window and the next full report are checked in
+  `handoff/ops-autofix-acceptance.md`.
