@@ -17,6 +17,7 @@ py_test(
         "check_clock_reads.py",
         "test_check_clock_reads.py",
     ],
+    imports = ["."],
     legacy_create_init = False,
     main = "test_check_clock_reads.py",
 )
