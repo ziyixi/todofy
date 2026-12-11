@@ -62,12 +62,19 @@ const OK_TF = { ok: true, owner: TODOFY_OWNER, bypassed: false } as const;
 const failure = (name: string): unknown => expect.objectContaining({ ok: false, failure: name });
 
 /** A token for the given app's owner, signed by the issuer's key with kid key-1. */
-async function jwt(email: string, claims: Record<string, unknown> = {}, header: Record<string, unknown> = {}, key = issuerKey): Promise<string> {
+async function jwt(
+  email: string,
+  claims: Record<string, unknown> = {},
+  header: Record<string, unknown> = {},
+  key = issuerKey,
+): Promise<string> {
   return mintJwt({ key, header, claims: { email, ...claims } });
 }
 
-const mh = async (token: string, policy: AccessPolicy = mailHeroPolicy()): Promise<AccessResult> => verifier.verify(withToken(token), policy);
-const tf = async (token: string, policy: AccessPolicy = todofyPolicy()): Promise<AccessResult> => verifier.verify(withToken(token), policy);
+const mh = async (token: string, policy: AccessPolicy = mailHeroPolicy()): Promise<AccessResult> =>
+  verifier.verify(withToken(token), policy);
+const tf = async (token: string, policy: AccessPolicy = todofyPolicy()): Promise<AccessResult> =>
+  verifier.verify(withToken(token), policy);
 
 describe('a valid Access token', () => {
   it('verifies under both apps’ policies and returns the canonical owner', async () => {
@@ -93,7 +100,13 @@ describe('a valid Access token', () => {
   it('accepts a token without nbf and one with the Access claims it does not check', async () => {
     expect(await mh(await jwt(MAIL_HERO_OWNER, { nbf: undefined }))).toEqual(OK_MH);
     expect(
-      await mh(await jwt(MAIL_HERO_OWNER, { type: 'app', identity_nonce: 'x', country: 'US', custom: { a: 1 } }, { typ: 'JWT' })),
+      await mh(
+        await jwt(
+          MAIL_HERO_OWNER,
+          { type: 'app', identity_nonce: 'x', country: 'US', custom: { a: 1 } },
+          { typ: 'JWT' },
+        ),
+      ),
     ).toEqual(OK_MH);
   });
 
@@ -111,7 +124,9 @@ describe('audienceMatch', () => {
 
   it('defaults to member: an array containing the audience is accepted', async () => {
     expect(await mh(await jwt(MAIL_HERO_OWNER, { aud: ['other', AUDIENCE] }))).toEqual(OK_MH);
-    expect(await mh(await jwt(MAIL_HERO_OWNER, { aud: ['other', AUDIENCE] }), mailHeroPolicy({ audienceMatch: 'member' }))).toEqual(OK_MH);
+    expect(
+      await mh(await jwt(MAIL_HERO_OWNER, { aud: ['other', AUDIENCE] }), mailHeroPolicy({ audienceMatch: 'member' })),
+    ).toEqual(OK_MH);
   });
 
   it('exact accepts the audience as a string or the only array member', async () => {
@@ -120,8 +135,12 @@ describe('audienceMatch', () => {
   });
 
   it('exact refuses a token minted for several applications', async () => {
-    expect(await mh(await jwt(MAIL_HERO_OWNER, { aud: ['other', AUDIENCE] }), exact())).toEqual(failure('invalid_token'));
-    expect(await mh(await jwt(MAIL_HERO_OWNER, { aud: [AUDIENCE, AUDIENCE] }), exact())).toEqual(failure('invalid_token'));
+    expect(await mh(await jwt(MAIL_HERO_OWNER, { aud: ['other', AUDIENCE] }), exact())).toEqual(
+      failure('invalid_token'),
+    );
+    expect(await mh(await jwt(MAIL_HERO_OWNER, { aud: [AUDIENCE, AUDIENCE] }), exact())).toEqual(
+      failure('invalid_token'),
+    );
     expect(await mh(await jwt(MAIL_HERO_OWNER, { aud: ['other'] }), exact())).toEqual(failure('invalid_token'));
   });
 
@@ -151,7 +170,9 @@ describe('service tokens', () => {
   });
 
   it('never lets a token with an email take the service path', async () => {
-    expect(await mh(await service({ email: 'stranger@example.org' }), listing(SERVICE))).toEqual(failure('invalid_token'));
+    expect(await mh(await service({ email: 'stranger@example.org' }), listing(SERVICE))).toEqual(
+      failure('invalid_token'),
+    );
     // The owner's own token stays an owner token, without serviceToken.
     expect(await mh(await jwt(MAIL_HERO_OWNER, { common_name: SERVICE }), listing(SERVICE))).toEqual(OK_MH);
   });
@@ -160,13 +181,20 @@ describe('service tokens', () => {
     const policy = mailHeroPolicy({ serviceTokens: SERVICE, audienceMatch: 'exact' });
     expect(await mh(await service({ aud: ['other', AUDIENCE] }), policy)).toEqual(failure('invalid_token'));
     expect(await mh(await service({ exp: NOW - 1 }), listing(SERVICE))).toEqual(failure('invalid_token'));
-    expect(await mh(await service({ iss: 'https://evil.cloudflareaccess.com' }), listing(SERVICE))).toEqual(failure('invalid_token'));
+    expect(await mh(await service({ iss: 'https://evil.cloudflareaccess.com' }), listing(SERVICE))).toEqual(
+      failure('invalid_token'),
+    );
   });
 
   it('a machine-only policy (no owner, no aliases) accepts only the listed service tokens', async () => {
     const machine = (extra: Partial<AccessPolicy> = {}): AccessPolicy =>
       mailHeroPolicy({ owner: undefined, aliases: undefined, serviceTokens: SERVICE, ...extra });
-    expect(await mh(await service(), machine())).toEqual({ ok: true, owner: '', bypassed: false, serviceToken: SERVICE });
+    expect(await mh(await service(), machine())).toEqual({
+      ok: true,
+      owner: '',
+      bypassed: false,
+      serviceToken: SERVICE,
+    });
     expect(await mh(await jwt(MAIL_HERO_OWNER), machine())).toEqual(failure('invalid_token'));
     expect(await mh(await service({ common_name: 'other.access' }), machine())).toEqual(failure('invalid_token'));
     expect(await mh(await service({ exp: NOW - 1 }), machine())).toEqual(failure('invalid_token'));
@@ -190,8 +218,11 @@ describe('failure details', () => {
     const result = await verifier.verify(request, policy);
     return result.ok ? 'ok' : `${result.failure}/${result.detail ?? '-'}`;
   };
-  const token = async (claims: Record<string, unknown>, header: Record<string, unknown> = {}, key = issuerKey): Promise<Request> =>
-    withToken(await jwt(TODOFY_OWNER, claims, header, key));
+  const token = async (
+    claims: Record<string, unknown>,
+    header: Record<string, unknown> = {},
+    key = issuerKey,
+  ): Promise<Request> => withToken(await jwt(TODOFY_OWNER, claims, header, key));
 
   it('names the check that refused a token', async () => {
     expect(await detail(get(url))).toBe('missing_token/no_token');
@@ -214,13 +245,20 @@ describe('failure details', () => {
   });
 
   it('checks the issuer, then the audience, then the times, then the owner', async () => {
-    expect(await detail(await token({ iss: 'https://evil.cloudflareaccess.com', aud: ['x'], exp: NOW, email: 'x@example.com' }))).toBe('invalid_token/issuer');
+    expect(
+      await detail(
+        await token({ iss: 'https://evil.cloudflareaccess.com', aud: ['x'], exp: NOW, email: 'x@example.com' }),
+      ),
+    ).toBe('invalid_token/issuer');
     expect(await detail(await token({ aud: ['x'], exp: NOW, email: 'x@example.com' }))).toBe('invalid_token/audience');
     expect(await detail(await token({ exp: NOW, email: 'x@example.com' }))).toBe('invalid_token/expired');
   });
 
   it('gives no detail for the other failures', async () => {
-    expect(await verifier.verify(get(url), todofyPolicy({ audience: '' }))).toEqual({ ok: false, failure: 'not_configured' });
+    expect(await verifier.verify(get(url), todofyPolicy({ audience: '' }))).toEqual({
+      ok: false,
+      failure: 'not_configured',
+    });
     certs.mockImplementationOnce(() => Promise.resolve(new Response('nope', { status: 500 })));
     expect(await verifier.verify(await token({}), todofyPolicy())).toEqual({ ok: false, failure: 'keys_unavailable' });
   });
@@ -318,7 +356,11 @@ describe('owner and aliases', () => {
     expect(await mh(await jwt(MAIL_HERO_OWNER.toUpperCase()))).toEqual(failure('invalid_token'));
     expect(await mh(await jwt(`GITHUB-${MAIL_HERO_ALIAS.slice(7)}`))).toEqual(failure('invalid_token'));
     const mixed = mailHeroPolicy({ owner: ' Owner@Example.org ' });
-    expect(await mh(await jwt('Owner@Example.org'), mixed)).toEqual({ ok: true, owner: 'Owner@Example.org', bypassed: false });
+    expect(await mh(await jwt('Owner@Example.org'), mixed)).toEqual({
+      ok: true,
+      owner: 'Owner@Example.org',
+      bypassed: false,
+    });
     expect(await mh(await jwt('owner@example.org'), mixed)).toEqual(failure('invalid_token'));
   });
 
@@ -347,15 +389,34 @@ describe('owner and aliases', () => {
       expect(await mh(await jwt(email), mhKate), email).toEqual(failure('invalid_token'));
     }
     // The ASCII spellings still work: case-insensitively for Todofy, exactly for Mail Hero.
-    expect(await tf(await jwt('KATE@example.com'), tfKate)).toEqual({ ok: true, owner: 'kate@example.com', bypassed: false });
-    expect(await tf(await jwt('Kim@Example.net'), tfKate)).toEqual({ ok: true, owner: 'kate@example.com', bypassed: false });
-    expect(await mh(await jwt('kate@example.com'), mhKate)).toEqual({ ok: true, owner: 'kate@example.com', bypassed: false });
+    expect(await tf(await jwt('KATE@example.com'), tfKate)).toEqual({
+      ok: true,
+      owner: 'kate@example.com',
+      bypassed: false,
+    });
+    expect(await tf(await jwt('Kim@Example.net'), tfKate)).toEqual({
+      ok: true,
+      owner: 'kate@example.com',
+      bypassed: false,
+    });
+    expect(await mh(await jwt('kate@example.com'), mhKate)).toEqual({
+      ok: true,
+      owner: 'kate@example.com',
+      bypassed: false,
+    });
     expect(await mh(await jwt('KATE@example.com'), mhKate)).toEqual(failure('invalid_token'));
   });
 
   it('refuses any non-ASCII token email under both policies', async () => {
-    for (const email of ['own\u00e9r@example.com', 'owner@ex\u00e4mple.com', '\u0130nfo@example.com', 'owner@example.com\u00a0']) {
-      expect(await tf(await jwt(email), todofyPolicy({ aliases: 'x@example.net' })), email).toEqual(failure('invalid_token'));
+    for (const email of [
+      'own\u00e9r@example.com',
+      'owner@ex\u00e4mple.com',
+      '\u0130nfo@example.com',
+      'owner@example.com\u00a0',
+    ]) {
+      expect(await tf(await jwt(email), todofyPolicy({ aliases: 'x@example.net' })), email).toEqual(
+        failure('invalid_token'),
+      );
       expect(await mh(await jwt(email)), email).toEqual(failure('invalid_token'));
     }
   });
@@ -520,57 +581,104 @@ describe('token source', () => {
 
   it('falls back to the CF_Authorization cookie when the header is absent', async () => {
     const token = await jwt(MAIL_HERO_OWNER);
-    expect(await verifier.verify(get(url, { cookie: `theme=dark; CF_Authorization=${token}` }), mailHeroPolicy())).toEqual(OK_MH);
+    expect(
+      await verifier.verify(get(url, { cookie: `theme=dark; CF_Authorization=${token}` }), mailHeroPolicy()),
+    ).toEqual(OK_MH);
     const tfToken = await jwt(TODOFY_OWNER);
     expect(await verifier.verify(get(url, { cookie: `CF_Authorization=${tfToken}` }), todofyPolicy())).toEqual(OK_TF);
   });
 
   it('prefers the header over the cookie', async () => {
     const good = await jwt(MAIL_HERO_OWNER);
-    expect(await verifier.verify(get(url, { 'cf-access-jwt-assertion': good, cookie: 'CF_Authorization=garbage' }), mailHeroPolicy())).toEqual(OK_MH);
-    expect(await verifier.verify(get(url, { 'cf-access-jwt-assertion': 'garbage', cookie: `CF_Authorization=${good}` }), mailHeroPolicy())).toEqual(
-      failure('invalid_token'),
-    );
+    expect(
+      await verifier.verify(
+        get(url, { 'cf-access-jwt-assertion': good, cookie: 'CF_Authorization=garbage' }),
+        mailHeroPolicy(),
+      ),
+    ).toEqual(OK_MH);
+    expect(
+      await verifier.verify(
+        get(url, { 'cf-access-jwt-assertion': 'garbage', cookie: `CF_Authorization=${good}` }),
+        mailHeroPolicy(),
+      ),
+    ).toEqual(failure('invalid_token'));
   });
 
   it('treats an empty header as missing for Mail Hero and falls back to the cookie for Todofy', async () => {
     const mhToken = await jwt(MAIL_HERO_OWNER);
     const tfToken = await jwt(TODOFY_OWNER);
-    expect(await verifier.verify(get(url, { 'cf-access-jwt-assertion': '', cookie: `CF_Authorization=${mhToken}` }), mailHeroPolicy())).toEqual(
-      failure('missing_token'),
-    );
-    expect(await verifier.verify(get(url, { 'cf-access-jwt-assertion': '', cookie: `CF_Authorization=${tfToken}` }), todofyPolicy())).toEqual(OK_TF);
+    expect(
+      await verifier.verify(
+        get(url, { 'cf-access-jwt-assertion': '', cookie: `CF_Authorization=${mhToken}` }),
+        mailHeroPolicy(),
+      ),
+    ).toEqual(failure('missing_token'));
+    expect(
+      await verifier.verify(
+        get(url, { 'cf-access-jwt-assertion': '', cookie: `CF_Authorization=${tfToken}` }),
+        todofyPolicy(),
+      ),
+    ).toEqual(OK_TF);
   });
 
   it('uses the first CF_Authorization cookie for Mail Hero and the last for Todofy', async () => {
     const mhToken = await jwt(MAIL_HERO_OWNER);
     const tfToken = await jwt(TODOFY_OWNER);
-    expect(await verifier.verify(get(url, { cookie: `CF_Authorization=${mhToken}; x=1; CF_Authorization=stale` }), mailHeroPolicy())).toEqual(OK_MH);
-    expect(await verifier.verify(get(url, { cookie: `CF_Authorization=stale; x=1; CF_Authorization=${mhToken}` }), mailHeroPolicy())).toEqual(
-      failure('invalid_token'),
-    );
-    expect(await verifier.verify(get(url, { cookie: `CF_Authorization=stale; theme=dark; CF_Authorization=${tfToken}` }), todofyPolicy())).toEqual(OK_TF);
-    expect(await verifier.verify(get(url, { cookie: `CF_Authorization=${tfToken}; CF_Authorization=stale` }), todofyPolicy())).toEqual(
-      failure('invalid_token'),
-    );
+    expect(
+      await verifier.verify(
+        get(url, { cookie: `CF_Authorization=${mhToken}; x=1; CF_Authorization=stale` }),
+        mailHeroPolicy(),
+      ),
+    ).toEqual(OK_MH);
+    expect(
+      await verifier.verify(
+        get(url, { cookie: `CF_Authorization=stale; x=1; CF_Authorization=${mhToken}` }),
+        mailHeroPolicy(),
+      ),
+    ).toEqual(failure('invalid_token'));
+    expect(
+      await verifier.verify(
+        get(url, { cookie: `CF_Authorization=stale; theme=dark; CF_Authorization=${tfToken}` }),
+        todofyPolicy(),
+      ),
+    ).toEqual(OK_TF);
+    expect(
+      await verifier.verify(
+        get(url, { cookie: `CF_Authorization=${tfToken}; CF_Authorization=stale` }),
+        todofyPolicy(),
+      ),
+    ).toEqual(failure('invalid_token'));
   });
 
   it('matches the cookie name exactly', async () => {
     const token = await jwt(MAIL_HERO_OWNER);
-    for (const cookie of [`cf_authorization=${token}`, `XCF_Authorization=${token}`, `CF_Authorization2=${token}`, `CF_Authorization`]) {
-      expect(await verifier.verify(get(url, { cookie }), mailHeroPolicy()), cookie.slice(0, 20)).toEqual(failure('missing_token'));
+    for (const cookie of [
+      `cf_authorization=${token}`,
+      `XCF_Authorization=${token}`,
+      `CF_Authorization2=${token}`,
+      `CF_Authorization`,
+    ]) {
+      expect(await verifier.verify(get(url, { cookie }), mailHeroPolicy()), cookie.slice(0, 20)).toEqual(
+        failure('missing_token'),
+      );
     }
   });
 
   it('reports a missing, empty or oversize token as missing_token without fetching keys', async () => {
     expect(await verifier.verify(get(url), mailHeroPolicy())).toEqual(failure('missing_token'));
     expect(await verifier.verify(get(url), todofyPolicy())).toEqual(failure('missing_token'));
-    expect(await verifier.verify(get(url, { cookie: 'CF_Authorization=' }), mailHeroPolicy())).toEqual(failure('missing_token'));
-    expect(await verifier.verify(get(url, { 'cf-access-jwt-assertion': '' }), todofyPolicy())).toEqual(failure('missing_token'));
+    expect(await verifier.verify(get(url, { cookie: 'CF_Authorization=' }), mailHeroPolicy())).toEqual(
+      failure('missing_token'),
+    );
+    expect(await verifier.verify(get(url, { 'cf-access-jwt-assertion': '' }), todofyPolicy())).toEqual(
+      failure('missing_token'),
+    );
     const oversize = 'a'.repeat(ACCESS_MAX_TOKEN_CHARS + 1);
     expect(await mh(oversize)).toEqual(failure('missing_token'));
     expect(await tf(oversize)).toEqual(failure('missing_token'));
-    expect(await verifier.verify(get(url, { cookie: `CF_Authorization=${oversize}` }), todofyPolicy())).toEqual(failure('missing_token'));
+    expect(await verifier.verify(get(url, { cookie: `CF_Authorization=${oversize}` }), todofyPolicy())).toEqual(
+      failure('missing_token'),
+    );
     expect(certs).not.toHaveBeenCalled();
   });
 
@@ -592,13 +700,19 @@ describe('certs endpoint failures', () => {
   const failures: [string, () => Promise<Response>][] = [
     ['500', () => Promise.resolve(new Response('nope', { status: 500 }))],
     ['404', () => Promise.resolve(new Response('{"keys":[]}', { status: 404 }))],
-    ['302 redirect', () => Promise.resolve(new Response(null, { status: 302, headers: { location: 'https://evil.example/certs' } }))],
+    [
+      '302 redirect',
+      () => Promise.resolve(new Response(null, { status: 302, headers: { location: 'https://evil.example/certs' } })),
+    ],
     ['204', () => Promise.resolve(new Response(null, { status: 204 }))],
     ['200 not JSON', () => Promise.resolve(new Response('not json', { status: 200 }))],
     ['200 empty body', () => Promise.resolve(new Response('', { status: 200 }))],
     ['network error', () => Promise.reject(new TypeError('fetch failed'))],
     ['timeout', () => Promise.reject(new DOMException('The operation timed out.', 'TimeoutError'))],
-    ['oversize body', () => Promise.resolve(new Response(`{"keys":[],"pad":"${'x'.repeat(1_000_001)}"}`, { status: 200 }))],
+    [
+      'oversize body',
+      () => Promise.resolve(new Response(`{"keys":[],"pad":"${'x'.repeat(1_000_001)}"}`, { status: 200 })),
+    ],
   ];
 
   for (const [name, answer] of failures) {
@@ -614,7 +728,9 @@ describe('certs endpoint failures', () => {
         throw new Error('boom');
       },
     });
-    expect(await throwing.verify(withToken(await jwt(MAIL_HERO_OWNER)), mailHeroPolicy())).toEqual(failure('keys_unavailable'));
+    expect(await throwing.verify(withToken(await jwt(MAIL_HERO_OWNER)), mailHeroPolicy())).toEqual(
+      failure('keys_unavailable'),
+    );
   });
 
   it('aborts the certs request after 5 seconds', async () => {
@@ -648,14 +764,20 @@ describe('certs endpoint failures', () => {
   it('treats a body without a keys array as an empty key set', async () => {
     for (const body of [{}, { keys: 'x' }, { keys: null }, [], 'keys', null]) {
       const local = createAccessVerifier({ fetch: () => Promise.resolve(Response.json(body)) });
-      expect(await local.verify(withToken(await jwt(MAIL_HERO_OWNER)), mailHeroPolicy()), JSON.stringify(body)).toEqual(failure('invalid_token'));
+      expect(await local.verify(withToken(await jwt(MAIL_HERO_OWNER)), mailHeroPolicy()), JSON.stringify(body)).toEqual(
+        failure('invalid_token'),
+      );
     }
   });
 });
 
 describe('key selection', () => {
   it('uses only the key whose kid matches', async () => {
-    jwks = [await publicJwk(foreignKey, 'key-0'), await publicJwk(issuerKey, 'key-1'), await publicJwk(rotatedKey, 'key-2')];
+    jwks = [
+      await publicJwk(foreignKey, 'key-0'),
+      await publicJwk(issuerKey, 'key-1'),
+      await publicJwk(rotatedKey, 'key-2'),
+    ];
     expect(await mh(await jwt(MAIL_HERO_OWNER))).toEqual(OK_MH);
     expect(await mh(await jwt(MAIL_HERO_OWNER, {}, { kid: 'key-2' }, rotatedKey))).toEqual(OK_MH);
     expect(await mh(await jwt(MAIL_HERO_OWNER, {}, { kid: 'key-0' }))).toEqual(failure('invalid_token'));
@@ -666,7 +788,9 @@ describe('key selection', () => {
     jwks = [bare];
     expect(await mh(await jwt(MAIL_HERO_OWNER))).toEqual(OK_MH);
     jwks = [await publicJwk(issuerKey, 'key-1', { key_ops: ['verify', 'encrypt'] })];
-    expect(await createAccessVerifier({ fetch: certs }).verify(withToken(await jwt(MAIL_HERO_OWNER)), mailHeroPolicy())).toEqual(OK_MH);
+    expect(
+      await createAccessVerifier({ fetch: certs }).verify(withToken(await jwt(MAIL_HERO_OWNER)), mailHeroPolicy()),
+    ).toEqual(OK_MH);
   });
 
   const filtered: [string, Record<string, unknown>][] = [
@@ -702,11 +826,19 @@ describe('key selection', () => {
 
   it('drops a kid listed twice, even when both entries are the same key', async () => {
     const entry = await publicJwk(issuerKey, 'key-1');
-    for (const pair of [[entry, entry], [await publicJwk(foreignKey, 'key-1'), entry], [entry, { kty: 'EC', kid: 'key-1' }]]) {
+    for (const pair of [
+      [entry, entry],
+      [await publicJwk(foreignKey, 'key-1'), entry],
+      [entry, { kty: 'EC', kid: 'key-1' }],
+    ]) {
       jwks = [...pair, await publicJwk(rotatedKey, 'key-2')];
       const local = createAccessVerifier({ fetch: certs });
-      expect(await local.verify(withToken(await jwt(MAIL_HERO_OWNER)), mailHeroPolicy())).toEqual(failure('invalid_token'));
-      expect(await local.verify(withToken(await jwt(MAIL_HERO_OWNER, {}, { kid: 'key-2' }, rotatedKey)), mailHeroPolicy())).toEqual(OK_MH);
+      expect(await local.verify(withToken(await jwt(MAIL_HERO_OWNER)), mailHeroPolicy())).toEqual(
+        failure('invalid_token'),
+      );
+      expect(
+        await local.verify(withToken(await jwt(MAIL_HERO_OWNER, {}, { kid: 'key-2' }, rotatedKey)), mailHeroPolicy()),
+      ).toEqual(OK_MH);
     }
   });
 
@@ -716,7 +848,9 @@ describe('key selection', () => {
   });
 
   it('considers only the first 16 members of the certs', async () => {
-    const filler = await Promise.all(Array.from({ length: 16 }, (_, i) => publicJwk(rotatedKey, `filler-${String(i)}`)));
+    const filler = await Promise.all(
+      Array.from({ length: 16 }, (_, i) => publicJwk(rotatedKey, `filler-${String(i)}`)),
+    );
     jwks = [...filler, await publicJwk(issuerKey, 'key-1')];
     expect(await mh(await jwt(MAIL_HERO_OWNER))).toEqual(failure('invalid_token'));
   });
@@ -857,7 +991,9 @@ describe('configuration (fail closed)', () => {
 
   for (const [name, change] of broken) {
     it(`answers not_configured for ${name}, before reading the token`, async () => {
-      expect(await verifier.verify(get('https://mail.example.org/'), mailHeroPolicy(change))).toEqual(failure('not_configured'));
+      expect(await verifier.verify(get('https://mail.example.org/'), mailHeroPolicy(change))).toEqual(
+        failure('not_configured'),
+      );
       expect(certs).not.toHaveBeenCalled();
     });
   }
@@ -889,11 +1025,19 @@ describe('configuration (fail closed)', () => {
     const allowed = todofyPolicy({ issuer: loopback }, { localDev: true, loopback: true });
     expect(await tf(await jwt(TODOFY_OWNER, { iss: loopback }), allowed)).toEqual(OK_TF);
     expect(certs).toHaveBeenLastCalledWith(`${loopback}/cdn-cgi/access/certs`, expect.anything());
-    expect(await tf(await jwt(TODOFY_OWNER, { iss: loopback }), todofyPolicy({ issuer: loopback }, { localDev: true }))).toEqual(
-      failure('not_configured'),
-    );
-    for (const issuer of ['http://localhost:9000', 'http://127.0.0.1', 'http://127.0.0.1:123456', 'https://127.0.0.1:9000', 'http://127.0.0.2:9000']) {
-      expect(await tf(await jwt(TODOFY_OWNER, { iss: issuer }), { ...allowed, issuer }), issuer).toEqual(failure('not_configured'));
+    expect(
+      await tf(await jwt(TODOFY_OWNER, { iss: loopback }), todofyPolicy({ issuer: loopback }, { localDev: true })),
+    ).toEqual(failure('not_configured'));
+    for (const issuer of [
+      'http://localhost:9000',
+      'http://127.0.0.1',
+      'http://127.0.0.1:123456',
+      'https://127.0.0.1:9000',
+      'http://127.0.0.2:9000',
+    ]) {
+      expect(await tf(await jwt(TODOFY_OWNER, { iss: issuer }), { ...allowed, issuer }), issuer).toEqual(
+        failure('not_configured'),
+      );
     }
     // The Cloudflare issuer still works when the loopback issuer is allowed.
     expect(await tf(await jwt(TODOFY_OWNER), { ...allowed, issuer: ISSUER })).toEqual(OK_TF);
@@ -901,7 +1045,9 @@ describe('configuration (fail closed)', () => {
 
   it('never throws, even for a nonsensical policy', async () => {
     expect(await verifier.verify(get('https://x.example/'), null as never)).toEqual(failure('not_configured'));
-    expect(await verifier.verify(get('https://x.example/'), { ...mailHeroPolicy(), issuer: 7 as never })).toEqual(failure('not_configured'));
+    expect(await verifier.verify(get('https://x.example/'), { ...mailHeroPolicy(), issuer: 7 as never })).toEqual(
+      failure('not_configured'),
+    );
   });
 });
 
@@ -909,12 +1055,25 @@ describe('dev bypass', () => {
   const enabled = (): AccessPolicy => mailHeroPolicy({}, { DEV_AUTH_BYPASS: 'true' });
 
   it('bypasses Mail Hero only for http: on localhost, 127.0.0.1 or [::1] without cf-ray', async () => {
-    for (const url of ['http://localhost:8787/api/v1/overview', 'http://127.0.0.1:8787/', 'http://[::1]:8787/', 'http://localhost/']) {
-      expect(await verifier.verify(get(url), enabled()), url).toEqual({ ok: true, owner: 'local-development', bypassed: true });
+    for (const url of [
+      'http://localhost:8787/api/v1/overview',
+      'http://127.0.0.1:8787/',
+      'http://[::1]:8787/',
+      'http://localhost/',
+    ]) {
+      expect(await verifier.verify(get(url), enabled()), url).toEqual({
+        ok: true,
+        owner: 'local-development',
+        bypassed: true,
+      });
     }
     // Even with no Access configuration at all.
     const bare = { ...enabled(), issuer: undefined, audience: undefined, owner: undefined };
-    expect(await verifier.verify(get('http://127.0.0.1:8787/'), bare)).toEqual({ ok: true, owner: 'local-development', bypassed: true });
+    expect(await verifier.verify(get('http://127.0.0.1:8787/'), bare)).toEqual({
+      ok: true,
+      owner: 'local-development',
+      bypassed: true,
+    });
     expect(certs).not.toHaveBeenCalled();
   });
 
@@ -932,7 +1091,9 @@ describe('dev bypass', () => {
       get('http://[::2]/'),
     ];
     for (const request of refused) {
-      expect(await verifier.verify(request, { ...enabled(), issuer: undefined }), request.url).toEqual(failure('dev_bypass_refused'));
+      expect(await verifier.verify(request, { ...enabled(), issuer: undefined }), request.url).toEqual(
+        failure('dev_bypass_refused'),
+      );
     }
   });
 
@@ -949,13 +1110,16 @@ describe('dev bypass', () => {
       get('https://evil-localhost/'),
       get('https://todofy.localhost.evil.example/'),
     ];
-    for (const request of through) expect(await verifier.verify(request, policy), request.url).toEqual(failure('missing_token'));
+    for (const request of through)
+      expect(await verifier.verify(request, policy), request.url).toEqual(failure('missing_token'));
     const token = await jwt(TODOFY_OWNER);
-    expect(await verifier.verify(get('https://todofy.example.com/', { 'cf-access-jwt-assertion': token }), policy)).toEqual(OK_TF);
+    expect(
+      await verifier.verify(get('https://todofy.example.com/', { 'cf-access-jwt-assertion': token }), policy),
+    ).toEqual(OK_TF);
     // Under 'verify', an edge request with the flag set still needs a valid configuration.
-    expect(await verifier.verify(get('https://todofy.localhost/', { 'cf-ray': 'x' }), { ...policy, audience: undefined })).toEqual(
-      failure('not_configured'),
-    );
+    expect(
+      await verifier.verify(get('https://todofy.localhost/', { 'cf-ray': 'x' }), { ...policy, audience: undefined }),
+    ).toEqual(failure('not_configured'));
   });
 
   it('keeps the package invariant whatever host rule the app picks', async () => {
@@ -965,17 +1129,23 @@ describe('dev bypass', () => {
         expect(await verifier.verify(get(url), policy), `${hosts} ${url}`).toEqual(failure('missing_token'));
       }
     }
-    const unknown = mailHeroPolicy({ devBypass: { enabled: true, hosts: 'anything' as never, principal: 'dev', whenNotLocal: 'refuse' } });
+    const unknown = mailHeroPolicy({
+      devBypass: { enabled: true, hosts: 'anything' as never, principal: 'dev', whenNotLocal: 'refuse' },
+    });
     expect(await verifier.verify(get('http://localhost/'), unknown)).toEqual(failure('dev_bypass_refused'));
   });
 
   it('never bypasses when the app’s flag is off', async () => {
     expect(await verifier.verify(get('http://localhost:8787/'), mailHeroPolicy())).toEqual(failure('missing_token'));
-    expect(await verifier.verify(get('https://todofy.localhost/'), todofyPolicy({}, { localDev: true }))).toEqual(failure('missing_token'));
+    expect(await verifier.verify(get('https://todofy.localhost/'), todofyPolicy({}, { localDev: true }))).toEqual(
+      failure('missing_token'),
+    );
   });
 
   it('refuses a principal that is not a string', async () => {
-    const policy = mailHeroPolicy({ devBypass: { enabled: true, hosts: 'loopback-http', principal: undefined as never, whenNotLocal: 'refuse' } });
+    const policy = mailHeroPolicy({
+      devBypass: { enabled: true, hosts: 'loopback-http', principal: undefined as never, whenNotLocal: 'refuse' },
+    });
     expect(await verifier.verify(get('http://localhost/'), policy)).toEqual(failure('not_configured'));
   });
 });

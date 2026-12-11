@@ -26,8 +26,12 @@ beforeAll(async () => {
       const path = new URL(request.url).pathname;
       if (path === '/api/newsletter/v1/overview') return json(OVERVIEW);
       if (path === `/api/newsletter/v1/${BLOCKED_RUN}`) return json(BLOCKED);
-      if (path === '/api/newsletter/v1/sourceCatalog') return new Response(null, { status: 302, headers: { location: `${ISSUER}/cdn-cgi/access/login` } });
-      return new Response('{"error":"synthetic-upstream-detail"}', { status: 404, headers: { 'content-type': 'application/json' } });
+      if (path === '/api/newsletter/v1/sourceCatalog')
+        return new Response(null, { status: 302, headers: { location: `${ISSUER}/cdn-cgi/access/login` } });
+      return new Response('{"error":"synthetic-upstream-detail"}', {
+        status: 404,
+        headers: { 'content-type': 'application/json' },
+      });
     },
   });
 });
@@ -38,7 +42,7 @@ afterAll(async () => {
 const login = (email = 'owner@example.com') => issuer.sign(accessClaims(ISSUER, AUDIENCE, email));
 
 async function reason(response: { json(): Promise<unknown> }): Promise<string | undefined> {
-  const body = await response.json() as { error?: { details?: { '@type'?: string; reason?: string }[] } };
+  const body = (await response.json()) as { error?: { details?: { '@type'?: string; reason?: string }[] } };
   return body.error?.details?.find((detail) => detail['@type']?.endsWith('google.rpc.ErrorInfo'))?.reason;
 }
 
@@ -65,7 +69,10 @@ describe('the deployed Worker', () => {
 
   it("forwards the owner's reads with the verified login only, and passes Newsletter's answers through unchanged", async () => {
     const assertion = await login();
-    for (const [path, golden] of [['/api/v1/overview', OVERVIEW], [`/api/v1/${BLOCKED_RUN}`, BLOCKED]] as const) {
+    for (const [path, golden] of [
+      ['/api/v1/overview', OVERVIEW],
+      [`/api/v1/${BLOCKED_RUN}`, BLOCKED],
+    ] as const) {
       const response = await h.fetch(path, { headers: { cookie: `CF_Authorization=${assertion}` } });
       expect(response.status, path).toBe(200);
       expect(response.headers.get('cache-control'), path).toBe('no-store');

@@ -202,13 +202,26 @@ function newJob(state: CopyState, newest: Newest, now: number): CopyJob {
   // A failed job's unfinished listing starts again from the first page: the calls that ended it may all have been its
   // continuation's (a page Storage cannot answer fails again when it is asked again).
   return {
-    prefix: newest.prefix, backup_at: newest.backup_at, started_at: now, next_at: now + CONTINUE_MS, errors: 0,
-    offset: resumed, stat_first: resumed > 0, steps: 0, created: 0, existing: 0, skipped: 0, bytes: 0,
-    ...(failed?.listing === undefined ? {} : { listing: { ...failed.listing, cursor: failed.listing.done ? failed.listing.cursor : '' } }),
+    prefix: newest.prefix,
+    backup_at: newest.backup_at,
+    started_at: now,
+    next_at: now + CONTINUE_MS,
+    errors: 0,
+    offset: resumed,
+    stat_first: resumed > 0,
+    steps: 0,
+    created: 0,
+    existing: 0,
+    skipped: 0,
+    bytes: 0,
+    ...(failed?.listing === undefined
+      ? {}
+      : { listing: { ...failed.listing, cursor: failed.listing.done ? failed.listing.cursor : '' } }),
   };
 }
 
-const configured = (deps: Pick<CopyDeps, 'copies' | 'source'>): boolean => deps.copies !== undefined && deps.source.bucket !== undefined;
+const configured = (deps: Pick<CopyDeps, 'copies' | 'source'>): boolean =>
+  deps.copies !== undefined && deps.source.bucket !== undefined;
 
 /**
  * When the copy's own next step is due: Infinity without the binding, while `held` (the backup's or the restore's own
@@ -237,7 +250,12 @@ function bytes(stream: ReadableStream): ReadableStream<Uint8Array> {
 }
 
 /** Copies one object (or finds it copied); answers the outcome or a refusal's code. A failed read or call rejects. */
-async function copyObject(bucket: R2Bucket, copies: BackupObjects, entry: SourceObject, statFirst: boolean): Promise<Outcome> {
+async function copyObject(
+  bucket: R2Bucket,
+  copies: BackupObjects,
+  entry: SourceObject,
+  statFirst: boolean,
+): Promise<Outcome> {
   const target = entry.target ?? entry.key;
   if (!validKey(entry.key) || !validKey(target)) return 'key_invalid';
   if (entry.bytes > MAX_OBJECT_BYTES) return 'object_too_large';
@@ -301,7 +319,8 @@ async function sharedBefore(source: CopySource, bucket: R2Bucket, prefix: string
 /** The bits of a listing's `present`, for `count` objects. */
 function bitsOf(present: string, count: number): Uint8Array {
   const bits = new Uint8Array(Math.ceil(count / 8));
-  for (let at = 0; at < bits.length && 2 * at + 2 <= present.length; at++) bits[at] = parseInt(present.slice(2 * at, 2 * at + 2), 16) || 0;
+  for (let at = 0; at < bits.length && 2 * at + 2 <= present.length; at++)
+    bits[at] = parseInt(present.slice(2 * at, 2 * at + 2), 16) || 0;
   return bits;
 }
 const hasBit = (bits: Uint8Array, index: number): boolean => ((bits[index >> 3] ?? 0) & (1 << (index & 7))) !== 0;
@@ -331,16 +350,24 @@ class ListingFailed extends Error {
  * Only a continuation Storage no longer takes (CURSOR_INVALID: expired, or one Dropbox reset) lists again from the
  * first page.
  */
-async function listStep(job: CopyJob, listed: readonly SourceObject[], copies: BackupObjects, prefix: string): Promise<string> {
+async function listStep(
+  job: CopyJob,
+  listed: readonly SourceObject[],
+  copies: BackupObjects,
+  prefix: string,
+): Promise<string> {
   const listing: CopyListing = job.listing ?? { cursor: '', done: false, present: '', pages: 0 };
   job.listing = listing;
   const index = new Map<string, number>();
-  listed.forEach((entry, at) => { if (entry.shared === true) index.set(entry.target ?? entry.key, at); });
+  listed.forEach((entry, at) => {
+    if (entry.shared === true) index.set(entry.target ?? entry.key, at);
+  });
   const bits = bitsOf(listing.present, listed.length);
   for (let calls = 0; calls < OBJECTS_PER_STEP && !listing.done; calls++) {
     let page: ReturnType<typeof pageOf>;
-    try { page = pageOf(await copies.list(prefix, listing.cursor, LIST_PAGE)); }
-    catch (error) {
+    try {
+      page = pageOf(await copies.list(prefix, listing.cursor, LIST_PAGE));
+    } catch (error) {
       const reason = error instanceof Error ? error.message : '';
       const refusal = REFUSALS[reason];
       if (refusal !== undefined) {
@@ -366,7 +393,12 @@ async function listStep(job: CopyJob, listed: readonly SourceObject[], copies: B
 }
 
 /** One step's copies: 'more' to come, 'done', or the code the job ends with. */
-async function copyStep(state: CopyState, job: CopyJob, deps: CopyDeps & { copies: BackupObjects }, bucket: R2Bucket): Promise<string> {
+async function copyStep(
+  state: CopyState,
+  job: CopyJob,
+  deps: CopyDeps & { copies: BackupObjects },
+  bucket: R2Bucket,
+): Promise<string> {
   const manifestKey = job.prefix + MANIFEST;
   const manifest = await bucket.get(manifestKey);
   if (manifest === null) return 'manifest_missing';
@@ -381,7 +413,10 @@ async function copyStep(state: CopyState, job: CopyJob, deps: CopyDeps & { copie
   const sharedAhead = listed.some((entry, at) => at >= job.offset && entry.shared === true);
   // What the namespace holds already: the job's listing once it made one, else the last complete copy's manifest.
   const listing = job.listing?.done === true ? bitsOf(job.listing.present, listed.length) : null;
-  const before = listing === null && state.copied !== null && sharedAhead ? await sharedBefore(deps.source, bucket, state.copied.prefix) : null;
+  const before =
+    listing === null && state.copied !== null && sharedAhead
+      ? await sharedBefore(deps.source, bucket, state.copied.prefix)
+      : null;
   if (listing === null && before === null && sharedAhead && deps.source.listed !== undefined) {
     // This step lists; the copies start in the next.
     const outcome = await listStep(job, listed, deps.copies, deps.source.listed);
@@ -414,8 +449,14 @@ async function copyStep(state: CopyState, job: CopyJob, deps: CopyDeps & { copie
 /** Records the job's end: copied when `code` is 'done', dropped for a newer backup, or failed with `code`. The caller
  * clears `state.job` (in its own body, so the type checker sees the slot change). */
 function end(state: CopyState, job: CopyJob, code: string, newest: Newest | null, now: number): void {
-  const counts = { steps: job.steps, created: job.created, existing: job.existing, skipped: job.skipped, bytes: job.bytes,
-    ...(job.listing === undefined ? {} : { listed_pages: job.listing.pages }) };
+  const counts = {
+    steps: job.steps,
+    created: job.created,
+    existing: job.existing,
+    skipped: job.skipped,
+    bytes: job.bytes,
+    ...(job.listing === undefined ? {} : { listed_pages: job.listing.pages }),
+  };
   if (code === 'done') {
     state.copied = { prefix: job.prefix, backup_at: job.backup_at, copied_at: now, objects: job.offset };
     state.failed = null;
@@ -428,7 +469,14 @@ function end(state: CopyState, job: CopyJob, code: string, newest: Newest | null
     return;
   }
   const jobs = state.failed?.prefix === job.prefix ? state.failed.jobs + 1 : 1;
-  state.failed = { prefix: job.prefix, code, at: now, jobs, offset: job.offset, ...(job.listing === undefined ? {} : { listing: job.listing }) };
+  state.failed = {
+    prefix: job.prefix,
+    code,
+    at: now,
+    jobs,
+    offset: job.offset,
+    ...(job.listing === undefined ? {} : { listing: job.listing }),
+  };
   log({ failed: code, prefix: job.prefix, jobs, ...counts });
 }
 
@@ -490,5 +538,5 @@ export async function runCopyOnly(deps: CopyDeps, now: number, held = false): Pr
   // A newer backup waiting (one completed meanwhile, or this one was left for it) starts its job at once.
   if (!state.job && newest !== null && startAt(state, newest) === 0) state.job = newJob(state, newest, now);
   kv.put(COPY_KEY, state);
-  return state.job ? state.job.next_at : startAt(state, newest) ?? Infinity;
+  return state.job ? state.job.next_at : (startAt(state, newest) ?? Infinity);
 }

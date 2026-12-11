@@ -144,11 +144,19 @@ export function statusBody(error: RpcError, options: StatusOptions): JsonObject 
   if (metadata.length > 0) info['metadata'] = Object.fromEntries(metadata);
   const details: JsonValue[] = [info];
   if (options.localized !== undefined) {
-    details.push({ '@type': TYPE_URL_PREFIX + LOCALIZED_MESSAGE, locale: options.localized.locale, message: options.localized.message });
+    details.push({
+      '@type': TYPE_URL_PREFIX + LOCALIZED_MESSAGE,
+      locale: options.localized.locale,
+      message: options.localized.message,
+    });
   }
-  if (options.requestId !== undefined) details.push({ '@type': TYPE_URL_PREFIX + REQUEST_INFO, request_id: options.requestId });
+  if (options.requestId !== undefined)
+    details.push({ '@type': TYPE_URL_PREFIX + REQUEST_INFO, request_id: options.requestId });
   for (const detail of error.details) {
-    details.push({ '@type': TYPE_URL_PREFIX + detail.schema.typeName, ...toWire(detail.schema, detail.message as never) });
+    details.push({
+      '@type': TYPE_URL_PREFIX + detail.schema.typeName,
+      ...toWire(detail.schema, detail.message as never),
+    });
   }
   return { error: { code: error.httpStatus, message: error.message, status: codeName(error.code), details } };
 }
@@ -190,7 +198,9 @@ export function parseStatus(httpStatus: number, json: unknown): Status | null {
   const request = find(REQUEST_INFO);
   const localized = find(LOCALIZED_MESSAGE);
   const metadata = isObject(info?.['metadata'])
-    ? Object.fromEntries(Object.entries(info['metadata']).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+    ? Object.fromEntries(
+        Object.entries(info['metadata']).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+      )
     : {};
   const status = text(error['status']);
   const localizedText = text(localized?.['message']);
@@ -202,7 +212,8 @@ export function parseStatus(httpStatus: number, json: unknown): Status | null {
     domain: text(info?.['domain']),
     metadata,
     requestId: text(request?.['request_id']),
-    localizedMessage: localizedText === undefined ? undefined : { locale: text(localized?.['locale']) ?? '', message: localizedText },
+    localizedMessage:
+      localizedText === undefined ? undefined : { locale: text(localized?.['locale']) ?? '', message: localizedText },
     details,
   };
 }

@@ -116,7 +116,12 @@ describe('the automatic rule', () => {
     expect(evaluateAuto(later, null, null)).toEqual(AUTO_UNKNOWN);
     // Without data the reason says so (the UI must not claim "配额正常").
     expect(AUTO_UNKNOWN).toMatchObject({ level: 'normal', reason: 'usage_unknown' });
-    expect(desiredGuard(later, AUTO_UNKNOWN, null)).toEqual({ level: 'normal', reason: 'usage_unknown', until: null, source: 'auto' });
+    expect(desiredGuard(later, AUTO_UNKNOWN, null)).toEqual({
+      level: 'normal',
+      reason: 'usage_unknown',
+      until: null,
+      source: 'auto',
+    });
   });
 
   it('keeps a monthly R2 shed across midnight when GraphQL fails at the day change (no flap)', () => {
@@ -128,18 +133,30 @@ describe('the automatic rule', () => {
     // 00:00 and 00:30 fetches fail: the daily row no longer counts, the monthly one still does.
     expect(usableTriggerRows(snapshot, T('2026-09-30T00:30:00Z'))?.map((row) => row.id)).toEqual(['r2_class_a']);
     const at0000 = evaluateAuto(T('2026-09-30T00:00:00Z'), snapshot, shed);
-    expect(at0000).toMatchObject({ level: 'shed', reason: 'quota_r2_class_a', entered_day: '2026-09-30', until: T('2026-10-01T01:00:00Z') });
+    expect(at0000).toMatchObject({
+      level: 'shed',
+      reason: 'quota_r2_class_a',
+      entered_day: '2026-09-30',
+      until: T('2026-10-01T01:00:00Z'),
+    });
     const at0030 = evaluateAuto(T('2026-09-30T00:30:00Z'), snapshot, at0000);
-    expect(desiredGuard(T('2026-09-30T00:30:00Z'), at0030, null)).toMatchObject({ level: 'shed', reason: 'quota_r2_class_a' });
+    expect(desiredGuard(T('2026-09-30T00:30:00Z'), at0030, null)).toMatchObject({
+      level: 'shed',
+      reason: 'quota_r2_class_a',
+    });
     // With only a daily resource high, the new day starts normal, as with fresh data.
     const dailyOnly = usage(lastFetch, [quota('d1_rows_read', 90), quota('r2_class_a', 20)]);
-    expect(evaluateAuto(T('2026-09-30T00:30:00Z'), dailyOnly, evaluateAuto(lastFetch, dailyOnly, null))).toEqual(AUTO_NORMAL);
+    expect(evaluateAuto(T('2026-09-30T00:30:00Z'), dailyOnly, evaluateAuto(lastFetch, dailyOnly, null))).toEqual(
+      AUTO_NORMAL,
+    );
     // Beyond the 90-minute window, or into a new month, nothing carries over.
     expect(usableTriggerRows(snapshot, T('2026-09-30T01:01:00Z'))).toBeNull();
     const monthEnd = usage(T('2026-09-30T23:30:00Z'), [quota('r2_class_a', 85)]);
     expect(usableTriggerRows(monthEnd, T('2026-10-01T00:00:00Z'))).toBeNull();
     // Snapshots stored before the month field existed never carry over.
-    expect(usableTriggerRows({ fetched_at: lastFetch, day: '2026-09-29', rows: snapshot.rows }, T('2026-09-30T00:00:00Z'))).toBeNull();
+    expect(
+      usableTriggerRows({ fetched_at: lastFetch, day: '2026-09-29', rows: snapshot.rows }, T('2026-09-30T00:00:00Z')),
+    ).toBeNull();
   });
 });
 
@@ -155,7 +172,10 @@ describe('thresholds on measured usage, not the rounded percent', () => {
     expect(rows.find((row) => row.id === 'd1_rows_read')?.percent).toBe(80);
     expect(evaluateAuto(at, usage(at, rows), null)).toEqual(AUTO_NORMAL);
     expect(evaluateAuto(at, usage(at, r2(799_950)), null)).toEqual(AUTO_NORMAL);
-    expect(evaluateAuto(at, usage(at, d1(4_000_000)), null)).toMatchObject({ level: 'shed', reason: 'quota_d1_rows_read' });
+    expect(evaluateAuto(at, usage(at, d1(4_000_000)), null)).toMatchObject({
+      level: 'shed',
+      reason: 'quota_d1_rows_read',
+    });
     expect(evaluateAuto(at, usage(at, r2(800_000)), null)).toMatchObject({ level: 'shed', reason: 'quota_r2_class_a' });
   });
 
@@ -180,44 +200,87 @@ describe('a shed continuing across midnight', () => {
     // R2 Class A at 85 % of the month: shed at 23:30, renewed by the 00:00 tick's evaluation.
     const lastFetch = T('2026-09-15T23:30:00Z');
     const shed = evaluateAuto(lastFetch, usage(lastFetch, [quota('r2_class_a', 85)]), null);
-    const renewed = evaluateAuto(T('2026-09-16T00:00:00Z'), usage(T('2026-09-16T00:00:00Z'), [quota('r2_class_a', 85)]), shed);
+    const renewed = evaluateAuto(
+      T('2026-09-16T00:00:00Z'),
+      usage(T('2026-09-16T00:00:00Z'), [quota('r2_class_a', 85)]),
+      shed,
+    );
     // The apps hold the 23:30 input when the 00:00 setGuard failed; the retry comes with the 00:30 tick
     // (possibly late), and the stored until must still be ahead of it.
     const stored = Date.parse(guardInput(desiredGuard(lastFetch, shed, null), lastFetch).until ?? '');
     expect(stored).toBeGreaterThan(T('2026-09-16T00:30:00Z') + 20 * 60_000);
     const retry = T('2026-09-16T00:30:00Z');
-    expect(needsApply(guardInput(desiredGuard(retry, renewed, null), retry), { ...NO_APPLIED, input: guardInput(desiredGuard(lastFetch, shed, null), lastFetch), consecutive_failures: 1 }, null)).toBe(true);
+    expect(
+      needsApply(
+        guardInput(desiredGuard(retry, renewed, null), retry),
+        { ...NO_APPLIED, input: guardInput(desiredGuard(lastFetch, shed, null), lastFetch), consecutive_failures: 1 },
+        null,
+      ),
+    ).toBe(true);
     // And never more than the contract's 36 h ahead.
-    expect((renewed.until ?? 0) - T('2026-09-16T00:00:00Z')).toBeLessThanOrEqual(OPS_LIMITS.guardMaxAheadSeconds * 1000);
+    expect((renewed.until ?? 0) - T('2026-09-16T00:00:00Z')).toBeLessThanOrEqual(
+      OPS_LIMITS.guardMaxAheadSeconds * 1000,
+    );
   });
 });
 
 describe('desired guard and overrides', () => {
   const now = T('2026-09-29T14:00:00Z');
-  const shed: AutoGuard = { level: 'shed', reason: 'quota_d1_rows_read', until: T('2026-09-30T01:00:00Z'), entered_day: '2026-09-29', entered_at: now };
+  const shed: AutoGuard = {
+    level: 'shed',
+    reason: 'quota_d1_rows_read',
+    until: T('2026-09-30T01:00:00Z'),
+    entered_day: '2026-09-29',
+    entered_at: now,
+  };
 
   it('follows the automatic decision without an override', () => {
-    expect(desiredGuard(now, null, null)).toEqual({ level: 'normal', reason: 'quota_normal', until: null, source: 'none' });
-    expect(desiredGuard(now, shed, null)).toEqual({ level: 'shed', reason: 'quota_d1_rows_read', until: shed.until, source: 'auto' });
+    expect(desiredGuard(now, null, null)).toEqual({
+      level: 'normal',
+      reason: 'quota_normal',
+      until: null,
+      source: 'none',
+    });
+    expect(desiredGuard(now, shed, null)).toEqual({
+      level: 'shed',
+      reason: 'quota_d1_rows_read',
+      until: shed.until,
+      source: 'auto',
+    });
     expect(desiredGuard(T('2026-09-30T01:00:00Z'), shed, null).level).toBe('normal');
   });
 
   it('lets the owner force shed for 24 h, or clear until the next UTC midnight', () => {
     const force = ownerOverride('shed', now);
     expect(force).toEqual({ level: 'shed', until: now + 86_400_000, set_at: now });
-    expect(desiredGuard(now, null, force)).toEqual({ level: 'shed', reason: 'owner_shed', until: force.until, source: 'owner' });
+    expect(desiredGuard(now, null, force)).toEqual({
+      level: 'shed',
+      reason: 'owner_shed',
+      until: force.until,
+      source: 'owner',
+    });
     const clear = ownerOverride('normal', now);
     expect(clear.until).toBe(T('2026-09-30T00:00:00Z'));
-    expect(desiredGuard(now, shed, clear)).toEqual({ level: 'normal', reason: 'owner_clear', until: null, source: 'owner' });
+    expect(desiredGuard(now, shed, clear)).toEqual({
+      level: 'normal',
+      reason: 'owner_clear',
+      until: null,
+      source: 'owner',
+    });
     // Expired overrides no longer count.
     expect(desiredGuard(clear.until, shed, clear).source).toBe('auto');
   });
 
   it('produces SetGuardInput values the contract accepts, at most 36 h ahead', () => {
-    for (const desired of [desiredGuard(now, shed, null), desiredGuard(now, null, ownerOverride('shed', now)), desiredGuard(now, null, null)]) {
+    for (const desired of [
+      desiredGuard(now, shed, null),
+      desiredGuard(now, null, ownerOverride('shed', now)),
+      desiredGuard(now, null, null),
+    ]) {
       const input = guardInput(desired, now);
       expect(contractErrors('SetGuardInput', input)).toEqual([]);
-      if (input.until !== null) expect(Date.parse(input.until) - now).toBeLessThanOrEqual(OPS_LIMITS.guardMaxAheadSeconds * 1000);
+      if (input.until !== null)
+        expect(Date.parse(input.until) - now).toBeLessThanOrEqual(OPS_LIMITS.guardMaxAheadSeconds * 1000);
     }
     const far = guardInput({ level: 'shed', reason: 'owner_shed', until: now + 40 * 3_600_000, source: 'owner' }, now);
     expect(Date.parse(far.until ?? '') - now).toBeLessThan(OPS_LIMITS.guardMaxAheadSeconds * 1000);

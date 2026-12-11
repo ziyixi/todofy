@@ -5,7 +5,7 @@
 // one is committed.
 // deploy-vars-inputs exec: GITHUB_SHA
 // deploy-vars-inputs secrets: FLEET_ACCESS_OWNER FLEET_ACCESS_OWNER_ALIASES FLEET_REPORT_HMAC_KEY
-import { BUILD_SHA, workerDeploy } from '../../tools/cloud-config/worker-deploy.mjs'
+import { BUILD_SHA, workerDeploy } from '../../tools/cloud-config/worker-deploy.mjs';
 
 const deploy = workerDeploy(import.meta.url, {
   worker: 'fleet',
@@ -13,10 +13,19 @@ const deploy = workerDeploy(import.meta.url, {
   owner: 'FLEET_ACCESS_OWNER',
   secrets: [{ name: 'REPORT_HMAC_KEY', from: 'FLEET_REPORT_HMAC_KEY', pattern: /^[0-9a-fA-F]{64}$/ }],
   guard: { ACCESS_AUDIENCE: 'strict' },
-})
+});
 
 export const {
-  CONFIG, INJECTED, SettingError, injectedVars, wranglerArgs, generateSecrets, placeholderIn, writeSecrets, refusal, run,
-} = deploy
+  CONFIG,
+  INJECTED,
+  SettingError,
+  injectedVars,
+  wranglerArgs,
+  generateSecrets,
+  placeholderIn,
+  writeSecrets,
+  refusal,
+  run,
+} = deploy;
 
-deploy.main()
+deploy.main();

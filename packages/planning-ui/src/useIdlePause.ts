@@ -1,6 +1,6 @@
 // Pause when away, wired to the browser: the Idle Detection API (Chrome 94+), a heartbeat and a Web Lock, around
 // the decision in idle-pause.ts. TypeScript's DOM library does not declare the API yet.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AWAY_AFTER_MS,
   BEAT_MS,
@@ -10,13 +10,13 @@ import {
   type IdleCommand,
   type IdleEvent,
   type WatchedTimer,
-} from "./idle-pause";
-import type { FocusState, TimerSnapshot } from "./model";
+} from './idle-pause';
+import type { FocusState, TimerSnapshot } from './model';
 
 declare global {
   interface IdleDetector extends EventTarget {
-    readonly userState: "active" | "idle" | null;
-    readonly screenState: "locked" | "unlocked" | null;
+    readonly userState: 'active' | 'idle' | null;
+    readonly screenState: 'locked' | 'unlocked' | null;
     /** Rejects below a 60 s threshold, and without the idle-detection permission. */
     start(options: { threshold: number; signal: AbortSignal }): Promise<void>;
   }
@@ -30,22 +30,19 @@ declare global {
 }
 
 /** Held by the one Tasks window that watches, so with two windows open only one pauses. */
-const WATCH_LOCK = "tasks.idle-pause";
+const WATCH_LOCK = 'tasks.idle-pause';
 
 export interface IdlePauseOptions {
   /** The owner's setting for this device, which the host keeps; undefined when it keeps none (no toggle). */
   enabled?: boolean;
   onEnabled?: (on: boolean) => void;
   /** The confirmed timer. */
-  timer?: FocusState["timer"];
+  timer?: FocusState['timer'];
   /**
    * Sends a command through App's write queue, against the latest confirmed timer: answers what Tasks confirmed,
    * or undefined when the write failed (`quiet`: without showing that again).
    */
-  send: (
-    command: IdleCommand,
-    quiet: boolean,
-  ) => Promise<TimerSnapshot | undefined>;
+  send: (command: IdleCommand, quiet: boolean) => Promise<TimerSnapshot | undefined>;
   /** Called once Keep or Discard is confirmed. */
   onAnswered?: (kept: boolean) => void;
 }
@@ -65,12 +62,12 @@ export interface IdlePause {
   };
 }
 
-function watched(timer: FocusState["timer"]): WatchedTimer | undefined {
+function watched(timer: FocusState['timer']): WatchedTimer | undefined {
   return (
     timer && {
       taskId: timer.taskId,
       etag: timer.etag,
-      countingUp: timer.status === "running" && timer.mode !== "pomodoro",
+      countingUp: timer.status === 'running' && timer.mode !== 'pomodoro',
       ...(timer.pausedAt ? { pausedAt: Date.parse(timer.pausedAt) } : {}),
     }
   );
@@ -81,14 +78,8 @@ function watched(timer: FocusState["timer"]): WatchedTimer | undefined {
  * whether to count that time. The permission is asked only from the toggle's click. One idle detector runs while
  * the setting is on, the permission is granted, this window holds the watch and a count-up runs or is paused by it.
  */
-export function useIdlePause({
-  enabled,
-  onEnabled,
-  timer,
-  send,
-  onAnswered,
-}: IdlePauseOptions): IdlePause {
-  const supported = "IdleDetector" in window;
+export function useIdlePause({ enabled, onEnabled, timer, send, onAnswered }: IdlePauseOptions): IdlePause {
+  const supported = 'IdleDetector' in window;
   const [permission, setPermission] = useState<PermissionState>();
   const [refused, setRefused] = useState(false);
   const state = useRef(IDLE_START);
@@ -104,21 +95,17 @@ export function useIdlePause({
     setPhase(next.phase);
     if (command) void execute(command);
     async function execute(command: IdleCommand) {
-      const saved = await latest.current.send(
-        command,
-        command.action === "pause" && command.retry,
-      );
-      if (!saved) return dispatch({ type: "failed", at: Date.now() });
-      if (command.action === "resume")
-        return latest.current.onAnswered?.(command.at !== undefined);
+      const saved = await latest.current.send(command, command.action === 'pause' && command.retry);
+      if (!saved) return dispatch({ type: 'failed', at: Date.now() });
+      if (command.action === 'resume') return latest.current.onAnswered?.(command.at !== undefined);
       const pausedAt = saved.timer?.pausedAt;
-      if (saved.timer?.status === "paused" && pausedAt)
+      if (saved.timer?.status === 'paused' && pausedAt)
         dispatch({
-          type: "paused",
+          type: 'paused',
           etag: saved.timerEtag,
           pausedAt: Date.parse(pausedAt),
         });
-      else dispatch({ type: "failed", at: Date.now() });
+      else dispatch({ type: 'failed', at: Date.now() });
     }
   }, []);
 
@@ -128,34 +115,33 @@ export function useIdlePause({
     let status: PermissionStatus | undefined;
     const changed = () => status && setPermission(status.state);
     navigator.permissions
-      ?.query({ name: "idle-detection" as PermissionName })
+      ?.query({ name: 'idle-detection' as PermissionName })
       .then((answer) => {
         status = answer;
         changed();
-        status.addEventListener("change", changed);
+        status.addEventListener('change', changed);
       })
       .catch(() => {});
-    return () => status?.removeEventListener("change", changed);
+    return () => status?.removeEventListener('change', changed);
   }, [supported]);
 
   const current = watched(timer);
   // Each confirmed change of the timer comes with a new etag; a read that changes nothing sends nothing.
   useEffect(() => {
-    dispatch({ type: "timer", timer: current, at: Date.now() });
+    dispatch({ type: 'timer', timer: current, at: Date.now() });
   }, [dispatch, current?.etag, current?.countingUp, current?.pausedAt]);
 
   // This window asks for the watch while there is anything to watch, and keeps it while its pause waits.
   const wanted = Boolean(
     supported &&
-      enabled &&
-      permission === "granted" &&
-      (current?.countingUp ||
-        ["pausing", "away", "asking"].includes(phase.name)),
+    enabled &&
+    permission === 'granted' &&
+    (current?.countingUp || ['pausing', 'away', 'asking'].includes(phase.name)),
   );
   const [held, setHeld] = useState(false);
   useEffect(() => {
     if (!wanted) return;
-    if (!("locks" in navigator)) {
+    if (!('locks' in navigator)) {
       setHeld(true);
       return () => setHeld(false);
     }
@@ -180,7 +166,7 @@ export function useIdlePause({
     };
   }, [wanted]);
   useEffect(() => {
-    dispatch({ type: "allow", allowed: held, at: Date.now() });
+    dispatch({ type: 'allow', allowed: held, at: Date.now() });
   }, [dispatch, held]);
 
   useEffect(() => {
@@ -189,36 +175,31 @@ export function useIdlePause({
     const detector = new window.IdleDetector!();
     const report = () =>
       dispatch({
-        type: "reading",
+        type: 'reading',
         reading: {
-          idle: detector.userState === "idle",
-          locked: detector.screenState === "locked",
+          idle: detector.userState === 'idle',
+          locked: detector.screenState === 'locked',
         },
         at: Date.now(),
       });
-    detector.addEventListener("change", report);
-    detector
-      .start({ threshold: AWAY_AFTER_MS, signal: controller.signal })
-      .then(report, () => {
-        // Revoked since it was read: the toggle shows off and the watch ends.
-        if (!controller.signal.aborted) setPermission("denied");
-      });
+    detector.addEventListener('change', report);
+    detector.start({ threshold: AWAY_AFTER_MS, signal: controller.signal }).then(report, () => {
+      // Revoked since it was read: the toggle shows off and the watch ends.
+      if (!controller.signal.aborted) setPermission('denied');
+    });
     return () => {
       controller.abort();
-      detector.removeEventListener("change", report);
+      detector.removeEventListener('change', report);
       // The next detector's first reading is a new baseline.
-      dispatch({ type: "reading", reading: undefined, at: Date.now() });
+      dispatch({ type: 'reading', reading: undefined, at: Date.now() });
     };
   }, [dispatch, held]);
 
   // A pause waiting to be sent again needs the beat too, after the toggle went off.
-  const beating = ["arming", "watching", "pausing"].includes(phase.name);
+  const beating = ['arming', 'watching', 'pausing'].includes(phase.name);
   useEffect(() => {
     if (!beating) return;
-    const interval = window.setInterval(
-      () => dispatch({ type: "beat", at: Date.now() }),
-      BEAT_MS,
-    );
+    const interval = window.setInterval(() => dispatch({ type: 'beat', at: Date.now() }), BEAT_MS);
     return () => clearInterval(interval);
   }, [beating, dispatch]);
 
@@ -229,8 +210,8 @@ export function useIdlePause({
     window.IdleDetector!.requestPermission().then(
       (answer) => {
         setPermission(answer);
-        setRefused(answer !== "granted");
-        onEnabled?.(answer === "granted");
+        setRefused(answer !== 'granted');
+        onEnabled?.(answer === 'granted');
       },
       () => {
         setRefused(true);
@@ -242,17 +223,17 @@ export function useIdlePause({
     ...(supported &&
       onEnabled && {
         toggle: {
-          checked: Boolean(enabled && permission === "granted"),
+          checked: Boolean(enabled && permission === 'granted'),
           refused,
           onChange,
         },
       }),
     // It stays while its answer is sent (App disables the buttons meanwhile), so nothing flickers.
-    ...(phase.name === "asking" && {
+    ...(phase.name === 'asking' && {
       question: {
         minutes: awayMinutes(phase),
-        keep: () => dispatch({ type: "answer", keep: true }),
-        discard: () => dispatch({ type: "answer", keep: false }),
+        keep: () => dispatch({ type: 'answer', keep: true }),
+        discard: () => dispatch({ type: 'answer', keep: false }),
       },
     }),
   };

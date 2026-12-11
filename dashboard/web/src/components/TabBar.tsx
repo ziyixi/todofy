@@ -1,13 +1,22 @@
-import { ChartColumn, DatabaseBackup, Ellipsis, House, Inbox, LayoutGrid, Workflow, type LucideIcon } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { routeHash, type TabId } from '../router'
+import {
+  ChartColumn,
+  DatabaseBackup,
+  Ellipsis,
+  House,
+  Inbox,
+  LayoutGrid,
+  Workflow,
+  type LucideIcon,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { routeHash, type TabId } from '../router';
 
 export interface Tab {
-  readonly view: TabId
-  readonly label: string
-  readonly icon: LucideIcon
+  readonly view: TabId;
+  readonly label: string;
+  readonly icon: LucideIcon;
   /** On a phone: in the bottom bar, or under 更多. */
-  readonly phone: 'bar' | 'more'
+  readonly phone: 'bar' | 'more';
 }
 
 /**
@@ -21,13 +30,13 @@ export const TABS: readonly Tab[] = [
   { view: 'usage', label: '用量', icon: ChartColumn, phone: 'more' },
   { view: 'backups', label: '备份', icon: DatabaseBackup, phone: 'more' },
   { view: 'flows', label: '流程', icon: Workflow, phone: 'more' },
-]
+];
 
 /** The tabs under 更多 on a phone. */
-export const MORE_TABS: readonly Tab[] = TABS.filter((tab) => tab.phone === 'more')
+export const MORE_TABS: readonly Tab[] = TABS.filter((tab) => tab.phone === 'more');
 
 export function tabLabel(view: TabId): string {
-  return TABS.find((tab) => tab.view === view)?.label ?? ''
+  return TABS.find((tab) => tab.view === view)?.label ?? '';
 }
 
 function Badge({ count }: { count: number }) {
@@ -35,18 +44,21 @@ function Badge({ count }: { count: number }) {
     <span className="tab-badge" aria-hidden="true">
       {count}
     </span>
-  ) : null
+  ) : null;
 }
 
-const badgeText = (count: number) => (count > 0 ? `，${String(count)} 项需关注` : '')
+const badgeText = (count: number) => (count > 0 ? `，${String(count)} 项需关注` : '');
 
 /**
  * What 更多's slot in the phone's bar shows: 更多 with the three's counts summed; on one of the three that tab itself
  * (its icon, its name and only its own count), so the slot never carries another tab's count under its name.
  */
 export function moreSlot(current: TabId, badges: Readonly<Record<TabId, number>>): { tab: Tab | null; count: number } {
-  const tab = MORE_TABS.find((candidate) => candidate.view === current) ?? null
-  return { tab, count: tab !== null ? badges[tab.view] : MORE_TABS.reduce((sum, candidate) => sum + badges[candidate.view], 0) }
+  const tab = MORE_TABS.find((candidate) => candidate.view === current) ?? null;
+  return {
+    tab,
+    count: tab !== null ? badges[tab.view] : MORE_TABS.reduce((sum, candidate) => sum + badges[candidate.view], 0),
+  };
 }
 
 /**
@@ -55,42 +67,42 @@ export function moreSlot(current: TabId, badges: Readonly<Record<TabId, number>>
  * the keyboard, focus moves into the menu; opened by a tap or a click, it stays on 更多 (no ring on a choice not made).
  */
 export function TabBar({ current, badges }: { current: TabId; badges: Readonly<Record<TabId, number>> }) {
-  const [open, setOpen] = useState(false)
-  const button = useRef<HTMLButtonElement>(null)
-  const menu = useRef<HTMLDivElement>(null)
-  const byKeyboard = useRef(false)
-  const slot = moreSlot(current, badges)
-  const SlotIcon = slot.tab?.icon ?? Ellipsis
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const byKeyboard = useRef(false);
+  const slot = moreSlot(current, badges);
+  const SlotIcon = slot.tab?.icon ?? Ellipsis;
 
   // A choice (or any route change) closes the menu.
-  useEffect(() => setOpen(false), [current])
+  useEffect(() => setOpen(false), [current]);
 
   useEffect(() => {
-    if (!open) return
-    if (byKeyboard.current) menu.current?.querySelector<HTMLElement>('a')?.focus()
+    if (!open) return;
+    if (byKeyboard.current) menu.current?.querySelector<HTMLElement>('a')?.focus();
     function onKey(event: KeyboardEvent) {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      setOpen(false)
-      button.current?.focus()
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setOpen(false);
+      button.current?.focus();
     }
     function onPointer(event: PointerEvent) {
-      const target = event.target as Node
-      if (!menu.current?.contains(target) && !button.current?.contains(target)) setOpen(false)
+      const target = event.target as Node;
+      if (!menu.current?.contains(target) && !button.current?.contains(target)) setOpen(false);
     }
-    document.addEventListener('keydown', onKey)
-    document.addEventListener('pointerdown', onPointer)
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPointer);
     return () => {
-      document.removeEventListener('keydown', onKey)
-      document.removeEventListener('pointerdown', onPointer)
-    }
-  }, [open])
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPointer);
+    };
+  }, [open]);
 
   return (
     <nav className="tabs" aria-label="视图">
       {TABS.map((tab) => {
-        const Icon = tab.icon
-        const badge = badges[tab.view]
+        const Icon = tab.icon;
+        const badge = badges[tab.view];
         return (
           <a
             key={tab.view}
@@ -108,7 +120,7 @@ export function TabBar({ current, badges }: { current: TabId; badges: Readonly<R
               {badgeText(badge)}
             </span>
           </a>
-        )
+        );
       })}
       <button
         ref={button}
@@ -118,8 +130,8 @@ export function TabBar({ current, badges }: { current: TabId; badges: Readonly<R
         aria-controls="tab-menu"
         onClick={(event) => {
           // A click from Enter or Space has no pointer behind it (detail 0).
-          byKeyboard.current = event.detail === 0
-          setOpen((value) => !value)
+          byKeyboard.current = event.detail === 0;
+          setOpen((value) => !value);
         }}
       >
         <span className="tab-icon-wrap">
@@ -136,18 +148,23 @@ export function TabBar({ current, badges }: { current: TabId; badges: Readonly<R
       {open ? (
         <div ref={menu} id="tab-menu" className="tab-menu">
           {MORE_TABS.map((tab) => {
-            const Icon = tab.icon
+            const Icon = tab.icon;
             return (
-              <a key={tab.view} href={routeHash({ view: tab.view })} aria-current={current === tab.view ? 'page' : undefined} onClick={() => setOpen(false)}>
+              <a
+                key={tab.view}
+                href={routeHash({ view: tab.view })}
+                aria-current={current === tab.view ? 'page' : undefined}
+                onClick={() => setOpen(false)}
+              >
                 <Icon size={18} aria-hidden="true" />
                 {tab.label}
                 <Badge count={badges[tab.view]} />
                 <span className="visually-hidden">{badgeText(badges[tab.view])}</span>
               </a>
-            )
+            );
           })}
         </div>
       ) : null}
     </nav>
-  )
+  );
 }

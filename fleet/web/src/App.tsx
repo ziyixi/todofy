@@ -64,11 +64,22 @@ export function App() {
           <Brand />
           <nav className="pc-tabs" aria-label="视图">
             {TABS.map((tab) => (
-              <a key={tab.view} className="pc-tab" href={tab.hash} aria-current={view === tab.view ? 'page' : undefined}>{tab.name}</a>
+              <a
+                key={tab.view}
+                className="pc-tab"
+                href={tab.hash}
+                aria-current={view === tab.view ? 'page' : undefined}
+              >
+                {tab.name}
+              </a>
             ))}
           </nav>
           <div className="pc-appbar-end">
-            <button type="button" disabled={fetching} onClick={() => void queryClient.refetchQueries({ type: 'active' })}>
+            <button
+              type="button"
+              disabled={fetching}
+              onClick={() => void queryClient.refetchQueries({ type: 'active' })}
+            >
               刷新状态
             </button>
           </div>
@@ -80,16 +91,19 @@ export function App() {
           <ResourcesView nodes={nodes.data ?? []} loading={nodes.isPending} failed={nodes.isError} />
         ) : (
           <>
-            {status.error && (
-              <p role="alert">无法读取状态。登录过期时请刷新页面；旧观测不代表当前健康。</p>
-            )}
+            {status.error && <p role="alert">无法读取状态。登录过期时请刷新页面；旧观测不代表当前健康。</p>}
             {!snapshot && !status.error && <p role="status">正在读取状态…</p>}
             {snapshot && <Overview view={snapshot} nodes={nodes.data} nodesError={nodes.isError} now={now} />}
           </>
         )}
         <footer>
           <a href={import.meta.env.VITE_HOME_URL}>返回{appName('home')}</a>
-          {snapshot && <> · 监控版本 <code>{snapshot.build_sha || '本地开发'}</code></>}
+          {snapshot && (
+            <>
+              {' '}
+              · 监控版本 <code>{snapshot.build_sha || '本地开发'}</code>
+            </>
+          )}
         </footer>
       </main>
     </>

@@ -27,7 +27,12 @@ export interface ProbeTarget {
 }
 
 /** The reasons a failed probe gives (ProbeDoc.error), which only a passing probe resolves. */
-export const PROBE_ERRORS: readonly string[] = ['timeout', 'network_error', 'http_status', 'content_type'] satisfies NonNullable<ProbeDoc['error']>[];
+export const PROBE_ERRORS: readonly string[] = [
+  'timeout',
+  'network_error',
+  'http_status',
+  'content_type',
+] satisfies NonNullable<ProbeDoc['error']>[];
 
 export interface ProbeResult {
   readonly ok: boolean;
@@ -71,7 +76,10 @@ export async function probeUrl(
     error = 'http_status';
     const header = response.headers.get('x-probe-reason');
     if (header !== null && PROBE_REASON_RE.test(header)) reason = header;
-  } else if (target.content_type !== undefined && mediaType(response.headers.get('content-type')) !== target.content_type) {
+  } else if (
+    target.content_type !== undefined &&
+    mediaType(response.headers.get('content-type')) !== target.content_type
+  ) {
     error = 'content_type';
   }
   let status: OpsStatus | null = null;
@@ -96,7 +104,10 @@ export async function probeUrl(
 }
 
 /** The body as an OpsStatus, read up to PROBE_BODY_MAX_BYTES (a larger, unreadable or other one is null). */
-async function readStatus(response: Response, conform: (value: unknown) => OpsStatus | null): Promise<OpsStatus | null> {
+async function readStatus(
+  response: Response,
+  conform: (value: unknown) => OpsStatus | null,
+): Promise<OpsStatus | null> {
   if (response.body === null) return null;
   const reader = (response.body as ReadableStream<Uint8Array>).getReader();
   const chunks: Uint8Array[] = [];
@@ -146,7 +157,9 @@ export function nextProbeDoc(previous: ProbeDoc | null, result: ProbeResult, now
 
 /** Whether a probe may run at `now`: never ran, or the last one is PROBE_MIN_INTERVAL_SECONDS old (or from a later clock). */
 export function probeDue(previous: ProbeDoc | null, now: number): boolean {
-  return previous === null || now - previous.checked_at >= PROBE_MIN_INTERVAL_SECONDS * 1000 || now < previous.checked_at;
+  return (
+    previous === null || now - previous.checked_at >= PROBE_MIN_INTERVAL_SECONDS * 1000 || now < previous.checked_at
+  );
 }
 
 /**

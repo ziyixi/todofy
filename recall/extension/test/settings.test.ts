@@ -15,12 +15,20 @@ describe('what the owner may type', () => {
     expect(parseServer('https://recall.example.com/')).toBe('https://recall.example.com');
     expect(parseServer('http://127.0.0.1:8797')).toBe('http://127.0.0.1:8797');
     expect(parseServer('http://localhost:8797/')).toBe('http://localhost:8797');
-    for (const bad of ['http://recall.example.com', 'https://recall.example.com/api', 'https://recall.example.com/?a=1', 'https://user:pw@recall.example.com', 'ftp://recall.example.com', 'recall.example.com', '']) {
+    for (const bad of [
+      'http://recall.example.com',
+      'https://recall.example.com/api',
+      'https://recall.example.com/?a=1',
+      'https://user:pw@recall.example.com',
+      'ftp://recall.example.com',
+      'recall.example.com',
+      '',
+    ]) {
       expect(parseServer(bad), bad).toBeNull();
     }
   });
 
-  it('an ingest token in the shape recall\'s 设置 makes, and the export token told apart', () => {
+  it("an ingest token in the shape recall's 设置 makes, and the export token told apart", () => {
     expect(parseToken(` ${INGEST_TOKEN}\n`)).toEqual({ token: INGEST_TOKEN });
     expect(parseToken(`recall_export_${'A'.repeat(43)}`)).toEqual({ error: 'token_export' });
     for (const bad of ['', 'recall_ingest_short', `recall_ingest_${'A'.repeat(42)}!`, `Bearer ${INGEST_TOKEN}`]) {
@@ -39,46 +47,73 @@ describe('what the owner may type', () => {
 describe('the one-shot diagnostic summary', () => {
   it('distinguishes an unanswered native call from a sent report without claiming capture succeeded', () => {
     const diagnostic: DiagnosticStatus = {
-      state: 'running', runId: '8b377e4d-b3c1-4b4e-b625-7484ca8c19f1',
-      expiresAt: T0 + 5 * MINUTE, sentAt: 0, stepCount: 2, tabEvents: 1, alarmEvents: 0,
-      latestStage: 'active_tabs', latestState: 'pending', steps: [{ stage: 'active_tabs', state: 'pending' }],
+      state: 'running',
+      runId: '8b377e4d-b3c1-4b4e-b625-7484ca8c19f1',
+      expiresAt: T0 + 5 * MINUTE,
+      sentAt: 0,
+      stepCount: 2,
+      tabEvents: 1,
+      alarmEvents: 0,
+      latestStage: 'active_tabs',
+      latestState: 'pending',
+      steps: [{ stage: 'active_tabs', state: 'pending' }],
     };
-    expect(diagnosticRows(diagnostic, T0)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ label: '最近步骤', value: '读取活动标签：等待回调' }),
-      expect.objectContaining({ label: '已记录', value: '2 个步骤；1 次页面事件；0 次分钟检查' }),
-    ]));
-    expect(diagnosticRows({ ...diagnostic, state: 'sent', sentAt: T0 }, T0)[0]).toMatchObject({ value: '已发送（刚刚）' });
+    expect(diagnosticRows(diagnostic, T0)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: '最近步骤', value: '读取活动标签：等待回调' }),
+        expect.objectContaining({ label: '已记录', value: '2 个步骤；1 次页面事件；0 次分钟检查' }),
+      ]),
+    );
+    expect(diagnosticRows({ ...diagnostic, state: 'sent', sentAt: T0 }, T0)[0]).toMatchObject({
+      value: '已发送（刚刚）',
+    });
   });
 });
 
 describe('saving', () => {
   it('keeps the token in the IndexedDB, never in chrome.storage, and keeps it when the field is left empty', async () => {
     const { ctx, browser } = await harness();
-    expect(await saveSettings(ctx, { server: 'https://recall.ziyixi.science', label: 'MacBook', token: INGEST_TOKEN })).toEqual({ ok: true });
+    expect(
+      await saveSettings(ctx, { server: 'https://recall.ziyixi.science', label: 'MacBook', token: INGEST_TOKEN }),
+    ).toEqual({ ok: true });
     expect(await getToken(ctx.db)).toBe(INGEST_TOKEN);
     expect(JSON.stringify([...browser.local.values, ...browser.session.values])).not.toContain('recall_ingest_');
-    expect(await saveSettings(ctx, { server: 'https://recall.ziyixi.science', label: 'MacBook · 家', token: '' })).toEqual({ ok: true });
+    expect(
+      await saveSettings(ctx, { server: 'https://recall.ziyixi.science', label: 'MacBook · 家', token: '' }),
+    ).toEqual({ ok: true });
     expect(await getToken(ctx.db)).toBe(INGEST_TOKEN);
     expect((await getDevice(ctx.chrome, ctx.uuid)).label).toBe('MacBook · 家');
   });
 
   it('refuses what does not parse and changes nothing', async () => {
     const { ctx } = await harness();
-    expect(await saveSettings(ctx, { server: 'http://recall.example.com', label: 'x', token: '' })).toEqual({ ok: false, error: 'server_invalid' });
-    expect(await saveSettings(ctx, { server: 'https://recall.ziyixi.science', label: '', token: '' })).toEqual({ ok: false, error: 'label_invalid' });
-    expect(await saveSettings(ctx, { server: 'https://recall.ziyixi.science', label: 'x', token: `recall_export_${'A'.repeat(43)}` })).toEqual({ ok: false, error: 'token_export' });
+    expect(await saveSettings(ctx, { server: 'http://recall.example.com', label: 'x', token: '' })).toEqual({
+      ok: false,
+      error: 'server_invalid',
+    });
+    expect(await saveSettings(ctx, { server: 'https://recall.ziyixi.science', label: '', token: '' })).toEqual({
+      ok: false,
+      error: 'label_invalid',
+    });
+    expect(
+      await saveSettings(ctx, {
+        server: 'https://recall.ziyixi.science',
+        label: 'x',
+        token: `recall_export_${'A'.repeat(43)}`,
+      }),
+    ).toEqual({ ok: false, error: 'token_export' });
     expect(await getToken(ctx.db)).toBe('');
     expect((await getDevice(ctx.chrome, ctx.uuid)).label).toBe('Chrome');
   });
 
-  it('a new server is one of recall\'s own hosts: its pages are never recorded', async () => {
+  it("a new server is one of recall's own hosts: its pages are never recorded", async () => {
     const { ctx } = await harness();
     await saveSettings(ctx, { server: 'https://recall.example.com', label: 'x', token: '' });
     expect((await currentDenylist(ctx)).ownHosts).toEqual(['recall.ziyixi.science', 'recall.example.com']);
   });
 });
 
-describe('the options page\'s status', () => {
+describe("the options page's status", () => {
   const base: Status = {
     now: T0,
     version: '2026.1010.900',
@@ -104,41 +139,75 @@ describe('the options page\'s status', () => {
   });
 
   it('warns about a missing or refused token, failing uploads and refused items', () => {
-    expect(first({ ...base, tokenSet: false })).toMatchObject({ value: '还没有令牌：先粘贴上传令牌并保存', warn: true });
-    expect(first({ ...base, upload: { ...base.upload, tokenRefused: true } })).toMatchObject({ value: '令牌无效：recall 拒绝了它，请粘贴新的令牌', warn: true });
-    expect(first({ ...base, upload: { ...base.upload, failingSince: T0 - 2 * 60 * MINUTE, nextAttemptAt: T0 + 30 * MINUTE } })).toMatchObject({
+    expect(first({ ...base, tokenSet: false })).toMatchObject({
+      value: '还没有令牌：先粘贴上传令牌并保存',
+      warn: true,
+    });
+    expect(first({ ...base, upload: { ...base.upload, tokenRefused: true } })).toMatchObject({
+      value: '令牌无效：recall 拒绝了它，请粘贴新的令牌',
+      warn: true,
+    });
+    expect(
+      first({
+        ...base,
+        upload: { ...base.upload, failingSince: T0 - 2 * 60 * MINUTE, nextAttemptAt: T0 + 30 * MINUTE },
+      }),
+    ).toMatchObject({
       value: '上传失败，30 分钟后重试（从 2 小时前开始）',
       warn: true,
     });
-    expect(first({ ...base, upload: { ...base.upload, nextAttemptAt: T0 + 5 * 60 * MINUTE } })).toMatchObject({ value: 'recall 暂停接收，5 小时后继续', warn: false });
-    expect(statusRows({ ...base, upload: { ...base.upload, rejectedCount: 2 } })[2]).toMatchObject({ label: '被拒', value: '2 条已丢失：扩展可能有问题', warn: true });
-    expect(statusRows({ ...base, lastError: { code: 'capture_failed', at: T0 - 5 * MINUTE } })[2]).toMatchObject({ value: 'capture_failed（5 分钟前）' });
+    expect(first({ ...base, upload: { ...base.upload, nextAttemptAt: T0 + 5 * 60 * MINUTE } })).toMatchObject({
+      value: 'recall 暂停接收，5 小时后继续',
+      warn: false,
+    });
+    expect(statusRows({ ...base, upload: { ...base.upload, rejectedCount: 2 } })[2]).toMatchObject({
+      label: '被拒',
+      value: '2 条已丢失：扩展可能有问题',
+      warn: true,
+    });
+    expect(statusRows({ ...base, lastError: { code: 'capture_failed', at: T0 - 5 * MINUTE } })[2]).toMatchObject({
+      value: 'capture_failed（5 分钟前）',
+    });
   });
 
-  it('reads the extension\'s state', async () => {
+  it("reads the extension's state", async () => {
     const { ctx } = await harness();
     await queueItem(ctx.db, { id: 'a', kind: 'visit', json: '{}', version: 1 }, T0);
     await uploadState.set(ctx.chrome, { ...INITIAL_UPLOAD, lastUploadAt: T0 - MINUTE });
     await lastError.set(ctx.chrome, 'upload_failed', T0);
-    expect(await status(ctx)).toMatchObject({ version: '2026.1010.900', versionName: 'abc1234', tokenSet: false, queued: 1, lastError: { code: 'upload_failed' } });
+    expect(await status(ctx)).toMatchObject({
+      version: '2026.1010.900',
+      versionName: 'abc1234',
+      tokenSet: false,
+      queued: 1,
+      lastError: { code: 'upload_failed' },
+    });
   });
 
   it('shows activity checks and the native visit count without returning page details or credentials', async () => {
     const { ctx, browser } = await harness();
-    const tab = browser.open('https://blog.example.org/synthetic-diagnostic-page', { title: 'Synthetic diagnostic title' });
+    const tab = browser.open('https://blog.example.org/synthetic-diagnostic-page', {
+      title: 'Synthetic diagnostic title',
+    });
     await setToken(ctx.db, INGEST_TOKEN);
     await reconcile(ctx, T0);
     const report = await status({ ...ctx, mobile: true });
     expect(report).toMatchObject({ lastFocusCheckAt: T0, localVisitCount: 1, capture: null });
     const json = JSON.stringify(report);
-    for (const privateValue of [tab.url, tab.title, tab.documentId, INGEST_TOKEN]) expect(json).not.toContain(privateValue);
-    expect(statusRows(report)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ label: '活动检查', value: '刚刚' }),
-      expect.objectContaining({ label: '本地访问', value: '1 条进行中的访问（不等于待上传数）' }),
-      expect.objectContaining({ label: '最近采样', value: '尚未采样' }),
-      // This desktop fixture has scripting, but no Orion tabs.executeScript.
-      expect.objectContaining({ label: '采集环境', value: 'Orion · iOS，仅前台记录；正文读取接口未提供，截图接口已提供' }),
-    ]));
+    for (const privateValue of [tab.url, tab.title, tab.documentId, INGEST_TOKEN])
+      expect(json).not.toContain(privateValue);
+    expect(statusRows(report)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: '活动检查', value: '刚刚' }),
+        expect.objectContaining({ label: '本地访问', value: '1 条进行中的访问（不等于待上传数）' }),
+        expect.objectContaining({ label: '最近采样', value: '尚未采样' }),
+        // This desktop fixture has scripting, but no Orion tabs.executeScript.
+        expect.objectContaining({
+          label: '采集环境',
+          value: 'Orion · iOS，仅前台记录；正文读取接口未提供，截图接口已提供',
+        }),
+      ]),
+    );
     const open = await focusState.get(ctx.chrome);
     if (open?.open === null || open?.open === undefined) throw new Error('missing_synthetic_visit');
     await deleteVisit(ctx.db, open.open.visitId);
@@ -146,17 +215,39 @@ describe('the options page\'s status', () => {
   });
 
   it('explains that opening extension settings pauses the current page while retaining the last check', () => {
-    const rows = statusRows({ ...base, mobile: true, focused: false, capabilities: { script: true, screenshot: false }, lastFocusCheckAt: T0 - MINUTE, localVisitCount: 0 });
-    expect(rows).toEqual(expect.arrayContaining([
-      expect.objectContaining({ label: '当前记录', value: '当前未识别到可记录网页（扩展设置页不采集）' }),
-      expect.objectContaining({ label: '活动检查', value: '1 分钟前' }),
-      expect.objectContaining({ label: '最近采样', value: '尚未采样' }),
-      expect.objectContaining({ label: '采集环境', value: 'Orion · iOS，仅前台记录；正文读取接口已提供，截图接口未提供' }),
-    ]));
+    const rows = statusRows({
+      ...base,
+      mobile: true,
+      focused: false,
+      capabilities: { script: true, screenshot: false },
+      lastFocusCheckAt: T0 - MINUTE,
+      localVisitCount: 0,
+    });
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: '当前记录', value: '当前未识别到可记录网页（扩展设置页不采集）' }),
+        expect.objectContaining({ label: '活动检查', value: '1 分钟前' }),
+        expect.objectContaining({ label: '最近采样', value: '尚未采样' }),
+        expect.objectContaining({
+          label: '采集环境',
+          value: 'Orion · iOS，仅前台记录；正文读取接口已提供，截图接口未提供',
+        }),
+      ]),
+    );
   });
 
   it('formats times and explains every refused save', () => {
-    expect([ago(30_000), ago(3 * MINUTE), ago(5 * 60 * MINUTE), ago(3 * 24 * 60 * MINUTE)]).toEqual(['刚刚', '3 分钟前', '5 小时前', '3 天前']);
-    expect(Object.keys(SAVE_ERRORS).sort()).toEqual(['label_invalid', 'server_invalid', 'token_export', 'token_invalid']);
+    expect([ago(30_000), ago(3 * MINUTE), ago(5 * 60 * MINUTE), ago(3 * 24 * 60 * MINUTE)]).toEqual([
+      '刚刚',
+      '3 分钟前',
+      '5 小时前',
+      '3 天前',
+    ]);
+    expect(Object.keys(SAVE_ERRORS).sort()).toEqual([
+      'label_invalid',
+      'server_invalid',
+      'token_export',
+      'token_invalid',
+    ]);
   });
 });

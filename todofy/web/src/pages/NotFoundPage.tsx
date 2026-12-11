@@ -1,6 +1,6 @@
-import { Compass } from 'lucide-react'
-import { Link } from 'react-router'
-import { EmptyState } from '../components/ui'
+import { Compass } from 'lucide-react';
+import { Link } from 'react-router';
+import { EmptyState } from '../components/ui';
 
 export function NotFoundPage() {
   return (
@@ -9,5 +9,5 @@ export function NotFoundPage() {
         回到需要关注
       </Link>
     </EmptyState>
-  )
+  );
 }

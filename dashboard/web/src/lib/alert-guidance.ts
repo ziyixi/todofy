@@ -1,4 +1,7 @@
-export interface AlertGuidance { explanation: string; next: string }
+export interface AlertGuidance {
+  explanation: string;
+  next: string;
+}
 
 /**
  * Explain observable facts and a useful next step; never guess an outage's cause. A code without guidance of its own
@@ -6,16 +9,25 @@ export interface AlertGuidance { explanation: string; next: string }
  */
 export function alertGuidance(code: string, source?: string): AlertGuidance | null {
   if (source === 'personal-mcp') {
-    if (code === 'delivery_failed') return { explanation: '个人 MCP 有事件回调未被 ChatGPT 接管。', next: '在 ChatGPT 中检查订阅，核对连接状态后重新订阅。' }
-    if (code === 'subscription_rejected') return { explanation: '最近一次订阅请求被拒绝。', next: '先解决回调配置或连接错误，再在 Dots 中重新订阅。' }
-    if (code === 'source_unavailable') return { explanation: '个人 MCP 无法读取来源服务的当前状态。', next: '查看来源服务的检查状态，恢复后会继续检查。' }
+    if (code === 'delivery_failed')
+      return {
+        explanation: '个人 MCP 有事件回调未被 ChatGPT 接管。',
+        next: '在 ChatGPT 中检查订阅，核对连接状态后重新订阅。',
+      };
+    if (code === 'subscription_rejected')
+      return { explanation: '最近一次订阅请求被拒绝。', next: '先解决回调配置或连接错误，再在 Dots 中重新订阅。' };
+    if (code === 'source_unavailable')
+      return {
+        explanation: '个人 MCP 无法读取来源服务的当前状态。',
+        next: '查看来源服务的检查状态，恢复后会继续检查。',
+      };
   }
   // Home's own backup has no request-a-backup operation: its Alarm retries by itself.
   if (source === 'dashboard' && (code === 'backup_stale' || code === 'backup_failed')) {
     return {
       explanation: 'Home 自己的每日备份没有新的完整成功记录。',
       next: '失败后每小时自动重试，最多 3 次，之后在下一次每日备份时再试。用 GET /api/v1/backupStatus 查看任务状态，按 dashboard/docs/backup.md 处理；完成一次备份后该问题会恢复。',
-    }
+    };
   }
   switch (code) {
     case 'actions_ci_failed':
@@ -23,117 +35,206 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
     case 'actions_content_config_failed':
     case 'actions_vps_drill_failed':
       return {
-        explanation: '这个工作流在 main 上最近一次自动触发、有结论的运行失败（失败、超时或未能启动），之后还没有成功的运行；手动触发的运行不计入。',
+        explanation:
+          '这个工作流在 main 上最近一次自动触发、有结论的运行失败（失败、超时或未能启动），之后还没有成功的运行；手动触发的运行不计入。',
         next: '在 GitHub Actions 打开它在 main 上失败的那次运行，查看失败的作业；修复后重新运行它或推送修复，成功后自动恢复。',
-      }
+      };
     case 'actions_unavailable':
       return {
-        explanation: 'Home 连续读取 GitHub Actions 失败，main 上工作流的结论暂时无法确认；失败越多，下一次读取等得越久。',
+        explanation:
+          'Home 连续读取 GitHub Actions 失败，main 上工作流的结论暂时无法确认；失败越多，下一次读取等得越久。',
         next: '看「被限流」：为 1 是限流，会按 GitHub 要求的时间自动重试；401，或「被限流」为 0 的 403，多半是只读令牌过期、被撤销或缺少 Actions 读权限，换新令牌后重新发布 Home；其余（5xx、超时）会自动退避重试。',
-      }
+      };
     case 'newsletter_config_failed':
-      return { explanation: '最近一次内容配置检查失败，当前生效版本需要核对。每日投递结果仍按原有记录判断。', next: '打开服务器查看配置错误码与生效版本，处理配置同步后等待下一次检查；可以关闭本次提醒。' }
+      return {
+        explanation: '最近一次内容配置检查失败，当前生效版本需要核对。每日投递结果仍按原有记录判断。',
+        next: '打开服务器查看配置错误码与生效版本，处理配置同步后等待下一次检查；可以关闭本次提醒。',
+      };
     case 'newsletter_config_stale':
-      return { explanation: '超过 30 分钟没有内容配置检查记录。主机报告及时不能替代配置同步检查。', next: '打开服务器核对最近配置检查时间和配置同步进程，恢复检查后刷新状态；可以关闭本次提醒。' }
+      return {
+        explanation: '超过 30 分钟没有内容配置检查记录。主机报告及时不能替代配置同步检查。',
+        next: '打开服务器核对最近配置检查时间和配置同步进程，恢复检查后刷新状态；可以关闭本次提醒。',
+      };
     case 'model_execution_unknown':
-      return { explanation: '有推理请求超过 15 分钟没有留下最终结果。', next: '先在模型路由查看对应请求的时间与结果，核对后再发起新请求。' }
+      return {
+        explanation: '有推理请求超过 15 分钟没有留下最终结果。',
+        next: '先在模型路由查看对应请求的时间与结果，核对后再发起新请求。',
+      };
     case 'website_sync_stale':
-      return { explanation: '超过 26 小时没有完整的 Notion 内容检查记录。网站可访问不能证明内容同步正常。', next: '先在 Actions 里看具体原因；账本被挡时立即同步无效。处理后点击立即同步并刷新状态。' }
+      return {
+        explanation: '超过 26 小时没有完整的 Notion 内容检查记录。网站可访问不能证明内容同步正常。',
+        next: '先在 Actions 里看具体原因；账本被挡时立即同步无效。处理后点击立即同步并刷新状态。',
+      };
     case 'website_sync_failed':
     case 'website_sync_blocked':
     case 'website_sync_unconfirmed':
-      return { explanation: '最近一次网站内容同步没有得到完整成功结果。上次验证发布保持不变。', next: '先在 Actions 里看具体原因；账本被挡时立即同步无效。处理具体错误后再立即同步；可以关闭本次提醒。' }
+      return {
+        explanation: '最近一次网站内容同步没有得到完整成功结果。上次验证发布保持不变。',
+        next: '先在 Actions 里看具体原因；账本被挡时立即同步无效。处理具体错误后再立即同步；可以关闭本次提醒。',
+      };
     case 'website_sync_provider_unavailable':
-      return { explanation: 'GitHub 同步记录当前不可读取，页面无法确认最新状态。', next: '查看 Actions 和发布凭据，恢复读取后刷新状态。' }
+      return {
+        explanation: 'GitHub 同步记录当前不可读取，页面无法确认最新状态。',
+        next: '查看 Actions 和发布凭据，恢复读取后刷新状态。',
+      };
     case 'runtime_drift':
-      return { explanation: 'VPS 的运行配置与已接受的发布有差异。', next: '打开服务器查看具体资源；在 GitHub 的 Personal cloud reconcile 运行 repair，核对修复结果。' }
+      return {
+        explanation: 'VPS 的运行配置与已接受的发布有差异。',
+        next: '打开服务器查看具体资源；在 GitHub 的 Personal cloud reconcile 运行 repair，核对修复结果。',
+      };
     case 'runtime_repair_manual':
-      return { explanation: 'VPS 配置有差异，但暂停状态或字段归属阻止自动修复。', next: '打开服务器查看原因，处理对应配置或明确继续原发布；可以关闭本次提醒。' }
+      return {
+        explanation: 'VPS 配置有差异，但暂停状态或字段归属阻止自动修复。',
+        next: '打开服务器查看原因，处理对应配置或明确继续原发布；可以关闭本次提醒。',
+      };
     case 'runtime_comparison_unavailable':
-      return { explanation: 'daemon 没有完成配置检查，当前无法确认 VPS 与代码一致。', next: '打开服务器核对 daemon、集群和 Tunnel；入口不可达时按重建手册恢复，再运行检查。' }
+      return {
+        explanation: 'daemon 没有完成配置检查，当前无法确认 VPS 与代码一致。',
+        next: '打开服务器核对 daemon、集群和 Tunnel；入口不可达时按重建手册恢复，再运行检查。',
+      };
     case 'newsletter_side_effect_unknown':
       return {
-        explanation: '一些发信、采编或 Notion 备份写入记录缺少最终结果，邮件或 Notion 副本可能已经产生。计数可能重叠；它不等于失败邮件数。',
+        explanation:
+          '一些发信、采编或 Notion 备份写入记录缺少最终结果，邮件或 Notion 副本可能已经产生。计数可能重叠；它不等于失败邮件数。',
         next: '先在每日简报核对相关期刊的投递记录与 Notion 备份状态，再核对实际邮件，避免重复发送；不打算核对这批记录时，可以关闭本次提醒，出现新记录会再次提醒。',
-      }
+      };
     case 'newsletter_unknown':
       return {
-        explanation: '一些操作记录缺少最终完成结果。计数可能包含中断活动、采编步骤、Notion 备份写入或发信记录，也可能重叠；它不等于失败邮件数。当前是否运行、是否有在途任务见下方计数。',
+        explanation:
+          '一些操作记录缺少最终完成结果。计数可能包含中断活动、采编步骤、Notion 备份写入或发信记录，也可能重叠；它不等于失败邮件数。当前是否运行、是否有在途任务见下方计数。',
         next: '可能已产生邮件或 Notion 副本的记录会单独提醒；需要重跑时，先在每日简报核对运行与投递记录，再核对实际邮件。',
-      }
+      };
     case 'newsletter_delivery_overdue':
       return {
-        explanation: '每日 07:00（洛杉矶）的投递没有按时留下记录：最近一次接管超过 28 小时、结果未确认超过 2.5 小时，或还没有投递记录。',
+        explanation:
+          '每日 07:00（洛杉矶）的投递没有按时留下记录：最近一次接管超过 28 小时、结果未确认超过 2.5 小时，或还没有投递记录。',
         next: '打开每日简报的运行页，查看最近一次运行停在哪个节点及原因；需要补发时先核对实际邮件，避免重复发送。',
-      }
+      };
     case 'newsletter_delivery_rejected':
-      return { explanation: '最近一条投递记录显示邮件服务拒绝发送。后台进程健康并不代表这次投递成功。', next: '打开每日简报，在这一期的投递记录中查看错误码并处理发信配置；需要重发时先核对该邮件的结果，避免重复发送。' }
+      return {
+        explanation: '最近一条投递记录显示邮件服务拒绝发送。后台进程健康并不代表这次投递成功。',
+        next: '打开每日简报，在这一期的投递记录中查看错误码并处理发信配置；需要重发时先核对该邮件的结果，避免重复发送。',
+      };
     case 'newsletter_delivery_accepted':
-      return { explanation: '最近一次邮件已被邮件服务接管。', next: '无需操作。' }
+      return { explanation: '最近一次邮件已被邮件服务接管。', next: '无需操作。' };
     case 'newsletter_paused':
-      return { explanation: 'Newsletter 正在排空或已冻结，新任务暂时不会开始。', next: '打开服务器查看发布阶段；确认发布完成或处理暂停原因后，通过对应发布操作恢复。' }
+      return {
+        explanation: 'Newsletter 正在排空或已冻结，新任务暂时不会开始。',
+        next: '打开服务器查看发布阶段；确认发布完成或处理暂停原因后，通过对应发布操作恢复。',
+      };
     case 'newsletter_unavailable':
-      return { explanation: '最新观测未确认 Newsletter 进程可用。', next: '打开服务器核对 Pod、进程和当前发布；恢复服务后刷新状态。' }
+      return {
+        explanation: '最新观测未确认 Newsletter 进程可用。',
+        next: '打开服务器核对 Pod、进程和当前发布；恢复服务后刷新状态。',
+      };
     case 'host_never_seen':
     case 'host_stale':
     case 'host_missing':
-      return { explanation: '主机没有新鲜的观测回执，页面无法确认当前服务状态。', next: '打开服务器看最后报告与系统服务状态，核对观察器和网络连接。' }
+      return {
+        explanation: '主机没有新鲜的观测回执，页面无法确认当前服务状态。',
+        next: '打开服务器看最后报告与系统服务状态，核对观察器和网络连接。',
+      };
     case 'deployment_pending':
     case 'release_in_progress':
-      return { explanation: '目标版本还没有完成实际运行核验，发布进行中不代表部署成功。', next: '打开服务器对比目标和实际版本，再查看本次 GitHub Actions；长期未完成时处理对应发布错误。' }
+      return {
+        explanation: '目标版本还没有完成实际运行核验，发布进行中不代表部署成功。',
+        next: '打开服务器对比目标和实际版本，再查看本次 GitHub Actions；长期未完成时处理对应发布错误。',
+      };
     case 'release_failed':
     case 'release_held':
-      return { explanation: '发布已经失败或暂停，正常升级尚未完成。', next: '打开服务器查看发布请求和阶段，修复错误后继续原发布操作。' }
+      return {
+        explanation: '发布已经失败或暂停，正常升级尚未完成。',
+        next: '打开服务器查看发布请求和阶段，修复错误后继续原发布操作。',
+      };
     case 'backup_stale':
     case 'backup_failed':
-      return { explanation: '没有新的完整成功备份记录，部署成功不能替代数据备份。', next: '查看应用的备份状态和安全错误码，修复后请求一次备份；成功记录同步后该问题会恢复。' }
+      return {
+        explanation: '没有新的完整成功备份记录，部署成功不能替代数据备份。',
+        next: '查看应用的备份状态和安全错误码，修复后请求一次备份；成功记录同步后该问题会恢复。',
+      };
     case 'second_copy_failed':
     case 'second_copy_stale':
-      return { explanation: 'R2 里最新的完整备份没有按时复制到 Dropbox 的第二副本，或最近一次复制失败；R2 里的备份不受影响。', next: '按提醒里的结果码查看（caller_not_allowed：Storage 还没有发布允许名单；quota_exceeded：Dropbox 配额已满；copy_conflict：Dropbox 里同名对象内容不同，不会覆盖），失败的复制一小时后从停下处重试（每份备份最多 3 次），之后等下一份备份；复制完成后该问题恢复。' }
+      return {
+        explanation: 'R2 里最新的完整备份没有按时复制到 Dropbox 的第二副本，或最近一次复制失败；R2 里的备份不受影响。',
+        next: '按提醒里的结果码查看（caller_not_allowed：Storage 还没有发布允许名单；quota_exceeded：Dropbox 配额已满；copy_conflict：Dropbox 里同名对象内容不同，不会覆盖），失败的复制一小时后从停下处重试（每份备份最多 3 次），之后等下一份备份；复制完成后该问题恢复。',
+      };
     case 'second_copy_retention_held':
-      return { explanation: 'Dropbox 第二副本里有比当前快照更早的另一条快照链（迁到新账户，或邮件协调器丢了状态），可能是那些邮件仅存的一份；滚动保留为此暂停 60 天，不退役它们。', next: '需要旧邮件就在「暂停还剩」的天数内按 Mail Hero 原生备份文档从第二副本下载并恢复；不需要就等暂停结束，之后照常退役（先进回收站 14 天）。无法核对快照来源时先查 Storage 是否已发布读取接口。' }
+      return {
+        explanation:
+          'Dropbox 第二副本里有比当前快照更早的另一条快照链（迁到新账户，或邮件协调器丢了状态），可能是那些邮件仅存的一份；滚动保留为此暂停 60 天，不退役它们。',
+        next: '需要旧邮件就在「暂停还剩」的天数内按 Mail Hero 原生备份文档从第二副本下载并恢复；不需要就等暂停结束，之后照常退役（先进回收站 14 天）。无法核对快照来源时先查 Storage 是否已发布读取接口。',
+      };
     case 'vault_copy_stale':
-      return { explanation: '这个应用在用的凭据里，有的在 owner 的离线副本里没有当前值（换过密钥或重新授权后没有更新副本，或从没存进去）；换账户或服务器重建时拿不到它。只比较指纹，不读取任何值。', next: '按私有仓库里离线副本的说明，把当前值存进副本并刷新 Home 的指纹；指纹一致后自动恢复。' }
+      return {
+        explanation:
+          '这个应用在用的凭据里，有的在 owner 的离线副本里没有当前值（换过密钥或重新授权后没有更新副本，或从没存进去）；换账户或服务器重建时拿不到它。只比较指纹，不读取任何值。',
+        next: '按私有仓库里离线副本的说明，把当前值存进副本并刷新 Home 的指纹；指纹一致后自动恢复。',
+      };
     case 'vault_copy_unchecked':
-      return { explanation: 'Home 没有离线副本的指纹（或读不出来），无法核对各应用在用的凭据是否都有离线副本。', next: '按私有仓库里离线副本的说明刷新 Home 的指纹；之后每次检查自动核对。' }
+      return {
+        explanation: 'Home 没有离线副本的指纹（或读不出来），无法核对各应用在用的凭据是否都有离线副本。',
+        next: '按私有仓库里离线副本的说明刷新 Home 的指纹；之后每次检查自动核对。',
+      };
     case 'capability_unreported':
-      return { explanation: '应用在 app.toml 声明了这项能力，但它的状态过了期限（备份 26 小时、第二副本 3 天、恢复演练 35 天）仍没有对应记录：没接上，或从没成功运行过。', next: '按指标里的能力查看应用（或 Storage）的状态和运行记录，修好后第一次上报即恢复；不再需要就在 app.toml 写明豁免。' }
+      return {
+        explanation:
+          '应用在 app.toml 声明了这项能力，但它的状态过了期限（备份 26 小时、第二副本 3 天、恢复演练 35 天）仍没有对应记录：没接上，或从没成功运行过。',
+        next: '按指标里的能力查看应用（或 Storage）的状态和运行记录，修好后第一次上报即恢复；不再需要就在 app.toml 写明豁免。',
+      };
     case 'restore_drill_failed':
     case 'restore_drill_stale':
-      return { explanation: '每月的恢复演练把最新的完整备份恢复进一个临时对象、逐行读回核对，然后清空它；最近一次没有通过，或 35 天没有通过的演练。备份校验通过不等于能恢复。', next: '按提醒里的结果码查看（backup_not_found：没有完整备份；分片或核对不符：备份与清单不一致；演练超时：6 小时没恢复完）；修复后演练一天后自动重试，通过后该问题恢复。' }
+      return {
+        explanation:
+          '每月的恢复演练把最新的完整备份恢复进一个临时对象、逐行读回核对，然后清空它；最近一次没有通过，或 35 天没有通过的演练。备份校验通过不等于能恢复。',
+        next: '按提醒里的结果码查看（backup_not_found：没有完整备份；分片或核对不符：备份与清单不一致；演练超时：6 小时没恢复完）；修复后演练一天后自动重试，通过后该问题恢复。',
+      };
     case 'backup_verify_failed':
-      return { explanation: '最近一次备份校验没有通过：有分片缺失、大小或 SHA-256 与清单不符、行数不符，或校验没能读完。备份存在不等于能恢复。', next: '按状态里各问题的计数和运行记录的结果码查看应用的备份；有新的完整备份后再校验一次，通过后该问题恢复。' }
+      return {
+        explanation:
+          '最近一次备份校验没有通过：有分片缺失、大小或 SHA-256 与清单不符、行数不符，或校验没能读完。备份存在不等于能恢复。',
+        next: '按状态里各问题的计数和运行记录的结果码查看应用的备份；有新的完整备份后再校验一次，通过后该问题恢复。',
+      };
     case 'parse_failed':
     case 'delivery_failed':
     case 'endpoint_blocked':
-      return { explanation: '邮件处理或目标投递出现了需要处理的记录。', next: '打开邮件 › 收件查看具体邮件和尝试记录，修复解析或目标配置后重试对应事件。' }
+      return {
+        explanation: '邮件处理或目标投递出现了需要处理的记录。',
+        next: '打开邮件 › 收件查看具体邮件和尝试记录，修复解析或目标配置后重试对应事件。',
+      };
     default:
       if (source === 'cloudflare' && code.endsWith('_anomaly')) {
         return {
-          explanation: '昨天（UTC）这项用量超过了基线（过去 4 周同一星期几的中位数）的 3 倍，且没有登记的预期窗口能解释它。',
+          explanation:
+            '昨天（UTC）这项用量超过了基线（过去 4 周同一星期几的中位数）的 3 倍，且没有登记的预期窗口能解释它。',
           next: '打开「用量」看这一天的主要来源；是预期的批量任务就登记预期窗口，不是就找到最大的消耗方处理。',
-        }
+        };
       }
       if (source === 'cloudflare' && code.endsWith('_exhaustion')) {
         return {
-          explanation: '按近 7 天的速度（扣除预期窗口的预计增量），这项含量会在本账期结束前用完；超出后 Workers / Durable Objects 会被消费上限拦截到账期结束。',
+          explanation:
+            '按近 7 天的速度（扣除预期窗口的预计增量），这项含量会在本账期结束前用完；超出后 Workers / Durable Objects 会被消费上限拦截到账期结束。',
           next: '打开「用量」看预测和主要来源，先让最大的消耗方减负；登记窗口内的任务只上报，不会被自动停止。',
-        }
+        };
       }
       if (code.endsWith('_projected_high')) {
         return {
-          explanation: '按当前速度线性估算，本账期结束前该项用量将达到或超过 Workers Paid 套餐包含量（100%）。超出套餐包含量后，Workers / Durable Objects 会被消费上限全部拦截到账期结束。',
+          explanation:
+            '按当前速度线性估算，本账期结束前该项用量将达到或超过 Workers Paid 套餐包含量（100%）。超出套餐包含量后，Workers / Durable Objects 会被消费上限全部拦截到账期结束。',
           next: '打开「用量」页查看主要来源与账期余量，先暂停或限速批量任务，确保日常服务留有余量。',
-        }
+        };
       }
       if (source === 'cloudflare' && code.endsWith('_high')) {
         return {
-          explanation: '该项配额已用达到或超过 80%（95% 为严重）。Workers Paid 下若超出套餐包含量，Workers / Durable Objects 会被消费上限全部拦截到账期结束；Workers Free 下日常配额超 80% 会触发自动降载。',
+          explanation:
+            '该项配额已用达到或超过 80%（95% 为严重）。Workers Paid 下若超出套餐包含量，Workers / Durable Objects 会被消费上限全部拦截到账期结束；Workers Free 下日常配额超 80% 会触发自动降载。',
           next: '打开「用量」页核对主要来源与账期余量，必要时暂停批量任务。',
-        }
+        };
       }
       return code.startsWith('daemon_')
-        ? { explanation: '最新主机报告显示该系统服务状态异常或尚未确认。', next: '打开服务器查看具体服务状态，处理对应服务后刷新观测。' }
-        : null
+        ? {
+            explanation: '最新主机报告显示该系统服务状态异常或尚未确认。',
+            next: '打开服务器查看具体服务状态，处理对应服务后刷新观测。',
+          }
+        : null;
   }
 }

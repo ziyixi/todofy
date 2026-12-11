@@ -12,9 +12,21 @@ beforeAll(async () => {
   await createLink(h, 'pub', { target: 'https://example.com/docs', visibility: 'public' });
   await createLink(h, 'priv', { target: 'https://private.example.org/secret' });
   await createLink(h, 'gh', { target: 'https://github.com/', path_mode: 'append', visibility: 'public' });
-  await createLink(h, 'q', { target: 'https://search.example.com/?q={path}', path_mode: 'template', visibility: 'public' });
-  await createLink(h, 'u', { target: 'https://example.com/users/{path}/profile', path_mode: 'template', visibility: 'public' });
-  await createLink(h, 'old', { target: 'https://example.com/old', visibility: 'public', expire_time: '2026-01-01T00:00:00Z' });
+  await createLink(h, 'q', {
+    target: 'https://search.example.com/?q={path}',
+    path_mode: 'template',
+    visibility: 'public',
+  });
+  await createLink(h, 'u', {
+    target: 'https://example.com/users/{path}/profile',
+    path_mode: 'template',
+    visibility: 'public',
+  });
+  await createLink(h, 'old', {
+    target: 'https://example.com/old',
+    visibility: 'public',
+    expire_time: '2026-01-01T00:00:00Z',
+  });
   const gone = await createLink(h, 'gone', { target: 'https://example.com/gone', visibility: 'public' });
   await h.mutate('DELETE', `/_/api/v1/links/gone?etag=${gone.etag ?? ''}`);
 });
@@ -27,7 +39,11 @@ const owner = (path: string, init: RequestInit = {}) => h.fetch(path, { ...init,
 
 /** Everything a client can observe of a response: status, every header and the body. */
 async function observable(response: Response): Promise<string> {
-  return JSON.stringify({ status: response.status, headers: [...response.headers].sort(), body: await response.text() });
+  return JSON.stringify({
+    status: response.status,
+    headers: [...response.headers].sort(),
+    body: await response.text(),
+  });
 }
 
 describe('redirects', () => {
@@ -42,7 +58,8 @@ describe('redirects', () => {
   });
 
   it('read keys case-insensitively, also with HEAD and a trailing slash, and ignore the query string', async () => {
-    for (const path of ['/PUB', '/Pub/', '/pub?utm=x']) expect((await anonymous(path)).headers.get('location'), path).toBe('https://example.com/docs');
+    for (const path of ['/PUB', '/Pub/', '/pub?utm=x'])
+      expect((await anonymous(path)).headers.get('location'), path).toBe('https://example.com/docs');
     const head = await anonymous('/pub', { method: 'HEAD' });
     expect(head.status).toBe(302);
     expect(head.headers.get('location')).toBe('https://example.com/docs');
@@ -81,28 +98,37 @@ describe('visibility and enumeration', () => {
 
   it('treat a token that does not verify as anonymous on a short link (no bypass: tokens are checked)', async () => {
     // Under the dev bypass any token is the owner; ./access.test.ts runs without it.
-    expect((await anonymous('/priv', { headers: { 'cf-access-jwt-assertion': '' } })).headers.get('location')).toBe('/_/k/priv');
+    expect((await anonymous('/priv', { headers: { 'cf-access-jwt-assertion': '' } })).headers.get('location')).toBe(
+      '/_/k/priv',
+    );
   });
 
   it('send the owner to the continuation for keys that do not resolve', async () => {
-    for (const key of ['nope', 'gone', 'old']) expect((await owner(`/${key}`)).headers.get('location')).toBe(`/_/k/${key}`);
+    for (const key of ['nope', 'gone', 'old'])
+      expect((await owner(`/${key}`)).headers.get('location')).toBe(`/_/k/${key}`);
   });
 });
 
 describe('passthrough', () => {
   it('APPEND adds the path, segment by segment, never the query', async () => {
-    expect((await anonymous('/gh/ziyixi/todofy?tab=readme')).headers.get('location')).toBe('https://github.com/ziyixi/todofy');
+    expect((await anonymous('/gh/ziyixi/todofy?tab=readme')).headers.get('location')).toBe(
+      'https://github.com/ziyixi/todofy',
+    );
     expect((await anonymous('/gh/a%20b/%E4%BD%A0')).headers.get('location')).toBe('https://github.com/a%20b/%E4%BD%A0');
   });
 
   it('TEMPLATE fills {path}, in a query as one value', async () => {
-    expect((await anonymous('/q/hello%20world/x')).headers.get('location')).toBe('https://search.example.com/?q=hello%20world%2Fx');
+    expect((await anonymous('/q/hello%20world/x')).headers.get('location')).toBe(
+      'https://search.example.com/?q=hello%20world%2Fx',
+    );
     expect((await anonymous('/u/alice')).headers.get('location')).toBe('https://example.com/users/alice/profile');
   });
 
   it('take the rest after an encoded space too (Chrome site search: `s gh ziyixi/todofy`)', async () => {
     expect((await anonymous('/gh%20ziyixi/todofy')).headers.get('location')).toBe('https://github.com/ziyixi/todofy');
-    expect((await anonymous('/q%20hello%20world')).headers.get('location')).toBe('https://search.example.com/?q=hello%20world');
+    expect((await anonymous('/q%20hello%20world')).headers.get('location')).toBe(
+      'https://search.example.com/?q=hello%20world',
+    );
     expect((await anonymous('/priv%20x')).headers.get('location')).toBe('/_/k/priv/x');
   });
 
@@ -113,7 +139,16 @@ describe('passthrough', () => {
   });
 
   it('never redirects to another origin, whatever the path holds', async () => {
-    for (const path of ['/gh/@evil.example', '/gh//evil.example', '/gh/%2F%2Fevil.example', '/gh/..%2F..%2Fevil.example', '/gh/%5Cevil.example', '/u/%2F%2Fevil.example', '/u/@evil.example', '/q/@evil.example']) {
+    for (const path of [
+      '/gh/@evil.example',
+      '/gh//evil.example',
+      '/gh/%2F%2Fevil.example',
+      '/gh/..%2F..%2Fevil.example',
+      '/gh/%5Cevil.example',
+      '/u/%2F%2Fevil.example',
+      '/u/@evil.example',
+      '/q/@evil.example',
+    ]) {
       const response = await anonymous(path);
       const location = response.headers.get('location');
       if (response.status === 302 && location !== null) {
@@ -154,7 +189,17 @@ describe('the rest of the host', () => {
     expect((await anonymous('/_')).headers.get('location')).toBe('/_/');
     const robots = await anonymous('/robots.txt');
     expect(await robots.text()).toBe('User-agent: *\nDisallow: /\n');
-    for (const path of ['/favicon.ico', '/api', '/search', '/s', '/v1/x', '/.well-known/security.txt', '/a_b', '/%67h', `/gh/${'a'.repeat(1100)}`]) {
+    for (const path of [
+      '/favicon.ico',
+      '/api',
+      '/search',
+      '/s',
+      '/v1/x',
+      '/.well-known/security.txt',
+      '/a_b',
+      '/%67h',
+      `/gh/${'a'.repeat(1100)}`,
+    ]) {
       const response = await anonymous(path);
       expect(response.status, path).toBe(404);
       expect(response.headers.get('cache-control')).toBe('private, no-store');
@@ -163,7 +208,8 @@ describe('the rest of the host', () => {
 
   it('never answers a short path with the launcher page (no single-page fallback)', async () => {
     h.assetRequests.length = 0;
-    for (const path of ['/pub', '/nope', '/gh/x', '/priv+', '/robots.txt', '/favicon.ico']) await (await anonymous(path)).text();
+    for (const path of ['/pub', '/nope', '/gh/x', '/priv+', '/robots.txt', '/favicon.ico'])
+      await (await anonymous(path)).text();
     expect(h.assetRequests).toEqual([]);
   });
 });
@@ -182,7 +228,10 @@ describe('the cost of a redirect', () => {
 
   it('reads exactly one row', async () => {
     // The redirect's statement, run as the Worker runs it: one row read through the primary key.
-    const [plan] = await h.sql<{ detail: string }>('EXPLAIN QUERY PLAN SELECT target, path_mode, visibility, description, expire_time, delete_time FROM links WHERE key = ?', 'pub');
+    const [plan] = await h.sql<{ detail: string }>(
+      'EXPLAIN QUERY PLAN SELECT target, path_mode, visibility, description, expire_time, delete_time FROM links WHERE key = ?',
+      'pub',
+    );
     expect(plan?.detail).toMatch(/SEARCH links USING PRIMARY KEY \(key=\?\)/);
   });
 });

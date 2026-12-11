@@ -25,7 +25,13 @@ import {
   type LedgerEntry,
   type ReviewItem,
 } from '@ziyixi/proto/mailsort/ui/v2/review_pb';
-import { MailFlow_CountSchema, MailFlow_Outcome, MailFlow_Stage, MailFlowSchema, type MailFlow } from '@ziyixi/proto/mailsort/ui/v2/flow_pb';
+import {
+  MailFlow_CountSchema,
+  MailFlow_Outcome,
+  MailFlow_Stage,
+  MailFlowSchema,
+  type MailFlow,
+} from '@ziyixi/proto/mailsort/ui/v2/flow_pb';
 import { Mode } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import type { ModeName } from './env.ts';
 import type { FlowCount, FlowOutcome, FlowStage } from './flow.ts';
@@ -40,7 +46,11 @@ export const labelName = (id: string) => `labels/${id}`;
 /** A label reference, or '' for none. */
 export const labelRef = (id: string | null) => (id === null || id === '' ? '' : labelName(id));
 
-const GMAIL_STATES = { pending: Label_GmailState.PENDING, linked: Label_GmailState.LINKED, missing: Label_GmailState.MISSING } as const;
+const GMAIL_STATES = {
+  pending: Label_GmailState.PENDING,
+  linked: Label_GmailState.LINKED,
+  missing: Label_GmailState.MISSING,
+} as const;
 
 /**
  * A label's Gmail state; a linked label that adopted the owner's Gmail label of its path says so, and so does a pending
@@ -69,7 +79,12 @@ export function labelMessage(row: LabelRow, exampleCount: number, trustedDomains
     keepInInbox: row.keep_in_inbox === 1,
     sensitive: row.sensitive === 1,
     trustedDomains: [...trustedDomains],
-    problem: row.problem === 'invalid_name' ? Label_Problem.INVALID_NAME : row.problem === 'has_children' ? Label_Problem.HAS_CHILDREN : Label_Problem.UNSPECIFIED,
+    problem:
+      row.problem === 'invalid_name'
+        ? Label_Problem.INVALID_NAME
+        : row.problem === 'has_children'
+          ? Label_Problem.HAS_CHILDREN
+          : Label_Problem.UNSPECIFIED,
   });
 }
 
@@ -111,13 +126,25 @@ export function flowMessage(range: string, start: number, end: number, counts: r
       // A row of an older stage (rules, neighbours) is left out rather than answered as unspecified.
       const stage = Object.hasOwn(FLOW_STAGES, count.stage) ? FLOW_STAGES[count.stage] : undefined;
       if (stage === undefined || !Object.hasOwn(FLOW_OUTCOMES, count.outcome)) return [];
-      return [create(MailFlow_CountSchema, { stage, outcome: FLOW_OUTCOMES[count.outcome], label: labelRef(count.label), mailCount: count.n })];
+      return [
+        create(MailFlow_CountSchema, {
+          stage,
+          outcome: FLOW_OUTCOMES[count.outcome],
+          label: labelRef(count.label),
+          mailCount: count.n,
+        }),
+      ];
     }),
   });
 }
 
 /** `confirmed` and `corrected` (the owner chose the most likely label, or another) are both resolved. */
-const REVIEW_STATES = { pending: ReviewItem_State.PENDING, confirmed: ReviewItem_State.RESOLVED, corrected: ReviewItem_State.RESOLVED, skipped: ReviewItem_State.SKIPPED } as const;
+const REVIEW_STATES = {
+  pending: ReviewItem_State.PENDING,
+  confirmed: ReviewItem_State.RESOLVED,
+  corrected: ReviewItem_State.RESOLVED,
+  skipped: ReviewItem_State.SKIPPED,
+} as const;
 
 function candidates(text: string): { label: string; probability: number }[] {
   try {
@@ -125,7 +152,9 @@ function candidates(text: string): { label: string; probability: number }[] {
     if (!Array.isArray(value)) return [];
     return value.flatMap((item) => {
       const { label, probability } = (item ?? {}) as { label?: unknown; probability?: unknown };
-      return typeof label === 'string' && typeof probability === 'number' && Number.isFinite(probability) ? [{ label, probability: Math.min(1, Math.max(0, probability)) }] : [];
+      return typeof label === 'string' && typeof probability === 'number' && Number.isFinite(probability)
+        ? [{ label, probability: Math.min(1, Math.max(0, probability)) }]
+        : [];
     });
   } catch {
     return [];
@@ -139,7 +168,9 @@ export function reviewMessage(row: ReviewRow, teachableDomain = ''): ReviewItem 
     state: REVIEW_STATES[row.state],
     subject: row.subject,
     sender: row.sender,
-    candidates: candidates(row.candidates).map((c) => create(CandidateSchema, { label: labelRef(c.label), probability: c.probability })),
+    candidates: candidates(row.candidates).map((c) =>
+      create(CandidateSchema, { label: labelRef(c.label), probability: c.probability }),
+    ),
     reason: row.unsure_reason,
     resolvedLabel: labelRef(row.resolved_label),
     receiveTime: ts(row.receive_time),
@@ -149,7 +180,11 @@ export function reviewMessage(row: ReviewRow, teachableDomain = ''): ReviewItem 
   });
 }
 
-const ORIGINS = { correction: Example_Origin.CORRECTION, confirmation: Example_Origin.CONFIRMATION, weak_accept: Example_Origin.WEAK_ACCEPT } as const;
+const ORIGINS = {
+  correction: Example_Origin.CORRECTION,
+  confirmation: Example_Origin.CONFIRMATION,
+  weak_accept: Example_Origin.WEAK_ACCEPT,
+} as const;
 
 /** An example row without its vector, and whether it has one. */
 export interface ExampleListRow extends Record<string, SqlStorageValue> {
@@ -206,7 +241,11 @@ export function ledgerMessage(row: LedgerRow, view: LedgerView): LedgerEntry {
   });
 }
 
-const REPLAY_OUTCOMES = { label: ReplayEvaluation_Outcome.LABEL, none: ReplayEvaluation_Outcome.NONE, unsure: ReplayEvaluation_Outcome.UNSURE } as const;
+const REPLAY_OUTCOMES = {
+  label: ReplayEvaluation_Outcome.LABEL,
+  none: ReplayEvaluation_Outcome.NONE,
+  unsure: ReplayEvaluation_Outcome.UNSURE,
+} as const;
 
 /** An optional probability: unset when null (not asked). */
 const optional = (value: number | null) => value ?? undefined;
@@ -244,7 +283,13 @@ export function replayMessage(summary: ReplaySummary): ReplayEvaluation {
     noLabelMatchCount: summary.noneMatch,
     unsureCount: summary.unsure,
     shownCount: summary.shown,
-    mismatches: summary.mismatches.map((m) => create(ReplayEvaluation_MismatchSchema, { decidedLabel: labelRef(m.decided), ownerLabel: labelRef(m.owner), mailCount: m.count })),
+    mismatches: summary.mismatches.map((m) =>
+      create(ReplayEvaluation_MismatchSchema, {
+        decidedLabel: labelRef(m.decided),
+        ownerLabel: labelRef(m.owner),
+        mailCount: m.count,
+      }),
+    ),
     cases: summary.cases.map(replayCase),
     reasonCounts: { ...summary.reasonCounts },
   });

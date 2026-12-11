@@ -10,11 +10,29 @@ import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import type { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import { ClientSchema, Client_Access, SettingsSchema } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import {
-  CleanupBatch_State, CleanupBatchSchema, DropboxSpace_State,
-  DropboxSpaceSchema, FolderObjectsSchema, Namespace_Tier, Namespace_TierSchema, NamespaceObjectsSchema, NamespaceSchema, ObjectScan_State,
-  ObjectScanSchema, OverviewSchema, Quota_State, QuotaSchema, RequestFailureSchema, UsageCountSchema,
+  CleanupBatch_State,
+  CleanupBatchSchema,
+  DropboxSpace_State,
+  DropboxSpaceSchema,
+  FolderObjectsSchema,
+  Namespace_Tier,
+  Namespace_TierSchema,
+  NamespaceObjectsSchema,
+  NamespaceSchema,
+  ObjectScan_State,
+  ObjectScanSchema,
+  OverviewSchema,
+  Quota_State,
+  QuotaSchema,
+  RequestFailureSchema,
+  UsageCountSchema,
 } from '@ziyixi/proto/storage/ui/v1/overview_pb';
-import { ConnectDropboxResponseSchema, DisconnectDropboxResponseSchema, ListClientsResponseSchema, type StorageUiService } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
+import {
+  ConnectDropboxResponseSchema,
+  DisconnectDropboxResponseSchema,
+  ListClientsResponseSchema,
+  type StorageUiService,
+} from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
 import { backupStatus, type BackupStorage } from './backup.ts';
 import type { BatchRow, Cleanup, Phase } from './cleanup.ts';
 import type { Dropbox, ProviderError, Space } from './dropbox.ts';
@@ -53,8 +71,12 @@ const timestamp = (milliseconds: number) => timestampFromDate(new Date(milliseco
 
 function clientMessage(row: ClientRow, apiKey = ''): MessageShape<typeof ClientSchema> {
   return create(ClientSchema, {
-    name: 'clients/' + row.id, label: row.label, namespace: row.namespace, access: row.access as Client_Access,
-    createTime: timestamp(row.create_time), ...(apiKey === '' ? {} : { apiKey }),
+    name: 'clients/' + row.id,
+    label: row.label,
+    namespace: row.namespace,
+    access: row.access as Client_Access,
+    createTime: timestamp(row.create_time),
+    ...(apiKey === '' ? {} : { apiKey }),
     ...(row.last_use_time > 0 ? { lastUseTime: timestamp(row.last_use_time) } : {}),
   });
 }
@@ -66,11 +88,15 @@ function settingsMessage(store: Store): MessageShape<typeof SettingsSchema> {
   const success = store.get('last_success');
   const writeSuccess = store.get('last_write_success');
   return create(SettingsSchema, {
-    name: 'settings', connected: connection !== null, appKey: typeof appKey === 'string' ? appKey : '',
+    name: 'settings',
+    connected: connection !== null,
+    appKey: typeof appKey === 'string' ? appKey : '',
     ...(failed === null ? {} : { lastProviderError: failed.reason, lastProviderErrorTime: timestamp(failed.time) }),
     ...(connection?.connectTime === undefined ? {} : { connectTime: timestamp(connection.connectTime) }),
     ...(typeof success === 'number' && connection !== null ? { lastSuccessTime: timestamp(success) } : {}),
-    ...(typeof writeSuccess === 'number' && connection !== null ? { lastWriteSuccessTime: timestamp(writeSuccess) } : {}),
+    ...(typeof writeSuccess === 'number' && connection !== null
+      ? { lastWriteSuccessTime: timestamp(writeSuccess) }
+      : {}),
   });
 }
 
@@ -79,8 +105,16 @@ function usageMessage(row: UsageRow): MessageShape<typeof UsageCountSchema> | nu
   const outcome = OUTCOMES.value(row.outcome);
   if (operation === undefined || outcome === undefined) return null;
   return create(UsageCountSchema, {
-    day: row.day, client: 'clients/' + row.client_id, namespace: row.namespace, operation, outcome, requestCount: row.requests,
-    objectCount: row.objects, uploadBytes: row.upload_bytes, downloadBytes: row.download_bytes, maxBatchObjectCount: row.max_batch,
+    day: row.day,
+    client: 'clients/' + row.client_id,
+    namespace: row.namespace,
+    operation,
+    outcome,
+    requestCount: row.requests,
+    objectCount: row.objects,
+    uploadBytes: row.upload_bytes,
+    downloadBytes: row.download_bytes,
+    maxBatchObjectCount: row.max_batch,
   });
 }
 
@@ -88,33 +122,67 @@ function failureMessage(row: FailureRow): MessageShape<typeof RequestFailureSche
   const operation = OPERATIONS.value(row.operation);
   if (operation === undefined) return null;
   return create(RequestFailureSchema, {
-    failureTime: timestamp(row.time), client: 'clients/' + row.client_id, namespace: row.namespace, operation,
-    reason: row.reason, httpStatus: row.http_status, retryAfterSeconds: row.retry_after,
+    failureTime: timestamp(row.time),
+    client: 'clients/' + row.client_id,
+    namespace: row.namespace,
+    operation,
+    reason: row.reason,
+    httpStatus: row.http_status,
+    retryAfterSeconds: row.retry_after,
   });
 }
 
-const SPACE_STATES = { observed: DropboxSpace_State.OBSERVED, scope_missing: DropboxSpace_State.SCOPE_MISSING, unavailable: DropboxSpace_State.UNAVAILABLE } as const;
-const SCAN_STATES = { running: ObjectScan_State.RUNNING, succeeded: ObjectScan_State.SUCCEEDED, failed: ObjectScan_State.FAILED } as const;
+const SPACE_STATES = {
+  observed: DropboxSpace_State.OBSERVED,
+  scope_missing: DropboxSpace_State.SCOPE_MISSING,
+  unavailable: DropboxSpace_State.UNAVAILABLE,
+} as const;
+const SCAN_STATES = {
+  running: ObjectScan_State.RUNNING,
+  succeeded: ObjectScan_State.SUCCEEDED,
+  failed: ObjectScan_State.FAILED,
+} as const;
 
 function spaceMessage(space: Space): MessageShape<typeof DropboxSpaceSchema> {
   return create(DropboxSpaceSchema, {
-    state: SPACE_STATES[space.state], usedBytes: space.used, allocatedBytes: space.allocated,
+    state: SPACE_STATES[space.state],
+    usedBytes: space.used,
+    allocatedBytes: space.allocated,
     ...(space.time > 0 ? { observeTime: timestamp(space.time) } : {}),
   });
 }
 
-const totals = (value: Totals) => ({ objectCount: value.objects, totalBytes: value.bytes, recentObjectCount: value.recentObjects, recentBytes: value.recentBytes });
+const totals = (value: Totals) => ({
+  objectCount: value.objects,
+  totalBytes: value.bytes,
+  recentObjectCount: value.recentObjects,
+  recentBytes: value.recentBytes,
+});
 
 function scanMessage(scan: Scan): MessageShape<typeof ObjectScanSchema> {
   return create(ObjectScanSchema, {
-    name: 'objectScan', state: SCAN_STATES[scan.state], startTime: timestamp(scan.start), updateTime: timestamp(scan.update),
+    name: 'objectScan',
+    state: SCAN_STATES[scan.state],
+    startTime: timestamp(scan.start),
+    updateTime: timestamp(scan.update),
     ...(scan.end > 0 ? { endTime: timestamp(scan.end) } : {}),
-    pageCount: scan.pages, runCount: scan.runs, failureReason: scan.reason, objectCount: scan.objects, totalBytes: scan.bytes,
-    namespaces: scan.namespaces.toSorted((a, b) => a.name.localeCompare(b.name)).map((item) => create(NamespaceObjectsSchema, {
-      namespace: item.name, ...totals(item),
-      folders: item.folders.toSorted((a, b) => b.bytes - a.bytes).slice(0, SHOWN_FOLDERS)
-        .map((folder) => create(FolderObjectsSchema, { folder: folder.name, ...totals(folder) })),
-    })),
+    pageCount: scan.pages,
+    runCount: scan.runs,
+    failureReason: scan.reason,
+    objectCount: scan.objects,
+    totalBytes: scan.bytes,
+    namespaces: scan.namespaces
+      .toSorted((a, b) => a.name.localeCompare(b.name))
+      .map((item) =>
+        create(NamespaceObjectsSchema, {
+          namespace: item.name,
+          ...totals(item),
+          folders: item.folders
+            .toSorted((a, b) => b.bytes - a.bytes)
+            .slice(0, SHOWN_FOLDERS)
+            .map((folder) => create(FolderObjectsSchema, { folder: folder.name, ...totals(folder) })),
+        }),
+      ),
   });
 }
 
@@ -123,15 +191,23 @@ const QUOTA_STATES = { ok: Quota_State.OK, warning: Quota_State.WARNING, exceede
 
 function namespaceMessage(row: NamespaceRow): MessageShape<typeof NamespaceSchema> {
   return create(NamespaceSchema, {
-    name: 'namespaces/' + row.namespace, tier: TIERS.value(row.tier) ?? Namespace_Tier.B, usedBytes: row.bytes, cleanupEnabled: row.cleanup === 1,
+    name: 'namespaces/' + row.namespace,
+    tier: TIERS.value(row.tier) ?? Namespace_Tier.B,
+    usedBytes: row.bytes,
+    cleanupEnabled: row.cleanup === 1,
     ...(row.reconcile_time > 0 ? { reconcileTime: timestamp(row.reconcile_time) } : {}),
   });
 }
 
 function quotaMessage(quota: Quota): MessageShape<typeof QuotaSchema> {
-  const limit = quota.limit(), used = quota.used();
+  const limit = quota.limit(),
+    used = quota.used();
   return create(QuotaSchema, {
-    name: 'quota', limitBytes: limit, maxLimitBytes: MAX_QUOTA_BYTES, usedBytes: used, state: QUOTA_STATES[quotaState(used, limit)],
+    name: 'quota',
+    limitBytes: limit,
+    maxLimitBytes: MAX_QUOTA_BYTES,
+    usedBytes: used,
+    state: QUOTA_STATES[quotaState(used, limit)],
     namespaces: quota.rows().map(namespaceMessage),
   });
 }
@@ -143,30 +219,48 @@ function quotaMessage(quota: Quota): MessageShape<typeof QuotaSchema> {
 function backupStatusMessage(context: OwnerContext): MessageShape<typeof BackupStatusSchema> {
   const facts = backupStatus(context.backup.storage, context.backup.bucket).facts;
   const restore = restoreState(context.backup.storage);
-  const view = backupStatusView(facts, { restore: restore === undefined ? null : restoreView(restore, restoreProgress(restore)) });
+  const view = backupStatusView(facts, {
+    restore: restore === undefined ? null : restoreView(restore, restoreProgress(restore)),
+  });
   return fromWire(BackupStatusSchema, view).message;
 }
 
 const BATCH_STATES: Readonly<Record<Phase, CleanupBatch_State>> = {
-  reading: CleanupBatch_State.RUNNING, checking: CleanupBatch_State.RUNNING, moving: CleanupBatch_State.RUNNING,
-  undoing: CleanupBatch_State.RESTORING, restoring: CleanupBatch_State.RESTORING, trashed: CleanupBatch_State.TRASHED,
-  restored: CleanupBatch_State.RESTORED, purging: CleanupBatch_State.PURGING, purged: CleanupBatch_State.PURGED,
-  failed: CleanupBatch_State.FAILED, held: CleanupBatch_State.HELD,
+  reading: CleanupBatch_State.RUNNING,
+  checking: CleanupBatch_State.RUNNING,
+  moving: CleanupBatch_State.RUNNING,
+  undoing: CleanupBatch_State.RESTORING,
+  restoring: CleanupBatch_State.RESTORING,
+  trashed: CleanupBatch_State.TRASHED,
+  restored: CleanupBatch_State.RESTORED,
+  purging: CleanupBatch_State.PURGING,
+  purged: CleanupBatch_State.PURGED,
+  failed: CleanupBatch_State.FAILED,
+  held: CleanupBatch_State.HELD,
 };
 const SHOWN_BATCHES = fieldRules(OverviewSchema.field.cleanupBatches).maxItems;
 
 function batchMessage(row: BatchRow): MessageShape<typeof CleanupBatchSchema> {
   return create(CleanupBatchSchema, {
-    namespace: row.namespace, manifestId: row.manifest_id, state: BATCH_STATES[row.phase], entryCount: row.entry_count, totalBytes: row.total_bytes,
-    movedCount: row.moved, heldCount: row.conflicts, createTime: timestamp(row.created_at),
-    ...(row.purge_after > 0 ? { purgeTime: timestamp(row.purge_after) } : {}), failureReason: row.restore_code || row.code,
+    namespace: row.namespace,
+    manifestId: row.manifest_id,
+    state: BATCH_STATES[row.phase],
+    entryCount: row.entry_count,
+    totalBytes: row.total_bytes,
+    movedCount: row.moved,
+    heldCount: row.conflicts,
+    createTime: timestamp(row.created_at),
+    ...(row.purge_after > 0 ? { purgeTime: timestamp(row.purge_after) } : {}),
+    failureReason: row.restore_code || row.code,
   });
 }
 
 /** The one field an update names, among `fields`; an absent, empty or `*` mask, or any other path, is BAD_REQUEST. */
 function maskNames<const F extends string>(mask: { readonly paths: readonly string[] } | undefined, ...fields: F[]): F {
   let paths: '*' | readonly string[];
-  try { paths = updatePaths(mask); } catch (error) {
+  try {
+    paths = updatePaths(mask);
+  } catch (error) {
     if (error instanceof FieldMaskError) badRequest();
     throw error;
   }
@@ -193,15 +287,25 @@ export const handlers: ServiceHandlers<typeof StorageUiService.method, OwnerCont
     const space = context.store.connection() === null ? null : await context.dropbox.space();
     const scan = storedScan(context.store);
     return create(OverviewSchema, {
-      name: 'overview', generateTime: timestamp(now), settings: settingsMessage(context.store),
+      name: 'overview',
+      generateTime: timestamp(now),
+      settings: settingsMessage(context.store),
       clients: context.store.clients('', MAX_CLIENTS).map((row) => clientMessage(row)),
-      usage: counts.slice(0, MAX_USAGE_COUNTS).map(usageMessage).filter((count) => count !== null),
+      usage: counts
+        .slice(0, MAX_USAGE_COUNTS)
+        .map(usageMessage)
+        .filter((count) => count !== null),
       usageTruncated: counts.length > MAX_USAGE_COUNTS,
-      recentFailures: context.store.failures().map(failureMessage).filter((failed) => failed !== null),
-      buildSha: context.buildSha, stateSizeBytes: context.stateSizeBytes(),
+      recentFailures: context.store
+        .failures()
+        .map(failureMessage)
+        .filter((failed) => failed !== null),
+      buildSha: context.buildSha,
+      stateSizeBytes: context.stateSizeBytes(),
       ...(space === null ? {} : { space: spaceMessage(space) }),
       ...(scan === null ? {} : { objectScan: scanMessage(scan) }),
-      quota: quotaMessage(context.quota), backup: backupStatusMessage(context),
+      quota: quotaMessage(context.quota),
+      backup: backupStatusMessage(context),
       cleanupBatches: context.cleanup.batches(SHOWN_BATCHES).map(batchMessage),
     });
   },
@@ -221,33 +325,52 @@ export const handlers: ServiceHandlers<typeof StorageUiService.method, OwnerCont
     }
     const rows = context.store.clients(after, limit + 1);
     const page = rows.slice(0, limit);
-    return Promise.resolve(create(ListClientsResponseSchema, {
-      clients: page.map((row) => clientMessage(row)),
-      nextPageToken: rows.length > limit ? encodePageToken(page[page.length - 1]?.id ?? '', {}) : '',
-    }));
+    return Promise.resolve(
+      create(ListClientsResponseSchema, {
+        clients: page.map((row) => clientMessage(row)),
+        nextPageToken: rows.length > limit ? encodePageToken(page[page.length - 1]?.id ?? '', {}) : '',
+      }),
+    );
   },
   createClient: async (input, context) => {
     const value = input.client;
     if (value === undefined) badRequest();
     const label = value.label.trim();
-    if (!formatMatches(ClientSchema.file, 'Label', label) || Array.from(label).some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) badRequest();
+    if (
+      !formatMatches(ClientSchema.file, 'Label', label) ||
+      Array.from(label).some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)
+    )
+      badRequest();
     const clientNamespace = namespace(value.namespace);
     if (value.access !== Client_Access.READ_ONLY && value.access !== Client_Access.READ_WRITE) badRequest();
     const existing = context.store.client(input.requestId);
     if (existing !== null) {
       if (existing.revoked !== 0) throw failure(Code.NOT_FOUND, 'NOT_FOUND');
-      if (existing.label !== label || existing.namespace !== clientNamespace || existing.access !== value.access) badRequest();
+      if (existing.label !== label || existing.namespace !== clientNamespace || existing.access !== value.access)
+        badRequest();
       return clientMessage(existing);
     }
     const apiKey = 'sto_' + randomText();
     const row: ClientRow = {
-      id: input.requestId, label, namespace: clientNamespace, access: value.access,
-      token_sha256: await digest(apiKey), create_time: Date.now(), revoked: 0, last_use_time: 0,
+      id: input.requestId,
+      label,
+      namespace: clientNamespace,
+      access: value.access,
+      token_sha256: await digest(apiKey),
+      create_time: Date.now(),
+      revoked: 0,
+      last_use_time: 0,
     };
     // No await separates the second replay check and insert in this object.
     const repeated = context.store.client(input.requestId);
     if (repeated !== null) {
-      if (repeated.revoked !== 0 || repeated.label !== label || repeated.namespace !== clientNamespace || repeated.access !== value.access) badRequest();
+      if (
+        repeated.revoked !== 0 ||
+        repeated.label !== label ||
+        repeated.namespace !== clientNamespace ||
+        repeated.access !== value.access
+      )
+        badRequest();
       return clientMessage(repeated);
     }
     context.store.addClient(row);
@@ -262,7 +385,9 @@ export const handlers: ServiceHandlers<typeof StorageUiService.method, OwnerCont
   },
   connectDropbox: async (input, context) => {
     if (input.name !== 'dropbox') badRequest();
-    return create(ConnectDropboxResponseSchema, { authorizeUrl: await context.dropbox.connect(input.appKey, context.redirectUri) });
+    return create(ConnectDropboxResponseSchema, {
+      authorizeUrl: await context.dropbox.connect(input.appKey, context.redirectUri),
+    });
   },
   disconnectDropbox: async (input, context) => {
     if (input.name !== 'dropbox') badRequest();

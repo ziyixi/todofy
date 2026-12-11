@@ -7,7 +7,18 @@
  * Claude has no Cloudflare guard capability; old shed requests are refused and legacy normal requests clear state.
  */
 import { create } from '@ziyixi/proto/protobuf';
-import { file_ops_v1_ops, GuardLevel, GuardStateSchema, Health, OpsService, OpsStatusSchema, Severity, SignalSchema, type GuardState, type Signal } from '@ziyixi/proto/ops/v1/ops_pb';
+import {
+  file_ops_v1_ops,
+  GuardLevel,
+  GuardStateSchema,
+  Health,
+  OpsService,
+  OpsStatusSchema,
+  Severity,
+  SignalSchema,
+  type GuardState,
+  type Signal,
+} from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { fieldRules, formatMatches, fromWireArguments, toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import type { CopyFacts } from '@ziyixi/backup-copy';
@@ -95,18 +106,33 @@ function modelSignal(provider: ClassificationProviderName, code: string): string
   return `${provider}_unavailable`;
 }
 
-type StatusEnv = Pick<Env, 'PUBLIC_HOST' | 'MODE' | 'GMAIL_CLIENT_ID' | 'GMAIL_CLIENT_SECRET' | 'GMAIL_REFRESH_TOKEN' | 'MODEL_ROUTER'>;
+type StatusEnv = Pick<
+  Env,
+  'PUBLIC_HOST' | 'MODE' | 'GMAIL_CLIENT_ID' | 'GMAIL_CLIENT_SECRET' | 'GMAIL_REFRESH_TOKEN' | 'MODEL_ROUTER'
+>;
 
 /**
  * status(): a few indexed counts and meta rows, the daily backup's facts (null without its bucket), its second copy's
  * (second-copy.ts; nothing when null or not configured) and the monthly restore drill's record (restore.ts; nothing
  * before its first drill).
  */
-export function sortStatus(store: Store, env: StatusEnv, now: number, backup: BackupFacts | null = null, copy: CopyFacts | null = null,
-  drill: DrillRecord | null = null): wire.OpsStatus {
+export function sortStatus(
+  store: Store,
+  env: StatusEnv,
+  now: number,
+  backup: BackupFacts | null = null,
+  copy: CopyFacts | null = null,
+  drill: DrillRecord | null = null,
+): wire.OpsStatus {
   const url = uiUrl(publicHost(env));
   const ceiling = modeCeiling(env);
-  const base = { version: 'ops-v1', app: 'mailsort', generatedAt: iso(now), ...(url === undefined ? {} : { uiUrl: url }), capabilities: [...MAILSORT_CAPABILITIES] };
+  const base = {
+    version: 'ops-v1',
+    app: 'mailsort',
+    generatedAt: iso(now),
+    ...(url === undefined ? {} : { uiUrl: url }),
+    capabilities: [...MAILSORT_CAPABILITIES],
+  };
   try {
     const settings = readSettings(store);
     const mode = effectiveMode(settings, ceiling);
@@ -123,21 +149,37 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, backup: Ba
     const backups = backupOps(backup, now);
     const copies = secondCopyOps(copy, now);
     const drills = drillOps(drill, now, { warning: Severity.WARNING });
-    const signals: Signal[] = [...backups.signals, ...copies.signals, ...drills.signals].map((item) => signal(item.code, item.severity, item.metrics));
+    const signals: Signal[] = [...backups.signals, ...copies.signals, ...drills.signals].map((item) =>
+      signal(item.code, item.severity, item.metrics),
+    );
     if (mode !== 'off') {
-      if (auth === 'failed') signals.push(signal('gmail_auth_failed', Severity.CRITICAL, { failures: Number(store.getMeta('auth_failures') ?? '0') }));
+      if (auth === 'failed')
+        signals.push(
+          signal('gmail_auth_failed', Severity.CRITICAL, { failures: Number(store.getMeta('auth_failures') ?? '0') }),
+        );
       if (auth === 'not_configured') signals.push(signal('gmail_not_configured', Severity.WARNING, {}));
       if (auth === 'ok' && (synced === null || now - synced > SYNC_STALE_MS)) {
-        signals.push(signal('sync_stale', Severity.WARNING, synced === null ? {} : { minutes: Math.floor((now - synced) / MINUTE) }, synced ?? undefined));
+        signals.push(
+          signal(
+            'sync_stale',
+            Severity.WARNING,
+            synced === null ? {} : { minutes: Math.floor((now - synced) / MINUTE) },
+            synced ?? undefined,
+          ),
+        );
       }
     }
     if (mode !== 'off' && settings.classificationProvider === 'claude') {
-      const modelError = store.getMeta('claude_error') ?? (env.MODEL_ROUTER === undefined ? 'claude_not_configured' : '');
-      if (store.getMeta('claude_limited_month') === month || claude.cost_micros >= CLAUDE_MONTHLY_LIMIT_MICROS) signals.push(signal('claude_spend_limit', Severity.WARNING, {}));
-      else if (modelError !== '' && modelError !== 'claude_spend_limit') signals.push(signal(modelSignal('claude', modelError), Severity.WARNING, {}));
+      const modelError =
+        store.getMeta('claude_error') ?? (env.MODEL_ROUTER === undefined ? 'claude_not_configured' : '');
+      if (store.getMeta('claude_limited_month') === month || claude.cost_micros >= CLAUDE_MONTHLY_LIMIT_MICROS)
+        signals.push(signal('claude_spend_limit', Severity.WARNING, {}));
+      else if (modelError !== '' && modelError !== 'claude_spend_limit')
+        signals.push(signal(modelSignal('claude', modelError), Severity.WARNING, {}));
     } else if (mode !== 'off') {
       const provider = settings.classificationProvider;
-      const modelError = store.getMeta(`${provider}_error`) ?? (env.MODEL_ROUTER === undefined ? `${provider}_not_configured` : '');
+      const modelError =
+        store.getMeta(`${provider}_error`) ?? (env.MODEL_ROUTER === undefined ? `${provider}_not_configured` : '');
       if (modelError !== '') signals.push(signal(modelSignal(provider, modelError), Severity.WARNING, {}));
     }
     signals.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
@@ -167,7 +209,13 @@ export function sortStatus(store: Store, env: StatusEnv, now: number, backup: Ba
       create(OpsStatusSchema, {
         ...base,
         health: signals.some((s) => s.severity !== Severity.INFO) ? Health.DEGRADED : Health.OK,
-        modes: { maintenance: false, live: mode === 'live', sorting_off: mode === 'off', mode_limited: ceiling !== 'live', breaker: false },
+        modes: {
+          maintenance: false,
+          live: mode === 'live',
+          sorting_off: mode === 'off',
+          mode_limited: ceiling !== 'live',
+          breaker: false,
+        },
         guard,
         signals: signals.slice(0, MAX_SIGNALS),
         counters,

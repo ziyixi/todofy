@@ -18,7 +18,10 @@ export interface RobotsRule {
 }
 
 /** What a host's robots.txt says for this agent. */
-export type RobotsVerdict = { readonly kind: 'rules'; readonly rules: readonly RobotsRule[] } | { readonly kind: 'allow_all' } | { readonly kind: 'disallow_all' };
+export type RobotsVerdict =
+  | { readonly kind: 'rules'; readonly rules: readonly RobotsRule[] }
+  | { readonly kind: 'allow_all' }
+  | { readonly kind: 'disallow_all' };
 
 /** At most this many rules are kept from one file. */
 const RULES_MAX = 1000;

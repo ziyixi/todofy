@@ -1,29 +1,24 @@
-import { Play, Plus, Trash2 } from 'lucide-react'
-import { useMutation } from '@tanstack/react-query'
-import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import type {
-  GenerateRequest,
-  Instruction,
-  Model,
-} from '@ziyixi/proto/modelrouter/inference/v1/inference_wire'
-import type { RouterApi } from './api'
-import { Failure, GenerationOutput, Status, UsageDetails } from './components'
-import { modelLabel, modelName, providerLabel, requestId } from './format'
+import { Play, Plus, Trash2 } from 'lucide-react';
+import { useMutation } from '@tanstack/react-query';
+import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import type { GenerateRequest, Instruction, Model } from '@ziyixi/proto/modelrouter/inference/v1/inference_wire';
+import type { RouterApi } from './api';
+import { Failure, GenerationOutput, Status, UsageDetails } from './components';
+import { modelLabel, modelName, providerLabel, requestId } from './format';
 
 export interface PlaygroundDraft {
-  request?: GenerateRequest
-  sourceRequest?: string
+  request?: GenerateRequest;
+  sourceRequest?: string;
 }
 function validateSchema(text: string): string | null {
-  if (!text.trim()) return null
+  if (!text.trim()) return null;
   try {
-    const value: unknown = JSON.parse(text)
-    return typeof value === 'boolean' ||
-      (value !== null && typeof value === 'object' && !Array.isArray(value))
+    const value: unknown = JSON.parse(text);
+    return typeof value === 'boolean' || (value !== null && typeof value === 'object' && !Array.isArray(value))
       ? null
-      : 'JSON Schema 需为对象或布尔值。'
+      : 'JSON Schema 需为对象或布尔值。';
   } catch {
-    return 'JSON Schema 格式无效，请检查 JSON。'
+    return 'JSON Schema 格式无效，请检查 JSON。';
   }
 }
 
@@ -33,54 +28,53 @@ export function Playground({
   initial = {},
   onGenerated,
 }: {
-  models: readonly Model[]
-  api: RouterApi
-  initial?: PlaygroundDraft
-  onGenerated: () => void
+  models: readonly Model[];
+  api: RouterApi;
+  initial?: PlaygroundDraft;
+  onGenerated: () => void;
 }) {
-  const form = useRef<HTMLFormElement>(null)
-  const formId = useId()
-  const original = initial.request
-  const [selectedId, setSelectedId] = useState(original?.model ?? '')
+  const form = useRef<HTMLFormElement>(null);
+  const formId = useId();
+  const original = initial.request;
+  const [selectedId, setSelectedId] = useState(original?.model ?? '');
   const [instructions, setInstructions] = useState<Instruction[]>(
     original?.instructions?.length ? [...original.instructions] : [{ text: '' }],
-  )
-  const [input, setInput] = useState(original?.input ?? '')
-  const [effort, setEffort] = useState(original?.effort ?? '')
-  const [maxOutput, setMaxOutput] = useState(original?.max_output_tokens?.toString() ?? '')
-  const [allowFallback, setAllowFallback] = useState(original?.allow_fallback ?? false)
-  const [schema, setSchema] = useState(original?.output_schema_json ?? '')
-  const [validation, setValidation] = useState<string | null>(null)
-  const textModels = models.filter((model) => model.kind === 'text')
-  const selected =
-    textModels.find((model) => model.id === selectedId) ?? (!selectedId ? textModels[0] : undefined)
+  );
+  const [input, setInput] = useState(original?.input ?? '');
+  const [effort, setEffort] = useState(original?.effort ?? '');
+  const [maxOutput, setMaxOutput] = useState(original?.max_output_tokens?.toString() ?? '');
+  const [allowFallback, setAllowFallback] = useState(original?.allow_fallback ?? false);
+  const [schema, setSchema] = useState(original?.output_schema_json ?? '');
+  const [validation, setValidation] = useState<string | null>(null);
+  const textModels = models.filter((model) => model.kind === 'text');
+  const selected = textModels.find((model) => model.id === selectedId) ?? (!selectedId ? textModels[0] : undefined);
   const generate = useMutation({
     mutationFn: (request: GenerateRequest) => api.generate(request),
     retry: false,
     onSuccess: onGenerated,
-  })
-  const resultProvider = models.find((model) => model.id === generate.variables?.model)?.provider
+  });
+  const resultProvider = models.find((model) => model.id === generate.variables?.model)?.provider;
   function changeModel(id: string) {
-    setSelectedId(id)
-    setEffort('')
-    setMaxOutput('')
-    setAllowFallback(false)
-    setValidation(null)
+    setSelectedId(id);
+    setEffort('');
+    setMaxOutput('');
+    setAllowFallback(false);
+    setValidation(null);
   }
   function updateInstruction(index: number, update: Partial<Instruction>) {
     setInstructions((current) =>
       current.map((block, position) => (position === index ? { ...block, ...update } : block)),
-    )
+    );
   }
   function submit(event: FormEvent) {
-    event.preventDefault()
-    if (generate.isPending || !selected?.configured || !selected.id || !input.trim()) return
-    const schemaError = validateSchema(schema)
+    event.preventDefault();
+    if (generate.isPending || !selected?.configured || !selected.id || !input.trim()) return;
+    const schemaError = validateSchema(schema);
     if (schemaError) {
-      setValidation(schemaError)
-      return
+      setValidation(schemaError);
+      return;
     }
-    setValidation(null)
+    setValidation(null);
     generate.mutate({
       model: selected.id,
       input,
@@ -90,12 +84,12 @@ export function Playground({
       ...(schema.trim() ? { output_schema_json: schema.trim() } : {}),
       ...(allowFallback ? { allow_fallback: true } : {}),
       ...(original?.timeout_ms ? { timeout_ms: original.timeout_ms } : {}),
-    })
+    });
   }
   function shortcut(event: KeyboardEvent<HTMLFormElement>) {
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-      event.preventDefault()
-      form.current?.requestSubmit()
+      event.preventDefault();
+      form.current?.requestSubmit();
     }
   }
   return (
@@ -130,8 +124,8 @@ export function Playground({
               {!textModels.length && <option value="">暂无文本模型</option>}
               {selectedId && !selected && (
                 <option value={selectedId}>
-                  {providerLabel(models.find((model) => model.id === selectedId)?.provider)} ·{' '}
-                  {modelName(selectedId)}（此处不可运行）
+                  {providerLabel(models.find((model) => model.id === selectedId)?.provider)} · {modelName(selectedId)}
+                  （此处不可运行）
                 </option>
               )}
               {textModels.map((model) => (
@@ -196,9 +190,7 @@ export function Playground({
                       type="button"
                       className="icon-button"
                       aria-label={`删除 Instructions ${index + 1}`}
-                      onClick={() =>
-                        setInstructions((current) => current.filter((_, position) => position !== index))
-                      }
+                      onClick={() => setInstructions((current) => current.filter((_, position) => position !== index))}
                     >
                       <Trash2 size={14} />
                     </button>
@@ -241,16 +233,13 @@ export function Playground({
               value={schema}
               disabled={generate.isPending}
               onChange={(event) => {
-                setSchema(event.target.value)
-                setValidation(null)
+                setSchema(event.target.value);
+                setValidation(null);
               }}
               placeholder={'{ "type": "object", "properties": { … } }'}
             />
           </details>
-          <details
-            className="advanced-options"
-            open={Boolean(original?.max_output_tokens || original?.allow_fallback)}
-          >
+          <details className="advanced-options" open={Boolean(original?.max_output_tokens || original?.allow_fallback)}>
             <summary>其他选项</summary>
             <label>
               最大输出 token
@@ -330,5 +319,5 @@ export function Playground({
         )}
       </section>
     </div>
-  )
+  );
 }

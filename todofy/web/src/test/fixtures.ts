@@ -3,20 +3,20 @@
  * generated wire types (proto/tools/gen_wire_ts.py), so a fixture the IDL would not answer fails the typecheck.
  * Synthetic IDs only; never real mail.
  */
-import type { DescMessage, MessageShape } from '@ziyixi/proto/protobuf'
-import type { RecommendationReport, SummaryReport } from '@ziyixi/proto/todofy/report/v1/report_wire'
-import type { MetricDay } from '@ziyixi/proto/todofy/ui/v1/history_wire'
-import type { MailEvent } from '@ziyixi/proto/todofy/ui/v1/mail_event_wire'
-import type { BackupStatus, Integration, ServiceStatus } from '@ziyixi/proto/todofy/ui/v1/status_wire'
-import type { ListMetricDaysResponse } from '@ziyixi/proto/todofy/ui/v1/todofy_ui_service_wire'
-import { fromWire } from '@ziyixi/proto/wire-json'
+import type { DescMessage, MessageShape } from '@ziyixi/proto/protobuf';
+import type { RecommendationReport, SummaryReport } from '@ziyixi/proto/todofy/report/v1/report_wire';
+import type { MetricDay } from '@ziyixi/proto/todofy/ui/v1/history_wire';
+import type { MailEvent } from '@ziyixi/proto/todofy/ui/v1/mail_event_wire';
+import type { BackupStatus, Integration, ServiceStatus } from '@ziyixi/proto/todofy/ui/v1/status_wire';
+import type { ListMetricDaysResponse } from '@ziyixi/proto/todofy/ui/v1/todofy_ui_service_wire';
+import { fromWire } from '@ziyixi/proto/wire-json';
 
-export const EVENT_ID = 'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710001'
-export const OTHER_EVENT_ID = 'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710002'
+export const EVENT_ID = 'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710001';
+export const OTHER_EVENT_ID = 'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710002';
 
 /** A fixture as the generated message the client hands the pages (read leniently, as the client reads it). */
 export function message<Desc extends DescMessage>(schema: Desc, wire: object): MessageShape<Desc> {
-  return fromWire(schema, wire).message
+  return fromWire(schema, wire).message;
 }
 
 export function overview(patch: Partial<ServiceStatus> = {}): ServiceStatus {
@@ -40,7 +40,7 @@ export function overview(patch: Partial<ServiceStatus> = {}): ServiceStatus {
     },
     todoist: { window_seconds: 900, window_call_count: 3, window_call_limit: 1000 },
     ...patch,
-  }
+  };
 }
 
 export function backup(patch: Partial<BackupStatus> = {}): BackupStatus {
@@ -52,7 +52,7 @@ export function backup(patch: Partial<BackupStatus> = {}): BackupStatus {
     last_backup_row_count: 52_311,
     next_backup_time: '2026-10-04T10:00:00Z',
     ...patch,
-  }
+  };
 }
 
 /** A list row of ListMailEvents (only the list fields). */
@@ -66,7 +66,7 @@ export function eventSummary(patch: Partial<MailEvent> = {}): MailEvent {
     update_time: '2026-09-28T08:02:10Z',
     attention: true,
     ...patch,
-  }
+  };
 }
 
 /** GetMailEvent's answer. */
@@ -91,15 +91,27 @@ export function eventDetail(patch: Partial<MailEvent> = {}): MailEvent {
       },
     ],
     ...patch,
-  }
+  };
 }
 
-const WINDOW = { computed_at: '2026-09-28T13:30:00Z', window_start: '2026-09-27T13:30:00Z', window_end: '2026-09-28T13:30:00Z' }
+const WINDOW = {
+  computed_at: '2026-09-28T13:30:00Z',
+  window_start: '2026-09-27T13:30:00Z',
+  window_end: '2026-09-28T13:30:00Z',
+};
 
 // A report is a union by status (each status bounds what it holds): a patch may switch the branch, so the result is
 // asserted rather than inferred.
 export function summaryReport(patch: Partial<SummaryReport> = {}): SummaryReport {
-  return { summary: '今天有 3 封账单提醒。', task_count: 3, time_window_hours: 24, status: 'ok', model: 'gemini-3.8-flash', ...WINDOW, ...patch } as SummaryReport
+  return {
+    summary: '今天有 3 封账单提醒。',
+    task_count: 3,
+    time_window_hours: 24,
+    status: 'ok',
+    model: 'gemini-3.8-flash',
+    ...WINDOW,
+    ...patch,
+  } as SummaryReport;
 }
 
 export function recommendationReport(patch: Partial<RecommendationReport> = {}): RecommendationReport {
@@ -114,7 +126,7 @@ export function recommendationReport(patch: Partial<RecommendationReport> = {}):
     top_n: 10,
     ...WINDOW,
     ...patch,
-  } as RecommendationReport
+  } as RecommendationReport;
 }
 
 export function setup(patch: Partial<Integration> = {}): Integration {
@@ -126,10 +138,15 @@ export function setup(patch: Partial<Integration> = {}): Integration {
     webhook_path: '/hooks/mail',
     mail_source_id: 'synthetic-source',
     access_owner: 'owner@example.com',
-    configured: { mail_webhook_token: true, report_basic_auth: true, gemini_api_key: false,
-      model_router: true, todoist_project: true },
+    configured: {
+      mail_webhook_token: true,
+      report_basic_auth: true,
+      gemini_api_key: false,
+      model_router: true,
+      todoist_project: true,
+    },
     ...patch,
-  }
+  };
 }
 
 export function metricsDay(day: string, patch: Partial<MetricDay> = {}): MetricDay {
@@ -146,19 +163,23 @@ export function metricsDay(day: string, patch: Partial<MetricDay> = {}): MetricD
     todoist_create_count: 62,
     todoist_lookup_count: 1,
     ...patch,
-  }
+  };
 }
 
 /** A day TodofyCore did not count: every counter is 0, which the wire omits. */
 function notRecorded(day: string): MetricDay {
-  return { name: `metricDays/${day}` }
+  return { name: `metricDays/${day}` };
 }
 
 /** ListMetricDays: 30 days ending 2026-09-27, newest first: three recorded days, then 27 not recorded. */
 export function dailyMetrics(): ListMetricDaysResponse {
-  const days = Array.from({ length: 30 }, (_, index) => new Date(Date.UTC(2026, 7, 29 + index)).toISOString().slice(0, 10))
+  const days = Array.from({ length: 30 }, (_, index) =>
+    new Date(Date.UTC(2026, 7, 29 + index)).toISOString().slice(0, 10),
+  );
   const oldestFirst = days.map((day, index) =>
-    index < 27 ? notRecorded(day) : metricsDay(day, index === 29 ? { received_count: 70, latency_p90_seconds: 240 } : {}),
-  )
-  return { metric_days: oldestFirst.toReversed(), next_page_token: 'older' }
+    index < 27
+      ? notRecorded(day)
+      : metricsDay(day, index === 29 ? { received_count: 70, latency_p90_seconds: 240 } : {}),
+  );
+  return { metric_days: oldestFirst.toReversed(), next_page_token: 'older' };
 }

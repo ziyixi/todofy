@@ -52,7 +52,8 @@ export function healthyProbe(entry: keyof typeof PROBES): Response {
 
 /** Every probe of `harness` answers as its healthy app would. */
 export function answerProbes(harness: FlowHarness): void {
-  for (const entry of Object.keys(PROBES) as (keyof typeof PROBES)[]) harness.routes.set(PROBES[entry], () => healthyProbe(entry));
+  for (const entry of Object.keys(PROBES) as (keyof typeof PROBES)[])
+    harness.routes.set(PROBES[entry], () => healthyProbe(entry));
 }
 
 /** The owner API's paths (DashboardUiService and the transport's CSRF route). */
@@ -88,7 +89,10 @@ export interface ViewAnswer<T> {
  */
 export interface Snapshot {
   readonly ops: OpsView;
-  readonly overall: { readonly level: OverallLevel; readonly items: readonly { source: string; code: string; severity: string }[] };
+  readonly overall: {
+    readonly level: OverallLevel;
+    readonly items: readonly { source: string; code: string; severity: string }[];
+  };
   readonly observed: readonly { source: string; code: string; level: string }[];
   readonly apps: Readonly<Record<StubApp, AppDetail>>;
   readonly usage: Usage;
@@ -143,7 +147,8 @@ export interface FlowHarness extends Harness {
 }
 
 /** A stub answer: a value, an error code thrown, or a sequence of them (the last one repeats). */
-export type StubAnswer = { value: unknown } | { throw: string } | { sequence: ({ value: unknown } | { throw: string })[] };
+export type StubAnswer =
+  { value: unknown } | { throw: string } | { sequence: ({ value: unknown } | { throw: string })[] };
 
 /** A view's answer, its body checked against its message when it has one. */
 async function answerOf<T>(name: ViewId | 'registry', response: Response): Promise<ViewAnswer<T>> {
@@ -160,8 +165,15 @@ async function answerOf<T>(name: ViewId | 'registry', response: Response): Promi
 
 export async function startFlows(
   options: {
-    bindings?: Record<string, string>; usage?: SyntheticUsage; persist?: string; inspectorPort?: number; desired?: DesiredState; backups?: boolean;
-    copies?: boolean; queueProbe?: boolean; opsAgent?: boolean;
+    bindings?: Record<string, string>;
+    usage?: SyntheticUsage;
+    persist?: string;
+    inspectorPort?: number;
+    desired?: DesiredState;
+    backups?: boolean;
+    copies?: boolean;
+    queueProbe?: boolean;
+    opsAgent?: boolean;
   } = {},
 ): Promise<FlowHarness> {
   const analytics: Analytics = { answer: options.usage ?? {}, requests: [] };
@@ -187,7 +199,12 @@ export async function startFlows(
       const route = routes.get(request.url);
       if (route) return route(request);
       const fake = fakeCloudflare(request.url, cloudflare.tweaks, options.desired ?? DESIRED);
-      if (fake !== null) cloudflare.requests.push({ url: request.url, method: request.method, authorization: request.headers.get('authorization') });
+      if (fake !== null)
+        cloudflare.requests.push({
+          url: request.url,
+          method: request.method,
+          authorization: request.headers.get('authorization'),
+        });
       return fake ?? new Response('no outbound fetch expected', { status: 599 });
     },
   });
@@ -242,9 +259,15 @@ export async function startFlows(
         ops,
         overall: {
           level,
-          items: [...digestItems, ...ops.attention.info].map(({ source, code, severity }) => ({ source, code, severity })),
+          items: [...digestItems, ...ops.attention.info].map(({ source, code, severity }) => ({
+            source,
+            code,
+            severity,
+          })),
         },
-        observed: ops.attention.items.flatMap((item) => (item.observed === undefined ? [] : [{ source: item.source, code: item.code, level: item.observed }])),
+        observed: ops.attention.items.flatMap((item) =>
+          item.observed === undefined ? [] : [{ source: item.source, code: item.code, level: item.observed }],
+        ),
         apps: perStubApp(app),
         usage: cloudflare.usage,
         guard: ops.guard,
@@ -287,8 +310,15 @@ export async function startFlows(
 
 /** A status built from the app's `-ok` fixture with `patch`, checked with the contract's rules before use. */
 export async function status(app: StubApp, patch: Partial<OpsStatus> = {}): Promise<OpsStatus> {
-  const base = (app === 'model-router' ? modelRouterOk : app === 'personal-mcp' ? personalMcpOk : app === 'storage' ? storageOk
-    : await fixture(`OpsStatus/${app}-ok.json`)) as OpsStatus;
+  const base = (
+    app === 'model-router'
+      ? modelRouterOk
+      : app === 'personal-mcp'
+        ? personalMcpOk
+        : app === 'storage'
+          ? storageOk
+          : await fixture(`OpsStatus/${app}-ok.json`)
+  ) as OpsStatus;
   const value = { ...base, ...patch };
   expect(contractErrors('OpsStatus', value)).toEqual([]);
   return value;

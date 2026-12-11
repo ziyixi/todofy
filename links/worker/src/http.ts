@@ -68,7 +68,10 @@ const api = new HttpTranscoder(LinksUiService, handlers, {
 // ---- responses ------------------------------------------------------------------------------------------------------
 
 function text(body: string, status: number, head: boolean, headers: Record<string, string> = {}): Response {
-  return new Response(head ? null : body, { status, headers: { 'content-type': 'text/plain; charset=utf-8', ...headers } });
+  return new Response(head ? null : body, {
+    status,
+    headers: { 'content-type': 'text/plain; charset=utf-8', ...headers },
+  });
 }
 
 function redirect(location: string): Response {
@@ -83,7 +86,9 @@ function answer(resolution: Resolution, head: boolean): Response {
     case 'redirect':
       return redirect(resolution.location);
     case 'preview':
-      return new Response(head ? null : previewPage(resolution.key, resolution.row, resolution.url), { headers: { 'content-type': 'text/html; charset=utf-8' } });
+      return new Response(head ? null : previewPage(resolution.key, resolution.row, resolution.url), {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
     case 'refused':
       return text(refusalText(resolution.problem), 404, head);
   }
@@ -129,7 +134,10 @@ interface Routed {
 async function owned(base: { request: Request; env: Env; url: URL; requestId: string }): Promise<Routed> {
   const { request, url } = base;
   const head = request.method === 'HEAD';
-  const fail = (error: RpcError): Routed => ({ response: api.errorResponse(error, base.requestId, head), reason: error.reason });
+  const fail = (error: RpcError): Routed => ({
+    response: api.errorResponse(error, base.requestId, head),
+    reason: error.reason,
+  });
   const auth = await authenticate(request, base.env);
   if (!auth.ok) {
     if (auth.failure === 'missing_token' || auth.failure === 'invalid_token') {

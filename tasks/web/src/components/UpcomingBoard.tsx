@@ -1,11 +1,11 @@
-import { useMemo } from "react";
-import { Plus } from "lucide-react";
-import type { Catalog, Task } from "../api";
-import { shiftDate, todayDate } from "../dates";
-import { TaskTreeRow } from "./TaskTreeRow";
-import type { TaskMenuActions } from "./TaskMenu";
-import { RowDrops, TaskDayColumn } from "./TaskDrag";
-import "./upcoming-board.css";
+import { useMemo } from 'react';
+import { Plus } from 'lucide-react';
+import type { Catalog, Task } from '../api';
+import { shiftDate, todayDate } from '../dates';
+import { TaskTreeRow } from './TaskTreeRow';
+import type { TaskMenuActions } from './TaskMenu';
+import { RowDrops, TaskDayColumn } from './TaskDrag';
+import './upcoming-board.css';
 
 /**
  * Upcoming as a week board: one column per day from `start`, each with that day's tasks in the view's order.
@@ -43,10 +43,7 @@ export function UpcomingBoard({
   orderBy: string;
 }) {
   const today = todayDate(new Date(), catalog.timeZone || undefined);
-  const days = useMemo(
-    () => Array.from({ length: 7 }, (_, index) => shiftDate(start, index)),
-    [start],
-  );
+  const days = useMemo(() => Array.from({ length: 7 }, (_, index) => shiftDate(start, index)), [start]);
   const byDay = useMemo(() => {
     const result = new Map<string, Task[]>();
     for (const task of tasks) {
@@ -55,14 +52,8 @@ export function UpcomingBoard({
     }
     return result;
   }, [tasks]);
-  const listedIds = useMemo(
-    () => new Set(tasks.map((task) => task.id)),
-    [tasks],
-  );
-  const taskIndex = useMemo(
-    () => new Map(tasks.map((task) => [task.id, task])),
-    [tasks],
-  );
+  const listedIds = useMemo(() => new Set(tasks.map((task) => task.id)), [tasks]);
+  const taskIndex = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
   const row = {
     catalog,
     today,
@@ -81,26 +72,19 @@ export function UpcomingBoard({
           const items = byDay.get(day) ?? [];
           const date = new Date(`${day}T12:00:00`);
           const weekday = date.toLocaleDateString(undefined, {
-            weekday: "short",
+            weekday: 'short',
           });
           const label = date.toLocaleDateString(undefined, {
-            weekday: "long",
-            month: "long",
-            day: "numeric",
+            weekday: 'long',
+            month: 'long',
+            day: 'numeric',
           });
           return (
-            <TaskDayColumn
-              key={day}
-              date={day}
-              label={label}
-              className={day === today ? "is-today" : ""}
-            >
+            <TaskDayColumn key={day} date={day} label={label} className={day === today ? 'is-today' : ''}>
               <h2 className="board-day-heading">
-                <span className="board-weekday">
-                  {day === today ? "Today" : weekday}
-                </span>
+                <span className="board-weekday">{day === today ? 'Today' : weekday}</span>
                 <span className="board-date">{date.getDate()}</span>
-                <span className="board-count">{items.length || ""}</span>
+                <span className="board-count">{items.length || ''}</span>
               </h2>
               <ul className="task-list">
                 {items.map((task) => (
@@ -112,9 +96,7 @@ export function UpcomingBoard({
                     listedIds={listedIds}
                     showCompleted={showCompleted}
                     orderBy={orderBy}
-                    parentTitle={
-                      task.parentTitle || taskIndex.get(task.parentId)?.title
-                    }
+                    parentTitle={task.parentTitle || taskIndex.get(task.parentId)?.title}
                   />
                 ))}
               </ul>

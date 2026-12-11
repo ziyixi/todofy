@@ -13,7 +13,8 @@ import type { WatchToolEnv } from './watch.ts';
  */
 export const STORE_OBJECT = 'owner';
 
-export interface Env extends ContentToolEnv, NotesToolEnv, GraphToolEnv, WatchToolEnv, OpsAgentToolEnv, OpsOwnerToolEnv {
+export interface Env
+  extends ContentToolEnv, NotesToolEnv, GraphToolEnv, WatchToolEnv, OpsAgentToolEnv, OpsOwnerToolEnv {
   SUBSCRIPTIONS: DurableObjectNamespace<SubscriptionStore>;
   /** The daily backup's private bucket (backup.ts), which a restore also reads; without it there is no backup. */
   BACKUPS?: R2Bucket;

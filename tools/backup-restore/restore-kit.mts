@@ -42,7 +42,13 @@ export const sha256 = (data: Uint8Array): string => createHash('sha256').update(
 
 /** A key that stays inside its directory: not empty or absolute, no `..` segment, no backslash. */
 export function safeKey(key: unknown): key is string {
-  return typeof key === 'string' && key !== '' && !key.startsWith('/') && !key.split('/').includes('..') && !key.includes('\\');
+  return (
+    typeof key === 'string' &&
+    key !== '' &&
+    !key.startsWith('/') &&
+    !key.split('/').includes('..') &&
+    !key.includes('\\')
+  );
 }
 
 /** `--bucket`, or `fallback`: an R2 bucket name either way. */
@@ -100,8 +106,10 @@ export function bucketThrough(app: string, args: readonly string[], name: string
     chmodSync(path, 0o600);
   };
   const put = (key: string, path: string, type: string) => {
-    run(['r2', 'object', 'put', `${name}/${key}`, '--file', path, '--content-type', type, ...target],
-      `wrangler r2 object put failed: ${key}`);
+    run(
+      ['r2', 'object', 'put', `${name}/${key}`, '--file', path, '--content-type', type, ...target],
+      `wrangler r2 object put failed: ${key}`,
+    );
   };
   const has = (key: string, scratch: string) => {
     rmSync(scratch, { force: true });
@@ -157,8 +165,13 @@ export async function privateText(app: string, output: string, text: string): Pr
  * The backup a download fetches: `--backup <prefix>`, or the one the bucket's latest.json names (fetched into
  * `root/latest.json`), with one final slash. `pattern` is the app's prefixes; `example` shows one in the refusal.
  */
-export function chosenBackup(args: readonly string[], root: string, bucket: Bucket,
-  pattern = BACKUP_PREFIX, example = 'backups/2026-10-28T052300Z/'): string {
+export function chosenBackup(
+  args: readonly string[],
+  root: string,
+  bucket: Bucket,
+  pattern = BACKUP_PREFIX,
+  example = 'backups/2026-10-28T052300Z/',
+): string {
   let backup = option(args, '--backup');
   if (backup === undefined) {
     bucket.get('latest.json', resolve(root, 'latest.json'));
@@ -213,8 +226,11 @@ export function readManifestFile(root: string): unknown {
  * SHA-256, readable UTF-8 gzip NDJSON of its number of rows, each row an array of `width` values that `value` accepts,
  * and the parts' rows the family's. With `within`, every key starts with it (the backup's prefix).
  */
-export function familyRows(root: string, family: Family,
-  { within, value }: { within?: string; value?: (value: unknown) => boolean } = {}): unknown[][] {
+export function familyRows(
+  root: string,
+  family: Family,
+  { within, value }: { within?: string; value?: (value: unknown) => boolean } = {},
+): unknown[][] {
   const rows: unknown[][] = [];
   for (const part of family.parts) {
     if (!safeKey(part.key)) throw new RestoreError('a part key leaves the download directory');
@@ -228,7 +244,10 @@ export function familyRows(root: string, family: Family,
     if (sha256(data) !== part.sha256) throw new RestoreError(`${part.key}: SHA-256 differs from the manifest`);
     let lines: unknown[];
     try {
-      lines = new TextDecoder('utf-8', { fatal: true }).decode(gunzipSync(data)).split('\n').filter(Boolean)
+      lines = new TextDecoder('utf-8', { fatal: true })
+        .decode(gunzipSync(data))
+        .split('\n')
+        .filter(Boolean)
         .map((line) => JSON.parse(line) as unknown);
     } catch {
       throw new RestoreError(`${part.key}: not a readable gzip NDJSON part`);
@@ -242,7 +261,9 @@ export function familyRows(root: string, family: Family,
     }
   }
   if (rows.length !== family.rows)
-    throw new RestoreError(`${family.name}: parts hold ${String(rows.length)} rows, manifest says ${String(family.rows)}`);
+    throw new RestoreError(
+      `${family.name}: parts hold ${String(rows.length)} rows, manifest says ${String(family.rows)}`,
+    );
   return rows;
 }
 
@@ -281,7 +302,8 @@ export function restoreConfig(app: string, name: string, id: string): string {
     throw new RestoreError('--database-id is not a D1 database id (a UUID, from `wrangler d1 create`)');
   if (database === live.id || name === live.name)
     throw new RestoreError('that is the production database: restore only into a new, empty one');
-  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(name)) throw new RestoreError("--database-name must be the new database's name");
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(name))
+    throw new RestoreError("--database-name must be the new database's name");
   const tool = basename(app);
   return [
     `# The restore target of ${tool}/tools/backup-restore.ts config (${tool}/docs/backup.md). Only for \`wrangler d1`,
@@ -303,8 +325,10 @@ export function d1Query(app: string, args: readonly string[], sql: string): Reco
   const config = option(args, '--config');
   if (!config) throw new RestoreError('verify needs --config (the restore target)');
   const { run, target } = wranglerOf(app, args);
-  const output = run(['d1', 'execute', 'DB', '--json', '--config', config, ...target, '--command', sql],
-    'wrangler d1 execute failed');
+  const output = run(
+    ['d1', 'execute', 'DB', '--json', '--config', config, ...target, '--command', sql],
+    'wrangler d1 execute failed',
+  );
   let rows: unknown;
   try {
     rows = (JSON.parse(output) as { results?: unknown }[])[0]?.results;
@@ -323,8 +347,11 @@ export type Outcome = string[] | { ok: boolean; lines: string[] };
  * first runs with the rest of the arguments, its lines print, then `<command> PASS` or `<command> FAIL` (exit 1). A
  * RestoreError prints `FAIL: <message>`; any other failure only `failure`.
  */
-export function runTool(url: string, commands: Record<string, (args: string[]) => Outcome | Promise<Outcome>>,
-  failure = 'restore failed'): void {
+export function runTool(
+  url: string,
+  commands: Record<string, (args: string[]) => Outcome | Promise<Outcome>>,
+  failure = 'restore failed',
+): void {
   if (!process.argv[1] || resolve(process.argv[1]) !== fileURLToPath(url)) return;
   const [command = '', ...args] = process.argv.slice(2);
   const names = Object.keys(commands);

@@ -32,7 +32,10 @@ describe('期刊', () => {
     expect(filters.getByRole('link', { name: /测试/ })).toHaveAttribute('aria-current', 'page');
     expect((await cards()).map((card) => card.textContent?.includes('测试'))).toEqual([true, true]);
     expect(filters.getByRole('link', { name: '全部 7 期' })).toHaveAttribute('href', '#/issues?month=2026-10');
-    expect(filters.getByRole('link', { name: '已投递 5 期' })).toHaveAttribute('href', '#/issues?month=2026-10&show=delivered');
+    expect(filters.getByRole('link', { name: '已投递 5 期' })).toHaveAttribute(
+      'href',
+      '#/issues?month=2026-10&show=delivered',
+    );
     expect(filters.getByRole('link', { name: '未发出 0 期' })).toBeVisible();
   });
 
@@ -40,8 +43,15 @@ describe('期刊', () => {
     const list = fixture<{ editions: Record<string, unknown>[] }>('editions');
     const unknown = { ...list.editions[3], delivery: { state: 'unknown' } };
     const rejected = { ...list.editions[5], delivery: { state: 'rejected', error_code: 'mail_rejected' } };
-    const pick = (state: string) => FILTERS.find((item) => item.value === 'unsent')!.test({ kind: 'daily', delivery: { state: state as never } });
-    expect(['unknown', 'submitting', 'provider_accepted', '', 'brand_new'].map(pick)).toEqual([false, false, false, false, false]);
+    const pick = (state: string) =>
+      FILTERS.find((item) => item.value === 'unsent')!.test({ kind: 'daily', delivery: { state: state as never } });
+    expect(['unknown', 'submitting', 'provider_accepted', '', 'brand_new'].map(pick)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
     expect(['not_requested', 'rejected', 'simulated'].map(pick)).toEqual([true, true, true]);
     serve(world({ '/api/v1/editions': { ...list, editions: [unknown, rejected] } }));
     show('#/issues?show=unsent');
@@ -50,7 +60,10 @@ describe('期刊', () => {
     serve(world());
     show('#/issues?show=unsent');
     const empty = await screen.findByText(/这个月没有生成后未发出的期刊/);
-    expect(within(empty).getByRole('link', { name: '查看这个月的运行 →' })).toHaveAttribute('href', '#/runs?month=2026-10');
+    expect(within(empty).getByRole('link', { name: '查看这个月的运行 →' })).toHaveAttribute(
+      'href',
+      '#/runs?month=2026-10',
+    );
   });
 
   it('never calls an edition without a delivery state 无期刊 or healthy', async () => {
@@ -62,7 +75,9 @@ describe('期刊', () => {
   });
 
   it('reads the month the address asks for, and offers the nearest months that have editions', async () => {
-    const requested = serve(world({ '/api/v1/editions': { ...fixture<Record<string, unknown>>('editions'), earlier_month: '2026-09' } }));
+    const requested = serve(
+      world({ '/api/v1/editions': { ...fixture<Record<string, unknown>>('editions'), earlier_month: '2026-09' } }),
+    );
     show('#/issues?month=2026-10');
     expect(await screen.findByRole('link', { name: '‹ 2026年9月' })).toHaveAttribute('href', '#/issues?month=2026-09');
     expect(requested.find((url) => url.includes('/api/v1/editions'))).toContain('month=2026-10');

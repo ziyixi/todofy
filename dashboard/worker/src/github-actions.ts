@@ -46,7 +46,10 @@ export type ActionsWorkflowFile = (typeof ACTIONS_WORKFLOWS)[number]['file'];
 /** The warning while reads keep failing (HTTP errors, rate limits, timeouts, oversized or malformed answers). */
 export const ACTIONS_UNAVAILABLE_CODE = 'actions_unavailable';
 /** Every code this module reports: a workflow's failure codes and the warning. */
-export const ACTIONS_CODES: readonly string[] = [...ACTIONS_WORKFLOWS.map((workflow) => workflow.code), ACTIONS_UNAVAILABLE_CODE];
+export const ACTIONS_CODES: readonly string[] = [
+  ...ACTIONS_WORKFLOWS.map((workflow) => workflow.code),
+  ACTIONS_UNAVAILABLE_CODE,
+];
 /** Reads failed this many times in a row before the warning. */
 export const ACTIONS_UNAVAILABLE_AFTER_FAILURES = 2;
 
@@ -64,7 +67,17 @@ export const ACTIONS_FAILED_CONCLUSIONS = ['failure', 'timed_out', 'startup_fail
 export type FailedConclusion = (typeof ACTIONS_FAILED_CONCLUSIONS)[number];
 type Decisive = 'success' | FailedConclusion;
 /** Every conclusion GitHub documents for a completed run. */
-const CONCLUSIONS: ReadonlySet<string> = new Set(['success', 'failure', 'cancelled', 'skipped', 'timed_out', 'action_required', 'neutral', 'stale', 'startup_failure']);
+const CONCLUSIONS: ReadonlySet<string> = new Set([
+  'success',
+  'failure',
+  'cancelled',
+  'skipped',
+  'timed_out',
+  'action_required',
+  'neutral',
+  'stale',
+  'startup_failure',
+]);
 /**
  * The events the workflows of ACTIONS_WORKFLOWS run on by themselves. A run someone dispatches (workflow_dispatch: one
  * app's deploy, a reconcile `record`) is watched by whoever dispatched it, and its success is no evidence that what
@@ -106,7 +119,14 @@ export interface ActionsDoc {
 }
 
 export const NO_ACTIONS: ActionsDoc = {
-  version: 1, configured: false, workflows: {}, next_read_at: 0, consecutive_failures: 0, unavailable_since: null, last_http_status: 0, rate_limited: false,
+  version: 1,
+  configured: false,
+  workflows: {},
+  next_read_at: 0,
+  consecutive_failures: 0,
+  unavailable_since: null,
+  last_http_status: 0,
+  rate_limited: false,
 };
 const NO_WORKFLOW: ActionsWorkflowDoc = { workflow_id: null, checked_at: null, run: null, failing_since: null };
 
@@ -170,15 +190,25 @@ export function listedRuns(answer: unknown): ListedRun[] | null {
     if (typeof row !== 'object' || row === null) continue;
     const run = row as Record<string, unknown>;
     const completed = parseTimestamp(run.updated_at);
-    if (!isId(run.id) || !isId(run.workflow_id) || run.head_branch !== 'main' || run.status !== 'completed'
-      || typeof run.conclusion !== 'string' || !CONCLUSIONS.has(run.conclusion) || completed === null
-      || typeof run.event !== 'string' || !SELF_EVENTS.has(run.event)) continue;
+    if (
+      !isId(run.id) ||
+      !isId(run.workflow_id) ||
+      run.head_branch !== 'main' ||
+      run.status !== 'completed' ||
+      typeof run.conclusion !== 'string' ||
+      !CONCLUSIONS.has(run.conclusion) ||
+      completed === null ||
+      typeof run.event !== 'string' ||
+      !SELF_EVENTS.has(run.event)
+    )
+      continue;
     runs.push({ id: run.id, workflow_id: run.workflow_id, conclusion: run.conclusion, completed_at: completed });
   }
   return runs.sort((a, b) => b.id - a.id);
 }
 
-const failed = (conclusion: string): conclusion is FailedConclusion => (ACTIONS_FAILED_CONCLUSIONS as readonly string[]).includes(conclusion);
+const failed = (conclusion: string): conclusion is FailedConclusion =>
+  (ACTIONS_FAILED_CONCLUSIONS as readonly string[]).includes(conclusion);
 const decisive = (run: ListedRun): boolean => run.conclusion === 'success' || failed(run.conclusion);
 
 /**
@@ -188,12 +218,22 @@ const decisive = (run: ListedRun): boolean => run.conclusion === 'success' || fa
  * what it had, read at `now`: a re-run keeps its run's id but leaves the completed runs until it ends, so an older
  * newest run is no news, and a re-run that fails again keeps the occurrence although its time moves.
  */
-export function readWorkflow(previous: ActionsWorkflowDoc, runs: readonly ListedRun[], now: number): ActionsWorkflowDoc {
+export function readWorkflow(
+  previous: ActionsWorkflowDoc,
+  runs: readonly ListedRun[],
+  now: number,
+): ActionsWorkflowDoc {
   const settled = runs.filter(decisive);
   const newest = settled[0];
-  if (newest === undefined || (previous.run !== null && newest.id < previous.run.run_id)) return { ...previous, checked_at: now };
-  const run: ActionsRun = { run_id: newest.id, conclusion: newest.conclusion as Decisive, completed_at: newest.completed_at };
-  if (newest.conclusion === 'success') return { workflow_id: newest.workflow_id, checked_at: now, run, failing_since: null };
+  if (newest === undefined || (previous.run !== null && newest.id < previous.run.run_id))
+    return { ...previous, checked_at: now };
+  const run: ActionsRun = {
+    run_id: newest.id,
+    conclusion: newest.conclusion as Decisive,
+    completed_at: newest.completed_at,
+  };
+  if (newest.conclusion === 'success')
+    return { workflow_id: newest.workflow_id, checked_at: now, run, failing_since: null };
   const success = settled.find((listed) => listed.conclusion === 'success');
   const streak = success === undefined ? settled : settled.filter((listed) => listed.id > success.id);
   const oldest = Math.min(...streak.map((listed) => listed.completed_at));
@@ -262,10 +302,23 @@ export interface ActionsPoll {
   readonly outcome: string;
 }
 
-type ReadOutcome = { readonly ok: true; readonly runs: ListedRun[] } | { readonly ok: false; readonly code: string; readonly http_status: number; readonly rate_limited: boolean; readonly asked: number | null };
+type ReadOutcome =
+  | { readonly ok: true; readonly runs: ListedRun[] }
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly http_status: number;
+      readonly rate_limited: boolean;
+      readonly asked: number | null;
+    };
 
 /** One read of `file`'s runs; never throws. */
-async function readRuns(config: { repository: string; token: string }, file: ActionsWorkflowFile, now: number, fetcher: ActionsFetch): Promise<ReadOutcome> {
+async function readRuns(
+  config: { repository: string; token: string },
+  file: ActionsWorkflowFile,
+  now: number,
+  fetcher: ActionsFetch,
+): Promise<ReadOutcome> {
   let response: Response;
   try {
     response = await fetcher(runsUrl(config.repository, file), {
@@ -281,14 +334,26 @@ async function readRuns(config: { repository: string; token: string }, file: Act
     });
   } catch (error) {
     const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
-    return { ok: false, code: timedOut ? 'timeout' : 'network_error', http_status: 0, rate_limited: false, asked: null };
+    return {
+      ok: false,
+      code: timedOut ? 'timeout' : 'network_error',
+      http_status: 0,
+      rate_limited: false,
+      asked: null,
+    };
   }
   if (response.status !== 200) {
     const asked = response.status === 403 || response.status === 429 ? askedWaitMs(response, now) : null;
     // Never read: an error's text is not kept, and its links are not followed.
     await response.body?.cancel();
     const limited = response.status === 429 || asked !== null;
-    return { ok: false, code: limited ? 'rate_limited' : `http_${String(response.status)}`, http_status: response.status, rate_limited: limited, asked };
+    return {
+      ok: false,
+      code: limited ? 'rate_limited' : `http_${String(response.status)}`,
+      http_status: response.status,
+      rate_limited: limited,
+      asked,
+    };
   }
   let text: string | null;
   try {
@@ -303,14 +368,21 @@ async function readRuns(config: { repository: string; token: string }, file: Act
   } catch {
     runs = null;
   }
-  return runs === null ? { ok: false, code: 'invalid_response', http_status: 200, rate_limited: false, asked: null } : { ok: true, runs };
+  return runs === null
+    ? { ok: false, code: 'invalid_response', http_status: 200, rate_limited: false, asked: null }
+    : { ok: true, runs };
 }
 
 /**
  * The tick's read (at most one request): nothing without the token (the document is reset, so nothing stale is
  * reported), nothing before `next_read_at`, else the next workflow's runs. Never throws.
  */
-export async function pollActions(env: ActionsEnv, previous: ActionsDoc, now: number, fetcher: ActionsFetch = (url, init) => globalThis.fetch(url, init)): Promise<ActionsPoll> {
+export async function pollActions(
+  env: ActionsEnv,
+  previous: ActionsDoc,
+  now: number,
+  fetcher: ActionsFetch = (url, init) => globalThis.fetch(url, init),
+): Promise<ActionsPoll> {
   const config = actionsConfig(env);
   if (config === null) return { doc: NO_ACTIONS, calls: 0, outcome: 'not_configured' };
   const doc: ActionsDoc = previous.configured ? previous : { ...NO_ACTIONS, configured: true };
@@ -333,7 +405,19 @@ export async function pollActions(env: ActionsEnv, previous: ActionsDoc, now: nu
     };
   }
   const workflows = { ...doc.workflows, [file]: readWorkflow(doc.workflows[file] ?? NO_WORKFLOW, read.runs, now) };
-  return { doc: { ...doc, workflows, next_read_at: 0, consecutive_failures: 0, unavailable_since: null, last_http_status: 0, rate_limited: false }, calls: 1, outcome: 'ok' };
+  return {
+    doc: {
+      ...doc,
+      workflows,
+      next_read_at: 0,
+      consecutive_failures: 0,
+      unavailable_since: null,
+      last_http_status: 0,
+      rate_limited: false,
+    },
+    calls: 1,
+    outcome: 'ok',
+  };
 }
 
 /** A condition of the digest (digest.ts Candidate). */
@@ -357,15 +441,27 @@ export function actionsConditions(doc: ActionsDoc): ActionsCondition[] {
     const run = workflow?.run ?? null;
     if (workflow === undefined || run === null || !failed(run.conclusion)) continue;
     out.push({
-      source: 'dashboard', code, severity: 'warning',
-      metrics: { [run.conclusion]: 1, run_id: run.run_id, ...(workflow.workflow_id === null ? {} : { workflow_id: workflow.workflow_id }) },
+      source: 'dashboard',
+      code,
+      severity: 'warning',
+      metrics: {
+        [run.conclusion]: 1,
+        run_id: run.run_id,
+        ...(workflow.workflow_id === null ? {} : { workflow_id: workflow.workflow_id }),
+      },
       since: iso(workflow.failing_since ?? run.completed_at),
     });
   }
   if (doc.consecutive_failures >= ACTIONS_UNAVAILABLE_AFTER_FAILURES && doc.unavailable_since !== null) {
     out.push({
-      source: 'dashboard', code: ACTIONS_UNAVAILABLE_CODE, severity: 'warning',
-      metrics: { consecutive_failures: doc.consecutive_failures, http_status: doc.last_http_status, rate_limited: doc.rate_limited ? 1 : 0 },
+      source: 'dashboard',
+      code: ACTIONS_UNAVAILABLE_CODE,
+      severity: 'warning',
+      metrics: {
+        consecutive_failures: doc.consecutive_failures,
+        http_status: doc.last_http_status,
+        rate_limited: doc.rate_limited ? 1 : 0,
+      },
       since: iso(doc.unavailable_since),
     });
   }

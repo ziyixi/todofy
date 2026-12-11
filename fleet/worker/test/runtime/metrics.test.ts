@@ -11,7 +11,11 @@ import { AT, startHarness, type Harness } from './harness.ts';
 type Metrics = typeof fixture.metrics;
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-const UUIDS = ['6d2f8a1e-4b3c-4e5d-9f60-718293a4b5c6', '7e3a9b2f-5c4d-4f6e-8a71-8293a4b5c6d7', '8f4bac30-6d5e-4a7f-9b82-93a4b5c6d7e8'];
+const UUIDS = [
+  '6d2f8a1e-4b3c-4e5d-9f60-718293a4b5c6',
+  '7e3a9b2f-5c4d-4f6e-8a71-8293a4b5c6d7',
+  '8f4bac30-6d5e-4a7f-9b82-93a4b5c6d7e8',
+];
 
 /** The fixture `seconds` later: 4 CPUs 25% busy and 5% iowait, 1 MB/s received, 0.5 MB/s sent. */
 function advanced(seconds: number, boot = fixture.metrics.boot_id): Metrics {
@@ -30,7 +34,11 @@ function report(sequence: number, at: number, metrics: Metrics | null) {
   const rest: Partial<typeof fixture> = { ...fixture };
   delete rest.metrics;
   return {
-    ...rest, sequence, receipt_id: UUIDS[sequence - 1], observation_time: new Date(at).toISOString(), runtime: null,
+    ...rest,
+    sequence,
+    receipt_id: UUIDS[sequence - 1],
+    observation_time: new Date(at).toISOString(),
+    runtime: null,
     ...(metrics ? { metrics } : {}),
   };
 }
@@ -44,7 +52,7 @@ describe('node metrics through FleetState and the owner API', () => {
   const api = async (path: string): Promise<{ status: number; body: Record<string, unknown> }> => {
     if (!harness) throw new Error('no harness');
     const response = await harness.mf.dispatchFetch(`http://127.0.0.1/api/v1/${path}`);
-    return { status: response.status, body: await response.json() as Record<string, unknown> };
+    return { status: response.status, body: (await response.json()) as Record<string, unknown> };
   };
 
   it('accepts a report of the current observer without metrics and lists no node', async () => {
@@ -61,14 +69,20 @@ describe('node metrics through FleetState and the owner API', () => {
     const second = AT - 5 * MINUTE;
     expect((await harness.accept(report(1, first, fixture.metrics), first)).status).toBe(200);
     // An identical retry neither refreshes nor double-counts the sample.
-    expect(await (await harness.accept(report(1, first, fixture.metrics), first + MINUTE)).json()).toEqual({ accepted: false, sequence: 1 });
+    expect(await (await harness.accept(report(1, first, fixture.metrics), first + MINUTE)).json()).toEqual({
+      accepted: false,
+      sequence: 1,
+    });
     expect((await harness.accept(report(2, second, advanced(300)), second)).status).toBe(200);
 
     const node = await api('nodes/vps');
     expect(node.status).toBe(200);
     expect(node.body).toMatchObject({
-      name: 'nodes/vps', sample_time: '2026-10-02T23:55:00Z', receive_time: '2026-10-02T23:55:00Z',
-      boot_time: '2026-10-01T23:50:00Z', cpu_count: 4,
+      name: 'nodes/vps',
+      sample_time: '2026-10-02T23:55:00Z',
+      receive_time: '2026-10-02T23:55:00Z',
+      boot_time: '2026-10-01T23:50:00Z',
+      cpu_count: 4,
     });
     const latest = node.body.latest_values as { metric: string; label?: string; value: number }[];
     expect(latest.slice(0, 3)).toEqual([
@@ -84,11 +98,16 @@ describe('node metrics through FleetState and the owner API', () => {
     expect(day).toEqual({
       status: 200,
       body: {
-        name: 'nodes/vps', range: 'day', start_time: '2026-10-02T00:00:00Z', end_time: '2026-10-03T00:00:00Z', step_seconds: 300,
+        name: 'nodes/vps',
+        range: 'day',
+        start_time: '2026-10-02T00:00:00Z',
+        end_time: '2026-10-03T00:00:00Z',
+        step_seconds: 300,
         series: [
           { metric: 'cpu_percent', points: [{ time: '2026-10-02T23:55:00Z', mean: 25, max: 25 }] },
           ...['codex-gateway', 'newsletter', 'platform-runtime'].map((label) => ({
-            metric: 'workload_memory_bytes', label,
+            metric: 'workload_memory_bytes',
+            label,
             points: [
               { time: '2026-10-02T23:50:00Z', mean: expect.any(Number) as number, max: expect.any(Number) as number },
               { time: '2026-10-02T23:55:00Z', mean: expect.any(Number) as number, max: expect.any(Number) as number },
@@ -99,7 +118,9 @@ describe('node metrics through FleetState and the owner API', () => {
     });
     const week = await api('nodes/vps:summarizeMetrics?range=week&metrics=load_1m');
     expect(week.body).toMatchObject({
-      range: 'week', step_seconds: 3600, start_time: '2026-09-26T00:00:00Z',
+      range: 'week',
+      step_seconds: 3600,
+      start_time: '2026-09-26T00:00:00Z',
       series: [{ metric: 'load_1m', points: [{ time: '2026-10-02T23:00:00Z', mean: 0.42, max: 0.42 }] }],
     });
     const earlier = await api('nodes/vps:summarizeMetrics?range=day&end_time=2026-10-01T00:00:00Z');
@@ -126,12 +147,20 @@ describe('node metrics through FleetState and the owner API', () => {
   it('refuses malformed queries and impossible reports', async () => {
     harness = await startHarness();
     await harness.accept(report(1, AT, fixture.metrics), AT);
-    for (const query of ['nodes/vps:summarizeMetrics?metrics=hostname', 'nodes/vps:summarizeMetrics?range=decade',
-      'nodes/Bad:summarizeMetrics', 'nodes/vps:summarizeMetrics?end_time=2019-12-31T00:00:00Z', 'nodes?page_size=-1']) {
+    for (const query of [
+      'nodes/vps:summarizeMetrics?metrics=hostname',
+      'nodes/vps:summarizeMetrics?range=decade',
+      'nodes/Bad:summarizeMetrics',
+      'nodes/vps:summarizeMetrics?end_time=2019-12-31T00:00:00Z',
+      'nodes?page_size=-1',
+    ]) {
       expect((await api(query)).status).toBe(400);
     }
     expect((await api('nodes/other:summarizeMetrics')).status).toBe(404);
-    const broken = { ...fixture.metrics, memory: { ...fixture.metrics.memory, available_bytes: 2 * fixture.metrics.memory.total_bytes } };
+    const broken = {
+      ...fixture.metrics,
+      memory: { ...fixture.metrics.memory, available_bytes: 2 * fixture.metrics.memory.total_bytes },
+    };
     expect((await harness.send(report(2, AT, broken))).status).toBe(400);
   });
 });
@@ -174,23 +203,40 @@ export default {
   },
 };`;
 
-interface Measured<T> { result: T; read: number; written: number }
-interface Summary { start: number; end: number; step: number; series: { metric: string; label: string; points: { time: string; mean: number; max: number }[] }[] }
+interface Measured<T> {
+  result: T;
+  read: number;
+  written: number;
+}
+interface Summary {
+  start: number;
+  end: number;
+  step: number;
+  series: { metric: string; label: string; points: { time: string; mean: number; max: number }[] }[];
+}
 
 describe('metric store rollups, pruning and budgets in workerd SQLite', () => {
   let mf: Miniflare;
   beforeAll(async () => {
     const result = await build({
-    ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`] } : {}),
+      ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`] } : {}),
       stdin: { contents: PROBE, resolveDir: resolve('.'), loader: 'ts' },
-      bundle: true, format: 'esm', platform: 'neutral', external: ['cloudflare:workers'], write: false,
+      bundle: true,
+      format: 'esm',
+      platform: 'neutral',
+      external: ['cloudflare:workers'],
+      write: false,
     });
     const script = result.outputFiles[0]?.text;
     if (!script) throw new Error('esbuild produced no probe');
-    mf = new Miniflare(convertV4MiniflareOptions({
-      modules: true, script, compatibilityDate: '2026-09-29',
-      durableObjects: { PROBE: { className: 'Probe', useSQLite: true } },
-    }));
+    mf = new Miniflare(
+      convertV4MiniflareOptions({
+        modules: true,
+        script,
+        compatibilityDate: '2026-09-29',
+        durableObjects: { PROBE: { className: 'Probe', useSQLite: true } },
+      }),
+    );
     await mf.ready;
   });
   afterAll(async () => {
@@ -200,9 +246,13 @@ describe('metric store rollups, pruning and budgets in workerd SQLite', () => {
   async function call<T>(method: string, store: string, ...args: unknown[]): Promise<T> {
     const body = JSON.stringify({ method, store, args: method === 'rows' ? args : [store, ...args] });
     const response = await mf.dispatchFetch('http://probe/', { method: 'POST', body });
-    return await response.json() as T;
+    return (await response.json()) as T;
   }
-  const gauges = (load: number) => ({ boot_id: fixture.metrics.boot_id, uptime_seconds: 1, load: { one_minute: load, five_minutes: 0, fifteen_minutes: 0 } });
+  const gauges = (load: number) => ({
+    boot_id: fixture.metrics.boot_id,
+    uptime_seconds: 1,
+    load: { one_minute: load, five_minutes: 0, fifteen_minutes: 0 },
+  });
 
   it('folds 5-minute samples into hourly mean and max', async () => {
     const hour = Date.parse('2026-10-02T10:00:00Z');
@@ -215,7 +265,10 @@ describe('metric store rollups, pruning and budgets in workerd SQLite', () => {
     const week = await call<Measured<Summary>>('summarize', 'rollup', 'week', end, ['load_1m']);
     expect(week.result.series[0]?.points).toEqual([{ time: '2026-10-02T10:00:00.000Z', mean: 5.5, max: 11 }]);
     const month = await call<Measured<Summary>>('summarize', 'rollup', 'month', end, ['load_1m']);
-    expect(month.result).toMatchObject({ step: 10_800, series: [{ points: [{ time: '2026-10-02T09:00:00.000Z', mean: 5.5, max: 11 }] }] });
+    expect(month.result).toMatchObject({
+      step: 10_800,
+      series: [{ points: [{ time: '2026-10-02T09:00:00.000Z', mean: 5.5, max: 11 }] }],
+    });
     expect(month.result.end - month.result.start).toBe(30 * DAY);
   });
 
@@ -226,7 +279,8 @@ describe('metric store rollups, pruning and budgets in workerd SQLite', () => {
       await call('ingest', 'prune', gauges(1), old + index * 5 * MINUTE, old + index * 5 * MINUTE);
     }
     const before = await call<{ resolution: number; n: number }[]>('rows', 'prune');
-    const fiveMinute = (rows: { resolution: number; n: number }[]) => rows.find((row) => row.resolution === 300)?.n ?? 0;
+    const fiveMinute = (rows: { resolution: number; n: number }[]) =>
+      rows.find((row) => row.resolution === 300)?.n ?? 0;
     const first = await call<Measured<null>>('ingest', 'prune', gauges(1), now, now);
     const afterFirst = fiveMinute(await call('rows', 'prune'));
     expect(fiveMinute(before) - afterFirst).toBe(32 - 1);
@@ -248,7 +302,9 @@ describe('metric store rollups, pruning and budgets in workerd SQLite', () => {
     const twoYears = await call<Measured<Summary>>('summarize', 'budget', 'two_years', now + DAY, []);
     expect(twoYears.read).toBeLessThanOrEqual(4);
     expect(twoYears.result.series.length).toBe(3 + 4 + 2 * 3 + 2 * 3);
-    const halfYear = await call<Measured<Summary>>('summarize', 'budget', 'half_year', now + DAY, ['memory_used_bytes']);
+    const halfYear = await call<Measured<Summary>>('summarize', 'budget', 'half_year', now + DAY, [
+      'memory_used_bytes',
+    ]);
     expect(halfYear.read).toBeLessThanOrEqual(4);
     expect(halfYear.result.series[0]?.points).toHaveLength(3);
   });
@@ -279,23 +335,32 @@ export default {
 describe('a failed sample in workerd SQLite', () => {
   it('rolls back alone and the report still lands', async () => {
     const result = await build({
-    ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`] } : {}),
+      ...(process.env.TEST_SRCDIR ? { nodePaths: [`${process.cwd()}/node_modules`] } : {}),
       stdin: { contents: BROKEN, resolveDir: resolve('.'), loader: 'ts' },
-      bundle: true, format: 'esm', platform: 'neutral', external: ['cloudflare:workers'], write: false,
+      bundle: true,
+      format: 'esm',
+      platform: 'neutral',
+      external: ['cloudflare:workers'],
+      write: false,
     });
     const script = result.outputFiles[0]?.text;
     if (!script) throw new Error('esbuild produced no probe');
-    const mf = new Miniflare(convertV4MiniflareOptions({
-      modules: true, script, compatibilityDate: '2026-09-29',
-      durableObjects: { BROKEN: { className: 'Broken', useSQLite: true } },
-      bindings: { HOST_KEY: 'vps', HOST_EPOCH: '1' },
-    }));
+    const mf = new Miniflare(
+      convertV4MiniflareOptions({
+        modules: true,
+        script,
+        compatibilityDate: '2026-09-29',
+        durableObjects: { BROKEN: { className: 'Broken', useSQLite: true } },
+        bindings: { HOST_KEY: 'vps', HOST_EPOCH: '1' },
+      }),
+    );
     try {
       const text = JSON.stringify(report(1, AT, fixture.metrics));
       const response = await mf.dispatchFetch('http://probe/', {
-        method: 'POST', body: JSON.stringify({ text, hash: createHash('sha256').update(text).digest('hex'), now: AT }),
+        method: 'POST',
+        body: JSON.stringify({ text, hash: createHash('sha256').update(text).digest('hex'), now: AT }),
       });
-      const body = await response.json() as { accepted: unknown; rows: number };
+      const body = (await response.json()) as { accepted: unknown; rows: number };
       expect(body.accepted).toEqual({ accepted: true, sequence: 1 });
       expect(body.rows).toBe(0);
     } finally {

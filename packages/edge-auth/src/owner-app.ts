@@ -75,7 +75,8 @@ export interface OwnerAppAuth<E extends OwnerAppSettings> {
 /** The owner checks of an app whose public host `publicHost` reads from its settings (null when it has none). */
 export function createOwnerAppAuth<E extends OwnerAppSettings>(publicHost: (env: E) => string | null): OwnerAppAuth<E> {
   const verifier = createAccessVerifier();
-  const allowedOrigins = (env: E, url: URL, bypassed: boolean): string[] => ownerAppOrigins(publicHost(env), url, bypassed);
+  const allowedOrigins = (env: E, url: URL, bypassed: boolean): string[] =>
+    ownerAppOrigins(publicHost(env), url, bypassed);
   return {
     policy: ownerAppPolicy,
     authenticate: async (request, env) => {

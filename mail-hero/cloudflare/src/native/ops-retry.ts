@@ -35,12 +35,22 @@ import { MAX_RETRIES_PER_RUN, type RetryFacts, type RetryTarget } from './ops-ca
  * long outage), an attempt whose result is unknown (the consumer dedupes the same event ID), and transient or
  * route-class HTTP results (pipeline.ts deliverJob: 408, 429, 5xx; 404, 405 and redirects, read as a deploy or routing
  * gap: they block a revision for cooldowns with automatic rechecks, and for the owner only once those are used up). */
-export const RETRYABLE_ERRORS = ['retry_window_expired', 'result_unknown', 'network_error', 'timeout', 'http_408', 'http_429',
-  'http_404', 'http_405'] as const;
+export const RETRYABLE_ERRORS = [
+  'retry_window_expired',
+  'result_unknown',
+  'network_error',
+  'timeout',
+  'http_408',
+  'http_429',
+  'http_404',
+  'http_405',
+] as const;
 /** The status classes among them, as GLOB patterns: 5xx and 3xx. */
 export const RETRYABLE_STATUS_GLOBS = ['http_5[0-9][0-9]', 'http_3[0-9][0-9]'] as const;
-const retryableSQL = (column: string) => `(${column} IN(${RETRYABLE_ERRORS.map(code => `'${code}'`).join(',')})` +
-  RETRYABLE_STATUS_GLOBS.map(glob => ` OR ${column} GLOB '${glob}'`).join('') + ')';
+const retryableSQL = (column: string) =>
+  `(${column} IN(${RETRYABLE_ERRORS.map((code) => `'${code}'`).join(',')})` +
+  RETRYABLE_STATUS_GLOBS.map((glob) => ` OR ${column} GLOB '${glob}'`).join('') +
+  ')';
 
 /** The qualifying deliveries, in no order. Binds: the time (ISO, a due recheck), the window's start (ISO). */
 const ELIGIBLE = `FROM messages m INDEXED BY messages_unsettled_idx
@@ -73,7 +83,11 @@ const windowStart = (now: number) => iso(now - RETRY_WINDOW_MS);
 
 /** The facts the coordinator holds (ops-catalog.ts RetryFacts): the deployment's variables, pause_sending's hold and the
  * snapshot lease. */
-export function retryFacts(env: Pick<Env, 'MAINTENANCE_MODE' | 'FORCE_SEND_PAUSED'>, backupActive: boolean, opPaused = false): RetryFacts {
+export function retryFacts(
+  env: Pick<Env, 'MAINTENANCE_MODE' | 'FORCE_SEND_PAUSED'>,
+  backupActive: boolean,
+  opPaused = false,
+): RetryFacts {
   const forceSendPaused = env.FORCE_SEND_PAUSED === 'true' || env.FORCE_SEND_PAUSED === '1';
   return { maintenance: env.MAINTENANCE_MODE === 'true', forceSendPaused, opPaused, backupActive };
 }
@@ -86,14 +100,18 @@ export async function retryTarget(env: Pick<Env, 'DB'>, now: number): Promise<Re
     sendPaused: !!row.send_paused,
     forwarding: row.mode === 'forward' && !!row.current_endpoint_id,
     endpointPaused: !!row.paused || !!row.archived_at,
-    endpointBlocked: !!row.blocked_reason && (!row.blocked_until || Date.parse(row.blocked_until) > now
-      || Number(row.blocked_rechecks) >= ROUTE_BLOCK_MAX_RECHECKS),
+    endpointBlocked:
+      !!row.blocked_reason &&
+      (!row.blocked_until ||
+        Date.parse(row.blocked_until) > now ||
+        Number(row.blocked_rechecks) >= ROUTE_BLOCK_MAX_RECHECKS),
     eligible: !!row.eligible,
   };
 }
 /** The pass (RETRY_SQL): the event IDs it set pending, at most MAX_RETRIES_PER_RUN, due at `now`. */
 export async function retryFailedDeliveries(env: Pick<Env, 'DB'>, now: number): Promise<string[]> {
-  const result = await env.DB.prepare(RETRY_SQL).bind(iso(now), iso(now), windowStart(now), MAX_RETRIES_PER_RUN)
+  const result = await env.DB.prepare(RETRY_SQL)
+    .bind(iso(now), iso(now), windowStart(now), MAX_RETRIES_PER_RUN)
     .all<{ event_id: string }>();
-  return (result.results ?? []).map(row => row.event_id);
+  return (result.results ?? []).map((row) => row.event_id);
 }

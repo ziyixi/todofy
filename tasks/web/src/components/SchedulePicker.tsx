@@ -1,5 +1,5 @@
-import { useId, useRef, useState } from "react";
-import { Popover } from "@base-ui/react/popover";
+import { useId, useRef, useState } from 'react';
+import { Popover } from '@base-ui/react/popover';
 import {
   CalendarDays,
   CalendarRange,
@@ -11,16 +11,16 @@ import {
   Sofa,
   CalendarArrowUp,
   X,
-} from "lucide-react";
-import { api, describeError } from "../api";
-import { dateLabel, shiftDate, todayDate } from "../dates";
-import { repeatLabel } from "../recurrence-controls";
-import { DateCalendar } from "./DateCalendar";
-import { RecurrencePicker } from "./RecurrencePicker";
-import "./property-pickers.css";
+} from 'lucide-react';
+import { api, describeError } from '../api';
+import { dateLabel, shiftDate, todayDate } from '../dates';
+import { repeatLabel } from '../recurrence-controls';
+import { DateCalendar } from './DateCalendar';
+import { RecurrencePicker } from './RecurrencePicker';
+import './property-pickers.css';
 
 interface Props {
-  label: "Date" | "Deadline";
+  label: 'Date' | 'Deadline';
   open: boolean;
   onOpenChange: (open: boolean) => void;
   value: string;
@@ -50,15 +50,15 @@ export function SchedulePicker({
   onTextChange,
   onParse,
   preview,
-  time = "",
+  time = '',
   onTimeChange,
   recurrence,
   onRecurrenceChange,
   anchor,
 }: Props) {
-  const [deadlineText, setDeadlineText] = useState("");
+  const [deadlineText, setDeadlineText] = useState('');
   const [parsing, setParsing] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
   const [timeExpanded, setTimeExpanded] = useState(false);
   const [repeatExpanded, setRepeatExpanded] = useState(false);
   const portal = useRef<HTMLElement | null>(null);
@@ -68,12 +68,12 @@ export function SchedulePicker({
   const repeatPanelId = useId();
   const today = todayDate(new Date(), timeZone || undefined);
   const weekday = new Date(`${today}T12:00:00`).getDay();
-  const isDeadline = label === "Deadline";
-  const inputText = isDeadline ? deadlineText : text || "";
+  const isDeadline = label === 'Deadline';
+  const inputText = isDeadline ? deadlineText : text || '';
   const busy = disabled || parsing;
-  const repeatText = repeatLabel(recurrence || "");
+  const repeatText = repeatLabel(recurrence || '');
   async function choose(date: string) {
-    setError("");
+    setError('');
     try {
       await onChange(date);
       onOpenChange(false);
@@ -83,7 +83,7 @@ export function SchedulePicker({
   }
   async function parseText() {
     if (!inputText.trim()) return;
-    setError("");
+    setError('');
     setParsing(true);
     try {
       if (onParse) {
@@ -92,9 +92,7 @@ export function SchedulePicker({
       }
       const result = await api.previewDate({ text: inputText, timeZone });
       if (result.recurrence || result.dueDatetime) {
-        setError(
-          "A deadline uses a single date. Add a time or repeat rule under Date.",
-        );
+        setError('A deadline uses a single date. Add a time or repeat rule under Date.');
         return;
       }
       await choose(result.dueDate);
@@ -105,24 +103,24 @@ export function SchedulePicker({
     }
   }
   const choices = [
-    { label: "Today", date: today, Icon: Sun, color: "var(--tasks-green)" },
+    { label: 'Today', date: today, Icon: Sun, color: 'var(--tasks-green)' },
     {
-      label: "Tomorrow",
+      label: 'Tomorrow',
       date: shiftDate(today, 1),
       Icon: Sunrise,
-      color: "var(--tasks-amber)",
+      color: 'var(--tasks-amber)',
     },
     {
-      label: "This weekend",
+      label: 'This weekend',
       date: shiftDate(today, (6 - weekday + 7) % 7),
       Icon: Sofa,
-      color: "var(--tasks-blue)",
+      color: 'var(--tasks-blue)',
     },
     {
-      label: "Next week",
+      label: 'Next week',
       date: shiftDate(today, (7 - weekday) % 7 || 7),
       Icon: CalendarArrowUp,
-      color: "var(--tasks-violet)",
+      color: 'var(--tasks-violet)',
     },
   ];
   return (
@@ -140,7 +138,7 @@ export function SchedulePicker({
       >
         {!anchor && (
           <Popover.Trigger
-            className={`property-trigger${value ? " has-date" : ""}`}
+            className={`property-trigger${value ? ' has-date' : ''}`}
             aria-label={label}
             disabled={busy}
             style={
@@ -148,42 +146,33 @@ export function SchedulePicker({
                 ? {
                     color:
                       value < today
-                        ? "var(--tasks-red)"
+                        ? 'var(--tasks-red)'
                         : value === today
-                          ? "var(--tasks-green)"
+                          ? 'var(--tasks-green)'
                           : value === shiftDate(today, 1)
-                            ? "var(--tasks-amber)"
-                            : "var(--tasks-purple)",
+                            ? 'var(--tasks-amber)'
+                            : 'var(--tasks-purple)',
                   }
                 : undefined
             }
             ref={(element: HTMLButtonElement | null) => {
-              portal.current = element?.closest("dialog") ?? null;
+              portal.current = element?.closest('dialog') ?? null;
             }}
           >
-            {isDeadline ? (
-              <CalendarRange size={16} />
-            ) : (
-              <CalendarDays size={16} />
-            )}
+            {isDeadline ? <CalendarRange size={16} /> : <CalendarDays size={16} />}
             <span className="property-value">
               {value
-                ? `${dateLabel(value, today)}${time ? ` · ${time}` : ""}`
+                ? `${dateLabel(value, today)}${time ? ` · ${time}` : ''}`
                 : isDeadline
-                  ? "Set deadline"
-                  : "No date"}
+                  ? 'Set deadline'
+                  : 'No date'}
             </span>
             {recurrence && <Repeat2 size={13} aria-label="Repeating task" />}
             <ChevronDown size={12} className="property-chevron" />
           </Popover.Trigger>
         )}
-        <Popover.Portal container={anchor?.closest("dialog") ?? portal}>
-          <Popover.Positioner
-            anchor={anchor}
-            align="start"
-            sideOffset={5}
-            className="property-positioner"
-          >
+        <Popover.Portal container={anchor?.closest('dialog') ?? portal}>
+          <Popover.Positioner anchor={anchor} align="start" sideOffset={5} className="property-positioner">
             <Popover.Popup
               className="property-popup schedule-popup"
               initialFocus={input}
@@ -193,21 +182,18 @@ export function SchedulePicker({
               <div className="schedule-search">
                 <input
                   ref={input}
-                  aria-label={isDeadline ? "Deadline text" : "Schedule"}
+                  aria-label={isDeadline ? 'Deadline text' : 'Schedule'}
                   placeholder="YYYY-MM-DD or tomorrow"
                   aria-describedby={inputHelpId}
                   value={inputText}
                   disabled={busy}
                   onChange={(event) => {
-                    setError("");
+                    setError('');
                     if (isDeadline) setDeadlineText(event.target.value);
                     else onTextChange?.(event.target.value);
                   }}
                   onKeyDown={(event) => {
-                    if (
-                      event.key === "Enter" &&
-                      !event.nativeEvent.isComposing
-                    ) {
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
                       event.preventDefault();
                       event.stopPropagation();
                       void parseText();
@@ -215,12 +201,7 @@ export function SchedulePicker({
                   }}
                 />
                 {inputText.trim() && (
-                  <button
-                    type="button"
-                    className="schedule-parse"
-                    disabled={busy}
-                    onClick={() => void parseText()}
-                  >
+                  <button type="button" className="schedule-parse" disabled={busy} onClick={() => void parseText()}>
                     Apply
                   </button>
                 )}
@@ -250,20 +231,15 @@ export function SchedulePicker({
                     <Icon size={17} style={{ color }} />
                     <span className="property-value">{title}</span>
                     <small>
-                      {new Date(`${date}T12:00:00`).toLocaleDateString("en", {
-                        weekday: "short",
+                      {new Date(`${date}T12:00:00`).toLocaleDateString('en', {
+                        weekday: 'short',
                       })}
                     </small>
                   </button>
                 ))}
-                <button
-                  type="button"
-                  className="property-option"
-                  disabled={busy}
-                  onClick={() => void choose("")}
-                >
+                <button type="button" className="property-option" disabled={busy} onClick={() => void choose('')}>
                   <X size={17} />
-                  <span>No {isDeadline ? "deadline" : "date"}</span>
+                  <span>No {isDeadline ? 'deadline' : 'date'}</span>
                 </button>
               </div>
               <DateCalendar
@@ -287,7 +263,7 @@ export function SchedulePicker({
                         onClick={() => setTimeExpanded(!timeExpanded)}
                       >
                         <Clock size={15} />
-                        <span>{time ? `Time · ${time}` : "Add time"}</span>
+                        <span>{time ? `Time · ${time}` : 'Add time'}</span>
                         <ChevronDown size={13} />
                       </button>
                       {timeExpanded && (
@@ -299,16 +275,10 @@ export function SchedulePicker({
                               type="time"
                               value={time}
                               disabled={!value || busy}
-                              onChange={(event) =>
-                                void onTimeChange?.(event.target.value)
-                              }
+                              onChange={(event) => void onTimeChange?.(event.target.value)}
                             />
                           </label>
-                          {timeZone && (
-                            <span className="schedule-zone">
-                              {timeZone.replaceAll("_", " ")}
-                            </span>
-                          )}
+                          {timeZone && <span className="schedule-zone">{timeZone.replaceAll('_', ' ')}</span>}
                         </div>
                       )}
                     </>
@@ -331,7 +301,7 @@ export function SchedulePicker({
                       {repeatExpanded && (
                         <div className="schedule-repeat" id={repeatPanelId}>
                           <RecurrencePicker
-                            value={recurrence || ""}
+                            value={recurrence || ''}
                             date={value || today}
                             disabled={busy}
                             onChange={onRecurrenceChange}

@@ -59,9 +59,20 @@ export interface PlatformSigner {
  * does not hold (`not_found`).
  */
 export type PlatformOpsCode =
-  | 'not_offered' | 'not_configured' | 'invalid_input' | 'timeout' | 'unavailable' | 'invalid_output' | 'access_denied' | 'unauthorized'
-  | 'signature_invalid' | 'request_expired' | 'nonce_reused' | 'not_found';
-export type PlatformCall<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly code: PlatformOpsCode };
+  | 'not_offered'
+  | 'not_configured'
+  | 'invalid_input'
+  | 'timeout'
+  | 'unavailable'
+  | 'invalid_output'
+  | 'access_denied'
+  | 'unauthorized'
+  | 'signature_invalid'
+  | 'request_expired'
+  | 'nonce_reused'
+  | 'not_found';
+export type PlatformCall<T> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly code: PlatformOpsCode };
 
 /** The daemon's ErrorInfo reasons (platform.ops.v1 ErrorReason, common.errors.v1 CommonReason) and Home's code of each. */
 const REASONS: Readonly<Record<string, PlatformOpsCode>> = {
@@ -96,7 +107,11 @@ export function wholeSeconds(at: number): string {
 /** `value` with every object's keys sorted, for the canonical JSON. */
 function sorted(value: unknown): unknown {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
-  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sorted((value as Record<string, unknown>)[key])]));
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [key, sorted((value as Record<string, unknown>)[key])]),
+  );
 }
 
 /** The bytes the daemon verifies: the request without its signature, keys sorted, no whitespace (RFC 8785 for these values). */
@@ -105,7 +120,9 @@ export function canonicalBytes(fields: Omit<platform.RunOperationRequest, 'signa
 }
 
 /** The channel's settings, or null when one is missing or malformed: not configured. */
-export function platformOpsSettings(config: PlatformOpsConfig): { readonly origin: string; readonly headers: Readonly<Record<string, string>> } | null {
+export function platformOpsSettings(
+  config: PlatformOpsConfig,
+): { readonly origin: string; readonly headers: Readonly<Record<string, string>> } | null {
   const token = (config.PLATFORM_OPS_TOKEN ?? '').trim();
   const id = (config.PLATFORM_OPS_ACCESS_CLIENT_ID ?? '').trim();
   const secret = (config.PLATFORM_OPS_ACCESS_CLIENT_SECRET ?? '').trim();
@@ -117,17 +134,33 @@ export function platformOpsSettings(config: PlatformOpsConfig): { readonly origi
   }
   // The daemon's own rule for its operations bearer: 24 to 512 characters without whitespace.
   const plain = (value: string, min: number) => value.length >= min && value.length <= 512 && !/\s/.test(value);
-  if (origin.protocol !== 'https:' || origin.origin !== config.PLATFORM_OPS_ORIGIN || !plain(token, 24) || !plain(id, 1) || !plain(secret, 1)) return null;
+  if (
+    origin.protocol !== 'https:' ||
+    origin.origin !== config.PLATFORM_OPS_ORIGIN ||
+    !plain(token, 24) ||
+    !plain(id, 1) ||
+    !plain(secret, 1)
+  )
+    return null;
   return {
     origin: origin.origin,
-    headers: { authorization: `Bearer ${token}`, 'cf-access-client-id': id, 'cf-access-client-secret': secret, accept: 'application/json', 'user-agent': 'home' },
+    headers: {
+      authorization: `Bearer ${token}`,
+      'cf-access-client-id': id,
+      'cf-access-client-secret': secret,
+      accept: 'application/json',
+      'user-agent': 'home',
+    },
   };
 }
 
 /** The request as the codec reads it strictly and writes it back, when that changes nothing (else the daemon refuses it). */
 function canonicalRequest(request: platform.RunOperationRequest): boolean {
   try {
-    const written = toWire(RunOperationRequestSchema, fromWire(RunOperationRequestSchema, request, { strict: true }).message);
+    const written = toWire(
+      RunOperationRequestSchema,
+      fromWire(RunOperationRequestSchema, request, { strict: true }).message,
+    );
     return JSON.stringify(sorted(written)) === JSON.stringify(sorted(request));
   } catch (error) {
     if (error instanceof WireJsonError) return false;
@@ -139,10 +172,21 @@ function canonicalRequest(request: platform.RunOperationRequest): boolean {
  * The signed request for `op` with `nonce` at `now`: the fields the daemon verifies, their signature by the key, and
  * nothing else; null when the IDL refuses them, or the key changed while it signed.
  */
-export async function signedRequest(op: string, nonce: string, signer: PlatformSigner, now: number): Promise<platform.RunOperationRequest | null> {
+export async function signedRequest(
+  op: string,
+  nonce: string,
+  signer: PlatformSigner,
+  now: number,
+): Promise<platform.RunOperationRequest | null> {
   const { key_id: keyId } = await signer.current(now);
   // The operation id is checked with the IDL's closed list below, with every other field.
-  const fields = { op_id: op as platform.RunOperationRequest['op_id'], params: {}, nonce, expires_at: wholeSeconds(now + REQUEST_TTL_MS), key_id: keyId };
+  const fields = {
+    op_id: op as platform.RunOperationRequest['op_id'],
+    params: {},
+    nonce,
+    expires_at: wholeSeconds(now + REQUEST_TTL_MS),
+    key_id: keyId,
+  };
   const signed = await signer.sign(canonicalBytes(fields), now);
   if (signed.key_id !== keyId) return null;
   const request: platform.RunOperationRequest = { ...fields, signature: signed.signature };
@@ -160,10 +204,20 @@ function conformed(value: unknown): platform.Operation | null {
 }
 
 /** One request and its answer: the Operation of `nonce` (and `op`, when known), or why there is none. Never throws. */
-async function exchange(url: string, init: RequestInit, nonce: string, op: string | null, fetcher: PlatformFetch): Promise<PlatformCall<platform.Operation>> {
+async function exchange(
+  url: string,
+  init: RequestInit,
+  nonce: string,
+  op: string | null,
+  fetcher: PlatformFetch,
+): Promise<PlatformCall<platform.Operation>> {
   let response: Response;
   try {
-    response = await fetcher(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(PLATFORM_OPS_TIMEOUT_MS) });
+    response = await fetcher(url, {
+      ...init,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(PLATFORM_OPS_TIMEOUT_MS),
+    });
   } catch (error) {
     const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
     return { ok: false, code: timedOut ? 'timeout' : 'unavailable' };
@@ -183,13 +237,18 @@ async function exchange(url: string, init: RequestInit, nonce: string, op: strin
   if (response.status === 200) {
     const operation = conformed(value);
     return operation !== null && operation.operation_id === nonce && (op === null || operation.op_id === op)
-      ? { ok: true, value: operation } : { ok: false, code: 'invalid_output' };
+      ? { ok: true, value: operation }
+      : { ok: false, code: 'invalid_output' };
   }
   const reason = parseStatus(response.status, value)?.reason;
   const code = reason === undefined ? undefined : REASONS[reason];
   if (code !== undefined) return { ok: false, code };
   // Access answers its refusals with a page, not a status.
-  return { ok: false, code: reason === undefined && (response.status === 401 || response.status === 403) ? 'access_denied' : 'unavailable' };
+  return {
+    ok: false,
+    code:
+      reason === undefined && (response.status === 401 || response.status === 403) ? 'access_denied' : 'unavailable',
+  };
 }
 
 /** Home's calls of the daemon's operations method, as the operation queue makes them (one request each at most). */
@@ -216,7 +275,7 @@ export function platformOps(deps: PlatformOpsDeps): PlatformOps {
     const settings = platformOpsSettings(deps.config);
     if (settings === null) return { ok: false, code: 'not_configured' } as const;
     const nonce = nonceOf(runId);
-    return nonce === null ? { ok: false, code: 'invalid_input' } as const : { ok: true, settings, nonce } as const;
+    return nonce === null ? ({ ok: false, code: 'invalid_input' } as const) : ({ ok: true, settings, nonce } as const);
   };
   return {
     async run(app, op, runId, now) {
@@ -224,13 +283,23 @@ export function platformOps(deps: PlatformOpsDeps): PlatformOps {
       if (!checked.ok) return checked;
       const request = await signedRequest(op, checked.nonce, deps.signer, now);
       if (request === null) return { ok: false, code: 'invalid_input' };
-      const init = { method: 'POST', headers: { ...checked.settings.headers, 'content-type': 'application/json' }, body: JSON.stringify(request) };
+      const init = {
+        method: 'POST',
+        headers: { ...checked.settings.headers, 'content-type': 'application/json' },
+        body: JSON.stringify(request),
+      };
       return exchange(checked.settings.origin + RUN_PATH, init, checked.nonce, op, fetcher);
     },
     async get(app, op, runId) {
       const checked = ready(app, op, runId);
       if (!checked.ok) return checked;
-      return exchange(`${checked.settings.origin}${OPERATION_PATH}${checked.nonce}`, { method: 'GET', headers: checked.settings.headers }, checked.nonce, op, fetcher);
+      return exchange(
+        `${checked.settings.origin}${OPERATION_PATH}${checked.nonce}`,
+        { method: 'GET', headers: checked.settings.headers },
+        checked.nonce,
+        op,
+        fetcher,
+      );
     },
   };
 }

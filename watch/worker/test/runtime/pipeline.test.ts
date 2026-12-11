@@ -7,8 +7,20 @@
  * shadow mode.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { Change_State, Change_SuppressionReason, Change_TriggerKind, DiffLine_Kind } from '@ziyixi/proto/watch/ui/v1/change_pb';
-import { EmbeddedSource_Kind, FailureReason, Watch_PauseReason, Watch_State, WatchHealth_Outcome, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import {
+  Change_State,
+  Change_SuppressionReason,
+  Change_TriggerKind,
+  DiffLine_Kind,
+} from '@ziyixi/proto/watch/ui/v1/change_pb';
+import {
+  EmbeddedSource_Kind,
+  FailureReason,
+  Watch_PauseReason,
+  Watch_State,
+  WatchHealth_Outcome,
+  type Watch,
+} from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import type { MessageInitShape } from '@ziyixi/proto/protobuf';
 import type { WatchSchema } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { atom, page, productPage, rss } from '../fake-sites.ts';
@@ -47,7 +59,10 @@ async function later(hours = 8): Promise<void> {
   await h.run(clock);
 }
 
-async function changes(id: string, filter = ''): Promise<Awaited<ReturnType<Harness['api']['listChanges']>>['changes']> {
+async function changes(
+  id: string,
+  filter = '',
+): Promise<Awaited<ReturnType<Harness['api']['listChanges']>>['changes']> {
   return (await h.api.listChanges({ parent: `watches/${id}`, filter })).changes;
 }
 
@@ -56,7 +71,11 @@ async function health(id: string) {
   return { state: watch.state, health: watch.health, pause: watch.pauseReason };
 }
 
-const item = (n: number) => ({ guid: `urn:item:${String(n)}`, title: `Synthetic headline ${String(n)}`, link: `https://news.example.org/${String(n)}` });
+const item = (n: number) => ({
+  guid: `urn:item:${String(n)}`,
+  title: `Synthetic headline ${String(n)}`,
+  link: `https://news.example.org/${String(n)}`,
+});
 
 describe('tier 2: HTML text', () => {
   it('sets the notified state on the first check without a change, then a changed line is pending, then confirmed', async () => {
@@ -88,8 +107,12 @@ describe('tier 2: HTML text', () => {
     expect(confirmed?.summary).toBe('新增 1 行，删除 1 行');
     expect(confirmed?.watchDisplayName).toBe('html');
     // The notification outbox got the event (W3 delivers it): IDs, kind and policy only.
-    const events = await h.sql<{ kind: string; watch_id: string; change_id: string; policy: string }>('SELECT kind, watch_id, change_id, policy FROM notifications');
-    expect(events).toEqual([{ kind: 'change_confirmed', watch_id: 'html', change_id: confirmed?.name.split('/').pop(), policy: 'digest' }]);
+    const events = await h.sql<{ kind: string; watch_id: string; change_id: string; policy: string }>(
+      'SELECT kind, watch_id, change_id, policy FROM notifications',
+    );
+    expect(events).toEqual([
+      { kind: 'change_confirmed', watch_id: 'html', change_id: confirmed?.name.split('/').pop(), policy: 'digest' },
+    ]);
 
     // Acknowledged, it leaves the inbox; the same page again is no change.
     await h.api.acknowledgeChange({ name: confirmed?.name ?? '', requestId: op() });
@@ -103,7 +126,11 @@ describe('tier 2: HTML text', () => {
     const body = (price: string, nav: string) =>
       `<!doctype html><html><head><title>t</title></head><body><nav>${nav}</nav><div id="main"><h2>Fish &amp; chips</h2><p>Price ${price}</p><script>document.write("x")</script></div><aside id="ads">Ad ${nav}</aside></body></html>`;
     h.sites.html(url, body('5', 'one'));
-    await watchOf('select', { uri: url, source: { html: { includeSelectors: ['div#main'] } }, stability: { skipConfirmation: true } });
+    await watchOf('select', {
+      uri: url,
+      source: { html: { includeSelectors: ['div#main'] } },
+      stability: { skipConfirmation: true },
+    });
     // A change outside the selector (the nav, the aside) is not read at all.
     h.sites.html(url, body('5', 'two'));
     await later();
@@ -119,10 +146,16 @@ describe('tier 2: HTML text', () => {
     const url = 'https://markdown.example.com/doc';
     h.sites.set(url, (request) => {
       expect(request.headers.get('accept')).toMatch(/^text\/markdown/);
-      return { headers: { 'content-type': 'text/markdown; charset=utf-8' }, body: '# Release notes\n\n- Version **1.2.0** is out\n- See [the changelog](/changes)\n' };
+      return {
+        headers: { 'content-type': 'text/markdown; charset=utf-8' },
+        body: '# Release notes\n\n- Version **1.2.0** is out\n- See [the changelog](/changes)\n',
+      };
     });
     await watchOf('md', { uri: url, stability: { skipConfirmation: true } });
-    h.sites.set(url, { headers: { 'content-type': 'text/markdown; charset=utf-8' }, body: '# Release notes\n\n- Version **1.3.0** is out\n- See [the changelog](/changes)\n' });
+    h.sites.set(url, {
+      headers: { 'content-type': 'text/markdown; charset=utf-8' },
+      body: '# Release notes\n\n- Version **1.3.0** is out\n- See [the changelog](/changes)\n',
+    });
     await later();
     const [change] = await changes('md');
     expect(change?.diffLines.map((line) => line.text)).toEqual(['Version 1.2.0 is out', 'Version 1.3.0 is out']);
@@ -135,7 +168,10 @@ describe('tier 0: structured sources', () => {
     h.sites.set(url, { headers: { 'content-type': 'application/rss+xml' }, body: rss([item(1), item(2)]) });
     await watchOf('rss', { uri: url, source: { feed: {} }, trigger: { newItem: {} } });
     // An edited title of a known item is no new item.
-    h.sites.set(url, { headers: { 'content-type': 'application/rss+xml' }, body: rss([{ ...item(1), title: 'Edited headline 1' }, item(2)]) });
+    h.sites.set(url, {
+      headers: { 'content-type': 'application/rss+xml' },
+      body: rss([{ ...item(1), title: 'Edited headline 1' }, item(2)]),
+    });
     await later();
     const [edited] = await changes('rss');
     expect(edited?.state).toBe(Change_State.SUPPRESSED);
@@ -144,16 +180,27 @@ describe('tier 0: structured sources', () => {
     await later();
     const [fresh] = await changes('rss', 'state = NEW');
     expect(fresh?.summary).toBe('新增 1 项');
-    expect(fresh?.diffLines.filter((line) => line.kind === DiffLine_Kind.ADDED).map((line) => line.text)).toContain('Synthetic headline 3 — https://news.example.org/3');
+    expect(fresh?.diffLines.filter((line) => line.kind === DiffLine_Kind.ADDED).map((line) => line.text)).toContain(
+      'Synthetic headline 3 — https://news.example.org/3',
+    );
   });
 
   it('Atom and JSON Feed parse; an HTML page where a feed belongs is WRONG_CONTENT_TYPE', async () => {
     const atomUrl = 'https://atom.example.org/feed';
-    h.sites.set(atomUrl, { headers: { 'content-type': 'application/atom+xml' }, body: atom([{ id: 'tag:x,1', title: 'First', link: 'https://atom.example.org/1' }]) });
+    h.sites.set(atomUrl, {
+      headers: { 'content-type': 'application/atom+xml' },
+      body: atom([{ id: 'tag:x,1', title: 'First', link: 'https://atom.example.org/1' }]),
+    });
     await watchOf('atom', { uri: atomUrl, source: { feed: {} } });
     expect((await health('atom')).health?.lastOutcome).toBe(WatchHealth_Outcome.UNCHANGED);
     const jsonUrl = 'https://jsonfeed.example.org/feed.json';
-    h.sites.set(jsonUrl, { headers: { 'content-type': 'application/feed+json' }, body: JSON.stringify({ version: 'https://jsonfeed.org/version/1.1', items: [{ id: '1', title: 'One', url: 'https://jsonfeed.example.org/1' }] }) });
+    h.sites.set(jsonUrl, {
+      headers: { 'content-type': 'application/feed+json' },
+      body: JSON.stringify({
+        version: 'https://jsonfeed.org/version/1.1',
+        items: [{ id: '1', title: 'One', url: 'https://jsonfeed.example.org/1' }],
+      }),
+    });
     await watchOf('jsonfeed', { uri: jsonUrl, source: { feed: {} } });
     expect((await health('jsonfeed')).health?.lastFailure).toBe(FailureReason.UNSPECIFIED);
     const wrong = 'https://wrongtype.example.org/feed';
@@ -164,9 +211,16 @@ describe('tier 0: structured sources', () => {
 
   it('JSON API with a JSONPath: a NumberTrigger fires when the value falls to its lower threshold', async () => {
     const url = 'https://api.example.net/v1/price';
-    const answer = (price: number) => ({ headers: { 'content-type': 'application/json' }, body: JSON.stringify({ product: { name: 'Synthetic widget', price, updated: '2026-10-01T00:00:00Z' } }) });
+    const answer = (price: number) => ({
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ product: { name: 'Synthetic widget', price, updated: '2026-10-01T00:00:00Z' } }),
+    });
     h.sites.set(url, answer(120));
-    await watchOf('api', { uri: url, source: { json: { path: '$.product.price' } }, trigger: { number: { lowerThreshold: 100 } } });
+    await watchOf('api', {
+      uri: url,
+      source: { json: { path: '$.product.price' } },
+      trigger: { number: { lowerThreshold: 100 } },
+    });
     h.sites.set(url, answer(110));
     await later();
     const [above] = await changes('api');
@@ -186,7 +240,11 @@ describe('tier 0: structured sources', () => {
   it('JSON-LD: AvailabilityTrigger with only_when_available fires on the restock only', async () => {
     const url = 'https://shop.example.net/kettle';
     h.sites.html(url, productPage('Synthetic kettle', '199.00', 'InStock'));
-    await watchOf('ld', { uri: url, source: { embedded: { kind: EmbeddedSource_Kind.JSON_LD } }, trigger: { availability: { onlyWhenAvailable: true } } });
+    await watchOf('ld', {
+      uri: url,
+      source: { embedded: { kind: EmbeddedSource_Kind.JSON_LD } },
+      trigger: { availability: { onlyWhenAvailable: true } },
+    });
     h.sites.html(url, productPage('Synthetic kettle', '199.00', 'OutOfStock'));
     await later();
     expect((await changes('ld'))[0]?.state).toBe(Change_State.SUPPRESSED);
@@ -201,9 +259,17 @@ describe('tier 0: structured sources', () => {
 
   it('__NEXT_DATA__ with a path, and a missing value is VALUE_MISSING', async () => {
     const url = 'https://next.example.com/release';
-    const body = (version: string) => page('Release', '<p>Loading the latest release information now…</p>', `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { release: { version } } } })}</script>`);
+    const body = (version: string) =>
+      page(
+        'Release',
+        '<p>Loading the latest release information now…</p>',
+        `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { release: { version } } } })}</script>`,
+      );
     h.sites.html(url, body('1.0.0'));
-    await watchOf('next', { uri: url, source: { embedded: { kind: EmbeddedSource_Kind.NEXT_DATA, path: '$.props.pageProps.release.version' } } });
+    await watchOf('next', {
+      uri: url,
+      source: { embedded: { kind: EmbeddedSource_Kind.NEXT_DATA, path: '$.props.pageProps.release.version' } },
+    });
     h.sites.html(url, body('1.1.0'));
     await later();
     expect((await changes('next', 'state = NEW'))[0]?.diffLines.map((line) => line.text)).toEqual(['1.0.0', '1.1.0']);
@@ -218,10 +284,16 @@ describe('stage 1: short-circuits', () => {
   it('a 304 skips the parse and the snapshot; the same bytes skip them too; validators are sent', async () => {
     const url = 'https://etag.example.com/doc';
     h.sites.set(url, (request) =>
-      request.headers.get('if-none-match') === '"v1"' ? { status: 304 } : { headers: { 'content-type': 'text/html', etag: '"v1"' }, body: page('Doc', '<p>A stable document with enough text.</p>') },
+      request.headers.get('if-none-match') === '"v1"'
+        ? { status: 304 }
+        : {
+            headers: { 'content-type': 'text/html', etag: '"v1"' },
+            body: page('Doc', '<p>A stable document with enough text.</p>'),
+          },
     );
     await watchOf('etag', { uri: url });
-    const snapshots = async () => (await h.sql<{ n: number }>('SELECT count(*) AS n FROM snapshots WHERE watch_id = ?', 'etag'))[0]?.n;
+    const snapshots = async () =>
+      (await h.sql<{ n: number }>('SELECT count(*) AS n FROM snapshots WHERE watch_id = ?', 'etag'))[0]?.n;
     expect(await snapshots()).toBe(1);
     await later();
     expect(h.sites.requestsTo(url).at(-1)?.headers['if-none-match']).toBe('"v1"');
@@ -258,7 +330,10 @@ describe('stage 3: masks', () => {
     // An absolute date or a number is kept: the price matters.
     h.sites.html(url, body(3).replace('¥1,299', '¥1,199'));
     await later();
-    expect((await changes('masks'))[0]?.diffLines.map((line) => line.text)).toEqual(['Price ¥1,299 on 2026-10-01', 'Price ¥1,199 on 2026-10-01']);
+    expect((await changes('masks'))[0]?.diffLines.map((line) => line.text)).toEqual([
+      'Price ¥1,299 on 2026-10-01',
+      'Price ¥1,199 on 2026-10-01',
+    ]);
   });
 
   it('ignored lines are dropped from both sides of every comparison (the drawer\'s "ignore this line"); the undo brings them back', async () => {
@@ -272,7 +347,11 @@ describe('stage 3: masks', () => {
     const notified = (await watchRow(h, 'ignore'))['baseline_id'];
     const watch = await h.api.getWatch({ name: 'watches/ignore' });
     const ignoredLines = ['Visitors today: 121', 'Visitors today: 122'];
-    await h.api.updateWatch({ watch: { name: watch.name, etag: watch.etag, normalize: { ignoredLines } }, updateMask: { paths: ['normalize.ignored_lines'] }, requestId: op() });
+    await h.api.updateWatch({
+      watch: { name: watch.name, etag: watch.etag, normalize: { ignoredLines } },
+      updateMask: { paths: ['normalize.ignored_lines'] },
+      requestId: op(),
+    });
     h.sites.html(url, page('P', '<p>Visitors today: 122</p><p>The article text stays the same.</p>'));
     await later();
     // Ignoring is not a change of what is read: the notified state stays, and 121 -> 122 is no change.
@@ -284,7 +363,11 @@ describe('stage 3: masks', () => {
     expect(preview.normalizedLines).not.toContain('Visitors today: 122');
     // The undo: the line counts again, against the same notified state (121), and never as a change of its own.
     const ignoring = await h.api.getWatch({ name: 'watches/ignore' });
-    await h.api.updateWatch({ watch: { name: ignoring.name, etag: ignoring.etag, normalize: { ignoredLines: [] } }, updateMask: { paths: ['normalize.ignored_lines'] }, requestId: op() });
+    await h.api.updateWatch({
+      watch: { name: ignoring.name, etag: ignoring.etag, normalize: { ignoredLines: [] } },
+      updateMask: { paths: ['normalize.ignored_lines'] },
+      requestId: op(),
+    });
     await later();
     const [undone] = await changes('ignore');
     expect(undone?.diffLines.map((line) => line.text)).toEqual(['Visitors today: 121', 'Visitors today: 122']);
@@ -293,7 +376,10 @@ describe('stage 3: masks', () => {
 
 describe('ignoring a line while a real change is pending', () => {
   const body = (price: string, visitors: string) =>
-    page('P', `<p>The price of the synthetic item is ${price} yuan.</p><p>Visitors ${visitors}</p><p>Another stable line of synthetic text.</p>`);
+    page(
+      'P',
+      `<p>The price of the synthetic item is ${price} yuan.</p><p>Visitors ${visitors}</p><p>Another stable line of synthetic text.</p>`,
+    );
 
   /** A watch whose visitor counter changed alone (suppressed), then whose price changed too (pending). */
   async function pendingWithNoise(id: string, url: string): Promise<void> {
@@ -308,7 +394,11 @@ describe('ignoring a line while a real change is pending', () => {
 
   async function setIgnored(id: string, lines: string[]): Promise<void> {
     const watch = await h.api.getWatch({ name: `watches/${id}` });
-    await h.api.updateWatch({ watch: { name: watch.name, etag: watch.etag, normalize: { ignoredLines: lines } }, updateMask: { paths: ['normalize.ignored_lines', 'etag'] }, requestId: op() });
+    await h.api.updateWatch({
+      watch: { name: watch.name, etag: watch.etag, normalize: { ignoredLines: lines } },
+      updateMask: { paths: ['normalize.ignored_lines', 'etag'] },
+      requestId: op(),
+    });
   }
 
   it('keeps the pending change and confirms it at the confirmation fetch', async () => {
@@ -321,13 +411,22 @@ describe('ignoring a line while a real change is pending', () => {
     await h.clock(clock);
     await h.run(clock);
     const [confirmed] = await changes('ign', 'state = NEW');
-    expect(confirmed?.diffLines.map((line) => line.text)).toEqual(expect.arrayContaining(['The price of the synthetic item is 100 yuan.', 'The price of the synthetic item is 80 yuan.']));
+    expect(confirmed?.diffLines.map((line) => line.text)).toEqual(
+      expect.arrayContaining([
+        'The price of the synthetic item is 100 yuan.',
+        'The price of the synthetic item is 80 yuan.',
+      ]),
+    );
   });
 
   it('taking the ignore back keeps it too', async () => {
     const url = 'https://ignore3.example.com/p';
     h.sites.html(url, body('100', '1'));
-    await watchOf('undo', { uri: url, trigger: { anyChange: { minChangedLines: 3 } }, normalize: { ignoredLines: ['Visitors 9'] } });
+    await watchOf('undo', {
+      uri: url,
+      trigger: { anyChange: { minChangedLines: 3 } },
+      normalize: { ignoredLines: ['Visitors 9'] },
+    });
     h.sites.html(url, body('80', '3'));
     await later();
     expect(await changes('undo', 'state = PENDING_CONFIRMATION')).toHaveLength(1);
@@ -358,7 +457,11 @@ describe('ignoring a line while a real change is pending', () => {
     const url = 'https://ignore5.example.com/p';
     await pendingWithNoise('reread', url);
     const watch = await h.api.getWatch({ name: 'watches/reread' });
-    await h.api.updateWatch({ watch: { name: watch.name, etag: watch.etag, normalize: { maskNumbers: true } }, updateMask: { paths: ['normalize.mask_numbers', 'etag'] }, requestId: op() });
+    await h.api.updateWatch({
+      watch: { name: watch.name, etag: watch.etag, normalize: { maskNumbers: true } },
+      updateMask: { paths: ['normalize.mask_numbers', 'etag'] },
+      requestId: op(),
+    });
     clock += 20 * MINUTE;
     await h.clock(clock);
     await h.run(clock);
@@ -374,13 +477,25 @@ describe('pages that are hard to read', () => {
       const units = Array.from(`${bom ? '﻿' : ''}${text}`, (char) => char.charCodeAt(0));
       return new Uint8Array(units.flatMap((unit) => [unit & 0xff, unit >> 8]));
     };
-    const html = '<!doctype html><html><body><p>公告：本店营业时间为每天上午九点到下午六点，周末与节假日休息。</p></body></html>';
+    const html =
+      '<!doctype html><html><body><p>公告：本店营业时间为每天上午九点到下午六点，周末与节假日休息。</p></body></html>';
     h.sites.set('https://utf16.example.com/bom', { headers: { 'content-type': 'text/html' }, body: utf16(html, true) });
-    h.sites.set('https://utf16.example.com/header', { headers: { 'content-type': 'text/html; charset=utf-16le' }, body: utf16(html, false) });
-    h.sites.html('https://utf16.example.com/meta', '<!doctype html><html><head><meta charset="utf-16"></head><body><p>公告：本店营业时间为每天上午九点到下午六点，周末与节假日休息。</p></body></html>');
+    h.sites.set('https://utf16.example.com/header', {
+      headers: { 'content-type': 'text/html; charset=utf-16le' },
+      body: utf16(html, false),
+    });
+    h.sites.html(
+      'https://utf16.example.com/meta',
+      '<!doctype html><html><head><meta charset="utf-16"></head><body><p>公告：本店营业时间为每天上午九点到下午六点，周末与节假日休息。</p></body></html>',
+    );
     clock += DAY;
     await h.clock(clock);
-    for (const path of ['bom', 'header', 'meta']) await h.api.createWatch({ watchId: `u16-${path}`, requestId: op(), watch: { displayName: path, uri: `https://utf16.example.com/${path}` } });
+    for (const path of ['bom', 'header', 'meta'])
+      await h.api.createWatch({
+        watchId: `u16-${path}`,
+        requestId: op(),
+        watch: { displayName: path, uri: `https://utf16.example.com/${path}` },
+      });
     await h.run(clock);
     for (const path of ['bom', 'header', 'meta']) {
       expect((await health(`u16-${path}`)).health?.lastFailure, path).toBe(FailureReason.UNSPECIFIED);
@@ -391,17 +506,30 @@ describe('pages that are hard to read', () => {
   });
 
   it('an omitted </head> (valid HTML; minifiers drop it) still reads the body, with or without <body>', async () => {
-    h.sites.html('https://nohead.example.com/a', '<!doctype html><html><head><meta charset="utf-8"><title>T</title><body><p>The opening hours are nine to six on weekdays.</p></body></html>');
-    h.sites.html('https://nohead.example.com/b', '<!doctype html><html><head><meta charset="utf-8"><title>T</title><script>var x = 1;</script><p>The opening hours are nine to six on weekdays.</p></html>');
+    h.sites.html(
+      'https://nohead.example.com/a',
+      '<!doctype html><html><head><meta charset="utf-8"><title>T</title><body><p>The opening hours are nine to six on weekdays.</p></body></html>',
+    );
+    h.sites.html(
+      'https://nohead.example.com/b',
+      '<!doctype html><html><head><meta charset="utf-8"><title>T</title><script>var x = 1;</script><p>The opening hours are nine to six on weekdays.</p></html>',
+    );
     clock += DAY;
     await h.clock(clock);
-    for (const path of ['a', 'b']) await h.api.createWatch({ watchId: `nohead-${path}`, requestId: op(), watch: { displayName: path, uri: `https://nohead.example.com/${path}` } });
+    for (const path of ['a', 'b'])
+      await h.api.createWatch({
+        watchId: `nohead-${path}`,
+        requestId: op(),
+        watch: { displayName: path, uri: `https://nohead.example.com/${path}` },
+      });
     await h.run(clock);
     // The second page was checked 30 s after the first (one host): previews wait for both URLs' 15 minutes.
     await h.clock(clock + 16 * MINUTE);
     for (const path of ['a', 'b']) {
       expect((await health(`nohead-${path}`)).health?.lastFailure, path).toBe(FailureReason.UNSPECIFIED);
-      const preview = await h.api.previewWatch({ watch: { displayName: 'p', uri: `https://nohead.example.com/${path}` } });
+      const preview = await h.api.previewWatch({
+        watch: { displayName: 'p', uri: `https://nohead.example.com/${path}` },
+      });
       expect(preview.normalizedLines, path).toEqual(['The opening hours are nine to six on weekdays.']);
     }
   });
@@ -450,7 +578,9 @@ describe('stage 0: the health gate', () => {
     expect(broken.health?.consecutiveFailureCount).toBe(3);
     await later();
     // One digest event per run of failures, never urgent.
-    expect(await h.sql('SELECT kind, policy FROM notifications WHERE watch_id = ?', 'flaky')).toEqual([{ kind: 'watch_broken', policy: 'digest' }]);
+    expect(await h.sql('SELECT kind, policy FROM notifications WHERE watch_id = ?', 'flaky')).toEqual([
+      { kind: 'watch_broken', policy: 'digest' },
+    ]);
     // No change was ever recorded: a failure is never "no change" nor a change.
     expect(await changes('flaky')).toEqual([]);
     h.sites.html(url, page('P', '<p>A page that will start failing soon enough.</p>'));
@@ -470,7 +600,11 @@ describe('stage 0: the health gate', () => {
     expect(paused.state).toBe(Watch_State.PAUSED);
     expect(paused.pause).toBe(Watch_PauseReason.BROKEN_TOO_LONG);
     expect(paused.health?.nextCheckTime).toBeUndefined();
-    expect((await h.sql<{ kind: string }>('SELECT kind FROM notifications WHERE watch_id = ? ORDER BY id', 'gone')).map((row) => row.kind)).toEqual(['watch_broken', 'watch_paused']);
+    expect(
+      (await h.sql<{ kind: string }>('SELECT kind FROM notifications WHERE watch_id = ? ORDER BY id', 'gone')).map(
+        (row) => row.kind,
+      ),
+    ).toEqual(['watch_broken', 'watch_paused']);
     const requests = h.sites.requestsTo(url).length;
     await later(48);
     expect(h.sites.requestsTo(url)).toHaveLength(requests);
@@ -481,11 +615,57 @@ describe('stage 0: the health gate', () => {
 
   it('a challenge page, a page too short, a missing selector and mojibake each fail with their code', async () => {
     const cases: [string, Parameters<Harness['sites']['set']>[1], WatchInit, FailureReason][] = [
-      ['challenge', { status: 403, headers: { 'content-type': 'text/html' }, body: '<html><head><title>Just a moment...</title></head><body><div id="cf-chl-widget"></div></body></html>' }, {}, FailureReason.CHALLENGE_PAGE],
-      ['mitigated', { status: 200, headers: { 'content-type': 'text/html', 'cf-mitigated': 'challenge' }, body: '<html><body>x</body></html>' }, {}, FailureReason.CHALLENGE_PAGE],
-      ['short', { headers: { 'content-type': 'text/html' }, body: '<html><body><div id="root"></div><script src="/app.js"></script></body></html>' }, {}, FailureReason.TOO_SHORT],
-      ['miss', { headers: { 'content-type': 'text/html' }, body: page('P', '<p>No element with that id exists on this page.</p>') }, { source: { html: { includeSelectors: ['div#price'] } } }, FailureReason.SELECTOR_MISS],
-      ['mojibake', { headers: { 'content-type': 'text/html; charset=utf-8' }, body: new Uint8Array([...new TextEncoder().encode('<html><body><p>'), ...Array.from({ length: 60 }, (_, i) => (i % 2 === 0 ? 0xc4 : 0xe3)), ...new TextEncoder().encode('</p></body></html>')]) }, {}, FailureReason.MOJIBAKE],
+      [
+        'challenge',
+        {
+          status: 403,
+          headers: { 'content-type': 'text/html' },
+          body: '<html><head><title>Just a moment...</title></head><body><div id="cf-chl-widget"></div></body></html>',
+        },
+        {},
+        FailureReason.CHALLENGE_PAGE,
+      ],
+      [
+        'mitigated',
+        {
+          status: 200,
+          headers: { 'content-type': 'text/html', 'cf-mitigated': 'challenge' },
+          body: '<html><body>x</body></html>',
+        },
+        {},
+        FailureReason.CHALLENGE_PAGE,
+      ],
+      [
+        'short',
+        {
+          headers: { 'content-type': 'text/html' },
+          body: '<html><body><div id="root"></div><script src="/app.js"></script></body></html>',
+        },
+        {},
+        FailureReason.TOO_SHORT,
+      ],
+      [
+        'miss',
+        {
+          headers: { 'content-type': 'text/html' },
+          body: page('P', '<p>No element with that id exists on this page.</p>'),
+        },
+        { source: { html: { includeSelectors: ['div#price'] } } },
+        FailureReason.SELECTOR_MISS,
+      ],
+      [
+        'mojibake',
+        {
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+          body: new Uint8Array([
+            ...new TextEncoder().encode('<html><body><p>'),
+            ...Array.from({ length: 60 }, (_, i) => (i % 2 === 0 ? 0xc4 : 0xe3)),
+            ...new TextEncoder().encode('</p></body></html>'),
+          ]),
+        },
+        {},
+        FailureReason.MOJIBAKE,
+      ],
     ];
     for (const [id, route, extra, failure] of cases) {
       const url = `https://${id}.example.com/p`;
@@ -501,11 +681,52 @@ describe('stage 0: the health gate', () => {
     const gbk = (hour: number[]) =>
       new Uint8Array([
         ...new TextEncoder().encode('<html><head><meta charset="gbk"><title>t</title></head><body><p>'),
-        0xb9, 0xab, 0xb8, 0xe6, 0xa3, 0xba, 0xb1, 0xbe, 0xb5, 0xea, 0xd3, 0xaa, 0xd2, 0xb5, 0xca, 0xb1, 0xbc, 0xe4, 0xce, 0xaa,
+        0xb9,
+        0xab,
+        0xb8,
+        0xe6,
+        0xa3,
+        0xba,
+        0xb1,
+        0xbe,
+        0xb5,
+        0xea,
+        0xd3,
+        0xaa,
+        0xd2,
+        0xb5,
+        0xca,
+        0xb1,
+        0xbc,
+        0xe4,
+        0xce,
+        0xaa,
         ...hour,
-        0xb5, 0xe3, 0xb5, 0xbd, 0xc1, 0xf9, 0xb5, 0xe3,
+        0xb5,
+        0xe3,
+        0xb5,
+        0xbd,
+        0xc1,
+        0xf9,
+        0xb5,
+        0xe3,
         ...new TextEncoder().encode('</p><p>'),
-        0xbb, 0xb6, 0xd3, 0xad, 0xb9, 0xe2, 0xc1, 0xd9, 0xa3, 0xac, 0xd0, 0xbb, 0xd0, 0xbb, 0xa1, 0xa3,
+        0xbb,
+        0xb6,
+        0xd3,
+        0xad,
+        0xb9,
+        0xe2,
+        0xc1,
+        0xd9,
+        0xa3,
+        0xac,
+        0xd0,
+        0xbb,
+        0xd0,
+        0xbb,
+        0xa1,
+        0xa3,
         ...new TextEncoder().encode('</p></body></html>'),
       ]);
     h.sites.set(url, { headers: { 'content-type': 'text/html' }, body: gbk([0xbe, 0xc5]) });
@@ -514,7 +735,10 @@ describe('stage 0: the health gate', () => {
     h.sites.set(url, { headers: { 'content-type': 'text/html' }, body: gbk([0xca, 0xae]) });
     await later();
     // NFKC (stage 3) turns the full-width colon into ':'.
-    expect((await changes('gbk'))[0]?.diffLines.map((line) => line.text)).toEqual(['公告:本店营业时间为九点到六点', '公告:本店营业时间为十点到六点']);
+    expect((await changes('gbk'))[0]?.diffLines.map((line) => line.text)).toEqual([
+      '公告:本店营业时间为九点到六点',
+      '公告:本店营业时间为十点到六点',
+    ]);
     // The check fetched the page just now: the preview may fetch it again only 15 minutes later.
     await h.clock(clock + 15 * MINUTE);
     const preview = await h.api.previewWatch({ watch: { displayName: 'gbk', uri: url } });
@@ -526,9 +750,16 @@ describe('stage 0: the health gate', () => {
 describe('stage 5: triggers', () => {
   it('AnyChangeTrigger below its floor is suppressed BELOW_THRESHOLD; differences add up against the notified state', async () => {
     const url = 'https://floor.example.com/list';
-    const lines = (changed: number) => Array.from({ length: 10 }, (_, i) => `<li>Entry number ${String(i)}${i < changed ? ' (revised)' : ''}</li>`).join('');
+    const lines = (changed: number) =>
+      Array.from({ length: 10 }, (_, i) => `<li>Entry number ${String(i)}${i < changed ? ' (revised)' : ''}</li>`).join(
+        '',
+      );
     h.sites.html(url, page('L', `<ul>${lines(0)}</ul>`));
-    await watchOf('floor', { uri: url, trigger: { anyChange: { minChangedLines: 3 } }, stability: { skipConfirmation: true } });
+    await watchOf('floor', {
+      uri: url,
+      trigger: { anyChange: { minChangedLines: 3 } },
+      stability: { skipConfirmation: true },
+    });
     h.sites.html(url, page('L', `<ul>${lines(1)}</ul>`));
     await later();
     const [small] = await changes('floor');
@@ -539,28 +770,41 @@ describe('stage 5: triggers', () => {
     expect(await changes('floor')).toHaveLength(1);
     h.sites.html(url, page('L', `<ul>${lines(2)}</ul>`));
     await later();
-    expect((await changes('floor', 'state = NEW')).map((change) => change.addedLineCount + change.removedLineCount)).toEqual([4]);
+    expect(
+      (await changes('floor', 'state = NEW')).map((change) => change.addedLineCount + change.removedLineCount),
+    ).toEqual([4]);
   });
 
   it('TextTrigger appears and disappears are edges', async () => {
     const url = 'https://text.example.com/p';
-    const body = (status: string) => page('P', `<p>Status of the synthetic order: ${status}</p><p>Thank you for waiting.</p>`);
+    const body = (status: string) =>
+      page('P', `<p>Status of the synthetic order: ${status}</p><p>Thank you for waiting.</p>`);
     h.sites.html(url, body('processing'));
-    await watchOf('appears', { uri: url, trigger: { textAppears: { text: 'SHIPPED' } }, stability: { skipConfirmation: true } });
+    await watchOf('appears', {
+      uri: url,
+      trigger: { textAppears: { text: 'SHIPPED' } },
+      stability: { skipConfirmation: true },
+    });
     h.sites.html(url, body('shipped'));
     await later();
     expect((await changes('appears', 'state = NEW'))[0]?.summary).toBe('关注的文字出现了');
     h.sites.html(url, body('shipped, arriving soon'));
     await later();
     expect(await changes('appears', 'state = NEW')).toHaveLength(1);
-    expect((await changes('appears', 'state = SUPPRESSED'))[0]?.suppressionReason).toBe(Change_SuppressionReason.TRIGGER_NOT_MET);
+    expect((await changes('appears', 'state = SUPPRESSED'))[0]?.suppressionReason).toBe(
+      Change_SuppressionReason.TRIGGER_NOT_MET,
+    );
   });
 
   it('NumberTrigger with a label and change_percent', async () => {
     const url = 'https://number.example.com/p';
     const body = (stock: string) => page('P', `<p>Shipping 15 days. Stock left: ${stock} units.</p>`);
     h.sites.html(url, body('200'));
-    await watchOf('number', { uri: url, trigger: { number: { label: 'Stock left:', changePercent: 50 } }, stability: { skipConfirmation: true } });
+    await watchOf('number', {
+      uri: url,
+      trigger: { number: { label: 'Stock left:', changePercent: 50 } },
+      stability: { skipConfirmation: true },
+    });
     h.sites.html(url, body('150'));
     await later();
     expect((await changes('number'))[0]?.state).toBe(Change_State.SUPPRESSED);
@@ -621,7 +865,10 @@ describe('stage 6: the confirmation fetch', () => {
       await h.run(clock);
     }
     const [confirmed] = await changes('third', 'state = NEW');
-    expect(confirmed?.diffLines.map((line) => line.text)).toEqual(['Draft revision number 1 of the synthetic notice.', 'Draft revision number 5 of the synthetic notice.']);
+    expect(confirmed?.diffLines.map((line) => line.text)).toEqual([
+      'Draft revision number 1 of the synthetic notice.',
+      'Draft revision number 5 of the synthetic notice.',
+    ]);
   });
 });
 
@@ -679,7 +926,12 @@ describe('the confirmation window', () => {
 describe('the bounds of the changes table', () => {
   it('confirmed changes that are never acknowledged stay bounded (the oldest go, the newest 50 stay)', async () => {
     const url = 'https://bound.example.org/feed.xml';
-    const items = (n: number) => Array.from({ length: 3 }, (_, i) => ({ guid: `urn:x:${String(n - i)}`, title: `Synthetic headline ${String(n - i)}`, link: `https://bound.example.org/${String(n - i)}` }));
+    const items = (n: number) =>
+      Array.from({ length: 3 }, (_, i) => ({
+        guid: `urn:x:${String(n - i)}`,
+        title: `Synthetic headline ${String(n - i)}`,
+        link: `https://bound.example.org/${String(n - i)}`,
+      }));
     h.sites.set(url, { headers: { 'content-type': 'application/rss+xml' }, body: rss(items(3)) });
     await watchOf('bound', { uri: url, source: { feed: {} }, trigger: { newItem: {} }, checkIntervalMinutes: 60 });
     for (let n = 4; n < 4 + 215; n++) {
@@ -697,7 +949,12 @@ describe('shadow mode', () => {
   it('records what the rules would drop as CONFIRMED with its reason, for 7 days', async () => {
     const url = 'https://shadow.example.com/p';
     h.sites.html(url, page('P', '<p>Stock count 10 and the rest of the text.</p>'));
-    const created = await watchOf('shadow', { uri: url, shadowMode: true, trigger: { anyChange: { minChangedLines: 5 } }, stability: { skipConfirmation: true } });
+    const created = await watchOf('shadow', {
+      uri: url,
+      shadowMode: true,
+      trigger: { anyChange: { minChangedLines: 5 } },
+      stability: { skipConfirmation: true },
+    });
     expect(created.shadowMode).toBe(true);
     expect(created.shadowEndTime).toBeDefined();
     h.sites.html(url, page('P', '<p>Stock count 9 and the rest of the text.</p>'));

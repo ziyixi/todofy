@@ -7,7 +7,12 @@
 import type { ClassificationEmail as ClaudeEmail } from '../../src/classification-result.ts';
 import { create } from '@ziyixi/proto/protobuf';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
-import { GenerateRequestSchema, GenerationSchema, ListModelsResponseSchema, type GenerateRequest } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
+import {
+  GenerateRequestSchema,
+  GenerationSchema,
+  ListModelsResponseSchema,
+  type GenerateRequest,
+} from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { FakeGmail, type RecordedLedger } from './fake-gmail.ts';
 
 export const ORIGINAL_URL_HEADER = 'x-mailsort-original-url';
@@ -111,13 +116,55 @@ export class FakeUpstream {
     const url = new URL(request.url);
     const body = request.method === 'GET' || request.method === 'HEAD' ? '' : await request.text();
     if (url.pathname === '/api/model/v1/models') {
-      return Response.json(toWire(ListModelsResponseSchema, create(ListModelsResponseSchema, { models: [
-        { id: 'claude-opus-5-5', displayName: 'Claude Opus 5.5', provider: 'anthropic', kind: 'text', efforts: ['low', 'medium', 'high'], configured: this.claude.configured },
-        { id: 'gpt-6.1-sol', displayName: 'Sol 6.1', provider: 'codex', kind: 'text', efforts: ['low', 'medium', 'high'], configured: this.codex.configured },
-        { id: 'openai/gpt-6.1-sol', displayName: 'Sol 6.1', provider: 'openai', kind: 'text', efforts: ['low', 'medium', 'high'], configured: this.api.configured },
-        { id: 'openai/gpt-6-astra', displayName: 'GPT-6 Astra', provider: 'openai', kind: 'text', efforts: ['low', 'medium', 'high'], configured: false },
-        { id: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash', provider: 'google', kind: 'text', efforts: ['low', 'medium', 'high'], configured: this.api.configured },
-      ] })));
+      return Response.json(
+        toWire(
+          ListModelsResponseSchema,
+          create(ListModelsResponseSchema, {
+            models: [
+              {
+                id: 'claude-opus-5-5',
+                displayName: 'Claude Opus 5.5',
+                provider: 'anthropic',
+                kind: 'text',
+                efforts: ['low', 'medium', 'high'],
+                configured: this.claude.configured,
+              },
+              {
+                id: 'gpt-6.1-sol',
+                displayName: 'Sol 6.1',
+                provider: 'codex',
+                kind: 'text',
+                efforts: ['low', 'medium', 'high'],
+                configured: this.codex.configured,
+              },
+              {
+                id: 'openai/gpt-6.1-sol',
+                displayName: 'Sol 6.1',
+                provider: 'openai',
+                kind: 'text',
+                efforts: ['low', 'medium', 'high'],
+                configured: this.api.configured,
+              },
+              {
+                id: 'openai/gpt-6-astra',
+                displayName: 'GPT-6 Astra',
+                provider: 'openai',
+                kind: 'text',
+                efforts: ['low', 'medium', 'high'],
+                configured: false,
+              },
+              {
+                id: 'gemini-3.8-flash',
+                displayName: 'Gemini 3.8 Flash',
+                provider: 'google',
+                kind: 'text',
+                efforts: ['low', 'medium', 'high'],
+                configured: this.api.configured,
+              },
+            ],
+          }),
+        ),
+      );
     }
     if (request.method === 'POST' && url.pathname === '/api/model/v1/generations:generate') {
       const input = fromWire(GenerateRequestSchema, JSON.parse(body)).message;
@@ -129,33 +176,74 @@ export class FakeUpstream {
       if (isClaude) this.claude.systems.push(input.instructions);
       else if (isApi) this.api.requests.push(input);
       else this.codex.requests.push(input);
-      const reason = !engine.configured ? 'MODEL_NOT_CONFIGURED' : isClaude && this.claude.spendLimit ? 'MODEL_SPEND_LIMIT' : engine.errorReason;
+      const reason = !engine.configured
+        ? 'MODEL_NOT_CONFIGURED'
+        : isClaude && this.claude.spendLimit
+          ? 'MODEL_SPEND_LIMIT'
+          : engine.errorReason;
       const code = !engine.configured ? 9 : isClaude && this.claude.spendLimit ? 8 : engine.errorCode;
-      const poisoned = isClaude && this.claude.poison !== '' && emails.some(email => email.id === this.claude.poison);
-      const items = engine.badItems || poisoned ? [] : emails.map(email => ({ id: email.id, bucket: (isClaude ? this.claude.buckets[email.id] : undefined) ?? engine.bucket, reason: 'Synthetic reading priority.' }));
+      const poisoned = isClaude && this.claude.poison !== '' && emails.some((email) => email.id === this.claude.poison);
+      const items =
+        engine.badItems || poisoned
+          ? []
+          : emails.map((email) => ({
+              id: email.id,
+              bucket: (isClaude ? this.claude.buckets[email.id] : undefined) ?? engine.bucket,
+              reason: 'Synthetic reading priority.',
+            }));
       const cacheWrite = isClaude ? this.claude.cacheWriteTokens : 0;
       const cacheRead = isClaude ? this.claude.cacheReadTokens : 0;
       const inputTokens = engine.inputTokens + cacheWrite + cacheRead;
       const cost = Math.ceil(engine.inputTokens * 4 + cacheWrite * 5 + cacheRead * 0.2 + engine.outputTokens * 20);
-      return Response.json(toWire(GenerationSchema, create(GenerationSchema, {
-        name: `requests/${crypto.randomUUID()}`, model: input.model, output: reason ? '' : JSON.stringify({ items }),
-        ...(reason ? { error: { code, reason, message: 'Synthetic model failure.', retryAfterSeconds: isClaude ? this.claude.retryAfterSeconds : 0 } } : {}),
-        usage: { available: !reason, billingKind: isClaude || isApi ? 'api' : 'subscription', inputTokens: reason ? 0 : inputTokens, outputTokens: reason ? 0 : engine.outputTokens,
-          cacheWriteTokens: cacheWrite, cachedInputTokens: cacheRead,
-          ...((isClaude ? this.claude.costAvailable : isApi && this.api.costAvailable) ? { estimatedCostMicrousd: cost } : {}) },
-      })));
+      return Response.json(
+        toWire(
+          GenerationSchema,
+          create(GenerationSchema, {
+            name: `requests/${crypto.randomUUID()}`,
+            model: input.model,
+            output: reason ? '' : JSON.stringify({ items }),
+            ...(reason
+              ? {
+                  error: {
+                    code,
+                    reason,
+                    message: 'Synthetic model failure.',
+                    retryAfterSeconds: isClaude ? this.claude.retryAfterSeconds : 0,
+                  },
+                }
+              : {}),
+            usage: {
+              available: !reason,
+              billingKind: isClaude || isApi ? 'api' : 'subscription',
+              inputTokens: reason ? 0 : inputTokens,
+              outputTokens: reason ? 0 : engine.outputTokens,
+              cacheWriteTokens: cacheWrite,
+              cachedInputTokens: cacheRead,
+              ...((isClaude ? this.claude.costAvailable : isApi && this.api.costAvailable)
+                ? { estimatedCostMicrousd: cost }
+                : {}),
+            },
+          }),
+        ),
+      );
     }
     // The development fetch sends the real URL in a header; without the bypass (the CPU test) the URL is Google's itself.
-    const original = request.headers.get(ORIGINAL_URL_HEADER) ?? (/^https:\/\/(gmail|oauth2)\.googleapis\.com\//.test(request.url) ? request.url : null);
+    const original =
+      request.headers.get(ORIGINAL_URL_HEADER) ??
+      (/^https:\/\/(gmail|oauth2)\.googleapis\.com\//.test(request.url) ? request.url : null);
     if (original === null) {
       this.strays.push(`${request.method} ${request.url}`);
       return new Response('stray', { status: 502 });
     }
     const google = new URL(original);
-    const labelWrite = (request.method === 'POST' || request.method === 'PATCH') && /\/labels(\/[^/]+)?$/.test(google.pathname);
+    const labelWrite =
+      (request.method === 'POST' || request.method === 'PATCH') && /\/labels(\/[^/]+)?$/.test(google.pathname);
     const planned = labelWrite ? await this.plannedPaths?.() : undefined;
     const priorityDeletes = request.method === 'DELETE' ? await this.priorityDeletes?.() : undefined;
-    const modify = request.method === 'POST' ? /^\/gmail\/v1\/users\/me\/messages\/([0-9a-f]{6,32})\/modify$/.exec(google.pathname) : null;
+    const modify =
+      request.method === 'POST'
+        ? /^\/gmail\/v1\/users\/me\/messages\/([0-9a-f]{6,32})\/modify$/.exec(google.pathname)
+        : null;
     const ledgerRows = modify?.[1] === undefined ? undefined : await this.ledgerRows?.(modify[1]);
     return this.gmail.handle(request.method, google, request.headers, body, planned, priorityDeletes, ledgerRows);
   }

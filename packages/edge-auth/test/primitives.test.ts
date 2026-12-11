@@ -54,7 +54,8 @@ describe('constantTimeEqual', () => {
 });
 
 describe('readCookie', () => {
-  const request = (cookie?: string): Request => new Request('https://x.example/', cookie === undefined ? {} : { headers: { cookie } });
+  const request = (cookie?: string): Request =>
+    new Request('https://x.example/', cookie === undefined ? {} : { headers: { cookie } });
 
   it('returns the first or last value of an exactly named cookie', () => {
     const r = request(' a=1; CF_Authorization=first ;b=2;CF_Authorization=last');
@@ -91,7 +92,15 @@ describe('HMAC keys', () => {
   });
 
   it('refuses anything else', async () => {
-    const bad: unknown[] = ['', 'ab'.repeat(31), 'ab'.repeat(33), `${'ab'.repeat(31)}zz`, ` ${'ab'.repeat(32)}`, `${'ab'.repeat(32)}\n`, 7];
+    const bad: unknown[] = [
+      '',
+      'ab'.repeat(31),
+      'ab'.repeat(33),
+      `${'ab'.repeat(31)}zz`,
+      ` ${'ab'.repeat(32)}`,
+      `${'ab'.repeat(32)}\n`,
+      7,
+    ];
     for (const value of bad) {
       expect(await importHmacKeyHex(value as string), String(value).slice(0, 10)).toBeNull();
     }

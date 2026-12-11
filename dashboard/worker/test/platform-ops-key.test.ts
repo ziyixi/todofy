@@ -63,7 +63,9 @@ describe('Ed25519 through WebCrypto', () => {
     expect(hexOf(material.public_raw)).toBe('d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a');
     const key = new PlatformOpsKey(homeStore().storage, maker);
     const { signature } = await key.sign(new Uint8Array(0), NOW);
-    expect(hexOf(fromBase64url(signature))).toBe('e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b');
+    expect(hexOf(fromBase64url(signature))).toBe(
+      'e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b',
+    );
   });
 });
 
@@ -77,7 +79,9 @@ describe("HomeState's signing key", () => {
     expect(await keyIdOf(fromBase64url(PUBLIC_KEY))).toBe(KEY_ID);
     // Kept: a later use and another instance on the same storage (a restart) answer the same key, made once.
     expect(await key.current(NOW + 1000)).toEqual({ key_id: KEY_ID, public_key: PUBLIC_KEY, created_at: NOW });
-    expect(await new PlatformOpsKey(store.storage, seeded(SEED, counter)).current(NOW + 2000)).toMatchObject({ key_id: KEY_ID });
+    expect(await new PlatformOpsKey(store.storage, seeded(SEED, counter)).current(NOW + 2000)).toMatchObject({
+      key_id: KEY_ID,
+    });
     expect(counter.made).toBe(1);
     // What it answers never holds the private key.
     expect(Object.keys(key.stored() ?? {})).toEqual(['key_id', 'public_key', 'created_at']);
@@ -111,7 +115,14 @@ describe("HomeState's signing key", () => {
     const verifier = await crypto.subtle.importKey('raw', fromBase64url(made.public_key), ED25519, false, ['verify']);
     const sig = fromBase64url(signature);
     expect(await crypto.subtle.verify(ED25519, verifier, sig, bytes)).toBe(true);
-    expect(await crypto.subtle.verify(ED25519, verifier, sig, new TextEncoder().encode(SIGNED.newsletter_notion_reconcile[0]))).toBe(false);
+    expect(
+      await crypto.subtle.verify(
+        ED25519,
+        verifier,
+        sig,
+        new TextEncoder().encode(SIGNED.newsletter_notion_reconcile[0]),
+      ),
+    ).toBe(false);
   });
 
   it('rotates only when the proof for exactly the stored key passes, and then signs with the new key', async () => {
@@ -124,23 +135,45 @@ describe("HomeState's signing key", () => {
     const key = new PlatformOpsKey(store.storage, () => (order[made++] ?? fromRfc)());
     // Before the first key no proof is for anything: the id it is checked against is empty.
     const asked: string[] = [];
-    expect(await key.rotate((keyId) => { asked.push(keyId); return 'purpose_mismatch' as const; }, NOW)).toEqual({ ok: false, code: 'purpose_mismatch' });
+    expect(
+      await key.rotate((keyId) => {
+        asked.push(keyId);
+        return 'purpose_mismatch' as const;
+      }, NOW),
+    ).toEqual({ ok: false, code: 'purpose_mismatch' });
     expect(key.stored()).toBeNull();
     await key.current(NOW);
     // A refused proof keeps the key.
-    expect(await key.rotate((keyId) => { asked.push(keyId); return 'proof_used' as const; }, NOW + 1000)).toEqual({ ok: false, code: 'proof_used' });
+    expect(
+      await key.rotate((keyId) => {
+        asked.push(keyId);
+        return 'proof_used' as const;
+      }, NOW + 1000),
+    ).toEqual({ ok: false, code: 'proof_used' });
     expect(key.stored()).toEqual({ key_id: KEY_ID, public_key: PUBLIC_KEY, created_at: NOW });
     expect(asked).toEqual(['', KEY_ID]);
     // A proof that passes replaces it in place: one row, the new pair, and the next signature is the new key's.
     const rotated = await key.rotate((keyId) => (keyId === KEY_ID ? 'ok' : 'purpose_mismatch'), NOW + 2000);
     const newId = await keyIdOf(hexBytes('d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a'));
-    expect(rotated).toEqual({ ok: true, key: { key_id: newId, public_key: base64url(hexBytes('d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a')), created_at: NOW + 2000 } });
+    expect(rotated).toEqual({
+      ok: true,
+      key: {
+        key_id: newId,
+        public_key: base64url(hexBytes('d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a')),
+        created_at: NOW + 2000,
+      },
+    });
     expect(store.database.prepare('SELECT COUNT(*) AS rows FROM platform_ops_key').get()).toEqual({ rows: 1 });
     const { key_id: signedBy, signature } = await key.sign(new Uint8Array(0), NOW + 3000);
     expect(signedBy).toBe(newId);
-    expect(hexOf(fromBase64url(signature))).toBe('e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b');
+    expect(hexOf(fromBase64url(signature))).toBe(
+      'e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b',
+    );
     // The old key's proof replaces nothing more.
-    expect(await key.rotate((keyId) => (keyId === KEY_ID ? 'ok' : 'purpose_mismatch'), NOW + 4000)).toEqual({ ok: false, code: 'purpose_mismatch' });
+    expect(await key.rotate((keyId) => (keyId === KEY_ID ? 'ok' : 'purpose_mismatch'), NOW + 4000)).toEqual({
+      ok: false,
+      code: 'purpose_mismatch',
+    });
     expect(key.stored()?.key_id).toBe(newId);
   });
 

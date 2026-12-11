@@ -34,9 +34,19 @@ describe('PreviewWatch', () => {
   it('answers the fetch, the blocks, the extracted and normalized lines and the number, without storing a watch', async () => {
     const url = 'https://preview.example.com/item';
     h.sites.html(url, SHOP);
-    const preview = await h.api.previewWatch({ watch: { displayName: 'p', uri: url, trigger: { number: { label: 'Price:', upperThreshold: 2000 } } } });
+    const preview = await h.api.previewWatch({
+      watch: { displayName: 'p', uri: url, trigger: { number: { label: 'Price:', upperThreshold: 2000 } } },
+    });
     expect(preview.failure).toBe(FailureReason.UNSPECIFIED);
-    expect(preview.fetch).toMatchObject({ httpStatus: 200, mimeType: 'text/html', finalUri: url, charset: 'utf-8', robotsAllowed: true, cached: false, markdown: false });
+    expect(preview.fetch).toMatchObject({
+      httpStatus: 200,
+      mimeType: 'text/html',
+      finalUri: url,
+      charset: 'utf-8',
+      robotsAllowed: true,
+      cached: false,
+      markdown: false,
+    });
     expect(preview.numberValue).toBe('1,299.00');
     expect(preview.extractedLines).toContain('Updated 5 minutes ago');
     expect(preview.normalizedLines).toContain('Updated ⟨相对时间⟩');
@@ -55,11 +65,15 @@ describe('PreviewWatch', () => {
     const recommended = first.blocks.find((block) => block.text.includes('Recommended'));
     expect(reviews?.selector).toBe('section#reviews > p:nth-of-type(1)');
     // Include: only that block.
-    const include = await h.api.previewWatch({ watch: { displayName: 'p', uri: url, source: { html: { includeSelectors: [reviews?.selector ?? ''] } } } });
+    const include = await h.api.previewWatch({
+      watch: { displayName: 'p', uri: url, source: { html: { includeSelectors: [reviews?.selector ?? ''] } } },
+    });
     expect(include.fetch?.cached).toBe(true);
     expect(include.normalizedLines).toEqual(['Great kettle, would buy again.']);
     // Exclude: everything but that block.
-    const exclude = await h.api.previewWatch({ watch: { displayName: 'p', uri: url, source: { html: { excludeSelectors: [recommended?.selector ?? ''] } } } });
+    const exclude = await h.api.previewWatch({
+      watch: { displayName: 'p', uri: url, source: { html: { excludeSelectors: [recommended?.selector ?? ''] } } },
+    });
     expect(exclude.normalizedLines.some((line) => line.includes('Recommended'))).toBe(false);
     expect(exclude.normalizedLines).toContain('Boils fast.');
     expect(exclude.blocks.find((block) => block.text.includes('Recommended'))?.counted).toBe(false);
@@ -73,12 +87,19 @@ describe('PreviewWatch', () => {
     const first = await h.api.previewWatch({ watch: { displayName: 'l', uri: url } });
     const menu = first.blocks.find((block) => block.text.includes('Menu A'));
     expect(menu).toMatchObject({ landmark: true, counted: false });
-    const include = await h.api.previewWatch({ watch: { displayName: 'l', uri: url, source: { html: { includeSelectors: [menu?.selector ?? ''] } } } });
+    const include = await h.api.previewWatch({
+      watch: { displayName: 'l', uri: url, source: { html: { includeSelectors: [menu?.selector ?? ''] } } },
+    });
     expect(include.failure).toBe(FailureReason.UNSPECIFIED);
-    expect(include.blocks.find((block) => block.selector === menu?.selector)).toMatchObject({ landmark: true, counted: true });
+    expect(include.blocks.find((block) => block.selector === menu?.selector)).toMatchObject({
+      landmark: true,
+      counted: true,
+    });
     expect(include.normalizedLines).toEqual(['Menu A']);
     // `body` holds the nav: including it does not opt the landmark in.
-    const around = await h.api.previewWatch({ watch: { displayName: 'l', uri: url, source: { html: { includeSelectors: ['body'] } } } });
+    const around = await h.api.previewWatch({
+      watch: { displayName: 'l', uri: url, source: { html: { includeSelectors: ['body'] } } },
+    });
     expect(around.normalizedLines.some((line) => line.includes('Menu'))).toBe(false);
   });
 
@@ -88,7 +109,10 @@ describe('PreviewWatch', () => {
     // Like a zone with Markdown for Agents: markdown when asked for it, HTML otherwise.
     h.sites.set(url, (request) =>
       (request.headers.get('accept') ?? '').startsWith('text/markdown')
-        ? { headers: { 'content-type': 'text/markdown; charset=utf-8' }, body: '# M\n\nPrice: 100 for the synthetic item today.\n\nAdvertisement 7\n' }
+        ? {
+            headers: { 'content-type': 'text/markdown; charset=utf-8' },
+            body: '# M\n\nPrice: 100 for the synthetic item today.\n\nAdvertisement 7\n',
+          }
         : { headers: { 'content-type': 'text/html; charset=utf-8' }, body: html },
     );
     const first = await h.api.previewWatch({ watch: { displayName: 'm', uri: url } });
@@ -117,7 +141,10 @@ describe('PreviewWatch', () => {
     await h.clock(T0);
 
     const feed = 'https://feeds.example.org/rss';
-    h.sites.set(feed, { headers: { 'content-type': 'application/rss+xml' }, body: rss([{ guid: 'g-1', title: 'Hello', link: 'https://feeds.example.org/1' }]) });
+    h.sites.set(feed, {
+      headers: { 'content-type': 'application/rss+xml' },
+      body: rss([{ guid: 'g-1', title: 'Hello', link: 'https://feeds.example.org/1' }]),
+    });
     const items = await h.api.previewWatch({ watch: { displayName: 'f', uri: feed, source: { feed: {} } } });
     expect(items.items.map((item) => [item.key, item.text])).toEqual([['g-1', 'Hello — https://feeds.example.org/1']]);
   });
@@ -125,7 +152,11 @@ describe('PreviewWatch', () => {
   it('compares with an existing watch: what the trigger would say now', async () => {
     const url = 'https://compare.example.com/item';
     h.sites.html(url, page('C', '<p>Status: sold out</p><p>Come back later for the synthetic item.</p>'));
-    await h.api.createWatch({ watchId: 'cmp', requestId: op(), watch: { displayName: 'c', uri: url, trigger: { textAppears: { text: 'in stock' } } } });
+    await h.api.createWatch({
+      watchId: 'cmp',
+      requestId: op(),
+      watch: { displayName: 'c', uri: url, trigger: { textAppears: { text: 'in stock' } } },
+    });
     await h.run(T0);
     h.sites.html(url, page('C', '<p>Status: in stock</p><p>Come back later for the synthetic item.</p>'));
     await h.clock(T0 + HOUR);

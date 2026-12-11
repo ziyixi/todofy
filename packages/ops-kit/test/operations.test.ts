@@ -19,12 +19,20 @@ import {
 } from '../src/index.ts';
 import { input, iso, NOW } from './helpers.ts';
 
-const CHECK: BackupNowCheck = { blocked: null, startedToday: 0, perUtcDay: 1, active: false, lastComplete: NOW - 2 * 24 * HOUR_MS };
+const CHECK: BackupNowCheck = {
+  blocked: null,
+  startedToday: 0,
+  perUtcDay: 1,
+  active: false,
+  lastComplete: NOW - 2 * 24 * HOUR_MS,
+};
 
 describe('backupNowRefusal', () => {
-  it('refuses in its order: an argument, the app\'s reason, the daily cap, a job, a recent backup', () => {
+  it("refuses in its order: an argument, the app's reason, the daily cap, a job, a recent backup", () => {
     const none = { target: undefined, until: undefined };
-    expect(backupNowRefusal({ target: 'x', until: undefined }, { ...CHECK, blocked: 'backup_unconfigured' }, NOW)).toBe('invalid_argument');
+    expect(backupNowRefusal({ target: 'x', until: undefined }, { ...CHECK, blocked: 'backup_unconfigured' }, NOW)).toBe(
+      'invalid_argument',
+    );
     expect(backupNowRefusal({ target: undefined, until: iso(NOW) }, CHECK, NOW)).toBe('invalid_argument');
     expect(backupNowRefusal(none, { ...CHECK, blocked: 'store_empty', startedToday: 1 }, NOW)).toBe('store_empty');
     expect(backupNowRefusal(none, { ...CHECK, startedToday: 1, active: true }, NOW)).toBe('daily_cap');

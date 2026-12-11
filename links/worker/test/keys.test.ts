@@ -21,7 +21,17 @@ describe('normalizeKey', () => {
       expect(normalizeKey(key), key).toEqual({ problem: 'RESERVED_KEY' });
       expect(normalizeKey(key.toUpperCase()), key).toEqual({ problem: 'RESERVED_KEY' });
     }
-    expect([...RESERVED_KEYS].sort()).toEqual(['.well-known', '_', 'api', 'cdn-cgi', 'favicon.ico', 'robots.txt', 's', 'search', 'v1']);
+    expect([...RESERVED_KEYS].sort()).toEqual([
+      '.well-known',
+      '_',
+      'api',
+      'cdn-cgi',
+      'favicon.ico',
+      'robots.txt',
+      's',
+      'search',
+      'v1',
+    ]);
   });
 
   it('folds ASCII letters only (the Kelvin sign is no k)', () => {
@@ -49,7 +59,23 @@ describe('parseShortPath', () => {
   });
 
   it('is null for a path without a usable key', () => {
-    for (const path of ['/', '', 'gh', '/_', '/_/', '/api', '/s/x', '/robots.txt', '/favicon.ico', '/.well-known/x', '/cdn-cgi/x', '/%67h', '/gh++', '/+', '/a_b']) {
+    for (const path of [
+      '/',
+      '',
+      'gh',
+      '/_',
+      '/_/',
+      '/api',
+      '/s/x',
+      '/robots.txt',
+      '/favicon.ico',
+      '/.well-known/x',
+      '/cdn-cgi/x',
+      '/%67h',
+      '/gh++',
+      '/+',
+      '/a_b',
+    ]) {
       expect(parseShortPath(path), path).toBeNull();
     }
   });

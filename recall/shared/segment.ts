@@ -26,7 +26,10 @@ function pairs(run: string): string {
 
 /** A string as the index stores it: NFKC, lower case, CJK runs as pairs set apart by spaces. */
 export function segment(text: string): string {
-  return text.normalize('NFKC').toLowerCase().replace(CJK, (run) => ` ${pairs(run)} `);
+  return text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(CJK, (run) => ` ${pairs(run)} `);
 }
 
 /** The tokens unicode61 reads from a segmented string (runs of token characters). */

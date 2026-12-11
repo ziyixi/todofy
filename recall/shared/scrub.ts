@@ -198,7 +198,11 @@ function normalizedName(name: string): string {
 
 export function isSecretParameter(name: string): boolean {
   const normalized = normalizedName(name);
-  return SECRET_PARAMETERS.has(normalized) || SECRET_ENDINGS.some((ending) => normalized.endsWith(ending)) || SECRET_PREFIXES.some((prefix) => normalized.startsWith(prefix));
+  return (
+    SECRET_PARAMETERS.has(normalized) ||
+    SECRET_ENDINGS.some((ending) => normalized.endsWith(ending)) ||
+    SECRET_PREFIXES.some((prefix) => normalized.startsWith(prefix))
+  );
 }
 
 /** Whether a parameter's value is a secret: by its name, or a token-shaped value of a short name such as `t`. */
@@ -325,9 +329,13 @@ export function scrubUrl(url: string): string {
   if (schemeEnd === -1) return scrubText(url);
   const authorityStart = schemeEnd + 3;
   const pathStart = url.slice(authorityStart).search(/[/?#]/);
-  const authority = pathStart === -1 ? url.slice(authorityStart) : url.slice(authorityStart, authorityStart + pathStart);
+  const authority =
+    pathStart === -1 ? url.slice(authorityStart) : url.slice(authorityStart, authorityStart + pathStart);
   const rest = pathStart === -1 ? '' : url.slice(authorityStart + pathStart);
-  const host = authority.replace(/^.*@/, '').replace(/:[0-9]*$/, '').toLowerCase();
+  const host = authority
+    .replace(/^.*@/, '')
+    .replace(/:[0-9]*$/, '')
+    .toLowerCase();
 
   const hashAt = rest.indexOf('#');
   const beforeHash = hashAt === -1 ? rest : rest.slice(0, hashAt);

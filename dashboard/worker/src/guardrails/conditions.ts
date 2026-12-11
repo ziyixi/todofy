@@ -33,19 +33,32 @@ export function agentMissing(switches: Switches, readRows: ReadRows, state: Poli
 }
 
 /** Home's own conditions of the guardrails at `now` (state.ts runDigest projects them beside the policy's). */
-export function guardConditions(switches: Switches, readRows: ReadRows, state: PolicyState, now: number): InboxCondition[] {
+export function guardConditions(
+  switches: Switches,
+  readRows: ReadRows,
+  state: PolicyState,
+  now: number,
+): InboxCondition[] {
   const conditions: InboxCondition[] = [];
   const incidents = switches.incidents();
   if (incidents.out_of_window !== undefined) {
-    conditions.push({ source: HOME_SOURCE, code: OUT_OF_WINDOW_CODE, severity: 'critical', metrics: { calls: incidents.out_of_window.count } });
+    conditions.push({
+      source: HOME_SOURCE,
+      code: OUT_OF_WINDOW_CODE,
+      severity: 'critical',
+      metrics: { calls: incidents.out_of_window.count },
+    });
   }
   if (incidents.agent_cap !== undefined || incidents.owner_cap !== undefined) {
     conditions.push({
-      source: HOME_SOURCE, code: CAP_EXHAUSTED_CODE, severity: 'critical',
+      source: HOME_SOURCE,
+      code: CAP_EXHAUSTED_CODE,
+      severity: 'critical',
       metrics: { agent: incidents.agent_cap?.count ?? 0, owner: incidents.owner_cap?.count ?? 0 },
     });
   }
-  if (agentMissing(switches, readRows, state, now)) conditions.push({ source: HOME_SOURCE, code: AGENT_MISSING_CODE, severity: 'warning', metrics: {} });
+  if (agentMissing(switches, readRows, state, now))
+    conditions.push({ source: HOME_SOURCE, code: AGENT_MISSING_CODE, severity: 'warning', metrics: {} });
   return conditions;
 }
 
@@ -61,8 +74,11 @@ export function pruneGuardrails(sql: SqlStorage, state: PolicyState, now: number
   sql.exec('DELETE FROM ops_requests WHERE at < ?', now - REQUEST_KEEP_MS);
   if (state.policy === null) return;
   const before = now - state.policy.policy.retention.audit_days * DAY_MS;
-  sql.exec(`DELETE FROM ops_rounds WHERE started_at < ? AND lease_id NOT IN (
+  sql.exec(
+    `DELETE FROM ops_rounds WHERE started_at < ? AND lease_id NOT IN (
       SELECT lease_id FROM (SELECT lease_id FROM ops_rounds ORDER BY started_at DESC LIMIT 1)
-      UNION SELECT lease_id FROM (SELECT lease_id FROM ops_rounds WHERE outcome = 'ok' ORDER BY started_at DESC LIMIT 1))`, before);
+      UNION SELECT lease_id FROM (SELECT lease_id FROM ops_rounds WHERE outcome = 'ok' ORDER BY started_at DESC LIMIT 1))`,
+    before,
+  );
   sql.exec('DELETE FROM ops_runs WHERE at < ?', before);
 }

@@ -20,7 +20,9 @@ describe('doubles and maps', () => {
   });
 
   test('a zero enum map value cannot be written', () => {
-    expect(() => toWire(BookSchema, create(BookSchema, { regionalGenres: { eu: Genre.UNSPECIFIED } }))).toThrow(WireJsonError);
+    expect(() => toWire(BookSchema, create(BookSchema, { regionalGenres: { eu: Genre.UNSPECIFIED } }))).toThrow(
+      WireJsonError,
+    );
   });
 
   test('map entries set in any order write the same bytes', () => {

@@ -14,14 +14,17 @@ const hex = (bytes: Uint8Array): string => Array.from(bytes, (byte) => byte.toSt
 
 async function combine(digests: readonly Uint8Array<ArrayBuffer>[]): Promise<string> {
   const all = new Uint8Array(digests.length * 32);
-  digests.forEach((digest, index) => { all.set(digest, index * 32); });
+  digests.forEach((digest, index) => {
+    all.set(digest, index * 32);
+  });
   return hex(await sha256(all));
 }
 
 /** The content hash of bytes already in memory. */
 export async function contentHashOf(data: Uint8Array<ArrayBuffer>): Promise<string> {
   const digests: Uint8Array<ArrayBuffer>[] = [];
-  for (let at = 0; at < data.byteLength; at += BLOCK_BYTES) digests.push(await sha256(data.subarray(at, at + BLOCK_BYTES)));
+  for (let at = 0; at < data.byteLength; at += BLOCK_BYTES)
+    digests.push(await sha256(data.subarray(at, at + BLOCK_BYTES)));
   return combine(digests);
 }
 

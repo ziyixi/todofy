@@ -50,7 +50,8 @@ export function cleanLine(line: string): string {
   return line.normalize('NFKC').replace(ZERO_WIDTH, '').replace(SPACE, ' ').trim();
 }
 
-const EN_UNITS = '(?:s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?|d|days?|w|wk|wks|weeks?|mo|mos|months?|y|yr|yrs|years?)';
+const EN_UNITS =
+  '(?:s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?|d|days?|w|wk|wks|weeks?|mo|mos|months?|y|yr|yrs|years?)';
 /** "in N ..." is a countdown only in seconds and minutes ("refreshes in 5 min"); "in 3 days" is a promise (content). */
 const EN_SOON_UNITS = '(?:s|sec|secs|seconds?|min|mins|minutes?)';
 /**
@@ -65,7 +66,13 @@ const ZH_DIGITS = '一二两三四五六七八九十几半〇零';
 const MASKS: readonly { readonly pattern: RegExp; readonly token: string }[] = [
   // Relative times, English: "3 minutes ago", "an hour ago", "in 5 min", "5m ago", "just now", "a few seconds ago".
   // Every repetition is bounded and starts at a word boundary, so a hostile run of digits costs linear time.
-  { pattern: new RegExp(`\\b(?:(?:\\d{1,4}|an?|a few|several)\\s{0,3}${EN_UNITS}\\.?\\s{1,3}ago|in\\s{1,3}(?:\\d{1,4}|an?)\\s{0,3}${EN_SOON_UNITS}\\b|just now|moments? ago)\\b`, 'gi'), token: MASK.relativeTime },
+  {
+    pattern: new RegExp(
+      `\\b(?:(?:\\d{1,4}|an?|a few|several)\\s{0,3}${EN_UNITS}\\.?\\s{1,3}ago|in\\s{1,3}(?:\\d{1,4}|an?)\\s{0,3}${EN_SOON_UNITS}\\b|just now|moments? ago)\\b`,
+      'gi',
+    ),
+    token: MASK.relativeTime,
+  },
   // Relative times, Chinese: "3小时前", "5 分钟前", "半小时前", "三年前", "刚刚", "昨天", "前天", "今天" with an optional
   // time. The numeral run is anchored (no digit or numeral before it, no 月 or 年 of a date) and bounded (at most four),
   // so a page of 2,000 numerals in a row is linear, and a date stays: `10月15日前`, `2026年前`.
@@ -77,7 +84,10 @@ const MASKS: readonly { readonly pattern: RegExp; readonly token: string }[] = [
     token: MASK.relativeTime,
   },
   // The time part of an ISO date-time: the date stays.
-  { pattern: /(?<=\d{4}-\d{2}-\d{2})[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?/g, token: ` ${MASK.time}` },
+  {
+    pattern: /(?<=\d{4}-\d{2}-\d{2})[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?/g,
+    token: ` ${MASK.time}`,
+  },
   // A time of day with seconds.
   { pattern: /\b\d{1,2}:\d{2}:\d{2}(?:\.\d+)?\b/g, token: MASK.time },
   // UUIDs.
@@ -89,13 +99,21 @@ const MASKS: readonly { readonly pattern: RegExp; readonly token: string }[] = [
   // Long hex.
   { pattern: /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{16,}\b/gi, token: MASK.token },
   // Long base64 (both cases and a digit).
-  { pattern: /(?<![A-Za-z0-9+/_-])(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[a-z])(?=[A-Za-z0-9+/_-]*[A-Z])[A-Za-z0-9+/_-]{24,}={0,2}/g, token: MASK.token },
+  {
+    pattern:
+      /(?<![A-Za-z0-9+/_-])(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[a-z])(?=[A-Za-z0-9+/_-]*[A-Z])[A-Za-z0-9+/_-]{24,}={0,2}/g,
+    token: MASK.token,
+  },
   // Copyright years (a range included).
   { pattern: /((?:©|\(c\)|copyright|版权所有)\s*(?:\d{4}\s*[-–—~]\s*)?)\d{4}/gi, token: `$1${MASK.year}` },
 ];
 
 /** One clean line with the default masks applied, and how many applied. */
-export function maskLine(line: string, maskNumbers: boolean, defaultMasks = true): { readonly text: string; readonly masked: number } {
+export function maskLine(
+  line: string,
+  maskNumbers: boolean,
+  defaultMasks = true,
+): { readonly text: string; readonly masked: number } {
   let text = line;
   let masked = 0;
   if (defaultMasks) {

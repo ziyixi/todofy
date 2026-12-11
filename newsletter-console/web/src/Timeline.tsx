@@ -27,7 +27,19 @@ interface Frame {
 }
 
 /** One bar: its part within the frozen budget, the part past it, and the budget's hairline. */
-function Bar({ start, end, budget, tone, frame }: { start?: string; end?: string; budget: number; tone: string; frame: Frame }) {
+function Bar({
+  start,
+  end,
+  budget,
+  tone,
+  frame,
+}: {
+  start?: string;
+  end?: string;
+  budget: number;
+  tone: string;
+  frame: Frame;
+}) {
   if (!start) return <span className="bar-none">未开始</span>;
   const from = Date.parse(start);
   const to = end ? Date.parse(end) : frame.now;
@@ -38,9 +50,14 @@ function Bar({ start, end, budget, tone, frame }: { start?: string; end?: string
   return (
     <>
       {/* Past the budget only the overrun is red: the part within it keeps the normal colour. */}
-      <span className={`bar ${over ? 'ok' : tone}${end ? '' : ' open'}`} style={{ left: pct(within.left), width: pct(within.width) }} />
+      <span
+        className={`bar ${over ? 'ok' : tone}${end ? '' : ' open'}`}
+        style={{ left: pct(within.left), width: pct(within.width) }}
+      />
       {over ? <span className="bar over" style={{ left: pct(over.left), width: pct(over.width) }} /> : null}
-      {tick !== undefined && tick < 100 ? <span className="budget-tick" style={{ left: pct(tick) }} title={`预算 ${wholeSeconds(budget)}`} /> : null}
+      {tick !== undefined && tick < 100 ? (
+        <span className="budget-tick" style={{ left: pct(tick) }} title={`预算 ${wholeSeconds(budget)}`} />
+      ) : null}
     </>
   );
 }
@@ -79,7 +96,9 @@ function NodeRow({ node, frame }: { node: RunNode; frame: Frame }) {
     <>
       <li className={`gantt-row ${word.tone}`}>
         <span className="gantt-label">
-          <span className={`shape ${word.tone}`} aria-hidden="true">{SHAPES[word.tone]}</span>
+          <span className={`shape ${word.tone}`} aria-hidden="true">
+            {SHAPES[word.tone]}
+          </span>
           <span className="gantt-name">{nodeName(node)}</span>
           {items.length > 0 ? (
             <button type="button" className="items-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -89,37 +108,74 @@ function NodeRow({ node, frame }: { node: RunNode; frame: Frame }) {
         </span>
         <span className="gantt-track">
           {/* A mapped node's budget is each item's: its hairline and overrun are drawn on the items. */}
-          <Bar start={node.start_time} end={node.end_time} budget={mapped ? 0 : budget} tone={toneOf(node.state, degraded)} frame={frame} />
+          <Bar
+            start={node.start_time}
+            end={node.end_time}
+            budget={mapped ? 0 : budget}
+            tone={toneOf(node.state, degraded)}
+            frame={frame}
+          />
         </span>
         <span className="gantt-time">
           {/* Against a budget, both in whole seconds, as the failure panel says them; a mapped node's is each item's. */}
-          {elapsed === undefined
-            ? limit ? <span className="muted">{limit}</span> : null
-            : budget > 0 && !mapped ? <>{wholeSeconds(elapsed)}<span className="muted"> / {wholeSeconds(budget)}</span></>
-              : <>{duration(elapsed)}{limit ? <span className="muted"> · {limit}</span> : null}</>}
-          {over ? <span className="mark bad over-note"><span aria-hidden="true">■</span>超出预算</span> : null}
+          {elapsed === undefined ? (
+            limit ? (
+              <span className="muted">{limit}</span>
+            ) : null
+          ) : budget > 0 && !mapped ? (
+            <>
+              {wholeSeconds(elapsed)}
+              <span className="muted"> / {wholeSeconds(budget)}</span>
+            </>
+          ) : (
+            <>
+              {duration(elapsed)}
+              {limit ? <span className="muted"> · {limit}</span> : null}
+            </>
+          )}
+          {over ? (
+            <span className="mark bad over-note">
+              <span aria-hidden="true">■</span>超出预算
+            </span>
+          ) : null}
         </span>
       </li>
-      {open ? items.map((item) => {
-        const itemWord = nodeState(item.state);
-        const itemElapsed = seconds(item.start_time, item.end_time);
-        const itemOver = budget > 0 && itemElapsed !== undefined && itemElapsed > budget;
-        return (
-          <li key={item.item_id} className="gantt-row item">
-            <span className="gantt-label">
-              <span className={`shape ${itemWord.tone}`} aria-hidden="true">{SHAPES[itemWord.tone]}</span>
-              <span className="gantt-name" title={item.label}>{item.label || item.item_id}</span>
-            </span>
-            <span className="gantt-track">
-              <Bar start={item.start_time} end={item.end_time} budget={budget} tone={toneOf(item.state, false)} frame={frame} />
-            </span>
-            <span className="gantt-time">
-              {itemElapsed === undefined ? itemWord.label : duration(itemElapsed)}
-              {itemOver ? <span className="mark bad over-note"><span aria-hidden="true">■</span>超出预算</span> : null}
-            </span>
-          </li>
-        );
-      }) : null}
+      {open
+        ? items.map((item) => {
+            const itemWord = nodeState(item.state);
+            const itemElapsed = seconds(item.start_time, item.end_time);
+            const itemOver = budget > 0 && itemElapsed !== undefined && itemElapsed > budget;
+            return (
+              <li key={item.item_id} className="gantt-row item">
+                <span className="gantt-label">
+                  <span className={`shape ${itemWord.tone}`} aria-hidden="true">
+                    {SHAPES[itemWord.tone]}
+                  </span>
+                  <span className="gantt-name" title={item.label}>
+                    {item.label || item.item_id}
+                  </span>
+                </span>
+                <span className="gantt-track">
+                  <Bar
+                    start={item.start_time}
+                    end={item.end_time}
+                    budget={budget}
+                    tone={toneOf(item.state, false)}
+                    frame={frame}
+                  />
+                </span>
+                <span className="gantt-time">
+                  {itemElapsed === undefined ? itemWord.label : duration(itemElapsed)}
+                  {itemOver ? (
+                    <span className="mark bad over-note">
+                      <span aria-hidden="true">■</span>超出预算
+                    </span>
+                  ) : null}
+                </span>
+              </li>
+            );
+          })
+        : null}
     </>
   );
 }
@@ -151,8 +207,14 @@ function Axis({ frame }: { frame: Frame }) {
  */
 export function Timeline({ run, now = Date.now() }: { run: Run; now?: number }) {
   const nodes = run.nodes ?? [];
-  const starts = nodes.map((node) => node.start_time).filter((value): value is string => Boolean(value)).map(Date.parse);
-  const ends = nodes.map((node) => node.end_time).filter((value): value is string => Boolean(value)).map(Date.parse);
+  const starts = nodes
+    .map((node) => node.start_time)
+    .filter((value): value is string => Boolean(value))
+    .map(Date.parse);
+  const ends = nodes
+    .map((node) => node.end_time)
+    .filter((value): value is string => Boolean(value))
+    .map(Date.parse);
   const start = run.start_time ? Date.parse(run.start_time) : Math.min(...starts);
   const end = run.end_time ? Date.parse(run.end_time) : Math.max(now, ...ends);
   if (nodes.length === 0 || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
@@ -162,7 +224,9 @@ export function Timeline({ run, now = Date.now() }: { run: Run; now?: number }) 
   return (
     <>
       <ol className="gantt" aria-label="节点时间线">
-        {nodes.map((node) => <NodeRow key={node.node_id} node={node} frame={frame} />)}
+        {nodes.map((node) => (
+          <NodeRow key={node.node_id} node={node} frame={frame} />
+        ))}
       </ol>
       <Axis frame={frame} />
       <p className="muted small axis-note">时间自运行开始（{time(frame.start, false, true)}）起算。</p>
@@ -171,17 +235,33 @@ export function Timeline({ run, now = Date.now() }: { run: Run; now?: number }) 
         <div className="table-scroll">
           <table>
             <thead>
-              <tr><th scope="col">节点</th><th scope="col">状态</th><th scope="col">开始</th><th scope="col">结束</th><th scope="col">用时</th><th scope="col">预算</th><th scope="col">错误码</th></tr>
+              <tr>
+                <th scope="col">节点</th>
+                <th scope="col">状态</th>
+                <th scope="col">开始</th>
+                <th scope="col">结束</th>
+                <th scope="col">用时</th>
+                <th scope="col">预算</th>
+                <th scope="col">错误码</th>
+              </tr>
             </thead>
             <tbody>
               {nodes.map((node) => (
                 <tr key={node.node_id}>
                   <td>{nodeName(node)}</td>
-                  <td><Mark word={nodeState(node.state, Boolean(node.degraded) || node.error_code === 'partial_failure')} /></td>
+                  <td>
+                    <Mark
+                      word={nodeState(node.state, Boolean(node.degraded) || node.error_code === 'partial_failure')}
+                    />
+                  </td>
                   <td>{node.start_time ? time(node.start_time, false, true) : '—'}</td>
                   <td>{node.end_time ? time(node.end_time, false, true) : '—'}</td>
                   <td>{duration(seconds(node.start_time, node.end_time))}</td>
-                  <td>{node.budget_seconds ? `${node.item_count ? '每项 ' : ''}${wholeSeconds(node.budget_seconds)}` : '—'}</td>
+                  <td>
+                    {node.budget_seconds
+                      ? `${node.item_count ? '每项 ' : ''}${wholeSeconds(node.budget_seconds)}`
+                      : '—'}
+                  </td>
                   <td>{node.error_code ? <code>{node.error_code}</code> : '—'}</td>
                 </tr>
               ))}

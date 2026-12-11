@@ -6,15 +6,23 @@ import { fromWire, toWire, WireJsonError } from '../ts/wire-json.ts';
 
 const NONCE = '0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0';
 const REQUEST = {
-  op_id: 'newsletter_notion_retry', params: {}, nonce: NONCE,
-  expires_at: '2026-11-28T12:05:00.000Z', key_id: 'home_1', signature: 'A'.repeat(86),
+  op_id: 'newsletter_notion_retry',
+  params: {},
+  nonce: NONCE,
+  expires_at: '2026-11-28T12:05:00.000Z',
+  key_id: 'home_1',
+  signature: 'A'.repeat(86),
 };
 // The same constant as test/python/test_platform_ops.py SIGNED.
 const SIGNED = `{"expires_at":"2026-11-28T12:05:00Z","key_id":"home_1","nonce":"${NONCE}","op_id":"newsletter_notion_retry","params":{}}`;
 
 function sorted(value: unknown): unknown {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
-  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sorted((value as Record<string, unknown>)[key])]));
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [key, sorted((value as Record<string, unknown>)[key])]),
+  );
 }
 
 describe('platform operations wire profile', () => {
@@ -28,11 +36,19 @@ describe('platform operations wire profile', () => {
   });
 
   test('a plain request with a whole-second expiry is already the canonical body the daemon accepts', () => {
-    const plain: wire.RunOperationRequest = { ...REQUEST, op_id: 'newsletter_notion_retry', expires_at: '2026-11-28T12:05:00Z' };
+    const plain: wire.RunOperationRequest = {
+      ...REQUEST,
+      op_id: 'newsletter_notion_retry',
+      expires_at: '2026-11-28T12:05:00Z',
+    };
     const { signature, ...signedFields } = plain;
     expect(signature).toBe('A'.repeat(86));
     expect(JSON.stringify(sorted(signedFields))).toBe(SIGNED);
-    const read = (value: unknown) => toWire(service.RunOperationRequestSchema, fromWire(service.RunOperationRequestSchema, value, { strict: true }).message);
+    const read = (value: unknown) =>
+      toWire(
+        service.RunOperationRequestSchema,
+        fromWire(service.RunOperationRequestSchema, value, { strict: true }).message,
+      );
     expect(read(plain)).toEqual(plain);
     // Date.toISOString() writes a ".000Z" fraction, which the codec rewrites: the daemon refuses such a body.
     expect(read(REQUEST)).not.toEqual(REQUEST);
@@ -45,11 +61,18 @@ describe('platform operations wire profile', () => {
       { ...REQUEST, nonce: 'not-a-uuid' },
       { ...REQUEST, signature: 'A'.repeat(85) },
       { ...REQUEST, argv: ['sh'] },
-    ]) expect(() => fromWire(service.RunOperationRequestSchema, invalid, { strict: true })).toThrow(WireJsonError);
+    ])
+      expect(() => fromWire(service.RunOperationRequestSchema, invalid, { strict: true })).toThrow(WireJsonError);
   });
 
   test('a reader keeps a newer operation state as read', () => {
-    const value = { name: `operations/${NONCE}`, operation_id: NONCE, op_id: 'newsletter_notion_reconcile', state: 'cancelled', started_at: '2026-11-28T12:00:00Z' };
+    const value = {
+      name: `operations/${NONCE}`,
+      operation_id: NONCE,
+      op_id: 'newsletter_notion_reconcile',
+      state: 'cancelled',
+      started_at: '2026-11-28T12:00:00Z',
+    };
     expect(fromWire(service.OperationSchema, value).message.state).toBe('cancelled');
     expect(() => fromWire(service.OperationSchema, { ...value, code: 'Private Text' })).toThrow(WireJsonError);
   });

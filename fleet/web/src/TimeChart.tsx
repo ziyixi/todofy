@@ -4,10 +4,24 @@
  * non-visual twin. Colours are the shared series tokens, so the chart follows the light and night schemes.
  */
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
-import { formatValue, RANGE_LABELS, runs, stepLabel, timeTicks, valueScale, type RangeName, type Unit } from './chart.ts';
+import {
+  formatValue,
+  RANGE_LABELS,
+  runs,
+  stepLabel,
+  timeTicks,
+  valueScale,
+  type RangeName,
+  type Unit,
+} from './chart.ts';
 
 /** Categorical slots in fixed order: the shared series tokens, each 3:1 on a card in both schemes. */
-export const SERIES_COLORS = ['var(--pc-series-1)', 'var(--pc-series-2)', 'var(--pc-series-3)', 'var(--pc-series-4)'] as const;
+export const SERIES_COLORS = [
+  'var(--pc-series-1)',
+  'var(--pc-series-2)',
+  'var(--pc-series-3)',
+  'var(--pc-series-4)',
+] as const;
 
 export interface ChartLine {
   readonly key: string;
@@ -143,43 +157,107 @@ export function TimeChart(props: Props) {
         onFocus={() => hasData && setActive((value) => value ?? lastIndex())}
         onBlur={() => setActive(null)}
       >
-        <svg width={width} height={height} aria-hidden="true"
-          onPointerMove={hasData ? onPointer : undefined} onPointerDown={hasData ? onPointer : undefined} onPointerLeave={() => setActive(null)}>
+        <svg
+          width={width}
+          height={height}
+          aria-hidden="true"
+          onPointerMove={hasData ? onPointer : undefined}
+          onPointerDown={hasData ? onPointer : undefined}
+          onPointerLeave={() => setActive(null)}
+        >
           {scale.ticks.map((tick) => (
             <g key={tick.value}>
-              {tick.value > 0 && <line className="grid-line" x1={margin.left} x2={margin.left + plotW} y1={yOf(tick.value)} y2={yOf(tick.value)} />}
-              <text className="axis-label" x={margin.left - 8} y={yOf(tick.value)} dy="0.32em" textAnchor="end">{tick.label}</text>
+              {tick.value > 0 && (
+                <line
+                  className="grid-line"
+                  x1={margin.left}
+                  x2={margin.left + plotW}
+                  y1={yOf(tick.value)}
+                  y2={yOf(tick.value)}
+                />
+              )}
+              <text className="axis-label" x={margin.left - 8} y={yOf(tick.value)} dy="0.32em" textAnchor="end">
+                {tick.label}
+              </text>
             </g>
           ))}
           <line className="baseline" x1={margin.left} x2={margin.left + plotW} y1={baseline} y2={baseline} />
           {ticks.map((tick) => (
-            <text key={tick.t} className="axis-label" x={xAt(tick.t)} y={height - 4} textAnchor="middle">{tick.label}</text>
+            <text key={tick.t} className="axis-label" x={xAt(tick.t)} y={height - 4} textAnchor="middle">
+              {tick.label}
+            </text>
           ))}
           {props.reference && (
             <g>
-              <line className="reference" x1={margin.left} x2={margin.left + plotW} y1={yOf(props.reference.value)} y2={yOf(props.reference.value)} />
-              <text className="reference-label" x={margin.left + plotW} y={yOf(props.reference.value) - 4} textAnchor="end">{props.reference.label}</text>
+              <line
+                className="reference"
+                x1={margin.left}
+                x2={margin.left + plotW}
+                y1={yOf(props.reference.value)}
+                y2={yOf(props.reference.value)}
+              />
+              <text
+                className="reference-label"
+                x={margin.left + plotW}
+                y={yOf(props.reference.value) - 4}
+                textAnchor="end"
+              >
+                {props.reference.label}
+              </text>
             </g>
           )}
-          {lines.map((line) => runs(line.values).map((run) => {
-            const first = run[0] ?? 0;
-            if (run.length === 1) return <circle key={`${line.key}-${first}`} cx={xOf(first)} cy={yOf(line.values[first] ?? 0)} r={2.5} style={{ fill: line.color }} />;
-            const path = run.map((i, n) => `${n ? 'L' : 'M'}${xOf(i).toFixed(1)},${yOf(line.values[i] ?? 0).toFixed(1)}`).join('');
-            const last = run[run.length - 1] ?? first;
-            return (
-              <g key={`${line.key}-${first}`} data-run={line.key}>
-                {compact && <path d={`${path}L${xOf(last).toFixed(1)},${baseline}L${xOf(first).toFixed(1)},${baseline}Z`} style={{ fill: line.color }} fillOpacity={0.1} />}
-                <path d={path} fill="none" style={{ stroke: line.color }} strokeWidth={compact ? 1.5 : 2} strokeLinejoin="round" strokeLinecap="round" />
-              </g>
-            );
-          }))}
+          {lines.map((line) =>
+            runs(line.values).map((run) => {
+              const first = run[0] ?? 0;
+              if (run.length === 1)
+                return (
+                  <circle
+                    key={`${line.key}-${first}`}
+                    cx={xOf(first)}
+                    cy={yOf(line.values[first] ?? 0)}
+                    r={2.5}
+                    style={{ fill: line.color }}
+                  />
+                );
+              const path = run
+                .map((i, n) => `${n ? 'L' : 'M'}${xOf(i).toFixed(1)},${yOf(line.values[i] ?? 0).toFixed(1)}`)
+                .join('');
+              const last = run[run.length - 1] ?? first;
+              return (
+                <g key={`${line.key}-${first}`} data-run={line.key}>
+                  {compact && (
+                    <path
+                      d={`${path}L${xOf(last).toFixed(1)},${baseline}L${xOf(first).toFixed(1)},${baseline}Z`}
+                      style={{ fill: line.color }}
+                      fillOpacity={0.1}
+                    />
+                  )}
+                  <path
+                    d={path}
+                    fill="none"
+                    style={{ stroke: line.color }}
+                    strokeWidth={compact ? 1.5 : 2}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                  />
+                </g>
+              );
+            }),
+          )}
           {active !== null && (
             <g>
               <line className="crosshair" x1={xOf(active)} x2={xOf(active)} y1={margin.top} y2={baseline} />
               {lines.map((line) => {
                 const value = line.values[active];
                 return value == null ? null : (
-                  <circle key={line.key} cx={xOf(active)} cy={yOf(value)} r={4} style={{ fill: line.color }} className="marker" />
+                  <circle
+                    key={line.key}
+                    cx={xOf(active)}
+                    cy={yOf(value)}
+                    r={4}
+                    style={{ fill: line.color }}
+                    className="marker"
+                  />
                 );
               })}
             </g>
@@ -187,7 +265,11 @@ export function TimeChart(props: Props) {
         </svg>
         {!hasData && <p className="plot-empty">此范围内没有数据</p>}
         {active !== null && (
-          <div className={xOf(active) > width * 0.6 ? 'tooltip flip' : 'tooltip'} style={{ left: xOf(active) }} aria-live="polite">
+          <div
+            className={xOf(active) > width * 0.6 ? 'tooltip flip' : 'tooltip'}
+            style={{ left: xOf(active) }}
+            aria-live="polite"
+          >
             <time>{stepLabel(grid.start + active * stepMs, grid.stepSeconds, range)}</time>
             {lines.map((line) => {
               const value = line.values[active];
@@ -197,7 +279,9 @@ export function TimeChart(props: Props) {
                   <span className="line-key" style={{ background: line.color }} aria-hidden="true" />
                   <strong>{value == null ? '无数据' : formatValue(unit, value)}</strong>
                   {(lines.length > 1 || compact) && <span>{line.name}</span>}
-                  {showPeak && value != null && peak != null && peak > value && <span className="peak">峰值 {formatValue(unit, peak)}</span>}
+                  {showPeak && value != null && peak != null && peak > value && (
+                    <span className="peak">峰值 {formatValue(unit, peak)}</span>
+                  )}
                 </div>
               );
             })}
@@ -223,12 +307,25 @@ export function TableDetails(props: Pick<Props, 'title' | 'unit' | 'grid' | 'ran
 /** Every step with data, as text: the chart's equivalent for screen readers and exact reading. */
 function ChartTable({ title, unit, grid, range, lines }: Pick<Props, 'title' | 'unit' | 'grid' | 'range' | 'lines'>) {
   const showPeak = grid.stepSeconds > 300;
-  const steps = Array.from({ length: grid.count }, (_, i) => i).filter((i) => lines.some((line) => line.values[i] != null));
+  const steps = Array.from({ length: grid.count }, (_, i) => i).filter((i) =>
+    lines.some((line) => line.values[i] != null),
+  );
   return (
     <div className="table-scroll">
       <table>
-        <caption>{title}（{showPeak ? '均值，括号内为峰值' : '每 5 分钟样本'}）</caption>
-        <thead><tr><th scope="col">时间</th>{lines.map((line) => <th scope="col" key={line.key}>{line.name}</th>)}</tr></thead>
+        <caption>
+          {title}（{showPeak ? '均值，括号内为峰值' : '每 5 分钟样本'}）
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">时间</th>
+            {lines.map((line) => (
+              <th scope="col" key={line.key}>
+                {line.name}
+              </th>
+            ))}
+          </tr>
+        </thead>
         <tbody>
           {steps.map((i) => (
             <tr key={i}>

@@ -20,7 +20,9 @@ const SECOND = 1000;
 const AT = T0 + 2 * DAY_MS;
 const PROPS = { app: 'mailsort', namespace: 'mailsort-copies' };
 const harnesses: Harness[] = [];
-afterEach(async () => { await Promise.all(harnesses.splice(0).map((h) => h.dispose())); });
+afterEach(async () => {
+  await Promise.all(harnesses.splice(0).map((h) => h.dispose()));
+});
 
 async function start(copies: boolean): Promise<Harness> {
   const h = await startHarness({ backups: true, copies });
@@ -58,7 +60,7 @@ const copied = (h: Harness) => async () => {
   return state !== null && state.job === null && state.copied !== null;
 };
 
-it("copies the backup once it completed, its parts in order and its manifest last, a bounded number a tick", async () => {
+it('copies the backup once it completed, its parts in order and its manifest last, a bounded number a tick', async () => {
   const h = await start(true);
   await populate(h);
   const finished = await ticks(h, AT, backupDone(h));
@@ -83,15 +85,25 @@ it("copies the backup once it completed, its parts in order and its manifest las
   expect(calls.map((call) => call.key)).toEqual(expected);
   expect(new Set(calls.map((call) => JSON.stringify(call.props)))).toEqual(new Set([JSON.stringify(PROPS)]));
   for (const key of expected) {
-    const stored = new Uint8Array(await (await bucket.get(key))?.arrayBuffer() ?? new ArrayBuffer(0));
-    expect(new Uint8Array(await (await h.storage(`/object?key=${encodeURIComponent(key)}`)).arrayBuffer()), key).toEqual(stored);
+    const stored = new Uint8Array((await (await bucket.get(key))?.arrayBuffer()) ?? new ArrayBuffer(0));
+    expect(
+      new Uint8Array(await (await h.storage(`/object?key=${encodeURIComponent(key)}`)).arrayBuffer()),
+      key,
+    ).toEqual(stored);
   }
   const backup = (await h.kv('backup')) as { last_backup_at: number };
   const state = (await h.kv('second_copy')) as CopyState;
   expect(state).toMatchObject({ failed: null, copied: { prefix, backup_at: backup.last_backup_at } });
   const status = await h.opsStatus();
-  expect(status.counters).toMatchObject({ second_copy_at_ms: state.copied?.copied_at, second_copy_backup_at_ms: backup.last_backup_at });
-  expect((status.signals as { code: string }[]).map((signal) => signal.code).filter((code) => code.startsWith('second_copy'))).toEqual([]);
+  expect(status.counters).toMatchObject({
+    second_copy_at_ms: state.copied?.copied_at,
+    second_copy_backup_at_ms: backup.last_backup_at,
+  });
+  expect(
+    (status.signals as { code: string }[])
+      .map((signal) => signal.code)
+      .filter((code) => code.startsWith('second_copy')),
+  ).toEqual([]);
   // The backup status (common.backup.v1) says the same.
   const copy = (await h.backup.getBackupStatus({ name: 'backupStatus' })).secondCopy;
   expect(copy).toMatchObject({ state: SecondCopy_State.SUCCEEDED, errorCode: '', stale: false });
@@ -113,7 +125,9 @@ it('copies nothing while a restore runs, goes on with its job after it, then cop
   const job = ((await h.kv('second_copy')) as CopyState | null)?.job;
   expect(job).toMatchObject({ prefix, offset: 0 });
   // The owner's records deleted, as a new object holds none, and that backup restored into the store.
-  const tables = await h.sql<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*'`);
+  const tables = await h.sql<{ name: string }>(
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*'`,
+  );
   for (const { name } of tables) if (!SELF_FILLED.has(name)) await h.sql(`DELETE FROM "${name}"`);
   await h.backup.restoreBackup({ name: 'backupStatus', backup: prefix });
   const restoreEnded = async () => ((await h.kv('restore')) as { state?: string } | null)?.state !== 'running';
@@ -130,7 +144,10 @@ it('copies nothing while a restore runs, goes on with its job after it, then cop
   expect(newest).not.toBe(prefix);
   const manifest = (await (await bucket.get(prefix + MANIFEST))?.json()) as BackupManifest;
   const keys = (await creates(h)).map((call) => call.key);
-  expect(keys.filter((key) => key.startsWith(prefix))).toEqual([...manifest.tables.flatMap((table) => table.parts.map((part) => part.key)), prefix + MANIFEST]);
+  expect(keys.filter((key) => key.startsWith(prefix))).toEqual([
+    ...manifest.tables.flatMap((table) => table.parts.map((part) => part.key)),
+    prefix + MANIFEST,
+  ]);
   expect(keys.filter((key) => key.endsWith(MANIFEST))).toEqual([prefix + MANIFEST, newest + MANIFEST]);
 }, 240_000);
 
@@ -151,23 +168,35 @@ it("on a new account puts the namespace's copy back into the empty bucket over t
   }
   await h.step(AT + DAY_MS);
   // Ended either way (a failed pull waits an hour), so a failure shows its code below.
-  const pulled = async () => ['done', 'failed'].includes(((await h.kv('second_copy_pull')) as PullState | null)?.phase ?? '');
+  const pulled = async () =>
+    ['done', 'failed'].includes(((await h.kv('second_copy_pull')) as PullState | null)?.phase ?? '');
   const at = await ticks(h, AT + DAY_MS + SECOND, pulled);
   expect(await h.kv('second_copy_pull')).toMatchObject({ outcome: 'pulled', prefix, created: objects.length });
   // Read back through `get` only, nothing created in the namespace; the bucket holds the copy byte for byte.
   const state = await fake(h);
-  expect(state.calls.filter((call) => call.method === 'get').map((call) => call.key).sort()).toEqual(objects.map((object) => object.key).sort());
-  expect(state.calls.filter((call) => call.method === 'create').filter((call) => call.key.startsWith(prefix))).toEqual([]);
+  expect(
+    state.calls
+      .filter((call) => call.method === 'get')
+      .map((call) => call.key)
+      .sort(),
+  ).toEqual(objects.map((object) => object.key).sort());
+  expect(state.calls.filter((call) => call.method === 'create').filter((call) => call.key.startsWith(prefix))).toEqual(
+    [],
+  );
   const bucket = await h.mf.getR2Bucket('BACKUPS');
   for (const { key } of objects) {
-    const stored = new Uint8Array(await (await bucket.get(key))?.arrayBuffer() ?? new ArrayBuffer(0));
-    expect(stored, key).toEqual(new Uint8Array(await (await old.storage(`/object?key=${encodeURIComponent(key)}`)).arrayBuffer()));
+    const stored = new Uint8Array((await (await bucket.get(key))?.arrayBuffer()) ?? new ArrayBuffer(0));
+    expect(stored, key).toEqual(
+      new Uint8Array(await (await old.storage(`/object?key=${encodeURIComponent(key)}`)).arrayBuffer()),
+    );
   }
   // The owner's restore of that backup fills the new object with the old one's records.
   await h.backup.restoreBackup({ name: 'backupStatus', backup: prefix });
   await ticks(h, at + SECOND, async () => ((await h.kv('restore')) as { state?: string } | null)?.state !== 'running');
   expect(await h.kv('restore')).toMatchObject({ state: 'succeeded' });
-  expect(await h.sql<{ n: number }>('SELECT count(*) AS n FROM flow')).toEqual(await old.sql<{ n: number }>('SELECT count(*) AS n FROM flow'));
+  expect(await h.sql<{ n: number }>('SELECT count(*) AS n FROM flow')).toEqual(
+    await old.sql<{ n: number }>('SELECT count(*) AS n FROM flow'),
+  );
 }, 240_000);
 
 it('without the binding copies nothing, keeps no state and raises no signal', async () => {
@@ -177,6 +206,12 @@ it('without the binding copies nothing, keeps no state and raises no signal', as
   await h.tick(finished + SECOND);
   expect(await h.kv('second_copy')).toBeNull();
   const status = await h.opsStatus();
-  expect(Object.keys(status.counters as Record<string, number>).filter((name) => name.startsWith('second_copy'))).toEqual([]);
-  expect((status.signals as { code: string }[]).map((signal) => signal.code).filter((code) => code.startsWith('second_copy'))).toEqual([]);
+  expect(
+    Object.keys(status.counters as Record<string, number>).filter((name) => name.startsWith('second_copy')),
+  ).toEqual([]);
+  expect(
+    (status.signals as { code: string }[])
+      .map((signal) => signal.code)
+      .filter((code) => code.startsWith('second_copy')),
+  ).toEqual([]);
 }, 240_000);

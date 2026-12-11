@@ -66,6 +66,7 @@ export {
  */
 export type { OperationFacts };
 /** The operations the links app runs; any other op is refused with `unknown_op`. */
+// prettier-ignore
 export const OPERATION_TABLE = {
   // BEGIN service-catalog operation-table
   backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
@@ -150,7 +151,8 @@ export class OpRunStore {
   private readonly storage: Storage;
   constructor(storage: Storage) {
     this.storage = storage;
-    storage.sql.exec(`CREATE TABLE IF NOT EXISTS op_runs(run_id TEXT PRIMARY KEY,input TEXT NOT NULL,op TEXT NOT NULL,day TEXT NOT NULL,
+    storage.sql
+      .exec(`CREATE TABLE IF NOT EXISTS op_runs(run_id TEXT PRIMARY KEY,input TEXT NOT NULL,op TEXT NOT NULL,day TEXT NOT NULL,
       started_at INTEGER NOT NULL,job INTEGER NOT NULL DEFAULT 0,outcome TEXT,code TEXT,finished_at INTEGER,counters TEXT) WITHOUT ROWID`);
     storage.sql.exec('CREATE INDEX IF NOT EXISTS op_runs_day ON op_runs(op,day)');
     storage.sql.exec('CREATE INDEX IF NOT EXISTS op_runs_started ON op_runs(started_at)');
@@ -166,7 +168,14 @@ export class OpRunStore {
     const row = this.row(request.runId);
     if (!row) return null;
     if (row.input === key) return this.view(row);
-    return answer({ runId: request.runId, op: request.op, state: 'refused', code: 'run_id_reused', startedAt: now, finishedAt: now });
+    return answer({
+      runId: request.runId,
+      op: request.op,
+      state: 'refused',
+      code: 'run_id_reused',
+      startedAt: now,
+      finishedAt: now,
+    });
   }
   private refusal(request: RunOpInput, configured: boolean, backup: BackupNowState | null, now: number): string | null {
     if (!OPERATIONS.includes(request.op)) return 'unknown_op';
@@ -192,7 +201,10 @@ export class OpRunStore {
       const again = this.known(request, key, now);
       if (again) return again;
       this.storage.sql.exec("DELETE FROM op_runs WHERE outcome='refused' AND started_at<?", now - REFUSED_RETENTION_MS);
-      this.storage.sql.exec('DELETE FROM op_runs WHERE finished_at IS NOT NULL AND started_at<?', now - RUN_RETENTION_MS);
+      this.storage.sql.exec(
+        'DELETE FROM op_runs WHERE finished_at IS NOT NULL AND started_at<?',
+        now - RUN_RETENTION_MS,
+      );
       if (this.count(code ? "outcome='refused'" : STARTED) >= (code ? MAX_REFUSED : MAX_RUNS)) opsError('unavailable');
       this.storage.sql.exec(
         'INSERT INTO op_runs(run_id,input,op,day,started_at,outcome,code,finished_at) VALUES(?,?,?,?,?,?,?,?)',
@@ -217,8 +229,11 @@ export class OpRunStore {
   /** The queued backup_now run whose job the Alarm starts next, or null. */
   queued(): string | null {
     return (
-      this.storage.sql.exec<{ run_id: string }>('SELECT run_id FROM op_runs WHERE outcome IS NULL AND job=0 ORDER BY started_at LIMIT 1').toArray()[0]
-        ?.run_id ?? null
+      this.storage.sql
+        .exec<{ run_id: string }>(
+          'SELECT run_id FROM op_runs WHERE outcome IS NULL AND job=0 ORDER BY started_at LIMIT 1',
+        )
+        .toArray()[0]?.run_id ?? null
     );
   }
   /**
@@ -231,7 +246,8 @@ export class OpRunStore {
     for (const row of open) {
       const end: ManualEnd | undefined = report.manual_end?.run_id === row.run_id ? report.manual_end : undefined;
       if (end) this.finish(row.run_id, end);
-      else if (report.manual_job === row.run_id) this.storage.sql.exec('UPDATE op_runs SET job=1 WHERE run_id=? AND job=0', row.run_id);
+      else if (report.manual_job === row.run_id)
+        this.storage.sql.exec('UPDATE op_runs SET job=1 WHERE run_id=? AND job=0', row.run_id);
       else if (report.step === 'unbound') this.fail(row.run_id, 'backup_unconfigured', now);
       else if (row.job === 1) this.fail(row.run_id, 'run_lost', now);
     }
@@ -250,7 +266,12 @@ export class OpRunStore {
     );
   }
   private fail(runId: string, code: string, now: number): void {
-    this.storage.sql.exec("UPDATE op_runs SET outcome='failed',code=?,finished_at=? WHERE run_id=? AND outcome IS NULL", code, now, runId);
+    this.storage.sql.exec(
+      "UPDATE op_runs SET outcome='failed',code=?,finished_at=? WHERE run_id=? AND outcome IS NULL",
+      code,
+      now,
+      runId,
+    );
   }
   private view(row: Row): OpRun {
     const base = { runId: row.run_id, op: row.op, startedAt: row.started_at };

@@ -3,7 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fromWire } from '@ziyixi/proto/wire-json';
-import { FleetStatusSchema, ListNodesResponseSchema, SummarizeNodeMetricsResponseSchema } from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_pb';
+import {
+  FleetStatusSchema,
+  ListNodesResponseSchema,
+  SummarizeNodeMetricsResponseSchema,
+} from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_pb';
 import fixture from '../../../contracts/fleet-report-v1/fixtures/healthy.json';
 import { App } from './App.tsx';
 import { client } from './api.ts';
@@ -23,10 +27,18 @@ afterEach(() => {
 });
 function show(value: unknown, nodes: unknown[] = []): void {
   vi.spyOn(client, 'getFleetStatus').mockResolvedValue(fromWire(FleetStatusSchema, value).message);
-  vi.spyOn(client, 'listNodes').mockResolvedValue(fromWire(ListNodesResponseSchema, nodes.length ? { nodes } : {}).message);
-  vi.spyOn(client, 'summarizeNodeMetrics').mockResolvedValue(fromWire(SummarizeNodeMetricsResponseSchema, daySummary()).message);
+  vi.spyOn(client, 'listNodes').mockResolvedValue(
+    fromWire(ListNodesResponseSchema, nodes.length ? { nodes } : {}).message,
+  );
+  vi.spyOn(client, 'summarizeNodeMetrics').mockResolvedValue(
+    fromWire(SummarizeNodeMetricsResponseSchema, daySummary()).message,
+  );
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={query}><App /></QueryClientProvider>);
+  render(
+    <QueryClientProvider client={query}>
+      <App />
+    </QueryClientProvider>,
+  );
 }
 
 describe('Fleet owner page', () => {
@@ -37,10 +49,25 @@ describe('Fleet owner page', () => {
     expect(screen.queryByText('进程健康')).toBeNull();
   });
   it('shows discovered readiness before independent release evidence', async () => {
-    const inventory = { state: 'observed', workloads: [
-      { workload_key: 'sample-api', state: 'ready', desired_count: 1, ready_count: 1, restart_count: 0, readiness_probe: false },
-    ] };
-    show({ ...BASE, freshness: 'fresh', report: { ...fixture, workload_inventory: inventory, runtime: null }, receive_time: '2026-10-03T00:00:00Z' });
+    const inventory = {
+      state: 'observed',
+      workloads: [
+        {
+          workload_key: 'sample-api',
+          state: 'ready',
+          desired_count: 1,
+          ready_count: 1,
+          restart_count: 0,
+          readiness_probe: false,
+        },
+      ],
+    };
+    show({
+      ...BASE,
+      freshness: 'fresh',
+      report: { ...fixture, workload_inventory: inventory, runtime: null },
+      receive_time: '2026-10-03T00:00:00Z',
+    });
     const heading = await screen.findByRole('heading', { name: '工作负载就绪' });
     const section = heading.closest('section') as HTMLElement;
     expect(within(section).getByRole('rowheader', { name: 'sample-api' })).toBeVisible();
@@ -95,7 +122,10 @@ describe('Fleet owner page', () => {
     expect(screen.queryByText(/关闭提醒/)).toBeNull();
     expect(screen.getByRole('link', { name: '返回个人控制台' })).toHaveAttribute('href', import.meta.env.VITE_HOME_URL);
     // Fleet counts; the Newsletter console reads the runs, issues and Notion backup behind those counts.
-    expect(screen.getByRole('link', { name: '运行、期刊与备份详情 →' })).toHaveAttribute('href', import.meta.env.VITE_NEWSLETTER_URL);
+    expect(screen.getByRole('link', { name: '运行、期刊与备份详情 →' })).toHaveAttribute(
+      'href',
+      import.meta.env.VITE_NEWSLETTER_URL,
+    );
     expect(import.meta.env.VITE_NEWSLETTER_URL).toMatch(/^https:\/\/[a-z0-9.-]+\/$/);
   });
   it('does not turn missing Newsletter observations into zero or a healthy process', async () => {
@@ -109,33 +139,43 @@ describe('Fleet owner page', () => {
     ['provider_accepted', '邮件服务已接收'],
     ['rejected', '邮件服务拒绝'],
     ['unknown', '结果尚未确认'],
-  ])('shows the latest %s outcome independently of a healthy process and historical records', async (state, outcome) => {
-    const report = {
-      ...fixture,
-      newsletter: {
-        ...fixture.newsletter,
-        unknown_count: 4,
-        unknown_revision: 7,
-        unknown_by_kind: {
-          interrupted_activities: 2, packets: 1, workflow_attempts: 0,
-          notion_entities: 0, notion_versions: 0, delivery: 1,
+  ])(
+    'shows the latest %s outcome independently of a healthy process and historical records',
+    async (state, outcome) => {
+      const report = {
+        ...fixture,
+        newsletter: {
+          ...fixture.newsletter,
+          unknown_count: 4,
+          unknown_revision: 7,
+          unknown_by_kind: {
+            interrupted_activities: 2,
+            packets: 1,
+            workflow_attempts: 0,
+            notion_entities: 0,
+            notion_versions: 0,
+            delivery: 1,
+          },
+          latest_delivery_state: state,
+          latest_delivery_time: '2026-10-02T23:30:00.000Z',
         },
-        latest_delivery_state: state,
-        latest_delivery_time: '2026-10-02T23:30:00.000Z',
-      },
-    };
-    show({ ...BASE, freshness: 'fresh', report, receive_time: '2026-10-03T00:00:00Z' });
-    expect(await screen.findByRole('heading', { name: 'Newsletter' })).toBeVisible();
-    expect(screen.getByText(/后台进程：健康/)).toBeVisible();
-    expect(screen.getByText(new RegExp(`最近投递记录：${outcome}`)).querySelector('time')).toHaveAttribute('datetime', '2026-10-02T23:30:00Z');
-    expect(screen.getByText('未确认完成记录').nextElementSibling).toHaveTextContent('4');
-    expect(screen.getByText('运行中断').nextElementSibling).toHaveTextContent('2');
-    expect(screen.getByText('邮件投递').nextElementSibling).toHaveTextContent('1');
-    // Notion is Newsletter's backup copy, never a destination of its own.
-    expect(screen.getByText('Notion 备份·创建').nextElementSibling).toHaveTextContent('0');
-    expect(screen.getByText('Notion 备份·更新').nextElementSibling).toHaveTextContent('0');
-    expect(screen.getByText(/需要核对/)).toBeVisible();
-  });
+      };
+      show({ ...BASE, freshness: 'fresh', report, receive_time: '2026-10-03T00:00:00Z' });
+      expect(await screen.findByRole('heading', { name: 'Newsletter' })).toBeVisible();
+      expect(screen.getByText(/后台进程：健康/)).toBeVisible();
+      expect(screen.getByText(new RegExp(`最近投递记录：${outcome}`)).querySelector('time')).toHaveAttribute(
+        'datetime',
+        '2026-10-02T23:30:00Z',
+      );
+      expect(screen.getByText('未确认完成记录').nextElementSibling).toHaveTextContent('4');
+      expect(screen.getByText('运行中断').nextElementSibling).toHaveTextContent('2');
+      expect(screen.getByText('邮件投递').nextElementSibling).toHaveTextContent('1');
+      // Notion is Newsletter's backup copy, never a destination of its own.
+      expect(screen.getByText('Notion 备份·创建').nextElementSibling).toHaveTextContent('0');
+      expect(screen.getByText('Notion 备份·更新').nextElementSibling).toHaveTextContent('0');
+      expect(screen.getByText(/需要核对/)).toBeVisible();
+    },
+  );
   it('keeps absent legacy delivery metadata visibly unobserved', async () => {
     show({ ...BASE, freshness: 'fresh', report: fixture, receive_time: '2026-10-03T00:00:00Z' });
     expect(await screen.findByText('最近投递记录：暂未取得')).toBeVisible();
@@ -154,7 +194,7 @@ describe('Fleet owner page', () => {
     expect(tile('负载')).toHaveTextContent('0.42');
     expect(within(node).getByText(/运行时间：/)).toHaveTextContent('开机于');
   });
-  it('keeps an older observer\'s report visibly unknown apart from its two percentages', async () => {
+  it("keeps an older observer's report visibly unknown apart from its two percentages", async () => {
     show({ ...BASE, freshness: 'fresh', report: fixture, receive_time: '2026-10-03T00:00:00Z' });
     const node = await screen.findByRole('article', { name: '节点 vps' });
     const tile = (name: string): HTMLElement => within(node).getByText(name).parentElement as HTMLElement;
@@ -165,35 +205,56 @@ describe('Fleet owner page', () => {
     expect(tile('网络')).toHaveTextContent('未知');
     expect(within(node).getByText(/运行时间：/)).toHaveTextContent('运行时间：未知');
   });
-  it('keeps an older observer\'s percentages as current as the host report', async () => {
+  it("keeps an older observer's percentages as current as the host report", async () => {
     show({ ...BASE, freshness: 'fresh', report: fixture, receive_time: '2026-10-03T00:00:00Z' });
     const node = await screen.findByRole('article', { name: '节点 vps' });
     expect(node).not.toHaveClass('dated');
     expect(screen.queryByText(/报告百分比/)).toBeNull();
   });
-  it('waits for the node list before falling back to the report\'s percentages', async () => {
+  it("waits for the node list before falling back to the report's percentages", async () => {
     vi.spyOn(client, 'getFleetStatus').mockResolvedValue(
-      fromWire(FleetStatusSchema, { ...BASE, freshness: 'fresh', report: fixture, receive_time: '2026-10-03T00:00:00Z' }).message);
+      fromWire(FleetStatusSchema, {
+        ...BASE,
+        freshness: 'fresh',
+        report: fixture,
+        receive_time: '2026-10-03T00:00:00Z',
+      }).message,
+    );
     vi.spyOn(client, 'listNodes').mockReturnValue(new Promise(() => undefined));
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(<QueryClientProvider client={query}><App /></QueryClientProvider>);
+    render(
+      <QueryClientProvider client={query}>
+        <App />
+      </QueryClientProvider>,
+    );
     expect(await screen.findByRole('heading', { name: '系统 daemon' })).toBeVisible();
     expect(screen.queryByText('未上报指标')).toBeNull();
   });
   it('says node metrics are unreadable rather than unreported when the node list fails', async () => {
     vi.spyOn(client, 'getFleetStatus').mockResolvedValue(
-      fromWire(FleetStatusSchema, { ...BASE, freshness: 'fresh', report: fixture, receive_time: '2026-10-03T00:00:00Z' }).message);
+      fromWire(FleetStatusSchema, {
+        ...BASE,
+        freshness: 'fresh',
+        report: fixture,
+        receive_time: '2026-10-03T00:00:00Z',
+      }).message,
+    );
     vi.spyOn(client, 'listNodes').mockRejectedValue(new Error('denied'));
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(<QueryClientProvider client={query}><App /></QueryClientProvider>);
+    render(
+      <QueryClientProvider client={query}>
+        <App />
+      </QueryClientProvider>,
+    );
     const node = await screen.findByRole('article', { name: '节点 vps' });
     expect(within(node).getByText('指标暂时无法读取')).toBeVisible();
     expect(within(node).queryByText('未上报指标')).toBeNull();
     expect(within(node).getByText('内存').parentElement).toHaveTextContent('30.0%');
   });
   it('states uptime only as far as a late sample proves it', async () => {
-    show({ ...BASE, freshness: 'stale', report: fixture, receive_time: '2026-10-03T00:05:02Z' },
-      [{ ...NODE, receive_time: '2026-10-02T00:05:02Z', sample_time: '2026-10-02T00:05:00Z' }]);
+    show({ ...BASE, freshness: 'stale', report: fixture, receive_time: '2026-10-03T00:05:02Z' }, [
+      { ...NODE, receive_time: '2026-10-02T00:05:02Z', sample_time: '2026-10-02T00:05:00Z' },
+    ]);
     const node = await screen.findByRole('article', { name: '节点 vps' });
     expect(within(node).getByText(/运行时间：/)).toHaveTextContent('截至最近样本已运行 1 天');
   });
@@ -229,4 +290,3 @@ describe('Fleet owner page', () => {
     expect(within(section).queryByText('暂无记录')).toBeNull();
   });
 });
-

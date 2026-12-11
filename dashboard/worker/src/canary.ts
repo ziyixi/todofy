@@ -102,7 +102,13 @@ export function newRun(runId: string, kind: CanaryKind, now: number): CanaryReco
   };
 }
 
-export function finish(run: CanaryRecord, outcome: CanaryOutcome, stage: CanaryStage | null, code: string | null, now: number): CanaryRecord {
+export function finish(
+  run: CanaryRecord,
+  outcome: CanaryOutcome,
+  stage: CanaryStage | null,
+  code: string | null,
+  now: number,
+): CanaryRecord {
   return { ...run, phase: 'done', outcome, stage, code, finished_at: now };
 }
 
@@ -111,7 +117,8 @@ export interface StatusAt {
   readonly status_at: number | null;
 }
 
-export type Precondition = { readonly kind: 'call' } | { readonly kind: 'wait' } | { readonly kind: 'skip'; readonly code: string };
+export type Precondition =
+  { readonly kind: 'call' } | { readonly kind: 'wait' } | { readonly kind: 'skip'; readonly code: string };
 
 /** Capabilities from the last successful statuses at most an hour old (§5.4). */
 export function startPrecondition(mailHero: StatusAt, todofy: StatusAt, now: number): Precondition {
@@ -119,9 +126,11 @@ export function startPrecondition(mailHero: StatusAt, todofy: StatusAt, now: num
     s.status !== null && s.status_at !== null && now - s.status_at <= CANARY_STATUS_MAX_AGE_MS ? s.status : null;
   const mh = fresh(mailHero);
   const td = fresh(todofy);
-  if (mh !== null && !mh.capabilities.includes('canary_producer')) return { kind: 'skip', code: 'canary_producer_missing' };
+  if (mh !== null && !mh.capabilities.includes('canary_producer'))
+    return { kind: 'skip', code: 'canary_producer_missing' };
   // Never start a canary that a consumer might treat as real mail.
-  if (td !== null && !td.capabilities.includes('canary_consumer')) return { kind: 'skip', code: 'canary_consumer_missing' };
+  if (td !== null && !td.capabilities.includes('canary_consumer'))
+    return { kind: 'skip', code: 'canary_consumer_missing' };
   if (mh === null || td === null) return { kind: 'wait' };
   return { kind: 'call' };
 }
@@ -199,7 +208,13 @@ export function applyResult(run: CanaryRecord, call: OpsCall<CanaryResult>, now:
     case 'ok':
       return finish({ ...next, completed_at: parseTimestamp(r.completed_at) ?? now }, 'ok', null, null, now);
     case 'failed':
-      return finish({ ...next, completed_at: parseTimestamp(r.completed_at) ?? now }, 'failed', 'consumer', r.error_code, now);
+      return finish(
+        { ...next, completed_at: parseTimestamp(r.completed_at) ?? now },
+        'failed',
+        'consumer',
+        r.error_code,
+        now,
+      );
     case 'not_seen':
     case 'processing':
       return next;
@@ -211,11 +226,13 @@ export function applyDeadline(run: CanaryRecord, now: number): CanaryRecord {
   if (run.phase === 'done' || now < run.deadline_at) return run;
   switch (run.phase) {
     case 'starting':
-      if (run.start_wait === 'paused' || run.start_wait === 'unavailable') return finish(run, 'skipped', 'start', run.start_code, now);
+      if (run.start_wait === 'paused' || run.start_wait === 'unavailable')
+        return finish(run, 'skipped', 'start', run.start_code, now);
       if (run.start_wait === 'no_status') return finish(run, 'skipped', 'start', 'status_unavailable', now);
       return finish(run, 'failed', 'start', run.start_code ?? 'timeout', now);
     case 'delivering':
-      if (run.delivery.state === 'paused') return finish(run, 'skipped', 'delivery', run.delivery.error_code ?? 'paused', now);
+      if (run.delivery.state === 'paused')
+        return finish(run, 'skipped', 'delivery', run.delivery.error_code ?? 'paused', now);
       if (run.delivery.state === null) return finish(run, 'failed', 'delivery', 'unreachable', now);
       return finish(run, 'failed', 'delivery', 'timeout', now);
     case 'consuming':

@@ -46,6 +46,19 @@ export async function testIssuer(kid = 'synthetic-kid-1'): Promise<TestIssuer> {
 }
 
 /** Claims of a valid Access login of `email` for `issuer`/`audience`, valid for an hour. */
-export function accessClaims(issuer: string, audience: string, email: string, nowSeconds = Math.floor(Date.now() / 1000)): Record<string, unknown> {
-  return { iss: issuer, aud: [audience], sub: 'synthetic-user-id', email, iat: nowSeconds - 10, nbf: nowSeconds - 10, exp: nowSeconds + 3600 };
+export function accessClaims(
+  issuer: string,
+  audience: string,
+  email: string,
+  nowSeconds = Math.floor(Date.now() / 1000),
+): Record<string, unknown> {
+  return {
+    iss: issuer,
+    aud: [audience],
+    sub: 'synthetic-user-id',
+    email,
+    iat: nowSeconds - 10,
+    nbf: nowSeconds - 10,
+    exp: nowSeconds + 3600,
+  };
 }

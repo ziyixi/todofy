@@ -142,20 +142,24 @@ async function putEdition(ctx: Context, issueDate: string): Promise<Response> {
   if (!notes) return errorResponse(requestId, 503, 'not_configured');
   if (mediaType(request.headers) !== 'application/json') return errorResponse(requestId, 415, 'unsupported_media_type');
   const length = request.headers.get('content-length') ?? '';
-  if (/^\d+$/.test(length) && Number(length) > MAX_EDITION_BYTES) return errorResponse(requestId, 413, 'payload_too_large');
+  if (/^\d+$/.test(length) && Number(length) > MAX_EDITION_BYTES)
+    return errorResponse(requestId, 413, 'payload_too_large');
   const text = await request.text();
-  if (new TextEncoder().encode(text).byteLength > MAX_EDITION_BYTES) return errorResponse(requestId, 413, 'payload_too_large');
+  if (new TextEncoder().encode(text).byteLength > MAX_EDITION_BYTES)
+    return errorResponse(requestId, 413, 'payload_too_large');
   let body: unknown;
   try {
     body = JSON.parse(text);
   } catch {
     return errorResponse(requestId, 400, 'invalid_request');
   }
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) return errorResponse(requestId, 400, 'invalid_request');
+  if (typeof body !== 'object' || body === null || Array.isArray(body))
+    return errorResponse(requestId, 400, 'invalid_request');
   try {
     return jsonResponse(await notes.putEdition({ ...body, issue_date: issueDate }));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('invalid_input')) return errorResponse(requestId, 400, 'invalid_request');
+    if (error instanceof Error && error.message.includes('invalid_input'))
+      return errorResponse(requestId, 400, 'invalid_request');
     return errorResponse(requestId, 503, 'unavailable');
   }
 }
@@ -172,16 +176,19 @@ async function archive(ctx: Context): Promise<Response> {
   if (!target) return errorResponse(requestId, 503, 'not_configured');
   if (mediaType(request.headers) !== 'application/json') return errorResponse(requestId, 415, 'unsupported_media_type');
   const length = request.headers.get('content-length') ?? '';
-  if (/^\d+$/.test(length) && Number(length) > MAX_ARCHIVE_BYTES) return errorResponse(requestId, 413, 'payload_too_large');
+  if (/^\d+$/.test(length) && Number(length) > MAX_ARCHIVE_BYTES)
+    return errorResponse(requestId, 413, 'payload_too_large');
   const text = await request.text();
-  if (new TextEncoder().encode(text).byteLength > MAX_ARCHIVE_BYTES) return errorResponse(requestId, 413, 'payload_too_large');
+  if (new TextEncoder().encode(text).byteLength > MAX_ARCHIVE_BYTES)
+    return errorResponse(requestId, 413, 'payload_too_large');
   let body: unknown;
   try {
     body = JSON.parse(text);
   } catch {
     return errorResponse(requestId, 400, 'invalid_request');
   }
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) return errorResponse(requestId, 400, 'invalid_request');
+  if (typeof body !== 'object' || body === null || Array.isArray(body))
+    return errorResponse(requestId, 400, 'invalid_request');
   try {
     return jsonResponse(await target.archiveDocument(body));
   } catch (error) {

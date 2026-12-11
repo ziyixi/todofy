@@ -24,8 +24,11 @@ export class OpsReportApi extends WorkerEntrypoint<Env, OpsReportProps> implemen
     const app: unknown = (this.ctx.props as OpsReportProps | undefined)?.app;
     if (!isSource(app)) throw new Error('connection_not_allowed');
     let request: W.ReportRequest;
-    try { request = toWire(ReportRequestSchema, fromWire(ReportRequestSchema, input, { strict: true }).message); }
-    catch { throw new Error('invalid_input'); }
+    try {
+      request = toWire(ReportRequestSchema, fromWire(ReportRequestSchema, input, { strict: true }).message);
+    } catch {
+      throw new Error('invalid_input');
+    }
     const stub = this.env.HOME.get(this.env.HOME.idFromName(HOME_OBJECT));
     return JSON.parse(await stub.opsReport(app, request)) as W.ReportResponse;
   }

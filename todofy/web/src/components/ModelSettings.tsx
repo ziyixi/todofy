@@ -5,7 +5,10 @@ import { todofy, newRequestId } from '../api/client';
 import { Button, ErrorPanel, Loading, Section } from './ui';
 
 const PROVIDERS: Readonly<Record<string, string>> = {
-  codex: 'Codex 订阅', openai: 'OpenAI API', anthropic: 'Claude API', google: 'Gemini API',
+  codex: 'Codex 订阅',
+  openai: 'OpenAI API',
+  anthropic: 'Claude API',
+  google: 'Gemini API',
 };
 
 function Choices({ data }: { data: GetModelSettingsResponse }) {
@@ -30,7 +33,9 @@ function Choices({ data }: { data: GetModelSettingsResponse }) {
   const choices = (selected: string) => (
     <>
       {!options.some((model) => model.id === selected) && (
-        <option value={selected} disabled>{selected} · 目录不可用</option>
+        <option value={selected} disabled>
+          {selected} · 目录不可用
+        </option>
       )}
       {options.map((model) => (
         <option key={model.id} value={model.id} disabled={!model.configured}>
@@ -56,13 +61,18 @@ function Choices({ data }: { data: GetModelSettingsResponse }) {
         </select>
       </label>
       <p className="muted small">
-        只影响之后的新计算；已完成的邮件和日报保留。所有模型共用现有的每日 token 预算。
-        Codex 使用订阅，OpenAI、Claude 和 Gemini 按 API 计费，费用见 Model Router。Codex 或 OpenAI API 失败时不会改用 Gemini。
+        只影响之后的新计算；已完成的邮件和日报保留。所有模型共用现有的每日 token 预算。 Codex 使用订阅，OpenAI、Claude
+        和 Gemini 按 API 计费，费用见 Model Router。Codex 或 OpenAI API 失败时不会改用 Gemini。
       </p>
       {save.isError && <ErrorPanel error={save.error} />}
       <Button
         onClick={() => save.mutate()}
-        disabled={save.isPending || !configured(email) || !configured(report) || (email === settings.emailModel && report === settings.reportModel)}
+        disabled={
+          save.isPending ||
+          !configured(email) ||
+          !configured(report) ||
+          (email === settings.emailModel && report === settings.reportModel)
+        }
       >
         {save.isPending ? '保存中…' : '保存模型'}
       </Button>

@@ -81,14 +81,21 @@ export interface ClientDataOverrides {
   readonly extra?: Record<string, unknown>;
 }
 
-export function clientData(type: string, challenge: string, origin: string, overrides: ClientDataOverrides = {}): Uint8Array<ArrayBuffer> {
-  return utf8(JSON.stringify({
-    type: overrides.type ?? type,
-    challenge: overrides.challenge ?? challenge,
-    origin: overrides.origin ?? origin,
-    ...(overrides.crossOrigin === undefined ? { crossOrigin: false } : { crossOrigin: overrides.crossOrigin }),
-    ...overrides.extra,
-  }));
+export function clientData(
+  type: string,
+  challenge: string,
+  origin: string,
+  overrides: ClientDataOverrides = {},
+): Uint8Array<ArrayBuffer> {
+  return utf8(
+    JSON.stringify({
+      type: overrides.type ?? type,
+      challenge: overrides.challenge ?? challenge,
+      origin: overrides.origin ?? origin,
+      ...(overrides.crossOrigin === undefined ? { crossOrigin: false } : { crossOrigin: overrides.crossOrigin }),
+      ...overrides.extra,
+    }),
+  );
 }
 
 export interface RegistrationOverrides extends ClientDataOverrides {
@@ -145,7 +152,10 @@ export class SyntheticAuthenticator {
   }
 
   static async create(credentialIdBytes = 32): Promise<SyntheticAuthenticator> {
-    const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']) as unknown as KeyPair;
+    const keys = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+      'sign',
+      'verify',
+    ])) as unknown as KeyPair;
     return new SyntheticAuthenticator(crypto.getRandomValues(new Uint8Array(credentialIdBytes)), keys);
   }
 
@@ -154,23 +164,52 @@ export class SyntheticAuthenticator {
   }
 
   async coseKey(alg = -7): Promise<Uint8Array<ArrayBuffer>> {
-    const point = new Uint8Array(await crypto.subtle.exportKey('raw', this.#keys.publicKey) as ArrayBuffer);
-    return cbor(new Map<number, CborInput>([[1, 2], [3, alg], [-1, 1], [-2, point.slice(1, 33)], [-3, point.slice(33, 65)]]));
+    const point = new Uint8Array((await crypto.subtle.exportKey('raw', this.#keys.publicKey)) as ArrayBuffer);
+    return cbor(
+      new Map<number, CborInput>([
+        [1, 2],
+        [3, alg],
+        [-1, 1],
+        [-2, point.slice(1, 33)],
+        [-3, point.slice(33, 65)],
+      ]),
+    );
   }
 
-  async authenticatorData(rpId: string, flags: number, signCount: number, attested: Uint8Array | null): Promise<Uint8Array<ArrayBuffer>> {
+  async authenticatorData(
+    rpId: string,
+    flags: number,
+    signCount: number,
+    attested: Uint8Array | null,
+  ): Promise<Uint8Array<ArrayBuffer>> {
     const count = new Uint8Array(4);
     new DataView(count.buffer).setUint32(0, signCount);
     return concat(await sha256(utf8(rpId)), new Uint8Array([flags]), count, attested ?? new Uint8Array(0));
   }
 
   /** What navigator.credentials.create() gives Home for `challenge` (fmt `none`, UP and UV). */
-  async register(challenge: string, origin: string, rpId: string, overrides: RegistrationOverrides = {}): Promise<Registration> {
+  async register(
+    challenge: string,
+    origin: string,
+    rpId: string,
+    overrides: RegistrationOverrides = {},
+  ): Promise<Registration> {
     const attestedId = overrides.attestedId ?? this.credentialId;
     const length = new Uint8Array([attestedId.length >> 8, attestedId.length & 0xff]);
     const attested = concat(new Uint8Array(16), length, attestedId, await this.coseKey(overrides.alg));
-    const authData = await this.authenticatorData(overrides.rpId ?? rpId, overrides.flags ?? FLAGS.UP | FLAGS.UV | FLAGS.AT, overrides.signCount ?? 0, attested);
-    const attestation = cbor(new Map<string, CborInput>([['fmt', overrides.fmt ?? 'none'], ['attStmt', overrides.attStmt ?? new Map()], ['authData', authData]]));
+    const authData = await this.authenticatorData(
+      overrides.rpId ?? rpId,
+      overrides.flags ?? FLAGS.UP | FLAGS.UV | FLAGS.AT,
+      overrides.signCount ?? 0,
+      attested,
+    );
+    const attestation = cbor(
+      new Map<string, CborInput>([
+        ['fmt', overrides.fmt ?? 'none'],
+        ['attStmt', overrides.attStmt ?? new Map()],
+        ['authData', authData],
+      ]),
+    );
     return {
       credential_id: this.id,
       client_data_json: toBase64Url(clientData('webauthn.create', challenge, origin, overrides)),
@@ -179,12 +218,24 @@ export class SyntheticAuthenticator {
   }
 
   /** What navigator.credentials.get() gives Home for `challenge`; the sign count goes up by one first. */
-  async assert(challenge: string, origin: string, rpId: string, overrides: AssertionOverrides = {}): Promise<Assertion> {
+  async assert(
+    challenge: string,
+    origin: string,
+    rpId: string,
+    overrides: AssertionOverrides = {},
+  ): Promise<Assertion> {
     this.signCount++;
-    const data = await this.authenticatorData(overrides.rpId ?? rpId, overrides.flags ?? FLAGS.UP | FLAGS.UV, overrides.signCount ?? this.signCount, null);
+    const data = await this.authenticatorData(
+      overrides.rpId ?? rpId,
+      overrides.flags ?? FLAGS.UP | FLAGS.UV,
+      overrides.signCount ?? this.signCount,
+      null,
+    );
     const client = clientData('webauthn.get', challenge, origin, overrides);
     const signed = concat(data, await sha256(overrides.tamper === true ? utf8('other') : client));
-    const raw = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, this.#keys.privateKey, signed));
+    const raw = new Uint8Array(
+      await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, this.#keys.privateKey, signed),
+    );
     return {
       credential_id: this.id,
       client_data_json: toBase64Url(client),

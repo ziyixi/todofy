@@ -31,7 +31,13 @@ function store(databaseSize = 48 * MIB): Store {
 }
 
 function device(target: Store, id: string, lastSeenMs: number): void {
-  target.insert('devices', { id, label: '合成设备', extension_version: '1.0.0', first_seen_ms: lastSeenMs - 3 * DAY, last_seen_ms: lastSeenMs });
+  target.insert('devices', {
+    id,
+    label: '合成设备',
+    extension_version: '1.0.0',
+    first_seen_ms: lastSeenMs - 3 * DAY,
+    last_seen_ms: lastSeenMs,
+  });
 }
 
 function usage(target: Store, day: string, row: Readonly<Record<string, number | string>>): void {
@@ -56,8 +62,19 @@ function dropbox(target: Store, connectedMs: number, syncedSeq: number): void {
 function change(target: Store, seqMs: number): void {
   target.insert('pages', { id: 'synthetic-page', url: 'https://example.com/', host_key: 'com.example.' });
   target.insert('visits', {
-    id: 'synthetic-visit', seq: 1, seq_ms: seqMs, page_rowid: 1, device_id: 'device-a', device_label: '合成设备', url: 'https://example.com/',
-    title: '合成页面', start_ms: seqMs, end_ms: seqMs + MINUTE, focus_seconds: 60, spans: '[]', revision: 1,
+    id: 'synthetic-visit',
+    seq: 1,
+    seq_ms: seqMs,
+    page_rowid: 1,
+    device_id: 'device-a',
+    device_label: '合成设备',
+    url: 'https://example.com/',
+    title: '合成页面',
+    start_ms: seqMs,
+    end_ms: seqMs + MINUTE,
+    focus_seconds: 60,
+    spans: '[]',
+    revision: 1,
   });
   target.setMeta('seq', '1');
 }
@@ -68,8 +85,24 @@ function cases(): Record<string, unknown> {
   dropbox(ok, NOW - 3 * DAY, 0);
   // A feed consumer far behind raises nothing: the archive recall answers for is Dropbox's.
   ok.insert('consumers', { name: 'nas-archive', synced_seq: 0, last_pull_ms: NOW - 26 * HOUR });
-  usage(ok, TODAY, { rows_written: 4210, rows_read: 18_200, batches: 41, items: 260, visits: 120, long_visits: 38, captures: 36, texts: 34 });
-  usage(ok, YESTERDAY, { rows_written: 9100, rows_read: 52_000, visits: 290, long_visits: 90, captures: 88, texts: 85 });
+  usage(ok, TODAY, {
+    rows_written: 4210,
+    rows_read: 18_200,
+    batches: 41,
+    items: 260,
+    visits: 120,
+    long_visits: 38,
+    captures: 36,
+    texts: 34,
+  });
+  usage(ok, YESTERDAY, {
+    rows_written: 9100,
+    rows_read: 52_000,
+    visits: 290,
+    long_visits: 90,
+    captures: 88,
+    texts: 85,
+  });
 
   const degraded = store(870 * MIB);
   device(degraded, 'device-a', NOW - 30 * HOUR);
@@ -77,8 +110,22 @@ function cases(): Record<string, unknown> {
   device(degraded, 'device-b', NOW - 40 * DAY);
   dropbox(degraded, NOW - 3 * DAY, 0);
   change(degraded, NOW - 26 * HOUR);
-  const refused = { invalid_item: { count: 3, last_ms: NOW - 2 * HOUR }, unsupported_item: { count: 5, last_ms: NOW - HOUR } };
-  usage(degraded, TODAY, { rows_written: 20_001, rows_read: 1_000_000, batches: 12, items: 80, visits: 64, long_visits: 20, captures: 0, texts: 0, refused: JSON.stringify(refused), over_budget: 1 });
+  const refused = {
+    invalid_item: { count: 3, last_ms: NOW - 2 * HOUR },
+    unsupported_item: { count: 5, last_ms: NOW - HOUR },
+  };
+  usage(degraded, TODAY, {
+    rows_written: 20_001,
+    rows_read: 1_000_000,
+    batches: 12,
+    items: 80,
+    visits: 64,
+    long_visits: 20,
+    captures: 0,
+    texts: 0,
+    refused: JSON.stringify(refused),
+    over_budget: 1,
+  });
   usage(degraded, YESTERDAY, { rows_written: 3000, visits: 70, long_visits: 12, captures: 0 });
 
   // Dropbox connected three days ago has not taken a change committed two days ago.
@@ -121,7 +168,8 @@ test('every Ops answer for the synthetic states is byte for byte the golden one'
   if (process.env['UPDATE_GOLDEN'] === '1') writeFileSync(GOLDEN, `${JSON.stringify(actual, null, 2)}\n`);
   const golden = JSON.parse(readFileSync(GOLDEN, 'utf8')) as Record<string, unknown>;
   expect(Object.keys(actual)).toEqual(Object.keys(golden));
-  for (const [name, value] of Object.entries(actual)) expect(JSON.stringify(value), name).toBe(JSON.stringify(golden[name]));
+  for (const [name, value] of Object.entries(actual))
+    expect(JSON.stringify(value), name).toBe(JSON.stringify(golden[name]));
 });
 
 test("two answers are the contract's recall fixtures, byte for byte", () => {
@@ -154,17 +202,36 @@ test('the signals: warnings make the status degraded, a first day is only inform
   // A change has waited 26 hours for Dropbox.
   expect(degraded.signals.find((s) => s.code === 'archive_behind')?.metrics).toEqual({ hours: 26 });
   expect(all['status/ok']).toMatchObject({ health: 'ok', signals: [] });
-  expect(all['status/first-day']).toMatchObject({ health: 'degraded', signals: [{ code: 'archive_not_connected', severity: 'warning' }, { code: 'no_device', severity: 'info' }] });
-  expect(all['status/archive-behind']).toMatchObject({ health: 'degraded', signals: [{ code: 'archive_behind', metrics: { hours: 48 }, since: '2026-10-08T14:00:00Z' }] });
+  expect(all['status/first-day']).toMatchObject({
+    health: 'degraded',
+    signals: [
+      { code: 'archive_not_connected', severity: 'warning' },
+      { code: 'no_device', severity: 'info' },
+    ],
+  });
+  expect(all['status/archive-behind']).toMatchObject({
+    health: 'degraded',
+    signals: [{ code: 'archive_behind', metrics: { hours: 48 }, since: '2026-10-08T14:00:00Z' }],
+  });
   expect(all['status/archive-catching-up']).toMatchObject({ health: 'ok', signals: [] });
-  expect(all['status/archive-not-connected']).toMatchObject({ health: 'degraded', signals: [{ code: 'archive_not_connected', severity: 'warning', metrics: {} }] });
-  expect(all['status/storage-full']).toMatchObject({ health: 'degraded', signals: [{ code: 'storage_high', severity: 'critical' }] });
-  expect(all['status/unavailable']).toMatchObject({ health: 'down', signals: [{ code: 'status_unavailable', severity: 'critical' }] });
+  expect(all['status/archive-not-connected']).toMatchObject({
+    health: 'degraded',
+    signals: [{ code: 'archive_not_connected', severity: 'warning', metrics: {} }],
+  });
+  expect(all['status/storage-full']).toMatchObject({
+    health: 'degraded',
+    signals: [{ code: 'storage_high', severity: 'critical' }],
+  });
+  expect(all['status/unavailable']).toMatchObject({
+    health: 'down',
+    signals: [{ code: 'status_unavailable', severity: 'critical' }],
+  });
 });
 
 test('a status holds counts and codes only: never a URL, a title, a device label, a consumer name or anything of Dropbox', () => {
   const text = JSON.stringify(cases());
-  for (const leak of ['https://example.com', '合成', 'device-a', 'nas-archive', 'synthetic', 'dbid:']) expect(text).not.toContain(leak);
+  for (const leak of ['https://example.com', '合成', 'device-a', 'nas-archive', 'synthetic', 'dbid:'])
+    expect(text).not.toContain(leak);
   expect(text).toContain(`"ui_url":"https://${HOST}/"`);
 });
 

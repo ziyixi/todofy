@@ -1,14 +1,14 @@
-import { ChevronLeft, ChevronRight, Inbox } from 'lucide-react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
-import type { Model } from '@ziyixi/proto/modelrouter/inference/v1/inference_wire'
-import type { RequestRecord } from '@ziyixi/proto/modelrouter/inference/v1/console_wire'
-import type { RequestFilters, RouterApi } from './api'
-import type { PlaygroundDraft } from './Playground'
-import { Filters } from './Filters'
-import { RequestDetail } from './RequestDetail'
-import { RequestList } from './RequestList'
-import { Failure, Loading } from './components'
+import { ChevronLeft, ChevronRight, Inbox } from 'lucide-react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import type { Model } from '@ziyixi/proto/modelrouter/inference/v1/inference_wire';
+import type { RequestRecord } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
+import type { RequestFilters, RouterApi } from './api';
+import type { PlaygroundDraft } from './Playground';
+import { Filters } from './Filters';
+import { RequestDetail } from './RequestDetail';
+import { RequestList } from './RequestList';
+import { Failure, Loading } from './components';
 
 export function Requests({
   api,
@@ -19,37 +19,37 @@ export function Requests({
   onSelect,
   onCopy,
 }: {
-  api: RouterApi
-  models: readonly Model[]
-  filters: RequestFilters
-  onFilter: (value: RequestFilters) => void
-  selectedName?: string
-  onSelect: (name?: string) => void
-  onCopy: (draft: PlaygroundDraft) => void
+  api: RouterApi;
+  models: readonly Model[];
+  filters: RequestFilters;
+  onFilter: (value: RequestFilters) => void;
+  selectedName?: string;
+  onSelect: (name?: string) => void;
+  onCopy: (draft: PlaygroundDraft) => void;
 }) {
-  const [pageTokens, setPageTokens] = useState<string[]>([''])
-  const [page, setPage] = useState(0)
+  const [pageTokens, setPageTokens] = useState<string[]>(['']);
+  const [page, setPage] = useState(0);
   const query = useQuery({
     queryKey: ['router-requests', filters, pageTokens[page]],
     queryFn: () => api.listRequests(filters, pageTokens[page]),
     placeholderData: keepPreviousData,
-  })
-  const requests = query.data?.requests ?? []
-  const [selectedSummary, setSelectedSummary] = useState<RequestRecord>()
+  });
+  const requests = query.data?.requests ?? [];
+  const [selectedSummary, setSelectedSummary] = useState<RequestRecord>();
   function filter(value: RequestFilters) {
-    setPageTokens([''])
-    setPage(0)
-    onFilter(value)
+    setPageTokens(['']);
+    setPage(0);
+    onFilter(value);
   }
   function select(request: RequestRecord) {
-    setSelectedSummary(request)
-    onSelect(request.generation?.name)
+    setSelectedSummary(request);
+    onSelect(request.generation?.name);
   }
   function next() {
-    const token = query.data?.next_page_token
-    if (!token) return
-    setPageTokens((current) => [...current.slice(0, page + 1), token])
-    setPage((current) => current + 1)
+    const token = query.data?.next_page_token;
+    if (!token) return;
+    setPageTokens((current) => [...current.slice(0, page + 1), token]);
+    setPage((current) => current + 1);
   }
   return (
     <>
@@ -123,5 +123,5 @@ export function Requests({
         )}
       </div>
     </>
-  )
+  );
 }

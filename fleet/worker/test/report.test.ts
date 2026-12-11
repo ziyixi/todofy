@@ -9,7 +9,15 @@ import { DAEMON_UNKNOWN_GRACE_MS, statusSnapshot } from '../src/health.ts';
 import { handleRequest } from '../src/http.ts';
 import { CodexGatewayOps, NewsletterOps, Ops } from '../src/ops.ts';
 import { handleReceipt } from '../src/receipt.ts';
-import { freshness, MAX_REPORT_BYTES, parseReport, REPORT_KEY_ID, REPORT_PATH, ReceiptError, reportCodes } from '../src/report.ts';
+import {
+  freshness,
+  MAX_REPORT_BYTES,
+  parseReport,
+  REPORT_KEY_ID,
+  REPORT_PATH,
+  ReceiptError,
+  reportCodes,
+} from '../src/report.ts';
 import { FleetState } from '../src/state.ts';
 
 function createFleetState(overrides: Partial<Env> = {}): { db: DatabaseSync; state: FleetState; env: Env } {
@@ -36,7 +44,9 @@ function createFleetState(overrides: Partial<Env> = {}): { db: DatabaseSync; sta
       const empty: T[] = [];
       return {
         toArray: () => empty,
-        one: () => { throw new Error('Expected 1 row'); },
+        one: () => {
+          throw new Error('Expected 1 row');
+        },
         [Symbol.iterator]: () => empty[Symbol.iterator](),
       };
     },
@@ -86,8 +96,12 @@ const NOW = Date.parse('2026-10-03T00:00:00Z');
 const read = (value: unknown = fixture) => parseReport(JSON.stringify(value), 'vps', '1', NOW);
 
 const NO_UNKNOWN = {
-  interrupted_activities: 0, packets: 0, workflow_attempts: 0,
-  notion_entities: 0, notion_versions: 0, delivery: 0,
+  interrupted_activities: 0,
+  packets: 0,
+  workflow_attempts: 0,
+  notion_entities: 0,
+  notion_versions: 0,
+  delivery: 0,
 };
 /** A classified observer report with old unknown records, delivered 2 h before NOW unless changed. */
 const historicalUnknown = (kinds: Partial<typeof NO_UNKNOWN> = { workflow_attempts: 32 }) => {
@@ -96,8 +110,12 @@ const historicalUnknown = (kinds: Partial<typeof NO_UNKNOWN> = { workflow_attemp
   const report = structuredClone({
     ...fixture,
     newsletter: {
-      ...fixture.newsletter, unknown_count: count, unknown_revision: 7, unknown_by_kind: byKind,
-      latest_delivery_state: 'provider_accepted', latest_delivery_time: '2026-10-02T22:00:00Z',
+      ...fixture.newsletter,
+      unknown_count: count,
+      unknown_revision: 7,
+      unknown_by_kind: byKind,
+      latest_delivery_state: 'provider_accepted',
+      latest_delivery_time: '2026-10-02T22:00:00Z',
     },
   });
   const item = report.runtime.workloads[0];
@@ -110,9 +128,11 @@ const delivered = (state: string, time: string) => {
   const { report } = historicalUnknown({});
   return { ...report, newsletter: { ...report.newsletter, latest_delivery_state: state, latest_delivery_time: time } };
 };
-const codes = (report: unknown, now = NOW) => statusSnapshot('newsletter', read(report), now, now, 'fleet.example.test').signals.map((item) => item.code);
+const codes = (report: unknown, now = NOW) =>
+  statusSnapshot('newsletter', read(report), now, now, 'fleet.example.test').signals.map((item) => item.code);
 
-const newsletterStatus = (report: unknown) => statusSnapshot('newsletter', read(report), NOW, NOW, 'fleet.example.test');
+const newsletterStatus = (report: unknown) =>
+  statusSnapshot('newsletter', read(report), NOW, NOW, 'fleet.example.test');
 const classifiedReport = () => ({
   ...fixture,
   newsletter: {
@@ -120,8 +140,12 @@ const classifiedReport = () => ({
     unknown_count: 4,
     unknown_revision: 7,
     unknown_by_kind: {
-      interrupted_activities: 2, packets: 1, workflow_attempts: 0,
-      notion_entities: 0, notion_versions: 0, delivery: 1,
+      interrupted_activities: 2,
+      packets: 1,
+      workflow_attempts: 0,
+      notion_entities: 0,
+      notion_versions: 0,
+      delivery: 1,
     },
     latest_delivery_state: 'provider_accepted',
     latest_delivery_time: '2026-10-02T23:30:00.000Z',
@@ -142,30 +166,67 @@ describe('metadata report boundary', () => {
     expect(() => read({ ...fixture, daemons: { k3s: { state: 'active' } } })).toThrow('invalid_report');
   });
   it('preserves the legacy shape while monitoring only configured daemons', () => {
-    const configured = { k3s: { state: 'active' }, ssh: { state: 'active' }, cloudflared_platform: { state: 'active' } };
-    const fresh = { ...fixture, daemons: { ...configured, cloudflared: { state: 'unknown' } }, configured_daemons: configured };
+    const configured = {
+      k3s: { state: 'active' },
+      ssh: { state: 'active' },
+      cloudflared_platform: { state: 'active' },
+    };
+    const fresh = {
+      ...fixture,
+      daemons: { ...configured, cloudflared: { state: 'unknown' } },
+      configured_daemons: configured,
+    };
     expect(reportCodes(read(fresh))).toEqual([]);
-    expect(reportCodes(read({ ...fresh, daemons: { ...fresh.daemons, ssh: { state: 'failed' } },
-      configured_daemons: { ...configured, ssh: { state: 'failed' } } }))).toContain('daemon_ssh_failed');
-    expect(reportCodes(read({ ...fixture, daemons: { ...fixture.daemons, cloudflared: { state: 'failed' } } }))).toContain('daemon_cloudflared_failed');
+    expect(
+      reportCodes(
+        read({
+          ...fresh,
+          daemons: { ...fresh.daemons, ssh: { state: 'failed' } },
+          configured_daemons: { ...configured, ssh: { state: 'failed' } },
+        }),
+      ),
+    ).toContain('daemon_ssh_failed');
+    expect(
+      reportCodes(read({ ...fixture, daemons: { ...fixture.daemons, cloudflared: { state: 'failed' } } })),
+    ).toContain('daemon_cloudflared_failed');
   });
   it('keeps an unreadable daemon a warning for one freshness window, then critical like any daemon state', () => {
-    const configured = { k3s: { state: 'active' }, ssh: { state: 'unknown' }, cloudflared_platform: { state: 'active' } };
-    const report = read({ ...fixture, daemons: { ...configured, cloudflared: { state: 'active' } }, configured_daemons: configured });
+    const configured = {
+      k3s: { state: 'active' },
+      ssh: { state: 'unknown' },
+      cloudflared_platform: { state: 'active' },
+    };
+    const report = read({
+      ...fixture,
+      daemons: { ...configured, cloudflared: { state: 'active' } },
+      configured_daemons: configured,
+    });
     const severity = (since?: (code: string) => number | null) =>
-      statusSnapshot('fleet', report, NOW, NOW, 'fleet.example.test', since).signals
-        .find((item) => item.code === 'daemon_ssh_unknown')?.severity;
+      statusSnapshot('fleet', report, NOW, NOW, 'fleet.example.test', since).signals.find(
+        (item) => item.code === 'daemon_ssh_unknown',
+      )?.severity;
     expect(severity(() => NOW - 60_000)).toBe('warning');
     expect(severity(() => NOW - DAEMON_UNKNOWN_GRACE_MS - 1)).toBe('critical');
     expect(severity()).toBe('critical');
     const failed = { ...configured, ssh: { state: 'failed' } };
-    expect(statusSnapshot('fleet', read({ ...fixture, daemons: { ...failed, cloudflared: { state: 'active' } }, configured_daemons: failed }), NOW, NOW,
-      'fleet.example.test', () => NOW).signals).toContainEqual({ code: 'daemon_ssh_failed', severity: 'critical', metrics: {} });
+    expect(
+      statusSnapshot(
+        'fleet',
+        read({ ...fixture, daemons: { ...failed, cloudflared: { state: 'active' } }, configured_daemons: failed }),
+        NOW,
+        NOW,
+        'fleet.example.test',
+        () => NOW,
+      ).signals,
+    ).toContainEqual({ code: 'daemon_ssh_failed', severity: 'critical', metrics: {} });
   });
   it('refuses empty, incomplete, unknown or inconsistent configured daemon maps', () => {
-    for (const configured of [{}, { k3s: { state: 'active' } },
+    for (const configured of [
+      {},
+      { k3s: { state: 'active' } },
       { k3s: { state: 'active' }, ssh: { state: 'failed' } },
-      { k3s: { state: 'active' }, ssh: { state: 'active' }, injected: { state: 'active' } }]) {
+      { k3s: { state: 'active' }, ssh: { state: 'active' }, injected: { state: 'active' } },
+    ]) {
       expect(() => read({ ...fixture, configured_daemons: configured })).toThrow('invalid_report');
     }
   });
@@ -218,7 +279,10 @@ describe('metadata report boundary', () => {
     expect(reportCodes(read(report))).toContain('release_held');
   });
   it('rejects duplicate runtime workload aliases', () => {
-    const report = { ...fixture, runtime: { ...fixture.runtime, workloads: [...fixture.runtime.workloads, ...fixture.runtime.workloads] } };
+    const report = {
+      ...fixture,
+      runtime: { ...fixture.runtime, workloads: [...fixture.runtime.workloads, ...fixture.runtime.workloads] },
+    };
     expect(() => read(report)).toThrow('invalid_report');
   });
 });
@@ -244,7 +308,9 @@ describe('independent workload inventory', () => {
   it('refuses duplicate and unsorted discovered aliases', () => {
     const inventory = inventoryFixture.workload_inventory;
     for (const workloads of [[...inventory.workloads].reverse(), [...inventory.workloads, ...inventory.workloads]]) {
-      expect(() => read({ ...inventoryFixture, workload_inventory: { ...inventory, workloads } })).toThrow('invalid_report');
+      expect(() => read({ ...inventoryFixture, workload_inventory: { ...inventory, workloads } })).toThrow(
+        'invalid_report',
+      );
     }
   });
   it('refuses unsafe aliases, invalid states, missing probe evidence and invalid counts', () => {
@@ -261,16 +327,23 @@ describe('independent workload inventory', () => {
       { ...observation, namespace: 'not-permitted' },
     ];
     for (const item of invalid) {
-      expect(() => read({ ...fixture, workload_inventory: { state: 'observed', workloads: [item] } })).toThrow('invalid_report');
+      expect(() => read({ ...fixture, workload_inventory: { state: 'observed', workloads: [item] } })).toThrow(
+        'invalid_report',
+      );
     }
     expect(() => read({ ...fixture, workload_inventory: { workloads: [] } })).toThrow('invalid_report');
     expect(() => read({ ...fixture, workload_inventory: { state: 'healthy' } })).toThrow('invalid_report');
   });
   it('accepts sixteen discovered aliases and refuses a seventeenth', () => {
     const workloads = Array.from({ length: 17 }, (_, index) => ({
-      workload_key: `sample-${String(index).padStart(2, '0')}`, state: 'unknown', readiness_probe: false,
+      workload_key: `sample-${String(index).padStart(2, '0')}`,
+      state: 'unknown',
+      readiness_probe: false,
     }));
-    expect(read({ ...fixture, workload_inventory: { state: 'truncated', workloads: workloads.slice(0, 16) } }).workload_inventory?.workloads).toHaveLength(16);
+    expect(
+      read({ ...fixture, workload_inventory: { state: 'truncated', workloads: workloads.slice(0, 16) } })
+        .workload_inventory?.workloads,
+    ).toHaveLength(16);
     expect(() => read({ ...fixture, workload_inventory: { state: 'truncated', workloads } })).toThrow('invalid_report');
   });
 });
@@ -280,14 +353,20 @@ describe('Newsletter process and release projection', () => {
     const view = newsletterStatus(classifiedReport());
     expect(view.health).toBe('ok');
     expect(view.signals).toContainEqual({
-      code: 'newsletter_delivery_accepted', severity: 'info',
-      since: '2026-10-02T23:30:00Z', metrics: {},
+      code: 'newsletter_delivery_accepted',
+      severity: 'info',
+      since: '2026-10-02T23:30:00Z',
+      metrics: {},
     });
     expect(view.signals).toContainEqual({
-      code: 'newsletter_unknown', severity: 'info', metrics: { unknown_count: 4, unknown_revision: 7 },
+      code: 'newsletter_unknown',
+      severity: 'info',
+      metrics: { unknown_count: 4, unknown_revision: 7 },
     });
     expect(view.signals).toContainEqual({
-      code: 'newsletter_side_effect_unknown', severity: 'warning', metrics: { count: 2, delivery: 2, notion: 0, unknown_revision: 7 },
+      code: 'newsletter_side_effect_unknown',
+      severity: 'warning',
+      metrics: { count: 2, delivery: 2, notion: 0, unknown_revision: 7 },
     });
     expect(view.signals.map((item) => item.code)).not.toContain('newsletter_unavailable');
     expect(view.counters).toMatchObject({ unknown_interrupted_activities: 2, unknown_delivery: 1 });
@@ -297,8 +376,10 @@ describe('Newsletter process and release projection', () => {
     report.newsletter.latest_delivery_state = 'rejected';
     const view = newsletterStatus(report);
     expect(view.signals).toContainEqual({
-      code: 'newsletter_delivery_rejected', severity: 'warning',
-      since: '2026-10-02T23:30:00Z', metrics: {},
+      code: 'newsletter_delivery_rejected',
+      severity: 'warning',
+      since: '2026-10-02T23:30:00Z',
+      metrics: {},
     });
     expect(view.signals.map((item) => item.code)).not.toContain('newsletter_unavailable');
     expect(view.signals.map((item) => item.code)).not.toContain('newsletter_delivery_accepted');
@@ -307,7 +388,11 @@ describe('Newsletter process and release projection', () => {
     const report = classifiedReport();
     report.newsletter.worker_healthy = false;
     expect(newsletterStatus(report).signals.map((item) => item.code)).toEqual([
-      'newsletter_unavailable', 'newsletter_side_effect_unknown', 'newsletter_config_unobserved', 'newsletter_delivery_accepted', 'newsletter_unknown',
+      'newsletter_unavailable',
+      'newsletter_side_effect_unknown',
+      'newsletter_config_unobserved',
+      'newsletter_delivery_accepted',
+      'newsletter_unknown',
     ]);
   });
   it('keeps bookkeeping-only unknown records visible as info without a warning or process fault', () => {
@@ -321,29 +406,46 @@ describe('Newsletter process and release projection', () => {
       ],
       counters: { unknown_count: 32, unknown_workflow_attempts: 32, unknown_revision: 7 },
     });
-    expect(codes(historicalUnknown({ interrupted_activities: 3 }).report)).not.toContain('newsletter_side_effect_unknown');
+    expect(codes(historicalUnknown({ interrupted_activities: 3 }).report)).not.toContain(
+      'newsletter_side_effect_unknown',
+    );
     expect(reportCodes(read(report))).toEqual(['newsletter_unknown']);
-    expect(statusSnapshot('fleet', read(report), NOW, NOW, 'fleet.example.test')).toMatchObject({ health: 'ok', signals: [] });
+    expect(statusSnapshot('fleet', read(report), NOW, NOW, 'fleet.example.test')).toMatchObject({
+      health: 'ok',
+      signals: [],
+    });
   });
   it('warns about unknown side effects without claiming a process fault', () => {
-    const { report } = historicalUnknown({ delivery: 1, packets: 2, notion_entities: 3, notion_versions: 4, workflow_attempts: 5 });
+    const { report } = historicalUnknown({
+      delivery: 1,
+      packets: 2,
+      notion_entities: 3,
+      notion_versions: 4,
+      workflow_attempts: 5,
+    });
     const view = newsletterStatus(report);
     expect(view.health).toBe('ok');
     expect(view.signals[0]).toEqual({
-      code: 'newsletter_side_effect_unknown', severity: 'warning', metrics: { count: 10, delivery: 3, notion: 7, unknown_revision: 7 },
+      code: 'newsletter_side_effect_unknown',
+      severity: 'warning',
+      metrics: { count: 10, delivery: 3, notion: 7, unknown_revision: 7 },
     });
   });
   it('says how many of the unknown side effects are Notion writes alone', () => {
     const { report } = historicalUnknown({ notion_entities: 2, notion_versions: 1, workflow_attempts: 4 });
     expect(newsletterStatus(report).signals[0]).toEqual({
-      code: 'newsletter_side_effect_unknown', severity: 'warning', metrics: { count: 3, delivery: 0, notion: 3, unknown_revision: 7 },
+      code: 'newsletter_side_effect_unknown',
+      severity: 'warning',
+      metrics: { count: 3, delivery: 0, notion: 3, unknown_revision: 7 },
     });
   });
   it('treats every record of an unclassified legacy report as a possible side effect', () => {
     const report = structuredClone(fixture);
     report.newsletter.unknown_count = 2;
     expect(newsletterStatus(report).signals).toContainEqual({
-      code: 'newsletter_side_effect_unknown', severity: 'warning', metrics: { count: 2, delivery: 2, notion: 0 },
+      code: 'newsletter_side_effect_unknown',
+      severity: 'warning',
+      metrics: { count: 2, delivery: 2, notion: 0 },
     });
   });
   it('keeps the side-effect batch stable as the heartbeat ages and names a new batch by revision', () => {
@@ -358,22 +460,34 @@ describe('Newsletter process and release projection', () => {
     item.unknown_count = 33;
     const changed = newsletterStatus(report);
     expect(changed.signals).toContainEqual({
-      code: 'newsletter_side_effect_unknown', severity: 'warning', metrics: { count: 2, delivery: 2, notion: 0, unknown_revision: 8 },
+      code: 'newsletter_side_effect_unknown',
+      severity: 'warning',
+      metrics: { count: 2, delivery: 2, notion: 0, unknown_revision: 8 },
     });
     expect(changed.counters.unknown_count).toBe(33);
   });
-  it.each(['unknown', 'unhealthy', 'unsupported'] as const)('keeps %s runtime health unavailable despite unknown results', (health) => {
-    const { report, item } = historicalUnknown();
-    item.health_state = health;
-    expect(newsletterStatus(report).signals).toContainEqual({ code: 'newsletter_unavailable', severity: 'critical', metrics: {} });
-  });
-  it.each([0, undefined])('requires positive runtime unknown evidence, not just the separate process report: %s', (count) => {
-    const { report, item } = historicalUnknown();
-    Object.assign(item, { unknown_count: count });
-    const signals = newsletterStatus(report).signals;
-    expect(signals).toContainEqual({ code: 'newsletter_unavailable', severity: 'critical', metrics: {} });
-    expect(signals).toContainEqual({ code: 'deployment_pending', severity: 'warning', metrics: {} });
-  });
+  it.each(['unknown', 'unhealthy', 'unsupported'] as const)(
+    'keeps %s runtime health unavailable despite unknown results',
+    (health) => {
+      const { report, item } = historicalUnknown();
+      item.health_state = health;
+      expect(newsletterStatus(report).signals).toContainEqual({
+        code: 'newsletter_unavailable',
+        severity: 'critical',
+        metrics: {},
+      });
+    },
+  );
+  it.each([0, undefined])(
+    'requires positive runtime unknown evidence, not just the separate process report: %s',
+    (count) => {
+      const { report, item } = historicalUnknown();
+      Object.assign(item, { unknown_count: count });
+      const signals = newsletterStatus(report).signals;
+      expect(signals).toContainEqual({ code: 'newsletter_unavailable', severity: 'critical', metrics: {} });
+      expect(signals).toContainEqual({ code: 'deployment_pending', severity: 'warning', metrics: {} });
+    },
+  );
   it('does not substitute the process report for missing runtime evidence', () => {
     const { report } = historicalUnknown();
     const signals = newsletterStatus({ ...report, runtime: null }).signals;
@@ -390,29 +504,44 @@ describe('Newsletter process and release projection', () => {
   it.each(['degraded', 'unavailable', 'unknown'] as const)('keeps a %s cluster unavailable', (state) => {
     const { report } = historicalUnknown();
     report.cluster.state = state;
-    expect(newsletterStatus(report).signals).toContainEqual({ code: 'newsletter_unavailable', severity: 'critical', metrics: {} });
+    expect(newsletterStatus(report).signals).toContainEqual({
+      code: 'newsletter_unavailable',
+      severity: 'critical',
+      metrics: {},
+    });
   });
   it('keeps zero ready replicas unavailable', () => {
     const { report } = historicalUnknown();
     report.cluster.ready_count = 0;
-    expect(newsletterStatus(report).signals).toContainEqual({ code: 'newsletter_unavailable', severity: 'critical', metrics: {} });
+    expect(newsletterStatus(report).signals).toContainEqual({
+      code: 'newsletter_unavailable',
+      severity: 'critical',
+      metrics: {},
+    });
   });
   it('keeps an unhealthy Newsletter worker unavailable', () => {
     const { report } = historicalUnknown();
     report.newsletter.worker_healthy = false;
-    expect(newsletterStatus(report).signals).toContainEqual({ code: 'newsletter_unavailable', severity: 'critical', metrics: {} });
+    expect(newsletterStatus(report).signals).toContainEqual({
+      code: 'newsletter_unavailable',
+      severity: 'critical',
+      metrics: {},
+    });
   });
-  it.each(['source_sha', 'image_digest', 'request_id', 'generation'] as const)('keeps mismatched actual %s pending despite historical unknown results', (field) => {
-    const { report, item } = historicalUnknown();
-    const actual = item.release.actual;
-    if (field === 'source_sha') actual.source_sha = '2'.repeat(40);
-    if (field === 'image_digest') actual.image_digest = `sha256:${'2'.repeat(64)}`;
-    if (field === 'request_id') actual.request_id = 'cfdd9a7b-3d46-4d2b-8983-6e99fb005a5b';
-    if (field === 'generation') actual.generation = 2;
-    const signals = newsletterStatus(report).signals;
-    expect(signals).toContainEqual({ code: 'deployment_pending', severity: 'warning', metrics: {} });
-    expect(signals).not.toContainEqual({ code: 'newsletter_unavailable', severity: 'critical', metrics: {} });
-  });
+  it.each(['source_sha', 'image_digest', 'request_id', 'generation'] as const)(
+    'keeps mismatched actual %s pending despite historical unknown results',
+    (field) => {
+      const { report, item } = historicalUnknown();
+      const actual = item.release.actual;
+      if (field === 'source_sha') actual.source_sha = '2'.repeat(40);
+      if (field === 'image_digest') actual.image_digest = `sha256:${'2'.repeat(64)}`;
+      if (field === 'request_id') actual.request_id = 'cfdd9a7b-3d46-4d2b-8983-6e99fb005a5b';
+      if (field === 'generation') actual.generation = 2;
+      const signals = newsletterStatus(report).signals;
+      expect(signals).toContainEqual({ code: 'deployment_pending', severity: 'warning', metrics: {} });
+      expect(signals).not.toContainEqual({ code: 'newsletter_unavailable', severity: 'critical', metrics: {} });
+    },
+  );
   it('keeps frozen admission paused and the release pending', () => {
     const { report, item } = historicalUnknown();
     item.admission_state = 'frozen';
@@ -439,7 +568,12 @@ describe('Newsletter daily delivery evidence', () => {
     expect(codes(delivered('provider_accepted', '2026-10-01T19:00:00Z'))).toContain('newsletter_delivery_overdue');
     const view = newsletterStatus(delivered('provider_accepted', '2026-10-01T19:00:00Z'));
     expect(view.health).toBe('degraded');
-    expect(view.signals).toContainEqual({ code: 'newsletter_delivery_overdue', severity: 'warning', since: '2026-10-01T19:00:00Z', metrics: {} });
+    expect(view.signals).toContainEqual({
+      code: 'newsletter_delivery_overdue',
+      severity: 'warning',
+      since: '2026-10-01T19:00:00Z',
+      metrics: {},
+    });
   });
   it('waits for an unknown provider outcome to outlive one run before warning', () => {
     expect(codes(delivered('unknown', '2026-10-02T22:00:00Z'))).not.toContain('newsletter_delivery_overdue');
@@ -470,7 +604,9 @@ describe('Newsletter outcome receipt boundary', () => {
       { ...report.newsletter.unknown_by_kind, delivery: undefined, unregistered: 1 },
       { delivery: 4 },
     ]) {
-      expect(() => read({ ...report, newsletter: { ...report.newsletter, unknown_by_kind: counts } })).toThrow('invalid_report');
+      expect(() => read({ ...report, newsletter: { ...report.newsletter, unknown_by_kind: counts } })).toThrow(
+        'invalid_report',
+      );
     }
   });
   it('refuses incomplete classification and unpaired delivery metadata', () => {
@@ -484,20 +620,39 @@ describe('Newsletter outcome receipt boundary', () => {
 
 describe('runtime reconcile observations', () => {
   const plan = {
-    name: 'reconcilePlan', base_release: 'releases/6b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e',
-    base_etag: 'version-1', fingerprint: 'a'.repeat(64), observed_at: '2026-10-03T00:00:00Z',
-    state: 'clean', changes: [],
+    name: 'reconcilePlan',
+    base_release: 'releases/6b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e',
+    base_etag: 'version-1',
+    fingerprint: 'a'.repeat(64),
+    observed_at: '2026-10-03T00:00:00Z',
+    state: 'clean',
+    changes: [],
   };
-  const reported = (change: object) => ({ ...fixture, runtime: { ...fixture.runtime, reconcile_plan: { ...plan, ...change } } });
+  const reported = (change: object) => ({
+    ...fixture,
+    runtime: { ...fixture.runtime, reconcile_plan: { ...plan, ...change } },
+  });
   it('keeps clean checks and intentional pauses free of drift alerts', () => {
     expect(reportCodes(read(reported({})))).toEqual([]);
     expect(reportCodes(read(reported({ state: 'manual_required', reason_code: 'BUSINESS_PAUSED' })))).toEqual([]);
   });
-  it.each([['repairable', 'runtime_drift'], ['unavailable', 'runtime_comparison_unavailable']])('reports %s as %s', (state, code) => {
+  it.each([
+    ['repairable', 'runtime_drift'],
+    ['unavailable', 'runtime_comparison_unavailable'],
+  ])('reports %s as %s', (state, code) => {
     expect(reportCodes(read(reported({ state })))).toContain(code);
   });
   it('reports ownership conflicts and rejects old comparison times', () => {
-    expect(reportCodes(read(reported({ state: 'manual_required', changes: [{ resource_key: 'newsletter', action: 'conflict', reason_code: 'RUNTIME_OWNERSHIP_CONFLICT' }] })))).toContain('runtime_repair_manual');
+    expect(
+      reportCodes(
+        read(
+          reported({
+            state: 'manual_required',
+            changes: [{ resource_key: 'newsletter', action: 'conflict', reason_code: 'RUNTIME_OWNERSHIP_CONFLICT' }],
+          }),
+        ),
+      ),
+    ).toContain('runtime_repair_manual');
     expect(() => read(reported({ observed_at: '2026-10-02T23:58:59Z' }))).toThrow('invalid_report');
   });
 });
@@ -508,24 +663,35 @@ describe('Codex gateway process projection', () => {
     if (!source) throw new Error('missing synthetic runtime');
     const key = 'codex-gateway';
     const gateway = {
-      ...source, name: `workloads/${key}`, workload_key: key,
-      admission_state: 'unsupported', health_state: health,
+      ...source,
+      name: `workloads/${key}`,
+      workload_key: key,
+      admission_state: 'unsupported',
+      health_state: health,
       release: {
         ...source.release,
         desired: { ...source.release.desired, workload_key: key },
         actual: { ...source.release.actual, workload_key: key },
       },
     };
-    return parseReport(JSON.stringify({
-      ...fixture,
-      newsletter: { ...fixture.newsletter, drain_state: 'frozen' },
-      runtime: { ...fixture.runtime, workloads: [gateway, ...fixture.runtime.workloads] },
-    }), 'vps', '1', NOW);
+    return parseReport(
+      JSON.stringify({
+        ...fixture,
+        newsletter: { ...fixture.newsletter, drain_state: 'frozen' },
+        runtime: { ...fixture.runtime, workloads: [gateway, ...fixture.runtime.workloads] },
+      }),
+      'vps',
+      '1',
+      NOW,
+    );
   }
 
   it('reports its verified process while Newsletter is paused', () => {
     expect(statusSnapshot('codex-gateway', gatewayReport(), NOW, NOW, 'fleet.example.test')).toMatchObject({
-      app: 'codex-gateway', health: 'ok', signals: [], capabilities: [],
+      app: 'codex-gateway',
+      health: 'ok',
+      signals: [],
+      capabilities: [],
       counters: { heartbeat_age_seconds: 0 },
     });
   });
@@ -538,20 +704,31 @@ describe('Codex gateway process projection', () => {
 
 describe('Newsletter configuration observation', () => {
   const CONFIG = {
-    active_revision: '1'.repeat(40), active_digest: 'a'.repeat(64),
-    wanted_revision: '1'.repeat(40), wanted_digest: 'a'.repeat(64), wanted_commit: '2'.repeat(40),
-    last_attempt_time: '2026-10-02T23:55:00Z', last_success_time: '2026-10-02T23:55:00Z',
+    active_revision: '1'.repeat(40),
+    active_digest: 'a'.repeat(64),
+    wanted_revision: '1'.repeat(40),
+    wanted_digest: 'a'.repeat(64),
+    wanted_commit: '2'.repeat(40),
+    last_attempt_time: '2026-10-02T23:55:00Z',
+    last_success_time: '2026-10-02T23:55:00Z',
   } satisfies NewsletterConfigSync;
-  const configReport = (config: unknown = CONFIG) => parseReport(JSON.stringify({
-    ...fixture,
-    newsletter: {
-      ...fixture.newsletter,
-      latest_delivery_state: 'provider_accepted',
-      latest_delivery_time: '2026-10-02T23:00:00Z',
-      config_sync: config,
-    },
-  }), 'vps', '1', NOW);
-  const configStatus = (config: unknown = CONFIG) => statusSnapshot('newsletter', configReport(config), NOW, NOW, 'fleet.example.test');
+  const configReport = (config: unknown = CONFIG) =>
+    parseReport(
+      JSON.stringify({
+        ...fixture,
+        newsletter: {
+          ...fixture.newsletter,
+          latest_delivery_state: 'provider_accepted',
+          latest_delivery_time: '2026-10-02T23:00:00Z',
+          config_sync: config,
+        },
+      }),
+      'vps',
+      '1',
+      NOW,
+    );
+  const configStatus = (config: unknown = CONFIG) =>
+    statusSnapshot('newsletter', configReport(config), NOW, NOW, 'fleet.example.test');
   const signal = (state: string, severity = 'info') => ({ code: `newsletter_config_${state}`, severity, metrics: {} });
 
   it('compares the observed identity pair and projects only numeric clocks to Home', () => {
@@ -564,11 +741,16 @@ describe('Newsletter configuration observation', () => {
       newsletter_config_attempt_age_seconds: 300,
     });
     expect(Object.values(view.counters).every((value) => typeof value === 'number')).toBe(true);
-    expect(configStatus({ ...CONFIG, active_revision: 'packaged', wanted_revision: 'packaged' }).signals).toContainEqual(signal('current'));
+    expect(
+      configStatus({ ...CONFIG, active_revision: 'packaged', wanted_revision: 'packaged' }).signals,
+    ).toContainEqual(signal('current'));
   });
-  it.each([{ active_revision: '3'.repeat(40) }, { active_digest: 'b'.repeat(64) }])('keeps an identity mismatch pending: %j', (patch) => {
-    expect(configStatus({ ...CONFIG, ...patch }).signals).toContainEqual(signal('pending'));
-  });
+  it.each([{ active_revision: '3'.repeat(40) }, { active_digest: 'b'.repeat(64) }])(
+    'keeps an identity mismatch pending: %j',
+    (patch) => {
+      expect(configStatus({ ...CONFIG, ...patch }).signals).toContainEqual(signal('pending'));
+    },
+  );
   it('warns on safe errors and old attempts without changing process health or delivery evidence', () => {
     for (const [config, state] of [
       [{ ...CONFIG, error: 'CONFIG_GITHUB_NETWORK_ERROR' }, 'failed'],
@@ -577,26 +759,44 @@ describe('Newsletter configuration observation', () => {
       const view = configStatus(config);
       expect(view.health).toBe('ok');
       expect(view.signals).toContainEqual(signal(state, 'warning'));
-      expect(view.signals).toContainEqual({ code: 'newsletter_delivery_accepted', severity: 'info', since: '2026-10-02T23:00:00Z', metrics: {} });
+      expect(view.signals).toContainEqual({
+        code: 'newsletter_delivery_accepted',
+        severity: 'info',
+        since: '2026-10-02T23:00:00Z',
+        metrics: {},
+      });
       expect(view.signals.map((item) => item.code)).not.toContain('newsletter_unavailable');
     }
-    expect(configStatus({ ...CONFIG, last_attempt_time: '2026-10-02T23:30:00Z' }).signals).toContainEqual(signal('current'));
+    expect(configStatus({ ...CONFIG, last_attempt_time: '2026-10-02T23:30:00Z' }).signals).toContainEqual(
+      signal('current'),
+    );
   });
   it('shows an effective pin independently of an old or absent remote target', () => {
-    expect(configStatus({ ...CONFIG, pinned_digest: CONFIG.active_digest, wanted_digest: 'b'.repeat(64) }).signals).toContainEqual(signal('pinned'));
-    expect(configStatus({
-      active_revision: CONFIG.active_revision, active_digest: CONFIG.active_digest,
-      pinned_digest: CONFIG.active_digest, last_attempt_time: CONFIG.last_attempt_time,
-    }).signals).toContainEqual(signal('pinned'));
+    expect(
+      configStatus({ ...CONFIG, pinned_digest: CONFIG.active_digest, wanted_digest: 'b'.repeat(64) }).signals,
+    ).toContainEqual(signal('pinned'));
+    expect(
+      configStatus({
+        active_revision: CONFIG.active_revision,
+        active_digest: CONFIG.active_digest,
+        pinned_digest: CONFIG.active_digest,
+        last_attempt_time: CONFIG.last_attempt_time,
+      }).signals,
+    ).toContainEqual(signal('pinned'));
     expect(configStatus({ ...CONFIG, pinned_digest: 'b'.repeat(64) }).signals).toContainEqual(signal('pending'));
   });
-  it.each([{}, { active_revision: 'packaged' }, { ...CONFIG, wanted_digest: undefined }])('keeps incomplete metadata unobserved: %j', (config) => {
-    expect(configStatus(config).signals).toContainEqual(signal('unobserved'));
-    expect(configStatus(config).signals).not.toContainEqual(signal('current'));
-  });
+  it.each([{}, { active_revision: 'packaged' }, { ...CONFIG, wanted_digest: undefined }])(
+    'keeps incomplete metadata unobserved: %j',
+    (config) => {
+      expect(configStatus(config).signals).toContainEqual(signal('unobserved'));
+      expect(configStatus(config).signals).not.toContainEqual(signal('current'));
+    },
+  );
   it('keeps an older producer without the optional config child unobserved', () => {
     const legacy = parseReport(JSON.stringify(fixture), 'vps', '1', NOW);
-    expect(statusSnapshot('newsletter', legacy, NOW, NOW, 'fleet.example.test').signals).toContainEqual(signal('unobserved'));
+    expect(statusSnapshot('newsletter', legacy, NOW, NOW, 'fleet.example.test').signals).toContainEqual(
+      signal('unobserved'),
+    );
   });
   it('does not reuse config signals or clocks after the host observation becomes stale', () => {
     const view = statusSnapshot('newsletter', configReport(), NOW, NOW + 600_001, 'fleet.example.test');
@@ -616,9 +816,16 @@ describe('Newsletter configuration observation', () => {
     const unobserved = configStatus({ ...CONFIG, last_attempt_time: future, last_success_time: future });
     expect(unobserved.signals).toContainEqual(signal('unobserved'));
     expect(Object.keys(unobserved.counters).filter((key) => key.startsWith('newsletter_config_'))).toEqual([]);
-    expect(configStatus({ ...CONFIG, last_success_time: future }).counters).not.toHaveProperty('newsletter_config_last_success_at');
+    expect(configStatus({ ...CONFIG, last_success_time: future }).counters).not.toHaveProperty(
+      'newsletter_config_last_success_at',
+    );
   });
-  it.each([{ error: 'private error text' }, { active_digest: 'short' }, { last_attempt_time: 'yesterday' }, { url: 'https://private.invalid' }])('rejects unsafe configuration metadata %j', (patch) => {
+  it.each([
+    { error: 'private error text' },
+    { active_digest: 'short' },
+    { last_attempt_time: 'yesterday' },
+    { url: 'https://private.invalid' },
+  ])('rejects unsafe configuration metadata %j', (patch) => {
     expect(() => configReport({ ...CONFIG, ...patch })).toThrow('invalid_report');
   });
 });
@@ -689,52 +896,88 @@ describe('HTTP and receipt error surfaces (http.ts & receipt.ts)', () => {
     expect(getRes.headers.get('allow')).toBe('POST');
 
     // 415 Unsupported Media Type
-    const textRes = await handleReceipt(new Request(url, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{}' }), env, NOW);
+    const textRes = await handleReceipt(
+      new Request(url, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{}' }),
+      env,
+      NOW,
+    );
     expect(textRes.status).toBe(415);
 
     // 401 Missing x-fleet-key-id or malformed signature
-    const noKeyRes = await handleReceipt(new Request(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-fleet-signature': 'a'.repeat(64) },
-      body: '{}',
-    }), env, NOW);
+    const noKeyRes = await handleReceipt(
+      new Request(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-fleet-signature': 'a'.repeat(64) },
+        body: '{}',
+      }),
+      env,
+      NOW,
+    );
     expect(noKeyRes.status).toBe(401);
 
     // 503 Unconfigured REPORT_HMAC_KEY
-    const unconfiguredRes = await handleReceipt(new Request(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-fleet-key-id': REPORT_KEY_ID, 'x-fleet-signature': 'a'.repeat(64) },
-      body: '{}',
-    }), { ...env, REPORT_HMAC_KEY: '' }, NOW);
+    const unconfiguredRes = await handleReceipt(
+      new Request(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-fleet-key-id': REPORT_KEY_ID,
+          'x-fleet-signature': 'a'.repeat(64),
+        },
+        body: '{}',
+      }),
+      { ...env, REPORT_HMAC_KEY: '' },
+      NOW,
+    );
     expect(unconfiguredRes.status).toBe(503);
 
     // 400 Empty (null) body
-    const emptyBodyRes = await handleReceipt(new Request(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-fleet-key-id': REPORT_KEY_ID, 'x-fleet-signature': 'a'.repeat(64) },
-    }), env, NOW);
+    const emptyBodyRes = await handleReceipt(
+      new Request(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-fleet-key-id': REPORT_KEY_ID,
+          'x-fleet-signature': 'a'.repeat(64),
+        },
+      }),
+      env,
+      NOW,
+    );
     expect(emptyBodyRes.status).toBe(400);
 
     // 400 Invalid UTF-8 bytes with valid HMAC signature
     const badUtf8 = new Uint8Array([0xff, 0xfe]);
-    const badUtf8Res = await handleReceipt(new Request(url, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-fleet-key-id': REPORT_KEY_ID,
-        'x-fleet-signature': signBytes(env.REPORT_HMAC_KEY ?? '', badUtf8),
-      },
-      body: badUtf8,
-    }), env, NOW);
+    const badUtf8Res = await handleReceipt(
+      new Request(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-fleet-key-id': REPORT_KEY_ID,
+          'x-fleet-signature': signBytes(env.REPORT_HMAC_KEY ?? '', badUtf8),
+        },
+        body: badUtf8,
+      }),
+      env,
+      NOW,
+    );
     expect(badUtf8Res.status).toBe(400);
 
     // 413 Oversized body
     const huge = new Uint8Array(MAX_REPORT_BYTES + 1);
-    const hugeRes = await handleReceipt(new Request(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-fleet-key-id': REPORT_KEY_ID, 'x-fleet-signature': 'a'.repeat(64) },
-      body: huge,
-    }), env, NOW);
+    const hugeRes = await handleReceipt(
+      new Request(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-fleet-key-id': REPORT_KEY_ID,
+          'x-fleet-signature': 'a'.repeat(64),
+        },
+        body: huge,
+      }),
+      env,
+      NOW,
+    );
     expect(hugeRes.status).toBe(413);
 
     // 503 Unexpected DO exception
@@ -744,14 +987,19 @@ describe('HTTP and receipt error surfaces (http.ts & receipt.ts)', () => {
       ...env,
       FLEET: {
         idFromName: (name: string) => name as unknown as DurableObjectId,
-        get: () => ({ accept: () => Promise.reject(new Error('sqlite_io_error')) }) as unknown as DurableObjectStub<FleetState>,
+        get: () =>
+          ({ accept: () => Promise.reject(new Error('sqlite_io_error')) }) as unknown as DurableObjectStub<FleetState>,
       } as unknown as DurableObjectNamespace<FleetState>,
     };
-    const doErrRes = await handleReceipt(new Request(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-fleet-key-id': REPORT_KEY_ID, 'x-fleet-signature': validSig },
-      body: validBytes,
-    }), brokenEnv, NOW);
+    const doErrRes = await handleReceipt(
+      new Request(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-fleet-key-id': REPORT_KEY_ID, 'x-fleet-signature': validSig },
+        body: validBytes,
+      }),
+      brokenEnv,
+      NOW,
+    );
     expect(doErrRes.status).toBe(503);
     expect(await doErrRes.json()).toEqual({ error: 'unavailable' });
   });
@@ -769,10 +1017,10 @@ describe('HTTP and receipt error surfaces (http.ts & receipt.ts)', () => {
 
     // Auth not_configured / keys_unavailable -> 503
     const noBypassEnv: Env = { ...env, DEV_AUTH_BYPASS: 'false' };
-    const unconfiguredAuth = await handleRequest(
-      new Request('https://fleet.example.test/api/v1/status'),
-      { ...noBypassEnv, ACCESS_AUDIENCE: '' },
-    );
+    const unconfiguredAuth = await handleRequest(new Request('https://fleet.example.test/api/v1/status'), {
+      ...noBypassEnv,
+      ACCESS_AUDIENCE: '',
+    });
     expect(unconfiguredAuth.status).toBe(503);
 
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network_down')));
@@ -820,4 +1068,3 @@ describe('HTTP and receipt error surfaces (http.ts & receipt.ts)', () => {
     expect(assetRes.headers.get('content-security-policy')).toContain("default-src 'self'");
   });
 });
-

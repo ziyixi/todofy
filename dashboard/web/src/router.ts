@@ -4,8 +4,8 @@
  * anchors (LEGACY_ANCHORS), `#/cloudflare` (now 用量) and `#/ops` (操作与记录, split into 应用 and 事项) are read as
  * their new routes and replaced in place by the canonical hash.
  */
-import { useEffect, useSyncExternalStore } from 'react'
-import type { ViewId } from '../../worker/src/api-types.ts'
+import { useEffect, useSyncExternalStore } from 'react';
+import type { ViewId } from '../../worker/src/api-types.ts';
 
 export type Route =
   | { readonly view: 'home' }
@@ -13,10 +13,10 @@ export type Route =
   | { readonly view: 'apps'; readonly app?: string }
   | { readonly view: 'usage'; readonly script?: string }
   | { readonly view: 'backups' }
-  | { readonly view: 'flows'; readonly flow?: string; readonly stage?: string }
+  | { readonly view: 'flows'; readonly flow?: string; readonly stage?: string };
 
 /** A tab. */
-export type TabId = Route['view']
+export type TabId = Route['view'];
 
 /**
  * The view (GetXView) whose shell a tab shows (the attention strip, the data age) and whose badge it carries: 应用's
@@ -30,14 +30,23 @@ export const TAB_VIEW: Readonly<Record<TabId, ViewId>> = {
   usage: 'cloudflare',
   backups: 'ops',
   flows: 'flows',
-}
+};
 
-const ITEM_ID = /^M-[1-9][0-9]{0,9}$/
-const ITEM_STATES = ['new', 'in_progress', 'fixed_pending_verify', 'closed', 'harmless', 'needs_owner', 'approved_pending_fix', 'shelved']
-const FLOW_ID = /^[a-z][a-z0-9-]{0,31}$/
+const ITEM_ID = /^M-[1-9][0-9]{0,9}$/;
+const ITEM_STATES = [
+  'new',
+  'in_progress',
+  'fixed_pending_verify',
+  'closed',
+  'harmless',
+  'needs_owner',
+  'approved_pending_fix',
+  'shelved',
+];
+const FLOW_ID = /^[a-z][a-z0-9-]{0,31}$/;
 /** A registry entry's id (registry.proto RegistryEntry.id). */
-const ENTRY_ID = /^[a-z][a-z0-9-]{0,31}$/
-const SCRIPT = /^[a-z0-9][a-z0-9_-]{0,62}$/
+const ENTRY_ID = /^[a-z][a-z0-9-]{0,31}$/;
+const SCRIPT = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 /** v1 section anchors → the route that now holds that content. */
 export const LEGACY_ANCHORS: Readonly<Record<string, string>> = {
@@ -48,76 +57,80 @@ export const LEGACY_ANCHORS: Readonly<Record<string, string>> = {
   '#canary': '#/flows/mail-to-task',
   '#actions': '#/apps',
   '#digest': '#/apps',
-}
+};
 
 /** A location hash → its route; anything unknown is 首页. */
 export function parseHash(hash: string): Route {
-  const legacy = Object.hasOwn(LEGACY_ANCHORS, hash) ? (LEGACY_ANCHORS[hash] as string) : hash
-  const parts = legacy.replace(/^#\/?/, '').split('/').filter((part) => part !== '')
-  const [view, ...rest] = parts
+  const legacy = Object.hasOwn(LEGACY_ANCHORS, hash) ? (LEGACY_ANCHORS[hash] as string) : hash;
+  const parts = legacy
+    .replace(/^#\/?/, '')
+    .split('/')
+    .filter((part) => part !== '');
+  const [view, ...rest] = parts;
   if (view === 'flows') {
     // #/flows/<flow>[/<stage>]: an attention item opens its flow with that stage selected.
-    const flow = (rest.length === 1 || rest.length === 2) && FLOW_ID.test(rest[0] as string) ? rest[0] : undefined
-    if (flow === undefined) return { view: 'flows' }
-    const stage = rest.length === 2 && FLOW_ID.test(rest[1] as string) ? rest[1] : undefined
-    return stage === undefined ? { view: 'flows', flow } : { view: 'flows', flow, stage }
+    const flow = (rest.length === 1 || rest.length === 2) && FLOW_ID.test(rest[0] as string) ? rest[0] : undefined;
+    if (flow === undefined) return { view: 'flows' };
+    const stage = rest.length === 2 && FLOW_ID.test(rest[1] as string) ? rest[1] : undefined;
+    return stage === undefined ? { view: 'flows', flow } : { view: 'flows', flow, stage };
   }
   if (view === 'usage' || view === 'cloudflare') {
-    const script = rest.length === 2 && rest[0] === 'worker' && SCRIPT.test(rest[1] as string) ? rest[1] : undefined
-    return script === undefined ? { view: 'usage' } : { view: 'usage', script }
+    const script = rest.length === 2 && rest[0] === 'worker' && SCRIPT.test(rest[1] as string) ? rest[1] : undefined;
+    return script === undefined ? { view: 'usage' } : { view: 'usage', script };
   }
   if (view === 'apps' || view === 'ops') {
     // #/apps/<entry>: one app's page. The retired #/ops/<entry> of the Codex detail opens the same page.
-    const app = rest.length === 1 && ENTRY_ID.test(rest[0] as string) ? rest[0] : undefined
-    return app === undefined ? { view: 'apps' } : { view: 'apps', app }
+    const app = rest.length === 1 && ENTRY_ID.test(rest[0] as string) ? rest[0] : undefined;
+    return app === undefined ? { view: 'apps' } : { view: 'apps', app };
   }
-  if (view === 'backups') return { view: 'backups' }
+  if (view === 'backups') return { view: 'backups' };
   if (view === 'items') {
     // #/items/M-17: one item; #/items/state/<state>: the list narrowed to one state.
-    if (rest.length === 1 && ITEM_ID.test(rest[0] as string)) return { view: 'items', item: rest[0] as string }
-    if (rest.length === 2 && rest[0] === 'state' && ITEM_STATES.includes(rest[1] as string)) return { view: 'items', state: rest[1] as string }
-    return { view: 'items' }
+    if (rest.length === 1 && ITEM_ID.test(rest[0] as string)) return { view: 'items', item: rest[0] as string };
+    if (rest.length === 2 && rest[0] === 'state' && ITEM_STATES.includes(rest[1] as string))
+      return { view: 'items', state: rest[1] as string };
+    return { view: 'items' };
   }
-  return { view: 'home' }
+  return { view: 'home' };
 }
 
 /** The canonical hash of a route. */
 export function routeHash(route: Route): string {
   switch (route.view) {
     case 'home':
-      return '#/'
+      return '#/';
     case 'items':
-      if (route.item !== undefined) return `#/items/${route.item}`
-      return route.state === undefined ? '#/items' : `#/items/state/${route.state}`
+      if (route.item !== undefined) return `#/items/${route.item}`;
+      return route.state === undefined ? '#/items' : `#/items/state/${route.state}`;
     case 'apps':
-      return route.app === undefined ? '#/apps' : `#/apps/${route.app}`
+      return route.app === undefined ? '#/apps' : `#/apps/${route.app}`;
     case 'usage':
-      return route.script === undefined ? '#/usage' : `#/usage/worker/${route.script}`
+      return route.script === undefined ? '#/usage' : `#/usage/worker/${route.script}`;
     case 'backups':
-      return '#/backups'
+      return '#/backups';
     case 'flows':
-      if (route.flow === undefined) return '#/flows'
-      return route.stage === undefined ? `#/flows/${route.flow}` : `#/flows/${route.flow}/${route.stage}`
+      if (route.flow === undefined) return '#/flows';
+      return route.stage === undefined ? `#/flows/${route.flow}` : `#/flows/${route.flow}/${route.stage}`;
   }
 }
 
 /** The canonical hash an earlier route is replaced by in place, or null for a current one. */
 export function canonicalHash(hash: string): string | null {
-  if (Object.hasOwn(LEGACY_ANCHORS, hash)) return LEGACY_ANCHORS[hash] as string
-  return /^#\/?(cloudflare|ops)(\/|$)/.test(hash) ? routeHash(parseHash(hash)) : null
+  if (Object.hasOwn(LEGACY_ANCHORS, hash)) return LEGACY_ANCHORS[hash] as string;
+  return /^#\/?(cloudflare|ops)(\/|$)/.test(hash) ? routeHash(parseHash(hash)) : null;
 }
 
 function subscribe(onChange: () => void): () => void {
-  window.addEventListener('hashchange', onChange)
-  return () => window.removeEventListener('hashchange', onChange)
+  window.addEventListener('hashchange', onChange);
+  return () => window.removeEventListener('hashchange', onChange);
 }
 
 /** The current route, following hashchange. An earlier route is replaced by its canonical hash in place. */
 export function useRoute(): Route {
-  const hash = useSyncExternalStore(subscribe, () => window.location.hash)
+  const hash = useSyncExternalStore(subscribe, () => window.location.hash);
   useEffect(() => {
-    const canonical = canonicalHash(hash)
-    if (canonical !== null) window.history.replaceState(null, '', canonical)
-  }, [hash])
-  return parseHash(hash)
+    const canonical = canonicalHash(hash);
+    if (canonical !== null) window.history.replaceState(null, '', canonical);
+  }, [hash]);
+  return parseHash(hash);
 }

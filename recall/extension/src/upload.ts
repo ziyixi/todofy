@@ -47,7 +47,8 @@ const ENVELOPE_BYTES = 4096;
 export type FlushReason = 'tick' | 'startup' | 'manual' | 'capture';
 
 /** What a flush did: nothing (`idle`), or the HTTP status of its upload (`network` when none came). */
-export type FlushOutcome = { readonly kind: 'idle' } | { readonly kind: 'sent'; readonly items: number; readonly status: number | 'network' };
+export type FlushOutcome =
+  { readonly kind: 'idle' } | { readonly kind: 'sent'; readonly items: number; readonly status: number | 'network' };
 
 /** What a batch says of the device besides its items. */
 export interface BatchHeader {
@@ -89,17 +90,30 @@ export async function gzip(text: string): Promise<ArrayBuffer> {
 
 /** An owner diagnostic uses the existing authenticated route, without taking or settling any outbox items. */
 export async function sendDiagnostic(ctx: Context, diagnostic: CaptureDiagnostic): Promise<boolean> {
-  const [token, device, queued, error] = await Promise.all([getToken(ctx.db), getDevice(ctx.chrome, ctx.uuid), countItems(ctx.db), lastError.get(ctx.chrome)]);
+  const [token, device, queued, error] = await Promise.all([
+    getToken(ctx.db),
+    getDevice(ctx.chrome, ctx.uuid),
+    countItems(ctx.db),
+    lastError.get(ctx.chrome),
+  ]);
   if (token === '') return false;
   const at = ctx.now();
   const errorCode = error !== null && at - error.at < ERROR_REPORTED_MS ? error.code : '';
-  const batch: IngestBatch = { ...batchOf({ batchId: ctx.uuid(), sentMs: at, device, version: ctx.build, queued, errorCode, mobile: true }, []), diagnostic };
+  const batch: IngestBatch = {
+    ...batchOf({ batchId: ctx.uuid(), sentMs: at, device, version: ctx.build, queued, errorCode, mobile: true }, []),
+    diagnostic,
+  };
   try {
     const response = await ctx.fetch(`${device.server}${BATCHES_PATH}`, {
-      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/gzip' }, body: await gzip(JSON.stringify(batch)),
-      credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/gzip' },
+      body: await gzip(JSON.stringify(batch)),
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
     });
-    return response.status === 200 && await readResult(response) !== null;
+    return response.status === 200 && (await readResult(response)) !== null;
   } catch {
     return false;
   }
@@ -123,7 +137,11 @@ async function readResult(response: Response): Promise<IngestResult | null> {
       !Array.isArray(value.denylist_patterns) ||
       !value.denylist_patterns.every((pattern: unknown) => typeof pattern === 'string') ||
       typeof value.denylist_etag !== 'string' ||
-      !(value.site_only_patterns === undefined || (Array.isArray(value.site_only_patterns) && value.site_only_patterns.every((pattern: unknown) => typeof pattern === 'string')))
+      !(
+        value.site_only_patterns === undefined ||
+        (Array.isArray(value.site_only_patterns) &&
+          value.site_only_patterns.every((pattern: unknown) => typeof pattern === 'string'))
+      )
     ) {
       return null;
     }
@@ -136,7 +154,12 @@ async function readResult(response: Response): Promise<IngestResult | null> {
 /** The next backoff after a failure. */
 function failed(upload: UploadState, at: number): UploadState {
   const backoffMs = upload.backoffMs === 0 ? BACKOFF_MIN_MS : Math.min(upload.backoffMs * 2, BACKOFF_MAX_MS);
-  return { ...upload, backoffMs, nextAttemptAt: at + backoffMs, failingSince: upload.failingSince === 0 ? at : upload.failingSince };
+  return {
+    ...upload,
+    backoffMs,
+    nextAttemptAt: at + backoffMs,
+    failingSince: upload.failingSince === 0 ? at : upload.failingSince,
+  };
 }
 
 /** The state after an answer (anything but 200). */
@@ -158,14 +181,22 @@ function due(reason: FlushReason, ready: number, upload: UploadState, at: number
   if (reason === 'capture') return ready > 0;
   if (reason !== 'tick') return true;
   const sinceUpload = at - upload.lastUploadAt;
-  return ready > 0 ? ready >= FLUSH_ITEMS || sinceUpload >= (mobile ? 60_000 : FLUSH_INTERVAL_MS) : sinceUpload >= HEARTBEAT_MS;
+  return ready > 0
+    ? ready >= FLUSH_ITEMS || sinceUpload >= (mobile ? 60_000 : FLUSH_INTERVAL_MS)
+    : sinceUpload >= HEARTBEAT_MS;
 }
 
 /** One upload, when one is due: the outbox's oldest items, or the heartbeat. */
 export async function flush(ctx: Context, at: number, reason: FlushReason): Promise<FlushOutcome> {
-  const [token, upload, queued] = await Promise.all([getToken(ctx.db), uploadState.get(ctx.chrome), countItems(ctx.db)]);
-  if (token === '' || upload.tokenRefused || (reason !== 'manual' && at < upload.nextAttemptAt)) return { kind: 'idle' };
-  let items = queued === 0 ? [] : await oldestItems(ctx.db, upload.batchLimit, BATCH_MAX_JSON_BYTES - ENVELOPE_BYTES, at);
+  const [token, upload, queued] = await Promise.all([
+    getToken(ctx.db),
+    uploadState.get(ctx.chrome),
+    countItems(ctx.db),
+  ]);
+  if (token === '' || upload.tokenRefused || (reason !== 'manual' && at < upload.nextAttemptAt))
+    return { kind: 'idle' };
+  let items =
+    queued === 0 ? [] : await oldestItems(ctx.db, upload.batchLimit, BATCH_MAX_JSON_BYTES - ENVELOPE_BYTES, at);
   if (!due(reason, items.length, upload, at, ctx.mobile === true)) return { kind: 'idle' };
   const [device, error] = await Promise.all([getDevice(ctx.chrome, ctx.uuid), lastError.get(ctx.chrome)]);
   const header: BatchHeader = {
@@ -205,10 +236,17 @@ export async function flush(ctx: Context, at: number, reason: FlushReason): Prom
   if (result !== null) {
     // An item only a newer recall reads waits in the outbox; any other refusal is lost (recall counts it too).
     const unsupported = result.rejected.filter((item) => item.reason === 'unsupported_item');
-    await settleItems(ctx.db, items, 'remove', { ids: new Set(unsupported.map((item) => item.id)), until: at + UNSUPPORTED_HOLD_MS });
+    await settleItems(ctx.db, items, 'remove', {
+      ids: new Set(unsupported.map((item) => item.id)),
+      until: at + UNSUPPORTED_HOLD_MS,
+    });
     const denylist = await ownerDenylist.get(ctx.chrome);
     if (denylist.etag !== result.denylist_etag) {
-      await ownerDenylist.set(ctx.chrome, { patterns: result.denylist_patterns, siteOnly: result.site_only_patterns ?? [], etag: result.denylist_etag });
+      await ownerDenylist.set(ctx.chrome, {
+        patterns: result.denylist_patterns,
+        siteOnly: result.site_only_patterns ?? [],
+        etag: result.denylist_etag,
+      });
     }
     await uploadState.set(ctx.chrome, {
       ...current,
@@ -224,7 +262,10 @@ export async function flush(ctx: Context, at: number, reason: FlushReason): Prom
   await settleItems(ctx.db, items, 'attempt');
   // A refusal of a token the owner has since replaced says nothing about the new one.
   if (response?.status === 401 && tokenNow !== token) return { kind: 'sent', items: items.length, status: 401 };
-  const next = response === null || response.status === 200 ? failed(current, at) : afterRefusal(current, response, items.length, at);
+  const next =
+    response === null || response.status === 200
+      ? failed(current, at)
+      : afterRefusal(current, response, items.length, at);
   await uploadState.set(ctx.chrome, next);
   if (next.failingSince !== 0 && current.failingSince === 0) await lastError.set(ctx.chrome, 'upload_failed', at);
   return { kind: 'sent', items: items.length, status: response?.status ?? 'network' };

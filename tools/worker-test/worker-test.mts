@@ -37,7 +37,11 @@ export interface BundleOptions {
  * A bundler of the Worker under `root`: `bundle(entry)` (default `src/index.ts`) answers the module script workerd runs,
  * one esbuild run per entry for the whole test file. Under Bazel the app's own node_modules resolve the bare imports.
  */
-export function workerBundler(build: Build, root: string, options: BundleOptions = {}): (entry?: string) => Promise<string> {
+export function workerBundler(
+  build: Build,
+  root: string,
+  options: BundleOptions = {},
+): (entry?: string) => Promise<string> {
   const bundles = new Map<string, Promise<string>>();
   return (entry = 'src/index.ts') => {
     const cached = bundles.get(entry);
@@ -46,7 +50,10 @@ export function workerBundler(build: Build, root: string, options: BundleOptions
     const conditions = options.conditions ?? ['workerd', 'worker', 'import'];
     const settings = {
       ...(process.env.TEST_SRCDIR
-        ? { nodePaths: [`${process.cwd()}/node_modules`], ...(options.preserveSymlinks === true ? { preserveSymlinks: true } : {}) }
+        ? {
+            nodePaths: [`${process.cwd()}/node_modules`],
+            ...(options.preserveSymlinks === true ? { preserveSymlinks: true } : {}),
+          }
         : {}),
       entryPoints: [join(root, entry)],
       bundle: true,
@@ -119,10 +126,13 @@ export interface MigrationTarget {
 /** Applies the migrations under `dir` to `db` and records them in `d1_migrations`, as wrangler does (a backup reads it). */
 export async function applyMigrations(db: MigrationTarget, dir: string): Promise<void> {
   await db
-    .prepare('CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)')
+    .prepare(
+      'CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)',
+    )
     .run();
   for (const statement of await migrationStatements(dir)) await db.prepare(statement).run();
-  for (const file of await migrationFiles(dir)) await db.prepare('INSERT INTO d1_migrations(name) VALUES(?)').bind(file).run();
+  for (const file of await migrationFiles(dir))
+    await db.prepare('INSERT INTO d1_migrations(name) VALUES(?)').bind(file).run();
 }
 
 /** Something that reaches a Worker by name (Miniflare). */
@@ -134,10 +144,17 @@ export interface WorkerSource {
  * The calls of a probe Worker that answers a POST of `{op, args}` with `{ok}` or `{error}` (a harness's view of the
  * Worker's objects and entrypoints): `call(op, args)` answers `ok` and throws `<op>: <error>` on an error.
  */
-export function probeCaller(mf: WorkerSource, name: string, url = `http://${name}/`): (op: string, args: unknown[]) => Promise<unknown> {
+export function probeCaller(
+  mf: WorkerSource,
+  name: string,
+  url = `http://${name}/`,
+): (op: string, args: unknown[]) => Promise<unknown> {
   return async (op, args) => {
     const worker = await mf.getWorker(name);
-    const response = (await worker.fetch(url, { method: 'POST', body: JSON.stringify({ op, args }) } as never)) as Response;
+    const response = (await worker.fetch(url, {
+      method: 'POST',
+      body: JSON.stringify({ op, args }),
+    } as never)) as Response;
     const result = (await response.json()) as { ok?: unknown; error?: string };
     if (result.error !== undefined) throw new Error(`${op}: ${result.error}`);
     return result.ok;
@@ -153,7 +170,8 @@ export function op(): string {
 export function reasonOf(errorOrBody: unknown): string | undefined {
   const status = (errorOrBody as { status?: { reason?: string } } | null)?.status;
   if (status?.reason !== undefined) return status.reason;
-  const details = (errorOrBody as { error?: { details?: { '@type': string; reason?: string }[] } } | null)?.error?.details ?? [];
+  const details =
+    (errorOrBody as { error?: { details?: { '@type': string; reason?: string }[] } } | null)?.error?.details ?? [];
   return details.find((detail) => detail['@type'] === 'type.googleapis.com/google.rpc.ErrorInfo')?.reason;
 }
 
@@ -178,9 +196,15 @@ interface Metered {
  * batch): a store-level test's proof that a read or a write stays bounded. `binding` is a D1 database (Miniflare's
  * binding proxy); the returned one has its type.
  */
-export function measuredReads<D>(binding: D): { db: D; metrics: { statements: number; rowsRead: number; rowsWritten: number } } {
+export function measuredReads<D>(binding: D): {
+  db: D;
+  metrics: { statements: number; rowsRead: number; rowsWritten: number };
+} {
   type Statement = { bind(...values: unknown[]): Statement; all(): Promise<Metered>; run(): Promise<Metered> };
-  const source = binding as unknown as { prepare(query: string): Statement; batch(statements: Statement[]): Promise<Metered[]> };
+  const source = binding as unknown as {
+    prepare(query: string): Statement;
+    batch(statements: Statement[]): Promise<Metered[]>;
+  };
   const metrics = { statements: 0, rowsRead: 0, rowsWritten: 0 };
   const originals = new WeakMap<object, Statement>();
   function record<T extends Metered>(result: T): T {
@@ -205,7 +229,9 @@ export function measuredReads<D>(binding: D): { db: D; metrics: { statements: nu
   const db = {
     prepare: (query: string) => wrap(source.prepare(query)),
     batch: async (statements: object[]) =>
-      (await source.batch(statements.map((statement) => originals.get(statement) ?? (statement as Statement)))).map(record),
+      (await source.batch(statements.map((statement) => originals.get(statement) ?? (statement as Statement)))).map(
+        record,
+      ),
   };
   return { db: db as unknown as D, metrics };
 }

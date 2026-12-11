@@ -21,13 +21,25 @@ let h: Harness;
 let clock = T0;
 
 /** The page of watch `n` (`variant` changes one line). */
-const pageOf = (n: number, variant: number) => page(`R${String(n)}`, `<p>Synthetic page ${String(n)} with enough text, revision ${String(variant)}.</p><p>A stable second line.</p>`);
+const pageOf = (n: number, variant: number) =>
+  page(
+    `R${String(n)}`,
+    `<p>Synthetic page ${String(n)} with enough text, revision ${String(variant)}.</p><p>A stable second line.</p>`,
+  );
 
 beforeAll(async () => {
   h = await startHarness();
   for (let n = 0; n < WATCHES_MAX; n++) {
     h.sites.html(`https://rows${String(n)}.example.com/p`, pageOf(n, 0));
-    await h.api.createWatch({ watchId: `rows-${String(n)}`, requestId: op(), watch: { displayName: `Rows ${String(n)}`, uri: `https://rows${String(n)}.example.com/p`, stability: { skipConfirmation: true } } });
+    await h.api.createWatch({
+      watchId: `rows-${String(n)}`,
+      requestId: op(),
+      watch: {
+        displayName: `Rows ${String(n)}`,
+        uri: `https://rows${String(n)}.example.com/p`,
+        stability: { skipConfirmation: true },
+      },
+    });
   }
   // The first checks: every watch's notified state.
   await h.run(clock, 60_000, 200);
@@ -93,7 +105,9 @@ describe('rows read and written (Workers Free: 5,000,000 read and 100,000 writte
     const result = await h.step(clock);
     const pass = await h.rows();
     const checks = Object.values(result.outcomes ?? {}).reduce((a, b) => a + b, 0);
-    console.log(`rows: a pass of ${String(checks)} checks read ${String(pass.read)}, wrote ${String(pass.written)} (${(pass.read / checks).toFixed(0)} read per check)`);
+    console.log(
+      `rows: a pass of ${String(checks)} checks read ${String(pass.read)}, wrote ${String(pass.written)} (${(pass.read / checks).toFixed(0)} read per check)`,
+    );
     expect(checks).toBeGreaterThan(10);
     expect(result.outcomes?.['changed']).toBe(checks);
     // Measured ~330 read (the prune's count over its own watch's 200 changes is most of it) and ~22 written per check.
@@ -110,7 +124,9 @@ describe('rows read and written (Workers Free: 5,000,000 read and 100,000 writte
     const result = await h.step(clock);
     const pass = await h.rows();
     const checks = Object.values(result.outcomes ?? {}).reduce((a, b) => a + b, 0);
-    console.log(`rows: a pass of ${String(checks)} unchanged checks read ${String(pass.read)}, wrote ${String(pass.written)} (${(pass.written / checks).toFixed(1)} written per check)`);
+    console.log(
+      `rows: a pass of ${String(checks)} unchanged checks read ${String(pass.read)}, wrote ${String(pass.written)} (${(pass.written / checks).toFixed(1)} written per check)`,
+    );
     expect(checks).toBeGreaterThan(10);
     expect(result.outcomes?.['unchanged']).toBe(checks);
     // Measured ~30 read and ~7 written per check (the watch, its host, the URL's fetch time, their indexes).
@@ -126,7 +142,9 @@ describe('rows read and written (Workers Free: 5,000,000 read and 100,000 writte
     const inbox = await h.rows();
     await h.api.getServiceStatus({ name: 'serviceStatus' });
     const status = await h.rows();
-    console.log(`rows: ListWatches read ${String(list.read)}, the inbox ${String(inbox.read)}, GetServiceStatus ${String(status.read)}`);
+    console.log(
+      `rows: ListWatches read ${String(list.read)}, the inbox ${String(inbox.read)}, GetServiceStatus ${String(status.read)}`,
+    );
     // ListWatches counts the new changes of every watch (a quarter of CHANGES_KEPT each here, and the pass's): measured ~5,200.
     expect(list.read).toBeLessThan(6_000);
     // A page of 50 from the (state, id) index: measured ~150.

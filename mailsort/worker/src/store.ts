@@ -19,7 +19,15 @@
  */
 import { effectiveLedgerRow } from './label-identity.ts';
 import { newEtag } from './ids.ts';
-import { CONTENT_KEPT_MS, DAY, DECISIONS_KEPT_MS, ERRORS_KEPT, FLOW_KEPT_DAYS, REPLAY_KEPT_MS, REQUEST_ID_TTL_MS } from './limits.ts';
+import {
+  CONTENT_KEPT_MS,
+  DAY,
+  DECISIONS_KEPT_MS,
+  ERRORS_KEPT,
+  FLOW_KEPT_DAYS,
+  REPLAY_KEPT_MS,
+  REQUEST_ID_TTL_MS,
+} from './limits.ts';
 import { senderHash } from './mask.ts';
 import { PRIORITY_LABELS } from './priority.ts';
 
@@ -28,16 +36,60 @@ import { PRIORITY_LABELS } from './priority.ts';
  * not learned), nor a subdomain of one (`vip.qq.com`). A small fixed list of the common ones, not a complete one.
  */
 export const SHARED_MAILBOX_DOMAINS: ReadonlySet<string> = new Set([
-  'gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'live.com', 'msn.com', 'yahoo.com', 'ymail.com', 'icloud.com',
-  'me.com', 'mac.com', 'aol.com', 'proton.me', 'protonmail.com', 'pm.me', 'gmx.com', 'gmx.de', 'gmx.net', 'mail.com',
-  'yandex.com', 'yandex.ru', 'zoho.com', 'fastmail.com', 'hey.com', 'qq.com', 'foxmail.com', '163.com', '126.com', 'yeah.net',
-  'sina.com', 'sina.cn', 'sohu.com', 'aliyun.com', '139.com', '189.cn', 'naver.com', 'daum.net', 'hanmail.net',
-  'hotmail.co.uk', 'yahoo.co.uk', 'yahoo.co.jp', 'outlook.jp', 'hotmail.fr', 'yahoo.fr', 'web.de', 'mail.ru',
+  'gmail.com',
+  'googlemail.com',
+  'outlook.com',
+  'hotmail.com',
+  'live.com',
+  'msn.com',
+  'yahoo.com',
+  'ymail.com',
+  'icloud.com',
+  'me.com',
+  'mac.com',
+  'aol.com',
+  'proton.me',
+  'protonmail.com',
+  'pm.me',
+  'gmx.com',
+  'gmx.de',
+  'gmx.net',
+  'mail.com',
+  'yandex.com',
+  'yandex.ru',
+  'zoho.com',
+  'fastmail.com',
+  'hey.com',
+  'qq.com',
+  'foxmail.com',
+  '163.com',
+  '126.com',
+  'yeah.net',
+  'sina.com',
+  'sina.cn',
+  'sohu.com',
+  'aliyun.com',
+  '139.com',
+  '189.cn',
+  'naver.com',
+  'daum.net',
+  'hanmail.net',
+  'hotmail.co.uk',
+  'yahoo.co.uk',
+  'yahoo.co.jp',
+  'outlook.jp',
+  'hotmail.fr',
+  'yahoo.fr',
+  'web.de',
+  'mail.ru',
 ]);
 
 /** Whether `domain` is a public mailbox provider's (SHARED_MAILBOX_DOMAINS) or a subdomain of one. */
 export function sharedMailbox(domain: string): boolean {
-  const parts = domain.toLowerCase().split('.').filter((part) => part !== '');
+  const parts = domain
+    .toLowerCase()
+    .split('.')
+    .filter((part) => part !== '');
   for (let i = 0; i + 2 <= parts.length; i++) if (SHARED_MAILBOX_DOMAINS.has(parts.slice(i).join('.'))) return true;
   return false;
 }
@@ -92,7 +144,6 @@ export interface ClaudeUsageRow extends Record<string, SqlStorageValue> {
   cost_micros: number;
   requests: number;
 }
-
 
 export const SCHEMA_V1: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -301,7 +352,9 @@ export const SCHEMA_V2: readonly string[] = [
  * `新闻/周报`; writes.ts ensureGmailParents), so a label later linked to one is the app's own, never adopted. A
  * handful of rows; a row goes when Gmail no longer has the label or the owner adds it as a label by hand.
  */
-export const SCHEMA_V3: readonly string[] = [`CREATE TABLE IF NOT EXISTS gmail_parents (gmail_id TEXT PRIMARY KEY, create_time INTEGER NOT NULL)`];
+export const SCHEMA_V3: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS gmail_parents (gmail_id TEXT PRIMARY KEY, create_time INTEGER NOT NULL)`,
+];
 
 /**
  * Schema version 4 (2026-10-07, labels at Gmail's top level, without the `分拣/` prefix): two flags of a label's Gmail
@@ -673,10 +726,18 @@ export class Store {
       if (version < 5) {
         for (const statement of SCHEMA_V5) this.sql.exec(statement);
         // A shared mailbox provider's domain (a rule for one person's address there) is never a trusted domain.
-        for (const row of this.sql.exec<{ label_id: string; domain: string }>(`SELECT label_id, domain FROM trusted_domains`).toArray()) {
-          if (sharedMailbox(row.domain)) this.sql.exec(`DELETE FROM trusted_domains WHERE label_id = ? AND domain = ?`, row.label_id, row.domain);
+        for (const row of this.sql
+          .exec<{ label_id: string; domain: string }>(`SELECT label_id, domain FROM trusted_domains`)
+          .toArray()) {
+          if (sharedMailbox(row.domain))
+            this.sql.exec(`DELETE FROM trusted_domains WHERE label_id = ? AND domain = ?`, row.label_id, row.domain);
         }
-        for (const [messageId, hash] of senderHashes) this.sql.exec(`UPDATE decisions SET sender_hash = ? WHERE message_id = ? AND sender_hash IS NULL`, hash, messageId);
+        for (const [messageId, hash] of senderHashes)
+          this.sql.exec(
+            `UPDATE decisions SET sender_hash = ? WHERE message_id = ? AND sender_hash IS NULL`,
+            hash,
+            messageId,
+          );
       }
       if (version < 6) for (const statement of SCHEMA_V6) this.sql.exec(statement);
       if (version < 7) for (const statement of SCHEMA_V7) this.sql.exec(statement);
@@ -685,7 +746,15 @@ export class Store {
         this.restorePriorityEvidence();
         if (Number(this.getMeta('priority_started_at') ?? 0) > 0) {
           for (const label of PRIORITY_LABELS) {
-            if (this.run(`UPDATE labels SET description = ?, desc_version = desc_version + 1 WHERE id = ? AND description != ?`, label.description, label.id, label.description) > 0) this.touchLabel(label.id, Date.now());
+            if (
+              this.run(
+                `UPDATE labels SET description = ?, desc_version = desc_version + 1 WHERE id = ? AND description != ?`,
+                label.description,
+                label.id,
+                label.description,
+              ) > 0
+            )
+              this.touchLabel(label.id, Date.now());
           }
         }
       }
@@ -704,7 +773,13 @@ export class Store {
   private restorePriorityEvidence(): void {
     const startedAt = Number(this.getMeta('priority_started_at') ?? 0);
     if (startedAt === 0) return;
-    const rows = this.all<{ message_id: string; top: string | null; top2: string | null; none_p: number | null; confidence: number }>(
+    const rows = this.all<{
+      message_id: string;
+      top: string | null;
+      top2: string | null;
+      none_p: number | null;
+      confidence: number;
+    }>(
       `SELECT d.message_id, d.confidence,
          (SELECT key FROM json_each(d.probabilities) ORDER BY value DESC, key LIMIT 1) AS top,
          (SELECT key FROM json_each(d.probabilities2) ORDER BY value DESC, key LIMIT 1) AS top2,
@@ -716,10 +791,23 @@ export class Store {
     );
     for (const row of rows) {
       if (row.top === null) continue;
-      const reason = row.top === 'none' ? ((row.none_p ?? 0) >= 0.6 ? 'no_match' : 'low_confidence')
-        : row.top2 !== null && row.top2 !== row.top ? 'views_disagree'
-        : row.top2 === null || row.confidence < 0.7 ? 'low_confidence' : '';
-      if (row.top !== 'p1' || reason !== '') this.run(`UPDATE decisions SET top_label = ?, unsure_reason = ? WHERE message_id = ?`, row.top === 'none' ? null : row.top, reason, row.message_id);
+      const reason =
+        row.top === 'none'
+          ? (row.none_p ?? 0) >= 0.6
+            ? 'no_match'
+            : 'low_confidence'
+          : row.top2 !== null && row.top2 !== row.top
+            ? 'views_disagree'
+            : row.top2 === null || row.confidence < 0.7
+              ? 'low_confidence'
+              : '';
+      if (row.top !== 'p1' || reason !== '')
+        this.run(
+          `UPDATE decisions SET top_label = ?, unsure_reason = ? WHERE message_id = ?`,
+          row.top === 'none' ? null : row.top,
+          reason,
+          row.message_id,
+        );
     }
   }
 
@@ -740,7 +828,10 @@ export class Store {
   }
 
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
-  private exec<T extends Record<string, SqlStorageValue>>(query: string, params: readonly Value[]): { rows: T[]; written: number } {
+  private exec<T extends Record<string, SqlStorageValue>>(
+    query: string,
+    params: readonly Value[],
+  ): { rows: T[]; written: number } {
     const cursor = this.sql.exec<T>(query, ...params);
     const rows = cursor.toArray();
     this.meter.read += cursor.rowsRead;
@@ -748,7 +839,6 @@ export class Store {
     return { rows, written: cursor.rowsWritten };
   }
 
-   
   all<T extends Record<string, SqlStorageValue>>(query: string, ...params: Value[]): T[] {
     return this.exec<T>(query, params).rows;
   }
@@ -773,7 +863,11 @@ export class Store {
   }
 
   setMeta(key: string, value: string): void {
-    this.run(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value);
+    this.run(
+      `INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+      key,
+      value,
+    );
   }
 
   deleteMeta(...keys: string[]): void {
@@ -798,44 +892,99 @@ export class Store {
   // ---- usage -----------------------------------------------------------------------------------------------------------
 
   usage(day: string): UsageRow {
-    return this.one<UsageRow>(`SELECT * FROM usage WHERE day = ?`, day) ?? { day, gmail_calls: 0, ai_calls: 0, neurons: 0, decided: 0, applied: 0, unsure: 0, quota_exhausted: 0 };
+    return (
+      this.one<UsageRow>(`SELECT * FROM usage WHERE day = ?`, day) ?? {
+        day,
+        gmail_calls: 0,
+        ai_calls: 0,
+        neurons: 0,
+        decided: 0,
+        applied: 0,
+        unsure: 0,
+        quota_exhausted: 0,
+      }
+    );
   }
 
   addUsage(day: string, field: UsageField, amount: number): void {
-    this.run(`INSERT INTO usage (day, ${field}) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET ${field} = ${field} + excluded.${field}`, day, amount);
+    this.run(
+      `INSERT INTO usage (day, ${field}) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET ${field} = ${field} + excluded.${field}`,
+      day,
+      amount,
+    );
   }
 
   /** Reported API tokens and list-price cost, summed for one UTC calendar month. */
   claudeUsage(month: string): ClaudeUsageRow {
-    return this.one<ClaudeUsageRow>(`SELECT coalesce(sum(input_tokens), 0) AS input_tokens, coalesce(sum(output_tokens), 0) AS output_tokens,
+    return (
+      this.one<ClaudeUsageRow>(
+        `SELECT coalesce(sum(input_tokens), 0) AS input_tokens, coalesce(sum(output_tokens), 0) AS output_tokens,
       coalesce(sum(cache_write_tokens), 0) AS cache_write_tokens, coalesce(sum(cache_read_tokens), 0) AS cache_read_tokens,
       CASE WHEN count(thinking_tokens) = count(*) THEN coalesce(sum(thinking_tokens), 0) END AS thinking_tokens,
       coalesce(sum(cost_micros), 0) AS cost_micros, coalesce(sum(requests), 0) AS requests
-      FROM claude_usage WHERE day >= ? AND day < ?`, `${month}-01`, `${month}-32`)
-      ?? { input_tokens: 0, output_tokens: 0, cache_write_tokens: 0, cache_read_tokens: 0, thinking_tokens: null, cost_micros: 0, requests: 0 };
+      FROM claude_usage WHERE day >= ? AND day < ?`,
+        `${month}-01`,
+        `${month}-32`,
+      ) ?? {
+        input_tokens: 0,
+        output_tokens: 0,
+        cache_write_tokens: 0,
+        cache_read_tokens: 0,
+        thinking_tokens: null,
+        cost_micros: 0,
+        requests: 0,
+      }
+    );
   }
 
-  addClaudeUsage(day: string, usage: { readonly inputTokens: number; readonly outputTokens: number; readonly thinkingTokens: number | null; readonly costMicros: number; readonly cacheWriteTokens: number; readonly cacheReadTokens: number }): void {
-    this.run(`INSERT INTO claude_usage (day, requests, input_tokens, output_tokens, thinking_tokens, cost_micros, cache_write_tokens, cache_read_tokens) VALUES (?, 1, ?, ?, ?, ?, ?, ?)
+  addClaudeUsage(
+    day: string,
+    usage: {
+      readonly inputTokens: number;
+      readonly outputTokens: number;
+      readonly thinkingTokens: number | null;
+      readonly costMicros: number;
+      readonly cacheWriteTokens: number;
+      readonly cacheReadTokens: number;
+    },
+  ): void {
+    this.run(
+      `INSERT INTO claude_usage (day, requests, input_tokens, output_tokens, thinking_tokens, cost_micros, cache_write_tokens, cache_read_tokens) VALUES (?, 1, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(day) DO UPDATE SET requests = requests + 1, input_tokens = input_tokens + excluded.input_tokens,
         output_tokens = output_tokens + excluded.output_tokens, thinking_tokens = thinking_tokens + excluded.thinking_tokens,
         cost_micros = cost_micros + excluded.cost_micros, cache_write_tokens = cache_write_tokens + excluded.cache_write_tokens,
-        cache_read_tokens = cache_read_tokens + excluded.cache_read_tokens`, day, usage.inputTokens, usage.outputTokens, usage.thinkingTokens, usage.costMicros, usage.cacheWriteTokens, usage.cacheReadTokens);
+        cache_read_tokens = cache_read_tokens + excluded.cache_read_tokens`,
+      day,
+      usage.inputTokens,
+      usage.outputTokens,
+      usage.thinkingTokens,
+      usage.costMicros,
+      usage.cacheWriteTokens,
+      usage.cacheReadTokens,
+    );
   }
 
   // ---- labels -----------------------------------------------------------------------------------------------------------
 
   labels(): LabelRow[] {
-    return this.all<LabelRow>(`SELECT * FROM labels WHERE id NOT IN (SELECT source_id FROM label_aliases) ORDER BY seq`);
+    return this.all<LabelRow>(
+      `SELECT * FROM labels WHERE id NOT IN (SELECT source_id FROM label_aliases) ORDER BY seq`,
+    );
   }
 
   /** Retired merge identities resolve only on reads; frozen prediction/ledger rows are never rewritten. */
   canonicalLabelId(id: string): string {
-    return this.one<{ target_id: string }>(`SELECT target_id FROM label_aliases WHERE source_id = ?`, id)?.target_id ?? id;
+    return (
+      this.one<{ target_id: string }>(`SELECT target_id FROM label_aliases WHERE source_id = ?`, id)?.target_id ?? id
+    );
   }
 
   labelAliases(): Map<string, string> {
-    return new Map(this.all<{ source_id: string; target_id: string }>(`SELECT source_id, target_id FROM label_aliases`).map((row) => [row.source_id, row.target_id]));
+    return new Map(
+      this.all<{ source_id: string; target_id: string }>(`SELECT source_id, target_id FROM label_aliases`).map(
+        (row) => [row.source_id, row.target_id],
+      ),
+    );
   }
 
   label(id: string): LabelRow | undefined {
@@ -848,7 +997,11 @@ export class Store {
 
   /** Gmail IDs of the linked labels (the guard's owned set). */
   ownedGmailIds(): Set<string> {
-    return new Set(this.all<{ gmail_id: string }>(`SELECT gmail_id FROM labels WHERE gmail_state = 'linked' AND gmail_id IS NOT NULL`).map((row) => row.gmail_id));
+    return new Set(
+      this.all<{ gmail_id: string }>(
+        `SELECT gmail_id FROM labels WHERE gmail_state = 'linked' AND gmail_id IS NOT NULL`,
+      ).map((row) => row.gmail_id),
+    );
   }
 
   touchLabel(id: string, now: number): void {
@@ -856,20 +1009,29 @@ export class Store {
   }
 
   exampleCounts(): Map<string, number> {
-    return new Map(this.all<{ label_id: string; n: number }>(`SELECT label_id, count(*) AS n FROM examples GROUP BY label_id`).map((row) => [row.label_id, row.n]));
+    return new Map(
+      this.all<{ label_id: string; n: number }>(`SELECT label_id, count(*) AS n FROM examples GROUP BY label_id`).map(
+        (row) => [row.label_id, row.n],
+      ),
+    );
   }
 
   // ---- trusted domains ------------------------------------------------------------------------------------------------
 
   /** A label's trusted domains, sorted. */
   trustedDomains(labelId: string): string[] {
-    return this.all<{ domain: string }>(`SELECT domain FROM trusted_domains WHERE label_id = ? ORDER BY domain`, labelId).map((row) => row.domain);
+    return this.all<{ domain: string }>(
+      `SELECT domain FROM trusted_domains WHERE label_id = ? ORDER BY domain`,
+      labelId,
+    ).map((row) => row.domain);
   }
 
   /** Every label's trusted domains (one read), each list sorted. */
   allTrustedDomains(): Map<string, string[]> {
     const out = new Map<string, string[]>();
-    for (const row of this.all<{ label_id: string; domain: string }>(`SELECT label_id, domain FROM trusted_domains ORDER BY label_id, domain`)) {
+    for (const row of this.all<{ label_id: string; domain: string }>(
+      `SELECT label_id, domain FROM trusted_domains ORDER BY label_id, domain`,
+    )) {
       out.set(row.label_id, [...(out.get(row.label_id) ?? []), row.domain]);
     }
     return out;
@@ -878,21 +1040,35 @@ export class Store {
   // ---- pending ----------------------------------------------------------------------------------------------------------
 
   enqueue(messageId: string, now: number): void {
-    this.run(`INSERT OR IGNORE INTO pending (message_id, added_at) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM decisions WHERE message_id = ?)`, messageId, now, messageId);
+    this.run(
+      `INSERT OR IGNORE INTO pending (message_id, added_at) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM decisions WHERE message_id = ?)`,
+      messageId,
+      now,
+      messageId,
+    );
   }
 
   due(now: number, limit: number): { message_id: string; attempts: number; added_at: number }[] {
-    return this.all<{ message_id: string; attempts: number; added_at: number }>(`SELECT message_id, attempts, added_at FROM pending WHERE not_before <= ? ORDER BY not_before, added_at LIMIT ?`, now, limit);
+    return this.all<{ message_id: string; attempts: number; added_at: number }>(
+      `SELECT message_id, attempts, added_at FROM pending WHERE not_before <= ? ORDER BY not_before, added_at LIMIT ?`,
+      now,
+      limit,
+    );
   }
 
   /** IDs a new label may not take: the labels' own and those of deleted labels (retired_labels). */
   takenLabelIds(): Set<string> {
-    return new Set(this.all<{ id: string }>(`SELECT id FROM labels UNION SELECT id FROM retired_labels`).map((row) => row.id));
+    return new Set(
+      this.all<{ id: string }>(`SELECT id FROM labels UNION SELECT id FROM retired_labels`).map((row) => row.id),
+    );
   }
 
   /** Paths of every label (the tree rule: paths.ts treeConflict). */
   labelPaths(exceptId = ''): string[] {
-    return this.all<{ display_name: string }>(`SELECT display_name FROM labels WHERE id != ? AND id NOT IN (SELECT source_id FROM label_aliases)`, exceptId).map((row) => row.display_name);
+    return this.all<{ display_name: string }>(
+      `SELECT display_name FROM labels WHERE id != ? AND id NOT IN (SELECT source_id FROM label_aliases)`,
+      exceptId,
+    ).map((row) => row.display_name);
   }
 
   // ---- decisions ---------------------------------------------------------------------------------------------------------
@@ -908,7 +1084,10 @@ export class Store {
   }
 
   pendingReviewOf(messageId: string): ReviewRow | undefined {
-    return this.one<ReviewRow>(`SELECT * FROM review WHERE message_id = ? AND state = 'pending' ORDER BY id DESC LIMIT 1`, messageId);
+    return this.one<ReviewRow>(
+      `SELECT * FROM review WHERE message_id = ? AND state = 'pending' ORDER BY id DESC LIMIT 1`,
+      messageId,
+    );
   }
 
   // ---- ledger ------------------------------------------------------------------------------------------------------------
@@ -920,18 +1099,33 @@ export class Store {
 
   /** The newest ledger row that adds `labelId` (a Gmail label ID) to `messageId`. */
   ledgerFor(messageId: string, gmailLabelId: string): LedgerRow | undefined {
-    return this.one<LedgerRow>(`SELECT * FROM ledger WHERE message_id = ? AND gmail_label_id = ? AND superseded = 0
-      AND label_id NOT IN (SELECT source_id FROM label_aliases) ORDER BY create_time DESC, id DESC LIMIT 1`, messageId, gmailLabelId);
+    return this.one<LedgerRow>(
+      `SELECT * FROM ledger WHERE message_id = ? AND gmail_label_id = ? AND superseded = 0
+      AND label_id NOT IN (SELECT source_id FROM label_aliases) ORDER BY create_time DESC, id DESC LIMIT 1`,
+      messageId,
+      gmailLabelId,
+    );
   }
 
   // ---- the request log (AIP-155) -------------------------------------------------------------------------------------------
 
   request(requestId: string, now: number): { rpc: string; resource: string; response: string } | undefined {
-    return this.one<{ rpc: string; resource: string; response: string }>(`SELECT rpc, resource, response FROM requests WHERE request_id = ? AND at > ?`, requestId, now - REQUEST_ID_TTL_MS);
+    return this.one<{ rpc: string; resource: string; response: string }>(
+      `SELECT rpc, resource, response FROM requests WHERE request_id = ? AND at > ?`,
+      requestId,
+      now - REQUEST_ID_TTL_MS,
+    );
   }
 
   putRequest(requestId: string, rpc: string, resource: string, response: string, now: number): void {
-    this.run(`INSERT OR REPLACE INTO requests (request_id, rpc, resource, response, at) VALUES (?, ?, ?, ?, ?)`, requestId, rpc, resource, response, now);
+    this.run(
+      `INSERT OR REPLACE INTO requests (request_id, rpc, resource, response, at) VALUES (?, ?, ?, ?, ?)`,
+      requestId,
+      rpc,
+      resource,
+      response,
+      now,
+    );
   }
 
   // ---- retention -----------------------------------------------------------------------------------------------------------
@@ -954,7 +1148,10 @@ export class Store {
     this.run(`DELETE FROM codex_usage WHERE day < ?`, utcDay(now - FLOW_KEPT_DAYS * DAY));
     this.run(`DELETE FROM flow WHERE day < ?`, utcDay(now - FLOW_KEPT_DAYS * DAY));
     // A retired ID is free again once neither the decisions nor the flow counters can still name it.
-    this.run(`DELETE FROM retired_labels WHERE retire_time < ?`, now - Math.max(DECISIONS_KEPT_MS, (FLOW_KEPT_DAYS + 1) * DAY));
+    this.run(
+      `DELETE FROM retired_labels WHERE retire_time < ?`,
+      now - Math.max(DECISIONS_KEPT_MS, (FLOW_KEPT_DAYS + 1) * DAY),
+    );
     this.run(`DELETE FROM requests WHERE at < ?`, now - REQUEST_ID_TTL_MS);
     this.run(`DELETE FROM replay WHERE create_time < ?`, now - REPLAY_KEPT_MS);
   }
@@ -970,7 +1167,9 @@ export async function senderHashesToBackfill(store: Store): Promise<Map<string, 
   store.run(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
   const version = store.schemaVersion();
   if (version < 1 || version >= 5) return out;
-  const rows = store.all<{ message_id: string; sender_address: string }>(`SELECT message_id, sender_address FROM decisions WHERE sender_address IS NOT NULL AND sender_address != ''`);
+  const rows = store.all<{ message_id: string; sender_address: string }>(
+    `SELECT message_id, sender_address FROM decisions WHERE sender_address IS NOT NULL AND sender_address != ''`,
+  );
   for (const row of rows) out.set(row.message_id, await senderHash(row.sender_address));
   return out;
 }

@@ -1,27 +1,27 @@
-import { ChevronRight } from 'lucide-react'
-import { Link } from 'react-router'
-import { eventErrors, eventStates, idOf, iso, type MailEvent } from '../api/types'
-import { shortId } from '../lib/format'
-import { EVENT_ERRORS, EVENT_STATES } from '../lib/labels'
-import { Badge, Button, Time } from './ui'
+import { ChevronRight } from 'lucide-react';
+import { Link } from 'react-router';
+import { eventErrors, eventStates, idOf, iso, type MailEvent } from '../api/types';
+import { shortId } from '../lib/format';
+import { EVENT_ERRORS, EVENT_STATES } from '../lib/labels';
+import { Badge, Button, Time } from './ui';
 
 /** A state's badge; a state this build does not know shows as unknown. */
 export function StateBadge({ state }: { state: MailEvent['state'] }) {
-  const name = eventStates.name(state)
-  const { label, tone } = name === null ? { label: '未知状态', tone: 'neutral' as const } : EVENT_STATES[name]
-  return <Badge tone={tone}>{label}</Badge>
+  const name = eventStates.name(state);
+  const { label, tone } = name === null ? { label: '未知状态', tone: 'neutral' as const } : EVENT_STATES[name];
+  return <Badge tone={tone}>{label}</Badge>;
 }
 
 /** The copy of an event's error code, or null when it has none (or one this build does not know). */
 export function eventError(code: MailEvent['errorCode']) {
-  const name = eventErrors.name(code)
-  return name === null ? null : { name, ...EVENT_ERRORS[name] }
+  const name = eventErrors.name(code);
+  return name === null ? null : { name, ...EVENT_ERRORS[name] };
 }
 
 function EventItem({ event }: { event: MailEvent }) {
-  const error = eventError(event.errorCode)
-  const id = idOf(event.name)
-  const next = iso(event.nextAttemptTime)
+  const error = eventError(event.errorCode);
+  const id = idOf(event.name);
+  const next = iso(event.nextAttemptTime);
   return (
     <li>
       <Link to={`/events/${id}`} className="event-card">
@@ -50,14 +50,14 @@ function EventItem({ event }: { event: MailEvent }) {
         </p>
       </Link>
     </li>
-  )
+  );
 }
 
 interface EventListProps {
-  events: MailEvent[]
-  hasMore: boolean
-  loadingMore: boolean
-  onMore: () => void
+  events: MailEvent[];
+  hasMore: boolean;
+  loadingMore: boolean;
+  onMore: () => void;
 }
 
 export function EventList({ events, hasMore, loadingMore, onMore }: EventListProps) {
@@ -76,5 +76,5 @@ export function EventList({ events, hasMore, loadingMore, onMore }: EventListPro
         </div>
       ) : null}
     </>
-  )
+  );
 }

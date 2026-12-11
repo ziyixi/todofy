@@ -101,7 +101,13 @@ export function activeShed(store: Store, now: number): Shed | null {
 function guardMessage(store: Store, now: number): GuardState {
   const shed = activeShed(store, now);
   if (shed === null) return create(GuardStateSchema, { level: GuardLevel.NORMAL });
-  return create(GuardStateSchema, { level: GuardLevel.SHED, reason: shed.reason, until: iso(shed.until), setAt: iso(shed.setAt), deferred: [...DEFERRED_JOBS] });
+  return create(GuardStateSchema, {
+    level: GuardLevel.SHED,
+    reason: shed.reason,
+    until: iso(shed.until),
+    setAt: iso(shed.setAt),
+    deferred: [...DEFERRED_JOBS],
+  });
 }
 
 export function guardState(store: Store, now: number): wire.GuardState {
@@ -121,7 +127,8 @@ export function setGuard(store: Store, input: unknown, now: number): GuardOutcom
   }
   if (value.level === GuardLevel.SHED) {
     const until = Date.parse(value.until ?? '');
-    if (!Number.isFinite(until) || until <= now || until - now > OPS_LIMITS.guardMaxAheadSeconds * 1000) return { error: 'invalid_input' };
+    if (!Number.isFinite(until) || until <= now || until - now > OPS_LIMITS.guardMaxAheadSeconds * 1000)
+      return { error: 'invalid_input' };
     const stored = activeShed(store, now);
     if (!(stored !== null && stored.reason === value.reason && stored.until === until)) {
       store.setMeta('guard_reason', value.reason);
@@ -157,12 +164,15 @@ interface WatchCounts {
 
 function watchCounts(store: Store): WatchCounts {
   const out: WatchCounts = { active: 0, paused: 0, broken: 0, failing: 0, brokenSince: null };
-  for (const row of store.all<{ state: string; failures: number; failure_start: number | null }>(`SELECT state, failures, failure_start FROM watches`)) {
+  for (const row of store.all<{ state: string; failures: number; failure_start: number | null }>(
+    `SELECT state, failures, failure_start FROM watches`,
+  )) {
     if (row.state === 'active') out.active++;
     else if (row.state === 'paused') out.paused++;
     else if (row.state === 'broken') {
       out.broken++;
-      if (row.failure_start !== null) out.brokenSince = Math.min(out.brokenSince ?? row.failure_start, row.failure_start);
+      if (row.failure_start !== null)
+        out.brokenSince = Math.min(out.brokenSince ?? row.failure_start, row.failure_start);
     }
     // A watch whose last check failed and that is still checked (BROKEN included; an owner's pause is not failing).
     if (row.failures > 0 && row.state !== 'paused') out.failing++;
@@ -170,8 +180,13 @@ function watchCounts(store: Store): WatchCounts {
   return out;
 }
 
-export function watchStatus(store: Store, env: Pick<Env, 'PUBLIC_HOST'> & { readonly TASKS?: unknown; readonly BACKUPS?: unknown }, now: number, copy: CopyFacts | null = null,
-  drill: DrillRecord | null = null): wire.OpsStatus {
+export function watchStatus(
+  store: Store,
+  env: Pick<Env, 'PUBLIC_HOST'> & { readonly TASKS?: unknown; readonly BACKUPS?: unknown },
+  now: number,
+  copy: CopyFacts | null = null,
+  drill: DrillRecord | null = null,
+): wire.OpsStatus {
   const url = uiUrl(publicHost(env));
   const base = {
     version: 'ops-v1',
@@ -184,8 +199,12 @@ export function watchStatus(store: Store, env: Pick<Env, 'PUBLIC_HOST'> & { read
     const guard = guardMessage(store, now);
     const watches = watchCounts(store);
     const newChanges =
-      store.one<{ n: number }>(`SELECT count(*) AS n FROM (SELECT 1 FROM changes WHERE state = 'confirmed' LIMIT ?)`, NEW_CHANGES_COUNTED)?.n ?? 0;
-    const pending = store.one<{ n: number }>(`SELECT count(*) AS n FROM notifications WHERE delivered_at IS NULL`)?.n ?? 0;
+      store.one<{ n: number }>(
+        `SELECT count(*) AS n FROM (SELECT 1 FROM changes WHERE state = 'confirmed' LIMIT ?)`,
+        NEW_CHANGES_COUNTED,
+      )?.n ?? 0;
+    const pending =
+      store.one<{ n: number }>(`SELECT count(*) AS n FROM notifications WHERE delivered_at IS NULL`)?.n ?? 0;
     // Three indexed reads: the sink's open rows (through intents_state), those that ended badly in the window
     // (intents_settled) and those created today (intents_recorded).
     const intents = store.one<{ unsettled: number; stuck: number | null; stuck_since: number | null }>(
@@ -198,29 +217,54 @@ export function watchStatus(store: Store, env: Pick<Env, 'PUBLIC_HOST'> & { read
       now - INTENT_UNSETTLED_MS,
     );
     const ended =
-      store.one<{ n: number }>(`SELECT count(*) AS n FROM intents WHERE state IN ('refused', 'expired') AND updated_at >= ?`, now - INTENT_FAILED_WINDOW_MS)?.n ?? 0;
-    const sent = store.one<{ n: number }>(`SELECT count(*) AS n FROM intents WHERE recorded_at >= ?`, Math.floor(now / DAY) * DAY)?.n ?? 0;
+      store.one<{ n: number }>(
+        `SELECT count(*) AS n FROM intents WHERE state IN ('refused', 'expired') AND updated_at >= ?`,
+        now - INTENT_FAILED_WINDOW_MS,
+      )?.n ?? 0;
+    const sent =
+      store.one<{ n: number }>(`SELECT count(*) AS n FROM intents WHERE recorded_at >= ?`, Math.floor(now / DAY) * DAY)
+        ?.n ?? 0;
     const ledger = store.ledger(utcDay(now));
     const lastAlarm = Number(store.getMeta('last_alarm_at') ?? '');
 
     const signals: Signal[] = [];
-    if (watches.broken > 0) signals.push(signal('watches_broken', Severity.WARNING, { count: watches.broken }, watches.brokenSince ?? undefined));
+    if (watches.broken > 0)
+      signals.push(
+        signal('watches_broken', Severity.WARNING, { count: watches.broken }, watches.brokenSince ?? undefined),
+      );
     // The scheduler: no pass for twice the idle interval while there is something to check. status() arms a missing
     // alarm itself (state.ts), so this stays up only while passes fail or never run.
     const ranAt = Number.isFinite(lastAlarm) && lastAlarm > 0 ? lastAlarm : null;
     if (watches.active + watches.broken > 0 && (ranAt === null || now - ranAt > SCHEDULER_STALE_MS)) {
       // `hours` since the last pass; none when no pass ever ran.
-      signals.push(signal('scheduler_stale', Severity.WARNING, ranAt === null ? {} : { hours: Math.floor((now - ranAt) / HOUR) }, ranAt ?? undefined));
+      signals.push(
+        signal(
+          'scheduler_stale',
+          Severity.WARNING,
+          ranAt === null ? {} : { hours: Math.floor((now - ranAt) / HOUR) },
+          ranAt ?? undefined,
+        ),
+      );
     }
     const stuck = intents?.stuck ?? 0;
     const failed = ended;
-    if (stuck + failed > 0) signals.push(signal('notify_unsettled', Severity.WARNING, { open: stuck, failed }, intents?.stuck_since ?? undefined));
+    if (stuck + failed > 0)
+      signals.push(
+        signal('notify_unsettled', Severity.WARNING, { open: stuck, failed }, intents?.stuck_since ?? undefined),
+      );
     if (guard.level === GuardLevel.SHED && guard.until !== undefined) {
-      signals.push(signal('guard_shed', Severity.INFO, { seconds_left: Math.max(0, Math.round((Date.parse(guard.until) - now) / 1000)) }));
+      signals.push(
+        signal('guard_shed', Severity.INFO, {
+          seconds_left: Math.max(0, Math.round((Date.parse(guard.until) - now) / 1000)),
+        }),
+      );
     }
     // pause_checks (op-runs.ts; contracts/ops-v1 IMPLEMENTATION.md §1): its end as seconds left, since when it began.
     const pause = activePause(store, now);
-    if (pause !== null) signals.push(signal('op_paused', Severity.INFO, { seconds_left: Math.ceil((pause.until - now) / 1000) }, pause.since));
+    if (pause !== null)
+      signals.push(
+        signal('op_paused', Severity.INFO, { seconds_left: Math.ceil((pause.until - now) / 1000) }, pause.since),
+      );
     // The daily backup (backup.ts): backup_stale (critical) and backup_failed (warning), its age as a counter.
     const backup = backupOps(env.BACKUPS === undefined ? null : backupFacts(store), now);
     for (const item of backup.signals) signals.push(signal(item.code, item.severity, item.metrics));

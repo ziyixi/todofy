@@ -25,14 +25,14 @@ const EDITION = 'editions/00000000-0000-4000-8000-000000000027';
 const methods = NewsletterUiService.method;
 /** Each golden answer, the call that asks for it, and the method whose output it is. */
 const CALLS = {
-  'overview': [methods.getOverview, { name: 'overview' }],
-  'runs': [methods.listRuns, { month: '2026-10' }],
+  overview: [methods.getOverview, { name: 'overview' }],
+  runs: [methods.listRuns, { month: '2026-10' }],
   'run-blocked-selection-timeout': [methods.getRun, { name: RUN }],
   'run-ready': [methods.getRun, { name: 'runs/00000000-0000-4000-8000-000000002700' }],
   'model-calls': [methods.listModelCalls, { parent: 'runs/00000000-0000-4000-8000-000000002700' }],
   'model-usage-30d': [methods.summarizeModelUsage, { dayCount: 30 }],
-  'editions': [methods.listEditions, {}],
-  'edition': [methods.getEdition, { name: EDITION }],
+  editions: [methods.listEditions, {}],
+  edition: [methods.getEdition, { name: EDITION }],
   'edition-rendering': [methods.getEditionRendering, { name: `${EDITION}/rendering` }],
   'source-catalog': [methods.getSourceCatalog, { name: 'sourceCatalog' }],
   'backup-status': [methods.getBackupStatus, { name: 'backupStatus' }],
@@ -57,7 +57,7 @@ const env = {
 } as unknown as Env;
 
 describe("Newsletter's golden answers through the console", () => {
-  it('cross unchanged at their methods\' paths and read back into the same bytes', async () => {
+  it("cross unchanged at their methods' paths and read back into the same bytes", async () => {
     for (const [fixture, [method, request]] of Object.entries(CALLS)) {
       const golden = readFileSync(join(FIXTURES, `${fixture}.json`), 'utf8');
       const paths: string[] = [];
@@ -69,9 +69,13 @@ describe("Newsletter's golden answers through the console", () => {
       });
       let passed = '';
       const client = createHttpClient(NewsletterUiService, async (call) => {
-        const answer = await handleRequest(new Request(`https://${HOST}${call.url}`, {
-          method: call.httpMethod, headers: { 'cf-access-jwt-assertion': assertion },
-        }), env);
+        const answer = await handleRequest(
+          new Request(`https://${HOST}${call.url}`, {
+            method: call.httpMethod,
+            headers: { 'cf-access-jwt-assertion': assertion },
+          }),
+          env,
+        );
         passed = await answer.clone().text();
         return answer;
       });

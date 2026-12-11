@@ -38,7 +38,9 @@ export interface ExtractInfo {
   readonly blocks: HtmlBlock[];
 }
 
-export type Extraction = { readonly ok: true; readonly page: RawPage; readonly info: ExtractInfo } | { readonly ok: false; readonly failure: FailureCode; readonly info: ExtractInfo };
+export type Extraction =
+  | { readonly ok: true; readonly page: RawPage; readonly info: ExtractInfo }
+  | { readonly ok: false; readonly failure: FailureCode; readonly info: ExtractInfo };
 
 export interface ExtractOptions {
   readonly source: SourceConfig;
@@ -62,7 +64,12 @@ function markdownAllowed(source: SourceConfig): boolean {
 export async function extract(options: ExtractOptions): Promise<Extraction> {
   const type = mediaType(options.contentType);
   const charset = detectCharset(options.contentType, options.body);
-  const info: { charset: Charset; mediaType: string; markdown: boolean; blocks: HtmlBlock[] } = { charset, mediaType: type, markdown: false, blocks: [] };
+  const info: { charset: Charset; mediaType: string; markdown: boolean; blocks: HtmlBlock[] } = {
+    charset,
+    mediaType: type,
+    markdown: false,
+    blocks: [],
+  };
   try {
     return await extractAs(options, type, info);
   } catch {
@@ -70,7 +77,11 @@ export async function extract(options: ExtractOptions): Promise<Extraction> {
   }
 }
 
-async function extractAs(options: ExtractOptions, type: string, info: { charset: Charset; mediaType: string; markdown: boolean; blocks: HtmlBlock[] }): Promise<Extraction> {
+async function extractAs(
+  options: ExtractOptions,
+  type: string,
+  info: { charset: Charset; mediaType: string; markdown: boolean; blocks: HtmlBlock[] },
+): Promise<Extraction> {
   const { source } = options;
   const { charset } = info;
   // HTMLRewriter reads ASCII-compatible encodings only: a UTF-16 body is handed on as UTF-8.
@@ -108,16 +119,31 @@ async function extractAs(options: ExtractOptions, type: string, info: { charset:
       const selector = source.embedded === 'json_ld' ? 'script[type="application/ld+json"]' : 'script#__NEXT_DATA__';
       const texts = await scriptTexts(relabelled(body, label), selector, 50);
       if (texts.some(isMojibake)) return fail('MOJIBAKE');
-      const structured = source.embedded === 'json_ld' ? readJsonLd(texts, source.path) : texts[0] === undefined ? null : jsonValuesOf(parseJson(texts[0]), source.path);
+      const structured =
+        source.embedded === 'json_ld'
+          ? readJsonLd(texts, source.path)
+          : texts[0] === undefined
+            ? null
+            : jsonValuesOf(parseJson(texts[0]), source.path);
       if (structured === null || structured.lines.length === 0) return fail('PARSE_ERROR');
-      return done({ lines: structured.lines, items: structured.items, availability: structured.availability, truncated: false });
+      return done({
+        lines: structured.lines,
+        items: structured.items,
+        availability: structured.availability,
+        truncated: false,
+      });
     }
     case 'feed': {
       const text = decodeBody(body, label);
       if (isMojibake(text)) return fail('MOJIBAKE');
       const feed = parseFeed(text, source.includeSummaries);
       if (!feed.ok) return fail('PARSE_ERROR');
-      return done({ lines: feed.items.map((item) => item.text), items: feed.items, availability: null, truncated: false });
+      return done({
+        lines: feed.items.map((item) => item.text),
+        items: feed.items,
+        availability: null,
+        truncated: false,
+      });
     }
     case 'json': {
       const text = decodeBody(body, label);

@@ -14,9 +14,11 @@
 // own budget is in ../web/scripts/js-budget.mjs.
 //
 //   node ../deploy/bundle-size.mjs "$RUNNER_TEMP/watch-bundle"     (from worker/, after the dry run's --outdir)
-import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.mjs'
+import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.mjs';
 
 // 2026-10-23: official Puppeteer preserves navigation interception for real screenshots; measured ~274 KiB.
-export const BUDGET_GZIP_BYTES = 300 * 1024
+// 2026-12-11: one Prettier layout for every source file (the bundle keeps the sources' comments and layout);
+// measured 301.2 KiB gzip in CI, so the budget went from 300 to 304 KiB.
+export const BUDGET_GZIP_BYTES = 304 * 1024;
 
-if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The watch app', process.argv[2], BUDGET_GZIP_BYTES)
+if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The watch app', process.argv[2], BUDGET_GZIP_BYTES);

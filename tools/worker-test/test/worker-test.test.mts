@@ -119,7 +119,11 @@ test('migrations apply in file order without comments and are recorded', async (
     await writeFile(join(dir, '0001_init.sql'), '-- the first table\nCREATE TABLE a(\n  id TEXT -- key\n);\n');
     await writeFile(join(dir, 'README.md'), 'not a migration');
     assert.deepEqual(await migrationFiles(dir), ['0001_init.sql', '0002_more.sql']);
-    assert.deepEqual(await migrationStatements(dir), ['CREATE TABLE a(\n  id TEXT \n)', 'ALTER TABLE a ADD b TEXT', 'CREATE INDEX a_b ON a(b)']);
+    assert.deepEqual(await migrationStatements(dir), [
+      'CREATE TABLE a(\n  id TEXT \n)',
+      'ALTER TABLE a ADD b TEXT',
+      'CREATE INDEX a_b ON a(b)',
+    ]);
     const ran: string[] = [];
     const db = {
       prepare: (query: string) => ({
@@ -163,7 +167,14 @@ test('reasons, request IDs and rejections', async () => {
   assert.notEqual(op(), op());
   assert.equal(reasonOf({ status: { reason: 'LINK_NOT_FOUND' } }), 'LINK_NOT_FOUND');
   assert.equal(reasonOf(new Error('plain')), undefined);
-  const status = { error: { details: [{ '@type': 'type.googleapis.com/google.rpc.BadRequest' }, { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'STALE_ETAG' }] } };
+  const status = {
+    error: {
+      details: [
+        { '@type': 'type.googleapis.com/google.rpc.BadRequest' },
+        { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'STALE_ETAG' },
+      ],
+    },
+  };
   assert.equal(reasonOf(status), 'STALE_ETAG');
   assert.equal(reasonOf(null), undefined);
   const error = new Error('refused');
@@ -183,7 +194,11 @@ test("the row meter counts D1's rows read and written: all, run, first and batch
   };
   const { db, metrics } = measuredReads(binding);
   const prepared = db.prepare as unknown as (query: string) => {
-    bind(...values: unknown[]): { all(): Promise<unknown>; run(): Promise<unknown>; first(column?: string): Promise<unknown> };
+    bind(...values: unknown[]): {
+      all(): Promise<unknown>;
+      run(): Promise<unknown>;
+      first(column?: string): Promise<unknown>;
+    };
   };
   await prepared('SELECT 1').bind(1).all();
   await prepared('UPDATE 1').bind(1).run();

@@ -27,7 +27,10 @@ describe('the owner-app preset', () => {
   it('allows the public host, and the request origin only when bypassed', () => {
     const url = new URL('http://127.0.0.1:8787/api');
     expect(ownerAppOrigins('app.example.test', url, false)).toEqual(['https://app.example.test']);
-    expect(ownerAppOrigins('app.example.test', url, true)).toEqual(['https://app.example.test', 'http://127.0.0.1:8787']);
+    expect(ownerAppOrigins('app.example.test', url, true)).toEqual([
+      'https://app.example.test',
+      'http://127.0.0.1:8787',
+    ]);
     expect(ownerAppOrigins(null, url, false)).toEqual([]);
   });
   it('authenticates through the loopback bypass and checks a mutation', async () => {

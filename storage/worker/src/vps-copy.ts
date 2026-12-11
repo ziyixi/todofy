@@ -22,7 +22,17 @@
  * Only the Alarm calls R2. Logs carry prefixes, counts and codes only.
  */
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
-import { DrillFailure, manifestOf, MANIFEST, MAX_MANIFEST_BYTES, measured, readBounded, type DrillReason, type DrillSource, type PlanPart } from './drill.ts';
+import {
+  DrillFailure,
+  manifestOf,
+  MANIFEST,
+  MAX_MANIFEST_BYTES,
+  measured,
+  readBounded,
+  type DrillReason,
+  type DrillSource,
+  type PlanPart,
+} from './drill.ts';
 import { hex } from './keys.ts';
 
 /** The copies' place in the bucket, beside Storage's own `backups/` and `latest.json`. */
@@ -65,7 +75,9 @@ export interface VpsCopyState {
 type Kv = Pick<DurableObjectStorage['kv'], 'get' | 'put'>;
 export type CopyBucket = Pick<R2Bucket, 'put' | 'list' | 'delete'>;
 
-const log = (fields: Record<string, unknown>) => { console.log(JSON.stringify({ event: 'vps_copy', ...fields })); };
+const log = (fields: Record<string, unknown>) => {
+  console.log(JSON.stringify({ event: 'vps_copy', ...fields }));
+};
 
 export function copyState(kv: Pick<Kv, 'get'>): VpsCopyState | null {
   return kv.get<VpsCopyState>(COPY_KEY) ?? null;
@@ -74,9 +86,12 @@ export function copyState(kv: Pick<Kv, 'get'>): VpsCopyState | null {
 /** A committed VPS backup (or one found at start): the next copy is due at once; the first starts the stale clock. */
 export function copyWanted(kv: Kv, now: number): void {
   const state = copyState(kv);
-  kv.put(COPY_KEY, state === null
-    ? { since: now, at: null, copied: null, run: null, errors: 0, due: now } satisfies VpsCopyState
-    : { ...state, due: Math.min(state.due, now) });
+  kv.put(
+    COPY_KEY,
+    state === null
+      ? ({ since: now, at: null, copied: null, run: null, errors: 0, due: now } satisfies VpsCopyState)
+      : { ...state, due: Math.min(state.due, now) },
+  );
 }
 
 export function copyDue(state: VpsCopyState | null): number {
@@ -96,7 +111,10 @@ async function copyPart(source: DrillSource, bucket: CopyBucket, part: PlanPart)
   const fixed = new FixedLengthStream(part.bytes);
   const pumping = counted.stream.pipeTo(fixed.writable);
   try {
-    await bucket.put(COPY_ROOT + part.key, fixed.readable, { sha256: part.sha256, httpMetadata: { contentType: 'application/gzip' } });
+    await bucket.put(COPY_ROOT + part.key, fixed.readable, {
+      sha256: part.sha256,
+      httpMetadata: { contentType: 'application/gzip' },
+    });
   } catch (error) {
     await pumping.catch(() => undefined);
     // The body's own failure says why: too many bytes, or the provider; otherwise R2 refused (fewer bytes, another hash).
@@ -115,7 +133,8 @@ async function plannedManifest(source: DrillSource, run: CopyRun): Promise<{ byt
   const body = await source.open(run.prefix + MANIFEST);
   if (body === null) throw new DrillFailure('part_missing');
   const bytes = await readBounded(body, MAX_MANIFEST_BYTES);
-  if (hex(await crypto.subtle.digest('SHA-256', bytes)) !== run.manifest_sha256) throw new DrillFailure('manifest_invalid');
+  if (hex(await crypto.subtle.digest('SHA-256', bytes)) !== run.manifest_sha256)
+    throw new DrillFailure('manifest_invalid');
   return { bytes, parts: manifestOf(bytes, run.prefix).parts };
 }
 
@@ -135,7 +154,7 @@ export async function copyRetention(bucket: CopyBucket): Promise<string[]> {
       const end = key.indexOf('/', root.length);
       if (end < 0) continue;
       const prefix = key.slice(0, end + 1);
-      keys.set(prefix, [...keys.get(prefix) ?? [], key]);
+      keys.set(prefix, [...(keys.get(prefix) ?? []), key]);
       if (key === prefix + MANIFEST) complete.add(prefix);
     }
     if (!listed.truncated) break;
@@ -153,10 +172,15 @@ export async function copyRetention(bucket: CopyBucket): Promise<string[]> {
  * One copy step at `now`: plan the newest backup not copied yet, copy its next parts, or write its manifest and
  * finish. The caller arms the Alarm for copyDue().
  */
-export async function copyStep(deps: { readonly kv: Kv; readonly source: DrillSource; readonly bucket: CopyBucket }, now: number): Promise<void> {
+export async function copyStep(
+  deps: { readonly kv: Kv; readonly source: DrillSource; readonly bucket: CopyBucket },
+  now: number,
+): Promise<void> {
   const state = copyState(deps.kv);
   if (state === null || state.due > now) return;
-  const save = () => { deps.kv.put(COPY_KEY, state); };
+  const save = () => {
+    deps.kv.put(COPY_KEY, state);
+  };
   try {
     if (state.run === null) {
       const newest = await deps.source.newest();
@@ -167,7 +191,12 @@ export async function copyStep(deps: { readonly kv: Kv; readonly source: DrillSo
       }
       if (newest.manifest.byteLength > MAX_MANIFEST_BYTES) throw new DrillFailure('too_large');
       const parts = manifestOf(newest.manifest, newest.backup).parts.length;
-      state.run = { prefix: newest.backup, manifest_sha256: hex(await crypto.subtle.digest('SHA-256', newest.manifest)), parts, next: 0 };
+      state.run = {
+        prefix: newest.backup,
+        manifest_sha256: hex(await crypto.subtle.digest('SHA-256', newest.manifest)),
+        parts,
+        next: 0,
+      };
     }
     const run = state.run;
     const { bytes, parts } = await plannedManifest(deps.source, run);
@@ -184,7 +213,10 @@ export async function copyStep(deps: { readonly kv: Kv; readonly source: DrillSo
     // Continue at once; the Alarm keeps CONTINUE_MS between invocations.
     state.due = now;
     if (run.next < parts.length) return;
-    await deps.bucket.put(COPY_ROOT + run.prefix + MANIFEST, bytes, { sha256: run.manifest_sha256, httpMetadata: { contentType: 'application/json' } });
+    await deps.bucket.put(COPY_ROOT + run.prefix + MANIFEST, bytes, {
+      sha256: run.manifest_sha256,
+      httpMetadata: { contentType: 'application/json' },
+    });
     state.at = now;
     state.copied = run.prefix;
     state.run = null;
@@ -219,7 +251,11 @@ export function copyOps(state: VpsCopyState | null, committed: number | null, no
   if (state.at !== null) counters.vps_copy_age_hours = Math.max(Math.floor((now - state.at) / 3_600_000), 0);
   const last = state.at ?? state.since;
   if (committed !== null && committed > last && now - last > COPY_STALE_MS) {
-    signals.push({ code: 'vps_copy_stale', severity: Severity.WARNING, metrics: { has_copy: state.at === null ? 0 : 1 } });
+    signals.push({
+      code: 'vps_copy_stale',
+      severity: Severity.WARNING,
+      metrics: { has_copy: state.at === null ? 0 : 1 },
+    });
   }
   return { counters, signals };
 }

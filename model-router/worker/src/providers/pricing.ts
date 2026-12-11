@@ -1,7 +1,10 @@
 /** Standard text-token rates, checked against the linked official pages on 2026-10-28. */
 import type { TokenUsage } from '../types.ts';
 
-type CostUsage = Pick<TokenUsage, 'available' | 'inputTokens' | 'outputTokens' | 'cachedInputTokens' | 'cacheWriteTokens'>;
+type CostUsage = Pick<
+  TokenUsage,
+  'available' | 'inputTokens' | 'outputTokens' | 'cachedInputTokens' | 'cacheWriteTokens'
+>;
 interface TokenPrice {
   input: number;
   output: number;
@@ -34,8 +37,11 @@ function openaiTokenPrice(model: string, longContext: boolean) {
   const [input, output, cachedInput] = rates;
   const inputRate = input * (longContext ? 2 : 1);
   return {
-    input: inputRate, output: output * (longContext ? 1.5 : 1),
-    cachedInput: cachedInput * (longContext ? 2 : 1), cacheWrite30m: inputRate * 1.25, cacheWrite12h: inputRate * 2.5,
+    input: inputRate,
+    output: output * (longContext ? 1.5 : 1),
+    cachedInput: cachedInput * (longContext ? 2 : 1),
+    cacheWrite30m: inputRate * 1.25,
+    cacheWrite12h: inputRate * 2.5,
   };
 }
 
@@ -43,7 +49,12 @@ export function reservationRates(model: string) {
   const openai = openaiTokenPrice(model, true);
   if (openai) {
     return {
-      reservationInputMicrousdPerToken: Math.max(openai.input, openai.cachedInput, openai.cacheWrite30m, openai.cacheWrite12h),
+      reservationInputMicrousdPerToken: Math.max(
+        openai.input,
+        openai.cachedInput,
+        openai.cacheWrite30m,
+        openai.cacheWrite12h,
+      ),
       reservationOutputMicrousdPerToken: openai.output,
     };
   }
@@ -69,7 +80,11 @@ export function reservationRates(model: string) {
  * runs: its input at the higher of the input and five-minute cache-write rates (Router cache hints are five-minute),
  * its whole output cap at the output rate, at the batch API's half price. Undefined for a model without a price.
  */
-export function batchReservationMicrousd(model: string, inputTokens: number, maxOutputTokens: number): number | undefined {
+export function batchReservationMicrousd(
+  model: string,
+  inputTokens: number,
+  maxOutputTokens: number,
+): number | undefined {
   const price = tokenPrice(model, inputTokens);
   if (!price || !model.startsWith('claude-')) return undefined;
   const input = Math.max(price.input, price.cacheWrite5m ?? 0);
@@ -122,7 +137,11 @@ function tokenPrice(model: string, inputTokens: number): TokenPrice | undefined 
 }
 
 /** Prices complete normalized counts; cache/read/reasoning subsets are never charged twice. */
-export function estimateCostMicrousd(model: string, usage: CostUsage, cacheCreation?: CacheCreation | OpenAICacheCreation): number | undefined {
+export function estimateCostMicrousd(
+  model: string,
+  usage: CostUsage,
+  cacheCreation?: CacheCreation | OpenAICacheCreation,
+): number | undefined {
   if (!usage.available) return undefined;
   const price = tokenPrice(model, usage.inputTokens);
   if (!price) return undefined;
@@ -132,15 +151,29 @@ export function estimateCostMicrousd(model: string, usage: CostUsage, cacheCreat
   if (usage.cacheWriteTokens > 0) {
     if (!cacheCreation) return undefined;
     if ('thirtyMinuteTokens' in cacheCreation) {
-      if (cacheCreation.thirtyMinuteTokens + cacheCreation.twelveHourTokens !== usage.cacheWriteTokens
-        || price.cacheWrite30m === undefined || price.cacheWrite12h === undefined) return undefined;
-      writes = cacheCreation.thirtyMinuteTokens * price.cacheWrite30m + cacheCreation.twelveHourTokens * price.cacheWrite12h;
+      if (
+        cacheCreation.thirtyMinuteTokens + cacheCreation.twelveHourTokens !== usage.cacheWriteTokens ||
+        price.cacheWrite30m === undefined ||
+        price.cacheWrite12h === undefined
+      )
+        return undefined;
+      writes =
+        cacheCreation.thirtyMinuteTokens * price.cacheWrite30m + cacheCreation.twelveHourTokens * price.cacheWrite12h;
     } else {
-      if (cacheCreation.fiveMinuteTokens + cacheCreation.oneHourTokens !== usage.cacheWriteTokens
-        || price.cacheWrite5m === undefined || price.cacheWrite1h === undefined) return undefined;
+      if (
+        cacheCreation.fiveMinuteTokens + cacheCreation.oneHourTokens !== usage.cacheWriteTokens ||
+        price.cacheWrite5m === undefined ||
+        price.cacheWrite1h === undefined
+      )
+        return undefined;
       writes = cacheCreation.fiveMinuteTokens * price.cacheWrite5m + cacheCreation.oneHourTokens * price.cacheWrite1h;
     }
   }
-  const cost = Math.ceil(uncached * price.input + usage.cachedInputTokens * (price.cachedInput ?? 0) + writes + usage.outputTokens * price.output);
+  const cost = Math.ceil(
+    uncached * price.input +
+      usage.cachedInputTokens * (price.cachedInput ?? 0) +
+      writes +
+      usage.outputTokens * price.output,
+  );
   return Number.isSafeInteger(cost) && cost >= 0 && cost <= 2_147_483_647 ? cost : undefined;
 }

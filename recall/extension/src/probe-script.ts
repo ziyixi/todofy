@@ -22,19 +22,37 @@ if (topFrame && globalThis.recallPageProbe === undefined) {
     state.visible = visible;
     try {
       // The MV2 callback consumes a closed response port; sendMessage itself returns no Promise.
-      chrome.runtime.sendMessage({ type: 'page-visibility', documentId: state.documentId, visible, at: Date.now() }, () => { if (chrome.runtime.lastError !== undefined) return; });
+      chrome.runtime.sendMessage(
+        { type: 'page-visibility', documentId: state.documentId, visible, at: Date.now() },
+        () => {
+          if (chrome.runtime.lastError !== undefined) return;
+        },
+      );
     } catch {
       // Navigation or an extension update can invalidate this content-script context.
     }
   };
-  document.addEventListener('visibilitychange', () => { report(document.visibilityState === 'visible'); });
-  window.addEventListener('pagehide', () => { report(false); });
-  window.addEventListener('pageshow', () => { report(document.visibilityState === 'visible'); });
+  document.addEventListener('visibilitychange', () => {
+    report(document.visibilityState === 'visible');
+  });
+  window.addEventListener('pagehide', () => {
+    report(false);
+  });
+  window.addEventListener('pageshow', () => {
+    report(document.visibilityState === 'visible');
+  });
 }
 
 function probe() {
   const state = globalThis.recallPageProbe;
-  return state === undefined ? undefined : { documentId: state.documentId, visible: state.visible && document.visibilityState === 'visible', url: location.href, ...(RECALL_ORION ? { build: RECALL_BUILD } : {}) };
+  return state === undefined
+    ? undefined
+    : {
+        documentId: state.documentId,
+        visible: state.visible && document.visibilityState === 'visible',
+        url: location.href,
+        ...(RECALL_ORION ? { build: RECALL_BUILD } : {}),
+      };
 }
 
 if (RECALL_ORION && topFrame && globalThis.recallPageProbe !== undefined) {
@@ -48,10 +66,14 @@ if (RECALL_ORION && topFrame && globalThis.recallPageProbe !== undefined) {
     if (message.type === 'recall-probe') sendResponse(probe());
     if (message.type === 'recall-capture-current') {
       if (
-        !('expectedDocumentId' in message) || message.expectedDocumentId !== state.documentId ||
-        !('url' in message) || message.url !== location.href ||
-        !('build' in message) || message.build !== RECALL_BUILD ||
-        !state.visible || document.visibilityState !== 'visible'
+        !('expectedDocumentId' in message) ||
+        message.expectedDocumentId !== state.documentId ||
+        !('url' in message) ||
+        message.url !== location.href ||
+        !('build' in message) ||
+        message.build !== RECALL_BUILD ||
+        !state.visible ||
+        document.visibilityState !== 'visible'
       ) {
         sendResponse(undefined);
         return false;

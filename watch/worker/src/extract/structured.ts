@@ -25,7 +25,15 @@ export interface Structured {
 }
 
 /** The availabilities a buyer can act on (AvailabilityTrigger.only_when_available). */
-export const AVAILABLE = new Set(['InStock', 'LimitedAvailability', 'OnlineOnly', 'InStoreOnly', 'PreOrder', 'PreSale', 'BackOrder']);
+export const AVAILABLE = new Set([
+  'InStock',
+  'LimitedAvailability',
+  'OnlineOnly',
+  'InStoreOnly',
+  'PreOrder',
+  'PreSale',
+  'BackOrder',
+]);
 
 /** JSON text, or undefined when it does not parse (a block wrapped in HTML comments or CDATA is unwrapped first). */
 export function parseJson(text: string): unknown {
@@ -47,7 +55,8 @@ export function jsonValues(document: unknown, path: string): Structured | null {
   if (steps === null) return null;
   const values = evaluatePath(document, steps);
   // Without a step that fans out, a single array is read as its elements (a list API's answer).
-  const spread = values.length === 1 && Array.isArray(values[0]) ? (values[0] as unknown[]).slice(0, ITEMS_MAX) : values;
+  const spread =
+    values.length === 1 && Array.isArray(values[0]) ? (values[0] as unknown[]).slice(0, ITEMS_MAX) : values;
   const items = spread.map((value) => ({ key: valueKey(value), text: valueLine(value) }));
   return { lines: items.map((item) => item.text), items, availability: null };
 }
@@ -117,7 +126,9 @@ export function jsonLdProducts(blocks: readonly unknown[]): Structured {
   let availability: string | null = null;
   for (const node of jsonLdNodes(blocks)) {
     const kinds = types(node);
-    const isProduct = kinds.some((kind) => kind === 'Product' || kind === 'ProductGroup' || kind === 'IndividualProduct');
+    const isProduct = kinds.some(
+      (kind) => kind === 'Product' || kind === 'ProductGroup' || kind === 'IndividualProduct',
+    );
     const isOffer = kinds.some((kind) => kind === 'Offer' || kind === 'AggregateOffer');
     if (!isProduct && !isOffer) continue;
     const name = text(node['name']);

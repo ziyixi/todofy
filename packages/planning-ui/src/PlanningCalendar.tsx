@@ -1,12 +1,6 @@
-import { useState, type CSSProperties } from "react";
-import { useDraggable, useDroppable } from "@dnd-kit/react";
-import {
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  GripVertical,
-  X,
-} from "lucide-react";
+import { useState, type CSSProperties } from 'react';
+import { useDraggable, useDroppable } from '@dnd-kit/react';
+import { Check, ChevronLeft, ChevronRight, GripVertical, X } from 'lucide-react';
 import {
   addDays,
   clockTime,
@@ -15,30 +9,21 @@ import {
   planningWeekStart,
   hasPlanningFlag,
   taskIndex,
-} from "./domain";
-import { dragHandle } from "./drag-announcements";
-import { areaColor, outcomeArea, outcomeForTask } from "./planning-outcomes";
-import { pendingStep } from "./plan-updates";
-import {
-  CompleteTaskButton,
-  type CompletePlanningTask,
-} from "./CompleteTaskButton";
-import { PendingMark } from "./StatusMarks";
-import { words } from "./i18n";
-import { isoWeek } from "./weekly-review";
-import type {
-  DayPlan,
-  FocusState,
-  Language,
-  PlanState,
-  PlanningTask,
-} from "./model";
+} from './domain';
+import { dragHandle } from './drag-announcements';
+import { areaColor, outcomeArea, outcomeForTask } from './planning-outcomes';
+import { pendingStep } from './plan-updates';
+import { CompleteTaskButton, type CompletePlanningTask } from './CompleteTaskButton';
+import { PendingMark } from './StatusMarks';
+import { words } from './i18n';
+import { isoWeek } from './weekly-review';
+import type { DayPlan, FocusState, Language, PlanState, PlanningTask } from './model';
 interface Props {
   plan: PlanState;
   days: DayPlan[];
   /** Titles and estimates of queued tasks Plan's list leaves out. */
-  focusTasks: FocusState["tasks"];
-  timer?: FocusState["timer"];
+  focusTasks: FocusState['tasks'];
+  timer?: FocusState['timer'];
   currentDate: string;
   language: Language;
   busy: boolean;
@@ -71,46 +56,25 @@ export function PlanningCalendar({
   const [selectedDate, setSelectedDate] = useState(currentDate);
   const dayIndex = Math.max(
     0,
-    days.findIndex(
-      (day) =>
-        day.date ===
-        (days.some((day) => day.date === selectedDate)
-          ? selectedDate
-          : currentDate),
-    ),
+    days.findIndex((day) => day.date === (days.some((day) => day.date === selectedDate) ? selectedDate : currentDate)),
   );
-  const windowStart = Math.min(
-    Math.max(0, dayIndex - 1),
-    Math.max(0, days.length - 3),
-  );
+  const windowStart = Math.min(Math.max(0, dayIndex - 1), Math.max(0, days.length - 3));
   const week = days[0]?.date ?? planningWeekStart(plan.week);
-  const range = dateFormat(language, "range").formatRange(
-    dayDate(week),
-    dayDate(days.at(-1)?.date ?? week),
-  );
+  const range = dateFormat(language, 'range').formatRange(dayDate(week), dayDate(days.at(-1)?.date ?? week));
   function changeWeek(direction: number) {
     const date = dayDate(week);
     date.setUTCDate(date.getUTCDate() + direction * 7);
     onWeekChange(date.toISOString().slice(0, 10));
   }
   return (
-    <section
-      className="planning-calendar"
-      aria-label={language === "zh" ? "日期安排" : "Week schedule"}
-    >
+    <section className="planning-calendar" aria-label={language === 'zh' ? '日期安排' : 'Week schedule'}>
       <header className="planning-calendar-heading">
-        <nav aria-label={language === "zh" ? "选择周" : "Choose week"}>
-          <button
-            aria-label={language === "zh" ? "上一周" : "Previous week"}
-            onClick={() => changeWeek(-1)}
-          >
+        <nav aria-label={language === 'zh' ? '选择周' : 'Choose week'}>
+          <button aria-label={language === 'zh' ? '上一周' : 'Previous week'} onClick={() => changeWeek(-1)}>
             <ChevronLeft size={18} />
           </button>
           <strong>{range}</strong>
-          <button
-            aria-label={language === "zh" ? "下一周" : "Next week"}
-            onClick={() => changeWeek(1)}
-          >
+          <button aria-label={language === 'zh' ? '下一周' : 'Next week'} onClick={() => changeWeek(1)}>
             <ChevronRight size={18} />
           </button>
           <button
@@ -118,18 +82,12 @@ export function PlanningCalendar({
             disabled={week === planningWeekStart(plan.week)}
             onClick={() => onWeekChange(planningWeekStart(plan.week))}
           >
-            {language === "zh" ? "回本周" : "This week"}
+            {language === 'zh' ? '回本周' : 'This week'}
           </button>
         </nav>
-        <span>
-          {language === "zh" ? "把小步骤拖到某天" : "Drag steps into a day"}
-        </span>
+        <span>{language === 'zh' ? '把小步骤拖到某天' : 'Drag steps into a day'}</span>
       </header>
-      <div
-        className="planning-compact-days"
-        role="tablist"
-        aria-label={language === "zh" ? "选择日期" : "Choose day"}
-      >
+      <div className="planning-compact-days" role="tablist" aria-label={language === 'zh' ? '选择日期' : 'Choose day'}>
         {days.map((day, index) => (
           <DatePicker
             key={day.date}
@@ -183,7 +141,7 @@ function DatePicker({
 }) {
   const { ref, isDropTarget } = useDroppable({
     id: `week-picker:${day.date}`,
-    accept: "planning-step",
+    accept: 'planning-step',
     disabled: busy,
     collisionPriority: 2,
     data: { date: day.date },
@@ -192,9 +150,9 @@ function DatePicker({
     <button
       ref={ref}
       role="tab"
-      aria-label={`${language === "zh" ? "显示" : "Show"} ${day.date}`}
+      aria-label={`${language === 'zh' ? '显示' : 'Show'} ${day.date}`}
       aria-selected={selected}
-      className={isDropTarget ? "is-over" : ""}
+      className={isDropTarget ? 'is-over' : ''}
       onClick={onSelect}
     >
       <span>{shortDay(day.date, language)}</span>
@@ -223,8 +181,8 @@ function CalendarDay({
 }: {
   day: DayPlan;
   plan: PlanState;
-  focusTasks: FocusState["tasks"];
-  timer?: FocusState["timer"];
+  focusTasks: FocusState['tasks'];
+  timer?: FocusState['timer'];
   today: string;
   selected: boolean;
   inWindow: boolean;
@@ -232,15 +190,15 @@ function CalendarDay({
   busy: boolean;
   pending?: ReadonlySet<string>;
   dragHint: string;
-  editTask: Props["editTask"];
+  editTask: Props['editTask'];
   completeTask: CompletePlanningTask;
-  onOpenTask: Props["onOpenTask"];
+  onOpenTask: Props['onOpenTask'];
   onSelect: () => void;
   onRemove: (id: string) => void;
 }) {
   const { ref, isDropTarget } = useDroppable({
     id: `week-day:${day.date}`,
-    accept: "planning-step",
+    accept: 'planning-step',
     disabled: busy,
     collisionPriority: 1,
     data: { date: day.date },
@@ -248,30 +206,27 @@ function CalendarDay({
   // The open steps, which the heading's total counts; the steps done from this day stay after them.
   const ids = day.taskIds.filter((id) => !day.completedTaskIds.includes(id));
   const tasks = taskIndex(plan.tasks);
-  const estimate = (id: string) =>
-    tasks.get(id)?.estimatedMinutes ?? focusTasks[id]?.estimatedMinutes;
+  const estimate = (id: string) => tasks.get(id)?.estimatedMinutes ?? focusTasks[id]?.estimatedMinutes;
   const minutes = ids.reduce((sum, id) => sum + (estimate(id) ?? 0), 0);
   const unknown = ids.filter((id) => {
     const task = tasks.get(id);
-    return (
-      estimate(id) === undefined && (!task || !hasPlanningFlag(task, "quick"))
-    );
+    return estimate(id) === undefined && (!task || !hasPlanningFlag(task, 'quick'));
   }).length;
   return (
     <section
-      className={`planning-calendar-day ${day.date === today ? "is-today" : ""} ${selected ? "is-selected" : ""} ${inWindow ? "is-window" : ""} ${isDropTarget ? "is-over" : ""}`}
+      className={`planning-calendar-day ${day.date === today ? 'is-today' : ''} ${selected ? 'is-selected' : ''} ${inWindow ? 'is-window' : ''} ${isDropTarget ? 'is-over' : ''}`}
       data-date={day.date}
     >
       <button
         className="planning-day-heading"
         onClick={onSelect}
-        aria-label={`${language === "zh" ? "选择日期" : "Select day"}: ${day.date}`}
+        aria-label={`${language === 'zh' ? '选择日期' : 'Select day'}: ${day.date}`}
       >
         <span>{shortDay(day.date, language)}</span>
         <strong>{dayDate(day.date).getUTCDate()}</strong>
         <small>
-          {minutes ? formattedMinutes(minutes) : "—"}
-          {unknown ? ` + ${unknown} ?` : ""}
+          {minutes ? formattedMinutes(minutes) : '—'}
+          {unknown ? ` + ${unknown} ?` : ''}
         </small>
       </button>
       <div ref={ref} className="planning-day-body">
@@ -331,14 +286,14 @@ function CalendarStep({
   id: string;
   day: DayPlan;
   plan: PlanState;
-  focusTask?: FocusState["tasks"][string];
-  timer?: FocusState["timer"];
+  focusTask?: FocusState['tasks'][string];
+  timer?: FocusState['timer'];
   language: Language;
   busy: boolean;
   /** Its move or removal is shown but not yet confirmed. */
   pending: boolean;
   dragHint: string;
-  editTask: Props["editTask"];
+  editTask: Props['editTask'];
   completeTask: CompletePlanningTask;
   onRemove: (id: string) => void;
 }) {
@@ -348,43 +303,39 @@ function CalendarStep({
   const title = taskTitle(task?.title ?? focusTask?.title, language);
   const { ref, handleRef, isDragSource } = useDraggable({
     id: `week-step:${day.date}:${id}`,
-    type: "planning-step",
+    type: 'planning-step',
     disabled: busy || timing || pending,
     data: { taskId: id, sourceDate: day.date, title },
   });
   const { ref: dropRef, isDropTarget } = useDroppable({
     id: `week-before:${day.date}:${id}`,
-    accept: "planning-step",
+    accept: 'planning-step',
     disabled: busy,
     collisionPriority: 2,
     data: { date: day.date, beforeId: id },
   });
   const minutes = task?.estimatedMinutes ?? focusTask?.estimatedMinutes;
-  const time = task?.dueDatetime
-    ? clockTime(task.dueDatetime, task.dueTimezone || plan.timezone, language)
-    : "";
-  const quick = task && hasPlanningFlag(task, "quick");
+  const time = task?.dueDatetime ? clockTime(task.dueDatetime, task.dueTimezone || plan.timezone, language) : '';
+  const quick = task && hasPlanningFlag(task, 'quick');
   // A task Plan does not list names its parent as Tasks' Focus read does.
   const parent = outcome
     ? outcome.id === id
       ? outcomeArea(outcome, plan.tasks, language)
       : displayedTitle(outcome.title)
-    : displayedTitle(focusTask?.parentTitle ?? "");
+    : displayedTitle(focusTask?.parentTitle ?? '');
   return (
     <article
       ref={(element) => {
         ref(element);
         dropRef(element);
       }}
-      className={`planning-calendar-step ${isDragSource ? "is-dragging" : ""} ${isDropTarget && !isDragSource ? "is-insert" : ""} ${pending ? "is-pending" : ""}`}
+      className={`planning-calendar-step ${isDragSource ? 'is-dragging' : ''} ${isDropTarget && !isDragSource ? 'is-insert' : ''} ${pending ? 'is-pending' : ''}`}
       data-task-id={id}
       aria-busy={pending || undefined}
       style={
         {
           // A task Plan does not list shows no colour.
-          "--area-color": task
-            ? areaColor(task, plan.tasks)
-            : "var(--plus-area-none)",
+          '--area-color': task ? areaColor(task, plan.tasks) : 'var(--plus-area-none)',
         } as CSSProperties
       }
     >
@@ -398,22 +349,17 @@ function CalendarStep({
           aria-disabled={pending || undefined}
           title={
             timing
-              ? language === "zh"
-                ? "先结束当前计时再移动"
-                : "Stop the current session before moving this step"
+              ? language === 'zh'
+                ? '先结束当前计时再移动'
+                : 'Stop the current session before moving this step'
               : undefined
           }
-          aria-label={`${language === "zh" ? "拖动已安排步骤" : "Drag scheduled step"}: ${title}${pending ? `, ${words(language).updating}` : ""}`}
+          aria-label={`${language === 'zh' ? '拖动已安排步骤' : 'Drag scheduled step'}: ${title}${pending ? `, ${words(language).updating}` : ''}`}
         >
           <GripVertical size={14} />
         </button>
         {/* Three lines at most; a day column clips, so the full title is the native tooltip. */}
-        <button
-          className="planning-step-title"
-          title={title}
-          disabled={!task}
-          onClick={() => task && editTask(task)}
-        >
+        <button className="planning-step-title" title={title} disabled={!task} onClick={() => task && editTask(task)}>
           {title}
         </button>
         {pending && <PendingMark language={language} />}
@@ -428,7 +374,7 @@ function CalendarStep({
         <button
           className="planning-step-remove"
           disabled={busy || timing || pending}
-          aria-label={`${language === "zh" ? "移出日期" : "Remove from"} ${day.date}: ${title}`}
+          aria-label={`${language === 'zh' ? '移出日期' : 'Remove from'} ${day.date}: ${title}`}
           onClick={() => onRemove(id)}
         >
           <X size={13} />
@@ -437,12 +383,7 @@ function CalendarStep({
       <div className="planning-calendar-step-meta">
         <span title={parent}>{parent}</span>
         <strong>
-          {time ||
-            (minutes !== undefined
-              ? formattedMinutes(minutes)
-              : quick
-                ? words(language).executionQuick
-                : "?")}
+          {time || (minutes !== undefined ? formattedMinutes(minutes) : quick ? words(language).executionQuick : '?')}
         </strong>
       </div>
     </article>
@@ -464,50 +405,43 @@ function DoneStep({
 }: {
   id: string;
   plan: PlanState;
-  focusTask?: FocusState["tasks"][string];
+  focusTask?: FocusState['tasks'][string];
   language: Language;
-  onOpenTask: Props["onOpenTask"];
+  onOpenTask: Props['onOpenTask'];
 }) {
   const tasks = taskIndex(plan.tasks);
   // A repeating step stays open in Plan after a completion; any other done step is not listed.
   const task = tasks.get(id);
   const outcome = task ? outcomeForTask(task, plan.tasks) : undefined;
   // One Plan does not list takes its parent's colour when Plan lists the parent, as in Focus.
-  const listedParent = focusTask?.parentId
-    ? tasks.get(focusTask.parentId)
-    : undefined;
+  const listedParent = focusTask?.parentId ? tasks.get(focusTask.parentId) : undefined;
   const title = taskTitle(task?.title ?? focusTask?.title, language);
   const parent = outcome
     ? outcome.id === id
       ? outcomeArea(outcome, plan.tasks, language)
       : displayedTitle(outcome.title)
-    : displayedTitle(focusTask?.parentTitle ?? "");
+    : displayedTitle(focusTask?.parentTitle ?? '');
   const minutes = task?.estimatedMinutes ?? focusTask?.estimatedMinutes;
   const color = task
     ? areaColor(task, plan.tasks)
     : listedParent
       ? areaColor(listedParent, plan.tasks)
-      : "var(--plus-area-none)";
+      : 'var(--plus-area-none)';
   // Read before the title, so its name says it is done; the space is outside the hidden text.
   const name = (
     <>
-      <span className="plus-sr-only">{`${words(language).completed}:`}</span>{" "}
-      {title}
+      <span className="plus-sr-only">{`${words(language).completed}:`}</span> {title}
     </>
   );
   return (
     <article
       className="planning-calendar-step is-done"
       data-task-id={id}
-      style={{ "--area-color": color } as CSSProperties}
+      style={{ '--area-color': color } as CSSProperties}
     >
       <div className="planning-calendar-step-top">
         {onOpenTask ? (
-          <button
-            className="planning-step-title"
-            title={title}
-            onClick={() => onOpenTask(id)}
-          >
+          <button className="planning-step-title" title={title} onClick={() => onOpenTask(id)}>
             {name}
           </button>
         ) : (
@@ -521,9 +455,7 @@ function DoneStep({
       </div>
       <div className="planning-calendar-step-meta">
         <span title={parent}>{parent}</span>
-        <strong>
-          {minutes === undefined ? "?" : formattedMinutes(minutes)}
-        </strong>
+        <strong>{minutes === undefined ? '?' : formattedMinutes(minutes)}</strong>
       </div>
     </article>
   );
@@ -544,7 +476,7 @@ function EndDrop({
 }) {
   const { ref, isDropTarget } = useDroppable({
     id: `week-end:${date}`,
-    accept: "planning-step",
+    accept: 'planning-step',
     disabled: busy,
     collisionPriority: 2,
     data: { date },
@@ -552,10 +484,10 @@ function EndDrop({
   return (
     <div
       ref={ref}
-      className={`planning-day-end ${isDropTarget ? "is-over" : ""} ${beforeDone && !empty ? "is-before-done" : ""}`}
+      className={`planning-day-end ${isDropTarget ? 'is-over' : ''} ${beforeDone && !empty ? 'is-before-done' : ''}`}
     >
       {/* A day with steps shows its drop zone only while a step is dragged over it. */}
-      {empty && (language === "zh" ? "拖入步骤" : "Drop a step")}
+      {empty && (language === 'zh' ? '拖入步骤' : 'Drop a step')}
     </div>
   );
 }
@@ -563,17 +495,17 @@ function dayDate(date: string): Date {
   return new Date(`${date}T12:00:00Z`);
 }
 const dateStyles = {
-  weekday: { weekday: "short" },
-  range: { month: "short", day: "numeric", year: "numeric" },
-  day: { weekday: "short", month: "short", day: "numeric" },
+  weekday: { weekday: 'short' },
+  range: { month: 'short', day: 'numeric', year: 'numeric' },
+  day: { weekday: 'short', month: 'short', day: 'numeric' },
   dayYear: {
-    weekday: "short",
-    year: "numeric",
-    month: "short",
-    day: "numeric",
+    weekday: 'short',
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
   },
-  monthDay: { month: "short", day: "numeric" },
-  monthDayYear: { year: "numeric", month: "short", day: "numeric" },
+  monthDay: { month: 'short', day: 'numeric' },
+  monthDayYear: { year: 'numeric', month: 'short', day: 'numeric' },
 } satisfies Record<string, Intl.DateTimeFormatOptions>;
 const dateFormats = new Map<string, Intl.DateTimeFormat>();
 /** Formatters are costly to construct, so each language and style is built once. */
@@ -581,45 +513,36 @@ function dateFormat(language: Language, style: keyof typeof dateStyles) {
   const key = `${language}:${style}`;
   let format = dateFormats.get(key);
   if (!format) {
-    format = new Intl.DateTimeFormat(language === "zh" ? "zh-CN" : "en", {
+    format = new Intl.DateTimeFormat(language === 'zh' ? 'zh-CN' : 'en', {
       ...dateStyles[style],
-      timeZone: "UTC",
+      timeZone: 'UTC',
     });
     dateFormats.set(key, format);
   }
   return format;
 }
 export function shortDay(date: string, language: Language): string {
-  return dateFormat(language, "weekday").format(dayDate(date));
+  return dateFormat(language, 'weekday').format(dayDate(date));
 }
 /** "Mon, Oct 12" or "10月12日周一"; ISO dates stay for storage keys. */
 export function readableDate(date: string, language: Language): string {
-  const style =
-    Number(date.slice(0, 4)) === new Date().getFullYear() ? "day" : "dayYear";
+  const style = Number(date.slice(0, 4)) === new Date().getFullYear() ? 'day' : 'dayYear';
   return dateFormat(language, style).format(dayDate(date));
 }
 /** "Oct 12" or "10月12日". */
 export function monthDay(date: string, language: Language): string {
-  const style =
-    Number(date.slice(0, 4)) === new Date().getFullYear()
-      ? "monthDay"
-      : "monthDayYear";
+  const style = Number(date.slice(0, 4)) === new Date().getFullYear() ? 'monthDay' : 'monthDayYear';
   return dateFormat(language, style).format(dayDate(date));
 }
 /** "Week 42 · from Oct 11" or "第 42 周 · 10月11日起", with the stable Monday ID's ISO week number. */
 export function weekLabel(weekStart: string, language: Language): string {
   const start = planningWeekStart(weekStart);
-  const week = Number(isoWeek(addDays(start, 1)).split("-W")[1]);
+  const week = Number(isoWeek(addDays(start, 1)).split('-W')[1]);
   const from = monthDay(start, language);
-  return language === "zh"
-    ? `第 ${week} 周 · ${from}起`
-    : `Week ${week} · from ${from}`;
+  return language === 'zh' ? `第 ${week} 周 · ${from}起` : `Week ${week} · from ${from}`;
 }
 /** A task's shown title, or that it is unavailable. */
-export function taskTitle(
-  title: string | undefined,
-  language: Language,
-): string {
+export function taskTitle(title: string | undefined, language: Language): string {
   if (title !== undefined) return displayedTitle(title);
   return words(language).missingTask;
 }

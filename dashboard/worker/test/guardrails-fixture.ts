@@ -32,24 +32,75 @@ export const NEXT_ROUND = Date.parse('2026-11-28T21:10:00Z');
 export const FIX = Date.parse('2026-11-29T00:20:00Z');
 
 /** Synthetic declarations the tests' registry adds to the real one. */
-const declared = (def: Pick<OperationDef, 'entry' | 'id' | 'tier' | 'undo' | 'until_max_hours' | 'target' | 'expected_signals'>): OperationDef => ({
-  title: '合成操作', description: '测试用的合成操作。', method: 'run_op', per_utc_day: null, via: null,
-  cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 }, ...def,
+const declared = (
+  def: Pick<OperationDef, 'entry' | 'id' | 'tier' | 'undo' | 'until_max_hours' | 'target' | 'expected_signals'>,
+): OperationDef => ({
+  title: '合成操作',
+  description: '测试用的合成操作。',
+  method: 'run_op',
+  per_utc_day: null,
+  via: null,
+  cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
+  ...def,
 });
 export const TEST_REGISTRY: RegistryDef = {
   ...REGISTRY,
   operations: [
     ...REGISTRY.operations,
-    declared({ entry: 'mail-hero', id: 'synthetic_pause', tier: 'T2', undo: 'expires', until_max_hours: 20, target: null,
-      expected_signals: [{ source: 'mail-hero', code: 'synthetic_paused' }] }),
-    declared({ entry: 'mail-hero', id: 'synthetic_retry', tier: 'T1', undo: 'idempotent', until_max_hours: null, target: 'plan', expected_signals: [] }),
-    declared({ entry: 'home', id: 'synthetic_switch', tier: 'T2', undo: 'manual', until_max_hours: null, target: null, expected_signals: [] }),
-    declared({ entry: 'mail-hero', id: 'synthetic_hold', tier: 'T1', undo: 'expires', until_max_hours: 16, target: null, expected_signals: [] }),
+    declared({
+      entry: 'mail-hero',
+      id: 'synthetic_pause',
+      tier: 'T2',
+      undo: 'expires',
+      until_max_hours: 20,
+      target: null,
+      expected_signals: [{ source: 'mail-hero', code: 'synthetic_paused' }],
+    }),
+    declared({
+      entry: 'mail-hero',
+      id: 'synthetic_retry',
+      tier: 'T1',
+      undo: 'idempotent',
+      until_max_hours: null,
+      target: 'plan',
+      expected_signals: [],
+    }),
+    declared({
+      entry: 'home',
+      id: 'synthetic_switch',
+      tier: 'T2',
+      undo: 'manual',
+      until_max_hours: null,
+      target: null,
+      expected_signals: [],
+    }),
+    declared({
+      entry: 'mail-hero',
+      id: 'synthetic_hold',
+      tier: 'T1',
+      undo: 'expires',
+      until_max_hours: 16,
+      target: null,
+      expected_signals: [],
+    }),
   ],
 };
 
-const rule = (id: string, app: string, source: string, signals: string[], disposition: JsonObject, extra: JsonObject = {}): JsonObject => ({
-  app, disposition, id, security: false, signals, source, ...extra,
+const rule = (
+  id: string,
+  app: string,
+  source: string,
+  signals: string[],
+  disposition: JsonObject,
+  extra: JsonObject = {},
+): JsonObject => ({
+  app,
+  disposition,
+  id,
+  security: false,
+  signals,
+  source,
+  ...extra,
 });
 
 /** The synthetic policy's documents: the fixture's, approved, with the tests' operations, rules and lists. */
@@ -57,32 +108,101 @@ export function basePolicy(value: JsonObject): void {
   value.status = 'approved';
   const policy = at(value, 'policy');
   policy.auto_read_only = { agent_mode: ['out_of_window', 'cap_exhausted'], mcp_command: ['forbidden_request'] };
-  at(policy, 'home_only').ops = [{ app: 'synthetic-infra', op: 'synthetic_repair' }, { app: 'home', op: 'synthetic_switch' }];
-  at(policy, 'ops_command').ops = [{ app: 'home', op: 'synthetic_refresh' }, { app: 'mail-hero', op: 'synthetic_hold' }, { app: 'mail-hero', op: 'synthetic_pause' }];
+  at(policy, 'home_only').ops = [
+    { app: 'synthetic-infra', op: 'synthetic_repair' },
+    { app: 'home', op: 'synthetic_switch' },
+  ];
+  at(policy, 'ops_command').ops = [
+    { app: 'home', op: 'synthetic_refresh' },
+    { app: 'mail-hero', op: 'synthetic_hold' },
+    { app: 'mail-hero', op: 'synthetic_pause' },
+  ];
   listAt(value, 'ops').push(
-    { agent_per_day: 2, app: 'mail-hero', effects: [], expected_signals: [{ code: 'synthetic_paused', source: 'mail-hero' }], op: 'synthetic_pause', tier: 'T2',
-      undo: 'expires', until_max_hours: 20 },
+    {
+      agent_per_day: 2,
+      app: 'mail-hero',
+      effects: [],
+      expected_signals: [{ code: 'synthetic_paused', source: 'mail-hero' }],
+      op: 'synthetic_pause',
+      tier: 'T2',
+      undo: 'expires',
+      until_max_hours: 20,
+    },
     { agent_per_day: 3, app: 'mail-hero', effects: [], op: 'synthetic_retry', tier: 'T1', undo: 'idempotent' },
-    { agent_per_day: 1, app: 'home', effects: ['synthetic_effect_a'], op: 'synthetic_switch', tier: 'T2', undo: 'manual' },
-    { agent_per_day: 2, app: 'mail-hero', effects: [], op: 'synthetic_hold', tier: 'T1', undo: 'expires', until_max_hours: 16 },
+    {
+      agent_per_day: 1,
+      app: 'home',
+      effects: ['synthetic_effect_a'],
+      op: 'synthetic_switch',
+      tier: 'T2',
+      undo: 'manual',
+    },
+    {
+      agent_per_day: 2,
+      app: 'mail-hero',
+      effects: [],
+      op: 'synthetic_hold',
+      tier: 'T1',
+      undo: 'expires',
+      until_max_hours: 16,
+    },
   );
   const then = { hint: 'Synthetic: read the step that failed.', plan: 'code_change' };
   listAt(value, 'rules').push(
-    rule('R-mail-hero-44', 'mail-hero', 'mail-hero', ['synthetic_load'], { hours: 5, kind: 't1_op', max_attempts: 2, op: 'shed', then, verify: { expect: 'cleared' } }),
-    rule('R-mail-hero-45', 'mail-hero', 'mail-hero', ['synthetic_stuck'], { hint: 'Synthetic: pause, then look.', hours: 6, kind: 't2_proposal', max_attempts: 1,
-      op: 'synthetic_pause' }),
-    rule('R-mail-hero-46', 'mail-hero', 'mail-hero', ['synthetic_plan_fail'], { kind: 't1_op', max_attempts: 2, op: 'synthetic_retry', then,
-      verify: { expect: 'cleared' } }),
-    rule('R-mail-hero-47', 'mail-hero', 'mail-hero', ['synthetic_slow'], { hint: 'Synthetic: pause it a while.', kind: 'needs_owner', ops: ['synthetic_pause'],
-      plan: 'runtime_op' }),
-    rule('R-home-44', 'home', '*', ['synthetic_drift'], { hint: 'Synthetic: switch it on Home.', kind: 'needs_owner', ops: ['synthetic_switch'], plan: 'runtime_op' }),
-    rule('R-home-45', 'home', 'dashboard', ['ops_selftest'], { hint: 'Synthetic: the self-test path.', kind: 'needs_owner', plan: 'code_change' }),
+    rule('R-mail-hero-44', 'mail-hero', 'mail-hero', ['synthetic_load'], {
+      hours: 5,
+      kind: 't1_op',
+      max_attempts: 2,
+      op: 'shed',
+      then,
+      verify: { expect: 'cleared' },
+    }),
+    rule('R-mail-hero-45', 'mail-hero', 'mail-hero', ['synthetic_stuck'], {
+      hint: 'Synthetic: pause, then look.',
+      hours: 6,
+      kind: 't2_proposal',
+      max_attempts: 1,
+      op: 'synthetic_pause',
+    }),
+    rule('R-mail-hero-46', 'mail-hero', 'mail-hero', ['synthetic_plan_fail'], {
+      kind: 't1_op',
+      max_attempts: 2,
+      op: 'synthetic_retry',
+      then,
+      verify: { expect: 'cleared' },
+    }),
+    rule('R-mail-hero-47', 'mail-hero', 'mail-hero', ['synthetic_slow'], {
+      hint: 'Synthetic: pause it a while.',
+      kind: 'needs_owner',
+      ops: ['synthetic_pause'],
+      plan: 'runtime_op',
+    }),
+    rule('R-home-44', 'home', '*', ['synthetic_drift'], {
+      hint: 'Synthetic: switch it on Home.',
+      kind: 'needs_owner',
+      ops: ['synthetic_switch'],
+      plan: 'runtime_op',
+    }),
+    rule('R-home-45', 'home', 'dashboard', ['ops_selftest'], {
+      hint: 'Synthetic: the self-test path.',
+      kind: 'needs_owner',
+      plan: 'code_change',
+    }),
   );
 }
 
 /** The compiled synthetic policy, `edit` applied after basePolicy, as Home reads it against `registry`. */
-export async function policyState(edit: (value: JsonObject) => void = () => undefined, registry: RegistryDef = TEST_REGISTRY): Promise<PolicyState> {
-  const policy = await parseOpsPolicy(await edited((value) => { basePolicy(value); edit(value); }), registry);
+export async function policyState(
+  edit: (value: JsonObject) => void = () => undefined,
+  registry: RegistryDef = TEST_REGISTRY,
+): Promise<PolicyState> {
+  const policy = await parseOpsPolicy(
+    await edited((value) => {
+      basePolicy(value);
+      edit(value);
+    }),
+    registry,
+  );
   return { status: policy.status, policy };
 }
 
@@ -128,27 +248,43 @@ export interface Harness {
 }
 
 /** A new HomeState store with the inbox and the guardrails under the synthetic policy (`edit`ed). */
-export async function harness(edit?: (value: JsonObject) => void, registry: RegistryDef = TEST_REGISTRY): Promise<Harness> {
+export async function harness(
+  edit?: (value: JsonObject) => void,
+  registry: RegistryDef = TEST_REGISTRY,
+): Promise<Harness> {
   const store = homeStore();
-  const readRows: ReadRows = <T extends Record<string, SqlStorageValue>>(query: string, ...values: SqlStorageValue[]): T[] =>
-    store.storage.sql.exec<T>(query, ...values).toArray();
+  const readRows: ReadRows = <T extends Record<string, SqlStorageValue>>(
+    query: string,
+    ...values: SqlStorageValue[]
+  ): T[] => store.storage.sql.exec<T>(query, ...values).toArray();
   const docs: DocStore = {
     doc: (key) => {
       const row = readRows<{ doc: string }>('SELECT doc FROM state WHERE key = ?', key)[0];
-      return row === undefined ? null : JSON.parse(row.doc) as unknown;
+      return row === undefined ? null : (JSON.parse(row.doc) as unknown);
     },
     putDoc: (key, value, now) => {
-      store.storage.sql.exec('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at',
-        key, JSON.stringify(value), now);
+      store.storage.sql.exec(
+        'INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at',
+        key,
+        JSON.stringify(value),
+        now,
+      );
     },
   };
   const proofs = new FakeProofs();
   const h: Harness = {
-    store, readRows, docs, proofs, state: await policyState(edit, registry),
-    items: undefined as unknown as ItemStore, guard: undefined as unknown as Guardrails,
+    store,
+    readRows,
+    docs,
+    proofs,
+    state: await policyState(edit, registry),
+    items: undefined as unknown as ItemStore,
+    guard: undefined as unknown as Guardrails,
   };
   const items = new ItemStore(store.storage, readRows, () => inboxPolicy(h.state));
-  const guard = observed(new Guardrails({ storage: store.storage, readRows, docs, inbox: items, policy: () => h.state, registry, proofs }));
+  const guard = observed(
+    new Guardrails({ storage: store.storage, readRows, docs, inbox: items, policy: () => h.state, registry, proofs }),
+  );
   return Object.assign(h, { items, guard });
 }
 
@@ -156,7 +292,8 @@ export async function harness(edit?: (value: JsonObject) => void, registry: Regi
 export const OBSERVED = new Set<string>();
 
 function record(outcome: unknown): void {
-  if (typeof outcome === 'object' && outcome !== null && (outcome as { ok?: unknown }).ok === false) OBSERVED.add(String((outcome as { code?: unknown }).code));
+  if (typeof outcome === 'object' && outcome !== null && (outcome as { ok?: unknown }).ok === false)
+    OBSERVED.add(String((outcome as { code?: unknown }).code));
 }
 
 /** `guard` with every method's answer recorded in OBSERVED. */
@@ -167,7 +304,11 @@ function observed(guard: Guardrails): Guardrails {
       if (typeof value !== 'function') return value;
       return (...args: unknown[]) => {
         const result: unknown = (value as (...inner: unknown[]) => unknown).apply(target, args);
-        if (result instanceof Promise) return result.then((answer: unknown) => { record(answer); return answer; });
+        if (result instanceof Promise)
+          return result.then((answer: unknown) => {
+            record(answer);
+            return answer;
+          });
         record(result);
         return result;
       };
@@ -178,26 +319,44 @@ function observed(guard: Guardrails): Guardrails {
 /** Stores the switches as the owner would on Home (with the passkey of a later release), well before the tests' instants. */
 export function setSwitches(h: Harness, agent: string | null, command: string | null, set = ROUND - 30 * DAY): void {
   const doc: SwitchesDoc = {
-    ...(agent === null ? {} : { agent_mode: { value: agent as 'allow_t1', at: set, via: 'home', reason: 'synthetic' } }),
-    ...(command === null ? {} : { mcp_command: { value: command as 'allow', at: set, via: 'home', reason: 'synthetic' } }),
+    ...(agent === null
+      ? {}
+      : { agent_mode: { value: agent as 'allow_t1', at: set, via: 'home', reason: 'synthetic' } }),
+    ...(command === null
+      ? {}
+      : { mcp_command: { value: command as 'allow', at: set, via: 'home', reason: 'synthetic' } }),
   };
   h.docs.putDoc(SWITCHES_KEY, doc, set);
 }
 
 /** An item of `code` (Mail Hero's by default), created at `now`. */
-export function newItem(h: Harness, code: string, options: { app?: string; object?: string; severity?: OpsSeverity; metrics?: Record<string, number> } = {}, now = ROUND - HOUR): Item {
+export function newItem(
+  h: Harness,
+  code: string,
+  options: { app?: string; object?: string; severity?: OpsSeverity; metrics?: Record<string, number> } = {},
+  now = ROUND - HOUR,
+): Item {
   expect(h.items.count()).toBeLessThan(ITEMS_MAX);
-  return h.items.create({
-    app: options.app ?? 'mail-hero', code, object: options.object ?? '', severity: options.severity ?? 'warning',
-    signature: JSON.stringify([code, options.object ?? '', options.severity ?? 'warning']),
-    evidence: { codes: [], metrics: options.metrics ?? {}, times: {}, ids: {} }, linked_to: null, linked_until: null,
-  }, now);
+  return h.items.create(
+    {
+      app: options.app ?? 'mail-hero',
+      code,
+      object: options.object ?? '',
+      severity: options.severity ?? 'warning',
+      signature: JSON.stringify([code, options.object ?? '', options.severity ?? 'warning']),
+      evidence: { codes: [], metrics: options.metrics ?? {}, times: {}, ids: {} },
+      linked_to: null,
+      linked_until: null,
+    },
+    now,
+  );
 }
 
 /** Checks in a round at `now` (ROUND by default) and answers its lease. */
 export async function checkIn(h: Harness, now = ROUND): Promise<LeaseRef> {
   const outcome = await h.guard.checkin('ops', { action: 'start' }, now);
-  if (!outcome.ok || outcome.token === undefined) throw new Error(`synthetic check-in refused: ${outcome.ok ? 'no token' : outcome.code}`);
+  if (!outcome.ok || outcome.token === undefined)
+    throw new Error(`synthetic check-in refused: ${outcome.ok ? 'no token' : outcome.code}`);
   return { lease_id: outcome.lease_id, token: outcome.token };
 }
 
@@ -208,8 +367,15 @@ export const FIX_SCOPE = ['synthetic/app/step.ts', 'synthetic/app/step.test.ts']
 
 /** A plan draft as the agent writes it: no ids, versions or fingerprints; a code change (the default) names FIX_SCOPE. */
 export function draft(recommendation: JsonObject = {}, alternatives: JsonObject[] = []): Record<string, Json> {
-  const option = (fields: JsonObject): JsonObject => ({ type: 'code_change', op: '', target: 'mail-hero', params: {}, summary: text('Synthetic: change the step.'),
-    ...((fields.type ?? 'code_change') === 'code_change' ? { scope: FIX_SCOPE } : {}), ...fields });
+  const option = (fields: JsonObject): JsonObject => ({
+    type: 'code_change',
+    op: '',
+    target: 'mail-hero',
+    params: {},
+    summary: text('Synthetic: change the step.'),
+    ...((fields.type ?? 'code_change') === 'code_change' ? { scope: FIX_SCOPE } : {}),
+    ...fields,
+  });
   return {
     conclusion: text('合成：一个合成问题。'),
     root_cause: text('Synthetic: the step fails at its second call.'),
@@ -223,13 +389,24 @@ export function draft(recommendation: JsonObject = {}, alternatives: JsonObject[
 export const request = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 /** The audit rows, oldest first. */
-export function audit(h: Harness): { via: string; lease_id: string | null; request_id: string | null; item: number | null; rule_id: string | null; op: string;
-  params: string; result: string; verify: string | null }[] {
-  return h.readRows('SELECT via, lease_id, request_id, item, rule_id, op, params, result, verify FROM ops_audit ORDER BY rowid');
+export function audit(h: Harness): {
+  via: string;
+  lease_id: string | null;
+  request_id: string | null;
+  item: number | null;
+  rule_id: string | null;
+  op: string;
+  params: string;
+  result: string;
+  verify: string | null;
+}[] {
+  return h.readRows(
+    'SELECT via, lease_id, request_id, item, rule_id, op, params, result, verify FROM ops_audit ORDER BY rowid',
+  );
 }
 
 /** The stored switches. */
 export function switches(h: Harness): SwitchesDoc {
   const doc = h.docs.doc(SWITCHES_KEY);
-  return doc === null ? {} : doc as SwitchesDoc;
+  return doc === null ? {} : (doc as SwitchesDoc);
 }

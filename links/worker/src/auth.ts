@@ -38,12 +38,17 @@ export type Authenticated = OwnerAuthentication;
 /** The owner of a request under /_/, or why not (the caller maps the failure to its answer). */
 export async function authenticate(request: Request, env: Env): Promise<Authenticated> {
   const result = await verifier.verify(request, accessPolicy(env));
-  return result.ok ? { ok: true, owner: result.owner, bypassed: result.bypassed } : { ok: false, failure: result.failure, detail: result.detail };
+  return result.ok
+    ? { ok: true, owner: result.owner, bypassed: result.bypassed }
+    : { ok: false, failure: result.failure, detail: result.detail };
 }
 
 /** Whether a request carries an Access token at all (a non-empty header, or the cookie). */
 export function hasAccessToken(request: Request): boolean {
-  return (request.headers.get(ACCESS_TOKEN_HEADER) ?? '').trim() !== '' || readCookie(request, ACCESS_TOKEN_COOKIE, 'last') !== null;
+  return (
+    (request.headers.get(ACCESS_TOKEN_HEADER) ?? '').trim() !== '' ||
+    readCookie(request, ACCESS_TOKEN_COOKIE, 'last') !== null
+  );
 }
 
 /**

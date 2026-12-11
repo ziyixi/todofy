@@ -1,7 +1,16 @@
 import { LinkSchema } from '@ziyixi/proto/links/ui/v1/link_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { describe, expect, it } from 'vitest';
-import { linkMessage, linkWire, PATH_MODES, sameContent, tagsOf, VISIBILITIES, wireTime, type LinkRow } from '../src/model.ts';
+import {
+  linkMessage,
+  linkWire,
+  PATH_MODES,
+  sameContent,
+  tagsOf,
+  VISIBILITIES,
+  wireTime,
+  type LinkRow,
+} from '../src/model.ts';
 
 const T0 = Date.parse('2026-10-01T08:00:00Z');
 
@@ -37,7 +46,13 @@ describe('linkWire', () => {
     const rows = [
       row(),
       row({ path_mode: 'append', visibility: 'public', description: 'Code «host»', tags: '["dev","git"]' }),
-      row({ path_mode: 'template', target: 'https://example.com/?q={path}', expire_time: T0 + 1234, revision: 7, revision_time: T0 + 5 }),
+      row({
+        path_mode: 'template',
+        target: 'https://example.com/?q={path}',
+        expire_time: T0 + 1234,
+        revision: 7,
+        revision_time: T0 + 5,
+      }),
       row({ delete_time: T0 + 1000, purge_time: T0 + 30 * 86_400_000, update_time: T0 + 1000 }),
       row({ tags: 'not json' }),
     ];
@@ -61,13 +76,24 @@ describe('content', () => {
     expect(tagsOf('[1,"a"]')).toEqual(['a']);
     expect(tagsOf('{')).toEqual([]);
     expect(sameContent(row(), row({ etag: 'other', revision: 9 }))).toBe(true);
-    for (const change of [{ target: 'https://example.org/' }, { path_mode: 'append' }, { visibility: 'public' }, { description: 'x' }, { tags: '["x"]' }, { expire_time: 1 }] as const) {
+    for (const change of [
+      { target: 'https://example.org/' },
+      { path_mode: 'append' },
+      { visibility: 'public' },
+      { description: 'x' },
+      { tags: '["x"]' },
+      { expire_time: 1 },
+    ] as const) {
       expect(sameContent(row(), row(change)), JSON.stringify(change)).toBe(false);
     }
   });
 
   it('names a revision with its number and time', () => {
-    const message = linkMessage(row({ revision: 3 }), { ...row({ target: 'https://example.org/' }), revision: 2, create_time: T0 - 10 });
+    const message = linkMessage(row({ revision: 3 }), {
+      ...row({ target: 'https://example.org/' }),
+      revision: 2,
+      create_time: T0 - 10,
+    });
     expect(message.revisionId).toBe('2');
     expect(message.target).toBe('https://example.org/');
     expect(message.etag).toBe('0123456789abcdef');

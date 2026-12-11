@@ -1,13 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState } from 'react';
 import {
   DEFAULT_PLAN_VIEW,
   mergePlanView,
   planViewState,
   type PlanViewPatch,
   type PlanViewState,
-} from "@ziyixi/planning-ui/plan-view-state";
+} from '@ziyixi/planning-ui/plan-view-state';
 
-const STORAGE_KEY = "tasks.plan-view";
+const STORAGE_KEY = 'tasks.plan-view';
 
 function readPlanView(): PlanViewState {
   try {

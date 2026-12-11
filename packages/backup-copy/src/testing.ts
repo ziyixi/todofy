@@ -29,13 +29,23 @@ export interface FakeFault {
 }
 
 /** A listing page as Storage answers it: the keys under `prefix` in key order from the cursor's offset. */
-function listPage(keys: readonly string[], objects: (key: string) => unknown, prefix: string, cursor: string, pageSize: number): unknown {
+function listPage(
+  keys: readonly string[],
+  objects: (key: string) => unknown,
+  prefix: string,
+  cursor: string,
+  pageSize: number,
+): unknown {
   const matching = keys.filter((key) => key.startsWith(prefix)).sort();
   const from = cursor === '' ? 0 : Number(cursor.slice('page:'.length));
-  if (!Number.isSafeInteger(from) || from < 0 || (cursor !== '' && !cursor.startsWith('page:'))) throw new Error('CURSOR_INVALID');
+  if (!Number.isSafeInteger(from) || from < 0 || (cursor !== '' && !cursor.startsWith('page:')))
+    throw new Error('CURSOR_INVALID');
   const size = Math.min(pageSize || 100, 100);
   const page = matching.slice(from, from + size);
-  return { objects: page.map(objects), next_cursor: from + size < matching.length ? 'page:' + String(from + size) : '' };
+  return {
+    objects: page.map(objects),
+    next_cursor: from + size < matching.length ? 'page:' + String(from + size) : '',
+  };
 }
 
 /** An in-memory BackupObjects namespace. */
@@ -45,7 +55,12 @@ export class FakeBackupObjects implements BackupObjects {
   fault: FakeFault = {};
   private revisions = 0;
 
-  async create(key: string, sizeBytes: number, contentHash: string, body: ReadableStream<Uint8Array>): Promise<unknown> {
+  async create(
+    key: string,
+    sizeBytes: number,
+    contentHash: string,
+    body: ReadableStream<Uint8Array>,
+  ): Promise<unknown> {
     this.calls.push({ method: 'create', key, at: Date.now() });
     const bytes = new Uint8Array(await new Response(body).arrayBuffer());
     if (bytes.byteLength !== sizeBytes) throw new Error('UPLOAD_LENGTH_MISMATCH');
@@ -70,8 +85,11 @@ export class FakeBackupObjects implements BackupObjects {
       this.fault = { ...this.fault, list: (this.fault.list ?? 0) - 1 };
       return Promise.reject(new Error('UNAVAILABLE'));
     }
-    try { return Promise.resolve(listPage([...this.objects.keys()], (key) => this.metadata(key), prefix, cursor, pageSize)); }
-    catch (error) { return Promise.reject(error instanceof Error ? error : new Error(String(error))); }
+    try {
+      return Promise.resolve(listPage([...this.objects.keys()], (key) => this.metadata(key), prefix, cursor, pageSize));
+    } catch (error) {
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
   }
 
   get(key: string): Promise<{ metadata: unknown; body: ReadableStream<Uint8Array> } | null> {
@@ -82,12 +100,17 @@ export class FakeBackupObjects implements BackupObjects {
     }
     const object = this.objects.get(key);
     if (!object) return Promise.resolve(null);
-    return Promise.resolve({ metadata: this.metadata(key), body: new Response(object.bytes.slice()).body ?? new Blob([]).stream() });
+    return Promise.resolve({
+      metadata: this.metadata(key),
+      body: new Response(object.bytes.slice()).body ?? new Blob([]).stream(),
+    });
   }
 
   private metadata(key: string): unknown {
     const object = this.objects.get(key);
-    return object ? { key, revision: object.revision, size_bytes: object.bytes.byteLength, content_hash: object.hash } : null;
+    return object
+      ? { key, revision: object.revision, size_bytes: object.bytes.byteLength, content_hash: object.hash }
+      : null;
   }
 
   /** Puts an object without a call, as if an earlier copy (or another writer) made it. */

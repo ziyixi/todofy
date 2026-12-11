@@ -1,25 +1,15 @@
-import {
-  deadlineStatus,
-  planningReadiness,
-  startStatus,
-  type StatusText,
-} from "./deadlines";
-import { dependencyIndex, waitingForStatus } from "./dependencies";
-import {
-  inLaneOrder,
-  isDateCandidate,
-  isParked,
-  planningOutcomes,
-} from "./planning-outcomes";
-import { byUntouched, untouchedText, waits } from "./weekly-review";
-import { planVisibility } from "./plan-visibility";
-import type { LaneId, Language, PlanState, PlanningTask, Stage } from "./model";
+import { deadlineStatus, planningReadiness, startStatus, type StatusText } from './deadlines';
+import { dependencyIndex, waitingForStatus } from './dependencies';
+import { inLaneOrder, isDateCandidate, isParked, planningOutcomes } from './planning-outcomes';
+import { byUntouched, untouchedText, waits } from './weekly-review';
+import { planVisibility } from './plan-visibility';
+import type { LaneId, Language, PlanState, PlanningTask, Stage } from './model';
 
-export type { LaneId } from "./model";
+export type { LaneId } from './model';
 export type BoardLanes = Record<LaneId, PlanningTask[]>;
 
 /** A card's waiting, deadline-window or completed-prerequisite reason. */
-export type CardState = "waiting" | "start" | "ready";
+export type CardState = 'waiting' | 'start' | 'ready';
 
 /**
  * Waiting wins, as in the board's lanes: a @waiting task past its deadline waits, and so does one
@@ -32,9 +22,9 @@ export function cardState(
   waitsFor: readonly PlanningTask[] = [],
   dependenciesDone = false,
 ): CardState | undefined {
-  if (waits(task) || waitsFor.length) return "waiting";
+  if (waits(task) || waitsFor.length) return 'waiting';
   const ready = planningReadiness(task, today, false, dependenciesDone);
-  return ready === "dependencies" ? "ready" : ready ? "start" : undefined;
+  return ready === 'dependencies' ? 'ready' : ready ? 'start' : undefined;
 }
 
 /**
@@ -44,10 +34,7 @@ export function cardState(
  * lane. Waiting tasks and their descendants are hidden. The old start key remains readable in lane
  * orders; the board no longer displays a separate Start now lane.
  */
-export function boardLanes(
-  plan: Pick<PlanState, "tasks" | "dependencies" | "laneOrders">,
-  today: string,
-): BoardLanes {
+export function boardLanes(plan: Pick<PlanState, 'tasks' | 'dependencies' | 'laneOrders'>, today: string): BoardLanes {
   const lanes: BoardLanes = {
     start: [],
     waiting: [],
@@ -60,47 +47,25 @@ export function boardLanes(
   const tasks = planVisibility(plan).tasks;
   const parked = (task: PlanningTask) => isParked(task);
   const index = dependencyIndex(plan);
-  const state = (task: PlanningTask) =>
-    cardState(
-      task,
-      today,
-      index.waitingFor.get(task.id),
-      index.done.has(task.id),
-    );
+  const state = (task: PlanningTask) => cardState(task, today, index.waitingFor.get(task.id), index.done.has(task.id));
   const ready = tasks
     .filter((task) => {
       const ready = state(task);
       // As committedOutcomes lists it, committed work stays in its own lane.
-      return (
-        task.stage !== "committed" && (ready === "start" || ready === "ready")
-      );
+      return task.stage !== 'committed' && (ready === 'start' || ready === 'ready');
     })
-    .sort(
-      (a, b) =>
-        (a.deadline || "9999").localeCompare(b.deadline || "9999") ||
-        b.priority - a.priority,
-    );
+    .sort((a, b) => (a.deadline || '9999').localeCompare(b.deadline || '9999') || b.priority - a.priority);
   const readyIds = new Set(ready.map((task) => task.id));
   lanes.parked = [
-    ...inLaneOrder("start", ready, plan.laneOrders.parked),
-    ...inLaneOrder(
-      "parked",
-      byUntouched(tasks.filter(parked)),
-      plan.laneOrders.parked,
-    ),
+    ...inLaneOrder('start', ready, plan.laneOrders.parked),
+    ...inLaneOrder('parked', byUntouched(tasks.filter(parked)), plan.laneOrders.parked),
   ];
-  const outcomes = planningOutcomes(tasks).filter(
-    (task) => !parked(task) && !readyIds.has(task.id),
-  );
-  const staged = new Set(
-    outcomes.filter((task) => !isDateCandidate(task)).map((task) => task.id),
-  );
+  const outcomes = planningOutcomes(tasks).filter((task) => !parked(task) && !readyIds.has(task.id));
+  const staged = new Set(outcomes.filter((task) => !isDateCandidate(task)).map((task) => task.id));
   for (const task of outcomes)
-    if (staged.has(task.id) || !state(task))
-      lanes[task.stage as Exclude<Stage, "none">].push(task);
+    if (staged.has(task.id) || !state(task)) lanes[task.stage as Exclude<Stage, 'none'>].push(task);
   for (const lane of Object.keys(lanes) as LaneId[])
-    if (lane !== "parked")
-      lanes[lane] = inLaneOrder(lane, lanes[lane], plan.laneOrders[lane]);
+    if (lane !== 'parked') lanes[lane] = inLaneOrder(lane, lanes[lane], plan.laneOrders[lane]);
   return lanes;
 }
 
@@ -118,34 +83,24 @@ export function cardStatus(
   language: Language,
   waitsFor: readonly PlanningTask[] = [],
 ): StatusText[] {
-  if (state === "start") return [startStatus(task.deadline, today, language)];
-  if (state === "ready")
+  if (state === 'start') return [startStatus(task.deadline, today, language)];
+  if (state === 'ready')
     return [
       {
-        text: language === "zh" ? "前置任务已完成" : "Prerequisites completed",
+        text: language === 'zh' ? '前置任务已完成' : 'Prerequisites completed',
       },
     ];
-  const untouched = waitsFor.length
-    ? waitingForStatus(waitsFor, language)
-    : { text: untouchedText(task, language) };
+  const untouched = waitsFor.length ? waitingForStatus(waitsFor, language) : { text: untouchedText(task, language) };
   const deadline =
     task.deadline && task.deadline < today
       ? startStatus(task.deadline, today, language)
       : deadlineStatus(task, today, language);
-  return [
-    ...(untouched.text ? [untouched] : []),
-    ...(deadline ? [deadline] : []),
-  ];
+  return [...(untouched.text ? [untouched] : []), ...(deadline ? [deadline] : [])];
 }
 
 /** The status as one line of text, for an accessible name: every title in full. */
 export function statusLine(parts: readonly StatusText[]): string {
   return parts
-    .map(
-      (part) =>
-        part.text +
-        (part.quoted ? part.quoted.title + part.quoted.close : "") +
-        (part.danger ?? ""),
-    )
-    .join(" · ");
+    .map((part) => part.text + (part.quoted ? part.quoted.title + part.quoted.close : '') + (part.danger ?? ''))
+    .join(' · ');
 }

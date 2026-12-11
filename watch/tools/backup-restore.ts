@@ -26,8 +26,19 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  BACKUP_PREFIX, bucketOf, bucketThrough, chosenBackup, familyRows, fetchParts, privateDirectory, readManifestFile, required,
-  RestoreError, runTool, safeKey, sha256,
+  BACKUP_PREFIX,
+  bucketOf,
+  bucketThrough,
+  chosenBackup,
+  familyRows,
+  fetchParts,
+  privateDirectory,
+  readManifestFile,
+  required,
+  RestoreError,
+  runTool,
+  safeKey,
+  sha256,
 } from '../../tools/backup-restore/restore-kit.mts';
 
 export { bucketOf, RestoreError };
@@ -67,14 +78,21 @@ export interface Manifest {
 export function readManifest(root: string): Manifest {
   const manifest = readManifestFile(root) as Manifest;
   if (manifest.format !== FORMAT) throw new RestoreError(`manifest.json: format is not ${FORMAT}`);
-  if (!Array.isArray(manifest.tables) || !Array.isArray(manifest.evidence?.objects) || !Array.isArray(manifest.evidence.missing))
+  if (
+    !Array.isArray(manifest.tables) ||
+    !Array.isArray(manifest.evidence?.objects) ||
+    !Array.isArray(manifest.evidence.missing)
+  )
     throw new RestoreError('manifest.json: no tables or evidence');
   for (const table of manifest.tables) {
     if (!/^[a-z_][a-z0-9_]*$/.test(table.name) || !table.columns.every((column) => /^[a-z_][a-z0-9_]*$/.test(column)))
       throw new RestoreError('manifest.json: an invalid table or column name');
-    for (const part of table.parts) if (!safeKey(part.key) || !part.key.startsWith('backups/')) throw new RestoreError('a part key leaves the backup');
+    for (const part of table.parts)
+      if (!safeKey(part.key) || !part.key.startsWith('backups/'))
+        throw new RestoreError('a part key leaves the backup');
   }
-  for (const object of manifest.evidence.objects) if (!safeKey(object.key)) throw new RestoreError('an evidence key leaves the download directory');
+  for (const object of manifest.evidence.objects)
+    if (!safeKey(object.key)) throw new RestoreError('an evidence key leaves the download directory');
   return manifest;
 }
 
@@ -93,9 +111,12 @@ export function verifyDownload(root: string): { manifest: Manifest; lines: strin
     } catch {
       throw new RestoreError(`evidence ${object.key}: missing`);
     }
-    if (data.byteLength !== object.bytes || sha256(data) !== object.sha256) throw new RestoreError(`evidence ${object.key}: SHA-256 differs from the manifest`);
+    if (data.byteLength !== object.bytes || sha256(data) !== object.sha256)
+      throw new RestoreError(`evidence ${object.key}: SHA-256 differs from the manifest`);
   }
-  lines.push(`PASS evidence objects=${String(manifest.evidence.objects.length)} missing_in_backup=${String(manifest.evidence.missing.length)}`);
+  lines.push(
+    `PASS evidence objects=${String(manifest.evidence.objects.length)} missing_in_backup=${String(manifest.evidence.missing.length)}`,
+  );
   return { manifest, lines };
 }
 
@@ -105,8 +126,14 @@ function download(root: string, args: string[]): string[] {
   const backup = chosenBackup(args, root, bucket, BACKUP_PREFIX, 'backups/2026-10-28T112300Z/');
   bucket.get(`${backup}manifest.json`, resolve(root, 'manifest.json'));
   const manifest = readManifest(root);
-  fetchParts(bucket, root, backup, manifest.tables.flatMap((table) => table.parts.map((part) => part.key)));
-  for (const object of manifest.evidence.objects) bucket.get(`${EVIDENCE_ROOT}${object.key}`, resolve(root, 'evidence', object.key));
+  fetchParts(
+    bucket,
+    root,
+    backup,
+    manifest.tables.flatMap((table) => table.parts.map((part) => part.key)),
+  );
+  for (const object of manifest.evidence.objects)
+    bucket.get(`${EVIDENCE_ROOT}${object.key}`, resolve(root, 'evidence', object.key));
   return [`backup ${backup}`, ...verifyDownload(root).lines];
 }
 
@@ -115,16 +142,29 @@ function upload(root: string, args: string[]): string[] {
   const bucket = bucketThrough(APP, args, bucketOf(args));
   const { manifest, lines } = verifyDownload(root);
   for (const object of manifest.evidence.objects)
-    bucket.put(`${EVIDENCE_ROOT}${object.key}`, resolve(root, 'evidence', object.key), object.key.endsWith('.jpg') ? 'image/jpeg' : 'application/json');
-  for (const table of manifest.tables) for (const part of table.parts) bucket.put(part.key, resolve(root, 'parts', part.key), 'application/gzip');
-  const prefix = manifest.tables.flatMap((table) => table.parts)[0]?.key.split('/').slice(0, 2).join('/');
+    bucket.put(
+      `${EVIDENCE_ROOT}${object.key}`,
+      resolve(root, 'evidence', object.key),
+      object.key.endsWith('.jpg') ? 'image/jpeg' : 'application/json',
+    );
+  for (const table of manifest.tables)
+    for (const part of table.parts) bucket.put(part.key, resolve(root, 'parts', part.key), 'application/gzip');
+  const prefix = manifest.tables
+    .flatMap((table) => table.parts)[0]
+    ?.key.split('/')
+    .slice(0, 2)
+    .join('/');
   if (prefix === undefined) throw new RestoreError('the backup has no parts');
   bucket.put(`${prefix}/manifest.json`, resolve(root, 'manifest.json'), 'application/json');
   return [...lines, `uploaded ${prefix}/ to ${bucket.name}`];
 }
 
-runTool(import.meta.url, {
-  download: (args) => download(privateDirectory(APP, required(args, 'download', '--out')), args),
-  verify: (args) => verifyDownload(required(args, 'verify', '--in')).lines,
-  upload: (args) => upload(required(args, 'upload', '--in'), args),
-}, 'the command failed');
+runTool(
+  import.meta.url,
+  {
+    download: (args) => download(privateDirectory(APP, required(args, 'download', '--out')), args),
+    verify: (args) => verifyDownload(required(args, 'verify', '--in')).lines,
+    upload: (args) => upload(required(args, 'upload', '--in'), args),
+  },
+  'the command failed',
+);

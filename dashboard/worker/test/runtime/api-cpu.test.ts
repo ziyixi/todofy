@@ -17,7 +17,15 @@
  * read of the body, the AIP-155 request log and the answer written by the profile).
  */
 import { describe, expect, it } from 'vitest';
-import { COLD_ISOLATES, connectCpuMeter, CPU_TEST_TIMEOUT_MS, FREE_CPU_MS, measureInIsolates, type Isolate, type Measurement } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
+import {
+  COLD_ISOLATES,
+  connectCpuMeter,
+  CPU_TEST_TIMEOUT_MS,
+  FREE_CPU_MS,
+  measureInIsolates,
+  type Isolate,
+  type Measurement,
+} from '../../../../tools/workerd-cpu/workerd-cpu.mts';
 import { VIEW_BUDGET_SOURCES } from '../../src/api-types.ts';
 import { viewSources } from '../../src/registry.ts';
 import { usageWithScripts } from '../graphql-fixture.ts';
@@ -45,7 +53,6 @@ const GUARD_LABEL = 'POST guard';
 const GUARD_WARM_BOUND_MS = 0.4 * FREE_CPU_MS + 0.3 * Math.max(0, viewSources() - VIEW_BUDGET_SOURCES);
 const RUNS = 11;
 const MIN = 60_000;
-
 
 interface HomeIsolate extends Isolate {
   readonly h: FlowHarness;
@@ -116,19 +123,25 @@ async function session({ h, meter }: HomeIsolate): Promise<Measurement[]> {
 }
 
 describe('CPU per owner API request (Workers Free: 10 ms)', () => {
-  it('the views, a conditional view, the backup overview and a guard override stay below their bounds', { timeout: CPU_TEST_TIMEOUT_MS }, async () => {
-    const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);
-    console.log(
-      `cpu bounds (reference ms, medians of ${String(COLD_ISOLATES)} isolates): the isolate's first API request < ${COLD_BOUND_MS.toFixed(2)}, ` +
-        `other first runs < ${FIRST_BOUND_MS.toFixed(2)}, warm medians < ${WARM_BOUND_MS.toFixed(2)} (a guard override's < ${GUARD_WARM_BOUND_MS.toFixed(2)})`,
-    );
-    for (const { label, first, median } of reference.values()) {
-      if (label === COLD_LABEL) {
-        expect(first, label).toBeLessThan(COLD_BOUND_MS);
-        continue;
+  it(
+    'the views, a conditional view, the backup overview and a guard override stay below their bounds',
+    { timeout: CPU_TEST_TIMEOUT_MS },
+    async () => {
+      const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);
+      console.log(
+        `cpu bounds (reference ms, medians of ${String(COLD_ISOLATES)} isolates): the isolate's first API request < ${COLD_BOUND_MS.toFixed(2)}, ` +
+          `other first runs < ${FIRST_BOUND_MS.toFixed(2)}, warm medians < ${WARM_BOUND_MS.toFixed(2)} (a guard override's < ${GUARD_WARM_BOUND_MS.toFixed(2)})`,
+      );
+      for (const { label, first, median } of reference.values()) {
+        if (label === COLD_LABEL) {
+          expect(first, label).toBeLessThan(COLD_BOUND_MS);
+          continue;
+        }
+        expect(first, `${label}: first run`).toBeLessThan(FIRST_BOUND_MS);
+        expect(median, `${label}: warm median`).toBeLessThan(
+          label === GUARD_LABEL ? GUARD_WARM_BOUND_MS : WARM_BOUND_MS,
+        );
       }
-      expect(first, `${label}: first run`).toBeLessThan(FIRST_BOUND_MS);
-      expect(median, `${label}: warm median`).toBeLessThan(label === GUARD_LABEL ? GUARD_WARM_BOUND_MS : WARM_BOUND_MS);
-    }
-  });
+    },
+  );
 });

@@ -12,7 +12,18 @@ import { DAY, FLOW_COUNTS_MAX } from './limits.ts';
 import { utcDay, type Store } from './store.ts';
 
 /** `rule` and `neighbours` only name the stages of decisions made before 2026-10-10 (a correction of one counts there). */
-export type FlowStage = 'claude' | 'codex' | 'openai' | 'google' | 'skipped' | 'clef' | 'clef-flash' | 'deferred' | 'no_model' | 'rule' | 'neighbours';
+export type FlowStage =
+  | 'claude'
+  | 'codex'
+  | 'openai'
+  | 'google'
+  | 'skipped'
+  | 'clef'
+  | 'clef-flash'
+  | 'deferred'
+  | 'no_model'
+  | 'rule'
+  | 'neighbours';
 
 export type FlowOutcome =
   | 'archived'
@@ -29,11 +40,26 @@ export type FlowOutcome =
   | 'unreadable'
   | 'deferred';
 
-const SKIP_OUTCOMES: ReadonlySet<string> = new Set(['not_inbox', 'thread_sorted', 'before_install', 'outside_recent_window', 'unreadable']);
+const SKIP_OUTCOMES: ReadonlySet<string> = new Set([
+  'not_inbox',
+  'thread_sorted',
+  'before_install',
+  'outside_recent_window',
+  'unreadable',
+]);
 
 /** A decision's decider as its stage: a model (or a stage of the decisions before 2026-10-10); else no model answer. */
 export function stageOf(decider: string): FlowStage {
-  return decider === 'claude' || decider === 'codex' || decider === 'openai' || decider === 'google' || decider === 'clef' || decider === 'clef-flash' || decider === 'rule' || decider === 'neighbours' ? decider : 'no_model';
+  return decider === 'claude' ||
+    decider === 'codex' ||
+    decider === 'openai' ||
+    decider === 'google' ||
+    decider === 'clef' ||
+    decider === 'clef-flash' ||
+    decider === 'rule' ||
+    decider === 'neighbours'
+    ? decider
+    : 'no_model';
 }
 
 /** A skip reason as its outcome (pipeline.ts recordSkip's reasons). */
@@ -45,7 +71,14 @@ export function skipOutcome(reason: string): FlowOutcome {
  * Adds `delta` (negative to take back) to one counter of the UTC day of `at`. Never below zero. Run inside the
  * transaction that writes what it counts.
  */
-export function countFlow(store: Store, at: number, stage: FlowStage, outcome: FlowOutcome, label: string | null, delta = 1): void {
+export function countFlow(
+  store: Store,
+  at: number,
+  stage: FlowStage,
+  outcome: FlowOutcome,
+  label: string | null,
+  delta = 1,
+): void {
   if (delta === 0) return;
   store.run(
     `INSERT INTO flow (day, stage, outcome, label, n) VALUES (?, ?, ?, ?, ?)

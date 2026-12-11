@@ -28,9 +28,21 @@
 import { isCode, isId, parseItemId } from './items/schema.ts';
 import { iso, isoOrNull, MINUTE_MS, parseTimestamp } from './time.ts';
 import {
-  CHALLENGE_BYTES, checkAssertion, fromBase64Url, MAX_ATTESTATION_OBJECT_BYTES, MAX_AUTHENTICATOR_DATA_BYTES, MAX_CLIENT_DATA_BYTES,
-  MAX_CREDENTIAL_ID_BYTES, MAX_SIGNATURE_BYTES, MAX_USER_HANDLE_BYTES, PUBLIC_KEY_BYTES, readAttestation, readClientData, sha256,
-  toBase64Url, type WebAuthnRefusal,
+  CHALLENGE_BYTES,
+  checkAssertion,
+  fromBase64Url,
+  MAX_ATTESTATION_OBJECT_BYTES,
+  MAX_AUTHENTICATOR_DATA_BYTES,
+  MAX_CLIENT_DATA_BYTES,
+  MAX_CREDENTIAL_ID_BYTES,
+  MAX_SIGNATURE_BYTES,
+  MAX_USER_HANDLE_BYTES,
+  PUBLIC_KEY_BYTES,
+  readAttestation,
+  readClientData,
+  sha256,
+  toBase64Url,
+  type WebAuthnRefusal,
 } from './webauthn.ts';
 
 /** The tables of this file: a backup leaves them out (backup.ts EXCLUDED_TABLES), so they never make a store non-empty. */
@@ -89,7 +101,12 @@ export const PASSKEY_SCHEMA = [
  */
 export type PasskeyPurpose =
   /** An approval of an item's plan option on Home, or a Home-only operation of it: the item, the option's plan ID and fingerprint. */
-  | { readonly kind: 'approve' | 'home_op'; readonly item: string; readonly plan_id: string; readonly fingerprint: string }
+  | {
+      readonly kind: 'approve' | 'home_op';
+      readonly item: string;
+      readonly plan_id: string;
+      readonly fingerprint: string;
+    }
   /** A switch (the agent mode, the MCP command switch) to a value. */
   | { readonly kind: 'switch'; readonly setting: string; readonly value: string }
   /** The clearing of one of the guardrails' incidents (guardrails/switches.ts IncidentName). */
@@ -119,7 +136,8 @@ export type PasskeyRefusal =
   | 'passkey_required';
 export type ProofRefusal = 'proof_unknown' | 'proof_expired' | 'proof_used' | 'purpose_mismatch';
 export type ProofCheck = 'ok' | ProofRefusal;
-export type PasskeyOutcome<T extends object> = ({ readonly ok: true } & T) | { readonly ok: false; readonly code: PasskeyRefusal | ProofRefusal };
+export type PasskeyOutcome<T extends object> =
+  ({ readonly ok: true } & T) | { readonly ok: false; readonly code: PasskeyRefusal | ProofRefusal };
 
 /**
  * The check of the owner's passkey by an action on Home that needs it (guardrails/gate.ts: Home's approvals, a switch
@@ -237,7 +255,9 @@ function hex(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-const fail = (code: PasskeyRefusal | ProofRefusal): { readonly ok: false; readonly code: PasskeyRefusal | ProofRefusal } => ({ ok: false, code });
+const fail = (
+  code: PasskeyRefusal | ProofRefusal,
+): { readonly ok: false; readonly code: PasskeyRefusal | ProofRefusal } => ({ ok: false, code });
 
 /**
  * The canonical text of a purpose, as its challenge stores it and a proof's consumer compares it; null when a field is
@@ -246,17 +266,28 @@ const fail = (code: PasskeyRefusal | ProofRefusal): { readonly ok: false; readon
 export function purposeKey(purpose: unknown): string | null {
   if (typeof purpose !== 'object' || purpose === null || Array.isArray(purpose)) return null;
   const fields = purpose as Record<string, unknown>;
-  const exactly = (keys: readonly string[]): boolean => Object.keys(fields).length === keys.length && keys.every((key) => Object.hasOwn(fields, key));
+  const exactly = (keys: readonly string[]): boolean =>
+    Object.keys(fields).length === keys.length && keys.every((key) => Object.hasOwn(fields, key));
   switch (fields['kind']) {
     case 'approve':
     case 'home_op': {
       const { kind, item, plan_id: plan, fingerprint } = fields;
-      if (!exactly(['kind', 'item', 'plan_id', 'fingerprint']) || typeof item !== 'string' || parseItemId(item) === null || !isId(plan)) return null;
-      return typeof fingerprint === 'string' && FINGERPRINT.test(fingerprint) ? JSON.stringify([kind, item, plan, fingerprint]) : null;
+      if (
+        !exactly(['kind', 'item', 'plan_id', 'fingerprint']) ||
+        typeof item !== 'string' ||
+        parseItemId(item) === null ||
+        !isId(plan)
+      )
+        return null;
+      return typeof fingerprint === 'string' && FINGERPRINT.test(fingerprint)
+        ? JSON.stringify([kind, item, plan, fingerprint])
+        : null;
     }
     case 'switch': {
       const { setting, value } = fields;
-      return exactly(['kind', 'setting', 'value']) && isCode(setting) && isCode(value) ? JSON.stringify(['switch', setting, value]) : null;
+      return exactly(['kind', 'setting', 'value']) && isCode(setting) && isCode(value)
+        ? JSON.stringify(['switch', setting, value])
+        : null;
     }
     case 'clear_incident': {
       const { incident } = fields;
@@ -264,11 +295,15 @@ export function purposeKey(purpose: unknown): string | null {
     }
     case 'remove_passkey': {
       const { passkey } = fields;
-      return exactly(['kind', 'passkey']) && typeof passkey === 'string' && PASSKEY_NAME.test(passkey) ? JSON.stringify(['remove_passkey', passkey]) : null;
+      return exactly(['kind', 'passkey']) && typeof passkey === 'string' && PASSKEY_NAME.test(passkey)
+        ? JSON.stringify(['remove_passkey', passkey])
+        : null;
     }
     case 'rotate_platform_ops_key': {
       const { key_id: keyId } = fields;
-      return exactly(['kind', 'key_id']) && typeof keyId === 'string' && PLATFORM_OPS_KEY_ID.test(keyId) ? JSON.stringify(['rotate_platform_ops_key', keyId]) : null;
+      return exactly(['kind', 'key_id']) && typeof keyId === 'string' && PLATFORM_OPS_KEY_ID.test(keyId)
+        ? JSON.stringify(['rotate_platform_ops_key', keyId])
+        : null;
     }
     default:
       return null;
@@ -339,8 +374,12 @@ export class Passkeys implements PasskeyProofs {
     return {
       ok: true,
       options: {
-        challenge, rp_id: host, user_handle: USER_HANDLE, timeout_ms: CEREMONY_TIMEOUT_MS,
-        exclude_credentials: rows.map((row) => row.credential_id), expires_at: iso(now + CHALLENGE_TTL_MS),
+        challenge,
+        rp_id: host,
+        user_handle: USER_HANDLE,
+        timeout_ms: CEREMONY_TIMEOUT_MS,
+        exclude_credentials: rows.map((row) => row.credential_id),
+        expires_at: iso(now + CHALLENGE_TTL_MS),
       },
     };
   }
@@ -349,7 +388,10 @@ export class Passkeys implements PasskeyProofs {
    * FinishPasskeyRegistration: checks clientDataJSON, spends its challenge, checks the attestation, then stores the
    * credential (the window and the cap are checked again: the challenge may be older than a change of either).
    */
-  async finishRegistration(input: RegistrationInput, now: number): Promise<PasskeyOutcome<{ readonly passkey: PasskeyView }>> {
+  async finishRegistration(
+    input: RegistrationInput,
+    now: number,
+  ): Promise<PasskeyOutcome<{ readonly passkey: PasskeyView }>> {
     const host = this.#config.host;
     if (host === null) return fail('not_configured');
     if (!this.registrationOpen(now)) return fail('registration_closed');
@@ -359,7 +401,13 @@ export class Passkeys implements PasskeyProofs {
     const attestation = field(input.attestation_object, MAX_ATTESTATION_OBJECT_BYTES);
     const bad = firstRefusal(id, clientData, attestation);
     if (bad !== null) return fail(bad);
-    if (!(id instanceof Uint8Array) || !(clientData instanceof Uint8Array) || !(attestation instanceof Uint8Array) || id.length < 2) return fail('malformed');
+    if (
+      !(id instanceof Uint8Array) ||
+      !(clientData instanceof Uint8Array) ||
+      !(attestation instanceof Uint8Array) ||
+      id.length < 2
+    )
+      return fail('malformed');
     const client = readClientData(clientData, 'webauthn.create', `https://${host}`);
     const spent = client.challenge === null ? null : await this.#spend(client.challenge, 'register', now);
     if (!client.ok) return fail(client.code);
@@ -372,11 +420,21 @@ export class Passkeys implements PasskeyProofs {
       if (rows.some((row) => row.credential_id === input.credential_id)) return fail('passkey_exists');
       if (rows.length >= MAX_PASSKEYS) return fail('passkey_limit');
       const row: PasskeyRow = {
-        credential_id: input.credential_id, public_key: toBase64Url(attested.publicKey), sign_count: attested.signCount, label: input.label,
-        created_at: now, last_used_at: null,
+        credential_id: input.credential_id,
+        public_key: toBase64Url(attested.publicKey),
+        sign_count: attested.signCount,
+        label: input.label,
+        created_at: now,
+        last_used_at: null,
       };
-      this.#storage.sql.exec('INSERT INTO passkeys (credential_id, public_key, sign_count, label, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, NULL)',
-        row.credential_id, row.public_key, row.sign_count, row.label, row.created_at);
+      this.#storage.sql.exec(
+        'INSERT INTO passkeys (credential_id, public_key, sign_count, label, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, NULL)',
+        row.credential_id,
+        row.public_key,
+        row.sign_count,
+        row.label,
+        row.created_at,
+      );
       return { ok: true as const, passkey: view(row) };
     });
   }
@@ -393,7 +451,10 @@ export class Passkeys implements PasskeyProofs {
     return {
       ok: true,
       options: {
-        challenge, rp_id: host, allow_credentials: rows.map((row) => row.credential_id), timeout_ms: CEREMONY_TIMEOUT_MS,
+        challenge,
+        rp_id: host,
+        allow_credentials: rows.map((row) => row.credential_id),
+        timeout_ms: CEREMONY_TIMEOUT_MS,
         expires_at: iso(now + CHALLENGE_TTL_MS),
       },
     };
@@ -413,7 +474,12 @@ export class Passkeys implements PasskeyProofs {
     const handle = field(input.user_handle, MAX_USER_HANDLE_BYTES);
     const bad = firstRefusal(id, clientData, authenticatorData, signature, handle);
     if (bad !== null) return fail(bad);
-    if (!(clientData instanceof Uint8Array) || !(authenticatorData instanceof Uint8Array) || !(signature instanceof Uint8Array)) return fail('malformed');
+    if (
+      !(clientData instanceof Uint8Array) ||
+      !(authenticatorData instanceof Uint8Array) ||
+      !(signature instanceof Uint8Array)
+    )
+      return fail('malformed');
     const client = readClientData(clientData, 'webauthn.get', `https://${host}`);
     const spent = client.challenge === null ? null : await this.#spend(client.challenge, 'assert', now);
     if (!client.ok) return fail(client.code);
@@ -423,7 +489,12 @@ export class Passkeys implements PasskeyProofs {
     if (row === null || (input.user_handle !== '' && input.user_handle !== USER_HANDLE)) return fail('passkey_unknown');
     const point = fromBase64Url(row.public_key, PUBLIC_KEY_BYTES);
     if (point === null) return fail('key_unsupported');
-    const checked = await checkAssertion({ authenticatorData, clientDataJson: clientData, signature }, point, row.sign_count, host);
+    const checked = await checkAssertion(
+      { authenticatorData, clientDataJson: clientData, signature },
+      point,
+      row.sign_count,
+      host,
+    );
     if (!checked.ok) return checked;
     const proof = crypto.getRandomValues(new Uint8Array(CHALLENGE_BYTES));
     const proofHash = hex(await sha256(proof));
@@ -432,13 +503,26 @@ export class Passkeys implements PasskeyProofs {
       const current = this.#row(row.credential_id);
       if (current === null) return 'passkey_unknown';
       if (regressed(checked.signCount, current.sign_count)) return 'counter_regression';
-      this.#storage.sql.exec('UPDATE passkeys SET sign_count = ?, last_used_at = ? WHERE credential_id = ?', checked.signCount, now, row.credential_id);
-      this.#storage.sql.exec('UPDATE passkey_challenges SET credential_id = ?, proof_hash = ?, proof_expires_at = ? WHERE challenge_hash = ?',
-        row.credential_id, proofHash, now + PROOF_TTL_MS, spent.hash);
+      this.#storage.sql.exec(
+        'UPDATE passkeys SET sign_count = ?, last_used_at = ? WHERE credential_id = ?',
+        checked.signCount,
+        now,
+        row.credential_id,
+      );
+      this.#storage.sql.exec(
+        'UPDATE passkey_challenges SET credential_id = ?, proof_hash = ?, proof_expires_at = ? WHERE challenge_hash = ?',
+        row.credential_id,
+        proofHash,
+        now + PROOF_TTL_MS,
+        spent.hash,
+      );
       return null;
     });
     if (recorded !== null) return fail(recorded);
-    return { ok: true, proof: { proof: toBase64Url(proof), purpose: purposeOf(spent.purpose), expires_at: iso(now + PROOF_TTL_MS) } };
+    return {
+      ok: true,
+      proof: { proof: toBase64Url(proof), purpose: purposeOf(spent.purpose), expires_at: iso(now + PROOF_TTL_MS) },
+    };
   }
 
   /**
@@ -448,11 +532,18 @@ export class Passkeys implements PasskeyProofs {
    */
   consumeProof(hash: string, purpose: PasskeyPurpose, now: number): ProofCheck {
     const key = purposeKey(purpose);
-    const row = this.#storage.sql.exec<ChallengeRow>('SELECT * FROM passkey_challenges WHERE proof_hash = ?', hash).toArray()[0];
-    if (row === undefined || row.credential_id === null || this.#row(row.credential_id) === null) return 'proof_unknown';
+    const row = this.#storage.sql
+      .exec<ChallengeRow>('SELECT * FROM passkey_challenges WHERE proof_hash = ?', hash)
+      .toArray()[0];
+    if (row === undefined || row.credential_id === null || this.#row(row.credential_id) === null)
+      return 'proof_unknown';
     if (row.proof_used_at !== null) return 'proof_used';
     if (row.proof_expires_at === null || row.proof_expires_at <= now) return 'proof_expired';
-    this.#storage.sql.exec('UPDATE passkey_challenges SET proof_used_at = ? WHERE challenge_hash = ?', now, row.challenge_hash);
+    this.#storage.sql.exec(
+      'UPDATE passkey_challenges SET proof_used_at = ? WHERE challenge_hash = ?',
+      now,
+      row.challenge_hash,
+    );
     return key !== null && row.purpose === key ? 'ok' : 'purpose_mismatch';
   }
 
@@ -466,7 +557,11 @@ export class Passkeys implements PasskeyProofs {
    * RemovePasskey: with a proof for this removal (by any registered passkey, the removed one included), or while the
    * registration window is open without one. Its unused proofs go with it.
    */
-  async remove(name: string, proof: string, now: number): Promise<PasskeyOutcome<{ readonly status: PasskeyStatusView }>> {
+  async remove(
+    name: string,
+    proof: string,
+    now: number,
+  ): Promise<PasskeyOutcome<{ readonly status: PasskeyStatusView }>> {
     const id = credentialOf(name);
     if (id === null || this.#row(id) === null) return fail('passkey_unknown');
     const open = this.registrationOpen(now);
@@ -474,7 +569,8 @@ export class Passkeys implements PasskeyProofs {
     const hash = open ? null : await hashProof(proof);
     const removed = this.#storage.transactionSync((): ProofCheck => {
       if (!open) {
-        const checked = hash === null ? 'proof_unknown' : this.consumeProof(hash, { kind: 'remove_passkey', passkey: name }, now);
+        const checked =
+          hash === null ? 'proof_unknown' : this.consumeProof(hash, { kind: 'remove_passkey', passkey: name }, now);
         if (checked !== 'ok') return checked;
       }
       this.#storage.sql.exec('DELETE FROM passkeys WHERE credential_id = ?', id);
@@ -490,21 +586,42 @@ export class Passkeys implements PasskeyProofs {
     const hash = hex(await sha256(challenge));
     this.#storage.transactionSync(() => {
       const sql = this.#storage.sql;
-      sql.exec('DELETE FROM passkey_challenges WHERE expires_at <= ? AND (proof_expires_at IS NULL OR proof_expires_at <= ?)', now, now);
-      sql.exec(`DELETE FROM passkey_challenges WHERE challenge_hash IN
-        (SELECT challenge_hash FROM passkey_challenges ORDER BY issued_at DESC, challenge_hash LIMIT -1 OFFSET ?)`, MAX_CHALLENGES - 1);
-      sql.exec('INSERT INTO passkey_challenges (challenge_hash, ceremony, purpose, issued_at, expires_at) VALUES (?, ?, ?, ?, ?)',
-        hash, ceremony, purpose, now, now + CHALLENGE_TTL_MS);
+      sql.exec(
+        'DELETE FROM passkey_challenges WHERE expires_at <= ? AND (proof_expires_at IS NULL OR proof_expires_at <= ?)',
+        now,
+        now,
+      );
+      sql.exec(
+        `DELETE FROM passkey_challenges WHERE challenge_hash IN
+        (SELECT challenge_hash FROM passkey_challenges ORDER BY issued_at DESC, challenge_hash LIMIT -1 OFFSET ?)`,
+        MAX_CHALLENGES - 1,
+      );
+      sql.exec(
+        'INSERT INTO passkey_challenges (challenge_hash, ceremony, purpose, issued_at, expires_at) VALUES (?, ?, ?, ?, ?)',
+        hash,
+        ceremony,
+        purpose,
+        now,
+        now + CHALLENGE_TTL_MS,
+      );
     });
     return toBase64Url(challenge);
   }
 
   /** Spends the challenge clientDataJSON named, if it is a live one of `ceremony`: its hash and purpose, or why not. */
-  async #spend(challenge: Uint8Array<ArrayBuffer>, ceremony: 'register' | 'assert', now: number):
-    Promise<{ readonly code: null; readonly hash: string; readonly purpose: string } | { readonly code: 'challenge_unknown' | 'challenge_expired' | 'challenge_used' }> {
+  async #spend(
+    challenge: Uint8Array<ArrayBuffer>,
+    ceremony: 'register' | 'assert',
+    now: number,
+  ): Promise<
+    | { readonly code: null; readonly hash: string; readonly purpose: string }
+    | { readonly code: 'challenge_unknown' | 'challenge_expired' | 'challenge_used' }
+  > {
     const hash = hex(await sha256(challenge));
     return this.#storage.transactionSync(() => {
-      const row = this.#storage.sql.exec<ChallengeRow>('SELECT * FROM passkey_challenges WHERE challenge_hash = ?', hash).toArray()[0];
+      const row = this.#storage.sql
+        .exec<ChallengeRow>('SELECT * FROM passkey_challenges WHERE challenge_hash = ?', hash)
+        .toArray()[0];
       if (row?.ceremony !== ceremony) return { code: 'challenge_unknown' as const };
       if (row.used_at !== null) return { code: 'challenge_used' as const };
       if (row.expires_at <= now) return { code: 'challenge_expired' as const };
@@ -514,16 +631,25 @@ export class Passkeys implements PasskeyProofs {
   }
 
   #rows(): PasskeyRow[] {
-    return this.#storage.sql.exec<PasskeyRow>('SELECT * FROM passkeys ORDER BY created_at, credential_id LIMIT ?', MAX_PASSKEYS).toArray();
+    return this.#storage.sql
+      .exec<PasskeyRow>('SELECT * FROM passkeys ORDER BY created_at, credential_id LIMIT ?', MAX_PASSKEYS)
+      .toArray();
   }
 
   #row(id: string): PasskeyRow | null {
-    return this.#storage.sql.exec<PasskeyRow>('SELECT * FROM passkeys WHERE credential_id = ?', id).toArray()[0] ?? null;
+    return (
+      this.#storage.sql.exec<PasskeyRow>('SELECT * FROM passkeys WHERE credential_id = ?', id).toArray()[0] ?? null
+    );
   }
 }
 
 function view(row: PasskeyRow): PasskeyView {
-  return { name: `passkeys/${row.credential_id}`, label: row.label as PasskeyLabel, created_at: iso(row.created_at), last_used_at: isoOrNull(row.last_used_at) };
+  return {
+    name: `passkeys/${row.credential_id}`,
+    label: row.label as PasskeyLabel,
+    created_at: iso(row.created_at),
+    last_used_at: isoOrNull(row.last_used_at),
+  };
 }
 
 type Field = Uint8Array<ArrayBuffer> | 'input_too_large' | 'malformed';

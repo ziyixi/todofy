@@ -18,7 +18,11 @@ const PREFIX = 'backups/2026-11-28T061300Z/';
 const COPY = '/namespaces/home-copies/';
 
 let current: Awaited<ReturnType<typeof harness>> | undefined;
-afterEach(async () => { await current?.dispose(); current = undefined; closeStores(); });
+afterEach(async () => {
+  await current?.dispose();
+  current = undefined;
+  closeStores();
+});
 
 /** A seeded store's backup, its bucket's objects by key, and the key of one part. */
 async function backup(): Promise<{ memory: MemoryBucket; part: string }> {
@@ -39,7 +43,9 @@ async function drilled(broken: boolean): Promise<wire.OpsStatus> {
     if (broken && key === part) bytes[bytes.length - 1] = (bytes[bytes.length - 1] ?? 0) ^ 0xff;
     current.provider.files.set(COPY + key, { bytes, revision: 'synthetic-' + String(current.provider.files.size + 1) });
   }
-  current.provider.listPages = [{ entries: [{ '.tag': 'folder', name: '2026-11-28T061300Z' }], has_more: false, cursor: 'synthetic-backups' }];
+  current.provider.listPages = [
+    { entries: [{ '.tag': 'folder', name: '2026-11-28T061300Z' }], has_more: false, cursor: 'synthetic-backups' },
+  ];
   await current.connect();
   for (let attempt = 0; attempt < 200; attempt++) {
     const answer = await current.ops('status');
@@ -53,9 +59,13 @@ async function drilled(broken: boolean): Promise<wire.OpsStatus> {
   throw new Error('the drills did not end');
 }
 
-it('restores an app\'s second copy into the scratch object, and reports it passed', async () => {
+it("restores an app's second copy into the scratch object, and reports it passed", async () => {
   const status = await drilled(false);
-  expect(status.counters).toMatchObject({ drill_home_age_hours: 0, restore_drill_passed_apps: 1, restore_drill_failed_apps: 0 });
+  expect(status.counters).toMatchObject({
+    drill_home_age_hours: 0,
+    restore_drill_passed_apps: 1,
+    restore_drill_failed_apps: 0,
+  });
   // Storage's own backup is not this drill's: its own drill waits for a backup Storage made (the next test).
   expect(status.counters.drill_storage_age_hours).toBeUndefined();
   expect(status.signals.filter((signal) => signal.code.startsWith('restore_drill'))).toEqual([]);
@@ -65,16 +75,23 @@ it('fails the drill of a copy whose part was changed, and warns', async () => {
   const status = await drilled(true);
   expect(status.counters).toMatchObject({ restore_drill_passed_apps: 0, restore_drill_failed_apps: 1 });
   expect(status.counters.drill_home_age_hours).toBeUndefined();
-  expect(status.signals.filter((signal) => signal.code.startsWith('restore_drill'))).toEqual([{ code: 'restore_drill_failed', severity: 'warning', metrics: { apps: 1 } }]);
+  expect(status.signals.filter((signal) => signal.code.startsWith('restore_drill'))).toEqual([
+    { code: 'restore_drill_failed', severity: 'warning', metrics: { apps: 1 } },
+  ]);
 });
 
-it('drills Storage\'s own newest backup with its own restore in the scratch object, which empties itself', async () => {
+it("drills Storage's own newest backup with its own restore in the scratch object, which empties itself", async () => {
   const { memory } = await backup();
   current = await harness(false, { drills: true });
   const bucket = await current.backups();
-  for (const [key, object] of memory.objects) await bucket.put(key, object.data, { customMetadata: object.customMetadata });
+  for (const [key, object] of memory.objects)
+    await bucket.put(key, object.data, { customMetadata: object.customMetadata });
   const harnessed = current;
-  type Status = { readonly state?: string; readonly last_backup?: string; readonly restore?: { readonly state: string } };
+  type Status = {
+    readonly state?: string;
+    readonly last_backup?: string;
+    readonly restore?: { readonly state: string };
+  };
   const until = async (ready: (value: Status) => boolean): Promise<Status> => {
     for (let attempt = 0; attempt < 300; attempt++) {
       const response = await harnessed.owner('backupStatus');
@@ -92,8 +109,15 @@ it('drills Storage\'s own newest backup with its own restore in the scratch obje
   const namespace = await current.runtime.getDurableObjectNamespace('STORAGE', 'storage');
   // Its refusals (only the scratch answers the drill's calls) are plain guards: the test's own stubs cannot read a
   // rejected call.
-  type Drill = { drillState(): Promise<{ drill?: true; phase: string; backup: string; error_code: string;
-    verification: { name: string; ok: boolean }[] | null } | null> };
+  type Drill = {
+    drillState(): Promise<{
+      drill?: true;
+      phase: string;
+      backup: string;
+      error_code: string;
+      verification: { name: string; ok: boolean }[] | null;
+    } | null>;
+  };
   const scratch = namespace.get(namespace.idFromName('restore-drill-own')) as unknown as Drill;
   let state = null as Awaited<ReturnType<Drill['drillState']>>;
   for (let attempt = 0; attempt < 300 && state?.phase !== 'done'; attempt++) {

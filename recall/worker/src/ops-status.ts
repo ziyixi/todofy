@@ -22,13 +22,32 @@
  * already report.
  */
 import { create } from '@ziyixi/proto/protobuf';
-import { file_ops_v1_ops, GuardLevel, Health, OpsStatusSchema, Severity, SignalSchema, type Signal } from '@ziyixi/proto/ops/v1/ops_pb';
+import {
+  file_ops_v1_ops,
+  GuardLevel,
+  Health,
+  OpsStatusSchema,
+  Severity,
+  SignalSchema,
+  type Signal,
+} from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { fieldRules, formatMatches, toWire } from '@ziyixi/proto/wire-json';
 import { LOST_REASONS } from './ingest.ts';
 import { connected, drillReport, waitingSince } from './backup.ts';
 import { activePause } from './ops-catalog.ts';
-import { ACTIVE_MS, ARCHIVE_BEHIND_MS, DAILY_READ_BUDGET, DAY, FEED_READ_LIMIT, HOUR, MIB, STALE_MS, STORAGE_BUDGET_MIB, STORAGE_HIGH_MIB } from './limits.ts';
+import {
+  ACTIVE_MS,
+  ARCHIVE_BEHIND_MS,
+  DAILY_READ_BUDGET,
+  DAY,
+  FEED_READ_LIMIT,
+  HOUR,
+  MIB,
+  STALE_MS,
+  STORAGE_BUDGET_MIB,
+  STORAGE_HIGH_MIB,
+} from './limits.ts';
 import { devices, rejectedItems } from './status.ts';
 import { utcDay, type Store } from './store.ts';
 
@@ -58,32 +77,56 @@ export function signals(store: Store, now: number): Signal[] {
   const out: Signal[] = [];
   const known = devices(store);
   if (known.length === 0) out.push(signal('no_device', Severity.INFO, {}));
-  const staleDevices = known.filter((row) => row.mobile === 0 && now - row.last_seen_ms <= ACTIVE_MS && now - row.last_seen_ms > STALE_MS);
+  const staleDevices = known.filter(
+    (row) => row.mobile === 0 && now - row.last_seen_ms <= ACTIVE_MS && now - row.last_seen_ms > STALE_MS,
+  );
   if (staleDevices.length > 0) {
     const since = Math.min(...staleDevices.map((row) => row.last_seen_ms));
-    out.push(signal('device_stale', Severity.WARNING, { count: staleDevices.length, hours: Math.floor((now - since) / (DAY / 24)) }, since));
+    out.push(
+      signal(
+        'device_stale',
+        Severity.WARNING,
+        { count: staleDevices.length, hours: Math.floor((now - since) / (DAY / 24)) },
+        since,
+      ),
+    );
   }
   if (!connected(store)) out.push(signal('archive_not_connected', Severity.WARNING, {}));
   const waiting = waitingSince(store);
-  if (waiting !== null && now - waiting > ARCHIVE_BEHIND_MS) out.push(signal('archive_behind', Severity.WARNING, { hours: Math.floor((now - waiting) / HOUR) }, waiting));
+  if (waiting !== null && now - waiting > ARCHIVE_BEHIND_MS)
+    out.push(signal('archive_behind', Severity.WARNING, { hours: Math.floor((now - waiting) / HOUR) }, waiting));
   // The monthly read-back of the archive (backup.ts drillPass): a finding, or no pass for 35 days.
   const drill = drillReport(store, now);
   if (drill.failed) out.push(signal('restore_drill_failed', Severity.WARNING, {}));
   if (drill.stale) out.push(signal('restore_drill_stale', Severity.WARNING, {}));
   const yesterday = store.usage(utcDay(now - DAY));
-  if (yesterday.long_visits > 0 && yesterday.captures === 0) out.push(signal('no_captures', Severity.WARNING, { visits: yesterday.long_visits }));
-  const lost = rejectedItems(store, now).filter((item) => LOST_REASONS.includes(item.reason) && now - item.lastMs <= DAY);
-  if (lost.length > 0) out.push(signal('items_rejected', Severity.WARNING, { count: lost.reduce((sum, item) => sum + item.count, 0) }));
+  if (yesterday.long_visits > 0 && yesterday.captures === 0)
+    out.push(signal('no_captures', Severity.WARNING, { visits: yesterday.long_visits }));
+  const lost = rejectedItems(store, now).filter(
+    (item) => LOST_REASONS.includes(item.reason) && now - item.lastMs <= DAY,
+  );
+  if (lost.length > 0)
+    out.push(signal('items_rejected', Severity.WARNING, { count: lost.reduce((sum, item) => sum + item.count, 0) }));
   const usedMib = store.databaseSize / MIB;
-  if (usedMib >= STORAGE_BUDGET_MIB) out.push(signal('storage_high', Severity.CRITICAL, { used_mib: Math.ceil(usedMib), budget_mib: STORAGE_BUDGET_MIB }));
-  else if (usedMib > STORAGE_HIGH_MIB) out.push(signal('storage_high', Severity.WARNING, { used_mib: Math.ceil(usedMib), budget_mib: STORAGE_BUDGET_MIB }));
+  if (usedMib >= STORAGE_BUDGET_MIB)
+    out.push(
+      signal('storage_high', Severity.CRITICAL, { used_mib: Math.ceil(usedMib), budget_mib: STORAGE_BUDGET_MIB }),
+    );
+  else if (usedMib > STORAGE_HIGH_MIB)
+    out.push(
+      signal('storage_high', Severity.WARNING, { used_mib: Math.ceil(usedMib), budget_mib: STORAGE_BUDGET_MIB }),
+    );
   const today = store.usage(utcDay(now));
   if (today.over_budget === 1) out.push(signal('upload_over_budget', Severity.WARNING, {}));
-  if (today.rows_read >= FEED_READ_LIMIT) out.push(signal('reads_over_budget', Severity.WARNING, { rows_read: today.rows_read, budget: DAILY_READ_BUDGET }));
+  if (today.rows_read >= FEED_READ_LIMIT)
+    out.push(signal('reads_over_budget', Severity.WARNING, { rows_read: today.rows_read, budget: DAILY_READ_BUDGET }));
   // pause_capture (ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md §1): its end as seconds left, since when it began.
   const pause = activePause(store, now);
-  if (pause !== null) out.push(signal('op_paused', Severity.INFO, { seconds_left: Math.ceil((pause.until - now) / 1000) }, pause.since));
-  return out.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0)).slice(0, MAX_SIGNALS);
+  if (pause !== null)
+    out.push(signal('op_paused', Severity.INFO, { seconds_left: Math.ceil((pause.until - now) / 1000) }, pause.since));
+  return out
+    .sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0))
+    .slice(0, MAX_SIGNALS);
 }
 
 /** What this release supports (contracts/ops-v1 `capabilities`): operation runs, no guard. */
@@ -92,7 +135,13 @@ export const RECALL_CAPABILITIES = ['op_catalog'] as const;
 /** status(): a few indexed reads and meta rows. */
 export function recallStatus(store: Store, host: string | null, now: number): wire.OpsStatus {
   const url = uiUrl(host);
-  const base = { version: 'ops-v1', app: 'recall', generatedAt: iso(now), ...(url === undefined ? {} : { uiUrl: url }), capabilities: [...RECALL_CAPABILITIES] };
+  const base = {
+    version: 'ops-v1',
+    app: 'recall',
+    generatedAt: iso(now),
+    ...(url === undefined ? {} : { uiUrl: url }),
+    capabilities: [...RECALL_CAPABILITIES],
+  };
   try {
     const found = signals(store, now);
     const today = store.usage(utcDay(now));
@@ -117,7 +166,13 @@ export function recallStatus(store: Store, host: string | null, now: number): wi
   } catch {
     return toWire(
       OpsStatusSchema,
-      create(OpsStatusSchema, { ...base, health: Health.DOWN, modes: { maintenance: false }, guard: { level: GuardLevel.NORMAL }, signals: [signal('status_unavailable', Severity.CRITICAL, {})] }),
+      create(OpsStatusSchema, {
+        ...base,
+        health: Health.DOWN,
+        modes: { maintenance: false },
+        guard: { level: GuardLevel.NORMAL },
+        signals: [signal('status_unavailable', Severity.CRITICAL, {})],
+      }),
     );
   }
 }

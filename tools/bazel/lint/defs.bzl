@@ -8,10 +8,13 @@ load("//tools/bazel:paths.bzl", "relative_path", "source_label")
 # eslint.config.js is one preset call and a new app needs no extra data.
 _PRESET = Label("//tools/config:eslint_preset")
 
+# The root .prettierrc.yaml, .prettierignore and Prettier: every lint also checks its files' formatting.
+_PRETTIER = [Label("//:prettier_config"), Label("//:node_modules/prettier")]
+
 def _eslint_inputs_impl(ctx):
     files = sorted({relative_path(file.short_path, ctx.attr.project): True for file in ctx.files.sources}.keys())
     args = ["--config", relative_path(ctx.file.config.short_path, ctx.attr.project)] + ctx.attr.args
-    ctx.actions.write(ctx.outputs.out, json.encode({"args": args, "files": files}))
+    ctx.actions.write(ctx.outputs.out, json.encode({"args": args, "files": files, "format": ctx.attr.format}))
     return [DefaultInfo(files = depset([ctx.outputs.out]))]
 
 _eslint_inputs = rule(
@@ -20,17 +23,20 @@ _eslint_inputs = rule(
         "sources": attr.label_list(allow_files = True),
         "args": attr.string_list(),
         "config": attr.label(mandatory = True, allow_single_file = True),
+        "format": attr.bool(default = True),
         "project": attr.string(mandatory = True),
     },
     outputs = {"out": "%{name}.json"},
 )
 
-def eslint_test(name, sources, runner = None, config = "eslint.config.js", data = [], args = [], project = None, **kwargs):
+def eslint_test(name, sources, runner = None, config = "eslint.config.js", data = [], args = [], project = None, format = True, **kwargs):
     """Expand declared source groups and invoke the original CLI binary.
 
     `runner` is a package's `eslint.eslint_binary`; by default the repository root's, so a package needs no lint
     packages of its own. The package's eslint-suppressions.json, when it has one, freezes old findings
-    (run-eslint.mjs says how to write and shrink it).
+    (run-eslint.mjs says how to write and shrink it). With `format` (the default), the test also fails when Prettier
+    with the root .prettierrc.yaml would reformat one of the files (but those .prettierignore names); only the website,
+    which has its own format test, turns it off.
     """
     runner = runner or _root_eslint.eslint_binary
     project = native.package_name() if project == None else project
@@ -42,6 +48,7 @@ def eslint_test(name, sources, runner = None, config = "eslint.config.js", data 
         project = project,
         config = config,
         args = args,
+        format = format,
         testonly = True,
     )
     runner(
@@ -66,7 +73,7 @@ def eslint_test(name, sources, runner = None, config = "eslint.config.js", data 
         entry_point = "//tools/bazel/lint:run_eslint",
         args = ["$(rootpath :" + name + "_inputs)", "$(rootpath :" + name + "_cli)"],
         chdir = project,
-        data = [":" + name + "_inputs", ":" + name + "_cli"],
+        data = [":" + name + "_inputs", ":" + name + "_cli"] + (_PRETTIER if format else []),
         tags = tags,
         **kwargs
     )

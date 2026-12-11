@@ -1,23 +1,23 @@
-import { Inbox } from 'lucide-react'
-import { useSearchParams } from 'react-router'
-import { useEventList } from '../api/queries'
-import type { EventState } from '../api/types'
-import { EventList } from '../components/EventList'
-import { EmptyState, ErrorPanel, Loading, PageHeader } from '../components/ui'
-import { EVENT_STATE_ORDER, EVENT_STATES } from '../lib/labels'
+import { Inbox } from 'lucide-react';
+import { useSearchParams } from 'react-router';
+import { useEventList } from '../api/queries';
+import type { EventState } from '../api/types';
+import { EventList } from '../components/EventList';
+import { EmptyState, ErrorPanel, Loading, PageHeader } from '../components/ui';
+import { EVENT_STATE_ORDER, EVENT_STATES } from '../lib/labels';
 
 function parseState(value: string | null): EventState | null {
-  return EVENT_STATE_ORDER.find((state) => state === value) ?? null
+  return EVENT_STATE_ORDER.find((state) => state === value) ?? null;
 }
 
 export function EventsPage() {
-  const [params, setParams] = useSearchParams()
-  const state = parseState(params.get('state'))
-  const list = useEventList('recent', state)
-  const events = list.data?.pages.flatMap((page) => page.mailEvents) ?? []
+  const [params, setParams] = useSearchParams();
+  const state = parseState(params.get('state'));
+  const list = useEventList('recent', state);
+  const events = list.data?.pages.flatMap((page) => page.mailEvents) ?? [];
 
   function choose(next: EventState | null) {
-    setParams(next ? { state: next } : {}, { replace: true })
+    setParams(next ? { state: next } : {}, { replace: true });
   }
 
   return (
@@ -28,7 +28,13 @@ export function EventsPage() {
           全部
         </button>
         {EVENT_STATE_ORDER.map((value) => (
-          <button key={value} type="button" className="chip" aria-pressed={state === value} onClick={() => choose(value)}>
+          <button
+            key={value}
+            type="button"
+            className="chip"
+            aria-pressed={state === value}
+            onClick={() => choose(value)}
+          >
             {EVENT_STATES[value].label}
           </button>
         ))}
@@ -38,7 +44,10 @@ export function EventsPage() {
       ) : list.isError ? (
         <ErrorPanel error={list.error} onRetry={() => list.refetch()} />
       ) : events.length === 0 ? (
-        <EmptyState icon={<Inbox size={28} />} title={state ? `没有“${EVENT_STATES[state].label}”的事件` : '还没有事件'} />
+        <EmptyState
+          icon={<Inbox size={28} />}
+          title={state ? `没有“${EVENT_STATES[state].label}”的事件` : '还没有事件'}
+        />
       ) : (
         <EventList
           events={events}
@@ -48,5 +57,5 @@ export function EventsPage() {
         />
       )}
     </>
-  )
+  );
 }

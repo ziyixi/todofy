@@ -43,7 +43,11 @@ interface EncodeCase {
 }
 
 const FILE = join(import.meta.dirname, '..', 'testdata', 'http-cases.json');
-const cases = JSON.parse(readFileSync(FILE, 'utf8')) as { max_body_bytes: number; transcode: TranscodeCase[]; encode: EncodeCase[] };
+const cases = JSON.parse(readFileSync(FILE, 'utf8')) as {
+  max_body_bytes: number;
+  transcode: TranscodeCase[];
+  encode: EncodeCase[];
+};
 
 /** A transcoder whose handlers record the decoded request and answer an empty response. */
 function recorder() {
@@ -57,7 +61,11 @@ function recorder() {
       },
     ]),
   ) as unknown as ServiceHandlers<ShapeOf<typeof BookService>, undefined>;
-  const transcoder = new HttpTranscoder(BookService, handlers, { domain: 'prototest.example.com', maxBodyBytes: cases.max_body_bytes, authorize: () => undefined });
+  const transcoder = new HttpTranscoder(BookService, handlers, {
+    domain: 'prototest.example.com',
+    maxBodyBytes: cases.max_body_bytes,
+    authorize: () => undefined,
+  });
   return { transcoder, calls };
 }
 
@@ -67,7 +75,11 @@ function requestOf(c: TranscodeCase['request']): Request {
   else if (c.body !== undefined) body = c.body;
   else if (c.body_base64 !== undefined) body = Uint8Array.from(atob(c.body_base64), (char) => char.charCodeAt(0));
   const query = c.query === undefined ? '' : `?${c.query}`;
-  return new Request(`https://api.example.com${c.path}${query}`, { method: c.method, ...(c.headers === undefined ? {} : { headers: c.headers }), ...(body === undefined ? {} : { body }) });
+  return new Request(`https://api.example.com${c.path}${query}`, {
+    method: c.method,
+    ...(c.headers === undefined ? {} : { headers: c.headers }),
+    ...(body === undefined ? {} : { body }),
+  });
 }
 
 describe('transcode cases shared with Python', () => {
@@ -102,7 +114,9 @@ describe('transcode cases shared with Python', () => {
       expect(status?.domain).toBe('prototest.example.com');
       expect(status?.requestId).toBe('req-1');
       // Nothing from the request is echoed: no path, query or body text in the error.
-      for (const echoed of [c.request.path.split('/').pop(), c.request.query, c.request.body].filter((v): v is string => v !== undefined && v.length > 3)) {
+      for (const echoed of [c.request.path.split('/').pop(), c.request.query, c.request.body].filter(
+        (v): v is string => v !== undefined && v.length > 3,
+      )) {
         expect(text).not.toContain(echoed);
       }
     }
@@ -110,7 +124,11 @@ describe('transcode cases shared with Python', () => {
 });
 
 describe('encode cases shared with Python', () => {
-  const bindings = new Map(httpBindings(BookService).filter((b) => b.primary).map((b) => [b.method.name, b]));
+  const bindings = new Map(
+    httpBindings(BookService)
+      .filter((b) => b.primary)
+      .map((b) => [b.method.name, b]),
+  );
 
   test('every case has its own name', () => {
     expect(new Set(cases.encode.map((c) => c.name)).size).toBe(cases.encode.length);
@@ -134,7 +152,10 @@ describe('encode cases shared with Python', () => {
     const { transcoder, calls } = recorder();
     const body = parts.body === undefined ? undefined : JSON.stringify(parts.body);
     const result = await transcoder.handle(
-      new Request(`https://api.example.com${urlOf(parts)}`, { method: parts.httpMethod, ...(body === undefined ? {} : { body, headers: { 'content-type': 'application/json' } }) }),
+      new Request(`https://api.example.com${urlOf(parts)}`, {
+        method: parts.httpMethod,
+        ...(body === undefined ? {} : { body, headers: { 'content-type': 'application/json' } }),
+      }),
       undefined,
     );
     expect(result?.response.status).toBe(200);

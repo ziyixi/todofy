@@ -1,10 +1,10 @@
-import { ArrowUpRight, X } from 'lucide-react'
-import { useQuery } from '@tanstack/react-query'
-import type { RequestRecord } from '@ziyixi/proto/modelrouter/inference/v1/console_wire'
-import type { RouterApi } from './api'
-import type { PlaygroundDraft } from './Playground'
-import { CodeBlock, Failure, GenerationOutput, Loading, Status, UsageDetails } from './components'
-import { duration, modelName, providerLabel, requestId, time } from './format'
+import { ArrowUpRight, X } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import type { RequestRecord } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
+import type { RouterApi } from './api';
+import type { PlaygroundDraft } from './Playground';
+import { CodeBlock, Failure, GenerationOutput, Loading, Status, UsageDetails } from './components';
+import { duration, modelName, providerLabel, requestId, time } from './format';
 
 export function RequestDetail({
   name,
@@ -13,19 +13,19 @@ export function RequestDetail({
   onClose,
   onCopy,
 }: {
-  name: string
-  summary?: RequestRecord
-  api: RouterApi
-  onClose: () => void
-  onCopy: (draft: PlaygroundDraft) => void
+  name: string;
+  summary?: RequestRecord;
+  api: RouterApi;
+  onClose: () => void;
+  onCopy: (draft: PlaygroundDraft) => void;
 }) {
-  const query = useQuery({ queryKey: ['router-request', name], queryFn: () => api.getRequest(name) })
-  const record = query.data
-  const metadata = record ?? summary
-  const generation = metadata?.generation
-  const contentAvailable = record?.content_available === true
-  const request = contentAvailable ? record?.request : undefined
-  const provider = providerLabel(metadata?.provider)
+  const query = useQuery({ queryKey: ['router-request', name], queryFn: () => api.getRequest(name) });
+  const record = query.data;
+  const metadata = record ?? summary;
+  const generation = metadata?.generation;
+  const contentAvailable = record?.content_available === true;
+  const request = contentAvailable ? record?.request : undefined;
+  const provider = providerLabel(metadata?.provider);
   return (
     <aside className="panel request-detail" aria-label="请求详情" aria-busy={query.isFetching}>
       <div className="section-heading detail-heading">
@@ -47,7 +47,7 @@ export function RequestDetail({
               onCopy({
                 request: { ...request, model: request.model || generation?.model },
                 sourceRequest: requestId(name),
-              })
+              });
           }}
         >
           <ArrowUpRight size={14} aria-hidden="true" />
@@ -119,15 +119,11 @@ export function RequestDetail({
                 <CodeBlock title="Instructions" text={undefined} />
               )}
               <CodeBlock title="输入" text={request.input} />
-              {request.output_schema_json && (
-                <CodeBlock title="JSON Schema" text={request.output_schema_json} json />
-              )}
+              {request.output_schema_json && <CodeBlock title="JSON Schema" text={request.output_schema_json} json />}
             </>
           )}
           {contentAvailable && <GenerationOutput generation={generation} />}
-          {!contentAvailable && generation.error && (
-            <GenerationOutput generation={{ error: generation.error }} />
-          )}
+          {!contentAvailable && generation.error && <GenerationOutput generation={{ error: generation.error }} />}
           <section className="detail-section">
             <h3>用量</h3>
             <UsageDetails usage={generation.usage} />
@@ -144,5 +140,5 @@ export function RequestDetail({
         </div>
       )}
     </aside>
-  )
+  );
 }

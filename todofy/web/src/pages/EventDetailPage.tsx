@@ -1,40 +1,50 @@
-import { ArrowLeft, CircleCheck, ExternalLink, FileText } from 'lucide-react'
-import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
-import { keys, useEvent, useLegacyText } from '../api/queries'
-import { actors, eventErrors, eventStates, idOf, iso, reconcileActions, type MailEvent, type ReconcileActionName, type Transition } from '../api/types'
-import { eventError, StateBadge } from '../components/EventList'
-import { Badge, Button, CopyButton, ErrorPanel, Facts, Loading, PageHeader, Section, Time } from '../components/ui'
-import { shortId, taskUrl } from '../lib/format'
-import { EVENT_ERRORS, EVENT_STATES, RECONCILE_ACTIONS, type Label } from '../lib/labels'
-import { ReconcileDialog } from './ReconcileDialog'
+import { ArrowLeft, CircleCheck, ExternalLink, FileText } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router';
+import { keys, useEvent, useLegacyText } from '../api/queries';
+import {
+  actors,
+  eventErrors,
+  eventStates,
+  idOf,
+  iso,
+  reconcileActions,
+  type MailEvent,
+  type ReconcileActionName,
+  type Transition,
+} from '../api/types';
+import { eventError, StateBadge } from '../components/EventList';
+import { Badge, Button, CopyButton, ErrorPanel, Facts, Loading, PageHeader, Section, Time } from '../components/ui';
+import { shortId, taskUrl } from '../lib/format';
+import { EVENT_ERRORS, EVENT_STATES, RECONCILE_ACTIONS, type Label } from '../lib/labels';
+import { ReconcileDialog } from './ReconcileDialog';
 
 /** The actions an event allows now, as wire names (an action this build does not know is left out). */
 export function allowedActions(event: MailEvent): ReconcileActionName[] {
-  return event.allowedActions.map((action) => reconcileActions.name(action)).filter((name) => name !== null)
+  return event.allowedActions.map((action) => reconcileActions.name(action)).filter((name) => name !== null);
 }
 
 /** A state's label, or a neutral word for one this build does not know. */
 function stateLabel(state: MailEvent['state']): Label {
-  const name = eventStates.name(state)
-  return name === null ? { label: '未知状态', tone: 'neutral' } : EVENT_STATES[name]
+  const name = eventStates.name(state);
+  return name === null ? { label: '未知状态', tone: 'neutral' } : EVENT_STATES[name];
 }
 
 function BackButton() {
-  const navigate = useNavigate()
-  const canGoBack = typeof window.history.state?.idx === 'number' && window.history.state.idx > 0
+  const navigate = useNavigate();
+  const canGoBack = typeof window.history.state?.idx === 'number' && window.history.state.idx > 0;
   return (
     <Button variant="ghost" className="back" onClick={() => (canGoBack ? navigate(-1) : navigate('/events'))}>
       <ArrowLeft size={16} aria-hidden="true" />
       返回
     </Button>
-  )
+  );
 }
 
 function StatusSection({ event }: { event: MailEvent }) {
-  const error = eventError(event.errorCode)
-  const id = idOf(event.name)
+  const error = eventError(event.errorCode);
+  const id = idOf(event.name);
   return (
     <Section title="状态" aside={<StateBadge state={event.state} />}>
       {event.canary ? (
@@ -72,12 +82,12 @@ function StatusSection({ event }: { event: MailEvent }) {
         ]}
       />
     </Section>
-  )
+  );
 }
 
 function ActionsSection({ event, onPick }: { event: MailEvent; onPick: (action: ReconcileActionName) => void }) {
-  const actions = allowedActions(event)
-  if (actions.length === 0) return null
+  const actions = allowedActions(event);
+  if (actions.length === 0) return null;
   return (
     <Section title="需要你处理">
       <div className="action-row">
@@ -89,11 +99,11 @@ function ActionsSection({ event, onPick }: { event: MailEvent; onPick: (action: 
         ))}
       </div>
     </Section>
-  )
+  );
 }
 
 function TaskSection({ event }: { event: MailEvent }) {
-  if (!event.taskId && !event.todoistRequestId) return null
+  if (!event.taskId && !event.todoistRequestId) return null;
   return (
     <Section title="任务">
       <Facts
@@ -116,24 +126,24 @@ function TaskSection({ event }: { event: MailEvent }) {
         ]}
       />
     </Section>
-  )
+  );
 }
 
 function ContentSection({ event }: { event: MailEvent }) {
-  const empty = !event.summary && !event.todoBody
-  const state = eventStates.name(event.state)
+  const empty = !event.summary && !event.todoBody;
+  const state = eventStates.name(event.state);
   return (
     <Section title="内容" aside={<span className="muted small">纯文本预览</span>}>
       {empty ? (
         <p className="muted">
-          {state === 'complete' || state === 'ignored' ? '完成或忽略后邮件正文已清除，账本只保留去重记录。' : '摘要尚未生成。'}
+          {state === 'complete' || state === 'ignored'
+            ? '完成或忽略后邮件正文已清除，账本只保留去重记录。'
+            : '摘要尚未生成。'}
         </p>
       ) : null}
       {event.summary ? (
         <div className="content-block">
-          <h3>
-            摘要 {event.summaryModel ? <span className="muted small">· {event.summaryModel}</span> : null}
-          </h3>
+          <h3>摘要 {event.summaryModel ? <span className="muted small">· {event.summaryModel}</span> : null}</h3>
           <p className="pre">{event.summary}</p>
         </div>
       ) : null}
@@ -144,12 +154,12 @@ function ContentSection({ event }: { event: MailEvent }) {
         </div>
       ) : null}
     </Section>
-  )
+  );
 }
 
 function Step({ step }: { step: Transition }) {
-  const to = stateLabel(step.state)
-  const code = eventErrors.name(step.errorCode)
+  const to = stateLabel(step.state);
+  const code = eventErrors.name(step.errorCode);
   return (
     <li className={`timeline-item tone-${to.tone}`}>
       <span className="timeline-dot" aria-hidden="true" />
@@ -165,7 +175,7 @@ function Step({ step }: { step: Transition }) {
         </p>
       </div>
     </li>
-  )
+  );
 }
 
 function Timeline({ transitions }: { transitions: Transition[] }) {
@@ -178,12 +188,12 @@ function Timeline({ transitions }: { transitions: Transition[] }) {
       </ol>
       {transitions.length >= 100 ? <p className="muted small">只显示最早的 100 次状态变化。</p> : null}
     </Section>
-  )
+  );
 }
 
 function LegacyTextSection({ name }: { name: string }) {
-  const [open, setOpen] = useState(false)
-  const text = useLegacyText(name, open)
+  const [open, setOpen] = useState(false);
+  const text = useLegacyText(name, open);
   return (
     <Section title="旧版原文" aside={<span className="muted small">从旧 Go 缓存导入</span>}>
       {!open ? (
@@ -211,44 +221,44 @@ function LegacyTextSection({ name }: { name: string }) {
         </>
       )}
     </Section>
-  )
+  );
 }
 
 /** When the Worker moves the open event on, the attention badge and lists are out of date too. */
 function useRefreshOnStateChange(state: MailEvent['state'] | undefined) {
-  const client = useQueryClient()
-  const seen = useRef(state)
+  const client = useQueryClient();
+  const seen = useRef(state);
   useEffect(() => {
     if (seen.current !== undefined && state !== undefined && state !== seen.current) {
-      void client.invalidateQueries({ queryKey: keys.overview })
-      void client.invalidateQueries({ queryKey: keys.events })
+      void client.invalidateQueries({ queryKey: keys.overview });
+      void client.invalidateQueries({ queryKey: keys.events });
     }
-    seen.current = state
-  }, [client, state])
+    seen.current = state;
+  }, [client, state]);
 }
 
 export function EventDetailPage() {
-  const { eventId = '' } = useParams()
-  const query = useEvent(eventId)
-  const [action, setAction] = useState<ReconcileActionName | null>(null)
-  const [done, setDone] = useState<ReconcileActionName | null>(null)
-  const notice = useRef<HTMLParagraphElement>(null)
-  useRefreshOnStateChange(query.data?.state)
+  const { eventId = '' } = useParams();
+  const query = useEvent(eventId);
+  const [action, setAction] = useState<ReconcileActionName | null>(null);
+  const [done, setDone] = useState<ReconcileActionName | null>(null);
+  const notice = useRef<HTMLParagraphElement>(null);
+  useRefreshOnStateChange(query.data?.state);
   // The action's button may be gone once the event moves on; keep keyboard focus on the outcome.
   useEffect(() => {
-    if (done) notice.current?.focus()
-  }, [done])
+    if (done) notice.current?.focus();
+  }, [done]);
 
-  if (query.isPending) return <Loading />
+  if (query.isPending) return <Loading />;
   if (query.isError) {
     return (
       <>
         <BackButton />
         <ErrorPanel error={query.error} onRetry={() => query.refetch()} />
       </>
-    )
+    );
   }
-  const event = query.data
+  const event = query.data;
 
   return (
     <>
@@ -272,8 +282,8 @@ export function EventDetailPage() {
           <ActionsSection
             event={event}
             onPick={(next) => {
-              setDone(null)
-              setAction(next)
+              setDone(null);
+              setAction(next);
             }}
           />
           <StatusSection event={event} />
@@ -289,11 +299,11 @@ export function EventDetailPage() {
           action={action}
           onClose={() => setAction(null)}
           onDone={() => {
-            setDone(action)
-            setAction(null)
+            setDone(action);
+            setAction(null);
           }}
         />
       ) : null}
     </>
-  )
+  );
 }

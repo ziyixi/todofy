@@ -9,8 +9,18 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import type * as W from '@ziyixi/proto/dashboard/ops/v1/ops_agent_wire';
 import {
-  CheckinRequestSchema, CommandRequestSchema, DecideRequestSchema, ReadBriefRequestSchema, ReadFixesRequestSchema, ReadItemRequestSchema,
-  ReadItemsRequestSchema, ReadOverviewRequestSchema, ReportFixRequestSchema, ResetSelftestRequestSchema, RunItemOpRequestSchema, WriteItemRequestSchema,
+  CheckinRequestSchema,
+  CommandRequestSchema,
+  DecideRequestSchema,
+  ReadBriefRequestSchema,
+  ReadFixesRequestSchema,
+  ReadItemRequestSchema,
+  ReadItemsRequestSchema,
+  ReadOverviewRequestSchema,
+  ReportFixRequestSchema,
+  ResetSelftestRequestSchema,
+  RunItemOpRequestSchema,
+  WriteItemRequestSchema,
 } from '@ziyixi/proto/dashboard/ops/v1/ops_agent_pb';
 import type { DescMessage } from '@ziyixi/proto/protobuf';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
@@ -51,7 +61,8 @@ export class OpsAgentApi extends WorkerEntrypoint<Env, OpsAgentProps> implements
   /** The binding's role: exactly `agent` or `owner`, from its props only. */
   private role(method: OpsMethod): OpsRole {
     const role: unknown = (this.ctx.props as OpsAgentProps | undefined)?.role;
-    if ((role !== 'agent' && role !== 'owner') || !ROLE_METHODS[role].includes(method)) throw new Error('connection_not_allowed');
+    if ((role !== 'agent' && role !== 'owner') || !ROLE_METHODS[role].includes(method))
+      throw new Error('connection_not_allowed');
     return role;
   }
 
@@ -62,16 +73,40 @@ export class OpsAgentApi extends WorkerEntrypoint<Env, OpsAgentProps> implements
     return JSON.parse(await stub.opsCall(role, method, request)) as T;
   }
 
-  checkin(input: W.CheckinRequest): Promise<W.CheckinResponse> { return this.call('checkin', input); }
-  readOverview(input: W.ReadOverviewRequest): Promise<W.ReadOverviewResponse> { return this.call('readOverview', input); }
-  readItems(input: W.ReadItemsRequest): Promise<W.ReadItemsResponse> { return this.call('readItems', input); }
-  readItem(input: W.ReadItemRequest): Promise<W.ReadItemResponse> { return this.call('readItem', input); }
-  runItemOp(input: W.RunItemOpRequest): Promise<W.RunItemOpResponse> { return this.call('runItemOp', input); }
-  writeItem(input: W.WriteItemRequest): Promise<W.WriteItemResponse> { return this.call('writeItem', input); }
-  readFixes(input: W.ReadFixesRequest): Promise<W.ReadFixesResponse> { return this.call('readFixes', input); }
-  reportFix(input: W.ReportFixRequest): Promise<W.ReportFixResponse> { return this.call('reportFix', input); }
-  readBrief(input: W.ReadBriefRequest): Promise<W.ReadBriefResponse> { return this.call('readBrief', input); }
-  decide(input: W.DecideRequest): Promise<W.DecideResponse> { return this.call('decide', input); }
-  command(input: W.CommandRequest): Promise<W.CommandResponse> { return this.call('command', input); }
-  resetSelftest(input: W.ResetSelftestRequest): Promise<W.ResetSelftestResponse> { return this.call('resetSelftest', input); }
+  checkin(input: W.CheckinRequest): Promise<W.CheckinResponse> {
+    return this.call('checkin', input);
+  }
+  readOverview(input: W.ReadOverviewRequest): Promise<W.ReadOverviewResponse> {
+    return this.call('readOverview', input);
+  }
+  readItems(input: W.ReadItemsRequest): Promise<W.ReadItemsResponse> {
+    return this.call('readItems', input);
+  }
+  readItem(input: W.ReadItemRequest): Promise<W.ReadItemResponse> {
+    return this.call('readItem', input);
+  }
+  runItemOp(input: W.RunItemOpRequest): Promise<W.RunItemOpResponse> {
+    return this.call('runItemOp', input);
+  }
+  writeItem(input: W.WriteItemRequest): Promise<W.WriteItemResponse> {
+    return this.call('writeItem', input);
+  }
+  readFixes(input: W.ReadFixesRequest): Promise<W.ReadFixesResponse> {
+    return this.call('readFixes', input);
+  }
+  reportFix(input: W.ReportFixRequest): Promise<W.ReportFixResponse> {
+    return this.call('reportFix', input);
+  }
+  readBrief(input: W.ReadBriefRequest): Promise<W.ReadBriefResponse> {
+    return this.call('readBrief', input);
+  }
+  decide(input: W.DecideRequest): Promise<W.DecideResponse> {
+    return this.call('decide', input);
+  }
+  command(input: W.CommandRequest): Promise<W.CommandResponse> {
+    return this.call('command', input);
+  }
+  resetSelftest(input: W.ResetSelftestRequest): Promise<W.ResetSelftestResponse> {
+    return this.call('resetSelftest', input);
+  }
 }

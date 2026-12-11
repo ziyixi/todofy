@@ -30,8 +30,11 @@ const signal = (code: string, metrics: Record<string, number> = {}) => ({ code, 
 const FULL = doc({
   last_backup_at: '2026-11-29T05:23:00Z',
   counters: {
-    second_copy_at_ms: NOW - 6 * HOUR, second_copy_backup_at_ms: NOW - 7 * HOUR,
-    backup_verify_at_ms: NOW - 2 * HOUR, backup_verify_ok: 1, backup_verify_backup_at_ms: NOW - 7 * HOUR,
+    second_copy_at_ms: NOW - 6 * HOUR,
+    second_copy_backup_at_ms: NOW - 7 * HOUR,
+    backup_verify_at_ms: NOW - 2 * HOUR,
+    backup_verify_ok: 1,
+    backup_verify_backup_at_ms: NOW - 7 * HOUR,
   },
 });
 
@@ -48,43 +51,96 @@ describe("an app's backup facts", () => {
       },
     });
     // An app writing milliseconds: the wire profile's form.
-    expect(appBackup('tasks', doc({ last_backup_at: '2026-11-29T05:23:00.000Z' })).backup?.last_backup_time).toBe('2026-11-29T05:23:00Z');
-    expect(appBackup('tasks', doc({ last_backup_at: '2026-11-29T05:23:00.250Z' })).backup?.last_backup_time).toBe('2026-11-29T05:23:00.250Z');
+    expect(appBackup('tasks', doc({ last_backup_at: '2026-11-29T05:23:00.000Z' })).backup?.last_backup_time).toBe(
+      '2026-11-29T05:23:00Z',
+    );
+    expect(appBackup('tasks', doc({ last_backup_at: '2026-11-29T05:23:00.250Z' })).backup?.last_backup_time).toBe(
+      '2026-11-29T05:23:00.250Z',
+    );
   });
 
   it('infer nothing: no status, or a status reporting none of it, is null; a counter that is no instant is no time', () => {
     expect(appBackup('fleet', undefined)).toEqual({ entry: 'fleet', status_at: null });
-    expect(appBackup('fleet', { ...doc({}), status: null })).toEqual({ entry: 'fleet', status_at: '2026-11-29T11:00:00.000Z' });
-    expect(appBackup('fleet', doc({}))).toEqual({ entry: 'fleet', status_at: '2026-11-29T11:00:00.000Z', backup: { name: 'backupStatus' } });
+    expect(appBackup('fleet', { ...doc({}), status: null })).toEqual({
+      entry: 'fleet',
+      status_at: '2026-11-29T11:00:00.000Z',
+    });
+    expect(appBackup('fleet', doc({}))).toEqual({
+      entry: 'fleet',
+      status_at: '2026-11-29T11:00:00.000Z',
+      backup: { name: 'backupStatus' },
+    });
     expect(appBackup('fleet', doc({ last_backup_at: 'not a time' })).backup).toEqual({ name: 'backupStatus' });
     for (const bad of [-1, 1.5, Number.NaN, 9e15]) {
-      expect(appBackup('tasks', doc({ counters: { second_copy_at_ms: bad, backup_verify_at_ms: bad, backup_verify_ok: 1, backup_verify_backup_at_ms: NOW } })),
-        String(bad)).toEqual({ entry: 'tasks', status_at: '2026-11-29T11:00:00.000Z', backup: { name: 'backupStatus' } });
+      expect(
+        appBackup(
+          'tasks',
+          doc({
+            counters: {
+              second_copy_at_ms: bad,
+              backup_verify_at_ms: bad,
+              backup_verify_ok: 1,
+              backup_verify_backup_at_ms: NOW,
+            },
+          }),
+        ),
+        String(bad),
+      ).toEqual({ entry: 'tasks', status_at: '2026-11-29T11:00:00.000Z', backup: { name: 'backupStatus' } });
     }
   });
 
-  it("report a failed copy by its code, a stale one, and a failed verification by its counter or its warning", () => {
-    const failed = appBackup('watch', doc({ signals: [signal('second_copy_failed', { quota_exceeded: 1 })] } as Partial<OpsStatus>));
+  it('report a failed copy by its code, a stale one, and a failed verification by its counter or its warning', () => {
+    const failed = appBackup(
+      'watch',
+      doc({ signals: [signal('second_copy_failed', { quota_exceeded: 1 })] } as Partial<OpsStatus>),
+    );
     expect(failed.backup?.second_copy).toEqual({ error_code: 'quota_exceeded' });
     // A warning without its code still says the job failed.
-    expect(appBackup('watch', doc({ signals: [signal('second_copy_failed')] } as Partial<OpsStatus>)).backup?.second_copy?.error_code).toBe('unknown');
-    const stale = appBackup('links', doc({ ...FULL.status, signals: [signal('second_copy_stale', { age_seconds: 300_000, has_copy: 1 })] } as Partial<OpsStatus>));
-    expect(stale.backup?.second_copy).toEqual({ copy_time: '2026-11-29T06:00:00Z', backup_time: '2026-11-29T05:00:00Z', stale: true });
-    const none = appBackup('links', doc({ signals: [signal('second_copy_stale', { has_copy: 0 })] } as Partial<OpsStatus>));
+    expect(
+      appBackup('watch', doc({ signals: [signal('second_copy_failed')] } as Partial<OpsStatus>)).backup?.second_copy
+        ?.error_code,
+    ).toBe('unknown');
+    const stale = appBackup(
+      'links',
+      doc({
+        ...FULL.status,
+        signals: [signal('second_copy_stale', { age_seconds: 300_000, has_copy: 1 })],
+      } as Partial<OpsStatus>),
+    );
+    expect(stale.backup?.second_copy).toEqual({
+      copy_time: '2026-11-29T06:00:00Z',
+      backup_time: '2026-11-29T05:00:00Z',
+      stale: true,
+    });
+    const none = appBackup(
+      'links',
+      doc({ signals: [signal('second_copy_stale', { has_copy: 0 })] } as Partial<OpsStatus>),
+    );
     expect(none.backup?.second_copy).toEqual({ stale: true });
     const counters = { ...FULL.status?.counters, backup_verify_ok: 0 };
     expect(appBackup('tasks', doc({ counters })).backup?.verification?.result).toBe('failed');
-    expect(appBackup('tasks', doc({ ...FULL.status, signals: [signal('backup_verify_failed', { part_missing: 1 })] } as Partial<OpsStatus>)).backup?.verification?.result)
-      .toBe('failed');
+    expect(
+      appBackup(
+        'tasks',
+        doc({ ...FULL.status, signals: [signal('backup_verify_failed', { part_missing: 1 })] } as Partial<OpsStatus>),
+      ).backup?.verification?.result,
+    ).toBe('failed');
   });
 });
 
 describe('the backup overview', () => {
   it("lists Home's own and every ops-v1 app's in the registry's order, as dashboard.ui.v1 says, bounded by the registry", () => {
-    const listed = REGISTRY.entries.filter((entry) => entry.status.type === 'ops_v1' || entry.status.type === 'self').map((entry) => entry.id);
-    const statuses = Object.fromEntries(REGISTRY.entries.filter((entry) => entry.status.type === 'ops_v1').map((entry) => [entry.id, FULL]));
+    const listed = REGISTRY.entries
+      .filter((entry) => entry.status.type === 'ops_v1' || entry.status.type === 'self')
+      .map((entry) => entry.id);
+    const statuses = Object.fromEntries(
+      REGISTRY.entries.filter((entry) => entry.status.type === 'ops_v1').map((entry) => [entry.id, FULL]),
+    );
     const home: BackupStatus = {
-      name: 'backupStatus', state: 'succeeded', last_backup_time: '2026-11-29T05:47:01Z', last_backup: 'backups/2026-11-29T054700Z/',
+      name: 'backupStatus',
+      state: 'succeeded',
+      last_backup_time: '2026-11-29T05:47:01Z',
+      last_backup: 'backups/2026-11-29T054700Z/',
       second_copy: { state: 'succeeded', copy_time: '2026-11-29T11:00:00Z', backup_time: '2026-11-29T10:00:00Z' },
     };
     const overview = backupOverview(REGISTRY, statuses, home);
@@ -99,17 +155,40 @@ describe('the backup overview', () => {
     // An app Home has not read yet: its entry, all null.
     const unread = backupOverview(REGISTRY, {}, home);
     expectWire(BackupOverviewSchema, unread);
-    expect(unread.apps.filter((app) => app.entry !== 'home').every((app) => app.status_at === null && app.backup === undefined)).toBe(true);
+    expect(
+      unread.apps
+        .filter((app) => app.entry !== 'home')
+        .every((app) => app.status_at === null && app.backup === undefined),
+    ).toBe(true);
   });
 
   it('lists an entry whose probe reads an OpsStatus (body ops_v1, a private app), and no other probed one', () => {
     const probed = (id: string, body: boolean): (typeof REGISTRY.entries)[number] => ({
-      id, name: id, description: '合成私人服务', group: 'services', icon: 'server', accent: 'teal', url: `https://${id}.ziyixi.science/`, access: true,
-      status: { type: 'public_http', enabled: true, url: `https://${id}.ziyixi.science/healthz/ops`, expect: [200], content_type: 'application/json',
-        outside_access: true, ...(body ? { body: 'ops_v1' as const } : {}) },
-      tile_metric: null, app_only_signals: [], order: 95,
+      id,
+      name: id,
+      description: '合成私人服务',
+      group: 'services',
+      icon: 'server',
+      accent: 'teal',
+      url: `https://${id}.ziyixi.science/`,
+      access: true,
+      status: {
+        type: 'public_http',
+        enabled: true,
+        url: `https://${id}.ziyixi.science/healthz/ops`,
+        expect: [200],
+        content_type: 'application/json',
+        outside_access: true,
+        ...(body ? { body: 'ops_v1' as const } : {}),
+      },
+      tile_metric: null,
+      app_only_signals: [],
+      order: 95,
     });
-    const registry = { ...REGISTRY, entries: [...REGISTRY.entries, probed('demo-ops', true), probed('demo-plain', false)] };
+    const registry = {
+      ...REGISTRY,
+      entries: [...REGISTRY.entries, probed('demo-ops', true), probed('demo-plain', false)],
+    };
     const overview = backupOverview(registry, { 'demo-ops': FULL }, { name: 'backupStatus', state: 'unconfigured' });
     expect(overview.apps.at(-1)).toEqual(appBackup('demo-ops', FULL));
     expect(overview.apps.map((app) => app.entry)).not.toContain('demo-plain');
@@ -119,36 +198,56 @@ describe('the backup overview', () => {
 describe('verification due (src/verify-due.ts)', () => {
   const DAY = 24 * HOUR;
   const app = (entry: string, lastBackupTime: string | null, verifiedAgoDays: number | null): AppBackup => ({
-    entry, status_at: null,
+    entry,
+    status_at: null,
     backup: {
       name: 'backupStatus',
       ...(lastBackupTime === null ? {} : { last_backup_time: lastBackupTime }),
-      ...(verifiedAgoDays === null ? {}
-        : { verification: { result: 'passed', end_time: new Date(NOW - verifiedAgoDays * DAY).toISOString(), backup_time: '2026-11-01T00:00:00Z' } }),
+      ...(verifiedAgoDays === null
+        ? {}
+        : {
+            verification: {
+              result: 'passed',
+              end_time: new Date(NOW - verifiedAgoDays * DAY).toISOString(),
+              backup_time: '2026-11-01T00:00:00Z',
+            },
+          }),
     },
   });
 
   it('asks for a verification of each verifying app whose newest one is too old or missing, Home under its own source', () => {
-    const overview: BackupOverview = { name: 'backupOverview', apps: [
-      app('home', '2026-11-29T05:00:00Z', null),
-      app('tasks', '2026-11-29T10:00:00Z', VERIFY_DUE_DAYS + 10),
-      app('personal-mcp', '2026-11-29T10:00:00Z', 2),
-      app('links', '2026-11-29T10:00:00Z', null),
-    ] };
-    expect(REGISTRY.operations.filter((operation) => operation.id === 'backup_verify').map((operation) => operation.entry).sort())
-      .toEqual(['home', 'personal-mcp', 'tasks']);
+    const overview: BackupOverview = {
+      name: 'backupOverview',
+      apps: [
+        app('home', '2026-11-29T05:00:00Z', null),
+        app('tasks', '2026-11-29T10:00:00Z', VERIFY_DUE_DAYS + 10),
+        app('personal-mcp', '2026-11-29T10:00:00Z', 2),
+        app('links', '2026-11-29T10:00:00Z', null),
+      ],
+    };
+    expect(
+      REGISTRY.operations
+        .filter((operation) => operation.id === 'backup_verify')
+        .map((operation) => operation.entry)
+        .sort(),
+    ).toEqual(['home', 'personal-mcp', 'tasks']);
     expect(verifyDueConditions(REGISTRY, overview, NOW)).toEqual([
       { source: 'dashboard', code: VERIFY_DUE_CODE, severity: 'info', metrics: { has_verify: 0 }, since: null },
-      { source: 'tasks', code: VERIFY_DUE_CODE, severity: 'info', metrics: { has_verify: 1, age_seconds: (VERIFY_DUE_DAYS + 10) * 86_400 }, since: null },
+      {
+        source: 'tasks',
+        code: VERIFY_DUE_CODE,
+        severity: 'info',
+        metrics: { has_verify: 1, age_seconds: (VERIFY_DUE_DAYS + 10) * 86_400 },
+        since: null,
+      },
     ]);
   });
 
   it('asks nothing of an app without a complete backup, nor within the bound', () => {
-    const overview: BackupOverview = { name: 'backupOverview', apps: [
-      app('tasks', null, null),
-      app('personal-mcp', '2026-11-29T10:00:00Z', VERIFY_DUE_DAYS - 1),
-    ] };
+    const overview: BackupOverview = {
+      name: 'backupOverview',
+      apps: [app('tasks', null, null), app('personal-mcp', '2026-11-29T10:00:00Z', VERIFY_DUE_DAYS - 1)],
+    };
     expect(verifyDueConditions(REGISTRY, overview, NOW)).toEqual([]);
   });
 });
-

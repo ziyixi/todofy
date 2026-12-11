@@ -48,7 +48,10 @@ const LEGACY_PATHS: ReadonlySet<string> = new Set([
   '/api/v1/metrics/daily',
   '/api/v1/gtd/daily',
 ]);
-const LEGACY_PATTERNS: readonly RegExp[] = [/^\/api\/v1\/events\/[^/]+(\/reconcile)?$/, /^\/api\/v1\/legacy_text\/[^/]+$/];
+const LEGACY_PATTERNS: readonly RegExp[] = [
+  /^\/api\/v1\/events\/[^/]+(\/reconcile)?$/,
+  /^\/api\/v1\/legacy_text\/[^/]+$/,
+];
 
 export function legacyPath(path: string): boolean {
   return LEGACY_PATHS.has(path) || LEGACY_PATTERNS.some((pattern) => pattern.test(path));
@@ -107,7 +110,8 @@ async function route(ctx: Context): Promise<Response> {
     return issueCsrf();
   }
   if (path.startsWith(TASK_PREFIX)) {
-    if (ctx.request.method !== 'GET' && ctx.request.method !== 'HEAD') return statusResponse(ctx, methodNotAllowed('GET, HEAD'));
+    if (ctx.request.method !== 'GET' && ctx.request.method !== 'HEAD')
+      return statusResponse(ctx, methodNotAllowed('GET, HEAD'));
     const id = path.slice(TASK_PREFIX.length);
     if (!TASK_ID.test(id)) return statusResponse(ctx, uiError('NOT_FOUND'));
     const tasks = variable(ctx.env, 'TASKS_PUBLIC_URL').replace(/\/+$/, '');
@@ -118,7 +122,9 @@ async function route(ctx: Context): Promise<Response> {
     const result = await api.handle(ctx.request, { env: ctx.env, url: ctx.url, owner }, ctx.requestId);
     if (result === null) return statusResponse(ctx, uiError('NOT_FOUND'));
     if (result.error !== undefined) {
-      console.log(JSON.stringify({ request_id: ctx.requestId, status: result.response.status, reason: result.error.reason }));
+      console.log(
+        JSON.stringify({ request_id: ctx.requestId, status: result.response.status, reason: result.error.reason }),
+      );
     }
     return result.response;
   }

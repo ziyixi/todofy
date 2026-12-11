@@ -1,11 +1,11 @@
-import { CircleCheck, RefreshCw } from 'lucide-react'
-import { useEventList } from '../api/queries'
-import { EventList } from '../components/EventList'
-import { Button, EmptyState, ErrorPanel, Loading, PageHeader } from '../components/ui'
+import { CircleCheck, RefreshCw } from 'lucide-react';
+import { useEventList } from '../api/queries';
+import { EventList } from '../components/EventList';
+import { Button, EmptyState, ErrorPanel, Loading, PageHeader } from '../components/ui';
 
 export function AttentionPage() {
-  const list = useEventList('attention')
-  const events = list.data?.pages.flatMap((page) => page.mailEvents) ?? []
+  const list = useEventList('attention');
+  const events = list.data?.pages.flatMap((page) => page.mailEvents) ?? [];
 
   return (
     <>
@@ -36,5 +36,5 @@ export function AttentionPage() {
         />
       )}
     </>
-  )
+  );
 }

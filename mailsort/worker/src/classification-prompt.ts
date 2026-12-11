@@ -18,15 +18,25 @@ export interface PromptValue {
 
 export function readClassificationPrompt(store: Store): PromptValue {
   const saved = store.getMeta(META_KEY);
-  return saved === null ? { baseText: PRIORITY_PROMPT, personalRules: PERSONAL_RULES, etag: 'initial' } : JSON.parse(saved) as PromptValue;
+  return saved === null
+    ? { baseText: PRIORITY_PROMPT, personalRules: PERSONAL_RULES, etag: 'initial' }
+    : (JSON.parse(saved) as PromptValue);
 }
 
 export function validClassificationPrompt(value: Pick<PromptValue, 'baseText' | 'personalRules'>): boolean {
   const encoder = new TextEncoder();
-  return value.baseText.trim() !== '' && encoder.encode(value.baseText).byteLength + encoder.encode(value.personalRules).byteLength <= CLASSIFICATION_PROMPT_MAX_BYTES;
+  return (
+    value.baseText.trim() !== '' &&
+    encoder.encode(value.baseText).byteLength + encoder.encode(value.personalRules).byteLength <=
+      CLASSIFICATION_PROMPT_MAX_BYTES
+  );
 }
 
-export function saveClassificationPrompt(store: Store, value: Pick<PromptValue, 'baseText' | 'personalRules'>, now: number): PromptValue {
+export function saveClassificationPrompt(
+  store: Store,
+  value: Pick<PromptValue, 'baseText' | 'personalRules'>,
+  now: number,
+): PromptValue {
   const saved = { ...value, etag: newEtag(now), updateTime: now };
   store.setMeta(META_KEY, JSON.stringify(saved));
   return saved;
@@ -34,7 +44,10 @@ export function saveClassificationPrompt(store: Store, value: Pick<PromptValue, 
 
 export function classificationPromptMessage(value: PromptValue): ClassificationPrompt {
   return create(ClassificationPromptSchema, {
-    name: 'classificationPrompt', baseText: value.baseText, personalRules: value.personalRules, etag: value.etag,
+    name: 'classificationPrompt',
+    baseText: value.baseText,
+    personalRules: value.personalRules,
+    etag: value.etag,
     ...(value.updateTime === undefined ? {} : { updateTime: timestampFromMs(value.updateTime) }),
   });
 }

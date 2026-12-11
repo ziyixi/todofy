@@ -1,15 +1,15 @@
-import { Navigate, type RouteObject } from 'react-router'
-import { Shell } from './components/Shell'
-import { AttentionPage } from './pages/AttentionPage'
-import { BudgetPage } from './pages/BudgetPage'
-import { DigestPage } from './pages/DigestPage'
-import { EventDetailPage } from './pages/EventDetailPage'
-import { EventsPage } from './pages/EventsPage'
-import { HealthPage } from './pages/HealthPage'
-import { MorePage } from './pages/MorePage'
-import { NotFoundPage } from './pages/NotFoundPage'
-import { RouteError } from './pages/RouteError'
-import { SetupPage } from './pages/SetupPage'
+import { Navigate, type RouteObject } from 'react-router';
+import { Shell } from './components/Shell';
+import { AttentionPage } from './pages/AttentionPage';
+import { BudgetPage } from './pages/BudgetPage';
+import { DigestPage } from './pages/DigestPage';
+import { EventDetailPage } from './pages/EventDetailPage';
+import { EventsPage } from './pages/EventsPage';
+import { HealthPage } from './pages/HealthPage';
+import { MorePage } from './pages/MorePage';
+import { NotFoundPage } from './pages/NotFoundPage';
+import { RouteError } from './pages/RouteError';
+import { SetupPage } from './pages/SetupPage';
 
 export const routes: RouteObject[] = [
   {
@@ -29,4 +29,4 @@ export const routes: RouteObject[] = [
       { path: '*', element: <NotFoundPage /> },
     ],
   },
-]
+];

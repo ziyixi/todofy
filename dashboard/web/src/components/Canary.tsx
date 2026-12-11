@@ -1,4 +1,4 @@
-import type { CanaryRun, CanaryStage, CanaryView } from '../../../worker/src/api-types.ts'
+import type { CanaryRun, CanaryStage, CanaryView } from '../../../worker/src/api-types.ts';
 import {
   between,
   formatClock,
@@ -8,18 +8,27 @@ import {
   formatUtcDay,
   utcDay,
   utcDayBefore,
-} from '../lib/format'
-import { CANARY_DISABLED_TEXT, CANARY_KIND, CANARY_OUTCOME, CANARY_PHASE, CANARY_STAGE, appErrorLabel, canaryCodeLabel, type Tone } from '../lib/labels'
-import { Fact, Facts, Notice, Pill, Time } from './ui'
+} from '../lib/format';
+import {
+  CANARY_DISABLED_TEXT,
+  CANARY_KIND,
+  CANARY_OUTCOME,
+  CANARY_PHASE,
+  CANARY_STAGE,
+  appErrorLabel,
+  canaryCodeLabel,
+  type Tone,
+} from '../lib/labels';
+import { Fact, Facts, Notice, Pill, Time } from './ui';
 
-type StepState = 'done' | 'current' | 'failed' | 'skipped' | 'waiting'
+type StepState = 'done' | 'current' | 'failed' | 'skipped' | 'waiting';
 
 interface Step {
-  key: string
-  label: string
-  at: string | null
+  key: string;
+  label: string;
+  at: string | null;
   /** The stage whose failure or skip stops at this step. */
-  stage: CanaryStage | null
+  stage: CanaryStage | null;
 }
 
 const STEP_TEXT: Readonly<Record<StepState, string>> = {
@@ -28,7 +37,7 @@ const STEP_TEXT: Readonly<Record<StepState, string>> = {
   failed: '失败',
   skipped: '已跳过',
   waiting: '未开始',
-}
+};
 
 const STEP_TONE: Readonly<Record<StepState, Tone>> = {
   done: 'ok',
@@ -36,7 +45,7 @@ const STEP_TONE: Readonly<Record<StepState, Tone>> = {
   failed: 'danger',
   skipped: 'warn',
   waiting: 'neutral',
-}
+};
 
 function steps(run: CanaryRun): Step[] {
   return [
@@ -45,72 +54,76 @@ function steps(run: CanaryRun): Step[] {
     { key: 'delivered', label: '已投递', at: run.delivered_at, stage: 'delivery' },
     { key: 'completed', label: 'Todofy 完成', at: run.completed_at, stage: 'consumer' },
     { key: 'finished', label: '结束', at: run.finished_at, stage: null },
-  ]
+  ];
 }
 
 function stepStates(run: CanaryRun): StepState[] {
-  const list = steps(run)
-  const stopped = run.phase === 'done' && run.outcome !== 'ok' ? run.stage : null
-  let blocked = false
-  let currentAssigned = false
+  const list = steps(run);
+  const stopped = run.phase === 'done' && run.outcome !== 'ok' ? run.stage : null;
+  let blocked = false;
+  let currentAssigned = false;
   return list.map((step, index) => {
-    if (blocked) return index === list.length - 1 && run.finished_at ? 'done' : 'waiting'
+    if (blocked) return index === list.length - 1 && run.finished_at ? 'done' : 'waiting';
     if (stopped && step.stage === stopped) {
-      blocked = true
-      return run.outcome === 'skipped' ? 'skipped' : 'failed'
+      blocked = true;
+      return run.outcome === 'skipped' ? 'skipped' : 'failed';
     }
-    if (step.at) return 'done'
+    if (step.at) return 'done';
     if (run.phase !== 'done' && !currentAssigned) {
-      currentAssigned = true
-      return 'current'
+      currentAssigned = true;
+      return 'current';
     }
-    return 'waiting'
-  })
+    return 'waiting';
+  });
 }
 
 function runStatus(run: CanaryRun): { label: string; tone: Tone } {
-  if (run.phase !== 'done' || !run.outcome) return { label: CANARY_PHASE[run.phase], tone: 'info' }
-  return CANARY_OUTCOME[run.outcome]
+  if (run.phase !== 'done' || !run.outcome) return { label: CANARY_PHASE[run.phase], tone: 'info' };
+  return CANARY_OUTCOME[run.outcome];
 }
 
 function runDetail(run: CanaryRun): string | null {
   if (run.phase === 'done' && run.outcome !== 'ok' && run.stage) {
-    return `${CANARY_STAGE[run.stage]}阶段：${run.code ? canaryCodeLabel(run.code) : '无代码'}`
+    return `${CANARY_STAGE[run.stage]}阶段：${run.code ? canaryCodeLabel(run.code) : '无代码'}`;
   }
-  return null
+  return null;
 }
 
 /** What the switch does; the flow card shows it while CANARY_ENABLED=false. */
-export const CANARY_DISABLED_NOTE = `${CANARY_DISABLED_TEXT}：不会开始新的定时或手动运行；正在进行的运行仍会每 30 分钟检查一次，直到结束。在 GitHub production 环境把 DASHBOARD_CANARY_ENABLED 改为 true 并重新部署后恢复。`
+export const CANARY_DISABLED_NOTE = `${CANARY_DISABLED_TEXT}：不会开始新的定时或手动运行；正在进行的运行仍会每 30 分钟检查一次，直到结束。在 GitHub production 环境把 DASHBOARD_CANARY_ENABLED 改为 true 并重新部署后恢复。`;
 
 /** The latest run of each of the last `days` UTC days ending today (runs are newest first). */
-export function canaryDays(recent: readonly CanaryRun[], today: string, days = 14): { day: string; run: CanaryRun | null }[] {
+export function canaryDays(
+  recent: readonly CanaryRun[],
+  today: string,
+  days = 14,
+): { day: string; run: CanaryRun | null }[] {
   return Array.from({ length: days }, (_, index) => {
-    const day = utcDayBefore(today, days - 1 - index)
-    return { day, run: recent.find((run) => run.day === day) ?? null }
-  })
+    const day = utcDayBefore(today, days - 1 - index);
+    return { day, run: recent.find((run) => run.day === day) ?? null };
+  });
 }
 
 function dayCell(run: CanaryRun | null): { state: 'ok' | 'failed' | 'skipped' | 'running' | 'none'; text: string } {
-  if (!run) return { state: 'none', text: '无运行' }
-  if (run.phase !== 'done' || !run.outcome) return { state: 'running', text: `进行中（${CANARY_PHASE[run.phase]}）` }
-  const why = run.code ? `（${canaryCodeLabel(run.code)}${run.outcome === 'skipped' ? '，未测试链路' : ''}）` : ''
+  if (!run) return { state: 'none', text: '无运行' };
+  if (run.phase !== 'done' || !run.outcome) return { state: 'running', text: `进行中（${CANARY_PHASE[run.phase]}）` };
+  const why = run.code ? `（${canaryCodeLabel(run.code)}${run.outcome === 'skipped' ? '，未测试链路' : ''}）` : '';
   if (run.outcome === 'ok') {
-    const took = between(run.created_at, run.finished_at)
-    return { state: 'ok', text: `成功${took === null ? '' : `，用时 ${formatDuration(took)}`}` }
+    const took = between(run.created_at, run.finished_at);
+    return { state: 'ok', text: `成功${took === null ? '' : `，用时 ${formatDuration(took)}`}` };
   }
-  return { state: run.outcome, text: `${CANARY_OUTCOME[run.outcome].label}${why}` }
+  return { state: run.outcome, text: `${CANARY_OUTCOME[run.outcome].label}${why}` };
 }
 
-const CELL_MARK = { ok: '', failed: '■', skipped: '‖', running: '…', none: '' } as const
+const CELL_MARK = { ok: '', failed: '■', skipped: '‖', running: '…', none: '' } as const;
 
 /** 14 day cells (UTC days, oldest first), each named for screen readers; and the run counts. */
 export function CanaryDays({ canary, now }: { canary: CanaryView; now: Date }) {
-  const today = utcDay(now)
-  const days = canaryDays(canary.recent, today)
-  const cells = days.map(({ day, run }) => ({ day, ...dayCell(run) }))
-  const count = (state: string) => cells.filter((cell) => cell.state === state).length
-  const first = days[0]?.day ?? today
+  const today = utcDay(now);
+  const days = canaryDays(canary.recent, today);
+  const cells = days.map(({ day, run }) => ({ day, ...dayCell(run) }));
+  const count = (state: string) => cells.filter((cell) => cell.state === state).length;
+  const first = days[0]?.day ?? today;
   return (
     <div className="canary-days">
       <p className="small canary-days-sum">
@@ -118,7 +131,7 @@ export function CanaryDays({ canary, now }: { canary: CanaryView; now: Date }) {
       </p>
       <ol className="day-cells" aria-label="近 14 天金丝雀结果（按 UTC 日）">
         {cells.map((cell) => {
-          const label = `${formatUtcDay(cell.day)}${cell.day === today ? '（今天，UTC）' : ''}：${cell.text}`
+          const label = `${formatUtcDay(cell.day)}${cell.day === today ? '（今天，UTC）' : ''}：${cell.text}`;
           return (
             // The li stays a listitem (the list keeps its "14 项"); the cell inside is the named image.
             <li key={cell.day} className="day-slot">
@@ -126,7 +139,7 @@ export function CanaryDays({ canary, now }: { canary: CanaryView; now: Date }) {
                 <span aria-hidden="true">{CELL_MARK[cell.state]}</span>
               </span>
             </li>
-          )
+          );
         })}
       </ol>
       <div className="day-scale small muted" aria-hidden="true">
@@ -152,24 +165,24 @@ export function CanaryDays({ canary, now }: { canary: CanaryView; now: Date }) {
         </li>
       </ul>
     </div>
-  )
+  );
 }
 
 /** The latest run in words ("定时 · 成功 · 用时 6 分钟") and its step timeline. */
 export function CanaryToday({ canary, now }: { canary: CanaryView; now: Date }) {
-  const current = canary.active ?? canary.today
-  const day = utcDay(now)
+  const current = canary.active ?? canary.today;
+  const day = utcDay(now);
   return (
     <div className="subsection">
       <h5>{canary.active ? '正在运行' : `本 UTC 日（${formatUtcDay(day)}）`}</h5>
       {current ? <RunTimeline run={current} now={now} /> : <p className="small muted">本 UTC 日还没有运行。</p>}
     </div>
-  )
+  );
 }
 
 /** The recent runs as a table (behind a disclosure on the flow card). */
 export function CanaryHistory({ canary, now }: { canary: CanaryView; now: Date }) {
-  if (canary.recent.length === 0) return <p className="small muted">还没有运行记录。</p>
+  if (canary.recent.length === 0) return <p className="small muted">还没有运行记录。</p>;
   return (
     <details className="more">
       <summary>最近 {canary.recent.length} 次运行</summary>
@@ -186,8 +199,8 @@ export function CanaryHistory({ canary, now }: { canary: CanaryView; now: Date }
           </thead>
           <tbody>
             {canary.recent.map((run) => {
-              const status = runStatus(run)
-              const took = between(run.created_at, run.finished_at)
+              const status = runStatus(run);
+              const took = between(run.created_at, run.finished_at);
               return (
                 <tr key={run.run_id}>
                   <td>
@@ -202,13 +215,13 @@ export function CanaryHistory({ canary, now }: { canary: CanaryView; now: Date }
                   <td className="small">{runDetail(run) ?? <span className="muted">—</span>}</td>
                   <td className="small">{took === null ? <span className="muted">—</span> : formatDuration(took)}</td>
                 </tr>
-              )
+              );
             })}
           </tbody>
         </table>
       </div>
     </details>
-  )
+  );
 }
 
 /** Schedule, the switch and the manual-run count. */
@@ -225,14 +238,14 @@ export function CanaryFacts({ canary, now }: { canary: CanaryView; now: Date }) 
         </Fact>
       </Facts>
     </>
-  )
+  );
 }
 
 export function RunTimeline({ run, now }: { run: CanaryRun; now: Date }) {
-  const status = runStatus(run)
-  const detail = runDetail(run)
-  const states = stepStates(run)
-  const list = steps(run)
+  const status = runStatus(run);
+  const detail = runDetail(run);
+  const states = stepStates(run);
+  const list = steps(run);
 
   return (
     <div className="run">
@@ -246,10 +259,14 @@ export function RunTimeline({ run, now }: { run: CanaryRun; now: Date }) {
       {detail ? <p className="run-detail">{detail}</p> : null}
       <ol className="timeline" aria-label="运行阶段">
         {list.map((step, index) => {
-          const state = states[index] as StepState
-          const offset = index > 0 ? between(run.created_at, step.at) : null
+          const state = states[index] as StepState;
+          const offset = index > 0 ? between(run.created_at, step.at) : null;
           return (
-            <li key={step.key} className={`step step-${STEP_TONE[state]}`} aria-current={state === 'current' ? 'step' : undefined}>
+            <li
+              key={step.key}
+              className={`step step-${STEP_TONE[state]}`}
+              aria-current={state === 'current' ? 'step' : undefined}
+            >
               <span className="step-dot" aria-hidden="true" />
               <div className="step-body">
                 <span className="step-label">{step.label}</span>
@@ -269,23 +286,31 @@ export function RunTimeline({ run, now }: { run: CanaryRun; now: Date }) {
                   <span className="small muted">
                     尝试 {run.delivery.attempts} 次
                     {run.delivery.last_http_status !== null ? `，最后 HTTP ${run.delivery.last_http_status}` : ''}
-                    {run.delivery.error_code && state !== 'done' && run.delivery.error_code !== `http_${run.delivery.last_http_status}`
+                    {run.delivery.error_code &&
+                    state !== 'done' &&
+                    run.delivery.error_code !== `http_${run.delivery.last_http_status}`
                       ? `，${canaryCodeLabel(run.delivery.error_code)}`
                       : ''}
                   </span>
                 ) : null}
                 {step.key === 'queued' && run.start_code && state === 'current' ? (
-                  <span className="small muted">等待：{canaryCodeLabel(run.start_code)}（每 30 分钟重试，直到截止）</span>
+                  <span className="small muted">
+                    等待：{canaryCodeLabel(run.start_code)}（每 30 分钟重试，直到截止）
+                  </span>
                 ) : null}
                 {step.key === 'completed' && run.consumer.waiting_code && state !== 'done' ? (
                   <span className="small muted">等待：{canaryCodeLabel(run.consumer.waiting_code)}</span>
                 ) : null}
-                {run.last_call_error && state === 'current' && (step.key === 'delivered' || step.key === 'completed') ? (
-                  <span className="small muted">上次查询失败：{appErrorLabel(run.last_call_error)}，下次定时检查重试</span>
+                {run.last_call_error &&
+                state === 'current' &&
+                (step.key === 'delivered' || step.key === 'completed') ? (
+                  <span className="small muted">
+                    上次查询失败：{appErrorLabel(run.last_call_error)}，下次定时检查重试
+                  </span>
                 ) : null}
               </div>
             </li>
-          )
+          );
         })}
       </ol>
       {run.phase !== 'done' ? (
@@ -294,5 +319,5 @@ export function RunTimeline({ run, now }: { run: CanaryRun; now: Date }) {
         </p>
       ) : null}
     </div>
-  )
+  );
 }

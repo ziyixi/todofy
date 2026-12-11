@@ -2,13 +2,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { compressScreenshot, visiblyChanged } from '../src/screenshot.ts';
 
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 function canvasWith(types: string[]) {
   const encodings: string[] = [];
   class Canvas {
-    getContext() { return { drawImage: () => undefined, getImageData: () => ({ data: new Uint8ClampedArray(4096) }) }; }
-    convertToBlob({ type }: { type: string }) { encodings.push(type); return Promise.resolve(new Blob(['synthetic-image'], { type: types.shift() ?? 'image/png' })); }
+    getContext() {
+      return { drawImage: () => undefined, getImageData: () => ({ data: new Uint8ClampedArray(4096) }) };
+    }
+    convertToBlob({ type }: { type: string }) {
+      encodings.push(type);
+      return Promise.resolve(new Blob(['synthetic-image'], { type: types.shift() ?? 'image/png' }));
+    }
   }
   vi.stubGlobal('OffscreenCanvas', Canvas);
   vi.stubGlobal('createImageBitmap', () => Promise.resolve({ width: 390, height: 844, close: () => undefined }));
@@ -37,14 +44,19 @@ describe('native screenshot encoding', () => {
     const encodings = canvasWith(['image/png', 'image/jpeg']);
     const Canvas = globalThis.OffscreenCanvas;
     vi.stubGlobal('OffscreenCanvas', undefined);
-    vi.stubGlobal('document', { createElement: () => {
-      const canvas = new Canvas(1, 1);
-      return {
-        width: 0, height: 0,
-        getContext: () => canvas.getContext('2d'),
-        toBlob: (done: (blob: Blob) => void, type: string) => { void canvas.convertToBlob({ type }).then(done); },
-      };
-    } });
+    vi.stubGlobal('document', {
+      createElement: () => {
+        const canvas = new Canvas(1, 1);
+        return {
+          width: 0,
+          height: 0,
+          getContext: () => canvas.getContext('2d'),
+          toBlob: (done: (blob: Blob) => void, type: string) => {
+            void canvas.convertToBlob({ type }).then(done);
+          },
+        };
+      },
+    });
     expect((await compressScreenshot('data:image/png;base64,cG5n'))?.mediaType).toBe('image/jpeg');
     expect(encodings).toEqual(['image/webp', 'image/jpeg']);
   });
@@ -84,4 +96,3 @@ describe('visiblyChanged preview pixel threshold', () => {
     expect(visiblyChanged(base, noiseOnly)).toBe(false);
   });
 });
-

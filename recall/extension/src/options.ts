@@ -17,7 +17,9 @@ const DIAGNOSTIC_REFRESH_MS = 5000;
 function send(request: { readonly type: 'status' } | { readonly type: 'flush' }): Promise<Status>;
 function send(request: Extract<Request, { type: 'save' }>): Promise<SaveAnswer>;
 function send(request: { readonly type: 'check-update' }): Promise<UpdateAnswer>;
-function send(request: { readonly type: 'diagnostic-start' | 'diagnostic-send' | 'diagnostic-status' }): Promise<DiagnosticAnswer>;
+function send(request: {
+  readonly type: 'diagnostic-start' | 'diagnostic-send' | 'diagnostic-status';
+}): Promise<DiagnosticAnswer>;
 function send(request: Request): Promise<unknown> {
   return chrome.runtime.sendMessage(request);
 }
@@ -83,22 +85,26 @@ function render(status: Status, fillForm: boolean): void {
 
 function renderDiagnostic(status: DiagnosticStatus): void {
   diagnosticRunning = status.state === 'running' && status.expiresAt > Date.now();
-  diagnosticStatus.replaceChildren(...diagnosticRows(status, Date.now()).flatMap((row) => {
-    const term = document.createElement('dt');
-    term.textContent = row.label;
-    const detail = document.createElement('dd');
-    detail.textContent = row.value;
-    if (row.warn) detail.className = 'warn';
-    return [term, detail];
-  }));
+  diagnosticStatus.replaceChildren(
+    ...diagnosticRows(status, Date.now()).flatMap((row) => {
+      const term = document.createElement('dt');
+      term.textContent = row.label;
+      const detail = document.createElement('dd');
+      detail.textContent = row.value;
+      if (row.warn) detail.className = 'warn';
+      return [term, detail];
+    }),
+  );
   diagnosticStart.disabled = startingDiagnostic || status.state === 'running';
   diagnosticSend.disabled = sendingDiagnostic || status.state === 'idle' || status.state === 'sent';
   diagnosticDetails.hidden = status.steps.length === 0;
-  diagnosticSteps.replaceChildren(...status.steps.map((step) => {
-    const item = document.createElement('li');
-    item.textContent = diagnosticStepSummary(step);
-    return item;
-  }));
+  diagnosticSteps.replaceChildren(
+    ...status.steps.map((step) => {
+      const item = document.createElement('li');
+      item.textContent = diagnosticStepSummary(step);
+      return item;
+    }),
+  );
 }
 
 async function refreshDiagnostic(): Promise<void> {
@@ -118,17 +124,27 @@ async function runDiagnostic(type: 'diagnostic-start' | 'diagnostic-send'): Prom
     const answer = await Promise.race([
       send({ type }),
       new Promise<never>((_, reject) => {
-        timeout = setTimeout(() => { reject(new Error('diagnostic_unconfirmed')); }, type === 'diagnostic-send' ? UPLOAD_TIMEOUT_MS + 5000 : DIAGNOSTIC_TIMEOUT_MS);
+        timeout = setTimeout(
+          () => {
+            reject(new Error('diagnostic_unconfirmed'));
+          },
+          type === 'diagnostic-send' ? UPLOAD_TIMEOUT_MS + 5000 : DIAGNOSTIC_TIMEOUT_MS,
+        );
       }),
     ]);
     renderDiagnostic(answer.diagnostic);
     diagnosticFeedback.textContent = answer.ok
-      ? type === 'diagnostic-start' ? '保持测试页前台约一分钟，再回这里点“发送诊断”。' : '诊断已发送，回到聊天告诉我即可。'
-      : answer.error === undefined ? '诊断没有完成，请重新打开设置检查。' : DIAGNOSTIC_ERRORS[answer.error];
+      ? type === 'diagnostic-start'
+        ? '保持测试页前台约一分钟，再回这里点“发送诊断”。'
+        : '诊断已发送，回到聊天告诉我即可。'
+      : answer.error === undefined
+        ? '诊断没有完成，请重新打开设置检查。'
+        : DIAGNOSTIC_ERRORS[answer.error];
   } catch {
-    diagnosticFeedback.textContent = type === 'diagnostic-start'
-      ? '开始尚未确认，请检查下方诊断状态；已有诊断时仍可发送。'
-      : '发送尚未确认，诊断仍保留在本机，可以再次点“发送诊断”。';
+    diagnosticFeedback.textContent =
+      type === 'diagnostic-start'
+        ? '开始尚未确认，请检查下方诊断状态；已有诊断时仍可发送。'
+        : '发送尚未确认，诊断仍保留在本机，可以再次点“发送诊断”。';
   } finally {
     clearTimeout(timeout);
     if (type === 'diagnostic-start') startingDiagnostic = false;
@@ -166,7 +182,9 @@ form.addEventListener('submit', (event) => {
       const answer = await Promise.race([
         send({ type: 'save', server: server.value, label: label.value, token: token.value }),
         new Promise<never>((_, reject) => {
-          timeout = setTimeout(() => { reject(new Error('save_unconfirmed')); }, SAVE_TIMEOUT_MS);
+          timeout = setTimeout(() => {
+            reject(new Error('save_unconfirmed'));
+          }, SAVE_TIMEOUT_MS);
         }),
       ]);
       formError.hidden = answer.ok;
@@ -185,7 +203,9 @@ form.addEventListener('submit', (event) => {
     } finally {
       clearTimeout(timeout);
     }
-  }).finally(() => { submit.textContent = '保存'; });
+  }).finally(() => {
+    submit.textContent = '保存';
+  });
 });
 
 flushButton.addEventListener('click', () => {
@@ -202,15 +222,22 @@ updateButton.addEventListener('click', () => {
   });
 });
 
-diagnosticStart.addEventListener('click', () => { void runDiagnostic('diagnostic-start'); });
-diagnosticSend.addEventListener('click', () => { void runDiagnostic('diagnostic-send'); });
-
-refresh(true).then(refreshDiagnostic).catch(() => {
-  toast('扩展没有响应，请稍后再试');
+diagnosticStart.addEventListener('click', () => {
+  void runDiagnostic('diagnostic-start');
 });
+diagnosticSend.addEventListener('click', () => {
+  void runDiagnostic('diagnostic-send');
+});
+
+refresh(true)
+  .then(refreshDiagnostic)
+  .catch(() => {
+    toast('扩展没有响应，请稍后再试');
+  });
 setInterval(() => {
   refresh().catch(() => undefined);
 }, REFRESH_MS);
 setInterval(() => {
-  if (document.visibilityState === 'visible' && (diagnosticRunning || startingDiagnostic || sendingDiagnostic)) refreshDiagnostic().catch(() => undefined);
+  if (document.visibilityState === 'visible' && (diagnosticRunning || startingDiagnostic || sendingDiagnostic))
+    refreshDiagnostic().catch(() => undefined);
 }, DIAGNOSTIC_REFRESH_MS);

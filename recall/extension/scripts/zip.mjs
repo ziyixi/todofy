@@ -66,7 +66,8 @@ export function writeZip(entries) {
 
 /** Whether a name is a plain relative path: no absolute path, drive, backslash, `.` or `..` segment. */
 export function isSafeName(name) {
-  if (name === '' || name.startsWith('/') || name.includes('\\') || name.includes('\0') || /^[A-Za-z]:/.test(name)) return false;
+  if (name === '' || name.startsWith('/') || name.includes('\\') || name.includes('\0') || /^[A-Za-z]:/.test(name))
+    return false;
   const segments = name.replace(/\/$/, '').split('/');
   return segments.every((segment) => segment !== '' && segment !== '.' && segment !== '..');
 }

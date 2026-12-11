@@ -12,7 +12,8 @@ import type { ReadRows } from '../items/audit.ts';
 import { OWNER_CLASSES, type OwnerClass, type OwnerCounts } from './caps.ts';
 import { REQUESTS_MAX, RESULT_MAX } from './schema.ts';
 
-export type Replay = { readonly kind: 'new' } | { readonly kind: 'replay'; readonly result: unknown } | { readonly kind: 'conflict' };
+export type Replay =
+  { readonly kind: 'new' } | { readonly kind: 'replay'; readonly result: unknown } | { readonly kind: 'conflict' };
 
 export class Requests {
   private readonly sql: SqlStorage;
@@ -25,7 +26,10 @@ export class Requests {
 
   /** What request `requestId` of `digest` (the request's hash) is: new, answered before, or another request's id. */
   replay(requestId: string, digest: string): Replay {
-    const row = this.readRows<{ digest: string; result: string }>('SELECT digest, result FROM ops_requests WHERE request_id = ?', requestId)[0];
+    const row = this.readRows<{ digest: string; result: string }>(
+      'SELECT digest, result FROM ops_requests WHERE request_id = ?',
+      requestId,
+    )[0];
     if (row === undefined) return { kind: 'new' };
     return row.digest === digest ? { kind: 'replay', result: JSON.parse(row.result) as unknown } : { kind: 'conflict' };
   }
@@ -36,17 +40,32 @@ export class Requests {
     if (text.length > RESULT_MAX) throw new Error('result_too_large');
     const kept = this.readRows<{ n: number }>('SELECT count(*) AS n FROM ops_requests')[0]?.n ?? 0;
     if (kept >= REQUESTS_MAX) {
-      this.sql.exec(`DELETE FROM ops_requests WHERE request_id IN (SELECT request_id FROM ops_requests
-        ORDER BY ok = 1 AND class <> 'exempt', ok, at, request_id LIMIT ?)`, kept - REQUESTS_MAX + 1);
+      this.sql.exec(
+        `DELETE FROM ops_requests WHERE request_id IN (SELECT request_id FROM ops_requests
+        ORDER BY ok = 1 AND class <> 'exempt', ok, at, request_id LIMIT ?)`,
+        kept - REQUESTS_MAX + 1,
+      );
     }
-    this.sql.exec('INSERT INTO ops_requests (request_id, at, digest, class, ok, result) VALUES (?, ?, ?, ?, ?, ?)', requestId, now, digest, kind, ok ? 1 : 0, text);
+    this.sql.exec(
+      'INSERT INTO ops_requests (request_id, at, digest, class, ok, result) VALUES (?, ?, ?, ?, ?, ?)',
+      requestId,
+      now,
+      digest,
+      kind,
+      ok ? 1 : 0,
+      text,
+    );
   }
 
   /** The taken writes since `since`, by class. */
   counts(since: number): OwnerCounts {
-    const rows = this.readRows<{ class: string; n: number }>('SELECT class, count(*) AS n FROM ops_requests WHERE at >= ? AND ok = 1 GROUP BY class', since);
+    const rows = this.readRows<{ class: string; n: number }>(
+      'SELECT class, count(*) AS n FROM ops_requests WHERE at >= ? AND ok = 1 GROUP BY class',
+      since,
+    );
     const counts = Object.fromEntries(OWNER_CLASSES.map((kind) => [kind, 0])) as Record<OwnerClass, number>;
-    for (const row of rows) if ((OWNER_CLASSES as readonly string[]).includes(row.class)) counts[row.class as OwnerClass] = row.n;
+    for (const row of rows)
+      if ((OWNER_CLASSES as readonly string[]).includes(row.class)) counts[row.class as OwnerClass] = row.n;
     return counts;
   }
 }

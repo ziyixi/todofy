@@ -35,6 +35,7 @@ export const OPS_CAPABILITIES: readonly string[] = ['op_catalog'];
 /** The operations TaskJobs hosts, as tasks/app.toml `[[operations]]` declares them (test/op-runs.test.ts compares the
  * two; jobs.ts keys its hosts by this table; backup-runner.ts and backup-verify.ts read the daily cap here and refuse a
  * target and an until themselves); any other op is refused with `unknown_op`. */
+// prettier-ignore
 export const OPERATION_TABLE = {
   // BEGIN service-catalog operation-table
   backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
@@ -76,7 +77,8 @@ export class OpRunStore {
         Object.entries(hosts).map(([op, host]) => [
           op,
           {
-            refusal: (request: RunOpInput, startedToday: number, now: number) => host.refusal(request, startedToday, now),
+            refusal: (request: RunOpInput, startedToday: number, now: number) =>
+              host.refusal(request, startedToday, now),
             start: (request: RunOpInput, now: number) => {
               host.start(request, now);
               return undefined;

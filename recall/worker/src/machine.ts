@@ -43,7 +43,8 @@ interface Route {
 export function machineRoute(pathname: string): Route | null {
   if (pathname === `${V1}batches`) return { name: 'batches', method: 'POST', token: 'ingest' };
   if (pathname === `${V1}changes`) return { name: 'changes', method: 'GET', token: 'export' };
-  if (pathname.startsWith(`${V1}blobs/`)) return { name: 'blobs', method: 'GET', token: 'export', blobPath: pathname.slice(`${V1}blobs/`.length) };
+  if (pathname.startsWith(`${V1}blobs/`))
+    return { name: 'blobs', method: 'GET', token: 'export', blobPath: pathname.slice(`${V1}blobs/`.length) };
   return null;
 }
 
@@ -148,12 +149,24 @@ async function blob(env: Env, path: string, requestId: string): Promise<Response
 }
 
 /** A machine request's answer; the caller adds the private headers and logs a refusal. */
-export async function handleMachine(request: Request, env: Env, url: URL, requestId: string): Promise<{ readonly response: Response; readonly reason?: string }> {
+export async function handleMachine(
+  request: Request,
+  env: Env,
+  url: URL,
+  requestId: string,
+): Promise<{ readonly response: Response; readonly reason?: string }> {
   const answer = await machineAnswer(request, env, url, requestId);
-  return answer instanceof Response ? { response: answer } : { response: toResponse(answer), ...(answer.reason === undefined ? {} : { reason: answer.reason }) };
+  return answer instanceof Response
+    ? { response: answer }
+    : { response: toResponse(answer), ...(answer.reason === undefined ? {} : { reason: answer.reason }) };
 }
 
-async function machineAnswer(request: Request, env: Env, url: URL, requestId: string): Promise<Response | MachineAnswer> {
+async function machineAnswer(
+  request: Request,
+  env: Env,
+  url: URL,
+  requestId: string,
+): Promise<Response | MachineAnswer> {
   const route = machineRoute(url.pathname);
   if (route === null) return machineError('NOT_FOUND', requestId);
   if (request.method !== route.method) return machineError('METHOD_NOT_ALLOWED', requestId, { allow: route.method });
@@ -162,7 +175,8 @@ async function machineAnswer(request: Request, env: Env, url: URL, requestId: st
   if (bearer === 'refused') return machineError('UNAUTHORIZED', requestId, { 'www-authenticate': 'Bearer' });
   const stub = () => env.RECALL.get(env.RECALL.idFromName(RECALL_OBJECT));
   if (route.name === 'batches') {
-    if ((request.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() !== 'application/gzip') return machineError('BAD_REQUEST', requestId);
+    if ((request.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() !== 'application/gzip')
+      return machineError('BAD_REQUEST', requestId);
     const length = Number(request.headers.get('content-length') ?? '0');
     if (Number.isFinite(length) && length > BATCH_MAX_WIRE_BYTES) return machineError('PAYLOAD_TOO_LARGE', requestId);
     const body = await readCapped(request, BATCH_MAX_WIRE_BYTES);
@@ -173,4 +187,3 @@ async function machineAnswer(request: Request, env: Env, url: URL, requestId: st
   if (route.name === 'changes') return stub().feed(url.search, requestId);
   return blob(env, route.blobPath ?? '', requestId);
 }
-

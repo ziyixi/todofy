@@ -34,9 +34,22 @@ export function indexedPart(text: string): { readonly text: string; readonly byt
 }
 
 /** Writes (or replaces) a page's index row; `body` is the indexed part of its latest text, or '' for none. */
-export function writeIndexRow(store: Store, rowid: number, title: string, url: string, body: string, replace: boolean): void {
+export function writeIndexRow(
+  store: Store,
+  rowid: number,
+  title: string,
+  url: string,
+  body: string,
+  replace: boolean,
+): void {
   if (replace) store.run(`DELETE FROM fts WHERE rowid = ?`, rowid);
-  store.run(`INSERT INTO fts (rowid, title, url, body) VALUES (?, ?, ?, ?)`, rowid, segment(title), segment(urlWords(url)), body === '' ? '' : segment(body));
+  store.run(
+    `INSERT INTO fts (rowid, title, url, body) VALUES (?, ?, ?, ?)`,
+    rowid,
+    segment(title),
+    segment(urlWords(url)),
+    body === '' ? '' : segment(body),
+  );
 }
 
 export function deleteIndexRow(store: Store, rowid: number): void {

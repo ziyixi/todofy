@@ -42,7 +42,7 @@ async function failureOf(id: string): Promise<FailureReason | undefined> {
 }
 
 describe('every request', () => {
-  it('names this agent, what the source reads and the watch\'s Accept-Language, and sends no credential', async () => {
+  it("names this agent, what the source reads and the watch's Accept-Language, and sends no credential", async () => {
     await at(clock + DAY);
     h.sites.html('https://agent.example.com/p', body);
     await create('agent', { uri: 'https://agent.example.com/p', requestLocale: 'en-GB,en;q=0.9' });
@@ -62,7 +62,9 @@ describe('every request', () => {
     h.sites.html('https://locale.example.com/p', body);
     await create('locale', { uri: 'https://locale.example.com/p' });
     await h.run(clock);
-    expect(h.sites.requestsTo('https://locale.example.com/p')[0]?.headers['accept-language']).toBe('zh-CN,zh;q=0.9,en;q=0.8');
+    expect(h.sites.requestsTo('https://locale.example.com/p')[0]?.headers['accept-language']).toBe(
+      'zh-CN,zh;q=0.9,en;q=0.8',
+    );
   });
 });
 
@@ -72,7 +74,10 @@ describe('robots.txt', () => {
     let robotsFetches = 0;
     h.sites.robots('https://robots.example.com', () => {
       robotsFetches += 1;
-      return { headers: { 'content-type': 'text/plain' }, body: 'User-agent: *\nDisallow: /private\n\nUser-agent: ziyixi-watch\nDisallow: /secret\nAllow: /secret/ok\n' };
+      return {
+        headers: { 'content-type': 'text/plain' },
+        body: 'User-agent: *\nDisallow: /private\n\nUser-agent: ziyixi-watch\nDisallow: /secret\nAllow: /secret/ok\n',
+      };
     });
     h.sites.html('https://robots.example.com/secret/page', body);
     h.sites.html('https://robots.example.com/private/page', body);
@@ -93,7 +98,11 @@ describe('robots.txt', () => {
     expect(robotsFetches).toBe(2);
     // The owner's override (FetchPolicy.ignore_robots).
     const watch = await h.api.getWatch({ name: 'watches/denied' });
-    await h.api.updateWatch({ watch: { name: watch.name, fetchPolicy: { ignoreRobots: true } }, updateMask: { paths: ['fetch_policy.ignore_robots'] }, requestId: op() });
+    await h.api.updateWatch({
+      watch: { name: watch.name, fetchPolicy: { ignoreRobots: true } },
+      updateMask: { paths: ['fetch_policy.ignore_robots'] },
+      requestId: op(),
+    });
     await at(clock + 7 * HOUR);
     await h.run(clock);
     expect(h.sites.requestsTo('https://robots.example.com/secret/page')).toHaveLength(1);
@@ -116,8 +125,14 @@ describe('robots.txt', () => {
 describe('robots.txt that is hard to read', () => {
   it('behind a redirect to http it is still read (it is public), and its Disallow holds', async () => {
     await at(clock + DAY);
-    h.sites.robots('https://legacy.example.net', { status: 301, headers: { location: 'http://legacy.example.net/robots.txt' } });
-    h.sites.set('http://legacy.example.net/robots.txt', { headers: { 'content-type': 'text/plain' }, body: 'User-agent: *\nDisallow: /\n' });
+    h.sites.robots('https://legacy.example.net', {
+      status: 301,
+      headers: { location: 'http://legacy.example.net/robots.txt' },
+    });
+    h.sites.set('http://legacy.example.net/robots.txt', {
+      headers: { 'content-type': 'text/plain' },
+      body: 'User-agent: *\nDisallow: /\n',
+    });
     h.sites.html('https://legacy.example.net/p', body);
     await create('legacy', { uri: 'https://legacy.example.net/p' });
     await h.run(clock);
@@ -127,7 +142,10 @@ describe('robots.txt that is hard to read', () => {
 
   it('behind a redirect our policy refuses (an IP literal) it reads as unreachable: everything disallowed, never "no robots.txt"', async () => {
     await at(clock + DAY);
-    h.sites.robots('https://hidden.example.net', { status: 302, headers: { location: 'https://127.0.0.1/robots.txt' } });
+    h.sites.robots('https://hidden.example.net', {
+      status: 302,
+      headers: { location: 'https://127.0.0.1/robots.txt' },
+    });
     h.sites.html('https://hidden.example.net/p', body);
     await create('hidden', { uri: 'https://hidden.example.net/p' });
     await h.run(clock);
@@ -138,7 +156,10 @@ describe('robots.txt that is hard to read', () => {
 
   it('over 512 KiB it is read up to that size (RFC 9309 §2.5), not ignored', async () => {
     await at(clock + DAY);
-    h.sites.robots('https://bigrobots.example.net', { headers: { 'content-type': 'text/plain' }, body: `User-agent: *\nDisallow: /p\n${'# padding\n'.repeat(60_000)}` });
+    h.sites.robots('https://bigrobots.example.net', {
+      headers: { 'content-type': 'text/plain' },
+      body: `User-agent: *\nDisallow: /p\n${'# padding\n'.repeat(60_000)}`,
+    });
     h.sites.html('https://bigrobots.example.net/p', body);
     await create('bigrobots', { uri: 'https://bigrobots.example.net/p' });
     await h.run(clock);
@@ -150,9 +171,15 @@ describe('robots.txt that is hard to read', () => {
 describe('redirect targets get the etiquette of the watched host', () => {
   it('a cross-host redirect never fetches a path the target host disallows in robots.txt', async () => {
     await at(clock + DAY);
-    h.sites.robots('https://target.example.net', { headers: { 'content-type': 'text/plain' }, body: 'User-agent: *\nDisallow: /\n' });
+    h.sites.robots('https://target.example.net', {
+      headers: { 'content-type': 'text/plain' },
+      body: 'User-agent: *\nDisallow: /\n',
+    });
     h.sites.html('https://target.example.net/private', body);
-    h.sites.set('https://short.example.com/x', { status: 302, headers: { location: 'https://target.example.net/private' } });
+    h.sites.set('https://short.example.com/x', {
+      status: 302,
+      headers: { location: 'https://target.example.net/private' },
+    });
     await create('via', { uri: 'https://short.example.com/x' });
     await h.run(clock);
     expect(h.sites.requestsTo('https://target.example.net/private')).toEqual([]);
@@ -162,7 +189,10 @@ describe('redirect targets get the etiquette of the watched host', () => {
 
   it('a same-host redirect never fetches a path robots.txt disallows', async () => {
     await at(clock + DAY);
-    h.sites.robots('https://same.example.net', { headers: { 'content-type': 'text/plain' }, body: 'User-agent: *\nDisallow: /private\n' });
+    h.sites.robots('https://same.example.net', {
+      headers: { 'content-type': 'text/plain' },
+      body: 'User-agent: *\nDisallow: /private\n',
+    });
     h.sites.set('https://same.example.net/open', { status: 302, headers: { location: '/private/page' } });
     h.sites.html('https://same.example.net/private/page', body);
     await create('same', { uri: 'https://same.example.net/open' });
@@ -173,7 +203,11 @@ describe('redirect targets get the etiquette of the watched host', () => {
 
   it("a redirect does not reach a host that is backing off (its 429's Retry-After): the check waits, it does not fail", async () => {
     await at(clock + DAY);
-    h.sites.set('https://busy.example.net/p', { status: 429, headers: { 'retry-after': '86400', 'content-type': 'text/plain' }, body: 'slow down' });
+    h.sites.set('https://busy.example.net/p', {
+      status: 429,
+      headers: { 'retry-after': '86400', 'content-type': 'text/plain' },
+      body: 'slow down',
+    });
     h.sites.set('https://hop.example.com/x', { status: 302, headers: { location: 'https://busy.example.net/p' } });
     await create('busy', { uri: 'https://busy.example.net/p' });
     await h.run(clock);
@@ -221,7 +255,13 @@ describe('one request at a time per host', () => {
         return { headers: { 'content-type': 'text/html' }, body };
       });
     }
-    await Promise.all(['/a', '/b'].map((path) => h.api.previewWatch({ watch: { displayName: 'p', uri: `https://overlap.example.net${path}`, fetchPolicy: { ignoreRobots: true } } })));
+    await Promise.all(
+      ['/a', '/b'].map((path) =>
+        h.api.previewWatch({
+          watch: { displayName: 'p', uri: `https://overlap.example.net${path}`, fetchPolicy: { ignoreRobots: true } },
+        }),
+      ),
+    );
     expect(h.sites.requestsTo('https://overlap.example.net/', true)).toHaveLength(2);
     expect(most).toBe(1);
   });
@@ -240,7 +280,12 @@ describe('one request at a time per host', () => {
     h.sites.set('https://shared.example.net/watched', slow);
     h.sites.set('https://shared.example.net/other', slow);
     await create('shared', { uri: 'https://shared.example.net/watched', fetchPolicy: { ignoreRobots: true } });
-    await Promise.all([h.step(clock), h.api.previewWatch({ watch: { displayName: 'p', uri: 'https://shared.example.net/other', fetchPolicy: { ignoreRobots: true } } })]);
+    await Promise.all([
+      h.step(clock),
+      h.api.previewWatch({
+        watch: { displayName: 'p', uri: 'https://shared.example.net/other', fetchPolicy: { ignoreRobots: true } },
+      }),
+    ]);
     expect(most).toBe(1);
   });
 });
@@ -287,7 +332,11 @@ describe('the 15 minutes per URL count previews too', () => {
       if (!edited) {
         edited = true;
         const watch = await h.api.getWatch({ name: 'watches/race' });
-        await h.api.updateWatch({ watch: { name: watch.name, etag: watch.etag, trigger: { textAppears: { text: 'SOLD' } } }, updateMask: { paths: ['trigger', 'etag'] }, requestId: op() });
+        await h.api.updateWatch({
+          watch: { name: watch.name, etag: watch.etag, trigger: { textAppears: { text: 'SOLD' } } },
+          updateMask: { paths: ['trigger', 'etag'] },
+          requestId: op(),
+        });
       }
       return { headers: { 'content-type': 'text/html; charset=utf-8' }, body };
     });
@@ -314,12 +363,17 @@ describe('each check is stamped with its own time', () => {
       return { headers: { 'content-type': 'text/html' }, body };
     });
     const afterLane4 = async () => {
-      for (let waited = 0; waited < 400 && h.sites.requestsTo('https://lane4.example.net/p').length === 0; waited += 5) await new Promise((resolve) => setTimeout(resolve, 5));
+      for (let waited = 0; waited < 400 && h.sites.requestsTo('https://lane4.example.net/p').length === 0; waited += 5)
+        await new Promise((resolve) => setTimeout(resolve, 5));
       return { headers: { 'content-type': 'text/html' }, body };
     };
     for (const n of [2, 3]) h.sites.set(`https://lane${String(n)}.example.net/p`, afterLane4);
     h.sites.html('https://lane4.example.net/p', body);
-    for (const n of [1, 2, 3, 4]) await create(`lane${String(n)}`, { uri: `https://lane${String(n)}.example.net/p`, fetchPolicy: { ignoreRobots: true } });
+    for (const n of [1, 2, 3, 4])
+      await create(`lane${String(n)}`, {
+        uri: `https://lane${String(n)}.example.net/p`,
+        fetchPolicy: { ignoreRobots: true },
+      });
     await h.step(start);
     expect((await watchRow(h, 'lane1'))['last_fetch_at']).toBe(start);
     expect((await watchRow(h, 'lane4'))['last_fetch_at']).toBe(start + 5 * MINUTE);
@@ -337,9 +391,14 @@ describe('spacing and backoff', () => {
     await create('busy-a', { uri: 'https://busy.example.com/a' });
     await create('busy-b', { uri: 'https://busy.example.com/b' });
     await h.step(clock);
-    const pages = () => h.sites.requests.filter((request) => request.url.startsWith('https://busy.example.com/') && !request.url.endsWith('/robots.txt'));
+    const pages = () =>
+      h.sites.requests.filter(
+        (request) => request.url.startsWith('https://busy.example.com/') && !request.url.endsWith('/robots.txt'),
+      );
     expect(pages()).toHaveLength(1);
-    const deferred = [await watchRow(h, 'busy-a'), await watchRow(h, 'busy-b')].find((row) => row['last_check_at'] === null);
+    const deferred = [await watchRow(h, 'busy-a'), await watchRow(h, 'busy-b')].find(
+      (row) => row['last_check_at'] === null,
+    );
     expect(deferred?.['next_check_at']).toBe(clock + 30_000);
     await h.step(clock + 29_000);
     expect(pages()).toHaveLength(1);
@@ -349,7 +408,11 @@ describe('spacing and backoff', () => {
 
   it('429 with Retry-After: the host is not asked before it; 503 without one backs off 15 minutes, doubling', async () => {
     await at(clock + DAY);
-    h.sites.set('https://limited.example.com/p', { status: 429, headers: { 'retry-after': '7200' }, body: 'slow down' });
+    h.sites.set('https://limited.example.com/p', {
+      status: 429,
+      headers: { 'retry-after': '7200' },
+      body: 'slow down',
+    });
     await create('limited', { uri: 'https://limited.example.com/p' });
     await h.run(clock);
     const watch = await h.api.getWatch({ name: 'watches/limited' });
@@ -363,11 +426,17 @@ describe('spacing and backoff', () => {
     h.sites.set('https://unavailable.example.com/p', { status: 503, body: 'busy' });
     await create('unavailable', { uri: 'https://unavailable.example.com/p' });
     await h.run(clock);
-    const host = async () => (await h.sql<{ backoff_until: number; backoff_level: number }>('SELECT backoff_until, backoff_level FROM hosts WHERE host = ?', 'unavailable.example.com'))[0];
+    const host = async () =>
+      (
+        await h.sql<{ backoff_until: number; backoff_level: number }>(
+          'SELECT backoff_until, backoff_level FROM hosts WHERE host = ?',
+          'unavailable.example.com',
+        )
+      )[0];
     expect(await host()).toEqual({ backoff_until: clock + 15 * MINUTE, backoff_level: 1 });
   });
 
-  it('an owner\'s check runs at once, but never sooner than 15 minutes after the page\'s last fetch', async () => {
+  it("an owner's check runs at once, but never sooner than 15 minutes after the page's last fetch", async () => {
     await at(clock + DAY);
     h.sites.html('https://soon.example.com/p', body);
     await create('soon', { uri: 'https://soon.example.com/p' });
@@ -387,24 +456,50 @@ describe('redirects, size and time', () => {
     await at(clock + DAY);
     h.sites.set('https://moved.example.com/old', { status: 301, headers: { location: '/new' } });
     h.sites.html('https://moved.example.com/new', body);
-    const targets = ['http://127.0.0.1/admin', 'https://home.ziyixi.science/', 'https://app.cloudflare-579.workers.dev/', 'http://plain.example.com/', 'https://[::1]/'];
-    targets.forEach((target, n) => h.sites.set(`https://evil${String(n)}.example.com/p`, { status: 302, headers: { location: target } }));
-    for (let hop = 0; hop < 7; hop++) h.sites.set(`https://loop.example.com/${String(hop)}`, { status: 302, headers: { location: `/${String(hop + 1)}` } });
+    const targets = [
+      'http://127.0.0.1/admin',
+      'https://home.ziyixi.science/',
+      'https://app.cloudflare-579.workers.dev/',
+      'http://plain.example.com/',
+      'https://[::1]/',
+    ];
+    targets.forEach((target, n) =>
+      h.sites.set(`https://evil${String(n)}.example.com/p`, { status: 302, headers: { location: target } }),
+    );
+    for (let hop = 0; hop < 7; hop++)
+      h.sites.set(`https://loop.example.com/${String(hop)}`, {
+        status: 302,
+        headers: { location: `/${String(hop + 1)}` },
+      });
     await create('moved', { uri: 'https://moved.example.com/old' });
     for (const n of targets.keys()) await create(`evil${String(n)}`, { uri: `https://evil${String(n)}.example.com/p` });
     await create('loop', { uri: 'https://loop.example.com/0' });
     await h.run(clock);
     expect(await failureOf('moved')).toBe(FailureReason.UNSPECIFIED);
-    for (const n of targets.keys()) expect(await failureOf(`evil${String(n)}`), targets[n]).toBe(FailureReason.REDIRECT_REFUSED);
+    for (const n of targets.keys())
+      expect(await failureOf(`evil${String(n)}`), targets[n]).toBe(FailureReason.REDIRECT_REFUSED);
     expect(await failureOf('loop')).toBe(FailureReason.REDIRECT_REFUSED);
     // The refused targets were never requested.
-    expect(h.sites.requests.filter((request) => request.url.includes('127.0.0.1') || request.url.includes('ziyixi.science') || request.url.includes('workers.dev') || request.url.startsWith('http:'))).toEqual([]);
-    expect(h.sites.requestsTo('https://loop.example.com/', true).filter((request) => !request.url.endsWith('robots.txt'))).toHaveLength(6);
+    expect(
+      h.sites.requests.filter(
+        (request) =>
+          request.url.includes('127.0.0.1') ||
+          request.url.includes('ziyixi.science') ||
+          request.url.includes('workers.dev') ||
+          request.url.startsWith('http:'),
+      ),
+    ).toEqual([]);
+    expect(
+      h.sites.requestsTo('https://loop.example.com/', true).filter((request) => !request.url.endsWith('robots.txt')),
+    ).toHaveLength(6);
   });
 
   it('a body over 2 MiB is TOO_LARGE; an answer slower than the timeout is TIMEOUT', async () => {
     await at(clock + DAY);
-    h.sites.set('https://large.example.com/p', { headers: { 'content-type': 'text/html' }, body: `<html><body><p>${'x'.repeat(2 * 1024 * 1024 + 10)}</p></body></html>` });
+    h.sites.set('https://large.example.com/p', {
+      headers: { 'content-type': 'text/html' },
+      body: `<html><body><p>${'x'.repeat(2 * 1024 * 1024 + 10)}</p></body></html>`,
+    });
     h.sites.set('https://slow.example.com/p', { headers: { 'content-type': 'text/html' }, body, delayMs: 1500 });
     await create('large', { uri: 'https://large.example.com/p' });
     await create('slow', { uri: 'https://slow.example.com/p' });
@@ -432,7 +527,10 @@ describe('the alarm', () => {
     expect(watches.filter((watch) => watch.health?.lastCheckTime === undefined)).toEqual([]);
     expect(watches.every((watch) => watch.state === Watch_State.ACTIVE)).toBe(true);
     // The day's ledger counts every request (robots.txt included).
-    const [ledger] = await h.sql<{ fetches: number }>('SELECT fetches FROM ledger WHERE day = ?', new Date(clock).toISOString().slice(0, 10));
+    const [ledger] = await h.sql<{ fetches: number }>(
+      'SELECT fetches FROM ledger WHERE day = ?',
+      new Date(clock).toISOString().slice(0, 10),
+    );
     expect(ledger?.fetches).toBeGreaterThanOrEqual(60);
   });
 });
@@ -493,7 +591,11 @@ export default {
 };
 `;
 
-async function withReader<T>(handler: FakeHandler, onStall: (read: number, net: FakeNet) => Promise<void>, run: (mf: Miniflare, net: FakeNet) => Promise<T>): Promise<T> {
+async function withReader<T>(
+  handler: FakeHandler,
+  onStall: (read: number, net: FakeNet) => Promise<void>,
+  run: (mf: Miniflare, net: FakeNet) => Promise<T>,
+): Promise<T> {
   const net = new FakeNet(handler);
   const mf = new Miniflare(
     convertV4MiniflareOptions({
@@ -530,7 +632,12 @@ describe('the fake network', () => {
     const pageData = syntheticBody(FAKE_NET_PAGE_BYTES);
     let stalled: { read: number; served: number } | undefined;
     const result = await withReader(
-      (request) => Promise.resolve(request.url === FAKE_NET_PAGE ? new Response(pageData.bytes, { headers: { 'content-type': 'text/html' } }) : new Response('not found', { status: 404 })),
+      (request) =>
+        Promise.resolve(
+          request.url === FAKE_NET_PAGE
+            ? new Response(pageData.bytes, { headers: { 'content-type': 'text/html' } })
+            : new Response('not found', { status: 404 }),
+        ),
       async (read, net) => {
         await new Promise((resolve) => setTimeout(resolve, FAKE_NET_STALL_MS));
         stalled = { read, served: net.served.get(FAKE_NET_PAGE) ?? 0 };
@@ -539,20 +646,31 @@ describe('the fake network', () => {
     );
     expect(result, 'the whole page, intact').toEqual({ read: FAKE_NET_PAGE_BYTES, sum: pageData.sum });
     expect(stalled?.read).toBeGreaterThan(0);
-    expect((stalled?.served ?? Infinity) - (stalled?.read ?? 0), `bytes sent ahead of the stalled reader (a slice is ${String(BODY_SLICE_BYTES)})`).toBeLessThanOrEqual(FAKE_NET_MAX_AHEAD_BYTES);
+    expect(
+      (stalled?.served ?? Infinity) - (stalled?.read ?? 0),
+      `bytes sent ahead of the stalled reader (a slice is ${String(BODY_SLICE_BYTES)})`,
+    ).toBeLessThanOrEqual(FAKE_NET_MAX_AHEAD_BYTES);
   });
 
   it('passes the request (method, URL, headers, body) and the answer (status, headers, body, none, empty) through', async () => {
     const seen: { url: string; method: string; sent: string | null; body: string }[] = [];
     const answers = await withReader(
       async (request) => {
-        seen.push({ url: request.url, method: request.method, sent: request.headers.get('x-sent'), body: await request.text() });
+        seen.push({
+          url: request.url,
+          method: request.method,
+          sent: request.headers.get('x-sent'),
+          body: await request.text(),
+        });
         if (request.url.endsWith('/not-modified')) return new Response(null, { status: 304 });
         if (request.url.endsWith('/blank')) return new Response('');
         return new Response('answered', { status: 201, headers: { 'x-answered': 'yes' } });
       },
       () => Promise.resolve(),
-      async (mf) => [await (await mf.dispatchFetch('http://reader/echo')).json(), await (await mf.dispatchFetch('http://reader/empty')).json()],
+      async (mf) => [
+        await (await mf.dispatchFetch('http://reader/echo')).json(),
+        await (await mf.dispatchFetch('http://reader/empty')).json(),
+      ],
     );
     expect(answers).toEqual([
       { status: 201, header: 'yes', body: 'answered' },
@@ -568,4 +686,3 @@ describe('the fake network', () => {
     ]);
   });
 });
-

@@ -1,6 +1,6 @@
-import { ChevronDown, ChevronRight, Inbox, Trash2 } from "lucide-react";
-import type { MailCategory } from "@ziyixi/proto/tasks/ui/v1/mail_pb";
-import type { MailItem } from "@ziyixi/proto/todofy/mail/v1/mail_service_pb";
+import { ChevronDown, ChevronRight, Inbox, Trash2 } from 'lucide-react';
+import type { MailCategory } from '@ziyixi/proto/tasks/ui/v1/mail_pb';
+import type { MailItem } from '@ziyixi/proto/todofy/mail/v1/mail_service_pb';
 
 export type MailSummary = { loading?: boolean; text?: string; error?: string };
 export function MailRow({
@@ -29,30 +29,21 @@ export function MailRow({
   onDelete: () => void;
 }) {
   const received = item.receiveTime
-    ? new Date(Number(item.receiveTime.seconds) * 1000).toLocaleString(
-        undefined,
-        {
-          month: "short",
-          day: "numeric",
-          hour: "numeric",
-          minute: "2-digit",
-        },
-      )
-    : "";
+    ? new Date(Number(item.receiveTime.seconds) * 1000).toLocaleString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      })
+    : '';
   return (
     <li className="native-mail-item">
       <div className="native-mail-row">
-        <button
-          className="native-mail-preview"
-          aria-expanded={expanded}
-          onClick={onToggle}
-        >
+        <button className="native-mail-preview" aria-expanded={expanded} onClick={onToggle}>
           {expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
           <span>
-            <strong>{item.title || "(No subject)"}</strong>
-            {item.brief && (
-              <span className="native-mail-brief">{item.brief}</span>
-            )}
+            <strong>{item.title || '(No subject)'}</strong>
+            {item.brief && <span className="native-mail-brief">{item.brief}</span>}
           </span>
         </button>
         <time>{received}</time>
@@ -60,7 +51,7 @@ export function MailRow({
       {expanded && (
         <div className="native-mail-summary">
           {summary?.loading ? (
-            "Loading summary…"
+            'Loading summary…'
           ) : summary?.error ? (
             <p role="alert">
               {summary.error}
@@ -69,7 +60,7 @@ export function MailRow({
               </button>
             </p>
           ) : (
-            summary?.text || "No summary is available."
+            summary?.text || 'No summary is available.'
           )}
         </div>
       )}
@@ -78,10 +69,7 @@ export function MailRow({
           <button
             key={category.id}
             className="native-mail-category"
-            disabled={
-              busy ||
-              (pendingCategory !== undefined && pendingCategory !== category.id)
-            }
+            disabled={busy || (pendingCategory !== undefined && pendingCategory !== category.id)}
             title={`Create task with ${label.title} · P${category.priority}`}
             onClick={() => onFile(category)}
           >
@@ -89,23 +77,13 @@ export function MailRow({
             <span>· P{category.priority}</span>
           </button>
         ))}
-        <button
-          className="native-mail-create"
-          disabled={busy}
-          onClick={() => onFile()}
-        >
-          {saving
-            ? "Saving…"
-            : pendingCategory !== undefined
-              ? "Retry"
-              : item.taskId
-                ? "Move to Inbox"
-                : "Create task"}
+        <button className="native-mail-create" disabled={busy} onClick={() => onFile()}>
+          {saving ? 'Saving…' : pendingCategory !== undefined ? 'Retry' : item.taskId ? 'Move to Inbox' : 'Create task'}
           <Inbox size={13} />
         </button>
         <button
           className="icon-button native-mail-delete"
-          aria-label={`Delete mail ${item.title || "(No subject)"}`}
+          aria-label={`Delete mail ${item.title || '(No subject)'}`}
           disabled={busy}
           onClick={onDelete}
         >

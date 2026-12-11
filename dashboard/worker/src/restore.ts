@@ -23,9 +23,24 @@
  */
 import type { CopyFacts } from '@ziyixi/backup-copy';
 import {
-  backupStatusView as statusView, DRILL_OBJECT, drillDue, drillRecord, drillTick, RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES,
-  RESTORE_STEP_PARTS, restoreView, secondCopyView, sqlRestore, startDrill, verificationView, type DrillRecord, type DrillScratch,
-  type RestoreState, type Verification,
+  backupStatusView as statusView,
+  DRILL_OBJECT,
+  drillDue,
+  drillRecord,
+  drillTick,
+  RESTORE_MAX_ERRORS,
+  RESTORE_RETRY_MS,
+  RESTORE_STEP_BYTES,
+  RESTORE_STEP_PARTS,
+  restoreView,
+  secondCopyView,
+  sqlRestore,
+  startDrill,
+  verificationView,
+  type DrillRecord,
+  type DrillScratch,
+  type RestoreState,
+  type Verification,
 } from '@ziyixi/backup-kit';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import { ATTENTION_SEQUENCE_KEY } from './attention-state.ts';
@@ -34,7 +49,14 @@ import { endRestoredRuns } from './guardrails/ledger.ts';
 import { ITEMS_TABLE } from './items/schema.ts';
 import { secondCopyStale } from './second-copy.ts';
 
-export { RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, RESTORE_STEP_PARTS, type RestoreState, type Verification };
+export {
+  RESTORE_MAX_ERRORS,
+  RESTORE_RETRY_MS,
+  RESTORE_STEP_BYTES,
+  RESTORE_STEP_PARTS,
+  type RestoreState,
+  type Verification,
+};
 export { DRILL_OBJECT, drillRecord, drillTick, type DrillRecord, type DrillScratch };
 /**
  * Attention occurrence numbers a restored store skips: far more new occurrences than Home records in years (a few a
@@ -47,22 +69,37 @@ export const ITEM_NUMBER_GAP = 10_000;
 export const RESTORE_RUNNING = 'restore_running';
 
 /** RestoreBackup's refusals; api.ts maps each to its reason. */
-export type RestoreRefusal = 'invalid_backup' | 'backup_not_found' | 'backup_unsupported' | 'store_not_empty' | 'restore_running';
+export type RestoreRefusal =
+  'invalid_backup' | 'backup_not_found' | 'backup_unsupported' | 'store_not_empty' | 'restore_running';
 export type StartedRestore = { readonly ok: true } | { readonly ok: false; readonly code: RestoreRefusal };
 
 /** Home's fresh start, in the last step's transaction: the numbers that must not be handed out again, the lost runs. */
 function freshStart(sql: SqlStorage, _state: RestoreState, now: number): void {
   // Past every occurrence number the backup holds (its head and its rows), by the gap: see the file's comment.
-  const head = sql.exec<{ n: number }>(`SELECT max(
+  const head = sql
+    .exec<{ n: number }>(
+      `SELECT max(
       coalesce((SELECT CAST(doc AS INTEGER) FROM state WHERE key = ?), 0),
-      coalesce((SELECT max(occurrence_seq) FROM attention_occurrences), 0)) AS n`, ATTENTION_SEQUENCE_KEY).one().n;
-  sql.exec(`INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?)
+      coalesce((SELECT max(occurrence_seq) FROM attention_occurrences), 0)) AS n`,
+      ATTENTION_SEQUENCE_KEY,
+    )
+    .one().n;
+  sql.exec(
+    `INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?)
     ON CONFLICT (key) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at`,
-  ATTENTION_SEQUENCE_KEY, String(head + ATTENTION_SEQUENCE_GAP), now);
+    ATTENTION_SEQUENCE_KEY,
+    String(head + ATTENTION_SEQUENCE_GAP),
+    now,
+  );
   // Past every item number the backup holds (its sequence and its rows), by the gap, even when it holds none.
-  const items = sql.exec<{ n: number }>(`SELECT max(
+  const items = sql
+    .exec<{ n: number }>(
+      `SELECT max(
       coalesce((SELECT seq FROM sqlite_sequence WHERE name = ?), 0),
-      coalesce((SELECT max(number) FROM ${ITEMS_TABLE}), 0)) AS n`, ITEMS_TABLE).one().n;
+      coalesce((SELECT max(number) FROM ${ITEMS_TABLE}), 0)) AS n`,
+      ITEMS_TABLE,
+    )
+    .one().n;
   sql.exec('DELETE FROM sqlite_sequence WHERE name = ?', ITEMS_TABLE);
   sql.exec('INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)', ITEMS_TABLE, items + ITEM_NUMBER_GAP);
   // A run the backup holds unfinished is never continued (guardrails/ledger.ts): the source may have run it since.
@@ -79,7 +116,12 @@ export const { restoreState, restoreUnfinished, restoreDue, restoreStep } = rest
  * one (latest.json) when it is empty: only into an empty store, from a complete backup whose tables and columns this
  * release has. The caller arms the Alarm when it starts.
  */
-export async function startRestore(storage: BackupStorage, bucket: R2Bucket | undefined, named: string, now: number): Promise<StartedRestore> {
+export async function startRestore(
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+  named: string,
+  now: number,
+): Promise<StartedRestore> {
   const started = await restore.startRestore(storage, bucket, named, now);
   if (started.ok) return { ok: true };
   return { ok: false, code: started.code === 'backup_unreadable' ? 'backup_unsupported' : started.code };
@@ -90,7 +132,11 @@ export async function startRestore(storage: BackupStorage, bucket: R2Bucket | un
  * DRILL_OBJECT: starts (or resumes) a drill of the newest complete backup with this same restore, into that empty
  * object; null, or the start's refusal. The caller arms the scratch's Alarm on null.
  */
-export function startHomeDrill(storage: BackupStorage, bucket: R2Bucket | undefined, now: number): Promise<string | null> {
+export function startHomeDrill(
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+  now: number,
+): Promise<string | null> {
   return startDrill(restore, storage, bucket, now);
 }
 
@@ -105,8 +151,13 @@ export function homeDrillDue(storage: BackupStorage, bucket: R2Bucket | undefine
  * `now`; left out when null), its newest verification and, unless `restore` is false (the backup overview), the last
  * restore into this store, as @ziyixi/backup-kit's status.ts writes them.
  */
-export function backupStatusView(storage: BackupStorage, bucket: R2Bucket | undefined, copy: CopyFacts | null, now: number,
-  options: { readonly restore?: boolean } = {}): BackupStatus {
+export function backupStatusView(
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+  copy: CopyFacts | null,
+  now: number,
+  options: { readonly restore?: boolean } = {},
+): BackupStatus {
   const facts = backupStatus(storage, bucket).facts;
   const state = options.restore === false ? undefined : restoreState(storage);
   return statusView(facts, {

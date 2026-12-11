@@ -60,14 +60,37 @@
  * - `until_too_far` when the until is more than its untilMaxHours ahead of the coordinator's clock;
  * - `maintenance` in maintenance mode (an end too: the hold then ends by itself). */
 import {
-  backupNowRefusal as sharedBackupNowRefusal, inputKey, isCatalogCode, MAX_REFUSED, MAX_RUNS, opRunAnswer as answer,
-  type OperationFacts, type OpRun, parseRunId, parseRunOpInput, pauseRefusal as untilRefusal, RECENT_BACKUP_MS,
-  REFUSED_RETENTION_MS, RUN_RETENTION_MS, type RunOpInput, untilEffect, utcDay as day,
+  backupNowRefusal as sharedBackupNowRefusal,
+  inputKey,
+  isCatalogCode,
+  MAX_REFUSED,
+  MAX_RUNS,
+  opRunAnswer as answer,
+  type OperationFacts,
+  type OpRun,
+  parseRunId,
+  parseRunOpInput,
+  pauseRefusal as untilRefusal,
+  RECENT_BACKUP_MS,
+  REFUSED_RETENTION_MS,
+  RUN_RETENTION_MS,
+  type RunOpInput,
+  untilEffect,
+  utcDay as day,
 } from '@ziyixi/ops-kit';
 import { opsError } from './ops-guard.ts';
 
 // The ledger's rules every app shares (packages/ops-kit): input parsing, codes, retention and bounds.
-export { isCatalogCode, MAX_REFUSED, MAX_RUNS, parseRunId, parseRunOpInput, RECENT_BACKUP_MS, REFUSED_RETENTION_MS, RUN_RETENTION_MS };
+export {
+  isCatalogCode,
+  MAX_REFUSED,
+  MAX_RUNS,
+  parseRunId,
+  parseRunOpInput,
+  RECENT_BACKUP_MS,
+  REFUSED_RETENTION_MS,
+  RUN_RETENTION_MS,
+};
 /** What this code holds of an operation, as mail-hero/app.toml `[[operations]]` declares it (docs/service-catalog.md
  * "Operations"; test/ops-catalog.test.mjs compares the two). */
 export type { OperationFacts };
@@ -75,6 +98,7 @@ export type { OperationFacts };
  * four times a UTC day: with MAX_RETRIES_PER_RUN, at most 80 events a day get one more attempt, about one day of mail.
  * pause_sending holds sending for at most a day at a time: a held delivery's automatic window (7 days or 48 attempts)
  * keeps running, so a day of hold leaves it six, and the owner's 30-day retry window is untouched. */
+// prettier-ignore
 export const OPERATION_TABLE = {
   // BEGIN service-catalog operation-table
   backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
@@ -101,24 +125,55 @@ export interface BackupNowHost {
 }
 export type BackupNowFacts = ReturnType<BackupNowHost['facts']>;
 /** How a backup_now snapshot ended, as the runner reports it. */
-export interface BackupNowEnd { succeeded: boolean; error: string | null; files: number | null; bytes: number | null }
+export interface BackupNowEnd {
+  succeeded: boolean;
+  error: string | null;
+  files: number | null;
+  bytes: number | null;
+}
 
 /** Pure: why backup_now may not start now (a refusal code), or null. `startedToday` counts this UTC day's runs that
  * were not refused; `lastComplete` is null when no complete backup is known (or it was not read). */
-export function backupNowRefusal(input: Pick<RunOpInput, 'target' | 'until'>, facts: BackupNowFacts, startedToday: number,
-  lastComplete: number | null, now: number): string | null {
-  const blocked = facts.maintenance ? 'maintenance' : !facts.configured ? 'backup_unconfigured'
-    : !facts.enabled ? 'backup_disabled' : facts.manualRequired ? 'manual_required' : null;
-  return sharedBackupNowRefusal(input, { blocked, startedToday, perUtcDay: OPERATION_TABLE.backup_now.perUtcDay,
-    active: facts.active, lastComplete }, now);
+export function backupNowRefusal(
+  input: Pick<RunOpInput, 'target' | 'until'>,
+  facts: BackupNowFacts,
+  startedToday: number,
+  lastComplete: number | null,
+  now: number,
+): string | null {
+  const blocked = facts.maintenance
+    ? 'maintenance'
+    : !facts.configured
+      ? 'backup_unconfigured'
+      : !facts.enabled
+        ? 'backup_disabled'
+        : facts.manualRequired
+          ? 'manual_required'
+          : null;
+  return sharedBackupNowRefusal(
+    input,
+    { blocked, startedToday, perUtcDay: OPERATION_TABLE.backup_now.perUtcDay, active: facts.active, lastComplete },
+    now,
+  );
 }
 
 /** What retry_failed_deliveries reads in the coordinator, without D1: maintenance mode, the deployment's hold on sending
  * (FORCE_SEND_PAUSED), pause_sending's hold, and a snapshot holding the write lease. */
-export interface RetryFacts { maintenance: boolean; forceSendPaused: boolean; opPaused: boolean; backupActive: boolean }
+export interface RetryFacts {
+  maintenance: boolean;
+  forceSendPaused: boolean;
+  opPaused: boolean;
+  backupActive: boolean;
+}
 /** What it reads in D1 before it starts (ops-retry.ts retryTarget, one statement): the owner's pause, the default target
  * and its holds, and whether any failed delivery qualifies. */
-export interface RetryTarget { sendPaused: boolean; forwarding: boolean; endpointPaused: boolean; endpointBlocked: boolean; eligible: boolean }
+export interface RetryTarget {
+  sendPaused: boolean;
+  forwarding: boolean;
+  endpointPaused: boolean;
+  endpointBlocked: boolean;
+  eligible: boolean;
+}
 /** What retry_failed_deliveries reads and writes (coordinator.ts wires it to ops-retry.ts and the job table). */
 export interface RetryHost {
   facts(): RetryFacts;
@@ -132,8 +187,13 @@ export interface RetryHost {
 
 /** Pure: why retry_failed_deliveries may not start now (a refusal code), or null. `startedToday` counts this UTC day's
  * runs that were not refused, `busy` is another run of it writing now; `target` is null when D1 was not read yet. */
-export function retryRefusal(input: Pick<RunOpInput, 'target' | 'until'>, facts: RetryFacts, startedToday: number, busy: boolean,
-  target: RetryTarget | null): string | null {
+export function retryRefusal(
+  input: Pick<RunOpInput, 'target' | 'until'>,
+  facts: RetryFacts,
+  startedToday: number,
+  busy: boolean,
+  target: RetryTarget | null,
+): string | null {
   if (input.target !== undefined || input.until !== undefined) return 'invalid_argument';
   if (facts.maintenance) return 'maintenance';
   if (facts.forceSendPaused) return 'force_send_paused';
@@ -151,12 +211,20 @@ export function retryRefusal(input: Pick<RunOpInput, 'target' | 'until'>, facts:
 }
 
 /** Pure: why a pause_sending run may not start now (a refusal code), or null. An until at or before `now` ends the hold. */
-export function pauseRefusal(input: Pick<RunOpInput, 'target' | 'until'>, maintenance: boolean, now: number): string | null {
+export function pauseRefusal(
+  input: Pick<RunOpInput, 'target' | 'until'>,
+  maintenance: boolean,
+  now: number,
+): string | null {
   return untilRefusal(input, OPERATION_TABLE.pause_sending.untilMaxHours, now) ?? (maintenance ? 'maintenance' : null);
 }
 /** pause_sending's hold while it is in force: the run that set it, its end and when the hold began (a run that
  * replaces a hold in force keeps its beginning). */
-export interface SendPause { runId: string; until: number; since: number }
+export interface SendPause {
+  runId: string;
+  until: number;
+  since: number;
+}
 /** What pause_sending reads and tells the coordinator (coordinator.ts). */
 export interface PauseHost {
   maintenance(): boolean;
@@ -165,21 +233,39 @@ export interface PauseHost {
 }
 
 /** The hosts of the operations, by operation. */
-export interface OpHosts { backupNow: BackupNowHost; retryFailed: RetryHost; pauseSending: PauseHost }
+export interface OpHosts {
+  backupNow: BackupNowHost;
+  retryFailed: RetryHost;
+  pauseSending: PauseHost;
+}
 /** What runOp read before its transaction: backup_now's last complete backup, or retry_failed_deliveries' target. */
-interface Reads { lastComplete?: number | null; target?: RetryTarget }
+interface Reads {
+  lastComplete?: number | null;
+  target?: RetryTarget;
+}
 
-interface Storage { readonly sql: DurableObjectStorage['sql']; transactionSync<T>(closure: () => T): T }
+interface Storage {
+  readonly sql: DurableObjectStorage['sql'];
+  transactionSync<T>(closure: () => T): T;
+}
 type Row = {
-  run_id: string; input: string; op: string; started_at: number;
-  outcome: string | null; code: string | null; finished_at: number | null; counters: string | null;
+  run_id: string;
+  input: string;
+  op: string;
+  started_at: number;
+  outcome: string | null;
+  code: string | null;
+  finished_at: number | null;
+  counters: string | null;
 };
 const COLUMNS = 'run_id,input,op,started_at,outcome,code,finished_at,counters';
 const STARTED = "(outcome IS NULL OR outcome<>'refused')";
 /** A pause_sending run's end of its hold: its until when that is after the run started, null for an end run. A later run
  * that replaced or ended the hold leaves this as the run set it: the hold in force is the latest run's. */
 function effectOf(row: Row): number | null {
-  return row.op === 'pause_sending' && row.outcome === 'succeeded' ? untilEffect({ input: row.input, startedAt: row.started_at }) : null;
+  return row.op === 'pause_sending' && row.outcome === 'succeeded'
+    ? untilEffect({ input: row.input, startedAt: row.started_at })
+    : null;
 }
 
 /** The run ledger in the coordinator's SQLite. A run's row is written when it is accepted or refused and once more when
@@ -190,17 +276,25 @@ export class OpRunStore {
   /** The retry_failed_deliveries run whose pass is writing D1 now (in memory: a restarted object has none). */
   private retrying: string | null = null;
   constructor(storage: Storage, hosts: OpHosts) {
-    this.storage = storage; this.hosts = hosts;
-    storage.sql.exec(`CREATE TABLE IF NOT EXISTS ops_runs(run_id TEXT PRIMARY KEY,input TEXT NOT NULL,op TEXT NOT NULL,day TEXT NOT NULL,
+    this.storage = storage;
+    this.hosts = hosts;
+    storage.sql
+      .exec(`CREATE TABLE IF NOT EXISTS ops_runs(run_id TEXT PRIMARY KEY,input TEXT NOT NULL,op TEXT NOT NULL,day TEXT NOT NULL,
       started_at INTEGER NOT NULL,outcome TEXT,code TEXT,finished_at INTEGER,counters TEXT) WITHOUT ROWID`);
     storage.sql.exec('CREATE INDEX IF NOT EXISTS ops_runs_day ON ops_runs(op,day)');
     storage.sql.exec('CREATE INDEX IF NOT EXISTS ops_runs_started ON ops_runs(started_at)');
     // pause_sending's hold: at most one row, kept until the coordinator's alarm sees its until pass (expirePause).
-    storage.sql.exec('CREATE TABLE IF NOT EXISTS ops_pause(op TEXT PRIMARY KEY,run_id TEXT NOT NULL,until INTEGER NOT NULL,since INTEGER NOT NULL) WITHOUT ROWID');
+    storage.sql.exec(
+      'CREATE TABLE IF NOT EXISTS ops_pause(op TEXT PRIMARY KEY,run_id TEXT NOT NULL,until INTEGER NOT NULL,since INTEGER NOT NULL) WITHOUT ROWID',
+    );
   }
   /** pause_sending's stored hold, in force or not yet cleared after its until. */
   private storedPause(): SendPause | null {
-    const row = this.storage.sql.exec<{ run_id: string; until: number; since: number }>("SELECT run_id,until,since FROM ops_pause WHERE op='pause_sending'").toArray()[0];
+    const row = this.storage.sql
+      .exec<{ run_id: string; until: number; since: number }>(
+        "SELECT run_id,until,since FROM ops_pause WHERE op='pause_sending'",
+      )
+      .toArray()[0];
     return row ? { runId: row.run_id, until: row.until, since: row.since } : null;
   }
   /** pause_sending's hold in force at `now`, or null: sending waits while it is (with FORCE_SEND_PAUSED and the owner's). */
@@ -209,7 +303,9 @@ export class OpRunStore {
     return pause && pause.until > now ? pause : null;
   }
   /** When the stored hold ends (it may have passed already): the coordinator's alarm is due then. */
-  pauseEnd(): number | null { return this.storedPause()?.until ?? null; }
+  pauseEnd(): number | null {
+    return this.storedPause()?.until ?? null;
+  }
   /** Clears a hold whose until has passed; true when it did (held deliveries are then due again). */
   expirePause(now: number): boolean {
     const pause = this.storedPause();
@@ -222,7 +318,12 @@ export class OpRunStore {
   private applyPause(runId: string, until: number, now: number): Record<string, number> {
     const current = this.pause(now);
     if (until > now) {
-      this.storage.sql.exec("INSERT OR REPLACE INTO ops_pause(op,run_id,until,since) VALUES('pause_sending',?,?,?)", runId, until, current?.since ?? now);
+      this.storage.sql.exec(
+        "INSERT OR REPLACE INTO ops_pause(op,run_id,until,since) VALUES('pause_sending',?,?,?)",
+        runId,
+        until,
+        current?.since ?? now,
+      );
       return {};
     }
     this.storage.sql.exec("DELETE FROM ops_pause WHERE op='pause_sending'");
@@ -230,7 +331,9 @@ export class OpRunStore {
     return { ended: current ? 1 : 0 };
   }
   /** Whether a retry_failed_deliveries pass is writing D1: a snapshot waits for it before its cut (coordinator.ts). */
-  writing(): boolean { return this.retrying !== null; }
+  writing(): boolean {
+    return this.retrying !== null;
+  }
   private row(runId: string): Row | null {
     return this.storage.sql.exec<Row>(`SELECT ${COLUMNS} FROM ops_runs WHERE run_id=?`, runId).toArray()[0] ?? null;
   }
@@ -239,15 +342,29 @@ export class OpRunStore {
     const row = this.row(request.runId);
     if (!row) return null;
     if (row.input === key) return this.view(row, now);
-    return answer({ runId: request.runId, op: request.op, state: 'refused', code: 'run_id_reused', startedAt: now, finishedAt: now });
+    return answer({
+      runId: request.runId,
+      op: request.op,
+      state: 'refused',
+      code: 'run_id_reused',
+      startedAt: now,
+      finishedAt: now,
+    });
   }
   /** Why the run may not start; the rules that need `reads` are checked only once they are there. */
   private refusal(request: RunOpInput, reads: Reads, now: number): string | null {
     if (!OPERATIONS.includes(request.op)) return 'unknown_op';
-    const started = this.storage.sql.exec<{ n: number }>(`SELECT count(*) n FROM ops_runs WHERE op=? AND day=? AND ${STARTED}`,
-      request.op, day(now)).one().n;
+    const started = this.storage.sql
+      .exec<{ n: number }>(`SELECT count(*) n FROM ops_runs WHERE op=? AND day=? AND ${STARTED}`, request.op, day(now))
+      .one().n;
     if (request.op === 'retry_failed_deliveries') {
-      return retryRefusal(request, this.hosts.retryFailed.facts(), started, this.retrying !== null, reads.target ?? null);
+      return retryRefusal(
+        request,
+        this.hosts.retryFailed.facts(),
+        started,
+        this.retrying !== null,
+        reads.target ?? null,
+      );
     }
     if (request.op === 'pause_sending') return pauseRefusal(request, this.hosts.pauseSending.maintenance(), now);
     return backupNowRefusal(request, this.hosts.backupNow.facts(), started, reads.lastComplete ?? null, now);
@@ -256,7 +373,8 @@ export class OpRunStore {
    * also ended). Throws invalid_input, or unavailable when the ledger holds as many runs of the new one's kind (started
    * or refused) as it may or the one D1 read failed. */
   async run(input: unknown, now: number): Promise<OpRun> {
-    const request = parseRunOpInput(input), key = inputKey(request);
+    const request = parseRunOpInput(input),
+      key = inputKey(request);
     const known = this.known(request, key, now);
     if (known) return known;
     // The one read that may leave the object, made only for a run that every other rule lets start.
@@ -270,15 +388,38 @@ export class OpRunStore {
       const again = this.known(request, key, now);
       if (again) return again;
       const code = this.refusal(request, reads, now);
-      this.storage.sql.exec("DELETE FROM ops_runs WHERE outcome='refused' AND started_at<?", now - REFUSED_RETENTION_MS);
-      this.storage.sql.exec('DELETE FROM ops_runs WHERE finished_at IS NOT NULL AND started_at<?', now - RUN_RETENTION_MS);
-      const held = this.storage.sql.exec<{ n: number }>(`SELECT count(*) n FROM ops_runs WHERE ${code ? "outcome='refused'" : STARTED}`).one().n;
+      this.storage.sql.exec(
+        "DELETE FROM ops_runs WHERE outcome='refused' AND started_at<?",
+        now - REFUSED_RETENTION_MS,
+      );
+      this.storage.sql.exec(
+        'DELETE FROM ops_runs WHERE finished_at IS NOT NULL AND started_at<?',
+        now - RUN_RETENTION_MS,
+      );
+      const held = this.storage.sql
+        .exec<{ n: number }>(`SELECT count(*) n FROM ops_runs WHERE ${code ? "outcome='refused'" : STARTED}`)
+        .one().n;
       if (held >= (code ? MAX_REFUSED : MAX_RUNS)) opsError('unavailable');
-      this.storage.sql.exec('INSERT INTO ops_runs(run_id,input,op,day,started_at,outcome,code,finished_at) VALUES(?,?,?,?,?,?,?,?)',
-        request.runId, key, request.op, day(now), now, code ? 'refused' : null, code, code ? now : null);
+      this.storage.sql.exec(
+        'INSERT INTO ops_runs(run_id,input,op,day,started_at,outcome,code,finished_at) VALUES(?,?,?,?,?,?,?,?)',
+        request.runId,
+        key,
+        request.op,
+        day(now),
+        now,
+        code ? 'refused' : null,
+        code,
+        code ? now : null,
+      );
       // A pause run ends here, with the hold it set or ended.
       if (!code && request.op === 'pause_sending') {
-        this.finish(request.runId, 'succeeded', null, this.applyPause(request.runId, Date.parse(request.until!), now), now);
+        this.finish(
+          request.runId,
+          'succeeded',
+          null,
+          this.applyPause(request.runId, Date.parse(request.until!), now),
+          now,
+        );
         return this.view(this.row(request.runId)!, now);
       }
       // null: a retry pass starts once the row is committed.
@@ -296,8 +437,9 @@ export class OpRunStore {
   private async retryPass(runId: string, now: number): Promise<OpRun> {
     try {
       let retried: string[];
-      try { retried = await this.hosts.retryFailed.retry(now); }
-      catch {
+      try {
+        retried = await this.hosts.retryFailed.retry(now);
+      } catch {
         this.finish(runId, 'failed', 'retry_unavailable', null, now);
         return this.view(this.row(runId)!, now);
       }
@@ -306,11 +448,25 @@ export class OpRunStore {
         this.finish(runId, 'succeeded', null, { retried: retried.length }, now);
       });
       return this.view(this.row(runId)!, now);
-    } finally { this.retrying = null; }
+    } finally {
+      this.retrying = null;
+    }
   }
-  private finish(runId: string, outcome: 'succeeded' | 'failed', code: string | null, counters: Record<string, number> | null, now: number): void {
-    this.storage.sql.exec('UPDATE ops_runs SET outcome=?,code=?,finished_at=?,counters=? WHERE run_id=? AND outcome IS NULL',
-      outcome, code, now, counters ? JSON.stringify(counters) : null, runId);
+  private finish(
+    runId: string,
+    outcome: 'succeeded' | 'failed',
+    code: string | null,
+    counters: Record<string, number> | null,
+    now: number,
+  ): void {
+    this.storage.sql.exec(
+      'UPDATE ops_runs SET outcome=?,code=?,finished_at=?,counters=? WHERE run_id=? AND outcome IS NULL',
+      outcome,
+      code,
+      now,
+      counters ? JSON.stringify(counters) : null,
+      runId,
+    );
   }
   /** getOpRun: the run's current state, or null when this app has none (never started, or pruned). */
   read(runId: string, now: number): OpRun | null {
@@ -319,23 +475,38 @@ export class OpRunStore {
   }
   /** The runner's report of a backup_now snapshot's end; only the first report of a run is recorded. */
   finishBackupNow(runId: string, end: BackupNowEnd, now: number): void {
-    const counters = end.succeeded && end.files !== null && end.bytes !== null ? { files: end.files, bytes: end.bytes } : null;
+    const counters =
+      end.succeeded && end.files !== null && end.bytes !== null ? { files: end.files, bytes: end.bytes } : null;
     const code = end.succeeded ? null : isCatalogCode(end.error) ? end.error : 'backup_failed';
     this.finish(runId, end.succeeded ? 'succeeded' : 'failed', code, counters, now);
   }
   private view(row: Row, now: number): OpRun {
     const base = { runId: row.run_id, op: row.op, startedAt: row.started_at };
     if (row.outcome !== null) {
-      return answer({ ...base, state: row.outcome, code: row.code, finishedAt: row.finished_at, effectUntil: effectOf(row),
-        counters: row.counters ? JSON.parse(row.counters) : {} });
+      return answer({
+        ...base,
+        state: row.outcome,
+        code: row.code,
+        finishedAt: row.finished_at,
+        effectUntil: effectOf(row),
+        counters: row.counters ? JSON.parse(row.counters) : {},
+      });
     }
-    const progress = row.op === 'backup_now' ? this.hosts.backupNow.progress(row.run_id)
-      : this.retrying === row.run_id ? 'running' : null;
+    const progress =
+      row.op === 'backup_now'
+        ? this.hosts.backupNow.progress(row.run_id)
+        : this.retrying === row.run_id
+          ? 'running'
+          : null;
     if (progress) return answer({ ...base, state: progress });
     // Unexpected: the runner moved on without reporting this run's end (its report is saved with its final phase), or
     // the object restarted during a retry pass (whose statement may or may not have committed). Recorded as failed, so
     // the run never reads as running forever.
-    this.storage.sql.exec("UPDATE ops_runs SET outcome='failed',code='run_lost',finished_at=? WHERE run_id=? AND outcome IS NULL", now, row.run_id);
+    this.storage.sql.exec(
+      "UPDATE ops_runs SET outcome='failed',code='run_lost',finished_at=? WHERE run_id=? AND outcome IS NULL",
+      now,
+      row.run_id,
+    );
     return answer({ ...base, state: 'failed', code: 'run_lost', finishedAt: now });
   }
 }

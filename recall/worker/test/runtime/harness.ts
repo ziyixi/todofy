@@ -61,7 +61,8 @@ export const SYNTHETIC_BINDINGS: Readonly<Record<string, string>> = {
   DEV_MANUAL_ALARMS: 'true',
 };
 
-export const TEST_PAGE = '<!doctype html><html><head><script type="module" src="/assets/app.js"></script></head><body><div id="app"></div></body></html>';
+export const TEST_PAGE =
+  '<!doctype html><html><head><script type="module" src="/assets/app.js"></script></head><body><div id="app"></div></body></html>';
 
 export const workerBundle = workerBundler(build, ROOT);
 
@@ -119,16 +120,27 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const temp = await mkdtemp(join(tmpdir(), 'recall-runtime-'));
   const script = await workerBundle();
   const { logs, handleStructuredLogs } = logCapture();
-  const outbound = async (request: Request) => options.routes?.get(request.url)?.() ?? (await options.outbound?.(request)) ?? new Response('no network in tests', { status: 599 });
-  const bindings = Object.fromEntries(Object.entries({ ...SYNTHETIC_BINDINGS, ...options.bindings }).filter((entry): entry is [string, string] => entry[1] !== undefined));
+  const outbound = async (request: Request) =>
+    options.routes?.get(request.url)?.() ??
+    (await options.outbound?.(request)) ??
+    new Response('no network in tests', { status: 599 });
+  const bindings = Object.fromEntries(
+    Object.entries({ ...SYNTHETIC_BINDINGS, ...options.bindings }).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined,
+    ),
+  );
   const recall = (name: string, split: boolean) => ({
     name,
     modules: true,
     script,
     compatibilityDate: COMPATIBILITY_DATE,
-    durableObjects: { RECALL: { className: 'RecallState', useSQLite: true, ...(split ? { scriptName: OBJECT_WORKER } : {}) } },
+    durableObjects: {
+      RECALL: { className: 'RecallState', useSQLite: true, ...(split ? { scriptName: OBJECT_WORKER } : {}) },
+    },
     r2Buckets: { STORE: 'recall-store' },
-    serviceBindings: { ASSETS: () => new Response(TEST_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } }) },
+    serviceBindings: {
+      ASSETS: () => new Response(TEST_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } }),
+    },
     bindings,
     outboundService: outbound,
   });
@@ -146,9 +158,18 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           name: 'probe',
           modules: true,
           compatibilityDate: COMPATIBILITY_DATE,
-          durableObjects: { RECALL: { className: 'RecallState', scriptName: options.splitObject === true ? OBJECT_WORKER : 'recall', useSQLite: true } },
+          durableObjects: {
+            RECALL: {
+              className: 'RecallState',
+              scriptName: options.splitObject === true ? OBJECT_WORKER : 'recall',
+              useSQLite: true,
+            },
+          },
           // The dashboard's view: the named entrypoint Ops of "recall" (ops-v1).
-          serviceBindings: { OPS: { name: 'recall', entrypoint: 'Ops' }, READS: { name: 'recall', entrypoint: 'RecallApi' } },
+          serviceBindings: {
+            OPS: { name: 'recall', entrypoint: 'Ops' },
+            READS: { name: 'recall', entrypoint: 'RecallApi' },
+          },
           script: `export default { async fetch(request, env) {
             if (new URL(request.url).pathname === '/read') {
               return env.READS.fetch(new Request('https://recall.internal' + request.headers.get('x-read-path'), request))
@@ -175,14 +196,19 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   );
   await mf.ready;
   const probe = probeCaller(mf, 'probe');
-  const fetchRecall = (path: string, init?: RequestInit) => mf.dispatchFetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init } as never) as unknown as Promise<Response>;
+  const fetchRecall = (path: string, init?: RequestInit) =>
+    mf.dispatchFetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init } as never) as unknown as Promise<Response>;
   const send = async (call: HttpCall) => {
     const headers: Record<string, string> = {};
     if (call.httpMethod !== 'GET') {
       Object.assign(headers, ownerMutationHeaders(ORIGIN));
     }
     if (call.body !== undefined) headers['content-type'] = 'application/json';
-    return fetchRecall(call.url, { method: call.httpMethod, headers, ...(call.body === undefined ? {} : { body: call.body }) });
+    return fetchRecall(call.url, {
+      method: call.httpMethod,
+      headers,
+      ...(call.body === undefined ? {} : { body: call.body }),
+    });
   };
   const bearer = (token: string | null | undefined, fallback: string): Record<string, string> => {
     const value = token === undefined ? fallback : token;

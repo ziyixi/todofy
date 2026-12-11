@@ -35,20 +35,37 @@ interface Stored {
 
 function sorted(value: unknown): unknown {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
-  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sorted((value as Record<string, unknown>)[key])]));
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [key, sorted((value as Record<string, unknown>)[key])]),
+  );
 }
 
 function fromBase64url(text: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (char) => char.charCodeAt(0));
 }
 
-const STATUS: Readonly<Record<number, string>> = { 400: 'INVALID_ARGUMENT', 401: 'UNAUTHENTICATED', 404: 'NOT_FOUND', 409: 'ALREADY_EXISTS' };
+const STATUS: Readonly<Record<number, string>> = {
+  400: 'INVALID_ARGUMENT',
+  401: 'UNAUTHENTICATED',
+  404: 'NOT_FOUND',
+  409: 'ALREADY_EXISTS',
+};
 
 /** A refusal as the daemon writes it (proto/python ziyixi_proto rpc_status status_body). */
 export function refusal(code: number, reason: string): Response {
-  return Response.json({ error: { code, message: 'synthetic', status: STATUS[code] ?? 'UNKNOWN', details: [
-    { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason, domain: 'platform.ziyixi.science' },
-  ] } }, { status: code });
+  return Response.json(
+    {
+      error: {
+        code,
+        message: 'synthetic',
+        status: STATUS[code] ?? 'UNKNOWN',
+        details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason, domain: 'platform.ziyixi.science' }],
+      },
+    },
+    { status: code },
+  );
 }
 
 export class FakeDaemon {
@@ -73,15 +90,28 @@ export class FakeDaemon {
   }
 
   /** Ends the operation of `nonce` as Newsletter answered it. */
-  finish(nonce: string, state: 'succeeded' | 'failed', code: string | null = null, counters: Record<string, number> = {}): void {
+  finish(
+    nonce: string,
+    state: 'succeeded' | 'failed',
+    code: string | null = null,
+    counters: Record<string, number> = {},
+  ): void {
     const stored = this.operations.get(nonce);
     if (stored === undefined) throw new Error('no such operation');
-    stored.operation = { ...stored.operation, state, ...(code === null ? {} : { code }), finished_at: new Date(this.now()).toISOString().replace('.000Z', 'Z'), counters };
+    stored.operation = {
+      ...stored.operation,
+      state,
+      ...(code === null ? {} : { code }),
+      finished_at: new Date(this.now()).toISOString().replace('.000Z', 'Z'),
+      counters,
+    };
   }
 
   /** The requests a test sees: RunOperation bodies only. */
   runs(): platform.RunOperationRequest[] {
-    return this.received.filter((request) => request.method === 'POST').map((request) => request.body as platform.RunOperationRequest);
+    return this.received
+      .filter((request) => request.method === 'POST')
+      .map((request) => request.body as platform.RunOperationRequest);
   }
 
   readonly fetch = async (url: string, init: RequestInit): Promise<Response> => {
@@ -96,7 +126,10 @@ export class FakeDaemon {
     if (override !== undefined) return override();
     if (parsed.origin !== ORIGIN) return new Response('wrong host', { status: 502 });
     // The edge: the path's Access application admits Home's service token only, with a page otherwise.
-    if (headers['cf-access-client-id'] !== CONFIG.PLATFORM_OPS_ACCESS_CLIENT_ID || headers['cf-access-client-secret'] !== CONFIG.PLATFORM_OPS_ACCESS_CLIENT_SECRET) {
+    if (
+      headers['cf-access-client-id'] !== CONFIG.PLATFORM_OPS_ACCESS_CLIENT_ID ||
+      headers['cf-access-client-secret'] !== CONFIG.PLATFORM_OPS_ACCESS_CLIENT_SECRET
+    ) {
       return new Response('<html>Forbidden</html>', { status: 403, headers: { 'content-type': 'text/html' } });
     }
     if (headers.authorization !== `Bearer ${CONFIG.PLATFORM_OPS_TOKEN}`) return refusal(401, 'UNAUTHORIZED');
@@ -127,19 +160,28 @@ export class FakeDaemon {
     const { signature, ...fields } = request;
     const payload = new TextEncoder().encode(JSON.stringify(sorted(fields)));
     const key = this.keys.get(request.key_id);
-    if (key === undefined || !(await crypto.subtle.verify(ED25519, key, fromBase64url(signature), payload))) return refusal(401, 'SIGNATURE_INVALID');
+    if (key === undefined || !(await crypto.subtle.verify(ED25519, key, fromBase64url(signature), payload)))
+      return refusal(401, 'SIGNATURE_INVALID');
     const now = this.now();
     const expires = Date.parse(request.expires_at);
     if (!(now < expires && expires <= now + MAX_AHEAD_MS)) return refusal(401, 'REQUEST_EXPIRED');
     if (request.params.target !== undefined) return refusal(400, 'BAD_REQUEST');
     const digest = JSON.stringify(sorted(fields));
     const spent = this.operations.get(request.nonce);
-    if (spent !== undefined) return spent.digest === digest ? Response.json(spent.operation) : refusal(409, 'NONCE_REUSED');
-    const busy = [...this.operations.values()].some((stored) => stored.operation.state === 'queued' || stored.operation.state === 'running');
+    if (spent !== undefined)
+      return spent.digest === digest ? Response.json(spent.operation) : refusal(409, 'NONCE_REUSED');
+    const busy = [...this.operations.values()].some(
+      (stored) => stored.operation.state === 'queued' || stored.operation.state === 'running',
+    );
     const at = new Date(now).toISOString().replace('.000Z', 'Z');
     const operation: platform.Operation = {
-      name: `operations/${request.nonce}`, operation_id: request.nonce, op_id: request.op_id, state: busy ? 'refused' : 'queued',
-      ...(busy ? { code: 'busy', finished_at: at } : {}), started_at: at, counters: {},
+      name: `operations/${request.nonce}`,
+      operation_id: request.nonce,
+      op_id: request.op_id,
+      state: busy ? 'refused' : 'queued',
+      ...(busy ? { code: 'busy', finished_at: at } : {}),
+      started_at: at,
+      counters: {},
     };
     this.operations.set(request.nonce, { digest, operation });
     return Response.json(operation);

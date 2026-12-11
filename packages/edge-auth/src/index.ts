@@ -44,5 +44,12 @@ export {
   type OwnerAppSettings,
   type OwnerAuthentication,
 } from './owner-app.ts';
-export { RELOGIN_COOKIE, RELOGIN_WINDOW_SECONDS, accessRelogin, isPageLoad, reloginPage, type AccessRefusal } from './relogin.ts';
+export {
+  RELOGIN_COOKIE,
+  RELOGIN_WINDOW_SECONDS,
+  accessRelogin,
+  isPageLoad,
+  reloginPage,
+  type AccessRefusal,
+} from './relogin.ts';
 export { base64UrlDecode, base64UrlEncode, constantTimeEqual } from './bytes.ts';

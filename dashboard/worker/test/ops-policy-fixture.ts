@@ -23,10 +23,15 @@ export function content(): JsonObject {
 export function at(value: Json, ...path: (string | number)[]): JsonObject {
   let current: Json | undefined = value;
   for (const key of path) {
-    current = Array.isArray(current) && typeof key === 'number' ? current[key]
-      : current !== null && typeof current === 'object' && !Array.isArray(current) && typeof key === 'string' ? current[key] : undefined;
+    current =
+      Array.isArray(current) && typeof key === 'number'
+        ? current[key]
+        : current !== null && typeof current === 'object' && !Array.isArray(current) && typeof key === 'string'
+          ? current[key]
+          : undefined;
   }
-  if (current === null || current === undefined || typeof current !== 'object' || Array.isArray(current)) throw new Error('no synthetic object there');
+  if (current === null || current === undefined || typeof current !== 'object' || Array.isArray(current))
+    throw new Error('no synthetic object there');
   return current;
 }
 

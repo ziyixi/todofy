@@ -5,15 +5,29 @@ import { DIFF_JSON_MAX } from '../src/limits.ts';
 import { evaluate, keptDiff } from '../src/triggers.ts';
 
 const text = (...lines: string[]): Content => ({ lines, keys: lines, number: null, availability: null });
-const value = (number: string | null, availability: string | null = null): Content => ({ lines: [`v ${String(number)} ${String(availability)}`], keys: [], number, availability });
+const value = (number: string | null, availability: string | null = null): Content => ({
+  lines: [`v ${String(number)} ${String(availability)}`],
+  keys: [],
+  number,
+  availability,
+});
 
 describe('AnyChangeTrigger (against the notified state)', () => {
   const trigger: TriggerConfig = { kind: 'any_change', minLines: 3, minPercent: 50 };
 
   it('fires at its floors of lines and share, else BELOW_THRESHOLD', () => {
     const base = text('a', 'b', 'c', 'd');
-    expect(evaluate(trigger, base, base, text('a', 'b', 'c', 'x'))).toMatchObject({ fired: false, reason: 'BELOW_THRESHOLD', added: 1, removed: 1 });
-    expect(evaluate(trigger, base, base, text('a', 'b', 'x', 'y'))).toMatchObject({ fired: true, reason: null, summary: '新增 2 行，删除 2 行' });
+    expect(evaluate(trigger, base, base, text('a', 'b', 'c', 'x'))).toMatchObject({
+      fired: false,
+      reason: 'BELOW_THRESHOLD',
+      added: 1,
+      removed: 1,
+    });
+    expect(evaluate(trigger, base, base, text('a', 'b', 'x', 'y'))).toMatchObject({
+      fired: true,
+      reason: null,
+      summary: '新增 2 行，删除 2 行',
+    });
   });
 });
 
@@ -31,12 +45,21 @@ describe('edges between the previous check and this one', () => {
 
   it('NumberTrigger: thresholds are crossed from the previous check, change_percent is against the notified value', () => {
     const lower: TriggerConfig = { kind: 'number', upper: null, lower: 100, changePercent: 0, label: '' };
-    expect(evaluate(lower, value('120'), value('110'), value('99'))).toMatchObject({ fired: true, previous: '110', current: '99', summary: '数值降到下限以下' });
+    expect(evaluate(lower, value('120'), value('110'), value('99'))).toMatchObject({
+      fired: true,
+      previous: '110',
+      current: '99',
+      summary: '数值降到下限以下',
+    });
     expect(evaluate(lower, value('120'), value('99'), value('95')).fired).toBe(false);
     const upper: TriggerConfig = { kind: 'number', upper: 10, lower: null, changePercent: 0, label: '' };
     expect(evaluate(upper, value('5'), value('5'), value('10')).fired).toBe(true);
     const share: TriggerConfig = { kind: 'number', upper: null, lower: null, changePercent: 50, label: '' };
-    expect(evaluate(share, value('200'), value('150'), value('99'))).toMatchObject({ fired: true, previous: '200', current: '99' });
+    expect(evaluate(share, value('200'), value('150'), value('99'))).toMatchObject({
+      fired: true,
+      previous: '200',
+      current: '99',
+    });
     expect(evaluate(share, value('200'), value('150'), value('120')).fired).toBe(false);
   });
 
@@ -46,7 +69,12 @@ describe('edges between the previous check and this one', () => {
     const notified = value(null, 'InStock');
     expect(evaluate(any, notified, notified, value(null, 'OutOfStock')).fired).toBe(true);
     expect(evaluate(buyable, notified, notified, value(null, 'OutOfStock')).fired).toBe(false);
-    expect(evaluate(buyable, notified, value(null, 'OutOfStock'), value(null, 'PreOrder'))).toMatchObject({ fired: true, previous: 'OutOfStock', current: 'PreOrder', summary: '可以购买了' });
+    expect(evaluate(buyable, notified, value(null, 'OutOfStock'), value(null, 'PreOrder'))).toMatchObject({
+      fired: true,
+      previous: 'OutOfStock',
+      current: 'PreOrder',
+      summary: '可以购买了',
+    });
   });
 });
 
@@ -64,14 +92,22 @@ describe('NewItemTrigger (against the notified keys)', () => {
 describe('the kept diff and stage 3 for triggers', () => {
   it('keeps at most 200 lines of at most 500 characters, and at most 32 KiB of them as stored', () => {
     const any = { kind: 'any_change', minLines: 1, minPercent: 0 } as const;
-    const short = keptDiff(evaluate(any, text(), text(), text(...Array.from({ length: 300 }, (_, i) => `line ${String(i)}`))).diff);
+    const short = keptDiff(
+      evaluate(any, text(), text(), text(...Array.from({ length: 300 }, (_, i) => `line ${String(i)}`))).diff,
+    );
     expect(short.lines).toHaveLength(200);
     expect(short.truncated).toBe(true);
-    const long = keptDiff(evaluate(any, text(), text(), text(...Array.from({ length: 300 }, (_, i) => `${'x'.repeat(600)}${String(i)}`))).diff);
+    const long = keptDiff(
+      evaluate(any, text(), text(), text(...Array.from({ length: 300 }, (_, i) => `${'x'.repeat(600)}${String(i)}`)))
+        .diff,
+    );
     expect(long.lines[0]?.text.length).toBe(500);
     expect(long.truncated).toBe(true);
     // Chinese text is three bytes a character: a row's diff stays within DIFF_JSON_MAX whatever the lines hold.
-    const cjk = keptDiff(evaluate(any, text(), text(), text(...Array.from({ length: 300 }, (_, i) => `${'汉'.repeat(600)}${String(i)}`))).diff);
+    const cjk = keptDiff(
+      evaluate(any, text(), text(), text(...Array.from({ length: 300 }, (_, i) => `${'汉'.repeat(600)}${String(i)}`)))
+        .diff,
+    );
     expect(new TextEncoder().encode(JSON.stringify(cjk.lines)).byteLength).toBeLessThanOrEqual(DIFF_JSON_MAX);
     expect(cjk.lines.length).toBeGreaterThan(0);
     expect(cjk.truncated).toBe(true);
@@ -80,10 +116,19 @@ describe('the kept diff and stage 3 for triggers', () => {
   it('reads the number from unmasked lines, and a missing value is VALUE_MISSING', () => {
     const raw = { lines: ['Visitors 1,234', 'Price: 99.50'], items: null, availability: null, truncated: false };
     const normalize = { ignoredLines: [], defaultMasks: true, maskNumbers: true };
-    const built = buildContent(raw, normalize, { kind: 'number', upper: null, lower: 50, changePercent: 0, label: 'Price:' });
+    const built = buildContent(raw, normalize, {
+      kind: 'number',
+      upper: null,
+      lower: 50,
+      changePercent: 0,
+      label: 'Price:',
+    });
     expect(built.ok && built.content.number).toBe('99.5');
     expect(built.ok && built.content.lines).toEqual(['Visitors ⟨数字⟩', 'Price: ⟨数字⟩']);
-    expect(buildContent(raw, normalize, { kind: 'availability', onlyWhenAvailable: false })).toEqual({ ok: false, failure: 'VALUE_MISSING' });
+    expect(buildContent(raw, normalize, { kind: 'availability', onlyWhenAvailable: false })).toEqual({
+      ok: false,
+      failure: 'VALUE_MISSING',
+    });
   });
 });
 

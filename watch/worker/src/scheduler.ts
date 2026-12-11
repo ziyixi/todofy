@@ -20,7 +20,17 @@
  */
 import { deliver, type NotificationSink } from './notify.ts';
 import { utcDay } from './etiquette.ts';
-import { ALARM_BYTES_BUDGET, ALARM_CONCURRENCY, FETCH_MAX_BYTES, ALARM_DUE_MAX, ALARM_FETCH_BUDGET, ALARM_IDLE_MS, ALARM_START_MARGIN_MS, ALARM_WALL_BUDGET_MS, WAKE_MS } from './limits.ts';
+import {
+  ALARM_BYTES_BUDGET,
+  ALARM_CONCURRENCY,
+  FETCH_MAX_BYTES,
+  ALARM_DUE_MAX,
+  ALARM_FETCH_BUDGET,
+  ALARM_IDLE_MS,
+  ALARM_START_MARGIN_MS,
+  ALARM_WALL_BUDGET_MS,
+  WAKE_MS,
+} from './limits.ts';
 import { REQUESTS_PER_CHECK, type Budget } from './obtain.ts';
 import { recordInternalError, runCheck, storedConfig, type CheckDeps, type CheckOutcome } from './pipeline.ts';
 import type { WatchRow } from './store.ts';
@@ -36,7 +46,11 @@ export interface AlarmDeps extends CheckDeps {
 
 /** An error as a short code for a log line (never a message that could carry data). */
 export function errorCode(error: unknown): string {
-  return error instanceof Error && /^[a-z_]{1,40}$/.test(error.message) ? error.message : error instanceof Error ? error.name : 'error';
+  return error instanceof Error && /^[a-z_]{1,40}$/.test(error.message)
+    ? error.message
+    : error instanceof Error
+      ? error.name
+      : 'error';
 }
 
 export interface AlarmResult {
@@ -82,7 +96,8 @@ export async function runAlarm(deps: AlarmDeps, now: number): Promise<AlarmResul
   const inFlight = new Set<Promise<void>>();
   const timeLeft = () => deps.elapsed() - start + ALARM_START_MARGIN_MS < ALARM_WALL_BUDGET_MS;
   const budgetLeft = () =>
-    budget.requests - inFlight.size * REQUESTS_PER_CHECK >= REQUESTS_PER_CHECK && budget.bytes + (inFlight.size + 1) * FETCH_MAX_BYTES <= ALARM_BYTES_BUDGET;
+    budget.requests - inFlight.size * REQUESTS_PER_CHECK >= REQUESTS_PER_CHECK &&
+    budget.bytes + (inFlight.size + 1) * FETCH_MAX_BYTES <= ALARM_BYTES_BUDGET;
   const canStart = async (): Promise<boolean> => {
     while (timeLeft() && !budgetLeft() && inFlight.size > 0) await Promise.race(inFlight);
     return timeLeft() && budgetLeft();
@@ -134,8 +149,12 @@ export async function runAlarm(deps: AlarmDeps, now: number): Promise<AlarmResul
   const nextDue = deps.store.nextDue(stretch, paused !== null);
   const sinkAt = deps.sink?.nextAt(now) ?? null;
   // A shed's end brings the deferred work back, and so does a pause's.
-  let next = Math.min(nextDue ?? now + ALARM_IDLE_MS, sinkAt ?? now + ALARM_IDLE_MS, shed?.until ?? now + ALARM_IDLE_MS, paused?.until ?? now + ALARM_IDLE_MS);
+  let next = Math.min(
+    nextDue ?? now + ALARM_IDLE_MS,
+    sinkAt ?? now + ALARM_IDLE_MS,
+    shed?.until ?? now + ALARM_IDLE_MS,
+    paused?.until ?? now + ALARM_IDLE_MS,
+  );
   next = Math.min(Math.max(next, now + WAKE_MS), now + ALARM_IDLE_MS);
   return { next, outcomes, requests: budget.used, left };
 }
-

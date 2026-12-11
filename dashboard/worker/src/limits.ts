@@ -90,8 +90,20 @@ export const ALLOWANCES: Readonly<Record<FreeQuotaResource, Allowance>> = {
  * or >= 100% projected to billing-period end) without shedding daily apps until the billing cycle ends.
  */
 export const PAID_ALLOWANCES: Readonly<Record<QuotaResource, Allowance>> = {
-  workers_requests: { period: 'monthly', unit: 'requests', limit: 10_000_000, guardTrigger: false, source: WORKERS_PRICING },
-  workers_cpu_ms: { period: 'monthly', unit: 'milliseconds', limit: 30_000_000, guardTrigger: false, source: WORKERS_PRICING },
+  workers_requests: {
+    period: 'monthly',
+    unit: 'requests',
+    limit: 10_000_000,
+    guardTrigger: false,
+    source: WORKERS_PRICING,
+  },
+  workers_cpu_ms: {
+    period: 'monthly',
+    unit: 'milliseconds',
+    limit: 30_000_000,
+    guardTrigger: false,
+    source: WORKERS_PRICING,
+  },
   d1_rows_read: { period: 'monthly', unit: 'rows', limit: 25_000_000_000, guardTrigger: false, source: D1_PRICING },
   d1_rows_written: { period: 'monthly', unit: 'rows', limit: 50_000_000, guardTrigger: false, source: D1_PRICING },
   do_requests: { period: 'monthly', unit: 'requests', limit: 1_000_000, guardTrigger: false, source: DO_PRICING },

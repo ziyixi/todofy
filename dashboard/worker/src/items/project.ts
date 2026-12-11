@@ -60,8 +60,10 @@ export type Resolved = (app: string, code: string) => boolean;
  * A condition the inbox projects: a digest item, an observed reason of the strip (no `since`; `observed` its level, as
  * the strip's signature reads it) or one of Home's own (no `since`).
  */
-export type InboxCondition = Pick<OpsReportItem, 'source' | 'code' | 'severity' | 'metrics'>
-  & { readonly since?: string | null; readonly observed?: NonNullable<AttentionItem['observed']> };
+export type InboxCondition = Pick<OpsReportItem, 'source' | 'code' | 'severity' | 'metrics'> & {
+  readonly since?: string | null;
+  readonly observed?: NonNullable<AttentionItem['observed']>;
+};
 
 const key = (app: string, code: string): string => `${app}:${code}`;
 
@@ -76,7 +78,14 @@ const RANK: Readonly<Record<OpsSeverity, number>> = { critical: 0, warning: 1, i
 /** The fields the strip's signature reads (attention-state.ts). */
 function signed(condition: InboxCondition): Parameters<typeof signature>[0] {
   const { source, code, severity, metrics, observed } = condition;
-  return { source, code, severity, metrics, since: condition.since ?? null, ...(observed === undefined ? {} : { observed }) };
+  return {
+    source,
+    code,
+    severity,
+    metrics,
+    since: condition.since ?? null,
+    ...(observed === undefined ? {} : { observed }),
+  };
 }
 
 /**
@@ -87,9 +96,17 @@ export function observedConditions(items: readonly AttentionItem[]): InboxCondit
   const byKey = new Map<string, InboxCondition>();
   for (const item of items) {
     if (item.observed === undefined) continue;
-    const condition: InboxCondition = { source: item.source, code: item.code, severity: item.severity, since: null, metrics: item.metrics, observed: item.observed };
+    const condition: InboxCondition = {
+      source: item.source,
+      code: item.code,
+      severity: item.severity,
+      since: null,
+      metrics: item.metrics,
+      observed: item.observed,
+    };
     const existing = byKey.get(key(item.source, item.code));
-    if (existing === undefined || RANK[condition.severity] < RANK[existing.severity]) byKey.set(key(item.source, item.code), condition);
+    if (existing === undefined || RANK[condition.severity] < RANK[existing.severity])
+      byKey.set(key(item.source, item.code), condition);
   }
   return [...byKey.values()];
 }
@@ -107,25 +124,39 @@ function apply(store: ItemStore, item: Item, event: ItemEvent, now: number): Ite
 }
 
 /** Projects `conditions` (the digest's finalized items, the observed reasons, Home's own) into the inbox at `now`, in one transaction. */
-export function projectItems(store: ItemStore, conditions: readonly InboxCondition[], now: number, resolved: Resolved,
-  closable: Closable = () => false): Projection {
+export function projectItems(
+  store: ItemStore,
+  conditions: readonly InboxCondition[],
+  now: number,
+  resolved: Resolved,
+  closable: Closable = () => false,
+): Projection {
   return store.transaction(() => {
-    let created = 0, reopened = 0, unavailable = 0, recovered = 0;
+    let created = 0,
+      reopened = 0,
+      unavailable = 0,
+      recovered = 0;
     for (const item of store.shelvedUntil(now)) apply(store, item, { kind: 'unshelve' }, now);
     // The signals operations expect; expectations past their time are dropped.
     const expected = new Map<string, { readonly number: number; readonly until: number }>();
     for (const item of store.expecting()) {
       const holding = item.expects.filter((expectation) => expectation.until > now);
       if (holding.length < item.expects.length) store.update(item, { expects: holding });
-      for (const expectation of holding) expected.set(key(expectation.app, expectation.code), { number: item.number, until: expectation.until });
+      for (const expectation of holding)
+        expected.set(key(expectation.app, expectation.code), { number: item.number, until: expectation.until });
     }
     const link = (number: number | null, app: string, code: string) => {
       const by = expected.get(key(app, code));
-      return by === undefined || by.number === number ? { linked_to: null, linked_until: null } : { linked_to: by.number, linked_until: by.until };
+      return by === undefined || by.number === number
+        ? { linked_to: null, linked_until: null }
+        : { linked_to: by.number, linked_until: by.until };
     };
     let size: number | null = null;
     for (const condition of conditions) {
-      const app = condition.source, code = condition.code, wanted = signature(signed(condition)), evidence = evidenceOf(condition);
+      const app = condition.source,
+        code = condition.code,
+        wanted = signature(signed(condition)),
+        evidence = evidenceOf(condition);
       let item = store.find(app, code);
       if (item === null) {
         size ??= store.count();
@@ -136,14 +167,26 @@ export function projectItems(store: ItemStore, conditions: readonly InboxConditi
           }
           size--;
         }
-        store.create({ app, code, object: '', severity: condition.severity, signature: wanted, evidence, ...link(null, app, code) }, now);
+        store.create(
+          {
+            app,
+            code,
+            object: '',
+            severity: condition.severity,
+            signature: wanted,
+            evidence,
+            ...link(null, app, code),
+          },
+          now,
+        );
         size++;
         created++;
         continue;
       }
       const changed = item.signature !== wanted;
-      const reopen = (item.state === 'closed' && (changed || !item.active))
-        || (item.state === 'harmless' && (changed || (item.harmless_until !== null && item.harmless_until <= now)));
+      const reopen =
+        (item.state === 'closed' && (changed || !item.active)) ||
+        (item.state === 'harmless' && (changed || (item.harmless_until !== null && item.harmless_until <= now)));
       if (reopen) {
         item = apply(store, item, { kind: 'reopen' }, now);
         reopened++;
@@ -153,12 +196,17 @@ export function projectItems(store: ItemStore, conditions: readonly InboxConditi
         ...(item.active ? {} : { active: true }),
         ...(reopen ? link(item.number, app, code) : {}),
         // A reopen took a new etag already.
-        ...(changed ? {
-          signature: wanted, severity: condition.severity, critical_at: criticalAt(item, condition.severity, now),
-          ...(reopen ? {} : { etag: newEtag() }),
-        } : {}),
+        ...(changed
+          ? {
+              signature: wanted,
+              severity: condition.severity,
+              critical_at: criticalAt(item, condition.severity, now),
+              ...(reopen ? {} : { etag: newEtag() }),
+            }
+          : {}),
       };
-      if (Object.keys(update).length > 0 || now - item.last_seen >= SEEN_STEP_MS) store.update(item, { ...update, last_seen: now });
+      if (Object.keys(update).length > 0 || now - item.last_seen >= SEEN_STEP_MS)
+        store.update(item, { ...update, last_seen: now });
     }
     const present = new Set(conditions.map((condition) => key(condition.source, condition.code)));
     for (const item of store.active()) {

@@ -1,14 +1,14 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { MailEvent_State } from '@ziyixi/proto/todofy/ui/v1/mail_event_pb'
-import { useRef } from 'react'
-import { todofy } from './client'
-import { iso, mailEventName, type EventState, type MailEvent } from './types'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { MailEvent_State } from '@ziyixi/proto/todofy/ui/v1/mail_event_pb';
+import { useRef } from 'react';
+import { todofy } from './client';
+import { iso, mailEventName, type EventState, type MailEvent } from './types';
 
 /** The service status is an aggregate: every screen shares one cached copy refreshed every five minutes. */
-export const OVERVIEW_INTERVAL_MS = 5 * 60 * 1000
-const PAGE_SIZE = 50
+export const OVERVIEW_INTERVAL_MS = 5 * 60 * 1000;
+const PAGE_SIZE = 50;
 
-export type EventView = 'recent' | 'attention'
+export type EventView = 'recent' | 'attention';
 
 export const keys = {
   overview: ['overview'] as const,
@@ -19,7 +19,7 @@ export const keys = {
   reports: ['reports'] as const,
   setup: ['setup'] as const,
   dailyMetrics: (days: number) => ['metrics', 'daily', days] as const,
-}
+};
 
 export function useOverview() {
   return useQuery({
@@ -28,7 +28,7 @@ export function useOverview() {
     staleTime: OVERVIEW_INTERVAL_MS,
     refetchInterval: OVERVIEW_INTERVAL_MS,
     refetchOnWindowFocus: false,
-  })
+  });
 }
 
 /**
@@ -36,8 +36,8 @@ export function useOverview() {
  * or every event.
  */
 export function eventFilter(view: EventView, state: EventState | null): string {
-  if (view === 'attention') return 'attention = true'
-  return state === null ? '' : `state = ${state.toUpperCase()}`
+  if (view === 'attention') return 'attention = true';
+  return state === null ? '' : `state = ${state.toUpperCase()}`;
 }
 
 /** Recent events (newest first, optionally of one state) or the attention list (oldest first), a page at a time. */
@@ -52,7 +52,7 @@ export function useEventList(view: EventView, state: EventState | null = null) {
       }),
     initialPageParam: '',
     getNextPageParam: (page) => page.nextPageToken || undefined,
-  })
+  });
 }
 
 /**
@@ -62,50 +62,59 @@ export function useEventList(view: EventView, state: EventState | null = null) {
  * and polling it every 3 s would only spend the Free plan's shared request quota; the same goes
  * for any row that has not changed for EVENT_POLL_MAX_MS. Focus or a manual refresh picks it up.
  */
-export const EVENT_POLL_MS = 3000
-const EVENT_POLL_HORIZON_MS = 60_000
-export const EVENT_POLL_GRACE_MS = 2 * 60_000
-export const EVENT_POLL_MAX_MS = 5 * 60_000
-const IN_FLIGHT: ReadonlySet<MailEvent_State> = new Set([MailEvent_State.SUMMARIZING])
+export const EVENT_POLL_MS = 3000;
+const EVENT_POLL_HORIZON_MS = 60_000;
+export const EVENT_POLL_GRACE_MS = 2 * 60_000;
+export const EVENT_POLL_MAX_MS = 5 * 60_000;
+const IN_FLIGHT: ReadonlySet<MailEvent_State> = new Set([MailEvent_State.SUMMARIZING]);
 
-export function eventPollInterval(event: MailEvent | undefined, now: number = Date.now(), unchangedSince: number = now): number | false {
-  if (!event || now - unchangedSince > EVENT_POLL_MAX_MS) return false
-  if (IN_FLIGHT.has(event.state)) return EVENT_POLL_MS
-  const next = iso(event.nextAttemptTime)
-  if (next === null) return false
-  const untilDue = Date.parse(next) - now
-  return untilDue <= EVENT_POLL_HORIZON_MS && untilDue >= -EVENT_POLL_GRACE_MS ? EVENT_POLL_MS : false
+export function eventPollInterval(
+  event: MailEvent | undefined,
+  now: number = Date.now(),
+  unchangedSince: number = now,
+): number | false {
+  if (!event || now - unchangedSince > EVENT_POLL_MAX_MS) return false;
+  if (IN_FLIGHT.has(event.state)) return EVENT_POLL_MS;
+  const next = iso(event.nextAttemptTime);
+  if (next === null) return false;
+  const untilDue = Date.parse(next) - now;
+  return untilDue <= EVENT_POLL_HORIZON_MS && untilDue >= -EVENT_POLL_GRACE_MS ? EVENT_POLL_MS : false;
 }
 
 export function useEvent(id: string) {
   // When the shown etag first appeared; polling stops once it has not changed for a while.
-  const seen = useRef<{ id: string; etag: string; since: number } | null>(null)
+  const seen = useRef<{ id: string; etag: string; since: number } | null>(null);
   return useQuery({
     queryKey: keys.event(id),
     queryFn: () => todofy.getMailEvent({ name: mailEventName(id) }),
     refetchInterval: (query) => {
-      const event = query.state.data
-      const now = Date.now()
+      const event = query.state.data;
+      const now = Date.now();
       if (event && (seen.current?.id !== id || seen.current.etag !== event.etag)) {
-        seen.current = { id, etag: event.etag, since: now }
+        seen.current = { id, etag: event.etag, since: now };
       }
-      return eventPollInterval(event, now, seen.current?.since ?? now)
+      return eventPollInterval(event, now, seen.current?.since ?? now);
     },
-  })
+  });
 }
 
 /** A legacy text by its resource name (MailEvent.legacy_text), fetched only once the owner opens it. */
 export function useLegacyText(name: string, enabled: boolean) {
-  return useQuery({ queryKey: keys.legacyText(name), queryFn: () => todofy.getLegacyText({ name }), enabled, staleTime: Infinity })
+  return useQuery({
+    queryKey: keys.legacyText(name),
+    queryFn: () => todofy.getLegacyText({ name }),
+    enabled,
+    staleTime: Infinity,
+  });
 }
 
 export function useReports() {
-  return useQuery({ queryKey: keys.reports, queryFn: () => todofy.getLatestReports({ name: 'latestReports' }) })
+  return useQuery({ queryKey: keys.reports, queryFn: () => todofy.getLatestReports({ name: 'latestReports' }) });
 }
 
 /** Daily metrics change once a day (written a few minutes after UTC midnight). */
-export const METRICS_DAYS = 30
-const DAILY_METRICS_STALE_MS = 60 * 60 * 1000
+export const METRICS_DAYS = 30;
+const DAILY_METRICS_STALE_MS = 60 * 60 * 1000;
 
 /** The last `days` finished UTC days, oldest first (ListMetricDays answers the newest first). */
 export function useDailyMetrics(days: number = METRICS_DAYS) {
@@ -114,9 +123,13 @@ export function useDailyMetrics(days: number = METRICS_DAYS) {
     queryFn: async () => (await todofy.listMetricDays({ pageSize: days })).metricDays.toReversed(),
     staleTime: DAILY_METRICS_STALE_MS,
     refetchOnWindowFocus: false,
-  })
+  });
 }
 
 export function useSetup() {
-  return useQuery({ queryKey: keys.setup, queryFn: () => todofy.getIntegration({ name: 'integration' }), staleTime: Infinity })
+  return useQuery({
+    queryKey: keys.setup,
+    queryFn: () => todofy.getIntegration({ name: 'integration' }),
+    staleTime: Infinity,
+  });
 }

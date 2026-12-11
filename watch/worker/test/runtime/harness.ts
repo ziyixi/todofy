@@ -67,9 +67,14 @@ export const SYNTHETIC_BINDINGS: Readonly<Record<string, string>> = {
 };
 
 /** The page the fake ASSETS serves for every path (the real one is web/dist/index.html). */
-export const TEST_PAGE = '<!doctype html><html><head><script type="module" src="/assets/app.js"></script></head><body><div id="app"></div></body></html>';
+export const TEST_PAGE =
+  '<!doctype html><html><head><script type="module" src="/assets/app.js"></script></head><body><div id="app"></div></body></html>';
 
-const workerBundle = workerBundler(build, ROOT, { platform: 'browser', mainFields: ['browser', 'module', 'main'], external: ['cloudflare:workers', 'node:buffer'] });
+const workerBundle = workerBundler(build, ROOT, {
+  platform: 'browser',
+  mainFields: ['browser', 'module', 'main'],
+  external: ['cloudflare:workers', 'node:buffer'],
+});
 
 /** What the fake browser answers: the HTML of a URL, the milliseconds it reports, where it ended up, or a 429. */
 export interface FakeBrowser {
@@ -120,7 +125,12 @@ export interface Harness {
   tasksState(): Promise<{
     invalid: number;
     calls: string[];
-    tasks: { request_id: string; title: string; description?: string; subtasks?: { title: string; description?: string }[] }[];
+    tasks: {
+      request_id: string;
+      title: string;
+      description?: string;
+      subtasks?: { title: string; description?: string }[];
+    }[];
   }>;
   /**
    * A WatchState addressed by another name than the Worker's: its armed alarm, after an owner API call when `call` (which
@@ -145,7 +155,14 @@ export interface Harness {
   /** Sets the clock the owner API reads. */
   clock(now: number): Promise<void>;
   /** One scheduler pass at `now`. */
-  step(now: number): Promise<{ next: number; outcomes?: Record<string, number>; requests?: number; left?: number; error?: string; job?: string }>;
+  step(now: number): Promise<{
+    next: number;
+    outcomes?: Record<string, number>;
+    requests?: number;
+    left?: number;
+    error?: string;
+    job?: string;
+  }>;
   /**
    * The restore drill's scratch object (src/restore.ts DRILL_OBJECT, a WatchState the Worker never addresses): one of its
    * steps (`next` null once its drill ended: no alarm), its drill's state (drillState) and its clock.
@@ -177,17 +194,38 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     browser.calls.push(url);
     if (browser.quota) return new Response('rate limited', { status: 429 });
     const html = browser.pages.get(url);
-    if (html === undefined) return new Response('', { status: 200, headers: { 'x-page-status': '404', 'x-browser-ms-used': String(browser.msUsed) } });
+    if (html === undefined)
+      return new Response('', {
+        status: 200,
+        headers: { 'x-page-status': '404', 'x-browser-ms-used': String(browser.msUsed) },
+      });
     const finalUrl = browser.finalUrls.get(url);
     return new Response(html, {
-      headers: { 'content-type': 'text/html; charset=utf-8', 'x-page-status': '200', 'x-browser-ms-used': String(browser.msUsed), ...(finalUrl === undefined ? {} : { 'x-final-url': finalUrl }) },
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'x-page-status': '200',
+        'x-browser-ms-used': String(browser.msUsed),
+        ...(finalUrl === undefined ? {} : { 'x-final-url': finalUrl }),
+      },
     });
   });
   const bindings = { ...SYNTHETIC_BINDINGS, ...options.bindings };
   // The production bucket names (watch/wrangler.toml), which wrangler's --local commands address.
-  const r2Buckets = { ...(options.evidence === true ? { EVIDENCE_STORE: 'watch-evidence' } : {}), ...(options.backups === true ? { BACKUPS: 'watch-backups' } : {}) };
+  const r2Buckets = {
+    ...(options.evidence === true ? { EVIDENCE_STORE: 'watch-evidence' } : {}),
+    ...(options.backups === true ? { BACKUPS: 'watch-backups' } : {}),
+  };
   // As watch/wrangler.toml binds it: Storage's BackupObjects with Watch's props, here the fake worker `storage`.
-  const copies = options.copies === true ? { BACKUP_COPIES: { name: 'storage', entrypoint: 'BackupObjects', props: { app: 'watch', namespace: 'watch-copies' } } } : {};
+  const copies =
+    options.copies === true
+      ? {
+          BACKUP_COPIES: {
+            name: 'storage',
+            entrypoint: 'BackupObjects',
+            props: { app: 'watch', namespace: 'watch-copies' },
+          },
+        }
+      : {};
   const mf = new Miniflare(
     convertV4MiniflareOptions({
       handleStructuredLogs,
@@ -204,19 +242,38 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           compatibilityDate: COMPATIBILITY_DATE,
           compatibilityFlags: ['nodejs_compat'],
           ...(Object.keys(r2Buckets).length > 0 ? { r2Buckets } : {}),
-          durableObjects: { WATCH: { className: 'WatchState', useSQLite: true, ...(options.splitObject === true ? { scriptName: OBJECT_WORKER } : {}) } },
+          durableObjects: {
+            WATCH: {
+              className: 'WatchState',
+              useSQLite: true,
+              ...(options.splitObject === true ? { scriptName: OBJECT_WORKER } : {}),
+            },
+          },
           serviceBindings: {
             ASSETS: () => new Response(TEST_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } }),
             ...(options.browser === true ? { BROWSER: FAKE_BROWSER_WORKER } : {}),
             // As watch/wrangler.toml binds it: Tasks' TaskInbox entrypoint, for source watch only.
-            ...(options.tasks === true ? { TASKS: { name: 'tasks', entrypoint: 'TaskInbox', props: { source: 'watch' } } } : {}),
+            ...(options.tasks === true
+              ? { TASKS: { name: 'tasks', entrypoint: 'TaskInbox', props: { source: 'watch' } } }
+              : {}),
             ...copies,
           },
           bindings,
           outboundService: FAKE_NET_WORKER,
         },
-        ...(options.tasks === true ? [{ name: 'tasks', modules: true, script: tasksScript, compatibilityDate: COMPATIBILITY_DATE }] : []),
-        ...(options.copies === true ? [{ name: 'storage', modules: true, script: FAKE_BACKUP_OBJECTS_SCRIPT, compatibilityDate: COMPATIBILITY_DATE }] : []),
+        ...(options.tasks === true
+          ? [{ name: 'tasks', modules: true, script: tasksScript, compatibilityDate: COMPATIBILITY_DATE }]
+          : []),
+        ...(options.copies === true
+          ? [
+              {
+                name: 'storage',
+                modules: true,
+                script: FAKE_BACKUP_OBJECTS_SCRIPT,
+                compatibilityDate: COMPATIBILITY_DATE,
+              },
+            ]
+          : []),
         ...(options.splitObject === true
           ? [
               {
@@ -239,12 +296,20 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           name: 'probe',
           modules: true,
           compatibilityDate: COMPATIBILITY_DATE,
-          durableObjects: { WATCH: { className: 'WatchState', scriptName: options.splitObject === true ? OBJECT_WORKER : 'watch', useSQLite: true } },
+          durableObjects: {
+            WATCH: {
+              className: 'WatchState',
+              scriptName: options.splitObject === true ? OBJECT_WORKER : 'watch',
+              useSQLite: true,
+            },
+          },
           // The dashboard's view: the named entrypoint Ops of "watch" (ops-v1), as dashboard/wrangler.toml binds it.
-          serviceBindings: { OPS: { name: 'watch', entrypoint: 'Ops' },
+          serviceBindings: {
+            OPS: { name: 'watch', entrypoint: 'Ops' },
             WATCH_READ: { name: 'watch', entrypoint: 'WatchApi', props: { access: 'read' } },
             WATCH_WRITE: { name: 'watch', entrypoint: 'WatchApi', props: { access: 'read-write' } },
-            WATCH_DENIED: { name: 'watch', entrypoint: 'WatchApi', props: {} } },
+            WATCH_DENIED: { name: 'watch', entrypoint: 'WatchApi', props: {} },
+          },
           script: `export default { async fetch(request, env) {
             const { op, args } = await request.json()
             if (op === 'watch_api') {
@@ -285,14 +350,19 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   );
   await mf.ready;
   const probe = probeCaller(mf, 'probe');
-  const fetchWatch = (path: string, init?: RequestInit) => mf.dispatchFetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init } as never) as unknown as Promise<Response>;
+  const fetchWatch = (path: string, init?: RequestInit) =>
+    mf.dispatchFetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init } as never) as unknown as Promise<Response>;
   const send = async (call: HttpCall) => {
     const headers: Record<string, string> = {};
     if (call.httpMethod !== 'GET') {
       Object.assign(headers, ownerMutationHeaders(ORIGIN));
     }
     if (call.body !== undefined) headers['content-type'] = 'application/json';
-    return fetchWatch(call.url, { method: call.httpMethod, headers, ...(call.body === undefined ? {} : { body: call.body }) });
+    return fetchWatch(call.url, {
+      method: call.httpMethod,
+      headers,
+      ...(call.body === undefined ? {} : { body: call.body }),
+    });
   };
   const harness: Harness = {
     mf,
@@ -307,7 +377,9 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     opsRunOp: (input) => probe('ops_run', [input]),
     opsGetOpRun: (runId) => probe('ops_get', [runId]),
     async tasks(scenario) {
-      const response = await (await mf.getWorker('tasks')).fetch('http://stub/__scenario', { method: 'POST', body: JSON.stringify(scenario) });
+      const response = await (
+        await mf.getWorker('tasks')
+      ).fetch('http://stub/__scenario', { method: 'POST', body: JSON.stringify(scenario) });
       if (response.status !== 204) throw new Error('tasks scenario');
     },
     async tasksState() {
@@ -318,7 +390,10 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     backup: createHttpClient(BackupService, send),
     async serviceFetch(path, init = {}, access = 'read-write') {
       const worker = await mf.getWorker('probe');
-      return worker.fetch('http://probe/', { method: 'POST', body: JSON.stringify({ op: 'watch_api', args: [access, `https://watch.internal${path}`, init] }) }) as unknown as Promise<Response>;
+      return worker.fetch('http://probe/', {
+        method: 'POST',
+        body: JSON.stringify({ op: 'watch_api', args: [access, `https://watch.internal${path}`, init] }),
+      }) as unknown as Promise<Response>;
     },
     async mutate(method, path, body) {
       const headers: Record<string, string> = ownerMutationHeaders(ORIGIN);
@@ -357,7 +432,9 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       return (await probe('meter', [])) as { read: number; written: number };
     },
     async storage(path, init) {
-      return (await (await mf.getWorker('storage')).fetch(`http://storage.internal${path}`, init as never)) as unknown as Response;
+      return (await (
+        await mf.getWorker('storage')
+      ).fetch(`http://storage.internal${path}`, init as never)) as unknown as Response;
     },
     async dispose() {
       await mf.dispose();
@@ -395,12 +472,19 @@ export function privateClient(harness: Harness): HttpClient<ShapeOf<typeof Watch
 /** Every table of the store but the backup's own record, as SQL literals per row (BLOBs and types exactly). */
 export async function dump(h: Pick<Harness, 'sql'>): Promise<Record<string, string[]>> {
   const out: Record<string, string[]> = {};
-  const names = await h.sql<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '_cf_*' AND name NOT GLOB '__cf_*' ORDER BY name`);
+  const names = await h.sql<{ name: string }>(
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '_cf_*' AND name NOT GLOB '__cf_*' ORDER BY name`,
+  );
   for (const { name } of names) {
     if (name === 'backup_evidence' || name === 'previews') continue;
     const columns = (await h.sql<{ name: string }>(`PRAGMA table_info("${name}")`)).map((row) => row.name);
-    const rows = await h.sql(`SELECT ${columns.map((column) => `quote("${column}") AS "${column}"`).join(', ')} FROM "${name}"`);
-    out[name] = rows.map((row) => JSON.stringify(row)).filter((row) => !/"key":"'(backup|restore|schema_version)'"/.test(row)).sort();
+    const rows = await h.sql(
+      `SELECT ${columns.map((column) => `quote("${column}") AS "${column}"`).join(', ')} FROM "${name}"`,
+    );
+    out[name] = rows
+      .map((row) => JSON.stringify(row))
+      .filter((row) => !/"key":"'(backup|restore|schema_version)'"/.test(row))
+      .sort();
   }
   return out;
 }

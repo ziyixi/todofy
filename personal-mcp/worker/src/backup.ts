@@ -113,7 +113,15 @@ export const GUARD_KEY = 'guard';
 /** The monthly restore drill's record (restore.ts; @ziyixi/backup-kit drill.ts): this object's own, like the copy's. */
 export { DRILL_KEY };
 /** KV keys about the backup, its verification, its second copy, the restore, its drill and the guard, not the app's data. */
-export const STATE_KEYS: readonly string[] = [BACKUP_KEY, RESTORE_KEY, VERIFY_KEY, SECOND_COPY_KEY, SECOND_COPY_PULL_KEY, DRILL_KEY, GUARD_KEY];
+export const STATE_KEYS: readonly string[] = [
+  BACKUP_KEY,
+  RESTORE_KEY,
+  VERIFY_KEY,
+  SECOND_COPY_KEY,
+  SECOND_COPY_PULL_KEY,
+  DRILL_KEY,
+  GUARD_KEY,
+];
 /** delivery_totals counts deliveries by state; the deliveries triggers rebuild it as a restore inserts them. */
 export const DERIVED_TABLES: readonly string[] = ['delivery_totals'];
 /**
@@ -122,7 +130,6 @@ export const DERIVED_TABLES: readonly string[] = ['delivery_totals'];
  * before it loads; a backup still holds them, so a manifest's row counts are what its tables held.
  */
 const NO_DATA_ROWS: Readonly<Record<string, string>> = { op_runs: "outcome IS 'refused'" };
-
 
 type Job = NonNullable<JobState['job']>;
 /** The job's state: Personal MCP's job always carries the KV family's cursor. */
@@ -150,7 +157,8 @@ export const nextRun = backupJob.nextRun;
 /** The facts status and Ops report, and when the next step is due: Infinity without the binding. */
 export const backupStatus = backupJob.backupStatus;
 /** What backup_now (op-runs.ts) decides by, read at the moment of the decision. */
-export const manualFacts = (storage: BackupStorage, bucket: R2Bucket | undefined): ManualFacts => backupJob.manualFacts(storage, bucket);
+export const manualFacts = (storage: BackupStorage, bucket: R2Bucket | undefined): ManualFacts =>
+  backupJob.manualFacts(storage, bucket);
 /**
  * Starts the manual job of the backup_now run `runId` at once. Its caller (op-runs.ts) found no job running and the
  * store not empty in the same synchronous transaction, and arms the Alarm.
@@ -162,8 +170,12 @@ export const manualProgress = backupJob.manualProgress;
  * Runs the step due at `now`, if any. The caller arms the Alarm for backupStatus().due; `ended` records a manual job's
  * end in the transaction that stores it.
  */
-export const runBackup = (storage: BackupStorage, bucket: R2Bucket | undefined, now: number,
-  ended?: (end: ManualEnd) => void): Promise<void> => backupJob.runBackup(storage, bucket, now, ended);
+export const runBackup = (
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+  now: number,
+  ended?: (end: ManualEnd) => void,
+): Promise<void> => backupJob.runBackup(storage, bucket, now, ended);
 
 /**
  * Ops' view (ops.ts): the counter backup_age_seconds and the last backup's time once there is one, the signals
@@ -177,4 +189,5 @@ export const backupOps = (facts: BackupFacts | null, now: number) =>
  * warnings restore_drill_failed (the newest drill failed; its code is the metric) and restore_drill_stale (no passed
  * drill for 35 days). Nothing before the first drill.
  */
-export const restoreDrillOps = (record: DrillRecord | null, now: number) => drillOps(record, now, { warning: Severity.WARNING });
+export const restoreDrillOps = (record: DrillRecord | null, now: number) =>
+  drillOps(record, now, { warning: Severity.WARNING });

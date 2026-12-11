@@ -20,7 +20,10 @@ export function parseNumber(text: string): number | null {
 }
 
 /** The first number in `text` after `label` (or anywhere when it is empty), as its text and value. */
-export function findNumber(lines: readonly string[], label: string): { readonly text: string; readonly value: number } | null {
+export function findNumber(
+  lines: readonly string[],
+  label: string,
+): { readonly text: string; readonly value: number } | null {
   const joined = lines.join('\n');
   let from = 0;
   if (label !== '') {

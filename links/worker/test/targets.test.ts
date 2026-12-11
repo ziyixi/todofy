@@ -8,7 +8,9 @@ describe('checkTarget', () => {
   it('stores EXACT and APPEND targets as the URL parser writes them', () => {
     expect(checkTarget('https://example.com', 'exact', HOST)).toBe('https://example.com/');
     expect(checkTarget('HTTPS://Example.COM/a?b=1#c', 'append', HOST)).toBe('https://example.com/a?b=1#c');
-    expect(checkTarget('https://例子.example/路径', 'exact', HOST)).toBe('https://xn--fsqu00a.example/%E8%B7%AF%E5%BE%84');
+    expect(checkTarget('https://例子.example/路径', 'exact', HOST)).toBe(
+      'https://xn--fsqu00a.example/%E8%B7%AF%E5%BE%84',
+    );
   });
 
   it('refuses anything but an https URL without credentials on another host', () => {
@@ -36,7 +38,9 @@ describe('checkTarget', () => {
 
   it('takes a TEMPLATE with exactly one {path} after the authority, as written', () => {
     expect(checkTarget('https://example.com/{path}', 'template', HOST)).toBe('https://example.com/{path}');
-    expect(checkTarget('https://example.com/search?q={path}&x=1', 'template', HOST)).toBe('https://example.com/search?q={path}&x=1');
+    expect(checkTarget('https://example.com/search?q={path}&x=1', 'template', HOST)).toBe(
+      'https://example.com/search?q={path}&x=1',
+    );
     expect(checkTarget('https://example.com#{path}', 'template', HOST)).toBe('https://example.com#{path}');
     for (const target of [
       'https://example.com/',
@@ -75,20 +79,39 @@ describe('destination', () => {
 
   it('APPEND: the rest encoded segment by segment after the target path; query and fragment stay', () => {
     expect(destination('https://example.com/', 'append', '')).toEqual({ url: 'https://example.com/' });
-    expect(destination('https://example.com/', 'append', 'ziyixi/todofy')).toEqual({ url: 'https://example.com/ziyixi/todofy' });
-    expect(destination('https://example.com/a/', 'append', 'b%20c/d')).toEqual({ url: 'https://example.com/a/b%20c/d' });
+    expect(destination('https://example.com/', 'append', 'ziyixi/todofy')).toEqual({
+      url: 'https://example.com/ziyixi/todofy',
+    });
+    expect(destination('https://example.com/a/', 'append', 'b%20c/d')).toEqual({
+      url: 'https://example.com/a/b%20c/d',
+    });
     expect(destination('https://example.com/a?x=1#f', 'append', 'b')).toEqual({ url: 'https://example.com/a/b?x=1#f' });
     expect(destination('https://example.com/a', 'append', '%3F%23')).toEqual({ url: 'https://example.com/a/%3F%23' });
   });
 
   it('TEMPLATE: {path} replaced in the path segment-wise, in the query as one value', () => {
-    expect(destination('https://example.com/u/{path}/x', 'template', 'a/b c')).toEqual({ url: 'https://example.com/u/a/b%20c/x' });
-    expect(destination('https://example.com/search?q={path}', 'template', 'a/b c&d=1')).toEqual({ url: 'https://example.com/search?q=a%2Fb%20c%26d%3D1' });
-    expect(destination('https://example.com/search?q={path}', 'template', '')).toEqual({ url: 'https://example.com/search?q=' });
+    expect(destination('https://example.com/u/{path}/x', 'template', 'a/b c')).toEqual({
+      url: 'https://example.com/u/a/b%20c/x',
+    });
+    expect(destination('https://example.com/search?q={path}', 'template', 'a/b c&d=1')).toEqual({
+      url: 'https://example.com/search?q=a%2Fb%20c%26d%3D1',
+    });
+    expect(destination('https://example.com/search?q={path}', 'template', '')).toEqual({
+      url: 'https://example.com/search?q=',
+    });
   });
 
   it('never leaves the target origin, whatever the request path holds', () => {
-    const attacks = ['@evil.example', '%40evil.example', '/evil.example', '%2F%2Fevil.example', '..%2F..%2Fevil', '\\evil.example', 'https:%2F%2Fevil.example', '%0d%0aLocation:%20x'];
+    const attacks = [
+      '@evil.example',
+      '%40evil.example',
+      '/evil.example',
+      '%2F%2Fevil.example',
+      '..%2F..%2Fevil',
+      '\\evil.example',
+      'https:%2F%2Fevil.example',
+      '%0d%0aLocation:%20x',
+    ];
     for (const rest of attacks) {
       for (const [target, mode] of [
         ['https://example.com/', 'append'],
@@ -106,12 +129,16 @@ describe('destination', () => {
       }
     }
     // An empty first segment (`/<key>//evil.example`) stays a path of the target's host.
-    expect(destination('https://example.com/', 'append', '/evil.example')).toEqual({ url: 'https://example.com//evil.example' });
+    expect(destination('https://example.com/', 'append', '/evil.example')).toEqual({
+      url: 'https://example.com//evil.example',
+    });
   });
 
   it('refuses a malformed rest and a URL longer than LOCATION_MAX', () => {
     expect(destination('https://example.com/', 'append', 'a/../b')).toEqual({ problem: 'BAD_PATH' });
     expect(destination('https://example.com/', 'append', '%zz')).toEqual({ problem: 'BAD_PATH' });
-    expect(destination('https://example.com/', 'append', 'é'.repeat(LOCATION_MAX / 4))).toEqual({ problem: 'BAD_PATH' });
+    expect(destination('https://example.com/', 'append', 'é'.repeat(LOCATION_MAX / 4))).toEqual({
+      problem: 'BAD_PATH',
+    });
   });
 });

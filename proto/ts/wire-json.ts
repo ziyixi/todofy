@@ -78,7 +78,13 @@ import {
   type MessageShape,
 } from '@bufbuild/protobuf';
 import { reflect, type ReflectMessage } from '@bufbuild/protobuf/reflect';
-import { FieldMaskSchema, timestampDate, timestampFromDate, TimestampSchema, type FieldMask } from '@bufbuild/protobuf/wkt';
+import {
+  FieldMaskSchema,
+  timestampDate,
+  timestampFromDate,
+  TimestampSchema,
+  type FieldMask,
+} from '@bufbuild/protobuf/wkt';
 import { closed as closedOption, method as methodOption } from './common/wire/v1/wire_pb.ts';
 import { FieldMaskError, formatFieldMask, parseFieldMask } from './field-mask.ts';
 import { field_behavior, FieldBehavior } from './google/api/field_behavior_pb.ts';
@@ -136,7 +142,10 @@ export type WireName<E extends Readonly<Record<string, number>>> = Lowercase<Exc
  * argument, or, for a method with (common.wire.v1.method).positional, its fields' wire values in field-number
  * order (`status()`, `canaryDelivery(eventId)`). The request's value rules are checked (toWire).
  */
-export function toWireArguments<Desc extends DescMessage>(method: DescMethod & { readonly input: Desc }, request: MessageShape<Desc>): unknown[] {
+export function toWireArguments<Desc extends DescMessage>(
+  method: DescMethod & { readonly input: Desc },
+  request: MessageShape<Desc>,
+): unknown[] {
   // Through unknown: relating WireOf<Desc> to JsonObject directly makes the checker compare the union of every
   // package's wire types with JsonObject, which takes the type check of the whole proto project past node's heap.
   const wire = toWire(method.input, request) as unknown as JsonObject;
@@ -149,7 +158,10 @@ export function toWireArguments<Desc extends DescMessage>(method: DescMethod & {
  * strictly with its value rules: it is an input. A positional method refuses more arguments than it has
  * fields; a missing argument is an absent field.
  */
-export function fromWireArguments<Desc extends DescMessage>(method: DescMethod & { readonly input: Desc }, args: readonly unknown[]): MessageShape<Desc> {
+export function fromWireArguments<Desc extends DescMessage>(
+  method: DescMethod & { readonly input: Desc },
+  args: readonly unknown[],
+): MessageShape<Desc> {
   if (!getOption(method, methodOption).positional) {
     if (args.length !== 1) throw new WireJsonError(`${method.name}: expected one argument`);
     return fromWire(method.input, args[0], { strict: true }).message;
@@ -181,7 +193,10 @@ const IMPLICIT = 2;
 
 /** Whether toWire writes null for `field` when it has no value: a REQUIRED enum, message or explicit-presence scalar. */
 function nullable(field: DescField): boolean {
-  const kind = field.fieldKind === 'enum' || field.fieldKind === 'message' || (field.fieldKind === 'scalar' && field.presence !== IMPLICIT);
+  const kind =
+    field.fieldKind === 'enum' ||
+    field.fieldKind === 'message' ||
+    (field.fieldKind === 'scalar' && field.presence !== IMPLICIT);
   return kind && required(field);
 }
 
@@ -209,7 +224,9 @@ function wireTable(desc: DescEnum): ReadonlyMap<string, number> {
   let table = wireTables.get(desc);
   if (table === undefined) {
     const prefix = (desc.sharedPrefix ?? '').length;
-    table = new Map(desc.values.filter((v) => v.number !== 0).map((v) => [v.name.slice(prefix).toLowerCase(), v.number]));
+    table = new Map(
+      desc.values.filter((v) => v.number !== 0).map((v) => [v.name.slice(prefix).toLowerCase(), v.number]),
+    );
     wireTables.set(desc, table);
   }
   return table;
@@ -245,7 +262,14 @@ export function wireEnum<const E extends Readonly<Record<string, number>>>(desc:
 function timestampFromWire(text: string): Date | undefined {
   const match = RFC3339_UTC.exec(text);
   if (match === null) return undefined;
-  const [year, month, day, hour, minute, second] = match.slice(1, 7).map(Number) as [number, number, number, number, number, number];
+  const [year, month, day, hour, minute, second] = match.slice(1, 7).map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
   const millis = Number((match[7] ?? '').padEnd(3, '0'));
   const date = new Date(0);
   date.setUTCFullYear(year, month - 1, day);
@@ -275,11 +299,13 @@ function scalarToWire(field: DescField, scalar: ScalarType | undefined, value: u
     case ScalarType.INT32:
     case ScalarType.SINT32:
     case ScalarType.SFIXED32:
-      if (!(typeof value === 'number' && Number.isInteger(value) && value >= -0x80000000 && value <= 0x7fffffff)) throw new WireJsonError(`${field.name}: not an int32`);
+      if (!(typeof value === 'number' && Number.isInteger(value) && value >= -0x80000000 && value <= 0x7fffffff))
+        throw new WireJsonError(`${field.name}: not an int32`);
       return value;
     case ScalarType.UINT32:
     case ScalarType.FIXED32:
-      if (!(typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff)) throw new WireJsonError(`${field.name}: not a uint32`);
+      if (!(typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff))
+        throw new WireJsonError(`${field.name}: not a uint32`);
       return value;
     case ScalarType.DOUBLE:
       // JSON.stringify would write null for these; refusing keeps a typo from turning into "no value".
@@ -302,7 +328,8 @@ function scalarFromWire(scalar: ScalarType | undefined, value: JsonValue, path: 
     case ScalarType.INT32:
     case ScalarType.SINT32:
     case ScalarType.SFIXED32:
-      if (typeof value === 'number' && Number.isInteger(value) && value >= -0x80000000 && value <= 0x7fffffff) return value;
+      if (typeof value === 'number' && Number.isInteger(value) && value >= -0x80000000 && value <= 0x7fffffff)
+        return value;
       break;
     case ScalarType.UINT32:
     case ScalarType.FIXED32:
@@ -327,7 +354,9 @@ function scalarFromWire(scalar: ScalarType | undefined, value: JsonValue, path: 
 export interface WireTypes {}
 
 /** The wire JSON type of the message `Desc` describes (`JsonObject` when no wire types are generated for it). */
-export type WireOf<Desc extends DescMessage> = MessageShape<Desc>['$typeName'] extends keyof WireTypes ? WireTypes[MessageShape<Desc>['$typeName']] : JsonObject;
+export type WireOf<Desc extends DescMessage> = MessageShape<Desc>['$typeName'] extends keyof WireTypes
+  ? WireTypes[MessageShape<Desc>['$typeName']]
+  : JsonObject;
 
 export interface WriteOptions {
   /**
@@ -350,7 +379,11 @@ export function prepareWire(desc: DescMessage): void {
     fieldsByName(message);
     for (const field of message.fields) {
       required(field);
-      if (field.fieldKind === 'enum' || (field.fieldKind === 'list' && field.listKind === 'enum') || (field.fieldKind === 'map' && field.mapKind === 'enum')) {
+      if (
+        field.fieldKind === 'enum' ||
+        (field.fieldKind === 'list' && field.listKind === 'enum') ||
+        (field.fieldKind === 'map' && field.mapKind === 'enum')
+      ) {
         wireTable(field.enum);
       }
     }
@@ -358,7 +391,11 @@ export function prepareWire(desc: DescMessage): void {
 }
 
 /** The wire JSON object of `message` (a plain object; JSON.stringify gives the wire bytes). Checks its value rules first. */
-export function toWire<Desc extends DescMessage>(schema: Desc, message: MessageShape<Desc>, options: WriteOptions = {}): WireOf<Desc> {
+export function toWire<Desc extends DescMessage>(
+  schema: Desc,
+  message: MessageShape<Desc>,
+  options: WriteOptions = {},
+): WireOf<Desc> {
   const r = reflect(schema, message);
   const violation = ruleViolation(r, options.lenient === true);
   if (violation !== null) throw new WireJsonError(violation);
@@ -373,7 +410,8 @@ function writeMessage(r: ReflectMessage): JsonObject {
     switch (field.fieldKind) {
       case 'scalar': {
         if (set) out[field.name] = scalarToWire(field, field.scalar, r.get(field));
-        else if (always) out[field.name] = field.presence === IMPLICIT ? scalarToWire(field, field.scalar, r.get(field)) : null;
+        else if (always)
+          out[field.name] = field.presence === IMPLICIT ? scalarToWire(field, field.scalar, r.get(field)) : null;
         break;
       }
       case 'enum': {
@@ -399,7 +437,8 @@ function writeMessage(r: ReflectMessage): JsonObject {
         break;
       }
       case 'map': {
-        if (field.mapKey !== ScalarType.STRING) throw new WireJsonError(`${field.name}: only string map keys are in the profile`);
+        if (field.mapKey !== ScalarType.STRING)
+          throw new WireJsonError(`${field.name}: only string map keys are in the profile`);
         const map = r.get(field);
         const entries: [string, JsonValue][] = [];
         for (const [key, value] of map) {
@@ -426,7 +465,9 @@ function writeMessage(r: ReflectMessage): JsonObject {
 
 function messageToWire(value: ReflectMessage): JsonValue {
   if (value.desc.typeName === TimestampSchema.typeName) {
-    return timestampDate(value.message as MessageShape<typeof TimestampSchema>).toISOString().replace(/\.000Z$/, 'Z');
+    return timestampDate(value.message as MessageShape<typeof TimestampSchema>)
+      .toISOString()
+      .replace(/\.000Z$/, 'Z');
   }
   if (value.desc.typeName === FieldMaskSchema.typeName) {
     try {
@@ -454,9 +495,19 @@ function compareCodePoints(a: string, b: string): number {
 }
 
 /** Reads wire JSON (a parsed value) into a message of `schema`. */
-export function fromWire<Desc extends DescMessage>(schema: Desc, json: unknown, options: ReadOptions = {}): ReadResult<MessageShape<Desc>> {
+export function fromWire<Desc extends DescMessage>(
+  schema: Desc,
+  json: unknown,
+  options: ReadOptions = {},
+): ReadResult<MessageShape<Desc>> {
   const unrecognized: string[] = [];
-  const message = readMessage(schema, json, '', { strict: options.strict === true, unrecognized, required: true }, options.partial) as MessageShape<Desc>;
+  const message = readMessage(
+    schema,
+    json,
+    '',
+    { strict: options.strict === true, unrecognized, required: true },
+    options.partial,
+  ) as MessageShape<Desc>;
   const violation = ruleViolation(reflect(schema, message), options.strict !== true, unrecognized);
   if (violation !== null) throw new WireJsonError(violation);
   return { message, unrecognized };
@@ -517,7 +568,10 @@ function readMessage(schema: DescMessage, json: unknown, path: string, state: Re
         break;
       }
       case 'message':
-        r.set(field, readValueMessage(field.message, value, at, field.name === partial ? { ...state, required: false } : state));
+        r.set(
+          field,
+          readValueMessage(field.message, value, at, field.name === partial ? { ...state, required: false } : state),
+        );
         break;
       case 'list': {
         if (!Array.isArray(value)) throw new WireJsonError(`${at}: not an array`);
@@ -533,7 +587,8 @@ function readMessage(schema: DescMessage, json: unknown, path: string, state: Re
         break;
       }
       case 'map': {
-        if (field.mapKey !== ScalarType.STRING) throw new WireJsonError(`${at}: only string map keys are in the profile`);
+        if (field.mapKey !== ScalarType.STRING)
+          throw new WireJsonError(`${at}: only string map keys are in the profile`);
         if (!isObject(value)) throw new WireJsonError(`${at}: not an object`);
         const map = r.get(field);
         // Paths never carry data, and a map key is data: an entry's path is the map's, with `{}`.
@@ -576,7 +631,13 @@ function isClosed(desc: DescEnum): boolean {
  * An enum value: its number, or undefined for a name this build does not know (lenient reads of an enum that is not
  * closed only).
  */
-function readEnum(desc: DescEnum | undefined, value: JsonValue, at: string, strict: boolean, unrecognized: string[]): number | undefined {
+function readEnum(
+  desc: DescEnum | undefined,
+  value: JsonValue,
+  at: string,
+  strict: boolean,
+  unrecognized: string[],
+): number | undefined {
   if (typeof value !== 'string') throw new WireJsonError(`${at}: wrong type`);
   const number = enumFromWire(desc, value);
   if (number === undefined) {

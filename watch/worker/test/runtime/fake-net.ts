@@ -116,14 +116,32 @@ export class FakeNet {
   };
 
   /** A Miniflare worker definition of the proxy named `name`, whose answers come from this FakeNet. */
-  worker(name: string): { name: string; modules: true; script: string; compatibilityDate: string; serviceBindings: Record<string, (request: Request) => Promise<Response>> } {
-    return { name, modules: true, script: PROXY_SCRIPT, compatibilityDate: '2026-09-08', serviceBindings: { NODE: (request: Request) => this.service(request) } };
+  worker(name: string): {
+    name: string;
+    modules: true;
+    script: string;
+    compatibilityDate: string;
+    serviceBindings: Record<string, (request: Request) => Promise<Response>>;
+  } {
+    return {
+      name,
+      modules: true,
+      script: PROXY_SCRIPT,
+      compatibilityDate: '2026-09-08',
+      serviceBindings: { NODE: (request: Request) => this.service(request) },
+    };
   }
 
   private async answer({ url, method, headers, body }: AnswerRequest): Promise<AnswerHead> {
     let response: Response;
     try {
-      response = await this.handler(new Request(url, { method, headers, ...(body === null ? {} : { body: Uint8Array.from(atob(body), (char) => char.charCodeAt(0)) }) }));
+      response = await this.handler(
+        new Request(url, {
+          method,
+          headers,
+          ...(body === null ? {} : { body: Uint8Array.from(atob(body), (char) => char.charCodeAt(0)) }),
+        }),
+      );
     } catch (error) {
       // As Miniflare answers a Node service that throws.
       response = new Response(error instanceof Error ? error.message : String(error), { status: 500 });

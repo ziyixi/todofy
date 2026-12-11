@@ -45,9 +45,7 @@ export class HttpError extends Error {
 const IMMUTABLE = 'private, max-age=31536000, immutable';
 
 export function newRequestId(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('');
+  return Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 /** JSON text that is already serialised (the core's bodies keep their bytes). */

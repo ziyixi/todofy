@@ -74,8 +74,14 @@ function reloginRedirect(url: URL): Response {
   // Absolute and same-origin: a path such as //host/x must not become a protocol-relative Location.
   headers.set('location', url.href);
   headers.append('set-cookie', expire(ACCESS_TOKEN_COOKIE, 'Path=/; Secure; HttpOnly; SameSite=None'));
-  headers.append('set-cookie', expire(ACCESS_TOKEN_COOKIE, `Domain=${url.hostname}; Path=/; Secure; HttpOnly; SameSite=None`));
-  headers.append('set-cookie', `${RELOGIN_COOKIE}=1; Max-Age=${RELOGIN_WINDOW_SECONDS}; Path=/; Secure; HttpOnly; SameSite=Lax`);
+  headers.append(
+    'set-cookie',
+    expire(ACCESS_TOKEN_COOKIE, `Domain=${url.hostname}; Path=/; Secure; HttpOnly; SameSite=None`),
+  );
+  headers.append(
+    'set-cookie',
+    `${RELOGIN_COOKIE}=1; Max-Age=${RELOGIN_WINDOW_SECONDS}; Path=/; Secure; HttpOnly; SameSite=Lax`,
+  );
   return new Response(null, { status: 303, headers });
 }
 

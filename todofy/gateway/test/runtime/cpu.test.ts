@@ -15,7 +15,15 @@
  * isolate's speed (never below 1), and the bounds hold each number's median across the isolates.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { COLD_ISOLATES, connectCpuMeter, CPU_TEST_TIMEOUT_MS, FREE_CPU_MS, measureInIsolates, type Isolate, type Measurement } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
+import {
+  COLD_ISOLATES,
+  connectCpuMeter,
+  CPU_TEST_TIMEOUT_MS,
+  FREE_CPU_MS,
+  measureInIsolates,
+  type Isolate,
+  type Measurement,
+} from '../../../../tools/workerd-cpu/workerd-cpu.mts';
 import * as fixtures from './fixtures.ts';
 import { ORIGIN, OWNER, startHarness, SYNTHETIC_BINDINGS, type Harness } from './harness.ts';
 import { accessClaims, testIssuer } from './jwt.ts';
@@ -102,7 +110,10 @@ async function startIsolate(): Promise<GatewayIsolate> {
 }
 
 async function expectOk(h: Harness, path: string, init: RequestInit = {}): Promise<void> {
-  const response = await h.fetch(path, { ...init, headers: { 'cf-access-jwt-assertion': token, ...(init.headers as Record<string, string> | undefined) } });
+  const response = await h.fetch(path, {
+    ...init,
+    headers: { 'cf-access-jwt-assertion': token, ...(init.headers as Record<string, string> | undefined) },
+  });
   await response.arrayBuffer();
   if (response.status !== 200) throw new Error(`${path}: ${String(response.status)}`);
 }
@@ -117,7 +128,10 @@ async function session({ h, meter }: GatewayIsolate): Promise<Measurement[]> {
   const requests: [string, string, RequestInit?][] = [
     ['GET /api/v1/serviceStatus', '/api/v1/serviceStatus'],
     ['GET /api/v1/mailEvents (a full page of 100)', '/api/v1/mailEvents?page_size=100'],
-    ['GET /api/v1/mailEvents (the next page, through its token)', `/api/v1/mailEvents?page_size=100&page_token=${pageToken}`],
+    [
+      'GET /api/v1/mailEvents (the next page, through its token)',
+      `/api/v1/mailEvents?page_size=100&page_token=${pageToken}`,
+    ],
     ['GET /api/v1/mailEvents/{id} (100 transitions, 64 KiB summary)', `/api/v1/${event}`],
     [LEGACY, `/api/v1/legacyTexts/${fixtures.UUID(0)}`],
     ['GET /api/v1/metricDays (90 days)', '/api/v1/metricDays?page_size=90'],
@@ -133,39 +147,50 @@ async function session({ h, meter }: GatewayIsolate): Promise<Measurement[]> {
     ],
   ];
   const measured: Measurement[] = [init];
-  for (const [label, path, options] of requests) measured.push(await meter.measure(label, () => expectOk(h, path, options), RUNS));
+  for (const [label, path, options] of requests)
+    measured.push(await meter.measure(label, () => expectOk(h, path, options), RUNS));
   // Tasks' requests on its Mail binding.
   const mail: [string, string][] = [
     [MAIL_ITEMS, '/api/mail/v1/mailItems?page_size=50'],
     [MAIL_SUMMARY, `/api/mail/v1/mailItems/${fixtures.UUID(0)}`],
   ];
   for (const [label, path] of mail) {
-    measured.push(await meter.measure(label, async () => {
-      const response = await h.mail(path);
-      await response.arrayBuffer();
-      if (response.status !== 200) throw new Error(`${label}: ${String(response.status)}`);
-    }, RUNS));
+    measured.push(
+      await meter.measure(
+        label,
+        async () => {
+          const response = await h.mail(path);
+          await response.arrayBuffer();
+          if (response.status !== 200) throw new Error(`${label}: ${String(response.status)}`);
+        },
+        RUNS,
+      ),
+    );
   }
   return measured;
 }
 
 describe('CPU per owner API request (Workers Free: 10 ms)', () => {
-  it('stays well below the limit for the largest answers TodofyCore gives', { timeout: CPU_TEST_TIMEOUT_MS }, async () => {
-    const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);
-    console.log(
-      `cpu bounds (reference ms, medians of ${String(COLD_ISOLATES)} isolates): API's first request < ${API_INIT_BOUND_MS.toFixed(2)}, ` +
-        `first < ${API_COLD_BOUND_MS.toFixed(2)}, median < ${API_BOUND_MS.toFixed(2)}, the legacy text, the reports and Mail's answers < ${PASSED_THROUGH_BOUND_MS.toFixed(2)}`,
-    );
-    for (const { label, first, median } of reference.values()) {
-      if (label === API_INIT) expect(first, label).toBeLessThan(API_INIT_BOUND_MS);
-      else if (PASSED_THROUGH.has(label)) {
-        expect(first, `${label}: first run`).toBeLessThan(PASSED_THROUGH_BOUND_MS);
-        expect(median, `${label}: warm median`).toBeLessThan(PASSED_THROUGH_BOUND_MS);
-      } else {
-        expect(first, `${label}: first run`).toBeLessThan(API_COLD_BOUND_MS);
-        expect(median, `${label}: warm median`).toBeLessThan(API_BOUND_MS);
+  it(
+    'stays well below the limit for the largest answers TodofyCore gives',
+    { timeout: CPU_TEST_TIMEOUT_MS },
+    async () => {
+      const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);
+      console.log(
+        `cpu bounds (reference ms, medians of ${String(COLD_ISOLATES)} isolates): API's first request < ${API_INIT_BOUND_MS.toFixed(2)}, ` +
+          `first < ${API_COLD_BOUND_MS.toFixed(2)}, median < ${API_BOUND_MS.toFixed(2)}, the legacy text, the reports and Mail's answers < ${PASSED_THROUGH_BOUND_MS.toFixed(2)}`,
+      );
+      for (const { label, first, median } of reference.values()) {
+        if (label === API_INIT) expect(first, label).toBeLessThan(API_INIT_BOUND_MS);
+        else if (PASSED_THROUGH.has(label)) {
+          expect(first, `${label}: first run`).toBeLessThan(PASSED_THROUGH_BOUND_MS);
+          expect(median, `${label}: warm median`).toBeLessThan(PASSED_THROUGH_BOUND_MS);
+        } else {
+          expect(first, `${label}: first run`).toBeLessThan(API_COLD_BOUND_MS);
+          expect(median, `${label}: warm median`).toBeLessThan(API_BOUND_MS);
+        }
       }
-    }
-    expect(reference.size).toBe(11);
-  });
+      expect(reference.size).toBe(11);
+    },
+  );
 });

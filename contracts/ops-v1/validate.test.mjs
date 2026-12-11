@@ -3,9 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { validate } from './validate.mjs';
 
-const opsSchema = JSON.parse(
-  readFileSync(new URL('./ops-v1.schema.json', import.meta.url), 'utf8'),
-);
+const opsSchema = JSON.parse(readFileSync(new URL('./ops-v1.schema.json', import.meta.url), 'utf8'));
 
 test('validate accepts a valid OpsStatus payload and rejects missing required fields, unknown fields, bad enums, and bad timestamps', () => {
   const validStatus = {
@@ -31,74 +29,39 @@ test('validate accepts a valid OpsStatus payload and rejects missing required fi
 
   const missingRequired = { ...validStatus };
   delete missingRequired.app;
-  assert.ok(
-    validate(opsSchema, 'OpsStatus', missingRequired).some((err) =>
-      err.includes('missing app'),
-    ),
-  );
+  assert.ok(validate(opsSchema, 'OpsStatus', missingRequired).some((err) => err.includes('missing app')));
 
   const extraField = { ...validStatus, unknown_field: true };
-  assert.ok(
-    validate(opsSchema, 'OpsStatus', extraField).some((err) =>
-      err.includes('/unknown_field: not allowed'),
-    ),
-  );
+  assert.ok(validate(opsSchema, 'OpsStatus', extraField).some((err) => err.includes('/unknown_field: not allowed')));
 
   const badEnum = {
     ...validStatus,
     health: 'broken',
   };
-  assert.ok(
-    validate(opsSchema, 'OpsStatus', badEnum).some((err) =>
-      err.includes('/health: not one of'),
-    ),
-  );
+  assert.ok(validate(opsSchema, 'OpsStatus', badEnum).some((err) => err.includes('/health: not one of')));
 
   const badTimestamp = {
     ...validStatus,
     generated_at: 'not-a-timestamp',
   };
   assert.ok(
-    validate(opsSchema, 'OpsStatus', badTimestamp).some((err) =>
-      err.includes('/generated_at: does not match'),
-    ),
+    validate(opsSchema, 'OpsStatus', badTimestamp).some((err) => err.includes('/generated_at: does not match')),
   );
 });
 
 test('validate throws on missing $defs entry, unsupported keywords, and invalid $ref targets', () => {
+  assert.throws(() => validate({ $defs: {} }, 'Missing', {}), /no \$defs entry Missing/);
+  assert.throws(() => validate({}, 'Missing', {}), /no \$defs entry Missing/);
   assert.throws(
-    () => validate({ $defs: {} }, 'Missing', {}),
-    /no \$defs entry Missing/,
-  );
-  assert.throws(
-    () => validate({}, 'Missing', {}),
-    /no \$defs entry Missing/,
-  );
-  assert.throws(
-    () =>
-      validate(
-        { $defs: { Entry: { allOf: [] } } },
-        'Entry',
-        {},
-      ),
+    () => validate({ $defs: { Entry: { allOf: [] } } }, 'Entry', {}),
     /validate\.mjs does not implement the keyword "allOf"/,
   );
   assert.throws(
-    () =>
-      validate(
-        { $defs: { Entry: { $ref: 'https://example.com/schema.json' } } },
-        'Entry',
-        {},
-      ),
+    () => validate({ $defs: { Entry: { $ref: 'https://example.com/schema.json' } } }, 'Entry', {}),
     /unsupported \$ref/,
   );
   assert.throws(
-    () =>
-      validate(
-        { $defs: { Entry: { $ref: '#/$defs/UnknownTarget' } } },
-        'Entry',
-        {},
-      ),
+    () => validate({ $defs: { Entry: { $ref: '#/$defs/UnknownTarget' } } }, 'Entry', {}),
     /unsupported \$ref #\/\$defs\/UnknownTarget/,
   );
 });
@@ -150,9 +113,7 @@ test('validate covers boolean schemas, type unions, enum, const, oneOf, anyOf, s
   };
 
   assert.deepEqual(validate(schema, 'AlwaysTrue', 'anything'), []);
-  assert.deepEqual(validate(schema, 'AlwaysFalse', 'anything'), [
-    ': not allowed',
-  ]);
+  assert.deepEqual(validate(schema, 'AlwaysFalse', 'anything'), [': not allowed']);
 
   // Valid item (including multi-byte UTF-8 code point counting as 1 code point in minLength/maxLength)
   assert.deepEqual(
@@ -167,17 +128,14 @@ test('validate covers boolean schemas, type unions, enum, const, oneOf, anyOf, s
 
   // Type mismatch (single and union)
   assert.deepEqual(validate(schema, 'Item', null), [': expected object']);
-  assert.deepEqual(
-    validate(schema, 'Item', { id: { nested: [1, 2] }, count: 1.5 }),
-    ['/count: expected integer or null'],
-  );
+  assert.deepEqual(validate(schema, 'Item', { id: { nested: [1, 2] }, count: 1.5 }), [
+    '/count: expected integer or null',
+  ]);
 
   // String length & pattern errors
   assert.deepEqual(validate(schema, 'Tag', 'a'), [': shorter than 2']);
   assert.deepEqual(validate(schema, 'Tag', 'abcd'), [': longer than 3']);
-  assert.deepEqual(validate(schema, 'Tag', 'AB'), [
-    ': does not match ^[a-z😀]+$',
-  ]);
+  assert.deepEqual(validate(schema, 'Tag', 'AB'), [': does not match ^[a-z😀]+$']);
 
   // Number bounds, const, enum, oneOf (0 and 2 matches), anyOf (0 matches)
   const badValues = validate(schema, 'Item', {
@@ -227,18 +185,11 @@ test('validate covers boolean schemas, type unions, enum, const, oneOf, anyOf, s
       id: { nested: [1, 2] },
       list: [{ a: 1 }, { a: 1 }, 'bad'],
     }),
-    [
-      '/list: more than 2 items',
-      '/list: items are not unique',
-      '/list/2: expected object',
-    ],
+    ['/list: more than 2 items', '/list: items are not unique', '/list/2: expected object'],
   );
 
   // Object minProperties, maxProperties, required, propertyNames, additionalProperties
-  assert.deepEqual(validate(schema, 'Item', {}), [
-    ': fewer than 1 properties',
-    ': missing id',
-  ]);
+  assert.deepEqual(validate(schema, 'Item', {}), [': fewer than 1 properties', ': missing id']);
   assert.deepEqual(
     validate(schema, 'Item', {
       id: { nested: [1, 2] },
@@ -246,10 +197,6 @@ test('validate covers boolean schemas, type unions, enum, const, oneOf, anyOf, s
       count: 2,
       BAD_NAME: 3,
     }),
-    [
-      ': more than 3 properties',
-      '/BAD_NAME(name): does not match ^[a-z_]+$',
-      '/BAD_NAME: not allowed',
-    ],
+    [': more than 3 properties', '/BAD_NAME(name): does not match ^[a-z_]+$', '/BAD_NAME: not allowed'],
   );
 });

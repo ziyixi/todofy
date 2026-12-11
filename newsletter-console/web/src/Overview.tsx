@@ -7,9 +7,34 @@ import type { Dependency, Run, RunNode } from '@ziyixi/proto/newsletter/ui/v1/ru
 import type { ConfigState } from '@ziyixi/proto/newsletter/ui/v1/source_catalog_wire';
 import { runQuery } from './api.ts';
 import {
-  EDITION_DELIVERY, SHAPES, UNKNOWN_CATEGORIES, configState, count, deliveryState, dependency, dependencyState, drainState,
-  duration, editionKind, failureKind, issueDate, nodeName, nodeNameById, nodeState, replicaState, runState, seconds, short,
-  stopReason, stripDay, time, trigger, webUrl, wholeSeconds, type Tone, type Word,
+  EDITION_DELIVERY,
+  SHAPES,
+  UNKNOWN_CATEGORIES,
+  configState,
+  count,
+  deliveryState,
+  dependency,
+  dependencyState,
+  drainState,
+  duration,
+  editionKind,
+  failureKind,
+  issueDate,
+  nodeName,
+  nodeNameById,
+  nodeState,
+  replicaState,
+  runState,
+  seconds,
+  short,
+  stopReason,
+  stripDay,
+  time,
+  trigger,
+  webUrl,
+  wholeSeconds,
+  type Tone,
+  type Word,
 } from './format.ts';
 import { Mark } from './Mark.tsx';
 import { issueHref, runHref } from './route.ts';
@@ -19,9 +44,10 @@ import { budgetedSeconds } from './Timeline.tsx';
 export function stopSentence(run: Run): string {
   const failure = run.failure;
   if (failure?.node_id) {
-    const timed = (failure.kind === 'node_budget' || failure.kind === 'run_deadline') && failure.budget_seconds
-      ? `（用时 ${wholeSeconds(failure.elapsed_seconds)} / 预算 ${wholeSeconds(failure.budget_seconds)}）`
-      : '';
+    const timed =
+      (failure.kind === 'node_budget' || failure.kind === 'run_deadline') && failure.budget_seconds
+        ? `（用时 ${wholeSeconds(failure.elapsed_seconds)} / 预算 ${wholeSeconds(failure.budget_seconds)}）`
+        : '';
     return `${nodeNameById(failure.node_id)}${failureKind(failure.kind, failure.error_code)}${timed}`;
   }
   return stopReason(run.stop_reason) ?? failureKind(failure?.kind, run.stop_reason || failure?.error_code);
@@ -113,7 +139,11 @@ function DayStrip({ days }: { days: readonly DayStatus[] }) {
       <header className="card-head">
         <h2 id="strip-title">最近 14 天</h2>
         <ul className="legend" aria-label="图例">
-          {LEGEND.map((word) => <li key={word.label}><Mark word={word} /></li>)}
+          {LEGEND.map((word) => (
+            <li key={word.label}>
+              <Mark word={word} />
+            </li>
+          ))}
         </ul>
       </header>
       <ol className="strip">
@@ -123,16 +153,28 @@ function DayStrip({ days }: { days: readonly DayStatus[] }) {
           const label = `${issueDate(day.issue_date, true)}：${dayDetail(day)}`;
           const body = (
             <>
-              <span className="strip-weekday" aria-hidden="true">{weekday}</span>
-              <span className="strip-day" aria-hidden="true">{dayOfMonth}</span>
-              <span className={`strip-shape ${mark.tone}`} aria-hidden="true">{SHAPES[mark.tone]}</span>
+              <span className="strip-weekday" aria-hidden="true">
+                {weekday}
+              </span>
+              <span className="strip-day" aria-hidden="true">
+                {dayOfMonth}
+              </span>
+              <span className={`strip-shape ${mark.tone}`} aria-hidden="true">
+                {SHAPES[mark.tone]}
+              </span>
             </>
           );
           return (
             <li key={day.issue_date} className={day === days[0] ? 'today' : undefined}>
-              {day.run
-                ? <a href={runHref(day.run)} aria-label={label} title={label}>{body}</a>
-                : <span role="img" aria-label={label} title={label}>{body}</span>}
+              {day.run ? (
+                <a href={runHref(day.run)} aria-label={label} title={label}>
+                  {body}
+                </a>
+              ) : (
+                <span role="img" aria-label={label} title={label}>
+                  {body}
+                </span>
+              )}
             </li>
           );
         })}
@@ -140,13 +182,27 @@ function DayStrip({ days }: { days: readonly DayStatus[] }) {
       <details className="twin">
         <summary>以表格查看</summary>
         <table>
-          <thead><tr><th scope="col">日期</th><th scope="col">结果</th><th scope="col">停在</th></tr></thead>
+          <thead>
+            <tr>
+              <th scope="col">日期</th>
+              <th scope="col">结果</th>
+              <th scope="col">停在</th>
+            </tr>
+          </thead>
           <tbody>
             {days.map((day) => (
               <tr key={day.issue_date}>
                 <td>{issueDate(day.issue_date, true)}</td>
-                <td><Mark word={dayMark(day)} /></td>
-                <td>{day.failed_node ? nodeNameById(day.failed_node) : day.stop_reason ? stopReason(day.stop_reason) ?? day.stop_reason : '—'}</td>
+                <td>
+                  <Mark word={dayMark(day)} />
+                </td>
+                <td>
+                  {day.failed_node
+                    ? nodeNameById(day.failed_node)
+                    : day.stop_reason
+                      ? (stopReason(day.stop_reason) ?? day.stop_reason)
+                      : '—'}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -161,7 +217,9 @@ function Hero({ edition, run }: { edition: Edition | undefined; run: Run | undef
     return (
       <section className="card hero" aria-labelledby="hero-title">
         <p className="eyebrow">最新一期</p>
-        <h2 id="hero-title" className="hero-title">还没有期刊</h2>
+        <h2 id="hero-title" className="hero-title">
+          还没有期刊
+        </h2>
         <p className="muted">第一期生成后，这里显示它的标题、导读与投递结果。</p>
       </section>
     );
@@ -170,22 +228,50 @@ function Hero({ edition, run }: { edition: Edition | undefined; run: Run | undef
   const ownRun = run !== undefined && run.name === edition.run ? run : undefined;
   return (
     <section className="card hero" aria-labelledby="hero-title">
-      <p className="eyebrow">最新一期 · {issueDate(edition.issue_date, true)}{kind ? ` · ${kind}` : ''}</p>
-      <h2 id="hero-title" className="hero-title">{edition.title || edition.subject || '未命名期刊'}</h2>
+      <p className="eyebrow">
+        最新一期 · {issueDate(edition.issue_date, true)}
+        {kind ? ` · ${kind}` : ''}
+      </p>
+      <h2 id="hero-title" className="hero-title">
+        {edition.title || edition.subject || '未命名期刊'}
+      </h2>
       {edition.introduction ? <p className="hero-intro">{edition.introduction}</p> : null}
       {edition.topics?.length ? (
         <ul className="topics" aria-label="本期栏目">
-          {edition.topics.map((topic, index) => <li key={index}>{topic}</li>)}
+          {edition.topics.map((topic, index) => (
+            <li key={index}>{topic}</li>
+          ))}
         </ul>
       ) : null}
       <dl className="hero-marks">
-        <div><dt>运行</dt><dd><Mark word={ownRun ? runState(ownRun.state) : { label: '已生成', tone: 'ok' }} /></dd></div>
-        <div><dt>投递</dt><dd><Mark word={deliveryState(edition.delivery?.state, EDITION_DELIVERY)} /></dd></div>
-        <div><dt>Notion 备份</dt><dd><Mark word={replicaState(edition.backup?.state)} /></dd></div>
+        <div>
+          <dt>运行</dt>
+          <dd>
+            <Mark word={ownRun ? runState(ownRun.state) : { label: '已生成', tone: 'ok' }} />
+          </dd>
+        </div>
+        <div>
+          <dt>投递</dt>
+          <dd>
+            <Mark word={deliveryState(edition.delivery?.state, EDITION_DELIVERY)} />
+          </dd>
+        </div>
+        <div>
+          <dt>Notion 备份</dt>
+          <dd>
+            <Mark word={replicaState(edition.backup?.state)} />
+          </dd>
+        </div>
       </dl>
       <p className="hero-actions">
-        <a className="button primary" href={issueHref(edition.name)}>阅读本期</a>
-        {edition.run ? <a className="button" href={runHref(edition.run)}>查看运行</a> : null}
+        <a className="button primary" href={issueHref(edition.name)}>
+          阅读本期
+        </a>
+        {edition.run ? (
+          <a className="button" href={runHref(edition.run)}>
+            查看运行
+          </a>
+        ) : null}
       </p>
     </section>
   );
@@ -193,28 +279,57 @@ function Hero({ edition, run }: { edition: Edition | undefined; run: Run | undef
 
 function ServiceCard({ service, delivery }: { service: ServiceState | undefined; delivery: Edition | undefined }) {
   const unknown = Object.entries(service?.unknown_category_counts ?? {}).filter(([, n]) => n > 0);
-  const worker: Word = service?.worker_healthy === true ? { label: '健康', tone: 'ok' } : service?.worker_healthy === false
-    ? { label: '异常', tone: 'bad' } : { label: '未知', tone: 'unknown' };
+  const worker: Word =
+    service?.worker_healthy === true
+      ? { label: '健康', tone: 'ok' }
+      : service?.worker_healthy === false
+        ? { label: '异常', tone: 'bad' }
+        : { label: '未知', tone: 'unknown' };
   return (
     <section className="card service" aria-labelledby="service-title">
       <h2 id="service-title">服务状态</h2>
       <ul className="rows">
-        <li><span>后台进程</span><Mark word={worker} /></li>
-        <li><span>发布入口</span><Mark word={drainState(service?.drain_state)} /></li>
+        <li>
+          <span>后台进程</span>
+          <Mark word={worker} />
+        </li>
+        <li>
+          <span>发布入口</span>
+          <Mark word={drainState(service?.drain_state)} />
+        </li>
         {/* Fleet's and Home's latest delivery: the newest settled real one, whichever issue it belongs to. */}
         <li>
           <span>最近投递记录</span>
-          <Mark word={delivery ? deliveryState(delivery.delivery?.state, EDITION_DELIVERY) : { label: '尚无投递', tone: 'none' }} />
-          {delivery ? <span className="row-note">{issueDate(delivery.issue_date)}一期 · 更新于 {time(delivery.delivery?.update_time, true)}</span> : null}
+          <Mark
+            word={
+              delivery ? deliveryState(delivery.delivery?.state, EDITION_DELIVERY) : { label: '尚无投递', tone: 'none' }
+            }
+          />
+          {delivery ? (
+            <span className="row-note">
+              {issueDate(delivery.issue_date)}一期 · 更新于 {time(delivery.delivery?.update_time, true)}
+            </span>
+          ) : null}
         </li>
       </ul>
       <dl className="counts">
-        <div><dt>排队</dt><dd>{service?.queued_count ?? 0}</dd></div>
-        <div><dt>进行中</dt><dd>{service?.inflight_count ?? 0}</dd></div>
-        <div><dt>未确认完成记录</dt><dd className={service?.unknown_count ? 'has-unknown' : undefined}>{service?.unknown_count ?? 0}</dd></div>
+        <div>
+          <dt>排队</dt>
+          <dd>{service?.queued_count ?? 0}</dd>
+        </div>
+        <div>
+          <dt>进行中</dt>
+          <dd>{service?.inflight_count ?? 0}</dd>
+        </div>
+        <div>
+          <dt>未确认完成记录</dt>
+          <dd className={service?.unknown_count ? 'has-unknown' : undefined}>{service?.unknown_count ?? 0}</dd>
+        </div>
       </dl>
       {unknown.length > 0 ? (
-        <p className="muted small">{unknown.map(([kind, n]) => `${UNKNOWN_CATEGORIES[kind] ?? kind} ${String(n)}`).join(' · ')}；先核对，再处理。</p>
+        <p className="muted small">
+          {unknown.map(([kind, n]) => `${UNKNOWN_CATEGORIES[kind] ?? kind} ${String(n)}`).join(' · ')}；先核对，再处理。
+        </p>
       ) : null}
       <p className="muted small">与服务器读取同一份记录；发布冻结时只读查询照常可用。</p>
     </section>
@@ -223,8 +338,13 @@ function ServiceCard({ service, delivery }: { service: ServiceState | undefined;
 
 function pendingOf(backup: ReplicaCounts | undefined): number {
   if (backup === undefined) return 0;
-  return (backup.syncing_count ?? 0) + (backup.outdated_count ?? 0) + (backup.retrying_count ?? 0)
-    + (backup.unknown_count ?? 0) + (backup.conflict_count ?? 0);
+  return (
+    (backup.syncing_count ?? 0) +
+    (backup.outdated_count ?? 0) +
+    (backup.retrying_count ?? 0) +
+    (backup.unknown_count ?? 0) +
+    (backup.conflict_count ?? 0)
+  );
 }
 
 function Tiles({ overview }: { overview: OverviewView }) {
@@ -240,7 +360,10 @@ function Tiles({ overview }: { overview: OverviewView }) {
     <dl className="tiles" aria-label="关键数字">
       <div>
         <dt>投递</dt>
-        <dd className="value">{delivered}<span className="unit"> / {days.length}</span></dd>
+        <dd className="value">
+          {delivered}
+          <span className="unit"> / {days.length}</span>
+        </dd>
         <dd>最近 {days.length} 天，邮件服务已接收</dd>
       </div>
       <div>
@@ -250,24 +373,49 @@ function Tiles({ overview }: { overview: OverviewView }) {
       </div>
       <div>
         <dt>模型调用 · 7 天</dt>
-        <dd className="value">{count(usage?.call_count ?? 0)}<span className="unit"> 次</span></dd>
-        <dd>失败 {usage?.failed_count ?? 0} · 用量不完整 {usage?.partial_count ?? 0}</dd>
+        <dd className="value">
+          {count(usage?.call_count ?? 0)}
+          <span className="unit"> 次</span>
+        </dd>
+        <dd>
+          失败 {usage?.failed_count ?? 0} · 用量不完整 {usage?.partial_count ?? 0}
+        </dd>
       </div>
       <div>
         <dt>输入 tokens · 7 天</dt>
         <dd className="value">{count(usage?.input_tokens ?? 0)}</dd>
-        <dd>输出 {count(usage?.output_tokens ?? 0)} · 缓存命中 {count(usage?.cached_input_tokens ?? 0)}</dd>
+        <dd>
+          输出 {count(usage?.output_tokens ?? 0)} · 缓存命中 {count(usage?.cached_input_tokens ?? 0)}
+        </dd>
       </div>
       <div>
         <dt>订阅源 · 最近一次</dt>
-        <dd className="value">{feeds ? <>{feeds.ok_count ?? 0}<span className="unit"> / {feeds.source_count ?? 0} 正常</span></> : '—'}</dd>
-        <dd>{feeds ? `失败 ${String(feeds.failed_count ?? 0)}${feeds.seed_count === undefined ? '' : ` · 线索 ${String(feeds.seed_count)}`}` : '订阅源节点尚未完成'}</dd>
+        <dd className="value">
+          {feeds ? (
+            <>
+              {feeds.ok_count ?? 0}
+              <span className="unit"> / {feeds.source_count ?? 0} 正常</span>
+            </>
+          ) : (
+            '—'
+          )}
+        </dd>
+        <dd>
+          {feeds
+            ? `失败 ${String(feeds.failed_count ?? 0)}${feeds.seed_count === undefined ? '' : ` · 线索 ${String(feeds.seed_count)}`}`
+            : '订阅源节点尚未完成'}
+        </dd>
       </div>
       <div>
         <dt>Notion 待同步</dt>
         <dd className="value">{backup === undefined ? '未启用' : pending}</dd>
-        <dd>{backup === undefined ? '异步备份已关闭' : pending > 0 && backup.oldest_pending_time
-          ? `最早一条自 ${time(backup.oldest_pending_time, true)} 起` : '副本与记录一致'}</dd>
+        <dd>
+          {backup === undefined
+            ? '异步备份已关闭'
+            : pending > 0 && backup.oldest_pending_time
+              ? `最早一条自 ${time(backup.oldest_pending_time, true)} 起`
+              : '副本与记录一致'}
+        </dd>
       </div>
     </dl>
   );
@@ -280,19 +428,35 @@ function Step({ node }: { node: RunNode }) {
   const budget = node.budget_seconds ?? 0;
   const used = budgetedSeconds(node);
   const ratio = budget > 0 && used !== undefined ? used / budget : undefined;
-  const items = node.item_count ? `${String(node.item_count - (node.failed_item_count ?? 0))}/${String(node.item_count)}` : null;
+  const items = node.item_count
+    ? `${String(node.item_count - (node.failed_item_count ?? 0))}/${String(node.item_count)}`
+    : null;
   return (
     <li className={`step ${word.tone}`}>
-      <span className="step-dot" aria-hidden="true">{SHAPES[word.tone]}</span>
+      <span className="step-dot" aria-hidden="true">
+        {SHAPES[word.tone]}
+      </span>
       <span className="step-name">{nodeName(node)}</span>
       <span className="step-word">{word.label}</span>
-      <span className="step-time">{elapsed === undefined ? '—' : duration(elapsed)}{items ? ` · ${items}` : ''}</span>
+      <span className="step-time">
+        {elapsed === undefined ? '—' : duration(elapsed)}
+        {items ? ` · ${items}` : ''}
+      </span>
       {ratio !== undefined ? (
-        <span className={`budget${ratio > 1 ? ' over' : ratio > 0.8 ? ' near' : ''}`} role="img"
-          aria-label={node.item_count ? `最长子项用时 ${wholeSeconds(used)}，每项预算 ${wholeSeconds(budget)}` : `用时 ${wholeSeconds(used)}，预算 ${wholeSeconds(budget)}`}>
+        <span
+          className={`budget${ratio > 1 ? ' over' : ratio > 0.8 ? ' near' : ''}`}
+          role="img"
+          aria-label={
+            node.item_count
+              ? `最长子项用时 ${wholeSeconds(used)}，每项预算 ${wholeSeconds(budget)}`
+              : `用时 ${wholeSeconds(used)}，预算 ${wholeSeconds(budget)}`
+          }
+        >
           <span style={{ width: `${String(Math.min(ratio, 1) * 100)}%` }} />
         </span>
-      ) : <span className="budget none" aria-hidden="true" />}
+      ) : (
+        <span className="budget none" aria-hidden="true" />
+      )}
     </li>
   );
 }
@@ -309,16 +473,24 @@ function Flow({ run, edition }: { run: Run | undefined; edition: Edition | undef
     <section className="card flow" aria-labelledby="flow-title">
       <header className="card-head">
         <h2 id="flow-title">今日流程</h2>
-        <p className="muted">{run ? `${issueDate(run.issue_date, true)} · ${trigger(run.trigger)}运行 · 预算是这次运行开始时冻结的` : '尚无运行'}</p>
+        <p className="muted">
+          {run
+            ? `${issueDate(run.issue_date, true)} · ${trigger(run.trigger)}运行 · 预算是这次运行开始时冻结的`
+            : '尚无运行'}
+        </p>
       </header>
       {detail.isPending && run ? <p className="muted">正在读取这次运行…</p> : null}
       {detail.isError ? <p className="muted">这次运行暂时读不到，稍后刷新。</p> : null}
       {nodes.length > 0 ? (
         <div className="chain-wrap" style={layout}>
           <ol className="chain" aria-label="流程各步">
-            {nodes.map((node) => <Step key={node.node_id} node={node} />)}
+            {nodes.map((node) => (
+              <Step key={node.node_id} node={node} />
+            ))}
             <li className={`step ${delivery.tone}`}>
-              <span className="step-dot" aria-hidden="true">{SHAPES[delivery.tone]}</span>
+              <span className="step-dot" aria-hidden="true">
+                {SHAPES[delivery.tone]}
+              </span>
               <span className="step-name">投递</span>
               <span className="step-word">{delivery.label}</span>
               <span className="step-time">{own?.delivery?.update_time ? time(own.delivery.update_time) : '—'}</span>
@@ -337,12 +509,24 @@ function Flow({ run, edition }: { run: Run | undefined; edition: Edition | undef
           ) : null}
         </div>
       ) : null}
-      <p className="muted small chain-note">细线是用时占节点预算的比例，多子项的节点按最长的子项计；接近预算为黄色，超出为红色。</p>
+      <p className="muted small chain-note">
+        细线是用时占节点预算的比例，多子项的节点按最长的子项计；接近预算为黄色，超出为红色。
+      </p>
     </section>
   );
 }
 
-export function Dependencies({ dependencies, title, note, wide = false }: { dependencies: readonly Dependency[]; title: string; note: string; wide?: boolean }) {
+export function Dependencies({
+  dependencies,
+  title,
+  note,
+  wide = false,
+}: {
+  dependencies: readonly Dependency[];
+  title: string;
+  note: string;
+  wide?: boolean;
+}) {
   return (
     <section className={`card deps${wide ? ' wide' : ''}`} aria-labelledby="deps-title">
       <header className="card-head">
@@ -356,7 +540,9 @@ export function Dependencies({ dependencies, title, note, wide = false }: { depe
             item.call_count ? `${String(item.call_count)} 次` : null,
             item.failed_count ? `失败 ${String(item.failed_count)}` : null,
             item.last_call_time ? `最近 ${time(item.last_call_time)}` : null,
-          ].filter(Boolean).join(' · ');
+          ]
+            .filter(Boolean)
+            .join(' · ');
           return (
             <li key={item.kind}>
               <div className="dep-name">
@@ -365,7 +551,15 @@ export function Dependencies({ dependencies, title, note, wide = false }: { depe
               </div>
               <div className="dep-state">
                 <Mark word={dependencyState(item.state, item.call_count)} />
-                <span className="muted small">{facts}{item.error_code ? <> · <code>{item.error_code}</code></> : null}</span>
+                <span className="muted small">
+                  {facts}
+                  {item.error_code ? (
+                    <>
+                      {' '}
+                      · <code>{item.error_code}</code>
+                    </>
+                  ) : null}
+                </span>
               </div>
             </li>
           );
@@ -381,16 +575,38 @@ export function ConfigCard({ config }: { config: ConfigState | undefined }) {
   return (
     <section className="card config" aria-labelledby="config-title">
       <h2 id="config-title">内容配置</h2>
-      <p className="config-state"><Mark word={state} /></p>
+      <p className="config-state">
+        <Mark word={state} />
+      </p>
       <p className="muted small">{state.guidance} 每次运行开始时冻结当时生效的配置。</p>
       <dl className="facts compact">
         <div>
           <dt>生效版本</dt>
-          <dd>{revision ? <a href={revision} rel="noopener noreferrer"><code>{short(config?.active_revision)}</code></a> : <code>{short(config?.active_revision)}</code>}{config?.pinned ? ' · 固定' : ''}</dd>
+          <dd>
+            {revision ? (
+              <a href={revision} rel="noopener noreferrer">
+                <code>{short(config?.active_revision)}</code>
+              </a>
+            ) : (
+              <code>{short(config?.active_revision)}</code>
+            )}
+            {config?.pinned ? ' · 固定' : ''}
+          </dd>
         </div>
-        <div><dt>上次检查目标</dt><dd><code>{short(config?.wanted_revision)}</code></dd></div>
-        <div><dt>最近检查</dt><dd>{time(config?.last_sync_attempt_time, true)}</dd></div>
-        <div><dt>错误码</dt><dd>{config?.sync_error_code ? <code>{config.sync_error_code}</code> : '无错误记录'}</dd></div>
+        <div>
+          <dt>上次检查目标</dt>
+          <dd>
+            <code>{short(config?.wanted_revision)}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>最近检查</dt>
+          <dd>{time(config?.last_sync_attempt_time, true)}</dd>
+        </div>
+        <div>
+          <dt>错误码</dt>
+          <dd>{config?.sync_error_code ? <code>{config.sync_error_code}</code> : '无错误记录'}</dd>
+        </div>
       </dl>
     </section>
   );
@@ -407,8 +623,11 @@ export function OverviewPage({ overview }: { overview: OverviewView }) {
       <Tiles overview={overview} />
       <Flow run={overview.latest_run} edition={overview.latest_edition} />
       <div className="pair">
-        <Dependencies dependencies={overview.dependencies ?? []} title="外部接口"
-          note="最近一次每日运行与备份记录；只看结果，不看内容" />
+        <Dependencies
+          dependencies={overview.dependencies ?? []}
+          title="外部接口"
+          note="最近一次每日运行与备份记录；只看结果，不看内容"
+        />
         <ConfigCard config={overview.config} />
       </div>
     </div>

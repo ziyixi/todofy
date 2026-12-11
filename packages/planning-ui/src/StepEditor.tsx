@@ -1,17 +1,12 @@
-import { useEffect, useRef, useState } from "react";
-import { ExternalLink, X } from "lucide-react";
-import { useAnnouncement } from "./announce";
-import { displayedTitle, STEP_MINUTES, validMinutes } from "./domain";
-import { words } from "./i18n";
-import { pendingTask, predictEstimate } from "./plan-updates";
-import { PendingMark } from "./StatusMarks";
-import { TaskBreadcrumb } from "./TaskBreadcrumb";
-import type {
-  Language,
-  PlanningTask,
-  PlusActions,
-  RunOperation,
-} from "./model";
+import { useEffect, useRef, useState } from 'react';
+import { ExternalLink, X } from 'lucide-react';
+import { useAnnouncement } from './announce';
+import { displayedTitle, STEP_MINUTES, validMinutes } from './domain';
+import { words } from './i18n';
+import { pendingTask, predictEstimate } from './plan-updates';
+import { PendingMark } from './StatusMarks';
+import { TaskBreadcrumb } from './TaskBreadcrumb';
+import type { Language, PlanningTask, PlusActions, RunOperation } from './model';
 
 export interface StepEditorProps {
   task: PlanningTask;
@@ -50,7 +45,7 @@ export function StepEditor({
 }: StepEditorProps) {
   const text = words(language);
   const title = displayedTitle(task.title);
-  const deleteLabel = task.kind === "task" ? text.deleteTask : text.deleteStep;
+  const deleteLabel = task.kind === 'task' ? text.deleteTask : text.deleteStep;
   // Tasks deletes its descendants with it, as the native dialog says.
   const hasChildren = tasks.some((item) => item.parentId === task.id);
   const saved = task.estimatedMinutes;
@@ -58,12 +53,12 @@ export function StepEditor({
   // Only typed minutes have a draft; otherwise the field shows a saved value no preset has.
   const [draft, setDraft] = useState<string>();
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const deleteRequest = useRef("");
+  const deleteRequest = useRef('');
   const deleteButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const editingDisabled = busy || confirmDelete;
   const [status, announce] = useAnnouncement();
-  const shown = draft ?? (saved !== undefined && !preset ? String(saved) : "");
+  const shown = draft ?? (saved !== undefined && !preset ? String(saved) : '');
   const invalid = draft !== undefined && !validMinutes(Number(draft || NaN));
   useEffect(() => {
     if (confirmDelete) cancelButton.current?.focus();
@@ -90,38 +85,26 @@ export function StepEditor({
 
   async function remove() {
     if (busy) return;
-    const done = await run(() =>
-      actions.deleteTask(task, deleteRequest.current),
-    );
+    const done = await run(() => actions.deleteTask(task, deleteRequest.current));
     if (done) onClose?.();
   }
 
   return (
-    <section
-      className="plus-task-editor plus-step-editor"
-      aria-labelledby={titleId}
-    >
+    <section className="plus-task-editor plus-step-editor" aria-labelledby={titleId}>
       <header className="plus-editor-header">
         <h2 id={titleId}>
           {title}
           {pending && <PendingMark language={language} />}
         </h2>
         {onClose && (
-          <button
-            className="plus-icon"
-            aria-label={text.close}
-            onClick={onClose}
-          >
+          <button className="plus-icon" aria-label={text.close} onClick={onClose}>
             <X size={18} />
           </button>
         )}
       </header>
       <p className="plus-muted plus-native-note">
-        {text.native}{" "}
-        <button
-          className="plus-text-button"
-          onClick={() => onOpenTask(task.id)}
-        >
+        {text.native}{' '}
+        <button className="plus-text-button" onClick={() => onOpenTask(task.id)}>
           {text.open}
           <ExternalLink size={12} />
         </button>
@@ -130,14 +113,14 @@ export function StepEditor({
       <div
         className="plus-estimate-presets"
         role="group"
-        aria-label={`${text.estimate}${language === "zh" ? "：" : ": "}${title}`}
+        aria-label={`${text.estimate}${language === 'zh' ? '：' : ': '}${title}`}
       >
         <span aria-hidden="true">{text.estimate}</span>
         {STEP_MINUTES.map((value) => (
           <button
             key={value}
             type="button"
-            className={saved === value ? "selected" : ""}
+            className={saved === value ? 'selected' : ''}
             aria-pressed={saved === value}
             aria-disabled={editingDisabled || undefined}
             onClick={() => void save(value)}
@@ -158,10 +141,10 @@ export function StepEditor({
           readOnly={editingDisabled}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter") {
+            if (event.key === 'Enter') {
               event.preventDefault();
               saveTyped(false);
-            } else if (event.key === "Escape" && draft !== undefined) {
+            } else if (event.key === 'Escape' && draft !== undefined) {
               // The first Escape restores the saved value; the next closes the dialog.
               event.preventDefault();
               setDraft(undefined);
@@ -177,30 +160,17 @@ export function StepEditor({
             role="group"
             aria-label={deleteLabel}
             onKeyDown={(event) => {
-              if (event.key !== "Escape") return;
+              if (event.key !== 'Escape') return;
               event.preventDefault();
               event.stopPropagation();
               if (!busy) setConfirmDelete(false);
             }}
           >
-            <span>
-              {hasChildren
-                ? text.confirmDeleteChildren(title)
-                : text.confirmDeleteStep(title)}
-            </span>
-            <button
-              ref={cancelButton}
-              className="plus-button"
-              disabled={busy}
-              onClick={() => setConfirmDelete(false)}
-            >
+            <span>{hasChildren ? text.confirmDeleteChildren(title) : text.confirmDeleteStep(title)}</span>
+            <button ref={cancelButton} className="plus-button" disabled={busy} onClick={() => setConfirmDelete(false)}>
               {text.cancel}
             </button>
-            <button
-              className="plus-button plus-step-delete"
-              disabled={busy}
-              onClick={() => void remove()}
-            >
+            <button className="plus-button plus-step-delete" disabled={busy} onClick={() => void remove()}>
               {text.delete}
             </button>
           </div>

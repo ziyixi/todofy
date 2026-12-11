@@ -35,10 +35,29 @@ import type { BackupService } from '@ziyixi/proto/common/backup/v1/backup_servic
 import { backupFacts } from './backup.ts';
 import { secondCopyStale } from './second-copy.ts';
 import { browserAllowed } from './browser.ts';
-import { checkHash, readConfig, readHash, SETTINGS_FIELDS, settingsWire, type ConfigEnv, type WatchConfig } from './config.ts';
+import {
+  checkHash,
+  readConfig,
+  readHash,
+  SETTINGS_FIELDS,
+  settingsWire,
+  type ConfigEnv,
+  type WatchConfig,
+} from './config.ts';
 import { earliestFetch, nextCheckAt, nextUtcMidnight, utcDay } from './etiquette.ts';
 import { newEtag, watchId as makeWatchId } from './ids.ts';
-import { BROWSER_DAILY_MS, CHANGE_ID_PATTERN, CHANGE_PAGE, FILTER_LITERALS_MAX, FILTER_MAX, SHADOW_PERIOD_MS, URL_MIN_SPACING_MS, WATCH_ID_PATTERN, WATCH_PAGE, WATCHES_MAX } from './limits.ts';
+import {
+  BROWSER_DAILY_MS,
+  CHANGE_ID_PATTERN,
+  CHANGE_PAGE,
+  FILTER_LITERALS_MAX,
+  FILTER_MAX,
+  SHADOW_PERIOD_MS,
+  URL_MIN_SPACING_MS,
+  WATCH_ID_PATTERN,
+  WATCH_PAGE,
+  WATCHES_MAX,
+} from './limits.ts';
 import { changeMessage, watchMessage, withBackoff } from './model.ts';
 import type { Comparison } from './preview.ts';
 import { REASONS, watchError } from './reasons.ts';
@@ -67,7 +86,11 @@ export interface ApiContext {
   /** Brings the alarm forward (a new watch, a resume, a check). */
   readonly wake: () => Promise<void>;
   readonly alarmAt: () => Promise<number | null>;
-  readonly preview: (config: WatchConfig, refresh: boolean, comparison: Comparison | null) => Promise<PreviewWatchResponse>;
+  readonly preview: (
+    config: WatchConfig,
+    refresh: boolean,
+    comparison: Comparison | null,
+  ) => Promise<PreviewWatchResponse>;
 }
 
 function bad(message = REASONS.BAD_REQUEST.message): never {
@@ -90,7 +113,8 @@ function watchIdOf(name: string): string {
 /** The IDs of `watches/{watch}/changes/{change}`. */
 function changeNameOf(name: string): { watch: string; change: string } {
   const match = /^watches\/([^/]+)\/changes\/([^/]+)$/.exec(name);
-  if (match === null || !WATCH_ID_PATTERN.test(match[1] ?? '') || !CHANGE_ID_PATTERN.test(match[2] ?? '')) bad('not a change name');
+  if (match === null || !WATCH_ID_PATTERN.test(match[1] ?? '') || !CHANGE_ID_PATTERN.test(match[2] ?? ''))
+    bad('not a change name');
   return { watch: match[1] ?? '', change: match[2] ?? '' };
 }
 
@@ -100,7 +124,10 @@ function existing(ctx: ApiContext, id: string): WatchRow {
 
 function configOf(watch: Watch, ctx: ApiContext): WatchConfig {
   const config = readConfig(watch, ctx.configEnv);
-  if (typeof config === 'string') throw config === 'BAD_REQUEST' ? new RpcError(REASONS.BAD_REQUEST.code, 'BAD_REQUEST', 'a value breaks its rule') : watchError(config);
+  if (typeof config === 'string')
+    throw config === 'BAD_REQUEST'
+      ? new RpcError(REASONS.BAD_REQUEST.code, 'BAD_REQUEST', 'a value breaks its rule')
+      : watchError(config);
   return config;
 }
 
@@ -125,7 +152,11 @@ function newCounts(ctx: ApiContext): Map<string, number> {
 }
 
 function message(ctx: ApiContext, row: WatchRow, counts = newCounts(ctx)): Watch {
-  const result = withBackoff(watchMessage(row, ctx.now, counts.get(row.id) ?? 0), ctx.store.host(row.host)?.backoff_until ?? null, ctx.now);
+  const result = withBackoff(
+    watchMessage(row, ctx.now, counts.get(row.id) ?? 0),
+    ctx.store.host(row.host)?.backoff_until ?? null,
+    ctx.now,
+  );
   result.latestSnapshot = latestEvidence(ctx.store, row.id);
   return result;
 }
@@ -136,17 +167,26 @@ function message(ctx: ApiContext, row: WatchRow, counts = newCounts(ctx)): Watch
  * Runs a mutation once per request_id: the mutation and its log entry are one transaction; a repeat of the ID for the
  * same rpc and resource answers the logged response, for another one it is BAD_REQUEST and changes nothing.
  */
-function once<Desc extends DescMessage>(ctx: ApiContext, requestId: string, rpc: string, resource: string, schema: Desc, run: () => MessageShape<Desc>): MessageShape<Desc> {
+function once<Desc extends DescMessage>(
+  ctx: ApiContext,
+  requestId: string,
+  rpc: string,
+  resource: string,
+  schema: Desc,
+  run: () => MessageShape<Desc>,
+): MessageShape<Desc> {
   return ctx.transact(() => {
     if (requestId !== '') {
       const logged = ctx.store.request(requestId, ctx.now);
       if (logged !== undefined) {
-        if (logged.rpc !== rpc || logged.resource !== resource) bad('the request_id was used for another request (another method or resource)');
+        if (logged.rpc !== rpc || logged.resource !== resource)
+          bad('the request_id was used for another request (another method or resource)');
         return fromWire(schema, JSON.parse(logged.response) as unknown).message;
       }
     }
     const answer = run();
-    if (requestId !== '') ctx.store.putRequest(requestId, rpc, resource, JSON.stringify(toWire(schema, answer)), ctx.now);
+    if (requestId !== '')
+      ctx.store.putRequest(requestId, rpc, resource, JSON.stringify(toWire(schema, answer)), ctx.now);
     return answer;
   });
 }
@@ -173,7 +213,11 @@ function copyPath(target: Record<string, unknown>, source: Record<string, unknow
 }
 
 /** The settings after an AIP-134 update of `request` with `paths`, and whether it sets shadow_mode (and to what). */
-function merged(current: string, request: Watch, paths: '*' | readonly string[]): { settings: Record<string, unknown>; shadow: boolean | null } {
+function merged(
+  current: string,
+  request: Watch,
+  paths: '*' | readonly string[],
+): { settings: Record<string, unknown>; shadow: boolean | null } {
   const incoming = settingsWire(request);
   if (paths === '*') return { settings: incoming, shadow: request.shadowMode };
   const settings = JSON.parse(current) as Record<string, unknown>;
@@ -222,23 +266,38 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
     if (request.baseline && request.cursor !== '') bad('baseline requires an empty cursor');
     if (!request.baseline && request.cursor === '') bad('start with baseline before polling events');
     const head = ctx.store.eventHead();
-    if (request.baseline) return Promise.resolve(create(PollWatchEventsResponseSchema, {
-      cursor: encodePageToken(head, { feed: 'watch-events-v1' }),
-    }));
-    const after = cursorOf(request.cursor, { feed: 'watch-events-v1' }, value =>
-      typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null);
+    if (request.baseline)
+      return Promise.resolve(
+        create(PollWatchEventsResponseSchema, {
+          cursor: encodePageToken(head, { feed: 'watch-events-v1' }),
+        }),
+      );
+    const after = cursorOf(request.cursor, { feed: 'watch-events-v1' }, (value) =>
+      typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null,
+    );
     if (after === null || after > head) bad('cursor is ahead of the source');
     if (after < ctx.store.eventFloor()) throw watchError('CURSOR_EXPIRED');
     const size = pageSize(request.pageSize, 100);
     const rows = ctx.store.watchEvents(after, size + 1);
     const page = rows.slice(0, size);
-    return Promise.resolve(create(PollWatchEventsResponseSchema, {
-      events: page.map(row => ({ sequence: String(row.id), watch: `watches/${row.watch_id}`,
-        kind: row.evidence_only ? WatchEvent_Kind.EVIDENCE_CHANGED : row.kind === 'watch_broken' ? WatchEvent_Kind.WATCH_BROKEN : WatchEvent_Kind.WATCH_PAUSED,
-        createTime: timestampFromMs(row.created_at), beforeSnapshot: row.before_evidence ?? '', afterSnapshot: row.after_evidence ?? '' })),
-      cursor: encodePageToken(page.at(-1)?.id ?? head, { feed: 'watch-events-v1' }),
-      hasMore: rows.length > size,
-    }));
+    return Promise.resolve(
+      create(PollWatchEventsResponseSchema, {
+        events: page.map((row) => ({
+          sequence: String(row.id),
+          watch: `watches/${row.watch_id}`,
+          kind: row.evidence_only
+            ? WatchEvent_Kind.EVIDENCE_CHANGED
+            : row.kind === 'watch_broken'
+              ? WatchEvent_Kind.WATCH_BROKEN
+              : WatchEvent_Kind.WATCH_PAUSED,
+          createTime: timestampFromMs(row.created_at),
+          beforeSnapshot: row.before_evidence ?? '',
+          afterSnapshot: row.after_evidence ?? '',
+        })),
+        cursor: encodePageToken(page.at(-1)?.id ?? head, { feed: 'watch-events-v1' }),
+        hasMore: rows.length > size,
+      }),
+    );
   },
 
   getWatch(request, ctx) {
@@ -256,10 +315,15 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
       throw error;
     }
     const parameters = { filter: request.filter };
-    const after = cursorOf(request.pageToken, parameters, (cursor) => (Array.isArray(cursor) && typeof cursor[0] === 'number' && typeof cursor[1] === 'string' ? ([cursor[0], cursor[1]] as const) : null));
+    const after = cursorOf(request.pageToken, parameters, (cursor) =>
+      Array.isArray(cursor) && typeof cursor[0] === 'number' && typeof cursor[1] === 'string'
+        ? ([cursor[0], cursor[1]] as const)
+        : null,
+    );
     const counts = newCounts(ctx);
     const rows = ctx.store.watches().filter((row) => {
-      if (after !== null && (row.create_time > after[0] || (row.create_time === after[0] && row.id >= after[1]))) return false;
+      if (after !== null && (row.create_time > after[0] || (row.create_time === after[0] && row.id >= after[1])))
+        return false;
       if (literals.length === 0) return true;
       const settings = JSON.parse(row.settings) as { display_name?: string; uri?: string };
       const haystack = `${settings.display_name ?? ''}\n${settings.uri ?? ''}`.toLowerCase();
@@ -270,7 +334,8 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
     return Promise.resolve(
       create(ListWatchesResponseSchema, {
         watches: page.map((row) => message(ctx, row, counts)),
-        nextPageToken: rows.length > size && last !== undefined ? encodePageToken([last.create_time, last.id], parameters) : '',
+        nextPageToken:
+          rows.length > size && last !== undefined ? encodePageToken([last.create_time, last.id], parameters) : '',
       }),
     );
   },
@@ -361,11 +426,13 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
       // Merged from `row`: if another write landed since, this one is refused rather than undoing it.
       if (current.etag !== row.etag) throw watchError('ETAG_MISMATCH', message(ctx, current));
       const checkChanged = hashes.check_hash !== current.check_hash;
-      const oldInterval = (JSON.parse(current.settings) as { check_interval_minutes?: number }).check_interval_minutes ?? 0;
+      const oldInterval =
+        (JSON.parse(current.settings) as { check_interval_minutes?: number }).check_interval_minutes ?? 0;
       const intervalChanged = (next.checkIntervalMinutes || 0) !== oldInterval;
       let nextCheck = current.next_check_at;
       if (current.state !== 'paused' && checkChanged) nextCheck = ctx.now;
-      else if (current.state !== 'paused' && intervalChanged) nextCheck = nextCheckAt(id, ctx.now, config.intervalMinutes, current.last_fetch_at);
+      else if (current.state !== 'paused' && intervalChanged)
+        nextCheck = nextCheckAt(id, ctx.now, config.intervalMinutes, current.last_fetch_at);
       // A pending change stays: its confirmation fetch evaluates it under the new settings, or, when what is read
       // changed, confirms it as it was seen with a note (pipeline.ts). It is never dropped unseen.
       ctx.store.updateWatch(id, {
@@ -401,7 +468,15 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
       once(ctx, request.requestId, 'PauseWatch', `watches/${id}`, WatchSchema, () => {
         const row = existing(ctx, id);
         checkEtag(ctx, row, request.etag);
-        if (row.state !== 'paused') ctx.store.updateWatch(id, { state: 'paused', pause_reason: 'owner', next_check_at: null, check_requested: 0, etag: newEtag(ctx.now), update_time: ctx.now });
+        if (row.state !== 'paused')
+          ctx.store.updateWatch(id, {
+            state: 'paused',
+            pause_reason: 'owner',
+            next_check_at: null,
+            check_requested: 0,
+            etag: newEtag(ctx.now),
+            update_time: ctx.now,
+          });
         return message(ctx, existing(ctx, id));
       }),
     );
@@ -414,7 +489,15 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
       checkEtag(ctx, row, request.etag);
       if (row.state === 'paused') {
         // A new start: the failures before the pause no longer count toward BROKEN or the auto-pause.
-        ctx.store.updateWatch(id, { state: 'active', pause_reason: null, failures: 0, failure_start: null, next_check_at: ctx.now, etag: newEtag(ctx.now), update_time: ctx.now });
+        ctx.store.updateWatch(id, {
+          state: 'active',
+          pause_reason: null,
+          failures: 0,
+          failure_start: null,
+          next_check_at: ctx.now,
+          etag: newEtag(ctx.now),
+          update_time: ctx.now,
+        });
       }
       return message(ctx, existing(ctx, id));
     });
@@ -428,7 +511,10 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
       const row = existing(ctx, id);
       // The host's spacing and backoff, and the URL's 15 minutes since its last fetch (a preview's included).
       const fetchedAt = ctx.store.urlFetchedAt((JSON.parse(row.settings) as { uri?: string }).uri ?? '', ctx.now);
-      const at = Math.max(earliestFetch(ctx.now, ctx.store.host(row.host) ?? null, row.last_fetch_at), fetchedAt === null ? 0 : fetchedAt + URL_MIN_SPACING_MS);
+      const at = Math.max(
+        earliestFetch(ctx.now, ctx.store.host(row.host) ?? null, row.last_fetch_at),
+        fetchedAt === null ? 0 : fetchedAt + URL_MIN_SPACING_MS,
+      );
       ctx.store.updateWatch(id, { check_requested: 1, next_check_at: Math.min(row.next_check_at ?? at, at) });
       return message(ctx, existing(ctx, id));
     });
@@ -444,7 +530,8 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
     let comparison: Comparison | null = null;
     if (watch.name !== '') {
       const row = ctx.store.watch(watchIdOf(watch.name));
-      if (row?.baseline_id != null && row.baseline_read_hash === (await readHash(config))) comparison = { baselineId: row.baseline_id, seenId: row.seen_snapshot_id };
+      if (row?.baseline_id != null && row.baseline_read_hash === (await readHash(config)))
+        comparison = { baselineId: row.baseline_id, seenId: row.seen_snapshot_id };
     }
     return ctx.preview(config, request.refresh, comparison);
   },
@@ -460,14 +547,21 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
     const watch = request.parent === 'watches/-' ? null : watchIdOf(request.parent);
     if (watch !== null) existing(ctx, watch);
     const filter = /^\s*state\s*=\s*([A-Z_]+)\s*$/.exec(request.filter);
-    if (request.filter.trim() !== '' && (filter === null || CHANGE_FILTERS[filter[1] ?? ''] === undefined)) bad('filter is not valid');
+    if (request.filter.trim() !== '' && (filter === null || CHANGE_FILTERS[filter[1] ?? ''] === undefined))
+      bad('filter is not valid');
     const state = filter === null ? null : (CHANGE_FILTERS[filter[1] ?? ''] ?? null);
     const size = pageSize(request.pageSize, CHANGE_PAGE);
     const parameters = { parent: request.parent, filter: request.filter.trim() };
-    const before = cursorOf(request.pageToken, parameters, (cursor) => (typeof cursor === 'string' && CHANGE_ID_PATTERN.test(cursor) ? cursor : null));
+    const before = cursorOf(request.pageToken, parameters, (cursor) =>
+      typeof cursor === 'string' && CHANGE_ID_PATTERN.test(cursor) ? cursor : null,
+    );
     const rows = ctx.store.changes(watch, state, before, size + 1);
     const page = rows.slice(0, size);
-    const names = new Map(ctx.store.watches().map((row) => [row.id, (JSON.parse(row.settings) as { display_name?: string }).display_name ?? '']));
+    const names = new Map(
+      ctx.store
+        .watches()
+        .map((row) => [row.id, (JSON.parse(row.settings) as { display_name?: string }).display_name ?? '']),
+    );
     const last = page[page.length - 1];
     return Promise.resolve(
       create(ListChangesResponseSchema, {
@@ -540,7 +634,13 @@ export function restoreView(state: RestoreState): RestoreView {
     start_time: wireTime(state.started_at),
     ...(state.finished_at === null ? {} : { end_time: wireTime(state.finished_at) }),
     ...(state.error_code === '' ? {} : { error_code: state.error_code }),
-    ...(state.tables.length === 0 ? {} : { tables: state.tables.map((table) => tableCount({ name: table.table, expected: table.expected, restored: table.restored })) }),
+    ...(state.tables.length === 0
+      ? {}
+      : {
+          tables: state.tables.map((table) =>
+            tableCount({ name: table.table, expected: table.expected, restored: table.restored }),
+          ),
+        }),
     ...(Object.keys(objects).length === 0 ? {} : { objects }),
   };
 }

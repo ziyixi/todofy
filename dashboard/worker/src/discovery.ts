@@ -4,7 +4,16 @@
  * ran in the window (an idle cron Worker would vanish at 00:00 UTC) and the Analytics token cannot list
  * scripts. Pure functions, `now` passed in; the registry only names what was found.
  */
-import { CF_SCRIPTS_MAX, CF_SCRIPTS_RETENTION_DAYS, ERROR_RATE_CRITICAL_PERCENT, ERROR_RATE_MIN_REQUESTS, ERROR_RATE_WARN_PERCENT, type Level, type ResourceRow, type WorkerRow } from './api-types.ts';
+import {
+  CF_SCRIPTS_MAX,
+  CF_SCRIPTS_RETENTION_DAYS,
+  ERROR_RATE_CRITICAL_PERCENT,
+  ERROR_RATE_MIN_REQUESTS,
+  ERROR_RATE_WARN_PERCENT,
+  type Level,
+  type ResourceRow,
+  type WorkerRow,
+} from './api-types.ts';
 import type { RegistryDef } from './registry-types.ts';
 import type { QuotaRow } from './api-types.ts';
 import { REGISTRY, entryOfScript, resourceByMatch } from './registry.ts';
@@ -60,7 +69,12 @@ function activity(today: ScriptToday): number {
  * for CF_SCRIPTS_RETENTION_DAYS UTC days are dropped, and at most CF_SCRIPTS_MAX are kept (the most
  * recently seen).
  */
-export function mergeScripts(previous: CfScriptsDoc | null, observed: readonly ScriptUsage[], truncated: boolean, now: number): CfScriptsDoc {
+export function mergeScripts(
+  previous: CfScriptsDoc | null,
+  observed: readonly ScriptUsage[],
+  truncated: boolean,
+  now: number,
+): CfScriptsDoc {
   const day = utcDay(now);
   const activeHour = Math.floor((now - 1) / HOUR_MS) * HOUR_MS;
   const byScript = new Map((previous?.scripts ?? []).map((record) => [record.script, record]));
@@ -88,10 +102,22 @@ export function mergeScripts(previous: CfScriptsDoc | null, observed: readonly S
     // out); numbers of an earlier day are not today's.
     .map((record) => (seen.has(record.script) || record.day === day ? record : { ...record, day, today: NO_TRAFFIC }))
     .filter((record) => live.has(record.script) || record.last_seen_day > cutoff)
-    .sort((a, b) => Number(live.has(b.script)) - Number(live.has(a.script)) || b.last_seen_day.localeCompare(a.last_seen_day) || a.script.localeCompare(b.script))
+    .sort(
+      (a, b) =>
+        Number(live.has(b.script)) - Number(live.has(a.script)) ||
+        b.last_seen_day.localeCompare(a.last_seen_day) ||
+        a.script.localeCompare(b.script),
+    )
     .slice(0, CF_SCRIPTS_MAX)
     .sort((a, b) => a.script.localeCompare(b.script));
-  return { ...(previous?.live === undefined ? {} : { live: previous.live }), since: previous?.since ?? now, observed_at: now, day, truncated, scripts };
+  return {
+    ...(previous?.live === undefined ? {} : { live: previous.live }),
+    since: previous?.since ?? now,
+    observed_at: now,
+    day,
+    truncated,
+    scripts,
+  };
 }
 
 /** A script's numbers for the UTC day of `now` (zero when the record describes an earlier day). */
@@ -117,7 +143,9 @@ export function errorLevel(requests: number, errors: number): 'ok' | 'warning' |
 export function workerRows(doc: CfScriptsDoc | null, now: number, registry: RegistryDef = REGISTRY): WorkerRow[] {
   if (doc === null) return [];
   return doc.scripts
-    .filter((record) => record.script !== UNKNOWN_DIMENSION && (doc.live === undefined || doc.live.includes(record.script)))
+    .filter(
+      (record) => record.script !== UNKNOWN_DIMENSION && (doc.live === undefined || doc.live.includes(record.script)),
+    )
     .map((record): WorkerRow => {
       const today = todayOf(record, now);
       const level: Level = errorLevel(today.requests, today.errors);
@@ -144,7 +172,13 @@ export function workerRows(doc: CfScriptsDoc | null, now: number, registry: Regi
         ...((today.do_script_exception ?? 0) > 0 ? { do_script_exception: today.do_script_exception } : {}),
       };
     })
-    .sort((a, b) => b.errors - a.errors || b.requests - a.requests || (b.do_requests ?? 0) - (a.do_requests ?? 0) || a.script.localeCompare(b.script));
+    .sort(
+      (a, b) =>
+        b.errors - a.errors ||
+        b.requests - a.requests ||
+        (b.do_requests ?? 0) - (a.do_requests ?? 0) ||
+        a.script.localeCompare(b.script),
+    );
 }
 
 /**
@@ -153,7 +187,12 @@ export function workerRows(doc: CfScriptsDoc | null, now: number, registry: Regi
  * namespace's requests come from its defining script's doInv row (registry `script`), so only mapped
  * namespaces have them.
  */
-export function resourceRows(usage: ResourceUsage | undefined, scripts: CfScriptsDoc | null, now: number, registry: RegistryDef = REGISTRY): ResourceRow[] {
+export function resourceRows(
+  usage: ResourceUsage | undefined,
+  scripts: CfScriptsDoc | null,
+  now: number,
+  registry: RegistryDef = REGISTRY,
+): ResourceRow[] {
   if (usage === undefined) return [];
   const doRequests = (script: string | undefined): number | null => {
     if (script === undefined || scripts === null) return null;
@@ -165,7 +204,16 @@ export function resourceRows(usage: ResourceUsage | undefined, scripts: CfScript
     const def = resourceByMatch('d1', d1.id, registry);
     // Field order and nulls as dashboard.ui.v1.ResourceRow writes them: each kind writes size_bytes and requests,
     // null where the kind has none (test/wire-conformance.test.ts).
-    rows.push({ kind: 'd1', id: d1.id, resource: def?.id ?? null, entry: def?.entry ?? null, size_bytes: d1.size_bytes, requests: null, rows_read: d1.rows_read, rows_written: d1.rows_written });
+    rows.push({
+      kind: 'd1',
+      id: d1.id,
+      resource: def?.id ?? null,
+      entry: def?.entry ?? null,
+      size_bytes: d1.size_bytes,
+      requests: null,
+      rows_read: d1.rows_read,
+      rows_written: d1.rows_written,
+    });
   }
   for (const ns of usage.do) {
     const def = resourceByMatch('do', ns.id, registry);
@@ -182,7 +230,16 @@ export function resourceRows(usage: ResourceUsage | undefined, scripts: CfScript
   }
   for (const bucket of usage.r2) {
     const def = bucket.id === 'unclassified' ? undefined : resourceByMatch('r2', bucket.id, registry);
-    rows.push({ kind: 'r2', id: bucket.id, resource: def?.id ?? null, entry: def?.entry ?? null, size_bytes: bucket.size_bytes, requests: null, class_a: bucket.class_a, class_b: bucket.class_b });
+    rows.push({
+      kind: 'r2',
+      id: bucket.id,
+      resource: def?.id ?? null,
+      entry: def?.entry ?? null,
+      size_bytes: bucket.size_bytes,
+      requests: null,
+      class_a: bucket.class_a,
+      class_b: bucket.class_b,
+    });
   }
   return rows;
 }
@@ -214,20 +271,30 @@ export function withBreakdownResources(rows: readonly QuotaRow[], registry: Regi
 export function withLiveInventory(doc: CfScriptsDoc | null, live: readonly string[], now: number): CfScriptsDoc {
   const current = doc ?? mergeScripts(null, [], false, now);
   const names = new Set(current.scripts.map((item) => item.script));
-  const idle = live.filter((script) => !names.has(script)).map((script): ScriptRecord => ({
-    script, first_seen_day: utcDay(now), last_seen_day: utcDay(now), last_active_hour: null,
-    day: utcDay(now), today: NO_TRAFFIC,
-  }));
+  const idle = live
+    .filter((script) => !names.has(script))
+    .map((script): ScriptRecord => ({
+      script,
+      first_seen_day: utcDay(now),
+      last_seen_day: utcDay(now),
+      last_active_hour: null,
+      day: utcDay(now),
+      today: NO_TRAFFIC,
+    }));
   const liveNames = new Set(live);
-  const records = [...current.scripts, ...idle].filter(item => item.script !== UNKNOWN_DIMENSION);
+  const records = [...current.scripts, ...idle].filter((item) => item.script !== UNKNOWN_DIMENSION);
   const scripts = [
-    ...records.filter(item => liveNames.has(item.script)),
-    ...records.filter(item => !liveNames.has(item.script)),
+    ...records.filter((item) => liveNames.has(item.script)),
+    ...records.filter((item) => !liveNames.has(item.script)),
   ].slice(0, CF_SCRIPTS_MAX);
   return { ...current, live: [...live].slice(0, CF_SCRIPTS_MAX), scripts };
 }
 
-export function historicalWorkerRows(doc: CfScriptsDoc | null, now: number, registry: RegistryDef = REGISTRY): WorkerRow[] {
+export function historicalWorkerRows(
+  doc: CfScriptsDoc | null,
+  now: number,
+  registry: RegistryDef = REGISTRY,
+): WorkerRow[] {
   if (!doc?.live) return [];
   const historical = doc.scripts.filter((item) => !doc.live?.includes(item.script));
   const rest = { ...doc };

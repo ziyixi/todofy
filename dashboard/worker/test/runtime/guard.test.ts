@@ -75,7 +75,9 @@ describe('automatic guard', () => {
     h = await startFlows({ bindings: { CANARY_UTC_HOUR: '23' }, usage: r2 });
     await h.tick('2026-09-29T22:30:00Z');
     const first = await guardCalls(h);
-    expect(first['mail-hero']).toEqual([{ level: 'shed', reason: 'quota_r2_class_a', until: '2026-09-30T01:00:00.000Z' }]);
+    expect(first['mail-hero']).toEqual([
+      { level: 'shed', reason: 'quota_r2_class_a', until: '2026-09-30T01:00:00.000Z' },
+    ]);
     await appsReport(h, first['mail-hero']?.[0] as SetGuardInput, '2026-09-29T22:30:00.000Z');
 
     // The 23:00 tick would start a canary (CANARY_UTC_HOUR 23); jump to midnight.
@@ -118,7 +120,9 @@ describe('automatic guard', () => {
     h = await startFlows({ bindings: { CANARY_UTC_HOUR: '12' }, usage: r2 });
     await h.tick('2026-09-29T23:30:00Z');
     const first = await guardCalls(h);
-    expect(first['mail-hero']).toEqual([{ level: 'shed', reason: 'quota_r2_class_a', until: '2026-09-30T01:00:00.000Z' }]);
+    expect(first['mail-hero']).toEqual([
+      { level: 'shed', reason: 'quota_r2_class_a', until: '2026-09-30T01:00:00.000Z' },
+    ]);
     await appsReport(h, first['mail-hero']?.[0] as SetGuardInput, '2026-09-29T23:30:00.000Z');
 
     h.analytics.answer = () => new Response('upstream', { status: 503 });
@@ -139,10 +143,21 @@ describe('automatic guard', () => {
     const snap = await h.snapshot();
     expect(snap.guard.desired).toMatchObject({ level: 'normal', reason: 'quota_normal', source: 'auto' });
     const ai = snap.usage.rows.find((row) => row.id === 'ai_neurons');
-    expect(ai).toMatchObject({ used: 9700, limit: 10_000, percent: 97, guard_trigger: false, projected: 19_400, projected_percent: 194 });
+    expect(ai).toMatchObject({
+      used: 9700,
+      limit: 10_000,
+      percent: 97,
+      guard_trigger: false,
+      projected: 19_400,
+      projected_percent: 194,
+    });
     expect(ai?.breakdown.map((b) => b.name)).toEqual(['@cf/meta/llama-3.1-8b-instruct', '@cf/baai/bge-m3']);
     const item = snap.digest.items.find((i) => i.code === 'ai_neurons_high');
-    expect(item).toMatchObject({ source: 'cloudflare', severity: 'critical', metrics: { percent: 97, used: 9700, limit: 10_000 } });
+    expect(item).toMatchObject({
+      source: 'cloudflare',
+      severity: 'critical',
+      metrics: { percent: 97, used: 9700, limit: 10_000 },
+    });
     expectValid('OpsReportItem', item);
     expect(snap.digest.items.map((i) => i.code)).not.toContain('guard_shed');
 
@@ -219,16 +234,20 @@ describe('owner override', () => {
     await guardCalls(h);
     const forced = await h.post(PATHS.guard, { level: 'shed', app: 'mail-hero' });
     expect(forced.status).toBe(200);
-    const body = await forced.json() as OverrideGuardResponse;
+    const body = (await forced.json()) as OverrideGuardResponse;
     expect(body.guard.apps['mail-hero']?.desired).toMatchObject({ level: 'shed', source: 'owner' });
     expect(body.guard.apps.todofy?.desired?.source).toBe('auto');
     expect(await guardCalls(h)).toMatchObject({ todofy: [] });
     const cleared = await h.post(PATHS.guard, { level: 'normal', app: 'mail-hero' });
     expect(cleared.status).toBe(200);
-    const clearBody = await cleared.json() as OverrideGuardResponse;
-    expect(clearBody.guard.apps['mail-hero']?.override).toMatchObject({ level: 'normal', until: '2026-10-02T00:00:00.000Z' });
+    const clearBody = (await cleared.json()) as OverrideGuardResponse;
+    expect(clearBody.guard.apps['mail-hero']?.override).toMatchObject({
+      level: 'normal',
+      until: '2026-10-02T00:00:00.000Z',
+    });
     expect(await guardCalls(h)).toEqual({
-      'mail-hero': [{ level: 'normal', reason: 'owner_clear', until: null }], todofy: [],
+      'mail-hero': [{ level: 'normal', reason: 'owner_clear', until: null }],
+      todofy: [],
     });
     await h.tick(NOW + 60_000);
     expect((await guardCalls(h))['mail-hero']).toEqual([]);
@@ -271,8 +290,14 @@ describe('owner override', () => {
     const home = await h.view<HomeView>('home');
     expect(home.body?.cloudflare.guard_level).toBe('shed');
     const snapshot = await h.snapshot();
-    expect(snapshot.ops.attention.held).toContainEqual({ entry: 'watch', code: 'owner_shed', target: { view: 'ops', entry: 'watch' } });
-    expect(snapshot.ops.attention.held.some((item) => item.code === 'owner_shed' && item.entry !== 'watch')).toBe(false);
+    expect(snapshot.ops.attention.held).toContainEqual({
+      entry: 'watch',
+      code: 'owner_shed',
+      target: { view: 'ops', entry: 'watch' },
+    });
+    expect(snapshot.ops.attention.held.some((item) => item.code === 'owner_shed' && item.entry !== 'watch')).toBe(
+      false,
+    );
     expect(snapshot.ops.attention.items.some((item) => item.code === 'guard_shed')).toBe(false);
     expect(await h.callsOf('watch', 'setGuard')).toHaveLength(1);
     for (const app of ['mail-hero', 'todofy'] as const) expect(await h.callsOf(app, 'setGuard')).toEqual([]);
@@ -292,7 +317,9 @@ describe('owner override', () => {
 
     const response = await h.post(PATHS.guard, { app: 'mail-hero', level: 'normal' });
     expect(response.status).toBe(200);
-    expect(await h.callsOf('mail-hero', 'setGuard')).toEqual([[{ level: 'normal', reason: 'owner_clear', until: null }]]);
+    expect(await h.callsOf('mail-hero', 'setGuard')).toEqual([
+      [{ level: 'normal', reason: 'owner_clear', until: null }],
+    ]);
 
     const requestId = 'e6316140-383e-4ee4-8467-6af6a2e03da7';
     const input = { app: 'mail-hero', level: 'shed', request_id: requestId };
@@ -321,9 +348,12 @@ describe('owner override', () => {
 
   it('refuses the override without CSRF', async () => {
     h = await startFlows();
-    const response = await h.fetch(PATHS.guard, { method: 'POST', headers: { origin: 'http://127.0.0.1' }, body: '{"level":"shed"}' });
+    const response = await h.fetch(PATHS.guard, {
+      method: 'POST',
+      headers: { origin: 'http://127.0.0.1' },
+      body: '{"level":"shed"}',
+    });
     expect(response.status).toBe(403);
     expect(await h.called()).toEqual([]);
   });
 });
-

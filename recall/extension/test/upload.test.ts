@@ -70,14 +70,24 @@ describe('a flush', () => {
     expect(h.net.requests).toHaveLength(2);
     expect(await countItems(ctx.db)).toBe(1);
     h.net.answer = () => answer(200);
-    expect(await flush(ctx, T0 + SECOND + 2 * MINUTE, 'capture')).toMatchObject({ kind: 'sent', items: 1, status: 200 });
+    expect(await flush(ctx, T0 + SECOND + 2 * MINUTE, 'capture')).toMatchObject({
+      kind: 'sent',
+      items: 1,
+      status: 200,
+    });
     expect(await countItems(ctx.db)).toBe(0);
   });
 
   it('posts the oldest items gzipped, with the bearer token and no credentials, and removes them on 200', async () => {
     const h = await ready();
     const ids = await queueVisits(h.ctx, 3);
-    h.net.answer = () => answer(200, { accepted_count: 2, rejected: [{ id: ids[2], reason: 'invalid_item' }], denylist_patterns: ['bank.example.com'], denylist_etag: 'e2' });
+    h.net.answer = () =>
+      answer(200, {
+        accepted_count: 2,
+        rejected: [{ id: ids[2], reason: 'invalid_item' }],
+        denylist_patterns: ['bank.example.com'],
+        denylist_etag: 'e2',
+      });
 
     expect(await flush(h.ctx, T0, 'tick')).toEqual({ kind: 'sent', items: 3, status: 200 });
     const [request] = h.net.requests;
@@ -91,7 +101,12 @@ describe('a flush', () => {
     expect(request?.init.signal).toBeInstanceOf(AbortSignal);
     const batch = await sentBatch(request);
     expect(batch).toMatchObject({ version: 'recall-ingest-v1', sent_time: new Date(T0).toISOString() });
-    expect(batch.device).toEqual({ device_id: expect.any(String) as string, label: 'Chrome', extension_version: '2026.1010.900', queued_count: 3 });
+    expect(batch.device).toEqual({
+      device_id: expect.any(String) as string,
+      label: 'Chrome',
+      extension_version: '2026.1010.900',
+      queued_count: 3,
+    });
     expect(batch.items.map((item) => (item.kind === 'visit' ? item.visit.id : ''))).toEqual(ids);
 
     // Accepted and rejected items leave the outbox alike; the refusals are counted, the owner's list stored.
@@ -104,13 +119,18 @@ describe('a flush', () => {
     const h = await ready();
     h.net.answer = () => answer(200, { ...OK, denylist_etag: 'e3', site_only_patterns: ['portal.bank.example'] });
     await flush(h.ctx, T0, 'manual');
-    expect(await ownerDenylist.get(h.ctx.chrome)).toEqual({ patterns: [], siteOnly: ['portal.bank.example'], etag: 'e3' });
+    expect(await ownerDenylist.get(h.ctx.chrome)).toEqual({
+      patterns: [],
+      siteOnly: ['portal.bank.example'],
+      etag: 'e3',
+    });
   });
 
   it('holds an item recall cannot read yet (a newer build), sends the others meanwhile, and tries it again later', async () => {
     const h = await ready();
     const ids = await queueVisits(h.ctx, 2);
-    h.net.answer = () => answer(200, { ...OK, accepted_count: 1, rejected: [{ id: ids[0], reason: 'unsupported_item' }] });
+    h.net.answer = () =>
+      answer(200, { ...OK, accepted_count: 1, rejected: [{ id: ids[0], reason: 'unsupported_item' }] });
     await flush(h.ctx, T0, 'manual');
     // Kept, not lost: not counted as refused, and held.
     expect(await countItems(h.ctx.db)).toBe(1);
@@ -120,13 +140,18 @@ describe('a flush', () => {
     const [fresh] = await queueVisits(h.ctx, 1, T0);
     h.net.answer = () => answer(200, { ...OK, accepted_count: 1 });
     await flush(h.ctx, T0 + MINUTE, 'manual');
-    expect((await sentBatch(h.net.requests.at(-1))).items.map((item) => (item.kind === 'visit' ? item.visit.id : ''))).toEqual([fresh]);
+    expect(
+      (await sentBatch(h.net.requests.at(-1))).items.map((item) => (item.kind === 'visit' ? item.visit.id : '')),
+    ).toEqual([fresh]);
     const requests = h.net.requests.length;
-    for (const reason of ['tick', 'tick'] as const) expect(await flush(h.ctx, T0 + 2 * MINUTE, reason)).toEqual({ kind: 'idle' });
+    for (const reason of ['tick', 'tick'] as const)
+      expect(await flush(h.ctx, T0 + 2 * MINUTE, reason)).toEqual({ kind: 'idle' });
     expect(h.net.requests.length).toBe(requests);
     // Once the hold ends it goes again, and a recall that reads it takes it.
     await flush(h.ctx, T0 + UNSUPPORTED_HOLD_MS + MINUTE, 'manual');
-    expect((await sentBatch(h.net.requests.at(-1))).items.map((item) => (item.kind === 'visit' ? item.visit.id : ''))).toEqual([ids[0]]);
+    expect(
+      (await sentBatch(h.net.requests.at(-1))).items.map((item) => (item.kind === 'visit' ? item.visit.id : '')),
+    ).toEqual([ids[0]]);
     expect(await countItems(h.ctx.db)).toBe(0);
   });
 
@@ -209,7 +234,9 @@ describe('the heartbeat', () => {
   it('carries the label and the server the owner set', async () => {
     const h = await ready();
     h.net.answer = () => answer(200);
-    expect(await saveSettings(h.ctx, { server: 'http://127.0.0.1:8797', label: ' MacBook · 工作 ', token: '' })).toEqual({ ok: true });
+    expect(
+      await saveSettings(h.ctx, { server: 'http://127.0.0.1:8797', label: ' MacBook · 工作 ', token: '' }),
+    ).toEqual({ ok: true });
     await flush(h.ctx, T0, 'manual');
     expect(h.net.requests[0]?.url).toBe('http://127.0.0.1:8797/api/machine/v1/batches');
     expect((await sentBatch(h.net.requests[0])).device.label).toBe('MacBook · 工作');
@@ -229,10 +256,18 @@ describe('the answers', () => {
     // Nothing in the outbox expires.
     expect(await countItems(h.ctx.db)).toBe(2);
 
-    expect(await saveSettings(h.ctx, { server: 'https://recall.ziyixi.science', label: 'Chrome', token: `recall_ingest_${'B'.repeat(43)}` })).toEqual({ ok: true });
+    expect(
+      await saveSettings(h.ctx, {
+        server: 'https://recall.ziyixi.science',
+        label: 'Chrome',
+        token: `recall_ingest_${'B'.repeat(43)}`,
+      }),
+    ).toEqual({ ok: true });
     h.net.answer = () => answer(200);
     expect(await flush(h.ctx, T0 + 11 * MINUTE, 'manual')).toMatchObject({ status: 200 });
-    expect(h.net.requests.at(-1)?.init.headers).toMatchObject({ authorization: `Bearer recall_ingest_${'B'.repeat(43)}` });
+    expect(h.net.requests.at(-1)?.init.headers).toMatchObject({
+      authorization: `Bearer recall_ingest_${'B'.repeat(43)}`,
+    });
     await showBadge(h.ctx, T0 + 11 * MINUTE);
     expect(h.browser.badge).toBe('');
   });
@@ -242,7 +277,9 @@ describe('the answers', () => {
     await queueVisits(h.ctx, 1);
     const newToken = `recall_ingest_${'C'.repeat(43)}`;
     h.net.answer = async () => {
-      expect(await saveSettings(h.ctx, { server: 'https://recall.ziyixi.science', label: 'Chrome', token: newToken })).toEqual({ ok: true });
+      expect(
+        await saveSettings(h.ctx, { server: 'https://recall.ziyixi.science', label: 'Chrome', token: newToken }),
+      ).toEqual({ ok: true });
       return answer(401);
     };
     expect(await flush(h.ctx, T0, 'tick')).toMatchObject({ status: 401 });
@@ -316,7 +353,7 @@ describe('the answers', () => {
     expect(await uploadState.get(h.ctx.chrome)).toMatchObject({ backoffMs: 0, failingSince: 0, nextAttemptAt: 0 });
   });
 
-  it('a 200 that is not recall\'s answer keeps the items and backs off', async () => {
+  it("a 200 that is not recall's answer keeps the items and backs off", async () => {
     const h = await ready();
     await queueVisits(h.ctx, 2);
     h.net.answer = () => new Response('<html>a captive portal</html>', { status: 200 });

@@ -13,7 +13,9 @@ export function configState(config: NewsletterConfigSync | null | undefined, now
   if (!config.active_revision || !config.active_digest) return 'unobserved';
   if (config.pinned_digest) return config.active_digest === config.pinned_digest ? 'pinned' : 'pending';
   if (!config.wanted_revision || !config.wanted_digest) return 'unobserved';
-  return config.active_revision === config.wanted_revision && config.active_digest === config.wanted_digest ? 'current' : 'pending';
+  return config.active_revision === config.wanted_revision && config.active_digest === config.wanted_digest
+    ? 'current'
+    : 'pending';
 }
 
 /** Ops carries clocks as numbers; release identities remain in Fleet's authenticated owner view. */

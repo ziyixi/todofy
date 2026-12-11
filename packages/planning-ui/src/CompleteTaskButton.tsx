@@ -1,13 +1,10 @@
-import { Check } from "lucide-react";
-import { displayedTitle } from "./domain";
-import { words } from "./i18n";
-import type { Language, PlanningTask } from "./model";
+import { Check } from 'lucide-react';
+import { displayedTitle } from './domain';
+import { words } from './i18n';
+import type { Language, PlanningTask } from './model';
 
 /** Completes a task; `focusDay` is the day whose Focus queue marks it done (default: Focus's day). */
-export type CompletePlanningTask = (
-  task: PlanningTask,
-  focusDay?: string,
-) => void;
+export type CompletePlanningTask = (task: PlanningTask, focusDay?: string) => void;
 
 export function CompleteTaskButton({
   task,

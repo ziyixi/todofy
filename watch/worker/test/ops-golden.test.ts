@@ -55,7 +55,13 @@ function store(): Store {
 }
 
 /** A synthetic watch row (its settings never reach ops-v1: only its state and failures count). */
-function watch(target: Store, id: string, state: 'active' | 'paused' | 'broken', failures = 0, failureStart: number | null = null): void {
+function watch(
+  target: Store,
+  id: string,
+  state: 'active' | 'paused' | 'broken',
+  failures = 0,
+  failureStart: number | null = null,
+): void {
   target.run(
     `INSERT INTO watches (id, settings, host, read_hash, check_hash, state, etag, create_time, update_time, failures, failure_start)
      VALUES (?, '{"display_name":"合成示例"}', 'shop.example.org', 'r', 'c', ?, 'e', ?, ?, ?, ?)`,
@@ -78,7 +84,13 @@ function change(target: Store, id: string, watchId: string, state: 'confirmed' |
   );
 }
 
-function intent(target: Store, id: string, state: 'open' | 'recorded' | 'refused' | 'expired', createdAt: number, day = '2026-10-01'): void {
+function intent(
+  target: Store,
+  id: string,
+  state: 'open' | 'recorded' | 'refused' | 'expired',
+  createdAt: number,
+  day = '2026-10-01',
+): void {
   target.run(
     `INSERT INTO intents (intent_id, kind, day, payload, events, state, attempts, next_at, recorded_at, created_at, updated_at)
      VALUES (?, 'urgent', ?, '', 1, ?, 1, ?, ?, ?, ?)`,
@@ -95,7 +107,19 @@ function intent(target: Store, id: string, state: 'open' | 'recorded' | 'refused
 
 /** The daily backup's state (backup.ts) as the object stores it. */
 function backup(target: Store, status: 'ok' | 'failed', lastBackupAt: number, since: number): void {
-  target.setMeta('backup', JSON.stringify({ since, next_run: NOW + DAY, failed_jobs: status === 'ok' ? 0 : 1, status, last_backup_at: lastBackupAt, last_key: 'backups/2026-09-27T112300Z/', error_code: status === 'ok' ? '' : 'storage_error', job: null }));
+  target.setMeta(
+    'backup',
+    JSON.stringify({
+      since,
+      next_run: NOW + DAY,
+      failed_jobs: status === 'ok' ? 0 : 1,
+      status,
+      last_backup_at: lastBackupAt,
+      last_key: 'backups/2026-09-27T112300Z/',
+      error_code: status === 'ok' ? '' : 'storage_error',
+      job: null,
+    }),
+  );
 }
 
 function cases(): Record<string, unknown> {
@@ -157,7 +181,8 @@ test('every Ops answer for the synthetic states is byte for byte the golden one'
   if (process.env.UPDATE_GOLDEN === '1') writeFileSync(GOLDEN, `${JSON.stringify(actual, null, 2)}\n`);
   const golden = JSON.parse(readFileSync(GOLDEN, 'utf8')) as Record<string, unknown>;
   expect(Object.keys(actual)).toEqual(Object.keys(golden));
-  for (const [name, value] of Object.entries(actual)) expect(JSON.stringify(value), name).toBe(JSON.stringify(golden[name]));
+  for (const [name, value] of Object.entries(actual))
+    expect(JSON.stringify(value), name).toBe(JSON.stringify(golden[name]));
 });
 
 test("three answers are the contract's watch fixtures, byte for byte", () => {
@@ -181,7 +206,8 @@ test('every answer passes the generated schema; a refusal is invalid_input', () 
 
 test('a status holds counts and codes only: never a watch name, a URL of a watched site or page text', () => {
   const text = JSON.stringify(cases());
-  for (const leak of ['合成示例', 'example.org', 'kettle', 'jobs', 'quiet', 'digest-2026', 'urgent-c']) expect(text).not.toContain(leak);
+  for (const leak of ['合成示例', 'example.org', 'kettle', 'jobs', 'quiet', 'digest-2026', 'urgent-c'])
+    expect(text).not.toContain(leak);
 });
 
 test('the guard: a shed ends at its until; the same shed keeps its set_at', () => {
@@ -192,7 +218,13 @@ test('the guard: a shed ends at its until; the same shed keeps its set_at', () =
   setGuard(target, shed, NOW);
   expect(activeShed(target, NOW)?.setAt).toBe(NOW - 10 * MINUTE);
   expect(activeShed(target, NOW + HOUR)).toBeNull();
-  expect(guardState(target, NOW + HOUR)).toEqual({ level: 'normal', reason: null, until: null, set_at: null, deferred: [] });
+  expect(guardState(target, NOW + HOUR)).toEqual({
+    level: 'normal',
+    reason: null,
+    until: null,
+    set_at: null,
+    deferred: [],
+  });
 });
 
 test('new changes are counted up to a bound (one index row each)', () => {
@@ -206,17 +238,34 @@ test('new changes are counted up to a bound (one index row each)', () => {
 test("the monthly restore drill: its age once one passed, a failed drill's code, and none passed for 35 days", () => {
   const target = store();
   watch(target, 'w', 'active');
-  const drillCodes = (status: { signals: readonly { code: string }[] }) => status.signals.filter((item) => item.code.startsWith('restore_drill'));
-  const drill = { since: NOW - 40 * DAY, running: null, last_passed_at: NOW - 3 * HOUR,
-    last: { started_at: NOW - 2 * HOUR, finished_at: NOW - HOUR, backup: 'backups/2026-10-01T112300Z/', code: 'evidence_mismatch', rows: 0 } };
+  const drillCodes = (status: { signals: readonly { code: string }[] }) =>
+    status.signals.filter((item) => item.code.startsWith('restore_drill'));
+  const drill = {
+    since: NOW - 40 * DAY,
+    running: null,
+    last_passed_at: NOW - 3 * HOUR,
+    last: {
+      started_at: NOW - 2 * HOUR,
+      finished_at: NOW - HOUR,
+      backup: 'backups/2026-10-01T112300Z/',
+      code: 'evidence_mismatch',
+      rows: 0,
+    },
+  };
   const failed = watchStatus(target, env, NOW, null, drill);
   expect(validate(SCHEMA, 'OpsStatus', failed)).toEqual([]);
-  expect(drillCodes(failed)).toMatchObject([{ code: 'restore_drill_failed', severity: 'warning', metrics: { evidence_mismatch: 1, age_hours: 1 } }]);
+  expect(drillCodes(failed)).toMatchObject([
+    { code: 'restore_drill_failed', severity: 'warning', metrics: { evidence_mismatch: 1, age_hours: 1 } },
+  ]);
   expect((failed as unknown as { counters: Record<string, number> }).counters['restore_drill_age_hours']).toBe(3);
   const never = watchStatus(target, env, NOW, null, { ...drill, last: null, last_passed_at: null });
   expect(validate(SCHEMA, 'OpsStatus', never)).toEqual([]);
-  expect(drillCodes(never)).toMatchObject([{ code: 'restore_drill_stale', severity: 'warning', metrics: { has_passed: 0 } }]);
-  expect((never as unknown as { counters: Record<string, number> }).counters).not.toHaveProperty('restore_drill_age_hours');
+  expect(drillCodes(never)).toMatchObject([
+    { code: 'restore_drill_stale', severity: 'warning', metrics: { has_passed: 0 } },
+  ]);
+  expect((never as unknown as { counters: Record<string, number> }).counters).not.toHaveProperty(
+    'restore_drill_age_hours',
+  );
   // Before the first drill: nothing.
   expect(drillCodes(watchStatus(target, env, NOW))).toEqual([]);
 });

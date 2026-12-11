@@ -100,7 +100,8 @@ export function phrase(term: string): string {
  */
 export function readQuery(query: string): Query {
   if (query.trim() === '') return { match: null, terms: [] };
-  if (Array.from(query).length > QUERY_MAX_CHARS) throw new QueryError('BAD_REQUEST', 'the query is longer than 200 characters');
+  if (Array.from(query).length > QUERY_MAX_CHARS)
+    throw new QueryError('BAD_REQUEST', 'the query is longer than 200 characters');
   const terms = splitTerms(query);
   if (terms.length > QUERY_MAX_TERMS) throw new QueryError('BAD_REQUEST', 'the query has more than 10 terms');
   const kept = terms.filter(searchable);
@@ -168,8 +169,13 @@ function pageConditions(input: SearchInput, withFocus: boolean): { sql: string; 
 
 /** Sorts results by BM25 (then the latest visit) for 相关, or by the latest visit, newest first; the rowid breaks ties. */
 function sortResults(rows: ResultRow[], input: SearchInput): ResultRow[] {
-  const recency = (a: ResultRow, b: ResultRow) => (b.last_ms ?? -Infinity) - (a.last_ms ?? -Infinity) || b.rowid - a.rowid;
-  return rows.sort(input.sort === 'relevance' && input.query.match !== null ? (a, b) => (a.score ?? 0) - (b.score ?? 0) || recency(a, b) : recency);
+  const recency = (a: ResultRow, b: ResultRow) =>
+    (b.last_ms ?? -Infinity) - (a.last_ms ?? -Infinity) || b.rowid - a.rowid;
+  return rows.sort(
+    input.sort === 'relevance' && input.query.match !== null
+      ? (a, b) => (a.score ?? 0) - (b.score ?? 0) || recency(a, b)
+      : recency,
+  );
 }
 
 /**
@@ -189,7 +195,10 @@ function readMatches(store: Store, match: string, relevance: boolean): Matches {
     match,
     SEARCH_MAX_MATCHES + 1,
   );
-  return { scores: new Map(rows.slice(0, SEARCH_MAX_MATCHES).map((row) => [row.rowid, row.score])), more: rows.length > SEARCH_MAX_MATCHES };
+  return {
+    scores: new Map(rows.slice(0, SEARCH_MAX_MATCHES).map((row) => [row.rowid, row.score])),
+    more: rows.length > SEARCH_MAX_MATCHES,
+  };
 }
 
 /**
@@ -197,7 +206,13 @@ function readMatches(store: Store, match: string, relevance: boolean): Matches {
  * come from their matches when all of them were read; past SEARCH_MAX_MATCHES (a common word) each candidate is looked
  * up in the index instead, for its BM25 (相关) or its presence (最新).
  */
-function pagesAmong(store: Store, rowids: readonly number[], input: SearchInput, withFocus: boolean, matches: Matches | null): ResultRow[] {
+function pagesAmong(
+  store: Store,
+  rowids: readonly number[],
+  input: SearchInput,
+  withFocus: boolean,
+  matches: Matches | null,
+): ResultRow[] {
   const match = input.query.match;
   const probe = match !== null && matches?.more === true;
   const wanted = match === null || probe ? rowids : rowids.filter((rowid) => matches?.scores.has(rowid) === true);
@@ -233,7 +248,11 @@ function byRange(store: Store, input: SearchInput, matches: Matches | null): Sea
   const groups = new Map<number, { visits: number; focus: number; last: number }>();
   for (const visit of visits.slice(0, SEARCH_MAX_VISITS)) {
     const group = groups.get(visit.page_rowid) ?? { visits: 0, focus: 0, last: visit.end_ms };
-    groups.set(visit.page_rowid, { visits: group.visits + 1, focus: group.focus + visit.focus_seconds, last: Math.max(group.last, visit.end_ms) });
+    groups.set(visit.page_rowid, {
+      visits: group.visits + 1,
+      focus: group.focus + visit.focus_seconds,
+      last: Math.max(group.last, visit.end_ms),
+    });
   }
   const focused = [...groups].filter(([, group]) => group.focus >= input.minFocusSeconds).map(([rowid]) => rowid);
   const rows = pagesAmong(store, focused, input, false, matches).map((row) => {
@@ -250,7 +269,7 @@ function byScan(store: Store, input: SearchInput): SearchRows {
   const words = match === null ? '1' : `EXISTS (SELECT 1 FROM fts WHERE fts MATCH ? AND fts.rowid = p.rowid)`;
   const found: ResultRow[] = [];
   let after: { readonly ms: number; readonly rowid: number } | null = null;
-  for (let scanned = 0; scanned < SEARCH_SCAN_PAGES; ) {
+  for (let scanned = 0; scanned < SEARCH_SCAN_PAGES;) {
     const keyset = after === null ? '' : 'WHERE (p.last_visit_ms, p.rowid) < (?, ?)';
     const chunk: (ResultRow & { ok: number })[] = store.all<ResultRow & { ok: number }>(
       `SELECT ${PAGE_COLUMNS}, NULL AS score, CASE WHEN ${conditions.sql} THEN ${words} ELSE 0 END AS ok FROM pages p ${keyset}
@@ -264,7 +283,8 @@ function byScan(store: Store, input: SearchInput): SearchRows {
     for (const { ok, ...row } of chunk) if (ok === 1) found.push(row);
     const last = chunk[chunk.length - 1];
     // The pages ran out (a page's latest visit is never null: a page made by a capture has the capture's time).
-    if (chunk.length < SCAN_CHUNK || last?.last_ms == null || found.length >= WANTED) return { rows: found.slice(0, WANTED), capped: false };
+    if (chunk.length < SCAN_CHUNK || last?.last_ms == null || found.length >= WANTED)
+      return { rows: found.slice(0, WANTED), capped: false };
     after = { ms: last.last_ms, rowid: last.rowid };
   }
   return { rows: found.slice(0, WANTED), capped: true };
@@ -283,7 +303,12 @@ function byWords(store: Store, input: SearchInput, matches: Matches): SearchRows
 /** The rowids of a site's pages (its subdomains included), or null when it has more than SITE_MAX_PAGES. */
 function sitePages(store: Store, site: string): number[] | null {
   const [low, high] = hostKeyRange(site);
-  const pages = store.all<{ rowid: number }>(`SELECT rowid FROM pages WHERE host_key >= ? AND host_key < ? LIMIT ?`, low, high, SITE_MAX_PAGES + 1);
+  const pages = store.all<{ rowid: number }>(
+    `SELECT rowid FROM pages WHERE host_key >= ? AND host_key < ? LIMIT ?`,
+    low,
+    high,
+    SITE_MAX_PAGES + 1,
+  );
   return pages.length > SITE_MAX_PAGES ? null : pages.map((page) => page.rowid);
 }
 
@@ -321,7 +346,8 @@ export function search(store: Store, input: SearchInput): SearchRows {
   if (input.start !== null || input.end !== null) return byRange(store, input, matches);
   // A site small enough to read whole answers every other condition exactly, words included.
   const site = input.site === null ? null : sitePages(store, input.site);
-  if (site !== null) return { rows: sortResults(pagesAmong(store, site, input, true, matches), input).slice(0, WANTED), capped: false };
+  if (site !== null)
+    return { rows: sortResults(pagesAmong(store, site, input, true, matches), input).slice(0, WANTED), capped: false };
   if (matches !== null) return byWords(store, input, matches);
   return byScan(store, input);
 }
@@ -356,7 +382,8 @@ function folded(text: string): { readonly text: string; readonly origin: readonl
 /** The words a query highlights: each term's words (a phrase's too), folded, longest first. */
 export function highlightWords(terms: readonly string[]): string[] {
   const words = new Set<string>();
-  for (const term of terms) for (const word of term.normalize('NFKC').toLowerCase().split(/\s+/u)) if (word !== '') words.add(word);
+  for (const term of terms)
+    for (const word of term.normalize('NFKC').toLowerCase().split(/\s+/u)) if (word !== '') words.add(word);
   return [...words].sort((a, b) => b.length - a.length);
 }
 
@@ -422,7 +449,8 @@ export function snippetOf(text: string, terms: readonly string[]): Segment[] {
   // Adjacent plain parts (the ellipsis and its text) read as one segment.
   return segments.reduce<Segment[]>((out, part) => {
     const last = out[out.length - 1];
-    if (last !== undefined && !last.highlighted && !part.highlighted) out[out.length - 1] = { text: last.text + part.text, highlighted: false };
+    if (last !== undefined && !last.highlighted && !part.highlighted)
+      out[out.length - 1] = { text: last.text + part.text, highlighted: false };
     else out.push(part);
     return out;
   }, []);

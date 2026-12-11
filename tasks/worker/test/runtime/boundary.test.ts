@@ -16,7 +16,11 @@ test('every owner answer names the Worker build, an unknown route says so, and n
       expect((await owner.fetch(path)).headers.get(BUILD_HEADER), path).toBe(build);
     const unknown = await owner.fetch('/api/tasks/v1/retiredMethod');
     const body = (await unknown.json()) as { error: { message: string } };
-    expect([unknown.status, unknown.headers.get(BUILD_HEADER), body.error.message]).toEqual([404, build, UNKNOWN_ROUTE]);
+    expect([unknown.status, unknown.headers.get(BUILD_HEADER), body.error.message]).toEqual([
+      404,
+      build,
+      UNKNOWN_ROUTE,
+    ]);
     const refused = await anonymous.fetch('/api/tasks/v1/catalog');
     expect([refused.status, refused.headers.get(BUILD_HEADER)]).toEqual([401, null]);
     // A release from before BUILD_TREE still names its build by the commit.
@@ -47,8 +51,18 @@ test('Home sees database readiness without activity warnings or a public machine
     expect(status.counters.database_ready).toBe(1);
     expect((await client.fetch('https://tasks-ops.internal/guard')).status).toBe(400);
     // Without the backup bucket there is no backup at all: backup_now is refused, and the refusal is recorded.
-    const input = { run_id: 'op-2026-11-28-0000a001', op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' };
-    const refused = await client.fetch('https://tasks-ops.internal/runOp', { method: 'POST', body: JSON.stringify(input) });
+    const input = {
+      run_id: 'op-2026-11-28-0000a001',
+      op: 'backup_now',
+      target: null,
+      until: null,
+      reason: 'backup_stale',
+      via: 'agent',
+    };
+    const refused = await client.fetch('https://tasks-ops.internal/runOp', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
     expect(await refused.json()).toMatchObject({ state: 'refused', code: 'backup_unconfigured' });
     const read = await client.fetch(`https://tasks-ops.internal/getOpRun?run_id=${input.run_id}`);
     expect(await read.json()).toMatchObject({ run_id: input.run_id, state: 'refused', code: 'backup_unconfigured' });

@@ -1,7 +1,7 @@
-import { ArrowDownLeft, ChevronRight, Inbox } from 'lucide-react'
-import type { RequestRecord } from '@ziyixi/proto/modelrouter/inference/v1/console_wire'
-import { Status } from './components'
-import { cost, duration, modelName, providerLabel, requestId, time, totalTokens } from './format'
+import { ArrowDownLeft, ChevronRight, Inbox } from 'lucide-react';
+import type { RequestRecord } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
+import { Status } from './components';
+import { cost, duration, modelName, providerLabel, requestId, time, totalTokens } from './format';
 
 export function RequestList({
   requests,
@@ -9,10 +9,10 @@ export function RequestList({
   onSelect,
   compact = false,
 }: {
-  requests: readonly RequestRecord[]
-  selected?: string
-  onSelect: (request: RequestRecord) => void
-  compact?: boolean
+  requests: readonly RequestRecord[];
+  selected?: string;
+  onSelect: (request: RequestRecord) => void;
+  compact?: boolean;
 }) {
   if (!requests.length)
     return (
@@ -21,7 +21,7 @@ export function RequestList({
         <h3>暂无请求</h3>
         <p>尝试调整筛选条件，或在试运行里运行一次推理。</p>
       </div>
-    )
+    );
   return (
     <div className={`request-list ${compact ? 'is-compact' : ''}`}>
       {!compact && (
@@ -63,5 +63,5 @@ export function RequestList({
         </button>
       ))}
     </div>
-  )
+  );
 }

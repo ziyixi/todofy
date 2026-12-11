@@ -43,30 +43,53 @@ export type ReadRows = <T extends Record<string, SqlStorageValue>>(query: string
 /** A reference of the closed schema: a known connection, a lease or request id, ids and a rule id by their formats. */
 export function refValid(ref: AuditRef): boolean {
   const ids = [ref.lease_id, ref.request_id].filter((id) => id !== undefined);
-  return VIAS.includes(ref.via) && ids.length > 0 && ids.every(isId) && (ref.rule_id === undefined || isId(ref.rule_id));
+  return (
+    VIAS.includes(ref.via) && ids.length > 0 && ids.every(isId) && (ref.rule_id === undefined || isId(ref.rule_id))
+  );
 }
 
 /** Writes one row; a value outside the closed schema is a bug and throws, so the caller's transaction writes nothing. */
 export function recordAudit(sql: SqlStorage, entry: AuditEntry): void {
   const params = checkParams(entry.params);
-  const valid = refValid(entry.ref) && (entry.item === null || Number.isSafeInteger(entry.item)) && isCode(entry.op) && params !== null
-    && isCode(entry.result) && (entry.verify === null || isCode(entry.verify));
+  const valid =
+    refValid(entry.ref) &&
+    (entry.item === null || Number.isSafeInteger(entry.item)) &&
+    isCode(entry.op) &&
+    params !== null &&
+    isCode(entry.result) &&
+    (entry.verify === null || isCode(entry.verify));
   if (!valid) throw new Error('invalid_audit');
-  sql.exec('INSERT INTO ops_audit (at, via, lease_id, request_id, item, rule_id, op, params, result, verify) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    entry.at, entry.ref.via, entry.ref.lease_id ?? null, entry.ref.request_id ?? null, entry.item, entry.ref.rule_id ?? null, entry.op,
-    JSON.stringify(params), entry.result, entry.verify);
+  sql.exec(
+    'INSERT INTO ops_audit (at, via, lease_id, request_id, item, rule_id, op, params, result, verify) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    entry.at,
+    entry.ref.via,
+    entry.ref.lease_id ?? null,
+    entry.ref.request_id ?? null,
+    entry.item,
+    entry.ref.rule_id ?? null,
+    entry.op,
+    JSON.stringify(params),
+    entry.result,
+    entry.verify,
+  );
 }
 
 /** The newest `limit` rows at or after `since`, newest first, with their items' app and code. */
 export function auditWindow(readRows: ReadRows, since: number, limit: number): ActivityRow[] {
-  return readRows<ActivityRow>(`SELECT a.at AS at, a.via AS via, a.item AS item, i.app AS app, i.code AS code, a.op AS op, a.result AS result,
+  return readRows<ActivityRow>(
+    `SELECT a.at AS at, a.via AS via, a.item AS item, i.app AS app, i.code AS code, a.op AS op, a.result AS result,
       a.verify AS verify FROM ops_audit a LEFT JOIN ops_items i ON i.number = a.item WHERE a.at >= ? ORDER BY a.at DESC, a.rowid DESC LIMIT ?`,
-  since, limit);
+    since,
+    limit,
+  );
 }
 
 /** The successful rows at or after `since`, counted by operation or event. */
 export function auditCounts(readRows: ReadRows, since: number): Record<string, number> {
-  const rows = readRows<{ op: string; n: number }>("SELECT op, count(*) AS n FROM ops_audit WHERE at >= ? AND result = 'ok' GROUP BY op ORDER BY op", since);
+  const rows = readRows<{ op: string; n: number }>(
+    "SELECT op, count(*) AS n FROM ops_audit WHERE at >= ? AND result = 'ok' GROUP BY op ORDER BY op",
+    since,
+  );
   return Object.fromEntries(rows.map((row) => [row.op, row.n]));
 }
 

@@ -13,22 +13,27 @@ import type { PrivateCatalogSecrets } from './private-catalog.ts';
 import type { HomeState } from './state.ts';
 
 /** Mail Hero's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
-export interface MailHeroOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, ops.CanaryProducerService, catalog.OpCatalogService {}
+export interface MailHeroOpsEntrypoint
+  extends Rpc.WorkerEntrypointBranded, ops.OpsService, ops.CanaryProducerService, catalog.OpCatalogService {}
 /** Todofy's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
-export interface TodofyOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, ops.CanaryConsumerService, catalog.OpCatalogService {}
+export interface TodofyOpsEntrypoint
+  extends Rpc.WorkerEntrypointBranded, ops.OpsService, ops.CanaryConsumerService, catalog.OpCatalogService {}
 export interface WatchOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService {}
 /** Tasks' Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
 export interface TasksOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 /** Watch's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
-export interface WatchCatalogOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
+export interface WatchCatalogOpsEntrypoint
+  extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 /** Model Router's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
-export interface ModelRouterOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
+export interface ModelRouterOpsEntrypoint
+  extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 /** recall's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
 export interface RecallOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 /** mailsort's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
 export interface MailsortOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 /** Personal MCP's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
-export interface PersonalMcpOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
+export interface PersonalMcpOpsEntrypoint
+  extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 /** The links app's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */
 export interface LinksOpsEntrypoint extends Rpc.WorkerEntrypointBranded, ops.OpsService, catalog.OpCatalogService {}
 /** Storage's Ops entrypoint also answers ops.catalog.v1 (capability `op_catalog`; op-catalog-client.ts). */

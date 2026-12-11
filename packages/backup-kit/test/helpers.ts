@@ -40,7 +40,10 @@ export function objectStorage(schema: string) {
         return cursor([], []);
       }
       statement.setReturnArrays(true);
-      return cursor(names, (statement.all(...values) as unknown as unknown[][]).map((row) => row.map(workerdValue)));
+      return cursor(
+        names,
+        (statement.all(...values) as unknown as unknown[][]).map((row) => row.map(workerdValue)),
+      );
     },
   } as unknown as SqlStorage;
   const values = new Map<string, unknown>();
@@ -48,8 +51,12 @@ export function objectStorage(schema: string) {
     get: (key: string) => structuredClone(values.get(key)),
     put: (key: string, value: unknown) => void values.set(key, structuredClone(value)),
     delete: (key: string) => values.delete(key),
-    list: ({ startAfter }: { startAfter?: string } = {}) => new Map([...values].filter(([key]) => startAfter === undefined || key > startAfter)
-      .sort(([a], [b]) => (a < b ? -1 : 1))),
+    list: ({ startAfter }: { startAfter?: string } = {}) =>
+      new Map(
+        [...values]
+          .filter(([key]) => startAfter === undefined || key > startAfter)
+          .sort(([a], [b]) => (a < b ? -1 : 1)),
+      ),
   };
   const storage = { sql, kv, transactionSync: <T>(run: () => T): T => run() } as unknown as BackupStorage;
   return { db, storage, values };
@@ -81,16 +88,26 @@ export class Bucket {
     const data = this.objects.get(key)?.data;
     if (!data) return Promise.resolve(null);
     const text = () => new TextDecoder().decode(data);
-    return Promise.resolve({ key, size: data.byteLength, text: () => Promise.resolve(text()),
+    return Promise.resolve({
+      key,
+      size: data.byteLength,
+      text: () => Promise.resolve(text()),
       json: () => Promise.resolve(JSON.parse(text()) as unknown),
-      arrayBuffer: () => Promise.resolve(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)) });
+      arrayBuffer: () => Promise.resolve(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)),
+    });
   }
   list(options: R2ListOptions) {
     this.lists.push(options);
     const keys = [...this.objects.keys()].filter((key) => key.startsWith(options.prefix ?? '')).sort();
-    return Promise.resolve({ objects: keys.map((key) => ({ key,
-      customMetadata: options.include?.includes('customMetadata') ? this.objects.get(key)?.meta?.customMetadata : undefined })),
-    truncated: false });
+    return Promise.resolve({
+      objects: keys.map((key) => ({
+        key,
+        customMetadata: options.include?.includes('customMetadata')
+          ? this.objects.get(key)?.meta?.customMetadata
+          : undefined,
+      })),
+      truncated: false,
+    });
   }
   delete(keys: string[]) {
     for (const key of keys) this.objects.delete(key);
@@ -101,7 +118,11 @@ export class Bucket {
   }
   lines(key: string): unknown[] {
     const data = this.objects.get(key)?.data;
-    return gunzipSync(data ?? new Uint8Array()).toString().trimEnd().split('\n').map((line): unknown => JSON.parse(line));
+    return gunzipSync(data ?? new Uint8Array())
+      .toString()
+      .trimEnd()
+      .split('\n')
+      .map((line): unknown => JSON.parse(line));
   }
   get bucket(): R2Bucket {
     return this as unknown as R2Bucket;

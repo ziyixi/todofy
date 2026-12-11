@@ -44,7 +44,10 @@ describe('query building', () => {
 
   it('writes each term as an FTS5 phrase of its segments with every quote doubled, all terms required', () => {
     expect(phrase('数据库')).toBe('"数据 据库"');
-    expect(readQuery('durable "冷启动 优化"')).toEqual({ match: '"durable" "冷启 启动 优化"', terms: ['durable', '冷启动 优化'] });
+    expect(readQuery('durable "冷启动 优化"')).toEqual({
+      match: '"durable" "冷启 启动 优化"',
+      terms: ['durable', '冷启动 优化'],
+    });
     expect(phrase('say "hi"')).toBe('"say ""hi"""');
     expect(readQuery('title:x OR NEAR(a b) *').match).toBe('"title:x" "or" "near(a" "b)"');
     expect(readQuery('')).toEqual({ match: null, terms: [] });
@@ -108,7 +111,9 @@ describe('snippets', () => {
 
   it('starts and ends at word boundaries in Latin text', () => {
     const latin = `${'alpha beta gamma delta '.repeat(20)}the needle sits here ${'omega psi chi phi '.repeat(20)}`;
-    const joined = snippetOf(latin, ['needle']).map((s) => s.text).join('');
+    const joined = snippetOf(latin, ['needle'])
+      .map((s) => s.text)
+      .join('');
     const words = joined.replaceAll('…', '').trim().split(' ');
     expect(['alpha', 'beta', 'gamma', 'delta', 'the']).toContain(words[0]);
     expect(['omega', 'psi', 'chi', 'phi']).toContain(words[words.length - 1]);

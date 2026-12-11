@@ -7,7 +7,10 @@ import { DAY, MINUTE, op, reasonOf, rejection, startHarness, T0, type Harness } 
 import { checkGoogleCalls, deliver, failModifies, gmailLabels, modifies, setMode } from './helpers.ts';
 
 let h: Harness;
-afterEach(async () => { checkGoogleCalls(h); await h.dispose(); });
+afterEach(async () => {
+  checkGoogleCalls(h);
+  await h.dispose();
+});
 
 async function ready(): Promise<void> {
   h = await startHarness();
@@ -17,7 +20,11 @@ async function ready(): Promise<void> {
   h.up.claude.bucket = 'P2';
 }
 
-const mail = (id: number, labels = ['INBOX', 'UNREAD']): SyntheticMail => ({ ...MAILS.bankEn, id: `abc${id.toString(16).padStart(13, '0')}`, labels });
+const mail = (id: number, labels = ['INBOX', 'UNREAD']): SyntheticMail => ({
+  ...MAILS.bankEn,
+  id: `abc${id.toString(16).padStart(13, '0')}`,
+  labels,
+});
 const start = (requestId = op()) => h.api.startUnreadClassification({ name: 'unreadClassification', requestId });
 const progress = async () => (await h.api.getServiceStatus({ name: 'serviceStatus' })).unreadClassification;
 
@@ -30,14 +37,21 @@ it('collects every page before modifying the collection, resumes a failed page, 
   await h.step(T0 + MINUTE);
   expect(await progress()).toMatchObject({ state: State.SCANNING, totalCount: 100 });
   expect(modifies(h)).toHaveLength(0);
-  h.up.gmail.failWhen = (method, url) => method === 'GET' && url.pathname.endsWith('/messages') && url.searchParams.has('pageToken') ? 503 : null;
+  h.up.gmail.failWhen = (method, url) =>
+    method === 'GET' && url.pathname.endsWith('/messages') && url.searchParams.has('pageToken') ? 503 : null;
   await h.step(T0 + 2 * MINUTE);
   expect(await progress()).toMatchObject({ state: State.SCANNING, totalCount: 100 });
   const inProgress = await start();
   expect(inProgress.startedTime).toEqual(first.startedTime);
   h.up.gmail.failWhen = null;
   for (let pass = 3; pass <= 22; pass++) await h.step(T0 + pass * MINUTE);
-  expect(await progress()).toMatchObject({ state: State.COMPLETED, totalCount: 103, appliedCount: 103, pendingCount: 0, failedCount: 0 });
+  expect(await progress()).toMatchObject({
+    state: State.COMPLETED,
+    totalCount: 103,
+    appliedCount: 103,
+    pendingCount: 0,
+    failedCount: 0,
+  });
   expect(modifies(h)).toHaveLength(103);
   for (const message of h.up.gmail.messages.values()) {
     expect(message.labelIds.has('UNREAD')).toBe(true);
@@ -56,8 +70,10 @@ it('includes archived unread and old skipped decisions, leaves read mail alone, 
   const trash = mail(205, ['UNREAD', 'TRASH']);
   for (const message of [archived, oldInbox, read, spam, trash]) deliver(h, message, T0 - 3 * DAY);
   await h.step(T0 + MINUTE);
-  expect(await h.sql(`SELECT outcome FROM decisions WHERE message_id = ?`, oldInbox.id)).toEqual([{ outcome: 'skipped' }]);
-  const original = new Map([read, spam, trash].map(message => [message.id, gmailLabels(h, message.id)]));
+  expect(await h.sql(`SELECT outcome FROM decisions WHERE message_id = ?`, oldInbox.id)).toEqual([
+    { outcome: 'skipped' },
+  ]);
+  const original = new Map([read, spam, trash].map((message) => [message.id, gmailLabels(h, message.id)]));
   h.up.claude.bucket = 'P1';
   await start();
   await h.step(T0 + 2 * MINUTE);
@@ -79,7 +95,8 @@ it('does not spend model allowance on already graded or no-longer-unread message
   deliver(h, changed, T0 - DAY);
   await start();
   h.up.gmail.afterCall = (method, url) => {
-    if (method === 'GET' && url.pathname.endsWith('/messages') && url.searchParams.get('labelIds') === 'UNREAD') h.up.gmail.ownerModify(changed.id, [], ['UNREAD']);
+    if (method === 'GET' && url.pathname.endsWith('/messages') && url.searchParams.get('labelIds') === 'UNREAD')
+      h.up.gmail.ownerModify(changed.id, [], ['UNREAD']);
   };
   await h.step(T0 + MINUTE);
   expect(await progress()).toMatchObject({ state: State.COMPLETED, totalCount: 2, appliedCount: 0, skippedCount: 2 });
@@ -95,15 +112,29 @@ it('skips already prioritized mail at a full daily cap and defers only eligible 
   deliver(h, graded, T0 - DAY);
   deliver(h, unclassified, T0 - DAY);
   const original = gmailLabels(h, graded.id);
-  await h.sql(`INSERT INTO usage (day, applied) VALUES ('2026-10-01', ?) ON CONFLICT (day) DO UPDATE SET applied = excluded.applied`, settings.dailyWriteLimit);
+  await h.sql(
+    `INSERT INTO usage (day, applied) VALUES ('2026-10-01', ?) ON CONFLICT (day) DO UPDATE SET applied = excluded.applied`,
+    settings.dailyWriteLimit,
+  );
   await start();
   await h.step(T0 + MINUTE);
-  expect(await progress()).toMatchObject({ state: State.RUNNING, totalCount: 2, skippedCount: 1, pendingCount: 1, deferredCount: 1, appliedCount: 0 });
-  expect(await h.sql(`SELECT message_id, not_before FROM pending`)).toEqual([{ message_id: unclassified.id, not_before: T0 + DAY }]);
+  expect(await progress()).toMatchObject({
+    state: State.RUNNING,
+    totalCount: 2,
+    skippedCount: 1,
+    pendingCount: 1,
+    deferredCount: 1,
+    appliedCount: 0,
+  });
+  expect(await h.sql(`SELECT message_id, not_before FROM pending`)).toEqual([
+    { message_id: unclassified.id, not_before: T0 + DAY },
+  ]);
   expect(h.up.claude.calls).toEqual([]);
   expect(modifies(h)).toEqual([]);
   expect(gmailLabels(h, graded.id)).toEqual(original);
-  expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).gmailWriteResumeTime).toEqual(timestampFromMs(T0 + DAY));
+  expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).gmailWriteResumeTime).toEqual(
+    timestampFromMs(T0 + DAY),
+  );
   expect(await h.api.getSettings({ name: 'settings' })).toEqual(settings);
 });
 
@@ -112,7 +143,10 @@ it('reports the Gmail write resume time only when automatic writes fill the curr
   const settings = await h.api.getSettings({ name: 'settings' });
   const status = () => h.api.getServiceStatus({ name: 'serviceStatus' });
   expect((await status()).gmailWriteResumeTime).toBeUndefined();
-  await h.sql(`INSERT INTO usage (day, applied) VALUES ('2026-10-01', ?) ON CONFLICT (day) DO UPDATE SET applied = excluded.applied`, settings.dailyWriteLimit - 1);
+  await h.sql(
+    `INSERT INTO usage (day, applied) VALUES ('2026-10-01', ?) ON CONFLICT (day) DO UPDATE SET applied = excluded.applied`,
+    settings.dailyWriteLimit - 1,
+  );
   expect((await status()).gmailWriteResumeTime).toBeUndefined();
   // A consolidation count an older release left for the day no longer counts.
   await h.sql(`INSERT INTO meta (key, value) VALUES ('merge_writes', '{"day":"2026-10-01","count":1}')`);
@@ -127,12 +161,24 @@ it('reports an ordinary unread exclusion as skipped, never as an unchanged reche
   await ready();
   const graded = mail(1103, ['UNREAD', h.up.gmail.labelIdByName('P4') ?? '']);
   deliver(h, graded, T0 - DAY);
-  await h.sql(`INSERT INTO decisions (message_id, thread_id, received_at, decided_at, outcome, label_id, decider)
-    VALUES (?, ?, ?, ?, 'applied', 'p4', 'claude')`, graded.id, graded.id, T0 - DAY, T0 + MINUTE);
+  await h.sql(
+    `INSERT INTO decisions (message_id, thread_id, received_at, decided_at, outcome, label_id, decider)
+    VALUES (?, ?, ?, ?, 'applied', 'p4', 'claude')`,
+    graded.id,
+    graded.id,
+    T0 - DAY,
+    T0 + MINUTE,
+  );
   await h.clock(T0 + MINUTE);
   await start();
   await h.step(T0 + 2 * MINUTE);
-  expect(await progress()).toMatchObject({ state: State.COMPLETED, totalCount: 1, skippedCount: 1, unchangedCount: 0, appliedCount: 0 });
+  expect(await progress()).toMatchObject({
+    state: State.COMPLETED,
+    totalCount: 1,
+    skippedCount: 1,
+    unchangedCount: 0,
+    appliedCount: 0,
+  });
   expect(h.up.claude.calls).toEqual([]);
   expect(modifies(h)).toEqual([]);
 });
@@ -141,10 +187,19 @@ it('uses the remaining daily write allowance and resumes next day without changi
   await ready();
   for (let i = 401; i <= 403; i++) deliver(h, mail(i), T0 - DAY);
   const before = await h.api.getSettings({ name: 'settings' });
-  await h.sql(`INSERT INTO usage (day, applied) VALUES ('2026-10-01', ?) ON CONFLICT (day) DO UPDATE SET applied = excluded.applied`, before.dailyWriteLimit - 1);
+  await h.sql(
+    `INSERT INTO usage (day, applied) VALUES ('2026-10-01', ?) ON CONFLICT (day) DO UPDATE SET applied = excluded.applied`,
+    before.dailyWriteLimit - 1,
+  );
   await start();
   await h.step(T0 + MINUTE);
-  expect(await progress()).toMatchObject({ state: State.RUNNING, totalCount: 3, appliedCount: 1, pendingCount: 2, deferredCount: 0 });
+  expect(await progress()).toMatchObject({
+    state: State.RUNNING,
+    totalCount: 3,
+    appliedCount: 1,
+    pendingCount: 2,
+    deferredCount: 0,
+  });
   expect((await h.api.getSettings({ name: 'settings' })).effectiveMode).toBe(Mode.LIVE);
   await h.step(T0 + DAY + MINUTE);
   expect(await progress()).toMatchObject({ state: State.COMPLETED, appliedCount: 3 });
@@ -193,10 +248,16 @@ it('keeps a persisted Gmail retry pending and counts a terminal failure separate
   await h.step(T0 + DAY + MINUTE);
   expect(await progress()).toMatchObject({ state: State.COMPLETED, appliedCount: 1 });
   deliver(h, mail(602), T0 - DAY);
-  h.up.gmail.failWhen = (method, url) => method === 'POST' && url.pathname.endsWith('/modify') ? 403 : null;
+  h.up.gmail.failWhen = (method, url) => (method === 'POST' && url.pathname.endsWith('/modify') ? 403 : null);
   await start();
   await h.step(T0 + DAY + 2 * MINUTE);
-  expect(await progress()).toMatchObject({ state: State.COMPLETED, totalCount: 2, appliedCount: 0, skippedCount: 1, failedCount: 1 });
+  expect(await progress()).toMatchObject({
+    state: State.COMPLETED,
+    totalCount: 2,
+    appliedCount: 0,
+    skippedCount: 1,
+    failedCount: 1,
+  });
 });
 
 it('does not start a batch under an inactive mode and handles an empty unread list', async () => {
@@ -214,7 +275,11 @@ it('refuses the retired recheck options without consuming the request ID, and ke
   await ready();
   const id = op();
   for (const retired of [{ recheckFallback: true }, { recheckInitial100: true }]) {
-    expect(reasonOf(await rejection(h.api.startUnreadClassification({ name: 'unreadClassification', requestId: id, ...retired })))).toBe('RELOAD_REQUIRED');
+    expect(
+      reasonOf(
+        await rejection(h.api.startUnreadClassification({ name: 'unreadClassification', requestId: id, ...retired })),
+      ),
+    ).toBe('RELOAD_REQUIRED');
   }
   expect(await progress()).toBeUndefined();
   expect(await h.sql(`SELECT message_id FROM unread_batch`)).toEqual([]);
@@ -224,9 +289,18 @@ it('refuses the retired recheck options without consuming the request ID, and ke
   // A recheck batch an older release completed still reports its unchanged rechecks apart from skips.
   const message = mail(950, ['INBOX', 'UNREAD', h.up.gmail.labelIdByName('P1') ?? '']);
   deliver(h, message, T0 - DAY);
-  await h.sql(`INSERT INTO decisions (message_id, thread_id, received_at, decided_at, outcome, label_id, decider) VALUES (?, ?, ?, ?, 'applied', 'p1', 'claude')`, message.id, message.id, T0 - DAY, T0 + MINUTE);
+  await h.sql(
+    `INSERT INTO decisions (message_id, thread_id, received_at, decided_at, outcome, label_id, decider) VALUES (?, ?, ?, ?, 'applied', 'p1', 'claude')`,
+    message.id,
+    message.id,
+    T0 - DAY,
+    T0 + MINUTE,
+  );
   await h.sql(`INSERT INTO unread_batch (message_id, state) VALUES (?, 'skipped')`, message.id);
-  await h.sql(`UPDATE meta SET value = ? WHERE key = 'unread_scan'`, JSON.stringify({ startedAt: T0, listed: true, recheckFallback: true, recheckInitial100: false }));
+  await h.sql(
+    `UPDATE meta SET value = ? WHERE key = 'unread_scan'`,
+    JSON.stringify({ startedAt: T0, listed: true, recheckFallback: true, recheckInitial100: false }),
+  );
   expect(await progress()).toMatchObject({ state: State.COMPLETED, totalCount: 1, skippedCount: 0, unchangedCount: 1 });
   expect(h.up.claude.calls).toEqual([]);
   expect(modifies(h)).toEqual([]);

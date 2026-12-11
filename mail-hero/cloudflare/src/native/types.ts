@@ -38,7 +38,10 @@ export interface Env {
 
 export type Job = { type: 'parse'; key: string } | { type: 'deliver'; eventID: string };
 
-export interface Address { address: string; name?: string }
+export interface Address {
+  address: string;
+  name?: string;
+}
 export interface ParsedMail {
   subject: string;
   from: Address[];
@@ -48,8 +51,15 @@ export interface ParsedMail {
   text: string;
   html: string;
   headers: Array<{ key: string; value: string }>;
-  attachments: Array<{ part_id: string; filename: string; content_type: string; size: number; r2_key?: string;
-    storage_status?: 'stored' | 'omitted'; omitted_reason?: 'size_limit' | 'message_size_limit' | 'inline_image' | 'capacity' }>;
+  attachments: Array<{
+    part_id: string;
+    filename: string;
+    content_type: string;
+    size: number;
+    r2_key?: string;
+    storage_status?: 'stored' | 'omitted';
+    omitted_reason?: 'size_limit' | 'message_size_limit' | 'inline_image' | 'capacity';
+  }>;
   text_truncated?: boolean;
   original_text_bytes?: number;
   html_omitted?: boolean;

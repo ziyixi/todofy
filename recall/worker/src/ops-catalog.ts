@@ -62,13 +62,23 @@ import {
 } from '@ziyixi/ops-kit';
 import type { Store } from './store.ts';
 
-export { isCatalogCode, OP_CATALOG_ERROR_CODES, opsCall, opsError, parseRunId, parseRunOpInput, REFUSED_RETENTION_MS, RUN_RETENTION_MS };
+export {
+  isCatalogCode,
+  OP_CATALOG_ERROR_CODES,
+  opsCall,
+  opsError,
+  parseRunId,
+  parseRunOpInput,
+  REFUSED_RETENTION_MS,
+  RUN_RETENTION_MS,
+};
 /**
  * What this code holds of an operation, as recall/app.toml `[[operations]]` declares it (docs/service-catalog.md
  * "Operations"; test/ops-catalog.test.ts compares the two).
  */
 export type { OperationFacts };
 /** The operations recall runs; any other op is refused with `unknown_op`. */
+// prettier-ignore
 export const OPERATION_TABLE = {
   // BEGIN service-catalog operation-table
   archive_sync_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
@@ -97,7 +107,12 @@ export interface ArchiveSyncFacts {
  * Pure: why archive_sync_now may not start now (a refusal code), or null. `startedToday` counts this UTC day's runs that
  * were not refused; `open` says one of the ledger's runs is still queued or running.
  */
-export function archiveSyncRefusal(input: Pick<RunOpInput, 'target' | 'until'>, archive: ArchiveSyncFacts, startedToday: number, open: boolean): string | null {
+export function archiveSyncRefusal(
+  input: Pick<RunOpInput, 'target' | 'until'>,
+  archive: ArchiveSyncFacts,
+  startedToday: number,
+  open: boolean,
+): string | null {
   if (input.target !== undefined || input.until !== undefined) return 'invalid_argument';
   if (!archive.connected) return 'archive_not_connected';
   if (startedToday >= OPERATION_TABLE.archive_sync_now.perUtcDay) return 'daily_cap';
@@ -111,7 +126,11 @@ export function pauseRefusal(input: Pick<RunOpInput, 'target' | 'until'>, now: n
   return untilRefusal(input, OPERATION_TABLE.pause_capture.untilMaxHours, now);
 }
 /** pause_capture's meta rows: the run that set the pause, its end and when the pause began (epoch ms). */
-export const PAUSE_KEYS = { run: 'capture_paused_run', until: 'capture_paused_until', since: 'capture_paused_since' } as const;
+export const PAUSE_KEYS = {
+  run: 'capture_paused_run',
+  until: 'capture_paused_until',
+  since: 'capture_paused_since',
+} as const;
 /** pause_capture's pause in force at `now`: its end and when it began (a run that replaces it keeps that), or null. */
 export function activePause(store: Pick<Store, 'getMeta'>, now: number): { until: number; since: number } | null {
   return sharedActivePause(store, PAUSE_KEYS, now);
@@ -165,14 +184,26 @@ export class OpRunStore {
   }
   /** The run still queued or running (at most one: `busy` refuses another), or null. */
   private open(): Row | null {
-    return this.store.one<Row>(`SELECT ${COLUMNS} FROM op_runs WHERE outcome IS NULL ORDER BY started_at LIMIT 1`) ?? null;
+    return (
+      this.store.one<Row>(`SELECT ${COLUMNS} FROM op_runs WHERE outcome IS NULL ORDER BY started_at LIMIT 1`) ?? null
+    );
   }
   /** The recorded run of this run_id: its state for the same input, `run_id_reused` for another; null when new. */
   private known(request: RunOpInput, key: string, now: number): RunAnswer | null {
     const row = this.row(request.runId);
     if (!row) return null;
     if (row.input === key) return { run: this.view(row), queued: row.outcome === null && row.phase === 0 };
-    return { run: answer({ runId: request.runId, op: request.op, state: 'refused', code: 'run_id_reused', startedAt: now, finishedAt: now }), queued: false };
+    return {
+      run: answer({
+        runId: request.runId,
+        op: request.op,
+        state: 'refused',
+        code: 'run_id_reused',
+        startedAt: now,
+        finishedAt: now,
+      }),
+      queued: false,
+    };
   }
   /**
    * runOp: the recorded run of this run_id, or a new run that is refused or accepted (queued). Throws invalid_input, or
@@ -184,7 +215,13 @@ export class OpRunStore {
     const known = this.known(request, key, now);
     if (known) return known;
     const pause = request.op === 'pause_capture';
-    const started = pause ? 0 : this.store.count(`SELECT count(*) AS n FROM op_runs WHERE op = ? AND day = ? AND ${STARTED}`, request.op, day(now));
+    const started = pause
+      ? 0
+      : this.store.count(
+          `SELECT count(*) AS n FROM op_runs WHERE op = ? AND day = ? AND ${STARTED}`,
+          request.op,
+          day(now),
+        );
     const code = !OPERATIONS.includes(request.op)
       ? 'unknown_op'
       : pause
@@ -252,24 +289,50 @@ export class OpRunStore {
     const passes = row.passes + 1;
     if (pass === 'more') this.store.update('op_runs', 'run_id', row.run_id, { passes });
     else if (pass === 'done') this.finish(row.run_id, 'succeeded', null, passes, now);
-    else this.finish(row.run_id, 'failed', isCatalogCode(failure) ? failure : pass === 'idle' ? 'archive_not_connected' : 'archive_failed', passes, now);
+    else
+      this.finish(
+        row.run_id,
+        'failed',
+        isCatalogCode(failure) ? failure : pass === 'idle' ? 'archive_not_connected' : 'archive_failed',
+        passes,
+        now,
+      );
   }
   /** The alarm pass failed before its archive pass ended: a running run failed with `code`. */
   fail(code: string, now: number): void {
     const row = this.open();
     if (row?.phase === 1) this.finish(row.run_id, 'failed', code, row.passes, now);
   }
-  private finish(runId: string, outcome: 'succeeded' | 'failed', code: string | null, passes: number, now: number): void {
+  private finish(
+    runId: string,
+    outcome: 'succeeded' | 'failed',
+    code: string | null,
+    passes: number,
+    now: number,
+  ): void {
     this.store.update('op_runs', 'run_id', runId, { outcome, code, passes, finished_at: now });
   }
   private view(row: Row): OpRun {
     const base = { runId: row.run_id, op: row.op, startedAt: row.started_at };
     if (row.outcome === null) return answer({ ...base, state: row.phase === 1 ? 'running' : 'queued' });
-    if (row.outcome === 'refused') return answer({ ...base, state: 'refused', code: row.code, finishedAt: row.finished_at });
+    if (row.outcome === 'refused')
+      return answer({ ...base, state: 'refused', code: row.code, finishedAt: row.finished_at });
     if (row.op === 'pause_capture') {
       const effectUntil = effectOf(row);
-      return answer({ ...base, state: row.outcome, finishedAt: row.finished_at, effectUntil, counters: effectUntil === null ? { ended: row.passes } : {} });
+      return answer({
+        ...base,
+        state: row.outcome,
+        finishedAt: row.finished_at,
+        effectUntil,
+        counters: effectUntil === null ? { ended: row.passes } : {},
+      });
     }
-    return answer({ ...base, state: row.outcome, code: row.code, finishedAt: row.finished_at, counters: { passes: row.passes } });
+    return answer({
+      ...base,
+      state: row.outcome,
+      code: row.code,
+      finishedAt: row.finished_at,
+      counters: { passes: row.passes },
+    });
   }
 }

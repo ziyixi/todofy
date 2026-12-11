@@ -30,7 +30,14 @@ import { backoffMs, hostNextAt, nextUtcMidnight, retryAfterMs, utcDay } from './
 import { fetchPage, type FetchFn, type HopGate, type HopRefusal } from './fetcher.ts';
 import { isChallenge, statusFailure, type FailureCode } from './health.ts';
 import type { HostLocks } from './host-locks.ts';
-import { BROWSER_SPACING_MS, FETCH_MAX_BYTES, MAX_REDIRECTS, ROBOTS_ERROR_TTL_MS, ROBOTS_MAX_BYTES, ROBOTS_TTL_MS } from './limits.ts';
+import {
+  BROWSER_SPACING_MS,
+  FETCH_MAX_BYTES,
+  MAX_REDIRECTS,
+  ROBOTS_ERROR_TTL_MS,
+  ROBOTS_MAX_BYTES,
+  ROBOTS_TTL_MS,
+} from './limits.ts';
 import { robotsAllows, robotsFromAnswer, type RobotsVerdict } from './robots.ts';
 import type { HostRow, Store } from './store.ts';
 import type { CaptureDocument } from './evidence-extract.ts';
@@ -74,7 +81,14 @@ export interface AnswerMeta {
 }
 
 export type Obtained =
-  | (AnswerMeta & { readonly kind: 'answer'; readonly contentType: string | null; readonly etag: string | null; readonly lastModified: string | null; readonly body: Uint8Array; readonly evidence?: CaptureDocument })
+  | (AnswerMeta & {
+      readonly kind: 'answer';
+      readonly contentType: string | null;
+      readonly etag: string | null;
+      readonly lastModified: string | null;
+      readonly body: Uint8Array;
+      readonly evidence?: CaptureDocument;
+    })
   | (AnswerMeta & { readonly kind: 'not_modified' })
   | (AnswerMeta & { readonly kind: 'failed'; readonly failure: FailureCode; readonly retryAfter: number | null })
   /** A host on the way was busy (spacing) or backing off: try again at `until`. Not a failure of the page. */
@@ -82,7 +96,8 @@ export type Obtained =
 
 /** Whether `host`'s row lets a request start at `now`: null, or the refusal (backoff first). */
 export function hostRefusal(row: HostRow | undefined, now: number): HopRefusal | null {
-  if (row?.backoff_until != null && row.backoff_until > now) return { kind: 'host', until: row.backoff_until, backoff: true };
+  if (row?.backoff_until != null && row.backoff_until > now)
+    return { kind: 'host', until: row.backoff_until, backoff: true };
   if (row !== undefined && row.next_at > now) return { kind: 'host', until: row.next_at, backoff: false };
   return null;
 }
@@ -90,7 +105,12 @@ export function hostRefusal(row: HostRow | undefined, now: number): HopRefusal |
 /** Reserves a request to `host` starting at `now`: the next one no sooner than HOST_SPACING_MS later. */
 function reserveHost(store: Store, host: string, now: number): void {
   const row = store.host(host);
-  store.putHost({ host, next_at: Math.max(row?.next_at ?? 0, hostNextAt(now)), backoff_until: row?.backoff_until ?? null, backoff_level: row?.backoff_level ?? 0 });
+  store.putHost({
+    host,
+    next_at: Math.max(row?.next_at ?? 0, hostNextAt(now)),
+    backoff_until: row?.backoff_until ?? null,
+    backoff_level: row?.backoff_level ?? 0,
+  });
 }
 
 /** Records the answer of a request to `host` that started at `start`: a 429 or 503 backs it off, another answer resets that. */
@@ -112,7 +132,13 @@ interface RobotsAllowance {
 }
 
 /** The robots.txt verdict for `url`'s host, from the cache or a fetch (null: the check has no requests left for it). */
-async function robotsVerdict(deps: ObtainDeps, url: URL, config: WatchConfig, budget: Budget, allowance: RobotsAllowance): Promise<RobotsVerdict | null> {
+async function robotsVerdict(
+  deps: ObtainDeps,
+  url: URL,
+  config: WatchConfig,
+  budget: Budget,
+  allowance: RobotsAllowance,
+): Promise<RobotsVerdict | null> {
   const host = url.hostname.toLowerCase();
   const now = deps.now();
   const cached = deps.store.robots(host, now);
@@ -147,9 +173,16 @@ async function robotsVerdict(deps: ObtainDeps, url: URL, config: WatchConfig, bu
   budget.used += answer.requests;
   // A 4xx is "no robots.txt"; a 5xx, no answer, or a redirect our policy refuses (an IP literal, the own zone, a sixth
   // hop) is "unreachable": everything disallowed for a while (RFC 9309 §2.3.1.3-4), which the owner may override.
-  const verdict = answer.kind === 'answer' ? robotsFromAnswer(answer.status, new TextDecoder().decode(answer.body)) : robotsFromAnswer(0, null);
+  const verdict =
+    answer.kind === 'answer'
+      ? robotsFromAnswer(answer.status, new TextDecoder().decode(answer.body))
+      : robotsFromAnswer(0, null);
   const failed = answer.kind !== 'answer' || answer.status >= 500;
-  deps.store.putRobots(host, JSON.stringify(verdict), now + (failed && verdict.kind === 'disallow_all' ? ROBOTS_ERROR_TTL_MS : ROBOTS_TTL_MS));
+  deps.store.putRobots(
+    host,
+    JSON.stringify(verdict),
+    now + (failed && verdict.kind === 'disallow_all' ? ROBOTS_ERROR_TTL_MS : ROBOTS_TTL_MS),
+  );
   return verdict;
 }
 
@@ -236,8 +269,19 @@ export async function obtain(
   conditional: { etag: string | null; lastModified: string | null } | null,
   accept: string = acceptFor(config.source),
 ): Promise<Obtained> {
-  const blank: AnswerMeta = { status: 0, finalUrl: config.uri, redirects: 0, robotsAllowed: true, fetched: false, fetchedAt: null };
-  const failed = (failure: FailureCode, meta: Partial<AnswerMeta> = {}, retryAfter: number | null = null): Obtained => ({ ...blank, ...meta, kind: 'failed', failure, retryAfter });
+  const blank: AnswerMeta = {
+    status: 0,
+    finalUrl: config.uri,
+    redirects: 0,
+    robotsAllowed: true,
+    fetched: false,
+    fetchedAt: null,
+  };
+  const failed = (
+    failure: FailureCode,
+    meta: Partial<AnswerMeta> = {},
+    retryAfter: number | null = null,
+  ): Obtained => ({ ...blank, ...meta, kind: 'failed', failure, retryAfter });
   if (config.fetcher === 'browser') return render(deps, config, budget, failed);
 
   const state: GateState = { robotsAllowed: true, firstAt: null, starts: new Map() };
@@ -289,7 +333,12 @@ export async function obtain(
  * Stage 0 by the browser: the day's ledger, then one render whose navigations pass the HTTP gate (robots, host locks,
  * budget and Retry-After).
  */
-async function render(deps: ObtainDeps, config: WatchConfig, budget: Budget, failed: (failure: FailureCode, meta?: Partial<AnswerMeta>, retryAfter?: number | null) => Obtained): Promise<Obtained> {
+async function render(
+  deps: ObtainDeps,
+  config: WatchConfig,
+  budget: Budget,
+  failed: (failure: FailureCode, meta?: Partial<AnswerMeta>, retryAfter?: number | null) => Obtained,
+): Promise<Obtained> {
   const browser = deps.browser;
   if (browser === null) return failed('BROWSER_UNAVAILABLE');
   if (!browserAllowed(deps.store.ledger(utcDay(deps.now())))) return failed('JS_QUOTA_EXHAUSTED');
@@ -299,7 +348,8 @@ async function render(deps: ObtainDeps, config: WatchConfig, budget: Budget, fai
   if (busy?.kind === 'host') return { ...blankAnswer({ finalUrl: config.uri }), kind: 'deferred', until: busy.until };
   if (!config.ignoreRobots) {
     const verdict = await robotsVerdict(deps, target, config, budget, { left: ROBOTS_REQUESTS_PER_CHECK });
-    if (verdict === null || !robotsAllows(verdict, `${target.pathname}${target.search}`)) return failed('ROBOTS_DISALLOWED', { robotsAllowed: false });
+    if (verdict === null || !robotsAllows(verdict, `${target.pathname}${target.search}`))
+      return failed('ROBOTS_DISALLOWED', { robotsAllowed: false });
   }
   const state: GateState = { robotsAllowed: true, firstAt: null, starts: new Map() };
   const page = pageGate(deps, config, budget, state);
@@ -308,20 +358,35 @@ async function render(deps: ObtainDeps, config: WatchConfig, budget: Budget, fai
       if (budget.requests <= 0) return { kind: 'budget' };
       const denied = await page.enter(url, hop, previous);
       if (denied !== null) return denied;
-      if (budget.requests <= 0) { page.leave(url, 0, null); return { kind: 'budget' }; }
+      if (budget.requests <= 0) {
+        page.leave(url, 0, null);
+        return { kind: 'budget' };
+      }
       budget.requests--;
       budget.used++;
       return null;
     },
-    leave: (url, status, headers) => { page.leave(url, status, headers); },
+    leave: (url, status, headers) => {
+      page.leave(url, status, headers);
+    },
   };
   const started = deps.now();
   const availableAt = browserNextAt(deps.store);
   if (availableAt > started) return { ...blankAnswer({ finalUrl: config.uri }), kind: 'deferred', until: availableAt };
   deps.store.setMeta('browser_next_at', String(started + BROWSER_SPACING_MS));
-  const rendered = await browser.render({ url: config.uri, locale: config.locale, timeoutMs: deps.timeoutMs,
-    allowHttp: config.allowHttp, source: config.source, gate });
-  const sent: Partial<AnswerMeta> = { robotsAllowed: state.robotsAllowed, fetched: state.firstAt !== null, fetchedAt: state.firstAt };
+  const rendered = await browser.render({
+    url: config.uri,
+    locale: config.locale,
+    timeoutMs: deps.timeoutMs,
+    allowHttp: config.allowHttp,
+    source: config.source,
+    gate,
+  });
+  const sent: Partial<AnswerMeta> = {
+    robotsAllowed: state.robotsAllowed,
+    fetched: state.firstAt !== null,
+    fetchedAt: state.firstAt,
+  };
   if (rendered.kind === 'quota') {
     deps.store.addLedger(utcDay(started), 0, 0, true);
     return failed('JS_QUOTA_EXHAUSTED', sent, nextUtcMidnight(started) - started);
@@ -337,14 +402,32 @@ async function render(deps: ObtainDeps, config: WatchConfig, budget: Budget, fai
     return { ...blankAnswer(sent), kind: 'deferred', until: rendered.refusal.until };
   }
   budget.bytes += rendered.html.byteLength + (rendered.evidence?.screenshot?.bytes.byteLength ?? 0);
-  const meta = { ...sent, status: rendered.status, finalUrl: rendered.finalUrl ?? '', redirects: rendered.redirects ?? 0 };
-  if (rendered.finalUrl === null || checkUri(rendered.finalUrl, { allowHttp: config.allowHttp }) === null) return failed('REDIRECT_REFUSED', meta);
+  const meta = {
+    ...sent,
+    status: rendered.status,
+    finalUrl: rendered.finalUrl ?? '',
+    redirects: rendered.redirects ?? 0,
+  };
+  if (rendered.finalUrl === null || checkUri(rendered.finalUrl, { allowHttp: config.allowHttp }) === null)
+    return failed('REDIRECT_REFUSED', meta);
   const headers = rendered.headers ?? new Headers();
   if (isChallenge(rendered.status, headers, rendered.html)) return failed('CHALLENGE_PAGE', meta);
   const failure = statusFailure(rendered.status);
-  if (failure !== null) return failed(failure, meta, failure === 'RATE_LIMITED' ? retryAfterMs(headers.get('retry-after'), state.firstAt ?? started) : null);
-  return { ...blankAnswer(meta), kind: 'answer', contentType: 'text/html; charset=utf-8', etag: null, lastModified: null,
-    body: rendered.html, ...(rendered.evidence ? { evidence: rendered.evidence } : {}) };
+  if (failure !== null)
+    return failed(
+      failure,
+      meta,
+      failure === 'RATE_LIMITED' ? retryAfterMs(headers.get('retry-after'), state.firstAt ?? started) : null,
+    );
+  return {
+    ...blankAnswer(meta),
+    kind: 'answer',
+    contentType: 'text/html; charset=utf-8',
+    etag: null,
+    lastModified: null,
+    body: rendered.html,
+    ...(rendered.evidence ? { evidence: rendered.evidence } : {}),
+  };
 }
 
 function blankAnswer(meta: Partial<AnswerMeta>): AnswerMeta {

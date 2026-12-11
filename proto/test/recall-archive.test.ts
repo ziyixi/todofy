@@ -16,7 +16,11 @@ const SCHEMAS = { ArchiveState: ArchiveStateSchema, Change: ChangeSchema, Change
 type Def = keyof typeof SCHEMAS;
 
 function files(dir: string): string[] {
-  return existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith('.json')).sort() : [];
+  return existsSync(dir)
+    ? readdirSync(dir)
+        .filter((name) => name.endsWith('.json'))
+        .sort()
+    : [];
 }
 
 function sha256(bytes: Buffer): string {

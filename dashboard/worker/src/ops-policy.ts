@@ -24,7 +24,16 @@ import { DispositionSchema, RulePlanSchema, RuleSchema } from '@ziyixi/proto/das
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import { fieldRules } from '@ziyixi/proto/wire-json';
 import { isSecurityCode, SPEAK_REASONS, type BriefPolicy, type SpeakReason } from './items/brief.ts';
-import { isCode, isId, isSource, isText, PLAN_TYPES, type InboxPolicy, type Item, type PlanType } from './items/schema.ts';
+import {
+  isCode,
+  isId,
+  isSource,
+  isText,
+  PLAN_TYPES,
+  type InboxPolicy,
+  type Item,
+  type PlanType,
+} from './items/schema.ts';
 import { REGISTRY } from './registry.ts';
 import type { RegistryDef } from './registry-types.ts';
 import { DAY_MS, HOUR_MS, MINUTE_MS } from './time.ts';
@@ -34,8 +43,20 @@ export const OPS_POLICY_ERROR = 'OPS_POLICY_INVALID';
 export const OPS_POLICY_CHUNK_BYTES = 4096;
 /** The secrets the compiled policy is split into, in order (15 of the Worker's variables). */
 export const OPS_POLICY_CHUNK_NAMES = [
-  'OPS_POLICY_00', 'OPS_POLICY_01', 'OPS_POLICY_02', 'OPS_POLICY_03', 'OPS_POLICY_04', 'OPS_POLICY_05', 'OPS_POLICY_06',
-  'OPS_POLICY_07', 'OPS_POLICY_08', 'OPS_POLICY_09', 'OPS_POLICY_10', 'OPS_POLICY_11', 'OPS_POLICY_12', 'OPS_POLICY_13',
+  'OPS_POLICY_00',
+  'OPS_POLICY_01',
+  'OPS_POLICY_02',
+  'OPS_POLICY_03',
+  'OPS_POLICY_04',
+  'OPS_POLICY_05',
+  'OPS_POLICY_06',
+  'OPS_POLICY_07',
+  'OPS_POLICY_08',
+  'OPS_POLICY_09',
+  'OPS_POLICY_10',
+  'OPS_POLICY_11',
+  'OPS_POLICY_12',
+  'OPS_POLICY_13',
   'OPS_POLICY_14',
 ] as const;
 export type OpsPolicyChunkName = (typeof OPS_POLICY_CHUNK_NAMES)[number];
@@ -164,15 +185,28 @@ export interface PolicySection {
     readonly duet_light: { readonly at: readonly string[] };
   };
   readonly lease: { readonly max_minutes: number };
-  readonly fix_run: { readonly item_lock_max_minutes: number; readonly merges_per_day: number; readonly ci_failures_max: number };
+  readonly fix_run: {
+    readonly item_lock_max_minutes: number;
+    readonly merges_per_day: number;
+    readonly ci_failures_max: number;
+  };
   readonly health: {
     readonly agent_missing_after_missed_rounds: number;
     readonly brief_unread_after_hours: number;
     readonly home_tick_stale_after_minutes: number;
     readonly renewal_after_days: number;
   };
-  readonly owner_caps: { readonly total: number; readonly approve_t2: number; readonly approve_code_fix: number; readonly close_or_shelve: number };
-  readonly agent_caps: { readonly ops_per_round: number; readonly ops_per_app_per_day: number; readonly t1_per_day: number };
+  readonly owner_caps: {
+    readonly total: number;
+    readonly approve_t2: number;
+    readonly approve_code_fix: number;
+    readonly close_or_shelve: number;
+  };
+  readonly agent_caps: {
+    readonly ops_per_round: number;
+    readonly ops_per_app_per_day: number;
+    readonly t1_per_day: number;
+  };
   readonly shelve_max_days: number;
   readonly decision_token_minutes: number;
   readonly attempts: { readonly window_days: number; readonly max_per_item_rule: number };
@@ -277,7 +311,10 @@ export function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
   need(typeof value === 'object');
   const object = value as Record<string, unknown>;
-  return `{${Object.keys(object).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(object[key])}`).join(',')}}`;
+  return `{${Object.keys(object)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${canonicalJson(object[key])}`)
+    .join(',')}}`;
 }
 
 async function sha256Hex(text: string): Promise<string> {
@@ -339,7 +376,9 @@ const hhmm = (value: unknown): string => {
 };
 
 function timeZone(value: unknown): string {
-  need(typeof value === 'string' && /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,3}$/.test(value) && value.length <= 64);
+  need(
+    typeof value === 'string' && /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,3}$/.test(value) && value.length <= 64,
+  );
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: value }).resolvedOptions();
   } catch {
@@ -360,7 +399,11 @@ function signalRef(value: unknown): SignalRef {
 
 function checkInWindow(value: unknown): CheckInWindow {
   const object = closed(value, ['at', 'open_before_minutes', 'close_after_minutes']);
-  return { at: list(object.at, hhmm, 1, true), open_before_minutes: integer(object.open_before_minutes), close_after_minutes: integer(object.close_after_minutes, 1) };
+  return {
+    at: list(object.at, hhmm, 1, true),
+    open_before_minutes: integer(object.open_before_minutes),
+    close_after_minutes: integer(object.close_after_minutes, 1),
+  };
 }
 
 function readSlots(value: unknown): { at: string[] } {
@@ -368,7 +411,11 @@ function readSlots(value: unknown): { at: string[] } {
 }
 
 /** Each named field an integer of at least `min`. */
-function integers<K extends string>(value: unknown, names: readonly K[], min: Partial<Record<K, number>> = {}): Record<K, number> {
+function integers<K extends string>(
+  value: unknown,
+  names: readonly K[],
+  min: Partial<Record<K, number>> = {},
+): Record<K, number> {
   const object = closed(value, names);
   return Object.fromEntries(names.map((name) => [name, integer(object[name], min[name] ?? 0)])) as Record<K, number>;
 }
@@ -378,9 +425,25 @@ const GUARDED_PATH = /^[A-Za-z0-9_.*-]+(\/[A-Za-z0-9_.*-]+)*$/;
 
 function section(value: unknown): PolicySection {
   const object = closed(value, [
-    'time_zone', 'cap_day', 'windows', 'lease', 'fix_run', 'health', 'owner_caps', 'agent_caps', 'shelve_max_days',
-    'decision_token_minutes', 'attempts', 'opposite_op_block_hours', 'ops_command', 'harmless_validity_days', 'retention',
-    'defaults', 'auto_read_only', 'home_only', 'speak',
+    'time_zone',
+    'cap_day',
+    'windows',
+    'lease',
+    'fix_run',
+    'health',
+    'owner_caps',
+    'agent_caps',
+    'shelve_max_days',
+    'decision_token_minutes',
+    'attempts',
+    'opposite_op_block_hours',
+    'ops_command',
+    'harmless_validity_days',
+    'retention',
+    'defaults',
+    'auto_read_only',
+    'home_only',
+    'speak',
   ]);
   const windows = closed(object.windows, ['ops_round', 'fix_run', 'duet_full', 'duet_light']);
   const command = closed(object.ops_command, ['pause_max_hours', 'ops']);
@@ -399,9 +462,25 @@ function section(value: unknown): PolicySection {
       duet_light: readSlots(windows.duet_light),
     },
     lease: integers(object.lease, ['max_minutes'], { max_minutes: 1 }),
-    fix_run: integers(object.fix_run, ['item_lock_max_minutes', 'merges_per_day', 'ci_failures_max'], { item_lock_max_minutes: 1, ci_failures_max: 1 }),
-    health: integers(object.health, ['agent_missing_after_missed_rounds', 'brief_unread_after_hours', 'home_tick_stale_after_minutes', 'renewal_after_days'],
-      { agent_missing_after_missed_rounds: 1, brief_unread_after_hours: 1, home_tick_stale_after_minutes: 1, renewal_after_days: 1 }),
+    fix_run: integers(object.fix_run, ['item_lock_max_minutes', 'merges_per_day', 'ci_failures_max'], {
+      item_lock_max_minutes: 1,
+      ci_failures_max: 1,
+    }),
+    health: integers(
+      object.health,
+      [
+        'agent_missing_after_missed_rounds',
+        'brief_unread_after_hours',
+        'home_tick_stale_after_minutes',
+        'renewal_after_days',
+      ],
+      {
+        agent_missing_after_missed_rounds: 1,
+        brief_unread_after_hours: 1,
+        home_tick_stale_after_minutes: 1,
+        renewal_after_days: 1,
+      },
+    ),
     owner_caps: integers(object.owner_caps, ['total', 'approve_t2', 'approve_code_fix', 'close_or_shelve']),
     agent_caps: integers(object.agent_caps, ['ops_per_round', 'ops_per_app_per_day', 't1_per_day']),
     shelve_max_days: integer(object.shelve_max_days, 1),
@@ -412,23 +491,35 @@ function section(value: unknown): PolicySection {
     harmless_validity_days: integer(object.harmless_validity_days, 1),
     retention: integers(object.retention, ['audit_days', 'closed_item_days'], { audit_days: 1, closed_item_days: 1 }),
     // A default never lets the agent or the owner's commands act: raising a switch is the owner's, on Home.
-    defaults: { agent_mode: oneOf(defaults.agent_mode, SWITCH_DEFAULTS), mcp_command: oneOf(defaults.mcp_command, SWITCH_DEFAULTS) },
+    defaults: {
+      agent_mode: oneOf(defaults.agent_mode, SWITCH_DEFAULTS),
+      mcp_command: oneOf(defaults.mcp_command, SWITCH_DEFAULTS),
+    },
     auto_read_only: { agent_mode: codes(triggers.agent_mode), mcp_command: codes(triggers.mcp_command) },
     home_only: {
       changes: codes(homeOnly.changes),
       effects: codes(homeOnly.effects),
       ops: list(homeOnly.ops, opRef, 0, true),
-      guarded_paths: list(homeOnly.guarded_paths, (entry) => {
-        need(typeof entry === 'string' && entry.length <= 256 && GUARDED_PATH.test(entry));
-        return entry;
-      }, 0, true),
+      guarded_paths: list(
+        homeOnly.guarded_paths,
+        (entry) => {
+          need(typeof entry === 'string' && entry.length <= 256 && GUARDED_PATH.test(entry));
+          return entry;
+        },
+        0,
+        true,
+      ),
     },
     speak: { light: reasons(speak.light), full: reasons(speak.full) },
   };
 }
 
 function operation(value: unknown): PolicyOp {
-  const object = closed(value, ['app', 'op', 'tier', 'undo', 'agent_per_day', 'effects'], ['until_max_hours', 'expected_signals', 'planned']);
+  const object = closed(
+    value,
+    ['app', 'op', 'tier', 'undo', 'agent_per_day', 'effects'],
+    ['until_max_hours', 'expected_signals', 'planned'],
+  );
   const undo = oneOf(object.undo, ['expires', 'idempotent', 'manual'] as const);
   // A timed bound exactly for an operation that ends by itself.
   need(Object.hasOwn(object, 'until_max_hours') === (undo === 'expires'));
@@ -447,43 +538,68 @@ function operation(value: unknown): PolicyOp {
 }
 
 function plan(value: unknown, kind?: 'needs_owner'): PolicyPlan {
-  const object = kind === undefined ? closed(value, ['plan', 'hint'], ['ops']) : closed(value, ['kind', 'plan', 'hint'], ['ops']);
+  const object =
+    kind === undefined ? closed(value, ['plan', 'hint'], ['ops']) : closed(value, ['kind', 'plan', 'hint'], ['ops']);
   const type = oneOf(object.plan, PLAN_TYPES);
   // Only a runtime_op plan names operations.
   need(Object.hasOwn(object, 'ops') === (type === 'runtime_op'));
-  return { plan: type, hint: text(object.hint), ops: object.ops === undefined ? [] : codes(object.ops, 1, RULE_LISTS.ops) };
+  return {
+    plan: type,
+    hint: text(object.hint),
+    ops: object.ops === undefined ? [] : codes(object.ops, 1, RULE_LISTS.ops),
+  };
 }
 
-const optionalInteger = (value: unknown, min: number): number | null => value === undefined ? null : integer(value, min);
-const optionalApp = (value: unknown): string | null => value === undefined ? null : app(value);
+const optionalInteger = (value: unknown, min: number): number | null =>
+  value === undefined ? null : integer(value, min);
+const optionalApp = (value: unknown): string | null => (value === undefined ? null : app(value));
 
 function disposition(value: unknown): Disposition {
   need(typeof value === 'object' && value !== null);
   const kind = oneOf((value as Fields).kind, ['t1_op', 't2_proposal', 'harmless', 'needs_owner'] as const);
   switch (kind) {
     case 't1_op': {
-      const object = closed(value, ['kind', 'op', 'verify', 'max_attempts', 'then'], ['op_app', 'hours', 'expected_signals']);
+      const object = closed(
+        value,
+        ['kind', 'op', 'verify', 'max_attempts', 'then'],
+        ['op_app', 'hours', 'expected_signals'],
+      );
       const verify = closed(object.verify, ['expect'], ['metric']);
       const expect = oneOf(verify.expect, ['cleared', 'decreased'] as const);
       // `decreased` names the metric that must fall; `cleared` none.
       need(Object.hasOwn(verify, 'metric') === (expect === 'decreased'));
       return {
-        kind, op: code(object.op), op_app: optionalApp(object.op_app), hours: optionalInteger(object.hours, 1),
+        kind,
+        op: code(object.op),
+        op_app: optionalApp(object.op_app),
+        hours: optionalInteger(object.hours, 1),
         verify: { expect, metric: verify.metric === undefined ? null : code(verify.metric) },
-        expected_signals: object.expected_signals === undefined ? [] : list(object.expected_signals, signalRef, 1, true, RULE_LISTS.expected_signals),
-        max_attempts: integer(object.max_attempts, 1), then: plan(object.then),
+        expected_signals:
+          object.expected_signals === undefined
+            ? []
+            : list(object.expected_signals, signalRef, 1, true, RULE_LISTS.expected_signals),
+        max_attempts: integer(object.max_attempts, 1),
+        then: plan(object.then),
       };
     }
     case 't2_proposal': {
       const object = closed(value, ['kind', 'op', 'max_attempts', 'hint'], ['op_app', 'hours']);
       return {
-        kind, op: code(object.op), op_app: optionalApp(object.op_app), hours: optionalInteger(object.hours, 1),
-        max_attempts: integer(object.max_attempts, 1), hint: text(object.hint),
+        kind,
+        op: code(object.op),
+        op_app: optionalApp(object.op_app),
+        hours: optionalInteger(object.hours, 1),
+        max_attempts: integer(object.max_attempts, 1),
+        hint: text(object.hint),
       };
     }
     case 'harmless': {
       const object = closed(value, ['kind', 'criteria', 'validity_days']);
-      return { kind, criteria: codes(object.criteria, 1, RULE_LISTS.criteria), validity_days: integer(object.validity_days, 1) };
+      return {
+        kind,
+        criteria: codes(object.criteria, 1, RULE_LISTS.criteria),
+        validity_days: integer(object.validity_days, 1),
+      };
     }
     case 'needs_owner':
       return { kind, ...plan(value, kind) };
@@ -492,8 +608,16 @@ function disposition(value: unknown): Disposition {
 
 function condition(value: unknown): PolicyCondition {
   const object = closed(value, ['metric', 'op', 'value']);
-  need(typeof object.value === 'number' && Number.isFinite(object.value) && Math.abs(object.value) <= Number.MAX_SAFE_INTEGER);
-  return { metric: code(object.metric), op: oneOf(object.op, ['eq', 'ne', 'lt', 'le', 'gt', 'ge'] as const), value: object.value };
+  need(
+    typeof object.value === 'number' &&
+      Number.isFinite(object.value) &&
+      Math.abs(object.value) <= Number.MAX_SAFE_INTEGER,
+  );
+  return {
+    metric: code(object.metric),
+    op: oneOf(object.op, ['eq', 'ne', 'lt', 'le', 'gt', 'ge'] as const),
+    value: object.value,
+  };
 }
 
 /** Each prompt is plain text of 1 to PROMPT_MAX code points, newlines allowed, no control, format or invisible character. */
@@ -507,7 +631,11 @@ function prompts(value: unknown): OpsPrompts {
 }
 
 function rule(value: unknown): PolicyRule {
-  const object = closed(value, ['id', 'app', 'source', 'security', 'signals', 'disposition'], ['conditions', 'explained_by']);
+  const object = closed(
+    value,
+    ['id', 'app', 'source', 'security', 'signals', 'disposition'],
+    ['conditions', 'explained_by'],
+  );
   need(isId(object.id) && typeof object.security === 'boolean');
   const what = disposition(object.disposition);
   // Only a harmless verdict is explained by another open item (as the private generator holds): the agent's verdict on
@@ -519,7 +647,8 @@ function rule(value: unknown): PolicyRule {
     source: object.source === '*' ? '*' : app(object.source),
     security: object.security,
     signals: codes(object.signals, 1, RULE_LISTS.signals),
-    conditions: object.conditions === undefined ? [] : list(object.conditions, condition, 1, false, RULE_LISTS.conditions),
+    conditions:
+      object.conditions === undefined ? [] : list(object.conditions, condition, 1, false, RULE_LISTS.conditions),
     explained_by: object.explained_by === undefined ? [] : codes(object.explained_by, 1, RULE_LISTS.explained_by),
     disposition: what,
   };
@@ -563,7 +692,12 @@ export function crossCheck(policy: OpsPolicy, registry: RegistryDef): void {
       need(op.planned);
       continue;
     }
-    need(entries.has(op.app) && declared.tier === op.tier && declared.undo === op.undo && declared.until_max_hours === op.until_max_hours);
+    need(
+      entries.has(op.app) &&
+        declared.tier === op.tier &&
+        declared.undo === op.undo &&
+        declared.until_max_hours === op.until_max_hours,
+    );
     need((declared.method === 'set_guard') === (op.op === 'shed'));
   }
   const operationOf = (app: string, op: string): PolicyOp => byKey.get(`${app}:${op}`) ?? refuse();
@@ -588,8 +722,15 @@ export function crossCheck(policy: OpsPolicy, registry: RegistryDef): void {
     }
     if (what.kind === 'needs_owner') runtimeOps(what, entry.app);
   }
-  const named = new Set([...policy.ops.map((op) => op.app), ...policy.rules.flatMap((entry) => [entry.app, entry.source])]);
-  const reached = new Set(registry.entries.filter((entry) => entry.status.type === 'ops_v1' || entry.status.type === 'self').map((entry) => entry.id));
+  const named = new Set([
+    ...policy.ops.map((op) => op.app),
+    ...policy.rules.flatMap((entry) => [entry.app, entry.source]),
+  ]);
+  const reached = new Set(
+    registry.entries
+      .filter((entry) => entry.status.type === 'ops_v1' || entry.status.type === 'self')
+      .map((entry) => entry.id),
+  );
   for (const app of policy.reserved_apps) need(!HOME_SOURCES.includes(app) && !named.has(app) && !reached.has(app));
 }
 
@@ -602,11 +743,15 @@ export async function parseOpsPolicy(raw: string, registry: RegistryDef): Promis
     const value: unknown = JSON.parse(raw);
     // Exactly the generator's serialization: no other spacing, order or escape, and no duplicate key.
     need(canonicalJson(value) === raw);
-    const object = closed(value, ['version', 'status', 'policy', 'ops', 'rules', 'reserved_apps', 'sha256'], ['prompts']);
+    const object = closed(
+      value,
+      ['version', 'status', 'policy', 'ops', 'rules', 'reserved_apps', 'sha256'],
+      ['prompts'],
+    );
     need(object.version === 1 && typeof object.sha256 === 'string' && /^[0-9a-f]{64}$/.test(object.sha256));
     const content = { ...object };
     delete content.sha256;
-    need(await sha256Hex(canonicalJson(content)) === object.sha256);
+    need((await sha256Hex(canonicalJson(content))) === object.sha256);
     const policy: OpsPolicy = {
       version: 1,
       status: oneOf(object.status, ['draft', 'approved'] as const),
@@ -625,7 +770,7 @@ export async function parseOpsPolicy(raw: string, registry: RegistryDef): Promis
 }
 
 /** A code point's UTF-8 size. */
-const utf8Size = (point: number): number => point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+const utf8Size = (point: number): number => (point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4);
 
 /**
  * The compiled text as the release deploys it: every name of OPS_POLICY_CHUNK_NAMES, in order, the text cut at code
@@ -648,7 +793,9 @@ export function splitOpsPolicy(raw: string): Record<OpsPolicyChunkName, string> 
   }
   if (part !== '') parts.push(part);
   need(parts.length >= 1 && parts.length <= OPS_POLICY_CHUNK_NAMES.length);
-  return Object.fromEntries(OPS_POLICY_CHUNK_NAMES.map((name, index) => [name, parts[index] ?? OPS_POLICY_UNUSED])) as Record<OpsPolicyChunkName, string>;
+  return Object.fromEntries(
+    OPS_POLICY_CHUNK_NAMES.map((name, index) => [name, parts[index] ?? OPS_POLICY_UNUSED]),
+  ) as Record<OpsPolicyChunkName, string>;
 }
 
 /**
@@ -743,12 +890,18 @@ function holds(condition: PolicyCondition, metrics: Readonly<Record<string, numb
   const value = Object.hasOwn(metrics, condition.metric) ? metrics[condition.metric] : undefined;
   if (typeof value !== 'number' || !Number.isFinite(value)) return false;
   switch (condition.op) {
-    case 'eq': return value === condition.value;
-    case 'ne': return value !== condition.value;
-    case 'lt': return value < condition.value;
-    case 'le': return value <= condition.value;
-    case 'gt': return value > condition.value;
-    case 'ge': return value >= condition.value;
+    case 'eq':
+      return value === condition.value;
+    case 'ne':
+      return value !== condition.value;
+    case 'lt':
+      return value < condition.value;
+    case 'le':
+      return value <= condition.value;
+    case 'gt':
+      return value > condition.value;
+    case 'ge':
+      return value >= condition.value;
   }
 }
 
@@ -760,7 +913,11 @@ function holds(condition: PolicyCondition, metrics: Readonly<Record<string, numb
  * (newsletter/AGENTS.md): an item that reports one, or does not say, gets neither operation from any rule, and so
  * reaches the owner.
  */
-export const NOTION_REPLICA_OPS = { app: 'newsletter', code: 'newsletter_side_effect_unknown', ops: ['newsletter_notion_reconcile', 'newsletter_notion_retry'] } as const;
+export const NOTION_REPLICA_OPS = {
+  app: 'newsletter',
+  code: 'newsletter_side_effect_unknown',
+  ops: ['newsletter_notion_reconcile', 'newsletter_notion_retry'],
+} as const;
 
 /** Whether `op` of `app` is one of NOTION_REPLICA_OPS. */
 export function isNotionReplicaOp(app: string, op: string): boolean {
@@ -770,13 +927,20 @@ export function isNotionReplicaOp(app: string, op: string): boolean {
 /** Whether `item` proves it holds unknown Notion replica writes alone, the only items NOTION_REPLICA_OPS act on. */
 export function notionReplicaOnly(item: Pick<Item, 'app' | 'code' | 'evidence'>): boolean {
   const { delivery, notion } = item.evidence.metrics;
-  return item.app === NOTION_REPLICA_OPS.app && item.code === NOTION_REPLICA_OPS.code && delivery === 0 && notion !== undefined && notion > 0;
+  return (
+    item.app === NOTION_REPLICA_OPS.app &&
+    item.code === NOTION_REPLICA_OPS.code &&
+    delivery === 0 &&
+    notion !== undefined &&
+    notion > 0
+  );
 }
 
 /** Whether `entry` names one of NOTION_REPLICA_OPS: to run, to propose, or among its plan's operations. */
 function namesNotionReplicaOp(entry: PolicyRule): boolean {
   const what = entry.disposition;
-  if ((what.kind === 't1_op' || what.kind === 't2_proposal') && isNotionReplicaOp(what.op_app ?? entry.app, what.op)) return true;
+  if ((what.kind === 't1_op' || what.kind === 't2_proposal') && isNotionReplicaOp(what.op_app ?? entry.app, what.op))
+    return true;
   const plan = what.kind === 'needs_owner' ? what : what.kind === 't1_op' ? what.then : null;
   return plan !== null && plan.ops.some((op) => isNotionReplicaOp(entry.app, op));
 }
@@ -787,10 +951,19 @@ function namesNotionReplicaOp(entry: PolicyRule): boolean {
  * items of the item's own source); null when none does. A rule naming one of Newsletter's Notion operations never
  * applies to an item that does not prove it holds Notion replica writes alone (NOTION_REPLICA_OPS).
  */
-export function applicableRule(policy: OpsPolicy, item: Pick<Item, 'app' | 'code' | 'evidence'>, open: ReadonlySet<string>): PolicyRule | null {
-  return rulesFor(policy, item.app, item.code).find((entry) => entry.conditions.every((condition) => holds(condition, item.evidence.metrics))
-    && (entry.explained_by.length === 0 || entry.explained_by.some((code) => open.has(code)))
-    && (!namesNotionReplicaOp(entry) || notionReplicaOnly(item))) ?? null;
+export function applicableRule(
+  policy: OpsPolicy,
+  item: Pick<Item, 'app' | 'code' | 'evidence'>,
+  open: ReadonlySet<string>,
+): PolicyRule | null {
+  return (
+    rulesFor(policy, item.app, item.code).find(
+      (entry) =>
+        entry.conditions.every((condition) => holds(condition, item.evidence.metrics)) &&
+        (entry.explained_by.length === 0 || entry.explained_by.some((code) => open.has(code))) &&
+        (!namesNotionReplicaOp(entry) || notionReplicaOnly(item)),
+    ) ?? null
+  );
 }
 
 /** The security class of a source's code by the rules that may cover it (any security rule makes it one); null: no rule. */
@@ -843,7 +1016,16 @@ export function briefPolicy(state: PolicyState, fallbackTickStaleMs: number): Br
  * Home's own inbox conditions of its policy: a missing or invalid one is critical (the agent is off and nothing can be
  * approved), with `missing` 1 or 0. Never part of the digest or the strip.
  */
-export function policyConditions(state: PolicyState): Pick<OpsReportItem, 'source' | 'code' | 'severity' | 'metrics'>[] {
+export function policyConditions(
+  state: PolicyState,
+): Pick<OpsReportItem, 'source' | 'code' | 'severity' | 'metrics'>[] {
   if (state.policy !== null) return [];
-  return [{ source: 'dashboard', code: POLICY_INVALID_CODE, severity: 'critical', metrics: { missing: state.status === 'missing' ? 1 : 0 } }];
+  return [
+    {
+      source: 'dashboard',
+      code: POLICY_INVALID_CODE,
+      severity: 'critical',
+      metrics: { missing: state.status === 'missing' ? 1 : 0 },
+    },
+  ];
 }

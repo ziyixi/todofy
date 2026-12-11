@@ -1,11 +1,11 @@
-import { configure } from "@testing-library/react";
-import { vi } from "vitest";
+import { configure } from '@testing-library/react';
+import { vi } from 'vitest';
 
 // A cut title's bubble repeats it for sight only (aria-hidden): text queries find the title once.
-configure({ defaultIgnore: "script, style, .planning-full-title-bubble" });
+configure({ defaultIgnore: 'script, style, .planning-full-title-bubble' });
 // jsdom has no layout. Geometry is covered by the consumer's packaged browser suite.
 vi.stubGlobal(
-  "ResizeObserver",
+  'ResizeObserver',
   class {
     observe() {}
     unobserve() {}
@@ -36,17 +36,17 @@ class MemoryStorage implements Storage {
     this.#items.set(key, String(value));
   }
 }
-Object.defineProperty(globalThis, "localStorage", {
+Object.defineProperty(globalThis, 'localStorage', {
   value: new MemoryStorage(),
   configurable: true,
 });
 
-if (typeof HTMLDialogElement !== "undefined") {
+if (typeof HTMLDialogElement !== 'undefined') {
   HTMLDialogElement.prototype.showModal = function () {
-    this.setAttribute("open", "");
+    this.setAttribute('open', '');
   };
   HTMLDialogElement.prototype.close = function () {
-    this.removeAttribute("open");
+    this.removeAttribute('open');
   };
 }
 
@@ -55,7 +55,7 @@ if (typeof HTMLDialogElement !== "undefined") {
  * whose timers are its own, and whose first close() dispatches pagehide.
  */
 export function fakePipWindow() {
-  const frame = document.createElement("iframe");
+  const frame = document.createElement('iframe');
   document.body.append(frame);
   const events = new EventTarget();
   const timers = new Map<number, () => void>();
@@ -73,7 +73,7 @@ export function fakePipWindow() {
     close() {
       if (pip.closed) return;
       pip.closed = true;
-      events.dispatchEvent(new Event("pagehide"));
+      events.dispatchEvent(new Event('pagehide'));
     },
     /** Runs the timers it holds now, as its own clock would. */
     tick() {
@@ -93,7 +93,7 @@ export function stubPictureInPicture() {
     windows.push(fakePipWindow());
     return windows.at(-1)!;
   });
-  Object.defineProperty(window, "documentPictureInPicture", {
+  Object.defineProperty(window, 'documentPictureInPicture', {
     value: { requestWindow },
     configurable: true,
   });

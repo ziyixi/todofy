@@ -10,8 +10,17 @@
  * nothing.
  */
 import {
-  copyDue, copyFacts, copyOps, familyParts, manifestJson, runCopy, type BackupObjects, type CopyDeps, type CopyFacts,
-  type CopyKv, type SourceObject,
+  copyDue,
+  copyFacts,
+  copyOps,
+  familyParts,
+  manifestJson,
+  runCopy,
+  type BackupObjects,
+  type CopyDeps,
+  type CopyFacts,
+  type CopyKv,
+  type SourceObject,
 } from '@ziyixi/backup-copy';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { BACKUP_FORMAT, BACKUP_ROOT, BACKUP_STALE_MS, EVIDENCE_ROOT, LATEST, backupFacts } from './backup.ts';
@@ -56,8 +65,22 @@ export function sharedEvidence(manifest: string): ReadonlySet<string> {
 
 function deps(env: CopyEnv, kv: CopyKv, store: Store): CopyDeps {
   const backup = backupFacts(store);
-  const newest = backup.last_key !== '' && backup.last_backup_at !== null ? { prefix: backup.last_key, backup_at: backup.last_backup_at } : null;
-  return { kv, copies: env.BACKUP_COPIES, source: { bucket: env.BACKUPS, objects: copyObjects, shared: sharedEvidence, pullRoot: BACKUP_ROOT, pullLatest: LATEST }, newest };
+  const newest =
+    backup.last_key !== '' && backup.last_backup_at !== null
+      ? { prefix: backup.last_key, backup_at: backup.last_backup_at }
+      : null;
+  return {
+    kv,
+    copies: env.BACKUP_COPIES,
+    source: {
+      bucket: env.BACKUPS,
+      objects: copyObjects,
+      shared: sharedEvidence,
+      pullRoot: BACKUP_ROOT,
+      pullLatest: LATEST,
+    },
+    newest,
+  };
 }
 
 /** One copy step due at `now`; answers when the next is due. `held`: a backup job or a restore runs. */
@@ -83,7 +106,10 @@ export function secondCopyFacts(env: CopyEnv, kv: CopyKv, store: Store): CopyFac
 export function secondCopyOps(facts: CopyFacts | null, now: number) {
   if (facts === null) return { counters: {}, signals: [] };
   const { counters, warnings } = copyOps(facts, now, BACKUP_STALE_MS);
-  return { counters, signals: warnings.map((warning) => ({ code: warning.code, severity: Severity.WARNING, metrics: warning.metrics })) };
+  return {
+    counters,
+    signals: warnings.map((warning) => ({ code: warning.code, severity: Severity.WARNING, metrics: warning.metrics })),
+  };
 }
 
 /** `second_copy_stale` at `now` (secondCopyOps' warning): what the backup status (GetBackupStatus) says of the copy. */

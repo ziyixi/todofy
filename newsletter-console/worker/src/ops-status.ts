@@ -41,16 +41,19 @@ export function consoleStatus(facts: ConsoleFacts, now: number): wire.OpsStatus 
     ...(facts.ui ? [] : ['ui_unavailable']),
     ...(facts.upstream ? [] : ['upstream_not_configured']),
   ].map((code) => ({ code, severity: Severity.CRITICAL }));
-  return toWire(OpsStatusSchema, create(OpsStatusSchema, {
-    version: 'ops-v1',
-    app: 'newsletter-console',
-    generatedAt: new Date(now).toISOString(),
-    health: signals.length > 0 ? Health.DEGRADED : Health.OK,
-    modes: { maintenance: false },
-    guard: { level: GuardLevel.NORMAL },
-    signals,
-    counters: {},
-    capabilities: [],
-    ...(facts.uiUrl ? { uiUrl: facts.uiUrl } : {}),
-  }));
+  return toWire(
+    OpsStatusSchema,
+    create(OpsStatusSchema, {
+      version: 'ops-v1',
+      app: 'newsletter-console',
+      generatedAt: new Date(now).toISOString(),
+      health: signals.length > 0 ? Health.DEGRADED : Health.OK,
+      modes: { maintenance: false },
+      guard: { level: GuardLevel.NORMAL },
+      signals,
+      counters: {},
+      capabilities: [],
+      ...(facts.uiUrl ? { uiUrl: facts.uiUrl } : {}),
+    }),
+  );
 }

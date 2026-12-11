@@ -11,8 +11,11 @@ const isCount = (value: unknown): value is number => Number.isSafeInteger(value)
 /** The manifest's object when its text is JSON of `format`; null otherwise. */
 export function manifestJson(text: string, format: string): Record<string, unknown> | null {
   let value: unknown;
-  try { value = JSON.parse(text); }
-  catch { return null; }
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
   return isRecord(value) && value.format === format ? value : null;
 }
 
@@ -26,7 +29,8 @@ export function familyParts(families: unknown, prefix: string): SourceObject[] |
   for (const family of families as unknown[]) {
     if (!isRecord(family) || !Array.isArray(family.parts)) return 'manifest_invalid';
     for (const part of family.parts as unknown[]) {
-      if (!isRecord(part) || typeof part.key !== 'string' || !part.key.startsWith(prefix) || !isCount(part.bytes)) return 'manifest_invalid';
+      if (!isRecord(part) || typeof part.key !== 'string' || !part.key.startsWith(prefix) || !isCount(part.bytes))
+        return 'manifest_invalid';
       parts.push({ key: part.key, bytes: part.bytes });
     }
   }

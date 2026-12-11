@@ -10,15 +10,29 @@ import { BLOCKED_RUN, EDITION, fixture, serve, show, world } from './test/world.
 
 /** A Status answer with this ErrorInfo reason, as the Worker writes it. */
 function status(httpStatus: number, reason: string): () => Response {
-  return () => Response.json({ error: { code: httpStatus, message: '', status: 'UNAVAILABLE', details: [
-    { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason, domain: 'news.ziyixi.science' },
-  ] } }, { status: httpStatus });
+  return () =>
+    Response.json(
+      {
+        error: {
+          code: httpStatus,
+          message: '',
+          status: 'UNAVAILABLE',
+          details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason, domain: 'news.ziyixi.science' }],
+        },
+      },
+      { status: httpStatus },
+    );
 }
 
 function statusError(httpStatus: number, reason: string): RpcStatusError {
-  const parsed = parseStatus(httpStatus, { error: { code: httpStatus, message: '', status: 'UNAVAILABLE', details: [
-    { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason, domain: 'news.ziyixi.science' },
-  ] } });
+  const parsed = parseStatus(httpStatus, {
+    error: {
+      code: httpStatus,
+      message: '',
+      status: 'UNAVAILABLE',
+      details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason, domain: 'news.ziyixi.science' }],
+    },
+  });
   if (parsed === null) throw new Error('synthetic Status did not parse');
   return new RpcStatusError(parsed);
 }
@@ -45,14 +59,21 @@ describe('the console shell', () => {
     const tabs = within(screen.getByRole('navigation', { name: '页面' }));
     expect(tabs.getByRole('link', { name: '运行' })).toHaveAttribute('aria-current', 'page');
     const pages = within(screen.getByRole('navigation', { name: '运行的页面' }));
-    expect(pages.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href'), link.getAttribute('aria-current')])).toEqual([
-      ['运行记录', '#/runs', 'page'], ['备份', '#/backup', null],
+    expect(
+      pages
+        .getAllByRole('link')
+        .map((link) => [link.textContent, link.getAttribute('href'), link.getAttribute('aria-current')]),
+    ).toEqual([
+      ['运行记录', '#/runs', 'page'],
+      ['备份', '#/backup', null],
     ]);
     expect(document.title).toBe('运行 · 每日简报');
     expect(await screen.findByRole('heading', { name: '2026年10月' })).toBeVisible();
     cleanup();
     show(`#/${BLOCKED_RUN}`);
-    expect(within(screen.getByRole('navigation', { name: '页面' })).getByRole('link', { name: '运行' })).toHaveAttribute('aria-current', 'page');
+    expect(
+      within(screen.getByRole('navigation', { name: '页面' })).getByRole('link', { name: '运行' }),
+    ).toHaveAttribute('aria-current', 'page');
     expect(await screen.findByRole('heading', { name: '10月28日 周三' })).toBeVisible();
   });
 
@@ -67,14 +88,29 @@ describe('the console shell', () => {
 
   it('has a tab for each page, and gives an issue to 期刊 and a run and the backup to 运行', async () => {
     const pages: [string, string][] = [
-      ['#/issues', '期刊'], [`#/${EDITION.replace('editions/', 'issues/')}`, '期刊'], ['#/sources', '来源'], ['#/models?days=90', '模型'], ['#/backup', '运行'],
+      ['#/issues', '期刊'],
+      [`#/${EDITION.replace('editions/', 'issues/')}`, '期刊'],
+      ['#/sources', '来源'],
+      ['#/models?days=90', '模型'],
+      ['#/backup', '运行'],
     ];
     for (const [hash, tab] of pages) {
       serve(world());
       show(hash);
       const tabs = within(screen.getByRole('navigation', { name: '页面' }));
-      expect(tabs.getAllByRole('link').map((link) => link.textContent)).toEqual(['今天', '期刊', '来源', '模型', '运行']);
-      expect(tabs.getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'page').map((link) => link.textContent)).toEqual([tab]);
+      expect(tabs.getAllByRole('link').map((link) => link.textContent)).toEqual([
+        '今天',
+        '期刊',
+        '来源',
+        '模型',
+        '运行',
+      ]);
+      expect(
+        tabs
+          .getAllByRole('link')
+          .filter((link) => link.getAttribute('aria-current') === 'page')
+          .map((link) => link.textContent),
+      ).toEqual([tab]);
       await screen.findByText('数据时间');
       cleanup();
     }
@@ -86,11 +122,18 @@ describe('the console shell', () => {
     expect(routeOf('#/runs')).toEqual({ page: 'runs', month: '' });
     expect(routeOf('#/runs?month=2026-09')).toEqual({ page: 'runs', month: '2026-09' });
     expect(routeOf('#/runs?month=../x')).toEqual({ page: 'runs', month: '' });
-    expect(routeOf('#/runs/00000000-0000-4000-8000-000000002800')).toEqual({ page: 'run', id: '00000000-0000-4000-8000-000000002800' });
+    expect(routeOf('#/runs/00000000-0000-4000-8000-000000002800')).toEqual({
+      page: 'run',
+      id: '00000000-0000-4000-8000-000000002800',
+    });
     expect(routeOf('#/runs/a%2Fb')).toEqual({ page: 'runs', month: '' });
     expect(routeOf('#/somewhere')).toEqual({ page: 'overview' });
     expect(routeOf('#/issues')).toEqual({ page: 'issues', month: '', filter: 'all' });
-    expect(routeOf('#/issues?month=2026-09&show=unsent')).toEqual({ page: 'issues', month: '2026-09', filter: 'unsent' });
+    expect(routeOf('#/issues?month=2026-09&show=unsent')).toEqual({
+      page: 'issues',
+      month: '2026-09',
+      filter: 'unsent',
+    });
     expect(routeOf('#/issues?show=everything')).toEqual({ page: 'issues', month: '', filter: 'all' });
     expect(routeOf('#/issues/abc-1')).toEqual({ page: 'issue', id: 'abc-1', view: 'read' });
     expect(routeOf('#/issues/abc-1?view=mail')).toEqual({ page: 'issue', id: 'abc-1', view: 'mail' });
@@ -129,7 +172,10 @@ describe('the attention line', () => {
     show('#/');
     const line = await attentionLine(/已交给邮件服务/);
     expect(line).toHaveTextContent('●10月29日 已交给邮件服务查看运行 →');
-    expect(within(line).getByRole('link', { name: '查看运行 →' })).toHaveAttribute('href', '#/runs/00000000-0000-4000-8000-000000002900');
+    expect(within(line).getByRole('link', { name: '查看运行 →' })).toHaveAttribute(
+      'href',
+      '#/runs/00000000-0000-4000-8000-000000002900',
+    );
   });
 
   it('says why nothing was sent, in words, with the budget the run froze', async () => {
@@ -144,7 +190,14 @@ describe('the attention line', () => {
 
   it('shows an unknown stop code as it is, never as healthy', async () => {
     const overview = fixture('overview');
-    serve(world({ '/api/v1/overview': { ...overview, latest_run: { name: BLOCKED_RUN, issue_date: '2026-10-28', state: 'failed', stop_reason: 'brand_new_code' } } }));
+    serve(
+      world({
+        '/api/v1/overview': {
+          ...overview,
+          latest_run: { name: BLOCKED_RUN, issue_date: '2026-10-28', state: 'failed', stop_reason: 'brand_new_code' },
+        },
+      }),
+    );
     show('#/');
     expect(await attentionLine(/10月28日 未发出/)).toHaveTextContent('■10月28日 未发出 · brand_new_code');
   });
@@ -183,7 +236,11 @@ describe('connection states', () => {
 
   it('says a refresh failed rather than show the earlier read as current', async () => {
     let reads = 0;
-    serve(world({ '/api/v1/overview': () => (reads++ === 0 ? Response.json(fixture('overview')) : status(503, 'UNAVAILABLE')()) }));
+    serve(
+      world({
+        '/api/v1/overview': () => (reads++ === 0 ? Response.json(fixture('overview')) : status(503, 'UNAVAILABLE')()),
+      }),
+    );
     show('#/');
     await attentionLine(/已交给邮件服务/);
     expect(screen.queryByText(/刷新失败/)).toBeNull();

@@ -26,8 +26,21 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  bucketOf, bucketThrough, chosenBackup, d1Query, familyRows, fetchParts, MAX_STATEMENT_BYTES, privateDirectory,
-  privateText, readManifestFile, required, RestoreError, restoreConfig as kitRestoreConfig, runTool, sqlLiteral,
+  bucketOf,
+  bucketThrough,
+  chosenBackup,
+  d1Query,
+  familyRows,
+  fetchParts,
+  MAX_STATEMENT_BYTES,
+  privateDirectory,
+  privateText,
+  readManifestFile,
+  required,
+  RestoreError,
+  restoreConfig as kitRestoreConfig,
+  runTool,
+  sqlLiteral,
 } from '../../tools/backup-restore/restore-kit.mts';
 
 export { MAX_STATEMENT_BYTES, RestoreError };
@@ -83,9 +96,13 @@ export function readBackup(root: string): Backup {
       throw new RestoreError(`${table.name}: invalid column name`);
     if (!table.key.every((column) => table.columns.includes(column)))
       throw new RestoreError(`${table.name}: the key is not among the columns`);
-    const values = familyRows(root, { ...table, width: table.columns.length }, {
-      value: (value) => value === null || typeof value === 'string' || Number.isFinite(value),
-    }) as Value[][];
+    const values = familyRows(
+      root,
+      { ...table, width: table.columns.length },
+      {
+        value: (value) => value === null || typeof value === 'string' || Number.isFinite(value),
+      },
+    ) as Value[][];
     rows.set(table.name, values);
   }
   return { section, rows };
@@ -143,10 +160,15 @@ export function restoreConfig(name: string, id: string): string {
  * The restored database against the backup: the migration applied, then every table read back in key order,
  * VERIFY_ROWS at a time, each row compared value for value with the backup's row at the same place.
  */
-export function verifyRestore(backup: Backup, read: (sql: string) => Record<string, unknown>[]): { ok: boolean; lines: string[] } {
+export function verifyRestore(
+  backup: Backup,
+  read: (sql: string) => Record<string, unknown>[],
+): { ok: boolean; lines: string[] } {
   const { section } = backup;
   const { rows } = restoredRows(backup);
-  const applied = JSON.parse(String(read('SELECT json_group_array(name) AS m FROM d1_migrations')[0]?.m ?? '[]')) as string[];
+  const applied = JSON.parse(
+    String(read('SELECT json_group_array(name) AS m FROM d1_migrations')[0]?.m ?? '[]'),
+  ) as string[];
   let ok = applied.includes(section.schema_version);
   const lines = [`${ok ? 'PASS' : 'FAIL'} schema_version ${section.schema_version}${ok ? '' : ' (not applied)'}`];
   for (const table of section.tables) {
@@ -192,7 +214,9 @@ function download(root: string, args: string[]): string[] {
   const { section } = readBackup(root);
   return [
     `backup ${backup}`,
-    ...section.tables.map((table) => `PASS ${table.name} rows=${String(table.rows)} parts=${String(table.parts.length)}`),
+    ...section.tables.map(
+      (table) => `PASS ${table.name} rows=${String(table.rows)} parts=${String(table.parts.length)}`,
+    ),
   ];
 }
 

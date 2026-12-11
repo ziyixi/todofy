@@ -31,7 +31,10 @@ export interface ContentToolEnv {
   HOME: HomeService;
 }
 
-const mailId = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/).refine(value => !value.startsWith('tmp-'), 'Use the saved Mail ID.');
+const mailId = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,100}$/)
+  .refine((value) => !value.startsWith('tmp-'), 'Use the saved Mail ID.');
 const etag = z.string().min(1).max(64);
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
@@ -41,10 +44,20 @@ export function createMailClient(env: Pick<ContentToolEnv, 'TODOFY_MAIL'>) {
 }
 
 /** Validates both sides of Home's generated private binding, without refreshing or controlling a source. */
-export async function readHomeSnapshot(env: Pick<ContentToolEnv, 'HOME'>, afterOccurrenceSeq = 0): Promise<ReadHomeResponse> {
-  const request = toWire(ReadHomeRequestSchema, fromWire(ReadHomeRequestSchema, {
-    after_occurrence_seq: afterOccurrenceSeq,
-  }, { strict: true }).message);
+export async function readHomeSnapshot(
+  env: Pick<ContentToolEnv, 'HOME'>,
+  afterOccurrenceSeq = 0,
+): Promise<ReadHomeResponse> {
+  const request = toWire(
+    ReadHomeRequestSchema,
+    fromWire(
+      ReadHomeRequestSchema,
+      {
+        after_occurrence_seq: afterOccurrenceSeq,
+      },
+      { strict: true },
+    ).message,
+  );
   const response = await env.HOME.readHome(request);
   return toWire(ReadHomeResponseSchema, fromWire(ReadHomeResponseSchema, response).message);
 }
@@ -54,65 +67,132 @@ export function registerContentTools(server: McpServer, env: ContentToolEnv): vo
   const tasks = createTasksClient(env);
   registerRecallTools(server, env);
 
-  server.registerTool('mail_list', {
-    title: 'List pending Mail',
-    description: 'Read one page of summarized mail awaiting an owner decision, with briefs, current etags and optional category shortcuts. needs_action is false when the brief says the mail asks nothing (receipts, confirmations, notices, promotions); such mail leaves the list by itself after 72 hours. needs_action_only=true lists only the rest. Reading never creates tasks. Follow next_page_token for more, with the same needs_action_only.',
-    inputSchema: z.strictObject({ page_size: z.number().int().min(1).max(50).default(25),
-      page_token: z.string().max(256).default(''), needs_action_only: z.boolean().default(false) }),
-    annotations: readOnly,
-  }, input => answer('MAIL', async () => {
-    const [page, categories] = await Promise.all([
-      mail.listMailItems({ pageSize: input.page_size, pageToken: input.page_token, needsActionOnly: input.needs_action_only }),
-      tasks.getMailCategories({ name: 'mailCategories' }),
-    ]);
-    const shortcuts = toWire(MailCategoriesSchema, categories);
-    return { ...toWire(ListMailItemsResponseSchema, page), mail_items: page.mailItems.map(item => toWire(MailItemSchema, item)),
-      categories: shortcuts['categories'] ?? [], categories_etag: categories.etag };
-  }));
+  server.registerTool(
+    'mail_list',
+    {
+      title: 'List pending Mail',
+      description:
+        'Read one page of summarized mail awaiting an owner decision, with briefs, current etags and optional category shortcuts. needs_action is false when the brief says the mail asks nothing (receipts, confirmations, notices, promotions); such mail leaves the list by itself after 72 hours. needs_action_only=true lists only the rest. Reading never creates tasks. Follow next_page_token for more, with the same needs_action_only.',
+      inputSchema: z.strictObject({
+        page_size: z.number().int().min(1).max(50).default(25),
+        page_token: z.string().max(256).default(''),
+        needs_action_only: z.boolean().default(false),
+      }),
+      annotations: readOnly,
+    },
+    (input) =>
+      answer('MAIL', async () => {
+        const [page, categories] = await Promise.all([
+          mail.listMailItems({
+            pageSize: input.page_size,
+            pageToken: input.page_token,
+            needsActionOnly: input.needs_action_only,
+          }),
+          tasks.getMailCategories({ name: 'mailCategories' }),
+        ]);
+        const shortcuts = toWire(MailCategoriesSchema, categories);
+        return {
+          ...toWire(ListMailItemsResponseSchema, page),
+          mail_items: page.mailItems.map((item) => toWire(MailItemSchema, item)),
+          categories: shortcuts['categories'] ?? [],
+          categories_etag: categories.etag,
+        };
+      }),
+  );
 
-  server.registerTool('mail_read', {
-    title: 'Read Mail summary',
-    description: 'Read one saved plain-text Mail summary. available=false means the summary is absent; it may have been deleted. Reading never creates a task.',
-    inputSchema: z.strictObject({ event_id: mailId }),
-    annotations: readOnly,
-  }, input => answer('MAIL', async () => {
-    try {
-      const item = await mail.getMailItem({ name: `mailItems/${input.event_id}` });
-      return { event_id: input.event_id, summary: item.summary, available: item.summary.length > 0 };
-    } catch (error) {
-      // Its summary was deleted, or it never was: absent, as before.
-      if (error instanceof RpcStatusError && error.status.reason === 'NOT_FOUND') return { event_id: input.event_id, summary: '', available: false };
-      throw error;
-    }
-  }));
+  server.registerTool(
+    'mail_read',
+    {
+      title: 'Read Mail summary',
+      description:
+        'Read one saved plain-text Mail summary. available=false means the summary is absent; it may have been deleted. Reading never creates a task.',
+      inputSchema: z.strictObject({ event_id: mailId }),
+      annotations: readOnly,
+    },
+    (input) =>
+      answer('MAIL', async () => {
+        try {
+          const item = await mail.getMailItem({ name: `mailItems/${input.event_id}` });
+          return { event_id: input.event_id, summary: item.summary, available: item.summary.length > 0 };
+        } catch (error) {
+          // Its summary was deleted, or it never was: absent, as before.
+          if (error instanceof RpcStatusError && error.status.reason === 'NOT_FOUND')
+            return { event_id: input.event_id, summary: '', available: false };
+          throw error;
+        }
+      }),
+  );
 
-  server.registerTool('mail_collect', {
-    title: 'Collect Mail into Tasks Inbox',
-    description: 'Create an Inbox task from a pending Mail summary only on explicit owner instruction. Use the current mail etag. A chosen category adds its label and priority. The pending entry is consumed; its summary stays readable. For an exact retry, reuse request_id, etag and all input fields.',
-    inputSchema: z.strictObject({ event_id: mailId, etag, request_id: z.uuidv4(),
-      category_id: z.string().regex(/^[1-9][0-9]{0,18}$/).optional(), categories_etag: etag.optional(),
-    }).refine(input => Boolean(input.category_id) === Boolean(input.categories_etag), 'Supply category_id and categories_etag together.'),
-    annotations: { ...readOnly, readOnlyHint: false },
-  }, input => answer('MAIL', async () => {
-    const task = await tasks.convertMailItem({ eventId: input.event_id, etag: input.etag, requestId: input.request_id,
-      categoryId: input.category_id ?? '', categoriesEtag: input.categories_etag ?? '' });
-    return { event_id: input.event_id, task: toWire(TaskSchema, task) };
-  }, true));
+  server.registerTool(
+    'mail_collect',
+    {
+      title: 'Collect Mail into Tasks Inbox',
+      description:
+        'Create an Inbox task from a pending Mail summary only on explicit owner instruction. Use the current mail etag. A chosen category adds its label and priority. The pending entry is consumed; its summary stays readable. For an exact retry, reuse request_id, etag and all input fields.',
+      inputSchema: z
+        .strictObject({
+          event_id: mailId,
+          etag,
+          request_id: z.uuidv4(),
+          category_id: z
+            .string()
+            .regex(/^[1-9][0-9]{0,18}$/)
+            .optional(),
+          categories_etag: etag.optional(),
+        })
+        .refine(
+          (input) => Boolean(input.category_id) === Boolean(input.categories_etag),
+          'Supply category_id and categories_etag together.',
+        ),
+      annotations: { ...readOnly, readOnlyHint: false },
+    },
+    (input) =>
+      answer(
+        'MAIL',
+        async () => {
+          const task = await tasks.convertMailItem({
+            eventId: input.event_id,
+            etag: input.etag,
+            requestId: input.request_id,
+            categoryId: input.category_id ?? '',
+            categoriesEtag: input.categories_etag ?? '',
+          });
+          return { event_id: input.event_id, task: toWire(TaskSchema, task) };
+        },
+        true,
+      ),
+  );
 
-  server.registerTool('mail_dismiss', {
-    title: 'Dismiss pending Mail',
-    description: 'Take pending mail out of the Mail list without creating a task, only on explicit owner instruction (for example "clear the receipts"). Summaries stay readable with mail_read; nothing is deleted. Up to 50 event IDs from mail_list; kept_event_ids were no longer pending or unknown. Repeating is safe.',
-    inputSchema: z.strictObject({ event_ids: z.array(mailId).min(1).max(50)
-      .refine(ids => new Set(ids).size === ids.length, 'List each event ID once.') }),
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  }, input => answer('MAIL', async () =>
-    toWire(DismissMailItemsResponseSchema, await mail.dismissMailItems({ eventIds: input.event_ids })),
-  ));
+  server.registerTool(
+    'mail_dismiss',
+    {
+      title: 'Dismiss pending Mail',
+      description:
+        'Take pending mail out of the Mail list without creating a task, only on explicit owner instruction (for example "clear the receipts"). Summaries stay readable with mail_read; nothing is deleted. Up to 50 event IDs from mail_list; kept_event_ids were no longer pending or unknown. Repeating is safe.',
+      inputSchema: z.strictObject({
+        event_ids: z
+          .array(mailId)
+          .min(1)
+          .max(50)
+          .refine((ids) => new Set(ids).size === ids.length, 'List each event ID once.'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    (input) =>
+      answer('MAIL', async () =>
+        toWire(DismissMailItemsResponseSchema, await mail.dismissMailItems({ eventIds: input.event_ids })),
+      ),
+  );
 
-  server.registerTool('cloud_status', {
-    title: 'Read current cloud status',
-    description: 'Read Home’s cached service states, freshness and current undismissed attention. This does not refresh providers, run a canary, dismiss attention or change a guard. Check source timestamps before treating the state as current.',
-    inputSchema: z.strictObject({}),
-    annotations: readOnly,
-  }, () => answer('HOME', async () => ({ ...await readHomeSnapshot(env) })));
+  server.registerTool(
+    'cloud_status',
+    {
+      title: 'Read current cloud status',
+      description:
+        'Read Home’s cached service states, freshness and current undismissed attention. This does not refresh providers, run a canary, dismiss attention or change a guard. Check source timestamps before treating the state as current.',
+      inputSchema: z.strictObject({}),
+      annotations: readOnly,
+    },
+    () => answer('HOME', async () => ({ ...(await readHomeSnapshot(env)) })),
+  );
 }

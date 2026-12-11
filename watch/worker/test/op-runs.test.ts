@@ -23,7 +23,15 @@ vi.mock('cloudflare:workers', () => ({
   },
 }));
 
-import { backupDue, backupFacts, backupRunning, dropManual, manualFacts, manualProgress, queueManual } from '../src/backup.ts';
+import {
+  backupDue,
+  backupFacts,
+  backupRunning,
+  dropManual,
+  manualFacts,
+  manualProgress,
+  queueManual,
+} from '../src/backup.ts';
 import type { Env } from '../src/env.ts';
 import {
   activePause,
@@ -107,10 +115,19 @@ function ledger(facts: Partial<BackupNowFacts> = {}) {
     progress: () => host.progress,
     lost: () => host.lost,
   });
-  const ids = () => (db.prepare('SELECT run_id FROM op_runs ORDER BY run_id').all() as { run_id: string }[]).map((row) => row.run_id);
+  const ids = () =>
+    (db.prepare('SELECT run_id FROM op_runs ORDER BY run_id').all() as { run_id: string }[]).map((row) => row.run_id);
   return { runs, host, db, ids, store };
 }
-const input = (runId: string, extra: Record<string, unknown> = {}) => ({ run_id: runId, op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent', ...extra });
+const input = (runId: string, extra: Record<string, unknown> = {}) => ({
+  run_id: runId,
+  op: 'backup_now',
+  target: null,
+  until: null,
+  reason: 'backup_stale',
+  via: 'agent',
+  ...extra,
+});
 
 /** An answer read back strictly with the contract's rules, as Home reads it. */
 function valid(run: catalog.OpRun): catalog.OpRun {
@@ -130,7 +147,10 @@ describe('the operations watch/app.toml declares', () => {
     readonly via?: readonly string[];
     readonly cost?: Record<string, number>;
   }
-  const manifest = parse(readFileSync(path('../../app.toml'), 'utf8')) as unknown as { operations_test: string; operations: Declared[] };
+  const manifest = parse(readFileSync(path('../../app.toml'), 'utf8')) as unknown as {
+    operations_test: string;
+    operations: Declared[];
+  };
 
   it('are the ones this code runs, with the facts it enforces, and the capabilities its status names', () => {
     expect(manifest.operations_test).toBe('watch/worker/test/op-runs.test.ts');
@@ -140,7 +160,14 @@ describe('the operations watch/app.toml declares', () => {
     expect([...WATCH_CAPABILITIES]).toEqual(['guard', 'op_catalog']);
     for (const op of manifest.operations.filter((declared) => declared.method === 'run_op')) {
       expect(
-        { tier: op.tier, undo: op.undo, target: op.target ?? null, untilMaxHours: op.until_max_hours ?? null, perUtcDay: op.per_utc_day ?? null, via: op.via ?? null },
+        {
+          tier: op.tier,
+          undo: op.undo,
+          target: op.target ?? null,
+          untilMaxHours: op.until_max_hours ?? null,
+          perUtcDay: op.per_utc_day ?? null,
+          via: op.via ?? null,
+        },
         op.id,
       ).toEqual(OPERATION_TABLE[op.id as keyof typeof OPERATION_TABLE]);
     }
@@ -156,10 +183,15 @@ describe('the operations watch/app.toml declares', () => {
     expect(pauseRefusal({}, NOW)).toBe('invalid_argument');
     expect(pauseRefusal({ target: 'synthetic-target', until: iso(NOW + HOUR) }, NOW)).toBe('invalid_argument');
     for (const via of ['home', 'agent', 'owner_mcp', 'owner_home']) {
-      expect(valid(ledger().runs.run(pauseInput('op-2026-11-28-0000bbbb', NOW + HOUR, { via }), NOW)).state, via).toBe('succeeded');
+      expect(valid(ledger().runs.run(pauseInput('op-2026-11-28-0000bbbb', NOW + HOUR, { via }), NOW)).state, via).toBe(
+        'succeeded',
+      );
     }
     const many = ledger();
-    for (let i = 0; i < 12; i++) expect(many.runs.run(pauseInput(`op-2026-11-28-0000c${String(i).padStart(3, '0')}`, NOW + HOUR), NOW + i).state).toBe('succeeded');
+    for (let i = 0; i < 12; i++)
+      expect(
+        many.runs.run(pauseInput(`op-2026-11-28-0000c${String(i).padStart(3, '0')}`, NOW + HOUR), NOW + i).state,
+      ).toBe('succeeded');
   });
 });
 
@@ -172,8 +204,14 @@ describe('pause_checks', () => {
     expect(activePause(store, NOW)).toBeNull();
     const paused = valid(runs.run(pauseInput('op-2026-11-28-0000d001', NOW + 2 * HOUR), NOW));
     expect(paused).toEqual({
-      run_id: 'op-2026-11-28-0000d001', op: 'pause_checks', state: 'succeeded', code: null, started_at: iso(NOW), finished_at: iso(NOW),
-      effect_until: iso(NOW + 2 * HOUR), counters: {},
+      run_id: 'op-2026-11-28-0000d001',
+      op: 'pause_checks',
+      state: 'succeeded',
+      code: null,
+      started_at: iso(NOW),
+      finished_at: iso(NOW),
+      effect_until: iso(NOW + 2 * HOUR),
+      counters: {},
     });
     expect(activePause(store, NOW + HOUR)).toEqual({ until: NOW + 2 * HOUR, since: NOW });
     expect(host.started).toEqual([]);
@@ -201,7 +239,7 @@ describe('pause_checks', () => {
     }
   });
 
-  it('holds every scheduled check but the owner\'s, and its end needs no caller', () => {
+  it("holds every scheduled check but the owner's, and its end needs no caller", () => {
     const { runs, store } = ledger();
     expect(store.dueWatches(NOW, 10, null, true)).toEqual([]);
     runs.run(pauseInput('op-2026-11-28-0000e001', NOW + HOUR), NOW);
@@ -214,9 +252,13 @@ describe('pause_checks', () => {
 describe('backup_now', () => {
   it('refuses in its order: an argument, the bucket, an empty store, the daily cap, a job, a recent backup', () => {
     const { perUtcDay } = OPERATION_TABLE.backup_now;
-    expect(backupNowRefusal({ target: 'synthetic-target' }, { ...FACTS, configured: false }, 9, NOW)).toBe('invalid_argument');
+    expect(backupNowRefusal({ target: 'synthetic-target' }, { ...FACTS, configured: false }, 9, NOW)).toBe(
+      'invalid_argument',
+    );
     expect(backupNowRefusal({ until: iso(NOW + HOUR) }, FACTS, 0, NOW)).toBe('invalid_argument');
-    expect(backupNowRefusal({}, { ...FACTS, configured: false, empty: true }, perUtcDay, NOW)).toBe('backup_unconfigured');
+    expect(backupNowRefusal({}, { ...FACTS, configured: false, empty: true }, perUtcDay, NOW)).toBe(
+      'backup_unconfigured',
+    );
     expect(backupNowRefusal({}, { ...FACTS, empty: true, active: true }, perUtcDay, NOW)).toBe('store_empty');
     expect(backupNowRefusal({}, { ...FACTS, active: true }, perUtcDay, NOW)).toBe('daily_cap');
     expect(backupNowRefusal({}, { ...FACTS, active: true, lastComplete: NOW }, perUtcDay - 1, NOW)).toBe('busy');
@@ -236,7 +278,16 @@ describe('the run ledger', () => {
   it('answers a repeated run_id with its run, and another input with run_id_reused, leaving the run as it was', () => {
     const { runs, host } = ledger();
     const first = valid(runs.run(input('op-2026-11-28-0000aaaa'), NOW));
-    expect(first).toEqual({ run_id: 'op-2026-11-28-0000aaaa', op: 'backup_now', state: 'queued', code: null, started_at: iso(NOW), finished_at: null, effect_until: null, counters: {} });
+    expect(first).toEqual({
+      run_id: 'op-2026-11-28-0000aaaa',
+      op: 'backup_now',
+      state: 'queued',
+      code: null,
+      started_at: iso(NOW),
+      finished_at: null,
+      effect_until: null,
+      counters: {},
+    });
     expect(runs.run(input('op-2026-11-28-0000aaaa'), NOW + 1000)).toEqual(first);
     expect(host.started).toEqual(['op-2026-11-28-0000aaaa']);
     const reused = valid(runs.run(input('op-2026-11-28-0000aaaa', { reason: 'backup_failed' }), NOW + 2000));
@@ -253,8 +304,15 @@ describe('the run ledger', () => {
     expect(runs.run(input('op-2026-11-28-00000001'), NOW).code).toBe('busy');
     host.facts = { ...host.facts, active: false };
     expect(runs.run(input('op-2026-11-28-00000002'), NOW + 1000).state).toBe('queued');
-    runs.finish({ runId: 'op-2026-11-28-00000002', succeeded: false, code: 'synthetic_outage', counters: {} }, NOW + 60_000);
-    expect(runs.read('op-2026-11-28-00000002', NOW + 61_000)).toMatchObject({ state: 'failed', code: 'synthetic_outage', finished_at: iso(NOW + 60_000) });
+    runs.finish(
+      { runId: 'op-2026-11-28-00000002', succeeded: false, code: 'synthetic_outage', counters: {} },
+      NOW + 60_000,
+    );
+    expect(runs.read('op-2026-11-28-00000002', NOW + 61_000)).toMatchObject({
+      state: 'failed',
+      code: 'synthetic_outage',
+      finished_at: iso(NOW + 60_000),
+    });
     host.facts = { ...host.facts, active: false };
     expect(runs.run(input('op-2026-11-28-00000003'), NOW + 2 * HOUR).code).toBe('daily_cap');
     // 00:00 UTC the next day.
@@ -264,7 +322,15 @@ describe('the run ledger', () => {
   it('records a job end once, with its counters; a code that is not one becomes backup_failed', () => {
     const { runs } = ledger();
     runs.run(input('op-2026-11-28-0000aaaa'), NOW);
-    runs.finish({ runId: 'op-2026-11-28-0000aaaa', succeeded: true, code: null, counters: { rows: 12, parts: 3, bytes: 4096, evidence_objects: 2, evidence_missing: 0 } }, NOW + 5000);
+    runs.finish(
+      {
+        runId: 'op-2026-11-28-0000aaaa',
+        succeeded: true,
+        code: null,
+        counters: { rows: 12, parts: 3, bytes: 4096, evidence_objects: 2, evidence_missing: 0 },
+      },
+      NOW + 5000,
+    );
     runs.finish({ runId: 'op-2026-11-28-0000aaaa', succeeded: false, code: 'later', counters: {} }, NOW + 9000);
     expect(valid(runs.read('op-2026-11-28-0000aaaa', NOW + 10_000) ?? ({} as catalog.OpRun))).toEqual({
       run_id: 'op-2026-11-28-0000aaaa',
@@ -286,15 +352,26 @@ describe('the run ledger', () => {
     const { runs, host } = ledger();
     runs.run(input('op-2026-11-28-0000aaaa'), NOW);
     host.progress = null;
-    expect(runs.read('op-2026-11-28-0000aaaa', NOW + 1000)).toMatchObject({ state: 'failed', code: 'run_lost', finished_at: iso(NOW + 1000) });
+    expect(runs.read('op-2026-11-28-0000aaaa', NOW + 1000)).toMatchObject({
+      state: 'failed',
+      code: 'run_lost',
+      finished_at: iso(NOW + 1000),
+    });
     // Recorded: a later read answers the same.
     host.progress = 'running';
-    expect(runs.read('op-2026-11-28-0000aaaa', NOW + 2000)).toMatchObject({ state: 'failed', code: 'run_lost', finished_at: iso(NOW + 1000) });
+    expect(runs.read('op-2026-11-28-0000aaaa', NOW + 2000)).toMatchObject({
+      state: 'failed',
+      code: 'run_lost',
+      finished_at: iso(NOW + 1000),
+    });
     const unbound = ledger();
     unbound.runs.run(input('op-2026-11-28-0000bbbb'), NOW);
     unbound.host.progress = null;
     unbound.host.lost = 'backup_unconfigured';
-    expect(unbound.runs.read('op-2026-11-28-0000bbbb', NOW + 1000)).toMatchObject({ state: 'failed', code: 'backup_unconfigured' });
+    expect(unbound.runs.read('op-2026-11-28-0000bbbb', NOW + 1000)).toMatchObject({
+      state: 'failed',
+      code: 'backup_unconfigured',
+    });
   });
 
   it('keeps a refused run a day and a started one 30 days, a lost one settled before it goes', () => {
@@ -306,7 +383,10 @@ describe('the run ledger', () => {
       expect(runs.run(input(runId), at).state, runId).toBe('queued');
     };
     start('op-2026-10-28-0000bbbb', NOW - RUN_RETENTION_MS - DAY);
-    runs.finish({ runId: 'op-2026-10-28-0000bbbb', succeeded: true, code: null, counters: {} }, NOW - RUN_RETENTION_MS - DAY + 1000);
+    runs.finish(
+      { runId: 'op-2026-10-28-0000bbbb', succeeded: true, code: null, counters: {} },
+      NOW - RUN_RETENTION_MS - DAY + 1000,
+    );
     // A run whose job is gone and that nothing read since (a restore of its own backup): settled, then pruned.
     start('op-2026-10-29-0000cccc', NOW - RUN_RETENTION_MS - HOUR);
     start('op-2026-11-20-0000dddd', NOW - 8 * DAY);
@@ -332,9 +412,18 @@ describe('the run ledger', () => {
 
   it('refuses an operation it does not run with unknown_op, and an input the contract refuses with InvalidInput', () => {
     const { runs, host } = ledger();
-    expect(valid(runs.run(input('op-2026-11-28-0000aaaa', { op: 'reboot_everything' }), NOW))).toMatchObject({ state: 'refused', code: 'unknown_op' });
+    expect(valid(runs.run(input('op-2026-11-28-0000aaaa', { op: 'reboot_everything' }), NOW))).toMatchObject({
+      state: 'refused',
+      code: 'unknown_op',
+    });
     expect(host.started).toEqual([]);
-    for (const bad of [input('x'), input('op-2026-11-28-0000aaaa', { op: 'Backup Now' }), input('op-2026-11-28-0000aaaa', { via: 'cron' }), { ...input('op-2026-11-28-0000aaaa'), extra: 1 }, null]) {
+    for (const bad of [
+      input('x'),
+      input('op-2026-11-28-0000aaaa', { op: 'Backup Now' }),
+      input('op-2026-11-28-0000aaaa', { via: 'cron' }),
+      { ...input('op-2026-11-28-0000aaaa'), extra: 1 },
+      null,
+    ]) {
       expect(() => runs.run(bad, NOW), JSON.stringify(bad)).toThrow(InvalidInput);
     }
     expect(() => parseRunId('UPPER')).toThrow(InvalidInput);
@@ -347,8 +436,25 @@ describe("backup_now's queue in the backup state", () => {
   it('waits for the next step without blocking a write, is due at once, and is busy for a second run', () => {
     const { store } = database();
     // No state yet: the first scheduled job starts at the next alarm.
-    expect(manualFacts(store, true, NOW)).toMatchObject({ configured: true, empty: true, active: true, lastComplete: null });
-    store.setMeta('backup', JSON.stringify({ since: NOW - DAY, next_run: NOW + HOUR, failed_jobs: 0, status: 'failed', last_backup_at: NOW - 2 * DAY, last_key: 'backups/2026-11-26T112300Z/', error_code: 'storage_error', job: null }));
+    expect(manualFacts(store, true, NOW)).toMatchObject({
+      configured: true,
+      empty: true,
+      active: true,
+      lastComplete: null,
+    });
+    store.setMeta(
+      'backup',
+      JSON.stringify({
+        since: NOW - DAY,
+        next_run: NOW + HOUR,
+        failed_jobs: 0,
+        status: 'failed',
+        last_backup_at: NOW - 2 * DAY,
+        last_key: 'backups/2026-11-26T112300Z/',
+        error_code: 'storage_error',
+        job: null,
+      }),
+    );
     expect(manualFacts(store, true, NOW)).toMatchObject({ active: false, lastComplete: NOW - 2 * DAY });
     // The scheduled job is due: busy (the next alarm starts it).
     expect(manualFacts(store, true, NOW + HOUR).active).toBe(true);
@@ -372,7 +478,16 @@ describe("backup_now's queue in the backup state", () => {
 });
 
 describe('the Ops entrypoint', () => {
-  const RUN: catalog.OpRun = { run_id: 'op-2026-11-28-0000aaaa', op: 'backup_now', state: 'queued', code: null, started_at: iso(NOW), finished_at: null, effect_until: null, counters: {} };
+  const RUN: catalog.OpRun = {
+    run_id: 'op-2026-11-28-0000aaaa',
+    op: 'backup_now',
+    state: 'queued',
+    code: null,
+    started_at: iso(NOW),
+    finished_at: null,
+    effect_until: null,
+    counters: {},
+  };
   /** Ops over a stub of WatchState that answers `outcome` (or throws), recording what reached it. */
   function ops(outcome: OpRunOutcome | Error): { entry: Ops; reached: unknown[] } {
     const reached: unknown[] = [];
@@ -390,14 +505,20 @@ describe('the Ops entrypoint', () => {
     expect(await ops({ ok: RUN }).entry.runOp(input(RUN.run_id) as catalog.RunOpInput)).toEqual(RUN);
     expect(await ops({ ok: RUN }).entry.getOpRun(RUN.run_id)).toEqual(RUN);
     await expect(ops({ error: 'not_found' }).entry.getOpRun(RUN.run_id)).rejects.toThrow('not_found');
-    await expect(ops({ error: 'unavailable' }).entry.runOp(input(RUN.run_id) as catalog.RunOpInput)).rejects.toThrow('unavailable');
+    await expect(ops({ error: 'unavailable' }).entry.runOp(input(RUN.run_id) as catalog.RunOpInput)).rejects.toThrow(
+      'unavailable',
+    );
     // The object failing (a reset, a bug): unavailable, never its message.
-    await expect(ops(new Error('synthetic failure with text')).entry.runOp(input(RUN.run_id) as catalog.RunOpInput)).rejects.toThrow(/^unavailable$/);
+    await expect(
+      ops(new Error('synthetic failure with text')).entry.runOp(input(RUN.run_id) as catalog.RunOpInput),
+    ).rejects.toThrow(/^unavailable$/);
   });
 
   it('reads the input strictly before the object is reached', async () => {
     const { entry, reached } = ops({ ok: RUN });
-    await expect(entry.runOp({ ...input(RUN.run_id), via: 'cron' } as unknown as catalog.RunOpInput)).rejects.toThrow('invalid_input');
+    await expect(entry.runOp({ ...input(RUN.run_id), via: 'cron' } as unknown as catalog.RunOpInput)).rejects.toThrow(
+      'invalid_input',
+    );
     await expect(entry.getOpRun('NOT AN ID')).rejects.toThrow('invalid_input');
     expect(reached).toEqual([]);
   });

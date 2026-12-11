@@ -10,6 +10,6 @@ const MARKER = /^(?:[-*•]\s+|\d{1,3}[.)]\s+)?(?:\[[ xX]\]\s+)?/;
 export function pastedTitles(text: string): string[] {
   return text
     .split(/\r\n|\r|\n/)
-    .map((line) => line.trim().replace(MARKER, "").trim().slice(0, 500))
+    .map((line) => line.trim().replace(MARKER, '').trim().slice(0, 500))
     .filter(Boolean);
 }

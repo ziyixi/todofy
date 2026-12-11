@@ -7,8 +7,26 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { BACKUP_KEY, LATEST, MANIFEST, SECRET_METADATA_KEYS } from '../src/backup.ts';
 import { OpRunStore } from '../src/op-runs.ts';
-import { RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, restoreProgress, restoreState, restoreStep, restoreUnfinished, startRestore } from '../src/restore.ts';
-import { MemoryBucket, backupJob, closeStores, dump, json, seed, stateStore, type Manifest, type StateStore } from './backup-fixture.ts';
+import {
+  RESTORE_MAX_ERRORS,
+  RESTORE_RETRY_MS,
+  restoreProgress,
+  restoreState,
+  restoreStep,
+  restoreUnfinished,
+  startRestore,
+} from '../src/restore.ts';
+import {
+  MemoryBucket,
+  backupJob,
+  closeStores,
+  dump,
+  json,
+  seed,
+  stateStore,
+  type Manifest,
+  type StateStore,
+} from './backup-fixture.ts';
 
 const SLOT = Date.parse('2026-11-28T06:13:00Z');
 const PREFIX = 'backups/2026-11-28T061300Z/';
@@ -45,8 +63,20 @@ describe('a restore', () => {
     const target = stateStore();
     const own = target.store.get('cursor_key');
     // An operation run Ops refused on the new object is no data: the restore starts, and its start deletes the row.
-    new OpRunStore(target.storage, {}).run({ run_id: 'op-2026-11-28-00000001', op: 'scan_sizes', target: null, until: null, reason: 'scan_stale', via: 'agent' }, SLOT);
-    expect(target.database.prepare("SELECT count(*) AS n FROM op_runs WHERE outcome = 'refused'").get()).toEqual({ n: 1 });
+    new OpRunStore(target.storage, {}).run(
+      {
+        run_id: 'op-2026-11-28-00000001',
+        op: 'scan_sizes',
+        target: null,
+        until: null,
+        reason: 'scan_stale',
+        via: 'agent',
+      },
+      SLOT,
+    );
+    expect(target.database.prepare("SELECT count(*) AS n FROM op_runs WHERE outcome = 'refused'").get()).toEqual({
+      n: 1,
+    });
     expect(await startRestore(target.storage, bucket.bucket, '', SLOT)).toEqual({ ok: true });
     expect(target.database.prepare('SELECT count(*) AS n FROM op_runs').get()).toEqual({ n: 0 });
     expect(restoreUnfinished(target.storage)).toBe(true);
@@ -74,13 +104,21 @@ describe('a restore', () => {
   it('restores a schema version 1 backup, from before the manifest cleanup, with cleanup off in every namespace', async () => {
     // The release before the cleanup: no cleanup tables and no cleanup switch on the namespaces.
     const source = stateStore();
-    source.database.exec('DROP TABLE cleanup_batches; DROP TABLE cleanup_entries; ALTER TABLE namespaces DROP COLUMN cleanup');
+    source.database.exec(
+      'DROP TABLE cleanup_batches; DROP TABLE cleanup_entries; ALTER TABLE namespaces DROP COLUMN cleanup',
+    );
     seed(source, 10);
     const bucket = new MemoryBucket();
     await backupJob(source, bucket, SLOT);
     const manifest = json<Manifest>(bucket, `${PREFIX}${MANIFEST}`);
     expect(manifest.tables.map((table) => table.name)).not.toContain('cleanup_batches');
-    expect(manifest.tables.find((table) => table.name === 'namespaces')?.columns).toEqual(['namespace', 'tier', 'bytes', 'scan_written', 'reconcile_time']);
+    expect(manifest.tables.find((table) => table.name === 'namespaces')?.columns).toEqual([
+      'namespace',
+      'tier',
+      'bytes',
+      'scan_written',
+      'reconcile_time',
+    ]);
     await bucket.put(`${PREFIX}${MANIFEST}`, JSON.stringify({ ...manifest, schema_version: 1 }));
 
     const target = stateStore();
@@ -91,7 +129,12 @@ describe('a restore', () => {
     expect(done?.verification?.every((item) => item.ok)).toBe(true);
     // Every row came back; the switch is off (its default) in each namespace, and there is no batch.
     const old = data(source);
-    expect(data(target)).toEqual({ ...old, namespaces: (old.namespaces ?? []).map((row) => [...row, 0]), cleanup_batches: [], cleanup_entries: [] });
+    expect(data(target)).toEqual({
+      ...old,
+      namespaces: (old.namespaces ?? []).map((row) => [...row, 0]),
+      cleanup_batches: [],
+      cleanup_entries: [],
+    });
     expect(target.quota.row('quant')).toMatchObject({ tier: 'a', cleanup: 0 });
     expect(target.quota.row('home')).toMatchObject({ tier: 'b', cleanup: 0 });
   });
@@ -100,24 +143,49 @@ describe('a restore', () => {
     const { source, bucket, manifest } = await backedUp(10);
     expect(await startRestore(source.storage, bucket.bucket, '', SLOT)).toEqual({ ok: false, code: 'store_not_empty' });
     const target = stateStore();
-    expect(await startRestore(target.storage, bucket.bucket, '../escape/', SLOT)).toEqual({ ok: false, code: 'invalid_backup' });
+    expect(await startRestore(target.storage, bucket.bucket, '../escape/', SLOT)).toEqual({
+      ok: false,
+      code: 'invalid_backup',
+    });
     expect(await startRestore(target.storage, undefined, '', SLOT)).toEqual({ ok: false, code: 'backup_not_found' });
-    expect(await startRestore(target.storage, bucket.bucket, 'backups/2020-01-01T000000Z/', SLOT)).toEqual({ ok: false, code: 'backup_not_found' });
+    expect(await startRestore(target.storage, bucket.bucket, 'backups/2020-01-01T000000Z/', SLOT)).toEqual({
+      ok: false,
+      code: 'backup_not_found',
+    });
     const unsupported = async (change: (value: Manifest) => unknown) => {
       const copy = new MemoryBucket();
-      for (const [key, object] of bucket.objects) await copy.put(key, object.data, { customMetadata: object.customMetadata });
+      for (const [key, object] of bucket.objects)
+        await copy.put(key, object.data, { customMetadata: object.customMetadata });
       const value = structuredClone(manifest);
       await copy.put(`${PREFIX}${MANIFEST}`, JSON.stringify(change(value) ?? value));
       return startRestore(stateStore().storage, copy.bucket, PREFIX, SLOT);
     };
     for (const change of [
-      (value: Manifest) => { value.format = 'other-backup-v1'; },
-      (value: Manifest) => { value.schema_version = 99; },
-      (value: Manifest) => { value.tables.push({ ...value.tables.find((item) => item.name === 'clients'), name: 'unknown_table' } as Manifest['tables'][number]); },
-      (value: Manifest) => { value.tables.find((item) => item.name === 'clients')?.columns.push('unknown_column'); },
-      (value: Manifest) => { const table = value.tables.find((item) => item.name === 'usage_daily'); if (table) table.key = ['day']; },
-      (value: Manifest) => { const part = value.tables.find((item) => item.name === 'clients')?.parts[0]; if (part) part.key = 'backups/2020-01-01T000000Z/tables/x/00001.ndjson.gz'; },
-    ]) expect(await unsupported(change)).toEqual({ ok: false, code: 'backup_unsupported' });
+      (value: Manifest) => {
+        value.format = 'other-backup-v1';
+      },
+      (value: Manifest) => {
+        value.schema_version = 99;
+      },
+      (value: Manifest) => {
+        value.tables.push({
+          ...value.tables.find((item) => item.name === 'clients'),
+          name: 'unknown_table',
+        } as Manifest['tables'][number]);
+      },
+      (value: Manifest) => {
+        value.tables.find((item) => item.name === 'clients')?.columns.push('unknown_column');
+      },
+      (value: Manifest) => {
+        const table = value.tables.find((item) => item.name === 'usage_daily');
+        if (table) table.key = ['day'];
+      },
+      (value: Manifest) => {
+        const part = value.tables.find((item) => item.name === 'clients')?.parts[0];
+        if (part) part.key = 'backups/2020-01-01T000000Z/tables/x/00001.ndjson.gz';
+      },
+    ])
+      expect(await unsupported(change)).toEqual({ ok: false, code: 'backup_unsupported' });
     expect(json(bucket, LATEST)).toEqual({ key: PREFIX });
   });
 
@@ -129,10 +197,17 @@ describe('a restore', () => {
     if (!part || !original) throw new Error('no part');
     bucket.objects.set(part.key, { ...original, data: new Uint8Array([1, 2, 3]) });
     expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT)).toEqual({ ok: true });
-    expect(await startRestore(target.storage, bucket.bucket, 'backups/2020-01-01T000000Z/', SLOT)).toEqual({ ok: false, code: 'restore_running' });
+    expect(await startRestore(target.storage, bucket.bucket, 'backups/2020-01-01T000000Z/', SLOT)).toEqual({
+      ok: false,
+      code: 'restore_running',
+    });
     const times = await run(target, bucket, SLOT);
     expect(times).toEqual([SLOT, SLOT + RESTORE_RETRY_MS, SLOT + 2 * RESTORE_RETRY_MS].slice(0, RESTORE_MAX_ERRORS));
-    expect(restoreState(target.storage)).toMatchObject({ phase: 'failed', error_code: 'part_hash_mismatch', errors: RESTORE_MAX_ERRORS });
+    expect(restoreState(target.storage)).toMatchObject({
+      phase: 'failed',
+      error_code: 'part_hash_mismatch',
+      errors: RESTORE_MAX_ERRORS,
+    });
     expect(restoreUnfinished(target.storage)).toBe(true);
     // The tables before the bad part are in; the part is back, and the same call resumes from it.
     bucket.objects.set(part.key, original);
@@ -152,6 +227,10 @@ describe('a restore', () => {
     await run(target, bucket, SLOT);
     const state = restoreState(target.storage);
     expect(state).toMatchObject({ phase: 'failed', error_code: 'verification_failed' });
-    expect(state?.verification?.find((item) => item.name === 'clients')).toMatchObject({ ok: false, expected: 4, restored: 3 });
+    expect(state?.verification?.find((item) => item.name === 'clients')).toMatchObject({
+      ok: false,
+      expected: 4,
+      restored: 3,
+    });
   });
 });

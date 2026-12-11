@@ -3,12 +3,26 @@
  * numbers only) that the attention strip, the views and the personal MCP's `service.attention` events read.
  */
 import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
-import { GUARD_SHED_PERCENT, QUOTA_CRITICAL_PERCENT, type CanaryStage, type OpsApp, type OpsSeverity, type OpsStatus, type QuotaPlan, type QuotaRow } from './api-types.ts';
+import {
+  GUARD_SHED_PERCENT,
+  QUOTA_CRITICAL_PERCENT,
+  type CanaryStage,
+  type OpsApp,
+  type OpsSeverity,
+  type OpsStatus,
+  type QuotaPlan,
+  type QuotaRow,
+} from './api-types.ts';
 import { DRIFT_UNAVAILABLE_AFTER_DAYS } from './api-types.ts';
 import type { CopyFacts } from '@ziyixi/backup-copy';
 import { backupConditions, drillConditions, type BackupFacts } from './backup.ts';
 import type { DrillRecord } from '@ziyixi/backup-kit';
-import { CAPABILITY_REPORTS, capabilityConditions, type CapabilityReport, type CapabilityWatch } from './capability-report.ts';
+import {
+  CAPABILITY_REPORTS,
+  capabilityConditions,
+  type CapabilityReport,
+  type CapabilityWatch,
+} from './capability-report.ts';
 import { actionsConditions, type ActionsDoc } from './github-actions.ts';
 import { CANARY_DISABLED_CODE, type CanaryRecord } from './canary.ts';
 import { CONFIG_DRIFT_CATEGORIES, configurationFindings, type DriftDoc } from './drift.ts';
@@ -131,7 +145,8 @@ export function configurationDrift(doc: DriftDoc): Candidate | null {
   const total = configurationFindings(doc.counts);
   if (doc.checked_at === null || total === 0) return null;
   const metrics: Record<string, number> = { total };
-  for (const category of CONFIG_DRIFT_CATEGORIES) if (doc.counts[category] > 0) metrics[category] = doc.counts[category];
+  for (const category of CONFIG_DRIFT_CATEGORIES)
+    if (doc.counts[category] > 0) metrics[category] = doc.counts[category];
   return { source: 'dashboard', code: 'config_drift', severity: 'warning', metrics };
 }
 
@@ -142,7 +157,10 @@ export function candidates(input: DigestInput): Candidate[] {
 
   if (!usage.configured) {
     out.push({ source: 'dashboard', code: 'usage_not_configured', severity: 'warning', metrics: {} });
-  } else if (usage.consecutive_failures > 0 && (usage.fetched_at === null || now - usage.fetched_at >= USAGE_UNAVAILABLE_AFTER_MS)) {
+  } else if (
+    usage.consecutive_failures > 0 &&
+    (usage.fetched_at === null || now - usage.fetched_at >= USAGE_UNAVAILABLE_AFTER_MS)
+  ) {
     out.push({
       source: 'dashboard',
       code: 'usage_unavailable',
@@ -153,7 +171,9 @@ export function candidates(input: DigestInput): Candidate[] {
   const activePlan: QuotaPlan = usage.plan ?? 'free';
   // A line forecast today (usage-history.ts: its recent rate, the windows' expected extra counted) is judged by the
   // forecast, not by the straight-line projection below, which knows no windows.
-  const forecastLines = new Set<string>((usage.fresh ? input.usageHistory?.forecasts ?? [] : []).map((forecast) => forecast.quota));
+  const forecastLines = new Set<string>(
+    (usage.fresh ? (input.usageHistory?.forecasts ?? []) : []).map((forecast) => forecast.quota),
+  );
   if (usage.fresh) {
     for (const row of usage.rows) {
       if (activePlan === 'free' && row.id === 'do_duration' && row.breakdown.length > 0 && row.limit > 0) {
@@ -215,7 +235,12 @@ export function candidates(input: DigestInput): Candidate[] {
   // The usage history (docs/design.md §20): yesterday's high day of a line that no window explains, and a line that
   // runs out before its period ends at its recent rate (judged only on a fresh read).
   for (const anomaly of input.usageHistory?.anomalies ?? []) {
-    out.push({ source: 'cloudflare', code: `${anomaly.quota}_anomaly`, severity: 'warning', metrics: { used: anomaly.used, baseline: anomaly.baseline, ratio: anomaly.ratio } });
+    out.push({
+      source: 'cloudflare',
+      code: `${anomaly.quota}_anomaly`,
+      severity: 'warning',
+      metrics: { used: anomaly.used, baseline: anomaly.baseline, ratio: anomaly.ratio },
+    });
   }
   if (usage.fresh) {
     for (const forecast of input.usageHistory?.forecasts ?? []) {
@@ -234,7 +259,9 @@ export function candidates(input: DigestInput): Candidate[] {
           remaining_at_period_end: forecast.remaining_at_period_end,
           window_extra: forecast.window_extra,
           windows: forecast.windows,
-          ...(forecast.remaining_after_window === null ? {} : { remaining_after_window: forecast.remaining_after_window }),
+          ...(forecast.remaining_after_window === null
+            ? {}
+            : { remaining_after_window: forecast.remaining_after_window }),
         },
       });
     }
@@ -249,14 +276,20 @@ export function candidates(input: DigestInput): Candidate[] {
     const drift = configurationDrift(doc);
     if (drift !== null) out.push(drift);
     if (doc.consecutive_failed_days >= DRIFT_UNAVAILABLE_AFTER_DAYS) {
-      out.push({ source: 'dashboard', code: 'drift_unavailable', severity: 'warning', metrics: { consecutive_failed_days: doc.consecutive_failed_days } });
+      out.push({
+        source: 'dashboard',
+        code: 'drift_unavailable',
+        severity: 'warning',
+        metrics: { consecutive_failed_days: doc.consecutive_failed_days },
+      });
     }
   }
 
   // Home's own backup, like an app's: stale (critical) or the last job failed (warning); its second copy failed or
   // stale (warnings).
   for (const condition of backupConditions(input.backup ?? null, now)) out.push({ source: 'dashboard', ...condition });
-  for (const condition of secondCopyConditions(input.secondCopy ?? null, now)) out.push({ source: 'dashboard', ...condition });
+  for (const condition of secondCopyConditions(input.secondCopy ?? null, now))
+    out.push({ source: 'dashboard', ...condition });
   // Its monthly restore drill (restore.ts): the newest drill failed, or none passed for 35 days (warnings).
   for (const condition of drillConditions(input.drill ?? null, now)) out.push({ source: 'dashboard', ...condition });
 
@@ -276,7 +309,10 @@ export function candidates(input: DigestInput): Candidate[] {
   if (run !== null && run.finished_at !== null) {
     const since = iso(run.finished_at);
     if (run.outcome === 'failed' && run.stage !== null) {
-      const metrics: Record<string, number> = { attempts: run.delivery.attempts, timed_out: run.code === 'timeout' ? 1 : 0 };
+      const metrics: Record<string, number> = {
+        attempts: run.delivery.attempts,
+        timed_out: run.code === 'timeout' ? 1 : 0,
+      };
       if (run.delivery.last_http_status !== null) metrics.last_http_status = run.delivery.last_http_status;
       out.push({ source: 'dashboard', code: CANARY_CODES[run.stage], severity: 'critical', since, metrics });
     } else if (run.outcome === 'skipped' && run.code !== CANARY_DISABLED_CODE) {
@@ -306,11 +342,22 @@ export function candidates(input: DigestInput): Candidate[] {
       });
     }
     if (health.consecutive_failures >= 2) {
-      out.push({ source: app, code: 'app_unreachable', severity: 'critical', metrics: { consecutive_failures: health.consecutive_failures } });
+      out.push({
+        source: app,
+        code: 'app_unreachable',
+        severity: 'critical',
+        metrics: { consecutive_failures: health.consecutive_failures },
+      });
     }
     const status = health.status;
     if (status === null || health.status_at === null || now - health.status_at > STATUS_SIGNAL_MAX_AGE_MS) continue;
-    if (status.health === 'down' && !(app === 'notion-publish' && status.signals.some((signal) => signal.code === 'website_sync_provider_unavailable'))) out.push({ source: app, code: 'app_down', severity: 'critical', metrics: {} });
+    if (
+      status.health === 'down' &&
+      !(
+        app === 'notion-publish' && status.signals.some((signal) => signal.code === 'website_sync_provider_unavailable')
+      )
+    )
+      out.push({ source: app, code: 'app_down', severity: 'critical', metrics: {} });
     out.push(...signalItems(app, status));
   }
   for (const [entry, health] of Object.entries(input.probed ?? {})) {
@@ -324,28 +371,42 @@ export function candidates(input: DigestInput): Candidate[] {
     const reports: CredentialReport[] = [{ source: 'dashboard', credentials: input.vault.home }];
     for (const app of OPS_APPS) {
       const health = input.apps[app];
-      if (health.status === null || health.status_at === null || now - health.status_at > STATUS_SIGNAL_MAX_AGE_MS) continue;
+      if (health.status === null || health.status_at === null || now - health.status_at > STATUS_SIGNAL_MAX_AGE_MS)
+        continue;
       reports.push({ source: app, credentials: health.status.credentials ?? [] });
     }
     out.push(...vaultCopyConditions(input.vault.copy, reports));
   }
   // A declared capability that a fresh status has not reported past its deadline (warning, one per source).
   if (input.capabilityWatch !== undefined) {
-    out.push(...capabilityConditions(input.capabilityWatch, { ...input.probed, ...input.apps }, now, STATUS_SIGNAL_MAX_AGE_MS,
-      input.capabilityReports ?? CAPABILITY_REPORTS));
+    out.push(
+      ...capabilityConditions(
+        input.capabilityWatch,
+        { ...input.probed, ...input.apps },
+        now,
+        STATUS_SIGNAL_MAX_AGE_MS,
+        input.capabilityReports ?? CAPABILITY_REPORTS,
+      ),
+    );
   }
   return out;
 }
 
 /** An app status's warning and critical signals as items of `source`. */
 function signalItems(source: string, status: OpsStatus): Candidate[] {
-  return status.signals.flatMap((signal): Candidate[] => signal.severity === 'info' || !isOpsCode(signal.code) ? [] : [{
-    source,
-    code: signal.code,
-    severity: signal.severity,
-    metrics: signal.metrics,
-    ...(isTimestamp(signal.since) ? { since: signal.since } : {}),
-  }]);
+  return status.signals.flatMap((signal): Candidate[] =>
+    signal.severity === 'info' || !isOpsCode(signal.code)
+      ? []
+      : [
+          {
+            source,
+            code: signal.code,
+            severity: signal.severity,
+            metrics: signal.metrics,
+            ...(isTimestamp(signal.since) ? { since: signal.since } : {}),
+          },
+        ],
+  );
 }
 
 const RANK: Readonly<Record<OpsSeverity, number>> = { critical: 0, warning: 1, info: 2 };
@@ -358,7 +419,12 @@ export function itemKey(item: { readonly source: string; readonly code: string }
  * Warning/critical only, deduplicated by source:code (highest severity wins), critical first then
  * source then code, at most 20. `since` is the app's own when it has one, else `firstSeen` of the key.
  */
-export function finalizeItems(list: readonly Candidate[], firstSeen: ReadonlyMap<string, number>, now: number, limit = DIGEST_ITEMS_MAX): OpsReportItem[] {
+export function finalizeItems(
+  list: readonly Candidate[],
+  firstSeen: ReadonlyMap<string, number>,
+  now: number,
+  limit = DIGEST_ITEMS_MAX,
+): OpsReportItem[] {
   const byKey = new Map<string, Candidate>();
   for (const candidate of list) {
     if (candidate.severity === 'info' || !isOpsSource(candidate.source) || !isOpsCode(candidate.code)) continue;
@@ -367,7 +433,9 @@ export function finalizeItems(list: readonly Candidate[], firstSeen: ReadonlyMap
     if (existing === undefined || RANK[candidate.severity] < RANK[existing.severity]) byKey.set(key, candidate);
   }
   return [...byKey.values()]
-    .sort((a, b) => RANK[a.severity] - RANK[b.severity] || a.source.localeCompare(b.source) || a.code.localeCompare(b.code))
+    .sort(
+      (a, b) => RANK[a.severity] - RANK[b.severity] || a.source.localeCompare(b.source) || a.code.localeCompare(b.code),
+    )
     .slice(0, limit)
     .map((c) => ({
       source: c.source,

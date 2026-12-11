@@ -20,8 +20,9 @@ export const OP_CATALOG_ERROR_CODES: readonly string[] = [...ERROR_CODES, 'not_f
 
 /** Rejects only with one of `codes` (ops-v1's ErrorCodes by default); a bug or provider error is `unavailable`. */
 export async function opsCall<T>(operation: () => Promise<T>, codes: readonly string[] = ERROR_CODES): Promise<T> {
-  try { return await operation(); }
-  catch (error) {
+  try {
+    return await operation();
+  } catch (error) {
     const code = error instanceof Error && codes.includes(error.message) ? error.message : 'unavailable';
     throw new Error(code);
   }
@@ -34,9 +35,15 @@ function state(env: Env): DurableObjectStub<StorageState> {
 
 export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catalog.OpCatalogService {
   async status(): Promise<wire.OpsStatus> {
-    try { return await state(this.env).opsStatus(); } catch { return buildOpsStatus(); }
+    try {
+      return await state(this.env).opsStatus();
+    } catch {
+      return buildOpsStatus();
+    }
   }
-  setGuard(): Promise<wire.GuardState> { return Promise.reject(new Error('invalid_input')); }
+  setGuard(): Promise<wire.GuardState> {
+    return Promise.reject(new Error('invalid_input'));
+  }
   runOp(input: catalog.RunOpInput): Promise<catalog.OpRun> {
     return opsCall(async () => {
       parseRunOpInput(input);

@@ -37,9 +37,22 @@ export const daemonLabel = (state: string): string => (state === 'missing' ? 'æœ
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'unknown';
 const TONES: Readonly<Record<string, Tone>> = {
-  fresh: 'ok', active: 'ok', running: 'ok', accepting: 'ok', ready: 'ok', healthy: 'ok', clean: 'ok',
-  failed: 'bad', unhealthy: 'bad', unavailable: 'bad', missing: 'bad', stopped: 'bad', manual_required: 'bad',
-  unknown: 'unknown', never_seen: 'unknown', unsupported: 'unknown',
+  fresh: 'ok',
+  active: 'ok',
+  running: 'ok',
+  accepting: 'ok',
+  ready: 'ok',
+  healthy: 'ok',
+  clean: 'ok',
+  failed: 'bad',
+  unhealthy: 'bad',
+  unavailable: 'bad',
+  missing: 'bad',
+  stopped: 'bad',
+  manual_required: 'bad',
+  unknown: 'unknown',
+  never_seen: 'unknown',
+  unsupported: 'unknown',
 };
 /** Severity of a state word; anything not listed is "needs attention", never silently healthy. */
 export const tone = (value: string): Tone => TONES[value] ?? 'warn';

@@ -9,7 +9,10 @@ function allowedOrigins(env: Env, url: URL): string[] {
   return origins;
 }
 /** GET /api/csrf for a UI from before the keyless change: a static token, no cookie (until 2026-11-02). */
-export function issueCsrf(): Response { return jsonResponse({ token: '1' }); }
+export function issueCsrf(): Response {
+  return jsonResponse({ token: '1' });
+}
 export async function verifyCsrf(request: Request, env: Env): Promise<void> {
-  if (!(await verify(request, { allowedOrigins: allowedOrigins(env, new URL(request.url)) })).ok) throw uiError('CSRF_FAILED');
+  if (!(await verify(request, { allowedOrigins: allowedOrigins(env, new URL(request.url)) })).ok)
+    throw uiError('CSRF_FAILED');
 }

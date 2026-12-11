@@ -24,7 +24,15 @@
  * so one first run on a busy moment cannot fail the test alone. A median speed above MAX_SPEED fails it.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { COLD_ISOLATES, connectCpuMeter, CPU_TEST_TIMEOUT_MS, FREE_CPU_MS, measureInIsolates, type Isolate, type Measurement } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
+import {
+  COLD_ISOLATES,
+  connectCpuMeter,
+  CPU_TEST_TIMEOUT_MS,
+  FREE_CPU_MS,
+  measureInIsolates,
+  type Isolate,
+  type Measurement,
+} from '../../../../tools/workerd-cpu/workerd-cpu.mts';
 import { STATE, type BackupState } from '../../src/backup-runner.ts';
 import { EXPORT_PAGE, IMPORT_LINES_MAX, LINKS_MAX, LIST_PAGE } from '../../src/limits.ts';
 import { accessClaims, testIssuer } from '../jwt.ts';
@@ -131,7 +139,17 @@ async function startIsolate(): Promise<LinksIsolate> {
 
 /** Writes state.json with no job, `fields` over a never-run backup. */
 async function putState(h: Harness, fields: Partial<BackupState>): Promise<void> {
-  const state: BackupState = { since: Date.now(), next_run: 0, failed_jobs: 0, status: 'never', last_backup_at: null, last_key: '', error_code: '', job: null, ...fields };
+  const state: BackupState = {
+    since: Date.now(),
+    next_run: 0,
+    failed_jobs: 0,
+    status: 'never',
+    last_backup_at: null,
+    last_key: '',
+    error_code: '',
+    job: null,
+    ...fields,
+  };
   await (await h.mf.getR2Bucket('BACKUPS', 'links')).put(STATE, JSON.stringify(state));
 }
 
@@ -147,10 +165,22 @@ async function session({ h, meter }: LinksIsolate): Promise<Measurement[]> {
   // The isolate's very first request: an anonymous redirect of a public link.
   const cold = await meter.measure(REDIRECT_COLD, () => expectStatus(h, '/key-0000/x', 302), 1);
   const redirects: Measurement[] = [
-    await meter.measure('GET /<public key>/<rest> (anonymous, APPEND)', () => expectStatus(h, '/key-0002/a/b%20c', 302), RUNS),
-    await meter.measure('GET /<private key> (anonymous: the continuation)', () => expectStatus(h, '/key-0001', 302), RUNS),
+    await meter.measure(
+      'GET /<public key>/<rest> (anonymous, APPEND)',
+      () => expectStatus(h, '/key-0002/a/b%20c', 302),
+      RUNS,
+    ),
+    await meter.measure(
+      'GET /<private key> (anonymous: the continuation)',
+      () => expectStatus(h, '/key-0001', 302),
+      RUNS,
+    ),
     await meter.measure('GET /<unknown key> (anonymous)', () => expectStatus(h, '/no-such-key', 302), RUNS),
-    await meter.measure('GET /<private key> (the owner: Access cookie verified)', () => expectStatus(h, '/key-0001', 302, { headers: cookie }), RUNS),
+    await meter.measure(
+      'GET /<private key> (the owner: Access cookie verified)',
+      () => expectStatus(h, '/key-0001', 302, { headers: cookie }),
+      RUNS,
+    ),
     await meter.measure('GET /<key>+ (preview)', () => expectStatus(h, '/key-0002+', 200), RUNS),
   ];
 
@@ -159,7 +189,12 @@ async function session({ h, meter }: LinksIsolate): Promise<Measurement[]> {
   const csrfToken = (await csrf.json<{ token: string }>()).token;
   const csrfCookie = (csrf.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
   const lines = Array.from({ length: IMPORT_LINES_MAX }, (_, n) =>
-    JSON.stringify({ name: `links/new-${String(n)}`, target: `https://example.org/${String(n)}`, description: 'Imported synthetic link', tags: ['imported'] }),
+    JSON.stringify({
+      name: `links/new-${String(n)}`,
+      target: `https://example.org/${String(n)}`,
+      description: 'Imported synthetic link',
+      tags: ['imported'],
+    }),
   ).join('\n');
   const importOnce = async () => {
     // Each run imports into an empty slice of keys: delete the previous run's links first (outside D1's limit).
@@ -167,19 +202,45 @@ async function session({ h, meter }: LinksIsolate): Promise<Measurement[]> {
     await h.sql("DELETE FROM link_revisions WHERE key LIKE 'new-%'");
   };
   // The isolate's first API request, alone: what every later API request no longer pays.
-  const apiInit = await meter.measure(API_INIT, () => expectStatus(h, '/_/api/v1/links?page_size=1', 200, { headers: owner }), 1);
+  const apiInit = await meter.measure(
+    API_INIT,
+    () => expectStatus(h, '/_/api/v1/links?page_size=1', 200, { headers: owner }),
+    1,
+  );
   const api: Measurement[] = [
-    await meter.measure(`GET /_/api/v1/links (a full page of ${String(LIST_PAGE)})`, () => expectStatus(h, '/_/api/v1/links', 200, { headers: owner }), RUNS),
-    await meter.measure('GET /_/api/v1/links, filtered (2 literals over every link)', () => expectStatus(h, `/_/api/v1/links?filter=${encodeURIComponent('tag-two t3')}`, 200, { headers: owner }), RUNS),
-    await meter.measure(`GET /_/api/v1/links:export (a full page of ${String(EXPORT_PAGE)})`, () => expectStatus(h, '/_/api/v1/links:export', 200, { headers: owner }), RUNS),
-    await meter.measure(`POST /_/api/v1/links:import (${String(IMPORT_LINES_MAX)} lines)`, async () => {
-      await importOnce();
-      await expectStatus(h, '/_/api/v1/links:import', 200, {
-        method: 'POST',
-        headers: { ...owner, 'content-type': 'application/json', origin: `https://${SYNTHETIC_BINDINGS['PUBLIC_HOST'] ?? ''}`, 'x-csrf-token': csrfToken, cookie: csrfCookie },
-        body: JSON.stringify({ content: lines, request_id: op() }),
-      });
-    }, RUNS),
+    await meter.measure(
+      `GET /_/api/v1/links (a full page of ${String(LIST_PAGE)})`,
+      () => expectStatus(h, '/_/api/v1/links', 200, { headers: owner }),
+      RUNS,
+    ),
+    await meter.measure(
+      'GET /_/api/v1/links, filtered (2 literals over every link)',
+      () => expectStatus(h, `/_/api/v1/links?filter=${encodeURIComponent('tag-two t3')}`, 200, { headers: owner }),
+      RUNS,
+    ),
+    await meter.measure(
+      `GET /_/api/v1/links:export (a full page of ${String(EXPORT_PAGE)})`,
+      () => expectStatus(h, '/_/api/v1/links:export', 200, { headers: owner }),
+      RUNS,
+    ),
+    await meter.measure(
+      `POST /_/api/v1/links:import (${String(IMPORT_LINES_MAX)} lines)`,
+      async () => {
+        await importOnce();
+        await expectStatus(h, '/_/api/v1/links:import', 200, {
+          method: 'POST',
+          headers: {
+            ...owner,
+            'content-type': 'application/json',
+            origin: `https://${SYNTHETIC_BINDINGS['PUBLIC_HOST'] ?? ''}`,
+            'x-csrf-token': csrfToken,
+            cookie: csrfCookie,
+          },
+          body: JSON.stringify({ content: lines, request_id: op() }),
+        });
+      },
+      RUNS,
+    ),
   ];
   // The owner's first request armed the Alarm, whose run found nothing due. Then a job is due at once, and each run is
   // brought forward to now (arm(true)) instead of waiting STEP_MS.
@@ -192,8 +253,15 @@ async function session({ h, meter }: LinksIsolate): Promise<Measurement[]> {
   };
   const step = async () => {
     const object = await h.mf.getR2Bucket('BACKUPS', 'links').then((bucket) => bucket.get(STATE));
-    const state = (await object?.json()) as { job: { planned: boolean; cursors: { done: boolean }[] } | null } | undefined;
-    return !state?.job ? 'idle' : !state.job.planned ? 'plan' : state.job.cursors.some((cursor) => !cursor.done) ? 'export' : 'finish';
+    const state = (await object?.json()) as
+      { job: { planned: boolean; cursors: { done: boolean }[] } | null } | undefined;
+    return !state?.job
+      ? 'idle'
+      : !state.job.planned
+        ? 'plan'
+        : state.job.cursors.some((cursor) => !cursor.done)
+          ? 'export'
+          : 'finish';
   };
   const backup: Measurement[] = [await meter.measure(BACKUP_PLAN, tick, 1)];
   if ((await step()) !== 'export') throw new Error('the plan did not open the export');
@@ -209,7 +277,9 @@ async function session({ h, meter }: LinksIsolate): Promise<Measurement[]> {
   backup.push(await meter.measure(COPY_STEP, copyRun, 1));
   const copied = async () => {
     const answer = await h.ops('status');
-    return 'ok' in answer && (answer.ok as { counters: Record<string, number> }).counters.second_copy_at_ms !== undefined;
+    return (
+      'ok' in answer && (answer.ok as { counters: Record<string, number> }).counters.second_copy_at_ms !== undefined
+    );
   };
   for (let steps = 0; !(await copied()); steps++) {
     if (steps === 50) throw new Error('the second copy did not end');
@@ -220,8 +290,16 @@ async function session({ h, meter }: LinksIsolate): Promise<Measurement[]> {
   let opRuns = 0;
   const runOp = async () => {
     const run_id = `op-cpu-${String(++opRuns).padStart(8, '0')}`;
-    const answer = await h.ops('runOp', { run_id, op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' });
-    if (!('ok' in answer) || (answer.ok as { code?: unknown }).code !== 'recent_backup') throw new Error(`runOp: ${JSON.stringify(answer)}`);
+    const answer = await h.ops('runOp', {
+      run_id,
+      op: 'backup_now',
+      target: null,
+      until: null,
+      reason: 'backup_stale',
+      via: 'agent',
+    });
+    if (!('ok' in answer) || (answer.ok as { code?: unknown }).code !== 'recent_backup')
+      throw new Error(`runOp: ${JSON.stringify(answer)}`);
   };
   const getOpRun = async () => {
     const answer = await h.ops('getOpRun', 'op-cpu-00000001');
@@ -250,27 +328,30 @@ const REDIRECTS = new Set([
   'GET /<key>+ (preview)',
 ]);
 
-
 describe('CPU per request (Workers Free: 10 ms)', () => {
-  it('a redirect costs about a millisecond, and the heaviest owner requests stay well below the limit', { timeout: CPU_TEST_TIMEOUT_MS }, async () => {
-    const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);
-    console.log(
-      `cpu bounds (reference ms, medians of ${String(COLD_ISOLATES)} isolates): redirect first < ${REDIRECT_COLD_BOUND_MS.toFixed(2)}, ` +
-        `median < ${REDIRECT_BOUND_MS.toFixed(2)}; API's first request < ${API_INIT_BOUND_MS.toFixed(2)}, API first < ${API_COLD_BOUND_MS.toFixed(2)}, ` +
-        `median < ${API_BOUND_MS.toFixed(2)}; backup export warm median < ${BACKUP_EXPORT_WARM_BOUND_MS.toFixed(2)}`,
-    );
-    for (const { label, first, median } of reference.values()) {
-      if (label === REDIRECT_COLD) expect(first, label).toBeLessThan(REDIRECT_COLD_BOUND_MS);
-      else if (label === API_INIT) expect(first, label).toBeLessThan(API_INIT_BOUND_MS);
-      else if (REDIRECTS.has(label)) {
-        expect(first, `${label}: first run`).toBeLessThan(REDIRECT_COLD_BOUND_MS);
-        expect(median, `${label}: warm median`).toBeLessThan(REDIRECT_BOUND_MS);
-      } else {
-        expect(first, `${label}: first run`).toBeLessThan(API_COLD_BOUND_MS);
-        const warmBound = label === BACKUP_EXPORT || label === COPY_STEP ? BACKUP_EXPORT_WARM_BOUND_MS : API_BOUND_MS;
-        expect(median, `${label}: warm median`).toBeLessThan(warmBound);
+  it(
+    'a redirect costs about a millisecond, and the heaviest owner requests stay well below the limit',
+    { timeout: CPU_TEST_TIMEOUT_MS },
+    async () => {
+      const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);
+      console.log(
+        `cpu bounds (reference ms, medians of ${String(COLD_ISOLATES)} isolates): redirect first < ${REDIRECT_COLD_BOUND_MS.toFixed(2)}, ` +
+          `median < ${REDIRECT_BOUND_MS.toFixed(2)}; API's first request < ${API_INIT_BOUND_MS.toFixed(2)}, API first < ${API_COLD_BOUND_MS.toFixed(2)}, ` +
+          `median < ${API_BOUND_MS.toFixed(2)}; backup export warm median < ${BACKUP_EXPORT_WARM_BOUND_MS.toFixed(2)}`,
+      );
+      for (const { label, first, median } of reference.values()) {
+        if (label === REDIRECT_COLD) expect(first, label).toBeLessThan(REDIRECT_COLD_BOUND_MS);
+        else if (label === API_INIT) expect(first, label).toBeLessThan(API_INIT_BOUND_MS);
+        else if (REDIRECTS.has(label)) {
+          expect(first, `${label}: first run`).toBeLessThan(REDIRECT_COLD_BOUND_MS);
+          expect(median, `${label}: warm median`).toBeLessThan(REDIRECT_BOUND_MS);
+        } else {
+          expect(first, `${label}: first run`).toBeLessThan(API_COLD_BOUND_MS);
+          const warmBound = label === BACKUP_EXPORT || label === COPY_STEP ? BACKUP_EXPORT_WARM_BOUND_MS : API_BOUND_MS;
+          expect(median, `${label}: warm median`).toBeLessThan(warmBound);
+        }
       }
-    }
-    expect(reference.size).toBe(2 + REDIRECTS.size + 4 + 5 + 2);
-  });
+      expect(reference.size).toBe(2 + REDIRECTS.size + 4 + 5 + 2);
+    },
+  );
 });

@@ -63,7 +63,12 @@ export function contentTypeFits(source: SourceConfig, mediaType: string, markdow
     case 'embedded':
       return html;
     case 'feed':
-      return /(?:^|\/|\+)(?:xml|json)$/.test(type) || type === 'application/rss+xml' || type === 'application/atom+xml' || type === 'text/plain';
+      return (
+        /(?:^|\/|\+)(?:xml|json)$/.test(type) ||
+        type === 'application/rss+xml' ||
+        type === 'application/atom+xml' ||
+        type === 'text/plain'
+      );
     case 'json':
       return /(?:^|\/|\+)json$/.test(type) || type === 'text/plain' || type === 'text/javascript';
   }

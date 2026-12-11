@@ -50,14 +50,16 @@ function createBackupStorage(): BackupStorage {
         database.exec(query);
         return { toArray: () => [], one: () => ({}), raw: () => [][Symbol.iterator]() };
       }
-      const values = bindings.map(value => value instanceof ArrayBuffer ? new Uint8Array(value) : value) satisfies SQLInputValue[];
+      const values = bindings.map((value) =>
+        value instanceof ArrayBuffer ? new Uint8Array(value) : value,
+      ) satisfies SQLInputValue[];
       const statement = database.prepare(query);
       if (/^(SELECT|PRAGMA)/i.test(trimmed)) {
         const rows = statement.all(...values) as Record<string, unknown>[];
         return {
           toArray: () => rows,
           one: () => rows[0] ?? {},
-          raw: () => rows.map(row => Object.values(row))[Symbol.iterator](),
+          raw: () => rows.map((row) => Object.values(row))[Symbol.iterator](),
         };
       }
       statement.run(...values);
@@ -66,7 +68,9 @@ function createBackupStorage(): BackupStorage {
   } as unknown as SqlStorage;
   const kv = {
     get: (key: string) => kvMap.get(key),
-    put: (key: string, value: unknown) => { kvMap.set(key, structuredClone(value)); },
+    put: (key: string, value: unknown) => {
+      kvMap.set(key, structuredClone(value));
+    },
     delete: (key: string) => kvMap.delete(key),
     list: () => new Map(kvMap),
   } as unknown as DurableObjectStorage['kv'];
@@ -127,15 +131,26 @@ it('reports the backup age, a stale backup and a failed job, and nothing without
   const now = SLOT + DAY;
   expect(backupOps(null, now)).toEqual({ counters: {}, signals: [], lastBackupAt: null });
   expect(backupOps({ status: 'never', last_backup_at: null, last_key: '', since: null }, now).signals).toEqual([]);
-  expect(backupOps({ status: 'ok', last_backup_at: SLOT, last_key: 'backups/x/', since: SLOT - 30 * DAY }, now)).toEqual({
-    counters: { backup_age_seconds: 86_400 }, signals: [], lastBackupAt: '2026-10-28T05:23:00.000Z' });
-  expect(backupOps({ status: 'failed', last_backup_at: now - BACKUP_STALE_MS - 1000, last_key: '', since: 0 }, now).signals).toEqual([
+  expect(
+    backupOps({ status: 'ok', last_backup_at: SLOT, last_key: 'backups/x/', since: SLOT - 30 * DAY }, now),
+  ).toEqual({
+    counters: { backup_age_seconds: 86_400 },
+    signals: [],
+    lastBackupAt: '2026-10-28T05:23:00.000Z',
+  });
+  expect(
+    backupOps({ status: 'failed', last_backup_at: now - BACKUP_STALE_MS - 1000, last_key: '', since: 0 }, now).signals,
+  ).toEqual([
     { code: 'backup_stale', severity: Severity.CRITICAL, metrics: { age_seconds: 3 * 86_400 + 1, has_backup: 1 } },
     { code: 'backup_failed', severity: Severity.WARNING, metrics: {} },
   ]);
   // Before the first complete backup, counted from the first job.
-  expect(backupOps({ status: 'running', last_backup_at: null, last_key: '', since: now - DAY }, now).signals).toEqual([]);
-  expect(backupOps({ status: 'failed', last_backup_at: null, last_key: '', since: now - 4 * DAY }, now).signals).toEqual([
+  expect(backupOps({ status: 'running', last_backup_at: null, last_key: '', since: now - DAY }, now).signals).toEqual(
+    [],
+  );
+  expect(
+    backupOps({ status: 'failed', last_backup_at: null, last_key: '', since: now - 4 * DAY }, now).signals,
+  ).toEqual([
     { code: 'backup_stale', severity: Severity.CRITICAL, metrics: { has_backup: 0 } },
     { code: 'backup_failed', severity: Severity.WARNING, metrics: {} },
   ]);
@@ -147,40 +162,43 @@ it('builds Ops status for status_unavailable, subscription_rejected, source_unav
     signals: [{ code: 'status_unavailable', severity: 'critical' }],
   });
 
-  const degraded = buildOpsStatus({
-    stage: 'work_memory',
-    build_sha: 'synthetic',
-    subscriptions: 2,
-    deliveries: { pending: 1, accepted: 4, failed: 0 },
-    last_delivery: {
-      event_id: 'evt-1',
-      state: 'accepted',
-      attempts: 1,
-      accepted_at: SLOT + 500,
-      error_code: null,
-      event_at: new Date(SLOT).toISOString(),
+  const degraded = buildOpsStatus(
+    {
+      stage: 'work_memory',
+      build_sha: 'synthetic',
+      subscriptions: 2,
+      deliveries: { pending: 1, accepted: 4, failed: 0 },
+      last_delivery: {
+        event_id: 'evt-1',
+        state: 'accepted',
+        attempts: 1,
+        accepted_at: SLOT + 500,
+        error_code: null,
+        event_at: new Date(SLOT).toISOString(),
+      },
+      sources: [
+        { name: 'task.changed', checked_at: SLOT - 1000, error_code: 'source_unavailable' },
+        { name: 'mail.ready', checked_at: SLOT, error_code: 'cursor_reset_required' },
+      ],
+      work: { open: 1, waiting: 0, pending_reports: 0 },
+      last_tool_at: SLOT - 2000,
+      last_subscription_at: SLOT - 3000,
+      last_subscription_request: {
+        method: 'events/subscribe',
+        phase: 'rejected',
+        rpc_code: -32015,
+        reason: 'challenge_failed',
+      },
+      backup: null,
+      restore: null,
+      drill: null,
+      verify: null,
+      second_copy: { status: 'not_configured', copied_at: null, backup_at: null, code: null, since: null },
+      guard: null,
+      meaning: 'synthetic',
     },
-    sources: [
-      { name: 'task.changed', checked_at: SLOT - 1000, error_code: 'source_unavailable' },
-      { name: 'mail.ready', checked_at: SLOT, error_code: 'cursor_reset_required' },
-    ],
-    work: { open: 1, waiting: 0, pending_reports: 0 },
-    last_tool_at: SLOT - 2000,
-    last_subscription_at: SLOT - 3000,
-    last_subscription_request: {
-      method: 'events/subscribe',
-      phase: 'rejected',
-      rpc_code: -32015,
-      reason: 'challenge_failed',
-    },
-    backup: null,
-    restore: null,
-    drill: null,
-    verify: null,
-    second_copy: { status: 'not_configured', copied_at: null, backup_at: null, code: null, since: null },
-    guard: null,
-    meaning: 'synthetic',
-  }, SLOT);
+    SLOT,
+  );
 
   expect(degraded).toMatchObject({
     health: 'degraded',
@@ -201,12 +219,15 @@ it('builds Ops status for status_unavailable, subscription_rejected, source_unav
     ],
   });
 
-  const ops = new Ops({} as ExecutionContext, {
-    SUBSCRIPTIONS: {
-      idFromName: () => ({}),
-      get: () => ({ getOpsStatus: () => Promise.reject(new Error('Synthetic DO failure')) }),
-    },
-  } as unknown as Env);
+  const ops = new Ops(
+    {} as ExecutionContext,
+    {
+      SUBSCRIPTIONS: {
+        idFromName: () => ({}),
+        get: () => ({ getOpsStatus: () => Promise.reject(new Error('Synthetic DO failure')) }),
+      },
+    } as unknown as Env,
+  );
   expect(await ops.status()).toMatchObject({
     health: 'down',
     signals: [{ code: 'status_unavailable', severity: 'critical' }],
@@ -226,21 +247,24 @@ it('surfaces backups_not_bound, part_hash_mismatch, part_rows_mismatch, and veri
     error: 'backups_not_bound',
   });
 
-  const makeBucket = (sha256: string, partRows: number, manifestRows = partRows, partBytes = compressed) => createR2Bucket({
-    [`${prefix}${MANIFEST}`]: JSON.stringify({
-      format: BACKUP_FORMAT,
-      schema_version: SCHEMA_VERSION,
-      created_at: '2026-10-28T05:23:00Z',
-      tables: [{
-        name: 'test_events',
-        columns: ['rowid', 'id'],
-        rows: manifestRows,
-        parts: [{ key: partKey, rows: partRows, sha256 }],
-      }],
-      kv: { rows: 0, parts: [] },
-    }),
-    [partKey]: partBytes,
-  });
+  const makeBucket = (sha256: string, partRows: number, manifestRows = partRows, partBytes = compressed) =>
+    createR2Bucket({
+      [`${prefix}${MANIFEST}`]: JSON.stringify({
+        format: BACKUP_FORMAT,
+        schema_version: SCHEMA_VERSION,
+        created_at: '2026-10-28T05:23:00Z',
+        tables: [
+          {
+            name: 'test_events',
+            columns: ['rowid', 'id'],
+            rows: manifestRows,
+            parts: [{ key: partKey, rows: partRows, sha256 }],
+          },
+        ],
+        kv: { rows: 0, parts: [] },
+      }),
+      [partKey]: partBytes,
+    });
 
   const started = await startRestore(storage, makeBucket(validSha, 2), prefix, SLOT);
   expect(started.status).toBe(202);
@@ -274,4 +298,3 @@ it('surfaces backups_not_bound, part_hash_mismatch, part_rows_mismatch, and veri
   });
   expect(verifyStorage.kv.get(RESTORE_KEY)).toBeDefined();
 });
-

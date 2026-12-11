@@ -24,13 +24,24 @@ export function fixture<T = Record<string, unknown>>(name: string): T {
 
 /** The selection call of the 10-28 run: in flight when the node ran out of its budget (synthetic). */
 export const TIMED_OUT_CALLS = {
-  model_calls: [{
-    name: `${BLOCKED_RUN}/modelCalls/00000000-0000-4000-8000-000000007803`,
-    node_id: 'selection', purpose: 'selection', requested_model: 'gpt-6.1-sol', state: 'failed', failure_code: 'timeout',
-    partial: true, turn_count: 1, completed_turn_count: 0, input_tokens: 8000, start_time: '2026-10-28T14:05:01Z',
-    end_time: '2026-10-28T14:07:41.300Z', update_time: '2026-10-28T14:07:41.300Z',
-    conversation: 'conversations/00000000-0000-4000-8000-000000008803',
-  }],
+  model_calls: [
+    {
+      name: `${BLOCKED_RUN}/modelCalls/00000000-0000-4000-8000-000000007803`,
+      node_id: 'selection',
+      purpose: 'selection',
+      requested_model: 'gpt-6.1-sol',
+      state: 'failed',
+      failure_code: 'timeout',
+      partial: true,
+      turn_count: 1,
+      completed_turn_count: 0,
+      input_tokens: 8000,
+      start_time: '2026-10-28T14:05:01Z',
+      end_time: '2026-10-28T14:07:41.300Z',
+      update_time: '2026-10-28T14:07:41.300Z',
+      conversation: 'conversations/00000000-0000-4000-8000-000000008803',
+    },
+  ],
 };
 
 /** A JSON body, or a factory of the whole Response (a Status error). */
@@ -64,7 +75,9 @@ export function serve(answers: Record<string, Answer>): string[] {
     const answer = answers[decodeURIComponent(new URL(input, 'https://news.example.test').pathname)];
     if (typeof answer === 'function') return Promise.resolve((answer as () => Response)());
     if (answer === undefined) {
-      return Promise.resolve(Response.json({ error: { code: 404, message: '', status: 'NOT_FOUND' } }, { status: 404 }));
+      return Promise.resolve(
+        Response.json({ error: { code: 404, message: '', status: 'NOT_FOUND' } }, { status: 404 }),
+      );
     }
     return Promise.resolve(Response.json(answer));
   });
@@ -75,5 +88,9 @@ export function serve(answers: Record<string, Answer>): string[] {
 export function show(hash = '#/'): void {
   window.location.hash = hash;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><App /></QueryClientProvider>);
+  render(
+    <QueryClientProvider client={client}>
+      <App />
+    </QueryClientProvider>,
+  );
 }

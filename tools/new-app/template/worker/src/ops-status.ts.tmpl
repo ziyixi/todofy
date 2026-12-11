@@ -36,13 +36,16 @@ const STEADY = { modes: { maintenance: false }, guard: { level: GuardLevel.NORMA
 
 export function appStatus(facts: AppFacts, now: number): wire.OpsStatus {
   const signals = facts.access ? [] : [{ code: 'access_not_configured', severity: Severity.CRITICAL }];
-  return toWire(OpsStatusSchema, create(OpsStatusSchema, {
-    ...STEADY,
-    version: 'ops-v1',
-    app: '{{app}}',
-    generatedAt: new Date(now).toISOString(),
-    health: signals.length > 0 ? Health.DEGRADED : Health.OK,
-    signals,
-    ...(facts.uiUrl ? { uiUrl: facts.uiUrl } : {}),
-  }));
+  return toWire(
+    OpsStatusSchema,
+    create(OpsStatusSchema, {
+      ...STEADY,
+      version: 'ops-v1',
+      app: '{{app}}',
+      generatedAt: new Date(now).toISOString(),
+      health: signals.length > 0 ? Health.DEGRADED : Health.OK,
+      signals,
+      ...(facts.uiUrl ? { uiUrl: facts.uiUrl } : {}),
+    }),
+  );
 }

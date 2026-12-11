@@ -1,18 +1,12 @@
-import { useState, type ClipboardEvent, type ReactNode } from "react";
-import {
-  ChartNoAxesColumnIncreasing,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Clock3,
-} from "lucide-react";
-import type { Catalog, Task, TaskDraft } from "../api";
-import { LabelPicker } from "./LabelPicker";
-import { TaskDescription } from "./TaskDescription";
-import { ProjectPicker } from "./ProjectPicker";
-import { PriorityPicker } from "./PriorityPicker";
-import { SchedulePicker } from "./SchedulePicker";
-import { StartAheadPicker } from "./StartAheadPicker";
+import { useState, type ClipboardEvent, type ReactNode } from 'react';
+import { ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight, Clock3 } from 'lucide-react';
+import type { Catalog, Task, TaskDraft } from '../api';
+import { LabelPicker } from './LabelPicker';
+import { TaskDescription } from './TaskDescription';
+import { ProjectPicker } from './ProjectPicker';
+import { PriorityPicker } from './PriorityPicker';
+import { SchedulePicker } from './SchedulePicker';
+import { StartAheadPicker } from './StartAheadPicker';
 interface Props {
   children?: ReactNode;
   executable: boolean;
@@ -62,17 +56,15 @@ export function TaskFields({
 }: Props) {
   const [openProperty, setOpenProperty] = useState<string | null>(null);
   const propertyOpenChange = (name: string) => (open: boolean) =>
-    setOpenProperty((current) =>
-      open ? name : current === name ? null : current,
-    );
+    setOpenProperty((current) => (open ? name : current === name ? null : current));
   const labelsField = (
     <LabelPicker
       labels={catalog.labels}
       selectedIds={draft.labelIds}
-      onChange={(ids) => patch("labelIds", ids)}
+      onChange={(ids) => patch('labelIds', ids)}
       disabled={busy}
-      open={openProperty === "labels"}
-      onOpenChange={propertyOpenChange("labels")}
+      open={openProperty === 'labels'}
+      onOpenChange={propertyOpenChange('labels')}
     />
   );
   return (
@@ -85,7 +77,7 @@ export function TaskFields({
             aria-label="Open parent task"
             onClick={() => onOpen(task.parentId)}
           >
-            {task.parentTitle || "Parent task"}
+            {task.parentTitle || 'Parent task'}
             <ChevronRight size={14} />
           </button>
         )}
@@ -93,9 +85,9 @@ export function TaskFields({
           {task && (
             <button
               type="button"
-              className={`task-finish priority-${draft.priority}${task.completed ? " is-completed" : ""}`}
-              aria-label={task.completed ? "Reopen task" : "Complete task"}
-              title={task.completed ? "Reopen task" : "Complete task"}
+              className={`task-finish priority-${draft.priority}${task.completed ? ' is-completed' : ''}`}
+              aria-label={task.completed ? 'Reopen task' : 'Complete task'}
+              title={task.completed ? 'Reopen task' : 'Complete task'}
               disabled={busy}
               onClick={() => void finish()}
             >
@@ -113,7 +105,7 @@ export function TaskFields({
             placeholder="Task name"
             value={draft.title}
             disabled={busy}
-            onChange={(event) => patch("title", event.target.value)}
+            onChange={(event) => patch('title', event.target.value)}
             onPaste={onTitlePaste}
             rows={1}
             maxLength={500}
@@ -123,7 +115,7 @@ export function TaskFields({
         {task ? (
           <TaskDescription
             value={draft.description}
-            onChange={(value) => patch("description", value)}
+            onChange={(value) => patch('description', value)}
             onDone={onDescriptionDone}
             busy={busy}
           />
@@ -138,7 +130,7 @@ export function TaskFields({
               placeholder="Description"
               value={draft.description}
               disabled={busy}
-              onChange={(event) => patch("description", event.target.value)}
+              onChange={(event) => patch('description', event.target.value)}
               rows={2}
             />
           </>
@@ -152,15 +144,14 @@ export function TaskFields({
             projectId={draft.projectId}
             sectionId={draft.sectionId}
             disabled={busy}
-            open={openProperty === "project"}
-            onOpenChange={propertyOpenChange("project")}
+            open={openProperty === 'project'}
+            onOpenChange={propertyOpenChange('project')}
             onChange={(projectId, sectionId) =>
               setDraft((current) => ({
                 ...current,
                 projectId,
                 sectionId,
-                parentId:
-                  current.projectId === projectId ? current.parentId : "",
+                parentId: current.projectId === projectId ? current.parentId : '',
               }))
             }
           />
@@ -168,16 +159,16 @@ export function TaskFields({
         <div className="task-property-group">
           <SchedulePicker
             label="Date"
-            open={openProperty === "date"}
-            onOpenChange={propertyOpenChange("date")}
+            open={openProperty === 'date'}
+            onOpenChange={propertyOpenChange('date')}
             value={draft.dueDate}
             disabled={busy}
             timeZone={draft.dueTimezone || catalog.timeZone}
             onChange={(value) => {
               if (!value) {
-                patch("recurrence", "");
-                setDateText("");
-                setPreview("");
+                patch('recurrence', '');
+                setDateText('');
+                setPreview('');
               }
               return setDate(value);
             }}
@@ -187,30 +178,29 @@ export function TaskFields({
             preview={preview}
             time={
               draft.dueDatetime
-                ? new Date(draft.dueDatetime).toLocaleTimeString("sv-SE", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    timeZone:
-                      draft.dueTimezone || catalog.timeZone || undefined,
+                ? new Date(draft.dueDatetime).toLocaleTimeString('sv-SE', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    timeZone: draft.dueTimezone || catalog.timeZone || undefined,
                   })
-                : ""
+                : ''
             }
             onTimeChange={executable ? setTime : undefined}
             recurrence={draft.recurrence}
             onRecurrenceChange={(value) => {
-              patch("recurrence", value);
-              setPreview("");
+              patch('recurrence', value);
+              setPreview('');
             }}
           />
           <SchedulePicker
             label="Deadline"
-            open={openProperty === "deadline"}
-            onOpenChange={propertyOpenChange("deadline")}
+            open={openProperty === 'deadline'}
+            onOpenChange={propertyOpenChange('deadline')}
             value={draft.deadline}
             disabled={busy}
             timeZone={catalog.timeZone}
             onChange={(value) => {
-              patch("deadline", value);
+              patch('deadline', value);
               if (!value) onLeadChange(0);
             }}
           />
@@ -225,9 +215,9 @@ export function TaskFields({
           <PriorityPicker
             value={draft.priority}
             disabled={busy}
-            open={openProperty === "priority"}
-            onOpenChange={propertyOpenChange("priority")}
-            onChange={(value) => patch("priority", value)}
+            open={openProperty === 'priority'}
+            onOpenChange={propertyOpenChange('priority')}
+            onChange={(value) => patch('priority', value)}
           />
           {labelsField}
           <label className="task-effort-field">
@@ -238,7 +228,7 @@ export function TaskFields({
                 aria-label="Effort"
                 value={draft.effort}
                 disabled={busy}
-                onChange={(event) => patch("effort", event.target.value)}
+                onChange={(event) => patch('effort', event.target.value)}
               >
                 <option value="">Not set</option>
                 <option value="deep">Deep work</option>
@@ -258,12 +248,10 @@ export function TaskFields({
                   min={0}
                   max={1440}
                   step={1}
-                  value={draft.durationMinutes || ""}
+                  value={draft.durationMinutes || ''}
                   placeholder="Minutes"
                   disabled={busy}
-                  onChange={(event) =>
-                    patch("durationMinutes", Number(event.target.value))
-                  }
+                  onChange={(event) => patch('durationMinutes', Number(event.target.value))}
                 />
               </span>
             </label>

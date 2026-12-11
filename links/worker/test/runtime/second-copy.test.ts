@@ -14,7 +14,9 @@ import { startHarness, type Harness } from './harness.ts';
 
 const PROPS = { app: 'links', namespace: 'links-copies' };
 const harnesses: Harness[] = [];
-afterEach(async () => { await Promise.all(harnesses.splice(0).map((h) => h.dispose())); });
+afterEach(async () => {
+  await Promise.all(harnesses.splice(0).map((h) => h.dispose()));
+});
 
 /** `count` links, each with three revisions: more rows than one step exports, so the backup has many parts. */
 async function seed(h: Harness, count: number): Promise<void> {
@@ -27,7 +29,10 @@ async function seed(h: Harness, count: number): Promise<void> {
   await h.sql(
     `INSERT INTO links (key, target, path_mode, visibility, description, tags, expire_time, create_time, update_time, delete_time, purge_time, revision, revision_time, etag)
      SELECT j.value->>'k', j.value->>'t', 'append', 'public', j.value->>'d', '[]', NULL, ?, ?, NULL, NULL, 1, ?, 'etag' FROM json_each(?) AS j`,
-    now, now, now, JSON.stringify(rows),
+    now,
+    now,
+    now,
+    JSON.stringify(rows),
   );
   await h.sql(
     `INSERT INTO link_revisions (key, revision, create_time, target, path_mode, visibility, description, tags, expire_time)
@@ -43,7 +48,9 @@ async function state(h: Harness): Promise<BackupState> {
 async function creates(h: Harness): Promise<FakeState['calls']> {
   return (await (await h.storage('/state')).json<FakeState>()).calls.filter((call) => call.method === 'create');
 }
-async function opsStatus(h: Harness): Promise<{ counters: Record<string, number>; signals: { code: string }[]; last_backup_at: string | null }> {
+async function opsStatus(
+  h: Harness,
+): Promise<{ counters: Record<string, number>; signals: { code: string }[]; last_backup_at: string | null }> {
   const answer = await h.ops('status');
   if (!('ok' in answer)) throw new Error(`status: ${answer.error}`);
   return answer.ok as { counters: Record<string, number>; signals: { code: string }[]; last_backup_at: string | null };
@@ -82,16 +89,24 @@ it('copies the backup after its job, its parts in order and its manifest last, a
   const bucket = await h.mf.getR2Bucket('BACKUPS', 'links');
   const latest = (await (await bucket.get(LATEST))?.json()) as { key: string };
   expect(latest.key).toBe(done.last_key);
-  const manifest = (await (await bucket.get(latest.key + MANIFEST))?.json()) as { links: { tables: { parts: { key: string }[] }[] } };
-  const expected = [...manifest.links.tables.flatMap((table) => table.parts.map((part) => part.key)), latest.key + MANIFEST];
+  const manifest = (await (await bucket.get(latest.key + MANIFEST))?.json()) as {
+    links: { tables: { parts: { key: string }[] }[] };
+  };
+  const expected = [
+    ...manifest.links.tables.flatMap((table) => table.parts.map((part) => part.key)),
+    latest.key + MANIFEST,
+  ];
   expect(expected.length).toBeGreaterThan(OBJECTS_PER_STEP);
   const calls = await creates(h);
   expect(calls.map((call) => call.key)).toEqual(expected);
   expect(new Set(calls.map((call) => JSON.stringify(call.props)))).toEqual(new Set([JSON.stringify(PROPS)]));
   expect(Math.max(...perRun)).toBeLessThanOrEqual(OBJECTS_PER_STEP);
   for (const key of expected) {
-    const stored = new Uint8Array(await (await bucket.get(key))?.arrayBuffer() ?? new ArrayBuffer(0));
-    expect(new Uint8Array(await (await h.storage(`/object?key=${encodeURIComponent(key)}`)).arrayBuffer()), key).toEqual(stored);
+    const stored = new Uint8Array((await (await bucket.get(key))?.arrayBuffer()) ?? new ArrayBuffer(0));
+    expect(
+      new Uint8Array(await (await h.storage(`/object?key=${encodeURIComponent(key)}`)).arrayBuffer()),
+      key,
+    ).toEqual(stored);
   }
   const status = await opsStatus(h);
   expect(status.counters.second_copy_backup_at_ms).toBe(done.last_backup_at);

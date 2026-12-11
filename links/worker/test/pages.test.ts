@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { escapeHtml, previewPage, refusalText, ROBOTS_TXT } from '../src/pages.ts';
 
 describe('the preview page', () => {
-  const row = { target: 'https://example.com/', description: '<script>alert(1)</script> & "x"', path_mode: 'exact', visibility: 'public', expire_time: null, delete_time: null } as const;
+  const row = {
+    target: 'https://example.com/',
+    description: '<script>alert(1)</script> & "x"',
+    path_mode: 'exact',
+    visibility: 'public',
+    expire_time: null,
+    delete_time: null,
+  } as const;
 
   it('escapes everything it shows and loads nothing', () => {
     const page = previewPage('gh', row, 'https://example.com/?a=1&b="2"');

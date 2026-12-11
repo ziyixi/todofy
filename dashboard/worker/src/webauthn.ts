@@ -215,13 +215,19 @@ export function readClientData(bytes: Uint8Array, type: CeremonyType, origin: st
   }
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return malformed;
   const fields = data as Record<string, unknown>;
-  if (typeof fields['type'] !== 'string' || typeof fields['challenge'] !== 'string' || typeof fields['origin'] !== 'string') return malformed;
+  if (
+    typeof fields['type'] !== 'string' ||
+    typeof fields['challenge'] !== 'string' ||
+    typeof fields['origin'] !== 'string'
+  )
+    return malformed;
   if (fields['crossOrigin'] !== undefined && typeof fields['crossOrigin'] !== 'boolean') return malformed;
   const challenge = fromBase64Url(fields['challenge'], CHALLENGE_BYTES);
   if (challenge?.length !== CHALLENGE_BYTES) return malformed;
   if (fields['type'] !== type) return { ok: false, code: 'client_data_type', challenge };
   if (fields['origin'] !== origin) return { ok: false, code: 'origin_mismatch', challenge };
-  if (fields['crossOrigin'] === true || fields['topOrigin'] !== undefined) return { ok: false, code: 'cross_origin', challenge };
+  if (fields['crossOrigin'] === true || fields['topOrigin'] !== undefined)
+    return { ok: false, code: 'cross_origin', challenge };
   return { ok: true, challenge };
 }
 
@@ -277,7 +283,8 @@ export function parseAuthenticatorData(bytes: Uint8Array, attested: boolean): Au
 
 /** The checks both ceremonies make of authenticator data: Home's RP ID, then UP and UV. */
 async function checkRpAndFlags(data: AuthenticatorData, rpId: string): Promise<WebAuthnRefusal | null> {
-  if (!equalBytes(data.rpIdHash, await sha256(Uint8Array.from(new TextEncoder().encode(rpId))))) return 'rp_id_mismatch';
+  if (!equalBytes(data.rpIdHash, await sha256(Uint8Array.from(new TextEncoder().encode(rpId)))))
+    return 'rp_id_mismatch';
   if ((data.flags & FLAG_UP) === 0) return 'user_not_present';
   if ((data.flags & FLAG_UV) === 0) return 'user_not_verified';
   return null;
@@ -330,7 +337,8 @@ export async function importPoint(point: Uint8Array<ArrayBuffer>): Promise<Crypt
 /** One DER INTEGER at `at` as 32 big-endian bytes, and the offset after it; null if it is not one or is too large. */
 function derInteger(bytes: Uint8Array, at: number): { value: Uint8Array; end: number } | null {
   const length = bytes[at + 1];
-  if (bytes[at] !== 0x02 || length === undefined || length === 0 || length > 33 || at + 2 + length > bytes.length) return null;
+  if (bytes[at] !== 0x02 || length === undefined || length === 0 || length > 33 || at + 2 + length > bytes.length)
+    return null;
   let value = bytes.slice(at + 2, at + 2 + length);
   if ((value[0] ?? 0) >= 0x80) return null; // negative
   while (value.length > 1 && value[0] === 0) value = value.slice(1);
@@ -342,7 +350,13 @@ function derInteger(bytes: Uint8Array, at: number): { value: Uint8Array; end: nu
 
 /** An ASN.1 DER ECDSA signature (what authenticators send) as r‖s (what WebCrypto verifies), or null. */
 export function derToRaw(signature: Uint8Array): Uint8Array<ArrayBuffer> | null {
-  if (signature.length < 8 || signature.length > MAX_SIGNATURE_BYTES || signature[0] !== 0x30 || signature[1] !== signature.length - 2) return null;
+  if (
+    signature.length < 8 ||
+    signature.length > MAX_SIGNATURE_BYTES ||
+    signature[0] !== 0x30 ||
+    signature[1] !== signature.length - 2
+  )
+    return null;
   const r = derInteger(signature, 2);
   const s = r === null ? null : derInteger(signature, r.end);
   if (r === null || s === null || s.end !== signature.length) return null;
@@ -364,7 +378,11 @@ export interface Attested {
  * A registration's attestationObject (WebAuthn §7.1, steps 11 to 25 for fmt `none`): an ES256 key for `credentialId`,
  * made for `rpId` with UP and UV. The caller checked clientDataJSON (readClientData) and its challenge.
  */
-export async function readAttestation(attestationObject: Uint8Array, credentialId: Uint8Array, rpId: string): Promise<Checked<Attested>> {
+export async function readAttestation(
+  attestationObject: Uint8Array,
+  credentialId: Uint8Array,
+  rpId: string,
+): Promise<Checked<Attested>> {
   if (attestationObject.length > MAX_ATTESTATION_OBJECT_BYTES) return refuse('input_too_large');
   let data: AuthenticatorData;
   try {
@@ -373,7 +391,8 @@ export async function readAttestation(attestationObject: Uint8Array, credentialI
     const fmt = object.get('fmt');
     const statement = object.get('attStmt');
     const authData = object.get('authData');
-    if (typeof fmt !== 'string' || !(statement instanceof Map) || !(authData instanceof Uint8Array)) return refuse('malformed');
+    if (typeof fmt !== 'string' || !(statement instanceof Map) || !(authData instanceof Uint8Array))
+      return refuse('malformed');
     if (fmt !== 'none') return refuse('attestation_unsupported');
     if (statement.size !== 0) return refuse('malformed');
     data = parseAuthenticatorData(authData, true);
@@ -400,8 +419,14 @@ export interface AssertionInput {
  * RP ID with UP and UV, a valid signature over authenticatorData ‖ SHA-256(clientDataJSON), and a sign count above
  * the stored one unless both are 0. Answers the new sign count. The caller checked clientDataJSON and its challenge.
  */
-export async function checkAssertion(input: AssertionInput, publicKey: Uint8Array<ArrayBuffer>, storedCount: number, rpId: string): Promise<Checked<{ readonly signCount: number }>> {
-  if (input.authenticatorData.length > MAX_AUTHENTICATOR_DATA_BYTES || input.signature.length > MAX_SIGNATURE_BYTES) return refuse('input_too_large');
+export async function checkAssertion(
+  input: AssertionInput,
+  publicKey: Uint8Array<ArrayBuffer>,
+  storedCount: number,
+  rpId: string,
+): Promise<Checked<{ readonly signCount: number }>> {
+  if (input.authenticatorData.length > MAX_AUTHENTICATOR_DATA_BYTES || input.signature.length > MAX_SIGNATURE_BYTES)
+    return refuse('input_too_large');
   let data: AuthenticatorData;
   try {
     data = parseAuthenticatorData(input.authenticatorData, false);

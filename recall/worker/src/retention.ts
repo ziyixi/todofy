@@ -57,11 +57,20 @@ export function deletePage(store: Store, pageId: string, now: number): number | 
     );
   }
   const seqs = store.seqs();
-  store.run(`INSERT INTO tombstones (id, seq, seq_ms, page_id) VALUES (?, ?, ?, ?)`, crypto.randomUUID(), seqs.next(), now, page.id);
+  store.run(
+    `INSERT INTO tombstones (id, seq, seq_ms, page_id) VALUES (?, ?, ?, ?)`,
+    crypto.randomUUID(),
+    seqs.next(),
+    now,
+    page.id,
+  );
   seqs.commit();
   store.run(`INSERT INTO purges (page_rowid, page_id, started_ms) VALUES (?, ?, ?)`, page.rowid, page.id, now);
   // Its texts that only the archive holds leave that total too (at most one capture a day: a bounded read).
-  const archived = store.count(`SELECT count(*) AS n FROM documents WHERE page_rowid = ? AND archived_ms IS NOT NULL`, page.rowid);
+  const archived = store.count(
+    `SELECT count(*) AS n FROM documents WHERE page_rowid = ? AND archived_ms IS NOT NULL`,
+    page.rowid,
+  );
   store.addCounters({
     page_count: -1,
     visit_count: -page.visit_count,
@@ -77,10 +86,17 @@ export function deletePage(store: Store, pageId: string, now: number): number | 
  * any left, and again those whose delete failed here). Reads only.
  */
 export async function deletePageBlobs(store: Store, bucket: R2Bucket, pageRowid: number): Promise<void> {
-  const documents = store.all<Pick<DocumentRow, 'blob_path' | 'screenshot_path'>>(`SELECT blob_path, screenshot_path FROM documents WHERE page_rowid = ? AND archived_ms IS NULL LIMIT ?`, pageRowid, PURGE_BATCH);
+  const documents = store.all<Pick<DocumentRow, 'blob_path' | 'screenshot_path'>>(
+    `SELECT blob_path, screenshot_path FROM documents WHERE page_rowid = ? AND archived_ms IS NULL LIMIT ?`,
+    pageRowid,
+    PURGE_BATCH,
+  );
   if (documents.length === 0) return;
   try {
-    await deleteBlobs(bucket, documents.flatMap((row) => [row.blob_path, ...(row.screenshot_path === '' ? [] : [row.screenshot_path])]));
+    await deleteBlobs(
+      bucket,
+      documents.flatMap((row) => [row.blob_path, ...(row.screenshot_path === '' ? [] : [row.screenshot_path])]),
+    );
   } catch {
     // The alarm's purge deletes them before their rows.
   }
@@ -98,22 +114,36 @@ export function maintenanceAllowed(store: Store, now: number): boolean {
  * maintenanceAllowed first.
  */
 export async function purgeStep(store: Store, bucket: R2Bucket, transact: <T>(fn: () => T) => T): Promise<boolean> {
-  const purge = store.one<{ page_rowid: number }>(`SELECT page_rowid FROM purges ORDER BY started_ms, page_rowid LIMIT 1`);
+  const purge = store.one<{ page_rowid: number }>(
+    `SELECT page_rowid FROM purges ORDER BY started_ms, page_rowid LIMIT 1`,
+  );
   if (purge === undefined) return false;
-  const documents = store.all<Pick<DocumentRow, 'id' | 'blob_path' | 'stored_bytes' | 'archived_ms' | 'screenshot_path' | 'screenshot_bytes'>>(
+  const documents = store.all<
+    Pick<DocumentRow, 'id' | 'blob_path' | 'stored_bytes' | 'archived_ms' | 'screenshot_path' | 'screenshot_bytes'>
+  >(
     `SELECT id, blob_path, stored_bytes, archived_ms, screenshot_path, screenshot_bytes FROM documents WHERE page_rowid = ? LIMIT ?`,
     purge.page_rowid,
     PURGE_BATCH,
   );
   const inR2 = documents.filter((row) => row.archived_ms === null);
-  if (inR2.length > 0) await deleteBlobs(bucket, inR2.flatMap((row) => [row.blob_path, ...(row.screenshot_path === '' ? [] : [row.screenshot_path])]));
+  if (inR2.length > 0)
+    await deleteBlobs(
+      bucket,
+      inR2.flatMap((row) => [row.blob_path, ...(row.screenshot_path === '' ? [] : [row.screenshot_path])]),
+    );
   transact(() => {
     for (const row of documents) store.run(`DELETE FROM documents WHERE id = ?`, row.id);
     store.addCounter('blob_bytes', -inR2.reduce((sum, row) => sum + row.stored_bytes + row.screenshot_bytes, 0));
     const room = PURGE_BATCH - documents.length;
-    if (room > 0) store.run(`DELETE FROM visits WHERE rowid IN (SELECT rowid FROM visits WHERE page_rowid = ? LIMIT ?)`, purge.page_rowid, room);
+    if (room > 0)
+      store.run(
+        `DELETE FROM visits WHERE rowid IN (SELECT rowid FROM visits WHERE page_rowid = ? LIMIT ?)`,
+        purge.page_rowid,
+        room,
+      );
     const left =
-      store.one(`SELECT 1 AS x FROM documents WHERE page_rowid = ? LIMIT 1`, purge.page_rowid) ?? store.one(`SELECT 1 AS x FROM visits WHERE page_rowid = ? LIMIT 1`, purge.page_rowid);
+      store.one(`SELECT 1 AS x FROM documents WHERE page_rowid = ? LIMIT 1`, purge.page_rowid) ??
+      store.one(`SELECT 1 AS x FROM visits WHERE page_rowid = ? LIMIT 1`, purge.page_rowid);
     if (left === undefined) store.run(`DELETE FROM purges WHERE page_rowid = ?`, purge.page_rowid);
   });
   return store.one(`SELECT 1 AS x FROM purges LIMIT 1`) !== undefined;
@@ -146,7 +176,9 @@ export function demoteStep(store: Store, now: number): boolean {
   }
   store.addCounter('indexed_text_bytes', indexed - store.counter('indexed_text_bytes'));
   if (pages.length > 0) {
-    const oldest = store.one<{ ms: number | null }>(`SELECT min(latest_capture_ms) AS ms FROM pages WHERE text_indexed > 0`)?.ms ?? null;
+    const oldest =
+      store.one<{ ms: number | null }>(`SELECT min(latest_capture_ms) AS ms FROM pages WHERE text_indexed > 0`)?.ms ??
+      null;
     store.setMeta('oldest_indexed_text_ms', String(oldest ?? now));
   }
   return pages.length > 0 && indexOverBudget(store);
@@ -168,7 +200,12 @@ interface Expired extends Record<string, SqlStorageValue> {
  * with Dropbox's content hash, the day file of its commit written since its last change, and its seq within
  * state.json's. Reads only.
  */
-export function expiredTexts(store: Store, cutoff: number, archive: { readonly target: string; readonly syncedSeq: number }, limit: number): Expired[] {
+export function expiredTexts(
+  store: Store,
+  cutoff: number,
+  archive: { readonly target: string; readonly syncedSeq: number },
+  limit: number,
+): Expired[] {
   return store.all<Expired>(
     `SELECT d.id AS id, d.blob_path AS blob_path, d.stored_bytes AS stored_bytes, d.page_rowid AS page_rowid, d.screenshot_path AS screenshot_path, d.screenshot_bytes AS screenshot_bytes
      FROM (SELECT id, seq, seq_ms, page_rowid, blob_path, stored_bytes, screenshot_path, screenshot_bytes, capture_ms FROM documents
@@ -188,7 +225,12 @@ export function expiredTexts(store: Store, cutoff: number, archive: { readonly t
 }
 
 /** Removes confirmed hot files in one bounded batch; metadata, latest text digest and FTS stay unchanged. */
-export async function retentionStep(store: Store, bucket: R2Bucket, transact: <T>(fn: () => T) => T, now: number): Promise<boolean> {
+export async function retentionStep(
+  store: Store,
+  bucket: R2Bucket,
+  transact: <T>(fn: () => T) => T,
+  now: number,
+): Promise<boolean> {
   const days = readRetention(store);
   if (days === null) return false;
   const archive = archiveConfirmations(store);
@@ -196,10 +238,16 @@ export async function retentionStep(store: Store, bucket: R2Bucket, transact: <T
   const texts = expiredTexts(store, now - days * DAY, archive, RETENTION_BATCH);
   if (texts.length === 0) return false;
   // R2 first: a failure leaves every row as it was, to try again; an object deleted before a crash is gone already.
-  await deleteBlobs(bucket, texts.flatMap((row) => [row.blob_path, ...(row.screenshot_path === '' ? [] : [row.screenshot_path])]));
+  await deleteBlobs(
+    bucket,
+    texts.flatMap((row) => [row.blob_path, ...(row.screenshot_path === '' ? [] : [row.screenshot_path])]),
+  );
   transact(() => {
     for (const row of texts) store.run(`UPDATE documents SET archived_ms = ? WHERE id = ?`, now, row.id);
-    store.addCounters({ archived_count: texts.length, blob_bytes: -texts.reduce((sum, row) => sum + row.stored_bytes + row.screenshot_bytes, 0) });
+    store.addCounters({
+      archived_count: texts.length,
+      blob_bytes: -texts.reduce((sum, row) => sum + row.stored_bytes + row.screenshot_bytes, 0),
+    });
   });
   return texts.length === RETENTION_BATCH;
 }

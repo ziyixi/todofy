@@ -63,7 +63,8 @@ export const SYNTHETIC_BINDINGS: Readonly<Record<string, string>> = {
   GMAIL_REFRESH_TOKEN: REFRESH_TOKEN,
 };
 
-export const TEST_PAGE = '<!doctype html><html><head><script type="module" src="/assets/app.js"></script></head><body><div id="app"></div></body></html>';
+export const TEST_PAGE =
+  '<!doctype html><html><head><script type="module" src="/assets/app.js"></script></head><body><div id="app"></div></body></html>';
 
 export const workerBundle = workerBundler(build, ROOT, { loader: { '.txt': 'text' } });
 
@@ -87,7 +88,15 @@ export interface HarnessOptions {
   readonly persistTo?: string;
 }
 
-export type StepResult = { next: number; mode?: string; synced?: number; decided?: number; applied?: number; deferred?: number; code: string };
+export type StepResult = {
+  next: number;
+  mode?: string;
+  synced?: number;
+  decided?: number;
+  applied?: number;
+  deferred?: number;
+  code: string;
+};
 
 export interface Harness {
   readonly mf: Miniflare;
@@ -130,18 +139,32 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   up.gmail.clock = () => T0;
   const { logs, handleStructuredLogs } = logCapture();
   const outbound = async (request: Request) => options.routes?.get(request.url)?.() ?? up.handle(request);
-  const bindings = Object.fromEntries(Object.entries({ ...SYNTHETIC_BINDINGS, ...options.bindings }).filter((entry): entry is [string, string] => entry[1] !== undefined));
+  const bindings = Object.fromEntries(
+    Object.entries({ ...SYNTHETIC_BINDINGS, ...options.bindings }).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined,
+    ),
+  );
   const mailsort = (name: string, split: boolean) => ({
     name,
     modules: true,
     script,
     compatibilityDate: COMPATIBILITY_DATE,
-    durableObjects: { MAILSORT: { className: 'MailsortState', useSQLite: true, ...(split ? { scriptName: OBJECT_WORKER } : {}) } },
+    durableObjects: {
+      MAILSORT: { className: 'MailsortState', useSQLite: true, ...(split ? { scriptName: OBJECT_WORKER } : {}) },
+    },
     ...(options.backups === true ? { r2Buckets: { BACKUPS: 'mailsort-backups' } } : {}),
     serviceBindings: {
       ASSETS: () => new Response(TEST_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } }),
       MODEL_ROUTER: (request: Request) => up.handle(request),
-      ...(options.copies === true ? { BACKUP_COPIES: { name: 'storage', entrypoint: 'BackupObjects', props: { app: 'mailsort', namespace: 'mailsort-copies' } } } : {}),
+      ...(options.copies === true
+        ? {
+            BACKUP_COPIES: {
+              name: 'storage',
+              entrypoint: 'BackupObjects',
+              props: { app: 'mailsort', namespace: 'mailsort-copies' },
+            },
+          }
+        : {}),
     },
     bindings,
     outboundService: outbound,
@@ -157,12 +180,27 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       workers: [
         mailsort('mailsort', options.splitObject === true),
         ...(options.splitObject === true ? [{ ...mailsort(OBJECT_WORKER, false) }] : []),
-        ...(options.copies === true ? [{ name: 'storage', modules: true, compatibilityDate: COMPATIBILITY_DATE, script: FAKE_BACKUP_OBJECTS_SCRIPT }] : []),
+        ...(options.copies === true
+          ? [
+              {
+                name: 'storage',
+                modules: true,
+                compatibilityDate: COMPATIBILITY_DATE,
+                script: FAKE_BACKUP_OBJECTS_SCRIPT,
+              },
+            ]
+          : []),
         {
           name: 'probe',
           modules: true,
           compatibilityDate: COMPATIBILITY_DATE,
-          durableObjects: { MAILSORT: { className: 'MailsortState', scriptName: options.splitObject === true ? OBJECT_WORKER : 'mailsort', useSQLite: true } },
+          durableObjects: {
+            MAILSORT: {
+              className: 'MailsortState',
+              scriptName: options.splitObject === true ? OBJECT_WORKER : 'mailsort',
+              useSQLite: true,
+            },
+          },
           // The dashboard's view: the named entrypoint Ops of "mailsort" (ops-v1), as dashboard/wrangler.toml binds it.
           serviceBindings: { OPS: { name: 'mailsort', entrypoint: 'Ops' } },
           script: `export default { async fetch(request, env) {
@@ -195,26 +233,46 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   );
   await mf.ready;
   const probe = probeCaller(mf, 'probe');
-  up.plannedPaths = async () => ((await probe('sql', ['SELECT display_name FROM labels'])) as { display_name: string }[]).map((row) => row.display_name);
+  up.plannedPaths = async () =>
+    ((await probe('sql', ['SELECT display_name FROM labels'])) as { display_name: string }[]).map(
+      (row) => row.display_name,
+    );
   up.priorityDeletes = async () => {
-    const rows = await probe('sql', ["SELECT value FROM meta WHERE key = 'priority_setup'"]) as { value: string }[];
+    const rows = (await probe('sql', ["SELECT value FROM meta WHERE key = 'priority_setup'"])) as { value: string }[];
     const setup = JSON.parse(rows[0]?.value ?? 'null') as { remaining?: unknown } | null;
     return Array.isArray(setup?.remaining) ? setup.remaining.filter((id): id is string => typeof id === 'string') : [];
   };
   up.ledgerRows = async (messageId) => {
-    const priorities = await probe('sql', ["SELECT gmail_id FROM labels WHERE id IN ('p1', 'p2', 'p3', 'p4') AND gmail_id IS NOT NULL"]) as { gmail_id: string }[];
-    const ids = new Set(priorities.map(row => row.gmail_id));
-    const rows = await probe('sql', ['SELECT gmail_label_id, state, archived, base_labels, base_inbox FROM ledger WHERE message_id = ?', messageId]) as { gmail_label_id: string; state: string; archived: number; base_labels: string; base_inbox: number }[];
-    return rows.map(row => ({ labelId: row.gmail_label_id, state: row.state, archived: row.archived === 1, baseInbox: row.base_inbox === 1, replaceLabels: (JSON.parse(row.base_labels) as string[]).filter(id => id !== row.gmail_label_id && ids.has(id)), ...((JSON.parse(row.base_labels) as string[]).includes('SPAM') ? { baseSpam: true } : {}) }));
+    const priorities = (await probe('sql', [
+      "SELECT gmail_id FROM labels WHERE id IN ('p1', 'p2', 'p3', 'p4') AND gmail_id IS NOT NULL",
+    ])) as { gmail_id: string }[];
+    const ids = new Set(priorities.map((row) => row.gmail_id));
+    const rows = (await probe('sql', [
+      'SELECT gmail_label_id, state, archived, base_labels, base_inbox FROM ledger WHERE message_id = ?',
+      messageId,
+    ])) as { gmail_label_id: string; state: string; archived: number; base_labels: string; base_inbox: number }[];
+    return rows.map((row) => ({
+      labelId: row.gmail_label_id,
+      state: row.state,
+      archived: row.archived === 1,
+      baseInbox: row.base_inbox === 1,
+      replaceLabels: (JSON.parse(row.base_labels) as string[]).filter((id) => id !== row.gmail_label_id && ids.has(id)),
+      ...((JSON.parse(row.base_labels) as string[]).includes('SPAM') ? { baseSpam: true } : {}),
+    }));
   };
-  const fetchSort = (path: string, init?: RequestInit) => mf.dispatchFetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init } as never) as unknown as Promise<Response>;
+  const fetchSort = (path: string, init?: RequestInit) =>
+    mf.dispatchFetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init } as never) as unknown as Promise<Response>;
   const send = async (call: HttpCall) => {
     const headers: Record<string, string> = {};
     if (call.httpMethod !== 'GET') {
       Object.assign(headers, ownerMutationHeaders(ORIGIN));
     }
     if (call.body !== undefined) headers['content-type'] = 'application/json';
-    return fetchSort(call.url, { method: call.httpMethod, headers, ...(call.body === undefined ? {} : { body: call.body }) });
+    return fetchSort(call.url, {
+      method: call.httpMethod,
+      headers,
+      ...(call.body === undefined ? {} : { body: call.body }),
+    });
   };
   const harness: Harness = {
     mf,
@@ -269,6 +327,10 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   };
   await harness.clock(T0);
   // Most suites exercise the owner's explicit Claude choice; Codex suites select it through the API.
-  if (options.provider !== 'none') await harness.sql(`INSERT INTO meta (key, value) VALUES ('settings', ?)`, JSON.stringify({ classificationProvider: 'claude', classificationIntervalMinutes: 15 }));
+  if (options.provider !== 'none')
+    await harness.sql(
+      `INSERT INTO meta (key, value) VALUES ('settings', ?)`,
+      JSON.stringify({ classificationProvider: 'claude', classificationIntervalMinutes: 15 }),
+    );
   return harness;
 }

@@ -40,7 +40,15 @@ import { memoryStore } from './sqlite.ts';
 const NOW = Date.parse('2026-10-20T09:00:00.000Z');
 const RUN_ID = 'op-2026-10-20-7a3c9e10';
 const iso = (offset: number) => new Date(NOW + offset).toISOString();
-const input = (fields: Record<string, unknown> = {}) => ({ run_id: RUN_ID, op: 'archive_sync_now', target: null, until: null, reason: 'archive_behind', via: 'agent', ...fields });
+const input = (fields: Record<string, unknown> = {}) => ({
+  run_id: RUN_ID,
+  op: 'archive_sync_now',
+  target: null,
+  until: null,
+  reason: 'archive_behind',
+  via: 'agent',
+  ...fields,
+});
 /** Dropbox connected, a change waiting, no backlog: the facts every rule lets start. */
 const READY: ArchiveSyncFacts = { connected: true, backlog: false, pending: true };
 
@@ -63,7 +71,12 @@ const run = (l: Ledger, fields: Record<string, unknown> = {}, now = NOW, facts =
   return answer;
 };
 const state = (l: Ledger, runId = RUN_ID) => valid(l.runs.read(runId));
-const pauseFields = (fields: Record<string, unknown> = {}) => ({ op: 'pause_capture', until: iso(2 * HOUR), reason: 'storage_high', ...fields });
+const pauseFields = (fields: Record<string, unknown> = {}) => ({
+  op: 'pause_capture',
+  until: iso(2 * HOUR),
+  reason: 'storage_high',
+  ...fields,
+});
 
 describe('the operations app.toml declares', () => {
   interface Declared {
@@ -91,7 +104,14 @@ describe('the operations app.toml declares', () => {
     expect(RECALL_CAPABILITIES, 'Home calls only an app whose status has op_catalog').toContain('op_catalog');
     for (const op of runs) {
       expect(
-        { tier: op.tier, undo: op.undo, target: op.target ?? null, untilMaxHours: op.until_max_hours ?? null, perUtcDay: op.per_utc_day ?? null, via: op.via ?? null },
+        {
+          tier: op.tier,
+          undo: op.undo,
+          target: op.target ?? null,
+          untilMaxHours: op.until_max_hours ?? null,
+          perUtcDay: op.per_utc_day ?? null,
+          via: op.via ?? null,
+        },
         op.id,
       ).toEqual(OPERATION_TABLE[op.id as keyof typeof OPERATION_TABLE]);
     }
@@ -103,13 +123,17 @@ describe('the operations app.toml declares', () => {
     // pause_capture writes three meta rows and nothing else; its pause is the signal the status reports, and a desktop
     // whose uploads it drops (the heartbeats too: no device row is written) can turn stale meanwhile.
     expect(declared.pause_capture?.cost).toEqual({ source_requests: 0, storage_requests: 0, model_microusd: 0 });
-    expect(declared.pause_capture?.expected_signals).toEqual([{ source: 'recall', code: 'op_paused' }, { source: 'recall', code: 'device_stale' }]);
+    expect(declared.pause_capture?.expected_signals).toEqual([
+      { source: 'recall', code: 'op_paused' },
+      { source: 'recall', code: 'device_stale' },
+    ]);
     const bound = OPERATION_TABLE.pause_capture.untilMaxHours * HOUR;
     expect(pauseRefusal({ until: iso(bound) }, NOW)).toBeNull();
     expect(pauseRefusal({ until: iso(bound + 1000) }, NOW)).toBe('until_too_far');
     expect(pauseRefusal({}, NOW)).toBe('invalid_argument');
     expect(pauseRefusal({ target: 'archive', until: iso(HOUR) }, NOW)).toBe('invalid_argument');
-    for (const via of ['home', 'agent', 'owner_mcp', 'owner_home']) expect(run(ledger(), pauseFields({ via })).run.state, via).toBe('succeeded');
+    for (const via of ['home', 'agent', 'owner_mcp', 'owner_home'])
+      expect(run(ledger(), pauseFields({ via })).run.state, via).toBe('succeeded');
     // No guard: no shed, and the entry Home reaches says so.
     expect(manifest.operations.filter((op) => op.method === 'set_guard')).toEqual([]);
     expect(RECALL_CAPABILITIES).not.toContain('guard');
@@ -121,23 +145,47 @@ describe('the operations app.toml declares', () => {
     expect(archiveSyncRefusal({ until: iso(HOUR) }, READY, 0, false)).toBe('invalid_argument');
     expect(archiveSyncRefusal({}, READY, perUtcDay - 1, false)).toBeNull();
     expect(archiveSyncRefusal({}, READY, perUtcDay, false)).toBe('daily_cap');
-    for (const via of ['home', 'agent', 'owner_mcp', 'owner_home']) expect(run(ledger(), { via }).run.state, via).toBe('queued');
+    for (const via of ['home', 'agent', 'owner_mcp', 'owner_home'])
+      expect(run(ledger(), { via }).run.state, via).toBe('queued');
   });
 });
 
 describe('runOp input', () => {
   it("follows the contract's rules strictly: every field present, codes only", () => {
     const parsed = parseRunOpInput(input());
-    expect([parsed.runId, parsed.op, parsed.target, parsed.until, parsed.reason, parsed.via]).toEqual([RUN_ID, 'archive_sync_now', undefined, undefined, 'archive_behind', 'agent']);
+    expect([parsed.runId, parsed.op, parsed.target, parsed.until, parsed.reason, parsed.via]).toEqual([
+      RUN_ID,
+      'archive_sync_now',
+      undefined,
+      undefined,
+      'archive_behind',
+      'agent',
+    ]);
     const without = (field: string) => Object.fromEntries(Object.entries(input()).filter(([key]) => key !== field));
-    for (const value of [null, [], 'archive_sync_now', {}, input({ run_id: 'short' }), input({ run_id: 'Op-Upper-Case' }), input({ op: 'sync now' }),
-      input({ reason: 'free text' }), input({ via: 'someone' }), input({ until: '2026-10-20T10:00:00+01:00' }), input({ target: 'a b' }),
-      input({ extra: 1 }), without('target'), without('via')]) {
+    for (const value of [
+      null,
+      [],
+      'archive_sync_now',
+      {},
+      input({ run_id: 'short' }),
+      input({ run_id: 'Op-Upper-Case' }),
+      input({ op: 'sync now' }),
+      input({ reason: 'free text' }),
+      input({ via: 'someone' }),
+      input({ until: '2026-10-20T10:00:00+01:00' }),
+      input({ target: 'a b' }),
+      input({ extra: 1 }),
+      without('target'),
+      without('via'),
+    ]) {
       expect(() => parseRunOpInput(value), JSON.stringify(value)).toThrow(/^invalid_input$/);
     }
     expect(parseRunId(RUN_ID)).toBe(RUN_ID);
-    for (const value of [null, '', 'short', 'op 2026', 'OP-2026-10-20', 'a'.repeat(65), 42]) expect(() => parseRunId(value), String(value)).toThrow(/^invalid_input$/);
-    expect(() => ledger().runs.run(input({ via: 'someone' }), NOW, READY), 'the object reads it again').toThrow(/^invalid_input$/);
+    for (const value of [null, '', 'short', 'op 2026', 'OP-2026-10-20', 'a'.repeat(65), 42])
+      expect(() => parseRunId(value), String(value)).toThrow(/^invalid_input$/);
+    expect(() => ledger().runs.run(input({ via: 'someone' }), NOW, READY), 'the object reads it again').toThrow(
+      /^invalid_input$/,
+    );
   });
 
   it('rejects only with ops-v1 codes, and getOpRun also with not_found', async () => {
@@ -153,10 +201,16 @@ describe('runOp input', () => {
 
 describe("the archive's facts (backup.ts)", () => {
   /** Dropbox connected (backup.ts's meta), the feed's head and the archive's scanned and synced seqs. */
-  function archive(fields: { connected?: boolean; head?: number; scanned?: number; synced?: number | null; failures?: number } = {}): Store {
+  function archive(
+    fields: { connected?: boolean; head?: number; scanned?: number; synced?: number | null; failures?: number } = {},
+  ): Store {
     const store = memoryStore();
     if (fields.connected !== false) {
-      for (const [key, value] of Object.entries({ dropbox_app_key: 'syntheticappkey1', dropbox_refresh_token: 'synthetic-refresh-token', archive_target: 'dbid:synthetic syntheticappkey1' })) {
+      for (const [key, value] of Object.entries({
+        dropbox_app_key: 'syntheticappkey1',
+        dropbox_refresh_token: 'synthetic-refresh-token',
+        archive_target: 'dbid:synthetic syntheticappkey1',
+      })) {
         store.setMeta(key, value);
       }
     }
@@ -168,13 +222,37 @@ describe("the archive's facts (backup.ts)", () => {
   }
 
   it('says whether Dropbox is connected, a backlog is being written and a change waits, from meta rows alone', () => {
-    expect(syncFacts(archive({ connected: false, head: 12 }))).toEqual({ connected: false, backlog: false, pending: false });
+    expect(syncFacts(archive({ connected: false, head: 12 }))).toEqual({
+      connected: false,
+      backlog: false,
+      pending: false,
+    });
     expect(syncFacts(archive()), 'every change written').toEqual({ connected: true, backlog: false, pending: false });
-    expect(syncFacts(archive({ head: 12 })), 'a change since the last pass').toEqual({ connected: true, backlog: false, pending: true });
-    expect(syncFacts(archive({ head: 12, scanned: 12 })), 'a pass scanned it and has not written it yet').toEqual({ connected: true, backlog: true, pending: true });
-    expect(syncFacts(archive({ head: 12, scanned: 12, failures: 2 })), 'the archive failed: no backlog runs').toEqual({ connected: true, backlog: false, pending: true });
-    expect(syncFacts(archive({ synced: null, scanned: 0, head: 0 })), 'no state.json yet').toEqual({ connected: true, backlog: false, pending: true });
-    expect(syncFacts(archive({ synced: null })), 'a new target written again').toEqual({ connected: true, backlog: true, pending: true });
+    expect(syncFacts(archive({ head: 12 })), 'a change since the last pass').toEqual({
+      connected: true,
+      backlog: false,
+      pending: true,
+    });
+    expect(syncFacts(archive({ head: 12, scanned: 12 })), 'a pass scanned it and has not written it yet').toEqual({
+      connected: true,
+      backlog: true,
+      pending: true,
+    });
+    expect(syncFacts(archive({ head: 12, scanned: 12, failures: 2 })), 'the archive failed: no backlog runs').toEqual({
+      connected: true,
+      backlog: false,
+      pending: true,
+    });
+    expect(syncFacts(archive({ synced: null, scanned: 0, head: 0 })), 'no state.json yet').toEqual({
+      connected: true,
+      backlog: false,
+      pending: true,
+    });
+    expect(syncFacts(archive({ synced: null })), 'a new target written again').toEqual({
+      connected: true,
+      backlog: true,
+      pending: true,
+    });
   });
 
   it("skips recall's own backoff, never a wait Dropbox asked for, and reads the code a pass recorded", () => {
@@ -200,7 +278,8 @@ describe("the archive's facts (backup.ts)", () => {
 
 describe('archive_sync_now', () => {
   it('is refused in order: argument, connection, daily limit, a run or a backlog, nothing to write', () => {
-    const refusal = (request = {}, facts: Partial<ArchiveSyncFacts> = {}, started = 0, open = false) => archiveSyncRefusal(request, { ...READY, ...facts }, started, open);
+    const refusal = (request = {}, facts: Partial<ArchiveSyncFacts> = {}, started = 0, open = false) =>
+      archiveSyncRefusal(request, { ...READY, ...facts }, started, open);
     const worst: Partial<ArchiveSyncFacts> = { connected: false, backlog: true, pending: false };
     expect(refusal()).toBeNull();
     expect(refusal({ target: 'x' }, worst, 1, true)).toBe('invalid_argument');
@@ -215,14 +294,39 @@ describe('archive_sync_now', () => {
     const l = ledger();
     const queued = run(l);
     expect(queued).toEqual({
-      run: { run_id: RUN_ID, op: 'archive_sync_now', state: 'queued', code: null, started_at: iso(0), finished_at: null, effect_until: null, counters: {} },
+      run: {
+        run_id: RUN_ID,
+        op: 'archive_sync_now',
+        state: 'queued',
+        code: null,
+        started_at: iso(0),
+        finished_at: null,
+        effect_until: null,
+        counters: {},
+      },
       queued: true,
     });
     expect(l.runs.queued()).toBe(true);
-    expect(run(l, {}, NOW + MINUTE, { connected: false, backlog: false, pending: false }), 'idempotent, and still queued: the alarm is brought forward again').toEqual(queued);
-    for (const other of [input({ reason: 'owner_request' }), input({ via: 'owner_home' }), input({ op: 'backup_now' })]) {
+    expect(
+      run(l, {}, NOW + MINUTE, { connected: false, backlog: false, pending: false }),
+      'idempotent, and still queued: the alarm is brought forward again',
+    ).toEqual(queued);
+    for (const other of [
+      input({ reason: 'owner_request' }),
+      input({ via: 'owner_home' }),
+      input({ op: 'backup_now' }),
+    ]) {
       const answer = l.runs.run(other, NOW + HOUR, READY);
-      expect(valid(answer.run)).toEqual({ run_id: RUN_ID, op: other.op, state: 'refused', code: 'run_id_reused', started_at: iso(HOUR), finished_at: iso(HOUR), effect_until: null, counters: {} });
+      expect(valid(answer.run)).toEqual({
+        run_id: RUN_ID,
+        op: other.op,
+        state: 'refused',
+        code: 'run_id_reused',
+        started_at: iso(HOUR),
+        finished_at: iso(HOUR),
+        effect_until: null,
+        counters: {},
+      });
       expect(answer.queued).toBe(false);
     }
     expect(state(l), 'the recorded run is unchanged').toEqual(queued.run);
@@ -240,11 +344,23 @@ describe('archive_sync_now', () => {
     for (const [code, fields, facts] of cases) {
       const l = ledger();
       const refused = run(l, fields, NOW, facts);
-      expect(refused.run, code).toEqual({ run_id: RUN_ID, op: refused.run.op, state: 'refused', code, started_at: iso(0), finished_at: iso(0), effect_until: null, counters: {} });
+      expect(refused.run, code).toEqual({
+        run_id: RUN_ID,
+        op: refused.run.op,
+        state: 'refused',
+        code,
+        started_at: iso(0),
+        finished_at: iso(0),
+        effect_until: null,
+        counters: {},
+      });
       expect(refused.queued, code).toBe(false);
       expect(run(l, fields, NOW + HOUR), code).toEqual(refused);
       expect(l.runs.queued(), code).toBe(false);
-      expect(run(l, { run_id: 'op-2026-10-20-00000003' }).run.state, `${code}: refusals never count toward the daily limit`).toBe('queued');
+      expect(
+        run(l, { run_id: 'op-2026-10-20-00000003' }).run.state,
+        `${code}: refusals never count toward the daily limit`,
+      ).toBe('queued');
     }
     // An open run keeps the next one out even on another UTC day.
     const l = ledger();
@@ -289,7 +405,12 @@ describe('archive_sync_now', () => {
       l.runs.begin(true);
       l.runs.settle('more', null, NOW + MINUTE);
       l.runs.settle(pass, failure, NOW + 2 * MINUTE);
-      expect(state(l), `${pass} ${String(failure)}`).toMatchObject({ state: 'failed', code, finished_at: iso(2 * MINUTE), counters: { passes: 2 } });
+      expect(state(l), `${pass} ${String(failure)}`).toMatchObject({
+        state: 'failed',
+        code,
+        finished_at: iso(2 * MINUTE),
+        counters: { passes: 2 },
+      });
     }
     // An alarm pass that failed fails a running run; a queued one waits for the next pass.
     const l = ledger();
@@ -298,7 +419,12 @@ describe('archive_sync_now', () => {
     expect(state(l).state).toBe('queued');
     l.runs.begin(true);
     l.runs.fail('alarm_failed', NOW + 2 * MINUTE);
-    expect(state(l)).toMatchObject({ state: 'failed', code: 'alarm_failed', finished_at: iso(2 * MINUTE), counters: { passes: 0 } });
+    expect(state(l)).toMatchObject({
+      state: 'failed',
+      code: 'alarm_failed',
+      finished_at: iso(2 * MINUTE),
+      counters: { passes: 0 },
+    });
   });
 
   it('starts at most once a UTC day, a failed run included', () => {
@@ -334,7 +460,16 @@ describe('pause_capture', () => {
     expect(activePause(l.store, NOW)).toBeNull();
     const paused = run(l, pauseFields());
     expect(paused).toEqual({
-      run: { run_id: RUN_ID, op: 'pause_capture', state: 'succeeded', code: null, started_at: iso(0), finished_at: iso(0), effect_until: iso(2 * HOUR), counters: {} },
+      run: {
+        run_id: RUN_ID,
+        op: 'pause_capture',
+        state: 'succeeded',
+        code: null,
+        started_at: iso(0),
+        finished_at: iso(0),
+        effect_until: iso(2 * HOUR),
+        counters: {},
+      },
       queued: false,
     });
     expect(activePause(l.store, NOW + HOUR)).toEqual({ until: NOW + 2 * HOUR, since: NOW });
@@ -349,7 +484,9 @@ describe('pause_capture', () => {
     const end = run(l, pauseFields({ run_id: 'op-2026-10-20-00000a03', until: iso(HOUR) }), NOW + HOUR).run;
     expect([end.state, end.effect_until, end.counters]).toEqual(['succeeded', null, { ended: 1 }]);
     expect(activePause(l.store, NOW + HOUR)).toBeNull();
-    expect(run(l, pauseFields({ run_id: 'op-2026-10-20-00000a04', until: iso(0) }), NOW + HOUR).run.counters).toEqual({ ended: 0 });
+    expect(run(l, pauseFields({ run_id: 'op-2026-10-20-00000a04', until: iso(0) }), NOW + HOUR).run.counters).toEqual({
+      ended: 0,
+    });
     // Refused runs change no pause.
     run(l, pauseFields({ run_id: 'op-2026-10-20-00000a05', until: iso(3 * HOUR) }), NOW + HOUR);
     for (const [runId, fields, code] of [
@@ -378,7 +515,9 @@ describe('the ledger', () => {
     store.setMeta('schema_version', '6');
     store.migrate();
     expect(store.getMeta('schema_version')).toBe('7');
-    const names = store.all<{ name: string }>(`SELECT name FROM sqlite_master WHERE tbl_name = 'op_runs'`).map((row) => row.name);
+    const names = store
+      .all<{ name: string }>(`SELECT name FROM sqlite_master WHERE tbl_name = 'op_runs'`)
+      .map((row) => row.name);
     expect(names).toEqual(expect.arrayContaining(['op_runs', 'op_runs_day', 'op_runs_open', 'op_runs_started']));
     const l = { store, runs: new OpRunStore(store) };
     run(l);
@@ -398,19 +537,26 @@ describe('the ledger', () => {
     const open = 'op-2026-09-01-00000001';
     run(l, { run_id: open }, NOW - 40 * DAY);
     run(l, {}, NOW, { connected: false, backlog: false, pending: false });
-    expect([count(l, "outcome = 'refused'"), count(l, "outcome = 'succeeded'"), count(l, 'outcome IS NULL')]).toEqual([3, 1, 1]);
+    expect([count(l, "outcome = 'refused'"), count(l, "outcome = 'succeeded'"), count(l, 'outcome IS NULL')]).toEqual([
+      3, 1, 1,
+    ]);
     expect(state(l, open).state, 'an open run is never pruned').toBe('queued');
   });
 
   it('holds at most MAX_REFUSED refused and MAX_RUNS started runs within those windows: then unavailable, nothing written', () => {
     const l = ledger();
     seed(l, 'refused', MAX_REFUSED, NOW - HOUR, 'op-refused');
-    expect(() => l.runs.run(input(), NOW, { connected: false, backlog: false, pending: false })).toThrow(/^unavailable$/);
+    expect(() => l.runs.run(input(), NOW, { connected: false, backlog: false, pending: false })).toThrow(
+      /^unavailable$/,
+    );
     expect(run(l).run.state, 'a run that may start still starts').toBe('queued');
     const m = ledger();
     seed(m, 'succeeded', MAX_RUNS, NOW - 2 * DAY, 'op-started');
     expect(() => m.runs.run(input(), NOW, READY)).toThrow(/^unavailable$/);
-    expect(run(m, {}, NOW, { connected: false, backlog: false, pending: false }).run.code, 'a refusal is still answered').toBe('archive_not_connected');
+    expect(
+      run(m, {}, NOW, { connected: false, backlog: false, pending: false }).run.code,
+      'a refusal is still answered',
+    ).toBe('archive_not_connected');
     expect([MAX_RUNS, MAX_REFUSED]).toEqual([100, 100]);
   });
 });

@@ -44,7 +44,11 @@ export interface StatusFacts {
    * The restore drills of the copies (drill.ts) and Storage's own (`own`, restore.ts: null before its first, absent
    * without the bucket); absent while the drills are off.
    */
-  readonly drill?: { readonly state: DrillState | null; readonly apps: readonly string[]; readonly own?: OwnDrill | null };
+  readonly drill?: {
+    readonly state: DrillState | null;
+    readonly apps: readonly string[];
+    readonly own?: OwnDrill | null;
+  };
   /** The VPS backup job's copies (vps-backup.ts); absent without its key. */
   readonly vps?: VpsBackupState | null;
   /** The second copy of the VPS's backups (vps-copy.ts); absent without the key or the bucket. */
@@ -67,8 +71,10 @@ function providerSignal(facts: StatusFacts, now: number): Item | null {
   // A full Dropbox still answers reads, so only a later successful write shows that space was freed.
   const since = error.reason === 'INSUFFICIENT_SPACE' ? facts.lastWriteSuccess : facts.lastSuccess;
   if (error.time < since) return null;
-  return { ...(PROVIDER[error.reason] ?? { code: 'provider_error', severity: Severity.WARNING }),
-    metrics: { age_seconds: Math.max(Math.floor((now - error.time) / 1000), 0) } };
+  return {
+    ...(PROVIDER[error.reason] ?? { code: 'provider_error', severity: Severity.WARNING }),
+    metrics: { age_seconds: Math.max(Math.floor((now - error.time) / 1000), 0) },
+  };
 }
 
 /** The status; without facts (StorageState could not be read) status_unavailable and nothing else. */
@@ -80,8 +86,11 @@ export function buildOpsStatus(facts?: StatusFacts, now = Date.now()): wire.OpsS
   else {
     const quota = facts.quota;
     Object.assign(counters, {
-      total_bytes: quota.used, tier_a_bytes: quota.tierBytes.a, tier_b_bytes: quota.tierBytes.b,
-      namespace_count: quota.namespaces, quota_limit_bytes: quota.limit,
+      total_bytes: quota.used,
+      tier_a_bytes: quota.tierBytes.a,
+      tier_b_bytes: quota.tierBytes.b,
+      namespace_count: quota.namespaces,
+      quota_limit_bytes: quota.limit,
     });
     const backup = backupOps(facts.backup, now);
     Object.assign(counters, backup.counters);
@@ -107,18 +116,45 @@ export function buildOpsStatus(facts?: StatusFacts, now = Date.now()): wire.OpsS
     const provider = providerSignal(facts, now);
     if (provider !== null) signals.push(provider);
     const quotaMetrics = { used_bytes: quota.used, limit_bytes: quota.limit };
-    if (quota.state === 'exceeded') signals.push({ code: 'quota_exceeded', severity: Severity.CRITICAL, metrics: quotaMetrics });
-    if (quota.state === 'warning') signals.push({ code: 'quota_warning', severity: Severity.WARNING, metrics: quotaMetrics });
-    if (facts.connected && now - quota.reconciled > SCAN_STALE_SIGNAL_MS) signals.push({ code: 'scan_stale', severity: Severity.WARNING,
-      metrics: quota.reconciled === 0 ? { has_scan: 0 } : { age_hours: Math.floor((now - quota.reconciled) / 3_600_000), has_scan: 1 } });
+    if (quota.state === 'exceeded')
+      signals.push({ code: 'quota_exceeded', severity: Severity.CRITICAL, metrics: quotaMetrics });
+    if (quota.state === 'warning')
+      signals.push({ code: 'quota_warning', severity: Severity.WARNING, metrics: quotaMetrics });
+    if (facts.connected && now - quota.reconciled > SCAN_STALE_SIGNAL_MS)
+      signals.push({
+        code: 'scan_stale',
+        severity: Severity.WARNING,
+        metrics:
+          quota.reconciled === 0
+            ? { has_scan: 0 }
+            : { age_hours: Math.floor((now - quota.reconciled) / 3_600_000), has_scan: 1 },
+      });
   }
   signals.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
   const maintenance = facts?.restoring ?? false;
-  return toWire(OpsStatusSchema, create(OpsStatusSchema, {
-    version: 'ops-v1', app: 'storage', generatedAt: new Date(now).toISOString(),
-    health: facts === undefined || maintenance ? Health.DOWN : signals.some((signal) => signal.severity !== Severity.INFO) ? Health.DEGRADED : Health.OK,
-    modes: { maintenance }, guard: { level: GuardLevel.NORMAL }, capabilities: facts === undefined ? [] : [...STORAGE_CAPABILITIES], counters,
-    signals: signals.map((signal) => ({ code: signal.code, severity: signal.severity, metrics: signal.metrics ?? {} })),
-    ...(lastBackupAt === null ? {} : { lastBackupAt }), ...(facts?.uiUrl ? { uiUrl: facts.uiUrl } : {}),
-  }));
+  return toWire(
+    OpsStatusSchema,
+    create(OpsStatusSchema, {
+      version: 'ops-v1',
+      app: 'storage',
+      generatedAt: new Date(now).toISOString(),
+      health:
+        facts === undefined || maintenance
+          ? Health.DOWN
+          : signals.some((signal) => signal.severity !== Severity.INFO)
+            ? Health.DEGRADED
+            : Health.OK,
+      modes: { maintenance },
+      guard: { level: GuardLevel.NORMAL },
+      capabilities: facts === undefined ? [] : [...STORAGE_CAPABILITIES],
+      counters,
+      signals: signals.map((signal) => ({
+        code: signal.code,
+        severity: signal.severity,
+        metrics: signal.metrics ?? {},
+      })),
+      ...(lastBackupAt === null ? {} : { lastBackupAt }),
+      ...(facts?.uiUrl ? { uiUrl: facts.uiUrl } : {}),
+    }),
+  );
 }

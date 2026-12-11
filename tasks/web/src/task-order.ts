@@ -1,4 +1,4 @@
-import type { Task } from "./api";
+import type { Task } from './api';
 
 /** The supplied siblings are already in custom order, as returned by ListTasks. */
 export function taskDropOrder(
@@ -14,7 +14,6 @@ export function taskDropOrder(
   const position = target + Number(after);
   const previous = remaining[position - 1];
   const next = remaining[position];
-  if (previous && next)
-    return ((previous.sortOrder ?? 0) + (next.sortOrder ?? 0)) / 2;
+  if (previous && next) return ((previous.sortOrder ?? 0) + (next.sortOrder ?? 0)) / 2;
   return next ? (next.sortOrder ?? 0) - 1 : (previous!.sortOrder ?? 0) + 1;
 }

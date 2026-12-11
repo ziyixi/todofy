@@ -41,7 +41,14 @@ function metered(db: D1Database) {
   return { db: proxy, meter };
 }
 
-const CONTENT: LinkContent = { target: 'https://example.com/', path_mode: 'exact', visibility: 'private', description: '', tags: '[]', expire_time: null };
+const CONTENT: LinkContent = {
+  target: 'https://example.com/',
+  path_mode: 'exact',
+  visibility: 'private',
+  description: '',
+  tags: '[]',
+  expire_time: null,
+};
 const respond = (row: LinkRow) => JSON.stringify(linkWire(row));
 
 describe('rows written per action', () => {
@@ -57,7 +64,13 @@ describe('rows written per action', () => {
     expect(meter.written).toBe(3);
 
     meter.written = 0;
-    const updated = await store.updateLink({ db, now, requestId: '' }, 'a', '', (row) => ({ ...row, description: 'x' }), respond);
+    const updated = await store.updateLink(
+      { db, now, requestId: '' },
+      'a',
+      '',
+      (row) => ({ ...row, description: 'x' }),
+      respond,
+    );
     expect(updated.kind).toBe('ok');
     // The link row and its new revision; nothing else.
     expect(meter.written).toBe(2);

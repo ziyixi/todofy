@@ -60,7 +60,12 @@ import { SCHEMA_VERSION, type Store } from './store.ts';
 export { DRILL_OBJECT, drillRecord, drillTick, type DrillRecord };
 
 /** When the store's next call to its drill's scratch is due: never without the bucket or before its first complete backup. */
-export function storeDrillDue(store: Store, bucket: R2Bucket | undefined, kv: Parameters<typeof drillRecord>[0], now: number): number {
+export function storeDrillDue(
+  store: Store,
+  bucket: R2Bucket | undefined,
+  kv: Parameters<typeof drillRecord>[0],
+  now: number,
+): number {
   if (bucket === undefined || backupFacts(store).last_backup_at === null) return Infinity;
   return drillDue(drillRecord(kv), now);
 }
@@ -102,7 +107,8 @@ export interface RestoreState {
   tables: { table: string; restored: number; expected: number }[];
 }
 
-export type RestoreRefusalReason = 'STORE_NOT_EMPTY' | 'BACKUP_NOT_FOUND' | 'BACKUP_UNSUPPORTED' | 'RESTORE_RUNNING' | 'BACKUP_RUNNING';
+export type RestoreRefusalReason =
+  'STORE_NOT_EMPTY' | 'BACKUP_NOT_FOUND' | 'BACKUP_UNSUPPORTED' | 'RESTORE_RUNNING' | 'BACKUP_RUNNING';
 
 /** Why RestoreBackup does not start: an ErrorReason of watch.ui.v1 (api.ts maps it). */
 export class RestoreRefusal extends Error {
@@ -142,26 +148,50 @@ export function restoreBlocking(store: Store): boolean {
 /** The manifest's own rules and this schema's tables and columns; throws BACKUP_UNSUPPORTED. */
 function checkManifest(store: Store, manifest: Manifest, name: string): void {
   const unsupported = () => new RestoreRefusal('BACKUP_UNSUPPORTED');
-  if (manifest.format !== BACKUP_FORMAT || !Number.isInteger(manifest.schema_version) || manifest.schema_version < 1 || manifest.schema_version > SCHEMA_VERSION)
+  if (
+    manifest.format !== BACKUP_FORMAT ||
+    !Number.isInteger(manifest.schema_version) ||
+    manifest.schema_version < 1 ||
+    manifest.schema_version > SCHEMA_VERSION
+  )
     throw unsupported();
   const tables = new Map(backupTables(store).map((table) => [table.name, new Set(table.columns)]));
   tables.set('sqlite_sequence', new Set(['name', 'seq']));
   const seen = new Set<string>();
   for (const table of manifest.tables) {
     const columns = tables.get(table.name);
-    if (columns === undefined || seen.has(table.name) || Object.hasOwn(EXCLUDED_TABLES, table.name)) throw unsupported();
+    if (columns === undefined || seen.has(table.name) || Object.hasOwn(EXCLUDED_TABLES, table.name))
+      throw unsupported();
     seen.add(table.name);
-    if (!Array.isArray(table.columns) || table.columns.length === 0 || !table.columns.every((column) => columns.has(column))) throw unsupported();
+    if (
+      !Array.isArray(table.columns) ||
+      table.columns.length === 0 ||
+      !table.columns.every((column) => columns.has(column))
+    )
+      throw unsupported();
     let rows = 0;
     for (const part of table.parts) {
-      if (!part.key.startsWith(`${name}${table.name}/`) || part.key.includes('..') || !/^[0-9a-f]{64}$/.test(part.sha256) || !Number.isInteger(part.rows) || part.rows < 0)
+      if (
+        !part.key.startsWith(`${name}${table.name}/`) ||
+        part.key.includes('..') ||
+        !/^[0-9a-f]{64}$/.test(part.sha256) ||
+        !Number.isInteger(part.rows) ||
+        part.rows < 0
+      )
         throw unsupported();
       rows += part.rows;
     }
     if (rows !== table.rows) throw unsupported();
   }
   for (const object of manifest.evidence.objects) {
-    if (object.key === '' || object.key.startsWith('/') || object.key.split('/').includes('..') || object.key.length > 1024 || !/^[0-9a-f]{64}$/.test(object.sha256) || !Number.isInteger(object.bytes))
+    if (
+      object.key === '' ||
+      object.key.startsWith('/') ||
+      object.key.split('/').includes('..') ||
+      object.key.length > 1024 ||
+      !/^[0-9a-f]{64}$/.test(object.sha256) ||
+      !Number.isInteger(object.bytes)
+    )
       throw unsupported();
   }
   if (!Array.isArray(manifest.evidence.missing)) throw unsupported();
@@ -184,7 +214,12 @@ async function fetchManifest(backups: R2Bucket, name: string): Promise<{ manifes
  * records the restore; the alarm does the rest. Repeating it while the same restore runs changes nothing. A drill
  * (startDrill) needs no evidence bucket and starts over a drill that ended; neither goes over the other's state.
  */
-export async function startRestore(deps: RestoreDeps, requested: string, now: number, options: { drill?: boolean } = {}): Promise<void> {
+export async function startRestore(
+  deps: RestoreDeps,
+  requested: string,
+  now: number,
+  options: { drill?: boolean } = {},
+): Promise<void> {
   const { store, backups, evidence } = deps;
   const drill = options.drill === true;
   if (backups === undefined || (evidence === undefined && !drill)) throw new RestoreRefusal('BACKUP_NOT_FOUND');
@@ -237,7 +272,12 @@ export async function startRestore(deps: RestoreDeps, requested: string, now: nu
       tables: [],
     });
   });
-  log({ started: name, tables: manifest.tables.length, evidence: manifest.evidence.objects.length, ...(drill ? { drill: true } : {}) });
+  log({
+    started: name,
+    tables: manifest.tables.length,
+    evidence: manifest.evidence.objects.length,
+    ...(drill ? { drill: true } : {}),
+  });
 }
 
 /**
@@ -281,7 +321,8 @@ export async function runRestore(deps: RestoreDeps, now: number): Promise<number
     });
     if (sha256 !== state.manifest_sha256) throw new Error('manifest_changed');
     if (step === 'clear') clear(deps, state);
-    else if (step === 'evidence') await evidenceStep(backups, state.drill === true ? null : evidence ?? null, manifest, state);
+    else if (step === 'evidence')
+      await evidenceStep(backups, state.drill === true ? null : (evidence ?? null), manifest, state);
     else if (step === 'tables') await tablesStep(deps, backups, manifest, state);
     else finish(deps, manifest, state, now);
     state.errors = 0;
@@ -305,7 +346,8 @@ export async function runRestore(deps: RestoreDeps, now: number): Promise<number
 function clear({ store, transact }: RestoreDeps, state: RestoreState): void {
   transact(() => {
     for (const { name } of backupTables(store)) {
-      if (name === 'meta') store.run(`DELETE FROM meta WHERE key NOT IN (${OWN_META.map(() => '?').join(', ')})`, ...OWN_META);
+      if (name === 'meta')
+        store.run(`DELETE FROM meta WHERE key NOT IN (${OWN_META.map(() => '?').join(', ')})`, ...OWN_META);
       else store.run(`DELETE FROM ${quoted(name)}`);
     }
     saveState(store, { ...state, phase: 'evidence' });
@@ -317,12 +359,22 @@ function clear({ store, transact }: RestoreDeps, state: RestoreState): void {
  * Copies evidence objects back, each copy's SHA-256 checked first, until the step's copies or bytes are spent. A drill
  * (no `evidence`) writes nothing: it reads every copy, and counts each that holds as restored.
  */
-async function evidenceStep(backups: R2Bucket, evidence: R2Bucket | null, manifest: Manifest, state: RestoreState): Promise<void> {
+async function evidenceStep(
+  backups: R2Bucket,
+  evidence: R2Bucket | null,
+  manifest: Manifest,
+  state: RestoreState,
+): Promise<void> {
   const objects = manifest.evidence.objects;
   let copies = 0;
   let bytes = 0;
   let looks = 0;
-  while (state.evidence_index < objects.length && copies < RESTORE_EVIDENCE && bytes < RESTORE_EVIDENCE_BYTES && looks < RESTORE_EVIDENCE_LOOKS) {
+  while (
+    state.evidence_index < objects.length &&
+    copies < RESTORE_EVIDENCE &&
+    bytes < RESTORE_EVIDENCE_BYTES &&
+    looks < RESTORE_EVIDENCE_LOOKS
+  ) {
     const entry = objects[state.evidence_index];
     if (entry === undefined) break;
     looks += 1;
@@ -335,7 +387,10 @@ async function evidenceStep(backups: R2Bucket, evidence: R2Bucket | null, manife
         const data = new Uint8Array(await copy.arrayBuffer());
         if (data.byteLength !== entry.bytes || (await sha256Hex(data)) !== entry.sha256) state.evidence.mismatched += 1;
         else {
-          if (evidence !== null) await evidence.put(entry.key, data, { httpMetadata: { contentType: copy.httpMetadata?.contentType ?? 'application/octet-stream' } });
+          if (evidence !== null)
+            await evidence.put(entry.key, data, {
+              httpMetadata: { contentType: copy.httpMetadata?.contentType ?? 'application/octet-stream' },
+            });
           state.evidence.restored += 1;
           copies += 1;
           bytes += data.byteLength;
@@ -356,7 +411,11 @@ function insertRows(store: Store, table: string, columns: string[], rows: unknow
   if (table === 'sqlite_sequence') {
     for (const [name, seq] of rows) {
       store.run(`DELETE FROM sqlite_sequence WHERE name = ?`, decodeCell(name));
-      store.run(`INSERT INTO sqlite_sequence (name, seq) VALUES (?, CAST(? AS INTEGER))`, decodeCell(name), decodeCell(seq));
+      store.run(
+        `INSERT INTO sqlite_sequence (name, seq) VALUES (?, CAST(? AS INTEGER))`,
+        decodeCell(name),
+        decodeCell(seq),
+      );
     }
     return;
   }
@@ -368,7 +427,12 @@ function insertRows(store: Store, table: string, columns: string[], rows: unknow
 }
 
 /** Loads parts, each checked against the manifest and inserted with the cursor in one transaction. */
-async function tablesStep({ store, transact }: RestoreDeps, backups: R2Bucket, manifest: Manifest, state: RestoreState): Promise<void> {
+async function tablesStep(
+  { store, transact }: RestoreDeps,
+  backups: R2Bucket,
+  manifest: Manifest,
+  state: RestoreState,
+): Promise<void> {
   let budget = RESTORE_STEP_BYTES;
   while (state.table_index < manifest.tables.length && budget > 0) {
     const table = manifest.tables[state.table_index];
@@ -384,8 +448,15 @@ async function tablesStep({ store, transact }: RestoreDeps, backups: R2Bucket, m
     const data = new Uint8Array(await object.arrayBuffer());
     if ((await sha256Hex(data)) !== part.sha256) throw new Error('part_mismatch');
     const text = new TextDecoder().decode(await gunzip(data));
-    const rows = text.split('\n').filter(Boolean).map((line) => JSON.parse(line) as unknown);
-    if (rows.length !== part.rows || !rows.every((row): row is unknown[] => Array.isArray(row) && row.length === table.columns.length)) throw new Error('part_invalid');
+    const rows = text
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as unknown);
+    if (
+      rows.length !== part.rows ||
+      !rows.every((row): row is unknown[] => Array.isArray(row) && row.length === table.columns.length)
+    )
+      throw new Error('part_invalid');
     // The rows and the cursor in one transaction: a repeated step never loads a part twice.
     transact(() => {
       insertRows(store, table.name, table.columns, rows);
@@ -407,12 +478,19 @@ function finish(deps: RestoreDeps, manifest: Manifest, state: RestoreState, now:
   });
   if (state.tables.some((table) => table.restored !== table.expected)) throw new Error('count_mismatch');
   // A drill's evidence: every copy the backup made is there and holds (what it could not copy is not counted).
-  if (state.drill === true && (state.evidence.mismatched > 0 || state.evidence.missing > manifest.evidence.missing.length)) throw new Error('evidence_mismatch');
+  if (
+    state.drill === true &&
+    (state.evidence.mismatched > 0 || state.evidence.missing > manifest.evidence.missing.length)
+  )
+    throw new Error('evidence_mismatch');
   const done: RestoreState = { ...state, state: 'succeeded', finished_at: now };
   const settled = transact(() => {
     // The old state's deliveries: settled, never sent (the changes stay in the inbox).
     const notifications = store.run(`UPDATE notifications SET delivered_at = ? WHERE delivered_at IS NULL`, now);
-    const intents = store.run(`UPDATE intents SET state = 'superseded', payload = '', event_ids = '[]', last_code = 'restored', updated_at = ? WHERE state = 'open'`, now);
+    const intents = store.run(
+      `UPDATE intents SET state = 'superseded', payload = '', event_ids = '[]', last_code = 'restored', updated_at = ? WHERE state = 'open'`,
+      now,
+    );
     // The event feed: every saved position expires, and new sequences are past any it saw.
     const head = store.one<{ seq: number }>(`SELECT seq FROM sqlite_sequence WHERE name = 'notifications'`)?.seq ?? 0;
     const moved = head + RESTORE_SEQUENCE_GAP;
@@ -421,7 +499,12 @@ function finish(deps: RestoreDeps, manifest: Manifest, state: RestoreState, now:
     store.setMeta('watch_events_floor', String(moved));
     // The evidence copies the backup bucket holds: the next backup copies none of them again.
     for (const object of manifest.evidence.objects)
-      store.run(`INSERT OR IGNORE INTO backup_evidence (key, sha256, bytes) VALUES (?, ?, ?)`, object.key, object.sha256, object.bytes);
+      store.run(
+        `INSERT OR IGNORE INTO backup_evidence (key, sha256, bytes) VALUES (?, ?, ?)`,
+        object.key,
+        object.sha256,
+        object.bytes,
+      );
     // The restored state's own first backup, at once (Home then sees its age; the copies above cost no R2 call).
     backupSoon(store);
     saveState(store, done);
@@ -429,8 +512,13 @@ function finish(deps: RestoreDeps, manifest: Manifest, state: RestoreState, now:
   });
   Object.assign(state, done);
   if (state.drill === true) wipe(deps, state);
-  log({ succeeded: state.backup, rows: state.tables.reduce((sum, table) => sum + table.restored, 0), settled, evidence: state.evidence,
-    ...(state.drill === true ? { drill: true } : {}) });
+  log({
+    succeeded: state.backup,
+    rows: state.tables.reduce((sum, table) => sum + table.restored, 0),
+    settled,
+    evidence: state.evidence,
+    ...(state.drill === true ? { drill: true } : {}),
+  });
 }
 
 /**
@@ -444,7 +532,14 @@ export function drillView(state: RestoreState): DrillState {
     ...(state.drill === true ? { drill: true as const } : {}),
     loaded: Object.fromEntries(state.tables.map((table) => [table.table, table.restored])),
     error_code: state.error_code,
-    verification: state.state !== 'succeeded' ? null
-      : state.tables.map((table) => ({ name: table.table, expected: table.expected, restored: table.restored, ok: table.restored === table.expected })),
+    verification:
+      state.state !== 'succeeded'
+        ? null
+        : state.tables.map((table) => ({
+            name: table.table,
+            expected: table.expected,
+            restored: table.restored,
+            ok: table.restored === table.expected,
+          })),
   };
 }

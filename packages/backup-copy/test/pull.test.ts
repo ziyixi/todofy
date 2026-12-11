@@ -7,8 +7,20 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  CONTINUE_MS, COPY_KEY, copyDue, FAILED_RETRY_MS, MAX_ERRORS, OBJECTS_PER_STEP, PULL_KEY, pullDue, RETRY_MS, runCopy,
-  type CopyDeps, type CopyState, type Newest, type PullState,
+  CONTINUE_MS,
+  COPY_KEY,
+  copyDue,
+  FAILED_RETRY_MS,
+  MAX_ERRORS,
+  OBJECTS_PER_STEP,
+  PULL_KEY,
+  pullDue,
+  RETRY_MS,
+  runCopy,
+  type CopyDeps,
+  type CopyState,
+  type Newest,
+  type PullState,
 } from '../src/index.ts';
 import { FakeBackupObjects, MemoryKv } from '../src/testing.ts';
 import { MemoryBucket, putBackup, source } from './helpers.ts';
@@ -28,8 +40,13 @@ beforeEach(() => {
 });
 
 const pulling = () => ({ ...source(bucket), pullRoot: 'backups/' });
-const deps = (latest: Newest | null = null, overrides: Partial<CopyDeps> = {}): CopyDeps =>
-  ({ kv, copies, source: pulling(), newest: latest, ...overrides });
+const deps = (latest: Newest | null = null, overrides: Partial<CopyDeps> = {}): CopyDeps => ({
+  kv,
+  copies,
+  source: pulling(),
+  newest: latest,
+  ...overrides,
+});
 const pull = () => kv.get<PullState>(PULL_KEY);
 const copyState = () => kv.get<CopyState>(COPY_KEY);
 const calls = (method: string) => copies.calls.filter((call) => call.method === method).map((call) => call.key);
@@ -56,7 +73,11 @@ async function drive(latest: Newest | null = null, limit = 100): Promise<{ steps
 describe('pull-back', () => {
   it('puts the newest complete copy back into an empty bucket, the manifest last, in bounded steps', async () => {
     await copied(OLDER, [5, 6], 7);
-    await copied(OLD, Array.from({ length: 23 }, (_, index) => 100 + index), 3);
+    await copied(
+      OLD,
+      Array.from({ length: 23 }, (_, index) => 100 + index),
+      3,
+    );
     // An incomplete copy (no manifest) is never chosen.
     await copies.preload('backups/2026-12-02T100000Z/t/00001.ndjson.gz', new Uint8Array([1, 2, 3]));
     await drive();
@@ -76,7 +97,8 @@ describe('pull-back', () => {
     await copied(OLD, [10, 20]);
     const latest = () => ({ source: { ...pulling(), pullLatest: 'latest.json' } });
     let at = T0;
-    for (let step = 0; step < 10 && pull()?.phase !== 'done'; step++) at = Math.max(await runCopy(deps(null, latest()), at), at);
+    for (let step = 0; step < 10 && pull()?.phase !== 'done'; step++)
+      at = Math.max(await runCopy(deps(null, latest()), at), at);
     expect(pull()).toMatchObject({ outcome: 'pulled', prefix: OLD });
     expect([...bucket.objects.keys()].slice(-2)).toEqual([OLD + 'manifest.json', 'latest.json']);
     expect(JSON.parse(new TextDecoder().decode(bucket.objects.get('latest.json')?.bytes))).toEqual({ key: OLD });
@@ -85,13 +107,17 @@ describe('pull-back', () => {
     bucket = new MemoryBucket();
     kv = new MemoryKv();
     bucket.put('latest.json', JSON.stringify({ key: FRESH }));
-    for (let step = 0; step < 10 && pull()?.phase !== 'done'; step++) at = Math.max(await runCopy(deps(null, latest()), at), at);
+    for (let step = 0; step < 10 && pull()?.phase !== 'done'; step++)
+      at = Math.max(await runCopy(deps(null, latest()), at), at);
     expect(pull()).toMatchObject({ outcome: 'pulled', prefix: OLD });
     expect(JSON.parse(new TextDecoder().decode(bucket.objects.get('latest.json')?.bytes))).toEqual({ key: FRESH });
   });
 
   it('takes at most OBJECTS_PER_STEP objects a step', async () => {
-    await copied(OLD, Array.from({ length: 23 }, () => 10));
+    await copied(
+      OLD,
+      Array.from({ length: 23 }, () => 10),
+    );
     const perStep: number[] = [];
     let at = T0;
     while (pull()?.phase !== 'done') {
@@ -169,13 +195,14 @@ describe('pull-back', () => {
     putBackup(bucket, FRESH, [4]);
     copies.fault = { list: MAX_ERRORS };
     let at = T0;
-    for (let step = 0; step < MAX_ERRORS; step++) at = Math.max(await runCopy(deps({ prefix: FRESH, backup_at: T0 }), at), at);
+    for (let step = 0; step < MAX_ERRORS; step++)
+      at = Math.max(await runCopy(deps({ prefix: FRESH, backup_at: T0 }), at), at);
     expect(pull()).toMatchObject({ phase: 'done', outcome: 'list_failed' });
     await drive({ prefix: FRESH, backup_at: T0 });
     expect(copyState()).toMatchObject({ copied: { prefix: FRESH } });
   });
 
-  it("counts a bucket that keeps failing its check after a listing that succeeds, and ends the check", async () => {
+  it('counts a bucket that keeps failing its check after a listing that succeeds, and ends the check', async () => {
     await copied(OLD, [10]);
     putBackup(bucket, FRESH, [4]);
     const head = bucket.head.bind(bucket);
@@ -188,7 +215,8 @@ describe('pull-back', () => {
       return head(key);
     };
     let at = T0;
-    for (let step = 0; step < MAX_ERRORS; step++) at = Math.max(await runCopy(deps({ prefix: FRESH, backup_at: T0 }), at), at);
+    for (let step = 0; step < MAX_ERRORS; step++)
+      at = Math.max(await runCopy(deps({ prefix: FRESH, backup_at: T0 }), at), at);
     expect(failures).toBe(MAX_ERRORS);
     expect(pull()).toMatchObject({ phase: 'done', outcome: 'list_failed', pages: 1, prefix: OLD });
     await drive({ prefix: FRESH, backup_at: T0 });
@@ -199,7 +227,11 @@ describe('pull-back', () => {
     await copied(OLD, [10]);
     await runCopy({ kv, copies, source: source(bucket), newest: null }, T0);
     expect(kv.values.has(PULL_KEY)).toBe(false);
-    const writeOnly = { create: copies.create.bind(copies), stat: copies.stat.bind(copies), list: copies.list.bind(copies) };
+    const writeOnly = {
+      create: copies.create.bind(copies),
+      stat: copies.stat.bind(copies),
+      list: copies.list.bind(copies),
+    };
     await runCopy({ kv, copies: writeOnly, source: pulling(), newest: null }, T0);
     expect(kv.values.has(PULL_KEY)).toBe(false);
     expect(bucket.objects.size).toBe(0);

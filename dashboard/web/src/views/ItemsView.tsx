@@ -1,50 +1,102 @@
-import { ChevronLeft, ShieldAlert } from 'lucide-react'
-import { useState } from 'react'
-import type { OpsInbox, OpsItem, OpsPlanOption } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
-import { api, toApiError, type ItemState } from '../api/client'
-import { useOpsItem, useOpsItems } from '../api/queries'
-import { ItemCard, timelineAt } from '../components/OpsCards'
-import { attempt, ConfirmAction } from '../components/OpsActions'
-import { Button, Card, Column, Columns, Empty, Fact, Facts, Filters, Grid, More, Notice, Pill, RawCounts, Row, Rows, Time } from '../components/ui'
-import { formatNumber, formatTime } from '../lib/format'
-import { canaryCodeLabel, counterInfo, counterValue, isKnownCounter, reasonLabel, SEVERITY } from '../lib/labels'
+import { ChevronLeft, ShieldAlert } from 'lucide-react';
+import { useState } from 'react';
+import type { OpsInbox, OpsItem, OpsPlanOption } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import { api, toApiError, type ItemState } from '../api/client';
+import { useOpsItem, useOpsItems } from '../api/queries';
+import { ItemCard, timelineAt } from '../components/OpsCards';
+import { attempt, ConfirmAction } from '../components/OpsActions';
 import {
-  activityLabel, CLOSE_REASONS, INCIDENTS, ITEM_FILTERS, ITEM_STATE, optionLabel, PLAN_TYPE, refusalText, runCodeLabel, RUN_STATE, VERIFY, VIA,
-} from '../lib/ops-labels'
-import { nameOf, sourceHash, type Reg } from '../lib/registry'
-import { routeHash } from '../router'
+  Button,
+  Card,
+  Column,
+  Columns,
+  Empty,
+  Fact,
+  Facts,
+  Filters,
+  Grid,
+  More,
+  Notice,
+  Pill,
+  RawCounts,
+  Row,
+  Rows,
+  Time,
+} from '../components/ui';
+import { formatNumber, formatTime } from '../lib/format';
+import { canaryCodeLabel, counterInfo, counterValue, isKnownCounter, reasonLabel, SEVERITY } from '../lib/labels';
+import {
+  activityLabel,
+  CLOSE_REASONS,
+  INCIDENTS,
+  ITEM_FILTERS,
+  ITEM_STATE,
+  optionLabel,
+  PLAN_TYPE,
+  refusalText,
+  runCodeLabel,
+  RUN_STATE,
+  VERIFY,
+  VIA,
+} from '../lib/ops-labels';
+import { nameOf, sourceHash, type Reg } from '../lib/registry';
+import { routeHash } from '../router';
 
 /**
  * 事项 `#/items` (docs/design.md "Home's pages"; DESIGN 4.3, 4.10): the inbox's items as cards, narrowed by state; one
  * item in full at `#/items/M-17` with the owner's decisions. Everything an agent wrote is plain text, marked once as the
  * agent's; every refusal is its closed code as a sentence. The owner's passkeys are on Home's own page (应用 › 个人控制台).
  */
-export function ItemsView({ registry, item, state, inbox, now }: {
-  registry: Reg
-  item: string | undefined
-  state: string | undefined
+export function ItemsView({
+  registry,
+  item,
+  state,
+  inbox,
+  now,
+}: {
+  registry: Reg;
+  item: string | undefined;
+  state: string | undefined;
   /** The inbox (the app shell reads it): its counts by state label the filters. */
-  inbox: OpsInbox | undefined
-  now: Date
+  inbox: OpsInbox | undefined;
+  now: Date;
 }) {
   return (
     <div className="view">
-      {item === undefined ? <ItemList reg={registry} state={(state ?? null) as ItemState | null} counts={inbox?.states ?? {}} now={now} />
-        : <ItemDetail reg={registry} id={item} now={now} />}
+      {item === undefined ? (
+        <ItemList reg={registry} state={(state ?? null) as ItemState | null} counts={inbox?.states ?? {}} now={now} />
+      ) : (
+        <ItemDetail reg={registry} id={item} now={now} />
+      )}
     </div>
-  )
+  );
 }
 
-function ItemList({ reg, state, counts, now }: { reg: Reg; state: ItemState | null; counts: Readonly<Record<string, number>>; now: Date }) {
-  const items = useOpsItems(state, true)
-  const rows = items.data?.pages.flatMap((page) => page.ops_items) ?? []
+function ItemList({
+  reg,
+  state,
+  counts,
+  now,
+}: {
+  reg: Reg;
+  state: ItemState | null;
+  counts: Readonly<Record<string, number>>;
+  now: Date;
+}) {
+  const items = useOpsItems(state, true);
+  const rows = items.data?.pages.flatMap((page) => page.ops_items) ?? [];
   // 未关闭 and 已关闭 always; a state between them only while it has items or is the one shown.
-  const filters = ITEM_FILTERS.filter((filter) => filter.state === null || filter.state === 'closed' || filter.state === state || (counts[filter.state] ?? 0) > 0)
+  const filters = ITEM_FILTERS.filter(
+    (filter) =>
+      filter.state === null || filter.state === 'closed' || filter.state === state || (counts[filter.state] ?? 0) > 0,
+  );
   return (
     <>
       <div className="view-head">
         <h1>事项</h1>
-        <p className="small muted">每条告警是一条有状态、有证据、有处置记录的事项。Agent 处理能处理的；需要你的，带修复方案转到这里和首页。</p>
+        <p className="small muted">
+          每条告警是一条有状态、有证据、有处置记录的事项。Agent 处理能处理的；需要你的，带修复方案转到这里和首页。
+        </p>
       </div>
       <Filters
         label="按状态筛选"
@@ -56,11 +108,19 @@ function ItemList({ reg, state, counts, now }: { reg: Reg; state: ItemState | nu
         }))}
       />
       {items.isPending ? <div className="skeleton-block" aria-hidden="true" /> : null}
-      {items.isError ? <Notice tone="danger" alert>无法读取事项：{toApiError(items.error).message}</Notice> : null}
-      {items.data && rows.length === 0 ? <Empty>{state === null ? '没有未关闭的事项。' : `没有「${ITEM_STATE[state].label}」的事项。`}</Empty> : null}
+      {items.isError ? (
+        <Notice tone="danger" alert>
+          无法读取事项：{toApiError(items.error).message}
+        </Notice>
+      ) : null}
+      {items.data && rows.length === 0 ? (
+        <Empty>{state === null ? '没有未关闭的事项。' : `没有「${ITEM_STATE[state].label}」的事项。`}</Empty>
+      ) : null}
       {rows.length > 0 ? (
         <Grid list label="事项">
-          {rows.map((row) => <ItemCard key={row.name} reg={reg} item={row} now={now} />)}
+          {rows.map((row) => (
+            <ItemCard key={row.name} reg={reg} item={row} now={now} />
+          ))}
         </Grid>
       ) : null}
       {items.hasNextPage ? (
@@ -69,27 +129,37 @@ function ItemList({ reg, state, counts, now }: { reg: Reg; state: ItemState | nu
         </Button>
       ) : null}
     </>
-  )
+  );
 }
 
 /** Where the item's source is shown: its app's page, Home's own page, or 用量 for the account's; nothing otherwise. */
 function SourceLink({ reg, source }: { reg: Reg; source: string }) {
-  const href = sourceHash(reg, source)
-  if (href === null) return null
-  return <a className="small" href={href}>{source === 'cloudflare' ? '在「用量」查看 →' : `${nameOf(reg, source)} 的应用页 →`}</a>
+  const href = sourceHash(reg, source);
+  if (href === null) return null;
+  return (
+    <a className="small" href={href}>
+      {source === 'cloudflare' ? '在「用量」查看 →' : `${nameOf(reg, source)} 的应用页 →`}
+    </a>
+  );
 }
 
 function ItemDetail({ reg, id, now }: { reg: Reg; id: string; now: Date }) {
-  const query = useOpsItem(id)
+  const query = useOpsItem(id);
   const back = (
     <a className="back" href={routeHash({ view: 'items' })}>
       <ChevronLeft size={16} aria-hidden="true" />
       全部事项
     </a>
-  )
-  if (query.isPending) return <>{back}<div className="skeleton-block" aria-hidden="true" /></>
+  );
+  if (query.isPending)
+    return (
+      <>
+        {back}
+        <div className="skeleton-block" aria-hidden="true" />
+      </>
+    );
   if (query.isError) {
-    const failure = toApiError(query.error)
+    const failure = toApiError(query.error);
     return (
       <>
         {back}
@@ -97,10 +167,10 @@ function ItemDetail({ reg, id, now }: { reg: Reg; id: string; now: Date }) {
           {failure.code === 'not_found' ? `找不到事项 ${id}。` : `无法读取事项：${failure.message}`}
         </Notice>
       </>
-    )
+    );
   }
-  const item = query.data
-  const state = ITEM_STATE[item.state]
+  const item = query.data;
+  const state = ITEM_STATE[item.state];
   return (
     <article className="view" aria-labelledby="item-title">
       {back}
@@ -110,19 +180,28 @@ function ItemDetail({ reg, id, now }: { reg: Reg; id: string; now: Date }) {
         </h1>
         {/* One mark, the item's state; its severity and whether its condition holds are words beside it. */}
         <div className="cluster">
-          <Pill tone={state.tone} strong>{state.label}</Pill>
-          <span className="small muted">{SEVERITY[item.severity].label} · {item.active ? '条件仍存在' : '条件已恢复'}</span>
+          <Pill tone={state.tone} strong>
+            {state.label}
+          </Pill>
+          <span className="small muted">
+            {SEVERITY[item.severity].label} · {item.active ? '条件仍存在' : '条件已恢复'}
+          </span>
           <SourceLink reg={reg} source={item.app} />
         </div>
         {item.security ? (
           <p className="small text-warn">
-            <ShieldAlert size={14} aria-hidden="true" /> 安全类事项：只能在 Home 上决定；Duet 只看到条数和「详情只在 Home」。
+            <ShieldAlert size={14} aria-hidden="true" /> 安全类事项：只能在 Home 上决定；Duet 只看到条数和「详情只在
+            Home」。
           </p>
         ) : null}
       </header>
       <Columns>
         <Column>
-          {item.plan !== null ? <PlanSection reg={reg} item={item} id={id} /> : <Empty>还没有修复方案：Agent 在处理，或还没轮到它。</Empty>}
+          {item.plan !== null ? (
+            <PlanSection reg={reg} item={item} id={id} />
+          ) : (
+            <Empty>还没有修复方案：Agent 在处理，或还没轮到它。</Empty>
+          )}
           <Decisions item={item} id={id} now={now} />
         </Column>
         <Column>
@@ -132,7 +211,7 @@ function ItemDetail({ reg, id, now }: { reg: Reg; id: string; now: Date }) {
         </Column>
       </Columns>
     </article>
-  )
+  );
 }
 
 /** Text an agent wrote, or the owner's relayed words: plain, wrapped, never formatted. */
@@ -142,12 +221,12 @@ function Text({ title, text }: { title: string; text: string }) {
       <h3 className="subhead">{title}</h3>
       <p className="plain">{text}</p>
     </div>
-  )
+  );
 }
 
 function PlanSection({ reg, item, id }: { reg: Reg; item: OpsItem; id: string }) {
-  const plan = item.plan
-  if (plan === null) return null
+  const plan = item.plan;
+  if (plan === null) return null;
   return (
     <Card id="plan" title="修复方案" level={2} actions={<Pill tone="neutral">Agent 撰写</Pill>}>
       <Text title="结论" text={plan.conclusion} />
@@ -160,13 +239,32 @@ function PlanSection({ reg, item, id }: { reg: Reg; item: OpsItem; id: string })
         ))}
       </Rows>
     </Card>
-  )
+  );
 }
 
-function OptionRow({ reg, item, id, option, recommended }: { reg: Reg; item: OpsItem; id: string; option: OpsPlanOption; recommended: boolean }) {
-  const approved = item.approved?.plan_id === option.plan_id
+function OptionRow({
+  reg,
+  item,
+  id,
+  option,
+  recommended,
+}: {
+  reg: Reg;
+  item: OpsItem;
+  id: string;
+  option: OpsPlanOption;
+  recommended: boolean;
+}) {
+  const approved = item.approved?.plan_id === option.plan_id;
   return (
-    <Row title={<span className="subhead">{recommended ? '建议' : '备选'} · {PLAN_TYPE[option.type]}</span>} aside={approved ? <Pill tone="ok">已批准</Pill> : undefined}>
+    <Row
+      title={
+        <span className="subhead">
+          {recommended ? '建议' : '备选'} · {PLAN_TYPE[option.type]}
+        </span>
+      }
+      aside={approved ? <Pill tone="ok">已批准</Pill> : undefined}
+    >
       <span className="small">
         {nameOf(reg, option.target)}
         {option.type === 'runtime_op' ? ` · ${optionLabel(option)}` : ''}
@@ -190,37 +288,55 @@ function OptionRow({ reg, item, id, option, recommended }: { reg: Reg; item: Ops
             label={recommended ? '批准建议' : '批准这个备选'}
             title={`批准 ${id} 的${recommended ? '建议' : '备选'}方案`}
             variant={recommended ? 'primary' : 'secondary'}
-            purpose={{ kind: option.home_only ? 'home_op' : 'approve', item: id, plan_id: option.plan_id, fingerprint: option.fingerprint }}
-            run={(proof) => attempt(() => api.decideOpsItem(id, { etag: item.etag, kind: 'approve', plan_id: option.plan_id, fingerprint: option.fingerprint,
-              ...(proof === null ? {} : { proof }) }))}
+            purpose={{
+              kind: option.home_only ? 'home_op' : 'approve',
+              item: id,
+              plan_id: option.plan_id,
+              fingerprint: option.fingerprint,
+            }}
+            run={(proof) =>
+              attempt(() =>
+                api.decideOpsItem(id, {
+                  etag: item.etag,
+                  kind: 'approve',
+                  plan_id: option.plan_id,
+                  fingerprint: option.fingerprint,
+                  ...(proof === null ? {} : { proof }),
+                }),
+              )
+            }
             done="已批准。"
           >
             <p>
-              {nameOf(reg, option.target)}：{option.type === 'runtime_op' ? `运行「${optionLabel(option)}」，Agent 下一轮验证` : `${PLAN_TYPE[option.type]}，由修复运行按方案实现并按 CI 合入`}。
+              {nameOf(reg, option.target)}：
+              {option.type === 'runtime_op'
+                ? `运行「${optionLabel(option)}」，Agent 下一轮验证`
+                : `${PLAN_TYPE[option.type]}，由修复运行按方案实现并按 CI 合入`}
+              。
             </p>
             {option.home_only ? <p className="small">这是只能在 Home 上批准的操作。</p> : null}
           </ConfirmAction>
         </div>
       ) : null}
     </Row>
-  )
+  );
 }
 
 /** The browser-local calendar day (YYYY-MM-DD) of `date`: what <input type="date"> and `${day}T00:00:00` mean. */
 function localDay(date: Date): string {
-  return `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  return `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
 /** The decisions open to the owner now, each in its own dialog. */
 function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) {
-  const [until, setUntil] = useState('')
-  const [reason, setReason] = useState<'not_needed' | 'fixed_elsewhere'>('not_needed')
-  const decide = (decision: Parameters<typeof api.decideOpsItem>[1]) => attempt(() => api.decideOpsItem(id, decision))
-  const open = item.decisions.filter((kind) => kind !== 'approve')
-  if (open.length === 0 && item.incidents.length === 0) return null
+  const [until, setUntil] = useState('');
+  const [reason, setReason] = useState<'not_needed' | 'fixed_elsewhere'>('not_needed');
+  const decide = (decision: Parameters<typeof api.decideOpsItem>[1]) => attempt(() => api.decideOpsItem(id, decision));
+  const open = item.decisions.filter((kind) => kind !== 'approve');
+  if (open.length === 0 && item.incidents.length === 0) return null;
   // Local days, as the day chosen becomes its local midnight below: the first is tomorrow's, the last the bound's.
-  const max = item.shelve_until_max === null ? null : localDay(new Date(item.shelve_until_max))
-  const tomorrow = localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))
+  const max = item.shelve_until_max === null ? null : localDay(new Date(item.shelve_until_max));
+  const tomorrow = localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
   return (
     <Card id="decisions" title="你的决定" level={2}>
       <div className="btn-grid">
@@ -238,12 +354,22 @@ function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) 
           </ConfirmAction>
         ))}
         {open.includes('owner_done') ? (
-          <ConfirmAction label="我已处理" title={`${id}：我已处理`} run={() => decide({ etag: item.etag, kind: 'owner_done' })} done="已记下，Agent 下一轮验证。">
+          <ConfirmAction
+            label="我已处理"
+            title={`${id}：我已处理`}
+            run={() => decide({ etag: item.etag, kind: 'owner_done' })}
+            done="已记下，Agent 下一轮验证。"
+          >
             <p>事项转为「已修复，待验证」，Agent 下一轮验证。</p>
           </ConfirmAction>
         ) : null}
         {open.includes('reject') ? (
-          <ConfirmAction label="退回重新诊断" title={`${id}：退回重新诊断`} run={() => decide({ etag: item.etag, kind: 'reject' })} done="已退回，Agent 下一轮换方案。">
+          <ConfirmAction
+            label="退回重新诊断"
+            title={`${id}：退回重新诊断`}
+            run={() => decide({ etag: item.etag, kind: 'reject' })}
+            done="已退回，Agent 下一轮换方案。"
+          >
             <p>方案作废，事项回到「处理中」，Agent 下一轮重新诊断。</p>
           </ConfirmAction>
         ) : null}
@@ -251,16 +377,29 @@ function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) 
           <ConfirmAction
             label="搁置"
             title={`${id}：搁置到某天`}
-            run={() => (until === '' || item.shelve_until_max === null ? Promise.resolve('先选一个日期。') : decide({
-              etag: item.etag, kind: 'shelve',
-              // The local midnight of the day chosen, never past Home's bound.
-              until: new Date(Math.min(new Date(`${until}T00:00:00`).getTime(), Date.parse(item.shelve_until_max))).toISOString(),
-            }))}
+            run={() =>
+              until === '' || item.shelve_until_max === null
+                ? Promise.resolve('先选一个日期。')
+                : decide({
+                    etag: item.etag,
+                    kind: 'shelve',
+                    // The local midnight of the day chosen, never past Home's bound.
+                    until: new Date(
+                      Math.min(new Date(`${until}T00:00:00`).getTime(), Date.parse(item.shelve_until_max)),
+                    ).toISOString(),
+                  })
+            }
             done="已搁置，到期回到「需要你处理」。"
             fields={
               <label className="field">
                 搁置到
-                <input type="date" value={until} min={tomorrow} max={max} onChange={(event) => setUntil(event.target.value)} />
+                <input
+                  type="date"
+                  value={until}
+                  min={tomorrow}
+                  max={max}
+                  onChange={(event) => setUntil(event.target.value)}
+                />
               </label>
             }
           >
@@ -278,7 +417,13 @@ function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) 
                 <legend>原因</legend>
                 {CLOSE_REASONS.map((entry) => (
                   <label key={entry.reason}>
-                    <input type="radio" name="close-reason" checked={reason === entry.reason} onChange={() => setReason(entry.reason)} /> {entry.label}
+                    <input
+                      type="radio"
+                      name="close-reason"
+                      checked={reason === entry.reason}
+                      onChange={() => setReason(entry.reason)}
+                    />{' '}
+                    {entry.label}
                   </label>
                 ))}
               </fieldset>
@@ -289,59 +434,95 @@ function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) 
         ) : null}
       </div>
     </Card>
-  )
+  );
 }
 
 /** The evidence times with a Chinese name (a condition's `since`: items/project.ts evidenceOf; its `recovered`). */
-const TIME_LABELS: Readonly<Record<string, string>> = { since: '开始于', recovered: '恢复于' }
+const TIME_LABELS: Readonly<Record<string, string>> = { since: '开始于', recovered: '恢复于' };
 
 function Evidence({ item, now }: { item: OpsItem; now: Date }) {
-  const { codes, metrics, times, ids } = item.evidence
+  const { codes, metrics, times, ids } = item.evidence;
   // canary_skipped's reason is its metric's key (contracts/ops-v1 README "Daily canary": {"no_endpoint": 1}).
-  const skipped = item.code === 'canary_skipped' ? Object.keys(metrics) : []
+  const skipped = item.code === 'canary_skipped' ? Object.keys(metrics) : [];
   // A reason the same as the signal itself says nothing more.
-  const reasons = [...codes.filter((code) => code !== item.code).map(reasonLabel), ...skipped.map(canaryCodeLabel)]
+  const reasons = [...codes.filter((code) => code !== item.code).map(reasonLabel), ...skipped.map(canaryCodeLabel)];
   // A metric, time or id without a Chinese name is never a row of its own: its key and value go under 原始计数.
-  const metricRows = Object.entries(metrics).filter(([name]) => !skipped.includes(name))
-  const raw = metricRows.filter(([name]) => !isKnownCounter(name))
-  const rawTimes = Object.entries(times).filter(([name]) => !Object.hasOwn(TIME_LABELS, name))
-  const rawIds = Object.entries(ids).filter(([name]) => !isKnownCounter(name))
+  const metricRows = Object.entries(metrics).filter(([name]) => !skipped.includes(name));
+  const raw = metricRows.filter(([name]) => !isKnownCounter(name));
+  const rawTimes = Object.entries(times).filter(([name]) => !Object.hasOwn(TIME_LABELS, name));
+  const rawIds = Object.entries(ids).filter(([name]) => !isKnownCounter(name));
   return (
     <Card id="evidence" title="证据" level={2}>
       <Facts>
         <Fact label="信号">{reasonLabel(item.code)}</Fact>
-        {item.object !== '' ? <Fact label="对象"><code>{item.object}</code></Fact> : null}
-        <Fact label="首次发现"><Time iso={item.first_seen} now={now} /></Fact>
-        <Fact label="最近一次"><Time iso={item.last_seen} now={now} /></Fact>
+        {item.object !== '' ? (
+          <Fact label="对象">
+            <code>{item.object}</code>
+          </Fact>
+        ) : null}
+        <Fact label="首次发现">
+          <Time iso={item.first_seen} now={now} />
+        </Fact>
+        <Fact label="最近一次">
+          <Time iso={item.last_seen} now={now} />
+        </Fact>
         {reasons.length > 0 ? <Fact label="观察到的原因">{reasons.join('、')}</Fact> : null}
-        {metricRows.filter(([name]) => isKnownCounter(name)).map(([name, value]) => (
-          <Fact key={`m-${name}`} label={counterInfo(name).label}>{counterValue(name, value)}</Fact>
-        ))}
-        {Object.entries(times).filter(([name]) => Object.hasOwn(TIME_LABELS, name)).map(([name, value]) => (
-          <Fact key={`t-${name}`} label={TIME_LABELS[name]}><Time iso={value} now={now} relative={false} /></Fact>
-        ))}
-        {Object.entries(ids).filter(([name]) => isKnownCounter(name)).map(([name, value]) => (
-          <Fact key={`i-${name}`} label={counterInfo(name).label}><code>{value}</code></Fact>
-        ))}
+        {metricRows
+          .filter(([name]) => isKnownCounter(name))
+          .map(([name, value]) => (
+            <Fact key={`m-${name}`} label={counterInfo(name).label}>
+              {counterValue(name, value)}
+            </Fact>
+          ))}
+        {Object.entries(times)
+          .filter(([name]) => Object.hasOwn(TIME_LABELS, name))
+          .map(([name, value]) => (
+            <Fact key={`t-${name}`} label={TIME_LABELS[name]}>
+              <Time iso={value} now={now} relative={false} />
+            </Fact>
+          ))}
+        {Object.entries(ids)
+          .filter(([name]) => isKnownCounter(name))
+          .map(([name, value]) => (
+            <Fact key={`i-${name}`} label={counterInfo(name).label}>
+              <code>{value}</code>
+            </Fact>
+          ))}
         {item.attempts > 0 ? <Fact label="自动尝试">{formatNumber(item.attempts)} 次</Fact> : null}
-        {item.shelved_until !== null ? <Fact label="搁置到"><Time iso={item.shelved_until} now={now} /></Fact> : null}
-        {item.harmless_until !== null ? <Fact label="无害判定有效到"><Time iso={item.harmless_until} now={now} /></Fact> : null}
+        {item.shelved_until !== null ? (
+          <Fact label="搁置到">
+            <Time iso={item.shelved_until} now={now} />
+          </Fact>
+        ) : null}
+        {item.harmless_until !== null ? (
+          <Fact label="无害判定有效到">
+            <Time iso={item.harmless_until} now={now} />
+          </Fact>
+        ) : null}
       </Facts>
       <RawCounts entries={raw} />
       {rawTimes.length + rawIds.length > 0 ? (
         <More summary={`其他原始记录（${String(rawTimes.length + rawIds.length)} 项）`}>
           <Facts>
-            {rawTimes.map(([name, value]) => <Fact key={`rt-${name}`} label={<code>{name}</code>}><Time iso={value} now={now} relative={false} /></Fact>)}
-            {rawIds.map(([name, value]) => <Fact key={`ri-${name}`} label={<code>{name}</code>}><code>{value}</code></Fact>)}
+            {rawTimes.map(([name, value]) => (
+              <Fact key={`rt-${name}`} label={<code>{name}</code>}>
+                <Time iso={value} now={now} relative={false} />
+              </Fact>
+            ))}
+            {rawIds.map(([name, value]) => (
+              <Fact key={`ri-${name}`} label={<code>{name}</code>}>
+                <code>{value}</code>
+              </Fact>
+            ))}
           </Facts>
         </More>
       ) : null}
     </Card>
-  )
+  );
 }
 
 function Runs({ reg, item, now }: { reg: Reg; item: OpsItem; now: Date }) {
-  if (item.runs.length === 0) return null
+  if (item.runs.length === 0) return null;
   return (
     <Card id="runs" title="运行" level={2}>
       <Rows>
@@ -349,13 +530,14 @@ function Runs({ reg, item, now }: { reg: Reg; item: OpsItem; now: Date }) {
           <Row key={run.run_id} title={`${nameOf(reg, run.app)} · ${run.op_title ?? run.op}`}>
             <span className="small muted">
               {RUN_STATE[run.state] ?? run.state}
-              {run.code !== null ? <span title={run.code}>（{runCodeLabel(run.code)}）</span> : ''} · <span className="nowrap">{formatTime(run.at, now)}</span> · {VERIFY[run.verify]?.label ?? run.verify}
+              {run.code !== null ? <span title={run.code}>（{runCodeLabel(run.code)}）</span> : ''} ·{' '}
+              <span className="nowrap">{formatTime(run.at, now)}</span> · {VERIFY[run.verify]?.label ?? run.verify}
             </span>
           </Row>
         ))}
       </Rows>
     </Card>
-  )
+  );
 }
 
 function History({ item, now }: { item: OpsItem; now: Date }) {
@@ -366,7 +548,14 @@ function History({ item, now }: { item: OpsItem; now: Date }) {
       ) : (
         <Rows timeline label="记录">
           {item.history.map((row, index) => (
-            <Row key={`${row.at}-${String(index)}`} at={<time dateTime={row.at} title={formatTime(row.at, now)}>{timelineAt(row.at, now)}</time>}>
+            <Row
+              key={`${row.at}-${String(index)}`}
+              at={
+                <time dateTime={row.at} title={formatTime(row.at, now)}>
+                  {timelineAt(row.at, now)}
+                </time>
+              }
+            >
               <span>
                 {VIA[row.via]} · {activityLabel(row)}
                 {row.result !== 'ok' ? <span className="muted"> · 被拒绝：{refusalText(row.result)}</span> : null}
@@ -376,5 +565,5 @@ function History({ item, now }: { item: OpsItem; now: Date }) {
         </Rows>
       )}
     </Card>
-  )
+  );
 }

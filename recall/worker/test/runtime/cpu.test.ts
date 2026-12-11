@@ -31,11 +31,26 @@ import {
   type Measurement,
 } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
 import { segment } from '../../../shared/segment.ts';
-import { ARCHIVE_SCAN_ROWS, DEMOTE_BATCH, INDEXED_TEXT_MAX_BYTES, PURGE_BATCH, RETENTION_BATCH } from '../../src/limits.ts';
+import {
+  ARCHIVE_SCAN_ROWS,
+  DEMOTE_BATCH,
+  INDEXED_TEXT_MAX_BYTES,
+  PURGE_BATCH,
+  RETENTION_BATCH,
+} from '../../src/limits.ts';
 import { accessClaims, testIssuer } from '../jwt.ts';
 import { batch, document, iso, text, uuid, visit } from './data.ts';
 import { FakeDropbox } from './fake-dropbox.ts';
-import { DAY, MINUTE, OBJECT_WORKER, PUBLIC_HOST, startHarness, SYNTHETIC_BINDINGS, T0, type Harness } from './harness.ts';
+import {
+  DAY,
+  MINUTE,
+  OBJECT_WORKER,
+  PUBLIC_HOST,
+  startHarness,
+  SYNTHETIC_BINDINGS,
+  T0,
+  type Harness,
+} from './harness.ts';
 
 const FREE_OBJECT_CPU_MS = 30_000;
 /** The fetch handler: a JWT or a token digest, CSRF, the object's answer passed on (mailsort's bounds). */
@@ -110,7 +125,9 @@ async function seed(h: Harness): Promise<void> {
             0, 0, 0, 0, CASE WHEN i % 3 = 0 THEN 1 ELSE 0 END, CASE WHEN i % 3 = 0 THEN ? + i ELSE NULL END, CASE WHEN i % 3 = 0 THEN 30000 ELSE 0 END FROM n`,
     T0 - 60 * DAY,
   );
-  await h.sql(`INSERT INTO sites (host, host_key, visit_count, focus_seconds) SELECT DISTINCT substr(url, 9, instr(substr(url, 9), '/') - 1), host_key, 0, 0 FROM pages`);
+  await h.sql(
+    `INSERT INTO sites (host, host_key, visit_count, focus_seconds) SELECT DISTINCT substr(url, 9, instr(substr(url, 9), '/') - 1), host_key, 0, 0 FROM pages`,
+  );
   await h.sql(
     `INSERT INTO fts (rowid, title, url, body) SELECT rowid, '文章 ' || rowid || ' example', 'site example com articles',
        CASE WHEN document_count > 0 THEN '持久 久对 对象 象是 durable storage 数据 据库 的索 索引 alarms and weekly notes' ELSE '' END FROM pages`,
@@ -137,7 +154,9 @@ async function seed(h: Harness): Promise<void> {
     DAY0,
     DAY0,
   );
-  await h.sql(`UPDATE pages SET last_visit_ms = (SELECT max(end_ms) FROM visits WHERE page_rowid = pages.rowid), visit_count = (SELECT count(*) FROM visits WHERE page_rowid = pages.rowid)`);
+  await h.sql(
+    `UPDATE pages SET last_visit_ms = (SELECT max(end_ms) FROM visits WHERE page_rowid = pages.rowid), visit_count = (SELECT count(*) FROM visits WHERE page_rowid = pages.rowid)`,
+  );
   await h.sql(`UPDATE meta SET value = '20500' WHERE key = 'seq'`);
 }
 
@@ -147,8 +166,26 @@ async function heaviestUpload(run: number): Promise<Uint8Array> {
   for (let i = 0; i < 50; i++) {
     const n = run * 100 + i;
     const url = `https://heavy${String(run)}.example.org/articles/${String(i)}`;
-    if (i < 40) items.push(await visit({ id: uuid(n), url, title: `文章 ${String(i)} · Example`, spans: [[T0 - 30 * MINUTE + i * 1000, T0 - 20 * MINUTE + i * 1000]] }));
-    else items.push(await document({ id: uuid(n, 2), visitId: uuid(n), url, title: `长文 ${String(i)}`, captureMs: T0 - 25 * MINUTE, text: text(64 * 1024 - 100, n) }));
+    if (i < 40)
+      items.push(
+        await visit({
+          id: uuid(n),
+          url,
+          title: `文章 ${String(i)} · Example`,
+          spans: [[T0 - 30 * MINUTE + i * 1000, T0 - 20 * MINUTE + i * 1000]],
+        }),
+      );
+    else
+      items.push(
+        await document({
+          id: uuid(n, 2),
+          visitId: uuid(n),
+          url,
+          title: `长文 ${String(i)}`,
+          captureMs: T0 - 25 * MINUTE,
+          text: text(64 * 1024 - 100, n),
+        }),
+      );
   }
   const bytes = gzipSync(JSON.stringify(batch(items, { sentMs: T0 })));
   expect(bytes.byteLength).toBeLessThan(1024 * 1024);
@@ -158,12 +195,22 @@ async function heaviestUpload(run: number): Promise<Uint8Array> {
 async function session({ h, meter: worker, object, dropbox }: RecallIsolate, index: number): Promise<Measurement[]> {
   const headers = { 'cf-access-jwt-assertion': token };
   let csrf = new Response();
-  const cold = await worker.measure(COLD_LABEL, async () => {
-    csrf = await h.fetch('/api/csrf', { headers });
-  }, 1);
+  const cold = await worker.measure(
+    COLD_LABEL,
+    async () => {
+      csrf = await h.fetch('/api/csrf', { headers });
+    },
+    1,
+  );
   const csrfToken = (await csrf.json<{ token: string }>()).token;
   if (index !== COLD_ISOLATES - 1) return [cold];
-  const mutationHeaders = { ...headers, 'content-type': 'application/json', origin: `https://${PUBLIC_HOST}`, 'x-csrf-token': csrfToken, cookie: (csrf.headers.get('set-cookie') ?? '').split(';')[0] ?? '' };
+  const mutationHeaders = {
+    ...headers,
+    'content-type': 'application/json',
+    origin: `https://${PUBLIC_HOST}`,
+    'x-csrf-token': csrfToken,
+    cookie: (csrf.headers.get('set-cookie') ?? '').split(';')[0] ?? '',
+  };
   await seed(h);
 
   async function expectOk(path: string, init: RequestInit = {}): Promise<void> {
@@ -172,7 +219,12 @@ async function session({ h, meter: worker, object, dropbox }: RecallIsolate, ind
     if (response.status !== 200) throw new Error(`${path}: ${String(response.status)}`);
   }
 
-  async function both(label: string, run: (i: number) => Promise<void>, workerOnly = false, workerLabel = HANDLER): Promise<Measurement[]> {
+  async function both(
+    label: string,
+    run: (i: number) => Promise<void>,
+    workerOnly = false,
+    workerLabel = HANDLER,
+  ): Promise<Measurement[]> {
     const workerSamples: number[] = [];
     const objectSamples: number[] = [];
     for (let i = 0; i < RUNS; i++) {
@@ -195,33 +247,59 @@ async function session({ h, meter: worker, object, dropbox }: RecallIsolate, ind
     ...(await both(UPLOAD, async (i) => {
       const response = await h.upload(uploads[i] ?? new Uint8Array());
       const answer = await response.json<{ accepted_count?: number }>();
-      if (response.status !== 200 || answer.accepted_count !== 50) throw new Error(`upload: ${String(response.status)}`);
+      if (response.status !== 200 || answer.accepted_count !== 50)
+        throw new Error(`upload: ${String(response.status)}`);
     })),
-    ...(await both('GET pages:search, words and a week', () => expectOk(`/api/v1/pages:search?query=${encodeURIComponent('数据库 durable')}&start_time=${iso(DAY0 - 7 * DAY)}&end_time=${iso(DAY0 + DAY)}`))),
-    ...(await both('GET pages:search, words and no range', () => expectOk(`/api/v1/pages:search?query=${encodeURIComponent('持久对象')}`))),
+    ...(await both('GET pages:search, words and a week', () =>
+      expectOk(
+        `/api/v1/pages:search?query=${encodeURIComponent('数据库 durable')}&start_time=${iso(DAY0 - 7 * DAY)}&end_time=${iso(DAY0 + DAY)}`,
+      ),
+    )),
+    ...(await both('GET pages:search, words and no range', () =>
+      expectOk(`/api/v1/pages:search?query=${encodeURIComponent('持久对象')}`),
+    )),
     ...(await both('GET pages:search, 读过 of all time', () => expectOk('/api/v1/pages:search?page_type=read'))),
-    ...(await both('GET visits, a day of 500', () => expectOk(`/api/v1/pages/-/visits?page_size=500&start_time=${iso(DAY0)}&end_time=${iso(DAY0 + DAY)}`))),
-    ...(await both('GET changes (500)', () => h.changes('?after=0&limit=500&consumer=nas').then(async (response) => {
-      await response.arrayBuffer();
-      if (response.status !== 200) throw new Error(`changes: ${String(response.status)}`);
-    }))),
+    ...(await both('GET visits, a day of 500', () =>
+      expectOk(`/api/v1/pages/-/visits?page_size=500&start_time=${iso(DAY0)}&end_time=${iso(DAY0 + DAY)}`),
+    )),
+    ...(await both('GET changes (500)', () =>
+      h.changes('?after=0&limit=500&consumer=nas').then(async (response) => {
+        await response.arrayBuffer();
+        if (response.status !== 200) throw new Error(`changes: ${String(response.status)}`);
+      }),
+    )),
     ...(await both('GET serviceStatus', () => expectOk('/api/v1/serviceStatus'))),
     ...(await both('PATCH settings (mask)', (i) =>
-      expectOk(`/api/v1/settings?update_mask=denylist_patterns&request_id=${crypto.randomUUID()}`, { method: 'PATCH', headers: mutationHeaders, body: JSON.stringify({ name: 'settings', denylist_patterns: [`bank${String(i)}.example.com`] }) }),
+      expectOk(`/api/v1/settings?update_mask=denylist_patterns&request_id=${crypto.randomUUID()}`, {
+        method: 'PATCH',
+        headers: mutationHeaders,
+        body: JSON.stringify({ name: 'settings', denylist_patterns: [`bank${String(i)}.example.com`] }),
+      }),
     )),
   ];
   const blobPath = `2026/10/${uuid(40, 2)}.txt.gz`;
   measured.push(
-    ...(await both('GET blobs/<path> (64 KiB of text)', () => h.blob(blobPath).then(async (response) => {
-      await response.arrayBuffer();
-      if (response.status !== 200) throw new Error(`blob: ${String(response.status)}`);
-    }), true)),
+    ...(await both(
+      'GET blobs/<path> (64 KiB of text)',
+      () =>
+        h.blob(blobPath).then(async (response) => {
+          await response.arrayBuffer();
+          if (response.status !== 200) throw new Error(`blob: ${String(response.status)}`);
+        }),
+      true,
+    )),
   );
 
   // The alarm path at its bounds: a deleted page with PURGE_BATCH visits, and the index over its budget.
-  const [{ rowid } = { rowid: 0 }] = await h.sql<{ rowid: number }>(`SELECT rowid FROM pages WHERE id = ?`, (1).toString(16).padStart(32, '0'));
+  const [{ rowid } = { rowid: 0 }] = await h.sql<{ rowid: number }>(
+    `SELECT rowid FROM pages WHERE id = ?`,
+    (1).toString(16).padStart(32, '0'),
+  );
   await h.sql(`UPDATE visits SET page_rowid = ? WHERE seq <= ?`, rowid, PURGE_BATCH);
-  await h.fetch(`/api/v1/pages/${(1).toString(16).padStart(32, '0')}?request_id=${crypto.randomUUID()}`, { method: 'DELETE', headers: mutationHeaders });
+  await h.fetch(`/api/v1/pages/${(1).toString(16).padStart(32, '0')}?request_id=${crypto.randomUUID()}`, {
+    method: 'DELETE',
+    headers: mutationHeaders,
+  });
   await h.sql(`UPDATE meta SET value = ? WHERE key = 'indexed_text_bytes'`, String(600 * 1024 * 1024));
   let pass = { purging: false, demoting: false };
   const alarm = summarize(ALARM, [
@@ -233,7 +311,11 @@ async function session({ h, meter: worker, object, dropbox }: RecallIsolate, ind
 
   // The archive's passes once Dropbox is connected: the scan of the whole store, then days and texts at the
   // subrequests a pass may make. The heaviest pass of them is held to the alarm's bound.
-  const connect = await h.fetch('/api/v1/dropboxBackup:connect', { method: 'POST', headers: mutationHeaders, body: JSON.stringify({ app_key: dropbox.appKey }) });
+  const connect = await h.fetch('/api/v1/dropboxBackup:connect', {
+    method: 'POST',
+    headers: mutationHeaders,
+    body: JSON.stringify({ app_key: dropbox.appKey }),
+  });
   const { authorize_url: authorizeUrl } = await connect.json<{ authorize_url: string }>();
   const back = await h.fetch(`/api/dropbox/callback${dropbox.approve(authorizeUrl).query}`, { headers });
   if (back.headers.get('location') !== '/settings?dropbox=connected') throw new Error('dropbox: not connected');
@@ -241,14 +323,31 @@ async function session({ h, meter: worker, object, dropbox }: RecallIsolate, ind
   // state.json yet), the others refused for the day; then the accepted run read back.
   const runIds = Array.from({ length: RUNS }, (_, i) => `op-2026-10-10-${String(index * RUNS + i).padStart(8, '0')}`);
   measured.push(
-    ...(await both('Ops runOp archive_sync_now', async (i) => {
-      const run = await h.opsRunOp({ run_id: runIds[i], op: 'archive_sync_now', target: null, until: null, reason: 'archive_behind', via: 'agent' });
-      if (run['state'] !== (i === 0 ? 'queued' : 'refused')) throw new Error(`runOp: ${String(run['state'])}`);
-    }, false, ENTRYPOINT)),
-    ...(await both('Ops getOpRun', async () => {
-      const run = await h.opsGetOpRun(runIds[0]);
-      if (run['state'] !== 'queued') throw new Error(`getOpRun: ${String(run['state'])}`);
-    }, false, ENTRYPOINT)),
+    ...(await both(
+      'Ops runOp archive_sync_now',
+      async (i) => {
+        const run = await h.opsRunOp({
+          run_id: runIds[i],
+          op: 'archive_sync_now',
+          target: null,
+          until: null,
+          reason: 'archive_behind',
+          via: 'agent',
+        });
+        if (run['state'] !== (i === 0 ? 'queued' : 'refused')) throw new Error(`runOp: ${String(run['state'])}`);
+      },
+      false,
+      ENTRYPOINT,
+    )),
+    ...(await both(
+      'Ops getOpRun',
+      async () => {
+        const run = await h.opsGetOpRun(runIds[0]);
+        if (run['state'] !== 'queued') throw new Error(`getOpRun: ${String(run['state'])}`);
+      },
+      false,
+      ENTRYPOINT,
+    )),
   );
   const samples: number[] = [];
   for (let run = 0; run < 12 && dropbox.callsTo('/2/files/upload').length < 60; run++) {
@@ -263,7 +362,8 @@ async function session({ h, meter: worker, object, dropbox }: RecallIsolate, ind
 
   // The retention step at its bound: RETENTION_BATCH texts past the window that the archive confirmed, each its page's
   // latest with INDEXED_TEXT_MAX_BYTES of segmented text in the index, after a pass with nothing left to write.
-  const meta = async (key: string) => (await h.sql<{ value: string }>(`SELECT value FROM meta WHERE key = ?`, key))[0]?.value ?? '';
+  const meta = async (key: string) =>
+    (await h.sql<{ value: string }>(`SELECT value FROM meta WHERE key = ?`, key))[0]?.value ?? '';
   const target = await meta('archive_target');
   const head = Number(await meta('seq'));
   const old = T0 - 400 * DAY;
@@ -275,20 +375,56 @@ async function session({ h, meter: worker, object, dropbox }: RecallIsolate, ind
     await h.sql(
       `INSERT INTO documents (id, seq, seq_ms, page_rowid, visit, device_id, device_label, capture_ms, url, title, description, blob_path, sha256, stored_bytes, text_bytes, text_sha256)
        VALUES (?, ?, ?, ?, ?, 'd', 'x', ?, 'https://example.com/', 't', '', ?, ?, 20000, ?, 'unused')`,
-      id, head + i + 1, old + MINUTE, pageRowid, uuid(i, 8), old, path, 'a'.repeat(64), INDEXED_TEXT_MAX_BYTES,
+      id,
+      head + i + 1,
+      old + MINUTE,
+      pageRowid,
+      uuid(i, 8),
+      old,
+      path,
+      'a'.repeat(64),
+      INDEXED_TEXT_MAX_BYTES,
     );
-    await h.sql(`UPDATE pages SET latest_document = ?, latest_capture_ms = ?, text_indexed = ? WHERE rowid = ?`, id, old, INDEXED_TEXT_MAX_BYTES, pageRowid);
+    await h.sql(
+      `UPDATE pages SET latest_document = ?, latest_capture_ms = ?, text_indexed = ? WHERE rowid = ?`,
+      id,
+      old,
+      INDEXED_TEXT_MAX_BYTES,
+      pageRowid,
+    );
     await h.sql(`DELETE FROM fts WHERE rowid = ?`, pageRowid);
-    await h.sql(`INSERT INTO fts (rowid, title, url, body) VALUES (?, '文章 example', 'site example com articles', ?)`, pageRowid, body);
-    await h.sql(`INSERT INTO archive_blobs (path, target, content_hash) VALUES (?, ?, ?)`, path, target, 'b'.repeat(64));
+    await h.sql(
+      `INSERT INTO fts (rowid, title, url, body) VALUES (?, '文章 example', 'site example com articles', ?)`,
+      pageRowid,
+      body,
+    );
+    await h.sql(
+      `INSERT INTO archive_blobs (path, target, content_hash) VALUES (?, ?, ?)`,
+      path,
+      target,
+      'b'.repeat(64),
+    );
   }
-  await h.sql(`INSERT INTO archive_days (day, min_seq, max_seq, dirty, content_hash) VALUES (?, ?, ?, 0, ?)`, new Date(old + MINUTE).toISOString().slice(0, 10), head + 1, head + RETENTION_BATCH, 'c'.repeat(64));
+  await h.sql(
+    `INSERT INTO archive_days (day, min_seq, max_seq, dirty, content_hash) VALUES (?, ?, ?, 0, ?)`,
+    new Date(old + MINUTE).toISOString().slice(0, 10),
+    head + 1,
+    head + RETENTION_BATCH,
+    'c'.repeat(64),
+  );
   // Everything written: the pass that comes first has nothing to do, and the index is within its budget.
   await h.sql(`UPDATE archive_days SET dirty = 0, content_hash = coalesce(content_hash, 'c')`);
   for (const key of ['seq', 'archive_scan_seq', 'archive_seq']) {
-    await h.sql(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, String(head + RETENTION_BATCH));
+    await h.sql(
+      `INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+      key,
+      String(head + RETENTION_BATCH),
+    );
   }
-  await h.sql(`UPDATE meta SET value = ? WHERE key = 'indexed_text_bytes'`, String(RETENTION_BATCH * INDEXED_TEXT_MAX_BYTES));
+  await h.sql(
+    `UPDATE meta SET value = ? WHERE key = 'indexed_text_bytes'`,
+    String(RETENTION_BATCH * INDEXED_TEXT_MAX_BYTES),
+  );
   let retained = { retaining: false, archive: '' };
   const retention = summarize(RETENTION, [
     await object.cpu(async () => {
@@ -300,31 +436,35 @@ async function session({ h, meter: worker, object, dropbox }: RecallIsolate, ind
 }
 
 describe('CPU (Workers Free: 10 ms per request, 30 s per Durable Object invocation)', () => {
-  it('the fetch handler stays far below 10 ms and RecallState far below 30 s, the heaviest upload and the alarm too', { timeout: CPU_TEST_TIMEOUT_MS }, async () => {
-    const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);
-    const get = (label: string): Measurement => {
-      const measurement = reference.get(label);
-      if (measurement === undefined) throw new Error(`not measured: ${label}`);
-      return measurement;
-    };
-    console.log(
-      `cpu bounds (reference ms): fetch handler first < ${WORKER_COLD_BOUND_MS.toFixed(1)}, median < ${WORKER_BOUND_MS.toFixed(1)}; ` +
-        `${OBJECT} API < ${OBJECT_API_BOUND_MS.toFixed(0)}, upload < ${OBJECT_UPLOAD_BOUND_MS.toFixed(0)}, alarm < ${OBJECT_ALARM_BOUND_MS.toFixed(0)}`,
-    );
-    expect(get(COLD_LABEL).first, COLD_LABEL).toBeLessThan(WORKER_COLD_BOUND_MS);
-    for (const { label, first, median } of reference.values()) {
-      if (label.endsWith(`: ${HANDLER}`) || label.endsWith(`: ${ENTRYPOINT}`)) {
-        expect(first, `${label}, first run`).toBeLessThan(WORKER_COLD_BOUND_MS);
-        expect(median, `${label}, warm median`).toBeLessThan(WORKER_BOUND_MS);
-      } else if (label === `${UPLOAD}: ${OBJECT}`) {
-        expect(first, label).toBeLessThan(OBJECT_UPLOAD_BOUND_MS);
-      } else if (label.endsWith(`: ${OBJECT}`)) {
-        expect(first, label).toBeLessThan(OBJECT_API_BOUND_MS);
+  it(
+    'the fetch handler stays far below 10 ms and RecallState far below 30 s, the heaviest upload and the alarm too',
+    { timeout: CPU_TEST_TIMEOUT_MS },
+    async () => {
+      const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);
+      const get = (label: string): Measurement => {
+        const measurement = reference.get(label);
+        if (measurement === undefined) throw new Error(`not measured: ${label}`);
+        return measurement;
+      };
+      console.log(
+        `cpu bounds (reference ms): fetch handler first < ${WORKER_COLD_BOUND_MS.toFixed(1)}, median < ${WORKER_BOUND_MS.toFixed(1)}; ` +
+          `${OBJECT} API < ${OBJECT_API_BOUND_MS.toFixed(0)}, upload < ${OBJECT_UPLOAD_BOUND_MS.toFixed(0)}, alarm < ${OBJECT_ALARM_BOUND_MS.toFixed(0)}`,
+      );
+      expect(get(COLD_LABEL).first, COLD_LABEL).toBeLessThan(WORKER_COLD_BOUND_MS);
+      for (const { label, first, median } of reference.values()) {
+        if (label.endsWith(`: ${HANDLER}`) || label.endsWith(`: ${ENTRYPOINT}`)) {
+          expect(first, `${label}, first run`).toBeLessThan(WORKER_COLD_BOUND_MS);
+          expect(median, `${label}, warm median`).toBeLessThan(WORKER_BOUND_MS);
+        } else if (label === `${UPLOAD}: ${OBJECT}`) {
+          expect(first, label).toBeLessThan(OBJECT_UPLOAD_BOUND_MS);
+        } else if (label.endsWith(`: ${OBJECT}`)) {
+          expect(first, label).toBeLessThan(OBJECT_API_BOUND_MS);
+        }
       }
-    }
-    expect(get(ALARM).first, ALARM).toBeLessThan(OBJECT_ALARM_BOUND_MS);
-    expect(get(ARCHIVE).first, ARCHIVE).toBeLessThan(OBJECT_ALARM_BOUND_MS);
-    expect(get(RETENTION).first, RETENTION).toBeLessThan(OBJECT_ALARM_BOUND_MS);
-    expect(reference.size).toBe(1 + 1 + 2 * 10 + 1 + 1 + 1);
-  });
+      expect(get(ALARM).first, ALARM).toBeLessThan(OBJECT_ALARM_BOUND_MS);
+      expect(get(ARCHIVE).first, ARCHIVE).toBeLessThan(OBJECT_ALARM_BOUND_MS);
+      expect(get(RETENTION).first, RETENTION).toBeLessThan(OBJECT_ALARM_BOUND_MS);
+      expect(reference.size).toBe(1 + 1 + 2 * 10 + 1 + 1 + 1);
+    },
+  );
 });

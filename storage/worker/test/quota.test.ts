@@ -4,7 +4,13 @@
  * Synthetic namespaces only.
  */
 import { create } from '@ziyixi/proto/protobuf';
-import { Namespace_Tier, NamespaceSchema, QuotaSchema, type Overview, type Quota } from '@ziyixi/proto/storage/ui/v1/overview_pb';
+import {
+  Namespace_Tier,
+  NamespaceSchema,
+  QuotaSchema,
+  type Overview,
+  type Quota,
+} from '@ziyixi/proto/storage/ui/v1/overview_pb';
 import { toWire } from '@ziyixi/proto/wire-json';
 import { describe, expect, it, vi } from 'vitest';
 import type { Dropbox } from '../src/dropbox.ts';
@@ -14,12 +20,33 @@ import type { Scan } from '../src/scan.ts';
 import { ownerParts, sqliteStore } from './sqlite.ts';
 
 const NOW = Date.parse('2026-11-28T12:00:00Z');
-const transaction = (write: () => void): void => { write(); };
+const transaction = (write: () => void): void => {
+  write();
+};
 
 function succeeded(id: string, namespaces: readonly [string, number][]): Scan {
-  return { id, state: 'succeeded', start: NOW, update: NOW, end: NOW, cursor: '', pages: 1, runs: 1, retries: 0, reason: '', objects: 0,
+  return {
+    id,
+    state: 'succeeded',
+    start: NOW,
+    update: NOW,
+    end: NOW,
+    cursor: '',
+    pages: 1,
+    runs: 1,
+    retries: 0,
+    reason: '',
+    objects: 0,
     bytes: namespaces.reduce((sum, [, bytes]) => sum + bytes, 0),
-    namespaces: namespaces.map(([name, bytes]) => ({ name, objects: 1, bytes, recentObjects: 0, recentBytes: 0, folders: [] })) };
+    namespaces: namespaces.map(([name, bytes]) => ({
+      name,
+      objects: 1,
+      bytes,
+      recentObjects: 0,
+      recentBytes: 0,
+      folders: [],
+    })),
+  };
 }
 
 describe('running totals and the limit', () => {
@@ -34,7 +61,14 @@ describe('running totals and the limit', () => {
     expect(quota.row('quant')).toMatchObject({ tier: 'a', bytes: 700 });
     expect(quota.row('home')).toMatchObject({ tier: 'b', bytes: 0 });
     expect(quota.row('tasks')).toMatchObject({ tier: 'b', bytes: 0, reconcile_time: 0 });
-    expect(quota.facts()).toEqual({ limit: MAX_QUOTA_BYTES, used: 700, tierBytes: { a: 700, b: 0 }, namespaces: 2, state: 'ok', reconciled: 0 });
+    expect(quota.facts()).toEqual({
+      limit: MAX_QUOTA_BYTES,
+      used: 700,
+      tierBytes: { a: 700, b: 0 },
+      namespaces: 2,
+      state: 'ok',
+      reconciled: 0,
+    });
   });
 
   it("starts a BackupObjects namespace at its first tier and keeps the owner's later choice", () => {
@@ -55,7 +89,10 @@ describe('running totals and the limit', () => {
     const { quota } = sqliteStore();
     expect(MAX_QUOTA_BYTES).toBe(500_000_000_000);
     expect(quota.limit()).toBe(MAX_QUOTA_BYTES);
-    for (const value of [MAX_QUOTA_BYTES + 1, -1, 1.5, Number.NaN]) expect(() => { quota.setLimit(value); }).toThrow(expect.objectContaining({ reason: 'BAD_REQUEST' }) as Error);
+    for (const value of [MAX_QUOTA_BYTES + 1, -1, 1.5, Number.NaN])
+      expect(() => {
+        quota.setLimit(value);
+      }).toThrow(expect.objectContaining({ reason: 'BAD_REQUEST' }) as Error);
     quota.setLimit(1000);
     quota.setTier('quant', 'a');
     quota.add('quant', 799);
@@ -65,13 +102,21 @@ describe('running totals and the limit', () => {
     quota.refuseWrite('home');
     quota.add('quant', 200);
     expect(quota.facts()).toMatchObject({ used: 1000, state: 'exceeded' });
-    expect(() => { quota.refuseWrite('home'); }).toThrow(expect.objectContaining({ code: 8, reason: 'QUOTA_EXCEEDED', httpStatus: 507 }) as Error);
+    expect(() => {
+      quota.refuseWrite('home');
+    }).toThrow(expect.objectContaining({ code: 8, reason: 'QUOTA_EXCEEDED', httpStatus: 507 }) as Error);
     // A namespace without a row is tier B.
-    expect(() => { quota.refuseWrite('newcomer'); }).toThrow(expect.objectContaining({ reason: 'QUOTA_EXCEEDED' }) as Error);
-    expect(() => { quota.refuseWrite('quant'); }).not.toThrow();
+    expect(() => {
+      quota.refuseWrite('newcomer');
+    }).toThrow(expect.objectContaining({ reason: 'QUOTA_EXCEEDED' }) as Error);
+    expect(() => {
+      quota.refuseWrite('quant');
+    }).not.toThrow();
     // Raising it again, up to the maximum, lets tier B write.
     quota.setLimit(MAX_QUOTA_BYTES);
-    expect(() => { quota.refuseWrite('home'); }).not.toThrow();
+    expect(() => {
+      quota.refuseWrite('home');
+    }).not.toThrow();
     expect(quotaState(0, 0)).toBe('exceeded');
     expect(quotaState(79, 100)).toBe('ok');
     expect(quotaState(80, 100)).toBe('warning');
@@ -104,7 +149,14 @@ describe('the reconcile with an object scan', () => {
     expect(quota.facts().reconciled).toBe(0);
     quota.scanStarted('scan-empty');
     expect(quota.reconcile(succeeded('scan-empty', []), NOW, transaction)).toBe(true);
-    expect(quota.facts()).toEqual({ limit: MAX_QUOTA_BYTES, used: 0, tierBytes: { a: 0, b: 0 }, namespaces: 0, state: 'ok', reconciled: NOW });
+    expect(quota.facts()).toEqual({
+      limit: MAX_QUOTA_BYTES,
+      used: 0,
+      tierBytes: { a: 0, b: 0 },
+      namespaces: 0,
+      state: 'ok',
+      reconciled: NOW,
+    });
     // A later scan's start keeps it until that scan reconciles; a namespace's own row never moves it back.
     quota.scanStarted('scan-next');
     quota.add('home', 10);
@@ -117,7 +169,10 @@ describe('the reconcile with an object scan', () => {
     const { quota } = sqliteStore();
     quota.add('zzz-unlisted', 500);
     quota.scanStarted('scan-full');
-    const listed = Array.from({ length: 64 }, (_, index) => [`n${String(index).padStart(2, '0')}`, 10] as [string, number]);
+    const listed = Array.from(
+      { length: 64 },
+      (_, index) => [`n${String(index).padStart(2, '0')}`, 10] as [string, number],
+    );
     expect(quota.reconcile(succeeded('scan-full', listed), NOW, transaction)).toBe(true);
     expect(quota.row('zzz-unlisted')).toMatchObject({ bytes: 500, reconcile_time: 0 });
     expect(quota.row('n00')).toMatchObject({ bytes: 10, reconcile_time: NOW });
@@ -127,8 +182,15 @@ describe('the reconcile with an object scan', () => {
 describe('the owner API', () => {
   function context(): OwnerContext {
     const { store, quota } = sqliteStore();
-    return { store, dropbox: {} as Dropbox, redirectUri: 'https://storage.example.test/api/dropbox/callback', flushUsage: vi.fn(), buildSha: 'synthetic',
-      stateSizeBytes: () => 0, ...ownerParts(store, quota) };
+    return {
+      store,
+      dropbox: {} as Dropbox,
+      redirectUri: 'https://storage.example.test/api/dropbox/callback',
+      flushUsage: vi.fn(),
+      buildSha: 'synthetic',
+      stateSizeBytes: () => 0,
+      ...ownerParts(store, quota),
+    };
   }
   const mask = (...paths: string[]) => ({ paths });
   /** A handler's refusal, thrown at once or rejected, as a rejection. */
@@ -138,12 +200,25 @@ describe('the owner API', () => {
     const owner = context();
     const quota = create(QuotaSchema, { name: 'quota', limitBytes: 200 * 10 ** 9 });
     const answer = await handlers.updateQuota({ quota, updateMask: mask('limit_bytes') } as never, owner);
-    expect(toWire(QuotaSchema, answer as never)).toMatchObject({ name: 'quota', limit_bytes: 200 * 10 ** 9, max_limit_bytes: MAX_QUOTA_BYTES, state: 'ok' });
+    expect(toWire(QuotaSchema, answer as never)).toMatchObject({
+      name: 'quota',
+      limit_bytes: 200 * 10 ** 9,
+      max_limit_bytes: MAX_QUOTA_BYTES,
+      state: 'ok',
+    });
     for (const updateMask of [undefined, mask(), mask('*'), mask('used_bytes'), mask('limit_bytes', 'state')]) {
-      await expect(refused(() => handlers.updateQuota({ quota, updateMask } as never, owner))).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
+      await expect(refused(() => handlers.updateQuota({ quota, updateMask } as never, owner))).rejects.toMatchObject({
+        reason: 'BAD_REQUEST',
+      });
     }
-    await expect(refused(() => handlers.updateQuota({ quota: { ...quota, limitBytes: MAX_QUOTA_BYTES + 1 }, updateMask: mask('limit_bytes') } as never, owner)))
-      .rejects.toMatchObject({ reason: 'BAD_REQUEST' });
+    await expect(
+      refused(() =>
+        handlers.updateQuota(
+          { quota: { ...quota, limitBytes: MAX_QUOTA_BYTES + 1 }, updateMask: mask('limit_bytes') } as never,
+          owner,
+        ),
+      ),
+    ).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
     expect(owner.quota.limit()).toBe(200 * 10 ** 9);
   });
 
@@ -151,13 +226,37 @@ describe('the owner API', () => {
     const owner = context();
     owner.quota.add('home', 10);
     owner.quota.add('quant', 900);
-    const answer = await handlers.updateNamespace({ namespace: create(NamespaceSchema, { name: 'namespaces/quant', tier: Namespace_Tier.A }), updateMask: mask('tier') } as never, owner);
-    expect(toWire(NamespaceSchema, answer as never)).toMatchObject({ name: 'namespaces/quant', tier: 'a', used_bytes: 900 });
-    for (const [name, tier, updateMask] of [['namespaces/quant', Namespace_Tier.UNSPECIFIED, mask('tier')], ['namespaces/Bad', Namespace_Tier.A, mask('tier')],
-      ['quant', Namespace_Tier.A, mask('tier')], ['namespaces/quant', Namespace_Tier.B, mask()]] as const) {
-      await expect(refused(() => handlers.updateNamespace({ namespace: create(NamespaceSchema, { name, tier }), updateMask } as never, owner))).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
+    const answer = await handlers.updateNamespace(
+      {
+        namespace: create(NamespaceSchema, { name: 'namespaces/quant', tier: Namespace_Tier.A }),
+        updateMask: mask('tier'),
+      } as never,
+      owner,
+    );
+    expect(toWire(NamespaceSchema, answer as never)).toMatchObject({
+      name: 'namespaces/quant',
+      tier: 'a',
+      used_bytes: 900,
+    });
+    for (const [name, tier, updateMask] of [
+      ['namespaces/quant', Namespace_Tier.UNSPECIFIED, mask('tier')],
+      ['namespaces/Bad', Namespace_Tier.A, mask('tier')],
+      ['quant', Namespace_Tier.A, mask('tier')],
+      ['namespaces/quant', Namespace_Tier.B, mask()],
+    ] as const) {
+      await expect(
+        refused(() =>
+          handlers.updateNamespace({ namespace: create(NamespaceSchema, { name, tier }), updateMask } as never, owner),
+        ),
+      ).rejects.toMatchObject({ reason: 'BAD_REQUEST' });
     }
-    const overview = toWire(QuotaSchema, (await handlers.getOverview({ name: 'overview' } as never, owner) as Overview).quota as Quota) as { namespaces: { name: string; tier: string }[] };
-    expect(overview.namespaces.map((item) => [item.name, item.tier])).toEqual([['namespaces/quant', 'a'], ['namespaces/home', 'b']]);
+    const overview = toWire(
+      QuotaSchema,
+      ((await handlers.getOverview({ name: 'overview' } as never, owner)) as Overview).quota as Quota,
+    ) as { namespaces: { name: string; tier: string }[] };
+    expect(overview.namespaces.map((item) => [item.name, item.tier])).toEqual([
+      ['namespaces/quant', 'a'],
+      ['namespaces/home', 'b'],
+    ]);
   });
 });

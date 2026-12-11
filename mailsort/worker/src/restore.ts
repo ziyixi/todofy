@@ -30,12 +30,39 @@
  */
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import {
-  DRILL_OBJECT, drillDue, drillRecord, drillTick, tableCount, wireTime, type DrillRecord, type DrillState, type RestoreRefusal, type RestoreView,
+  DRILL_OBJECT,
+  drillDue,
+  drillRecord,
+  drillTick,
+  tableCount,
+  wireTime,
+  type DrillRecord,
+  type DrillState,
+  type RestoreRefusal,
+  type RestoreView,
 } from '@ziyixi/backup-kit';
 import {
-  BACKUP_FORMAT, BACKUP_PREFIX, backupLatest, LATEST, MANIFEST, resetBackup, sqlName, storeEmpty, storeTables, type BackupManifest, type Kv,
+  BACKUP_FORMAT,
+  BACKUP_PREFIX,
+  backupLatest,
+  LATEST,
+  MANIFEST,
+  resetBackup,
+  sqlName,
+  storeEmpty,
+  storeTables,
+  type BackupManifest,
+  type Kv,
 } from './backup.ts';
-import { BACKUP_CONTINUE_MS, BACKUP_MAX_ERRORS, BACKUP_STEP_RETRY_MS, DAY, RESTORE_ROWS_PER_DAY, RESTORE_STEP_BYTES, RESTORE_STEP_PARTS } from './limits.ts';
+import {
+  BACKUP_CONTINUE_MS,
+  BACKUP_MAX_ERRORS,
+  BACKUP_STEP_RETRY_MS,
+  DAY,
+  RESTORE_ROWS_PER_DAY,
+  RESTORE_STEP_BYTES,
+  RESTORE_STEP_PARTS,
+} from './limits.ts';
 import { REASONS, sortError } from './reasons.ts';
 import { SCHEMA_VERSION, senderHashesToBackfill, utcDay, type Store, type Value } from './store.ts';
 import { endUnread } from './unread.ts';
@@ -126,19 +153,45 @@ async function readManifest(bucket: R2Bucket, prefix: string): Promise<BackupMan
     throw new RestoreFailure('manifest_invalid');
   }
   const names = new Set<string>();
-  const valid = manifest.format === BACKUP_FORMAT && count(manifest.schema_version) && manifest.schema_version > 0 && Array.isArray(manifest.tables)
-    && manifest.tables.every((table) => {
-      if (!IDENTIFIER.test(table.name) || table.name.startsWith('sqlite_') || table.name.startsWith('_cf_') || names.has(table.name)) return false;
+  const valid =
+    manifest.format === BACKUP_FORMAT &&
+    count(manifest.schema_version) &&
+    manifest.schema_version > 0 &&
+    Array.isArray(manifest.tables) &&
+    manifest.tables.every((table) => {
+      if (
+        !IDENTIFIER.test(table.name) ||
+        table.name.startsWith('sqlite_') ||
+        table.name.startsWith('_cf_') ||
+        names.has(table.name)
+      )
+        return false;
       names.add(table.name);
-      const statement = (sql: unknown, pattern: RegExp) => typeof sql === 'string' && pattern.test(sql) && !sql.includes(';');
-      return statement(table.sql, new RegExp(`^CREATE TABLE "?${table.name}"?\\s*\\(`))
-        && Array.isArray(table.indexes) && table.indexes.every((sql) => statement(sql, new RegExp(`^CREATE (UNIQUE )?INDEX [^;]* ON "?${table.name}"?\\s*\\(`)))
-        && Array.isArray(table.columns) && table.columns.length > 0 && table.columns.every((column) => IDENTIFIER.test(column))
-        && count(table.rows) && Array.isArray(table.parts)
-        && table.parts.every((part) => part.key.startsWith(`${prefix}${table.name}/`) && !part.key.includes('..') && SHA256.test(part.sha256) && count(part.rows) && count(part.bytes))
-        && table.parts.reduce((sum, part) => sum + part.rows, 0) === table.rows;
-    })
-    && names.has('meta');
+      const statement = (sql: unknown, pattern: RegExp) =>
+        typeof sql === 'string' && pattern.test(sql) && !sql.includes(';');
+      return (
+        statement(table.sql, new RegExp(`^CREATE TABLE "?${table.name}"?\\s*\\(`)) &&
+        Array.isArray(table.indexes) &&
+        table.indexes.every((sql) =>
+          statement(sql, new RegExp(`^CREATE (UNIQUE )?INDEX [^;]* ON "?${table.name}"?\\s*\\(`)),
+        ) &&
+        Array.isArray(table.columns) &&
+        table.columns.length > 0 &&
+        table.columns.every((column) => IDENTIFIER.test(column)) &&
+        count(table.rows) &&
+        Array.isArray(table.parts) &&
+        table.parts.every(
+          (part) =>
+            part.key.startsWith(`${prefix}${table.name}/`) &&
+            !part.key.includes('..') &&
+            SHA256.test(part.sha256) &&
+            count(part.rows) &&
+            count(part.bytes),
+        ) &&
+        table.parts.reduce((sum, part) => sum + part.rows, 0) === table.rows
+      );
+    }) &&
+    names.has('meta');
   if (!valid) throw new RestoreFailure('manifest_invalid');
   return manifest;
 }
@@ -153,14 +206,21 @@ function refuseUnlessReady(deps: RestoreDeps, prefix: string | null): RestoreSta
     if (prefix === null || prefix === current.backup) return current;
     throw sortError('RESTORE_RUNNING');
   }
-  if (current?.state === 'succeeded' || (current === null && !storeEmpty(deps.store))) throw sortError('STORE_NOT_EMPTY');
+  if (current?.state === 'succeeded' || (current === null && !storeEmpty(deps.store)))
+    throw sortError('STORE_NOT_EMPTY');
   return null;
 }
 
 /** The newest complete backup's prefix (latest.json), or null when there is none or it is not one. */
 async function latestPrefix(bucket: R2Bucket): Promise<string | null> {
   const latest = await bucket.get(LATEST);
-  const prefix: unknown = latest === null ? null : await latest.json<{ key?: unknown }>().then((value) => value.key, () => null);
+  const prefix: unknown =
+    latest === null
+      ? null
+      : await latest.json<{ key?: unknown }>().then(
+          (value) => value.key,
+          () => null,
+        );
   return typeof prefix === 'string' && BACKUP_PREFIX.test(prefix) ? prefix : null;
 }
 
@@ -171,7 +231,12 @@ async function latestPrefix(bucket: R2Bucket): Promise<string | null> {
 export async function startRestore(deps: RestoreDeps, backup: string, now: number): Promise<RestoreState> {
   const named = backup.trim();
   const requested = named === '' ? null : named.endsWith('/') ? named : `${named}/`;
-  if (requested !== null && !BACKUP_PREFIX.test(requested)) throw new RpcError(REASONS.BAD_REQUEST.code, 'BAD_REQUEST', 'backup must be a prefix like backups/2026-10-28T114100Z/');
+  if (requested !== null && !BACKUP_PREFIX.test(requested))
+    throw new RpcError(
+      REASONS.BAD_REQUEST.code,
+      'BAD_REQUEST',
+      'backup must be a prefix like backups/2026-10-28T114100Z/',
+    );
   const bucket = deps.bucket;
   if (bucket === undefined) throw sortError('BACKUP_NOT_FOUND');
   const running = refuseUnlessReady(deps, requested);
@@ -182,7 +247,8 @@ export async function startRestore(deps: RestoreDeps, backup: string, now: numbe
   try {
     manifest = await readManifest(bucket, prefix);
   } catch (error) {
-    if (error instanceof RestoreFailure) throw sortError(error.code === 'manifest_missing' ? 'BACKUP_NOT_FOUND' : 'BACKUP_UNSUPPORTED');
+    if (error instanceof RestoreFailure)
+      throw sortError(error.code === 'manifest_missing' ? 'BACKUP_NOT_FOUND' : 'BACKUP_UNSUPPORTED');
     throw sortError('DEPENDENCY_UNAVAILABLE');
   }
   // A backup made by a newer release has a schema this one cannot migrate from.
@@ -191,8 +257,19 @@ export async function startRestore(deps: RestoreDeps, backup: string, now: numbe
     const raced = refuseUnlessReady(deps, prefix);
     if (raced !== null) return raced;
     const state: RestoreState = {
-      state: 'running', backup: prefix, schema_version: manifest.schema_version, started_at: now, ended_at: null, step: 'schema', table: 0, part: 0,
-      errors: 0, error_code: '', next_step: now, day: utcDay(now), day_rows: 0,
+      state: 'running',
+      backup: prefix,
+      schema_version: manifest.schema_version,
+      started_at: now,
+      ended_at: null,
+      step: 'schema',
+      table: 0,
+      part: 0,
+      errors: 0,
+      error_code: '',
+      next_step: now,
+      day: utcDay(now),
+      day_rows: 0,
       tables: manifest.tables.map((table) => ({ name: table.name, backup_rows: table.rows, restored_rows: 0 })),
     };
     deps.kv.put(STATE_KEY, state);
@@ -229,8 +306,20 @@ export async function startDrill(deps: RestoreDeps, now: number): Promise<Restor
     if (raced !== null && raced.drill !== true) return 'restore_running';
     if (raced?.state === 'running') return null;
     const state: RestoreState = {
-      state: 'running', drill: true, backup: prefix, schema_version: manifest.schema_version, started_at: now, ended_at: null, step: 'schema',
-      table: 0, part: 0, errors: 0, error_code: '', next_step: now, day: utcDay(now), day_rows: 0,
+      state: 'running',
+      drill: true,
+      backup: prefix,
+      schema_version: manifest.schema_version,
+      started_at: now,
+      ended_at: null,
+      step: 'schema',
+      table: 0,
+      part: 0,
+      errors: 0,
+      error_code: '',
+      next_step: now,
+      day: utcDay(now),
+      day_rows: 0,
       tables: manifest.tables.map((table) => ({ name: table.name, backup_rows: table.rows, restored_rows: 0 })),
     };
     deps.kv.put(STATE_KEY, state);
@@ -307,18 +396,28 @@ function bytesOf(text: string): ArrayBuffer {
 
 /** One stored JSON value back as SQLite's (backup.ts encodeValue). */
 function decodeValue(value: unknown): Value {
-  if (value === null || typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))) return value;
+  if (value === null || typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value)))
+    return value;
   if (typeof value === 'object' && 'blob' in value && typeof value.blob === 'string') return bytesOf(value.blob);
-  if (typeof value === 'object' && 'real' in value && (value.real === 'Infinity' || value.real === '-Infinity')) return Number(value.real);
+  if (typeof value === 'object' && 'real' in value && (value.real === 'Infinity' || value.real === '-Infinity'))
+    return Number(value.real);
   throw new RestoreFailure('part_rows');
 }
 
 async function sha256(data: Uint8Array): Promise<string> {
-  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
 }
 
 /** Parts, each checked, then inserted with the cursor's move in one transaction, within the step's and the day's budget. */
-async function rowsStep(deps: RestoreDeps, bucket: R2Bucket, state: RestoreState, manifest: BackupManifest, now: number): Promise<void> {
+async function rowsStep(
+  deps: RestoreDeps,
+  bucket: R2Bucket,
+  state: RestoreState,
+  manifest: BackupManifest,
+  now: number,
+): Promise<void> {
   const { store } = deps;
   let parts = 0;
   let bytes = 0;
@@ -346,11 +445,14 @@ async function rowsStep(deps: RestoreDeps, bucket: R2Bucket, state: RestoreState
     let rows: Value[][];
     try {
       const text = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-      rows = text.split('\n').filter((line) => line !== '').map((line) => {
-        const row = JSON.parse(line) as unknown;
-        if (!Array.isArray(row) || row.length !== table.columns.length) throw new RestoreFailure('part_rows');
-        return row.map(decodeValue);
-      });
+      rows = text
+        .split('\n')
+        .filter((line) => line !== '')
+        .map((line) => {
+          const row = JSON.parse(line) as unknown;
+          if (!Array.isArray(row) || row.length !== table.columns.length) throw new RestoreFailure('part_rows');
+          return row.map(decodeValue);
+        });
     } catch {
       throw new RestoreFailure('part_rows');
     }
@@ -364,7 +466,9 @@ async function rowsStep(deps: RestoreDeps, bucket: R2Bucket, state: RestoreState
         ...state,
         part: state.part + 1,
         day_rows: state.day_rows + written,
-        tables: state.tables.map((entry, at) => (at === index ? { ...entry, restored_rows: entry.restored_rows + rows.length } : entry)),
+        tables: state.tables.map((entry, at) =>
+          at === index ? { ...entry, restored_rows: entry.restored_rows + rows.length } : entry,
+        ),
       };
       deps.kv.put(STATE_KEY, moved);
       return moved;
@@ -376,13 +480,23 @@ async function rowsStep(deps: RestoreDeps, bucket: R2Bucket, state: RestoreState
 }
 
 /** Counts against the manifest, the migration, the safe pipeline state; then the restore has succeeded. */
-async function finishStep(deps: RestoreDeps, state: RestoreState, manifest: BackupManifest, now: number): Promise<void> {
+async function finishStep(
+  deps: RestoreDeps,
+  state: RestoreState,
+  manifest: BackupManifest,
+  now: number,
+): Promise<void> {
   const { store } = deps;
   // Counted once: a repeat after the migration below (the step failed, or the object restarted after it) keeps the
   // verified counts, since a migration may add, drop or change rows and tables.
   if (state.step === 'finish') {
-    state.tables = manifest.tables.map((table) => ({ name: table.name, backup_rows: table.rows, restored_rows: store.count(`SELECT count(*) AS n FROM ${sqlName(table.name)}`) }));
-    if (state.tables.some((table) => table.restored_rows !== table.backup_rows)) throw new RestoreFailure('count_mismatch');
+    state.tables = manifest.tables.map((table) => ({
+      name: table.name,
+      backup_rows: table.rows,
+      restored_rows: store.count(`SELECT count(*) AS n FROM ${sqlName(table.name)}`),
+    }));
+    if (state.tables.some((table) => table.restored_rows !== table.backup_rows))
+      throw new RestoreFailure('count_mismatch');
     state.step = 'migrate';
     deps.kv.put(STATE_KEY, state);
   }
@@ -398,8 +512,13 @@ async function finishStep(deps: RestoreDeps, state: RestoreState, manifest: Back
   });
   Object.assign(state, done);
   if (state.drill === true) wipe(deps);
-  log({ succeeded: state.backup, tables: state.tables.length, rows: state.tables.reduce((sum, table) => sum + table.restored_rows, 0), abandoned,
-    ...(state.drill === true ? { drill: true } : {}) });
+  log({
+    succeeded: state.backup,
+    tables: state.tables.length,
+    rows: state.tables.reduce((sum, table) => sum + table.restored_rows, 0),
+    abandoned,
+    ...(state.drill === true ? { drill: true } : {}),
+  });
 }
 
 /**
@@ -413,8 +532,15 @@ export function drillView(state: RestoreState): DrillState {
     ...(state.drill === true ? { drill: true as const } : {}),
     loaded: Object.fromEntries(state.tables.map((table) => [table.name, table.restored_rows])),
     error_code: state.error_code,
-    verification: state.state !== 'succeeded' ? null
-      : state.tables.map((table) => ({ name: table.name, expected: table.backup_rows, restored: table.restored_rows, ok: table.restored_rows === table.backup_rows })),
+    verification:
+      state.state !== 'succeeded'
+        ? null
+        : state.tables.map((table) => ({
+            name: table.name,
+            expected: table.backup_rows,
+            restored: table.restored_rows,
+            ok: table.restored_rows === table.backup_rows,
+          })),
   };
 }
 
@@ -431,7 +557,13 @@ export function restoreView(state: RestoreState, now: number): RestoreView {
     start_time: wireTime(state.started_at),
     ...(state.ended_at === null ? {} : { end_time: wireTime(state.ended_at) }),
     ...(state.error_code === '' ? {} : { error_code: state.error_code }),
-    ...(state.tables.length === 0 ? {} : { tables: state.tables.map((table) => tableCount({ name: table.name, expected: table.backup_rows, restored: table.restored_rows })) }),
+    ...(state.tables.length === 0
+      ? {}
+      : {
+          tables: state.tables.map((table) =>
+            tableCount({ name: table.name, expected: table.backup_rows, restored: table.restored_rows }),
+          ),
+        }),
     ...(state.schema_version > 0 ? { schema_version: state.schema_version } : {}),
     ...(waiting ? { resume_time: wireTime(state.next_step) } : {}),
   };

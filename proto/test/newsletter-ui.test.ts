@@ -34,7 +34,8 @@ function reachable(roots: readonly DescMessage[]): DescMessage[] {
     if (!message.typeName.startsWith(`${PACKAGE}.`) || seen.has(message.typeName)) return;
     seen.set(message.typeName, message);
     for (const field of message.fields) {
-      if (field.fieldKind === 'message' || (field.fieldKind === 'list' && field.listKind === 'message')) visit(field.message);
+      if (field.fieldKind === 'message' || (field.fieldKind === 'list' && field.listKind === 'message'))
+        visit(field.message);
       if (field.fieldKind === 'map' && field.mapKind === 'message') visit(field.message);
     }
   };
@@ -45,15 +46,23 @@ function reachable(roots: readonly DescMessage[]): DescMessage[] {
 /** Why `field` falls outside the Python wire profile, or null. */
 function outsidePythonProfile(field: DescField): string | null {
   if (field.oneof !== undefined) return 'a oneof';
-  const message = field.fieldKind === 'message' || (field.fieldKind === 'list' && field.listKind === 'message') || (field.fieldKind === 'map' && field.mapKind === 'message')
-    ? field.message
-    : undefined;
-  if (message && !message.typeName.startsWith(`${PACKAGE}.`) && !WELL_KNOWN.has(message.typeName)) return `the type ${message.typeName}`;
+  const message =
+    field.fieldKind === 'message' ||
+    (field.fieldKind === 'list' && field.listKind === 'message') ||
+    (field.fieldKind === 'map' && field.mapKind === 'message')
+      ? field.message
+      : undefined;
+  if (message && !message.typeName.startsWith(`${PACKAGE}.`) && !WELL_KNOWN.has(message.typeName))
+    return `the type ${message.typeName}`;
   if (field.fieldKind === 'map' && field.mapKey !== ScalarType.STRING) return 'a map key that is not a string';
-  const scalar = field.fieldKind === 'scalar' ? field.scalar
-    : field.fieldKind === 'list' && field.listKind === 'scalar' ? field.scalar
-    : field.fieldKind === 'map' && field.mapKind === 'scalar' ? field.scalar
-    : undefined;
+  const scalar =
+    field.fieldKind === 'scalar'
+      ? field.scalar
+      : field.fieldKind === 'list' && field.listKind === 'scalar'
+        ? field.scalar
+        : field.fieldKind === 'map' && field.mapKind === 'scalar'
+          ? field.scalar
+          : undefined;
   if (scalar !== undefined && !PYTHON_SCALARS.has(scalar)) return `the scalar ${ScalarType[scalar]}`;
   return null;
 }
@@ -61,14 +70,14 @@ function outsidePythonProfile(field: DescField): string | null {
 const FIXTURES = join(import.meta.dirname, '..', '..', 'contracts', 'newsletter-ui-v1', 'fixtures');
 /** Each golden answer and the method that answers it. */
 const ANSWERS = {
-  'overview': NewsletterUiService.method.getOverview,
-  'runs': NewsletterUiService.method.listRuns,
+  overview: NewsletterUiService.method.getOverview,
+  runs: NewsletterUiService.method.listRuns,
   'run-blocked-selection-timeout': NewsletterUiService.method.getRun,
   'run-ready': NewsletterUiService.method.getRun,
   'model-calls': NewsletterUiService.method.listModelCalls,
   'model-usage-30d': NewsletterUiService.method.summarizeModelUsage,
-  'editions': NewsletterUiService.method.listEditions,
-  'edition': NewsletterUiService.method.getEdition,
+  editions: NewsletterUiService.method.listEditions,
+  edition: NewsletterUiService.method.getEdition,
   'edition-rendering': NewsletterUiService.method.getEditionRendering,
   'source-catalog': NewsletterUiService.method.getSourceCatalog,
   'backup-status': NewsletterUiService.method.getBackupStatus,
@@ -85,12 +94,21 @@ describe('newsletter.ui.v1', () => {
       methods.map((method) => [method.name, 'GET', '']),
     );
     const called: string[] = [];
-    const handlers = Object.fromEntries(methods.map((method) => [method.localName, (request: object) => {
-      called.push(`${method.name} ${JSON.stringify(toWire(method.input, request as never))}`);
-      return Promise.resolve(create(method.output));
-    }])) as unknown as Handlers;
+    const handlers = Object.fromEntries(
+      methods.map((method) => [
+        method.localName,
+        (request: object) => {
+          called.push(`${method.name} ${JSON.stringify(toWire(method.input, request as never))}`);
+          return Promise.resolve(create(method.output));
+        },
+      ]),
+    ) as unknown as Handlers;
     // The Worker admits GET and HEAD only and reads no body (maxBodyBytes 0).
-    const api = new HttpTranscoder(NewsletterUiService, handlers, { domain: 'news.ziyixi.science', maxBodyBytes: 0, authorize: () => undefined });
+    const api = new HttpTranscoder(NewsletterUiService, handlers, {
+      domain: 'news.ziyixi.science',
+      maxBodyBytes: 0,
+      authorize: () => undefined,
+    });
     const paths = [
       '/api/v1/overview',
       '/api/v1/runs?month=2026-10&page_size=10',
@@ -103,7 +121,10 @@ describe('newsletter.ui.v1', () => {
       '/api/v1/sourceCatalog',
       '/api/v1/backupStatus',
     ];
-    for (const path of paths) expect((await api.handle(new Request(`https://news.ziyixi.science${path}`), {}))?.response.status, path).toBe(200);
+    for (const path of paths)
+      expect((await api.handle(new Request(`https://news.ziyixi.science${path}`), {}))?.response.status, path).toBe(
+        200,
+      );
     expect(called).toEqual([
       'GetOverview {"name":"overview"}',
       'ListRuns {"page_size":10,"month":"2026-10"}',
@@ -116,13 +137,19 @@ describe('newsletter.ui.v1', () => {
       'GetSourceCatalog {"name":"sourceCatalog"}',
       'GetBackupStatus {"name":"backupStatus"}',
     ]);
-    expect((await api.handle(new Request('https://news.ziyixi.science/api/v1/runs', { method: 'POST', body: '{}' }), {}))?.response.status).toBe(405);
+    expect(
+      (await api.handle(new Request('https://news.ziyixi.science/api/v1/runs', { method: 'POST', body: '{}' }), {}))
+        ?.response.status,
+    ).toBe(405);
   });
 
   test("every request field is a string or an int32, the query parameter kinds Newsletter's Python decoder reads", () => {
     for (const method of methods) {
       for (const field of method.input.fields) {
-        expect(field.fieldKind === 'scalar' && [ScalarType.STRING, ScalarType.INT32].includes(field.scalar), `${method.name}.${field.name}`).toBe(true);
+        expect(
+          field.fieldKind === 'scalar' && [ScalarType.STRING, ScalarType.INT32].includes(field.scalar),
+          `${method.name}.${field.name}`,
+        ).toBe(true);
       }
     }
   });
@@ -132,7 +159,8 @@ describe('newsletter.ui.v1', () => {
     for (const message of [...inputs, ...outputs]) {
       expect(message.parent, `${message.typeName} is nested`).toBeUndefined();
       expect(message.oneofs, message.typeName).toEqual([]);
-      for (const field of message.fields) expect(outsidePythonProfile(field), `${message.typeName}.${field.name}`).toBeNull();
+      for (const field of message.fields)
+        expect(outsidePythonProfile(field), `${message.typeName}.${field.name}`).toBeNull();
     }
   });
 
@@ -141,7 +169,10 @@ describe('newsletter.ui.v1', () => {
       for (const field of message.fields) {
         const behavior = getOption(field, field_behavior);
         expect(behavior.includes(FieldBehavior.REQUIRED), `${message.typeName}.${field.name}`).toBe(false);
-        expect(behavior.includes(FieldBehavior.OUTPUT_ONLY) || behavior.includes(FieldBehavior.IDENTIFIER), `${message.typeName}.${field.name}`).toBe(true);
+        expect(
+          behavior.includes(FieldBehavior.OUTPUT_ONLY) || behavior.includes(FieldBehavior.IDENTIFIER),
+          `${message.typeName}.${field.name}`,
+        ).toBe(true);
       }
     }
     // An unset field is left out, and an explicitly present optional scalar is written even at zero.
@@ -150,7 +181,13 @@ describe('newsletter.ui.v1', () => {
       issueDate: '2026-10-28',
       state: Run_State.BLOCKED,
       stopReason: 'no_publishable_content',
-      failure: { nodeId: 'selection', errorCode: 'timeout', kind: RunFailure_Kind.NODE_BUDGET, elapsedSeconds: 171.25, budgetSeconds: 150 },
+      failure: {
+        nodeId: 'selection',
+        errorCode: 'timeout',
+        kind: RunFailure_Kind.NODE_BUDGET,
+        elapsedSeconds: 171.25,
+        budgetSeconds: 150,
+      },
       feeds: { sourceCount: 35, okCount: 35, seedCount: 0 },
     });
     const written: wire.Run = toWire(RunSchema, run);
@@ -164,7 +201,9 @@ describe('newsletter.ui.v1', () => {
 
 describe('Newsletter’s golden answers are the codec’s bytes', () => {
   test('there is one fixture per golden answer', () => {
-    const files = readdirSync(FIXTURES).filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -5));
+    const files = readdirSync(FIXTURES)
+      .filter((name) => name.endsWith('.json'))
+      .map((name) => name.slice(0, -5));
     expect(files.sort()).toEqual(Object.keys(ANSWERS).sort());
   });
 

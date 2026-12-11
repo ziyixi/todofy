@@ -33,7 +33,9 @@ import { dump } from './harness.ts';
 const DAY = 86_400_000;
 /** 2026-10-28T11:23:00Z: the daily slot. */
 const T = Date.parse('2026-10-28T11:23:00Z');
-const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 2, 0, 3, 1, 1, 0x11, 0, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0, 0, 0xff, 0xd9]);
+const JPEG = Uint8Array.from([
+  0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 2, 0, 3, 1, 1, 0x11, 0, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0, 0, 0xff, 0xd9,
+]);
 
 let mf: Miniflare;
 let persistence: string;
@@ -157,7 +159,8 @@ async function call<T>(object: string, op: string, ...args: unknown[]): Promise<
   if (result.error !== undefined) throw new Error(`${op}: ${result.error}`);
   return result.ok as T;
 }
-const sql = (object: string, query: string, ...params: unknown[]) => call<Record<string, unknown>[]>(object, 'sql', query, params);
+const sql = (object: string, query: string, ...params: unknown[]) =>
+  call<Record<string, unknown>[]>(object, 'sql', query, params);
 const sha256 = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 const hex = (data: Uint8Array) => Array.from(data, (byte) => byte.toString(16).padStart(2, '0')).join('');
 
@@ -171,7 +174,13 @@ interface State {
     manual?: string | null;
     job: { phase: string; errors: number; prefix: string; manual?: string } | null;
   } | null;
-  restore: { state: string; phase: string; error_code: string; tables: { table: string; restored: number; expected: number }[]; evidence: Record<string, number> } | null;
+  restore: {
+    state: string;
+    phase: string;
+    error_code: string;
+    tables: { table: string; restored: number; expected: number }[];
+    evidence: Record<string, number>;
+  } | null;
 }
 const state = (object: string) => call<State>(object, 'state');
 
@@ -211,14 +220,32 @@ async function seedEvidence(object: string, watch: string, count: number): Promi
     const id = `${String(i).padStart(9, '0')}abcdefg`.slice(0, 16);
     const objectKey = `captures/${watch}/${id}.json`;
     const imageKey = i % 3 === 0 ? `images/${sha256(Uint8Array.from([...JPEG, i % 2]))}.jpg` : '';
-    await evidence.put(objectKey, JSON.stringify({ title: `合成页面 ${String(i)}`, markdown: `# 合成\n第 ${String(i)} 行 "quoted"` }), { httpMetadata: { contentType: 'application/json' } });
-    if (imageKey) await evidence.put(imageKey, Uint8Array.from([...JPEG, i % 2]), { httpMetadata: { contentType: 'image/jpeg' } });
-    await sql(object, `INSERT INTO evidence_snapshots VALUES (?, ?, ?, ?, ?, ?, 1)`, id, watch, T - DAY + i, `sha-${String(i)}`, objectKey, imageKey);
+    await evidence.put(
+      objectKey,
+      JSON.stringify({ title: `合成页面 ${String(i)}`, markdown: `# 合成\n第 ${String(i)} 行 "quoted"` }),
+      { httpMetadata: { contentType: 'application/json' } },
+    );
+    if (imageKey)
+      await evidence.put(imageKey, Uint8Array.from([...JPEG, i % 2]), { httpMetadata: { contentType: 'image/jpeg' } });
+    await sql(
+      object,
+      `INSERT INTO evidence_snapshots VALUES (?, ?, ?, ?, ?, ?, 1)`,
+      id,
+      watch,
+      T - DAY + i,
+      `sha-${String(i)}`,
+      objectKey,
+      imageKey,
+    );
     keys.push(objectKey);
     if (imageKey) keys.push(imageKey);
   }
   // An interrupted upload (ready = 0) is indexed but never copied.
-  await sql(object, `INSERT INTO evidence_snapshots VALUES ('zzzzzzzzzzzzzzzz', ?, 1, 'sha', 'captures/unready.json', '', 0)`, watch);
+  await sql(
+    object,
+    `INSERT INTO evidence_snapshots VALUES ('zzzzzzzzzzzzzzzz', ?, 1, 'sha', 'captures/unready.json', '', 0)`,
+    watch,
+  );
   return [...new Set(keys)].sort();
 }
 
@@ -254,14 +281,21 @@ async function seed(object: string, options: { largeRequests?: number; evidence?
   ];
   for (const statement of statements) await sql(object, statement);
   if (options.largeRequests)
-    await sql(object, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
-      INSERT INTO requests SELECT 'large-' || i, 'UpdateWatch', 'watches/w1', hex(randomblob(50000)), i FROM n`, options.largeRequests);
+    await sql(
+      object,
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+      INSERT INTO requests SELECT 'large-' || i, 'UpdateWatch', 'watches/w1', hex(randomblob(50000)), i FROM n`,
+      options.largeRequests,
+    );
   return seedEvidence(object, 'w1', options.evidence ?? 4);
 }
 
 /** Every table but the backup's own, row for row (SQL literals, so BLOBs and types compare exactly). */
 async function tables(object: string): Promise<Record<string, string[]>> {
-  return dump({ sql: <T = Record<string, unknown>>(query: string, ...params: (string | number | null)[]) => call<T[]>(object, 'sql', query, params) });
+  return dump({
+    sql: <T = Record<string, unknown>>(query: string, ...params: (string | number | null)[]) =>
+      call<T[]>(object, 'sql', query, params),
+  });
 }
 
 describe('the daily backup', () => {
@@ -272,8 +306,14 @@ describe('the daily backup', () => {
     expect((await state('empty')).backup?.status).toBe('never');
     // Home's view: no backup since the first step, critical after three days.
     expect((await call<{ signals: { code: string }[] }>('empty', 'ops', T)).signals).toEqual([]);
-    const stale = await call<{ signals: { code: string; metrics: Record<string, number> }[] }>('empty', 'ops', T - 3_600_000 + BACKUP_STALE_MS + 1);
-    expect(stale.signals.map(({ code, metrics }) => ({ code, metrics }))).toEqual([{ code: 'backup_stale', metrics: { has_backup: 0 } }]);
+    const stale = await call<{ signals: { code: string; metrics: Record<string, number> }[] }>(
+      'empty',
+      'ops',
+      T - 3_600_000 + BACKUP_STALE_MS + 1,
+    );
+    expect(stale.signals.map(({ code, metrics }) => ({ code, metrics }))).toEqual([
+      { code: 'backup_stale', metrics: { has_backup: 0 } },
+    ]);
   });
 
   it('copies every table and every referenced evidence object once, in bounded steps', async () => {
@@ -291,7 +331,21 @@ describe('the daily backup', () => {
     expect(manifest.trigger).toBe('scheduled');
     expect(Object.keys(manifest.excluded).sort()).toEqual(['backup_evidence', 'previews']);
     expect(manifest.tables.map((table) => table.name)).toEqual([
-      'changes', 'evidence_deletions', 'evidence_snapshots', 'hosts', 'intents', 'ledger', 'meta', 'notifications', 'op_runs', 'requests', 'robots', 'snapshots', 'url_fetches', 'watches', 'sqlite_sequence',
+      'changes',
+      'evidence_deletions',
+      'evidence_snapshots',
+      'hosts',
+      'intents',
+      'ledger',
+      'meta',
+      'notifications',
+      'op_runs',
+      'requests',
+      'robots',
+      'snapshots',
+      'url_fetches',
+      'watches',
+      'sqlite_sequence',
     ]);
     // Every part: its SHA-256 (in the manifest and its metadata), its rows, within PART_BYTES (and one row).
     const dump = await tables('a');
@@ -333,12 +387,22 @@ describe('the daily backup', () => {
     await backupAll('a', T + DAY);
     const second = await json<Manifest>(`${(await json<{ key: string }>(LATEST)).key}manifest.json`);
     expect(second.evidence.objects).toEqual(manifest.evidence.objects);
-    expect((await call<{ put: number }>('a', 'calls')).put).toBe(second.tables.reduce((sum, table) => sum + table.parts.length, 0) + 2);
+    expect((await call<{ put: number }>('a', 'calls')).put).toBe(
+      second.tables.reduce((sum, table) => sum + table.parts.length, 0) + 2,
+    );
     // Home's view: the age of the newest complete backup (it ended the job's last step, seconds after its start).
     const done = ((await state('a')).backup as unknown as { last_backup_at: number }).last_backup_at;
     expect(done - (T + DAY)).toBeLessThan(10_000);
-    const ops = await call<{ counters: Record<string, number>; signals: unknown[]; lastBackupAt: string }>('a', 'ops', done + 60_000);
-    expect(ops).toEqual({ counters: { backup_age_seconds: 60 }, signals: [], lastBackupAt: new Date(done).toISOString().replace('.000Z', 'Z') });
+    const ops = await call<{ counters: Record<string, number>; signals: unknown[]; lastBackupAt: string }>(
+      'a',
+      'ops',
+      done + 60_000,
+    );
+    expect(ops).toEqual({
+      counters: { backup_age_seconds: 60 },
+      signals: [],
+      lastBackupAt: new Date(done).toISOString().replace('.000Z', 'Z'),
+    });
   });
 
   it('repeats a failed step from the parts stored, without duplicates', async () => {
@@ -379,7 +443,10 @@ describe('the daily backup', () => {
     // An incomplete prefix (a failed job's part) older than the next backup.
     await backups.put('backups/2026-10-31T000000Z/meta/00001.ndjson.gz', new Uint8Array([1]));
     // A screenshot no snapshot will name again after the next backup.
-    const [{ image_key: dropped } = { image_key: '' }] = (await sql('a', `SELECT image_key FROM evidence_snapshots WHERE image_key != '' ORDER BY id LIMIT 1`)) as { image_key: string }[];
+    const [{ image_key: dropped } = { image_key: '' }] = (await sql(
+      'a',
+      `SELECT image_key FROM evidence_snapshots WHERE image_key != '' ORDER BY id LIMIT 1`,
+    )) as { image_key: string }[];
     await sql('a', `DELETE FROM evidence_snapshots WHERE image_key = ?`, dropped);
     for (let day = 4; day < 4 + KEEP; day++) await backupAll('a', T + day * DAY);
     const after = (await backups.list({ prefix: 'backups/', delimiter: '/' })).delimitedPrefixes;
@@ -399,7 +466,10 @@ describe('a manual backup (backup_now)', () => {
   const DAY_34 = T + 34 * DAY;
   type Ended = { runId: string; succeeded: boolean; code: string | null; counters: Record<string, number> };
   const prefixes = async () => (await backups.list({ prefix: 'backups/', delimiter: '/' })).delimitedPrefixes;
-  const triggers = async () => Promise.all((await prefixes()).map(async (prefix) => (await json<Manifest>(`${prefix}manifest.json`)).trigger ?? 'scheduled'));
+  const triggers = async () =>
+    Promise.all(
+      (await prefixes()).map(async (prefix) => (await json<Manifest>(`${prefix}manifest.json`)).trigger ?? 'scheduled'),
+    );
 
   it('fails as a job does, leaving the schedule and its retries; backup_failed stays up until a job succeeds', async () => {
     const before = (await state('f')).backup;
@@ -411,9 +481,19 @@ describe('a manual backup (backup_now)', () => {
     let next = at;
     for (let i = 0; i < 3; i++) next = (await call<{ next: number }>('f', 'backup', next)).next;
     const failed = (await state('f')).backup;
-    expect(failed).toMatchObject({ status: 'failed', error_code: 'synthetic_outage', job: null, manual: null, next_run: before?.next_run, failed_jobs: before?.failed_jobs });
-    expect(await call<Ended[]>('f', 'ended')).toEqual([{ runId: 'op-2026-12-01-0000ffff', succeeded: false, code: 'synthetic_outage', counters: {} }]);
-    const codes = async (now: number) => (await call<{ signals: { code: string }[] }>('f', 'ops', now)).signals.map((signal) => signal.code);
+    expect(failed).toMatchObject({
+      status: 'failed',
+      error_code: 'synthetic_outage',
+      job: null,
+      manual: null,
+      next_run: before?.next_run,
+      failed_jobs: before?.failed_jobs,
+    });
+    expect(await call<Ended[]>('f', 'ended')).toEqual([
+      { runId: 'op-2026-12-01-0000ffff', succeeded: false, code: 'synthetic_outage', counters: {} },
+    ]);
+    const codes = async (now: number) =>
+      (await call<{ signals: { code: string }[] }>('f', 'ops', now)).signals.map((signal) => signal.code);
     // Its last backup is a month old: stale (critical) and the last job failed.
     expect(await codes(next)).toEqual(['backup_stale', 'backup_failed']);
     // The scheduled job (due since its slot passed) runs next; while it copies, both stay up.
@@ -435,7 +515,14 @@ describe('a manual backup (backup_now)', () => {
     await call('a', 'ended');
     await backupAll('a', at);
     const done = (await state('a')).backup;
-    expect(done).toMatchObject({ status: 'ok', last_key: 'backups/2026-12-01T092300Z/', manual: null, job: null, next_run: before?.next_run, failed_jobs: before?.failed_jobs });
+    expect(done).toMatchObject({
+      status: 'ok',
+      last_key: 'backups/2026-12-01T092300Z/',
+      manual: null,
+      job: null,
+      next_run: before?.next_run,
+      failed_jobs: before?.failed_jobs,
+    });
     const manifest = await json<Manifest>(`${(await json<{ key: string }>(LATEST)).key}manifest.json`);
     expect(manifest.trigger).toBe('manual');
     const parts = manifest.tables.flatMap((table) => table.parts);
@@ -469,7 +556,8 @@ describe('a manual backup (backup_now)', () => {
     expect(after).not.toContain('backups/2026-12-01T092300Z/');
     expect(after.at(-1)).toBe('backups/2026-12-01T172300Z/');
     expect((await triggers()).filter((trigger) => trigger === 'manual')).toHaveLength(1);
-    for (const object of (await json<Manifest>(`${after.at(-1) ?? ''}manifest.json`)).evidence.objects) expect(await backups.head(`evidence/${object.key}`)).not.toBeNull();
+    for (const object of (await json<Manifest>(`${after.at(-1) ?? ''}manifest.json`)).evidence.objects)
+      expect(await backups.head(`evidence/${object.key}`)).not.toBeNull();
   });
 
   it('counts a manifest without a trigger (written before backup_now) as scheduled', async () => {
@@ -494,7 +582,9 @@ describe('a manual backup (backup_now)', () => {
   it('ends a manual run whose store emptied since it was queued: store_empty, nothing written', async () => {
     await call('empty', 'queue', 'op-2026-12-01-0000eeee', DAY_34);
     expect(await call<{ ran: boolean }>('empty', 'backup', DAY_34)).toMatchObject({ ran: false });
-    expect(await call<Ended[]>('empty', 'ended')).toEqual([{ runId: 'op-2026-12-01-0000eeee', succeeded: false, code: 'store_empty', counters: {} }]);
+    expect(await call<Ended[]>('empty', 'ended')).toEqual([
+      { runId: 'op-2026-12-01-0000eeee', succeeded: false, code: 'store_empty', counters: {} },
+    ]);
     expect((await state('empty')).backup).toMatchObject({ status: 'never', manual: null, job: null });
   });
 });
@@ -504,7 +594,10 @@ describe('the restore', () => {
     expect(await call('a', 'restore_start', '', T + 40 * DAY)).toBe('STORE_NOT_EMPTY');
     expect(await call('b', 'restore_start', 'backups/2026-01-01T000000Z/', T + 40 * DAY)).toBe('BACKUP_NOT_FOUND');
     expect(await call('b', 'restore_start', 'not-a-backup', T + 40 * DAY)).toBe('BACKUP_NOT_FOUND');
-    const newer = { ...(await json<Manifest>(`${(await json<{ key: string }>(LATEST)).key}manifest.json`)), schema_version: 99 };
+    const newer = {
+      ...(await json<Manifest>(`${(await json<{ key: string }>(LATEST)).key}manifest.json`)),
+      schema_version: 99,
+    };
     await backups.put('backups/2099-01-01T000000Z/manifest.json', JSON.stringify(newer));
     expect(await call('b', 'restore_start', 'backups/2099-01-01T000000Z/', T + 40 * DAY)).toBe('BACKUP_UNSUPPORTED');
     await backups.delete('backups/2099-01-01T000000Z/manifest.json');
@@ -518,7 +611,11 @@ describe('the restore', () => {
     // The evidence bucket lost two objects; the restore puts them back from their copies.
     const lost = manifest.evidence.objects.slice(0, 2);
     const originals = new Map<string, string>();
-    for (const object of manifest.evidence.objects) originals.set(object.key, hex(new Uint8Array(await ((await evidence.get(object.key)) as R2ObjectBody).arrayBuffer())));
+    for (const object of manifest.evidence.objects)
+      originals.set(
+        object.key,
+        hex(new Uint8Array(await ((await evidence.get(object.key)) as R2ObjectBody).arrayBuffer())),
+      );
     for (const object of lost) await evidence.delete(object.key);
     // A minute of the store's own rows (an alarm pass) is not data: the restore replaces them.
     await sql('b', `INSERT INTO meta VALUES ('last_alarm_at', '1')`);
@@ -529,9 +626,20 @@ describe('the restore', () => {
     const { restore } = await state('b');
     expect(restore?.state).toBe('succeeded');
     expect(steps).toBeGreaterThan(3);
-    expect(restore?.tables).toEqual(manifest.tables.map((table) => ({ table: table.name, restored: table.rows, expected: table.rows })));
-    expect(restore?.evidence).toEqual({ restored: 2, present: manifest.evidence.objects.length - 2, missing: 0, mismatched: 0 });
-    for (const [objectKey, bytes] of originals) expect(hex(new Uint8Array(await ((await evidence.get(objectKey)) as R2ObjectBody).arrayBuffer())), objectKey).toBe(bytes);
+    expect(restore?.tables).toEqual(
+      manifest.tables.map((table) => ({ table: table.name, restored: table.rows, expected: table.rows })),
+    );
+    expect(restore?.evidence).toEqual({
+      restored: 2,
+      present: manifest.evidence.objects.length - 2,
+      missing: 0,
+      mismatched: 0,
+    });
+    for (const [objectKey, bytes] of originals)
+      expect(
+        hex(new Uint8Array(await ((await evidence.get(objectKey)) as R2ObjectBody).arrayBuffer())),
+        objectKey,
+      ).toBe(bytes);
 
     // Row for row, but what keeps the old state from acting again: deliveries settled, the event feed moved on.
     const restored = await tables('b');
@@ -545,15 +653,28 @@ describe('the restore', () => {
     const requests = `SELECT intent_id, kind, day, events, created_at, recorded_at FROM intents ORDER BY intent_id`;
     expect(await sql('b', requests)).toEqual(await sql('a', requests));
     expect(await sql('b', `SELECT count(*) AS n FROM notifications WHERE delivered_at IS NULL`)).toEqual([{ n: 0 }]);
-    expect(await sql('b', `SELECT intent_id, state, last_code FROM intents WHERE state != 'recorded'`)).toEqual([{ intent_id: 'urgent-x', state: 'superseded', last_code: 'restored' }]);
-    const [head] = (await sql('a', `SELECT seq FROM sqlite_sequence WHERE name = 'notifications'`)) as { seq: number }[];
-    expect(await sql('b', `SELECT seq FROM sqlite_sequence WHERE name = 'notifications'`)).toEqual([{ seq: (head?.seq ?? 0) + RESTORE_SEQUENCE_GAP }]);
-    expect(await sql('b', `SELECT value FROM meta WHERE key = 'watch_events_floor'`)).toEqual([{ value: String((head?.seq ?? 0) + RESTORE_SEQUENCE_GAP) }]);
-    expect(await sql('b', `SELECT seq FROM sqlite_sequence WHERE name = 'snapshots'`)).toEqual(await sql('a', `SELECT seq FROM sqlite_sequence WHERE name = 'snapshots'`));
-    const strip = (rows: string[] | undefined) => (rows ?? []).filter((row) => !/"key":"'(watch_events_floor)'"/.test(row));
+    expect(await sql('b', `SELECT intent_id, state, last_code FROM intents WHERE state != 'recorded'`)).toEqual([
+      { intent_id: 'urgent-x', state: 'superseded', last_code: 'restored' },
+    ]);
+    const [head] = (await sql('a', `SELECT seq FROM sqlite_sequence WHERE name = 'notifications'`)) as {
+      seq: number;
+    }[];
+    expect(await sql('b', `SELECT seq FROM sqlite_sequence WHERE name = 'notifications'`)).toEqual([
+      { seq: (head?.seq ?? 0) + RESTORE_SEQUENCE_GAP },
+    ]);
+    expect(await sql('b', `SELECT value FROM meta WHERE key = 'watch_events_floor'`)).toEqual([
+      { value: String((head?.seq ?? 0) + RESTORE_SEQUENCE_GAP) },
+    ]);
+    expect(await sql('b', `SELECT seq FROM sqlite_sequence WHERE name = 'snapshots'`)).toEqual(
+      await sql('a', `SELECT seq FROM sqlite_sequence WHERE name = 'snapshots'`),
+    );
+    const strip = (rows: string[] | undefined) =>
+      (rows ?? []).filter((row) => !/"key":"'(watch_events_floor)'"/.test(row));
     expect(strip(restored.meta)).toEqual(strip(source.meta));
     // The next backup knows every evidence copy: none is copied again.
-    expect(await sql('b', `SELECT count(*) AS n FROM backup_evidence`)).toEqual([{ n: manifest.evidence.objects.length }]);
+    expect(await sql('b', `SELECT count(*) AS n FROM backup_evidence`)).toEqual([
+      { n: manifest.evidence.objects.length },
+    ]);
     // Once done, a repeat is refused (the store is not empty), and the restore stays as it was.
     expect(await call('b', 'restore_start', '', T + 41 * DAY)).toBe('STORE_NOT_EMPTY');
   });
@@ -596,16 +717,34 @@ describe('the restore drill', () => {
     expect(await call('d', 'drill_start', T + 60 * DAY + 1000)).toBeNull();
     await restoreAll('d', T + 60 * DAY);
     expect(await call('d', 'drill_view')).toEqual({
-      backup: key, phase: 'done', drill: true, error_code: '',
+      backup: key,
+      phase: 'done',
+      drill: true,
+      error_code: '',
       loaded: Object.fromEntries(manifest.tables.map((table) => [table.name, table.rows])),
-      verification: manifest.tables.map((table) => ({ name: table.name, expected: table.rows, restored: table.rows, ok: true })),
+      verification: manifest.tables.map((table) => ({
+        name: table.name,
+        expected: table.rows,
+        restored: table.rows,
+        ok: true,
+      })),
     });
-    expect((await state('d')).restore?.evidence).toEqual({ restored: manifest.evidence.objects.length, present: 0, missing: manifest.evidence.missing.length, mismatched: 0 });
+    expect((await state('d')).restore?.evidence).toEqual({
+      restored: manifest.evidence.objects.length,
+      present: 0,
+      missing: manifest.evidence.missing.length,
+      mismatched: 0,
+    });
     expect(await call('d', 'evidence_calls')).toEqual({ get: 0, head: 0, put: 0 });
     // Nothing of the owner's is left, and the drill's state keeps the scratch from checking, notifying or backing up.
     expect(Object.values(await tables('d')).every((rows) => rows.length === 0)).toBe(true);
-    expect(await sql('d', `SELECT key FROM meta ORDER BY key`)).toEqual([{ key: 'restore' }, { key: 'schema_version' }]);
-    expect(await sql('d', `SELECT (SELECT count(*) FROM backup_evidence) + (SELECT count(*) FROM previews) AS n`)).toEqual([{ n: 0 }]);
+    expect(await sql('d', `SELECT key FROM meta ORDER BY key`)).toEqual([
+      { key: 'restore' },
+      { key: 'schema_version' },
+    ]);
+    expect(
+      await sql('d', `SELECT (SELECT count(*) FROM backup_evidence) + (SELECT count(*) FROM previews) AS n`),
+    ).toEqual([{ n: 0 }]);
     expect(await call('d', 'blocking')).toBe(true);
     expect(await call('d', 'drill_start', T + 61 * DAY)).toBeNull();
     await restoreAll('d', T + 61 * DAY);
@@ -624,7 +763,12 @@ describe('the restore drill', () => {
     expect(await call('e', 'drill_start', T + 62 * DAY)).toBeNull();
     await restoreAll('e', T + 62 * DAY);
     await backups.put(copy, good);
-    expect(await call('e', 'drill_view')).toMatchObject({ phase: 'failed', drill: true, error_code: 'evidence_mismatch', verification: null });
+    expect(await call('e', 'drill_view')).toMatchObject({
+      phase: 'failed',
+      drill: true,
+      error_code: 'evidence_mismatch',
+      verification: null,
+    });
     expect((await state('e')).restore?.evidence.mismatched).toBe(1);
     expect(await sql('e', `SELECT count(*) AS n FROM watches`)).toEqual([{ n: 0 }]);
     // An owner's restore never goes over a drill's state, nor a drill over an owner's.
@@ -641,7 +785,13 @@ describe('the R2 calls of a step, a repeated last step and a newer backup', () =
   it('reads at most EVIDENCE_COPIES evidence objects a step, a lost one too', async () => {
     const present = await seed('m', { evidence: 210 });
     // Objects the evidence bucket lost: each costs a GET as well.
-    for (let i = 0; i < 45; i++) await sql('m', `INSERT INTO evidence_snapshots VALUES (?, 'w1', 1, 'sha', ?, '', 1)`, `lost${String(i).padStart(12, '0')}`, `captures/lost/${String(i)}.json`);
+    for (let i = 0; i < 45; i++)
+      await sql(
+        'm',
+        `INSERT INTO evidence_snapshots VALUES (?, 'w1', 1, 'sha', ?, '', 1)`,
+        `lost${String(i).padStart(12, '0')}`,
+        `captures/lost/${String(i)}.json`,
+      );
     await call('m', 'evidence_calls');
     let at = LATER;
     let evidenceSteps = 0;
@@ -677,10 +827,17 @@ describe('the R2 calls of a step, a repeated last step and a newer backup', () =
     const { restore } = await state('n');
     expect(restore?.state).toBe('succeeded');
     expect(evidenceSteps).toBe(Math.ceil(manifest.evidence.objects.length / RESTORE_EVIDENCE_LOOKS));
-    expect(restore?.evidence).toEqual({ restored: 0, present: manifest.evidence.objects.length, missing: 45, mismatched: 0 });
+    expect(restore?.evidence).toEqual({
+      restored: 0,
+      present: manifest.evidence.objects.length,
+      missing: 45,
+      mismatched: 0,
+    });
     // Row for row, but for what the restore settles on purpose.
     const [source, restored] = [await tables('m'), await tables('n')];
-    for (const name of Object.keys(source)) if (!['notifications', 'intents', 'sqlite_sequence', 'meta'].includes(name)) expect(restored[name], name).toEqual(source[name]);
+    for (const name of Object.keys(source))
+      if (!['notifications', 'intents', 'sqlite_sequence', 'meta'].includes(name))
+        expect(restored[name], name).toEqual(source[name]);
   });
 
   it('the restored store backs itself up at its next alarm', async () => {
@@ -690,12 +847,15 @@ describe('the R2 calls of a step, a repeated last step and a newer backup', () =
     expect((await state('n')).backup?.status).toBe('ok');
     // Every evidence copy came with the restore: the job PUT only its parts, the manifest and latest.json.
     const manifest = await json<Manifest>(`${(await json<{ key: string }>(LATEST)).key}manifest.json`);
-    expect((await call<{ put: number }>('n', 'calls')).put).toBe(manifest.tables.reduce((sum, table) => sum + table.parts.length, 0) + 2);
+    expect((await call<{ put: number }>('n', 'calls')).put).toBe(
+      manifest.tables.reduce((sum, table) => sum + table.parts.length, 0) + 2,
+    );
   });
 
   it('a repeated last step writes latest.json, never the complete manifest again', async () => {
     let at = LATER + DAY;
-    for (let steps = 0; steps < 50 && (await state('m')).backup?.job?.phase !== 'finish'; steps++) at = (await call<{ next: number }>('m', 'backup', at)).next;
+    for (let steps = 0; steps < 50 && (await state('m')).backup?.job?.phase !== 'finish'; steps++)
+      at = (await call<{ next: number }>('m', 'backup', at)).next;
     const prefix = (await state('m')).backup?.job?.prefix ?? '';
     await call('m', 'fail', { putKey: LATEST });
     at = (await call<{ next: number }>('m', 'backup', at)).next;
@@ -714,7 +874,11 @@ describe('the R2 calls of a step, a repeated last step and a newer backup', () =
     const newer = 'backups/2099-01-01T000000Z/';
     const key = 'images/0000000000000000000000000000000000000000000000000000000000000000.jpg';
     const manifest = { ...(await json<Manifest>(`${current}manifest.json`)) };
-    manifest.evidence = { root: 'evidence/', objects: [{ key, sha256: sha256(JPEG), bytes: JPEG.byteLength }], missing: [] };
+    manifest.evidence = {
+      root: 'evidence/',
+      objects: [{ key, sha256: sha256(JPEG), bytes: JPEG.byteLength }],
+      missing: [],
+    };
     await backups.put(`${newer}manifest.json`, JSON.stringify(manifest));
     await backups.put(`evidence/${key}`, JPEG);
     // This store copied it once too, and none of its own backups names it.
@@ -733,7 +897,8 @@ describe('the R2 calls of a step, a repeated last step and a newer backup', () =
     expect((await state('m')).backup?.status).toBe('ok');
     const manifest = await json<Manifest>(`${(await json<{ key: string }>(LATEST)).key}manifest.json`);
     expect(manifest.evidence.objects.length).toBeGreaterThan(200);
-    for (const object of manifest.evidence.objects) expect((await backups.head(`evidence/${object.key}`))?.size, object.key).toBe(object.bytes);
+    for (const object of manifest.evidence.objects)
+      expect((await backups.head(`evidence/${object.key}`))?.size, object.key).toBe(object.bytes);
     const parts = manifest.tables.reduce((sum, table) => sum + table.parts.length, 0);
     expect((await call<{ put: number }>('m', 'calls')).put).toBe(parts + manifest.evidence.objects.length + 2);
   });

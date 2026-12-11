@@ -5,9 +5,13 @@ import { NewsletterConfigView } from './NewsletterConfigView.tsx';
 
 const NOW = Date.parse('2026-10-03T00:00:00Z');
 const CONFIG: NewsletterConfigSync = {
-  active_revision: '1'.repeat(40), active_digest: 'a'.repeat(64), wanted_revision: '1'.repeat(40),
-  wanted_digest: 'a'.repeat(64), wanted_commit: '2'.repeat(40),
-  last_attempt_time: '2026-10-02T23:55:00Z', last_success_time: '2026-10-02T23:55:00Z',
+  active_revision: '1'.repeat(40),
+  active_digest: 'a'.repeat(64),
+  wanted_revision: '1'.repeat(40),
+  wanted_digest: 'a'.repeat(64),
+  wanted_commit: '2'.repeat(40),
+  last_attempt_time: '2026-10-02T23:55:00Z',
+  last_success_time: '2026-10-02T23:55:00Z',
 };
 afterEach(cleanup);
 
@@ -18,7 +22,10 @@ describe('Fleet Newsletter configuration details', () => {
     expect(screen.getAllByText(CONFIG.active_revision ?? '')).toHaveLength(2);
     expect(screen.getAllByText(CONFIG.active_digest ?? '')).toHaveLength(2);
     expect(screen.getByText(CONFIG.wanted_commit ?? '')).toBeVisible();
-    expect(screen.getByText('最近检查').nextElementSibling?.querySelector('time')).toHaveAttribute('datetime', CONFIG.last_attempt_time);
+    expect(screen.getByText('最近检查').nextElementSibling?.querySelector('time')).toHaveAttribute(
+      'datetime',
+      CONFIG.last_attempt_time,
+    );
     expect(screen.getByText(/未核对检查之后的新发布/)).toBeVisible();
   });
   it.each([

@@ -9,16 +9,37 @@ describe('the private RecallApi binding', () => {
   const url = 'https://docs.example.com/synthetic-notes';
   beforeAll(async () => {
     h = await startHarness();
-    expect((await h.upload(batch([
-      await visit({ id: uuid(1), url, title: 'Synthetic notes', spans: [[T0 - 2 * MINUTE, T0 - MINUTE]] }),
-      await document({ id: uuid(2), visitId: uuid(1), url, captureMs: T0 - 90_000, text: 'Synthetic archive word zephyr.' }),
-    ], { sentMs: T0 }))).status).toBe(200);
+    expect(
+      (
+        await h.upload(
+          batch(
+            [
+              await visit({ id: uuid(1), url, title: 'Synthetic notes', spans: [[T0 - 2 * MINUTE, T0 - MINUTE]] }),
+              await document({
+                id: uuid(2),
+                visitId: uuid(1),
+                url,
+                captureMs: T0 - 90_000,
+                text: 'Synthetic archive word zephyr.',
+              }),
+            ],
+            { sentMs: T0 },
+          ),
+        )
+      ).status,
+    ).toBe(200);
   });
-  afterAll(async () => { await h.dispose(); });
+  afterAll(async () => {
+    await h.dispose();
+  });
 
-  const client = () => createHttpClient(RecallUiService, call => h.serviceFetch(call.url, {
-    method: call.httpMethod, ...(call.body === undefined ? {} : { body: call.body, headers: { 'content-type': 'application/json' } }),
-  }));
+  const client = () =>
+    createHttpClient(RecallUiService, (call) =>
+      h.serviceFetch(call.url, {
+        method: call.httpMethod,
+        ...(call.body === undefined ? {} : { body: call.body, headers: { 'content-type': 'application/json' } }),
+      }),
+    );
 
   it('reuses the generated page, snapshot and activity reads without owner or machine credentials', async () => {
     const api = client();
@@ -28,7 +49,10 @@ describe('the private RecallApi binding', () => {
     const metadata = await api.getPage({ name: `pages/${pageId}` });
     const snapshots = await api.listDocuments({ parent: metadata.name });
     expect(snapshots.documents).toHaveLength(1);
-    expect(await api.getDocument({ name: snapshots.documents[0]?.name ?? '' })).toMatchObject({ text: 'Synthetic archive word zephyr.', contentError: '' });
+    expect(await api.getDocument({ name: snapshots.documents[0]?.name ?? '' })).toMatchObject({
+      text: 'Synthetic archive word zephyr.',
+      contentError: '',
+    });
     const activity = await api.listVisits({ parent: 'pages/-', orderBy: 'start_time desc', pageSize: 1 });
     expect(activity.visits).toHaveLength(1);
     expect(activity.visits[0]?.url).toBe(url);
@@ -39,7 +63,12 @@ describe('the private RecallApi binding', () => {
   });
 
   it('does not grant the other owner reads, writes, machine routes or public unauthenticated reads', async () => {
-    for (const path of ['/api/v1/settings', '/api/v1/serviceStatus', '/api/v1/pages/-/unknown', '/api/machine/v1/changes']) {
+    for (const path of [
+      '/api/v1/settings',
+      '/api/v1/serviceStatus',
+      '/api/v1/pages/-/unknown',
+      '/api/machine/v1/changes',
+    ]) {
       expect((await h.serviceFetch(path)).status, path).toBe(404);
     }
     const { pageId } = await page(url);
@@ -48,7 +77,9 @@ describe('the private RecallApi binding', () => {
       expect(response.status, method).toBe(405);
       expect(response.headers.get('allow')).toBe('GET');
     }
-    const error = await client().getSettings({ name: 'settings' }).catch((failure: unknown) => failure);
+    const error = await client()
+      .getSettings({ name: 'settings' })
+      .catch((failure: unknown) => failure);
     expect(error).toBeInstanceOf(RpcStatusError);
     expect((error as RpcStatusError).status.reason).toBe('NOT_FOUND');
     // A request from the edge cannot use the loopback fixture's dev bypass.

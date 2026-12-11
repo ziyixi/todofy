@@ -1,17 +1,17 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ListChecks, X } from "lucide-react";
-import { useAnnouncement } from "./announce";
-import { BET_AREAS, saveBet, weeklyBet } from "./bets";
-import { BetText } from "./BetText";
-import { BetGoal } from "./BetGoal";
-import { addDays, displayedTitle, hasPlanningFlag, taskIndex } from "./domain";
-import { deadlineStatus } from "./deadlines";
-import { planVisibility } from "./plan-visibility";
-import { betWords, words } from "./i18n";
-import { pendingTask } from "./plan-updates";
-import { PARKED_LABEL } from "./planning-outcomes";
-import { LeadSelect } from "./TaskEditor";
-import { weekLabel } from "./PlanningCalendar";
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ListChecks, X } from 'lucide-react';
+import { useAnnouncement } from './announce';
+import { BET_AREAS, saveBet, weeklyBet } from './bets';
+import { BetText } from './BetText';
+import { BetGoal } from './BetGoal';
+import { addDays, displayedTitle, hasPlanningFlag, taskIndex } from './domain';
+import { deadlineStatus } from './deadlines';
+import { planVisibility } from './plan-visibility';
+import { betWords, words } from './i18n';
+import { pendingTask } from './plan-updates';
+import { PARKED_LABEL } from './planning-outcomes';
+import { LeadSelect } from './TaskEditor';
+import { weekLabel } from './PlanningCalendar';
 import {
   isLastDay,
   oldestUntouched,
@@ -21,7 +21,7 @@ import {
   weekChoices,
   withoutLead,
   type ReviewProgress,
-} from "./weekly-review";
+} from './weekly-review';
 import type {
   DayPlan,
   Language,
@@ -31,7 +31,7 @@ import type {
   RunOperation,
   RenderGoalPicker,
   WeeklyReviewFacts,
-} from "./model";
+} from './model';
 
 /** Someday items shown at once; keeping or moving one brings the next. */
 const SOMEDAY_SHOWN = 10;
@@ -57,7 +57,7 @@ interface Props {
   /** Opens the host's Mail page, which lists the mail of line 1. */
   onOpenMail?: () => void;
   /** Opens the host's GTD page at its default Overview tab. */
-  onOpenGtd?: (tab?: "overview" | "time") => void;
+  onOpenGtd?: (tab?: 'overview' | 'time') => void;
   onClose: () => void;
 }
 
@@ -87,7 +87,7 @@ export function WeeklyReview({
 }: Props) {
   const plan = { ...completePlan, tasks: planVisibility(completePlan).tasks };
   const text = words(language);
-  const zh = language === "zh";
+  const zh = language === 'zh';
   const [reviewDone, setReviewDone] = useState(false);
   // The two item lists stay folded until asked for.
   const [shown, setShown] = useState<ReadonlySet<number>>(new Set());
@@ -98,14 +98,13 @@ export function WeeklyReview({
   const [focusAt, setFocusAt] = useState<{ line: number; index: number }>();
   const section = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const waits = (task: PlanningTask) =>
-    busy || (pending?.has(pendingTask(task.id)) ?? false);
+  const waits = (task: PlanningTask) => busy || (pending?.has(pendingTask(task.id)) ?? false);
 
   const noLead = withoutLead(plan.tasks);
   const unscheduled = unscheduledCommitments(plan, days);
   // Still to look at this week: neither kept nor already in this month.
   const someday = oldestUntouched(plan.tasks, SOMEDAY_LABELS).filter(
-    (task) => task.stage !== "monthly" && !progress.kept.includes(task.id),
+    (task) => task.stage !== 'monthly' && !progress.kept.includes(task.id),
   );
   const saturday = isLastDay(plan.week, today);
   // The automatic review arrives on Sunday, after the rollover: the week just begun is this one.
@@ -128,16 +127,13 @@ export function WeeklyReview({
       current = false;
     };
   }, [actions, plan.week]);
-  const reviewTask = facts?.reviewTaskId
-    ? taskIndex(plan.tasks).get(facts.reviewTaskId)
-    : undefined;
+  const reviewTask = facts?.reviewTaskId ? taskIndex(plan.tasks).get(facts.reviewTaskId) : undefined;
 
   useEffect(() => {
     const review = section.current;
     if (!focusAt || !review) return;
     // Only where focus was lost or is still in the review; never pulled back from elsewhere.
-    const active = (review.getRootNode() as Document | ShadowRoot)
-      .activeElement;
+    const active = (review.getRootNode() as Document | ShadowRoot).activeElement;
     if (active && active !== document.body && !review.contains(active)) {
       setFocusAt(undefined);
       return;
@@ -145,23 +141,17 @@ export function WeeklyReview({
     const row = review.querySelector(`[data-review-line="${focusAt.line}"]`);
     // An item's own action, or its start-ahead select.
     const items = [
-      ...(row?.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
-        "[data-review-action], .plus-lead-select",
-      ) ?? []),
+      ...(row?.querySelectorAll<HTMLButtonElement | HTMLSelectElement>('[data-review-action], .plus-lead-select') ??
+        []),
     ];
     const target =
       items[Math.min(focusAt.index, items.length - 1)] ??
-      row?.querySelector<HTMLElement>(".weekly-review-jump") ??
-      row?.querySelector<HTMLElement>("input") ??
+      row?.querySelector<HTMLElement>('.weekly-review-jump') ??
+      row?.querySelector<HTMLElement>('input') ??
       // A line with nothing left to do is gone.
       heading.current;
     // A running write disables the actions: focus moves once it settles.
-    if (
-      (target instanceof HTMLButtonElement ||
-        target instanceof HTMLSelectElement) &&
-      target.disabled
-    )
-      return;
+    if ((target instanceof HTMLButtonElement || target instanceof HTMLSelectElement) && target.disabled) return;
     target?.focus();
     setFocusAt(undefined);
   }, [focusAt, busy, plan, progress]);
@@ -186,29 +176,22 @@ export function WeeklyReview({
           })
         }
       >
-        {open ? (zh ? "收起" : "Hide") : label}
+        {open ? (zh ? '收起' : 'Hide') : label}
       </button>
     );
   }
 
   /** A week's Work and Personal Bets, each with its goal. */
-  function bets(week: string, which: "this" | "next", label: string) {
+  function bets(week: string, which: 'this' | 'next', label: string) {
     return (
-      <ul
-        className="weekly-review-items weekly-review-bets"
-        aria-label={label}
-      >
+      <ul className="weekly-review-items weekly-review-bets" aria-label={label}>
         {BET_AREAS.map((area) => (
           <li key={area}>
             <span className="weekly-review-bet-area">{text[area]}</span>
             <BetText
               bet={weeklyBet(plan.weeklyBets, week, area)}
               // This week's offers last week's to keep, as Weekly goals does.
-              previous={
-                which === "this"
-                  ? weeklyBet(plan.weeklyBets, addDays(week, -7), area).text
-                  : undefined
-              }
+              previous={which === 'this' ? weeklyBet(plan.weeklyBets, addDays(week, -7), area).text : undefined}
               copy={betWords(language, area, which)}
               language={language}
               disabled={busy}
@@ -232,17 +215,15 @@ export function WeeklyReview({
   function line(index: number, title: string, body: ReactNode) {
     const ticked = progress.lines.includes(index);
     return (
-      <li className={ticked ? "is-ticked" : ""} data-review-line={index}>
+      <li className={ticked ? 'is-ticked' : ''} data-review-line={index}>
         <input
           type="checkbox"
           checked={ticked}
-          aria-label={`${zh ? "已看完" : "Reviewed"}: ${title}`}
+          aria-label={`${zh ? '已看完' : 'Reviewed'}: ${title}`}
           onChange={() =>
             onProgress({
               ...progress,
-              lines: ticked
-                ? progress.lines.filter((value) => value !== index)
-                : [...progress.lines, index],
+              lines: ticked ? progress.lines.filter((value) => value !== index) : [...progress.lines, index],
             })
           }
         />
@@ -255,11 +236,7 @@ export function WeeklyReview({
   }
 
   return (
-    <section
-      className="weekly-review"
-      aria-label={text.weeklyReview}
-      ref={section}
-    >
+    <section className="weekly-review" aria-label={text.weeklyReview} ref={section}>
       <header>
         <h2 ref={heading} tabIndex={-1}>
           <ListChecks size={15} />
@@ -273,13 +250,11 @@ export function WeeklyReview({
       <ol>
         {line(
           1,
-          zh ? "邮件待理清" : "Mail to clarify",
+          zh ? '邮件待理清' : 'Mail to clarify',
           <>
-            <span className="weekly-review-count">
-              {facts?.mailboxPendingCount ?? "—"}
-            </span>
+            <span className="weekly-review-count">{facts?.mailboxPendingCount ?? '—'}</span>
             <button className="weekly-review-jump" onClick={onOpenMail}>
-              {zh ? "打开" : "Open"}
+              {zh ? '打开' : 'Open'}
             </button>
           </>,
         )}
@@ -289,32 +264,22 @@ export function WeeklyReview({
             6,
             zh
               ? `${noLead.length} 项截止还没设提前量`
-              : `${noLead.length} ${noLead.length === 1 ? "deadline has" : "deadlines have"} no start-ahead set`,
+              : `${noLead.length} ${noLead.length === 1 ? 'deadline has' : 'deadlines have'} no start-ahead set`,
             <>
-              {toggle(6, zh ? "查看" : "Show")}
+              {toggle(6, zh ? '查看' : 'Show')}
               {shown.has(6) && (
-                <ul
-                  className="weekly-review-items"
-                  aria-label={zh ? "截止还没设提前量" : "No start-ahead set"}
-                >
+                <ul className="weekly-review-items" aria-label={zh ? '截止还没设提前量' : 'No start-ahead set'}>
                   {noLead.map((task, index) => {
                     const title = displayedTitle(task.title);
                     const deadline = deadlineStatus(task, today, language)!;
                     return (
                       <li key={task.id}>
-                        <button
-                          className="weekly-review-title"
-                          onClick={() => editTask(task)}
-                        >
+                        <button className="weekly-review-title" onClick={() => editTask(task)}>
                           {title}
                         </button>
                         <span>
                           {deadline.text}
-                          {deadline.danger && (
-                            <span className="planning-danger-text">
-                              {deadline.danger}
-                            </span>
-                          )}
+                          {deadline.danger && <span className="planning-danger-text">{deadline.danger}</span>}
                         </span>
                         {/* Choosing writes the lead at once, as the editor's estimate does. */}
                         <LeadSelect
@@ -323,16 +288,8 @@ export function WeeklyReview({
                           disabled={waits(task)}
                           label={`${text.lead}: ${title}`}
                           onChange={async (days) => {
-                            if (
-                              await run(() =>
-                                actions.updateLead(task, task.deadline, days),
-                              )
-                            )
-                              done(
-                                6,
-                                index,
-                                `${zh ? "已设提前量" : "Start ahead set"}: ${title}`,
-                              );
+                            if (await run(() => actions.updateLead(task, task.deadline, days)))
+                              done(6, index, `${zh ? '已设提前量' : 'Start ahead set'}: ${title}`);
                           }}
                         />
                       </li>
@@ -344,41 +301,32 @@ export function WeeklyReview({
           )}
         {line(
           3,
-          zh ? "承诺未安排" : "Commitments not planned",
+          zh ? '承诺未安排' : 'Commitments not planned',
           <>
             <span className="weekly-review-count">{unscheduled.length}</span>
             {unscheduled.length > 0 && (
-              <button
-                className="weekly-review-jump"
-                onClick={() => onPlanSteps(unscheduled[0]!.id)}
-              >
-                {zh ? "去安排" : "Plan steps"}
+              <button className="weekly-review-jump" onClick={() => onPlanSteps(unscheduled[0]!.id)}>
+                {zh ? '去安排' : 'Plan steps'}
               </button>
             )}
           </>,
         )}
         {line(
           4,
-          zh ? "将来 / 也许" : "Someday",
+          zh ? '将来 / 也许' : 'Someday',
           <>
             <span className="weekly-review-count">{someday.length}</span>
-            {someday.length > 0 && toggle(4, zh ? "查看" : "Show")}
+            {someday.length > 0 && toggle(4, zh ? '查看' : 'Show')}
             {shown.has(4) && (
-              <ul
-                className="weekly-review-items"
-                aria-label={zh ? "将来 / 也许" : "Someday"}
-              >
+              <ul className="weekly-review-items" aria-label={zh ? '将来 / 也许' : 'Someday'}>
                 {someday.slice(0, SOMEDAY_SHOWN).map((task, index) => {
                   const title = displayedTitle(task.title);
-                  const move = zh ? "移到本月" : "Move to this month";
-                  const moved = zh ? "已移到本月" : "Moved to this month";
-                  const keep = zh ? "保留" : "Keep";
+                  const move = zh ? '移到本月' : 'Move to this month';
+                  const moved = zh ? '已移到本月' : 'Moved to this month';
+                  const keep = zh ? '保留' : 'Keep';
                   return (
                     <li key={task.id}>
-                      <button
-                        className="weekly-review-title"
-                        onClick={() => editTask(task)}
-                      >
+                      <button className="weekly-review-title" onClick={() => editTask(task)}>
                         {title}
                       </button>
                       <span>{untouchedText(task, language)}</span>
@@ -388,10 +336,9 @@ export function WeeklyReview({
                         onClick={async () => {
                           // Into this month takes a parked task out of Parked too.
                           const update = hasPlanningFlag(task, PARKED_LABEL)
-                            ? { stage: "monthly" as const, parked: false }
-                            : { stage: "monthly" as const };
-                          if (await run(() => actions.updateTask(task, update)))
-                            done(4, index, `${moved}: ${title}`);
+                            ? { stage: 'monthly' as const, parked: false }
+                            : { stage: 'monthly' as const };
+                          if (await run(() => actions.updateTask(task, update))) done(4, index, `${moved}: ${title}`);
                         }}
                       >
                         {move}
@@ -404,7 +351,7 @@ export function WeeklyReview({
                             ...progress,
                             kept: [...progress.kept, task.id],
                           });
-                          done(4, index, `${zh ? "已保留" : "Kept"}: ${title}`);
+                          done(4, index, `${zh ? '已保留' : 'Kept'}: ${title}`);
                         }}
                       >
                         {keep}
@@ -419,25 +366,20 @@ export function WeeklyReview({
         {saturday ? (
           line(
             5,
-            zh ? "下周承诺与目标" : "Next week's commitments and goals",
+            zh ? '下周承诺与目标' : "Next week's commitments and goals",
             <>
               <span className="weekly-review-note">{text.saturdayRule}</span>
               {commitments.length > 0 &&
                 toggle(
                   5,
-                  zh
-                    ? `选要留到下周的承诺（${toKeep.length}）`
-                    : `Choose commitments to keep (${toKeep.length})`,
+                  zh ? `选要留到下周的承诺（${toKeep.length}）` : `Choose commitments to keep (${toKeep.length})`,
                 )}
               {shown.has(5) && (
-                <ul
-                  className="weekly-review-items"
-                  aria-label={zh ? "下周承诺" : "Next week's commitments"}
-                >
+                <ul className="weekly-review-items" aria-label={zh ? '下周承诺' : "Next week's commitments"}>
                   {commitments.map((task) => {
                     const title = displayedTitle(task.title);
-                    const keep = zh ? "留到下周" : "Keep for next week";
-                    const kept = zh ? "已留到下周" : "Kept for next week";
+                    const keep = zh ? '留到下周' : 'Keep for next week';
+                    const kept = zh ? '已留到下周' : 'Kept for next week';
                     return (
                       <li key={task.id}>
                         <span>{title}</span>
@@ -454,7 +396,7 @@ export function WeeklyReview({
                               if (
                                 await run(() =>
                                   actions.updateTask(task, {
-                                    stage: "committed",
+                                    stage: 'committed',
                                   }),
                                 )
                               )
@@ -470,26 +412,20 @@ export function WeeklyReview({
                 </ul>
               )}
               {/* Next week's Bets, written here only: Sunday's "Keep" is the one way to carry one on. */}
-              {bets(nextWeek, "next", zh ? "下周目标" : "Next week's goals")}
+              {bets(nextWeek, 'next', zh ? '下周目标' : "Next week's goals")}
             </>,
           )
         ) : sunday ? (
           // After Sunday's rollover: this week's goals, which Saturday may have left unwritten.
-          line(
-            5,
-            zh ? "本周目标" : "This week's goals",
-            bets(plan.week, "this", zh ? "本周目标" : "This week's goals"),
-          )
+          line(5, zh ? '本周目标' : "This week's goals", bets(plan.week, 'this', zh ? '本周目标' : "This week's goals"))
         ) : (
           // Nothing to tick before Saturday: only where the choice will be.
           <li className="weekly-review-later">
             <div className="weekly-review-line">
-              <strong>
-                {zh ? "下周承诺与目标" : "Next week's commitments and goals"}
-              </strong>
+              <strong>{zh ? '下周承诺与目标' : "Next week's commitments and goals"}</strong>
               <span className="weekly-review-note">
                 {zh
-                  ? "周六可在这里选留到下周的承诺，并写下周目标"
+                  ? '周六可在这里选留到下周的承诺，并写下周目标'
                   : "On Saturday, choose commitments to keep and write next week's goals here"}
               </span>
             </div>
@@ -502,7 +438,7 @@ export function WeeklyReview({
       <footer>
         {onOpenGtd && (
           <button className="weekly-review-jump" onClick={() => onOpenGtd()}>
-            {zh ? "GTD 概览" : "GTD overview"}
+            {zh ? 'GTD 概览' : 'GTD overview'}
           </button>
         )}
         {reviewTask && !reviewDone ? (
@@ -512,16 +448,14 @@ export function WeeklyReview({
             onClick={async () => {
               if (!(await completeReview(reviewTask))) return;
               setReviewDone(true);
-              setAnnouncement(zh ? "回顾任务已完成" : "Review task completed");
+              setAnnouncement(zh ? '回顾任务已完成' : 'Review task completed');
               heading.current?.focus();
             }}
           >
-            {zh ? "完成回顾" : "Finish review"}
+            {zh ? '完成回顾' : 'Finish review'}
           </button>
         ) : facts?.reviewTaskId ? (
-          <span className="weekly-review-note">
-            {zh ? "回顾任务已完成" : "Review task completed"}
-          </span>
+          <span className="weekly-review-note">{zh ? '回顾任务已完成' : 'Review task completed'}</span>
         ) : // Tasks no longer creates a weekly review task (2026-12-07): without one there is nothing to finish.
         null}
       </footer>

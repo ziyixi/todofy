@@ -15,7 +15,15 @@
  * number's median across the isolates, in milliseconds of that machine. A median speed above MAX_SPEED fails the test.
  */
 import { describe, expect, it } from 'vitest';
-import { COLD_ISOLATES, connectCpuMeter, CPU_TEST_TIMEOUT_MS, FREE_CPU_MS, measureInIsolates, type Isolate, type Measurement } from '../../../../tools/workerd-cpu/workerd-cpu.mts';
+import {
+  COLD_ISOLATES,
+  connectCpuMeter,
+  CPU_TEST_TIMEOUT_MS,
+  FREE_CPU_MS,
+  measureInIsolates,
+  type Isolate,
+  type Measurement,
+} from '../../../../tools/workerd-cpu/workerd-cpu.mts';
 import { VIEW_BUDGET_SOURCES } from '../../src/api-types.ts';
 import { viewSources } from '../../src/registry.ts';
 import { startHarness, type Harness } from './harness.ts';
@@ -95,11 +103,12 @@ async function session({ h, meter }: HomeIsolate): Promise<Measurement[]> {
   return [cold, ticks];
 }
 
-
 describe('workerd CPU of the cron tick', () => {
   it("stays within its bounds, the isolate's first tick too", { timeout: CPU_TEST_TIMEOUT_MS }, async () => {
     const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);
-    console.log(`cpu bounds (reference ms, medians of ${String(COLD_ISOLATES)} isolates): first < ${COLD_BOUND_MS.toFixed(2)}, warm median < ${WARM_BOUND_MS.toFixed(2)}`);
+    console.log(
+      `cpu bounds (reference ms, medians of ${String(COLD_ISOLATES)} isolates): first < ${COLD_BOUND_MS.toFixed(2)}, warm median < ${WARM_BOUND_MS.toFixed(2)}`,
+    );
     expect(reference.get(COLD_LABEL)?.first, COLD_LABEL).toBeLessThan(COLD_BOUND_MS);
     expect(reference.get(WARM_LABEL)?.median, 'a warm tick').toBeLessThan(WARM_BOUND_MS);
   });

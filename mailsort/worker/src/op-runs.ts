@@ -75,6 +75,7 @@ type ModeName = 'off' | 'shadow' | 'live';
  * The operations MailsortState runs over ops.catalog.v1, as mailsort/app.toml `[[operations]]` declares them
  * (test/op-runs.test.ts compares the two); any other op is refused with `unknown_op`.
  */
+// prettier-ignore
 export const OPERATION_TABLE = {
   // BEGIN service-catalog operation-table
   backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },
@@ -90,7 +91,10 @@ export const MODE_OPERATIONS: Readonly<Record<string, ModeName>> = { mode_off: '
  * Pure: why a mode operation may not start now (a refusal code), or null. `ceiling` is the deployment's MAILSORT_MODE.
  * The caller first: an operation that names its callers (mode_live: `owner_home` only) refuses any other.
  */
-export function modeRefusal(input: Pick<RunOpInput, 'op' | 'target' | 'until' | 'via'>, ceiling: ModeName): string | null {
+export function modeRefusal(
+  input: Pick<RunOpInput, 'op' | 'target' | 'until' | 'via'>,
+  ceiling: ModeName,
+): string | null {
   const facts: OperationFacts | undefined = (OPERATION_TABLE as Readonly<Record<string, OperationFacts>>)[input.op];
   const caller = viaRefusal(facts, input.via);
   if (caller !== null) return caller;
@@ -114,11 +118,22 @@ export interface BackupNowFacts {
  * Pure: why backup_now may not start now (a refusal code), or null. `startedToday` counts this UTC day's runs of it that
  * were not refused.
  */
-export function backupNowRefusal(input: Pick<RunOpInput, 'target' | 'until'>, facts: BackupNowFacts, startedToday: number, now: number): string | null {
+export function backupNowRefusal(
+  input: Pick<RunOpInput, 'target' | 'until'>,
+  facts: BackupNowFacts,
+  startedToday: number,
+  now: number,
+): string | null {
   const blocked = !facts.configured ? 'backup_unconfigured' : facts.empty ? 'store_empty' : null;
   return sharedBackupNowRefusal(
     input,
-    { blocked, startedToday, perUtcDay: OPERATION_TABLE.backup_now.perUtcDay, active: facts.active, lastComplete: facts.lastComplete },
+    {
+      blocked,
+      startedToday,
+      perUtcDay: OPERATION_TABLE.backup_now.perUtcDay,
+      active: facts.active,
+      lastComplete: facts.lastComplete,
+    },
     now,
   );
 }

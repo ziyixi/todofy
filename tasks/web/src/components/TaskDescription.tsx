@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { AlignLeft, Pencil } from "lucide-react";
-import DescriptionMarkdown from "./DescriptionMarkdown";
+import { useState } from 'react';
+import { AlignLeft, Pencil } from 'lucide-react';
+import DescriptionMarkdown from './DescriptionMarkdown';
 
 export function TaskDescription({
   value,
@@ -57,7 +57,7 @@ export function TaskDescription({
             onClick={() => setEditing(true)}
           >
             {value ? <Pencil size={13} /> : <AlignLeft size={15} />}
-            {value ? "Edit description" : "Add description"}
+            {value ? 'Edit description' : 'Add description'}
           </button>
         </>
       )}

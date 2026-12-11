@@ -16,9 +16,15 @@ export async function serviceRead(request: Request, env: Env): Promise<Response>
   }
   if (request.method !== 'GET') {
     const reason = REASONS.METHOD_NOT_ALLOWED;
-    return withPrivateHeaders(errorResponse(new RpcError(reason.code, 'METHOD_NOT_ALLOWED', reason.message, {
-      httpStatus: 405, headers: { allow: 'GET' },
-    }), requestId));
+    return withPrivateHeaders(
+      errorResponse(
+        new RpcError(reason.code, 'METHOD_NOT_ALLOWED', reason.message, {
+          httpStatus: 405,
+          headers: { allow: 'GET' },
+        }),
+        requestId,
+      ),
+    );
   }
   const headers = new Headers();
   headers.set(REQUEST_ID_HEADER, requestId);

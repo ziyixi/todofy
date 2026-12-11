@@ -1,13 +1,13 @@
 // UI state. API messages are mapped from the root generated proto in api.ts.
-import type { ReactNode } from "react";
-export type Area = "work" | "personal" | "unassigned";
+import type { ReactNode } from 'react';
+export type Area = 'work' | 'personal' | 'unassigned';
 /** The two areas a week's Bets are written for. */
-export type BetArea = Exclude<Area, "unassigned">;
-export type Stage = "none" | "quarterly" | "monthly" | "weekly" | "committed";
-export type View = "plan" | "focus";
-export type Language = "en" | "zh";
+export type BetArea = Exclude<Area, 'unassigned'>;
+export type Stage = 'none' | 'quarterly' | 'monthly' | 'weekly' | 'committed';
+export type View = 'plan' | 'focus';
+export type Language = 'en' | 'zh';
 /** Review's lanes; start remains a readable legacy order key, without a displayed column. */
-export type LaneId = "start" | "waiting" | "parked" | Exclude<Stage, "none">;
+export type LaneId = 'start' | 'waiting' | 'parked' | Exclude<Stage, 'none'>;
 export interface PlanningTask {
   id: string;
   title: string;
@@ -17,8 +17,8 @@ export interface PlanningTask {
   parentId: string;
   projectId: string;
   /** The task's content type in Tasks. */
-  kind?: "task" | "step";
-  effort?: "" | "deep" | "shallow";
+  kind?: 'task' | 'step';
+  effort?: '' | 'deep' | 'shallow';
   /** The saved stage, before date-based candidates. */
   explicitStage?: Stage;
   /** Planning state, separate from ordinary tags. */
@@ -93,7 +93,7 @@ export interface WeeklyBet {
   /** Sent back to save over it; empty while the week and area have none. */
   etag: string;
 }
-export type WeeklyBetField = "text" | "key_result_id";
+export type WeeklyBetField = 'text' | 'key_result_id';
 /** The host supplies its lazy annual-goal picker, without adding a read to Plan. */
 export type RenderGoalPicker = (props: {
   value: string;
@@ -103,7 +103,7 @@ export type RenderGoalPicker = (props: {
   onChange: (id: string, title: string) => void;
 }) => ReactNode;
 /** The plan without the task list and its dependencies. */
-export type PlanMetadata = Omit<PlanState, "tasks" | "dependencies">;
+export type PlanMetadata = Omit<PlanState, 'tasks' | 'dependencies'>;
 /** The weekly review's two facts, read from Tasks when the review opens. */
 export interface WeeklyReviewFacts {
   /** The week's review task, or the week before's while the week has none; the open task list says whether it is open. */
@@ -120,7 +120,7 @@ export interface FocusEntry {
   seconds: number;
   /** When its timer session started (ISO); absent for added time. */
   startedAt?: string;
-  source: "timer" | "manual";
+  source: 'timer' | 'manual';
   /** The task's area when the time was logged; it does not follow later changes. */
   area: Area;
   etag: string;
@@ -135,7 +135,7 @@ export interface DayPlan {
   entries: FocusEntry[];
 }
 /** A queue write's answer: the days it changed, without their records. */
-export type DayQueue = Omit<DayPlan, "entries">;
+export type DayQueue = Omit<DayPlan, 'entries'>;
 /** What Focus shows for a task its queues or records name, including one Plan does not list. */
 export interface FocusTaskInfo {
   title: string;
@@ -153,10 +153,7 @@ export interface FocusRange {
   today: string;
 }
 /** A time record to add: its task, day, whole minutes in seconds, and area. */
-export type NewFocusEntry = Pick<
-  FocusEntry,
-  "taskId" | "date" | "seconds" | "area"
->;
+export type NewFocusEntry = Pick<FocusEntry, 'taskId' | 'date' | 'seconds' | 'area'>;
 /** A record as Tasks saved it. */
 export interface SavedEntry {
   savedEntry: FocusEntry;
@@ -213,10 +210,7 @@ export interface PendingChange {
  * Runs a write after the earlier ones. Without a pending change the write is confirm-first:
  * write controls stay disabled until the server confirms it.
  */
-export type RunOperation = (
-  operation: () => Promise<Confirmed>,
-  change?: PendingChange,
-) => Promise<boolean>;
+export type RunOperation = (operation: () => Promise<Confirmed>, change?: PendingChange) => Promise<boolean>;
 /** Tasks' today in Focus: its queue and records, and the one timer. */
 export interface FocusState extends DayPlan {
   finishedPomodoro?: { taskId: string; targetSeconds: number };
@@ -230,9 +224,9 @@ export interface FocusState extends DayPlan {
     day: string;
     /** The area sent with Start, which its record keeps. */
     area: Area;
-    status: "running" | "paused";
+    status: 'running' | 'paused';
     elapsedSeconds: number;
-    mode?: "countup" | "pomodoro";
+    mode?: 'countup' | 'pomodoro';
     targetSeconds?: number;
     startedAt: string;
     /** When a paused session paused (ISO); absent unless paused, and for a pause made before Tasks kept it. */
@@ -269,8 +263,8 @@ export interface PlusSnapshot {
 }
 export interface TimerSnapshot {
   timerEtag: string;
-  finishedPomodoro?: FocusState["finishedPomodoro"];
-  timer?: FocusState["timer"];
+  finishedPomodoro?: FocusState['finishedPomodoro'];
+  timer?: FocusState['timer'];
   /** The record a command saved when it ended a session of at least a minute. */
   entry?: FocusEntry;
 }
@@ -304,26 +298,14 @@ export interface PlusActions {
    */
   setWeeklyBet(bet: WeeklyBet, fields?: WeeklyBetField[]): Promise<WeeklyBet>;
   /** Appends sub-tasks under `task`; answers their IDs, in the entered order. */
-  createSteps(
-    task: PlanningTask,
-    steps: StepDraft[],
-    requestId: string,
-  ): Promise<string[]>;
-  updateLead(
-    task: PlanningTask,
-    deadline: string,
-    leadDays: number,
-  ): Promise<PlanningTask>;
+  createSteps(task: PlanningTask, steps: StepDraft[], requestId: string): Promise<string[]>;
+  updateLead(task: PlanningTask, deadline: string, leadDays: number): Promise<PlanningTask>;
   /**
    * Completes the task in the host's task store, under its etag. In the same write Tasks marks it
    * done in `focusDay`'s queue (empty: Tasks' today) and settles a related timer session on its own
    * day.
    */
-  completeTask(
-    task: PlanningTask,
-    requestId: string,
-    focusDay: string,
-  ): Promise<void>;
+  completeTask(task: PlanningTask, requestId: string, focusDay: string): Promise<void>;
   /** Deletes in Tasks under Plan's etag; Tasks owns queue, dependency and time-record semantics. */
   deleteTask(task: PlanningTask, requestId: string): Promise<void>;
   /**
@@ -343,12 +325,7 @@ export interface PlusActions {
    */
   addToDay(taskId: string, date: string): Promise<DayQueue[]>;
   removeFromDay(taskId: string, date: string): Promise<DayQueue[]>;
-  moveTaskToDay(
-    taskId: string,
-    source: DayQueue | undefined,
-    target: DayQueue,
-    beforeId?: string,
-  ): Promise<DayQueue[]>;
+  moveTaskToDay(taskId: string, source: DayQueue | undefined, target: DayQueue, beforeId?: string): Promise<DayQueue[]>;
   /**
    * Sets the task's duration in the host's task store under its etag, 0 to clear it. Answers the
    * duration the store saved.
@@ -362,7 +339,7 @@ export interface PlusActions {
    * and now, a Resume between `pausedAt` and now. Without it, now.
    */
   timer(
-    action: "start" | "pause" | "resume" | "stop" | "finish",
+    action: 'start' | 'pause' | 'resume' | 'stop' | 'finish',
     taskId: string,
     focus: FocusState,
     targetSeconds?: number,
@@ -384,7 +361,7 @@ export interface PlusActions {
   reorderTasks(
     tasks: readonly PlanningTask[],
     movedId: string,
-    lane: LaneId | "",
+    lane: LaneId | '',
     requestId: string,
   ): Promise<ReorderResult>;
 }

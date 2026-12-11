@@ -7,7 +7,14 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
 import { expect } from 'vitest';
-import { BACKUP_KEY, backupStatus, runBackup, type BackupPart, type BackupState, type BackupStorage } from '../src/backup.ts';
+import {
+  BACKUP_KEY,
+  backupStatus,
+  runBackup,
+  type BackupPart,
+  type BackupState,
+  type BackupStorage,
+} from '../src/backup.ts';
 import { Cleanup } from '../src/cleanup.ts';
 import { OpRunStore } from '../src/op-runs.ts';
 import { Quota } from '../src/quota.ts';
@@ -23,7 +30,9 @@ export interface StateStore {
 
 /** Blobs as ArrayBuffer, as SqlStorage gives them. */
 function cell(value: unknown): unknown {
-  return value instanceof Uint8Array ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) : value;
+  return value instanceof Uint8Array
+    ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength)
+    : value;
 }
 
 /** A SqlStorage cursor: rows as objects, or by position with raw(). */
@@ -49,10 +58,14 @@ export function stateStore(): StateStore {
   const kv = new Map<string, unknown>();
   const sql = {
     exec(query: string, ...bindings: SqlStorageValue[]) {
-      const values = bindings.map((value) => (value instanceof ArrayBuffer ? new Uint8Array(value) : value)) as SQLInputValue[];
+      const values = bindings.map((value) =>
+        value instanceof ArrayBuffer ? new Uint8Array(value) : value,
+      ) as SQLInputValue[];
       const statement = database.prepare(query);
       if (/^\s*(SELECT|PRAGMA)/i.test(query) || /\bRETURNING\b/i.test(query)) {
-        const rows = (statement.all(...values) as Record<string, unknown>[]).map((row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, cell(value)])));
+        const rows = (statement.all(...values) as Record<string, unknown>[]).map((row) =>
+          Object.fromEntries(Object.entries(row).map(([key, value]) => [key, cell(value)])),
+        );
         return cursor(rows, () => {
           const positional = database.prepare(query);
           positional.setReturnArrays(true);
@@ -65,7 +78,9 @@ export function stateStore(): StateStore {
   } as unknown as SqlStorage;
   const kvStorage = {
     get: (key: string) => structuredClone(kv.get(key)),
-    put: (key: string, value: unknown) => { kv.set(key, structuredClone(value)); },
+    put: (key: string, value: unknown) => {
+      kv.set(key, structuredClone(value));
+    },
     delete: (key: string) => kv.delete(key),
     list: () => new Map(kv),
   } as unknown as DurableObjectStorage['kv'];
@@ -107,10 +122,17 @@ export function closeStores(): void {
 /** Every table's rows by name, in primary-key order (SQLite's own and Cloudflare's left out). */
 export function dump(database: DatabaseSync): Record<string, unknown[][]> {
   const out: Record<string, unknown[][]> = {};
-  const tables = database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' ORDER BY name").all() as { name: string }[];
+  const tables = database
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' ORDER BY name",
+    )
+    .all() as { name: string }[];
   for (const { name } of tables) {
     const key = (database.prepare(`PRAGMA table_info("${name}")`).all() as { name: string; pk: number }[])
-      .filter((column) => column.pk > 0).sort((a, b) => a.pk - b.pk).map((column) => `"${column.name}"`).join(',');
+      .filter((column) => column.pk > 0)
+      .sort((a, b) => a.pk - b.pk)
+      .map((column) => `"${column.name}"`)
+      .join(',');
     const statement = database.prepare(`SELECT * FROM "${name}" ORDER BY ${key}`);
     statement.setReturnArrays(true);
     out[name] = statement.all() as unknown as unknown[][];
@@ -126,35 +148,102 @@ export function dump(database: DatabaseSync): Record<string, unknown[][]> {
 export function seed(target: StateStore, usageRows = 50_000): void {
   const { store, quota, database } = target;
   const at = Date.parse('2026-11-20T00:00:00Z');
-  store.set('connection', { appKey: 'syntheticappkey', refreshToken: 'synthetic-private-refresh', generation: 'synthetic', connectTime: at });
-  store.set('pending', { state: 'synthetic-state', verifier: 'synthetic-private-verifier', appKey: 'syntheticappkey', redirectUri: 'https://storage.example.test/cb', expires: at });
+  store.set('connection', {
+    appKey: 'syntheticappkey',
+    refreshToken: 'synthetic-private-refresh',
+    generation: 'synthetic',
+    connectTime: at,
+  });
+  store.set('pending', {
+    state: 'synthetic-state',
+    verifier: 'synthetic-private-verifier',
+    appKey: 'syntheticappkey',
+    redirectUri: 'https://storage.example.test/cb',
+    expires: at,
+  });
   store.set('app_key', 'syntheticappkey');
   store.set('provider_error', { reason: 'UNAVAILABLE', time: at });
   store.set('last_success', at + 1);
-  store.set('object_scan', { id: 'synthetic-scan', state: 'succeeded', start: at, update: at + 60_000, end: at + 60_000, cursor: 'synthetic-cursor', pages: 2,
-    runs: 1, retries: 0, reason: '', objects: 3, bytes: 4096,
-    namespaces: [{ name: 'home', objects: 3, bytes: 4096, recentObjects: 0, recentBytes: 0, folders: [{ name: '', objects: 3, bytes: 4096, recentObjects: 0, recentBytes: 0 }] }] });
+  store.set('object_scan', {
+    id: 'synthetic-scan',
+    state: 'succeeded',
+    start: at,
+    update: at + 60_000,
+    end: at + 60_000,
+    cursor: 'synthetic-cursor',
+    pages: 2,
+    runs: 1,
+    retries: 0,
+    reason: '',
+    objects: 3,
+    bytes: 4096,
+    namespaces: [
+      {
+        name: 'home',
+        objects: 3,
+        bytes: 4096,
+        recentObjects: 0,
+        recentBytes: 0,
+        folders: [{ name: '', objects: 3, bytes: 4096, recentObjects: 0, recentBytes: 0 }],
+      },
+    ],
+  });
   for (const [index, namespace] of ['quant', 'home', 'tasks'].entries()) {
-    store.addClient({ id: `00000000-0000-4000-8000-00000000000${String(index + 1)}`, label: `Synthetic “${namespace}” 汉字`, namespace,
-      access: 2, token_sha256: String(index).repeat(64), create_time: at, revoked: 0, last_use_time: index === 0 ? 0 : at });
+    store.addClient({
+      id: `00000000-0000-4000-8000-00000000000${String(index + 1)}`,
+      label: `Synthetic “${namespace}” 汉字`,
+      namespace,
+      access: 2,
+      token_sha256: String(index).repeat(64),
+      create_time: at,
+      revoked: 0,
+      last_use_time: index === 0 ? 0 : at,
+    });
   }
-  const usage = database.prepare(`INSERT INTO usage_daily(day,client_id,operation,outcome,requests,objects,upload_bytes,download_bytes,max_batch)
+  const usage =
+    database.prepare(`INSERT INTO usage_daily(day,client_id,operation,outcome,requests,objects,upload_bytes,download_bytes,max_batch)
     VALUES (?,?,?,?,?,?,?,?,?)`);
   const operations = ['stat', 'list', 'get', 'head', 'put', 'batch_create'];
   for (let index = 0; index < usageRows; index++) {
     const day = new Date(at - Math.floor(index / 60) * 86_400_000).toISOString().slice(0, 10);
     // Within a day, each of 60 rows is one credential (10) and operation (6).
-    usage.run(day, `00000000-0000-4000-8000-0000000${String(index % 10).padStart(5, '0')}`, operations[Math.floor(index % 60 / 10)] ?? 'stat',
-      index % 7 === 0 ? 'failed' : 'ok', index, index % 3, index * 10, index * 20, index % 33);
+    usage.run(
+      day,
+      `00000000-0000-4000-8000-0000000${String(index % 10).padStart(5, '0')}`,
+      operations[Math.floor((index % 60) / 10)] ?? 'stat',
+      index % 7 === 0 ? 'failed' : 'ok',
+      index,
+      index % 3,
+      index * 10,
+      index * 20,
+      index % 33,
+    );
   }
-  database.prepare('INSERT INTO recent_failures(slot,time,client_id,operation,reason,http_status,retry_after) VALUES (?,?,?,?,?,?,?)')
+  database
+    .prepare(
+      'INSERT INTO recent_failures(slot,time,client_id,operation,reason,http_status,retry_after) VALUES (?,?,?,?,?,?,?)',
+    )
     .run(0, at, '00000000-0000-4000-8000-000000000001', 'put', 'INSUFFICIENT_SPACE', 507, 0);
   quota.setTier('quant', 'a');
   quota.add('quant', 123_456_789);
   quota.add('home', 4096);
   quota.setLimit(400 * 10 ** 9);
-  database.prepare(`INSERT INTO op_runs(run_id,input,op,day,started_at,ref,outcome,code,finished_at,counters) VALUES (?,?,?,?,?,?,?,?,?,?)`)
-    .run('op-2026-11-20-synthetic', '{}', 'scan_sizes', '2026-11-20', at, 'synthetic-scan', 'succeeded', null, at + 1, '{"objects":3}');
+  database
+    .prepare(
+      `INSERT INTO op_runs(run_id,input,op,day,started_at,ref,outcome,code,finished_at,counters) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+    )
+    .run(
+      'op-2026-11-20-synthetic',
+      '{}',
+      'scan_sizes',
+      '2026-11-20',
+      at,
+      'synthetic-scan',
+      'succeeded',
+      null,
+      at + 1,
+      '{"objects":3}',
+    );
 }
 
 export interface MemoryObject {
@@ -178,8 +267,14 @@ export class MemoryBucket {
     this.calls[method]++;
     const failure = this.failures[method];
     if (failure === undefined) return;
-    if (failure.after > 0) { failure.after--; return; }
-    if (failure.count > 0) { failure.count--; throw new Error(`Synthetic R2 ${method} failure`); }
+    if (failure.after > 0) {
+      failure.after--;
+      return;
+    }
+    if (failure.count > 0) {
+      failure.count--;
+      throw new Error(`Synthetic R2 ${method} failure`);
+    }
   }
 
   put(key: string, value: Uint8Array | string, options?: R2PutOptions): Promise<null> {
@@ -233,7 +328,15 @@ export interface Manifest {
   started_at: string;
   created_at: string;
   schema_version: number;
-  tables: { name: string; sql: string; columns: string[]; key: string[]; rows: number; bytes: number; parts: BackupPart[] }[];
+  tables: {
+    name: string;
+    sql: string;
+    columns: string[];
+    key: string[];
+    rows: number;
+    bytes: number;
+    parts: BackupPart[];
+  }[];
   excluded: { tables: string[]; metadata_keys: string[] };
 }
 
@@ -258,16 +361,28 @@ export function json<T>(bucket: MemoryBucket, key: string): T {
 
 /** A backup's rows by table, as the parts hold them. */
 export function backupRows(bucket: MemoryBucket, manifest: Manifest): Record<string, unknown[]> {
-  return Object.fromEntries(manifest.tables.map((table) => [table.name,
-    table.parts.flatMap((part) => partLines(bucket, part).map((line) => JSON.parse(line) as unknown))]));
+  return Object.fromEntries(
+    manifest.tables.map((table) => [
+      table.name,
+      table.parts.flatMap((part) => partLines(bucket, part).map((line) => JSON.parse(line) as unknown)),
+    ]),
+  );
 }
 
-export interface Step { state: BackupState | undefined; due: number; at: number }
+export interface Step {
+  state: BackupState | undefined;
+  due: number;
+  at: number;
+}
 
 /** One runBackup at `at`, with the state it left and when the next step is due. */
 export async function backupStep(store: StateStore, bucket: MemoryBucket, at: number): Promise<Step> {
   await runBackup(store.storage, bucket.bucket, at);
-  return { state: store.storage.kv.get<BackupState>(BACKUP_KEY), due: backupStatus(store.storage, bucket.bucket).due, at };
+  return {
+    state: store.storage.kv.get<BackupState>(BACKUP_KEY),
+    due: backupStatus(store.storage, bucket.bucket).due,
+    at,
+  };
 }
 
 /** Runs a job from `now` to its end, each step when the previous one said. */

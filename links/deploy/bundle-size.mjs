@@ -12,8 +12,8 @@
 // The launcher's own budget is in ../web/scripts/js-budget.mjs.
 //
 //   node ../deploy/bundle-size.mjs "$RUNNER_TEMP/links-bundle"     (from worker/, after the dry run's --outdir)
-import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.mjs'
+import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.mjs';
 
-export const BUDGET_GZIP_BYTES = 100 * 1024
+export const BUDGET_GZIP_BYTES = 100 * 1024;
 
-if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The links app', process.argv[2], BUDGET_GZIP_BYTES)
+if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The links app', process.argv[2], BUDGET_GZIP_BYTES);

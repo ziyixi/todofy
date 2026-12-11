@@ -1,11 +1,11 @@
-import type { HomeView as HomeViewData } from '../../../worker/src/api-types.ts'
-import { toApiError } from '../api/client'
-import type { useOpsInbox } from '../api/queries'
-import { AppGrid } from '../components/AppCard'
-import { ActivityTimeline, ChangesLine, NeedsOwner, OpsStatusLine, SwitchesCard } from '../components/OpsCards'
-import { Button, Column, Columns, Notice, Section } from '../components/ui'
-import { appGroups, type Reg } from '../lib/registry'
-import { routeHash } from '../router'
+import type { HomeView as HomeViewData } from '../../../worker/src/api-types.ts';
+import { toApiError } from '../api/client';
+import type { useOpsInbox } from '../api/queries';
+import { AppGrid } from '../components/AppCard';
+import { ActivityTimeline, ChangesLine, NeedsOwner, OpsStatusLine, SwitchesCard } from '../components/OpsCards';
+import { Button, Column, Columns, Notice, Section } from '../components/ui';
+import { appGroups, type Reg } from '../lib/registry';
+import { routeHash } from '../router';
 
 /**
  * 首页 `#/` (docs/design.md "Home's pages"; DESIGN 4.10): a line on the agent's health and the changes in effect (only
@@ -14,16 +14,24 @@ import { routeHash } from '../router'
  * each opening the app's page. A phone shows the same order in one column. The inbox is read on its own (GetOpsInbox,
  * by the app shell); the apps come from the home view, whose cards keep their links while it loads or fails.
  */
-export function HomeView({ registry, home, failed = false, inbox, now }: {
-  registry: Reg
-  home: HomeViewData | undefined
-  failed?: boolean
+export function HomeView({
+  registry,
+  home,
+  failed = false,
+  inbox,
+  now,
+}: {
+  registry: Reg;
+  home: HomeViewData | undefined;
+  failed?: boolean;
   /** The inbox's query (the app shell's, which also counts the 事项 tab's badge). */
-  inbox: ReturnType<typeof useOpsInbox>
-  now: Date
+  inbox: ReturnType<typeof useOpsInbox>;
+  now: Date;
 }) {
   // Every app, site and background service in one grid; Home itself and the platform's own entries are on 应用.
-  const entries = appGroups(registry).filter(({ group }) => group.id !== 'hidden').flatMap(({ entries: list }) => list)
+  const entries = appGroups(registry)
+    .filter(({ group }) => group.id !== 'hidden')
+    .flatMap(({ entries: list }) => list);
   return (
     <div className="view">
       <h1 className="visually-hidden">首页</h1>
@@ -55,5 +63,5 @@ export function HomeView({ registry, home, failed = false, inbox, now }: {
         </Column>
       </Columns>
     </div>
-  )
+  );
 }

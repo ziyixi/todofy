@@ -53,18 +53,32 @@ describe('masking', () => {
 
 describe('addresses and lists', () => {
   it('reads the first mailbox of a header', () => {
-    expect(firstMailbox('"Weekly Digest" <Digest@News.Example.com>')).toEqual({ name: 'Weekly Digest', address: 'digest@news.example.com', domain: 'news.example.com' });
+    expect(firstMailbox('"Weekly Digest" <Digest@News.Example.com>')).toEqual({
+      name: 'Weekly Digest',
+      address: 'digest@news.example.com',
+      domain: 'news.example.com',
+    });
     expect(firstMailbox('bare@example.org')).toEqual({ name: '', address: 'bare@example.org', domain: 'example.org' });
     expect(firstMailbox('no address here')).toBeNull();
   });
 
   it('never takes the address from a quoted display name or a comment', () => {
-    expect(firstMailbox('"<boss@work.example.com>" <x@evil.example.net>')).toMatchObject({ address: 'x@evil.example.net', domain: 'evil.example.net' });
-    expect(firstMailbox('"Boss, <boss@work.example.com>" <x@evil.example.net>')).toMatchObject({ address: 'x@evil.example.net' });
+    expect(firstMailbox('"<boss@work.example.com>" <x@evil.example.net>')).toMatchObject({
+      address: 'x@evil.example.net',
+      domain: 'evil.example.net',
+    });
+    expect(firstMailbox('"Boss, <boss@work.example.com>" <x@evil.example.net>')).toMatchObject({
+      address: 'x@evil.example.net',
+    });
     expect(firstMailbox('(boss@work.example.com) x@evil.example.net')).toMatchObject({ address: 'x@evil.example.net' });
-    expect(firstMailbox('"a \\" <b@c.example.com>" <x@evil.example.net>')).toMatchObject({ address: 'x@evil.example.net' });
+    expect(firstMailbox('"a \\" <b@c.example.com>" <x@evil.example.net>')).toMatchObject({
+      address: 'x@evil.example.net',
+    });
     // The first mailbox of a list, its last angle address.
-    expect(firstMailbox('First <one@a.example.com>, Second <two@b.example.com>')).toMatchObject({ address: 'one@a.example.com', name: 'First' });
+    expect(firstMailbox('First <one@a.example.com>, Second <two@b.example.com>')).toMatchObject({
+      address: 'one@a.example.com',
+      name: 'First',
+    });
     const started = performance.now();
     firstMailbox(`"${'\\"'.repeat(5_000)}`);
     firstMailbox('('.repeat(10_000));
@@ -86,12 +100,23 @@ describe('addresses and lists', () => {
 
 describe('MIME', () => {
   it('decodes base64url UTF-8', () => {
-    expect(decodeBase64Url(btoa(String.fromCharCode(...new TextEncoder().encode('你好 world'))).replaceAll('+', '-').replaceAll('/', '_'))).toBe('你好 world');
+    expect(
+      decodeBase64Url(
+        btoa(String.fromCharCode(...new TextEncoder().encode('你好 world')))
+          .replaceAll('+', '-')
+          .replaceAll('/', '_'),
+      ),
+    ).toBe('你好 world');
   });
 
   it('prefers text/plain and falls back to stripped HTML', () => {
     expect(readMessage(apiMessage({ ...MAILS.receiptEn }))?.body).toContain('Thank you for your order');
-    const html = apiMessage({ id: 'b0000000000000b1', from: 'x@example.com', subject: 's', html: '<html><head><style>p{}</style><script>alert(1)</script></head><body><p>Hello&nbsp;<b>there</b> &amp; you</p></body></html>' });
+    const html = apiMessage({
+      id: 'b0000000000000b1',
+      from: 'x@example.com',
+      subject: 's',
+      html: '<html><head><style>p{}</style><script>alert(1)</script></head><body><p>Hello&nbsp;<b>there</b> &amp; you</p></body></html>',
+    });
     expect(readMessage(html)?.body).toBe('Hello there & you');
     expect(stripHtml('<!-- hidden -->visible')).toBe(' visible');
   });
@@ -100,7 +125,9 @@ describe('MIME', () => {
     let deep: Record<string, unknown> = { mimeType: 'text/plain', body: { data: btoa('deep') } };
     for (let i = 0; i < 20; i++) deep = { mimeType: 'multipart/mixed', parts: [deep] };
     expect(bodyText(deep)).toBe('');
-    expect(bodyText({ mimeType: 'multipart/mixed', parts: Array.from({ length: 500 }, () => ({ mimeType: 'image/png' })) })).toBe('');
+    expect(
+      bodyText({ mimeType: 'multipart/mixed', parts: Array.from({ length: 500 }, () => ({ mimeType: 'image/png' })) }),
+    ).toBe('');
   });
 
   it('reads the headers, labels and thread', () => {
@@ -129,7 +156,8 @@ describe('features', () => {
 });
 
 describe('DMARC', () => {
-  const pass = 'mx.google.com; dkim=pass header.i=@bank.example.com; spf=pass; dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=bank.example.com';
+  const pass =
+    'mx.google.com; dkim=pass header.i=@bank.example.com; spf=pass; dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=bank.example.com';
   it('needs Gmail’s own topmost header, a pass, and the From domain', () => {
     expect(dmarcAligned([pass], 'bank.example.com')).toBe(true);
     expect(dmarcAligned([pass], 'other.example.com')).toBe(false);

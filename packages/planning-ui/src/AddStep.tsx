@@ -1,15 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Plus } from "lucide-react";
-import { useAnnouncement } from "./announce";
-import { DEFAULT_STEP_MINUTES, displayedTitle, STEP_MINUTES } from "./domain";
-import { words } from "./i18n";
-import { PendingMark } from "./StatusMarks";
-import type {
-  Language,
-  PlanningTask,
-  PlusActions,
-  RunOperation,
-} from "./model";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Plus } from 'lucide-react';
+import { useAnnouncement } from './announce';
+import { DEFAULT_STEP_MINUTES, displayedTitle, STEP_MINUTES } from './domain';
+import { words } from './i18n';
+import { PendingMark } from './StatusMarks';
+import type { Language, PlanningTask, PlusActions, RunOperation } from './model';
 
 /** The longest step title the input takes. */
 const MAX_TITLE = 500;
@@ -46,18 +41,9 @@ interface NewStep {
  * closes it; leaving with text keeps the draft and writes nothing. PlanningWeek keys it by the
  * commitment, so a draft never moves to another one.
  */
-export function AddStep({
-  outcome,
-  open,
-  onOpenChange,
-  busy,
-  run,
-  actions,
-  tasks,
-  language,
-}: Props) {
+export function AddStep({ outcome, open, onOpenChange, busy, run, actions, tasks, language }: Props) {
   const text = words(language);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState('');
   const [minutes, setMinutes] = useState<number>(DEFAULT_STEP_MINUTES);
   const [saving, setSaving] = useState(false);
   const [steps, setSteps] = useState<NewStep[]>([]);
@@ -97,7 +83,7 @@ export function AddStep({
 
   function close(focusButton: boolean) {
     refocus.current = focusButton;
-    setDraft("");
+    setDraft('');
     setMinutes(DEFAULT_STEP_MINUTES);
     onOpenChange(false);
   }
@@ -113,27 +99,19 @@ export function AddStep({
     const shown = { key: keys.current++, title: step };
     writing.current = true;
     setSaving(true);
-    setDraft("");
+    setDraft('');
     setSteps((current) => [...current, shown]);
     let created: string[] = [];
     // Confirm-first; App's re-read after it lists the new step under the commitment.
     const saved = await run(async () => {
-      created = await actions.createSteps(
-        outcome,
-        [{ title: step, estimatedMinutes }],
-        requestId,
-      );
+      created = await actions.createSteps(outcome, [{ title: step, estimatedMinutes }], requestId);
     });
     writing.current = false;
     if (!mounted.current) return;
     setSaving(false);
     if (saved) {
       requests.current.delete(request);
-      setSteps((current) =>
-        current.map((item) =>
-          item.key === shown.key ? { ...item, ids: created } : item,
-        ),
-      );
+      setSteps((current) => current.map((item) => (item.key === shown.key ? { ...item, ids: created } : item)));
       announce(text.stepAdded(step));
       return;
     }
@@ -151,17 +129,11 @@ export function AddStep({
   }
 
   const listed = new Set(tasks.map((task) => task.id));
-  const waiting = steps.filter(
-    (step) => !step.ids?.every((id) => listed.has(id)),
-  );
+  const waiting = steps.filter((step) => !step.ids?.every((id) => listed.has(id)));
   return (
     <>
       {waiting.map((step) => (
-        <article
-          key={step.key}
-          className="planning-tray-step is-pending"
-          aria-busy="true"
-        >
+        <article key={step.key} className="planning-tray-step is-pending" aria-busy="true">
           {/* Two lines like a step card's, so the swap to it keeps the row's height; the mark
               already says the second one. It follows the title, as on a step card that waits. */}
           <span className="planning-step-title">
@@ -172,15 +144,10 @@ export function AddStep({
         </article>
       ))}
       <div
-        className={`planning-add-step-cell ${open ? "is-open" : ""}`}
+        className={`planning-add-step-cell ${open ? 'is-open' : ''}`}
         // Only focus leaving the whole cell counts: choosing a time first keeps it open.
         onBlur={(event) => {
-          if (
-            open &&
-            !event.currentTarget.contains(event.relatedTarget as Node | null) &&
-            !draft.trim()
-          )
-            close(false);
+          if (open && !event.currentTarget.contains(event.relatedTarget as Node | null) && !draft.trim()) close(false);
         }}
       >
         {open ? (
@@ -196,12 +163,11 @@ export function AddStep({
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               // An input method's Enter only ends the composition.
-              if (event.nativeEvent.isComposing || event.keyCode === 229)
-                return;
-              if (event.key === "Enter") {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (event.key === 'Enter') {
                 event.preventDefault();
                 void add();
-              } else if (event.key === "Escape") {
+              } else if (event.key === 'Escape') {
                 event.preventDefault();
                 event.stopPropagation();
                 close(true);
@@ -226,7 +192,7 @@ export function AddStep({
             value={minutes}
             onChange={(event) => setMinutes(Number(event.target.value))}
             onKeyDown={(event) => {
-              if (event.key === "Escape") {
+              if (event.key === 'Escape') {
                 event.preventDefault();
                 event.stopPropagation();
                 close(true);

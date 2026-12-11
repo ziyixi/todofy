@@ -6,7 +6,14 @@ import { WorkloadInventoryView } from './WorkloadInventoryView.tsx';
 const INVENTORY: WorkloadInventory = {
   state: 'observed',
   workloads: [
-    { workload_key: 'sample-api', state: 'ready', desired_count: 2, ready_count: 2, restart_count: 0, readiness_probe: true },
+    {
+      workload_key: 'sample-api',
+      state: 'ready',
+      desired_count: 2,
+      ready_count: 2,
+      restart_count: 0,
+      readiness_probe: true,
+    },
     { workload_key: 'sample-worker', state: 'starting', readiness_probe: false },
   ],
 };

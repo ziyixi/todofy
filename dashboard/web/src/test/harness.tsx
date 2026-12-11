@@ -1,23 +1,33 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render } from '@testing-library/react'
-import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status'
-import { vi } from 'vitest'
-import { App } from '../App'
-import { resetViewCacheForTests } from '../api/client'
-import { appRecord, backupOverview, backupStatus, NOW, PLATFORM_OPS_KEY, opsInbox, passkeyStatus, usageHistory, type Scenario } from './fixtures'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render } from '@testing-library/react';
+import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status';
+import { vi } from 'vitest';
+import { App } from '../App';
+import { resetViewCacheForTests } from '../api/client';
+import {
+  appRecord,
+  backupOverview,
+  backupStatus,
+  NOW,
+  PLATFORM_OPS_KEY,
+  opsInbox,
+  passkeyStatus,
+  usageHistory,
+  type Scenario,
+} from './fixtures';
 
 export interface Call {
-  method: string
-  path: string
-  headers: Record<string, string>
-  body: string | null
-  init: RequestInit
+  method: string;
+  path: string;
+  headers: Record<string, string>;
+  body: string | null;
+  init: RequestInit;
 }
 
-export type Handler = (call: Call) => Response | Promise<Response>
+export type Handler = (call: Call) => Response | Promise<Response>;
 
 export function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8' } })
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
 }
 
 /** The google.rpc.Code of an HTTP status the Worker answers (AIP-193). */
@@ -31,15 +41,27 @@ const CODES: Readonly<Record<number, Code>> = {
   429: Code.RESOURCE_EXHAUSTED,
   500: Code.INTERNAL,
   503: Code.UNAVAILABLE,
-}
+};
 
 /**
  * A google.rpc.Status answer as the Worker writes it (proto/dashboard/ui/v1/errors.proto): `code` is the ErrorInfo
  * reason in lower case (`canary_limit`), `message` the LocalizedMessage.
  */
-export function apiError(status: number, code: string, message = '错误', requestId = '0123456789abcdef', metadata: Record<string, string> = {}): Response {
-  const error = new RpcError(CODES[status] ?? Code.UNKNOWN, code.toUpperCase(), 'synthetic', { httpStatus: status, metadata })
-  return json(statusBody(error, { domain: 'home.ziyixi.science', requestId, localized: { locale: 'zh-CN', message } }), status)
+export function apiError(
+  status: number,
+  code: string,
+  message = '错误',
+  requestId = '0123456789abcdef',
+  metadata: Record<string, string> = {},
+): Response {
+  const error = new RpcError(CODES[status] ?? Code.UNKNOWN, code.toUpperCase(), 'synthetic', {
+    httpStatus: status,
+    metadata,
+  });
+  return json(
+    statusBody(error, { domain: 'home.ziyixi.science', requestId, localized: { locale: 'zh-CN', message } }),
+    status,
+  );
 }
 
 /** The owner API's paths (DashboardUiService). */
@@ -62,39 +84,39 @@ export const PATHS = {
   appRecords: '/api/v1/appRecords/',
   backupStatus: '/api/v1/backupStatus',
   backupOverview: '/api/v1/backupOverview',
-} as const
+} as const;
 
 /** Replaces fetch with a recorder; every call must be a same-origin path of the owner API. */
 export function installFetch(handler: Handler): Call[] {
-  const calls: Call[] = []
-  resetViewCacheForTests()
+  const calls: Call[] = [];
+  resetViewCacheForTests();
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-      if (!/^\/api\/v1\//.test(url)) throw new Error(`unexpected request to ${url}`)
-      const headers: Record<string, string> = {}
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (!/^\/api\/v1\//.test(url)) throw new Error(`unexpected request to ${url}`);
+      const headers: Record<string, string> = {};
       new Headers(init.headers).forEach((value, key) => {
-        headers[key] = value
-      })
+        headers[key] = value;
+      });
       const call: Call = {
         method: init.method ?? 'GET',
         path: url,
         headers,
         body: typeof init.body === 'string' ? init.body : null,
         init,
-      }
-      calls.push(call)
-      return handler(call)
+      };
+      calls.push(call);
+      return handler(call);
     }),
-  )
-  return calls
+  );
+  return calls;
 }
 
 /** Freezes only Date (timers stay real so React Query and user-event work). */
 export function freezeClock(at: Date = NOW): void {
-  vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(at)
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(at);
 }
 
 /**
@@ -106,86 +128,111 @@ export function serve(
   other: Handler = () => apiError(404, 'not_found'),
 ): Call[] {
   return installFetch((call) => {
-    const current = typeof scenario === 'function' ? scenario(call) : scenario
-    const path = call.path.replace(/\?.*$/, '')
+    const current = typeof scenario === 'function' ? scenario(call) : scenario;
+    const path = call.path.replace(/\?.*$/, '');
     if (call.method === 'GET') {
-      if (path === PATHS.registry) return json(current.registry)
-      if (path === PATHS.home) return json(current.home)
-      if (path === PATHS.flows) return json(current.flows)
-      if (path === PATHS.cloudflare) return json(current.cloudflare)
-      if (path === PATHS.ops) return json(current.ops)
-      if (path === PATHS.platformOpsKey) return json(PLATFORM_OPS_KEY)
-      if (path === PATHS.inbox) return json(current.inbox ?? opsInbox())
-      if (path === PATHS.items) return json({ ops_items: current.items ?? current.inbox?.needs_owner ?? [], next_page_token: '' })
-      if (path.startsWith(`${PATHS.items}/`) && current.item !== undefined && path === `/api/v1/${current.item.name}`) return json(current.item)
-      if (path === PATHS.passkeys) return json(current.passkeys ?? passkeyStatus())
-      if (path === PATHS.usageHistory) return json(current.usageHistory ?? usageHistory())
+      if (path === PATHS.registry) return json(current.registry);
+      if (path === PATHS.home) return json(current.home);
+      if (path === PATHS.flows) return json(current.flows);
+      if (path === PATHS.cloudflare) return json(current.cloudflare);
+      if (path === PATHS.ops) return json(current.ops);
+      if (path === PATHS.platformOpsKey) return json(PLATFORM_OPS_KEY);
+      if (path === PATHS.inbox) return json(current.inbox ?? opsInbox());
+      if (path === PATHS.items)
+        return json({ ops_items: current.items ?? current.inbox?.needs_owner ?? [], next_page_token: '' });
+      if (path.startsWith(`${PATHS.items}/`) && current.item !== undefined && path === `/api/v1/${current.item.name}`)
+        return json(current.item);
+      if (path === PATHS.passkeys) return json(current.passkeys ?? passkeyStatus());
+      if (path === PATHS.usageHistory) return json(current.usageHistory ?? usageHistory());
       if (path.startsWith(PATHS.appRecords)) {
-        const entry = path.slice(PATHS.appRecords.length)
-        const record = current.records?.[entry]
+        const entry = path.slice(PATHS.appRecords.length);
+        const record = current.records?.[entry];
         // null: the read fails (a 409, which the client does not retry).
-        return record === null ? apiError(409, 'aborted', '读取失败') : json(record ?? appRecord(entry))
+        return record === null ? apiError(409, 'aborted', '读取失败') : json(record ?? appRecord(entry));
       }
-      if (path === PATHS.backupStatus) return json(current.backup ?? backupStatus())
-      if (path === PATHS.backupOverview) return current.overview === null ? apiError(409, 'aborted', '读取失败') : json(current.overview ?? backupOverview())
+      if (path === PATHS.backupStatus) return json(current.backup ?? backupStatus());
+      if (path === PATHS.backupOverview)
+        return current.overview === null
+          ? apiError(409, 'aborted', '读取失败')
+          : json(current.overview ?? backupOverview());
     }
     // The refreshes answer their view (a test that checks the refresh itself serves it through `other`).
-    if (call.method === 'POST' && path === PATHS.refreshHome) return json(current.home)
-    if (call.method === 'POST' && path === PATHS.refreshCloudflare) return json(current.cloudflare)
-    if (call.method === 'POST' && path === PATHS.switchQuotaPlan) return json(current.cloudflare)
-    return other(call)
-  })
+    if (call.method === 'POST' && path === PATHS.refreshHome) return json(current.home);
+    if (call.method === 'POST' && path === PATHS.refreshCloudflare) return json(current.cloudflare);
+    if (call.method === 'POST' && path === PATHS.switchQuotaPlan) return json(current.cloudflare);
+    return other(call);
+  });
 }
 
 /** Renders the page at `hash` (the router reads window.location.hash). */
 export function renderApp(hash = '') {
-  window.history.replaceState(null, '', hash === '' ? window.location.pathname : hash)
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  window.history.replaceState(null, '', hash === '' ? window.location.pathname : hash);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <App />
     </QueryClientProvider>,
-  )
+  );
 }
 
 /** 32 synthetic bytes in base64url: a challenge or a proof. */
-export const SECRET = 'BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU'
+export const SECRET = 'BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU';
 
 /**
  * A browser with WebAuthn whose ceremonies answer synthetic bytes (create() and get(), or a DOMException named `fail`),
  * and the owner API's passkey ceremonies answered for them: every assertion's proof is SECRET for the purpose asked.
  */
 export function installAuthenticator(fail?: string) {
-  const bytes = (length: number) => new Uint8Array(length).fill(5).buffer
-  const answer = (response: Record<string, ArrayBuffer | null>) => ({ type: 'public-key', rawId: bytes(16), response })
-  const failing = () => Promise.reject(Object.assign(new Error('synthetic'), { name: fail }))
-  const get = vi.fn(() => (fail === undefined ? Promise.resolve(answer({ clientDataJSON: bytes(8), authenticatorData: bytes(37), signature: bytes(70), userHandle: null }))
-    : failing()))
-  const create = vi.fn(() => (fail === undefined ? Promise.resolve(answer({ clientDataJSON: bytes(8), attestationObject: bytes(32) })) : failing()))
-  vi.stubGlobal('PublicKeyCredential', function PublicKeyCredential() {})
-  Object.defineProperty(window.navigator, 'credentials', { value: { get, create }, configurable: true })
-  return { get, create }
+  const bytes = (length: number) => new Uint8Array(length).fill(5).buffer;
+  const answer = (response: Record<string, ArrayBuffer | null>) => ({ type: 'public-key', rawId: bytes(16), response });
+  const failing = () => Promise.reject(Object.assign(new Error('synthetic'), { name: fail }));
+  const get = vi.fn(() =>
+    fail === undefined
+      ? Promise.resolve(
+          answer({ clientDataJSON: bytes(8), authenticatorData: bytes(37), signature: bytes(70), userHandle: null }),
+        )
+      : failing(),
+  );
+  const create = vi.fn(() =>
+    fail === undefined
+      ? Promise.resolve(answer({ clientDataJSON: bytes(8), attestationObject: bytes(32) }))
+      : failing(),
+  );
+  vi.stubGlobal('PublicKeyCredential', function PublicKeyCredential() {});
+  Object.defineProperty(window.navigator, 'credentials', { value: { get, create }, configurable: true });
+  return { get, create };
 }
 
 /** The owner API's answers to the passkey ceremonies (StartPasskeyAssertion, VerifyPasskeyAssertion, the registration). */
 export function passkeyAnswer(call: Call): Response | null {
-  const options = { challenge: SECRET, rp_id: 'home.example.com', timeout_ms: 120_000, expires_at: '2026-09-29T17:03:00.000Z' }
+  const options = {
+    challenge: SECRET,
+    rp_id: 'home.example.com',
+    timeout_ms: 120_000,
+    expires_at: '2026-09-29T17:03:00.000Z',
+  };
   switch (call.path) {
     case '/api/v1/passkeyStatus:startPasskeyAssertion': {
-      const { purpose } = JSON.parse(call.body ?? '{}') as { purpose: unknown }
-      lastPurpose.value = purpose
-      return json({ options: { ...options, allow_credentials: ['BQUFBQUFBQUFBQUFBQUFBQ'] } })
+      const { purpose } = JSON.parse(call.body ?? '{}') as { purpose: unknown };
+      lastPurpose.value = purpose;
+      return json({ options: { ...options, allow_credentials: ['BQUFBQUFBQUFBQUFBQUFBQ'] } });
     }
     case '/api/v1/passkeyStatus:verifyPasskeyAssertion':
-      return json({ proof: { proof: SECRET, purpose: lastPurpose.value, expires_at: '2026-09-29T17:02:00.000Z' } })
+      return json({ proof: { proof: SECRET, purpose: lastPurpose.value, expires_at: '2026-09-29T17:02:00.000Z' } });
     case '/api/v1/passkeyStatus:startPasskeyRegistration':
-      return json({ options: { ...options, user_handle: 'aG9tZS1vd25lcg', exclude_credentials: [] } })
+      return json({ options: { ...options, user_handle: 'aG9tZS1vd25lcg', exclude_credentials: [] } });
     case '/api/v1/passkeyStatus:finishPasskeyRegistration':
-      return json({ passkey: { name: 'passkeys/BQUFBQUFBQUFBQUFBQUFBQ', label: 'laptop', created_at: '2026-09-29T17:00:00.000Z', last_used_at: null } })
+      return json({
+        passkey: {
+          name: 'passkeys/BQUFBQUFBQUFBQUFBQUFBQ',
+          label: 'laptop',
+          created_at: '2026-09-29T17:00:00.000Z',
+          last_used_at: null,
+        },
+      });
     default:
-      return null
+      return null;
   }
 }
 
-const lastPurpose: { value: unknown } = { value: null }
-
+const lastPurpose: { value: unknown } = { value: null };

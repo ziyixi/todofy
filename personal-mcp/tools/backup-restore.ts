@@ -24,8 +24,18 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  BACKUP_PREFIX, bucketOf, bucketThrough, chosenBackup, familyRows, fetchParts, privateDirectory, readManifestFile, required,
-  RestoreError, runTool, type Family,
+  BACKUP_PREFIX,
+  bucketOf,
+  bucketThrough,
+  chosenBackup,
+  familyRows,
+  fetchParts,
+  privateDirectory,
+  readManifestFile,
+  required,
+  RestoreError,
+  runTool,
+  type Family,
 } from '../../tools/backup-restore/restore-kit.mts';
 
 export { RestoreError };
@@ -69,7 +79,12 @@ function familiesOf(manifest: Manifest): Family[] {
   if (manifest.format !== FORMAT || !Array.isArray(manifest.tables) || !manifest.kv)
     throw new RestoreError(`manifest.json: format is not ${FORMAT}`);
   return [
-    ...manifest.tables.map((table) => ({ name: table.name, width: table.columns.length, rows: table.rows, parts: table.parts })),
+    ...manifest.tables.map((table) => ({
+      name: table.name,
+      width: table.columns.length,
+      rows: table.rows,
+      parts: table.parts,
+    })),
     { name: 'kv', width: 2, rows: manifest.kv.rows, parts: manifest.kv.parts },
   ];
 }
@@ -85,7 +100,8 @@ export function readBackup(root: string): Backup {
 
 function lines(backup: Backup, withParts: boolean): string[] {
   return backup.families.map(
-    (family) => `PASS ${family.name} rows=${String(family.rows)}${withParts ? ` parts=${String(family.parts.length)}` : ''}`,
+    (family) =>
+      `PASS ${family.name} rows=${String(family.rows)}${withParts ? ` parts=${String(family.parts.length)}` : ''}`,
   );
 }
 
@@ -94,7 +110,12 @@ function download(root: string, args: string[]): string[] {
   const bucket = bucketThrough(APP, args, bucketOf(args, BUCKET));
   const backup = chosenBackup(args, root, bucket);
   bucket.get(`${backup}manifest.json`, resolve(root, 'manifest.json'));
-  fetchParts(bucket, root, backup, familiesOf(readManifest(root)).flatMap((family) => family.parts.map((part) => part.key)));
+  fetchParts(
+    bucket,
+    root,
+    backup,
+    familiesOf(readManifest(root)).flatMap((family) => family.parts.map((part) => part.key)),
+  );
   const checked = readBackup(root);
   if (checked.prefix !== backup) throw new RestoreError('the manifest names another backup');
   return [`backup ${backup}`, ...lines(checked, true)];
@@ -113,14 +134,25 @@ function upload(root: string, args: string[]): string[] {
       parts += 1;
     }
   bucket.put(`${backup.prefix}manifest.json`, resolve(root, 'manifest.json'), 'application/json');
-  return [`backup ${backup.prefix}`, ...lines(backup, true), `put ${String(parts)} parts and the manifest into ${bucket.name}`];
+  return [
+    `backup ${backup.prefix}`,
+    ...lines(backup, true),
+    `put ${String(parts)} parts and the manifest into ${bucket.name}`,
+  ];
 }
 
-runTool(import.meta.url, {
-  download: (args) => download(privateDirectory(APP, required(args, 'download', '--out')), args),
-  verify: (args) => {
-    const backup = readBackup(required(args, 'verify', '--in'));
-    return [`backup ${backup.prefix} schema_version=${String(backup.schema_version)} created_at=${backup.created_at}`, ...lines(backup, false)];
+runTool(
+  import.meta.url,
+  {
+    download: (args) => download(privateDirectory(APP, required(args, 'download', '--out')), args),
+    verify: (args) => {
+      const backup = readBackup(required(args, 'verify', '--in'));
+      return [
+        `backup ${backup.prefix} schema_version=${String(backup.schema_version)} created_at=${backup.created_at}`,
+        ...lines(backup, false),
+      ];
+    },
+    upload: (args) => upload(required(args, 'upload', '--in'), args),
   },
-  upload: (args) => upload(required(args, 'upload', '--in'), args),
-}, 'restore tool failed');
+  'restore tool failed',
+);

@@ -5,7 +5,19 @@
 // mutations need Origin and the CSRF token; a digest put as a Worker secret is still accepted beside them.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { batch, uuid, visit } from './data.ts';
-import { DAY, HOUR, INGEST_TOKEN, MINUTE, op, reasonOf, rejection, sha256, startHarness, T0, type Harness } from './harness.ts';
+import {
+  DAY,
+  HOUR,
+  INGEST_TOKEN,
+  MINUTE,
+  op,
+  reasonOf,
+  rejection,
+  sha256,
+  startHarness,
+  T0,
+  type Harness,
+} from './harness.ts';
 
 const noSecrets = { INGEST_TOKEN_SHA256: undefined, EXPORT_TOKEN_SHA256: undefined };
 
@@ -41,7 +53,8 @@ describe('tokens made in 设置', () => {
     const [meta] = await h.sql<{ value: string }>(`SELECT value FROM meta WHERE key = 'token_ingest'`);
     expect(meta?.value).toContain(sha256(made.token));
     expect(meta?.value).not.toContain(made.token);
-    const everything = JSON.stringify(await h.sql(`SELECT * FROM meta`)) + JSON.stringify(await h.sql(`SELECT * FROM requests`));
+    const everything =
+      JSON.stringify(await h.sql(`SELECT * FROM meta`)) + JSON.stringify(await h.sql(`SELECT * FROM requests`));
     expect(everything).not.toContain(made.token);
     const status = await h.api.getServiceStatus({ name: 'serviceStatus' });
     expect(await (await h.fetch('/api/v1/serviceStatus')).text()).not.toContain(made.token);
@@ -50,11 +63,15 @@ describe('tokens made in 设置', () => {
     const again = await h.api.regenerateMachineToken({ name: 'machineTokens/ingest', requestId });
     expect(again.token).toBe('');
     expect(again.createTime).toEqual(made.createTime);
-    expect((await h.sql<{ value: string }>(`SELECT value FROM meta WHERE key = 'token_ingest'`))[0]?.value).toBe(meta?.value);
+    expect((await h.sql<{ value: string }>(`SELECT value FROM meta WHERE key = 'token_ingest'`))[0]?.value).toBe(
+      meta?.value,
+    );
     // It opens the upload, and nothing else.
     expect(await upload(h, made.token)).toBe(200);
     expect((await h.changes('?after=0', made.token)).status).toBe(503);
-    expect((await h.fetch('/api/v1/serviceStatus', { headers: { authorization: `Bearer ${made.token}` } })).status).toBe(200);
+    expect(
+      (await h.fetch('/api/v1/serviceStatus', { headers: { authorization: `Bearer ${made.token}` } })).status,
+    ).toBe(200);
   });
 
   it('keeps the replaced token 24 hours, or not at all after a leak', async () => {
@@ -67,7 +84,11 @@ describe('tokens made in 设置', () => {
     await h.clock(T0 + HOUR + DAY + MINUTE);
     expect(await upload(h, first.token)).toBe(401);
     expect(await upload(h, second.token)).toBe(200);
-    const third = await h.api.regenerateMachineToken({ name: 'machineTokens/ingest', revokePrevious: true, requestId: op() });
+    const third = await h.api.regenerateMachineToken({
+      name: 'machineTokens/ingest',
+      revokePrevious: true,
+      requestId: op(),
+    });
     expect(third.previousExpireTime).toBeUndefined();
     expect(await upload(h, second.token)).toBe(401);
     expect(await upload(h, third.token)).toBe(200);
@@ -79,8 +100,12 @@ describe('tokens made in 设置', () => {
     expect((await h.changes('?after=0', exported.token)).status).toBe(200);
     await h.api.deleteMachineToken({ name: 'machineTokens/export', requestId: op() });
     expect((await h.changes('?after=0', exported.token)).status).toBe(503);
-    expect(reasonOf(await rejection(h.api.deleteMachineToken({ name: 'machineTokens/export', requestId: op() })))).toBe('NOT_FOUND');
-    expect(reasonOf(await rejection(h.api.regenerateMachineToken({ name: 'machineTokens/other', requestId: op() })))).toBe('NOT_FOUND');
+    expect(reasonOf(await rejection(h.api.deleteMachineToken({ name: 'machineTokens/export', requestId: op() })))).toBe(
+      'NOT_FOUND',
+    );
+    expect(
+      reasonOf(await rejection(h.api.regenerateMachineToken({ name: 'machineTokens/other', requestId: op() }))),
+    ).toBe('NOT_FOUND');
   });
 
   it('keeps independent named upload credentials and the existing global token valid', async () => {
@@ -98,7 +123,8 @@ describe('tokens made in 设置', () => {
     expect(replay).toMatchObject({ name: phone.name, label: 'iPhone', token: '' });
     const status = await h.api.getServiceStatus({ name: 'serviceStatus' });
     expect(status.machineTokens.slice(2).map((token) => token.label)).toEqual(['iPhone', 'Mac Studio']);
-    const stored = JSON.stringify(await h.sql(`SELECT * FROM meta`)) + JSON.stringify(await h.sql(`SELECT * FROM requests`));
+    const stored =
+      JSON.stringify(await h.sql(`SELECT * FROM meta`)) + JSON.stringify(await h.sql(`SELECT * FROM requests`));
     expect(stored).not.toContain(phone.token);
     expect(stored).not.toContain(desktop.token);
     expect(status.machineTokens.every((token) => token.token === '')).toBe(true);
@@ -106,15 +132,22 @@ describe('tokens made in 设置', () => {
     expect(await upload(h, phone.token)).toBe(401);
     expect(await upload(h, desktop.token)).toBe(200);
     expect(await upload(h, legacy.token)).toBe(200);
-    expect((await h.api.getServiceStatus({ name: 'serviceStatus' })).machineTokens.map((token) => token.name)).not.toContain(phone.name);
+    expect(
+      (await h.api.getServiceStatus({ name: 'serviceStatus' })).machineTokens.map((token) => token.name),
+    ).not.toContain(phone.name);
     await h.api.deleteMachineToken({ name: desktop.name, requestId: op() });
   });
 
   it('rejects empty labels and bounds the named credential list', async () => {
-    expect(reasonOf(await rejection(h.api.createMachineToken({ machineToken: { label: '  ' }, requestId: op() })))).toBe('BAD_REQUEST');
+    expect(
+      reasonOf(await rejection(h.api.createMachineToken({ machineToken: { label: '  ' }, requestId: op() }))),
+    ).toBe('BAD_REQUEST');
     const made = [];
-    for (let i = 0; i < 16; i++) made.push(await h.api.createMachineToken({ machineToken: { label: `Device ${String(i)}` }, requestId: op() }));
-    expect(reasonOf(await rejection(h.api.createMachineToken({ machineToken: { label: 'Too many' }, requestId: op() })))).toBe('LIMIT_REACHED');
+    for (let i = 0; i < 16; i++)
+      made.push(await h.api.createMachineToken({ machineToken: { label: `Device ${String(i)}` }, requestId: op() }));
+    expect(
+      reasonOf(await rejection(h.api.createMachineToken({ machineToken: { label: 'Too many' }, requestId: op() }))),
+    ).toBe('LIMIT_REACHED');
     for (const token of made) await h.api.deleteMachineToken({ name: token.name, requestId: op() });
   });
 
@@ -124,9 +157,17 @@ describe('tokens made in 设置', () => {
       ['POST', '/api/v1/machineTokens'],
       ['DELETE', '/api/v1/machineTokens/ingest'],
     ] as const) {
-      const bare = await h.fetch(path, { method, headers: { 'content-type': 'application/json' }, ...(method === 'POST' ? { body: '{}' } : {}) });
+      const bare = await h.fetch(path, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        ...(method === 'POST' ? { body: '{}' } : {}),
+      });
       expect(bare.status, path).toBe(403);
-      const foreign = await h.fetch(path, { method, headers: { 'content-type': 'application/json', origin: 'https://evil.example.net' }, ...(method === 'POST' ? { body: '{}' } : {}) });
+      const foreign = await h.fetch(path, {
+        method,
+        headers: { 'content-type': 'application/json', origin: 'https://evil.example.net' },
+        ...(method === 'POST' ? { body: '{}' } : {}),
+      });
       expect(foreign.status, path).toBe(403);
     }
   });
@@ -145,7 +186,11 @@ describe('a digest put as a Worker secret', () => {
     expect(await upload(h, INGEST_TOKEN)).toBe(200);
     const status = await h.api.getServiceStatus({ name: 'serviceStatus' });
     expect(status.machineTokens.map((token) => token.workerSecret)).toEqual([true, true]);
-    const made = await h.api.regenerateMachineToken({ name: 'machineTokens/ingest', revokePrevious: true, requestId: op() });
+    const made = await h.api.regenerateMachineToken({
+      name: 'machineTokens/ingest',
+      revokePrevious: true,
+      requestId: op(),
+    });
     expect(await upload(h, made.token)).toBe(200);
     expect(await upload(h, INGEST_TOKEN)).toBe(200);
     const named = await h.api.createMachineToken({ machineToken: { label: 'Phone' }, requestId: op() });

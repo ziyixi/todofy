@@ -32,7 +32,11 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
     // Not arming leaves the answer as it is: the next call tries again.
     await armBackup(this.env, backup?.status === 'never').catch(() => undefined);
     // The backup's second copy (second-copy.ts), only with its binding: an object that does not answer reports none.
-    const copy = this.env.BACKUP_COPIES ? await backupObject(this.env)?.secondCopy().catch(() => null) ?? null : null;
+    const copy = this.env.BACKUP_COPIES
+      ? ((await backupObject(this.env)
+          ?.secondCopy()
+          .catch(() => null)) ?? null)
+      : null;
     return linksStatus({ now, host: publicHost(this.env), database, backup, copy });
   }
 

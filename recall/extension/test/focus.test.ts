@@ -117,7 +117,7 @@ describe('the open span', () => {
     expect((await openSpan(ctx, T0 + 2 * 60 * MINUTE))?.visitId).not.toBe(visit?.id);
   });
 
-  it('after a browser restart closes the mirrored span at its last beat and ends the last session\'s visits', async () => {
+  it("after a browser restart closes the mirrored span at its last beat and ends the last session's visits", async () => {
     const { browser, ctx } = await harness();
     browser.open(GUIDE);
     browser.open(NEWS, { active: false });
@@ -161,8 +161,13 @@ describe('what leaves no visit', () => {
     expect(await queuedVisits(ctx)).toEqual([]);
   });
 
-  it('recall\'s own pages, pages that are not http(s), and incognito tabs', async () => {
-    for (const url of ['https://recall.ziyixi.science/search?q=durable', 'chrome://settings/', 'file:///Users/example/notes.txt', 'chrome-extension://abc/page.html']) {
+  it("recall's own pages, pages that are not http(s), and incognito tabs", async () => {
+    for (const url of [
+      'https://recall.ziyixi.science/search?q=durable',
+      'chrome://settings/',
+      'file:///Users/example/notes.txt',
+      'chrome-extension://abc/page.html',
+    ]) {
       const { browser, ctx } = await harness();
       browser.open(url, { title: 'x' });
       await reconcile(ctx, T0);
@@ -175,7 +180,7 @@ describe('what leaves no visit', () => {
     expect(await openVisits(ctx)).toEqual([]);
   });
 
-  it('a page from the back/forward cache or a prerender is not the tab\'s document', async () => {
+  it("a page from the back/forward cache or a prerender is not the tab's document", async () => {
     const { browser, ctx } = await harness();
     const tab = browser.open(GUIDE);
     tab.lifecycle = 'prerender';
@@ -196,7 +201,7 @@ describe('events deduplicated on the document', () => {
     expect(await queuedVisits(ctx)).toEqual([]);
   });
 
-  it('a new title is the visit\'s title, scrubbed', async () => {
+  it("a new title is the visit's title, scrubbed", async () => {
     const { browser, ctx } = await harness();
     const tab = browser.open(GUIDE, { title: 'Guide' });
     await reconcile(ctx, T0);

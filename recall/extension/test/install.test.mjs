@@ -14,7 +14,11 @@ const scratch = mkdtempSync(join(tmpdir(), 'recall-extension-test-'));
 let built;
 
 beforeAll(async () => {
-  built = await buildExtension({ dist: join(scratch, 'dist'), time: new Date('2026-01-05T09:03:00Z'), commit: 'abc1234def' });
+  built = await buildExtension({
+    dist: join(scratch, 'dist'),
+    time: new Date('2026-01-05T09:03:00Z'),
+    commit: 'abc1234def',
+  });
 }, 60_000);
 
 afterAll(() => {
@@ -34,10 +38,23 @@ function laterBuild(version) {
 }
 
 describe('the build', () => {
-  it('holds the extension\'s files, its version and commit, no BUILD and no protobuf code', () => {
+  it("holds the extension's files, its version and commit, no BUILD and no protobuf code", () => {
     expect(built.version).toBe('2026.105.903');
     const files = readZip(readFileSync(built.zip)).map((file) => file.name);
-    expect(files).toEqual(['NOTICE', 'capture.js', 'icons/128.png', 'icons/16.png', 'icons/32.png', 'icons/48.png', 'manifest.json', 'options.css', 'options.html', 'options.js', 'probe.js', 'sw.js']);
+    expect(files).toEqual([
+      'NOTICE',
+      'capture.js',
+      'icons/128.png',
+      'icons/16.png',
+      'icons/32.png',
+      'icons/48.png',
+      'manifest.json',
+      'options.css',
+      'options.html',
+      'options.js',
+      'probe.js',
+      'sw.js',
+    ]);
     const manifest = JSON.parse(readFileSync(join(built.folder, 'manifest.json'), 'utf8'));
     expect([manifest.version, manifest.version_name]).toEqual(['2026.105.903', 'abc1234']);
     expect(built.zip.endsWith('recall-extension-abc1234.zip')).toBe(true);
@@ -48,7 +65,7 @@ describe('the build', () => {
     }
   });
 
-  it('makes capture.js a script whose last statement is the page\'s text, as executeScript answers it', () => {
+  it("makes capture.js a script whose last statement is the page's text, as executeScript answers it", () => {
     const code = readFileSync(join(built.folder, 'capture.js'), 'utf8');
     const document = {
       title: 'A page',
@@ -76,14 +93,20 @@ describe('the build', () => {
     const runtime = {
       id: 'synthetic-extension',
       onMessage: { addListener() {}, removeListener() {} },
-      get lastError() { lastErrorReads++; return { message: 'The message port closed before a response was received.' }; },
+      get lastError() {
+        lastErrorReads++;
+        return { message: 'The message port closed before a response was received.' };
+      },
       sendMessage(message, callback) {
         messages.push(message);
         globalThis.queueMicrotask(() => callback?.());
         return undefined;
       },
     };
-    const document = { visibilityState: 'visible', addEventListener: (name, listener) => documentEvents.set(name, listener) };
+    const document = {
+      visibilityState: 'visible',
+      addEventListener: (name, listener) => documentEvents.set(name, listener),
+    };
     const window = { addEventListener: (name, listener) => windowEvents.set(name, listener) };
     window.top = window;
     const result = runInNewContext(code, {
@@ -93,7 +116,12 @@ describe('the build', () => {
       crypto: { randomUUID: () => 'synthetic-document' },
       chrome: { runtime },
     });
-    expect(result).toEqual({ documentId: 'synthetic-document', visible: true, url: 'https://example.org/mobile', build: built.version });
+    expect(result).toEqual({
+      documentId: 'synthetic-document',
+      visible: true,
+      url: 'https://example.org/mobile',
+      build: built.version,
+    });
     expect(() => windowEvents.get('pagehide')()).not.toThrow();
     document.visibilityState = 'hidden';
     expect(() => documentEvents.get('visibilitychange')()).not.toThrow();
@@ -112,46 +140,93 @@ describe('the build', () => {
     const code = readFileSync(join(built.folder, 'probe.js'), 'utf8');
     const document = { visibilityState: 'visible', addEventListener() {} };
     const window = { addEventListener() {} };
-    expect(runInNewContext(code, {
-      document, window, location: { href: 'https://example.org/desktop' },
-      crypto: { randomUUID: () => 'synthetic-document' },
-    })).toEqual({ documentId: 'synthetic-document', visible: true, url: 'https://example.org/desktop' });
+    expect(
+      runInNewContext(code, {
+        document,
+        window,
+        location: { href: 'https://example.org/desktop' },
+        crypto: { randomUUID: () => 'synthetic-document' },
+      }),
+    ).toEqual({ documentId: 'synthetic-document', visible: true, url: 'https://example.org/desktop' });
   });
 
   it('answers current top-frame DOM over messages even when the injection result is discarded', () => {
     const code = readFileSync(join(built.orionFolder, 'probe.js'), 'utf8');
     const listeners = new Set();
-    const runtime = { id: 'synthetic-extension', onMessage: { addListener: (fn) => listeners.add(fn), removeListener: (fn) => listeners.delete(fn) } };
+    const runtime = {
+      id: 'synthetic-extension',
+      onMessage: { addListener: (fn) => listeners.add(fn), removeListener: (fn) => listeners.delete(fn) },
+    };
     let bodyText = 'First synthetic text';
     let bodyReads = 0;
-    const body = { get innerText() { bodyReads++; return bodyText; } };
+    const body = {
+      get innerText() {
+        bodyReads++;
+        return bodyText;
+      },
+    };
     const document = {
-      title: 'A synthetic page', location: { href: 'https://example.org/mobile' }, visibilityState: 'visible',
-      addEventListener() {}, querySelectorAll: () => [], querySelector: (selector) => selector === 'body' ? body : null,
+      title: 'A synthetic page',
+      location: { href: 'https://example.org/mobile' },
+      visibilityState: 'visible',
+      addEventListener() {},
+      querySelectorAll: () => [],
+      querySelector: (selector) => (selector === 'body' ? body : null),
     };
     const window = { addEventListener() {} };
     window.top = window;
-    const context = createContext({ document, window, location: document.location, crypto: { randomUUID: () => 'synthetic-document' }, chrome: { runtime } });
+    const context = createContext({
+      document,
+      window,
+      location: document.location,
+      crypto: { randomUUID: () => 'synthetic-document' },
+      chrome: { runtime },
+    });
     // No completion value crosses the native injection bridge. Only onMessage can answer the background.
     for (let i = 0; i < 10; i++) runInContext(code, context);
     expect(listeners.size).toBe(1);
     const replies = [];
-    const message = (command, id = runtime.id) => listeners.values().next().value(typeof command === 'string' ? { type: command } : command, id === null ? {} : { id }, (reply) => replies.push(reply));
+    const message = (command, id = runtime.id) =>
+      listeners
+        .values()
+        .next()
+        .value(typeof command === 'string' ? { type: command } : command, id === null ? {} : { id }, (reply) =>
+          replies.push(reply),
+        );
     message('recall-probe');
-    expect(replies.at(-1)).toEqual({ documentId: 'synthetic-document', visible: true, url: document.location.href, build: built.version });
+    expect(replies.at(-1)).toEqual({
+      documentId: 'synthetic-document',
+      visible: true,
+      url: document.location.href,
+      build: built.version,
+    });
     // Native Orion delivers this internal message without MessageSender.id.
     message('recall-probe', null);
     expect(replies).toHaveLength(2);
-    expect(replies.at(-1)).toEqual({ documentId: 'synthetic-document', visible: true, url: document.location.href, build: built.version });
+    expect(replies.at(-1)).toEqual({
+      documentId: 'synthetic-document',
+      visible: true,
+      url: document.location.href,
+      build: built.version,
+    });
     bodyText = 'Updated synthetic text';
-    const capture = { type: 'recall-capture-current', expectedDocumentId: 'synthetic-document', url: document.location.href, build: built.version };
+    const capture = {
+      type: 'recall-capture-current',
+      expectedDocumentId: 'synthetic-document',
+      url: document.location.href,
+      build: built.version,
+    };
     message(capture);
     expect(replies.at(-1)).toMatchObject({ build: built.version, documentId: 'synthetic-document', text: bodyText });
     expect(bodyReads).toBe(1);
     const beforeLegacy = replies.length;
     message('recall-capture');
     expect(replies).toHaveLength(beforeLegacy);
-    for (const mismatch of [{ expectedDocumentId: 'replaced-document' }, { url: 'https://example.org/account' }, { build: 'older-build' }]) {
+    for (const mismatch of [
+      { expectedDocumentId: 'replaced-document' },
+      { url: 'https://example.org/account' },
+      { build: 'older-build' },
+    ]) {
       message({ ...capture, ...mismatch });
       expect(replies.at(-1)).toBeUndefined();
       expect(bodyReads).toBe(1);
@@ -218,7 +293,12 @@ describe('install-extension', () => {
     mkdirSync(join(scratch, 'folder-install'), { recursive: true });
     expect(installExtension(built.folder, target)).toBe('2026.105.903');
     const nested = join(scratch, 'nested.zip');
-    writeFileSync(nested, writeZip(readZip(readFileSync(built.zip)).map(({ name, data }) => ({ name: `recall-extension-abc1234/${name}`, data }))));
+    writeFileSync(
+      nested,
+      writeZip(
+        readZip(readFileSync(built.zip)).map(({ name, data }) => ({ name: `recall-extension-abc1234/${name}`, data })),
+      ),
+    );
     expect(installExtension(nested, join(scratch, 'folder-install', 'second'))).toBe('2026.105.903');
   });
 
@@ -233,13 +313,18 @@ describe('install-extension', () => {
 
     const rekeyed = laterBuild('2026.107.100');
     const manifest = JSON.parse(readFileSync(join(rekeyed, 'manifest.json'), 'utf8'));
-    writeFileSync(join(rekeyed, 'manifest.json'), JSON.stringify({ ...manifest, key: Buffer.from('another key').toString('base64') }));
+    writeFileSync(
+      join(rekeyed, 'manifest.json'),
+      JSON.stringify({ ...manifest, key: Buffer.from('another key').toString('base64') }),
+    );
     expect(() => installExtension(rekeyed, target)).toThrow(/another key/);
 
     const badVersion = laterBuild('2026.0107.0100');
     expect(checkBuild(badVersion).error).toMatch(/not a Chrome version/);
 
-    expect(() => installExtension(built.zip, join(scratch, 'Library', 'CloudStorage', 'GoogleDrive-x', 'recall-extension'))).toThrow(/synced folder/);
+    expect(() =>
+      installExtension(built.zip, join(scratch, 'Library', 'CloudStorage', 'GoogleDrive-x', 'recall-extension')),
+    ).toThrow(/synced folder/);
     expect(readFileSync(join(target, 'BUILD'), 'utf8')).toBe('2026.105.903\n');
     expect(existsSync(`${target}.next`)).toBe(false);
   });

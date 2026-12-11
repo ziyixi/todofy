@@ -1,21 +1,16 @@
-import { useMemo, useState } from "react";
-import {
-  PlanningApp,
-  createPlanningActions,
-  type PlusActions,
-  type PlusSnapshot,
-} from "@ziyixi/planning-ui";
-import "@ziyixi/planning-ui/styles.css";
-import { api, send } from "./api";
-import type { CompletedTask } from "./useTaskActions";
-import { usePlanView } from "./usePlanView";
-import { GoalPicker } from "./components/GoalPicker";
+import { useMemo, useState } from 'react';
+import { PlanningApp, createPlanningActions, type PlusActions, type PlusSnapshot } from '@ziyixi/planning-ui';
+import '@ziyixi/planning-ui/styles.css';
+import { api, send } from './api';
+import type { CompletedTask } from './useTaskActions';
+import { usePlanView } from './usePlanView';
+import { GoalPicker } from './components/GoalPicker';
 
 /** Focus' Pause when away, a setting of this device like Plan's view: "on", or absent for off. */
-const IDLE_PAUSE_KEY = "tasks.idle-pause";
+const IDLE_PAUSE_KEY = 'tasks.idle-pause';
 export function readIdlePause(): boolean {
   try {
-    return window.localStorage.getItem(IDLE_PAUSE_KEY) === "on";
+    return window.localStorage.getItem(IDLE_PAUSE_KEY) === 'on';
   } catch {
     return false;
   }
@@ -32,7 +27,7 @@ export default function PlanningPage({
   onSettings,
   onCompleteTask,
 }: {
-  page: "plan" | "focus";
+  page: 'plan' | 'focus';
   /** Another page shows: only the Focus mini timer, if open, stays, with what keeps it current. */
   background?: boolean;
   /** Whether a Focus session exists; while one does, App keeps this page mounted behind other pages. */
@@ -46,11 +41,7 @@ export default function PlanningPage({
   onOpenTask: (id: string) => void;
   onSettings: () => void;
   /** Completes in Tasks, which settles `focusDay`'s Focus queue in the same write. */
-  onCompleteTask: (
-    task: CompletedTask,
-    requestId: string,
-    focusDay?: string,
-  ) => Promise<string | undefined>;
+  onCompleteTask: (task: CompletedTask, requestId: string, focusDay?: string) => Promise<string | undefined>;
 }) {
   const actions = useMemo<PlusActions>(() => {
     // Tasks' own planning, Focus and weekly review API, on this origin.
@@ -73,7 +64,7 @@ export default function PlanningPage({
           requestId: crypto.randomUUID(),
           etag: task.etag,
           task: { name: `tasks/${task.id}`, durationMinutes: minutes },
-          updateMask: { paths: ["duration_minutes"] },
+          updateMask: { paths: ['duration_minutes'] },
         });
         return {
           estimate: { taskId: task.id, minutes: saved.durationMinutes },
@@ -88,7 +79,7 @@ export default function PlanningPage({
   function changeIdlePause(on: boolean) {
     setIdlePause(on);
     try {
-      if (on) window.localStorage.setItem(IDLE_PAUSE_KEY, "on");
+      if (on) window.localStorage.setItem(IDLE_PAUSE_KEY, 'on');
       else window.localStorage.removeItem(IDLE_PAUSE_KEY);
     } catch {
       // A blocked browser store keeps the setting for this visit only.
@@ -112,10 +103,10 @@ export default function PlanningPage({
           window.location.hash = `/${view}`;
         }}
         onOpenMail={() => {
-          window.location.hash = "/mail";
+          window.location.hash = '/mail';
         }}
         onOpenGtd={(tab) => {
-          window.location.hash = tab ? `/gtd/${tab}` : "/gtd";
+          window.location.hash = tab ? `/gtd/${tab}` : '/gtd';
         }}
         snapshot={snapshot}
         onSnapshot={setSnapshot}

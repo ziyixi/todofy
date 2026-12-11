@@ -3,11 +3,11 @@
  * the inbox's events, plan types, runs and their verification, the switches and the incidents, and every refusal the
  * guardrails or a passkey answer. A code not listed here is shown as it is, never guessed.
  */
-import type { OpsActivity, OpsItem, OpsPlanOption } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
-import { APP_ERRORS, type Tone } from './labels'
-import type { PasskeyFailure } from './passkey'
+import type { OpsActivity, OpsItem, OpsPlanOption } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import { APP_ERRORS, type Tone } from './labels';
+import type { PasskeyFailure } from './passkey';
 
-export type ItemState = OpsItem['state']
+export type ItemState = OpsItem['state'];
 
 export const ITEM_STATE: Readonly<Record<ItemState, { label: string; tone: Tone }>> = {
   new: { label: '新发现', tone: 'info' },
@@ -18,7 +18,7 @@ export const ITEM_STATE: Readonly<Record<ItemState, { label: string; tone: Tone 
   needs_owner: { label: '需要你处理', tone: 'warn' },
   approved_pending_fix: { label: '已批准，待修复', tone: 'info' },
   shelved: { label: '已搁置', tone: 'neutral' },
-}
+};
 
 /** The 事项 tab's filters, in order: every open item first. */
 export const ITEM_FILTERS: readonly { readonly state: ItemState | null; readonly label: string }[] = [
@@ -31,14 +31,14 @@ export const ITEM_FILTERS: readonly { readonly state: ItemState | null; readonly
   { state: 'shelved', label: '已搁置' },
   { state: 'harmless', label: '无害' },
   { state: 'closed', label: '已关闭' },
-]
+];
 
 export const VIA: Readonly<Record<OpsActivity['via'] | 'system', string>> = {
   ops: 'Agent',
   ops_owner: '经 /ops-owner（通常是 Duet）',
   home: '你在 Home 上',
   system: 'Home 自动',
-}
+};
 
 /** The inbox's events and the guardrails' own writes (an operation is named by its app's title instead). */
 const EVENTS: Readonly<Record<string, string>> = {
@@ -68,24 +68,24 @@ const EVENTS: Readonly<Record<string, string>> = {
   fix_report: '回报修复',
   ci_failed: '修复的 CI 未通过',
   reports_missing: '修复没有回报',
-}
+};
 
 /** What an audit row did: its operation's title, or the event's name. */
 export function activityLabel(row: Pick<OpsActivity, 'op' | 'op_title'>): string {
-  return row.op_title ?? (Object.hasOwn(EVENTS, row.op) ? (EVENTS[row.op] as string) : row.op)
+  return row.op_title ?? (Object.hasOwn(EVENTS, row.op) ? (EVENTS[row.op] as string) : row.op);
 }
 
 export const PLAN_TYPE: Readonly<Record<OpsPlanOption['type'], string>> = {
   runtime_op: '运行时操作',
   code_change: '改代码',
   owner_only: '只有你能做',
-}
+};
 
 /** An option in one line: what it asks for and, for an operation, which one and for how long. */
 export function optionLabel(option: OpsPlanOption): string {
-  if (option.type !== 'runtime_op') return PLAN_TYPE[option.type]
-  const hours = option.params['hours']
-  return `${option.op_title ?? option.op}${hours === undefined ? '' : `（${String(hours)} 小时）`}`
+  if (option.type !== 'runtime_op') return PLAN_TYPE[option.type];
+  const hours = option.params['hours'];
+  return `${option.op_title ?? option.op}${hours === undefined ? '' : `（${String(hours)} 小时）`}`;
 }
 
 export const RUN_STATE: Readonly<Record<string, string>> = {
@@ -97,31 +97,48 @@ export const RUN_STATE: Readonly<Record<string, string>> = {
   refused: '被拒绝',
   lost: '结果未知',
   proposed: '已提议',
-}
+};
 
 export const VERIFY: Readonly<Record<string, { label: string; tone: Tone }>> = {
   pending: { label: '待验证', tone: 'info' },
   passed: { label: '验证通过', tone: 'ok' },
   failed: { label: '验证未通过', tone: 'danger' },
   run_failed: { label: '运行失败', tone: 'danger' },
-}
+};
 
-export type SwitchName = 'agent_mode' | 'mcp_command'
+export type SwitchName = 'agent_mode' | 'mcp_command';
 
-export const SWITCHES: Readonly<Record<SwitchName, { title: string; values: readonly { value: string; label: string }[] }>> = {
-  agent_mode: { title: 'Agent 模式', values: [{ value: 'off', label: '关闭' }, { value: 'read_only', label: '只读' }, { value: 'allow_t1', label: '允许 T1' }] },
-  mcp_command: { title: 'MCP 指挥', values: [{ value: 'off', label: '关闭' }, { value: 'read_only', label: '只读' }, { value: 'allow', label: '允许' }] },
-}
+export const SWITCHES: Readonly<
+  Record<SwitchName, { title: string; values: readonly { value: string; label: string }[] }>
+> = {
+  agent_mode: {
+    title: 'Agent 模式',
+    values: [
+      { value: 'off', label: '关闭' },
+      { value: 'read_only', label: '只读' },
+      { value: 'allow_t1', label: '允许 T1' },
+    ],
+  },
+  mcp_command: {
+    title: 'MCP 指挥',
+    values: [
+      { value: 'off', label: '关闭' },
+      { value: 'read_only', label: '只读' },
+      { value: 'allow', label: '允许' },
+    ],
+  },
+};
 
 export function switchValueLabel(name: SwitchName, value: string): string {
-  return SWITCHES[name].values.find((entry) => entry.value === value)?.label ?? value
+  return SWITCHES[name].values.find((entry) => entry.value === value)?.label ?? value;
 }
 
 /** Who last stored a switch, in one phrase: the owner on Home, a command through Duet, or one of Home's triggers. */
 export function switchOrigin(via: string | null, reason: string | null): string {
-  if (reason === 'owner') return via === 'home' ? '你在 Home 上调整的' : via === 'ops_owner' ? '你经 Duet 调整的' : '你调整的'
-  if (reason !== null && Object.hasOwn(SWITCH_REASON, reason)) return SWITCH_REASON[reason] as string
-  return via !== null && Object.hasOwn(VIA, via) ? VIA[via as keyof typeof VIA] : '运维策略的默认值'
+  if (reason === 'owner')
+    return via === 'home' ? '你在 Home 上调整的' : via === 'ops_owner' ? '你经 Duet 调整的' : '你调整的';
+  if (reason !== null && Object.hasOwn(SWITCH_REASON, reason)) return SWITCH_REASON[reason] as string;
+  return via !== null && Object.hasOwn(VIA, via) ? VIA[via as keyof typeof VIA] : '运维策略的默认值';
 }
 
 /** Why a switch was last stored: the owner, a command through Duet, or one of Home's triggers. */
@@ -131,21 +148,21 @@ export const SWITCH_REASON: Readonly<Record<string, string>> = {
   out_of_window: '窗外调用后自动降低',
   cap_exhausted: '用完上限后自动降低',
   forbidden_request: '收到只能在 Home 上做的请求后自动降低',
-}
+};
 
-export type IncidentName = 'out_of_window' | 'agent_cap' | 'owner_cap'
+export type IncidentName = 'out_of_window' | 'agent_cap' | 'owner_cap';
 
 export const INCIDENTS: Readonly<Record<IncidentName, { title: string; effect: string }>> = {
   out_of_window: { title: 'Agent 在运维时间窗外调用了 /ops', effect: '清除前 Agent 模式不能调高。' },
   agent_cap: { title: 'Agent 用完了上限', effect: '清除前 Agent 模式不能调高。' },
   owner_cap: { title: '/ops-owner 用完了上限', effect: '清除前 MCP 指挥不能调高。' },
-}
+};
 
 /** The reasons the owner closes an item with on Home (worker/src/ops-home.ts CLOSE_REASONS). */
 export const CLOSE_REASONS: readonly { readonly reason: 'not_needed' | 'fixed_elsewhere'; readonly label: string }[] = [
   { reason: 'not_needed', label: '不用修' },
   { reason: 'fixed_elsewhere', label: '已在别处修好' },
-]
+];
 
 /** The guardrails' and the passkeys' refusal codes (ErrorInfo metadata `code`), as the owner reads them. */
 const REFUSALS: Readonly<Record<string, string>> = {
@@ -203,11 +220,11 @@ const REFUSALS: Readonly<Record<string, string>> = {
   target_mismatch: '方案里的操作的对象与事项不符。',
   op_not_allowed: '方案里的操作不在适用规则允许的范围内。',
   condition_present: '事项的条件仍然存在，还不能验证通过。',
-}
+};
 
 /** A refusal's code as text; an unknown code shown as it is. */
 export function refusalText(code: string): string {
-  return Object.hasOwn(REFUSALS, code) ? (REFUSALS[code] as string) : `操作被拒绝（${code}）`
+  return Object.hasOwn(REFUSALS, code) ? (REFUSALS[code] as string) : `操作被拒绝（${code}）`;
 }
 
 /** Why a run of the operation queue ended as it did (worker/src/op-queue.ts, state.ts, guardrails/ledger.ts), in short. */
@@ -259,18 +276,18 @@ const RUN_CODES: Readonly<Record<string, string>> = {
   sha256_mismatch: 'SHA-256 与清单不符',
   rows_mismatch: '行数与清单不符',
   storage_error: '多次读取备份桶失败',
-}
+};
 
 /**
  * A run's code in a few words: the queue's own, a refusal of the guardrails' (without its full stop), an app's call
  * failure, an HTTP status; an unknown code (an app's own) as it is.
  */
 export function runCodeLabel(code: string): string {
-  if (Object.hasOwn(RUN_CODES, code)) return RUN_CODES[code] as string
-  if (Object.hasOwn(REFUSALS, code)) return (REFUSALS[code] as string).replace(/。$/, '')
-  if (Object.hasOwn(APP_ERRORS, code)) return APP_ERRORS[code as keyof typeof APP_ERRORS]
-  const http = /^http_(\d{3})$/.exec(code)
-  return http ? `HTTP ${http[1] as string}` : code
+  if (Object.hasOwn(RUN_CODES, code)) return RUN_CODES[code] as string;
+  if (Object.hasOwn(REFUSALS, code)) return (REFUSALS[code] as string).replace(/。$/, '');
+  if (Object.hasOwn(APP_ERRORS, code)) return APP_ERRORS[code as keyof typeof APP_ERRORS];
+  const http = /^http_(\d{3})$/.exec(code);
+  return http ? `HTTP ${http[1] as string}` : code;
 }
 
 /** Why the browser's passkey ceremony gave no answer (lib/passkey.ts PasskeyFailure). */
@@ -282,7 +299,7 @@ export const PASSKEY_FAILURES: Readonly<Record<PasskeyFailure, string>> = {
   aborted: '验证被中断。',
   invalid_answer: '设备返回的结果无法识别。',
   failed: '验证失败，请重试。',
-}
+};
 
 export const PASSKEY_LABELS: readonly { readonly label: string; readonly name: string }[] = [
   { label: 'phone', name: '手机' },
@@ -291,27 +308,27 @@ export const PASSKEY_LABELS: readonly { readonly label: string; readonly name: s
   { label: 'desktop', name: '台式机' },
   { label: 'security_key', name: '安全密钥' },
   { label: 'other', name: '其他' },
-]
+];
 
 export function passkeyLabel(label: string): string {
-  return PASSKEY_LABELS.find((entry) => entry.label === label)?.name ?? label
+  return PASSKEY_LABELS.find((entry) => entry.label === label)?.name ?? label;
 }
 
 /** An operation's tier: whether a run needs the owner's approval. */
 export const TIER: Readonly<Record<'T1' | 'T2', string>> = {
   T1: 'T1 · 无需批准',
   T2: 'T2 · 需你批准',
-}
+};
 
 /** How an operation's run is undone, in words. */
 export function undoLabel(undo: string, hours: number | null): string {
-  if (undo === 'idempotent') return '重复运行无害'
-  if (undo === 'expires') return hours === null ? '到期自动恢复' : `到期自动恢复（最长 ${String(hours)} 小时）`
-  if (undo === 'manual') return '要手动恢复'
-  return undo
+  if (undo === 'idempotent') return '重复运行无害';
+  if (undo === 'expires') return hours === null ? '到期自动恢复' : `到期自动恢复（最长 ${String(hours)} 小时）`;
+  if (undo === 'manual') return '要手动恢复';
+  return undo;
 }
 
 /** `opsItems/M-17` → `M-17`. */
 export function itemIdOf(name: string): string {
-  return name.replace(/^opsItems\//, '')
+  return name.replace(/^opsItems\//, '');
 }

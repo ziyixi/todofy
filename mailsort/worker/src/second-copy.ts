@@ -8,7 +8,15 @@
  * binding nothing is copied and Ops hears nothing.
  */
 import {
-  copyDue, copyFacts, copyOps, familyParts, manifestJson, runCopy, type BackupObjects, type CopyDeps, type CopyFacts,
+  copyDue,
+  copyFacts,
+  copyOps,
+  familyParts,
+  manifestJson,
+  runCopy,
+  type BackupObjects,
+  type CopyDeps,
+  type CopyFacts,
   type SourceObject,
 } from '@ziyixi/backup-copy';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
@@ -27,7 +35,12 @@ export function copyObjects(manifest: string, prefix: string): SourceObject[] | 
 }
 
 function deps(env: CopyEnv, kv: Kv): CopyDeps {
-  return { kv, copies: env.BACKUP_COPIES, source: { bucket: env.BACKUPS, objects: copyObjects, pullRoot: BACKUP_ROOT, pullLatest: LATEST }, newest: backupLatest(kv) };
+  return {
+    kv,
+    copies: env.BACKUP_COPIES,
+    source: { bucket: env.BACKUPS, objects: copyObjects, pullRoot: BACKUP_ROOT, pullLatest: LATEST },
+    newest: backupLatest(kv),
+  };
 }
 
 /** One copy step due at `now`; answers when the next is due. `held`: a backup job runs. */
@@ -53,7 +66,10 @@ export function secondCopyFacts(env: CopyEnv, kv: Kv): CopyFacts {
 export function secondCopyOps(facts: CopyFacts | null, now: number) {
   if (facts === null) return { counters: {}, signals: [] };
   const { counters, warnings } = copyOps(facts, now, BACKUP_STALE_MS);
-  return { counters, signals: warnings.map((warning) => ({ code: warning.code, severity: Severity.WARNING, metrics: warning.metrics })) };
+  return {
+    counters,
+    signals: warnings.map((warning) => ({ code: warning.code, severity: Severity.WARNING, metrics: warning.metrics })),
+  };
 }
 
 /** `second_copy_stale` at `now` (secondCopyOps' warning): what the backup status (GetBackupStatus) says of the copy. */

@@ -1,7 +1,7 @@
-import { AlertCircle, Check, Copy, LoaderCircle } from 'lucide-react'
-import { useState } from 'react'
-import type { Generation, Usage } from '@ziyixi/proto/modelrouter/inference/v1/inference_wire'
-import { billingLabel, cost, count, modelErrorExplanation, prettyJson, stateLabel } from './format'
+import { AlertCircle, Check, Copy, LoaderCircle } from 'lucide-react';
+import { useState } from 'react';
+import type { Generation, Usage } from '@ziyixi/proto/modelrouter/inference/v1/inference_wire';
+import { billingLabel, cost, count, modelErrorExplanation, prettyJson, stateLabel } from './format';
 
 export function Status({ state }: { state: string | undefined }) {
   return (
@@ -9,7 +9,7 @@ export function Status({ state }: { state: string | undefined }) {
       <span aria-hidden="true" />
       {stateLabel(state)}
     </span>
-  )
+  );
 }
 
 export function Loading({ children = '正在读取…' }: { children?: string }) {
@@ -18,7 +18,7 @@ export function Loading({ children = '正在读取…' }: { children?: string })
       <LoaderCircle size={16} aria-hidden="true" />
       {children}
     </p>
-  )
+  );
 }
 
 export function Failure({ error, retry }: { error: unknown; retry?: () => void }) {
@@ -34,28 +34,20 @@ export function Failure({ error, retry }: { error: unknown; retry?: () => void }
         )}
       </div>
     </div>
-  )
+  );
 }
 
-export function CodeBlock({
-  title,
-  text,
-  json = false,
-}: {
-  title: string
-  text: string | undefined
-  json?: boolean
-}) {
-  const [copied, setCopied] = useState(false)
-  const [copyFailed, setCopyFailed] = useState(false)
-  const body = json && text ? prettyJson(text) : text
+export function CodeBlock({ title, text, json = false }: { title: string; text: string | undefined; json?: boolean }) {
+  const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const body = json && text ? prettyJson(text) : text;
   async function copy() {
     try {
-      await navigator.clipboard.writeText(body ?? '')
-      setCopied(true)
-      setCopyFailed(false)
+      await navigator.clipboard.writeText(body ?? '');
+      setCopied(true);
+      setCopyFailed(false);
     } catch {
-      setCopyFailed(true)
+      setCopyFailed(true);
     }
   }
   return (
@@ -80,11 +72,11 @@ export function CodeBlock({
         </p>
       )}
     </section>
-  )
+  );
 }
 
 export function UsageDetails({ usage }: { usage: Usage | undefined }) {
-  const available = usage?.available === true
+  const available = usage?.available === true;
   return (
     <div className="usage-details">
       {!available && <p className="small muted">服务未提供 token 用量，不能按零用量计算。</p>}
@@ -112,11 +104,11 @@ export function UsageDetails({ usage }: { usage: Usage | undefined }) {
         缓存命中属于输入，推理 token 属于输出，不重复相加。订阅的 API 等价估算仅供比较，不代表账单。
       </p>
     </div>
-  )
+  );
 }
 
 export function GenerationOutput({ generation }: { generation: Generation }) {
-  const explanation = modelErrorExplanation(generation.error?.reason)
+  const explanation = modelErrorExplanation(generation.error?.reason);
   return (
     <>
       {generation.error && (
@@ -126,9 +118,7 @@ export function GenerationOutput({ generation }: { generation: Generation }) {
             {explanation && <p>{explanation}</p>}
             <p>
               {generation.error.message || '推理失败'}
-              {generation.error.code !== undefined && (
-                <span className="small">（错误码 {generation.error.code}）</span>
-              )}
+              {generation.error.code !== undefined && <span className="small">（错误码 {generation.error.code}）</span>}
             </p>
             {generation.error.reason && (
               <p className="small">
@@ -141,5 +131,5 @@ export function GenerationOutput({ generation }: { generation: Generation }) {
       {generation.output && <CodeBlock title="输出" text={generation.output} json />}
       {!generation.output && !generation.error && <p className="muted">尚无输出。</p>}
     </>
-  )
+  );
 }

@@ -47,7 +47,8 @@ export const SYNTHETIC_BINDINGS: Readonly<Record<string, string>> = {
 export const TABLES = ['links', 'link_revisions', 'request_log'] as const;
 
 /** The page the fake ASSETS serves at /_/ (the real one is web/dist/_/index.html). */
-export const TEST_PAGE = '<!doctype html><html><head><script type="module" src="/_/assets/app.js"></script></head><body><div id="app"></div></body></html>';
+export const TEST_PAGE =
+  '<!doctype html><html><head><script type="module" src="/_/assets/app.js"></script></head><body><div id="app"></div></body></html>';
 
 const workerBundle = workerBundler(build, ROOT, { external: ['cloudflare:*'] });
 
@@ -111,7 +112,8 @@ export interface HarnessOptions {
 export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
   const temp = await mkdtemp(join(tmpdir(), 'links-runtime-'));
   const script = await workerBundle();
-  const outbound = (request: Request): Response => options.routes?.get(request.url)?.() ?? new Response('no outbound fetch expected', { status: 599 });
+  const outbound = (request: Request): Response =>
+    options.routes?.get(request.url)?.() ?? new Response('no outbound fetch expected', { status: 599 });
   const assetRequests: string[] = [];
   const assets = (request: Request): Response => {
     const { pathname } = new URL(request.url);
@@ -140,7 +142,13 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           serviceBindings: {
             ASSETS: (request: Request) => assets(request),
             ...(options.copies
-              ? { BACKUP_COPIES: { name: 'storage', entrypoint: 'BackupObjects', props: { app: 'links', namespace: 'links-copies' } } }
+              ? {
+                  BACKUP_COPIES: {
+                    name: 'storage',
+                    entrypoint: 'BackupObjects',
+                    props: { app: 'links', namespace: 'links-copies' },
+                  },
+                }
               : {}),
           },
           bindings: { ...SYNTHETIC_BINDINGS, ...options.bindings },
@@ -155,7 +163,16 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
           script: `export default {async fetch(request,env){try{if(request.method==='POST'){const {method,args}=await request.json();try{return Response.json({ok:await env.OPS[method](...args)});}catch(error){return Response.json({error:error.message});}}return Response.json(await (new URL(request.url).pathname==='/guard'?env.OPS.setGuard({level:'shed'}):env.OPS.status()));}catch(error){return Response.json({error:error.message},{status:400});}}}`,
           serviceBindings: { OPS: { name: 'links', entrypoint: 'Ops' } },
         },
-        ...(options.copies ? [{ name: 'storage', modules: true, compatibilityDate: COMPATIBILITY_DATE, script: FAKE_BACKUP_OBJECTS_SCRIPT }] : []),
+        ...(options.copies
+          ? [
+              {
+                name: 'storage',
+                modules: true,
+                compatibilityDate: COMPATIBILITY_DATE,
+                script: FAKE_BACKUP_OBJECTS_SCRIPT,
+              },
+            ]
+          : []),
         // The backup's object, as the Worker reaches it: GET answers arm(), with ?due arm(true).
         {
           name: 'links-alarm',
@@ -171,12 +188,18 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const db = await mf.getD1Database('DB', 'links');
   await applyMigrations(db, MIGRATIONS);
 
-  const fetchLinks = (path: string, init?: RequestInit) => mf.dispatchFetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init } as never) as unknown as Promise<Response>;
+  const fetchLinks = (path: string, init?: RequestInit) =>
+    mf.dispatchFetch(`${ORIGIN}${path}`, { redirect: 'manual', ...init } as never) as unknown as Promise<Response>;
   const json = async <T>(response: Response): Promise<Answer<T>> => {
     const text = await response.text();
     return { status: response.status, body: (text === '' ? null : JSON.parse(text)) as T, headers: response.headers };
   };
-  const alarmRuns = () => logs.flatMap((line) => (line.startsWith('{"backup":{"step"') ? [(JSON.parse(line) as { backup: { step: string; next: number | null; error?: string } }).backup] : []));
+  const alarmRuns = () =>
+    logs.flatMap((line) =>
+      line.startsWith('{"backup":{"step"')
+        ? [(JSON.parse(line) as { backup: { step: string; next: number | null; error?: string } }).backup]
+        : [],
+    );
   return {
     mf,
     db,
@@ -189,7 +212,10 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     },
     async ops(method: string, ...args: unknown[]) {
       const worker = await mf.getWorker('links-ops');
-      const response = await worker.fetch('https://links-ops.internal/call', { method: 'POST', body: JSON.stringify({ method, args }) });
+      const response = await worker.fetch('https://links-ops.internal/call', {
+        method: 'POST',
+        body: JSON.stringify({ method, args }),
+      });
       return (await response.json()) as OpsAnswer;
     },
     async storage(path: string) {
@@ -216,12 +242,16 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
       return json<T>(response);
     },
     async sql<T>(query: string, ...params: unknown[]) {
-      const { results } = await db.prepare(query).bind(...params).all();
+      const { results } = await db
+        .prepare(query)
+        .bind(...params)
+        .all();
       return results as T[];
     },
     async snapshot() {
       const parts: string[] = [];
-      for (const table of TABLES) parts.push(JSON.stringify((await db.prepare(`SELECT * FROM ${table}`).all()).results));
+      for (const table of TABLES)
+        parts.push(JSON.stringify((await db.prepare(`SELECT * FROM ${table}`).all()).results));
       return parts.join('\n');
     },
     async reset() {

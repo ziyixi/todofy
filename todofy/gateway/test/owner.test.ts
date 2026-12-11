@@ -3,13 +3,29 @@ import type { DescMessage } from '@ziyixi/proto/protobuf';
 import { TodofyUiService } from '@ziyixi/proto/todofy/ui/v1/todofy_ui_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { isPaged } from '../src/ui.ts';
-import { errorCode, fakes, logged, OWNER, owner, statusReason, uiOk, uiRefusal, type CoreCall, type CoreReply, type StatusBody } from './helpers.ts';
+import {
+  errorCode,
+  fakes,
+  logged,
+  OWNER,
+  owner,
+  statusReason,
+  uiOk,
+  uiRefusal,
+  type CoreCall,
+  type CoreReply,
+  type StatusBody,
+} from './helpers.ts';
 import * as fixtures from './runtime/fixtures.ts';
 
 const ORIGIN = 'http://todofy.localhost:8787';
 const EVENT = '0b8f5a4e-3c1d-4c52-9f0e-2d7c8b6a5f41';
 const RECONCILE = `/api/v1/mailEvents/${EVENT}:reconcile`;
-const RECONCILE_BODY = JSON.stringify({ action: 'dismiss', etag: '3', request_id: '3b0d7a52-8f0e-4a8e-9a55-2f0f6c1d9e11' });
+const RECONCILE_BODY = JSON.stringify({
+  action: 'dismiss',
+  etag: '3',
+  request_id: '3b0d7a52-8f0e-4a8e-9a55-2f0f6c1d9e11',
+});
 const AT = '2026-09-28T08:00:00Z';
 
 function csrfHeaders(token: string, origin = ORIGIN): Record<string, string> {
@@ -17,8 +33,16 @@ function csrfHeaders(token: string, origin = ORIGIN): Record<string, string> {
 }
 
 /** A reconcile with a valid CSRF pair (or the given headers). */
-async function reconcile(env: Parameters<typeof owner>[0], headers?: Record<string, string>, body = RECONCILE_BODY): Promise<Response> {
-  return owner(env, RECONCILE, { method: 'POST', body, headers: { 'content-type': 'application/json', ...(headers ?? csrfHeaders('1')) } });
+async function reconcile(
+  env: Parameters<typeof owner>[0],
+  headers?: Record<string, string>,
+  body = RECONCILE_BODY,
+): Promise<Response> {
+  return owner(env, RECONCILE, {
+    method: 'POST',
+    body,
+    headers: { 'content-type': 'application/json', ...(headers ?? csrfHeaders('1')) },
+  });
 }
 
 function expectPrivate(response: Response, cacheControl = 'no-store'): void {
@@ -39,7 +63,14 @@ const PRIVATE_HEADERS: Readonly<Record<string, string>> = {
     "form-action 'self'; frame-ancestors 'none'",
 };
 
-const EVENT_DETAIL = { name: `mailEvents/${EVENT}`, state: 'todo_unknown', receive_time: AT, version: 3, etag: '3', allowed_actions: ['dismiss'] };
+const EVENT_DETAIL = {
+  name: `mailEvents/${EVENT}`,
+  state: 'todo_unknown',
+  receive_time: AT,
+  version: 3,
+  etag: '3',
+  allowed_actions: ['dismiss'],
+};
 const STATUS = { name: 'serviceStatus', build: 'core', read_time: AT, attention_count: 2 };
 
 /** TodofyCore answering every rpc with a small valid message. */
@@ -108,7 +139,17 @@ describe('todofy.ui.v1 through the transcoder', () => {
       {
         instance: 'inbox-v1',
         method: 'owner_ui',
-        args: [OWNER, 'ReconcileMailEvent', JSON.stringify({ name: `mailEvents/${EVENT}`, action: 'dismiss', etag: '3', request_id: '3b0d7a52-8f0e-4a8e-9a55-2f0f6c1d9e11' }), null],
+        args: [
+          OWNER,
+          'ReconcileMailEvent',
+          JSON.stringify({
+            name: `mailEvents/${EVENT}`,
+            action: 'dismiss',
+            etag: '3',
+            request_id: '3b0d7a52-8f0e-4a8e-9a55-2f0f6c1d9e11',
+          }),
+          null,
+        ],
       },
     ]);
   });
@@ -118,7 +159,11 @@ describe('todofy.ui.v1 through the transcoder', () => {
     expect((await owner(env, '/api/v1/mailEvents?page_size=5&filter=state%20%3D%20TODO_UNKNOWN')).status).toBe(200);
     // The filter's grammar is TodofyCore's (core/owner_ui.event_filter); the gateway passes the string on.
     expect(request(calls[0])).toEqual({ page_size: 5, filter: 'state = TODO_UNKNOWN' });
-    for (const path of ['/api/v1/mailEvents?view=recent', '/api/v1/mailEvents?state=pending', '/api/v1/mailEvents?page_size=x']) {
+    for (const path of [
+      '/api/v1/mailEvents?view=recent',
+      '/api/v1/mailEvents?state=pending',
+      '/api/v1/mailEvents?page_size=x',
+    ]) {
       const refused = await owner(env, path);
       expect(refused.status, path).toBe(400);
       expect(await statusReason(refused)).toBe('BAD_REQUEST');
@@ -133,7 +178,9 @@ describe('todofy.ui.v1 through the transcoder', () => {
   });
 
   it('wraps the cursor TodofyCore answers in a page token bound to the list parameters', async () => {
-    const { env, core: calls } = fakes({}, (call) => uiOk({ mail_events: [] }, call.args[3] === null ? { at: 1, id: EVENT } : null));
+    const { env, core: calls } = fakes({}, (call) =>
+      uiOk({ mail_events: [] }, call.args[3] === null ? { at: 1, id: EVENT } : null),
+    );
     const first = await owner(env, '/api/v1/mailEvents?filter=state%3DPENDING');
     const { next_page_token: token } = await first.json<{ next_page_token: string }>();
     expect(token).toMatch(/^[A-Za-z0-9_-]+$/);
@@ -145,7 +192,10 @@ describe('todofy.ui.v1 through the transcoder', () => {
     expect(request(calls[1])).toEqual({ page_size: 3, filter: 'state=PENDING' });
 
     // A token of other parameters, or no token at all, never reaches the core.
-    for (const path of [`/api/v1/mailEvents?filter=attention%3Dtrue&page_token=${token}`, '/api/v1/mailEvents?page_token=x']) {
+    for (const path of [
+      `/api/v1/mailEvents?filter=attention%3Dtrue&page_token=${token}`,
+      '/api/v1/mailEvents?page_token=x',
+    ]) {
       const refused = await owner(env, path);
       expect(refused.status, path).toBe(400);
       expect(await statusReason(refused)).toBe('BAD_REQUEST');
@@ -173,7 +223,9 @@ describe('todofy.ui.v1 through the transcoder', () => {
       expect(body.error.status).toBe(code);
       expect(await statusReason(response)).toBe(answer.error === 'SOMETHING_NEW' ? 'INTERNAL' : answer.error);
       expectPrivate(response);
-      const event = body.error.details.find((detail) => detail['@type'] === 'type.googleapis.com/todofy.ui.v1.MailEvent');
+      const event = body.error.details.find(
+        (detail) => detail['@type'] === 'type.googleapis.com/todofy.ui.v1.MailEvent',
+      );
       expect(event === undefined, answer.error).toBe(answer.detail === null);
       if (event !== undefined) expect(event).toMatchObject({ name: `mailEvents/${EVENT}`, etag: '3' });
       expect(response.headers.get('retry-after')).toBe(answer.retry_after === null ? null : String(answer.retry_after));
@@ -184,8 +236,14 @@ describe('todofy.ui.v1 through the transcoder', () => {
     const { env } = fakes({}, () => uiRefusal('ETAG_MISMATCH', EVENT_DETAIL));
     const response = await reconcile(env);
     const body = await response.json<StatusBody>();
-    const localized = body.error.details.find((detail) => detail['@type'] === 'type.googleapis.com/google.rpc.LocalizedMessage');
-    expect(localized).toEqual({ '@type': 'type.googleapis.com/google.rpc.LocalizedMessage', locale: 'zh-CN', message: '事件已被更新，请刷新后重试' });
+    const localized = body.error.details.find(
+      (detail) => detail['@type'] === 'type.googleapis.com/google.rpc.LocalizedMessage',
+    );
+    expect(localized).toEqual({
+      '@type': 'type.googleapis.com/google.rpc.LocalizedMessage',
+      locale: 'zh-CN',
+      message: '事件已被更新，请刷新后重试',
+    });
     const [line] = logged() as { request_id: string }[];
     expect(logged()).toHaveLength(1);
     expect(line).toEqual({ request_id: line?.request_id, status: 409, reason: 'ETAG_MISMATCH' });
@@ -204,9 +262,12 @@ describe('todofy.ui.v1 through the transcoder', () => {
   });
 
   it('answers UNAVAILABLE when TodofyCore cannot be reached, and INTERNAL for a page it cannot read', async () => {
-    const down = await owner(fakes({}, () => {
-      throw new Error('stub down');
-    }).env, '/api/v1/serviceStatus');
+    const down = await owner(
+      fakes({}, () => {
+        throw new Error('stub down');
+      }).env,
+      '/api/v1/serviceStatus',
+    );
     expect(down.status).toBe(503);
     expect(await statusReason(down)).toBe('UNAVAILABLE');
     expectPrivate(down);
@@ -288,7 +349,10 @@ describe('task links', () => {
     expect(post.status).toBe(405);
     expect(post.headers.get('allow')).toBe('GET, HEAD');
     expect(await statusReason(await owner(fakes().env, '/task/abc'))).toBe('NOT_CONFIGURED');
-    const gated = await owner(fakes({ DEV_AUTH_BYPASS: undefined, TASKS_PUBLIC_URL: 'https://tasks.example.test' }).env, '/task/abc');
+    const gated = await owner(
+      fakes({ DEV_AUTH_BYPASS: undefined, TASKS_PUBLIC_URL: 'https://tasks.example.test' }).env,
+      '/task/abc',
+    );
     expect(gated.status).toBe(503);
     expect(gated.headers.get('location')).toBeNull();
   });
@@ -303,7 +367,11 @@ describe('GetIntegration', () => {
 
   it('merges the gateway facts with the core facts', async () => {
     const { env, core: calls } = fakes(
-      { TODOFY_HOOKS_HOSTS: 'Todofy-Hooks.localhost, daily.localhost', MAIL_WEBHOOK_TOKEN_SHA256: 'abc', ACCESS_OWNER: 'Owner@Example.com' },
+      {
+        TODOFY_HOOKS_HOSTS: 'Todofy-Hooks.localhost, daily.localhost',
+        MAIL_WEBHOOK_TOKEN_SHA256: 'abc',
+        ACCESS_OWNER: 'Owner@Example.com',
+      },
       () => coreSetup,
     );
     const response = await owner(env, '/api/v1/integration');
@@ -343,10 +411,12 @@ describe('same-origin JSON mutations', () => {
   it('checks exact Origin, custom header and JSON media type before malformed JSON or core calls', async () => {
     const { env, core: calls } = fakes({}, core);
     const cases: Record<string, Record<string, string>> = {
-      missingOrigin: { 'x-csrf-token': '1' }, nullOrigin: csrfHeaders('1', 'null'),
+      missingOrigin: { 'x-csrf-token': '1' },
+      nullOrigin: csrfHeaders('1', 'null'),
       foreignOrigin: csrfHeaders('1', 'https://foreign.example.test'),
       uppercaseOrigin: csrfHeaders('1', 'HTTP://TODOFY.LOCALHOST:8787'),
-      missingHeader: { origin: ORIGIN }, emptyHeader: csrfHeaders(''),
+      missingHeader: { origin: ORIGIN },
+      emptyHeader: csrfHeaders(''),
       tooLong: csrfHeaders('x'.repeat(1025)),
       form: { ...csrfHeaders('1'), 'content-type': 'application/x-www-form-urlencoded' },
       text: { ...csrfHeaders('1'), 'content-type': 'text/plain' },
@@ -423,10 +493,20 @@ const ANSWERS: Readonly<Record<string, Record<string, unknown>>> = {
   RecomputeReport: { recommendation: reports.recommendations.at(-1) },
   GetLegacyText: fixtures.legacyText(),
   GetModelSettings: {
-    settings: { name: 'modelSettings', email_model: 'gemini-3.5-flash-lite', report_model: 'gemini-3.8-flash', etag: '0' },
+    settings: {
+      name: 'modelSettings',
+      email_model: 'gemini-3.5-flash-lite',
+      report_model: 'gemini-3.8-flash',
+      etag: '0',
+    },
     models: [{ id: 'gpt-6.1-sol', provider: 'openai', kind: 'text', configured: true }],
   },
-  UpdateModelSettings: { name: 'modelSettings', email_model: 'gpt-6.1-sol', report_model: 'gemini-3.8-flash', etag: '1' },
+  UpdateModelSettings: {
+    name: 'modelSettings',
+    email_model: 'gpt-6.1-sol',
+    report_model: 'gemini-3.8-flash',
+    etag: '1',
+  },
 };
 
 function difference(schema: DescMessage, text: string): string | null {
@@ -455,7 +535,8 @@ describe('the answers the gateway passes through', () => {
   });
 
   it('include a summary recompute, written the same way', () => {
-    expect(difference(TodofyUiService.method.recomputeReport.output, JSON.stringify({ summary: reports.summary }))).toBeNull();
+    expect(
+      difference(TodofyUiService.method.recomputeReport.output, JSON.stringify({ summary: reports.summary })),
+    ).toBeNull();
   });
 });
-

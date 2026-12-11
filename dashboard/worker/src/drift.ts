@@ -11,7 +11,15 @@
  * keeps only its name and type, so a plain_text value (or any other field) never leaves the parser, and
  * remote text never leaves this module (failures become codes). Findings are names only.
  */
-import { DRIFT_CALLS_PER_TICK, DRIFT_FINDINGS_MAX, DRIFT_MAX_ATTEMPTS, DRIFT_UTC_HOUR, type DriftCategory, type DriftFinding, type Drift } from './api-types.ts';
+import {
+  DRIFT_CALLS_PER_TICK,
+  DRIFT_FINDINGS_MAX,
+  DRIFT_MAX_ATTEMPTS,
+  DRIFT_UTC_HOUR,
+  type DriftCategory,
+  type DriftFinding,
+  type Drift,
+} from './api-types.ts';
 import { DRIFT_CATEGORIES, DRIFT_VIEW_FINDINGS_MAX } from './idl.ts';
 import desiredJson from './drift-desired.json';
 import { DAY_MS, isoOrNull, utcDay } from './time.ts';
@@ -134,7 +142,15 @@ export interface DriftDoc {
 }
 
 export type DriftStep = 'account' | 'script';
-export type DriftErrorCode = `http_${string}` | 'network_error' | 'timeout' | 'invalid_response' | 'api_error' | 'incomplete' | 'bad_account' | 'too_large';
+export type DriftErrorCode =
+  | `http_${string}`
+  | 'network_error'
+  | 'timeout'
+  | 'invalid_response'
+  | 'api_error'
+  | 'incomplete'
+  | 'bad_account'
+  | 'too_large';
 
 /** A `drift_run` document larger than this ends the day's check (`too_large`): the state table's rows hold ≤ 64 KiB. */
 export const DRIFT_RUN_MAX_BYTES = 60_000;
@@ -143,7 +159,9 @@ export function runTooLarge(run: DriftRunDoc): boolean {
   return new TextEncoder().encode(JSON.stringify(run)).byteLength > DRIFT_RUN_MAX_BYTES;
 }
 
-export const NO_COUNTS: Readonly<Record<DriftCategory, number>> = Object.fromEntries(DRIFT_CATEGORIES.map((c) => [c, 0])) as Record<DriftCategory, number>;
+export const NO_COUNTS: Readonly<Record<DriftCategory, number>> = Object.fromEntries(
+  DRIFT_CATEGORIES.map((c) => [c, 0]),
+) as Record<DriftCategory, number>;
 /** Account audit history is informational; these categories describe the current configuration. */
 export const CONFIG_DRIFT_CATEGORIES = DRIFT_CATEGORIES.filter((category) => category !== 'account_changes');
 
@@ -168,14 +186,28 @@ export const NO_DRIFT: DriftDoc = {
 /** A stored `drift` document, with the fields an older version did not write. */
 export function storedDrift(doc: DriftDoc | null): DriftDoc {
   if (doc === null) return NO_DRIFT;
-  const findings = doc.findings.filter((finding) => finding.category !== 'account_changes' || !isAuditQuery(finding.name));
+  const findings = doc.findings.filter(
+    (finding) => finding.category !== 'account_changes' || !isAuditQuery(finding.name),
+  );
   const counts = { ...NO_COUNTS, ...doc.counts };
   // Counts include groups beyond the stored finding limit. Subtract only the query groups removed here.
-  return { ...NO_DRIFT, ...doc, findings, counts: { ...counts, account_changes: Math.max(0, counts.account_changes - (doc.findings.length - findings.length)) } };
+  return {
+    ...NO_DRIFT,
+    ...doc,
+    findings,
+    counts: {
+      ...counts,
+      account_changes: Math.max(0, counts.account_changes - (doc.findings.length - findings.length)),
+    },
+  };
 }
 
 /** A stored `drift_run`; one an older version started reads the audit log of the day before it. */
-export function storedRun(run: (Omit<DriftRunDoc, 'audit_since' | 'desired_hash'> & Partial<Pick<DriftRunDoc, 'audit_since' | 'desired_hash'>>) | null): DriftRunDoc | null {
+export function storedRun(
+  run:
+    | (Omit<DriftRunDoc, 'audit_since' | 'desired_hash'> & Partial<Pick<DriftRunDoc, 'audit_since' | 'desired_hash'>>)
+    | null,
+): DriftRunDoc | null {
   return run === null ? null : { audit_since: run.started_at - DAY_MS, desired_hash: null, ...run };
 }
 
@@ -183,7 +215,9 @@ export function storedRun(run: (Omit<DriftRunDoc, 'audit_since' | 'desired_hash'
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
-export type ApiResult = { readonly ok: true; readonly result: unknown } | { readonly ok: false; readonly code: DriftErrorCode; readonly http_status: number | null };
+export type ApiResult =
+  | { readonly ok: true; readonly result: unknown }
+  | { readonly ok: false; readonly code: DriftErrorCode; readonly http_status: number | null };
 
 const HEX32 = /^[0-9a-f]{32}$/;
 const SCRIPT = /^[a-z0-9][a-z0-9_-]{0,62}$/;
@@ -230,7 +264,8 @@ export async function cfGet(token: string, path: string, fetcher: FetchLike): Pr
     const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
     return { ok: false, code: timedOut ? 'timeout' : 'invalid_response', http_status: 200 };
   }
-  if (!isObject(body) || typeof body.success !== 'boolean') return { ok: false, code: 'invalid_response', http_status: 200 };
+  if (!isObject(body) || typeof body.success !== 'boolean')
+    return { ok: false, code: 'invalid_response', http_status: 200 };
   if (!body.success) return { ok: false, code: 'api_error', http_status: 200 };
   return { ok: true, result: body.result };
 }
@@ -247,7 +282,9 @@ export function parseScripts(result: unknown): { names: string[]; truncated: boo
 }
 
 /** Custom Domains of `GET /accounts/{a}/workers/domains`, and the zone ids they name (used at once, never kept). */
-export function parseDomains(result: unknown): { domains: { hostname: string; service: string }[]; zones: Map<string, string>; truncated: boolean } | null {
+export function parseDomains(
+  result: unknown,
+): { domains: { hostname: string; service: string }[]; zones: Map<string, string>; truncated: boolean } | null {
   if (!Array.isArray(result)) return null;
   const domains: { hostname: string; service: string }[] = [];
   const zones = new Map<string, string>();
@@ -256,7 +293,8 @@ export function parseDomains(result: unknown): { domains: { hostname: string; se
     const hostname = item.hostname.toLowerCase();
     if (!HOST.test(hostname) || !SCRIPT.test(item.service)) return null;
     domains.push({ hostname, service: item.service });
-    if (typeof item.zone_name === 'string' && typeof item.zone_id === 'string' && HEX32.test(item.zone_id)) zones.set(item.zone_name.toLowerCase(), item.zone_id);
+    if (typeof item.zone_name === 'string' && typeof item.zone_id === 'string' && HEX32.test(item.zone_id))
+      zones.set(item.zone_name.toLowerCase(), item.zone_id);
   }
   domains.sort((a, b) => a.hostname.localeCompare(b.hostname) || a.service.localeCompare(b.service));
   return { domains: domains.slice(0, DRIFT_DOMAINS_MAX), zones, truncated: domains.length > DRIFT_DOMAINS_MAX };
@@ -306,7 +344,10 @@ export function parseSettings(result: unknown): LiveBinding[] | null {
 /** `GET .../scripts/{s}/subdomain`: `{ enabled, previews_enabled }`. */
 export function parseSubdomain(result: unknown): { workers_dev: boolean; preview_urls: boolean | null } | null {
   if (!isObject(result) || typeof result.enabled !== 'boolean') return null;
-  return { workers_dev: result.enabled, preview_urls: typeof result.previews_enabled === 'boolean' ? result.previews_enabled : null };
+  return {
+    workers_dev: result.enabled,
+    preview_urls: typeof result.previews_enabled === 'boolean' ? result.previews_enabled : null,
+  };
 }
 
 /** Ways in, other than an API token, that the audit log names (`actor.context`). */
@@ -315,7 +356,11 @@ const WRITES: readonly string[] = ['create', 'update', 'delete'];
 
 /** The audit log query of one window: writes not made with an API token, newest first, one page. */
 export function auditPath(accountId: string, since: number, before: number): string {
-  const query = new URLSearchParams({ since: new Date(since).toISOString(), before: new Date(before).toISOString(), limit: String(AUDIT_EVENTS_MAX) });
+  const query = new URLSearchParams({
+    since: new Date(since).toISOString(),
+    before: new Date(before).toISOString(),
+    limit: String(AUDIT_EVENTS_MAX),
+  });
   for (const action of WRITES) query.append('action_type', action);
   for (const context of OUTSIDE_CI_CONTEXTS) query.append('actor_context', context);
   return `/accounts/${accountId}/logs/audit?${query.toString()}`;
@@ -323,8 +368,13 @@ export function auditPath(accountId: string, since: number, before: number): str
 
 /** What the dashboard records as a write while the owner only looks: analytics and log queries. */
 function isAuditQuery(resource: string): boolean {
-  return resource === 'analytics' || resource.startsWith('analytics.')
-    || resource.startsWith('observability.') || resource.includes('.observability.') || resource.endsWith('.query');
+  return (
+    resource === 'analytics' ||
+    resource.startsWith('analytics.') ||
+    resource.startsWith('observability.') ||
+    resource.includes('.observability.') ||
+    resource.endsWith('.query')
+  );
 }
 
 /**
@@ -339,7 +389,13 @@ export function parseAudit(result: unknown): { changes: LiveChange[]; truncated:
     if (!isObject(item) || !isObject(item.action) || !isObject(item.actor)) return null;
     const via = item.actor.context;
     const action = item.action.type;
-    if (typeof via !== 'string' || typeof action !== 'string' || !OUTSIDE_CI_CONTEXTS.includes(via) || !WRITES.includes(action)) continue;
+    if (
+      typeof via !== 'string' ||
+      typeof action !== 'string' ||
+      !OUTSIDE_CI_CONTEXTS.includes(via) ||
+      !WRITES.includes(action)
+    )
+      continue;
     const resource = isObject(item.resource) ? item.resource : {};
     const product = typeof resource.product === 'string' ? resource.product : '';
     const type = typeof resource.type === 'string' ? resource.type : '';
@@ -349,13 +405,25 @@ export function parseAudit(result: unknown): { changes: LiveChange[]; truncated:
     const key = `${via} ${name} ${action}`;
     counts.set(key, { via, resource: name, action, count: (counts.get(key)?.count ?? 0) + 1 });
   }
-  const changes = [...counts.values()].sort((a, b) => a.via.localeCompare(b.via) || a.resource.localeCompare(b.resource) || a.action.localeCompare(b.action));
+  const changes = [...counts.values()].sort(
+    (a, b) => a.via.localeCompare(b.via) || a.resource.localeCompare(b.resource) || a.action.localeCompare(b.action),
+  );
   return { changes, truncated: result.length >= AUDIT_EVENTS_MAX };
 }
 
-export type StepOutcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly code: DriftErrorCode; readonly step: DriftStep; readonly http_status: number | null };
+export type StepOutcome<T> =
+  | { readonly ok: true; readonly value: T }
+  | {
+      readonly ok: false;
+      readonly code: DriftErrorCode;
+      readonly step: DriftStep;
+      readonly http_status: number | null;
+    };
 
-function failed(step: DriftStep, result: { code: DriftErrorCode; http_status: number | null }): { ok: false; code: DriftErrorCode; step: DriftStep; http_status: number | null } {
+function failed(
+  step: DriftStep,
+  result: { code: DriftErrorCode; http_status: number | null },
+): { ok: false; code: DriftErrorCode; step: DriftStep; http_status: number | null } {
   return { ok: false, code: result.code, step, http_status: result.http_status };
 }
 
@@ -366,7 +434,13 @@ const INVALID = { code: 'invalid_response', http_status: 200 } as const;
  * desired zone's routes. A token without Account Settings Read (401/403 on the audit log) leaves the
  * changes unchecked; the rest of the check goes on.
  */
-export async function fetchAccount(token: string, accountId: string, fetcher: FetchLike, window: { since: number; before: number }, desired: DesiredState = DESIRED): Promise<StepOutcome<LiveAccount>> {
+export async function fetchAccount(
+  token: string,
+  accountId: string,
+  fetcher: FetchLike,
+  window: { since: number; before: number },
+  desired: DesiredState = DESIRED,
+): Promise<StepOutcome<LiveAccount>> {
   if (!HEX32.test(accountId)) return { ok: false, code: 'bad_account', step: 'account', http_status: null };
   const base = `/accounts/${accountId}/workers`;
   const [scriptsAnswer, domainsAnswer, auditAnswer] = await Promise.all([
@@ -411,7 +485,12 @@ export async function fetchAccount(token: string, accountId: string, fetcher: Fe
 }
 
 /** One Worker's step: schedules, settings (binding names and types) and subdomain flags, in parallel. */
-export async function fetchScript(token: string, accountId: string, script: string, fetcher: FetchLike): Promise<StepOutcome<LiveScript>> {
+export async function fetchScript(
+  token: string,
+  accountId: string,
+  script: string,
+  fetcher: FetchLike,
+): Promise<StepOutcome<LiveScript>> {
   if (!HEX32.test(accountId)) return { ok: false, code: 'bad_account', step: 'script', http_status: null };
   if (!SCRIPT.test(script)) return failed('script', INVALID);
   const base = `/accounts/${accountId}/workers/scripts/${script}`;
@@ -439,7 +518,13 @@ export type DriftPlan =
   | { readonly kind: 'continue'; readonly run: DriftRunDoc };
 
 /** What a tick or explicit refresh does about drift; a refresh may recheck an already completed day. */
-export function driftPlan(now: number, run: DriftRunDoc | null, doc: DriftDoc, configured: boolean, recheck = false): DriftPlan {
+export function driftPlan(
+  now: number,
+  run: DriftRunDoc | null,
+  doc: DriftDoc,
+  configured: boolean,
+  recheck = false,
+): DriftPlan {
   const day = utcDay(now);
   if (run !== null && run.day !== day) return { kind: 'abandon', run };
   if (!configured) return { kind: 'idle' };
@@ -454,20 +539,39 @@ export function driftPlan(now: number, run: DriftRunDoc | null, doc: DriftDoc, c
  */
 export function newDriftRun(now: number, previous: DriftDoc, desiredHash: string | null = null): DriftRunDoc {
   const since = Math.max(Math.min(previous.audit_until ?? now - DAY_MS, now - DAY_MS), now - AUDIT_LOOKBACK_MAX_MS);
-  return { desired_hash: desiredHash, day: utcDay(now), started_at: now, audit_since: since, account: null, pending: null, scripts: {}, attempts: 0 };
+  return {
+    desired_hash: desiredHash,
+    day: utcDay(now),
+    started_at: now,
+    audit_since: since,
+    account: null,
+    pending: null,
+    scripts: {},
+    attempts: 0,
+  };
 }
 
 export interface AdvanceResult {
   readonly run: DriftRunDoc;
   readonly calls: number;
-  readonly error: { readonly code: DriftErrorCode; readonly step: DriftStep; readonly http_status: number | null } | null;
+  readonly error: {
+    readonly code: DriftErrorCode;
+    readonly step: DriftStep;
+    readonly http_status: number | null;
+  } | null;
 }
 
 /**
  * Advances a run by as many steps as fit in DRIFT_CALLS_PER_TICK calls, stopping at the first failure
  * (the failed step is retried by the next tick). `run.pending` empty afterwards means complete.
  */
-export async function advanceRun(run: DriftRunDoc, token: string, accountId: string, fetcher: FetchLike, desired: DesiredState = DESIRED): Promise<AdvanceResult> {
+export async function advanceRun(
+  run: DriftRunDoc,
+  token: string,
+  accountId: string,
+  fetcher: FetchLike,
+  desired: DesiredState = DESIRED,
+): Promise<AdvanceResult> {
   let current = run;
   let calls = 0;
   const counted: FetchLike = (url, init) => {
@@ -475,16 +579,30 @@ export async function advanceRun(run: DriftRunDoc, token: string, accountId: str
     return fetcher(url, init);
   };
   if (current.account === null) {
-    const account = await fetchAccount(token, accountId, counted, { since: run.audit_since, before: run.started_at }, desired);
+    const account = await fetchAccount(
+      token,
+      accountId,
+      counted,
+      { since: run.audit_since, before: run.started_at },
+      desired,
+    );
     if (!account.ok) return { run: { ...current, attempts: current.attempts + 1 }, calls, error: account };
     const live = new Set(account.value.scripts);
-    current = { ...current, account: account.value, pending: Object.keys(desired.workers).filter((name) => live.has(name)).sort() };
+    current = {
+      ...current,
+      account: account.value,
+      pending: Object.keys(desired.workers)
+        .filter((name) => live.has(name))
+        .sort(),
+    };
   }
   const pending = [...(current.pending ?? [])];
   // The account step made at most accountStepCalls() calls; each Worker's step makes SCRIPT_STEP_CALLS.
   const room = Math.max(0, Math.floor((DRIFT_CALLS_PER_TICK - calls) / SCRIPT_STEP_CALLS));
   const batch = pending.slice(0, room);
-  const results = await Promise.all(batch.map(async (script) => [script, await fetchScript(token, accountId, script, counted)] as const));
+  const results = await Promise.all(
+    batch.map(async (script) => [script, await fetchScript(token, accountId, script, counted)] as const),
+  );
   const scripts: Record<string, LiveScript> = { ...current.scripts };
   let error: AdvanceResult['error'] = null;
   for (const [script, result] of results) {
@@ -493,7 +611,12 @@ export async function advanceRun(run: DriftRunDoc, token: string, accountId: str
   }
   const remaining = pending.filter((script) => scripts[script] === undefined);
   return {
-    run: { ...current, scripts, pending: remaining, attempts: error === null ? current.attempts : current.attempts + 1 },
+    run: {
+      ...current,
+      scripts,
+      pending: remaining,
+      attempts: error === null ? current.attempts : current.attempts + 1,
+    },
     calls,
     error,
   };
@@ -509,21 +632,37 @@ export function attemptsExhausted(run: DriftRunDoc): boolean {
 
 // ---- comparison --------------------------------------------------------------------------------------
 
-function setDiff(category: DriftCategory, script: string, desired: readonly string[], live: readonly string[]): DriftFinding[] {
+function setDiff(
+  category: DriftCategory,
+  script: string,
+  desired: readonly string[],
+  live: readonly string[],
+): DriftFinding[] {
   const want = new Set(desired);
   const have = new Set(live);
   return [
-    ...[...want].filter((name) => !have.has(name)).sort().map((name): DriftFinding => ({ category, script, name, kind: 'missing' })),
-    ...[...have].filter((name) => !want.has(name)).sort().map((name): DriftFinding => ({ category, script, name, kind: 'extra' })),
+    ...[...want]
+      .filter((name) => !have.has(name))
+      .sort()
+      .map((name): DriftFinding => ({ category, script, name, kind: 'missing' })),
+    ...[...have]
+      .filter((name) => !want.has(name))
+      .sort()
+      .map((name): DriftFinding => ({ category, script, name, kind: 'extra' })),
   ];
 }
 
 /** Every difference between the desired state and a completed run's live state (pure; names only). */
-export function compareDrift(desired: DesiredState, account: LiveAccount, scripts: Readonly<Record<string, LiveScript>>): DriftFinding[] {
+export function compareDrift(
+  desired: DesiredState,
+  account: LiveAccount,
+  scripts: Readonly<Record<string, LiveScript>>,
+): DriftFinding[] {
   const findings: DriftFinding[] = [];
   const workers = Object.keys(desired.workers).sort();
   const live = new Set(account.scripts);
-  for (const finding of setDiff('scripts', '', workers, account.scripts)) findings.push({ ...finding, script: finding.name });
+  for (const finding of setDiff('scripts', '', workers, account.scripts))
+    findings.push({ ...finding, script: finding.name });
 
   // Custom Domains and zone routes, by the Worker they serve (a live one of an unknown Worker is extra).
   const domainServices = new Set([...workers, ...account.domains.map((d) => d.service)]);
@@ -550,29 +689,65 @@ export function compareDrift(desired: DesiredState, account: LiveAccount, script
     for (const binding of want.bindings) {
       const type = liveTypes.get(binding.name);
       if (type === undefined) {
-        if (binding.optional !== true) findings.push({ category: 'bindings', script: name, name: binding.name, kind: 'missing', expected: binding.type });
+        if (binding.optional !== true)
+          findings.push({
+            category: 'bindings',
+            script: name,
+            name: binding.name,
+            kind: 'missing',
+            expected: binding.type,
+          });
       } else if (type !== binding.type && !(type === 'secret_text' && want.personal.includes(binding.name))) {
         // (A personal value that is already a secret is the wanted end state; the `personal` category
         // reports the other direction.)
-        findings.push({ category: 'bindings', script: name, name: binding.name, kind: 'changed', expected: binding.type, actual: type });
+        findings.push({
+          category: 'bindings',
+          script: name,
+          name: binding.name,
+          kind: 'changed',
+          expected: binding.type,
+          actual: type,
+        });
       }
     }
     for (const binding of have.bindings) {
-      if (!wanted.has(binding.name)) findings.push({ category: 'bindings', script: name, name: binding.name, kind: 'extra', actual: binding.type });
+      if (!wanted.has(binding.name))
+        findings.push({ category: 'bindings', script: name, name: binding.name, kind: 'extra', actual: binding.type });
     }
 
     if (have.workers_dev !== null && have.workers_dev !== want.workers_dev) {
-      findings.push({ category: 'workers_dev', script: name, name: 'workers_dev', kind: 'changed', expected: String(want.workers_dev), actual: String(have.workers_dev) });
+      findings.push({
+        category: 'workers_dev',
+        script: name,
+        name: 'workers_dev',
+        kind: 'changed',
+        expected: String(want.workers_dev),
+        actual: String(have.workers_dev),
+      });
     }
     if (have.preview_urls !== null && have.preview_urls !== want.preview_urls) {
-      findings.push({ category: 'workers_dev', script: name, name: 'preview_urls', kind: 'changed', expected: String(want.preview_urls), actual: String(have.preview_urls) });
+      findings.push({
+        category: 'workers_dev',
+        script: name,
+        name: 'preview_urls',
+        kind: 'changed',
+        expected: String(want.preview_urls),
+        actual: String(have.preview_urls),
+      });
     }
 
     // A personal value must be a Worker secret, whatever the committed wrapper sends today.
     for (const personal of want.personal) {
       const type = liveTypes.get(personal);
       if (type !== undefined && type !== 'secret_text') {
-        findings.push({ category: 'personal', script: name, name: personal, kind: 'changed', expected: 'secret_text', actual: type });
+        findings.push({
+          category: 'personal',
+          script: name,
+          name: personal,
+          kind: 'changed',
+          expected: 'secret_text',
+          actual: type,
+        });
       }
     }
   }
@@ -583,7 +758,13 @@ export function compareDrift(desired: DesiredState, account: LiveAccount, script
     const key = `${change.via} ${change.resource}`;
     const actions = `${change.action} ${String(change.count)}`;
     const seen = changes.get(key)?.actual;
-    changes.set(key, { category: 'account_changes', script: change.via, name: change.resource, kind: 'extra', actual: seen === undefined ? actions : `${seen}, ${actions}` });
+    changes.set(key, {
+      category: 'account_changes',
+      script: change.via,
+      name: change.resource,
+      kind: 'extra',
+      actual: seen === undefined ? actions : `${seen}, ${actions}`,
+    });
   }
   findings.push(...changes.values());
 
@@ -608,8 +789,20 @@ export function configurationFindings(counts: Readonly<Record<DriftCategory, num
 // ---- documents and the view -----------------------------------------------------------------------
 
 /** The `drift` document after a completed run. */
-export function completedDoc(previous: DriftDoc, run: DriftRunDoc, now: number, desired: DesiredState = DESIRED): DriftDoc {
-  const account = run.account ?? { scripts: [], domains: [], routes: [], changes: null, zones_unchecked: 0, truncated: false };
+export function completedDoc(
+  previous: DriftDoc,
+  run: DriftRunDoc,
+  now: number,
+  desired: DesiredState = DESIRED,
+): DriftDoc {
+  const account = run.account ?? {
+    scripts: [],
+    domains: [],
+    routes: [],
+    changes: null,
+    zones_unchecked: 0,
+    truncated: false,
+  };
   const findings = compareDrift(desired, account, run.scripts);
   return {
     ...previous,
@@ -636,7 +829,13 @@ export function completedDoc(previous: DriftDoc, run: DriftRunDoc, now: number, 
  * The `drift` document after a failed attempt; `gaveUp` ends the day (no further attempt today). A day counts as
  * failed at most once: giving up a recheck of a day that already completed or gave up adds no failed day.
  */
-export function failedDoc(previous: DriftDoc, run: DriftRunDoc, error: { code: DriftErrorCode; step: DriftStep }, now: number, gaveUp: boolean): DriftDoc {
+export function failedDoc(
+  previous: DriftDoc,
+  run: DriftRunDoc,
+  error: { code: DriftErrorCode; step: DriftStep },
+  now: number,
+  gaveUp: boolean,
+): DriftDoc {
   const newFailedDay = gaveUp && previous.last_run_day !== run.day;
   return {
     ...previous,

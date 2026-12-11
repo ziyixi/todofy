@@ -27,9 +27,19 @@ function RunRow({ run }: { run: Run }) {
           <Mark word={runState(run.state)} />
           <span className="run-outcome">{outcome(run)}</span>
         </span>
-        <span className="run-num"><span className="run-num-label">用时</span>{run.end_time ? duration(elapsed) : '—'}</span>
-        <span className="run-num"><span className="run-num-label">模型调用</span>{usage?.call_count ? `${String(usage.call_count)} 次 · ${count((usage.input_tokens ?? 0) + (usage.output_tokens ?? 0))} tokens` : '—'}</span>
-        <span className="run-go" aria-hidden="true">→</span>
+        <span className="run-num">
+          <span className="run-num-label">用时</span>
+          {run.end_time ? duration(elapsed) : '—'}
+        </span>
+        <span className="run-num">
+          <span className="run-num-label">模型调用</span>
+          {usage?.call_count
+            ? `${String(usage.call_count)} 次 · ${count((usage.input_tokens ?? 0) + (usage.output_tokens ?? 0))} tokens`
+            : '—'}
+        </span>
+        <span className="run-go" aria-hidden="true">
+          →
+        </span>
       </a>
     </li>
   );
@@ -47,8 +57,14 @@ export function RunsPage({ month: wanted }: { month: string }) {
           <p className="muted">每一次运行冻结的配置与预算、停在哪里、调用了什么；时间按你的浏览器时区显示。</p>
         </div>
         <nav className="month-nav" aria-label="其他月份">
-          {list.data?.earlier_month ? <a href={runsHref(list.data.earlier_month)}>‹ {month(list.data.earlier_month)}</a> : <span className="muted">‹ 没有更早的记录</span>}
-          {list.data?.later_month ? <a href={runsHref(list.data.later_month)}>{month(list.data.later_month)} ›</a> : null}
+          {list.data?.earlier_month ? (
+            <a href={runsHref(list.data.earlier_month)}>‹ {month(list.data.earlier_month)}</a>
+          ) : (
+            <span className="muted">‹ 没有更早的记录</span>
+          )}
+          {list.data?.later_month ? (
+            <a href={runsHref(list.data.later_month)}>{month(list.data.later_month)} ›</a>
+          ) : null}
         </nav>
       </header>
       {list.isPending ? <p className="muted">正在读取运行记录…</p> : null}
@@ -56,7 +72,9 @@ export function RunsPage({ month: wanted }: { month: string }) {
       {list.isSuccess && runs.length === 0 ? <p className="card empty">这个月没有运行记录。</p> : null}
       {runs.length > 0 ? (
         <ol className="run-list" aria-label={`${month(shown)}的运行`}>
-          {runs.map((run) => <RunRow key={run.name} run={run} />)}
+          {runs.map((run) => (
+            <RunRow key={run.name} run={run} />
+          ))}
         </ol>
       ) : null}
     </div>

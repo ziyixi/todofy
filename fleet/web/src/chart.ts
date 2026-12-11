@@ -5,16 +5,25 @@ export type Unit = 'percent' | 'bytes' | 'bytes_per_second' | 'load' | 'cores';
 export type RangeName = 'day' | 'week' | 'month' | 'half_year' | 'two_years';
 
 export const RANGE_LABELS: Readonly<Record<RangeName, string>> = {
-  day: '24 小时', week: '7 天', month: '30 天', half_year: '180 天', two_years: '2 年',
+  day: '24 小时',
+  week: '7 天',
+  month: '30 天',
+  half_year: '180 天',
+  two_years: '2 年',
 };
 
 export function formatValue(unit: Unit, value: number | null | undefined): string {
   switch (unit) {
-    case 'percent': return percent(value);
-    case 'bytes': return bytes(value);
-    case 'bytes_per_second': return rate(value);
-    case 'load': return load(value);
-    case 'cores': return cores(value);
+    case 'percent':
+      return percent(value);
+    case 'bytes':
+      return bytes(value);
+    case 'bytes_per_second':
+      return rate(value);
+    case 'load':
+      return load(value);
+    case 'cores':
+      return cores(value);
   }
 }
 
@@ -48,7 +57,9 @@ export function valueScale(unit: Unit, max: number, intervals = 3): Scale {
   }
   const suffix = binary
     ? ` ${byteUnit(divisor).name}${unit === 'bytes_per_second' ? '/s' : ''}`
-    : unit === 'percent' ? '%' : '';
+    : unit === 'percent'
+      ? '%'
+      : '';
   const ticks = Array.from({ length: count + 1 }, (_, i) => {
     const scaled = Number((i * step).toPrecision(6));
     return { value: scaled * divisor, label: `${scaled}${i === 0 ? '' : suffix}` };
@@ -77,12 +88,21 @@ const hh = (d: Date): string => `${String(d.getHours()).padStart(2, '0')}:00`;
 
 /** Calendar ticks in the viewer's time zone, thinned so labels keep `minGap` pixels apart. */
 export function timeTicks(
-  start: number, end: number, range: RangeName, x: (t: number) => number, minGap = 56,
+  start: number,
+  end: number,
+  range: RangeName,
+  x: (t: number) => number,
+  minGap = 56,
 ): { t: number; label: string }[] {
   const out: { t: number; label: string; major: boolean }[] = [];
   const d = new Date(start);
   const push = (label: string): void => {
-    const major = range === 'day' ? d.getHours() === 0 : range === 'half_year' || range === 'two_years' ? d.getMonth() === 0 : d.getDate() === 1;
+    const major =
+      range === 'day'
+        ? d.getHours() === 0
+        : range === 'half_year' || range === 'two_years'
+          ? d.getMonth() === 0
+          : d.getDate() === 1;
     if (d.getTime() >= start && d.getTime() <= end) out.push({ t: d.getTime(), label, major });
   };
   if (range === 'day') {

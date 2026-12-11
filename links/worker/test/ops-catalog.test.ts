@@ -42,7 +42,15 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const RUN_ID = 'op-2026-10-28-5e1d0c3a';
 const iso = (offset: number) => new Date(NOW + offset).toISOString();
-const input = (fields: Record<string, unknown> = {}) => ({ run_id: RUN_ID, op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent', ...fields });
+const input = (fields: Record<string, unknown> = {}) => ({
+  run_id: RUN_ID,
+  op: 'backup_now',
+  target: null,
+  until: null,
+  reason: 'backup_stale',
+  via: 'agent',
+  ...fields,
+});
 
 /** `run` after a strict read with the contract's rules (it throws on anything the contract refuses). */
 function valid(run: catalog.OpRun | null): catalog.OpRun {
@@ -57,11 +65,14 @@ function storage() {
   const sql = {
     exec(query: string, ...bindings: unknown[]) {
       const statement = db.prepare(query);
-      const rows = statement.columns().length === 0 ? (statement.run(...(bindings as never[])), []) : statement.all(...(bindings as never[]));
+      const rows =
+        statement.columns().length === 0
+          ? (statement.run(...(bindings as never[])), [])
+          : statement.all(...(bindings as never[]));
       return { toArray: () => rows, one: () => rows[0] };
     },
   } as unknown as SqlStorage;
-  const transactionSync = <T,>(closure: () => T): T => {
+  const transactionSync = <T>(closure: () => T): T => {
     db.exec('BEGIN');
     try {
       const value = closure();
@@ -101,8 +112,17 @@ function ledger(configured = true) {
   return value;
 }
 type Ledger = ReturnType<typeof ledger>;
-const run = async (l: Ledger, fields: Record<string, unknown> = {}, now = NOW) => valid(await l.store.run(input(fields), now, l.host));
-const end = (fields: Partial<ManualEnd> = {}): ManualEnd => ({ run_id: RUN_ID, outcome: 'succeeded', code: '', finished_at: NOW + HOUR, rows: 1200, bytes: 34_000, ...fields });
+const run = async (l: Ledger, fields: Record<string, unknown> = {}, now = NOW) =>
+  valid(await l.store.run(input(fields), now, l.host));
+const end = (fields: Partial<ManualEnd> = {}): ManualEnd => ({
+  run_id: RUN_ID,
+  outcome: 'succeeded',
+  code: '',
+  finished_at: NOW + HOUR,
+  rows: 1200,
+  bytes: 34_000,
+  ...fields,
+});
 const report = (fields: Partial<BackupRun> = {}): BackupRun => ({ step: 'export', next: NOW + HOUR, ...fields });
 
 describe('the operations app.toml declares', () => {
@@ -130,7 +150,14 @@ describe('the operations app.toml declares', () => {
     expect(LINKS_CAPABILITIES, 'Home calls only an app whose status has op_catalog').toContain('op_catalog');
     for (const op of runs) {
       expect(
-        { tier: op.tier, undo: op.undo, target: op.target ?? null, untilMaxHours: op.until_max_hours ?? null, perUtcDay: op.per_utc_day ?? null, via: op.via ?? null },
+        {
+          tier: op.tier,
+          undo: op.undo,
+          target: op.target ?? null,
+          untilMaxHours: op.until_max_hours ?? null,
+          perUtcDay: op.per_utc_day ?? null,
+          via: op.via ?? null,
+        },
         op.id,
       ).toEqual(OPERATION_TABLE[op.id as keyof typeof OPERATION_TABLE]);
       // T1 without an approval: it calls no model and no outside source.
@@ -149,22 +176,44 @@ describe('the operations app.toml declares', () => {
     expect(backupNowRefusal({ until: iso(HOUR) }, true, 0, false, idle, NOW)).toBe('invalid_argument');
     expect(backupNowRefusal({}, true, perUtcDay - 1, false, idle, NOW)).toBeNull();
     expect(backupNowRefusal({}, true, perUtcDay, false, idle, NOW)).toBe('daily_cap');
-    for (const via of ['home', 'agent', 'owner_mcp', 'owner_home']) expect((await run(ledger(), { via })).state, via).toBe('queued');
+    for (const via of ['home', 'agent', 'owner_mcp', 'owner_home'])
+      expect((await run(ledger(), { via })).state, via).toBe('queued');
   });
 });
 
 describe('runOp input', () => {
   it("follows the contract's rules strictly: every field present, codes only", () => {
     const parsed = parseRunOpInput(input());
-    expect([parsed.runId, parsed.op, parsed.target, parsed.until, parsed.reason, parsed.via]).toEqual([RUN_ID, 'backup_now', undefined, undefined, 'backup_stale', 'agent']);
+    expect([parsed.runId, parsed.op, parsed.target, parsed.until, parsed.reason, parsed.via]).toEqual([
+      RUN_ID,
+      'backup_now',
+      undefined,
+      undefined,
+      'backup_stale',
+      'agent',
+    ]);
     const without = (field: string) => Object.fromEntries(Object.entries(input()).filter(([key]) => key !== field));
-    for (const value of [null, [], 'backup_now', {}, input({ run_id: 'short' }), input({ run_id: 'Op-Upper-Case' }), input({ op: 'Backup now' }),
-      input({ reason: 'free text' }), input({ via: 'someone' }), input({ until: '2026-10-28T13:00:00+01:00' }), input({ target: 'a b' }),
-      input({ extra: 1 }), without('target'), without('via')]) {
+    for (const value of [
+      null,
+      [],
+      'backup_now',
+      {},
+      input({ run_id: 'short' }),
+      input({ run_id: 'Op-Upper-Case' }),
+      input({ op: 'Backup now' }),
+      input({ reason: 'free text' }),
+      input({ via: 'someone' }),
+      input({ until: '2026-10-28T13:00:00+01:00' }),
+      input({ target: 'a b' }),
+      input({ extra: 1 }),
+      without('target'),
+      without('via'),
+    ]) {
       expect(() => parseRunOpInput(value), JSON.stringify(value)).toThrow(/^invalid_input$/);
     }
     expect(parseRunId(RUN_ID)).toBe(RUN_ID);
-    for (const value of [null, '', 'short', 'op 2026', 'OP-2026-10-28', 'a'.repeat(65), 42]) expect(() => parseRunId(value), String(value)).toThrow(/^invalid_input$/);
+    for (const value of [null, '', 'short', 'op 2026', 'OP-2026-10-28', 'a'.repeat(65), 42])
+      expect(() => parseRunId(value), String(value)).toThrow(/^invalid_input$/);
   });
 
   it('rejects only with ops-v1 codes, and getOpRun also with not_found', async () => {
@@ -181,8 +230,13 @@ describe('runOp input', () => {
 describe('backup_now', () => {
   it('is refused in order: argument, bucket, daily limit, a job running or due, a recent complete backup', () => {
     const idle: BackupNowState = { busy: false, lastComplete: null };
-    const refusal = (request = {}, configured = true, started = 0, open = false, backup: BackupNowState | null = idle) =>
-      backupNowRefusal(request, configured, started, open, backup, NOW);
+    const refusal = (
+      request = {},
+      configured = true,
+      started = 0,
+      open = false,
+      backup: BackupNowState | null = idle,
+    ) => backupNowRefusal(request, configured, started, open, backup, NOW);
     expect(refusal()).toBeNull();
     expect(refusal({ target: 'x' }, false, 1, true, { busy: true, lastComplete: NOW })).toBe('invalid_argument');
     expect(refusal({}, false, 1, true, { busy: true, lastComplete: NOW })).toBe('backup_unconfigured');
@@ -190,8 +244,13 @@ describe('backup_now', () => {
     expect(refusal({}, true, 0, true, { busy: false, lastComplete: NOW })).toBe('busy');
     expect(refusal({}, true, 0, false, { busy: true, lastComplete: NOW })).toBe('busy');
     expect(refusal({}, true, 0, false, { busy: false, lastComplete: NOW - HOUR })).toBe('recent_backup');
-    expect(refusal({}, true, 0, false, { busy: false, lastComplete: NOW - RECENT_BACKUP_MS + 1 })).toBe('recent_backup');
-    expect(refusal({}, true, 0, false, { busy: false, lastComplete: NOW - RECENT_BACKUP_MS }), 'a backup exactly that old allows a new one').toBeNull();
+    expect(refusal({}, true, 0, false, { busy: false, lastComplete: NOW - RECENT_BACKUP_MS + 1 })).toBe(
+      'recent_backup',
+    );
+    expect(
+      refusal({}, true, 0, false, { busy: false, lastComplete: NOW - RECENT_BACKUP_MS }),
+      'a backup exactly that old allows a new one',
+    ).toBeNull();
     // state.json not read yet: its rules wait for it.
     expect(refusal({}, true, 0, false, null)).toBeNull();
     expect(RECENT_BACKUP_MS).toBe(20 * HOUR);
@@ -200,14 +259,34 @@ describe('backup_now', () => {
   it('is queued once per run_id: the same input answers the same run, another input is refused', async () => {
     const l = ledger();
     const queued = await run(l);
-    expect(queued).toEqual({ run_id: RUN_ID, op: 'backup_now', state: 'queued', code: null, started_at: iso(0), finished_at: null, effect_until: null, counters: {} });
+    expect(queued).toEqual({
+      run_id: RUN_ID,
+      op: 'backup_now',
+      state: 'queued',
+      code: null,
+      started_at: iso(0),
+      finished_at: null,
+      effect_until: null,
+      counters: {},
+    });
     expect(l.calls).toEqual({ state: 1, start: 1 });
     expect(l.store.queued()).toBe(RUN_ID);
     expect(await run(l, {}, NOW + 60_000), 'idempotent: no second read, no second start').toEqual(queued);
     expect(l.calls).toEqual({ state: 1, start: 1 });
-    for (const other of [input({ reason: 'owner_request' }), input({ via: 'owner_home' }), input({ op: 'scan_sizes' })]) {
+    for (const other of [
+      input({ reason: 'owner_request' }),
+      input({ via: 'owner_home' }),
+      input({ op: 'scan_sizes' }),
+    ]) {
       expect(valid(await l.store.run(other, NOW + HOUR, l.host))).toEqual({
-        run_id: RUN_ID, op: other.op, state: 'refused', code: 'run_id_reused', started_at: iso(HOUR), finished_at: iso(HOUR), effect_until: null, counters: {},
+        run_id: RUN_ID,
+        op: other.op,
+        state: 'refused',
+        code: 'run_id_reused',
+        started_at: iso(HOUR),
+        finished_at: iso(HOUR),
+        effect_until: null,
+        counters: {},
       });
     }
     expect(l.store.read(RUN_ID), 'the recorded run is unchanged').toEqual(queued);
@@ -220,7 +299,10 @@ describe('backup_now', () => {
     const l = ledger();
     expect((await run(l, { run_id: 'op-2026-10-28-00000001', op: 'reboot_everything' })).code).toBe('unknown_op');
     expect((await run(l, { run_id: 'op-2026-10-28-00000002', target: 'links' })).code).toBe('invalid_argument');
-    expect([refused.calls, l.calls]).toEqual([{ state: 0, start: 0 }, { state: 0, start: 0 }]);
+    expect([refused.calls, l.calls]).toEqual([
+      { state: 0, start: 0 },
+      { state: 0, start: 0 },
+    ]);
     // R2 does not answer: the call fails (unavailable to Home), and nothing is recorded or started.
     l.state = new Error('R2 failure');
     await expect(l.store.run(input(), NOW, l.host)).rejects.toThrow('R2 failure');
@@ -242,11 +324,23 @@ describe('backup_now', () => {
       const l = ledger();
       l.state = state;
       const refused = await run(l);
-      expect(refused, code).toEqual({ run_id: RUN_ID, op: 'backup_now', state: 'refused', code, started_at: iso(0), finished_at: iso(0), effect_until: null, counters: {} });
+      expect(refused, code).toEqual({
+        run_id: RUN_ID,
+        op: 'backup_now',
+        state: 'refused',
+        code,
+        started_at: iso(0),
+        finished_at: iso(0),
+        effect_until: null,
+        counters: {},
+      });
       l.state = { busy: false, lastComplete: null };
       expect(await run(l, {}, NOW + HOUR), code).toEqual(refused);
       expect(l.calls, code).toEqual({ state: 1, start: 0 });
-      expect((await run(l, { run_id: 'op-2026-10-28-00000003' })).state, `${code}: refusals never count toward the daily limit`).toBe('queued');
+      expect(
+        (await run(l, { run_id: 'op-2026-10-28-00000003' })).state,
+        `${code}: refusals never count toward the daily limit`,
+      ).toBe('queued');
     }
     // An open run (queued, its job not started yet) keeps the next one out even on another UTC day.
     const l = ledger();
@@ -263,11 +357,19 @@ describe('backup_now', () => {
     l.store.settle(report({ step: 'plan', manual_job: RUN_ID }), NOW + 120_000);
     expect(valid(l.store.read(RUN_ID))).toEqual({ ...queued, state: 'running' });
     expect(l.store.queued(), 'the Alarm starts it only once').toBeNull();
-    l.store.settle(report({ manual_job: RUN_ID, manual_end: end({ run_id: 'op-2026-10-27-00000009' }) }), NOW + 180_000);
+    l.store.settle(
+      report({ manual_job: RUN_ID, manual_end: end({ run_id: 'op-2026-10-27-00000009' }) }),
+      NOW + 180_000,
+    );
     expect(valid(l.store.read(RUN_ID)).state, "another run's end").toBe('running');
     l.store.settle(report({ step: 'finish', manual_end: end() }), NOW + 2 * HOUR);
     const done = valid(l.store.read(RUN_ID));
-    expect(done).toEqual({ ...queued, state: 'succeeded', finished_at: iso(HOUR), counters: { rows: 1200, bytes: 34_000 } });
+    expect(done).toEqual({
+      ...queued,
+      state: 'succeeded',
+      finished_at: iso(HOUR),
+      counters: { rows: 1200, bytes: 34_000 },
+    });
     // Only the first end is recorded; a finished run answers as recorded, also another day.
     l.store.settle(report({ step: 'idle', manual_end: end({ outcome: 'failed', code: 'storage_error' }) }), NOW + DAY);
     expect(valid(await l.store.run(input(), NOW + DAY, l.host))).toEqual(done);
@@ -277,8 +379,16 @@ describe('backup_now', () => {
     const l = ledger();
     const queued = await run(l);
     l.store.settle(report({ manual_job: RUN_ID }), NOW);
-    l.store.settle(report({ manual_end: end({ outcome: 'failed', code: 'storage_error', rows: 0, bytes: 0 }) }), NOW + HOUR);
-    expect(valid(l.store.read(RUN_ID))).toEqual({ ...queued, state: 'failed', code: 'storage_error', finished_at: iso(HOUR) });
+    l.store.settle(
+      report({ manual_end: end({ outcome: 'failed', code: 'storage_error', rows: 0, bytes: 0 }) }),
+      NOW + HOUR,
+    );
+    expect(valid(l.store.read(RUN_ID))).toEqual({
+      ...queued,
+      state: 'failed',
+      code: 'storage_error',
+      finished_at: iso(HOUR),
+    });
 
     const other = 'op-2026-10-29-00000005';
     await run(l, { run_id: other }, NOW + DAY);
@@ -299,7 +409,11 @@ describe('backup_now', () => {
     const unbound = 'op-2026-10-31-00000007';
     await run(l, { run_id: unbound }, NOW + 3 * DAY);
     l.store.settle({ step: 'unbound' }, NOW + 3 * DAY + 1000);
-    expect(valid(l.store.read(unbound))).toMatchObject({ state: 'failed', code: 'backup_unconfigured', finished_at: iso(3 * DAY + 1000) });
+    expect(valid(l.store.read(unbound))).toMatchObject({
+      state: 'failed',
+      code: 'backup_unconfigured',
+      finished_at: iso(3 * DAY + 1000),
+    });
   });
 
   it('starts at most once a UTC day, a failed run included', async () => {
@@ -316,12 +430,25 @@ describe('backup_now', () => {
 describe('the ledger', () => {
   /** Rows written straight into the ledger: finished runs, or refused ones. */
   function seed(l: Ledger, kind: 'refused' | 'succeeded', count: number, at: number, prefix: string): void {
-    const insert = l.db.prepare('INSERT INTO op_runs(run_id,input,op,day,started_at,job,outcome,code,finished_at) VALUES(?,?,?,?,?,?,?,?,?)');
+    const insert = l.db.prepare(
+      'INSERT INTO op_runs(run_id,input,op,day,started_at,job,outcome,code,finished_at) VALUES(?,?,?,?,?,?,?,?,?)',
+    );
     for (let index = 0; index < count; index++) {
-      insert.run(`${prefix}-${String(index).padStart(8, '0')}`, '{}', 'backup_now', '2026-01-01', at, 1, kind, kind === 'refused' ? 'busy' : null, at);
+      insert.run(
+        `${prefix}-${String(index).padStart(8, '0')}`,
+        '{}',
+        'backup_now',
+        '2026-01-01',
+        at,
+        1,
+        kind,
+        kind === 'refused' ? 'busy' : null,
+        at,
+      );
     }
   }
-  const count = (l: Ledger, where: string) => (l.db.prepare(`SELECT count(*) n FROM op_runs WHERE ${where}`).get() as { n: number }).n;
+  const count = (l: Ledger, where: string) =>
+    (l.db.prepare(`SELECT count(*) n FROM op_runs WHERE ${where}`).get() as { n: number }).n;
 
   it('forgets refused runs after a day and finished ones 30 days after they started; open ones stay', async () => {
     const l = ledger();
@@ -330,9 +457,13 @@ describe('the ledger', () => {
     seed(l, 'succeeded', 4, NOW - RUN_RETENTION_MS - 1, 'op-old-finished');
     seed(l, 'succeeded', 1, NOW - RUN_RETENTION_MS + 1, 'op-new-finished');
     // An open run from long ago (its job still queued) is never pruned.
-    l.db.prepare('INSERT INTO op_runs(run_id,input,op,day,started_at) VALUES(?,?,?,?,?)').run('op-open-00000000', '{}', 'backup_now', '2026-01-01', NOW - 60 * DAY);
+    l.db
+      .prepare('INSERT INTO op_runs(run_id,input,op,day,started_at) VALUES(?,?,?,?,?)')
+      .run('op-open-00000000', '{}', 'backup_now', '2026-01-01', NOW - 60 * DAY);
     expect((await run(l)).code, 'the open run keeps this one out').toBe('busy');
-    expect([count(l, "outcome='refused'"), count(l, "outcome='succeeded'"), count(l, 'outcome IS NULL')]).toEqual([3, 1, 1]);
+    expect([count(l, "outcome='refused'"), count(l, "outcome='succeeded'"), count(l, 'outcome IS NULL')]).toEqual([
+      3, 1, 1,
+    ]);
     expect(l.store.read('op-old-finished-00000000')).toBeNull();
     expect(valid(l.store.read('op-new-finished-00000000')).state).toBe('succeeded');
   });
@@ -418,7 +549,11 @@ describe("the object's turn (serial)", () => {
     expect(valid(await op).state).toBe('queued');
     await alarm;
     // runOp's Alarm comes last: the queued run starts at the next run, not at the run's next slot.
-    expect(events).toEqual(["the Alarm's run sets its next Alarm (queued null)", 'runOp reads state.json', 'runOp arms the Alarm at now']);
+    expect(events).toEqual([
+      "the Alarm's run sets its next Alarm (queued null)",
+      'runOp reads state.json',
+      'runOp arms the Alarm at now',
+    ]);
     expect(l.store.queued()).toBe(RUN_ID);
   });
 

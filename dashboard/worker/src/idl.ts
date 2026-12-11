@@ -6,13 +6,23 @@
  * reach the UI, whose client refuses it as `bad_response`).
  */
 import { CanaryViewSchema } from '@ziyixi/proto/dashboard/ui/v1/canary_pb';
-import { CloudflareViewSchema, DriftCategory, DriftCategorySchema, DriftSchema } from '@ziyixi/proto/dashboard/ui/v1/cloudflare_view_pb';
+import {
+  CloudflareViewSchema,
+  DriftCategory,
+  DriftCategorySchema,
+  DriftSchema,
+} from '@ziyixi/proto/dashboard/ui/v1/cloudflare_view_pb';
 import { CloudflareSummarySchema, EntryStateSchema } from '@ziyixi/proto/dashboard/ui/v1/home_view_pb';
 import { DigestSchema } from '@ziyixi/proto/dashboard/ui/v1/ops_view_pb';
 import { FlowSchema, RegistryEntrySchema } from '@ziyixi/proto/dashboard/ui/v1/registry_pb';
 import { QuotaResource, QuotaResourceSchema, QuotaRowSchema } from '@ziyixi/proto/dashboard/ui/v1/usage_pb';
 import { fieldRules, wireEnum } from '@ziyixi/proto/wire-json';
-import type { Accent, DriftCategory as DriftCategoryName, IconKey, QuotaResource as QuotaResourceName } from './api-types.ts';
+import type {
+  Accent,
+  DriftCategory as DriftCategoryName,
+  IconKey,
+  QuotaResource as QuotaResourceName,
+} from './api-types.ts';
 
 /**
  * What the drift check compares, per Worker, in the IDL's order: the Worker set, Custom Domains, zone routes, cron

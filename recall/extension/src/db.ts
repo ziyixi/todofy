@@ -86,7 +86,12 @@ function result<T>(request: IDBRequest<T>): Promise<T> {
 }
 
 /** Runs `work` in one transaction and waits for it to commit. Inside `work`, await only this transaction's requests. */
-async function transact<T>(db: IDBDatabase, store: string, mode: IDBTransactionMode, work: (store: IDBObjectStore) => Promise<T>): Promise<T> {
+async function transact<T>(
+  db: IDBDatabase,
+  store: string,
+  mode: IDBTransactionMode,
+  work: (store: IDBObjectStore) => Promise<T>,
+): Promise<T> {
   const tx = db.transaction(store, mode);
   const committed = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => {
@@ -114,7 +119,9 @@ export function getVisit(db: IDBDatabase, id: string): Promise<Visit | undefined
 
 /** The open visit of a tab, if it has one. */
 export function visitOfTab(db: IDBDatabase, tabId: number): Promise<Visit | undefined> {
-  return transact(db, 'visits', 'readonly', (store) => result(store.index('tabId').get(tabId) as IDBRequest<Visit | undefined>));
+  return transact(db, 'visits', 'readonly', (store) =>
+    result(store.index('tabId').get(tabId) as IDBRequest<Visit | undefined>),
+  );
 }
 
 /** A count of ongoing visits for local capture diagnostics, without reading their contents. */
@@ -137,7 +144,11 @@ export async function deleteVisit(db: IDBDatabase, id: string): Promise<void> {
 // ---- the outbox --------------------------------------------------------------------------------------------------------
 
 /** Puts an item into the outbox, replacing an older revision of it (whose place in the order it keeps). */
-export async function queueItem(db: IDBDatabase, item: Pick<OutboxItem, 'id' | 'kind' | 'json' | 'version'>, at: number): Promise<void> {
+export async function queueItem(
+  db: IDBDatabase,
+  item: Pick<OutboxItem, 'id' | 'kind' | 'json' | 'version'>,
+  at: number,
+): Promise<void> {
   await transact(db, 'outbox', 'readwrite', async (store) => {
     const existing = (await result(store.get(item.id))) as OutboxItem | undefined;
     const stored: OutboxItem = {
@@ -160,7 +171,12 @@ export function oldestItems(db: IDBDatabase, limit: number, maxBytes: number, at
       cursor.onsuccess = () => {
         const next = cursor.result;
         const item = next?.value as OutboxItem | undefined;
-        if (next === null || item === undefined || items.length >= limit || (items.length > 0 && bytes + item.bytes > maxBytes)) {
+        if (
+          next === null ||
+          item === undefined ||
+          items.length >= limit ||
+          (items.length > 0 && bytes + item.bytes > maxBytes)
+        ) {
           resolve(items);
           return;
         }
@@ -214,7 +230,9 @@ export async function settleItems(
 // ---- the token ---------------------------------------------------------------------------------------------------------
 
 export async function getToken(db: IDBDatabase): Promise<string> {
-  const row = await transact(db, 'kv', 'readonly', (store) => result(store.get('token') as IDBRequest<{ value?: unknown } | undefined>));
+  const row = await transact(db, 'kv', 'readonly', (store) =>
+    result(store.get('token') as IDBRequest<{ value?: unknown } | undefined>),
+  );
   return typeof row?.value === 'string' ? row.value : '';
 }
 

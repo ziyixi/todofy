@@ -5,7 +5,9 @@ import { allVisits, oldestItems } from '../src/db.ts';
 import { loadFocus } from '../src/focus.ts';
 
 export async function outbox(ctx: Context): Promise<IngestItem[]> {
-  return (await oldestItems(ctx.db, 10_000, Number.MAX_SAFE_INTEGER, ctx.now())).map((item) => JSON.parse(item.json) as IngestItem);
+  return (await oldestItems(ctx.db, 10_000, Number.MAX_SAFE_INTEGER, ctx.now())).map(
+    (item) => JSON.parse(item.json) as IngestItem,
+  );
 }
 
 export async function queuedVisits(ctx: Context): Promise<VisitItem[]> {

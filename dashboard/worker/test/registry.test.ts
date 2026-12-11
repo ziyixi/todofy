@@ -52,7 +52,13 @@ function contractSignals(): Record<string, string[]> {
   };
 }
 
-type Mutable<T> = { -readonly [K in keyof T]: T[K] extends readonly (infer U)[] ? Mutable<U>[] : T[K] extends object ? Mutable<T[K]> : T[K] };
+type Mutable<T> = {
+  -readonly [K in keyof T]: T[K] extends readonly (infer U)[]
+    ? Mutable<U>[]
+    : T[K] extends object
+      ? Mutable<T[K]>
+      : T[K];
+};
 
 /** A mutable copy of the registry plus the synthetic link-only entry `link-demo`. */
 function copy(): Mutable<RegistryDef> {
@@ -86,10 +92,26 @@ describe('the registry', () => {
   });
 
   it('registers the entries of the design, in their groups and order', () => {
-    const byGroup = (group: string) => REGISTRY.entries.filter((e) => e.group === group).sort((a, b) => a.order - b.order).map((e) => e.id);
+    const byGroup = (group: string) =>
+      REGISTRY.entries
+        .filter((e) => e.group === group)
+        .sort((a, b) => a.order - b.order)
+        .map((e) => e.id);
     // The design's entries keep their groups and order; an app added since (tools/new_app.py) joins its group's end.
     const groups = {
-      apps: ['mail-hero', 'todofy', 'links', 'watch', 'fleet', 'mailsort', 'recall', 'newsletter-console', 'tasks', 'model-router', 'storage'],
+      apps: [
+        'mail-hero',
+        'todofy',
+        'links',
+        'watch',
+        'fleet',
+        'mailsort',
+        'recall',
+        'newsletter-console',
+        'tasks',
+        'model-router',
+        'storage',
+      ],
       sites: ['website'],
       services: ['notion-publish', 'newsletter', 'personal-mcp', 'codex-gateway'],
       hidden: ['home', 'self-hosted', 'platform-runtime'],
@@ -128,7 +150,12 @@ describe('the registry', () => {
     const byId = (id: string) => REGISTRY.entries.find((e) => e.id === id);
     expect(byId('newsletter')).toMatchObject({ name: 'Newsletter 引擎', group: 'services', url: null });
     expect(byId('newsletter')?.description).toContain('Notion 为异步备份');
-    expect(byId('newsletter-console')).toMatchObject({ name: '每日简报', group: 'apps', access: true, status: { type: 'ops_v1', binding: 'NEWSLETTER_CONSOLE', guard: false } });
+    expect(byId('newsletter-console')).toMatchObject({
+      name: '每日简报',
+      group: 'apps',
+      access: true,
+      status: { type: 'ops_v1', binding: 'NEWSLETTER_CONSOLE', guard: false },
+    });
     const newsletter = REGISTRY.flows.find((f) => f.id === 'daily-newsletter');
     // Stage ids stay stable for reminders already targeted at them.
     expect(newsletter?.stages.map((s) => [s.id, s.name, s.entry])).toEqual([
@@ -141,7 +168,9 @@ describe('the registry', () => {
 
   it('gives no tile with a health level an accent that reads as a status colour', () => {
     // design-v2 §7: status colours only inside shape + word marks. Rose's chip next to ● 正常 reads as ■ 故障.
-    const judged = REGISTRY.entries.filter((e) => e.group !== 'hidden' && e.status.type !== 'none' && e.status.type !== 'link_only');
+    const judged = REGISTRY.entries.filter(
+      (e) => e.group !== 'hidden' && e.status.type !== 'none' && e.status.type !== 'link_only',
+    );
     expect(judged.map((e) => e.id)).toEqual(expect.arrayContaining(['links', 'watch']));
     for (const e of judged) expect(e.accent, e.id).not.toBe('rose');
     expect(REGISTRY.entries.find((e) => e.id === 'links')?.accent).toBe('slate');
@@ -171,49 +200,104 @@ describe('the registry', () => {
     expect(resourceByMatch('do', 'a013ef9fa45048d4b4f7bfcc641b57ea')?.id).toBe('todofy-core-do');
     expect(resourceByMatch('do', 'acddddf88d624194a68af430fd1a90ff')?.id).toBe('home-state');
     // The links app: its Worker and D1 database, under its tile (no flow takes part).
-    expect(resourceByMatch('d1', '2f8c5331-06ce-4347-8c0a-90fe51c82260')).toMatchObject({ id: 'links-db', entry: 'links' });
+    expect(resourceByMatch('d1', '2f8c5331-06ce-4347-8c0a-90fe51c82260')).toMatchObject({
+      id: 'links-db',
+      entry: 'links',
+    });
     expect(entryOfScript('links')).toBe('links');
     expect(flowsOfScript('links')).toEqual([]);
     expect(entryOfScript('personal-mcp')).toBe('personal-mcp');
     expect(flowsOfScript('personal-mcp')).toEqual([]);
     expect(REGISTRY.entries.find((e) => e.id === 'personal-mcp')).toMatchObject({
-      group: 'services', access: true, status: { type: 'ops_v1', binding: 'PERSONAL_MCP', guard: true },
+      group: 'services',
+      access: true,
+      status: { type: 'ops_v1', binding: 'PERSONAL_MCP', guard: true },
     });
     expect(resourceByMatch('r2', 'someone-elses-bucket')).toBeUndefined();
     // Not an app of the monorepo: the self-hosted servers' backups, named under a hidden entry.
-    expect(resourceByMatch('r2', 'vultr-backup')).toMatchObject({ id: 'vps-backup', name: 'VPS 备份', entry: 'self-hosted' });
-    expect(REGISTRY.entries.find((e) => e.id === 'self-hosted')).toMatchObject({ group: 'hidden', url: null, status: { type: 'none' } });
+    expect(resourceByMatch('r2', 'vultr-backup')).toMatchObject({
+      id: 'vps-backup',
+      name: 'VPS 备份',
+      entry: 'self-hosted',
+    });
+    expect(REGISTRY.entries.find((e) => e.id === 'self-hosted')).toMatchObject({
+      group: 'hidden',
+      url: null,
+      status: { type: 'none' },
+    });
     expect(REGISTRY.workers.filter((w) => w.entry === 'self-hosted')).toEqual([]);
     // Only Storage may await its first deployment's namespace capture.
     const unmatched = REGISTRY.resources.filter((r) => r.match === null).map((r) => r.id);
     expect(unmatched).toEqual(RESOURCE_IDENTITIES['storage-state'] ? [] : ['storage-state']);
     expect(entryOfScript('storage')).toBe('storage');
-    expect(REGISTRY.resources.find((r) => r.id === 'storage-state')).toMatchObject({ kind: 'do', entry: 'storage', script: 'storage' });
-    expect(resourceByMatch('do', '7d90ef3fb1d44ac591a3b21c99fdcccc')).toMatchObject({ id: 'tasks-jobs', kind: 'do', entry: 'tasks', script: 'tasks' });
-    expect(resourceByMatch('do', '17bc24e2ecee44f5887d3a82ba9578d5')).toMatchObject({ id: 'links-backup', kind: 'do', entry: 'links', script: 'links' });
-    expect(REGISTRY.resources.find((r) => r.id === 'recall-state')).toMatchObject({ kind: 'do', entry: 'recall', script: 'recall' });
-    expect(resourceByMatch('r2', 'recall-store')).toMatchObject({ id: 'recall-store', entry: 'recall' });
-    expect(REGISTRY.resources.find((r) => r.id === 'mailsort-state')).toMatchObject({ kind: 'do', entry: 'mailsort', script: 'mailsort' });
-    expect(REGISTRY.entries.find((entry) => entry.id === 'mailsort')?.status).toMatchObject({ type: 'ops_v1', guard: false });
-    expect(REGISTRY.resources.find((r) => r.id === 'fleet-state')).toMatchObject({
-      kind: 'do', entry: 'fleet', script: 'fleet',
+    expect(REGISTRY.resources.find((r) => r.id === 'storage-state')).toMatchObject({
+      kind: 'do',
+      entry: 'storage',
+      script: 'storage',
     });
-    expect(resourceByMatch('do', 'd58e1bdabacb4d14bbba1887f169c8b4')).toMatchObject({ id: 'watch-state', entry: 'watch' });
+    expect(resourceByMatch('do', '7d90ef3fb1d44ac591a3b21c99fdcccc')).toMatchObject({
+      id: 'tasks-jobs',
+      kind: 'do',
+      entry: 'tasks',
+      script: 'tasks',
+    });
+    expect(resourceByMatch('do', '17bc24e2ecee44f5887d3a82ba9578d5')).toMatchObject({
+      id: 'links-backup',
+      kind: 'do',
+      entry: 'links',
+      script: 'links',
+    });
+    expect(REGISTRY.resources.find((r) => r.id === 'recall-state')).toMatchObject({
+      kind: 'do',
+      entry: 'recall',
+      script: 'recall',
+    });
+    expect(resourceByMatch('r2', 'recall-store')).toMatchObject({ id: 'recall-store', entry: 'recall' });
+    expect(REGISTRY.resources.find((r) => r.id === 'mailsort-state')).toMatchObject({
+      kind: 'do',
+      entry: 'mailsort',
+      script: 'mailsort',
+    });
+    expect(REGISTRY.entries.find((entry) => entry.id === 'mailsort')?.status).toMatchObject({
+      type: 'ops_v1',
+      guard: false,
+    });
+    expect(REGISTRY.resources.find((r) => r.id === 'fleet-state')).toMatchObject({
+      kind: 'do',
+      entry: 'fleet',
+      script: 'fleet',
+    });
+    expect(resourceByMatch('do', 'd58e1bdabacb4d14bbba1887f169c8b4')).toMatchObject({
+      id: 'watch-state',
+      entry: 'watch',
+    });
     expect(resourceByMatch('do', 'aa1c7803e2a846c191102824560a9fac')).toMatchObject({
-      id: 'personal-mcp-subscriptions', kind: 'do', entry: 'personal-mcp', script: 'personal-mcp',
+      id: 'personal-mcp-subscriptions',
+      kind: 'do',
+      entry: 'personal-mcp',
+      script: 'personal-mcp',
     });
   });
 
-  it('declares the guard as the operation shed of exactly the guarded entries, within ops-v1\'s bound', () => {
+  it("declares the guard as the operation shed of exactly the guarded entries, within ops-v1's bound", () => {
     const guarded = REGISTRY.entries.filter((e) => e.status.type === 'ops_v1' && e.status.guard).map((e) => e.id);
     expect(guarded).toEqual(['mail-hero', 'todofy', 'watch', 'personal-mcp']);
     const shed = REGISTRY.operations.filter((op) => op.method === 'set_guard');
     expect(shed.map((op) => op.entry)).toEqual(guarded);
     for (const op of shed) {
       expect(op).toMatchObject({
-        id: 'shed', tier: 'T1', undo: 'expires', until_max_hours: OPS_LIMITS.guardMaxAheadSeconds / 3600, target: null, per_utc_day: null, via: null,
+        id: 'shed',
+        tier: 'T1',
+        undo: 'expires',
+        until_max_hours: OPS_LIMITS.guardMaxAheadSeconds / 3600,
+        target: null,
+        per_utc_day: null,
+        via: null,
         cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
-        expected_signals: [{ source: op.entry, code: 'guard_shed' }, { source: 'dashboard', code: 'guard_shed' }],
+        expected_signals: [
+          { source: op.entry, code: 'guard_shed' },
+          { source: 'dashboard', code: 'guard_shed' },
+        ],
       });
     }
     expect(operationOf('mail-hero', 'shed')).toBe(shed[0]);
@@ -247,11 +331,16 @@ describe('the registry', () => {
     expect(new TextEncoder().encode(body).byteLength).toBeLessThanOrEqual(viewBodyBudget('registry'));
     expect(body).not.toContain('MAIL_HERO');
     // Nor are the probes, the links app's outside Access beside its Ops status included.
-    for (const probe of ['build-info', 'manifest.webmanifest', 'robots.txt', 'content_type', 'outside_access', 'probe']) expect(body).not.toContain(probe);
+    for (const probe of ['build-info', 'manifest.webmanifest', 'robots.txt', 'content_type', 'outside_access', 'probe'])
+      expect(body).not.toContain(probe);
     expect(body).not.toContain('GitHub');
     const view = registryView('abc123');
     expect(view.entries.find((e) => e.id === 'links')).toMatchObject({
-      status_type: 'ops_v1', url: 'https://s.ziyixi.science/_/', host: 's.ziyixi.science', access: true, scripts: ['links'],
+      status_type: 'ops_v1',
+      url: 'https://s.ziyixi.science/_/',
+      host: 's.ziyixi.science',
+      access: true,
+      scripts: ['links'],
     });
     const linkOnly = registryView('abc123', withLinkOnly()).entries.find((e) => e.id === LINK_ONLY_ENTRY.id);
     expect(linkOnly).toMatchObject({ status_type: 'link_only', host: 'link-demo.ziyixi.science', scripts: [] });
@@ -294,7 +383,10 @@ describe('validateRegistry', () => {
     ] as const) {
       const r = copy();
       entry(r, 'link-demo').url = url;
-      expect(problems(r).some((p) => p.startsWith('entry link-demo url') && p.includes(problem)), url).toBe(true);
+      expect(
+        problems(r).some((p) => p.startsWith('entry link-demo url') && p.includes(problem)),
+        url,
+      ).toBe(true);
     }
   });
 
@@ -305,10 +397,19 @@ describe('validateRegistry', () => {
   });
 
   it('refuses anything that looks private', () => {
-    for (const text of ['owner@example.com 的站点', '在 10.0.0.2 上', 'localhost 服务', '需要 token', '0123456789abcdef0123456789abcdef']) {
+    for (const text of [
+      'owner@example.com 的站点',
+      '在 10.0.0.2 上',
+      'localhost 服务',
+      '需要 token',
+      '0123456789abcdef0123456789abcdef',
+    ]) {
       const r = copy();
       entry(r, 'newsletter').description = text;
-      expect(problems(r).some((p) => p.startsWith('privacy:')), text).toBe(true);
+      expect(
+        problems(r).some((p) => p.startsWith('privacy:')),
+        text,
+      ).toBe(true);
     }
   });
 
@@ -336,22 +437,36 @@ describe('validateRegistry', () => {
 
   it('checks status sources against kinds, workers and Access', () => {
     const r = copy();
-    entry(r, 'link-demo').status = { type: 'public_http', url: 'https://link-demo.ziyixi.science/', expect: [200], enabled: true };
+    entry(r, 'link-demo').status = {
+      type: 'public_http',
+      url: 'https://link-demo.ziyixi.science/',
+      expect: [200],
+      enabled: true,
+    };
     entry(r, 'newsletter').status = { type: 'analytics', max_idle_hours: 26 };
     const found = problems(r);
     expect(found).toContain('entry link-demo: an Access-protected host cannot be probed publicly');
     expect(found).toContain('entry newsletter: analytics needs a worker');
     // Declaring the path outside Access (and the rest of what that needs) is what allows it.
     const exempt = copy();
-    entry(exempt, 'link-demo').status = { type: 'public_http', url: 'https://link-demo.ziyixi.science/robots.txt', expect: [200], content_type: 'text/plain', outside_access: true, enabled: true };
-    expect(problems(exempt).filter(problem => !problem.startsWith('budget:'))).toEqual([]);
+    entry(exempt, 'link-demo').status = {
+      type: 'public_http',
+      url: 'https://link-demo.ziyixi.science/robots.txt',
+      expect: [200],
+      content_type: 'text/plain',
+      outside_access: true,
+      enabled: true,
+    };
+    expect(problems(exempt).filter((problem) => !problem.startsWith('budget:'))).toEqual([]);
     const linkOnly = copy();
     entry(linkOnly, 'link-demo').tile_metric = { kind: 'latency' };
     expect(problems(linkOnly)).toContain('entry link-demo: tile_metric latency does not fit status link_only');
   });
 
   it('needs every status none to declare its reason and a short Chinese note', () => {
-    const declared = REGISTRY.entries.flatMap((e) => (e.status.type === 'none' ? [[e.id, e.status.reason] as const] : []));
+    const declared = REGISTRY.entries.flatMap((e) =>
+      e.status.type === 'none' ? [[e.id, e.status.reason] as const] : [],
+    );
     expect(Object.fromEntries(declared)).toEqual({
       'platform-runtime': 'via_fleet',
       'self-hosted': 'resource_only',
@@ -360,8 +475,14 @@ describe('validateRegistry', () => {
       [{ type: 'none', reason: 'later', note: '合成的说明' }, 'entry storage: unknown reason later for none'],
       [{ type: 'none', reason: 'binding_pending', note: '' }, 'entry storage: none needs a short Chinese note'],
       [{ type: 'none', reason: 'binding_pending', note: 'pending' }, 'entry storage: none needs a short Chinese note'],
-      [{ type: 'none', reason: 'binding_pending', note: '长'.repeat(41) }, 'entry storage: none needs a short Chinese note'],
-      [{ type: 'none', reason: 'binding_pending', note: '合成\u200b说明' }, 'entry storage: none needs a short Chinese note'],
+      [
+        { type: 'none', reason: 'binding_pending', note: '长'.repeat(41) },
+        'entry storage: none needs a short Chinese note',
+      ],
+      [
+        { type: 'none', reason: 'binding_pending', note: '合成\u200b说明' },
+        'entry storage: none needs a short Chinese note',
+      ],
     ] as const) {
       const r = copy();
       entry(r, 'storage').status = status as unknown as Mutable<EntryDef>['status'];
@@ -375,10 +496,19 @@ describe('validateRegistry', () => {
     const cases: [(probe: Probe) => void, string][] = [
       [(p) => delete p.content_type, 'entry links: a probe outside Access needs content_type'],
       [(p) => (p.expect = [200, 302]), 'entry links: a probe outside Access expects 2xx only'],
-      [(p) => (p.url = 'https://s.ziyixi.science/_/'), 'entry links: a probe outside Access cannot be the Access-protected url'],
-      [(p) => (p.url = 'https://elsewhere.ziyixi.science/robots.txt'), "entry links: a probe outside Access is on the entry's own host"],
+      [
+        (p) => (p.url = 'https://s.ziyixi.science/_/'),
+        'entry links: a probe outside Access cannot be the Access-protected url',
+      ],
+      [
+        (p) => (p.url = 'https://elsewhere.ziyixi.science/robots.txt'),
+        "entry links: a probe outside Access is on the entry's own host",
+      ],
       [(p) => delete p.outside_access, 'entry links: an Access-protected host cannot be probed publicly'],
-      [(p) => (p.content_type = 'Application/JSON; charset=utf-8'), 'entry links: content_type is not a lowercase media type'],
+      [
+        (p) => (p.content_type = 'Application/JSON; charset=utf-8'),
+        'entry links: content_type is not a lowercase media type',
+      ],
     ];
     expect(problems(copy())).toEqual([]);
     for (const [change, problem] of cases) {
@@ -403,7 +533,14 @@ describe('validateRegistry', () => {
     expect(problems(workerless)).toContain('entry links: a probe beside ops_v1 needs a worker');
     // A public host never claims to be outside Access, and error_rate needs Workers to judge.
     const site = copy();
-    entry(site, 'website').status = { type: 'public_http', url: 'https://www.ziyixi.science/build-info.json', expect: [200], outside_access: true, error_rate: true, enabled: true };
+    entry(site, 'website').status = {
+      type: 'public_http',
+      url: 'https://www.ziyixi.science/build-info.json',
+      expect: [200],
+      outside_access: true,
+      error_rate: true,
+      enabled: true,
+    };
     withoutWorkers(site, 'website');
     const found = problems(site);
     expect(found).toContain('entry website: outside_access is only for an Access-protected host');
@@ -413,20 +550,35 @@ describe('validateRegistry', () => {
   it('reads an OpsStatus body only from a public_http probe that answers JSON with 200, whose entry may then name its signals', () => {
     type Probe = Mutable<PublicProbe>;
     type Ops = Extract<Mutable<EntryDef>['status'], { type: 'ops_v1' }>;
-    const PROBE: Probe = { url: 'https://probe-demo.ziyixi.science/healthz/ops', expect: [200], content_type: 'application/json', outside_access: true, body: 'ops_v1' };
+    const PROBE: Probe = {
+      url: 'https://probe-demo.ziyixi.science/healthz/ops',
+      expect: [200],
+      content_type: 'application/json',
+      outside_access: true,
+      body: 'ops_v1',
+    };
     const asStatus = (change: (probe: Probe) => void): Mutable<RegistryDef> => {
       const r = copy();
       const probe: Probe = { ...PROBE, expect: [...PROBE.expect] };
       change(probe);
       r.entries.push({
-        ...entry(r, 'link-demo'), id: 'probe-demo', url: 'https://probe-demo.ziyixi.science/', order: 99,
-        status: { type: 'public_http', ...probe, enabled: true }, tile_metric: { kind: 'counter', name: 'backup_age_hours' }, app_only_signals: ['backup_stale'],
+        ...entry(r, 'link-demo'),
+        id: 'probe-demo',
+        url: 'https://probe-demo.ziyixi.science/',
+        order: 99,
+        status: { type: 'public_http', ...probe, enabled: true },
+        tile_metric: { kind: 'counter', name: 'backup_age_hours' },
+        app_only_signals: ['backup_stale'],
       });
       return r;
     };
     expect(problems(asStatus(() => undefined))).toEqual([]);
-    expect(problems(asStatus((p) => (p.content_type = 'text/plain')))).toContain('entry probe-demo: an ops_v1 body needs content_type application/json');
-    expect(problems(asStatus((p) => (p.expect = [200, 204])))).toContain('entry probe-demo: an ops_v1 body expects 200 only');
+    expect(problems(asStatus((p) => (p.content_type = 'text/plain')))).toContain(
+      'entry probe-demo: an ops_v1 body needs content_type application/json',
+    );
+    expect(problems(asStatus((p) => (p.expect = [200, 204])))).toContain(
+      'entry probe-demo: an ops_v1 body expects 200 only',
+    );
     // Beside an ops_v1 status the app answers itself: a probe there never reads a body.
     const beside = copy();
     const ops = entry(beside, 'links').status as Ops;
@@ -464,7 +616,9 @@ describe('validateRegistry', () => {
     const deliver = flow(r, 'mail-to-task').stages.find((s) => s.id === 'deliver');
     if (deliver === undefined) throw new Error('deliver');
     deliver.signals = deliver.signals.filter((code) => code !== 'policy_error');
-    expect(problems(r, known)).toContain('entry mail-hero: signal policy_error is claimed by no stage (add it to a stage or app_only_signals)');
+    expect(problems(r, known)).toContain(
+      'entry mail-hero: signal policy_error is claimed by no stage (add it to a stage or app_only_signals)',
+    );
     expect(problems(copy(), { ...known, todofy: [...(known.todofy ?? []), 'brand_new_signal'] })).toContain(
       'entry todofy: signal brand_new_signal is claimed by no stage (add it to a stage or app_only_signals)',
     );
@@ -489,13 +643,28 @@ describe('validateRegistry', () => {
   it('checks operations: entries, codes, tiers, bounds, who may ask and the signals a run causes', () => {
     const r = copy();
     const base: Mutable<OperationDef> = {
-      entry: 'mail-hero', id: 'synthetic_run', title: '合成操作', description: '合成的操作', method: 'run_op', tier: 'T1', undo: 'idempotent',
-      until_max_hours: null, target: null, per_utc_day: null, via: null, cost: { source_requests: 0, storage_requests: null, model_microusd: 0 },
-      expected_signals: [{ source: 'mail-hero', code: 'backup_active' }, { source: 'dashboard', code: 'guard_shed' }],
+      entry: 'mail-hero',
+      id: 'synthetic_run',
+      title: '合成操作',
+      description: '合成的操作',
+      method: 'run_op',
+      tier: 'T1',
+      undo: 'idempotent',
+      until_max_hours: null,
+      target: null,
+      per_utc_day: null,
+      via: null,
+      cost: { source_requests: 0, storage_requests: null, model_microusd: 0 },
+      expected_signals: [
+        { source: 'mail-hero', code: 'backup_active' },
+        { source: 'dashboard', code: 'guard_shed' },
+      ],
     };
     expect(problems({ ...r, operations: [...r.operations, base] })).toEqual([]);
     // An entry whose Ops entrypoint a later release binds may already declare one (Home reaches none yet).
-    expect(problems({ ...r, operations: [...r.operations, { ...base, entry: 'newsletter-console', expected_signals: [] }] })).toEqual([]);
+    expect(
+      problems({ ...r, operations: [...r.operations, { ...base, entry: 'newsletter-console', expected_signals: [] }] }),
+    ).toEqual([]);
     const cases: [Partial<Mutable<OperationDef>>, string][] = [
       [{ entry: 'nowhere' }, 'operation nowhere:synthetic_run: unknown entry'],
       [{ id: 'Synthetic-Run' }, 'operation mail-hero:Synthetic-Run: id pattern'],
@@ -508,42 +677,137 @@ describe('validateRegistry', () => {
       [{ per_utc_day: 0 }, 'operation mail-hero:synthetic_run: per_utc_day'],
       [{ via: ['owner_home', 'owner_home'] }, 'operation mail-hero:synthetic_run: via'],
       [{ via: ['home', 'agent', 'owner_mcp', 'owner_home'] }, 'operation mail-hero:synthetic_run: via'],
-      [{ via: ['owner_home'] }, 'operation mail-hero:synthetic_run: a T1 operation is the agent\'s to run'],
-      [{ cost: { source_requests: -1, storage_requests: null, model_microusd: 0 } }, 'operation mail-hero:synthetic_run: cost source_requests'],
-      [{ cost: { source_requests: 0, storage_requests: null, model_microusd: null } }, 'operation mail-hero:synthetic_run: a T1 operation declares its model spend cap'],
-      [{ expected_signals: [{ source: 'todofy', code: 'guard_shed' }] }, 'operation mail-hero:synthetic_run: expected signal source todofy'],
-      [{ expected_signals: [{ source: 'mail-hero', code: 'not_placed' }] }, 'operation mail-hero:synthetic_run: expected signal not_placed is not one the registry places'],
-      [{ expected_signals: [{ source: 'dashboard', code: 'a' }, { source: 'dashboard', code: 'a' }] }, 'operation mail-hero:synthetic_run: expected signal twice'],
-      [{ entry: 'website' }, 'operation website:synthetic_run: run_op needs the entry\'s own Ops binding (or none yet)'],
-      [{ entry: 'newsletter' }, 'operation newsletter:synthetic_run: run_op needs the entry\'s own Ops binding (or none yet)'],
+      [{ via: ['owner_home'] }, "operation mail-hero:synthetic_run: a T1 operation is the agent's to run"],
+      [
+        { cost: { source_requests: -1, storage_requests: null, model_microusd: 0 } },
+        'operation mail-hero:synthetic_run: cost source_requests',
+      ],
+      [
+        { cost: { source_requests: 0, storage_requests: null, model_microusd: null } },
+        'operation mail-hero:synthetic_run: a T1 operation declares its model spend cap',
+      ],
+      [
+        { expected_signals: [{ source: 'todofy', code: 'guard_shed' }] },
+        'operation mail-hero:synthetic_run: expected signal source todofy',
+      ],
+      [
+        { expected_signals: [{ source: 'mail-hero', code: 'not_placed' }] },
+        'operation mail-hero:synthetic_run: expected signal not_placed is not one the registry places',
+      ],
+      [
+        {
+          expected_signals: [
+            { source: 'dashboard', code: 'a' },
+            { source: 'dashboard', code: 'a' },
+          ],
+        },
+        'operation mail-hero:synthetic_run: expected signal twice',
+      ],
+      [{ entry: 'website' }, "operation website:synthetic_run: run_op needs the entry's own Ops binding (or none yet)"],
+      [
+        { entry: 'newsletter' },
+        "operation newsletter:synthetic_run: run_op needs the entry's own Ops binding (or none yet)",
+      ],
       // Fleet's view of the platform runtime is not an Ops entrypoint Home will bind.
-      [{ entry: 'platform-runtime', expected_signals: [] }, 'operation platform-runtime:synthetic_run: run_op needs the entry\'s own Ops binding (or none yet)'],
+      [
+        { entry: 'platform-runtime', expected_signals: [] },
+        "operation platform-runtime:synthetic_run: run_op needs the entry's own Ops binding (or none yet)",
+      ],
       [{ method: 'set_guard' }, 'operation mail-hero:synthetic_run: the guard is the T1 operation shed'],
-      [{ method: 'set_guard', id: 'shed', undo: 'expires', until_max_hours: 37, expected_signals: [] }, 'operation mail-hero:shed: the guard\'s bound is ops-v1\'s'],
-      [{ method: 'set_guard', id: 'shed', entry: 'fleet', undo: 'expires', until_max_hours: 36, expected_signals: [] }, 'operation fleet:shed: set_guard needs a guarded ops_v1 entry'],
+      [
+        { method: 'set_guard', id: 'shed', undo: 'expires', until_max_hours: 37, expected_signals: [] },
+        "operation mail-hero:shed: the guard's bound is ops-v1's",
+      ],
+      [
+        { method: 'set_guard', id: 'shed', entry: 'fleet', undo: 'expires', until_max_hours: 36, expected_signals: [] },
+        'operation fleet:shed: set_guard needs a guarded ops_v1 entry',
+      ],
       // Home's own operations are its own entry's, and an app's run never is.
-      [{ method: 'home', expected_signals: [] }, 'operation mail-hero:synthetic_run: home needs Home\'s own entry'],
-      [{ entry: 'home', expected_signals: [] }, 'operation home:synthetic_run: run_op needs the entry\'s own Ops binding (or none yet)'],
+      [{ method: 'home', expected_signals: [] }, "operation mail-hero:synthetic_run: home needs Home's own entry"],
+      [
+        { entry: 'home', expected_signals: [] },
+        "operation home:synthetic_run: run_op needs the entry's own Ops binding (or none yet)",
+      ],
       // The deployment daemon's operations: its own closed list, for a VPS app, with nothing it takes no part in.
-      [{ method: 'platform_op', id: 'newsletter_notion_retry', expected_signals: [] }, 'operation mail-hero:newsletter_notion_retry: platform_op needs a VPS app\'s entry'],
-      [{ method: 'platform_op', entry: 'newsletter', expected_signals: [] }, 'operation newsletter:synthetic_run: platform_op is one of platform.ops.v1\'s operations'],
-      [{ method: 'platform_op', entry: 'newsletter', id: 'newsletter_notion_retry', per_utc_day: 1, expected_signals: [] },
-        'operation newsletter:newsletter_notion_retry: platform_op takes no target, until, daily limit or caller restriction'],
-      [{ method: 'platform_op', entry: 'newsletter', id: 'newsletter_notion_retry', target: 'issue', expected_signals: [] },
-        'operation newsletter:newsletter_notion_retry: platform_op takes no target, until, daily limit or caller restriction'],
+      [
+        { method: 'platform_op', id: 'newsletter_notion_retry', expected_signals: [] },
+        "operation mail-hero:newsletter_notion_retry: platform_op needs a VPS app's entry",
+      ],
+      [
+        { method: 'platform_op', entry: 'newsletter', expected_signals: [] },
+        "operation newsletter:synthetic_run: platform_op is one of platform.ops.v1's operations",
+      ],
+      [
+        {
+          method: 'platform_op',
+          entry: 'newsletter',
+          id: 'newsletter_notion_retry',
+          per_utc_day: 1,
+          expected_signals: [],
+        },
+        'operation newsletter:newsletter_notion_retry: platform_op takes no target, until, daily limit or caller restriction',
+      ],
+      [
+        {
+          method: 'platform_op',
+          entry: 'newsletter',
+          id: 'newsletter_notion_retry',
+          target: 'issue',
+          expected_signals: [],
+        },
+        'operation newsletter:newsletter_notion_retry: platform_op takes no target, until, daily limit or caller restriction',
+      ],
     ];
-    for (const [change, problem] of cases) expect(problems({ ...r, operations: [...r.operations, { ...base, ...change }] }), problem).toContain(problem);
-    expect(problems({ ...r, operations: [...r.operations, base, base] })).toContain('operation mail-hero:synthetic_run: duplicate');
-    expect(problems({ ...r, operations: [...r.operations, { ...base, entry: 'home', method: 'home', expected_signals: [] }] })).toEqual([]);
-    expect(problems({ ...r, operations: [...r.operations.filter((op) => op.entry !== 'newsletter'),
-      { ...base, entry: 'newsletter', id: 'newsletter_notion_reconcile', method: 'platform_op', expected_signals: [] }] })).toEqual([]);
+    for (const [change, problem] of cases)
+      expect(problems({ ...r, operations: [...r.operations, { ...base, ...change }] }), problem).toContain(problem);
+    expect(problems({ ...r, operations: [...r.operations, base, base] })).toContain(
+      'operation mail-hero:synthetic_run: duplicate',
+    );
+    expect(
+      problems({
+        ...r,
+        operations: [...r.operations, { ...base, entry: 'home', method: 'home', expected_signals: [] }],
+      }),
+    ).toEqual([]);
+    expect(
+      problems({
+        ...r,
+        operations: [
+          ...r.operations.filter((op) => op.entry !== 'newsletter'),
+          {
+            ...base,
+            entry: 'newsletter',
+            id: 'newsletter_notion_reconcile',
+            method: 'platform_op',
+            expected_signals: [],
+          },
+        ],
+      }),
+    ).toEqual([]);
     // Only a T2 operation, which waits for the owner's approval, may leave its model spend uncapped.
     const uncapped = { source_requests: null, storage_requests: null, model_microusd: null };
     expect(problems({ ...r, operations: [...r.operations, { ...base, tier: 'T2', cost: uncapped }] })).toEqual([]);
     // The guard both ways: a guarded entry without shed, and shed on an entry the registry does not guard.
-    expect(problems({ ...r, operations: r.operations.filter((op) => op.entry !== 'watch') })).toContain('entry watch: a guarded entry declares the operation shed, and only a guarded one');
-    expect(problems({ ...r, operations: [...r.operations, { ...base, entry: 'fleet', id: 'shed', method: 'set_guard', undo: 'expires', until_max_hours: 36, expected_signals: [] }] }))
-      .toContain('entry fleet: a guarded entry declares the operation shed, and only a guarded one');
+    expect(problems({ ...r, operations: r.operations.filter((op) => op.entry !== 'watch') })).toContain(
+      'entry watch: a guarded entry declares the operation shed, and only a guarded one',
+    );
+    expect(
+      problems({
+        ...r,
+        operations: [
+          ...r.operations,
+          {
+            ...base,
+            entry: 'fleet',
+            id: 'shed',
+            method: 'set_guard',
+            undo: 'expires',
+            until_max_hours: 36,
+            expected_signals: [],
+          },
+        ],
+      }),
+    ).toContain('entry fleet: a guarded entry declares the operation shed, and only a guarded one');
   });
 
   it('enforces the per-tick outbound budget', () => {
@@ -555,12 +819,20 @@ describe('validateRegistry', () => {
     // Ops entries are calls into other Workers too.
     const w = copy();
     for (let i = 0; i < 10; i++) w.entries.push({ ...entry(w, 'tasks'), id: `ops-${String(i)}`, order: 40 + i });
-    expect(problems(w)).toContain(`budget: ${String(workerCallsPerTick(w))} Worker calls per tick > ${String(MAX_WORKER_CALLS)}`);
+    expect(problems(w)).toContain(
+      `budget: ${String(workerCallsPerTick(w))} Worker calls per tick > ${String(MAX_WORKER_CALLS)}`,
+    );
   });
 });
 
 it('registers every configured account resource, including bootstrap state', () => {
   // A future namespace awaiting its Worker's first deploy would have no identity on either side.
-  for (const kind of ['d1', 'do', 'r2'] as const) expect(REGISTRY.resources.filter(r => r.kind === kind && r.match !== null).map(r => r.match).sort()).toEqual(inventory[kind]);
-  expect(REGISTRY.workers.map(w => w.script).sort()).toEqual(inventory.workers);
+  for (const kind of ['d1', 'do', 'r2'] as const)
+    expect(
+      REGISTRY.resources
+        .filter((r) => r.kind === kind && r.match !== null)
+        .map((r) => r.match)
+        .sort(),
+    ).toEqual(inventory[kind]);
+  expect(REGISTRY.workers.map((w) => w.script).sort()).toEqual(inventory.workers);
 });

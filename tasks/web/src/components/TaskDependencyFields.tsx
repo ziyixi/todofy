@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { Link2, Plus, X } from "lucide-react";
-import { api, describeError, type Task } from "../api";
+import { useEffect, useState } from 'react';
+import { Link2, Plus, X } from 'lucide-react';
+import { api, describeError, type Task } from '../api';
 
 /** What the task waits for, as GetTask answered it; each change is one write of the task's dependencies. */
 export function TaskDependencyFields({
@@ -15,11 +15,11 @@ export function TaskDependencyFields({
   /** The task as Tasks saved it: a dependency write changes its etag. */
   onSaved: (task: Task) => void;
 }) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState('');
   const [picking, setPicking] = useState(false);
   const [results, setResults] = useState<Task[]>([]);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
   const dependencies = task.dependencies;
   useEffect(() => {
     if (!picking || !query.trim()) {
@@ -29,16 +29,12 @@ export function TaskDependencyFields({
     let active = true;
     const timer = window.setTimeout(() => {
       void api
-        .listTasks({ view: "all", query: query.trim(), pageSize: 20 })
+        .listTasks({ view: 'all', query: query.trim(), pageSize: 20 })
         .then((value) => {
           if (active)
             setResults(
               value.tasks.filter(
-                (value) =>
-                  value.id !== task.id &&
-                  !dependencies.some(
-                    (edge) => edge.prerequisiteId === value.id,
-                  ),
+                (value) => value.id !== task.id && !dependencies.some((edge) => edge.prerequisiteId === value.id),
               ),
             );
         })
@@ -54,12 +50,10 @@ export function TaskDependencyFields({
   const blocked = dependencies.some((edge) => !edge.done);
   async function change(prerequisiteId: string, waits: boolean) {
     setSaving(true);
-    setError("");
+    setError('');
     try {
       const prerequisites = [
-        ...dependencies
-          .map((edge) => edge.prerequisiteId)
-          .filter((id) => id !== prerequisiteId),
+        ...dependencies.map((edge) => edge.prerequisiteId).filter((id) => id !== prerequisiteId),
         ...(waits ? [prerequisiteId] : []),
       ];
       const saved = await api.updateTask({
@@ -69,10 +63,10 @@ export function TaskDependencyFields({
           name: task.name,
           dependencies: prerequisites.map((id) => ({ prerequisiteId: id })),
         },
-        updateMask: { paths: ["dependencies"] },
+        updateMask: { paths: ['dependencies'] },
       });
       setPicking(false);
-      setQuery("");
+      setQuery('');
       onSaved(saved);
     } catch (reason) {
       setError(describeError(reason));
@@ -83,20 +77,12 @@ export function TaskDependencyFields({
   return (
     <section className="task-dependencies" aria-label="Task dependencies">
       <h3>
-        <Link2 size={13} /> Depends on{" "}
-        {blocked && <span className="dependency-blocked">Blocked</span>}
+        <Link2 size={13} /> Depends on {blocked && <span className="dependency-blocked">Blocked</span>}
       </h3>
       {dependencies.map((edge) => (
-        <div
-          className={`task-dependency-row ${edge.done ? "is-done" : ""}`}
-          key={edge.prerequisiteId}
-        >
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => onOpen(edge.prerequisiteId)}
-          >
-            {edge.title || "Referenced task"}
+        <div className={`task-dependency-row ${edge.done ? 'is-done' : ''}`} key={edge.prerequisiteId}>
+          <button type="button" className="text-button" onClick={() => onOpen(edge.prerequisiteId)}>
+            {edge.title || 'Referenced task'}
           </button>
           {edge.done && <span className="muted">Done</span>}
           <button
@@ -126,23 +112,19 @@ export function TaskDependencyFields({
             maxLength={200}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Escape") {
+              if (event.key === 'Escape') {
                 event.preventDefault();
                 event.stopPropagation();
                 setPicking(false);
               }
-              if (event.key === "Enter") {
+              if (event.key === 'Enter') {
                 event.preventDefault();
                 event.stopPropagation();
                 if (results[0]) void change(results[0].id, true);
               }
             }}
           />
-          <div
-            className="task-dependency-results"
-            role="listbox"
-            aria-label="Prerequisite tasks"
-          >
+          <div className="task-dependency-results" role="listbox" aria-label="Prerequisite tasks">
             {results.map((value) => (
               <button
                 type="button"
@@ -156,14 +138,8 @@ export function TaskDependencyFields({
               </button>
             ))}
           </div>
-          {query.trim() && !results.length && (
-            <p className="muted child-empty">No matching tasks.</p>
-          )}
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => setPicking(false)}
-          >
+          {query.trim() && !results.length && <p className="muted child-empty">No matching tasks.</p>}
+          <button type="button" className="text-button" onClick={() => setPicking(false)}>
             Cancel
           </button>
         </>
@@ -173,7 +149,7 @@ export function TaskDependencyFields({
           className="text-button"
           disabled={busy || saving || task.completed}
           onClick={() => {
-            setError("");
+            setError('');
             setPicking(true);
           }}
         >
@@ -187,12 +163,8 @@ export function TaskDependencyFields({
         {task.dependents.length ? (
           task.dependents.map((dependent) => (
             <div className="task-dependency-row" key={dependent.taskId}>
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => onOpen(dependent.taskId)}
-              >
-                {dependent.title || "Referenced task"}
+              <button type="button" className="text-button" onClick={() => onOpen(dependent.taskId)}>
+                {dependent.title || 'Referenced task'}
               </button>
             </div>
           ))

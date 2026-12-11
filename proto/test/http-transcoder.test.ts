@@ -13,14 +13,22 @@ import { HttpRuleSchema } from '../ts/google/api/http_pb.ts';
 type Rule = MessageInitShape<typeof HttpRuleSchema>;
 import { BookSchema, BookService, type ArchiveBookRequest } from '../ts/prototest/v1/prototest_pb.ts';
 import { HttpRuleError } from '../ts/http-rule.ts';
-import { HttpTranscoder, PreEncoded, TRANSCODER_REASONS, type ServiceHandlers, type ShapeOf } from '../ts/http-transcoder.ts';
+import {
+  HttpTranscoder,
+  PreEncoded,
+  TRANSCODER_REASONS,
+  type ServiceHandlers,
+  type ShapeOf,
+} from '../ts/http-transcoder.ts';
 import { toWire } from '../ts/wire-json.ts';
 import { Code, errorDetail, parseStatus, readDetail, RpcError } from '../ts/rpc-status.ts';
 
 type Handlers = ServiceHandlers<ShapeOf<typeof BookService>, { readonly user: string }>;
 
 function handlers(overrides: Partial<Handlers> = {}): Handlers {
-  const empty = Object.fromEntries(BookService.methods.map((m) => [m.localName, () => Promise.resolve(create(m.output))])) as unknown as Handlers;
+  const empty = Object.fromEntries(
+    BookService.methods.map((m) => [m.localName, () => Promise.resolve(create(m.output))]),
+  ) as unknown as Handlers;
   return { ...empty, ...overrides };
 }
 
@@ -41,17 +49,27 @@ describe('the app hooks', () => {
     const api = new HttpTranscoder(BookService, handlers(), { domain: 'a.example.com', maxBodyBytes: 1024, authorize });
     const result = await api.handle(post(JSON.stringify({ request_id: UUID })), { user: 'u' });
     expect(bodyUsed).toBe(false);
-    expect(authorize.mock.calls[0]?.[1]).toMatchObject({ httpMethod: 'POST', template: '/v1/{name=shelves/*/books/*}:archive', safe: false });
+    expect(authorize.mock.calls[0]?.[1]).toMatchObject({
+      httpMethod: 'POST',
+      template: '/v1/{name=shelves/*/books/*}:archive',
+      safe: false,
+    });
     expect(result?.response.status).toBe(403);
     expect(result?.error?.reason).toBe('CSRF_FAILED');
-    expect((await api.handle(new Request('https://api.example.com/v1/shelves/s1/books/b1'), { user: 'u' }))?.response.status).toBe(200);
+    expect(
+      (await api.handle(new Request('https://api.example.com/v1/shelves/s1/books/b1'), { user: 'u' }))?.response.status,
+    ).toBe(200);
   });
 
   test('a handler gets the context and its RpcError reaches the body with localized text and typed details', async () => {
     const archiveBook = (request: ArchiveBookRequest, context: { user: string }) => {
       expect(context.user).toBe('u');
       expect(request.requestId).toBe(UUID);
-      return Promise.reject(new RpcError(Code.ABORTED, 'WATCH_CHANGED', 'changed', { details: [errorDetail(BookSchema, create(BookSchema, { title: 'now' }))] }));
+      return Promise.reject(
+        new RpcError(Code.ABORTED, 'WATCH_CHANGED', 'changed', {
+          details: [errorDetail(BookSchema, create(BookSchema, { title: 'now' }))],
+        }),
+      );
     };
     const api = new HttpTranscoder(BookService, handlers({ archiveBook }), {
       domain: 'a.example.com',
@@ -62,13 +80,21 @@ describe('the app hooks', () => {
     const result = await api.handle(post(JSON.stringify({ request_id: UUID.toUpperCase() })), { user: 'u' }, 'r9');
     expect(result?.response.status).toBe(409);
     const status = parseStatus(409, await result?.response.json());
-    expect(status).toMatchObject({ reason: 'WATCH_CHANGED', requestId: 'r9', localizedMessage: { locale: 'zh-CN', message: '已改动' } });
+    expect(status).toMatchObject({
+      reason: 'WATCH_CHANGED',
+      requestId: 'r9',
+      localizedMessage: { locale: 'zh-CN', message: '已改动' },
+    });
     expect(status && readDetail(status, BookSchema)?.title).toBe('now');
   });
 
   test('anything else thrown goes through onUnexpected, without its message', async () => {
     const getBook = () => Promise.reject(new Error('D1 exploded with secret details'));
-    const plain = new HttpTranscoder(BookService, handlers({ getBook }), { domain: 'a.example.com', maxBodyBytes: 1024, authorize: () => undefined });
+    const plain = new HttpTranscoder(BookService, handlers({ getBook }), {
+      domain: 'a.example.com',
+      maxBodyBytes: 1024,
+      authorize: () => undefined,
+    });
     const first = await plain.handle(new Request('https://api.example.com/v1/shelves/s1/books/b1'), { user: 'u' });
     expect(first?.response.status).toBe(500);
     expect(first?.error?.reason).toBe('INTERNAL');
@@ -80,7 +106,10 @@ describe('the app hooks', () => {
       authorize: () => undefined,
       onUnexpected: () => new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', 'try again'),
     });
-    expect((await mapped.handle(new Request('https://api.example.com/v1/shelves/s1/books/b1'), { user: 'u' }))?.error?.reason).toBe('UNAVAILABLE');
+    expect(
+      (await mapped.handle(new Request('https://api.example.com/v1/shelves/s1/books/b1'), { user: 'u' }))?.error
+        ?.reason,
+    ).toBe('UNAVAILABLE');
   });
 });
 
@@ -92,7 +121,11 @@ describe('reasons', () => {
 
   test('an answer the wire profile refuses to write is INTERNAL, not a retryable reason', async () => {
     const getBook = () => Promise.resolve(create(BookSchema, { pages: 2 ** 31 }));
-    const api = new HttpTranscoder(BookService, handlers({ getBook }), { domain: 'a.example.com', maxBodyBytes: 1024, authorize: () => undefined });
+    const api = new HttpTranscoder(BookService, handlers({ getBook }), {
+      domain: 'a.example.com',
+      maxBodyBytes: 1024,
+      authorize: () => undefined,
+    });
     const result = await api.handle(new Request('https://api.example.com/v1/shelves/s1/books/b1'), { user: 'u' });
     expect(result?.response.status).toBe(500);
     expect(result?.error?.reason).toBe('INTERNAL');
@@ -103,7 +136,10 @@ describe('pre-encoded answers', () => {
   const BOOK = 'https://api.example.com/v1/shelves/s1/books/b1';
   // Wire JSON the handler already holds, as a store serialized it once (the transcoder never decodes it).
   const text = JSON.stringify(toWire(BookSchema, create(BookSchema, { title: 'kept', pages: 3 })));
-  const conditional = (request: Request) => (request.headers.get('if-none-match') === '"v1"' ? new PreEncoded(null, { etag: '"v1"' }) : new PreEncoded(text, { etag: '"v1"' }));
+  const conditional = (request: Request) =>
+    request.headers.get('if-none-match') === '"v1"'
+      ? new PreEncoded(null, { etag: '"v1"' })
+      : new PreEncoded(text, { etag: '"v1"' });
   let current: Request = new Request(BOOK);
   const api = new HttpTranscoder(BookService, handlers({ getBook: () => Promise.resolve(conditional(current)) }), {
     domain: 'a.example.com',
@@ -137,7 +173,7 @@ describe('pre-encoded answers', () => {
     });
     const result = await passing.handle(new Request(BOOK), { user: 'u' });
     expect(result?.response.status).toBe(200);
-    expect(new Uint8Array(await result?.response.arrayBuffer() ?? new ArrayBuffer(0))).toEqual(bytes);
+    expect(new Uint8Array((await result?.response.arrayBuffer()) ?? new ArrayBuffer(0))).toEqual(bytes);
     expect(result?.response.headers.get('content-type')).toBe('application/json; charset=utf-8');
   });
 
@@ -153,7 +189,11 @@ describe('pre-encoded answers', () => {
 
   test('only a GET answers 304: anything else answering null is a bug', async () => {
     const archiveBook = () => Promise.resolve(new PreEncoded(null));
-    const posting = new HttpTranscoder(BookService, handlers({ archiveBook }), { domain: 'a.example.com', maxBodyBytes: 1024, authorize: () => undefined });
+    const posting = new HttpTranscoder(BookService, handlers({ archiveBook }), {
+      domain: 'a.example.com',
+      maxBodyBytes: 1024,
+      authorize: () => undefined,
+    });
     const result = await posting.handle(post(JSON.stringify({ request_id: UUID })), { user: 'u' });
     expect(result?.response.status).toBe(500);
     expect(result?.error?.reason).toBe('INTERNAL');
@@ -161,36 +201,59 @@ describe('pre-encoded answers', () => {
 });
 
 describe('bodies', () => {
-  const api = new HttpTranscoder(BookService, handlers(), { domain: 'a.example.com', maxBodyBytes: 64, authorize: () => undefined });
+  const api = new HttpTranscoder(BookService, handlers(), {
+    domain: 'a.example.com',
+    maxBodyBytes: 64,
+    authorize: () => undefined,
+  });
 
   test('a streamed body over the limit is refused without a content-length', async () => {
-    const chunks = [new TextEncoder().encode('{"request_id": "'), new TextEncoder().encode('x'.repeat(100)), new TextEncoder().encode('"}')];
+    const chunks = [
+      new TextEncoder().encode('{"request_id": "'),
+      new TextEncoder().encode('x'.repeat(100)),
+      new TextEncoder().encode('"}'),
+    ];
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
         for (const chunk of chunks) controller.enqueue(chunk);
         controller.close();
       },
     });
-    const request = new Request(ARCHIVE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: stream, duplex: 'half' } as RequestInit);
+    const request = new Request(ARCHIVE, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: stream,
+      duplex: 'half',
+    } as RequestInit);
     expect(request.headers.get('content-length')).toBeNull();
     const result = await api.handle(request, { user: 'u' });
     expect(result?.response.status).toBe(400);
   });
 
   test('a declared content-length over the limit is refused before reading', async () => {
-    const request = new Request(ARCHIVE, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': '100000' }, body: '{}' });
+    const request = new Request(ARCHIVE, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': '100000' },
+      body: '{}',
+    });
     expect((await api.handle(request, { user: 'u' }))?.response.status).toBe(400);
   });
 
   test('a HEAD error has no body', async () => {
-    const result = await api.handle(new Request('https://api.example.com/v1/shelves/s1/books/b1?nope=1', { method: 'HEAD' }), { user: 'u' });
+    const result = await api.handle(
+      new Request('https://api.example.com/v1/shelves/s1/books/b1?nope=1', { method: 'HEAD' }),
+      { user: 'u' },
+    );
     expect(result?.response.status).toBe(400);
     expect(await result?.response.text()).toBe('');
   });
 });
 
 /** A one-rpc service whose only binding is `rule`, built in memory. */
-function serviceWith(rule: Rule, field: { name: string; type: 'string' | 'message' } = { name: 'name', type: 'string' }): DescService {
+function serviceWith(
+  rule: Rule,
+  field: { name: string; type: 'string' | 'message' } = { name: 'name', type: 'string' },
+): DescService {
   const options = create(MethodOptionsSchema);
   setExtension(options, http, create(HttpRuleSchema, rule));
   const file: FileDescriptorProto = create(FileDescriptorProtoSchema, {
@@ -210,21 +273,35 @@ function serviceWith(rule: Rule, field: { name: string; type: 'string' | 'messag
         ],
       },
     ],
-    service: [{ name: 'FixtureService', method: [{ name: 'Call', inputType: '.fixture.v1.Request', outputType: '.fixture.v1.Request', options }] }],
+    service: [
+      {
+        name: 'FixtureService',
+        method: [{ name: 'Call', inputType: '.fixture.v1.Request', outputType: '.fixture.v1.Request', options }],
+      },
+    ],
   });
-  const registry = createFileRegistry(file, (name) => (name === 'google/api/annotations.proto' ? file_google_api_annotations : undefined));
+  const registry = createFileRegistry(file, (name) =>
+    name === 'google/api/annotations.proto' ? file_google_api_annotations : undefined,
+  );
   const service = registry.getService('fixture.v1.FixtureService');
   if (service === undefined) throw new Error('no service');
   return service;
 }
 
 function build(service: DescService): () => unknown {
-  return () => new HttpTranscoder(service as never, { call: () => Promise.resolve(undefined as never) } as never, { domain: 'a.example.com', maxBodyBytes: 64, authorize: () => undefined }).routes();
+  return () =>
+    new HttpTranscoder(service as never, { call: () => Promise.resolve(undefined as never) } as never, {
+      domain: 'a.example.com',
+      maxBodyBytes: 64,
+      authorize: () => undefined,
+    }).routes();
 }
 
 describe('bindings refused when the routes are built', () => {
   test('a supported binding builds', () => {
-    expect(build(serviceWith({ pattern: { case: 'post', value: '/v1/{name=things/*}:call' }, body: '*' }))()).toHaveLength(1);
+    expect(
+      build(serviceWith({ pattern: { case: 'post', value: '/v1/{name=things/*}:call' }, body: '*' }))(),
+    ).toHaveLength(1);
   });
 
   test.each<[string, Rule, { name: string; type: 'string' | 'message' }?]>([
@@ -235,27 +312,53 @@ describe('bindings refused when the routes are built', () => {
     ['a scalar body field', { pattern: { case: 'post', value: '/v1/x' }, body: 'count' }],
     ['an unknown body field', { pattern: { case: 'post', value: '/v1/x' }, body: 'nope' }],
     ['a path variable naming no field', { pattern: { case: 'get', value: '/v1/{nope}' } }],
-    ['a path variable on a message field', { pattern: { case: 'get', value: '/v1/{inner}' } }, { name: 'inner', type: 'message' }],
+    [
+      'a path variable on a message field',
+      { pattern: { case: 'get', value: '/v1/{inner}' } },
+      { name: 'inner', type: 'message' },
+    ],
     ['a bad template', { pattern: { case: 'get', value: 'v1/x' } }],
     [
       'nested additional bindings',
-      { pattern: { case: 'get', value: '/v1/a' }, additionalBindings: [create(HttpRuleSchema, { pattern: { case: 'get', value: '/v1/b' }, additionalBindings: [create(HttpRuleSchema, { pattern: { case: 'get', value: '/v1/c' } })] })] },
+      {
+        pattern: { case: 'get', value: '/v1/a' },
+        additionalBindings: [
+          create(HttpRuleSchema, {
+            pattern: { case: 'get', value: '/v1/b' },
+            additionalBindings: [create(HttpRuleSchema, { pattern: { case: 'get', value: '/v1/c' } })],
+          }),
+        ],
+      },
     ],
   ])('refuses %s', (_name, rule, field) => {
     expect(build(serviceWith(rule, field))).toThrow(HttpRuleError);
   });
 
   test('refuses two bindings of one method that match the same paths, and a missing handler', () => {
-    const twice = serviceWith({ pattern: { case: 'get', value: '/v1/{name=x/*}' }, additionalBindings: [create(HttpRuleSchema, { pattern: { case: 'get', value: '/v1/x/{count}' } })] });
+    const twice = serviceWith({
+      pattern: { case: 'get', value: '/v1/{name=x/*}' },
+      additionalBindings: [create(HttpRuleSchema, { pattern: { case: 'get', value: '/v1/x/{count}' } })],
+    });
     expect(build(twice)).toThrow(TypeError);
-    expect(() => new HttpTranscoder(BookService, {} as never, { domain: 'a.example.com', maxBodyBytes: 64, authorize: () => undefined })).toThrow(TypeError);
+    expect(
+      () =>
+        new HttpTranscoder(BookService, {} as never, {
+          domain: 'a.example.com',
+          maxBodyBytes: 64,
+          authorize: () => undefined,
+        }),
+    ).toThrow(TypeError);
   });
 });
 
 describe('cold cost', () => {
   test('the constructor reads the descriptors once; requests reuse the table', () => {
     const start = performance.now();
-    const api = new HttpTranscoder(BookService, handlers(), { domain: 'a.example.com', maxBodyBytes: 64, authorize: () => undefined });
+    const api = new HttpTranscoder(BookService, handlers(), {
+      domain: 'a.example.com',
+      maxBodyBytes: 64,
+      authorize: () => undefined,
+    });
     const built = performance.now() - start;
     const routes = api.routes();
     expect(api.routes()).toBe(routes);

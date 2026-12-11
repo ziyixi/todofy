@@ -14,7 +14,15 @@ import { expect, test } from 'vitest';
 import { scheduledRunId, manualRunId } from '../src/canary.ts';
 import { guardInput } from '../src/guard.ts';
 import type { OpsApp } from '../src/api-types.ts';
-import { asCanaryDelivery, asCanaryResult, asGuardState, asStartCanaryResult, asStatus, conform, OPS_APPS } from '../src/ops-client.ts';
+import {
+  asCanaryDelivery,
+  asCanaryResult,
+  asGuardState,
+  asStartCanaryResult,
+  asStatus,
+  conform,
+  OPS_APPS,
+} from '../src/ops-client.ts';
 
 /** A file path next to this test (the Workers URL type is not Node's, so paths are strings). */
 const path = (relative: string): string => decodeURIComponent(new URL(relative, import.meta.url).pathname);
@@ -28,7 +36,9 @@ function fixtures(): [string, string, unknown][] {
   const out: [string, string, unknown][] = [];
   for (const prefix of ['', 'invalid/']) {
     const root = `${FIXTURES}${prefix}`;
-    for (const def of readdirSync(root).filter((name) => name !== 'invalid').sort()) {
+    for (const def of readdirSync(root)
+      .filter((name) => name !== 'invalid')
+      .sort()) {
       for (const file of readdirSync(`${root}${def}`).sort()) {
         out.push([`${prefix}${def}/${file}`, def, JSON.parse(readFileSync(`${root}${def}/${file}`, 'utf8'))]);
       }
@@ -59,18 +69,37 @@ const statusOk = JSON.parse(readFileSync(`${FIXTURES}OpsStatus/mail-hero-ok.json
 
 function cases(): Record<string, unknown> {
   const out: Record<string, unknown> = {
-    'input/guard-shed': guardInput({ level: 'shed', reason: 'quota_d1_rows_read', until: NOW + 2 * HOUR, source: 'auto' }, NOW),
-    'input/guard-shed-capped': guardInput({ level: 'shed', reason: 'owner_shed', until: NOW + 72 * HOUR, source: 'owner' }, NOW),
+    'input/guard-shed': guardInput(
+      { level: 'shed', reason: 'quota_d1_rows_read', until: NOW + 2 * HOUR, source: 'auto' },
+      NOW,
+    ),
+    'input/guard-shed-capped': guardInput(
+      { level: 'shed', reason: 'owner_shed', until: NOW + 72 * HOUR, source: 'owner' },
+      NOW,
+    ),
     'input/guard-normal': guardInput({ level: 'normal', reason: 'quota_normal', until: null, source: 'auto' }, NOW),
     'input/start-scheduled': { run_id: scheduledRunId(NOW) },
     'input/start-manual': { run_id: manualRunId(NOW) },
   };
   for (const [name, def, value] of fixtures()) out[`read/${name}`] = READERS[def]?.(value) ?? null;
   // A newer producer: fields and codes this build does not know yet.
-  out['read/newer/status-extra-fields'] = asStatus('mail-hero')({ ...statusOk, next_field: 1, guard: { ...(statusOk.guard as object), hint: 'x' } });
-  out['read/newer/start-new-reason'] = asStartCanaryResult({ event_id: null, state: 'unavailable', reason: 'consumer_down', retry_hint: 3 });
+  out['read/newer/status-extra-fields'] = asStatus('mail-hero')({
+    ...statusOk,
+    next_field: 1,
+    guard: { ...(statusOk.guard as object), hint: 'x' },
+  });
+  out['read/newer/start-new-reason'] = asStartCanaryResult({
+    event_id: null,
+    state: 'unavailable',
+    reason: 'consumer_down',
+    retry_hint: 3,
+  });
   out['read/newer/result-new-waiting-code'] = asCanaryResult({ state: 'processing', waiting_code: 'gemini_paused' });
-  out['read/newer/delivery-new-error-code'] = asCanaryDelivery({ state: 'failed', attempts: 2, error_code: 'tls_handshake' });
+  out['read/newer/delivery-new-error-code'] = asCanaryDelivery({
+    state: 'failed',
+    attempts: 2,
+    error_code: 'tls_handshake',
+  });
   out['read/newer/delivery-new-state'] = asCanaryDelivery({ state: 'retrying', attempts: 2 });
   return out;
 }
