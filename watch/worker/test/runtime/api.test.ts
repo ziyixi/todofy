@@ -285,6 +285,24 @@ describe('watches', () => {
     expect(await reason(h.api.deleteWatch({ name: 'watches/life', requestId: op() }))).toBe('NOT_FOUND');
   });
 
+  it('DeleteWatch retried with its request ID after the watch was made again under its ID deletes nothing', async () => {
+    const watch = { displayName: 'Again', uri: URL_A };
+    const first = await h.api.createWatch({ watchId: 'again', requestId: op(), watch });
+    const requestId = op();
+    await h.api.deleteWatch({ name: 'watches/again', etag: first.etag, requestId });
+    const second = await h.api.createWatch({
+      watchId: 'again',
+      requestId: op(),
+      watch: { ...watch, displayName: 'New' },
+    });
+    // A retry after a lost response answers the first deletion; the new watch stays, with its own etag.
+    await h.api.deleteWatch({ name: 'watches/again', etag: first.etag, requestId });
+    expect(await h.api.getWatch({ name: 'watches/again' })).toMatchObject({ displayName: 'New', etag: second.etag });
+    // Reused for another watch, the request ID is refused and deletes nothing either.
+    expect(await reason(h.api.deleteWatch({ name: 'watches/other', requestId }))).toBe('BAD_REQUEST');
+    expect((await h.api.listWatches({})).watches.map((w) => w.name)).toEqual(['watches/again']);
+  });
+
   it('ListWatches: newest first, a filter on the name and the URI, page tokens bound to the filter', async () => {
     for (let n = 0; n < 5; n++) {
       await h.clock(T0 + n * MINUTE);

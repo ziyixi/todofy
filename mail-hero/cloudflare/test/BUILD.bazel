@@ -398,6 +398,31 @@ js_test(
 )
 
 js_test(
+    name = "native-delivery_test",
+    chdir = "mail-hero/cloudflare",
+    data = [
+        ":native-delivery.test.mjs",
+        ":native-env.mjs",
+        ":owner-api.mjs",
+        "//mail-hero/cloudflare:backup_copy_link",
+        "//mail-hero/cloudflare:ops_kit_link",
+        "//mail-hero/cloudflare:edge_auth_link",
+        "//mail-hero/cloudflare:migrations",
+        "//mail-hero/cloudflare:package_json",
+        "//mail-hero/cloudflare:proto_link",
+        "//mail-hero/cloudflare/src:module_group_12",
+        "//mail-hero/cloudflare/src:module_group_13",
+        "//mail-hero/cloudflare/src:native_alerts",
+        "//mail-hero/cloudflare/src:native_api",
+        "//mail-hero/cloudflare/src:native_security",
+        "//packages/edge-auth:lib",
+    ],
+    entry_point = ":native-delivery.test.mjs",
+    node_options = ["--test"],
+    tags = ["unit"],
+)
+
+js_test(
     name = "native-large_test",
     chdir = "mail-hero/cloudflare",
     data = [

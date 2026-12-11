@@ -36,4 +36,4 @@ Archived: 2026-12-11
   drill passes locally (`status: ok`, 63 creates, 16 audiences, 5 databases, 24 changed files), and its
   regeneration step passed on GitHub on the branch's first run; the branch's last run is the merge evidence.
 - The first full run on GitHub also ran every test the regenerated files reach (305): one failed, the stylesheet
-  check on Fleet's workload table rule that main already carried; the branch writes that rule so the check holds.
+  check on Fleet's workload table rule that main already carried, which main has since fixed.

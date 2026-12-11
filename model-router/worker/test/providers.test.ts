@@ -12,7 +12,13 @@ import {
   type ClaudeHistory,
   type ClaudeTurn,
 } from '../src/providers/claude.ts';
-import { apiKey, parseRetryAfter } from '../src/providers/common.ts';
+import {
+  apiKey,
+  httpError,
+  parseRetryAfter,
+  providerStatus,
+  refusedBeforeGeneration,
+} from '../src/providers/common.ts';
 import { generateGemini as invokeGemini } from '../src/providers/gemini.ts';
 import { claudeUsage, estimateTokens, geminiUsage } from '../src/providers/usage.ts';
 import { embedWorkersAI } from '../src/providers/workers-ai.ts';
@@ -563,6 +569,56 @@ describe('provider isolation and usage', () => {
     expect(parseRetryAfter('invalid', now)).toBe(0);
     expect(parseRetryAfter('-12', now)).toBe(0);
     expect(parseRetryAfter('999999', now)).toBe(86_400);
+  });
+
+  it.each([
+    [401, 7, 'MODEL_AUTH', true],
+    [403, 7, 'MODEL_AUTH', true],
+    [429, 8, 'MODEL_RATE_LIMIT', true],
+    [408, 4, 'MODEL_TIMEOUT', false],
+    [409, 14, 'MODEL_UNAVAILABLE', true],
+    [500, 14, 'MODEL_UNAVAILABLE', false],
+    [503, 14, 'MODEL_UNAVAILABLE', false],
+    [529, 14, 'MODEL_UNAVAILABLE', false],
+    [400, 3, 'MODEL_INVALID_REQUEST', true],
+    [413, 3, 'MODEL_INVALID_REQUEST', true],
+    [422, 3, 'MODEL_INVALID_REQUEST', true],
+    [404, 9, 'MODEL_NOT_CONFIGURED', true],
+    [405, 9, 'MODEL_NOT_CONFIGURED', true],
+    [410, 9, 'MODEL_NOT_CONFIGURED', true],
+  ])(
+    'maps a provider HTTP %i to code %i (%s), keeping Retry-After; billed nothing before generation: %s',
+    (status, code, reason, refused) => {
+      expect(httpError('synthetic', status, new Headers({ 'retry-after': '30' }))).toEqual({
+        code,
+        reason,
+        message: `synthetic_http_${String(status)}`,
+        retryAfterSeconds: 30,
+      });
+      expect(httpError('synthetic', status).retryAfterSeconds).toBe(0);
+      expect(refusedBeforeGeneration(status)).toBe(refused);
+    },
+  );
+
+  it('names a reason for every code a provider status carries, and the unknown ones as unavailable', () => {
+    expect([1, 3, 4, 7, 8, 9, 13, 14, 2, 10].map((code) => [code, providerStatus(code, 'synthetic').reason])).toEqual([
+      [1, 'MODEL_CANCELLED'],
+      [3, 'MODEL_INVALID_REQUEST'],
+      [4, 'MODEL_TIMEOUT'],
+      [7, 'MODEL_AUTH'],
+      [8, 'MODEL_QUOTA'],
+      [9, 'MODEL_NOT_CONFIGURED'],
+      [13, 'MODEL_INVALID_ANSWER'],
+      [14, 'MODEL_UNAVAILABLE'],
+      [2, 'MODEL_UNAVAILABLE'],
+      [10, 'MODEL_UNAVAILABLE'],
+    ]);
+    expect(providerStatus(8, 'synthetic', 'MODEL_SPEND_LIMIT', 5)).toEqual({
+      code: 8,
+      message: 'synthetic',
+      reason: 'MODEL_SPEND_LIMIT',
+      retryAfterSeconds: 5,
+    });
   });
 
   it('uses the same provider key for every authenticated calling app', () => {

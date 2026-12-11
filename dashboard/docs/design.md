@@ -549,9 +549,10 @@ operation that does not expire, none for one that does, one not after now or bey
 refuses. So it sends no early end of a timed operation (an until at or before now, contracts/ops-v1 IMPLEMENTATION.md
 §1) until an undo of Home's sends one. A future until earlier than the `effect_until` of that operation's latest
 succeeded run shortens the pause in force, which is a loosening like an early end. The client cannot see the pause in
-force, so the guardrails that call it refuse such a run, whether it comes through `/ops` or `/ops-owner`, as they never
-shorten a shed in force; only an explicit undo of Home's shortens or ends a pause. An answer must be the run asked for
-and is read with the contract's consumer rules (a newer `state` is kept, free text where a code belongs is refused).
+force, so the guardrails that call it refuse such a run (`pause_in_force`: any run of that operation still in effect
+ends later), whether it comes through `/ops`, `/ops-owner` or an approval on Home, as they never shorten a shed in
+force; only an explicit undo of Home's shortens or ends a pause. An answer must be the run asked for and is read with
+the contract's consumer rules (a newer `state` is kept, free text where a code belongs is refused).
 `getOpRun` keeps the app's `not_found` (ops.catalog.v1's own rejection, not an ops-v1 `ErrorCode`); every other
 outcome is ops-client's closed codes. Only the operation queue calls the client, from the Alarm (§15), so a tick's
 outbound calls are unchanged; the workerd suite also calls it over real service bindings through the harness's

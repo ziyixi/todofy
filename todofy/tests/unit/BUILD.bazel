@@ -127,6 +127,33 @@ pytest_test(
     ],
 )
 
+# core/vocab.py's owner actions against contracts/mail-events-v1's cases (built by Lean, so Linux x86-64 only).
+pytest_test(
+    name = "test_mail_events_contract",
+    srcs = ["test_mail_events_contract.py"],
+    config = "//todofy:pyproject.toml",
+    data = [
+        "conftest.py",
+        "//contracts/mail-events-v1:cases",
+        "//todofy:conftest.py",
+    ],
+    env = {"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
+    imports = [
+        "..",
+        "../..",
+        "../../worker",
+    ],
+    plugins = [
+        "xdist.plugin",
+        "xdist.looponfail",
+    ],
+    deps = [
+        "//todofy/worker/todofy/core:package",
+        "//todofy/worker/todofy/core:vocab",
+        "@python_deps//pytest_xdist",
+    ],
+)
+
 pytest_test(
     name = "test_backup_job",
     srcs = ["test_backup_job.py"],
@@ -1097,6 +1124,35 @@ pytest_test(
 )
 
 pytest_test(
+    name = "test_summary_step",
+    srcs = ["test_summary_step.py"],
+    config = "//todofy:pyproject.toml",
+    data = [
+        "conftest.py",
+        "//contracts:fixtures",
+        "//todofy:conftest.py",
+        "//todofy:migrations",
+    ],
+    env = {"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
+    imports = [
+        "..",
+        "../..",
+        "../../worker",
+    ],
+    plugins = [
+        "xdist.plugin",
+        "xdist.looponfail",
+    ],
+    deps = [
+        ":host_support",
+        "//todofy/tests:mail_contract",
+        "//todofy/worker/todofy/runtime:coordinator",
+        "//todofy/worker/todofy/runtime:package",
+        "@python_deps//pytest_xdist",
+    ],
+)
+
+pytest_test(
     name = "test_vocab",
     srcs = ["test_vocab.py"],
     config = "//todofy:pyproject.toml",
@@ -1135,6 +1191,7 @@ test_suite(
         ":test_ledger_cas",
         ":test_machine_api",
         ":test_mail",
+        ":test_mail_events_contract",
         ":test_mail_hero_compat",
         ":test_mail_received_parser_legacy",
         ":test_mail_received_schema_legacy",

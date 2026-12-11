@@ -158,8 +158,41 @@ describe('the URL policy', () => {
     'https://example.com/a b',
     'https://example.com/\u0000',
     `https://example.com/${'a'.repeat(2050)}`,
+    // Spellings the URL parser turns into a refused host: loopback, link-local metadata, mapped IPv6, the own zone.
+    'https://127.1/',
+    'https://0177.0.0.1/',
+    'https://127.0.0.1./',
+    'https://%31%32%37.0.0.1/',
+    'https://[::ffff:127.0.0.1]/',
+    'https://169.254.169.254/latest',
+    'https://metadata.google.internal/',
+    'https://\uff4c\uff4f\uff43\uff41\uff4c\uff48\uff4f\uff53\uff54/',
+    'https://foo.localhost./',
+    'https://ziyixi.science./',
+    'https://HOME.ZIYIXI.SCIENCE/',
+    'https://a.b.home.ziyixi.science/',
+    'https://:secret@example.com/',
   ])('refuses %s', (input) => {
     expect(checkUri(input, { allowHttp: false })).toBeNull();
+  });
+
+  it('refuses a redirect that spells a refused host another way, and keeps a look-alike public name', () => {
+    const from = new URL('https://example.com/a');
+    for (const location of [
+      '//127.0.0.1/',
+      '/\\127.0.0.1/',
+      '\\\\localhost\\x',
+      'https://example.com@127.0.0.1/',
+      'https://home.ziyixi.science./',
+      'javascript:alert(1)',
+      'data:text/html,x',
+    ])
+      expect(checkRedirect(location, from, { allowHttp: false }), location).toBeNull();
+    // A name that only starts with the own zone, or with digits, is another public site.
+    expect(checkRedirect('https://ziyixi.science.example.net/', from, { allowHttp: false })?.host).toBe(
+      'ziyixi.science.example.net',
+    );
+    expect(checkRedirect('https://1.1.1.1.example.com/', from, { allowHttp: false })?.host).toBe('1.1.1.1.example.com');
   });
 
   it("allows http only with the watch's allowance, and checks every redirect like a saved URI", () => {

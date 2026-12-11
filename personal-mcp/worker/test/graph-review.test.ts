@@ -149,6 +149,27 @@ it('lists the open packs and reads one a page at a time through the contract', a
   ]);
 });
 
+it('passes an in_conflict item on with the set of links it cannot be true with', async () => {
+  const conflicted: ReviewItem = {
+    ...ITEM,
+    stratum: 'suspect',
+    reason: 'in_conflict',
+    predicate: 'located_in',
+    conflict: {
+      kind: 'cycle',
+      links: [
+        { subject_name: 'Synthetic Acme', predicate: 'located_in', object_name: 'Widget Pro', polarity: 'affirms' },
+        { subject_name: 'Widget Pro', predicate: 'located_in', object_name: 'Synthetic Acme', polarity: 'affirms' },
+      ],
+    },
+  };
+  const client = tools({ getReviewPack: { ...PAGE, items: [conflicted] } });
+  const page = await client.call('graph_review_pack', { day: DAY, page_size: 1 });
+  expect(page.result?.structuredContent).toMatchObject({
+    items: [{ reason: 'in_conflict', conflict: conflicted.conflict }],
+  });
+});
+
 it('leaves verdicts with their problems and notes, a missing problem as none', async () => {
   const client = tools({
     submitReviewVerdicts: { accepted: 2, already_judged: 0, not_in_pack: 0, judged_items: 2, total_items: 2 },
