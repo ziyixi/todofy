@@ -29,6 +29,9 @@
 //     aip.dev/not-precedent: the service first, then the enums, then the shared messages and each method's. --)
 // (-- api-linter: core::0122::name-suffix=disabled
 //     aip.dev/not-precedent: canonical_name is the graph's wire name for a thing's display name. --)
+// (-- api-linter: core::0140::prepositions=disabled
+//     aip.dev/not-precedent: the application's own pack fields (by_grade, untrusted_before, not_in_pack) keep their
+//     names on the wire. --)
 // (-- api-linter: core::0216::state-field-output-only=disabled
 //     aip.dev/not-precedent: output messages, where REQUIRED means "always written"; OUTPUT_ONLY would let the wire
 //     profile omit it. --)

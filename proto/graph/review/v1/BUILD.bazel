@@ -1,7 +1,11 @@
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
-package(default_visibility = ["//visibility:public"])
+# Only the proto aggregations and its one consumer, Personal MCP (the private gateway answers it by hand).
+package(default_visibility = [
+    "//personal-mcp:__subpackages__",
+    "//proto:__subpackages__",
+])
 
 proto_library(
     name = "proto",
