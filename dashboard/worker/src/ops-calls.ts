@@ -200,7 +200,17 @@ function agentItemOf(item: Item): W.AgentItem {
     reason: item.reason,
     evidence: item.evidence,
     plan: planOf(item.plan),
-    approved: item.approved === null ? null : { ...item.approved, at: iso(item.approved.at) },
+    // The IDL's fields only: an approval by the policy also records `by`, which the answer does not carry.
+    approved:
+      item.approved === null
+        ? null
+        : {
+            plan_id: item.approved.plan_id,
+            version: item.approved.version,
+            fingerprint: item.approved.fingerprint,
+            type: item.approved.type,
+            at: iso(item.approved.at),
+          },
     owner_note: noteOf(item.owner_note),
     linked_to: item.linked_to === null ? null : itemId(item.linked_to),
     linked_until: isoOrNull(item.linked_until),
