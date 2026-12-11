@@ -28,6 +28,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 PREFIX = "/api/internal/backup"
 MAX_JSON = 32 * 1024 * 1024
@@ -651,6 +652,223 @@ def verify_archive(path, stage):
     return index, manifest
 
 
+def _restore_authorizer(
+    action: int, first: str | None, second: str | None, _database: str | None, _trigger: str | None
+) -> int:
+    """Refuse attachment and extension side effects while a restore replays an archive's SQL."""
+    if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH):
+        return sqlite3.SQLITE_DENY
+    if action == sqlite3.SQLITE_FUNCTION and str(second).lower() in ("load_extension", "readfile", "writefile"):
+        return sqlite3.SQLITE_DENY
+    return sqlite3.SQLITE_OK
+
+
+def _insert_table_pages(conn: sqlite3.Connection, table: str, extracted: Path) -> None:
+    """Insert one table's exported pages of 100 rows, following their offsets."""
+    quote_identifier(table)
+    offset = 0
+    while True:
+        page = json.loads((extracted / f"database/{table}/{offset}.json").read_bytes())
+        require(page["table"] == table and page["offset"] == offset, "database_page_mismatch")
+        for row in page["rows"]:
+            columns = list(row)
+            values = [row[column] for column in columns]
+            require(
+                all(value is None or isinstance(value, (str, int, float)) for value in values),
+                "unsupported_database_value",
+            )
+            names, marks = ",".join(quote_identifier(c) for c in columns), ",".join("?" for _ in columns)
+            conn.execute(f"INSERT INTO {quote_identifier(table)} ({names}) VALUES ({marks})", values)
+        if page["next_offset"] is None:
+            break
+        require(page["next_offset"] == offset + 100, "database_page_cursor_invalid")
+        offset += 100
+
+
+def _load_database(conn: sqlite3.Connection, schema: dict[str, Any], extracted: Path) -> None:
+    """Create the tables, insert their rows, then create the indexes, triggers and views, and check the result."""
+    conn.execute("PRAGMA foreign_keys=OFF")
+    for item in schema["schema"]:
+        require(
+            item["type"] in ("table", "index", "trigger", "view") and isinstance(item["sql"], str),
+            "unsupported_schema_entry",
+        )
+        # sqlite_schema exports CREATE statements only. Prohibit external
+        # attachment/extension side effects even in an altered archive.
+        require(re.match(r"^CREATE\s+", item["sql"], re.IGNORECASE), "invalid_schema_sql")
+        if item["type"] == "table":
+            conn.execute(item["sql"])
+    for table in schema["tables"]:
+        _insert_table_pages(conn, table, extracted)
+    for item in schema["schema"]:
+        if item["type"] != "table":
+            conn.execute(item["sql"])
+    conn.commit()
+    require(
+        conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        and not conn.execute("PRAGMA foreign_key_check").fetchall(),
+        "restored_database_invalid",
+    )
+
+
+def _pause_sending(conn: sqlite3.Connection, tables: list[str]) -> None:
+    """Never restore a database that can send merely by booting a Worker."""
+    conn.execute("UPDATE app_settings SET send_paused=1 WHERE id=1")
+    if "webhook_endpoints" in tables:
+        conn.execute("UPDATE webhook_endpoints SET paused=1")
+    if "deliveries" in tables:
+        conn.execute(
+            "UPDATE deliveries SET state='failed',last_error='restore_reconciliation_required',"
+            "claim_token=NULL,lease_until=NULL WHERE state='sending'"
+        )
+
+
+def _restore_deletions(
+    conn: sqlite3.Connection, extracted: Path, manifest: dict[str, Any], deletion_journal: str | os.PathLike[str] | None
+) -> list[dict[str, Any]]:
+    """The snapshot's deletion journal, the database's own tombstones and the latest journal when given."""
+    captured = json.loads((extracted / "snapshot-deletions.json").read_bytes())
+    require(
+        captured.get("version") == 1 and isinstance(captured.get("items"), list),
+        "invalid_snapshot_deletion_journal",
+    )
+    # A source tombstone can precede its external journal write or R2
+    # purge. Apply the database's own tombstones as well as the journal.
+    deletions = captured["items"] + [
+        {"id": row[0], "scope": "content" if row[1] else "raw", "deleted_at": row[1] or row[2]}
+        for row in conn.execute(
+            "SELECT id,content_deleted_at,raw_expired_at FROM messages"
+            " WHERE content_deleted_at IS NOT NULL OR raw_expired_at IS NOT NULL"
+        )
+    ]
+    if deletion_journal:
+        journal = json.loads(Path(deletion_journal).read_bytes())
+        require(
+            journal.get("version") == 1 and isinstance(journal.get("items"), list),
+            "invalid_latest_deletion_journal",
+        )
+        require(
+            isinstance(journal.get("fetched_at"), str)
+            and dt.datetime.fromisoformat(journal["fetched_at"]) >= dt.datetime.fromisoformat(manifest["cut_at"]),
+            "latest_deletion_journal_predates_snapshot",
+        )
+        deletions = deletions + journal["items"]
+    return deletions
+
+
+def _purge_content(
+    conn: sqlite3.Connection,
+    item: dict[str, Any],
+    row: tuple[Any, ...],
+    *,
+    tables: list[str],
+    index: dict[str, Any],
+    extracted: Path,
+) -> set[str]:
+    """Drop a content-deleted message's parsed body, attachments and payloads; the object keys it excludes."""
+    excluded: set[str] = set()
+    if row[1]:
+        parsed = next((obj for obj in index["objects"] if obj["key"] == row[1]), None)
+        if parsed:
+            body = json.loads((extracted / parsed["path"]).read_bytes())
+            excluded.update(a["r2_key"] for a in body.get("attachments", []) if a.get("r2_key"))
+        excluded.add(row[1])
+    if "deliveries" in tables:
+        excluded.update(
+            row[0]
+            for row in conn.execute("SELECT payload_key FROM deliveries WHERE message_id=?", (item["id"],))
+            if row[0]
+        )
+        excluded.update(
+            f"payload/{row[0]}.json"
+            for row in conn.execute("SELECT event_id FROM deliveries WHERE message_id=?", (item["id"],))
+        )
+        conn.execute(
+            "UPDATE deliveries SET payload_key=NULL,payload_size_bytes=0,"
+            "state=CASE WHEN state='delivered' THEN state ELSE 'cancelled' END WHERE message_id=?",
+            (item["id"],),
+        )
+    conn.execute(
+        "UPDATE messages SET content_deleted_at=?,raw_key=NULL,parsed_key=NULL,subject=NULL,"
+        "from_text=NULL,search_text=NULL,has_attachment=0,parse_error=NULL,parsed_size_bytes=0,"
+        "content_bytes=0,claim_token=NULL,lease_until=NULL WHERE id=?",
+        (item["deleted_at"], item["id"]),
+    )
+    if "message_search" in tables:
+        conn.execute("DELETE FROM message_search WHERE message_id=?", (item["id"],))
+    if "delivery_attempts" in tables:
+        conn.execute(
+            "UPDATE delivery_attempts SET response_preview=NULL"
+            " WHERE event_id IN(SELECT event_id FROM deliveries WHERE message_id=?)",
+            (item["id"],),
+        )
+    return excluded
+
+
+def _apply_deletion(
+    conn: sqlite3.Connection, item: dict[str, Any], *, tables: list[str], index: dict[str, Any], extracted: Path
+) -> set[str]:
+    """Apply one deletion entry to the restored database; the object keys it excludes from the restore."""
+    require(item.get("scope") in ("raw", "content"), "invalid_deletion_scope")
+    uuid.UUID(item["id"])
+    excluded = {f"raw/{item['id']}.eml"}
+    if "ingest_receipts" in tables:
+        excluded.update(
+            f"raw/{row[0]}.eml"
+            for row in conn.execute("SELECT external_id FROM ingest_receipts WHERE message_id=?", (item["id"],))
+        )
+    if item["scope"] == "content":
+        excluded.update(obj["key"] for obj in index["objects"] if obj["key"].startswith(f"parsed/{item['id']}/"))
+    row = conn.execute("SELECT raw_key,parsed_key FROM messages WHERE id=?", (item["id"],)).fetchone()
+    if not row:
+        return excluded
+    if row[0]:
+        excluded.add(row[0])
+    if item["scope"] == "content":
+        excluded |= _purge_content(conn, item, row, tables=tables, index=index, extracted=extracted)
+    else:
+        conn.execute(
+            "UPDATE messages SET raw_expired_at=?,"
+            "content_bytes=max(0,content_bytes-CASE WHEN raw_key IS NULL THEN 0 ELSE size_bytes END),"
+            "raw_key=NULL WHERE id=?",
+            (item["deleted_at"], item["id"]),
+        )
+    return excluded
+
+
+def _recompute_accounting(conn: sqlite3.Connection) -> None:
+    """This is a fresh isolated object set, not a continuation of an interrupted source purge. Recompute logical
+    accounting from the surviving records; DO capacity state remains diagnostic-only."""
+    conn.execute(
+        "UPDATE messages SET pending_delete_bytes=0,content_purge_pending=0,raw_capacity_pending_key=NULL,"
+        "raw_capacity_remaining_bytes=NULL"
+    )
+    conn.execute(
+        "UPDATE messages SET raw_purged_at=COALESCE(raw_purged_at,raw_expired_at)"
+        " WHERE raw_expired_at IS NOT NULL AND raw_key IS NULL"
+    )
+    conn.execute(
+        "UPDATE app_settings SET logical_bytes=COALESCE((SELECT sum(content_bytes) FROM messages),0)"
+        "+COALESCE((SELECT sum(payload_size_bytes) FROM deliveries),0) WHERE id=1"
+    )
+    conn.commit()
+
+
+def _stage_objects(index: dict[str, Any], excluded: set[str], extracted: Path, stage: Path) -> list[dict[str, Any]]:
+    """Copy the objects that survive the deletions into stage/r2 and list them."""
+    r2 = stage / "r2"
+    r2.mkdir(mode=0o700)
+    objects = []
+    for item in index["objects"]:
+        if item["key"] in excluded:
+            continue
+        leaf = Path(item["path"]).name
+        shutil.copyfile(extracted / item["path"], r2 / leaf)
+        objects.append({**item, "path": "r2/" + leaf})
+    write_private(stage / "r2-objects.json", canonical({"version": 1, "objects": objects}))
+    return objects
+
+
 def restore_archive(plain_archive, destination, deletion_journal=None):
     destination = Path(destination).absolute()
     require(not destination.exists(), "restore_destination_must_be_new")
@@ -670,173 +888,15 @@ def restore_archive(plain_archive, destination, deletion_journal=None):
         conn = sqlite3.connect(database)
         if hasattr(conn, "enable_load_extension"):
             conn.enable_load_extension(False)
-
-        def authorize(action, first, second, _database, _trigger):
-            if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH):
-                return sqlite3.SQLITE_DENY
-            if action == sqlite3.SQLITE_FUNCTION and str(second).lower() in ("load_extension", "readfile", "writefile"):
-                return sqlite3.SQLITE_DENY
-            return sqlite3.SQLITE_OK
-
-        conn.set_authorizer(authorize)
+        conn.set_authorizer(_restore_authorizer)
         try:
-            conn.execute("PRAGMA foreign_keys=OFF")
-            for item in schema["schema"]:
-                require(
-                    item["type"] in ("table", "index", "trigger", "view") and isinstance(item["sql"], str),
-                    "unsupported_schema_entry",
-                )
-                # sqlite_schema exports CREATE statements only. Prohibit external
-                # attachment/extension side effects even in an altered archive.
-                require(re.match(r"^CREATE\s+", item["sql"], re.IGNORECASE), "invalid_schema_sql")
-                if item["type"] == "table":
-                    conn.execute(item["sql"])
-            for table in tables:
-                quote_identifier(table)
-                offset = 0
-                while True:
-                    page = json.loads((extracted / f"database/{table}/{offset}.json").read_bytes())
-                    require(page["table"] == table and page["offset"] == offset, "database_page_mismatch")
-                    for row in page["rows"]:
-                        columns = list(row)
-                        values = [row[column] for column in columns]
-                        require(
-                            all(value is None or isinstance(value, (str, int, float)) for value in values),
-                            "unsupported_database_value",
-                        )
-                        names, marks = ",".join(quote_identifier(c) for c in columns), ",".join("?" for _ in columns)
-                        conn.execute(f"INSERT INTO {quote_identifier(table)} ({names}) VALUES ({marks})", values)
-                    if page["next_offset"] is None:
-                        break
-                    require(page["next_offset"] == offset + 100, "database_page_cursor_invalid")
-                    offset += 100
-            for item in schema["schema"]:
-                if item["type"] != "table":
-                    conn.execute(item["sql"])
-            conn.commit()
-            require(
-                conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-                and not conn.execute("PRAGMA foreign_key_check").fetchall(),
-                "restored_database_invalid",
-            )
-            # Never restore a database that can send merely by booting a Worker.
-            conn.execute("UPDATE app_settings SET send_paused=1 WHERE id=1")
-            if "webhook_endpoints" in tables:
-                conn.execute("UPDATE webhook_endpoints SET paused=1")
-            if "deliveries" in tables:
-                conn.execute(
-                    "UPDATE deliveries SET state='failed',last_error='restore_reconciliation_required',"
-                    "claim_token=NULL,lease_until=NULL WHERE state='sending'"
-                )
-            captured = json.loads((extracted / "snapshot-deletions.json").read_bytes())
-            require(
-                captured.get("version") == 1 and isinstance(captured.get("items"), list),
-                "invalid_snapshot_deletion_journal",
-            )
-            # A source tombstone can precede its external journal write or R2
-            # purge. Apply the database's own tombstones as well as the journal.
-            deletions = captured["items"] + [
-                {"id": row[0], "scope": "content" if row[1] else "raw", "deleted_at": row[1] or row[2]}
-                for row in conn.execute(
-                    "SELECT id,content_deleted_at,raw_expired_at FROM messages"
-                    " WHERE content_deleted_at IS NOT NULL OR raw_expired_at IS NOT NULL"
-                )
-            ]
-            if deletion_journal:
-                journal = json.loads(Path(deletion_journal).read_bytes())
-                require(
-                    journal.get("version") == 1 and isinstance(journal.get("items"), list),
-                    "invalid_latest_deletion_journal",
-                )
-                require(
-                    isinstance(journal.get("fetched_at"), str)
-                    and dt.datetime.fromisoformat(journal["fetched_at"])
-                    >= dt.datetime.fromisoformat(manifest["cut_at"]),
-                    "latest_deletion_journal_predates_snapshot",
-                )
-                deletions = deletions + journal["items"]
-            excluded = set()
+            _load_database(conn, schema, extracted)
+            _pause_sending(conn, tables)
+            deletions = _restore_deletions(conn, extracted, manifest, deletion_journal)
+            excluded: set[str] = set()
             for item in deletions:
-                require(item.get("scope") in ("raw", "content"), "invalid_deletion_scope")
-                uuid.UUID(item["id"])
-                excluded.add(f"raw/{item['id']}.eml")
-                if "ingest_receipts" in tables:
-                    excluded.update(
-                        f"raw/{row[0]}.eml"
-                        for row in conn.execute(
-                            "SELECT external_id FROM ingest_receipts WHERE message_id=?", (item["id"],)
-                        )
-                    )
-                if item["scope"] == "content":
-                    excluded.update(
-                        obj["key"] for obj in index["objects"] if obj["key"].startswith(f"parsed/{item['id']}/")
-                    )
-                row = conn.execute("SELECT raw_key,parsed_key FROM messages WHERE id=?", (item["id"],)).fetchone()
-                if not row:
-                    continue
-                if row[0]:
-                    excluded.add(row[0])
-                if item["scope"] == "content":
-                    if row[1]:
-                        parsed = next((obj for obj in index["objects"] if obj["key"] == row[1]), None)
-                        if parsed:
-                            body = json.loads((extracted / parsed["path"]).read_bytes())
-                            excluded.update(a["r2_key"] for a in body.get("attachments", []) if a.get("r2_key"))
-                        excluded.add(row[1])
-                    if "deliveries" in tables:
-                        excluded.update(
-                            row[0]
-                            for row in conn.execute(
-                                "SELECT payload_key FROM deliveries WHERE message_id=?", (item["id"],)
-                            )
-                            if row[0]
-                        )
-                        excluded.update(
-                            f"payload/{row[0]}.json"
-                            for row in conn.execute("SELECT event_id FROM deliveries WHERE message_id=?", (item["id"],))
-                        )
-                        conn.execute(
-                            "UPDATE deliveries SET payload_key=NULL,payload_size_bytes=0,"
-                            "state=CASE WHEN state='delivered' THEN state ELSE 'cancelled' END WHERE message_id=?",
-                            (item["id"],),
-                        )
-                    conn.execute(
-                        "UPDATE messages SET content_deleted_at=?,raw_key=NULL,parsed_key=NULL,subject=NULL,"
-                        "from_text=NULL,search_text=NULL,has_attachment=0,parse_error=NULL,parsed_size_bytes=0,"
-                        "content_bytes=0,claim_token=NULL,lease_until=NULL WHERE id=?",
-                        (item["deleted_at"], item["id"]),
-                    )
-                    if "message_search" in tables:
-                        conn.execute("DELETE FROM message_search WHERE message_id=?", (item["id"],))
-                    if "delivery_attempts" in tables:
-                        conn.execute(
-                            "UPDATE delivery_attempts SET response_preview=NULL"
-                            " WHERE event_id IN(SELECT event_id FROM deliveries WHERE message_id=?)",
-                            (item["id"],),
-                        )
-                else:
-                    conn.execute(
-                        "UPDATE messages SET raw_expired_at=?,"
-                        "content_bytes=max(0,content_bytes-CASE WHEN raw_key IS NULL THEN 0 ELSE size_bytes END),"
-                        "raw_key=NULL WHERE id=?",
-                        (item["deleted_at"], item["id"]),
-                    )
-            # This is a fresh isolated object set, not a continuation of an
-            # interrupted source purge. Recompute logical accounting from the
-            # surviving records; DO capacity state remains diagnostic-only.
-            conn.execute(
-                "UPDATE messages SET pending_delete_bytes=0,content_purge_pending=0,raw_capacity_pending_key=NULL,"
-                "raw_capacity_remaining_bytes=NULL"
-            )
-            conn.execute(
-                "UPDATE messages SET raw_purged_at=COALESCE(raw_purged_at,raw_expired_at)"
-                " WHERE raw_expired_at IS NOT NULL AND raw_key IS NULL"
-            )
-            conn.execute(
-                "UPDATE app_settings SET logical_bytes=COALESCE((SELECT sum(content_bytes) FROM messages),0)"
-                "+COALESCE((SELECT sum(payload_size_bytes) FROM deliveries),0) WHERE id=1"
-            )
-            conn.commit()
+                excluded |= _apply_deletion(conn, item, tables=tables, index=index, extracted=extracted)
+            _recompute_accounting(conn)
 
             def restored_rows(table):
                 cursor = conn.execute(f"SELECT * FROM {quote_identifier(table)}")
@@ -850,16 +910,7 @@ def restore_archive(plain_archive, destination, deletion_journal=None):
             write_private(stage / "database.sql", ("\n".join(conn.iterdump()) + "\n").encode())
         finally:
             conn.close()
-        r2 = stage / "r2"
-        r2.mkdir(mode=0o700)
-        objects = []
-        for item in index["objects"]:
-            if item["key"] in excluded:
-                continue
-            leaf = Path(item["path"]).name
-            shutil.copyfile(extracted / item["path"], r2 / leaf)
-            objects.append({**item, "path": "r2/" + leaf})
-        write_private(stage / "r2-objects.json", canonical({"version": 1, "objects": objects}))
+        objects = _stage_objects(index, excluded, extracted, stage)
         shutil.copyfile(extracted / "control.json", stage / "coordinator-control.json")
         if index.get("credential_key_envelope"):
             shutil.copyfile(extracted / "credential-key.gpg", stage / "credential-key.gpg")
