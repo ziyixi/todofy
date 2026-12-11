@@ -25,6 +25,7 @@ from research_datasets import (
     connect,
 )
 from research_datasets.training import (
+    TrainingView,
     load_training_bundle,
     slice_training_view,
 )
@@ -462,6 +463,30 @@ class SdkV27Tests(unittest.TestCase):
             self.assertTrue(math.isnan(float(X.loc[a2_after, "restate_rev_assets"].iloc[0])))
             self.assertTrue(math.isnan(float(X.loc[a2_after, "restate_rev_count_4q"].iloc[0])))
 
+    def _assert_static_jax_view(self, train: TrainingView) -> None:
+        """The padded JAX tensors of a training view have static shapes, finite values and no immature targets."""
+        # Static TPU-MXU-aligned JAX tensors (pad_to=128)
+        j = train.to_jax(pad_to=128, horizons=(5, 10, 21, 63), as_jax=False)
+        t_weeks = len(j.signal_sessions)
+        self.assertGreater(t_weeks, 5)
+        self.assertEqual(j.x_tab.shape, (t_weeks, 128, train.X.shape[1]))
+        self.assertEqual(j.ind_id.shape, (t_weeks, 128))
+        self.assertEqual(j.valid_mask.shape, (t_weeks, 128))
+        self.assertEqual(j.y_ret.shape, (t_weeks, 128, 4))
+        self.assertEqual(j.trainable_mask.shape, (t_weeks, 128, 4))
+        self.assertEqual(j.y_risk.shape, (t_weeks, 128, 4))
+        self.assertTrue(np.all(np.isfinite(j.x_tab)))
+        self.assertTrue(np.all(np.isfinite(j.y_ret)))
+        self.assertTrue(np.all(np.isfinite(j.y_risk)))
+        # Last week cannot have trainable 21d/63d targets
+        self.assertFalse(bool(j.trainable_mask[-1, :, 2].any()))
+        self.assertFalse(bool(j.trainable_mask[-1, :, 3].any()))
+
+        # Sequence window batch extraction [B, pad_to, 60, 7]
+        seq_b = j.seq_window_batch([t_weeks - 2, t_weeks - 1], window=60)
+        self.assertEqual(seq_b["x_seq"].shape, (2, 128, 60, 7))
+        self.assertTrue(np.all(np.isfinite(seq_b["x_seq"])))
+
     def test_server_training_bundle_http_prefetch_and_zero_leakage_jax_view(
         self,
     ) -> None:
@@ -618,27 +643,7 @@ class SdkV27Tests(unittest.TestCase):
                 # Zero NaN/Inf in Tier-2 X
                 self.assertTrue(np.all(np.isfinite(train.X.to_numpy(dtype=np.float32))))
 
-                # Static TPU-MXU-aligned JAX tensors (pad_to=128)
-                j = train.to_jax(pad_to=128, horizons=(5, 10, 21, 63), as_jax=False)
-                t_weeks = len(j.signal_sessions)
-                self.assertGreater(t_weeks, 5)
-                self.assertEqual(j.x_tab.shape, (t_weeks, 128, train.X.shape[1]))
-                self.assertEqual(j.ind_id.shape, (t_weeks, 128))
-                self.assertEqual(j.valid_mask.shape, (t_weeks, 128))
-                self.assertEqual(j.y_ret.shape, (t_weeks, 128, 4))
-                self.assertEqual(j.trainable_mask.shape, (t_weeks, 128, 4))
-                self.assertEqual(j.y_risk.shape, (t_weeks, 128, 4))
-                self.assertTrue(np.all(np.isfinite(j.x_tab)))
-                self.assertTrue(np.all(np.isfinite(j.y_ret)))
-                self.assertTrue(np.all(np.isfinite(j.y_risk)))
-                # Last week cannot have trainable 21d/63d targets
-                self.assertFalse(bool(j.trainable_mask[-1, :, 2].any()))
-                self.assertFalse(bool(j.trainable_mask[-1, :, 3].any()))
-
-                # Sequence window batch extraction [B, pad_to, 60, 7]
-                seq_b = j.seq_window_batch([t_weeks - 2, t_weeks - 1], window=60)
-                self.assertEqual(seq_b["x_seq"].shape, (2, 128, 60, 7))
-                self.assertTrue(np.all(np.isfinite(seq_b["x_seq"])))
+                self._assert_static_jax_view(train)
 
                 # Tier-2 fit_end isolation check: modifying future sparse values > fit_end leaves sparse_scales
                 # identical

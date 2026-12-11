@@ -100,6 +100,38 @@ def _instant_ns(text: str) -> int:
     return int(instant.value)
 
 
+def _macro_reference_rows(sessions: list[date]) -> list[dict[str, Any]]:
+    """Daily FRED rows for the cutoff test, each available at midnight ET of the next session; volatility and
+    credit spreads jump from session 230."""
+    n_s = len(sessions)
+    ref_rows: list[dict[str, Any]] = []
+    for idx in range(n_s - 1):
+        av = _et_iso(sessions[idx + 1], 0, 0)
+        vix_val = 36.0 if idx >= 230 else 16.0
+        vxv_val = 28.0 if idx >= 230 else 19.0
+        for sid, val in (
+            ("DTB3", 4.5),
+            ("DGS10", 4.0 + 0.005 * np.sin(idx / 5.0)),
+            ("DGS2", 3.8 + 0.004 * np.cos(idx / 7.0)),
+            ("BAA10Y", 2.0 if idx < 230 else 3.2),
+            ("VIXCLS", vix_val),
+            ("VXVCLS", vxv_val),
+            ("DCOILWTICO", 75.0 + 2.0 * np.sin(idx / 6.0)),
+            ("DTWEXBGS", 120.0 + 1.0 * np.cos(idx / 8.0)),
+        ):
+            ref_rows.append(
+                {
+                    "series_id": sid,
+                    "date": sessions[idx].isoformat(),
+                    "value": float(val),
+                    "observation_sequence": 1,
+                    "observed_at": av,
+                    "available_at": av,
+                }
+            )
+    return ref_rows
+
+
 class SdkV26UpgradesTest(unittest.TestCase):
     def test_fund_store_q4_derivation_concept_fixes_and_causal_splits(self) -> None:
         sessions = _nyse_sessions(date(2024, 1, 2), 260)
@@ -847,31 +879,7 @@ class SdkV26UpgradesTest(unittest.TestCase):
                 },
             ]
         )
-        ref_rows = []
-        for idx in range(n_s - 1):
-            av = _et_iso(sessions[idx + 1], 0, 0)
-            vix_val = 36.0 if idx >= 230 else 16.0
-            vxv_val = 28.0 if idx >= 230 else 19.0
-            for sid, val in (
-                ("DTB3", 4.5),
-                ("DGS10", 4.0 + 0.005 * np.sin(idx / 5.0)),
-                ("DGS2", 3.8 + 0.004 * np.cos(idx / 7.0)),
-                ("BAA10Y", 2.0 if idx < 230 else 3.2),
-                ("VIXCLS", vix_val),
-                ("VXVCLS", vxv_val),
-                ("DCOILWTICO", 75.0 + 2.0 * np.sin(idx / 6.0)),
-                ("DTWEXBGS", 120.0 + 1.0 * np.cos(idx / 8.0)),
-            ):
-                ref_rows.append(
-                    {
-                        "series_id": sid,
-                        "date": sessions[idx].isoformat(),
-                        "value": float(val),
-                        "observation_sequence": 1,
-                        "observed_at": av,
-                        "available_at": av,
-                    }
-                )
+        ref_rows = _macro_reference_rows(sessions)
 
         ver = _SyntheticVersion(
             calendar=sessions,
