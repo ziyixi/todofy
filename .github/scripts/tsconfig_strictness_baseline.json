@@ -30,22 +30,6 @@
     "isolatedModules",
     "erasableSyntaxOnly"
   ],
-  "packages/planning-ui/tsconfig.json": [
-    "noFallthroughCasesInSwitch",
-    "noUnusedLocals",
-    "noUnusedParameters",
-    "verbatimModuleSyntax",
-    "isolatedModules",
-    "erasableSyntaxOnly"
-  ],
-  "packages/task-dates/tsconfig.json": [
-    "noFallthroughCasesInSwitch",
-    "noUnusedLocals",
-    "noUnusedParameters",
-    "verbatimModuleSyntax",
-    "isolatedModules",
-    "erasableSyntaxOnly"
-  ],
   "packages/ui-dom/tsconfig.json": [
     "noFallthroughCasesInSwitch",
     "noUnusedLocals",
@@ -73,10 +57,6 @@
   "personal-mcp/worker/tsconfig.json": [
     "noFallthroughCasesInSwitch",
     "isolatedModules"
-  ],
-  "tasks/web/tsconfig.json": [
-    "noFallthroughCasesInSwitch",
-    "erasableSyntaxOnly"
   ],
   "todofy/gateway/test/runtime/tsconfig.json": [
     "erasableSyntaxOnly"
