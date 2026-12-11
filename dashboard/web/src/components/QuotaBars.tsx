@@ -1,4 +1,4 @@
-import { useId, type CSSProperties } from 'react';
+import { useId, type CSSProperties, type ReactElement } from 'react';
 import {
   BREAKDOWN_UNCLASSIFIED,
   GUARD_SHED_PERCENT,
@@ -134,51 +134,47 @@ function LimitLink({ source, label }: { source: string; label: string }) {
   );
 }
 
-/**
- * One quota: value and bar on one compact row; the linear estimate and the top-5 breakdown behind one
- * disclosure, except an estimate reaching the 80 % line, which stays visible (design §3.5:
- * compact rows, the forecast on demand).
- */
-export function QuotaItem({ row, reg, plan = 'free' }: { row: QuotaRow; reg: Reg; plan?: QuotaPlan }) {
-  const labelId = useId();
-  const label = QUOTA[row.id] ?? row.id;
-  const tone = quotaTone(row);
-  const source = httpsUrl(row.source);
+/** The linear estimate to the end of the quota's period, worded for the plan; null without one. */
+function forecastOf(row: QuotaRow, plan: QuotaPlan): ReactElement | null {
+  if (row.projected === null || row.projected_percent === null) return null;
   const isPaidMonthly = plan === 'paid' && row.period === 'monthly';
   const periodWord = row.period === 'daily' ? '本 UTC 日' : isPaidMonthly ? '本账期' : '本月';
   const exceedText = isPaidMonthly
     ? '，按此速度将超出包含量；超出后 Workers / Durable Objects 会被消费上限全部拦截到账期结束'
     : '，按此速度将超出上限';
-  const forecast =
-    row.projected !== null && row.projected_percent !== null ? (
-      <span className={row.projected_percent >= 100 ? 'text-warn' : 'muted'}>
-        按当前速度线性估算，{periodWord}结束约 {formatQuantity(row.projected, row.unit)}（
-        {formatPercent(row.projected_percent)}）{row.projected_percent >= 100 ? exceedText : ''}
-      </span>
-    ) : null;
-  const urgent = row.projected_percent !== null && row.projected_percent >= GUARD_SHED_PERCENT;
+  return (
+    <span className={row.projected_percent >= 100 ? 'text-warn' : 'muted'}>
+      按当前速度线性估算，{periodWord}结束约 {formatQuantity(row.projected, row.unit)}（
+      {formatPercent(row.projected_percent)}）{row.projected_percent >= 100 ? exceedText : ''}
+    </span>
+  );
+}
+
+/**
+ * Under a quota's bar: the amount used of the allowance, what is left of it where it is stated, the plan's notes and an
+ * urgent estimate; then the estimate when it is not urgent, the sources and the limit's page.
+ */
+function QuotaDetails({
+  row,
+  reg,
+  plan,
+  label,
+  forecast,
+  urgent,
+}: {
+  row: QuotaRow;
+  reg: Reg;
+  plan: QuotaPlan;
+  label: string;
+  forecast: ReactElement | null;
+  urgent: boolean;
+}) {
+  const source = httpsUrl(row.source);
   const hidden = forecast !== null && !urgent;
   const remaining = quotaRemaining(row);
   const summary = hidden && row.breakdown.length > 0 ? '估算与主要来源' : hidden ? '估算' : '主要来源';
   return (
-    <li className={`quota quota-${tone.tone}`}>
-      <div className="quota-head">
-        <span id={labelId} className="quota-label">
-          {label}
-        </span>
-        <span className="quota-percent">
-          {row.percent === null ? '无数据' : formatPercent(row.percent)}
-          {row.percent !== null && tone.tone !== 'ok' ? <Pill tone={tone.tone}>{tone.label}</Pill> : null}
-          {row.percent !== null &&
-          tone.tone === 'ok' &&
-          isPaidMonthly &&
-          row.projected_percent !== null &&
-          row.projected_percent >= 100 ? (
-            <Pill tone="warn">预计超额</Pill>
-          ) : null}
-        </span>
-      </div>
-      <Meter row={row} labelId={labelId} />
+    <>
       <div className="quota-meta small">
         <span className="quota-amount">
           <span className="nowrap">{row.used === null ? '无数据' : formatQuantity(row.used, row.unit)}</span>{' '}
@@ -223,6 +219,42 @@ export function QuotaItem({ row, reg, plan = 'free' }: { row: QuotaRow; reg: Reg
           <LimitLink source={source} label={label} />
         </div>
       ) : null}
+    </>
+  );
+}
+
+/**
+ * One quota: value and bar on one compact row; the linear estimate and the top-5 breakdown behind one
+ * disclosure, except an estimate reaching the 80 % line, which stays visible (design §3.5:
+ * compact rows, the forecast on demand).
+ */
+export function QuotaItem({ row, reg, plan = 'free' }: { row: QuotaRow; reg: Reg; plan?: QuotaPlan }) {
+  const labelId = useId();
+  const label = QUOTA[row.id] ?? row.id;
+  const tone = quotaTone(row);
+  const isPaidMonthly = plan === 'paid' && row.period === 'monthly';
+  const forecast = forecastOf(row, plan);
+  const urgent = row.projected_percent !== null && row.projected_percent >= GUARD_SHED_PERCENT;
+  return (
+    <li className={`quota quota-${tone.tone}`}>
+      <div className="quota-head">
+        <span id={labelId} className="quota-label">
+          {label}
+        </span>
+        <span className="quota-percent">
+          {row.percent === null ? '无数据' : formatPercent(row.percent)}
+          {row.percent !== null && tone.tone !== 'ok' ? <Pill tone={tone.tone}>{tone.label}</Pill> : null}
+          {row.percent !== null &&
+          tone.tone === 'ok' &&
+          isPaidMonthly &&
+          row.projected_percent !== null &&
+          row.projected_percent >= 100 ? (
+            <Pill tone="warn">预计超额</Pill>
+          ) : null}
+        </span>
+      </div>
+      <Meter row={row} labelId={labelId} />
+      <QuotaDetails row={row} reg={reg} plan={plan} label={label} forecast={forecast} urgent={urgent} />
     </li>
   );
 }
