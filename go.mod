@@ -2,7 +2,7 @@ module github.com/ziyixi/todofy
 
 go 1.26.0
 
-toolchain go1.27.1
+toolchain go1.27.5
 
 tool (
 	github.com/googleapis/api-linter/v2/cmd/api-linter
