@@ -11,7 +11,8 @@ Archived: 2026-12-11
   2.10.0, #477), so new freezes read SEC filing families on the public instant of contract research-clock-v1, and
   whose research model package pins SDK 2.10.0 at 6819b59. The weekly production template keeps its own older SDK,
   which ignores the key, until its next cut (a private follow-up records it).
-- The range also carries another thread's private commit that records rebuild steps kept outside the code.
+- The range also carries two other threads' private commits: one records rebuild steps kept outside the code, one
+  adds a Lean contract test for the weekly attempt ledger (tests only).
 - The private commit is on the private main (squash merge) before this PR merges.
 
 ## Remaining
