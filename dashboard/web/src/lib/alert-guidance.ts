@@ -88,6 +88,16 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
         explanation: 'VPS 配置有差异，但暂停状态或字段归属阻止自动修复。',
         next: '打开服务器查看原因，处理对应配置或明确继续原发布；可以关闭本次提醒。',
       };
+    case 'workload_unready':
+      return {
+        explanation: '服务器上有带标签的常驻服务超过 10 分钟没有就绪，计数是未就绪的个数。',
+        next: '打开服务器的工作负载表，按应用找到未就绪的那一行，再看它的发布和重启次数。',
+      };
+    case 'workload_job_failed':
+      return {
+        explanation: '服务器上有带标签的定时任务，最近一次按计划运行没有成功，计数是失败的任务数。',
+        next: '打开服务器的工作负载表，按应用找到失败的任务；下一次成功运行后提醒自动消失。',
+      };
     case 'runtime_comparison_unavailable':
       return {
         explanation: 'daemon 没有完成配置检查，当前无法确认 VPS 与代码一致。',

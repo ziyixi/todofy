@@ -12,6 +12,13 @@ exports_files(
     visibility = ["//fleet:__subpackages__"],
 )
 
+# The generated status-app list (region `fleet-status-apps`), compared by the service catalog's own check.
+filegroup(
+    name = "catalog_region",
+    srcs = ["status-apps.ts"],
+    visibility = ["//tools/service-catalog:__subpackages__"],
+)
+
 copied_source_files(
     name = "types_srcs",
     srcs = [
@@ -26,6 +33,7 @@ copied_source_files(
         "report.ts",
         "runtime.ts",
         "state.ts",
+        "status-apps.ts",
     ],
 )
 
@@ -82,6 +90,12 @@ ts_source_library(
     deps = ["//proto/fleet/telemetry/v1:ts"],
 )
 
+# The VPS apps whose status Fleet provides (generated region `fleet-status-apps`, tools/service-catalog/catalog.py).
+ts_source_library(
+    name = "status-apps",
+    srcs = [":status-apps.ts"],
+)
+
 ts_source_library(
     name = "health",
     srcs = [":health.ts"],
@@ -89,6 +103,8 @@ ts_source_library(
         ":newsletter-config",
         ":report",
         ":runtime",
+        ":status-apps",
+        "//proto/fleet/telemetry/v1:ts",
         "//proto/ops/v1:ts",
     ],
 )
@@ -149,6 +165,7 @@ ts_source_library(
     srcs = [":ops.ts"],
     deps = [
         ":module_group_5",
+        ":status-apps",
         "//proto/ops/v1:ts",
     ],
 )
@@ -176,6 +193,7 @@ js_library(
         ":receipt",
         ":report",
         ":runtime",
+        ":status-apps",
     ],
 )
 

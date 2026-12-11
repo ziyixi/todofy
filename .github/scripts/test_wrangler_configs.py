@@ -450,15 +450,18 @@ class Files(unittest.TestCase):
         for service in load(PRODUCTION["home"])["services"]:
             with self.subTest(worker="home", service=service["binding"]):
                 self.assertIn(service["service"], PRODUCTION)
-                expected = {
-                    "NEWSLETTER": "NewsletterOps",
-                    "CODEX_GATEWAY": "CodexGatewayOps",
-                    "WEBSITE_SYNC": "WebsiteSync",
-                    "BACKUP_COPIES": "BackupObjects",
-                }.get(service["binding"], "Ops")
+                # A VPS app's status is Fleet's one VpsOps, told the app by the binding's props.
+                vps = service["service"] == "fleet" and service["binding"] != "FLEET"
+                expected = (
+                    "VpsOps"
+                    if vps
+                    else {"WEBSITE_SYNC": "WebsiteSync", "BACKUP_COPIES": "BackupObjects"}.get(
+                        service["binding"], "Ops"
+                    )
+                )
                 self.assertEqual(service["entrypoint"], expected)
-                if expected in {"NewsletterOps", "CodexGatewayOps"}:
-                    self.assertEqual(service["service"], "fleet")
+                if vps:
+                    self.assertEqual(set(service["props"]), {"app"})
                 if expected == "WebsiteSync":
                     self.assertEqual(service["service"], "ziyixi-notion-publish")
         # The watch app parses untrusted pages: it reaches Tasks only through the create-only TaskInbox, bound to its

@@ -1,0 +1,27 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lean:defs.bzl", "lean_contract")
+
+package(default_visibility = ["//contracts:__pkg__"])
+
+exports_files(
+    ["calendar.txt"],
+    visibility = ["//packages/research-datasets/tests:__pkg__"],
+)
+
+lean_contract(
+    name = "check",
+    src = "ResearchClock.lean",
+    cases = "cases",
+    # The private application's collector and model tests read the cases, and a package_group cannot name another
+    # repository.
+    cases_visibility = ["//visibility:public"],
+    exporter_args = [
+        "$(execpath calendar.txt)",
+        "2014-01-01",
+        "2030-12-31",
+    ],
+    exporter_data = ["calendar.txt"],
+    implementations = ["//packages/research-datasets/tests:test_clock_contract"],
+)
+
+source_audit_files()
