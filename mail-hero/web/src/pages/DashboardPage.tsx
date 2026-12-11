@@ -350,7 +350,7 @@ export default function DashboardPage() {
                   </span>
                 ))}
               </div>
-              <div className="dashboard-chart-scroll">
+              <div className="dashboard-chart-scroll" role="region" aria-label="投递尝试图" tabIndex={0}>
                 <div
                   className="dashboard-chart"
                   role="img"

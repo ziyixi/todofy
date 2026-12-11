@@ -10,7 +10,7 @@
   --fg: var(--pc-fg);
   --fg-2: var(--pc-fg-2);
   --muted: var(--pc-muted);
-  --faint: var(--pc-tick);
+  --faint: var(--pc-subtle);
   --border: var(--pc-border);
   --border-strong: var(--pc-border-strong);
   --line: var(--pc-line);
@@ -1605,8 +1605,10 @@ tbody tr:last-child th {
   padding: 11px 0;
   border-top: 1px solid var(--line);
 }
-.source-rows li.paused {
-  opacity: 0.62;
+/* A paused source reads quieter by its name, not by fading the row: faded text fails contrast. */
+.source-rows li.paused .source-name strong {
+  color: var(--fg-2);
+  font-weight: 500;
 }
 .source-name {
   display: flex;

@@ -2,6 +2,9 @@
 
 One base configuration per tool, which the apps extend and add only their own parts to.
 
+The rules these files carry are registered, with the checks that enforce them, in
+[`tools/rules/rules.toml`](../rules/rules.toml).
+
 - [`tsconfig.worker.json`](tsconfig.worker.json): the Workers' TypeScript flags. Each Worker whose flags are these
   (Home, Fleet, Links, Mailsort, Newsletter console, Recall, Storage, Tasks and Watch) has a `tsconfig.json` that
   extends it and lists only what it includes and excludes. Its runtime and smoke tests' `tsconfig.json` extend that one

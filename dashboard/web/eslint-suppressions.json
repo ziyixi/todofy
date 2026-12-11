@@ -23,9 +23,6 @@
   "src/components/Canary.tsx": {
     "complexity": {
       "count": 1
-    },
-    "jsx-a11y/no-noninteractive-tabindex": {
-      "count": 1
     }
   },
   "src/components/GuardControls.tsx": {

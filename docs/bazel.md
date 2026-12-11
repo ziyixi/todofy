@@ -39,6 +39,14 @@ options both bases turn on (`strict`, `noUncheckedIndexedAccess`, `noFallthrough
 `verbatimModuleSyntax`, `isolatedModules`, `erasableSyntaxOnly`); `tsconfig_strictness_baseline.json` lists the gaps
 of older projects and only shrinks.
 
+Every rule that a machine checks is registered in `tools/rules/rules.toml`: an id, the files that define it, the
+checks that enforce it, the ledgers that freeze findings older than the rule and the fix. A check names its rule
+(`rule SIZE`), so a failure leads to the entry, and `AGENTS.md` cites each rule as `[规则 ID]` instead of restating
+it. `.github/scripts/test_rules_registry.py` keeps the registry true: the checks exist and name their rules, every
+`*_baseline.json` and `eslint-suppressions.json` belongs to a rule, and the citations and the entries match. The
+ledgers count findings per file (and rule): only a rise fails, so two branches that each fix something merge into a
+green main.
+
 Every `eslint.config.js` calls a preset of `tools/config/eslint.mjs` (`worker` for Workers, packages and typed tools,
 `web` for browser UIs, `scripts` for deploy scripts and owner tools outside every tsconfig) with its own directory and, at most, a few app-specific rule objects. `eslint_test`
 (`tools/bazel/lint/defs.bzl`) puts `//tools/config:eslint_preset` and the packages it imports from the root
@@ -101,6 +109,11 @@ ShellCheck on each `run:` script; ShellCheck also checks each shell `run:` step 
 blanked) and every tracked `*.sh`. Any finding of either fails; a deliberate pattern carries
 `# shellcheck disable=SCxxxx # why`. zizmor (`.github/zizmor.yml`, offline, pedantic) audits `.github` for security
 problems; its older findings are frozen per file and audit in `workflow_lint_baseline.json`, and only a rise fails.
+
+Each web UI also has a browser check, `ui_check()` (`tools/bazel/browser/defs.bzl`, spec
+`tools/ui-check/ui.spec.mjs`): its built bundle with the synthetic API answers of its `ui_check.json`, every page at
+1440 px, 390 px and 390 px dark, with no serious axe violation, sideways scroll, error or unanswered request
+(`tools/bazel/browser/README.md`).
 
 A Vite web UI's root package (`<app>/web/BUILD.bazel`) is one `web_package` call (`tools/bazel/web.bzl`): the npm
 packages and labels it lists reach the bundle, the type check and the lint together, and it reads `<app>/web/src`'s

@@ -12,6 +12,7 @@
     "postinstall": "node proto/tools/ensure.mjs"
   },
   "devDependencies": {
+    "@axe-core/playwright": "catalog:",
     "@eslint/js": "catalog:",
     "@playwright/test": "catalog:",
     "eslint": "catalog:",

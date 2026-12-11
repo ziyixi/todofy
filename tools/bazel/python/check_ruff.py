@@ -48,6 +48,7 @@ for path, code, count in risen:
 if risen:
     raise SystemExit(
         "New Ruff findings: fix them (`ruff check <file>` shows each one); the frozen counts in "
-        ".github/scripts/python_lint_baseline.json only cover code that predates a rule."
+        ".github/scripts/python_lint_baseline.json only cover code that predates a rule (rule PY-STYLE, and "
+        "rule SIZE for C901/PLR0915/PLR0917, in tools/rules/rules.toml)."
     )
 print(f"ruff check: {sum(found.values())} findings, none above the frozen counts")

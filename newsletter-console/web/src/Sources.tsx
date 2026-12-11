@@ -269,7 +269,7 @@ function Budgets({ budgets }: { budgets: readonly NodeBudget[] }) {
         <h2 id="budgets-title">节点预算</h2>
         <p className="muted">预算是当前配置；「超出」按每次运行开始时冻结的预算计，最近至多 7 次每日运行</p>
       </header>
-      <div className="table-scroll">
+      <div className="table-scroll" role="region" aria-label="节点预算表格" tabIndex={0}>
         <table>
           <thead>
             <tr>

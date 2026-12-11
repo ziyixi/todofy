@@ -1,0 +1,21 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "scripts_lint")
+
+# The shared web UI check: every app's ui_check target (ui_check in tools/bazel/browser/defs.bzl) runs this spec
+# with its own bundle and config.
+js_library(
+    name = "spec",
+    srcs = ["ui.spec.mjs"],
+    visibility = ["//:__subpackages__"],
+)
+
+js_library(
+    name = "playwright_config",
+    srcs = ["playwright.config.mjs"],
+    visibility = ["//:__subpackages__"],
+)
+
+source_audit_files(patterns = ["*"])
+
+scripts_lint()

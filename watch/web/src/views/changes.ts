@@ -48,14 +48,17 @@ export interface CardOptions {
 /** The card of a change. */
 export function changeCard(ctx: ViewContext, change: Change, options: CardOptions): HTMLElement {
   const watchName = `watches/${watchIdOf(change.name)}`;
+  // A chip without a label (a change older than its trigger kind) is left out, not drawn empty.
+  const chip = (className: string, label: string | undefined) =>
+    label === undefined || label === '' ? null : el('span', { class: className }, label);
   const badges = [
-    el('span', { class: `chip state-${String(change.state)}` }, CHANGE_STATES[change.state] ?? ''),
-    change.shadow && el('span', { class: 'chip warn' }, '影子模式'),
-    change.reverted && el('span', { class: 'chip' }, '已恢复原样'),
+    chip(`chip state-${String(change.state)}`, CHANGE_STATES[change.state]),
+    change.shadow && chip('chip warn', '影子模式'),
+    change.reverted && chip('chip', '已恢复原样'),
     change.state === Change_State.SUPPRESSED || change.shadow
-      ? el('span', { class: 'chip muted' }, SUPPRESSION[change.suppressionReason] ?? '')
+      ? chip('chip muted', SUPPRESSION[change.suppressionReason])
       : null,
-    el('span', { class: 'chip muted' }, TRIGGERS[change.triggerKind] ?? ''),
+    chip('chip muted', TRIGGERS[change.triggerKind]),
   ];
   const title = options.showWatch
     ? el('a', { href: `/${watchName}`, class: 'watch-name' }, change.watchDisplayName)
