@@ -1,8 +1,8 @@
 # Let a recipe read SEC filings on their public instant
 
 Branch: claude/project-thread-6nqoll
-Status: in-progress
-Updated: 2026-12-11
+Status: merged
+Archived: 2026-12-11
 
 ## Done
 
