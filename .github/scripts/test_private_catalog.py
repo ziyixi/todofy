@@ -42,13 +42,15 @@ class PrivateCatalogue(unittest.TestCase):
                 git.assert_called_once_with("selected-source", "ls-tree", "HEAD", "private")
 
     def test_git_failures_do_not_expose_provider_or_checkout_output(self):
-        with patch.object(
-            private_catalog.subprocess,
-            "run",
-            return_value=subprocess.CompletedProcess([], 1, "synthetic-private-value", "synthetic-path"),
+        with (
+            patch.object(
+                private_catalog.subprocess,
+                "run",
+                return_value=subprocess.CompletedProcess([], 1, "synthetic-private-value", "synthetic-path"),
+            ),
+            self.assertRaisesRegex(ValueError, "^PRIVATE_CATALOG_SOURCE_INVALID$"),
         ):
-            with self.assertRaisesRegex(ValueError, "^PRIVATE_CATALOG_SOURCE_INVALID$"):
-                private_catalog.git("selected-source", "rev-parse", "HEAD")
+            private_catalog.git("selected-source", "rev-parse", "HEAD")
 
     def source(self, directory, script):
         root = Path(directory).resolve() / ".release-source"
@@ -150,19 +152,24 @@ class PrivateCatalogue(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = self.source(directory, "raise Exception('synthetic-private-value')")
             output = Path(directory) / "catalogue.json"
-            with patch.object(
-                private_catalog,
-                "git",
-                side_effect=["b" * 40, f"160000 commit {SHA}\tprivate"],
+            with (
+                patch.object(
+                    private_catalog,
+                    "git",
+                    side_effect=["b" * 40, f"160000 commit {SHA}\tprivate"],
+                ),
+                self.assertRaisesRegex(ValueError, "^PRIVATE_CATALOG_SOURCE_INVALID$"),
             ):
-                with self.assertRaisesRegex(ValueError, "^PRIVATE_CATALOG_SOURCE_INVALID$"):
-                    private_catalog.generate(root, output)
+                private_catalog.generate(root, output)
             self.assertFalse(output.exists())
 
     def test_an_older_or_failed_entry_has_no_fallback_and_removes_partial_output(self):
         scripts = [
             "import sys\nprint('synthetic-private-error', file=sys.stderr)\nsys.exit(2)\n",
-            "import os, sys\nfd = os.open(sys.argv[4], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)\nos.write(fd, b'synthetic-private-value')\nos.close(fd)\nsys.exit(1)\n",
+            (
+                "import os, sys\nfd = os.open(sys.argv[4], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)\n"
+                "os.write(fd, b'synthetic-private-value')\nos.close(fd)\nsys.exit(1)\n"
+            ),
         ]
         for script in scripts:
             with (
@@ -176,9 +183,9 @@ class PrivateCatalogue(unittest.TestCase):
                     self.pinned(root),
                     contextlib.redirect_stdout(stdout),
                     contextlib.redirect_stderr(stderr),
+                    self.assertRaisesRegex(ValueError, "^PRIVATE_CATALOG_GENERATION_FAILED$"),
                 ):
-                    with self.assertRaisesRegex(ValueError, "^PRIVATE_CATALOG_GENERATION_FAILED$"):
-                        private_catalog.generate(root, output)
+                    private_catalog.generate(root, output)
                 self.assertFalse(output.exists())
                 self.assertEqual(stdout.getvalue() + stderr.getvalue(), "")
 

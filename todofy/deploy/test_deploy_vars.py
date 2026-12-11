@@ -19,6 +19,7 @@ from deploy.deploy_vars import (
     generate_secrets,
     injected_vars,
     main,
+    mask_values,
     refusal,
     secrets_file_problem,
     wrangler_args,
@@ -310,6 +311,22 @@ def test_secrets_are_written_private_and_never_over_a_file(tmp_path: Path, capsy
     assert "Wrote the core secrets file: no secret" in printed.out
     for value in ("owner@example.com", "alias@example.org"):
         assert value not in printed.out + printed.err
+
+
+def test_on_a_runner_each_secret_line_is_masked_before_the_file_is_written(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runner = {"GITHUB_ACTIONS": "true", "GITHUB_RUN_ID": "1", "RUNNER_TEMP": str(tmp_path)}
+    env = VALID | runner | {"TODOFY_ACCESS_OWNER_ALIASES": "alias@example.org"}
+    assert main(["secrets", "gateway", str(tmp_path / "secrets.json")], env) == 0
+    printed = capsys.readouterr().out.splitlines()
+    assert printed[:2] == ["::add-mask::owner@example.com", "::add-mask::alias@example.org"]
+    out: list[str] = []
+    mask_values(["a%0Ab\r\nsecond line", " ", "}", "a%0Ab"], runner, out.append)
+    assert out == ["::add-mask::a%250Ab\n", "::add-mask::second line\n"]
+    out.clear()
+    mask_values(["owner@example.com"], {"GITHUB_ACTIONS": "true"}, out.append)
+    assert out == []
 
 
 def test_check_validates_everything_and_usage_is_refused(tmp_path: Path) -> None:

@@ -1,4 +1,5 @@
-"""The repository audits read every public package: one AUDIT_ROOTS entry per package root, which names its subpackages."""
+"""The repository audits read every public package: one AUDIT_ROOTS entry per package root, which names its
+subpackages."""
 
 import json
 import re
@@ -31,7 +32,10 @@ def roots():
 def aggregate(name: str) -> str:
     """The srcs of a root filegroup, as written."""
     block = root_build().split(f'name = "{name}"', 1)[1].split("\n)\n", 1)[0]
-    return re.search(r"srcs = (.*),\n", block).group(1)
+    srcs = re.search(r"srcs = (.*),\n", block)
+    if srcs is None:
+        raise AssertionError(f"root filegroup {name} has no srcs")
+    return srcs.group(1)
 
 
 def audited(package):

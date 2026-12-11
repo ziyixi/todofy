@@ -111,9 +111,11 @@ class ImageReleaseTests(unittest.TestCase):
         image_id = "sha256:" + "d" * 64
         with patch.object(image_release.subprocess, "check_output", return_value=image_id + "\n"):
             self.assertEqual(image_release.inspect("newsletter:ci"), image_id)
-        with patch.object(image_release.subprocess, "check_output", return_value="not-a-digest\n"):
-            with self.assertRaisesRegex(ValueError, "Invalid tested image ID"):
-                image_release.inspect("newsletter:ci")
+        with (
+            patch.object(image_release.subprocess, "check_output", return_value="not-a-digest\n"),
+            self.assertRaisesRegex(ValueError, "Invalid tested image ID"),
+        ):
+            image_release.inspect("newsletter:ci")
 
         repo = "ghcr.io/fixture/example-newsletter"
         pinned = f"{repo}@sha256:" + "e" * 64
@@ -197,9 +199,9 @@ class ImageReleaseTests(unittest.TestCase):
                     return_value="sha256:" + "9" * 64 + "\n",
                 ),
                 patch.object(image_release.subprocess, "run"),
+                self.assertRaisesRegex(ValueError, "Loaded image differs from the tested image"),
             ):
-                with self.assertRaisesRegex(ValueError, "Loaded image differs from the tested image"):
-                    image_release.publish(sha, artifact_dir, repo)
+                image_release.publish(sha, artifact_dir, repo)
 
             oversized = root / "oversized"
             oversized.mkdir()
@@ -307,7 +309,10 @@ class ImageReleaseTests(unittest.TestCase):
                 image_release.main()
                 mock_publish.assert_called_once()
                 self.assertEqual(json.loads(receipt_file.read_text()), fake_receipt)
-                self.assertEqual(gh_out.read_text(), f"image={fake_receipt['image']}\n")
+                self.assertEqual(
+                    gh_out.read_text(),
+                    f"image={fake_receipt['image']}\nname=ghcr.io/ziyixi/todofy-platform\ndigest=sha256:{'e' * 64}\n",
+                )
 
             with (
                 patch.object(

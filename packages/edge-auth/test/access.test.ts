@@ -110,6 +110,12 @@ describe('a valid Access token', () => {
     ).toEqual(OK_MH);
   });
 
+  it('refuses a team-wide org token and accepts app or no type', async () => {
+    expect(await mh(await jwt(MAIL_HERO_OWNER, { type: 'org' }))).toEqual(failure('invalid_token'));
+    expect(await mh(await jwt(MAIL_HERO_OWNER, { type: 'app' }))).toEqual(OK_MH);
+    expect(await mh(await jwt(MAIL_HERO_OWNER, { type: undefined }))).toEqual(OK_MH);
+  });
+
   it('uses globalThis.fetch looked up at call time when no fetch is injected', async () => {
     const stub = certsEndpoint(() => jwks);
     const defaultVerifier = createAccessVerifier();
@@ -240,6 +246,7 @@ describe('failure details', () => {
     expect(await detail(await token({ exp: undefined }))).toBe('invalid_token/claims');
     expect(await detail(await token({ nbf: 'x' }))).toBe('invalid_token/claims');
     expect(await detail(await token({ sub: '' }))).toBe('invalid_token/claims');
+    expect(await detail(await token({ type: 'org' }))).toBe('invalid_token/claims');
     expect(await detail(await token({ email: 'intruder@example.com' }))).toBe('invalid_token/not_owner');
     expect(await detail(await token({ email: undefined, common_name: 'svc.access' }))).toBe('invalid_token/not_owner');
   });

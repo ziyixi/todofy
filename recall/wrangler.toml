@@ -12,8 +12,9 @@
 # digests. Digests put by hand as Worker secrets (INGEST_TOKEN_SHA256, EXPORT_TOKEN_SHA256 and their _PREVIOUS) are
 # accepted too and never enter GitHub; a deploy keeps them: `wrangler deploy --secrets-file` keeps every secret the file
 # does not name (deploy/test/secrets-kept.test.mjs), and no [secrets] required list is declared here. Until a token
-# exists, its machine route answers 503. The archive goes to the owner's Dropbox (connected in 设置, OAuth with PKCE:
-# no Dropbox secret is configured anywhere).
+# exists, its machine route answers 503. The two export routes (changes, blobs) are off while the var EXPORT_ROUTES is
+# not "on": it is deliberately not set below, so they answer 404 and 设置 makes no export token. The archive goes to
+# the owner's Dropbox (connected in 设置, OAuth with PKCE: no Dropbox secret is configured anywhere).
 #
 # The Access applications (the whole host, and the Bypass of the three machine routes) and the bucket are created by
 # infra/ and "Infra apply"; the whole host's AUD is committed below as ACCESS_AUDIENCE (deploy/deploy-vars.mjs refuses a

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Every app's cross-cutting platform capabilities: declared, or not there for a stated reason; and each declaration backed
-by the repository. No credentials, network calls or deployment commands. This is rule PLATFORM of
+"""Every app's cross-cutting platform capabilities: declared, or not there for a stated reason; and each declaration
+backed by the repository. No credentials, network calls or deployment commands. This is rule PLATFORM of
 tools/rules/rules.toml.
 
-Python 3.11+. catalog.py reads each app.toml's `[platform]` (the one loader); this module checks it against the matrix in
-docs/service-catalog.md "Platform capabilities" and against the files that wire each capability up: the app's
+Python 3.11+. catalog.py reads each app.toml's `[platform]` (the one loader); this module checks it against the matrix
+in docs/service-catalog.md "Platform capabilities" and against the files that wire each capability up: the app's
 wrangler.toml bindings, Storage's second-copy allowlist, the switcher's app list, the VPS manifests and the open
-handoffs. The reverse holds too: a backup bucket, a second-copy caller, a switcher row, a backup CronJob, a backed-up VPS
-database or a VPS volume that no app.toml declares is a finding. `--vault-checklist` prints what a rebuild must find
+handoffs. The reverse holds too: a backup bucket, a second-copy caller, a switcher row, a backup CronJob, a backed-up
+VPS database or a VPS volume that no app.toml declares is a finding. `--vault-checklist` prints what a rebuild must find
 outside the account: every manually set Worker secret and every held credential marked for the vault.
 """
 
@@ -17,11 +17,12 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from catalog import (  # noqa: E402,F401
+from catalog import (
     CAPABILITIES,
     Catalog,
     CatalogError,
@@ -362,7 +363,8 @@ def declaration_findings(
                     "PLATFORM_PENDING_WITHOUT_HANDOFF",
                     app,
                     name,
-                    f"handoff/{item['handoff']}.md 不在（已归档或没建）：补上 {name}，或把它记在一个未归档的 handoff 里",
+                    f"handoff/{item['handoff']}.md 不在（已归档或没建）："
+                    f"补上 {name}，或把它记在一个未归档的 handoff 里",
                 )
             )
         elif item["opt_out"] == "covered_by" and declared(platforms.get(item["app"]), name) is None:
@@ -383,12 +385,15 @@ def declaration_findings(
 
 def active(platform: dict | None, name: str) -> dict | None:
     """The capability's declaration where its profile uses it and it is not opted out (what needs evidence)."""
+    if platform is None:
+        return None
     item = declared(platform, name)
     return item if item is not None and name in required(platform) else None
 
 
 def job_findings(app: str, platform: dict, cronjobs: dict[str, dict], volumes: set[str], where: str) -> list[Finding]:
-    """The k3s side of a declaration: its backup job, its drill job and its volume claims exist in `where`'s manifests."""
+    """The k3s side of a declaration: its backup job, its drill job and its volume claims exist in `where`'s
+    manifests."""
     findings = []
     backup, drill = active(platform, "backup"), active(platform, "restore_drill")
     if backup is not None and backup["form"] == "job":
@@ -421,8 +426,9 @@ def job_findings(app: str, platform: dict, cronjobs: dict[str, dict], volumes: s
 def ownership_findings(
     cronjobs: dict[str, dict], volumes: set[str], platforms: dict[str, dict | None], where: str
 ) -> list[Finding]:
-    """No unowned k3s unit in `where`: every CronJob named for a backup, drill or snapshot is an app's declared backup or
-    drill job, every database a backup job names declares that job, and every volume claim belongs to exactly one app."""
+    """No unowned k3s unit in `where`: every CronJob named for a backup, drill or snapshot is an app's declared backup
+    or drill job, every database a backup job names declares that job, and every volume claim belongs to exactly one
+    app."""
     findings = []
     backups = {app: active(platforms[app], "backup") for app in platforms}
     jobs = {app: item["name"] for app, item in backups.items() if item is not None and item["form"] == "job"}
@@ -438,7 +444,8 @@ def ownership_findings(
                     "PLATFORM_UNOWNED",
                     "",
                     "backup",
-                    f"{where} 的 CronJob {name} 没有应用在 [platform.backup] job 或 [platform.restore_drill] job 里认领",
+                    f"{where} 的 CronJob {name} 没有应用在 "
+                    "[platform.backup] job 或 [platform.restore_drill] job 里认领",
                 )
             )
         for database in job["databases"]:
@@ -462,7 +469,210 @@ def ownership_findings(
                     "PLATFORM_UNOWNED",
                     "",
                     "vps",
-                    f"{where} 的卷 {volume} 要正好属于一个应用的 [platform.vps] volumes（现在：{len(claimed.get(volume, []))} 个）",
+                    f"{where} 的卷 {volume} 要正好属于一个应用的 [platform.vps] volumes"
+                    f"（现在：{len(claimed.get(volume, []))} 个）",
+                )
+            )
+    return findings
+
+
+def backup_evidence(catalog: Catalog, app: str, backup: dict, configs: list[dict]) -> list[Finding]:
+    """A public app's backup evidence: its Worker's bucket binding, its archive format or its own staleness signal."""
+    findings = []
+    if backup["form"] == "binding" and backup["name"] not in r2_bindings(configs):
+        findings.append(
+            Finding("PLATFORM_EVIDENCE_MISSING", app, "backup", f"{app} 的 wrangler.toml 没有 R2 绑定 {backup['name']}")
+        )
+    if (
+        backup["form"] == "archive"
+        and not (catalog.root / "contracts" / backup["name"] / f"{backup['name']}.schema.json").is_file()
+    ):
+        findings.append(Finding("PLATFORM_EVIDENCE_MISSING", app, "backup", f"contracts/{backup['name']} 没有存档格式"))
+    if backup["form"] == "process" and "backup_stale" not in entry_signals(catalog, app):
+        findings.append(
+            Finding(
+                "PLATFORM_EVIDENCE_MISSING",
+                app,
+                "backup",
+                "进程自己写的备份要在条目的 app_only_signals 报 backup_stale",
+            )
+        )
+    return findings
+
+
+def copy_evidence(
+    catalog: Catalog, app: str, *, backup: dict | None, copy: dict, configs: list[dict], callers: dict[str, str]
+) -> list[Finding]:
+    """A public app's second-copy evidence: Storage's copy of its VPS backups, or its own registered binding."""
+    if copy["by"] == "storage":
+        findings = []
+        if backup is None or backup["form"] != "job":
+            findings.append(
+                Finding(
+                    "PLATFORM_EVIDENCE_MISSING",
+                    app,
+                    "second_copy",
+                    'by = "storage" 只复制 VPS 备份作业写进 vps-copies 的备份：[platform.backup] 要写 job',
+                )
+            )
+        if "storage" not in catalog.apps or VPS_COPY_SIGNAL not in entry_signals(catalog, "storage"):
+            findings.append(
+                Finding(
+                    "PLATFORM_EVIDENCE_MISSING",
+                    app,
+                    "second_copy",
+                    f"Storage 的条目要在 app_only_signals 报 {VPS_COPY_SIGNAL}（它把 vps-copies 复制进自己的 R2 桶）",
+                )
+            )
+        return findings
+    matching = [props for props in copy_bindings(configs) if props.get("namespace") == copy["namespace"]]
+    caller = matching[0].get("app") if len(matching) == 1 else None
+    if isinstance(caller, str) and callers.get(caller) == copy["namespace"]:
+        return []
+    return [
+        Finding(
+            "PLATFORM_EVIDENCE_MISSING",
+            app,
+            "second_copy",
+            f'要有一个 Storage BackupObjects 绑定（props.namespace = "{copy["namespace"]}"），'
+            f"并在 storage/wrangler.toml 的 BACKUP_OBJECT_CALLERS 里登记同一对",
+        )
+    ]
+
+
+def drill_evidence(
+    catalog: Catalog,
+    app: str,
+    *,
+    backup: dict | None,
+    copy: dict | None,
+    drill: dict,
+    configs: list[dict],
+    excluded: frozenset[str],
+) -> list[Finding]:
+    """A public app's restore-drill evidence: a copy Storage's monthly drill restores, its own drill signals or a
+    drill job."""
+    if drill["by"] == "storage":
+        drilled = copy is not None and any(
+            props.get("namespace") == copy["namespace"]
+            and not str(props.get("app", "")).startswith(PRIVATE_CALLER_PREFIX)
+            and props.get("app") not in excluded
+            for props in copy_bindings(configs)
+        )
+        vps_copy = backup is not None and backup["form"] == "job"
+        if drilled or vps_copy:
+            return []
+        return [
+            Finding(
+                "PLATFORM_EVIDENCE_MISSING",
+                app,
+                "restore_drill",
+                "Storage 的月度演练只恢复它保管且没有排除（drill.ts DRILL_EXCLUDED）的第二份副本或 VPS 备份："
+                '先声明 second_copy，或改成 by = "self"',
+            )
+        ]
+    if drill["job"] is None and not set(DRILL_SIGNALS) <= entry_signals(catalog, app):
+        return [
+            Finding(
+                "PLATFORM_EVIDENCE_MISSING",
+                app,
+                "restore_drill",
+                f'by = "self" 要求条目的 app_only_signals 有 {", ".join(DRILL_SIGNALS)}，或写 job = "<CronJob>"',
+            )
+        ]
+    return []
+
+
+def undeclared_copies(app: str, copy: dict | None, configs: list[dict]) -> list[Finding]:
+    """Each Storage BackupObjects binding the app's second copy does not declare."""
+    return [
+        Finding(
+            "PLATFORM_UNDECLARED",
+            app,
+            "second_copy",
+            f"有 Storage BackupObjects 绑定（{props.get('namespace')}）：在 [platform.second_copy] 写 namespace",
+        )
+        for props in copy_bindings(configs)
+        if copy is None or props.get("namespace") != copy["namespace"]
+    ]
+
+
+def undeclared_findings(app: str, platform: dict, configs: list[dict]) -> list[Finding]:
+    """What a public app's Worker configs hold that its declaration cannot leave out: a backup bucket and a Storage
+    copy binding are declared capabilities, and a stateless app that binds storage says why."""
+    backup, copy = active(platform, "backup"), active(platform, "second_copy")
+    findings = [
+        Finding(
+            "PLATFORM_UNDECLARED",
+            app,
+            "backup",
+            f'R2 绑定 {binding} 是备份桶：在 [platform.backup] 写 binding = "{binding}"',
+        )
+        for binding in sorted(b for b in r2_bindings(configs) if b and "BACKUP" in b)
+        if backup is None or backup["form"] != "binding" or backup["name"] != binding
+    ]
+    findings.extend(undeclared_copies(app, copy, configs))
+    if platform["state"] == "stateless" and platform["note"] is None and (stores(configs) or platform["vps"]):
+        findings.append(
+            Finding(
+                "PLATFORM_STATE_NOTE_MISSING",
+                app,
+                "",
+                f"{app} 绑定了存储却声明 stateless：在 [platform] 写 note，说明丢了也能自己重建的理由",
+            )
+        )
+    return findings
+
+
+def credential_findings(catalog: Catalog, app: str, platform: dict) -> list[Finding]:
+    """Each held credential the app also keeps as a Worker secret, which needs no second entry."""
+    credentials = {
+        secret.lower()
+        for worker in catalog.apps[app].get("workers", [])
+        for kind in ("manual_secrets", "owner_machine_secrets")
+        for secret in worker.get(kind, [])
+    }
+    return [
+        Finding(
+            "PLATFORM_CREDENTIAL_DUPLICATE",
+            app,
+            "held_credentials",
+            f"{credential['name']} 已是 Worker secret，不用再登记为 held_credentials",
+        )
+        for credential in platform["held_credentials"]
+        if credential["name"] in credentials
+    ]
+
+
+def unowned_findings(catalog: Catalog, callers: dict[str, str], rows: dict[str, str]) -> list[Finding]:
+    """No unowned deployment unit: each Storage copy caller and each switcher row belongs to an app.toml
+    declaration."""
+    findings = []
+    copiers = {
+        props.get("app"): app
+        for app in catalog.apps
+        for props in copy_bindings(app_configs(catalog, app))
+        if declared(catalog.platform.get(app), "second_copy") is not None
+    }
+    for caller in sorted(callers):
+        if not caller.startswith(PRIVATE_CALLER_PREFIX) and caller not in copiers:
+            findings.append(
+                Finding(
+                    "PLATFORM_UNOWNED",
+                    "",
+                    "second_copy",
+                    f"storage/wrangler.toml 的 BACKUP_OBJECT_CALLERS 有 {caller}，但没有应用声明这份副本",
+                )
+            )
+    for entry, group in sorted(rows.items()):
+        owner = next((app for app in catalog.apps if any(e["id"] == entry for e in catalog.apps[app]["entries"])), None)
+        if owner is None or declared(catalog.platform.get(owner), "switcher") is None:
+            findings.append(
+                Finding(
+                    "PLATFORM_UNOWNED",
+                    owner or "",
+                    "switcher",
+                    f"切换器列出 {entry}（{group}），但它的 app.toml 没有 [platform.switcher]",
                 )
             )
     return findings
@@ -471,10 +681,6 @@ def ownership_findings(
 def check(catalog: Catalog) -> list[Finding]:
     root = catalog.root
     findings: list[Finding] = []
-
-    def find(code: str, app: str, capability: str, hint: str) -> None:
-        findings.append(Finding(code, app, capability, hint))
-
     callers = storage_callers(root)
     excluded = drill_excluded(root)
     rows = switcher_rows(root)
@@ -493,141 +699,26 @@ def check(catalog: Catalog) -> list[Finding]:
         backup, copy = active(platform, "backup"), active(platform, "second_copy")
         drill, switcher = active(platform, "restore_drill"), active(platform, "switcher")
         if backup is not None:
-            if backup["form"] == "binding" and backup["name"] not in r2_bindings(configs):
-                find(
-                    "PLATFORM_EVIDENCE_MISSING", app, "backup", f"{app} 的 wrangler.toml 没有 R2 绑定 {backup['name']}"
-                )
-            if (
-                backup["form"] == "archive"
-                and not (root / "contracts" / backup["name"] / f"{backup['name']}.schema.json").is_file()
-            ):
-                find("PLATFORM_EVIDENCE_MISSING", app, "backup", f"contracts/{backup['name']} 没有存档格式")
-            if backup["form"] == "process" and "backup_stale" not in entry_signals(catalog, app):
-                find(
-                    "PLATFORM_EVIDENCE_MISSING",
-                    app,
-                    "backup",
-                    "进程自己写的备份要在条目的 app_only_signals 报 backup_stale",
-                )
-        if copy is not None and copy["by"] == "storage":
-            if backup is None or backup["form"] != "job":
-                find(
-                    "PLATFORM_EVIDENCE_MISSING",
-                    app,
-                    "second_copy",
-                    'by = "storage" 只复制 VPS 备份作业写进 vps-copies 的备份：[platform.backup] 要写 job',
-                )
-            if "storage" not in catalog.apps or VPS_COPY_SIGNAL not in entry_signals(catalog, "storage"):
-                find(
-                    "PLATFORM_EVIDENCE_MISSING",
-                    app,
-                    "second_copy",
-                    f"Storage 的条目要在 app_only_signals 报 {VPS_COPY_SIGNAL}（它把 vps-copies 复制进自己的 R2 桶）",
-                )
-        elif copy is not None:
-            matching = [props for props in copy_bindings(configs) if props.get("namespace") == copy["namespace"]]
-            if len(matching) != 1 or callers.get(matching[0].get("app")) != copy["namespace"]:
-                find(
-                    "PLATFORM_EVIDENCE_MISSING",
-                    app,
-                    "second_copy",
-                    f'要有一个 Storage BackupObjects 绑定（props.namespace = "{copy["namespace"]}"），'
-                    f"并在 storage/wrangler.toml 的 BACKUP_OBJECT_CALLERS 里登记同一对",
-                )
+            findings.extend(backup_evidence(catalog, app, backup, configs))
+        if copy is not None:
+            findings.extend(copy_evidence(catalog, app, backup=backup, copy=copy, configs=configs, callers=callers))
         if drill is not None:
-            if drill["by"] == "storage":
-                drilled = copy is not None and any(
-                    props.get("namespace") == copy["namespace"]
-                    and not str(props.get("app", "")).startswith(PRIVATE_CALLER_PREFIX)
-                    and props.get("app") not in excluded
-                    for props in copy_bindings(configs)
-                )
-                vps_copy = backup is not None and backup["form"] == "job"
-                if not (drilled or vps_copy):
-                    find(
-                        "PLATFORM_EVIDENCE_MISSING",
-                        app,
-                        "restore_drill",
-                        "Storage 的月度演练只恢复它保管且没有排除（drill.ts DRILL_EXCLUDED）的第二份副本或 VPS 备份："
-                        '先声明 second_copy，或改成 by = "self"',
-                    )
-            elif drill["job"] is None and not set(DRILL_SIGNALS) <= entry_signals(catalog, app):
-                find(
+            findings.extend(
+                drill_evidence(catalog, app, backup=backup, copy=copy, drill=drill, configs=configs, excluded=excluded)
+            )
+        if switcher is not None and not any(rows.get(entry) == switcher["group"] for entry in entry_ids):
+            findings.append(
+                Finding(
                     "PLATFORM_EVIDENCE_MISSING",
                     app,
-                    "restore_drill",
-                    f'by = "self" 要求条目的 app_only_signals 有 {", ".join(DRILL_SIGNALS)}，或写 job = "<CronJob>"',
+                    "switcher",
+                    f"packages/ui-shell/src/apps.ts 要有 {app} 的条目，group 为 '{switcher['group']}'",
                 )
-        if switcher is not None and not any(rows.get(entry) == switcher["group"] for entry in entry_ids):
-            find(
-                "PLATFORM_EVIDENCE_MISSING",
-                app,
-                "switcher",
-                f"packages/ui-shell/src/apps.ts 要有 {app} 的条目，group 为 '{switcher['group']}'",
             )
-        # What the declarations cannot leave out: a backup bucket and a Storage copy binding are declared capabilities.
-        for binding in sorted(b for b in r2_bindings(configs) if b and "BACKUP" in b):
-            if backup is None or backup["form"] != "binding" or backup["name"] != binding:
-                find(
-                    "PLATFORM_UNDECLARED",
-                    app,
-                    "backup",
-                    f'R2 绑定 {binding} 是备份桶：在 [platform.backup] 写 binding = "{binding}"',
-                )
-        for props in copy_bindings(configs):
-            if copy is None or props.get("namespace") != copy["namespace"]:
-                find(
-                    "PLATFORM_UNDECLARED",
-                    app,
-                    "second_copy",
-                    f"有 Storage BackupObjects 绑定（{props.get('namespace')}）：在 [platform.second_copy] 写 namespace",
-                )
-        if platform["state"] == "stateless" and platform["note"] is None and (stores(configs) or platform["vps"]):
-            find(
-                "PLATFORM_STATE_NOTE_MISSING",
-                app,
-                "",
-                f"{app} 绑定了存储却声明 stateless：在 [platform] 写 note，说明丢了也能自己重建的理由",
-            )
-        credentials = {
-            secret.lower()
-            for worker in catalog.apps[app].get("workers", [])
-            for kind in ("manual_secrets", "owner_machine_secrets")
-            for secret in worker.get(kind, [])
-        }
-        for credential in platform["held_credentials"]:
-            if credential["name"] in credentials:
-                find(
-                    "PLATFORM_CREDENTIAL_DUPLICATE",
-                    app,
-                    "held_credentials",
-                    f"{credential['name']} 已是 Worker secret，不用再登记为 held_credentials",
-                )
+        findings.extend(undeclared_findings(app, platform, configs))
+        findings.extend(credential_findings(catalog, app, platform))
 
-    # No unowned deployment unit: each of these belongs to an app.toml declaration.
-    copiers = {
-        props.get("app"): app
-        for app in catalog.apps
-        for props in copy_bindings(app_configs(catalog, app))
-        if declared(catalog.platform.get(app), "second_copy") is not None
-    }
-    for caller in sorted(callers):
-        if not caller.startswith(PRIVATE_CALLER_PREFIX) and caller not in copiers:
-            find(
-                "PLATFORM_UNOWNED",
-                "",
-                "second_copy",
-                f"storage/wrangler.toml 的 BACKUP_OBJECT_CALLERS 有 {caller}，但没有应用声明这份副本",
-            )
-    for entry, group in sorted(rows.items()):
-        owner = next((app for app in catalog.apps if any(e["id"] == entry for e in catalog.apps[app]["entries"])), None)
-        if owner is None or declared(catalog.platform.get(owner), "switcher") is None:
-            find(
-                "PLATFORM_UNOWNED",
-                owner or "",
-                "switcher",
-                f"切换器列出 {entry}（{group}），但它的 app.toml 没有 [platform.switcher]",
-            )
+    findings.extend(unowned_findings(catalog, callers, rows))
     findings.extend(ownership_findings(cronjobs, volumes, catalog.platform, K3S_ROOT))
     findings.extend(workload_findings(objects, catalog.platform, K3S_ROOT))
     return sorted(set(findings))
@@ -654,11 +745,9 @@ def private_files(root: Path, pattern: str) -> list[Path]:
     ]
 
 
-def private_check(root: Path, public: dict[str, dict | None], taken: frozenset[str] = frozenset()) -> list[Finding]:
-    """The private applications' declarations under the same rules, against the private checkout's own files.
-    `public` holds the public apps' declarations, which a private `covered_by` may name; `taken`, the public workload
-    aliases, which a private workload may not reuse."""
-    findings: list[Finding] = []
+def private_apps(root: Path, public: dict[str, dict | None]) -> tuple[dict[Path, str], dict[str, dict | None]]:
+    """Each private application's directory and declaration. An app.toml needs a known `target`, and its directory's
+    name must be no other app's, public or private."""
     homes: dict[Path, str] = {}
     platforms: dict[str, dict | None] = {}
     for path in private_files(root, "app.toml"):
@@ -670,43 +759,168 @@ def private_check(root: Path, public: dict[str, dict | None], taken: frozenset[s
             raise CatalogError(f"Invalid service catalog field: {app}.id")
         homes[path.parent] = app
         platforms[app] = platform_block(data, app)
+    return homes, platforms
 
-    def owner(path: Path) -> str | None:
-        return next((homes[parent] for parent in path.parents if parent in homes), None)
 
-    configs: dict[str, list[dict]] = {app: [] for app in platforms}
+def private_owner(homes: dict[Path, str], path: Path) -> str | None:
+    """The private application whose directory holds `path`, None where no app.toml directory does."""
+    return next((homes[parent] for parent in path.parents if parent in homes), None)
+
+
+def private_configs(
+    root: Path, homes: dict[Path, str], apps: Iterable[str]
+) -> tuple[dict[str, list[dict]], list[Finding]]:
+    """Each private app's Worker configs, and a finding for each config outside every app's directory."""
+    configs: dict[str, list[dict]] = {app: [] for app in apps}
+    findings = []
     for path in private_files(root, "wrangler*.toml"):
-        if owner(path) is None:
+        home = private_owner(homes, path)
+        if home is None:
             findings.append(
                 Finding(
                     "PLATFORM_UNOWNED", "", "", f"{path.relative_to(root)}：Worker 配置不在任何有 app.toml 的目录下"
                 )
             )
         else:
-            configs[owner(path)].append(read_toml(path))
-    objects: dict[str, list[dict]] = {app: [] for app in platforms}
+            configs[home].append(read_toml(path))
+    return configs, findings
+
+
+def private_objects(
+    root: Path, homes: dict[Path, str], apps: Iterable[str]
+) -> tuple[dict[str, list[dict]], list[dict], list[Finding]]:
+    """Each private app's k3s objects (from its manifests that hold a workload or a volume claim), every object in the
+    checkout, and a finding for each such manifest outside every app's directory."""
+    objects: dict[str, list[dict]] = {app: [] for app in apps}
     every: list[dict] = []
+    findings = []
     for path in private_files(root, "*.yaml"):
         found = manifest_objects([path])
         every.extend(found)
         units = [o for o in found if o["kind"] in {"CronJob", "PersistentVolumeClaim", "Deployment", "StatefulSet"}]
-        if units and owner(path) is None:
+        if not units:
+            continue
+        home = private_owner(homes, path)
+        if home is None:
             findings.append(
                 Finding(
                     "PLATFORM_UNOWNED", "", "", f"{path.relative_to(root)}：k3s 工作负载不在任何有 app.toml 的目录下"
                 )
             )
-        elif units:
-            objects[owner(path)].extend(found)
-    sources: dict[str, str] = {app: "" for app in platforms}
+        else:
+            objects[home].extend(found)
+    return objects, every, findings
+
+
+def private_sources(root: Path, homes: dict[Path, str], apps: Iterable[str]) -> tuple[dict[str, str], set[str]]:
+    """Each private app's sources, joined, and the volume claims that sources outside every app's directory
+    create."""
+    sources: dict[str, str] = {app: "" for app in apps}
     unowned_claims: set[str] = set()
     for suffix in PRIVATE_SOURCES:
         for path in private_files(root, f"*{suffix}"):
             text = path.read_text(encoding="utf-8", errors="replace")
-            if owner(path) is not None:
-                sources[owner(path)] += text + "\n"
+            home = private_owner(homes, path)
+            if home is not None:
+                sources[home] += text + "\n"
             else:
                 unowned_claims |= set(GENERATED_CLAIM.findall(text))
+    return sources, unowned_claims
+
+
+def private_backup_evidence(app: str, backup: dict, configs: list[dict], source: str) -> list[Finding]:
+    """A private app's backup evidence: its Worker's bucket binding or its own staleness signal. A private app has no
+    public archive format."""
+    findings = []
+    if backup["form"] == "binding" and backup["name"] not in r2_bindings(configs):
+        findings.append(
+            Finding("PLATFORM_EVIDENCE_MISSING", app, "backup", f"它的 Worker 配置没有 R2 绑定 {backup['name']}")
+        )
+    if backup["form"] == "process" and "backup_stale" not in source:
+        findings.append(Finding("PLATFORM_EVIDENCE_MISSING", app, "backup", "进程自己写的备份要报 backup_stale"))
+    if backup["form"] == "archive":
+        findings.append(Finding("PLATFORM_CAPABILITY_NOT_APPLICABLE", app, "backup", "私有应用没有公开的存档格式"))
+    return findings
+
+
+def private_copy_evidence(app: str, copy: dict, configs: list[dict]) -> list[Finding]:
+    """A private app's second-copy evidence: exactly one Storage binding under a private caller name. Storage copies
+    only the public VPS backup job's backups."""
+    if copy["by"] is not None:
+        return [
+            Finding("PLATFORM_CAPABILITY_NOT_APPLICABLE", app, "second_copy", "Storage 只复制公开 VPS 备份作业的备份")
+        ]
+    matching = [
+        props
+        for props in copy_bindings(configs)
+        if props.get("namespace") == copy["namespace"] and str(props.get("app", "")).startswith(PRIVATE_CALLER_PREFIX)
+    ]
+    if len(matching) == 1:
+        return []
+    return [
+        Finding(
+            "PLATFORM_EVIDENCE_MISSING",
+            app,
+            "second_copy",
+            f'要有一个 Storage BackupObjects 绑定（props.app 以 private- 开头，namespace = "{copy["namespace"]}"）',
+        )
+    ]
+
+
+def private_evidence(app: str, platform: dict, configs: list[dict], source: str) -> list[Finding]:
+    """A private app's evidence in its own Worker configs and sources, and what those configs hold that its
+    declaration does not."""
+    findings = []
+    backup, copy = active(platform, "backup"), active(platform, "second_copy")
+    drill, switcher = active(platform, "restore_drill"), active(platform, "switcher")
+    if backup is not None:
+        findings.extend(private_backup_evidence(app, backup, configs, source))
+    if copy is not None:
+        findings.extend(private_copy_evidence(app, copy, configs))
+    if drill is not None and drill["by"] == "storage":
+        findings.append(
+            Finding(
+                "PLATFORM_EVIDENCE_MISSING",
+                app,
+                "restore_drill",
+                'Storage 的月度演练不恢复私有应用的副本：改成 by = "self"',
+            )
+        )
+    elif drill is not None and drill["job"] is None and not re.search(r"restore_(?:drill|check)_stale", source):
+        findings.append(
+            Finding("PLATFORM_EVIDENCE_MISSING", app, "restore_drill", "自己的演练要报 restore_drill_stale（或写 job）")
+        )
+    if switcher is not None and not (SWITCHER_EXTRA.search(source) and f"group: '{switcher['group']}'" in source):
+        findings.append(
+            Finding(
+                "PLATFORM_EVIDENCE_MISSING",
+                app,
+                "switcher",
+                f"页面要用 mountAppSwitcher 的 extra 把自己加进 '{switcher['group']}' 组",
+            )
+        )
+    findings.extend(
+        Finding("PLATFORM_UNDECLARED", app, "backup", f"R2 绑定 {binding} 是备份桶：声明 [platform.backup]")
+        for binding in sorted(b for b in r2_bindings(configs) if b and "BACKUP" in b)
+        if backup is None
+    )
+    findings.extend(undeclared_copies(app, copy, configs))
+    if platform["state"] == "stateless" and platform["note"] is None and (stores(configs) or platform["vps"]):
+        findings.append(
+            Finding("PLATFORM_STATE_NOTE_MISSING", app, "", "绑定了存储却声明 stateless：在 [platform] 写 note")
+        )
+    return findings
+
+
+def private_check(root: Path, public: dict[str, dict | None], taken: frozenset[str] = frozenset()) -> list[Finding]:
+    """The private applications' declarations under the same rules, against the private checkout's own files.
+    `public` holds the public apps' declarations, which a private `covered_by` may name; `taken`, the public workload
+    aliases, which a private workload may not reuse."""
+    homes, platforms = private_apps(root, public)
+    configs, findings = private_configs(root, homes, platforms)
+    objects, every, unowned = private_objects(root, homes, platforms)
+    findings.extend(unowned)
+    sources, unowned_claims = private_sources(root, homes, platforms)
     generated = {app: set(GENERATED_CLAIM.findall(sources[app])) for app in platforms}
     cronjobs = {o["name"]: o for o in every if o["kind"] == "CronJob"}
     volumes = (
@@ -726,96 +940,7 @@ def private_check(root: Path, public: dict[str, dict | None], taken: frozenset[s
         own_jobs = {o["name"]: o for o in objects[app] if o["kind"] == "CronJob"}
         own_volumes = {o["name"] for o in objects[app] if o["kind"] == "PersistentVolumeClaim"} | generated[app]
         findings.extend(job_findings(app, platform, own_jobs, own_volumes, "它的目录"))
-        backup, copy = active(platform, "backup"), active(platform, "second_copy")
-        drill, switcher = active(platform, "restore_drill"), active(platform, "switcher")
-        if backup is not None:
-            if backup["form"] == "binding" and backup["name"] not in r2_bindings(configs[app]):
-                findings.append(
-                    Finding(
-                        "PLATFORM_EVIDENCE_MISSING", app, "backup", f"它的 Worker 配置没有 R2 绑定 {backup['name']}"
-                    )
-                )
-            if backup["form"] == "process" and "backup_stale" not in sources[app]:
-                findings.append(
-                    Finding("PLATFORM_EVIDENCE_MISSING", app, "backup", "进程自己写的备份要报 backup_stale")
-                )
-            if backup["form"] == "archive":
-                findings.append(
-                    Finding("PLATFORM_CAPABILITY_NOT_APPLICABLE", app, "backup", "私有应用没有公开的存档格式")
-                )
-        if copy is not None and copy["by"] is not None:
-            findings.append(
-                Finding(
-                    "PLATFORM_CAPABILITY_NOT_APPLICABLE", app, "second_copy", "Storage 只复制公开 VPS 备份作业的备份"
-                )
-            )
-        elif (
-            copy is not None
-            and len(
-                [
-                    props
-                    for props in copy_bindings(configs[app])
-                    if props.get("namespace") == copy["namespace"]
-                    and str(props.get("app", "")).startswith(PRIVATE_CALLER_PREFIX)
-                ]
-            )
-            != 1
-        ):
-            findings.append(
-                Finding(
-                    "PLATFORM_EVIDENCE_MISSING",
-                    app,
-                    "second_copy",
-                    f'要有一个 Storage BackupObjects 绑定（props.app 以 private- 开头，namespace = "{copy["namespace"]}"）',
-                )
-            )
-        if drill is not None and drill["by"] == "storage":
-            findings.append(
-                Finding(
-                    "PLATFORM_EVIDENCE_MISSING",
-                    app,
-                    "restore_drill",
-                    'Storage 的月度演练不恢复私有应用的副本：改成 by = "self"',
-                )
-            )
-        elif (
-            drill is not None and drill["job"] is None and not re.search(r"restore_(?:drill|check)_stale", sources[app])
-        ):
-            findings.append(
-                Finding(
-                    "PLATFORM_EVIDENCE_MISSING", app, "restore_drill", "自己的演练要报 restore_drill_stale（或写 job）"
-                )
-            )
-        if switcher is not None and not (
-            SWITCHER_EXTRA.search(sources[app]) and f"group: '{switcher['group']}'" in sources[app]
-        ):
-            findings.append(
-                Finding(
-                    "PLATFORM_EVIDENCE_MISSING",
-                    app,
-                    "switcher",
-                    f"页面要用 mountAppSwitcher 的 extra 把自己加进 '{switcher['group']}' 组",
-                )
-            )
-        for binding in sorted(b for b in r2_bindings(configs[app]) if b and "BACKUP" in b):
-            if backup is None:
-                findings.append(
-                    Finding("PLATFORM_UNDECLARED", app, "backup", f"R2 绑定 {binding} 是备份桶：声明 [platform.backup]")
-                )
-        for props in copy_bindings(configs[app]):
-            if copy is None or props.get("namespace") != copy["namespace"]:
-                findings.append(
-                    Finding(
-                        "PLATFORM_UNDECLARED",
-                        app,
-                        "second_copy",
-                        f"有 Storage BackupObjects 绑定（{props.get('namespace')}）：在 [platform.second_copy] 写 namespace",
-                    )
-                )
-        if platform["state"] == "stateless" and platform["note"] is None and (stores(configs[app]) or platform["vps"]):
-            findings.append(
-                Finding("PLATFORM_STATE_NOTE_MISSING", app, "", "绑定了存储却声明 stateless：在 [platform] 写 note")
-            )
+        findings.extend(private_evidence(app, platform, configs[app], sources[app]))
     findings.extend(ownership_findings(cronjobs, volumes, platforms, "私有仓库"))
     return sorted(set(findings))
 
@@ -823,7 +948,8 @@ def private_check(root: Path, public: dict[str, dict | None], taken: frozenset[s
 def private_capabilities(root: Path, entries: list[dict]) -> list[dict]:
     """The capability reports of the private checkout `root`'s applications, for Home's private catalogue: each app's
     `[platform]` (its app.toml) against its entries of the catalogue, those whose id is the app's directory name or
-    starts with it and a hyphen. An entry Home reads as an ops-v1 status that belongs to no app, or to two, is refused."""
+    starts with it and a hyphen. An entry Home reads as an ops-v1 status that belongs to no app, or to two, is
+    refused."""
     apps = {}
     for path in private_files(root, "app.toml"):
         app = path.parent.name
@@ -849,7 +975,7 @@ def private_capabilities(root: Path, entries: list[dict]) -> list[dict]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--root", type=Path, default=None)
     parser.add_argument(
         "--vault-checklist", action="store_true", help="print the names a rebuild needs from the vault, as JSON"
@@ -878,7 +1004,7 @@ def main(argv: list[str] | None = None) -> int:
             except CatalogError as error:
                 print(error if args.names else "::error::PRIVATE_PLATFORM_INVALID")
                 return 1
-            except Exception:  # noqa: BLE001
+            except Exception:
                 if args.names:
                     raise
                 print("::error::PRIVATE_PLATFORM_UNREADABLE")

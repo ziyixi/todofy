@@ -12,6 +12,7 @@ import type { SaveAnswer, SaveRequest, Status } from './messages.ts';
 import type { Denylist } from './page.ts';
 import {
   captureStatus,
+  DEFAULT_SERVER,
   focusState,
   getDevice,
   lastError,
@@ -27,7 +28,10 @@ const INGEST_TOKEN = /^recall_ingest_[A-Za-z0-9_-]{43}$/;
 const EXPORT_TOKEN = /^recall_export_/;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-/** recall's origin from what the owner typed: https (http on loopback only), no path, query, fragment or user. */
+/**
+ * recall's origin from what the owner typed: recall's public origin (DEFAULT_SERVER), or a loopback one (http or https)
+ * for a local Worker in development; no path, query, fragment or user.
+ */
 export function parseServer(text: string): string | null {
   let url: URL;
   try {
@@ -45,7 +49,7 @@ export function parseServer(text: string): string | null {
     url.hash !== ''
   )
     return null;
-  return url.origin;
+  return url.origin === DEFAULT_SERVER || LOOPBACK.has(url.hostname) ? url.origin : null;
 }
 
 /** The ingest token from what the owner pasted, or why it is not one. */
@@ -79,7 +83,10 @@ export async function currentDenylist(ctx: Context): Promise<Denylist> {
   };
 }
 
-/** Saves the options. A new token or server lifts a refused token's stop and the backoff, so the next flush uploads. */
+/**
+ * Saves the options. A token belongs to the server it was saved for: a new server without a new token clears the
+ * stored one. A new token or server lifts a refused token's stop and the backoff, so the next flush uploads.
+ */
 export async function saveSettings(ctx: Context, request: SaveRequest): Promise<SaveAnswer> {
   const server = parseServer(request.server);
   if (server === null) return { ok: false, error: 'server_invalid' };
@@ -94,8 +101,8 @@ export async function saveSettings(ctx: Context, request: SaveRequest): Promise<
   const device = await getDevice(ctx.chrome, ctx.uuid);
   const next: Device = { ...device, server, label };
   await setDevice(ctx.chrome, next);
-  if (token !== null) {
-    await setToken(ctx.db, token);
+  if (token !== null || server !== device.server) {
+    await setToken(ctx.db, token ?? '');
   }
   if (token !== null || server !== device.server) {
     const upload = await uploadState.get(ctx.chrome);

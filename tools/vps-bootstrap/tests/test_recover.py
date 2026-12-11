@@ -11,12 +11,13 @@ from unittest.mock import patch
 
 from personal_cloud.deployment.store import Store
 
-ROOT = Path(__file__).absolute().parents[3]
-sys.path.insert(0, str(ROOT / "tools/vps-bootstrap"))
+sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstrap"))
 import prepare
 import recover
 
 import config
+
+ROOT = Path(__file__).absolute().parents[3]
 
 SHA = "a" * 40
 IDENTITY = "46969b07-65a4-49a7-b62f-66f4234160ac"

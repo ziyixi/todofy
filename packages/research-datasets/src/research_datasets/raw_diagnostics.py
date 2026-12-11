@@ -457,6 +457,54 @@ def _event_store_for(version: Any, asset_ids: Sequence[str], time_policy: str) -
     return store, {aid: i for i, aid in enumerate(assets)}
 
 
+def _veto_flags(
+    version: Any,
+    anchors: pd.DataFrame,
+    *,
+    n: int,
+    stores: Any,
+    fams: Mapping[str, Any],
+    dec_ns: np.ndarray,
+    time_policy: str,
+    want_nt: bool,
+    want_nr: bool,
+    out: dict[str, Any],
+    report: dict[str, Any],
+    missing: list[str],
+) -> None:
+    """raw_diagnostics' veto columns: fills ``out`` and the row counts in ``report``, or names the missing source."""
+    if "event_observations" not in fams and (stores is None or len(stores.events.available_at_ns) == 0):
+        missing.append("event_observations")
+        if want_nt:
+            out["raw_veto_nt_90d"] = np.full(n, np.nan, dtype=np.float32)
+        if want_nr:
+            out["raw_veto_non_reliance_365d"] = np.full(n, np.nan, dtype=np.float32)
+    else:
+        if stores is not None:
+            ev_store = stores.events
+            a_idx = anchors["asset_idx"].to_numpy(dtype=np.int64)
+        else:
+            ev_store, pos_map = _event_store_for(version, anchors["asset_id"].astype(str).tolist(), time_policy)
+            a_idx = np.array(
+                [pos_map.get(a, -1) for a in anchors["asset_id"].astype(str)],
+                dtype=np.int64,
+            )
+        if want_nt:
+            flag = sec_kind_window_flag(ev_store, a_idx, dec_ns, NT_EVENT_KINDS, NT_LOOKBACK_DAYS)
+            out["raw_veto_nt_90d"] = flag
+            report["nt_rows"] = int(np.nansum(flag))
+        if want_nr:
+            flag = sec_kind_window_flag(
+                ev_store,
+                a_idx,
+                dec_ns,
+                NON_RELIANCE_EVENT_KINDS,
+                NON_RELIANCE_LOOKBACK_DAYS,
+            )
+            out["raw_veto_non_reliance_365d"] = flag
+            report["non_reliance_rows"] = int(np.nansum(flag))
+
+
 def raw_diagnostics(
     version: Any,
     anchors: pd.DataFrame,
@@ -538,36 +586,20 @@ def raw_diagnostics(
     want_nt = "raw_veto_nt_90d" in wanted
     want_nr = "raw_veto_non_reliance_365d" in wanted
     if want_nt or want_nr:
-        if "event_observations" not in fams and (stores is None or len(stores.events.available_at_ns) == 0):
-            missing.append("event_observations")
-            if want_nt:
-                out["raw_veto_nt_90d"] = np.full(n, np.nan, dtype=np.float32)
-            if want_nr:
-                out["raw_veto_non_reliance_365d"] = np.full(n, np.nan, dtype=np.float32)
-        else:
-            if stores is not None:
-                ev_store = stores.events
-                a_idx = anchors["asset_idx"].to_numpy(dtype=np.int64)
-            else:
-                ev_store, pos_map = _event_store_for(version, anchors["asset_id"].astype(str).tolist(), time_policy)
-                a_idx = np.array(
-                    [pos_map.get(a, -1) for a in anchors["asset_id"].astype(str)],
-                    dtype=np.int64,
-                )
-            if want_nt:
-                flag = sec_kind_window_flag(ev_store, a_idx, dec_ns, NT_EVENT_KINDS, NT_LOOKBACK_DAYS)
-                out["raw_veto_nt_90d"] = flag
-                report["nt_rows"] = int(np.nansum(flag))
-            if want_nr:
-                flag = sec_kind_window_flag(
-                    ev_store,
-                    a_idx,
-                    dec_ns,
-                    NON_RELIANCE_EVENT_KINDS,
-                    NON_RELIANCE_LOOKBACK_DAYS,
-                )
-                out["raw_veto_non_reliance_365d"] = flag
-                report["non_reliance_rows"] = int(np.nansum(flag))
+        _veto_flags(
+            version,
+            anchors,
+            n=n,
+            stores=stores,
+            fams=fams,
+            dec_ns=dec_ns,
+            time_policy=time_policy,
+            want_nt=want_nt,
+            want_nr=want_nr,
+            out=out,
+            report=report,
+            missing=missing,
+        )
     if "raw_fq_restated" in wanted:
         flag, present = _fq_restated(version, ciks, dec_ns, time_policy) if n else (np.empty(0, dtype=np.float32), True)
         if not present:
@@ -688,6 +720,31 @@ def frame_raw_missing(x_raw: pd.DataFrame, columns: Sequence[str]) -> dict[str, 
     return out
 
 
+def _bundled_non_reliance(view: Any, loaded: Any) -> np.ndarray | None:
+    """The view's bundled non-reliance veto values (float32), or None when its raw source does not hold them."""
+    col = "restate_sec_non_reliance_365d"
+    raw_source = getattr(loaded, "raw_source", None) or {}
+    vals = None
+    row_ids = _row_ids(view)
+    if raw_source.get("kind") == "bundle_tier1":
+        vals = _bundle_tier1_column(raw_source, col, row_ids)
+    elif raw_source.get("kind") == "raw_parts":
+        vals = _raw_parts_column(raw_source, col, row_ids)
+    if vals is None:
+        return None
+    vals = _with_tail_values(raw_source, col, row_ids, vals)
+    return vals.astype(np.float32)
+
+
+def _unavailable_column(c: str, n: int) -> Any:
+    """``n`` missing values of diagnostic column ``c``, in the dtype the column has when it is available."""
+    if c == "issuer_cik" or c == "raw_ev8k_model_ids_90d":
+        return pd.array([None] * n, dtype="string")
+    if c == "earn_next_basis":
+        return pd.Categorical([None] * n, categories=list(EARN_NEXT_BASES))
+    return np.full(n, np.nan, dtype=np.float32)
+
+
 def training_view_raw_diagnostics(
     view: Any,
     dataset: Any = None,
@@ -739,17 +796,9 @@ def training_view_raw_diagnostics(
         out["raw_earn_days_until_next"] = np.asarray(x_cols["earn_days_until_next_est"][:n], dtype=np.float32)
         sources["raw_earn_days_until_next"] = "bundle"
     if "raw_veto_non_reliance_365d" in wanted and dataset is None:
-        col = "restate_sec_non_reliance_365d"
-        raw_source = getattr(loaded, "raw_source", None) or {}
-        vals = None
-        row_ids = _row_ids(view)
-        if raw_source.get("kind") == "bundle_tier1":
-            vals = _bundle_tier1_column(raw_source, col, row_ids)
-        elif raw_source.get("kind") == "raw_parts":
-            vals = _raw_parts_column(raw_source, col, row_ids)
-        if vals is not None:
-            vals = _with_tail_values(raw_source, col, row_ids, vals)
-            out["raw_veto_non_reliance_365d"] = vals.astype(np.float32)
+        veto = _bundled_non_reliance(view, loaded)
+        if veto is not None:
+            out["raw_veto_non_reliance_365d"] = veto
             sources["raw_veto_non_reliance_365d"] = "bundle"
     remaining = [c for c in wanted if c not in out]
     if remaining and dataset is not None:
@@ -772,12 +821,7 @@ def training_view_raw_diagnostics(
         if c in out:
             continue
         sources[c] = "unavailable"
-        if c == "issuer_cik" or c == "raw_ev8k_model_ids_90d":
-            out[c] = pd.array([None] * n, dtype="string")
-        elif c == "earn_next_basis":
-            out[c] = pd.Categorical([None] * n, categories=list(EARN_NEXT_BASES))
-        else:
-            out[c] = np.full(n, np.nan, dtype=np.float32)
+        out[c] = _unavailable_column(c, n)
     frame = pd.DataFrame({c: out[c] for c in wanted}, index=view.X.index)
     basis = "native" if all(sources[c] != "unavailable" for c in wanted) else "legacy_partial"
     report["sources"] = sources

@@ -132,11 +132,7 @@ test(
         assert.equal(reasonOf(await forbidden.json()), 'CSRF_FAILED');
       }
       const legacy = await mf.dispatchFetch('http://localhost/api/v1/messages');
-      assert.deepEqual(
-        [legacy.status, (await legacy.json()).error.code],
-        [410, 'reload_required'],
-        'an old tab is asked to reload',
-      );
+      assert.deepEqual([legacy.status, reasonOf(await legacy.json())], [404, 'NOT_FOUND'], 'the retired API is gone');
       async function receive() {
         const response = await mf.dispatchFetch('http://localhost/__test/email', {
           method: 'POST',

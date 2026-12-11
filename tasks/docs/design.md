@@ -16,8 +16,10 @@ components; Mail has its own taskless inbox. Reminders are Web Push notification
 
 Applications do not import each other's source or databases. `packages/planning-ui` compiles into
 Tasks; `packages/task-dates` supplies the date parser used by the Tasks Worker and import tools. A `read`
-binding may only read Tasks; a `read-write` one may also write; other bindings are rejected. Watch creates its tasks
-through `TaskInbox`, whose binding names the source; the `home` source stays accepted, but Home no longer binds it.
+binding may only read Tasks; a `read-write` one may also write; an `mcp` one may call only the methods Personal MCP's
+tools use (`worker/src/binding-access.ts`, kept equal to those calls by a CI test); other bindings are rejected.
+Watch creates its tasks through `TaskInbox`, whose binding names the source; it accepts only the sources a binding
+names (`watch` and a private application's `private-app`).
 Todofy does not bind Tasks.
 
 Tasks is the only task source; no consumer reads or writes Todoist. Existing task IDs and planning internal
@@ -108,12 +110,13 @@ full editor; clicking a row still opens task details.
 
 A list's completion, row-menu edit (date, deadline, priority, label, move), drag, detach, deletion and batch action
 leaves a notice with Undo for ten seconds; the next notice or Dismiss withdraws it. Undo writes the earlier values over
-the action's result etag, reopens a completed task (with the subtasks and Focus queue rows its completion closed, which
-carry its completion time; the dependencies a completion removed stay removed), moves a recurring task's dates back (the
-occurrence stays in its history), and restores a deletion with `UndeleteTask`. A delete only stamps `deleted_at` on the
-subtree, its Focus queue rows and dependencies, all with one time; Undelete clears exactly that stamp, parents first (a
-dependency only once both its tasks are live, and never to a task completed since), and the reference triggers refuse it
-when the project, section, parent or a label is gone. A batch's Undo reverses the writes that ran, newest first, also
+the action's result etag, reopens a completed task (with the subtasks, Focus queue rows and dependencies its completion
+closed or removed, which carry its completion time; a dependency only on a task still live), moves a recurring task's
+dates back (the occurrence stays in its history), and restores a deletion with `UndeleteTask`. A delete only stamps
+`deleted_at` on the subtree, its Focus queue rows and dependencies, all with one time; Undelete clears exactly that
+stamp, parents first (a dependency only once both its tasks are live, and never to a task completed since), and the
+reference triggers refuse it when the project, section, parent or a label is gone. Neither brings back a dependency
+that would close a cycle (one added meanwhile can make it one); it stays removed. A batch's Undo reverses the writes that ran, newest first, also
 after a failure part way. Plan, Focus and task-details saves keep their own flows without Undo.
 
 Upcoming shows its seven days as a dated list or as a board with one column per day (List/Board above the week;

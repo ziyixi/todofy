@@ -9,10 +9,13 @@ import { configCounters, configState } from './newsletter-config.ts';
 
 const HOUR_MS = 3_600_000;
 /**
- * The daily send starts at 06:00 America/Los_Angeles and may run up to 2 h 35 min (k3s activeDeadlineSeconds).
- * Two accepted deliveries are thus at most 24 h + 1 h (DST) + ~2.6 h apart; beyond 28 h a day was missed.
+ * The daily send (platform/k3s/newsletter/daily.yaml) starts at 06:00 America/Los_Angeles; its run has a 2 h budget
+ * and the 07:00–09:00 invocations resume a send that stopped early. By 09:30 there, the documented delivery target,
+ * each day has an accepted delivery made that day; before 09:30 the previous day must have one. Calendar dates in
+ * the zone keep this exact across DST, where a fixed age since the last delivery (28 h) warned hours late.
  */
-export const DELIVERY_OVERDUE_MS = 28 * HOUR_MS;
+export const DELIVERY_ZONE = 'America/Los_Angeles';
+export const DELIVERY_DUE_MINUTES = 9 * 60 + 30;
 /** A provider outcome still unknown after one run budget plus a margin will not settle by itself. */
 export const DELIVERY_UNSETTLED_MS = 2.5 * HOUR_MS;
 /**
@@ -61,13 +64,41 @@ function newsletterOutcomes(newsletter: Report['newsletter'], now: number): ops.
   return signals;
 }
 
-/** Missing, old or stuck delivery evidence; a rejection already warns on its own. */
+const zoned = new Intl.DateTimeFormat('en-CA', {
+  timeZone: DELIVERY_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** The calendar date (YYYY-MM-DD) and minute of the day of an instant in the delivery zone. */
+function deliveryClock(at: number): { date: string; minutes: number } {
+  const parts = zoned.formatToParts(at);
+  const part = (type: Intl.DateTimeFormatPartTypes): string => parts.find((item) => item.type === type)?.value ?? '';
+  return {
+    date: `${part('year')}-${part('month')}-${part('day')}`,
+    minutes: Number(part('hour')) * 60 + Number(part('minute')),
+  };
+}
+
+/** The newest day whose delivery is due by `now`: today from 09:30 in the zone, else yesterday. */
+export function dueDeliveryDate(now: number): string {
+  const today = deliveryClock(now);
+  // Twelve hours back from before 09:30 is always the previous day there, a 23 h or 25 h DST day included.
+  return today.minutes >= DELIVERY_DUE_MINUTES ? today.date : deliveryClock(now - 12 * HOUR_MS).date;
+}
+
+/** Missing, missed or stuck delivery evidence; a rejection already warns on its own. */
 function deliveryOverdue(newsletter: Report['newsletter'], now: number): boolean {
   const state = newsletter.latest_delivery_state;
   if (state == null || newsletter.latest_delivery_time == null) return true;
-  const age = now - Date.parse(newsletter.latest_delivery_time);
-  if (state === 'provider_accepted') return age > DELIVERY_OVERDUE_MS;
-  if (state === 'unknown') return age > DELIVERY_UNSETTLED_MS;
+  const time = Date.parse(newsletter.latest_delivery_time);
+  if (!Number.isFinite(time)) return true;
+  if (state === 'provider_accepted') return deliveryClock(time).date < dueDeliveryDate(now);
+  if (state === 'unknown') return now - time > DELIVERY_UNSETTLED_MS;
   return false;
 }
 

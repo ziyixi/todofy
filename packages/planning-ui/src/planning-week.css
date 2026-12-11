@@ -158,12 +158,6 @@
 .planning-tray-step.is-arranged > * {
   opacity: 0.55;
 }
-.planning-tray-step.is-arranged .planning-step-title {
-  color: var(--plus-muted);
-}
-.plus-root .planning-week .planning-tray-step.is-arranged .planning-drag-handle {
-  visibility: hidden;
-}
 .planning-week .planning-step-title {
   flex: 1;
   min-width: 0;
@@ -178,6 +172,18 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   line-height: 20px;
+}
+/* Calendar: at most three lines, since a day column clips; the full title is the tooltip. */
+.planning-calendar-step .planning-step-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.planning-tray-step.is-arranged .planning-step-title {
+  color: var(--plus-muted);
 }
 .planning-tray-step .planning-step-title > :not(.planning-full-title) {
   min-width: 0;
@@ -194,15 +200,6 @@
 /* Two hours or more: the estimate in the warning colour is the whole cue. */
 .planning-step-long {
   color: var(--plus-warning);
-}
-/* Calendar: at most three lines, since a day column clips; the full title is the tooltip. */
-.planning-calendar-step .planning-step-title {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
 }
 /* Small cards drag by their whole row, like the task list's rows (src/row-drag.ts). Their grip
    is an overlay in the card's left padding, kept for the keyboard and screen readers: it shows
@@ -230,14 +227,6 @@
   touch-action: none;
   opacity: 0;
 }
-@media (hover: hover) {
-  .plus-root
-    .planning-week
-    :is(.planning-tray-step, .planning-quick-card, .planning-calendar-step):hover
-    .planning-drag-handle {
-    opacity: 1;
-  }
-}
 .plus-root .planning-week .planning-drag-handle:focus-visible {
   opacity: 1;
   outline-offset: -2px;
@@ -246,6 +235,17 @@
 .plus-root .planning-week .planning-drag-handle:is(:disabled, [aria-disabled='true']) {
   color: color-mix(in srgb, var(--plus-muted) 50%, transparent);
   cursor: default;
+}
+.plus-root .planning-week .planning-tray-step.is-arranged .planning-drag-handle {
+  visibility: hidden;
+}
+@media (hover: hover) {
+  .plus-root
+    .planning-week
+    :is(.planning-tray-step, .planning-quick-card, .planning-calendar-step):hover
+    .planning-drag-handle {
+    opacity: 1;
+  }
 }
 .planning-step-tray-empty {
   margin: 0 0 20px;

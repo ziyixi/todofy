@@ -10,13 +10,16 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
-ROOT = Path(__file__).absolute().parents[3]
-sys.path.insert(0, str(ROOT / "tools/cloud-release"))
+sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/cloud-release"))
 from api import ReleaseError
+
+ROOT = Path(__file__).absolute().parents[3]
 
 SPEC = importlib.util.spec_from_file_location(
     "website_relay_retirement", ROOT / "website/relay/deploy/retire-secrets.py"
 )
+if SPEC is None or SPEC.loader is None:
+    raise ImportError("retire-secrets.py has no module loader")
 retirement = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(retirement)
 

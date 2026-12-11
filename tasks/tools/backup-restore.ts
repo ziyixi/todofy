@@ -189,21 +189,23 @@ function parentsFirst(table: string, rows: Row[]): Row[] {
   return ordered;
 }
 
-/** The references Tasks' insert triggers check on live rows, checked first so a load never stops halfway. */
-function missingReferences(rows: Map<string, Row[]>): string[] {
-  const live = (table: string) =>
-    new Map((rows.get(table) ?? []).filter((row) => row.deleted_at === null).map((row) => [row.id as string, row]));
-  const projects = live('projects');
-  const sections = live('sections');
-  const labels = live('labels');
-  const tasks = live('tasks');
-  const objectives = live('objectives');
-  const results = live('key_results');
+type LiveRows = Map<string, Row>;
+
+/** A table's rows that are not deleted, by id. */
+function liveRows(rows: Map<string, Row[]>, table: string): LiveRows {
+  return new Map(
+    (rows.get(table) ?? []).filter((row) => row.deleted_at === null).map((row) => [row.id as string, row]),
+  );
+}
+
+/** Goals' references: a Key Result's Objective, and the Key Result of each progress entry and weekly Bet. */
+function goalReferences(rows: Map<string, Row[]>, results: LiveRows): string[] {
+  const objectives = liveRows(rows, 'objectives');
   const missing: string[] = [];
   for (const [id, result] of results)
     if (!objectives.has(result.objective_id as string))
       missing.push(`keyResults/${id}: objective ${result.objective_id as string}`);
-  for (const [id, progress] of live('goal_progress'))
+  for (const [id, progress] of liveRows(rows, 'goal_progress'))
     if (!results.has(progress.key_result_id as string))
       missing.push(`goalProgress/${id}: Key Result ${progress.key_result_id as string}`);
   for (const bet of rows.get('weekly_bets') ?? [])
@@ -211,21 +213,49 @@ function missingReferences(rows: Map<string, Row[]>): string[] {
       missing.push(
         `weeklyBets/${bet.week_start as string}-${bet.area as string}: Key Result ${bet.key_result_id as string}`,
       );
+  return missing;
+}
+
+interface TaskTargets {
+  projects: LiveRows;
+  sections: LiveRows;
+  labels: LiveRows;
+  tasks: LiveRows;
+  results: LiveRows;
+}
+
+/** One task's references: its Key Result, project, section, parent (in the same project) and labels. */
+function taskReferences(id: string, task: Row, targets: TaskTargets): string[] {
+  const missing: string[] = [];
+  if (task.key_result_id && !targets.results.has(task.key_result_id as string))
+    missing.push(`tasks/${id}: Key Result ${task.key_result_id as string}`);
+  const project = task.project_id as string;
+  if (project && !targets.projects.has(project)) missing.push(`tasks/${id}: project ${project}`);
+  const section = task.section_id as string;
+  if (section && targets.sections.get(section)?.project_id !== project) missing.push(`tasks/${id}: section ${section}`);
+  const parent = task.parent_id as string;
+  if (parent && targets.tasks.get(parent)?.project_id !== project) missing.push(`tasks/${id}: parent ${parent}`);
+  for (const label of JSON.parse(task.label_ids as string) as string[])
+    if (!targets.labels.has(label)) missing.push(`tasks/${id}: label ${label}`);
+  return missing;
+}
+
+/** The references Tasks' insert triggers check on live rows, checked first so a load never stops halfway. */
+function missingReferences(rows: Map<string, Row[]>): string[] {
+  const projects = liveRows(rows, 'projects');
+  const results = liveRows(rows, 'key_results');
+  const targets: TaskTargets = {
+    projects,
+    sections: liveRows(rows, 'sections'),
+    labels: liveRows(rows, 'labels'),
+    tasks: liveRows(rows, 'tasks'),
+    results,
+  };
+  const missing = goalReferences(rows, results);
   for (const [id, project] of projects)
     if (project.parent_id && !projects.has(project.parent_id as string))
       missing.push(`projects/${id}: parent ${project.parent_id as string}`);
-  for (const [id, task] of tasks) {
-    if (task.key_result_id && !results.has(task.key_result_id as string))
-      missing.push(`tasks/${id}: Key Result ${task.key_result_id as string}`);
-    const project = task.project_id as string;
-    if (project && !projects.has(project)) missing.push(`tasks/${id}: project ${project}`);
-    const section = task.section_id as string;
-    if (section && sections.get(section)?.project_id !== project) missing.push(`tasks/${id}: section ${section}`);
-    const parent = task.parent_id as string;
-    if (parent && tasks.get(parent)?.project_id !== project) missing.push(`tasks/${id}: parent ${parent}`);
-    for (const label of JSON.parse(task.label_ids as string) as string[])
-      if (!labels.has(label)) missing.push(`tasks/${id}: label ${label}`);
-  }
+  for (const [id, task] of targets.tasks) missing.push(...taskReferences(id, task, targets));
   return missing;
 }
 

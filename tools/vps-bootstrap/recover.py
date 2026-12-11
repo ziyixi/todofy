@@ -37,7 +37,7 @@ LATER_HOST_FILES = {
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
 
-def accepted_release(profile, public):
+def accepted_release(profile: dict, public: dict) -> dict[str, str]:
     """Read immutable release metadata only; never open Newsletter state."""
     ledger = host.real_path(Path(profile["state_root"]) / "platform/releases.sqlite3")
     require(ledger.is_file(), "RECOVERY_LEDGER_MISSING")
@@ -109,7 +109,7 @@ def accepted_release(profile, public):
     }
 
 
-def runtime_resources(bundle, public, release):
+def runtime_resources(bundle: str | Path, public: dict, release: dict[str, str]) -> list[dict]:
     selected = []
     for source in read_json(Path(bundle) / "runtime.json")["items"]:
         name = source["metadata"]["name"]
@@ -149,7 +149,7 @@ def runtime_resources(bundle, public, release):
     return selected
 
 
-def host_services(installed, bundle):
+def host_services(installed: str | Path, bundle: str | Path) -> None:
     require(
         read_json(Path(installed) / "versions.json") == read_json(Path(bundle) / "versions.json"),
         "RECOVERY_HOST_VERSION_REVIEW_REQUIRED",
@@ -214,7 +214,7 @@ def host_services(installed, bundle):
     command(["systemctl", "restart", "cloudflared-platform.service"], timeout=45)
 
 
-def recover(installed, bundle):
+def recover(installed: str | Path, bundle: str | Path) -> dict[str, str]:
     require(os.geteuid() == 0, "ROOT_REQUIRED_FOR_OWNER_RECOVERY")
     original, public = load_bundle(installed), load_bundle(bundle)
     require(
@@ -340,7 +340,7 @@ def recover(installed, bundle):
     }
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--installed-bundle", type=Path, required=True)
     parser.add_argument("--bundle", type=Path, required=True)

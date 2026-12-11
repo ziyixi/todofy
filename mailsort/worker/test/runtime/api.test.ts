@@ -1,6 +1,6 @@
 /**
  * The HTTP surface and the owner API in workerd (../../../docs/design.md §9): Access, Origin and CSRF in front of the
- * transcoder, the private headers, the old /api/v1 paths answering 410 RELOAD_REQUIRED, AIP-155 request IDs, AIP-154
+ * transcoder, the private headers, the retired /api/v1 paths answering NOT_FOUND, AIP-155 request IDs, AIP-154
  * etags, the value rules the IDL cannot hold, the review queue's answers, ops-v1 over the service binding (counts
  * and codes only, the guard), automatic classification intervals, editable classification prompts, provider settings,
  * and historical replay evaluation.
@@ -85,10 +85,9 @@ describe('the HTTP surface', () => {
     expect((await missing.json<{ error: { status: string } }>()).error.status).toBe('NOT_FOUND');
   });
 
-  it('answers every path of the old API (an open tab of the page before the update) with 410 and a reload message', async () => {
+  it('answers every path of the retired API with NOT_FOUND', async () => {
     for (const [method, path] of [
       ['GET', '/api/v1/labels'],
-      ['GET', '/api/v1/rules'],
       ['POST', '/api/v1/reviewItems/x:confirm'],
       ['GET', '/api/v1'],
     ] as const) {
@@ -96,17 +95,8 @@ describe('the HTTP surface', () => {
         method,
         ...(method === 'POST' ? { headers: { 'content-type': 'application/json', origin: ORIGIN }, body: '{}' } : {}),
       });
-      expect(response.status, path).toBe(410);
-      const body = await response.json<{
-        error: { status: string; details: { reason?: string; message?: string; locale?: string }[] };
-      }>();
-      expect(body.error.status).toBe('FAILED_PRECONDITION');
-      expect(body.error.details).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ reason: 'RELOAD_REQUIRED' }),
-          expect.objectContaining({ locale: 'zh-CN', message: '邮件分拣已更新，请刷新页面' }),
-        ]),
-      );
+      expect(response.status, path).toBe(404);
+      expect((await response.json<{ error: { status: string } }>()).error.status).toBe('NOT_FOUND');
     }
   });
 });

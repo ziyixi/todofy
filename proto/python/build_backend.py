@@ -136,20 +136,24 @@ def _write_wheel(directory: str, files: list[tuple[str, bytes]]) -> str:
     return name
 
 
-def get_requires_for_build_wheel(config_settings=None):
+def get_requires_for_build_wheel(config_settings: dict[str, object] | None = None) -> list[str]:
     return []
 
 
-def get_requires_for_build_editable(config_settings=None):
+def get_requires_for_build_editable(config_settings: dict[str, object] | None = None) -> list[str]:
     return []
 
 
-def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
+def build_wheel(
+    wheel_directory: str, config_settings: dict[str, object] | None = None, metadata_directory: str | None = None
+) -> str:
     _ensure_generated()
     return _write_wheel(wheel_directory, _package_files())
 
 
-def build_editable(wheel_directory, config_settings=None, metadata_directory=None):
+def build_editable(
+    wheel_directory: str, config_settings: dict[str, object] | None = None, metadata_directory: str | None = None
+) -> str:
     _ensure_generated()
     # A plain path line: Python, pytest and static analysers (Pylance, pyright) all follow it.
     return _write_wheel(wheel_directory, [(f"_{NAME}_editable.pth", f"{SRC}\n".encode())])

@@ -327,11 +327,19 @@ function localDay(date: Date): string {
   return `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-/** The decisions open to the owner now, each in its own dialog. */
+/**
+ * The decisions open to the owner now, each in its own dialog. Closing or shelving an item of the security class, or a
+ * critical one whose condition is present, takes the owner's passkey for exactly that decision (worker
+ * guardrails/gate.ts decideNeedsProof).
+ */
 function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) {
   const [until, setUntil] = useState('');
   const [reason, setReason] = useState<'not_needed' | 'fixed_elsewhere'>('not_needed');
-  const decide = (decision: Parameters<typeof api.decideOpsItem>[1]) => attempt(() => api.decideOpsItem(id, decision));
+  const decide = (decision: Parameters<typeof api.decideOpsItem>[1], proof: string | null = null) =>
+    attempt(() => api.decideOpsItem(id, proof === null ? decision : { ...decision, proof }));
+  const proved = item.security || (item.severity === 'critical' && item.active);
+  const purpose = (decision: 'close' | 'shelve') =>
+    proved ? { purpose: { kind: 'decide' as const, item: id, decision } } : {};
   const open = item.decisions.filter((kind) => kind !== 'approve');
   if (open.length === 0 && item.incidents.length === 0) return null;
   // Local days, as the day chosen becomes its local midnight below: the first is tomorrow's, the last the bound's.
@@ -377,17 +385,21 @@ function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) 
           <ConfirmAction
             label="搁置"
             title={`${id}：搁置到某天`}
-            run={() =>
+            {...purpose('shelve')}
+            run={(proof) =>
               until === '' || item.shelve_until_max === null
                 ? Promise.resolve('先选一个日期。')
-                : decide({
-                    etag: item.etag,
-                    kind: 'shelve',
-                    // The local midnight of the day chosen, never past Home's bound.
-                    until: new Date(
-                      Math.min(new Date(`${until}T00:00:00`).getTime(), Date.parse(item.shelve_until_max)),
-                    ).toISOString(),
-                  })
+                : decide(
+                    {
+                      etag: item.etag,
+                      kind: 'shelve',
+                      // The local midnight of the day chosen, never past Home's bound.
+                      until: new Date(
+                        Math.min(new Date(`${until}T00:00:00`).getTime(), Date.parse(item.shelve_until_max)),
+                      ).toISOString(),
+                    },
+                    proof,
+                  )
             }
             done="已搁置，到期回到「需要你处理」。"
             fields={
@@ -410,7 +422,8 @@ function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) 
           <ConfirmAction
             label="关闭"
             title={`${id}：关闭`}
-            run={() => decide({ etag: item.etag, kind: 'close', reason })}
+            {...purpose('close')}
+            run={(proof) => decide({ etag: item.etag, kind: 'close', reason }, proof)}
             done="已关闭；条件再变化时会重新打开。"
             fields={
               <fieldset className="field">

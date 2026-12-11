@@ -12,7 +12,7 @@ from api import Api, ReleaseError
 from deployments import identity, record_success
 
 
-def receipt(path):
+def receipt(path: Path) -> dict:
     if path.stat().st_size > 16_384:
         raise ReleaseError("RELEASE_EVIDENCE_INVALID")
     value = json.loads(path.read_text())
@@ -49,7 +49,7 @@ def receipt(path):
     return value
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--evidence-file", type=Path, required=True)
     args = parser.parse_args()
@@ -65,8 +65,8 @@ def main():
             repository,
             app,
             value["source_sha"],
-            {"runtime": value},
-            run_url,
+            evidence={"runtime": value},
+            run_url=run_url,
         )
         print(
             json.dumps(

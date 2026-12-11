@@ -18,6 +18,7 @@ import json
 import os
 import shutil
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -43,7 +44,9 @@ def problems(plan: dict) -> list[str]:
     return []
 
 
-def run(env: dict[str, str], parent: Path, *, session_factory=infra_state.Session) -> dict:
+def run(
+    env: dict[str, str], parent: Path, *, session_factory: Callable[..., infra_state.Session] = infra_state.Session
+) -> dict:
     values = infra_state.read_values_argument(None, env)
     work = infra_state.new_work_dir(parent, env, prefix="fresh-drill-")
     config = work / "config"

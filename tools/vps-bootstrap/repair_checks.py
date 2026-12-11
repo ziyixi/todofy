@@ -27,12 +27,12 @@ RESOURCE_NAMES = {
 }
 
 
-def identity(sha):
+def identity(sha: str) -> str:
     value = hashlib.sha256(("personal-cloud-release-v1:" + sha).encode()).digest()
     return str(UUID(bytes=value[:16], version=4))
 
 
-def runtime(directory, public):
+def runtime(directory: str | Path, public: dict) -> dict:
     value = read_json(Path(directory) / "runtime.json")
     require(value.get("kind") == "List", "REPAIR_RUNTIME_INVALID")
     items = value.get("items", [])
@@ -87,7 +87,7 @@ def runtime(directory, public):
     return value
 
 
-def inputs(previous_directory, directory):
+def inputs(previous_directory: str | Path, directory: str | Path) -> tuple[dict, dict, dict, dict]:
     require(
         checksum(Path(previous_directory) / "manifest.json") == PREVIOUS_MANIFEST,
         "REPAIR_PREVIOUS_BUNDLE_MISMATCH",
@@ -122,7 +122,7 @@ def inputs(previous_directory, directory):
     return previous, public, old_runtime, new_runtime
 
 
-def empty_ledger(profile):
+def empty_ledger(profile: dict) -> None:
     path = host.real_path(Path(profile["state_root"]) / "platform/releases.sqlite3")
     require(path.is_file(), "REPAIR_LEDGER_MISSING")
     # Normal read-only SQLite includes committed WAL state. Never select body/observed.
@@ -138,7 +138,7 @@ def empty_ledger(profile):
         database.close()
 
 
-def marker_identity(directory):
+def marker_identity(directory: str | Path) -> dict[str, object]:
     return {
         "schema_version": 1,
         "previous_bundle_sha256": PREVIOUS_MANIFEST,
@@ -146,7 +146,7 @@ def marker_identity(directory):
     }
 
 
-def decode(raw):
+def decode(raw: bytes) -> dict:
     require(len(raw) <= 4 * 1024 * 1024, "REPAIR_RESPONSE_TOO_LARGE")
     value = json.loads(raw)
     require(isinstance(value, dict), "REPAIR_RESPONSE_INVALID")

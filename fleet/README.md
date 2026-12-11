@@ -4,8 +4,8 @@ Fleet 保存 VPS 的有界状态报告，显示 k3s、系统 daemon、Newsletter
 它没有 SSH、远程命令或 Kubernetes 修改权限。Newsletter 仍是独立 VPS 服务。
 
 Newsletter 的未确认数量是六类记录的合计，可能包含历史运行中断及重叠计数，不能当作失败邮件数。
-只有投递、采编和 Notion 备份写入的未确认记录，以及每日投递逾期（最近接管超过 28 小时或结果未确认超过 2.5 小时），
-才作为警告交给 Home；其余计数只作提示。阈值依据 07:00（洛杉矶）每日任务及夏令时，见 `worker/src/health.ts`。
+只有投递、采编和 Notion 备份写入的未确认记录，以及每日投递逾期（洛杉矶时间 09:30 后当天仍没有接管记录，或结果未确认超过 2.5 小时），
+才作为警告交给 Home；其余计数只作提示。时限依据 06:00（洛杉矶）开始、07:00–09:00 每小时接续的每日任务，按当地日历日期判断，夏令时不影响，见 `worker/src/health.ts`。
 Fleet 只显示计数；运行、期刊与 Notion 备份的详情在 Newsletter 控制台，按 Newsletter 自己的 SQLite 记录读取。
 Fleet 保留只读；提醒的关闭与恢复在 Home 管理。导航地址由本应用 `wrangler.toml` 的公开 `HOME_URL` 与
 `NEWSLETTER_URL` 声明（`tools/cloud-config/generate.py` 按公开配置生成），UI 构建时读取；不从观察报告或另一应用的配置推断地址。

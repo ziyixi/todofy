@@ -26,8 +26,13 @@
 }
 .app-shell.sidebar-resizing,
 .app-shell.sidebar-resizing * {
-  cursor: col-resize !important;
   user-select: none;
+}
+/* The page root's id ranks the resize cursor above every element's own cursor rule (the highest in Tasks and
+   planning-ui names five classes) while the splitter drags. */
+#root .app-shell.sidebar-resizing,
+#root .app-shell.sidebar-resizing * {
+  cursor: col-resize;
 }
 @media (max-width: 760px) {
   .app-shell > .sidebar-resize {

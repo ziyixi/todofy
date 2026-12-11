@@ -14,7 +14,8 @@ from ..vocab import ALWAYS_ATTENTION_STATES, TERMINAL_STATES, EventState
 
 class Query(NamedTuple):
     sql: str
-    index: str
+    # The index the statement's query plan must use (named so as not to hide tuple.index).
+    index_name: str
     sort_allowed: bool = False  # only when the sort sees rows already bounded by the index
 
 

@@ -1,7 +1,7 @@
 import { updatePaths } from '@ziyixi/proto/field-mask';
 import { create } from '@ziyixi/proto/protobuf';
 import { EmptySchema } from '@ziyixi/proto/protobuf/wkt';
-import { TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
+import { TaskSchema, type Task } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import type {
   CreateTaskRequest,
   UpdateTaskRequest,
@@ -12,7 +12,7 @@ import type {
 } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { addDays, clampMonthEnd, daysBetween, localDate, nextOccurrence } from '@ziyixi/task-dates';
-import { checkedId, resourceId, taskColumns, taskMessage, type TaskRow } from './model.ts';
+import { checkedId, prerequisiteDone, resourceId, taskColumns, taskMessage, type TaskRow } from './model.ts';
 import { conflict, invalid, missing, precondition, storage } from './errors.ts';
 import { commit, fingerprint, replay } from './receipts.ts';
 import { getTask } from './task-read.ts';
@@ -21,7 +21,7 @@ import { moveTaskDescendants } from './task-moves.ts';
 import { checkedDay, commitChecked, type Check } from './focus.ts';
 import { COUNT_UP_SECONDS } from './focus-timer.ts';
 import { plannedRow } from './planning.ts';
-import { dependencyUpdate } from './task-dependencies.ts';
+import { dependencyUpdate, restorableDependencies, restoreDependencies } from './task-dependencies.ts';
 import { selectableKeyResult } from './goal-validation.ts';
 
 /** Every column a task write stores: the client's fields and the week a commitment is for. */
@@ -161,19 +161,12 @@ export async function createTask(db: D1Database, input: CreateTaskRequest, now: 
   if (stored === null) throw new Error('Committed task receipt is missing');
   return result(stored);
 }
-export async function updateTask(db: D1Database, input: UpdateTaskRequest, now: number, zone: string) {
-  const hash = await fingerprint('updateTask', input);
-  const previous = await replay(db, input.requestId, hash);
-  if (previous !== null) return result(previous);
-  if (!input.task) invalid();
-  const today = localDate(now, zone);
-  const id = resourceId(input.task.name, 'tasks');
-  const old = await getTask(db, id);
-  checkEtag(old, input.etag);
-  if (!input.updateMask?.paths.length) invalid('An explicit update_mask is required');
-  const requested = updatePaths(input.updateMask);
-  const paths: readonly string[] = requested === '*' ? taskColumns : requested;
-  const values = taskValues(input.task);
+/**
+ * The stored row with the masked fields written over it. A new parent brings its project (and section) unless the
+ * mask sets them; a new project clears the section and parent the mask leaves alone.
+ */
+async function maskedUpdate(db: D1Database, old: TaskRow, task: Task, paths: readonly string[]): Promise<TaskRow> {
+  const values = taskValues(task);
   const updated = { ...old };
   for (const field of paths) {
     if (field === 'dependencies') continue;
@@ -190,6 +183,22 @@ export async function updateTask(db: D1Database, input: UpdateTaskRequest, now: 
     if (!paths.includes('section_id') && !updated.parent_id) updated.section_id = '';
     if (!paths.includes('parent_id')) updated.parent_id = '';
   }
+  return updated;
+}
+
+export async function updateTask(db: D1Database, input: UpdateTaskRequest, now: number, zone: string) {
+  const hash = await fingerprint('updateTask', input);
+  const previous = await replay(db, input.requestId, hash);
+  if (previous !== null) return result(previous);
+  if (!input.task) invalid();
+  const today = localDate(now, zone);
+  const id = resourceId(input.task.name, 'tasks');
+  const old = await getTask(db, id);
+  checkEtag(old, input.etag);
+  if (!input.updateMask?.paths.length) invalid('An explicit update_mask is required');
+  const requested = updatePaths(input.updateMask);
+  const paths: readonly string[] = requested === '*' ? taskColumns : requested;
+  const updated = await maskedUpdate(db, old, input.task, paths);
   const row = {
     ...plannedRow(old, updated, today, paths.includes('stage')),
     revision: old.revision + 1,
@@ -320,6 +329,20 @@ export async function undeleteTask(db: D1Database, input: UndeleteTaskRequest, n
     const levels: string[][] = [];
     for (const row of gone.results) (levels[row.depth] ??= []).push(row.id);
     const ids = JSON.stringify(gone.results.map((row) => row.id));
+    // An edge returns only when both of its tasks are live again, never to a task completed since (a completed task
+    // waits for nothing), and never to close a cycle.
+    const restored = await restorableDependencies(
+      db,
+      db
+        .prepare(
+          `SELECT d.task_id,d.prerequisite_id,p.title,${prerequisiteDone} AS done FROM task_dependencies d
+          JOIN tasks t ON t.id=d.task_id JOIN tasks p ON p.id=d.prerequisite_id WHERE d.deleted_at=?
+          AND (d.task_id IN (SELECT value FROM json_each(?)) OR d.prerequisite_id IN (SELECT value FROM json_each(?)))
+          AND (t.deleted_at IS NULL OR t.id IN (SELECT value FROM json_each(?))) AND t.completed=0
+          AND (p.deleted_at IS NULL OR p.id IN (SELECT value FROM json_each(?))) ORDER BY d.created_at,d.rowid`,
+        )
+        .bind(deletedAt, ids, ids, ids, ids),
+    );
     await commit(
       db,
       {
@@ -345,16 +368,7 @@ export async function undeleteTask(db: D1Database, input: UndeleteTaskRequest, n
             'UPDATE day_steps SET deleted_at=NULL,updated_at=? WHERE deleted_at=? AND task_id IN (SELECT value FROM json_each(?))',
           )
           .bind(now, deletedAt, ids),
-        // An edge returns only when both of its tasks are live again, and never to a task completed since: a
-        // completed task waits for nothing.
-        db
-          .prepare(
-            `UPDATE task_dependencies SET deleted_at=NULL,updated_at=? WHERE deleted_at=?
-            AND (task_id IN (SELECT value FROM json_each(?)) OR prerequisite_id IN (SELECT value FROM json_each(?)))
-            AND EXISTS(SELECT 1 FROM tasks WHERE id=task_dependencies.task_id AND deleted_at IS NULL AND completed=0)
-            AND EXISTS(SELECT 1 FROM tasks WHERE id=task_dependencies.prerequisite_id AND deleted_at IS NULL)`,
-          )
-          .bind(now, deletedAt, ids, ids),
+        ...(restored.length ? [restoreDependencies(db, restored, deletedAt, now)] : []),
       ],
     );
   }
@@ -483,6 +497,25 @@ export async function reopenTask(db: D1Database, input: ReopenTaskRequest, now: 
   // The descendants this task's completion closed with it carry its completion time; they reopen with it, so
   // reopening undoes the completion. A descendant completed at another time stays complete.
   const closedWith = `id IN (SELECT id FROM descendants) AND id<>? AND completed=1 AND completed_at=?`;
+  // So do the dependencies that completion removed from them, on prerequisites still live (task-lifecycle-v2).
+  const restored =
+    old.completed_at === null
+      ? []
+      : await restorableDependencies(
+          db,
+          db
+            .prepare(
+              `${subtree} SELECT d.task_id,d.prerequisite_id,p.title,${prerequisiteDone} AS done FROM task_dependencies d
+              JOIN tasks p ON p.id=d.prerequisite_id WHERE d.deleted_at=? AND p.deleted_at IS NULL
+              AND d.task_id IN (SELECT id FROM tasks WHERE id=? OR (${closedWith})) ORDER BY d.created_at,d.rowid`,
+            )
+            .bind(id, old.completed_at, id, id, old.completed_at),
+        );
+  row.dependencies = JSON.stringify(
+    restored
+      .filter((edge) => edge.task === id)
+      .map((edge) => ({ prerequisite_id: edge.prerequisite, title: edge.title, done: edge.done })),
+  );
   const writes = [
     db
       .prepare(
@@ -490,6 +523,7 @@ export async function reopenTask(db: D1Database, input: ReopenTaskRequest, now: 
         AND task_id IN (SELECT id FROM tasks WHERE ${closedWith})`,
       )
       .bind(id, now, old.completed_at, id, old.completed_at),
+    ...(restored.length && old.completed_at !== null ? [restoreDependencies(db, restored, old.completed_at, now)] : []),
     db
       .prepare(
         `${subtree} UPDATE tasks SET completed=0,completed_at=NULL,revision=revision+1,updated_at=? WHERE ${closedWith}`,

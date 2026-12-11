@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import sys
+from collections.abc import Iterable, Iterator
 
 MAX_LINE = 65536
 LISTING_LIMIT = 50
@@ -40,9 +41,11 @@ LISTED_STATUSES = frozenset(
     }
 )
 UNAVAILABLE = "PRIVATE_TEST_SUMMARY_UNAVAILABLE"
+# One listed test: its label hash, its listed status and its attempts.
+Row = tuple[str, str, int]
 
 
-def normalize(label):
+def normalize(label: object) -> str | None:
     """`private//<package>:<name>` for a label of the private repository in any spelling, else None."""
     if not isinstance(label, str):
         return None
@@ -59,15 +62,15 @@ def normalize(label):
     return "private//" + rest
 
 
-def label_hash(normalized):
+def label_hash(normalized: str) -> str:
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:10]
 
 
-def positive(value):
+def positive(value: object) -> bool:
     return type(value) is int and value > 0
 
 
-def events(path):
+def events(path: str) -> Iterator[dict]:
     """Yield the JSON objects of a build event file; overlong or malformed lines are skipped. OSError propagates."""
     with open(path, "rb") as source:
         while line := source.readline(MAX_LINE + 1):
@@ -83,13 +86,14 @@ def events(path):
                 yield event
 
 
-def rank(status):
+def rank(status: str) -> int:
     return 0 if status == "PASSED" else 1 if status == "FLAKY" else 2
 
 
-def read_results(path):
+def read_results(path: str) -> tuple[dict[str, str], dict[str, int]]:
     """{normalized label: overall status} and {normalized label: attempts} from a build event file."""
-    statuses, attempts = {}, {}
+    statuses: dict[str, str] = {}
+    attempts: dict[str, int] = {}
     for event in events(path):
         identity = event.get("id")
         if not isinstance(identity, dict):
@@ -115,8 +119,8 @@ def read_results(path):
     return statuses, attempts
 
 
-def read_targets(path):
-    targets = []
+def read_targets(path: str) -> list[str]:
+    targets: list[str] = []
     with open(path, encoding="utf-8", errors="replace") as source:
         for line in source:
             label = normalize(line)
@@ -125,7 +129,7 @@ def read_targets(path):
     return targets
 
 
-def summarize(bep, targets_file):
+def summarize(bep: str, targets_file: str) -> tuple[str, list[Row]] | None:
     """The public lines and the step summary rows, or None when an input cannot be read."""
     try:
         statuses, attempts = read_results(bep)
@@ -147,7 +151,7 @@ def summarize(bep, targets_file):
     return counts_line, rows
 
 
-def step_summary(path, counts_line, rows):
+def step_summary(path: str, counts_line: str, rows: list[Row]) -> None:
     lines = ["### Private tests", "", counts_line, ""]
     if rows:
         lines += ["| hash | status | attempts |", "| --- | --- | --- |"]
@@ -162,7 +166,7 @@ def step_summary(path, counts_line, rows):
         pass
 
 
-def report(bep, targets_file):
+def report(bep: str, targets_file: str) -> int:
     result = summarize(bep, targets_file)
     if result is None:
         print(UNAVAILABLE)
@@ -178,11 +182,11 @@ def report(bep, targets_file):
     return 0
 
 
-def map_labels(source):
+def map_labels(source: Iterable[str]) -> int:
     """Local helper: `<hash> <normalized label>` for each private label read from `source`."""
     if os.environ.get("GITHUB_ACTIONS") == "true":
         return 2
-    seen = set()
+    seen: set[str] = set()
     for line in source:
         label = normalize(line)
         if label and label not in seen:
@@ -191,7 +195,7 @@ def map_labels(source):
     return 0
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--bep", help="Bazel's --build_event_json_file output")
     parser.add_argument("--targets", help="the selected private test labels, one per line")

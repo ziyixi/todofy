@@ -15,8 +15,8 @@ import sys
 from proto_test_support import compact
 from ziyixi_proto.mailhero.webhook.v1 import mail_received_pb
 from ziyixi_proto.ops.v1 import ops_pb
-from ziyixi_proto.prototest.v1 import prototest_pb, rules_pb
 from ziyixi_proto.prototest.v1 import intent_pb as pb
+from ziyixi_proto.prototest.v1 import prototest_pb, rules_pb
 from ziyixi_proto.wire_json import WireJsonError, from_wire, to_wire
 
 MESSAGES = {

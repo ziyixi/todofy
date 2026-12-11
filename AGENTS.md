@@ -68,8 +68,6 @@
   新项目从严格底线起步 [规则 TS-FLOOR]。应用的 `eslint.config.js` 只导入 `tools/config/eslint.mjs` 的预设（`worker`、
   `web`、`scripts`），两个应用都要的规则加进预设，不在应用里各写一份；ESLint 及其插件只装在根 `package.json`
   （网站除外）；共享包用 `package_lint`，部署脚本与工具目录用 `scripts_lint` [规则 LINT-COVERAGE] [规则 LINT-TS]。
-- 应用自己的同步约定也写成检查：Tasks 的网页与 Mac 客户端同步，只属一端的功能写明原因，待办只许减少
-  [规则 TASKS-PARITY]（详见 [tasks/AGENTS.md](tasks/AGENTS.md)）。
 - 体量与复杂度有上限，TS/JS 与 Python 同一把尺 [规则 SIZE]：超了就拆，不加禁用注释绕过。
 - 排版只由格式化工具决定，不手调：TS/JS 与 CSS 用 Prettier（根 `.prettierrc.yaml`，网站用自己的）[规则 FORMAT-TS]，
   Python 用 `ruff format` [规则 PY-STYLE]。生成器逐字节核对的整份文件列进 `.prettierignore`，生成在字面量或顶层语句里的
@@ -84,6 +82,7 @@
   新工作流的权限逐项写注释说明用途（这条由评审把关）。
 - 每个网页界面都有 `ui_check()`：构建产物配合成 API，在 Chromium 里按 1440、390 和 390 深色查无障碍、横向滚动与报错；
   页面要的 API 回答写进该界面的 `ui_check.json`，不连真实服务。新界面和新页面同时加进去 [规则 UI]。
+- Tasks 的网页端与 Mac 端同步（见 `tasks/AGENTS.md`）[规则 TASKS-PARITY]。
 - 新应用用 `tools/new_app.py` 生成；`app.toml` 的 `[platform]` 写全横切能力（备份、第二副本、恢复演练、监控），
   不适用的写明豁免 [规则 PLATFORM]。
 
@@ -126,8 +125,8 @@
   会停止投递、处理、检查或采集的运行时暂停只作为 T2 操作：每次都带到期时间且不超过 app.toml 声明的上限，
   到期时间不晚于应用时钟即提前结束；改模式的操作（如 mailsort 的模式）不超过部署变量的上限。
   canary 不创建任务、摘要、提醒等业务副作用，不进入真实指标；Todofy 经 Router 调用当前邮件模型并记录合成结果。
-- 旧 UI 的兼容回复必须让旧客户端明确提示刷新。保留日期见 [历史兼容表](docs/history.md#owner-api-compatibility)
-  和 HANDOFF；不能提前删 410 路由或旧 core RPC。
+- 旧 UI 的兼容回复必须让旧客户端明确提示刷新。旧 UI 兼容窗口已于 2026-12-11 关闭并删除
+  （[历史](docs/history.md#owner-api-compatibility)）；新的兼容窗口同样不能提前删。
 
 ## 生产配置与发布
 

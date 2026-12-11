@@ -1,22 +1,23 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { readTodofy, seedMail } from './planning-stub';
+import { readTask, csrfToken, jsonBody, type WireTask, type WireTaskList } from './seed';
 
 const ORIGIN = 'http://127.0.0.1:8798';
 
 async function write(request: APIRequestContext, path: string, data: unknown) {
-  const csrf = await (await request.get('/api/tasks/csrf')).json();
+  const token = await csrfToken(request);
   const response = await request.post(path, {
-    headers: { 'x-csrf-token': csrf.token, origin: ORIGIN },
+    headers: { 'x-csrf-token': token, origin: ORIGIN },
     data,
   });
   expect(response.status()).toBe(200);
-  return response.json();
+  return jsonBody<WireTask>(response);
 }
 const search = async (request: APIRequestContext, title: string) =>
   (
-    await (
-      await request.get(`/api/tasks/v1/tasks?view=search&include_description=true&query=${encodeURIComponent(title)}`)
-    ).json()
+    await jsonBody<Partial<WireTaskList>>(
+      await request.get(`/api/tasks/v1/tasks?view=search&include_description=true&query=${encodeURIComponent(title)}`),
+    )
   ).tasks ?? [];
 
 test('native mail creates no task until requested, replays a lost reply and deletes only mail', async ({
@@ -87,6 +88,7 @@ test('native mail creates no task until requested, replays a lost reply and dele
   expect(fileBodies[1]).toEqual(fileBodies[0]);
   const [persisted, ...more] = await search(request, title);
   expect(more).toEqual([]);
+  if (!persisted) throw new Error('The converted mail task was not found.');
   expect(persisted.description).toContain(`Mail Hero event: ${eventId}`);
   expect((await readTodofy()).mail[0]).toMatchObject({
     id: eventId,
@@ -159,7 +161,7 @@ test('a definite mail conflict permits a fresh request after refresh, with the s
   expect(bodies[0]?.etag).not.toBe(bodies[1]?.etag);
   expect(bodies[0]?.request_id).not.toBe(bodies[1]?.request_id);
   const [converted] = (await readTodofy()).mail;
-  const task = await (await request.get(`/api/tasks/v1/tasks/${String(converted?.taskId)}`)).json();
+  const task = await readTask(request, String(converted?.taskId));
   expect(task).toMatchObject({
     title: 'Synthetic conflicting email',
     label_ids: [label.id],

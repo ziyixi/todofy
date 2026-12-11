@@ -92,6 +92,36 @@ test("with Access on, only the owner's token reaches the API, and a write must c
   }
 });
 
+test("the Mac app's service token works only while Tasks lists it", async () => {
+  const access = await syntheticAccess();
+  // Access sets a service token's common_name to its client ID and sub to "", with no email.
+  const machine = (clientId: string) => access.token({ email: undefined, sub: '', common_name: clientId });
+  const listed = await startHarness({ bypass: false, jwks: access.jwks, serviceTokens: 'synthetic-mac.access' });
+  const unlisted = await startHarness({ bypass: false, jwks: access.jwks });
+  try {
+    const read = (harness: typeof listed, token: string) =>
+      harness.fetch('/api/tasks/v1/catalog', { headers: { 'cf-access-jwt-assertion': token } });
+    expect((await read(listed, await machine('synthetic-mac.access'))).status).toBe(200);
+    expect((await read(listed, await machine('another-token.access'))).status).toBe(401);
+    expect((await read(unlisted, await machine('synthetic-mac.access'))).status).toBe(401);
+    // A write from the app carries the public origin and the custom header, as the web page's do.
+    const created = await listed.fetch(`/api/tasks/v1/tasks?request_id=${randomUUID()}`, {
+      method: 'POST',
+      headers: {
+        'cf-access-jwt-assertion': await machine('synthetic-mac.access'),
+        'content-type': 'application/json',
+        origin: 'https://tasks.example.test',
+        'x-csrf-token': '1',
+      },
+      body: JSON.stringify({ title: 'Synthetic Mac task' }),
+    });
+    expect(created.status, await created.clone().text()).toBe(200);
+  } finally {
+    await listed.dispose();
+    await unlisted.dispose();
+  }
+});
+
 test('every owner answer names the Worker build, an unknown route says so, and nothing anonymous shows it', async () => {
   // A release sets both: the answer is the code tree the web bundle is stamped with, never the commit.
   const owner = await startHarness({ build: commit, tree: build });

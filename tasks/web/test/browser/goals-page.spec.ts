@@ -1,5 +1,16 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { seedGoalsPage } from './goals-fixture';
+import { readTask, jsonBody } from './seed';
+
+/** A Key Result's progress notes as the Tasks API answers them. */
+interface WireNotes {
+  goal_progress: unknown[];
+}
+/** A Key Result as the Tasks API answers it, with its milestones. */
+interface WireKeyResult {
+  completed?: boolean;
+  milestones: { completed?: boolean }[];
+}
 
 test.use({ serviceWorkers: 'block', viewport: { width: 1487, height: 1058 } });
 
@@ -96,7 +107,9 @@ test('native Goals saves definitions, current focus and evidence notes across re
   await expect(entry).toHaveCount(0);
   await page.reload();
   await expect(entry).toHaveCount(0);
-  const notes = await (await request.get(`/api/tasks/v1/goalProgress?key_result_id=${fixture.selected.id}`)).json();
+  const notes = await jsonBody<WireNotes>(
+    await request.get(`/api/tasks/v1/goalProgress?key_result_id=${fixture.selected.id}`),
+  );
   expect(notes.goal_progress).toHaveLength(1);
 });
 
@@ -143,17 +156,15 @@ test('completing linked Tasks and Steps persists without confirming the annual r
       exact: true,
     }),
   ).toBeVisible();
-  const goal = await (await request.get(`/api/tasks/v1/keyResults/${fixture.selected.id}`)).json();
+  const goal = await jsonBody<WireKeyResult>(await request.get(`/api/tasks/v1/keyResults/${fixture.selected.id}`));
   expect(goal.completed ?? false).toBe(false);
-  expect(goal.milestones.map((milestone: { completed?: boolean }) => milestone.completed ?? false)).toEqual([
-    true,
-    false,
-    false,
-  ]);
+  expect(goal.milestones.map((milestone) => milestone.completed ?? false)).toEqual([true, false, false]);
   expect(goalWrites).toBe(0);
-  const step = await (await request.get(`/api/tasks/v1/tasks/${fixture.steps[1]!.id}`)).json();
+  const step = await readTask(request, fixture.steps[1]!.id);
   expect(step.completed).toBe(true);
-  const notes = await (await request.get(`/api/tasks/v1/goalProgress?key_result_id=${fixture.selected.id}`)).json();
+  const notes = await jsonBody<WireNotes>(
+    await request.get(`/api/tasks/v1/goalProgress?key_result_id=${fixture.selected.id}`),
+  );
   expect(notes.goal_progress).toHaveLength(1);
   await expect(
     page.getByRole('checkbox', {

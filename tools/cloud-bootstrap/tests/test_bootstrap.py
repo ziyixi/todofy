@@ -1,6 +1,7 @@
 """Synthetic bootstrap checks: account scoping, secret reuse and read-only adoption."""
 
 import json
+import re
 import stat
 import subprocess
 import sys
@@ -10,21 +11,30 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-ROOT = Path(__file__).absolute().parents[3]
-sys.path[:0] = [str(ROOT / "tools/cloud-bootstrap"), str(ROOT / "infra/scripts"), str(ROOT / "tools/cloud-config")]
+sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/cloud-bootstrap"))
+sys.path.insert(1, str(Path(__file__).absolute().parents[3] / "infra/scripts"))
+sys.path.insert(2, str(Path(__file__).absolute().parents[3] / "tools/cloud-config"))
 import adopt_metadata
+import bootstrap_inventory as inventory
 import cloud_api
+import finalize
 import github_config
 import github_secrets
-import bootstrap_inventory as inventory
-import finalize
 import inventory_pr
 import private_input
 import state_imports
 import tofu_bootstrap
 from private_input import BootstrapError
 
+ROOT = Path(__file__).absolute().parents[3]
+
 ACCOUNT, ZONE = "a" * 32, "b" * 32
+
+
+def inventory_pr_generators():
+    """The scripts inventory_pr.create runs, read from its source in order."""
+    text = (ROOT / "tools/cloud-bootstrap/inventory_pr.py").read_text()
+    return re.findall(r'\[sys\.executable, "([^"]+)"', text)
 
 
 class CommandLine(unittest.TestCase):
@@ -40,6 +50,35 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--private-file", result.stdout)
         self.assertIn("fresh,adopt,extend", result.stdout)
+
+    def test_cloud_export_regenerates_every_output_with_each_generator_whole(self):
+        """`cloud` and `finalize` write config/resources.toml, then run the inventory PR's three generators, each over
+        its whole output set: a partial write (generate.write with the catalogue's files only) would remove every
+        secret manifest as stale, and a skipped account inventory fails CI's generated check."""
+        import bootstrap
+
+        with (
+            mock.patch.object(bootstrap, "write_resources") as write,
+            mock.patch.object(bootstrap.subprocess, "run") as run,
+        ):
+            bootstrap.export_inventory(bootstrap.REPO / "config/resources.toml", {"version": 1})
+            bootstrap.export_inventory(Path(tempfile.gettempdir()) / "elsewhere.toml", {"version": 1})
+        self.assertEqual(write.call_count, 2)
+        self.assertEqual(
+            [call.args[0][1:] for call in run.call_args_list],
+            [
+                ["tools/cloud-config/generate.py"],
+                ["tools/service-catalog/catalog.py"],
+                ["tools/service-catalog/inventory.py", "--generate"],
+            ],
+        )
+        self.assertTrue(
+            all(call.kwargs["cwd"] == bootstrap.REPO and call.kwargs["check"] for call in run.call_args_list)
+        )
+        self.assertEqual(
+            inventory_pr_generators(),
+            [command[0] for command in bootstrap.GENERATORS],
+        )
 
 
 class PrivateInput(unittest.TestCase):
@@ -193,10 +232,112 @@ class GitHub(unittest.TestCase):
         self.assertEqual(str(caught.exception), "WORKER_SECRETS_INVALID")
         self.assertNotIn("synthetic-private", str(caught.exception))
 
+    def test_every_owner_identity_comes_from_the_owner_emails_on_a_fresh_account(self):
+        """`prepare --mode fresh` derives the owner's identity once (Home's, from access_owner_emails); every Worker
+        that requires ACCESS_OWNER gets it, including apps added after bootstrap was written, so the documented
+        example input reports nothing missing (account_drill.py runs it end to end)."""
+        import cloud_profile
+
+        specs = cloud_profile.worker_secret_specs(ROOT)
+        private = {"infra_values": {"access_owner_emails": ["owner@example.test", "alias@example.test"]}}
+        scalar = private_input.generated_secrets(private, generate=True)
+        maps, missing = github_secrets.worker_secret_values(private, scalar, specs)
+        self.assertFalse([name for name in missing if ".ACCESS_OWNER" in name])
+        for worker, spec in specs.items():
+            if "ACCESS_OWNER" not in spec["required"] or "identity_from" in spec:
+                continue
+            with self.subTest(worker=worker):
+                identity = json.loads(maps[spec["github_secret"]])
+                self.assertEqual(identity["ACCESS_OWNER"], "owner@example.test")
+                if "ACCESS_OWNER_ALIASES" in spec["optional"]:
+                    self.assertEqual(identity["ACCESS_OWNER_ALIASES"], "alias@example.test")
+
+    def test_cloud_fills_each_workers_service_token_from_the_apply(self):
+        """`cloud` reads every machine identity's token from the apply (infra_state.TOKEN_OUTPUTS). On a new account
+        they are new objects: Home's platform operations token and Personal MCP's accepted operations token id replace
+        any earlier value and reach the Workers' maps; an adopted account keeps a configured value. Home's operations
+        bearer is the VPS private input's (platform_env), never a second value."""
+        import bootstrap
+        import cloud_profile
+
+        tokens = {
+            "platform_ops_bootstrap": {"client_id": "ops-id.access", "client_secret": "synthetic-ops-secret"},
+            "personal_mcp_ops_bootstrap": {"client_id": "mcp-id.access", "client_secret": "synthetic-mcp-secret"},
+            "codex_gateway_bootstrap": {"client_id": "codex-id.access", "client_secret": "synthetic-codex-secret"},
+        }
+        credentials = {"client_id": "deploy-id", "client_secret": "deploy-secret", "service_tokens": tokens}
+        stale = {"DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID": "old-account.access", "PLATFORM_ACCESS_CLIENT_ID": "old"}
+        fresh = bootstrap.captured_secrets(credentials, stale, fresh=True)
+        self.assertEqual(
+            fresh,
+            {
+                "PLATFORM_ACCESS_CLIENT_ID": "deploy-id",
+                "PLATFORM_ACCESS_CLIENT_SECRET": "deploy-secret",
+                "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID": "ops-id.access",
+                "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_SECRET": "synthetic-ops-secret",
+                "PERSONAL_MCP_OPS_ACCESS_SERVICE_TOKENS": "mcp-id.access",
+            },
+        )
+        adopted = bootstrap.captured_secrets(credentials, stale, fresh=False)
+        self.assertNotIn("DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID", adopted)
+        self.assertEqual(adopted["PLATFORM_ACCESS_CLIENT_ID"], "deploy-id")
+        with self.assertRaisesRegex(BootstrapError, "PLATFORM_CREDENTIAL_OUTPUT_MISSING"):
+            bootstrap.captured_secrets({**credentials, "service_tokens": {}}, {}, fresh=True)
+        self.assertEqual(bootstrap.captured_secrets({}, {}, fresh=False), {})
+
+        private = {
+            "infra_values": {"access_owner_emails": ["owner@example.test"]},
+            "github_secrets": fresh,
+            "vps": {"platform_env": {"PLATFORM_OPS_TOKEN": "synthetic-operations-bearer-0001"}},
+        }
+        scalar = private_input.generated_secrets(private, generate=True)
+        specs = cloud_profile.worker_secret_specs(ROOT)
+        maps, _ = github_secrets.worker_secret_values(private, scalar, specs)
+        home = json.loads(maps[specs["home"]["github_secret"]])
+        self.assertEqual(
+            {name: home[name] for name in home if name.startswith("PLATFORM_OPS_")},
+            {
+                "PLATFORM_OPS_ACCESS_CLIENT_ID": "ops-id.access",
+                "PLATFORM_OPS_ACCESS_CLIENT_SECRET": "synthetic-ops-secret",
+                "PLATFORM_OPS_TOKEN": "synthetic-operations-bearer-0001",
+            },
+        )
+        mcp = json.loads(maps[specs["personal-mcp"]["github_secret"]])
+        self.assertEqual(mcp["OPS_ACCESS_SERVICE_TOKENS"], "mcp-id.access")
+        self.assertNotIn("synthetic-codex-secret", json.dumps(maps))
+        private["github_secrets"] = {**fresh, "DASHBOARD_PLATFORM_OPS_TOKEN": "another-operations-bearer-0002"}
+        with self.assertRaisesRegex(BootstrapError, "WORKER_SECRET_CONSUMER_MISMATCH"):
+            private_input.generated_secrets(private, generate=False)
+
+    def test_a_service_token_output_carries_its_pair_or_is_refused(self):
+        value = {"client_id": "id.access", "client_secret": "synthetic", "app_id": "app", "audience": "aud"}
+        self.assertEqual(tofu_bootstrap.service_token(value), {"client_id": "id.access", "client_secret": "synthetic"})
+        for broken in ({"client_id": "id.access"}, {"client_id": "", "client_secret": "x"}, {"client_secret": 1}):
+            with self.subTest(broken=broken), self.assertRaisesRegex(BootstrapError, "SERVICE_TOKEN_OUTPUT_INVALID"):
+                tofu_bootstrap.service_token(broken)
+
+    def test_the_example_private_input_names_no_secret_bootstrap_refuses(self):
+        """Every Worker secret example.private.json shows is one bootstrap accepts (none retired or owner-machine)."""
+        import cloud_profile
+
+        example = json.loads((ROOT / "tools/cloud-bootstrap/example.private.json").read_text())
+        specs = cloud_profile.worker_secret_specs(ROOT)
+        filled = {
+            worker: {name: "synthetic-value" for name in bindings}
+            for worker, bindings in example["worker_secrets"].items()
+        }
+        github_secrets.worker_secret_values(
+            {"worker_secrets": filled},
+            {},
+            specs,
+            complete=False,
+            owner_machine=cloud_profile.owner_machine_secrets(ROOT),
+        )
+
     def test_owner_machine_secrets_never_reach_github(self):
         specs = {"app": {"github_secret": "APP_WORKER_SECRETS", "required": ["KEY"], "optional": []}}
         owner_machine = {"app": ["GRANT_TOKEN"]}
-        maps, missing = github_secrets.worker_secret_values(
+        maps, _missing = github_secrets.worker_secret_values(
             {"worker_secrets": {"app": {"KEY": "existing"}}}, {}, specs, owner_machine=owner_machine
         )
         self.assertEqual(json.loads(maps["APP_WORKER_SECRETS"]), {"KEY": "existing"})
@@ -268,7 +409,9 @@ class GitHub(unittest.TestCase):
         result = github_config.initialize("owner/cloud", call=api)
         self.assertEqual(result["environments_created"], ["production"])
         environments = [
-            (path, body) for path, method, body in calls if method in ("PUT", "POST") and "/environments/" in path
+            (path, body)
+            for path, method, body in calls
+            if method in ("PUT", "POST") and "/environments/" in path and not path.endswith("/variables")
         ]
         self.assertEqual(
             environments,
@@ -293,6 +436,12 @@ class GitHub(unittest.TestCase):
         self.assertEqual(variables["PERSONAL_CLOUD_AUTO_REPAIR"], "false")
         # Their deploy wrappers refuse a missing value.
         self.assertEqual(variables["MODEL_ROUTER_MAINTENANCE_MODE"], "false")
+        # Home's passkey window is the production environment's alone.
+        self.assertIn(
+            ("repos/owner/cloud/environments/production/variables", "POST", "DASHBOARD_PASSKEY_REGISTRATION_UNTIL"),
+            [(path, method, body["name"]) for path, method, body in calls if method == "POST"],
+        )
+        self.assertNotIn("DASHBOARD_PASSKEY_REGISTRATION_UNTIL", github_config.DEFAULT_VARIABLES)
 
     def test_existing_protection_and_flags_are_never_overwritten(self):
         writes = []
@@ -306,7 +455,8 @@ class GitHub(unittest.TestCase):
             if "/variables?" in path:
                 return {
                     "variables": [
-                        {"name": name, "value": "operator-existing"} for name in github_config.DEFAULT_VARIABLES
+                        {"name": name, "value": "operator-existing"}
+                        for name in [*github_config.DEFAULT_VARIABLES, *github_config.ENVIRONMENT_VARIABLES]
                     ]
                 }
             return {"protection_rules": [{"type": "required_reviewers"}]}
@@ -852,55 +1002,63 @@ class Finalize(unittest.TestCase):
             return_value=SimpleNamespace(returncode=0, stdout=b'{"ok":true}'),
         ):
             self.assertEqual(finalize.Github().call("repos/x/y"), {"ok": True})
-        with mock.patch.object(
-            finalize.subprocess,
-            "run",
-            return_value=SimpleNamespace(returncode=1, stdout=b""),
+        with (
+            mock.patch.object(
+                finalize.subprocess,
+                "run",
+                return_value=SimpleNamespace(returncode=1, stdout=b""),
+            ),
+            self.assertRaisesRegex(BootstrapError, "GITHUB_DEPLOYMENT_METADATA_UNAVAILABLE"),
         ):
-            with self.assertRaisesRegex(BootstrapError, "GITHUB_DEPLOYMENT_METADATA_UNAVAILABLE"):
-                finalize.Github().call("repos/x/y")
-        with mock.patch.object(
-            finalize.subprocess,
-            "run",
-            return_value=SimpleNamespace(returncode=0, stdout=b"not-json"),
+            finalize.Github().call("repos/x/y")
+        with (
+            mock.patch.object(
+                finalize.subprocess,
+                "run",
+                return_value=SimpleNamespace(returncode=0, stdout=b"not-json"),
+            ),
+            self.assertRaisesRegex(BootstrapError, "GITHUB_DEPLOYMENT_METADATA_INVALID"),
         ):
-            with self.assertRaisesRegex(BootstrapError, "GITHUB_DEPLOYMENT_METADATA_INVALID"):
-                finalize.Github().call("repos/x/y")
+            finalize.Github().call("repos/x/y")
 
         sha = "a" * 40
         expected_ns = {key: f"{idx + 1:032x}" for idx, key in enumerate(sorted(finalize.DO_KEYS.values()))}
         app_keys = list(finalize.DO_KEYS.values())
         fake_configs = [[{"name": "worker-a"}], [{"name": "worker-b"}]]
 
-        with mock.patch.object(
-            finalize.subprocess,
-            "run",
-            return_value=SimpleNamespace(returncode=1, stdout=b"bad"),
+        with (
+            mock.patch.object(
+                finalize.subprocess,
+                "run",
+                return_value=SimpleNamespace(returncode=1, stdout=b"bad"),
+            ),
+            self.assertRaisesRegex(BootstrapError, "BOOTSTRAP_SOURCE_SHA_INVALID"),
         ):
-            with self.assertRaisesRegex(BootstrapError, "BOOTSTRAP_SOURCE_SHA_INVALID"):
-                finalize.namespaces(
-                    {"cloudflare_api_token": "tok"},
-                    {"repository": "owner/repo"},
-                    {},
-                    github=SimpleNamespace(),
-                    cloud=SimpleNamespace(),
-                )
-        with mock.patch.object(
-            finalize.subprocess,
-            "run",
-            side_effect=[
-                SimpleNamespace(returncode=0, stdout=(sha + "\n").encode()),
-                SimpleNamespace(returncode=128, stdout=b""),
-            ],
+            finalize.namespaces(
+                {"cloudflare_api_token": "tok"},
+                {"repository": "owner/repo"},
+                {},
+                github=SimpleNamespace(),
+                cloud=SimpleNamespace(),
+            )
+        with (
+            mock.patch.object(
+                finalize.subprocess,
+                "run",
+                side_effect=[
+                    SimpleNamespace(returncode=0, stdout=(sha + "\n").encode()),
+                    SimpleNamespace(returncode=128, stdout=b""),
+                ],
+            ),
+            self.assertRaisesRegex(BootstrapError, "BOOTSTRAP_SOURCE_TREE_INVALID"),
         ):
-            with self.assertRaisesRegex(BootstrapError, "BOOTSTRAP_SOURCE_TREE_INVALID"):
-                finalize.namespaces(
-                    {"cloudflare_api_token": "tok"},
-                    {"repository": "owner/repo"},
-                    {},
-                    github=SimpleNamespace(),
-                    cloud=SimpleNamespace(),
-                )
+            finalize.namespaces(
+                {"cloudflare_api_token": "tok"},
+                {"repository": "owner/repo"},
+                {},
+                github=SimpleNamespace(),
+                cloud=SimpleNamespace(),
+            )
 
         checked_tree = "c" * 40
         sources = [(sha + "\n").encode(), (checked_tree + "\n").encode()]
@@ -935,7 +1093,7 @@ class Finalize(unittest.TestCase):
             mock.patch.object(
                 finalize,
                 "observe",
-                side_effect=lambda cloud, cfg, des, res, s, exp, *, tree: {
+                side_effect=lambda cloud, cfg, des, res, s, *, baseline, tree: {
                     "changes": [] if (s, tree) == (sha, checked_tree) else [{"field": "BUILD_TREE"}],
                     "namespaces": (
                         {k: expected_ns[k] for k in app_keys[:1]}
@@ -975,15 +1133,15 @@ class Finalize(unittest.TestCase):
                 "last_good",
                 side_effect=finalize.ReleaseError("API_ERROR"),
             ),
+            self.assertRaisesRegex(BootstrapError, "FIRST_RELEASE_PROVIDER_METADATA_UNVERIFIED"),
         ):
-            with self.assertRaisesRegex(BootstrapError, "FIRST_RELEASE_PROVIDER_METADATA_UNVERIFIED"):
-                finalize.namespaces(
-                    {"cloudflare_api_token": "tok"},
-                    {"repository": "owner/repo"},
-                    {},
-                    github=SimpleNamespace(),
-                    cloud=SimpleNamespace(),
-                )
+            finalize.namespaces(
+                {"cloudflare_api_token": "tok"},
+                {"repository": "owner/repo"},
+                {},
+                github=SimpleNamespace(),
+                cloud=SimpleNamespace(),
+            )
 
 
 class InventoryPullRequest(unittest.TestCase):
@@ -993,21 +1151,25 @@ class InventoryPullRequest(unittest.TestCase):
             (repo / "config").mkdir(parents=True)
             (repo / "config/resources.toml").write_text("account_id = 'a'\n")
 
-            with mock.patch.object(
-                inventory_pr.subprocess,
-                "run",
-                side_effect=OSError("spawn failed"),
+            with (
+                mock.patch.object(
+                    inventory_pr.subprocess,
+                    "run",
+                    side_effect=OSError("spawn failed"),
+                ),
+                self.assertRaisesRegex(BootstrapError, "INVENTORY_PR_COMMAND_FAILED"),
             ):
-                with self.assertRaisesRegex(BootstrapError, "INVENTORY_PR_COMMAND_FAILED"):
-                    inventory_pr._run(["git", "status"], repo)
+                inventory_pr._run(["git", "status"], repo)
 
-            with mock.patch.object(
-                inventory_pr.subprocess,
-                "run",
-                return_value=SimpleNamespace(returncode=1, stdout=b""),
+            with (
+                mock.patch.object(
+                    inventory_pr.subprocess,
+                    "run",
+                    return_value=SimpleNamespace(returncode=1, stdout=b""),
+                ),
+                self.assertRaisesRegex(BootstrapError, "INVENTORY_PR_COMMAND_FAILED"),
             ):
-                with self.assertRaisesRegex(BootstrapError, "INVENTORY_PR_COMMAND_FAILED"):
-                    inventory_pr._run(["git", "status"], repo)
+                inventory_pr._run(["git", "status"], repo)
 
             sha = "a" * 40
 
@@ -1035,15 +1197,21 @@ class InventoryPullRequest(unittest.TestCase):
                 self.assertEqual(inventory_pr.create(repo, "owner/cloud"), "")
 
             _, forbidden_runner = make_runner("config/resources.toml\nsecret.txt")
-            with mock.patch.object(inventory_pr, "_run", side_effect=forbidden_runner):
-                with self.assertRaisesRegex(BootstrapError, "INVENTORY_PR_SCOPE_INVALID"):
-                    inventory_pr.create(repo, "owner/cloud")
+            with (
+                mock.patch.object(inventory_pr, "_run", side_effect=forbidden_runner),
+                self.assertRaisesRegex(BootstrapError, "INVENTORY_PR_SCOPE_INVALID"),
+            ):
+                inventory_pr.create(repo, "owner/cloud")
 
-            calls, valid_runner = make_runner("config/resources.toml\ninfra/ids.tf")
+            calls, valid_runner = make_runner(
+                "config/resources.toml\ninfra/ids.tf\ndashboard/worker/src/account-inventory.json"
+            )
             with mock.patch.object(inventory_pr, "_run", side_effect=valid_runner):
                 url = inventory_pr.create(repo, "owner/cloud")
             self.assertEqual(url, "https://github.com/owner/cloud/pull/42")
             self.assertTrue(any(cmd[:3] == ["gh", "workflow", "run"] for cmd in calls))
+            # The first namespaces change Home's account inventory too: the PR regenerates it with the other files.
+            self.assertTrue(any(cmd[1:] == ["tools/service-catalog/inventory.py", "--generate"] for cmd in calls))
 
 
 if __name__ == "__main__":

@@ -22,11 +22,12 @@ import graphlib
 import itertools
 import json
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from catalog import REPO, Catalog, CatalogError, load_catalog
+from catalog import REPO, Catalog, CatalogError, fail, load_catalog
 
 DOC = "docs/rebuild.md"
 DOC_START = "<!-- BEGIN rebuild-plan -->"
@@ -182,7 +183,7 @@ def skipped(item: dict) -> str:
     return f"{label}：{item['note']}" if item.get("note") else label
 
 
-def capability(block: dict, name: str, declared) -> str:
+def capability(block: dict, name: str, declared: Callable[[dict], str]) -> str:
     item = block["capabilities"].get(name)
     if item is None:
         return "—"
@@ -216,6 +217,17 @@ def state_cell(block: dict) -> str:
     return text
 
 
+def declared_blocks(catalog: Catalog) -> dict[str, dict]:
+    """Each app's `[platform]` block. The document shows every app's; an app without one is refused (completeness.py
+    reports it too)."""
+    blocks = {}
+    for app, block in catalog.platform.items():
+        if block is None:
+            fail(f"{app}.platform")
+        blocks[app] = block
+    return blocks
+
+
 def app_order(catalog: Catalog, result: Plan) -> list[str]:
     """The apps in the order their first Worker deploys, then the apps without a Worker (the VPS services) by name."""
     owner = {worker["script"]: worker["app"] for worker in catalog.workers}
@@ -240,8 +252,14 @@ def doc_region(catalog: Catalog) -> str:
         "<!-- 由 tools/service-catalog/rebuild_order.py --write 按绑定和 app.toml 的 [platform] 生成，不要手改。 -->",
         "",
         "Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，发布配方先给缺的被绑定 Worker 发一个占位",
-        "（只导出绑定用到的入口、一律回 503，随后被它自己的发布覆盖，见 [发布配方](../tools/cloud-release/README.md)），",
-        "所以新账户上 CI 的发布顺序不受服务绑定限制。按绑定排出的最少占位顺序如下，Durable Object 的宿主总在使用者之前：",
+        (
+            "（只导出绑定用到的入口、一律回 503，随后被它自己的发布覆盖，"
+            "见 [发布配方](../tools/cloud-release/README.md)），"
+        ),
+        (
+            "所以新账户上 CI 的发布顺序不受服务绑定限制。"
+            "按绑定排出的最少占位顺序如下，Durable Object 的宿主总在使用者之前："
+        ),
         "",
     ]
     if stand_ins:
@@ -256,8 +274,9 @@ def doc_region(catalog: Catalog) -> str:
         "| 应用 | 运行在 | 状态 | 备份 | 账户外副本 | 恢复演练 |",
         "| --- | --- | --- | --- | --- | --- |",
     ]
+    blocks = declared_blocks(catalog)
     for app in app_order(catalog, result):
-        block = catalog.platform[app]
+        block = blocks[app]
         lines.append(
             "| "
             + " | ".join(
@@ -275,7 +294,7 @@ def doc_region(catalog: Catalog) -> str:
         )
     redo = [
         (app, item)
-        for app, block in sorted(catalog.platform.items())
+        for app, block in sorted(blocks.items())
         for item in block.get("held_credentials", [])
         if not item["vault"]
     ]

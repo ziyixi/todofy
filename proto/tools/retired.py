@@ -149,16 +149,8 @@ def allowed(field: dict[str, Any]) -> list[str]:
     return field.get("options", {}).get(WIRE_FIELD, {}).get("allowed", [])
 
 
-def head_problems(retired: dict[str, Any], head: dict[str, Any]) -> list[str]:
+def _head_enum_value_problems(retired: dict[str, Any], head: dict[str, Any]) -> list[str]:
     problems = []
-    for entry in retired.get("packages", []):
-        for file in head.get("file", []):
-            if file["name"].startswith(entry["path"]) or file.get("package") == entry["package"]:
-                problems.append(f"RETIRED_PACKAGE_BACK {entry['package']}: {file['name']} is in the head")
-    head_files = {file["name"] for file in head.get("file", [])}
-    for entry in retired.get("files", []):
-        if entry["path"] in head_files:
-            problems.append(f"RETIRED_FILE_BACK {entry['path']} is in the head")
     head_enums = dict(enums(head))
     for entry in retired.get("enum_values", []):
         where = f"{entry['enum']}.{entry['name']} ({entry['number']})"
@@ -171,20 +163,11 @@ def head_problems(retired: dict[str, Any], head: dict[str, Any]) -> list[str]:
                 problems.append(f"RETIRED_ENUM_VALUE_BACK {where}: the head has {found}")
         if not reserves(enum, entry["name"], entry["number"]):
             problems.append(f"RETIRED_ENUM_VALUE_NOT_RESERVED {where}: reserve both its number and its name")
-    head_fields = dict(fields(head))
-    for entry in retired.get("allowed_values", []):
-        field = head_fields.get(entry["field"])
-        if field is not None and entry["value"] in allowed(field):
-            problems.append(f"RETIRED_ALLOWED_VALUE_BACK {entry['field']}: {entry['value']!r} is allowed in the head")
-    head_services = dict(services(head))
-    for entry in retired.get("methods", []):
-        service = head_services.get(entry["service"], {})
-        if any(method["name"] == entry["name"] for method in service.get("method", [])):
-            problems.append(f"RETIRED_METHOD_BACK {entry['service']}.{entry['name']} is in the head")
-    head_messages = set(messages(head))
-    for entry in retired.get("messages", []):
-        if entry["message"] in head_messages:
-            problems.append(f"RETIRED_MESSAGE_BACK {entry['message']} is in the head")
+    return problems
+
+
+def _head_field_problems(retired: dict[str, Any], head: dict[str, Any]) -> list[str]:
+    problems = []
     head_types = dict(message_types(head))
     for entry in retired.get("fields", []):
         where = f"{entry['field']} ({entry['number']})"
@@ -200,9 +183,122 @@ def head_problems(retired: dict[str, Any], head: dict[str, Any]) -> list[str]:
     return problems
 
 
+def head_problems(retired: dict[str, Any], head: dict[str, Any]) -> list[str]:
+    problems = []
+    for entry in retired.get("packages", []):
+        for file in head.get("file", []):
+            if file["name"].startswith(entry["path"]) or file.get("package") == entry["package"]:
+                problems.append(f"RETIRED_PACKAGE_BACK {entry['package']}: {file['name']} is in the head")
+    head_files = {file["name"] for file in head.get("file", [])}
+    for entry in retired.get("files", []):
+        if entry["path"] in head_files:
+            problems.append(f"RETIRED_FILE_BACK {entry['path']} is in the head")
+    problems += _head_enum_value_problems(retired, head)
+    head_fields = dict(fields(head))
+    for entry in retired.get("allowed_values", []):
+        field = head_fields.get(entry["field"])
+        if field is not None and entry["value"] in allowed(field):
+            problems.append(f"RETIRED_ALLOWED_VALUE_BACK {entry['field']}: {entry['value']!r} is allowed in the head")
+    head_services = dict(services(head))
+    for entry in retired.get("methods", []):
+        service = head_services.get(entry["service"], {})
+        if any(method["name"] == entry["name"] for method in service.get("method", [])):
+            problems.append(f"RETIRED_METHOD_BACK {entry['service']}.{entry['name']} is in the head")
+    head_messages = set(messages(head))
+    for entry in retired.get("messages", []):
+        if entry["message"] in head_messages:
+            problems.append(f"RETIRED_MESSAGE_BACK {entry['message']} is in the head")
+    problems += _head_field_problems(retired, head)
+    return problems
+
+
+def _drop_fields(retired: dict[str, Any], image: dict[str, Any], removed: list[str], problems: list[str]) -> None:
+    """Remove the retired fields from the base image; a field with another name or number is a problem."""
+    base_types = dict(message_types(image))
+    for entry in retired.get("fields", []):
+        owner, name = entry["field"].rsplit(".", 1)
+        message = base_types.get(owner, {})
+        values = message.get("field", [])
+        match = [f for f in values if f["name"] == name and f.get("number", 0) == entry["number"]]
+        clash = [f for f in values if (f["name"] == name) != (f.get("number", 0) == entry["number"])]
+        if clash:
+            problems.append(
+                f"RETIRED_FIELD_MISMATCH {entry['field']}: the base has another "
+                f"name or number ({clash[0]['name']} = {clash[0].get('number', 0)})"
+            )
+        elif match:
+            drop_field(message, match[0])
+            removed.append(f"field {entry['field']}")
+
+
+def _drop_enum_values(retired: dict[str, Any], image: dict[str, Any], removed: list[str], problems: list[str]) -> None:
+    """Remove the retired enum values from the base image; a value with another name or number is a problem."""
+    base_enums = dict(enums(image))
+    for entry in retired.get("enum_values", []):
+        enum = base_enums.get(entry["enum"])
+        values = [] if enum is None else enum.get("value", [])
+        match = [v for v in values if v["name"] == entry["name"] and v.get("number", 0) == entry["number"]]
+        clash = [v for v in values if (v["name"] == entry["name"]) != (v.get("number", 0) == entry["number"])]
+        if clash:
+            problems.append(
+                f"RETIRED_ENUM_VALUE_MISMATCH {entry['enum']}.{entry['name']}: the base has another "
+                f"name or number ({clash[0]['name']} = {clash[0].get('number', 0)})"
+            )
+        elif match and enum is not None:
+            enum["value"] = [v for v in values if v not in match]
+            removed.append(f"enum value {entry['enum']}.{entry['name']}")
+
+
+def _drop_methods(retired: dict[str, Any], image: dict[str, Any], removed: list[str]) -> None:
+    """Remove the retired methods from the base image, and a service whose every rpc is retired with them."""
+    base_services = dict(services(image))
+    for entry in retired.get("methods", []):
+        service = base_services.get(entry["service"])
+        methods = [] if service is None else service.get("method", [])
+        kept_methods = [method for method in methods if method["name"] != entry["name"]]
+        if service is not None and len(kept_methods) < len(methods):
+            service["method"] = kept_methods
+            removed.append(f"method {entry['service']}.{entry['name']}")
+    retiring = {entry["service"] for entry in retired.get("methods", [])}
+    for file in image["file"]:
+        package = file.get("package", "")
+        empty = [s for s in file.get("service", []) if f"{package}.{s['name']}" in retiring and not s.get("method")]
+        if empty:
+            file["service"] = [s for s in file["service"] if s not in empty]
+            removed += [f"service {package}.{s['name']}" for s in empty]
+
+
+def _drop_messages(retired: dict[str, Any], image: dict[str, Any], removed: list[str]) -> set[str]:
+    """Remove the retired messages from the base image; the full names of those it had."""
+    gone_messages = {entry["message"] for entry in retired.get("messages", [])} & set(messages(image))
+    for file in image["file"]:
+        listed = [m for m in file.get("messageType", []) if f"{file.get('package', '')}.{m['name']}" in gone_messages]
+        if listed:
+            file["messageType"] = [m for m in file["messageType"] if m not in listed]
+            removed += [f"message {file.get('package', '')}.{m['name']}" for m in listed]
+    return gone_messages
+
+
+def _message_references(image: dict[str, Any], gone_messages: set[str]) -> list[str]:
+    """Fields and methods of the base that still use a retired message."""
+    problems = []
+    for name, field in fields(image):
+        message = uses(field.get("typeName", ""), gone_messages)
+        if message is not None:
+            problems.append(f"RETIRED_MESSAGE_REFERENCED {name} uses the retired {message}")
+    for name, service in services(image):
+        for method in service.get("method", []):
+            for type_name in (method.get("inputType", ""), method.get("outputType", "")):
+                message = uses(type_name, gone_messages)
+                if message is not None:
+                    problems.append(f"RETIRED_MESSAGE_REFERENCED {name}.{method['name']} uses the retired {message}")
+    return problems
+
+
 def without_retired(retired: dict[str, Any], base: dict[str, Any]) -> tuple[dict[str, Any], list[str], list[str]]:
     """(the base without the listed elements, what was removed, problems)."""
-    removed, problems = [], []
+    removed: list[str] = []
+    problems: list[str] = []
     files = base.get("file", [])
     gone_packages = {
         file["name"]
@@ -226,63 +322,16 @@ def without_retired(retired: dict[str, Any], base: dict[str, Any]) -> tuple[dict
         return {path for path, types in gone_types.items() if any(uses(name, set(types)) for name in names)}
 
     used_before = {file["name"]: imports_used(file) for file in kept}
-    base_types = dict(message_types(image))
-    for entry in retired.get("fields", []):
-        owner, name = entry["field"].rsplit(".", 1)
-        message = base_types.get(owner, {})
-        values = message.get("field", [])
-        match = [f for f in values if f["name"] == name and f.get("number", 0) == entry["number"]]
-        clash = [f for f in values if (f["name"] == name) != (f.get("number", 0) == entry["number"])]
-        if clash:
-            problems.append(
-                f"RETIRED_FIELD_MISMATCH {entry['field']}: the base has another "
-                f"name or number ({clash[0]['name']} = {clash[0].get('number', 0)})"
-            )
-        elif match:
-            drop_field(message, match[0])
-            removed.append(f"field {entry['field']}")
-    base_enums = dict(enums(image))
-    for entry in retired.get("enum_values", []):
-        enum = base_enums.get(entry["enum"])
-        values = [] if enum is None else enum.get("value", [])
-        match = [v for v in values if v["name"] == entry["name"] and v.get("number", 0) == entry["number"]]
-        clash = [v for v in values if (v["name"] == entry["name"]) != (v.get("number", 0) == entry["number"])]
-        if clash:
-            problems.append(
-                f"RETIRED_ENUM_VALUE_MISMATCH {entry['enum']}.{entry['name']}: the base has another "
-                f"name or number ({clash[0]['name']} = {clash[0].get('number', 0)})"
-            )
-        elif match and enum is not None:
-            enum["value"] = [v for v in values if v not in match]
-            removed.append(f"enum value {entry['enum']}.{entry['name']}")
+    _drop_fields(retired, image, removed, problems)
+    _drop_enum_values(retired, image, removed, problems)
     base_fields = dict(fields(image))
     for entry in retired.get("allowed_values", []):
         field = base_fields.get(entry["field"])
         if field is not None and entry["value"] in allowed(field):
             field["options"][WIRE_FIELD]["allowed"] = [v for v in allowed(field) if v != entry["value"]]
             removed.append(f"allowed value {entry['field']} {entry['value']!r}")
-    base_services = dict(services(image))
-    for entry in retired.get("methods", []):
-        service = base_services.get(entry["service"])
-        methods = [] if service is None else service.get("method", [])
-        kept_methods = [method for method in methods if method["name"] != entry["name"]]
-        if service is not None and len(kept_methods) < len(methods):
-            service["method"] = kept_methods
-            removed.append(f"method {entry['service']}.{entry['name']}")
-    # A service whose every rpc is retired goes with them.
-    retiring = {entry["service"] for entry in retired.get("methods", [])}
-    for file in image["file"]:
-        package = file.get("package", "")
-        empty = [s for s in file.get("service", []) if f"{package}.{s['name']}" in retiring and not s.get("method")]
-        if empty:
-            file["service"] = [s for s in file["service"] if s not in empty]
-            removed += [f"service {package}.{s['name']}" for s in empty]
-    gone_messages = {entry["message"] for entry in retired.get("messages", [])} & set(messages(image))
-    for file in image["file"]:
-        listed = [m for m in file.get("messageType", []) if f"{file.get('package', '')}.{m['name']}" in gone_messages]
-        if listed:
-            file["messageType"] = [m for m in file["messageType"] if m not in listed]
-            removed += [f"message {file.get('package', '')}.{m['name']}" for m in listed]
+    _drop_methods(retired, image, removed)
+    gone_messages = _drop_messages(retired, image, removed)
     for file in kept:
         still = imports_used(file)
         for dependency in [name for name in file.get("dependency", []) if name in gone]:
@@ -294,16 +343,7 @@ def without_retired(retired: dict[str, Any], base: dict[str, Any]) -> tuple[dict
                 problems.append(f"RETIRED_PACKAGE_IMPORTED {file['name']} imports the retired {dependency}")
             else:
                 problems.append(f"RETIRED_FILE_IMPORTED {file['name']} imports the retired {dependency}")
-    for name, field in fields(image):
-        message = uses(field.get("typeName", ""), gone_messages)
-        if message is not None:
-            problems.append(f"RETIRED_MESSAGE_REFERENCED {name} uses the retired {message}")
-    for name, service in services(image):
-        for method in service.get("method", []):
-            for type_name in (method.get("inputType", ""), method.get("outputType", "")):
-                message = uses(type_name, gone_messages)
-                if message is not None:
-                    problems.append(f"RETIRED_MESSAGE_REFERENCED {name}.{method['name']} uses the retired {message}")
+    problems += _message_references(image, gone_messages)
     return image, removed, problems
 
 

@@ -19,7 +19,7 @@
  *   node ../deploy/deploy-vars.mjs exec -- npx --no-install wrangler deploy [--dry-run] \
  *     --config ../wrangler.toml --secrets-file "$RUNNER_TEMP/<app>-secrets.json"     (from worker/)
  */
-import { mergeWorkerSecrets, validWorkerSecrets, workerSecretSpec } from './worker-secrets.mjs';
+import { maskSecretValues, mergeWorkerSecrets, validWorkerSecrets, workerSecretSpec } from './worker-secrets.mjs';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -351,9 +351,11 @@ export function workerDeploy(
     return assignment(key, zeros).test(lines) || (guard[key] !== 'zeros' && !assignment(key, real).test(lines));
   }
 
-  /** Writes the secrets file owner-only, never over an existing file. */
+  /** Writes the secrets file owner-only, never over an existing file; on a runner, masks each value first. */
   function writeSecrets(path, env) {
-    writeFileSync(path, JSON.stringify(generateSecrets(env), null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    const values = generateSecrets(env);
+    maskSecretValues(Object.values(values), env);
+    writeFileSync(path, JSON.stringify(values, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
   }
 
   /**

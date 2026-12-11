@@ -56,7 +56,7 @@ def handler(layouts: Layouts, pulls: dict[str, int]) -> type[BaseHTTPRequestHand
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - the base class's name
+        def log_message(self, format: str, *args: object) -> None:
             return
 
         def headers_for(self, status: HTTPStatus, length: int, kind: str, digest: str = "") -> None:
@@ -76,8 +76,8 @@ def handler(layouts: Layouts, pulls: dict[str, int]) -> type[BaseHTTPRequestHand
                     self.wfile.write(b"{}")
                 return
             match = ROUTE.fullmatch(path)
-            blob = match and layouts.blob(match["name"], match["reference"])
-            if not blob:
+            blob = layouts.blob(match["name"], match["reference"]) if match else None
+            if match is None or not blob:
                 missing = b'{"errors":[{"code":"NAME_UNKNOWN"}]}'
                 self.headers_for(HTTPStatus.NOT_FOUND, len(missing), "application/json")
                 if body:

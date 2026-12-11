@@ -154,7 +154,7 @@ export function GuardControl({
                 取消
               </Button>
               <Button disabled={mutation.isPending} onClick={apply}>
-                确认
+                {action === 'normal' ? '用通行密钥确认' : '确认'}
               </Button>
             </>
           }

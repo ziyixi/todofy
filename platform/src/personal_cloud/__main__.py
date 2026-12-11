@@ -1,9 +1,10 @@
 """Commands for the deployment daemon, observer, backup job and new-disk restore in the shared OCI image."""
 
 import argparse
+from collections.abc import Callable
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(prog="personal-cloud")
     parser.add_argument(
         "command",
@@ -27,6 +28,7 @@ def main():
             return 1
         print(json.dumps({"source_sha": sha}, separators=(",", ":")))
         return 0
+    run: Callable[[], int]
     if args.command == "backup":
         from .backup.job import main as run
     elif args.command == "restore":

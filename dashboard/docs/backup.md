@@ -208,8 +208,9 @@ and `BACKUP_UNSUPPORTED` (a format, schema version, table or column this release
 4. Reload every Home tab, then check that the next tick ran and the status shows a new backup of the restored store.
    On 用量, check the quota plan and every guard override: they are as they were at the backup (below).
 5. The restored store has no passkeys: open a registration window (`DASHBOARD_PASSKEY_REGISTRATION_UNTIL`,
-   [setup](setup.md#2-authentication-and-publication-inputs)), release Home, register on Home (应用 › 个人控制台, 通行密钥), then close the window.
-   Until then every Home-only action is refused.
+   [setup](setup.md#2-authentication-and-publication-inputs)), release Home, register on Home (应用 › 个人控制台, 通行密钥; the
+   first needs no proof, a second is proved by the first), then close the window. Until then every Home-only action is
+   refused.
 
 ### After a restore: five hazards
 

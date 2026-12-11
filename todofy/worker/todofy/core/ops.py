@@ -46,7 +46,7 @@ MAX_METRICS = field_rules(pb.Signal, "metrics").max_items
 
 def _wire_enum(name: str, cls: Any, doc: str) -> Any:
     """A StrEnum of a generated enum's wire names (member INFO is "info"), for code that keeps wire JSON as dicts."""
-    enum = StrEnum(name, [(member.name, wire_name(member)) for member in cls if member != 0])
+    enum = StrEnum(name, [(member.name, wire_name(member)) for member in cls if member != 0])  # type: ignore[misc]  # computed members
     enum.__doc__ = doc
     return enum
 
@@ -113,7 +113,7 @@ def parse_timestamp_ms(value: Any) -> int:
     if not isinstance(value, str) or not format_matches(pb.FORMATS["Timestamp"], value):
         _invalid()
     try:
-        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        moment = datetime.fromisoformat(value)
     except ValueError:
         _invalid()
     return round(moment.timestamp() * 1000)
@@ -271,7 +271,7 @@ def canary_result(
 # ---- status ----------------------------------------------------------------------------
 
 
-def signal(code: str, severity: Severity, since: str | None = None, **metrics: int | float) -> pb.Signal:
+def signal(code: str, severity: StrEnum, since: str | None = None, **metrics: float) -> pb.Signal:
     """One active condition, its metrics in the order given (the contract keeps it), ``since`` when it began."""
     return pb.Signal(code=code, severity=wire_member(pb.Severity, str(severity)), metrics=metrics, since=since)
 
@@ -372,7 +372,7 @@ def status(facts: Facts) -> dict[str, Any]:
             signals.append(signal("backup_active", Severity.INFO))
     # The second copy's warnings, against backup_stale's own bound; nothing when it is not configured.
     copy_counters, copy_warnings = copy_rules.ops(facts.second_copy, now * 1000, BACKUP_STALE * 1000)
-    signals.extend(signal(warning.code, Severity.WARNING, **warning.metrics) for warning in copy_warnings)
+    signals.extend(signal(warning.code, Severity.WARNING, None, **warning.metrics) for warning in copy_warnings)
     if facts.guard.shed(now * 1000):
         assert facts.guard.until_ms is not None
         signals.append(signal("guard_shed", Severity.INFO, seconds_left=max(facts.guard.until_ms // 1000 - now, 0)))

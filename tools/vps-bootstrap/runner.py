@@ -1,11 +1,14 @@
 """Fixed argv subprocess calls: private inputs use stdin and raw output is never logged."""
 
 import subprocess
+from collections.abc import Sequence
 
 from config import BootstrapError
 
 
-def command(argv, *, data=None, timeout=60, check=True):
+def command(
+    argv: Sequence[str], *, data: bytes | None = None, timeout: float = 60, check: bool = True
+) -> subprocess.CompletedProcess[bytes]:
     try:
         result = subprocess.run(
             argv,

@@ -1,10 +1,13 @@
 """Synthetic SDK and final-result fixtures; no credentials or model connection."""
 
 import asyncio
+import pathlib
 import uuid
+from collections.abc import AsyncIterator, Sequence
 from types import SimpleNamespace
+from typing import Any, Self
 
-from ziyixi_proto.modelrouter.inference.v1.inference_pb import Generation, Usage
+from ziyixi_proto.modelrouter.inference.v1.inference_pb import GenerateRequest, Generation, Usage
 
 from codex_gateway.modelrouter import ModelExecutor
 from codex_gateway.runtime import MODEL
@@ -13,16 +16,16 @@ from codex_gateway.runtime import MODEL
 class FakeTurn:
     def __init__(
         self,
-        number=1,
+        number: int = 1,
         *,
-        block=False,
-        tools=(),
-        usage=True,
-        output="answer",
-        error=None,
-        counters=None,
-        failure_info=None,
-    ):
+        block: bool = False,
+        tools: Sequence[dict[str, Any]] = (),
+        usage: bool = True,
+        output: str = "answer",
+        error: BaseException | None = None,
+        counters: object = None,
+        failure_info: str | None = None,
+    ) -> None:
         self.id = f"turn-{number}"
         self.thread_id = "synthetic-thread"
         self.number = number
@@ -32,10 +35,10 @@ class FakeTurn:
         self.interrupted = False
         self.started = asyncio.Event()
 
-    async def interrupt(self):
+    async def interrupt(self) -> None:
         self.interrupted = True
 
-    async def stream(self):
+    async def stream(self) -> AsyncIterator[SimpleNamespace]:
         self.started.set()
         if self.block:
             await asyncio.Event().wait()
@@ -93,9 +96,9 @@ class FakeSdk:
     ApprovalMode = SimpleNamespace(deny_all="deny-all")
     CodexConfig = SimpleNamespace
 
-    def __init__(self, *turns, account_type="chatgpt", enabled_skill=False):
+    def __init__(self, *turns: FakeTurn, account_type: str = "chatgpt", enabled_skill: bool = False) -> None:
         self.turns = list(turns)
-        self.calls = []
+        self.calls: list[tuple[str, dict[str, Any]]] = []
         self.started = 0
         self.closed = False
         self.account_type, self.enabled_skill = account_type, enabled_skill
@@ -108,28 +111,28 @@ class FakeSdk:
         self.close_raises = False
         self._client = self
 
-    def AsyncCodex(self, config):
+    def AsyncCodex(self, config: object) -> Self:
         self.config = config
         return self
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> Self:
         self.closed = False
         self.open_started.set()
         await self.allow_open.wait()
         return self
 
-    async def close(self):
+    async def close(self) -> None:
         self.close_started.set()
         await self.allow_close.wait()
         if self.close_raises:
             raise RuntimeError("Synthetic private close failure")
         self.closed = True
 
-    async def account(self, *, refresh_token):
+    async def account(self, *, refresh_token: bool) -> SimpleNamespace:
         assert refresh_token is False
         return SimpleNamespace(account=SimpleNamespace(root=SimpleNamespace(type=self.account_type)))
 
-    async def request(self, method, data, *, response_model):
+    async def request(self, method: str, data: dict[str, Any], *, response_model: object) -> SimpleNamespace:
         assert method == "skills/list" and data["forceReload"] is True
         return SimpleNamespace(
             data=[
@@ -141,23 +144,23 @@ class FakeSdk:
             ]
         )
 
-    async def thread_start(self, **kwargs):
+    async def thread_start(self, **kwargs: object) -> SimpleNamespace:
         self.started += 1
         self.thread_options = kwargs
         return SimpleNamespace(turn=self.turn)
 
-    async def turn(self, text, **kwargs):
+    async def turn(self, text: str, **kwargs: Any) -> FakeTurn:
         self.calls.append((text, kwargs))
         return self.turns.pop(0)
 
 
 class StubExecutor(ModelExecutor):
-    def __init__(self, answer=None):
+    def __init__(self, answer: Generation | None = None) -> None:
         super().__init__()
-        self.calls = []
+        self.calls: list[tuple[GenerateRequest, pathlib.Path]] = []
         self.answer = answer
 
-    async def generate(self, request, home):
+    async def generate(self, request: GenerateRequest, home: pathlib.Path) -> Generation:
         self.calls.append((request, home))
         return self.answer or Generation(
             name=f"requests/{uuid.uuid4()}",

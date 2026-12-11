@@ -15,27 +15,235 @@ interface EditorProps {
   onSaved: (goal: SavedGoal) => Promise<void>;
 }
 
-// feature: goals.edit
-/** A draft belongs to this opening of the editor; background reads never replace the owner's typing. */
-export function GoalEditor({ year, objectives, objective, keyResult, kind, onClose, onSaved }: EditorProps) {
-  const item = kind === 'objective' ? objective : keyResult;
-  const [title, setTitle] = useState(item?.title ?? '');
-  const [description, setDescription] = useState(objective?.description ?? '');
-  const [objectiveId, setObjectiveId] = useState(keyResult?.objectiveId ?? objective?.id ?? objectives[0]?.id ?? '');
-  const [resultKind, setResultKind] = useState(keyResult?.kind || 'outcome');
-  const [floorText, setFloorText] = useState(keyResult?.floorText ?? '');
-  const [targetText, setTargetText] = useState(keyResult?.targetText ?? '');
-  const [notes, setNotes] = useState(keyResult?.notes ?? '');
-  const [milestones, setMilestones] = useState(
-    () =>
+interface Milestone {
+  id: string;
+  title: string;
+  completed: boolean;
+}
+interface GoalDraft {
+  title: string;
+  description: string;
+  objectiveId: string;
+  resultKind: string;
+  floorText: string;
+  targetText: string;
+  notes: string;
+  milestones: Milestone[];
+  sourceUrl: string;
+  archived: boolean;
+}
+type SetField = <K extends keyof GoalDraft>(key: K, value: GoalDraft[K]) => void;
+type SetMilestones = (change: (current: Milestone[]) => Milestone[]) => void;
+
+/** A key result's own fields, or a new outcome's. */
+function resultDraft(keyResult: KeyResult | undefined) {
+  return {
+    resultKind: keyResult?.kind || 'outcome',
+    floorText: keyResult?.floorText ?? '',
+    targetText: keyResult?.targetText ?? '',
+    notes: keyResult?.notes ?? '',
+    milestones:
       keyResult?.milestones.map((milestone) => ({
         id: milestone.id,
         title: milestone.title,
         completed: milestone.completed,
       })) ?? [],
+  };
+}
+
+/** The draft this opening of the editor starts from: the goal's own values, or a new goal's defaults. */
+function initialDraft({ objectives, objective, keyResult, kind }: EditorProps): GoalDraft {
+  const item = kind === 'objective' ? objective : keyResult;
+  return {
+    title: item?.title ?? '',
+    description: objective?.description ?? '',
+    objectiveId: keyResult?.objectiveId ?? objective?.id ?? objectives[0]?.id ?? '',
+    ...resultDraft(keyResult),
+    sourceUrl: item?.sourceUrl ?? '',
+    archived: item?.archived ?? false,
+  };
+}
+
+function writeObjective({ year, objectives, objective }: EditorProps, draft: GoalDraft, requestId: string) {
+  const values = {
+    name: objective?.name,
+    title: draft.title.trim(),
+    description: draft.description,
+    sourceUrl: draft.sourceUrl,
+    archived: draft.archived,
+  };
+  return objective
+    ? api.updateObjective({
+        objective: values,
+        etag: objective.etag,
+        requestId,
+        updateMask: {
+          paths: ['title', 'description', 'source_url', 'archived'],
+        },
+      })
+    : api.createObjective({
+        objective: { ...values, year, sortOrder: objectives.length },
+        requestId,
+      });
+}
+
+function writeKeyResult({ keyResult }: EditorProps, draft: GoalDraft, requestId: string) {
+  const values = {
+    name: keyResult?.name,
+    title: draft.title.trim(),
+    objectiveId: draft.objectiveId,
+    kind: draft.resultKind,
+    floorText: draft.floorText,
+    targetText: draft.targetText,
+    notes: draft.notes,
+    milestones: draft.milestones,
+    sourceUrl: draft.sourceUrl,
+    archived: draft.archived,
+  };
+  return keyResult
+    ? api.updateKeyResult({
+        keyResult: values,
+        etag: keyResult.etag,
+        requestId,
+        updateMask: {
+          paths: [
+            'title',
+            'objective_id',
+            'kind',
+            'floor_text',
+            'target_text',
+            'notes',
+            'milestones',
+            'source_url',
+            'archived',
+          ],
+        },
+      })
+    : api.createKeyResult({ keyResult: values, requestId });
+}
+
+/** An outcome's milestones (at most 20): each needs a title; a new one has no ID yet. */
+function MilestoneFields({ milestones, setMilestones }: { milestones: Milestone[]; setMilestones: SetMilestones }) {
+  return (
+    <fieldset className="goal-milestone-fields">
+      <legend>Milestones</legend>
+      {milestones.map((milestone, index) => (
+        <div key={milestone.id || `new-${index}`}>
+          <input
+            aria-label={`Milestone ${index + 1}`}
+            required
+            maxLength={300}
+            value={milestone.title}
+            onChange={(event) =>
+              setMilestones((current) =>
+                current.map((value, position) =>
+                  position === index ? { ...value, title: event.target.value } : value,
+                ),
+              )
+            }
+          />
+          <button
+            className="icon-button"
+            type="button"
+            aria-label={`Remove milestone ${index + 1}`}
+            onClick={() => setMilestones((current) => current.filter((_, position) => position !== index))}
+          >
+            <Trash2 size={15} />
+          </button>
+        </div>
+      ))}
+      {milestones.length < 20 && (
+        <button
+          type="button"
+          className="text-button"
+          onClick={() => setMilestones((current) => [...current, { id: '', title: '', completed: false }])}
+        >
+          <Plus size={14} />
+          Add milestone
+        </button>
+      )}
+    </fieldset>
   );
-  const [sourceUrl, setSourceUrl] = useState(item?.sourceUrl ?? '');
-  const [archived, setArchived] = useState(item?.archived ?? false);
+}
+
+/** A key result's objective, kind, floor, ceiling, notes and, for an outcome, its milestones. */
+function KeyResultFields({
+  objectives,
+  draft,
+  setField,
+  setMilestones,
+}: {
+  objectives: readonly Objective[];
+  draft: GoalDraft;
+  setField: SetField;
+  setMilestones: SetMilestones;
+}) {
+  return (
+    <>
+      <div className="goal-form-pair">
+        <label>
+          Objective
+          <select required value={draft.objectiveId} onChange={(event) => setField('objectiveId', event.target.value)}>
+            {objectives.map((value) => (
+              <option key={value.id} value={value.id}>
+                {value.title}
+                {value.archived ? ' · Archived' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Kind
+          <select value={draft.resultKind} onChange={(event) => setField('resultKind', event.target.value)}>
+            <option value="outcome">Outcome</option>
+            <option value="routine">Routine</option>
+            <option value="exploration">Exploration</option>
+          </select>
+        </label>
+      </div>
+      <label>
+        Floor
+        <textarea
+          rows={2}
+          maxLength={2000}
+          value={draft.floorText}
+          onChange={(event) => setField('floorText', event.target.value)}
+        />
+      </label>
+      <label>
+        Ceiling
+        <textarea
+          rows={2}
+          maxLength={2000}
+          value={draft.targetText}
+          onChange={(event) => setField('targetText', event.target.value)}
+        />
+      </label>
+      <label>
+        Notes
+        <textarea
+          rows={3}
+          maxLength={8000}
+          value={draft.notes}
+          onChange={(event) => setField('notes', event.target.value)}
+        />
+      </label>
+      {draft.resultKind === 'outcome' && (
+        <MilestoneFields milestones={draft.milestones} setMilestones={setMilestones} />
+      )}
+    </>
+  );
+}
+
+// feature: goals.edit
+/** A draft belongs to this opening of the editor; background reads never replace the owner's typing. */
+export function GoalEditor(props: EditorProps) {
+  const { objectives, objective, keyResult, kind, onClose, onSaved } = props;
+  const item = kind === 'objective' ? objective : keyResult;
+  const [draft, setDraft] = useState(() => initialDraft(props));
+  const setField: SetField = (key, value) => setDraft((current) => ({ ...current, [key]: value }));
+  const setMilestones: SetMilestones = (change) =>
+    setDraft((current) => ({ ...current, milestones: change(current.milestones) }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [requestId] = useState(() => crypto.randomUUID());
@@ -44,62 +252,10 @@ export function GoalEditor({ year, objectives, objective, keyResult, kind, onClo
     setBusy(true);
     setError('');
     try {
-      let saved: SavedGoal;
-      if (kind === 'objective') {
-        const values = {
-          name: objective?.name,
-          title: title.trim(),
-          description,
-          sourceUrl,
-          archived,
-        };
-        saved = objective
-          ? await api.updateObjective({
-              objective: values,
-              etag: objective.etag,
-              requestId,
-              updateMask: {
-                paths: ['title', 'description', 'source_url', 'archived'],
-              },
-            })
-          : await api.createObjective({
-              objective: { ...values, year, sortOrder: objectives.length },
-              requestId,
-            });
-      } else {
-        const values = {
-          name: keyResult?.name,
-          title: title.trim(),
-          objectiveId,
-          kind: resultKind,
-          floorText,
-          targetText,
-          notes,
-          milestones,
-          sourceUrl,
-          archived,
-        };
-        saved = keyResult
-          ? await api.updateKeyResult({
-              keyResult: values,
-              etag: keyResult.etag,
-              requestId,
-              updateMask: {
-                paths: [
-                  'title',
-                  'objective_id',
-                  'kind',
-                  'floor_text',
-                  'target_text',
-                  'notes',
-                  'milestones',
-                  'source_url',
-                  'archived',
-                ],
-              },
-            })
-          : await api.createKeyResult({ keyResult: values, requestId });
-      }
+      const saved: SavedGoal =
+        kind === 'objective'
+          ? await writeObjective(props, draft, requestId)
+          : await writeKeyResult(props, draft, requestId);
       await onSaved(saved);
       onClose();
     } catch (reason) {
@@ -121,8 +277,8 @@ export function GoalEditor({ year, objectives, objective, keyResult, kind, onClo
             data-autofocus
             required
             maxLength={300}
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
+            value={draft.title}
+            onChange={(event) => setField('title', event.target.value)}
           />
         </label>
         {kind === 'objective' ? (
@@ -131,96 +287,12 @@ export function GoalEditor({ year, objectives, objective, keyResult, kind, onClo
             <textarea
               rows={3}
               maxLength={2000}
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
+              value={draft.description}
+              onChange={(event) => setField('description', event.target.value)}
             />
           </label>
         ) : (
-          <>
-            <div className="goal-form-pair">
-              <label>
-                Objective
-                <select required value={objectiveId} onChange={(event) => setObjectiveId(event.target.value)}>
-                  {objectives.map((value) => (
-                    <option key={value.id} value={value.id}>
-                      {value.title}
-                      {value.archived ? ' · Archived' : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Kind
-                <select value={resultKind} onChange={(event) => setResultKind(event.target.value)}>
-                  <option value="outcome">Outcome</option>
-                  <option value="routine">Routine</option>
-                  <option value="exploration">Exploration</option>
-                </select>
-              </label>
-            </div>
-            <label>
-              Floor
-              <textarea
-                rows={2}
-                maxLength={2000}
-                value={floorText}
-                onChange={(event) => setFloorText(event.target.value)}
-              />
-            </label>
-            <label>
-              Ceiling
-              <textarea
-                rows={2}
-                maxLength={2000}
-                value={targetText}
-                onChange={(event) => setTargetText(event.target.value)}
-              />
-            </label>
-            <label>
-              Notes
-              <textarea rows={3} maxLength={8000} value={notes} onChange={(event) => setNotes(event.target.value)} />
-            </label>
-            {resultKind === 'outcome' && (
-              <fieldset className="goal-milestone-fields">
-                <legend>Milestones</legend>
-                {milestones.map((milestone, index) => (
-                  <div key={milestone.id || `new-${index}`}>
-                    <input
-                      aria-label={`Milestone ${index + 1}`}
-                      required
-                      maxLength={300}
-                      value={milestone.title}
-                      onChange={(event) =>
-                        setMilestones((current) =>
-                          current.map((value, position) =>
-                            position === index ? { ...value, title: event.target.value } : value,
-                          ),
-                        )
-                      }
-                    />
-                    <button
-                      className="icon-button"
-                      type="button"
-                      aria-label={`Remove milestone ${index + 1}`}
-                      onClick={() => setMilestones((current) => current.filter((_, position) => position !== index))}
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                ))}
-                {milestones.length < 20 && (
-                  <button
-                    type="button"
-                    className="text-button"
-                    onClick={() => setMilestones((current) => [...current, { id: '', title: '', completed: false }])}
-                  >
-                    <Plus size={14} />
-                    Add milestone
-                  </button>
-                )}
-              </fieldset>
-            )}
-          </>
+          <KeyResultFields objectives={objectives} draft={draft} setField={setField} setMilestones={setMilestones} />
         )}
         <label>
           Source link
@@ -228,13 +300,17 @@ export function GoalEditor({ year, objectives, objective, keyResult, kind, onClo
             type="url"
             maxLength={2000}
             placeholder="https://"
-            value={sourceUrl}
-            onChange={(event) => setSourceUrl(event.target.value)}
+            value={draft.sourceUrl}
+            onChange={(event) => setField('sourceUrl', event.target.value)}
           />
         </label>
         {item && (
           <label className="goal-checkbox">
-            <input type="checkbox" checked={archived} onChange={(event) => setArchived(event.target.checked)} />
+            <input
+              type="checkbox"
+              checked={draft.archived}
+              onChange={(event) => setField('archived', event.target.checked)}
+            />
             Archived
           </label>
         )}
@@ -247,7 +323,7 @@ export function GoalEditor({ year, objectives, objective, keyResult, kind, onClo
           <button className="secondary-button" type="button" onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button className="primary-button" disabled={busy || !title.trim()}>
+          <button className="primary-button" disabled={busy || !draft.title.trim()}>
             {busy ? 'Saving…' : 'Save'}
           </button>
         </footer>

@@ -8,7 +8,9 @@
 //   canaries back on, docs/setup.md §7) and PASSKEY_REGISTRATION_UNTIL (DASHBOARD_PASSKEY_REGISTRATION_UNTIL: when
 //   the passkey registration window closes, an RFC 3339 UTC instant in whole seconds at most
 //   PASSKEY_WINDOW_MAX_HOURS after this deploy; `closed`, unset, empty or an instant already past all send `closed`,
-//   so a deleted or stale variable can only keep the window shut);
+//   so a deleted or stale variable can only keep the window shut) and PASSKEY_RECOVERY (DASHBOARD_PASSKEY_RECOVERY:
+//   `reset` lets a registration in that window go without a registered passkey's proof; `off`, unset or empty send
+//   `off`);
 // - with `--secrets-file` (Worker secrets, hidden in wrangler's output): the owner's addresses, the analytics token
 //   and, when set, the read-only GitHub token (GitHub environment secrets, masked in the public Actions log).
 //
@@ -18,7 +20,8 @@
 // .github/scripts/test_wrangler_configs.py reads the next lines: every CI step that runs `exec` or `secrets`
 // must set each input of that mode (Actions sets GITHUB_* itself). The secrets step also gets CF_API_TOKEN,
 // optionally, only to warn when it is reused as the analytics token (it is never written).
-// deploy-vars-inputs exec: DASHBOARD_CANARY_ENABLED DASHBOARD_PASSKEY_REGISTRATION_UNTIL GITHUB_SHA
+// deploy-vars-inputs exec: DASHBOARD_CANARY_ENABLED DASHBOARD_PASSKEY_REGISTRATION_UNTIL DASHBOARD_PASSKEY_RECOVERY
+// deploy-vars-inputs exec: GITHUB_SHA
 // deploy-vars-inputs secrets: DASHBOARD_ACCESS_OWNER DASHBOARD_ACCESS_OWNER_ALIASES
 // deploy-vars-inputs secrets: DASHBOARD_CF_ANALYTICS_TOKEN DASHBOARD_GITHUB_ACTIONS_TOKEN
 // deploy-vars-inputs secrets: DASHBOARD_ALERT_MAIL_API_KEY DASHBOARD_ALERT_MAIL_FROM
@@ -32,7 +35,7 @@ const ALERT_MAIL_KEY = /^re_[A-Za-z0-9_]{8,200}$/;
 const ALERT_MAIL_FROM = /^(?=[\x20-\x7e]{3,200}$)(?:[^<>]{0,64} ?<)?[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>?$/;
 
 /** The longest registration window a deploy opens (passkeys.ts): the owner registers within it, and it closes by itself. */
-export const PASSKEY_WINDOW_MAX_HOURS = 24;
+export const PASSKEY_WINDOW_MAX_HOURS = 2;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
 /** DASHBOARD_PASSKEY_REGISTRATION_UNTIL as the Worker's value at `now`: `closed`, or the instant the window closes. */
@@ -47,6 +50,13 @@ export function registrationWindow(value, now) {
   return value;
 }
 
+/** DASHBOARD_PASSKEY_RECOVERY as the Worker's value: `reset`, or `off` (also for unset or empty); anything else refused. */
+export function passkeyRecovery(value) {
+  if (value === undefined || value === '' || value === 'off') return 'off';
+  if (value === 'reset') return 'reset';
+  throw new SettingError('DASHBOARD_PASSKEY_RECOVERY');
+}
+
 /** Whether the analytics token is the deploy token (CF_API_TOKEN, passed to the secrets step only for this
  * comparison): a broad token would then sit in an internet-facing Worker. The run gets a warning; values are
  * never printed. */
@@ -59,7 +69,8 @@ export function deployTokenReused(env) {
 const deploy = workerDeploy(import.meta.url, {
   worker: 'home',
   // In this order, the bindings keep the order the retired generator gave them (CANARY_ENABLED, BUILD_SHA last). An
-  // absent or empty value is refused, but the passkey window's, which reads as `closed` (registrationWindow).
+  // absent or empty value is refused, but the passkey window's, which reads as `closed` (registrationWindow), and the
+  // passkey recovery's, which reads as `off` (passkeyRecovery).
   injected: [
     { name: 'CANARY_ENABLED', from: 'DASHBOARD_CANARY_ENABLED', kind: 'toggle', pattern: /^(?:true|false)$/ },
     {
@@ -68,6 +79,7 @@ const deploy = workerDeploy(import.meta.url, {
       kind: 'window',
       read: registrationWindow,
     },
+    { name: 'PASSKEY_RECOVERY', from: 'DASHBOARD_PASSKEY_RECOVERY', kind: 'toggle', read: passkeyRecovery },
     BUILD_SHA,
   ],
   owner: 'DASHBOARD_ACCESS_OWNER',

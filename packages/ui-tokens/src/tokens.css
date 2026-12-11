@@ -173,6 +173,78 @@
   --pc-backdrop: rgb(29 33 38 / 45%);
   --pc-motion-fast: 120ms;
   --pc-motion: 200ms;
+
+  /* Tasks' Todoist palette, as Todoist draws it by day: priority flags (red, orange, blue and grey for P1 to P4),
+     date words and icons (green today, amber tomorrow, violet next week, purple later), overdue, deadline, priority
+     rings (p1 to p4), finish buttons and the swipe hint's ready colour. Tasks' priorities and dates use them, through
+     its --tasks-* names; the night block lifts each (tasks/web/src/night.test.ts measures the lifts). */
+  --pc-todo-red: #d1453b;
+  --pc-todo-orange: #eb8909;
+  --pc-todo-blue: #246fe0;
+  --pc-todo-grey: #808080;
+  --pc-todo-green: #058527;
+  --pc-todo-amber: #ad6200;
+  --pc-todo-violet: #a146ba;
+  --pc-todo-purple: #692fc2;
+  --pc-todo-overdue: #b04a3c;
+  --pc-todo-deadline: #916c32;
+  --pc-todo-p1: #cf443a;
+  --pc-todo-p2: #d39116;
+  --pc-todo-p3: #347cce;
+  --pc-todo-p4: #a1a697;
+  --pc-todo-finish-p1: #c34032;
+  --pc-todo-finish-p2: #c6812c;
+  --pc-todo-finish-p3: #3874b6;
+  --pc-todo-swipe-done: #2f7d4f;
+  /* The same day colours where Tasks keeps them at night as well: the Inbox destination's icon, the schedule
+     preview, and a subtask's overdue and deadline dates. */
+  --pc-todo-fixed-blue: #246fe0;
+  --pc-todo-fixed-green: #058527;
+  --pc-todo-fixed-overdue: #b04a3c;
+  --pc-todo-fixed-deadline: #916c32;
+  /* A child row's overdue date in Tasks' task details. */
+  --pc-todo-child-overdue: #bd493f;
+  /* Pure white, in both schemes: Tasks' popups and the text on a selected calendar day or a menu badge. */
+  --pc-white: #fff;
+  /* Work and personal areas: the left edge of Plan and Focus cards and GTD's time bars. */
+  --pc-area-work: #6387a3;
+  --pc-area-personal: #a98369;
+  /* planning-ui's light fallbacks (Todoist's light theme), drawn where its host defines no product token. */
+  --pc-plan-surface: #f7f7f3;
+  --pc-plan-text: #202020;
+  --pc-plan-muted: #77766f;
+  --pc-plan-line: #ecece6;
+  --pc-plan-accent: #557921;
+  --pc-plan-selected: #f0f6df;
+  --pc-plan-nav-selected: #4c7a45;
+  --pc-plan-warning: #a56e21;
+  --pc-plan-danger: #c25546;
+  --pc-plan-p1: #d1453b;
+  --pc-plan-p2: #eb8909;
+  --pc-plan-p3: #246fe0;
+  --pc-plan-p4: #aaa;
+  --pc-plan-goal-alert: #a45a38;
+  --pc-plan-field-line: #e8e8e5;
+  --pc-plan-field-border: #dededb;
+  --pc-plan-field-muted: #666;
+  --pc-plan-field-hint: #777;
+  --pc-plan-field-accent: #427b32;
+  --pc-plan-field-selected: #f0f7e9;
+  --pc-plan-field-selected-text: #2f6227;
+  --pc-plan-switch-track: #cecece;
+  /* Black at the alphas Tasks' and planning-ui's older shadows and scrims use, in both schemes; new overlays use
+     --pc-shadow-overlay and --pc-backdrop. */
+  --pc-shade-0a: #0000000a;
+  --pc-shade-0b: #0000000b;
+  --pc-shade-11: #0001;
+  --pc-shade-12: #00000012;
+  --pc-shade-1a: #0000001a;
+  --pc-shade-22: #00000022;
+  --pc-shade-24: #00000024;
+  --pc-shade-26: #00000026;
+  --pc-shade-33: #0003;
+  --pc-shade-38: #00000038;
+  --pc-shade-55: #0005;
 }
 
 /* Dense pages (tables, Quant, request lists): one stylesheet, smaller type and controls. */
@@ -266,6 +338,25 @@
     --pc-recall-options-danger: #f97066;
     --pc-shadow-overlay: 0 12px 32px rgb(0 0 0 / 45%);
     --pc-backdrop: rgb(0 0 0 / 55%);
+    /* Tasks' Todoist palette, lifted to the night floors: marks 3:1, words 4.5:1. */
+    --pc-todo-red: #f0958a;
+    --pc-todo-orange: #e2b867;
+    --pc-todo-blue: #8fb6de;
+    --pc-todo-grey: #a39f96;
+    --pc-todo-green: #74c495;
+    --pc-todo-amber: #e2b867;
+    --pc-todo-violet: #c9a2e6;
+    --pc-todo-purple: #b3a2ea;
+    --pc-todo-overdue: #f0958a;
+    --pc-todo-deadline: #e2b867;
+    --pc-todo-p1: #ec7a6f;
+    --pc-todo-p2: #e2a33c;
+    --pc-todo-p3: #7fb0e8;
+    --pc-todo-p4: #8a857b;
+    --pc-todo-finish-p1: #f0958a;
+    --pc-todo-finish-p2: #e2b867;
+    --pc-todo-finish-p3: #8fb6de;
+    --pc-todo-swipe-done: #74c495;
   }
 }
 

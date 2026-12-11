@@ -118,7 +118,7 @@ def pack(labels: Iterable[str], shards: Sequence[str], seconds: Mapping[str, int
         index = min(range(len(shards)), key=lambda index: (loads[index], index))
         loads[index] += weight[label]
         members[index].append(label)
-    return {shard: sorted(group) for shard, group in zip(shards, members) if group}
+    return {shard: sorted(group) for shard, group in zip(shards, members, strict=True) if group}
 
 
 def target_groups(xml: str, selected: set[str], durations: Mapping[str, int] | None = None) -> dict[str, list[str]]:
@@ -130,7 +130,7 @@ def target_groups(xml: str, selected: set[str], durations: Mapping[str, int] | N
         tags = {item.attrib["value"] for item in rule.findall("./list[@name='tags']/string")}
         if "manual" in tags:
             continue
-        group = next(
+        group: str | None = next(
             (tag for tag in ("cpu", "browser", "workerd", "container") if tag in tags),
             None,
         )
@@ -428,7 +428,8 @@ def release_metadata(xml: str) -> dict[str, dict[str, str]]:
 
 
 def recipe_metadata(xml: str, releases_xml: str) -> dict[str, dict]:
-    """Recipe facades by label: {kind, target, users (sorted apps), canary}, from the recipe query and the release query.
+    """Recipe facades by label: {kind, target, users (sorted apps), canary}, from the recipe query and the release
+    query.
 
     Every release of a kind in RECIPE_KINDS names one existing recipe of its own kind, each recipe has exactly one
     canary among its users, and a release of another kind carries no recipe tag."""
@@ -444,7 +445,8 @@ def recipe_metadata(xml: str, releases_xml: str) -> dict[str, dict]:
             or any("release:" in tag or tag.startswith(("artifact:", "recipe-")) for tag in tags)
         ):
             raise ValueError(
-                f"{label}: a recipe facade is a filegroup with one recipe:<kind> tag of a recipe kind and no release tag"
+                f"{label}: a recipe facade is a filegroup with one recipe:<kind> tag of a recipe kind"
+                " and no release tag"
             )
         if any(recipe["kind"] == kinds[0] for recipe in recipes.values()):
             raise ValueError(f"{label}: duplicate {kinds[0]} recipe")
@@ -505,7 +507,8 @@ def recipe_scope(bazel: str, startup: list[str], query: str) -> dict[str, dict]:
 
 def release_all(base: str) -> bool:
     """Whether a commit in base..HEAD carries the git trailer `Release-All: true`, exactly (key and lowercase value as
-    git parses trailers: in the final trailer block, never a line in the body). Without a base everything is selected."""
+    git parses trailers: in the final trailer block, never a line in the body). Without a base everything is
+    selected."""
     if not base:
         return False
     trailers = run(["git", "log", "--format=%(trailers:only,unfold)", "--end-of-options", base + "..HEAD"])
@@ -573,6 +576,7 @@ def affected_targets(
     bazel: str,
     determinator: str,
     startup: list[str],
+    *,
     candidates: set[str],
     before: set[str] | None,
 ) -> tuple[set[str], str]:
@@ -613,7 +617,7 @@ def affected_targets(
         "--bazel-opts=" + repository_cache,
     ]
     command += ["--bazel-startup-opts=" + option for option in startup]
-    selected = run(command + [base]).splitlines()
+    selected = run([*command, base]).splitlines()
     return added | shared.intersection(selected), "Target Determinator v0.34.0"
 
 
@@ -675,7 +679,7 @@ def main() -> None:
     # Read and shape-check the verified plan before any Bazel work.
     verified = verified_plan(args.verified_plan) if args.verified_plan else None
     base, reason = (args.base, "explicit baseline") if args.base is not None else baseline()
-    if args.fast_lane:
+    if args.fast_lane and verified is not None:
         # The Changes job skipped the Bazel set-up and the repository cache for it, so no Bazel command runs here.
         print("Fast lane: the verified branch plan reruns and releases nothing; planned without Bazel")
         write_plan(
@@ -692,7 +696,7 @@ def main() -> None:
     # A dispatch names its releases; only a push compares the shared recipes and reads the Release-All trailer.
     pushed = args.release_input_query is not None and not args.app
     recipes = recipe_scope(args.bazel, args.bazel_startup_option, args.release_input_query) if pushed else {}
-    if args.verified_scope == "full":
+    if args.verified_scope == "full" and verified is not None:
         write_plan(
             args.output,
             full_scope_plan(
@@ -722,8 +726,8 @@ def main() -> None:
         args.bazel,
         args.determinator,
         args.bazel_startup_option,
-        candidates | releases.keys() | recipes.keys(),
-        before,
+        candidates=candidates | releases.keys() | recipes.keys(),
+        before=before,
     )
     main_always = main_always_targets(xml, selected)
     tree = source_tree()

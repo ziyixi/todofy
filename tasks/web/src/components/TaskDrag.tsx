@@ -91,6 +91,29 @@ const DragContext = createContext<{
   lastMove?: { parentId: string };
 }>({});
 
+/** What a Tasks drag carries: the dragged task, or the drop a target names. */
+type TaskDragData = { task?: Task; drop?: TaskDrop };
+
+/** The end of a drag, as the provider reports it. */
+type DragEnd = Parameters<NonNullable<ComponentProps<typeof DragDropProvider>['onDragEnd']>>[0];
+
+/** A drag's data as Tasks' sources and targets fill it in; dnd-kit types it loosely, and every field is optional. */
+function dragData(data: unknown): TaskDragData {
+  return data ?? {};
+}
+
+/** What a task drag shows under the pointer: the row's priority circle, title and how many tasks it carries. */
+function DragPreview({ task, carried }: { task: Task | undefined; carried: (task: Task) => number }) {
+  if (!task) return null;
+  return (
+    <div className="task-drag-preview" aria-hidden inert>
+      <Circle size={18} className={`priority-${task.priority}`} />
+      <span>{task.title}</span>
+      {carried(task) > 1 && <span className="task-drag-count">{carried(task)} tasks</span>}
+    </div>
+  );
+}
+
 // feature: task.drag.reorder
 export function TaskDragProvider({
   children,
@@ -106,49 +129,40 @@ export function TaskDragProvider({
 }) {
   const [moving, setMoving] = useState<Task>();
   const [lastMove, setLastMove] = useState<{ parentId: string }>();
+  async function finishDrag(event: DragEnd) {
+    const task = dragData(event.operation.source?.data).task;
+    const target = dragData(event.operation.target?.data).drop;
+    if (event.canceled || !task || !target) {
+      setMoving(undefined);
+      return;
+    }
+    // Keep the preview until the existing write and bounded view refresh have settled.
+    const animation = event.suspend();
+    try {
+      const changed = await onDrop(task, target);
+      if (changed !== false && target.kind === 'row')
+        setLastMove({
+          parentId: target.position === 'inside' ? target.task.id : target.task.parentId,
+        });
+      animation.resume();
+    } catch (reason) {
+      onError(describeError(reason));
+      animation.abort();
+    } finally {
+      setMoving(undefined);
+    }
+  }
   return (
-    <DragDropProvider<{ task?: Task; drop?: TaskDrop }>
+    <DragDropProvider
       sensors={sensors}
       plugins={plugins}
-      onDragStart={({ operation }) => setMoving(operation.source?.data.task)}
-      onDragEnd={async ({ canceled, operation, suspend }) => {
-        const task = operation.source?.data.task;
-        const target = operation.target?.data.drop;
-        if (canceled || !task || !target) {
-          setMoving(undefined);
-          return;
-        }
-        // Keep the preview until the existing write and bounded view refresh have settled.
-        const animation = suspend();
-        try {
-          const changed = await onDrop(task, target);
-          if (changed !== false && target.kind === 'row')
-            setLastMove({
-              parentId: target.position === 'inside' ? target.task.id : target.task.parentId,
-            });
-          animation.resume();
-        } catch (reason) {
-          onError(describeError(reason));
-          animation.abort();
-        } finally {
-          setMoving(undefined);
-        }
-      }}
+      onDragStart={({ operation }) => setMoving(dragData(operation.source?.data).task)}
+      onDragEnd={(event) => void finishDrag(event)}
     >
       <DragContext value={{ moving, lastMove }}>{children}</DragContext>
       {/* Finish preview cleanup immediately, retaining dnd-kit's keyboard focus restoration. */}
       <DragOverlay style={{ pointerEvents: 'none' }} dropAnimation={() => undefined}>
-        {(source) =>
-          source.data.task ? (
-            <div className="task-drag-preview" aria-hidden inert>
-              <Circle size={18} className={`priority-${source.data.task.priority}`} />
-              <span>{source.data.task.title}</span>
-              {carried(source.data.task) > 1 && (
-                <span className="task-drag-count">{carried(source.data.task)} tasks</span>
-              )}
-            </div>
-          ) : null
-        }
+        {(source) => <DragPreview task={dragData(source.data).task} carried={carried} />}
       </DragOverlay>
     </DragDropProvider>
   );

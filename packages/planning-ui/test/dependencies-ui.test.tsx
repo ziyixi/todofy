@@ -1,4 +1,13 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+  type BoundFunctions,
+  type queries,
+} from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { TaskDependencies } from '../src/TaskDependencies';
@@ -37,8 +46,8 @@ async function addDependency(actions: PlusActions, taskId: string, prerequisiteI
     { id: prerequisiteId, restart: false },
   );
 }
-const release = expect.objectContaining({ id: 'release' });
-const section = (editor: ReturnType<typeof within>) =>
+const release: unknown = expect.objectContaining({ id: 'release' });
+const section = (editor: BoundFunctions<typeof queries>) =>
   editor.getByRole('heading', { name: 'Depends on' }).closest('.plus-dependencies') as HTMLElement;
 
 it('adds a dependency from the search field with the keyboard, greys a cycle and keeps Escape to itself', async () => {
@@ -142,9 +151,9 @@ it('says when what it waits for is done, and stops at five', async () => {
   cleanup();
   for (const id of ['copy', 'layout', 'notes', 'reading', 'walk']) await addDependency(actions, 'release', id);
   const full = within(section(await details(actions, 'release')));
-  const add = full.getByRole('button', {
+  const add = full.getByRole<HTMLButtonElement>('button', {
     name: 'Add a dependency',
-  }) as HTMLButtonElement;
+  });
   expect(add.disabled).toBe(true);
   expect(add.title).toBe('Up to 5');
 });
@@ -164,9 +173,9 @@ it('leaves room for a new dependency once five are done, and removes the done on
   const own = within(section(editor));
   expect(own.getByText('Everything it waits for is done — ready to start')).toBeTruthy();
   // Only what still holds fills the five: a done one gives way to a new one (Todofy does so too).
-  const add = own.getByRole('button', {
+  const add = own.getByRole<HTMLButtonElement>('button', {
     name: 'Add a dependency',
-  }) as HTMLButtonElement;
+  });
   expect(add.disabled).toBe(false);
   // The done line's one action takes the done dependencies away, in one queued write.
   fireEvent.click(own.getByRole('button', { name: 'Remove the done dependencies' }));

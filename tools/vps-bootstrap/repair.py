@@ -18,20 +18,20 @@ MARKER = Path("/etc/rancher/k3s/personal-cloud-bootstrap-repair.json")
 PHASES = {"stopping", "stopped", "gate_transfer", "gate_frozen", "complete_held"}
 
 
-def event(phase, status):
+def event(phase: str, status: str) -> None:
     print(
         json.dumps({"event": "vps_bootstrap_repair", "phase": phase, "status": status}),
         flush=True,
     )
 
 
-def checkpoint(identity, phase, jobs):
+def checkpoint(identity: dict[str, object], phase: str, jobs: list[str]) -> dict:
     value = {**identity, "phase": phase, "daily_job_uids": jobs}
     host.write_file(MARKER, json.dumps(value, sort_keys=True).encode(), replace=True)
     return value
 
 
-def current(identity):
+def current(identity: dict[str, object]) -> dict | None:
     path = host.real_path(MARKER)
     if not path.exists():
         return None
@@ -50,7 +50,7 @@ def current(identity):
     return value
 
 
-def maintenance_job(directory, previous, public, *, interrupted=False):
+def maintenance_job(directory: str | Path, previous: dict, public: dict, *, interrupted: bool = False) -> dict:
     script = (Path(directory) / "installer/repair_gate.py").read_text()
     arguments = ["python", "-c", script, previous["source_sha"], public["source_sha"]]
     if interrupted:
@@ -106,7 +106,7 @@ def maintenance_job(directory, previous, public, *, interrupted=False):
     }
 
 
-def repair(previous_directory, directory):
+def repair(previous_directory: str | Path, directory: str | Path) -> None:
     require(os.geteuid() == 0, "ROOT_REQUIRED_FOR_BOOTSTRAP_REPAIR")
     previous, public, old_runtime, new_runtime = inputs(previous_directory, directory)
     identity = marker_identity(directory)
@@ -157,7 +157,7 @@ def repair(previous_directory, directory):
         raise
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--previous-bundle", type=Path, required=True)
     parser.add_argument("--bundle", type=Path, required=True)

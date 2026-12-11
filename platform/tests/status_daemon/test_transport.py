@@ -27,7 +27,15 @@ from ziyixi_proto.wire_json import from_wire
 if __package__:
     from .test_status import AT, CONFIG, REQUEST, deployment, monitor, pods, target
 else:
-    from test_status import AT, CONFIG, REQUEST, deployment, monitor, pods, target
+    from test_status import (  # type: ignore[no-redef]  # the same names, when the file runs as a script
+        AT,
+        CONFIG,
+        REQUEST,
+        deployment,
+        monitor,
+        pods,
+        target,
+    )
 
 
 class ReaderTests(unittest.TestCase):

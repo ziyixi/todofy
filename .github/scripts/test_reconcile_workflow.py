@@ -12,11 +12,12 @@ import tomllib
 import unittest
 from pathlib import Path
 
+import private_lane
+from workflow_sources import evaluate, job_condition, workflow_data
+
 REPO = Path(__file__).absolute().parents[2]
 sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
-import private_lane
-from catalog import load_catalog  # noqa: E402
-from workflow_sources import evaluate, job_condition, workflow_data
+from catalog import load_catalog  # noqa: E402  # importable once the line above extends sys.path
 
 WORKFLOW = REPO / ".github/workflows/personal-cloud-reconcile.yml"
 LANE = REPO / ".github/workflows/private-deploy.yml"
@@ -216,7 +217,24 @@ class ReconcileWorkflow(unittest.TestCase):
             "infra_state.py apply",
         ):
             self.assertNotIn(forbidden, self.text)
-        self.assertEqual(self.text.count("infra/scripts/infra_state.py"), 1)
+        self.assertEqual(self.text.count("infra/scripts/infra_state.py"), 3)
+        self.assertEqual(self.text.count("infra/scripts/infra_state.py reconcile"), 1)
+        self.assertEqual(self.text.count("infra/scripts/infra_state.py token-check"), 2)
+
+    def test_each_cloudflare_token_is_checked_for_expiry_by_the_job_that_already_holds_it(self):
+        for name, token, run in (
+            ("infra", "CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}", "infra_state.py token-check\n"),
+            (
+                "inventory",
+                "CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}",
+                "infra_state.py token-check --token-env CF_DEPLOY_TOKEN\n",
+            ),
+        ):
+            block = job(self.text, name)
+            step = re.split(r"\n      [-#]", block.split("token's expiry\n", 1)[1], maxsplit=1)[0] + "\n"
+            self.assertIn("if: ${{ !cancelled() }}", step)
+            self.assertIn(token, step)
+            self.assertTrue(step.endswith(run), step)
 
     def test_infrastructure_result_runs_after_the_comparison_but_not_during_resume(self):
         block = job(self.text, "infra-result")
@@ -402,6 +420,7 @@ REPOSITORY = "ziyixi/todofy"
 
 
 def event_context(
+    *,
     event="workflow_run",
     name="Private lane",
     conclusion="success",
@@ -426,9 +445,9 @@ def event_context(
 
 
 class ReconcileFollowsTheLane(unittest.TestCase):
-    """Which events reconcile follows: a Private lane run on main that decided, a successful CI run on main the lane does
-    not follow (a dispatch), the daily run and a dispatch on main; every other event is decided at job level, so its
-    run concludes skipped (Home passes over a skipped run, while a success would clear a real failure)."""
+    """Which events reconcile follows: a Private lane run on main that decided, a successful CI run on main the lane
+    does not follow (a dispatch), the daily run and a dispatch on main; every other event is decided at job level, so
+    its run concludes skipped (Home passes over a skipped run, while a success would clear a real failure)."""
 
     @classmethod
     def setUpClass(cls):
@@ -625,7 +644,7 @@ class ReconcileFollowsTheLane(unittest.TestCase):
         leave Workers to CI's release jobs."""
         workers = self.jobs["workers"]
 
-        def compares(event, name, run_event, enabled="true", operation="check", context="success"):
+        def compares(event, name, run_event, enabled="true", operation="check", *, context="success"):
             values = {
                 "github.event_name": event,
                 "github.event.workflow_run.name": name,

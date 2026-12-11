@@ -10,7 +10,8 @@ from typing import ClassVar
 import pytest
 
 from todofy.core.contract import ContractError, parse_mail_event
-from tools import smoke_webhook
+from tools.smoke_webhook import EVENT_ID, MAX_BODY_BYTES, encode, smoke_event
+from tools.smoke_webhook import main as smoke_main
 
 TOKEN = "smoke-test-token"
 
@@ -27,7 +28,7 @@ class Hooks(BaseHTTPRequestHandler):
             return self.reply(401, "unauthorized")
         if self.headers.get("content-type") != "application/json":
             return self.reply(415, "unsupported_media_type")
-        if int(self.headers.get("content-length", "0")) > smoke_webhook.MAX_BODY_BYTES:
+        if int(self.headers.get("content-length", "0")) > MAX_BODY_BYTES:
             return self.reply(413, "payload_too_large")
         body = self.rfile.read(int(self.headers["content-length"]))
         try:
@@ -65,17 +66,17 @@ def hooks_url() -> Iterator[str]:
 
 
 def test_smoke_event_is_a_valid_needs_review_event() -> None:
-    event = parse_mail_event(smoke_webhook.encode(smoke_webhook.smoke_event()))
+    event = parse_mail_event(encode(smoke_event()))
     assert event.needs_review and event.unreadable
-    assert event.event_id == smoke_webhook.EVENT_ID
+    assert event.event_id == EVENT_ID
 
 
 def test_passes_twice_against_a_conforming_endpoint(
     hooks_url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("MAIL_WEBHOOK_TOKEN", TOKEN)
-    assert smoke_webhook.main([hooks_url, "--host", "todofy-hooks.localhost"]) == 0
-    assert smoke_webhook.main([hooks_url]) == 0  # the fixed bytes make a re-run pass
+    assert smoke_main([hooks_url, "--host", "todofy-hooks.localhost"]) == 0
+    assert smoke_main([hooks_url]) == 0  # the fixed bytes make a re-run pass
     out = capsys.readouterr().out
     assert [line.split(": ")[1] for line in out.splitlines()[:7]] == [
         "401 ok",
@@ -94,7 +95,7 @@ def test_reports_the_first_mismatch(
     hooks_url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("MAIL_WEBHOOK_TOKEN", "wrong-token")
-    assert smoke_webhook.main([hooks_url]) == 1
+    assert smoke_main([hooks_url]) == 1
     out = capsys.readouterr().out
     assert "2. wrong media type: 401 FAIL (expected 415, error code unauthorized)" in out
     assert "wrong-token" not in out and out.rstrip().endswith("smoke FAIL")
@@ -102,4 +103,4 @@ def test_reports_the_first_mismatch(
 
 def test_needs_a_token(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MAIL_WEBHOOK_TOKEN", raising=False)
-    assert smoke_webhook.main(["http://127.0.0.1:9/hooks/mail"]) == 2
+    assert smoke_main(["http://127.0.0.1:9/hooks/mail"]) == 2

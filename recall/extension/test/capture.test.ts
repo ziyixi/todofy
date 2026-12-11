@@ -268,12 +268,25 @@ function fakeDocument(options: {
   body?: string | null;
   description?: string;
   passwordFields?: boolean[];
+  /** Visible fields whose autocomplete asks for a card, a one-time code or a new password. */
+  sensitiveFields?: boolean[];
+  /** Inputs and textareas with their values and visibility. */
+  inputs?: { value: string; visible: boolean }[];
 }): Document {
   const fields = (options.passwordFields ?? []).map((visible) => ({ checkVisibility: () => visible }));
+  const sensitive = (options.sensitiveFields ?? []).map((visible) => ({ checkVisibility: () => visible }));
+  const inputs = (options.inputs ?? []).map(({ value, visible }) => ({ value, checkVisibility: () => visible }));
   return {
     title: options.title ?? 'A page',
     location: { href: 'https://blog.example.com/a' },
-    querySelectorAll: (selector: string) => (selector.includes('password') ? fields : []),
+    querySelectorAll: (selector: string) =>
+      selector.includes('type="password"')
+        ? fields
+        : selector.includes('autocomplete')
+          ? sensitive
+          : selector === 'input, textarea'
+            ? inputs
+            : [],
     querySelector: (selector: string) => {
       if (selector.startsWith('meta'))
         return options.description === undefined ? null : { getAttribute: () => options.description };
@@ -333,6 +346,44 @@ describe('readPage (the capture script)', () => {
     });
     expect(readPage(fakeDocument({ body: 'sign in', passwordFields: [false] }), 'b1')).toMatchObject({
       text: 'sign in',
+      hasPasswordField: false,
+    });
+  });
+
+  it('reads no text beside a visible card, one-time code or new-password field', () => {
+    expect(readPage(fakeDocument({ body: 'checkout', sensitiveFields: [false, true] }), 'b1')).toMatchObject({
+      text: '',
+      hasPasswordField: true,
+    });
+    expect(readPage(fakeDocument({ body: 'checkout', sensitiveFields: [false] }), 'b1')).toMatchObject({
+      text: 'checkout',
+      hasPasswordField: false,
+    });
+  });
+
+  it('reads no text beside a visible field holding a key- or token-shaped value', () => {
+    const token = 'syntheticA1b2C3d4E5f6G7h8I9j0K1l2M3n4';
+    const pem = `-----BEGIN SYNTHETIC KEY-----\nMIIBVgIBADANBgkqhkiG9w0BAQEFAASCAUAwggE8AgEAAkEA0ab1cd\n-----END-----`;
+    for (const value of [token, `  ${token}  `, pem, 'dc705fd3e0ef23443867100c35af35aa'])
+      expect(readPage(fakeDocument({ body: 'form', inputs: [{ value, visible: true }] }), 'b1'), value).toMatchObject({
+        text: '',
+        hasPasswordField: true,
+      });
+    for (const value of [
+      token.slice(0, 20),
+      'owner.name1985@example.com',
+      'https://example.com/a/b/c?x=1234567890',
+      'order-2024-11-30-000123-0001',
+      'supercalifragilisticexpialidocious',
+      'An ordinary sentence with 2 numbers in it, 34.',
+    ])
+      expect(readPage(fakeDocument({ body: 'form', inputs: [{ value, visible: true }] }), 'b1'), value).toMatchObject({
+        text: 'form',
+        hasPasswordField: false,
+      });
+    // A hidden input (a form's own state) is not the owner's paste.
+    expect(readPage(fakeDocument({ body: 'form', inputs: [{ value: token, visible: false }] }), 'b1')).toMatchObject({
+      text: 'form',
       hasPasswordField: false,
     });
   });

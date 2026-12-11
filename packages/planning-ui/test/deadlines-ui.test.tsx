@@ -82,7 +82,7 @@ async function setup(change?: (data: PlusData) => void, actions: PlusActions = c
     editTask: vi.fn(),
     onWeekChange: vi.fn(),
     completeTask: vi.fn(),
-    completeReview: vi.fn(async () => true),
+    completeReview: vi.fn(() => Promise.resolve(true)),
   };
   return { data, props };
 }
@@ -259,11 +259,13 @@ it('surfaces ready staged tasks and date-rule candidates in Parked, keeps commit
 it('marks a card in progress from its Start, in one confirmed write, and moves focus to the next Start', async () => {
   const actions = createPrototype();
   // Todofy's confirmed task: in progress, no longer must start.
-  const update = vi.spyOn(actions, 'updateTask').mockImplementation(async (task) => ({
-    ...task,
-    planningFlags: [...(task.planningFlags ?? []), 'active'],
-    mustStart: false,
-  }));
+  const update = vi.spyOn(actions, 'updateTask').mockImplementation((task) =>
+    Promise.resolve({
+      ...task,
+      planningFlags: [...(task.planningFlags ?? []), 'active'],
+      mustStart: false,
+    }),
+  );
   const { props } = await setup((data) => {
     data.plan.dependencies.push({
       taskId: 'notes',
@@ -465,7 +467,7 @@ it('takes the line to Parked when only staged tasks are ready', async () => {
 
 it('says where a deadline stands in task details without manual progress controls', async () => {
   const actions = createPrototype();
-  const update = vi.spyOn(actions, 'updateTask').mockImplementation(async (task) => task);
+  const update = vi.spyOn(actions, 'updateTask').mockImplementation((task) => Promise.resolve(task));
   const { data } = await setup(undefined, actions);
   const visa = data.plan.tasks.find((task) => task.id === 'visa')!;
   const run = vi.fn(async (operation: () => Promise<unknown>) => {
@@ -511,7 +513,7 @@ it('says where a deadline stands in task details without manual progress control
 
 it('takes a parked task out of Parked when its details save a stage', async () => {
   const actions = createPrototype();
-  const update = vi.spyOn(actions, 'updateTask').mockImplementation(async (task) => task);
+  const update = vi.spyOn(actions, 'updateTask').mockImplementation((task) => Promise.resolve(task));
   const { data } = await setup(undefined, actions);
   const garden = data.plan.tasks.find((task) => task.id === 'garden')!;
   const visa = data.plan.tasks.find((task) => task.id === 'visa')!;
@@ -621,8 +623,8 @@ async function refreshedEditor() {
     leadDays: 7,
     etag: 'before-refresh',
   };
-  const update = vi.spyOn(actions, 'updateTask').mockImplementation(async (value) => value);
-  const lead = vi.spyOn(actions, 'updateLead').mockImplementation(async (value) => value);
+  const update = vi.spyOn(actions, 'updateTask').mockImplementation((value) => Promise.resolve(value));
+  const lead = vi.spyOn(actions, 'updateLead').mockImplementation((value) => Promise.resolve(value));
   const run = async (operation: () => Promise<unknown>) => {
     await operation();
     return true;
@@ -661,10 +663,10 @@ it('refreshes untouched editor fields without creating edits or dropping new-ste
     etag: 'after-refresh',
   };
   refresh(latest);
-  expect((screen.getByLabelText('Planning') as HTMLSelectElement).value).toBe('committed');
-  expect((screen.getByLabelText('Work / Personal') as HTMLSelectElement).value).toBe('personal');
-  expect((screen.getByLabelText('Deadline') as HTMLInputElement).value).toBe(on(20));
-  expect((screen.getByLabelText('Start ahead') as HTMLSelectElement).value).toBe('3');
+  expect(screen.getByLabelText<HTMLSelectElement>('Planning').value).toBe('committed');
+  expect(screen.getByLabelText<HTMLSelectElement>('Work / Personal').value).toBe('personal');
+  expect(screen.getByLabelText<HTMLInputElement>('Deadline').value).toBe(on(20));
+  expect(screen.getByLabelText<HTMLSelectElement>('Start ahead').value).toBe('3');
   expect((draft as HTMLTextAreaElement).value).toBe('A synthetic new step');
   for (const button of screen.getAllByRole('button', { name: 'Save' })) {
     expect((button as HTMLButtonElement).disabled).toBe(true);
@@ -691,10 +693,10 @@ it('keeps local edits on refresh and requires a choice before saving over change
     etag: 'after-refresh',
   };
   refresh(latest);
-  expect((screen.getByLabelText('Planning') as HTMLSelectElement).value).toBe('weekly');
-  expect((screen.getByLabelText('Work / Personal') as HTMLSelectElement).value).toBe('personal');
-  expect((screen.getByLabelText('Deadline') as HTMLInputElement).value).toBe(on(20));
-  expect((screen.getByLabelText('Start ahead') as HTMLSelectElement).value).toBe('3');
+  expect(screen.getByLabelText<HTMLSelectElement>('Planning').value).toBe('weekly');
+  expect(screen.getByLabelText<HTMLSelectElement>('Work / Personal').value).toBe('personal');
+  expect(screen.getByLabelText<HTMLInputElement>('Deadline').value).toBe(on(20));
+  expect(screen.getByLabelText<HTMLSelectElement>('Start ahead').value).toBe('3');
   expect(screen.getAllByRole('alert')).toHaveLength(2);
   for (const button of screen.getAllByRole('button', { name: 'Save' })) {
     expect((button as HTMLButtonElement).disabled).toBe(true);
@@ -703,7 +705,7 @@ it('keeps local edits on refresh and requires a choice before saving over change
   expect(update).not.toHaveBeenCalled();
   expect(lead).not.toHaveBeenCalled();
   fireEvent.click(screen.getAllByRole('button', { name: 'Use latest values' })[0]!);
-  expect((screen.getByLabelText('Planning') as HTMLSelectElement).value).toBe('committed');
+  expect(screen.getByLabelText<HTMLSelectElement>('Planning').value).toBe('committed');
   fireEvent.click(screen.getByRole('button', { name: 'Keep my changes' }));
   expect(screen.queryByRole('alert')).toBeNull();
   fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[1]!);
@@ -734,7 +736,7 @@ it('saves only edited planning fields after unrelated refreshes and forgets an e
     explicitStage: 'committed',
     etag: 'later-change',
   });
-  expect((screen.getByLabelText('Planning') as HTMLSelectElement).value).toBe('committed');
+  expect(screen.getByLabelText<HTMLSelectElement>('Planning').value).toBe('committed');
   expect((screen.getAllByRole('button', { name: 'Save' })[0] as HTMLButtonElement).disabled).toBe(true);
 });
 

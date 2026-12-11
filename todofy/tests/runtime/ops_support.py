@@ -16,7 +16,7 @@ The primary owns ``--var``, so the gateway's test config is generated with its v
 import json
 import tomllib
 import uuid
-from collections.abc import Iterator
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
@@ -92,7 +92,7 @@ class OpsStack(Worker):
         return answer["ok"]
 
 
-def start_ops_stack(state: Path, variables: dict[str, str]) -> Iterator[OpsStack]:
+def start_ops_stack(state: Path, variables: dict[str, str]) -> Generator[OpsStack]:
     """The probe (primary), the gateway and todofy-core in one process, with ``variables`` split
     between the gateway and the core as ``start_gateway`` splits them."""
     shared = {name: value for name, value in variables.items() if name in SHARED_VARS}

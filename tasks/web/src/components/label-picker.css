@@ -14,7 +14,7 @@
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--pc-surface);
-  box-shadow: 0 5px 24px #00000022;
+  box-shadow: 0 5px 24px var(--pc-shade-22);
   padding: 5px;
 }
 .label-picker-search {

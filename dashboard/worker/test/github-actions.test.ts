@@ -181,22 +181,23 @@ describe('a read', () => {
   it('takes the workflows in turn, the one read least recently first, then lists their states', async () => {
     const { fetch, calls } = fake(listing(run('success', NOW - HOUR)), listing(run('success', NOW - HOUR)));
     let doc = NO_ACTIONS;
-    for (let tick = 0; tick < 5; tick++) doc = (await pollActions(ENV, doc, NOW + tick * 30 * MIN, fetch)).doc;
+    for (let tick = 0; tick < 6; tick++) doc = (await pollActions(ENV, doc, NOW + tick * 30 * MIN, fetch)).doc;
     expect(calls.map((call) => new URL(call.url).pathname.split('/')[6])).toEqual([
       'ci.yml',
       'personal-cloud-reconcile.yml',
       'content-config.yml',
       'vps-drill.yml',
+      'account-drill.yml',
       'code-backup.yml',
     ]);
     // Every workflow read once: the next tick lists the workflows' states, then the runs go on in turn.
     const states = fake(statesListing());
-    doc = (await pollActions(ENV, doc, NOW + 2 * HOUR + 30 * MIN, states.fetch)).doc;
+    doc = (await pollActions(ENV, doc, NOW + 3 * HOUR, states.fetch)).doc;
     expect(states.calls.map((call) => call.url)).toEqual([
       'https://api.github.com/repos/example-owner/example-repo/actions/workflows?per_page=100',
     ]);
     const next = fake(listing(run('success', NOW - HOUR)));
-    await pollActions(ENV, doc, NOW + 3 * HOUR, next.fetch);
+    await pollActions(ENV, doc, NOW + 3 * HOUR + 30 * MIN, next.fetch);
     expect(new URL(next.calls[0]?.url ?? '').pathname.split('/')[6]).toBe('ci.yml');
   });
 
@@ -286,6 +287,7 @@ describe('a failed run', () => {
       'actions_reconcile_failed',
       'actions_content_config_failed',
       'actions_vps_drill_failed',
+      'actions_account_drill_failed',
       'actions_code_backup_failed',
     ]);
     expect(actionsResolved(recovered, 'actions_ci_failed')).toBe(true);

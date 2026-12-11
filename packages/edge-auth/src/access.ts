@@ -373,6 +373,8 @@ function claimsProblem(claims: JsonObject, config: Config): AccessFailureDetail 
     if (!finite(nbf)) return 'claims';
     if (nbf > now + config.nbfLeeway) return 'not_yet_valid';
   }
+  // An application token says `type: "app"` or nothing; a team-wide `org` token never opens an application (#40).
+  if (claims.type === 'org') return 'claims';
   return null;
 }
 

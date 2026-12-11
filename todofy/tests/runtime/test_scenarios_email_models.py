@@ -64,7 +64,7 @@ def test_reports_use_the_saved_report_route(
     worker: Worker, fresh_gemini: ModelRouterFake, kind: str, top_n: int | None
 ):
     worker.wait_event(arrive(worker), {"complete"})
-    body = {"kind": kind, "request_id": str(uuid.uuid4())}
+    body: dict[str, object] = {"kind": kind, "request_id": str(uuid.uuid4())}
     if top_n is not None:
         body["top_n"] = top_n
     response = worker.post_owner("/api/v1/latestReports:recompute", body)
@@ -108,7 +108,7 @@ def test_saved_openai_api_routes_survive_restart_and_drive_mail_reports_and_reco
     event = worker.wait_event(identifier, {"complete"})
     assert event["summary_model"] == API_SOL_ROUTE
     assert [call.requested_model for call in fresh_gemini.calls_mentioning(identifier)] == [API_SOL_ROUTE]
-    body = {"kind": kind, "request_id": str(uuid.uuid4())}
+    body: dict[str, object] = {"kind": kind, "request_id": str(uuid.uuid4())}
     if top_n is not None:
         body["top_n"] = top_n
     response = worker.post_owner("/api/v1/latestReports:recompute", body)

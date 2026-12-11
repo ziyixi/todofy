@@ -3,14 +3,13 @@
 import argparse
 import io
 import os
-from pathlib import Path
 import subprocess
 import tarfile
 import tempfile
+from pathlib import Path
 
 import profile_breaking
 import retired
-
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -28,7 +27,7 @@ if __name__ == "__main__":
         ["git", "-C", workspace, "rev-parse", "--verify", f"{base}^{{commit}}"],
         text=True,
     ).strip()
-    present = subprocess.run(["git", "-C", workspace, "cat-file", "-e", f"{revision}:proto/buf.yaml"])
+    present = subprocess.run(["git", "-C", workspace, "cat-file", "-e", f"{revision}:proto/buf.yaml"], check=False)
     if present.returncode:
         print(f"skipped: {revision} predates proto/")
         raise SystemExit(0)
@@ -43,12 +42,12 @@ if __name__ == "__main__":
             ]
             source.extractall(root, members=members, filter="data")
         published, head, against = (root / name for name in ("published.json", "head.json", "against.json"))
-        for source, destination in [(str(root / "proto"), published), (str(args.image), head)]:
+        for tree, destination in [(str(root / "proto"), published), (str(args.image), head)]:
             subprocess.run(
                 [
                     args.buf,
                     "build",
-                    source,
+                    tree,
                     "--exclude-source-info",
                     "-o",
                     f"{destination}#format=json",

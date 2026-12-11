@@ -71,9 +71,9 @@ long private immutable cache policy; SPA HTML and missing assets keep no-store.
 
 ### 2.3 Compatibility
 
-The old owner routes and static `/api/csrf` reply remain for their dated window in
-[history](../../docs/history.md#owner-api-compatibility). Keep the core's old `owner_api` until that gateway window
-closes; it is not a current client API. Do not remove these routes early during build/doc cleanup.
+The owner routes before todofy.ui.v1, the static `/api/csrf` reply and the core's old `owner_api` were removed on
+2026-12-11, after their dated window ([history](../../docs/history.md#owner-api-compatibility)); those paths are
+unknown API paths (404).
 
 `/task/<id>` redirects a valid task identifier to the configured Tasks URL without a DO call. The private Mail API
 has no public host route; its binding/access is described in [mail-api.md](mail-api.md).

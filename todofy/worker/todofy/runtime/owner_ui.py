@@ -116,7 +116,9 @@ async def _reconcile_mail_event(call: Call) -> Answer:
     except UiError as stale:
         stale.detail = await _detail(call.coordinator, event_id)
         raise
-    refused = await call.coordinator.apply_reconcile(call.owner, event_id, action, version, request.request_id, task_id)
+    refused = await call.coordinator.apply_reconcile(
+        call.owner, event_id, action, version, action_request_id=request.request_id, task_id=task_id
+    )
     if refused in (ApiError.VERSION_CONFLICT, ApiError.ACTION_NOT_ALLOWED):
         raise UiError(REASONS[refused], await _detail(call.coordinator, event_id))
     if refused is not None:
@@ -218,12 +220,12 @@ def _refusal(error: UiError) -> dict[str, Any]:
 
 
 async def handle(
-    env: Any, coordinator: Any, owner: str, method: str, request_json: str, cursor_json: str | None
+    env: Any, coordinator: Any, owner: str, method: str, *, request_json: str, cursor_json: str | None
 ) -> dict[str, Any]:
     """One todofy.ui.v1 rpc for the canonical owner the gateway verified with Access; never raises."""
     try:
-        return await _answer(env, coordinator, owner, method, request_json, cursor_json)
-    except Exception as exc:
+        return await _answer(env, coordinator, owner, method, request_json=request_json, cursor_json=cursor_json)
+    except Exception as exc:  # noqa: BLE001  # a bug answers INTERNAL instead of throwing
         # A bug, never the owner's data: the rpc's name (only a known one) and the exception's type.
         rpc = method if method in METHODS else None
         print(json.dumps({"owner_ui": "internal", "rpc": rpc, "error": type(exc).__name__}))
@@ -231,7 +233,7 @@ async def handle(
 
 
 async def _answer(
-    env: Any, coordinator: Any, owner: str, method: str, request_json: str, cursor_json: str | None
+    env: Any, coordinator: Any, owner: str, method: str, *, request_json: str, cursor_json: str | None
 ) -> dict[str, Any]:
     try:
         if "@" not in owner or len(owner) > MAX_OWNER_CHARS:

@@ -106,13 +106,13 @@ async function session({ h, meter }: HomeIsolate): Promise<Measurement[]> {
     // Every backup Home can see: one stored status per app, decoded and written by the profile in the Worker.
     await meter.measure('GET backupOverview', () => get(h, PATHS.backupOverview), RUNS),
   ];
-  // A guard override (CSRF and Origin checked, one RPC; the stubs answer setGuard). The harness fetched the CSRF
-  // token once, before the first run.
+  // A guard override forcing a shed (CSRF and Origin checked, one RPC; the stubs answer setGuard; a clear would take a
+  // passkey proof each time). The harness fetched the CSRF token once, before the first run.
   requests.push(
     await meter.measure(
       GUARD_LABEL,
       async () => {
-        const response = await h.post(PATHS.guard, { level: 'normal', app: 'mail-hero' });
+        const response = await h.post(PATHS.guard, { level: 'shed', app: 'mail-hero' });
         await response.arrayBuffer();
         if (response.status !== 200) throw new Error(`POST guard: ${String(response.status)}`);
       },

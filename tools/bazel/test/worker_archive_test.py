@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 class WorkerArchive(unittest.TestCase):
-    def test_the_dated_wrangler_readme_is_left_out_of_the_archive(self):
+    def test_the_dated_wrangler_readme_is_left_out_of_the_archive(self) -> None:
         bundle = Path(os.environ["WORKER_BUNDLE"])
         # The bundle itself (which budget tests read) still has it, so this archive really left it out.
         self.assertIn("generated at", (bundle / "README.md").read_text())

@@ -5,10 +5,13 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
 import catalog
 import rebuild_order
+from catalog import Catalog
+from rebuild_order import Plan
 
 
 def service(callee: str, entrypoint: str | None = None) -> dict:
@@ -28,6 +31,9 @@ def worker(*callees: dict, durable: tuple[str, ...] = ()) -> dict:
 
 
 class RepositoryPlanTest(unittest.TestCase):
+    catalog: ClassVar[Catalog]
+    plan: ClassVar[Plan]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.catalog = catalog.load_catalog()
@@ -59,6 +65,10 @@ class RepositoryPlanTest(unittest.TestCase):
 
 
 class RebuildDocTest(unittest.TestCase):
+    catalog: ClassVar[Catalog]
+    plan: ClassVar[Plan]
+    region: ClassVar[str]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.catalog = catalog.load_catalog()

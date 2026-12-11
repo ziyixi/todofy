@@ -191,16 +191,24 @@ describe('the registry', () => {
   });
 
   it('maps every resource by its GraphQL identifier', () => {
+    // D1 and Durable Object identifiers come from config/resources.toml. A new account records its databases at
+    // bootstrap's `cloud` and no namespace before `finalize`; an unrecorded resource stays registered, unmatched.
+    const byIdentity = (kind: ResourceDef['kind'], id: string): ResourceDef | undefined => {
+      const recorded = RESOURCE_IDENTITIES[id];
+      return recorded
+        ? resourceByMatch(kind, recorded)
+        : REGISTRY.resources.find((r) => r.id === id && r.match === null);
+    };
     expect(resourceByMatch('r2', 'mail-hero-store')?.entry).toBe('mail-hero');
     expect(resourceByMatch('r2', 'todofy-backups')?.entry).toBe('todofy');
     expect(resourceByMatch('r2', 'mail-hero-backups')?.id).toBe('mail-hero-backup');
-    expect(resourceByMatch('d1', '6c13e4c3-e239-42fb-a7a4-96810fa8d7dc')?.id).toBe('mail-hero-db');
-    expect(resourceByMatch('d1', '151c1306-3885-4679-9592-08887b30ae68')?.id).toBe('todofy-db');
-    expect(resourceByMatch('do', '55c248f9d82c45f3a89d2de1d719d5db')?.id).toBe('mail-coordinator');
-    expect(resourceByMatch('do', 'a013ef9fa45048d4b4f7bfcc641b57ea')?.id).toBe('todofy-core-do');
-    expect(resourceByMatch('do', 'acddddf88d624194a68af430fd1a90ff')?.id).toBe('home-state');
+    expect(byIdentity('d1', 'mail-hero-db')?.id).toBe('mail-hero-db');
+    expect(byIdentity('d1', 'todofy-db')?.id).toBe('todofy-db');
+    expect(byIdentity('do', 'mail-coordinator')?.id).toBe('mail-coordinator');
+    expect(byIdentity('do', 'todofy-core-do')?.id).toBe('todofy-core-do');
+    expect(byIdentity('do', 'home-state')?.id).toBe('home-state');
     // The links app: its Worker and D1 database, under its tile (no flow takes part).
-    expect(resourceByMatch('d1', '2f8c5331-06ce-4347-8c0a-90fe51c82260')).toMatchObject({
+    expect(byIdentity('d1', 'links-db')).toMatchObject({
       id: 'links-db',
       entry: 'links',
     });
@@ -226,22 +234,26 @@ describe('the registry', () => {
       status: { type: 'none' },
     });
     expect(REGISTRY.workers.filter((w) => w.entry === 'self-hosted')).toEqual([]);
-    // Only Storage may await its first deployment's namespace capture.
+    // Only Storage may await its first deployment's namespace capture, except on a new account before `finalize`,
+    // where every namespace does and nothing else.
+    const namespaces = REGISTRY.resources.filter((r) => r.kind === 'do').map((r) => r.id);
+    const fresh = namespaces.every((id) => !RESOURCE_IDENTITIES[id]);
+    const storagePending = RESOURCE_IDENTITIES['storage-state'] ? [] : ['storage-state'];
     const unmatched = REGISTRY.resources.filter((r) => r.match === null).map((r) => r.id);
-    expect(unmatched).toEqual(RESOURCE_IDENTITIES['storage-state'] ? [] : ['storage-state']);
+    expect(unmatched).toEqual(fresh ? namespaces : storagePending);
     expect(entryOfScript('storage')).toBe('storage');
     expect(REGISTRY.resources.find((r) => r.id === 'storage-state')).toMatchObject({
       kind: 'do',
       entry: 'storage',
       script: 'storage',
     });
-    expect(resourceByMatch('do', '7d90ef3fb1d44ac591a3b21c99fdcccc')).toMatchObject({
+    expect(byIdentity('do', 'tasks-jobs')).toMatchObject({
       id: 'tasks-jobs',
       kind: 'do',
       entry: 'tasks',
       script: 'tasks',
     });
-    expect(resourceByMatch('do', '17bc24e2ecee44f5887d3a82ba9578d5')).toMatchObject({
+    expect(byIdentity('do', 'links-backup')).toMatchObject({
       id: 'links-backup',
       kind: 'do',
       entry: 'links',
@@ -267,11 +279,11 @@ describe('the registry', () => {
       entry: 'fleet',
       script: 'fleet',
     });
-    expect(resourceByMatch('do', 'd58e1bdabacb4d14bbba1887f169c8b4')).toMatchObject({
+    expect(byIdentity('do', 'watch-state')).toMatchObject({
       id: 'watch-state',
       entry: 'watch',
     });
-    expect(resourceByMatch('do', 'aa1c7803e2a846c191102824560a9fac')).toMatchObject({
+    expect(byIdentity('do', 'personal-mcp-subscriptions')).toMatchObject({
       id: 'personal-mcp-subscriptions',
       kind: 'do',
       entry: 'personal-mcp',

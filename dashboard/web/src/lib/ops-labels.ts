@@ -70,6 +70,9 @@ const EVENTS: Readonly<Record<string, string>> = {
   fix_report: '回报修复',
   ci_failed: '修复的 CI 未通过',
   reports_missing: '修复没有回报',
+  passkey_registered: '登记通行密钥',
+  passkey_removed: '移除通行密钥',
+  passkey_proof: '通行密钥验证',
 };
 
 /** What an audit row did: its operation's title, or the event's name. */
@@ -173,6 +176,8 @@ const REFUSALS: Readonly<Record<string, string>> = {
   proof_expired: '通行密钥的验证已过期（2 分钟），请重新验证。',
   proof_used: '这次通行密钥验证已经用过，请重新验证。',
   purpose_mismatch: '通行密钥验证的不是这个操作，请重新验证。',
+  last_passkey: '这是唯一的通行密钥，不能移除：先登记另一个。',
+  purpose_closed: '这个操作现在做不了（状态已变化），没有发起通行密钥验证。刷新后再看。',
   item_changed: '事项已经变化，请看最新内容后再决定。',
   item_not_found: '找不到这个事项。',
   plan_changed: '方案已经变化，请看最新方案后再决定。',
@@ -315,6 +320,25 @@ export const PASSKEY_LABELS: readonly { readonly label: string; readonly name: s
 
 export function passkeyLabel(label: string): string {
   return PASSKEY_LABELS.find((entry) => entry.label === label)?.name ?? label;
+}
+
+/** What a passkey's proof was for (PasskeyPurpose kind codes); an unknown kind shown as it is. */
+const PASSKEY_PURPOSES: Readonly<Record<string, string>> = {
+  approve: '批准方案',
+  home_op: '在 Home 上运行操作',
+  switch: '调高开关',
+  clear_incident: '清除事件',
+  remove_passkey: '移除通行密钥',
+  rotate_platform_ops_key: '更换平台运维密钥',
+  register_passkey: '登记新的通行密钥',
+  quota_plan: '切换用量方案',
+  guard_clear: '解除降载',
+  undo: '撤销改动',
+  decide: '关闭或搁置事项',
+};
+
+export function passkeyPurposeLabel(kind: string): string {
+  return Object.hasOwn(PASSKEY_PURPOSES, kind) ? (PASSKEY_PURPOSES[kind] as string) : kind;
 }
 
 /** An operation's tier: whether a run needs the owner's approval. */

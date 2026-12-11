@@ -55,6 +55,13 @@
   color: var(--product-library-selectable-secondary-on-selected-tint);
   font-weight: 550;
 }
+.sidebar .add-task-nav svg {
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--accent-fill);
+  color: var(--pc-on-accent);
+  stroke-width: 1.8;
+}
 .sidebar .nav-item.selected svg {
   color: var(--accent);
 }
@@ -77,13 +84,6 @@
   color: var(--accent);
   font-weight: 600;
   text-align: left;
-}
-.sidebar .add-task-nav svg {
-  padding: 3px;
-  border-radius: 50%;
-  background: var(--accent-fill);
-  color: var(--pc-on-accent);
-  stroke-width: 1.8;
 }
 .sidebar .add-task-nav kbd {
   margin-left: auto;

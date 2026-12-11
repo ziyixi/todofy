@@ -21,7 +21,7 @@ ENABLED = Path("/sys/module/apparmor/parameters/enabled")
 PROFILES = Path("/sys/kernel/security/apparmor/profiles")
 
 
-def secure_path(path, *, directory=False, mode=None):
+def secure_path(path: str | Path, *, directory: bool = False, mode: int | None = None) -> Path:
     selected = host.real_path(path)
     attributes = selected.stat()
     require(
@@ -35,7 +35,7 @@ def secure_path(path, *, directory=False, mode=None):
     return selected
 
 
-def loaded():
+def loaded() -> str | None:
     require(PROFILES.is_file(), "APPARMOR_STATUS_UNAVAILABLE")
     with PROFILES.open() as source:
         for number, line in enumerate(source):
@@ -45,7 +45,7 @@ def loaded():
     return None
 
 
-def preflight(bundle):
+def preflight(bundle: str | Path) -> bytes:
     require(os.geteuid() == 0, "ROOT_REQUIRED_FOR_OBSERVER_POLICY")
     require(platform.system() == "Linux", "PLATFORM_UNSUPPORTED")
     distribution = platform.freedesktop_os_release()
@@ -83,7 +83,7 @@ def preflight(bundle):
     return content
 
 
-def install(bundle):
+def install(bundle: str | Path) -> None:
     content = preflight(bundle)
     if not DESTINATION.exists():
         host.write_file(DESTINATION, content, mode=0o644)
@@ -91,7 +91,7 @@ def install(bundle):
     require(loaded() == PROFILE + " (enforce)", "OBSERVER_POLICY_NOT_ENFORCING")
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     args = parser.parse_args()

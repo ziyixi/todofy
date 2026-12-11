@@ -11,6 +11,7 @@ Current resource identities are in `config/resources.toml`; application membersh
 | --- | --- |
 | Owner Access apps and the two shared owner policies | `access.tf` |
 | Personal MCP's two operations connections and the operations agent's service token | `access.tf` |
+| The Tasks Mac app's service token, admitted on the Tasks owner app | `access.tf` |
 | Selected GitHub and email-PIN identity providers | `identity.tf` |
 | Exact Mail Hero receiving-address rule | `mail-routing.tf`; enabled after its Worker exists |
 | Dedicated runtime Tunnel, runtime/API CNAMEs and machine Access apps | `platform.tf` |

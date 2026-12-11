@@ -109,6 +109,8 @@ export interface ApiContext {
   /** Whether a Worker secret holds a digest of each route's token too. */
   readonly readArchive: (blob: DayBlob) => Promise<Uint8Array>;
   readonly secretTokens: Readonly<Record<TokenRoute, boolean>>;
+  /** Whether the export routes are served (env.ts exportRoutesOn): while they are not, no export token is made. */
+  readonly exportRoutes: boolean;
 }
 
 /** The Settings fields an update mask may name; denylist_patterns, site_only_patterns and text_retention_days are writable. */
@@ -772,6 +774,8 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
 
   async regenerateMachineToken(request, ctx) {
     const route = tokenRoute(request.name) ?? fail('NOT_FOUND');
+    // Nothing reads an export token while its routes are off; an existing one can still be deleted.
+    if (route === 'export' && !ctx.exportRoutes) fail('NOT_FOUND');
     // A repeated request changes nothing and answers without the token: it is shown once, and never stored.
     if (answered(ctx, request.requestId))
       return once(

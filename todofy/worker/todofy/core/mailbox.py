@@ -10,6 +10,8 @@ import hashlib
 import json
 import re
 from base64 import b64decode, urlsafe_b64encode
+from collections.abc import Mapping
+from typing import Any
 
 # What a read takes of a summary to find its brief: substr(summary, 1, 600).
 BRIEF_SOURCE_CHARS = 600
@@ -25,7 +27,7 @@ _SENTENCE = re.compile(r"[。！？]|[.!?](?=\s|$)")
 _ENDS = ("。", "！", "？", ".", "!", "?")
 
 
-def item_etag(row: dict) -> str:
+def item_etag(row: Mapping[str, Any]) -> str:
     """The immutable summary identity and its mutable task/triage link, without reading the full text."""
     values = [row[key] for key in ("event_id", "created_at", "subject", "task_id", "triaged_at")]
     return hashlib.sha256(json.dumps(values, separators=(",", ":")).encode()).hexdigest()

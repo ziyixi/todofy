@@ -7,6 +7,7 @@ import json
 import random
 import tempfile
 import unittest
+from collections.abc import Sequence
 from datetime import date, timedelta
 from typing import Any
 
@@ -134,7 +135,7 @@ def stories(pairs: list[tuple[str, str]]) -> pd.DataFrame:
 
 
 def run(
-    material: dict[str, Any], events: list[dict[str, Any]] = (), **changes: Any
+    material: dict[str, Any], events: Sequence[dict[str, Any]] = (), **changes: Any
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     material = {**material, "event_observations": pd.DataFrame(list(events))}
     options = {
@@ -162,7 +163,7 @@ class MaterialVersion:
     def __init__(self, material: dict[str, Any]) -> None:
         self.material = material
         self.id = DATASET
-        families = {"news_versions": {}} if material.get("news_versions") is not None else {}
+        families: dict[str, dict[str, Any]] = {"news_versions": {}} if material.get("news_versions") is not None else {}
         self.manifest = {**material["manifest"], "data_families": families}
         self.manifest_sha256 = material["manifest_sha256"]
         self.calendar = material["calendar"]
@@ -194,7 +195,7 @@ class MaterialVersion:
         return self._project(self.material[name], columns)
 
 
-def daily(material: dict[str, Any], events: list[dict[str, Any]] = (), **options: Any) -> pd.DataFrame:
+def daily(material: dict[str, Any], events: Sequence[dict[str, Any]] = (), **options: Any) -> pd.DataFrame:
     """daily_features over ``material`` with ``events`` (default window 03-02..03-23)."""
     material = {**material, "event_observations": pd.DataFrame(list(events))}
     options = {
@@ -540,8 +541,8 @@ class CountSpecTest(unittest.TestCase):
             ),
         ]
         specs = [
-            EventSpec("sec_results", "sec", {"form": {"8-K"}}, {"2.02"}),
-            EventSpec("sec_current", "sec", {"type": {"current"}}),
+            EventSpec("sec_results", "sec", {"form": frozenset({"8-K"})}, frozenset({"2.02"})),
+            EventSpec("sec_current", "sec", {"type": frozenset({"current"})}),
         ]
         for policy, results in (("public_reconstructed", 2), ("observed_content", 3)):
             with self.subTest(policy=policy):
@@ -572,7 +573,7 @@ class CountSpecTest(unittest.TestCase):
         # A filter on a column the observations lack is refused, except the legacy
         # form filter of bundles saved before form.
         with self.assertRaisesRegex(ValueError, "CAPABILITY_MISSING"):
-            daily(fixture(), filings, specs=[EventSpec("x", "sec", {"kind": {"a"}})])
+            daily(fixture(), filings, specs=[EventSpec("x", "sec", {"kind": frozenset({"a"})})])
         proxy = [*filings, event("proxy", form="DEF 14A")]
         self.assertEqual(row(daily(fixture(), proxy)).sec_events_1d, 5)
         formless = [{key: value for key, value in item.items() if key != "form"} for item in proxy]
@@ -581,7 +582,7 @@ class CountSpecTest(unittest.TestCase):
             daily(fixture(), formless, specs=specs[:1])
         for broken in ({"form": "8-K"}, {"form": [1]}):
             with self.subTest(where=broken), self.assertRaises(ValueError):
-                EventSpec("broken", "sec", broken)
+                EventSpec("broken", "sec", broken)  # type: ignore[arg-type]  # deliberately malformed filters
         with self.assertRaisesRegex(ValueError, "unique"):
             daily(fixture(), filings, specs=[specs[0], specs[0]])
 
@@ -602,7 +603,7 @@ class CountSpecTest(unittest.TestCase):
             event_date=cal[76],
             filing_date=cal[76],
         )
-        common = {
+        common: dict[int, tuple[int | None, ...]] = {
             # signal: (5d, 21d, 63d); warm-up windows before the first signal count.
             70: (1, 1, None),
             71: (1, 1, 2),
@@ -610,7 +611,7 @@ class CountSpecTest(unittest.TestCase):
             73: (1, 2, 2),
             74: (1, 2, 2),
         }
-        cases = {
+        cases: dict[str, tuple[list[dict[str, Any]], dict[int, tuple[int | None, ...]]]] = {
             "public_reconstructed": (
                 [*filings, dateonly],
                 {75: (None,) * 3, 80: (None,) * 3, 81: (0, None, None)},
@@ -627,7 +628,7 @@ class CountSpecTest(unittest.TestCase):
             for index, sums in {**common, **tail}.items():
                 with self.subTest(policy=policy, signal=cal[index]):
                     current = row(features, cal[index])
-                    for size, value in zip((5, 21, 63), sums):
+                    for size, value in zip((5, 21, 63), sums, strict=True):
                         total = current[f"sec_events_{size}d"]
                         if value is None:
                             self.assertTrue(pd.isna(total), size)
@@ -810,8 +811,8 @@ class CountSpecTest(unittest.TestCase):
 
 RANDOM_SPECS = (
     *default_specs(),
-    EventSpec("sec_results", "sec", {"form": {"8-K"}}, {"2.02"}),
-    EventSpec("news_typed", "alpaca_news", {"type": {"x", "z"}}),
+    EventSpec("sec_results", "sec", {"form": frozenset({"8-K"})}, frozenset({"2.02"})),
+    EventSpec("news_typed", "alpaca_news", {"type": frozenset({"x", "z"})}),
 )
 
 
@@ -877,8 +878,8 @@ def random_material(seed: int) -> tuple[dict[str, Any], list[str], int]:
             if source == "alpaca_news" and rng.random() < 0.2:
                 row["story_key"] = rng.choice(["s1", "s2"])
             rows.append(row)
-    for source in ("future_x", None, ""):
-        rows.append(event(f"skip-{source}", source=source))
+    for skipped in ("future_x", None, ""):
+        rows.append(event(f"skip-{skipped}", source=skipped))
     checks = []
     for asset in assets:
         for source in ("sec", "alpaca_news", "finnhub_news"):
@@ -905,12 +906,19 @@ def random_material(seed: int) -> tuple[dict[str, Any], list[str], int]:
                         checked_start=str(start) if bounded else rng.choice([None, ""]),
                         checked_end=str(start + timedelta(days=rng.randint(-2, 20))),
                         checked_at=instant(),
-                        status=rng.choice(["checked", "empty", "not_changed", "partial", "partial"] + ["error", "odd"]),
+                        status=rng.choice(["checked", "empty", "not_changed", "partial", "partial", "error", "odd"]),
                         error_code=rng.choice(
-                            ["", "", None, "SOURCE_HISTORY_LIMIT"]
-                            + ["SOURCE_PUBLICATION_COVERAGE_UNKNOWN"]
-                            + ["SOURCE_RESULT_BOUNDARY", "SOURCE_SYMBOL_UNVERIFIED"]
-                            + ["IDENTITY_NOT_LISTED", "SEC_PREDECESSOR_UNMAPPED"]
+                            [
+                                "",
+                                "",
+                                None,
+                                "SOURCE_HISTORY_LIMIT",
+                                "SOURCE_PUBLICATION_COVERAGE_UNKNOWN",
+                                "SOURCE_RESULT_BOUNDARY",
+                                "SOURCE_SYMBOL_UNVERIFIED",
+                                "IDENTITY_NOT_LISTED",
+                                "SEC_PREDECESSOR_UNMAPPED",
+                            ]
                         ),
                     )
                 )
@@ -934,7 +942,7 @@ class ReferenceTest(unittest.TestCase):
         material, _, _ = random_material(3)
         version = MaterialVersion(material)
         signal_days = sorted({clocks.day(day) for day in [*version.calendar[20::7], version.calendar[-1]]})
-        options = {
+        options: dict[str, Any] = {
             "start": signal_days[0],
             "end": signal_days[-1],
             "benchmark": BENCHMARK,
@@ -1028,7 +1036,7 @@ class UnknownSourceTest(unittest.TestCase):
                 base_url=server.base_url,
                 cache_dir=tmp,
             )
-            window = {"start": ds.calendar[6], "end": ds.calendar[10]}
+            window: dict[str, Any] = {"start": ds.calendar[6], "end": ds.calendar[10]}
             daily = ds.daily_features(["AAPL", "GOOG"], time_policy="public_reconstructed", **window)
             self.assertEqual(daily.attrs["provenance"]["skipped_sources"], {"future_x": 1})
             news_day = daily[daily["signal_session"] == date.fromisoformat(ds.calendar[7])]

@@ -1,13 +1,21 @@
 {
   "dashboard/web/src/styles/app.css": {
     "declaration-no-important": 4,
-    "no-descending-specificity": 9
+    "no-descending-specificity": 11,
+    "no-duplicate-selectors": 3
   },
   "dashboard/web/src/styles/base.css": {
-    "no-descending-specificity": 1
+    "no-descending-specificity": 7,
+    "property-no-deprecated": 1
   },
   "fleet/web/src/style.css": {
-    "no-descending-specificity": 5
+    "no-descending-specificity": 15
+  },
+  "links/web/src/styles.css": {
+    "declaration-no-important": 1,
+    "function-disallowed-list": 1,
+    "no-duplicate-selectors": 1,
+    "property-no-deprecated": 1
   },
   "mail-hero/web/src/styles.css": {
     "block-no-empty": 1,
@@ -17,125 +25,81 @@
     "no-duplicate-selectors": 2,
     "property-no-deprecated": 1
   },
+  "mailsort/web/src/styles.css": {
+    "declaration-no-important": 1,
+    "no-descending-specificity": 6,
+    "no-duplicate-selectors": 1
+  },
   "model-router/web/src/style.css": {
     "no-descending-specificity": 17
   },
   "newsletter-console/web/src/style.css": {
-    "no-descending-specificity": 30
-  },
-  "packages/planning-ui/src/dependencies.css": {
-    "declaration-no-important": 1
+    "color-no-hex": 1,
+    "declaration-no-important": 1,
+    "no-descending-specificity": 53
   },
   "packages/planning-ui/src/execution-fields.css": {
-    "color-no-hex": 18,
-    "no-descending-specificity": 5
-  },
-  "packages/planning-ui/src/focus.css": {
-    "declaration-no-important": 12,
-    "no-descending-specificity": 1
+    "no-descending-specificity": 4
   },
   "packages/planning-ui/src/mini-timer.css": {
     "no-descending-specificity": 1
   },
-  "packages/planning-ui/src/planner.css": {
-    "no-descending-specificity": 1
-  },
   "packages/planning-ui/src/planning-week.css": {
-    "no-descending-specificity": 23
+    "no-descending-specificity": 17
   },
   "packages/planning-ui/src/review-board.css": {
-    "declaration-no-important": 8,
-    "no-descending-specificity": 12,
-    "no-duplicate-selectors": 1
+    "no-descending-specificity": 8
   },
   "packages/planning-ui/src/styles.css": {
-    "color-no-hex": 25,
-    "declaration-no-important": 29,
-    "no-descending-specificity": 11,
-    "property-no-deprecated": 1
+    "no-descending-specificity": 10
   },
   "packages/planning-ui/src/weekly-goals.css": {
-    "color-no-hex": 1,
     "no-descending-specificity": 5
   },
   "packages/planning-ui/src/weekly-review.css": {
+    "no-descending-specificity": 1
+  },
+  "packages/ui-shell/src/shell.css": {
     "no-descending-specificity": 2
   },
+  "recall/extension/src/options.css": {
+    "color-no-hex": 24
+  },
   "recall/web/src/styles.css": {
-    "no-descending-specificity": 5
-  },
-  "tasks/web/src/components/color-detail.css": {
-    "color-named": 2,
-    "color-no-hex": 4
-  },
-  "tasks/web/src/components/goal-picker.css": {
-    "color-named": 1,
-    "color-no-hex": 1
-  },
-  "tasks/web/src/components/label-picker.css": {
-    "color-no-hex": 1
-  },
-  "tasks/web/src/components/property-pickers.css": {
-    "color-named": 2,
-    "color-no-hex": 3
+    "color-no-hex": 1,
+    "declaration-no-important": 1,
+    "no-descending-specificity": 11
   },
   "tasks/web/src/components/recurrence-picker.css": {
     "no-descending-specificity": 2
   },
-  "tasks/web/src/components/sidebar-resize.css": {
-    "declaration-no-important": 1
-  },
   "tasks/web/src/components/sidebar.css": {
-    "no-descending-specificity": 3
-  },
-  "tasks/web/src/components/task-children.css": {
-    "color-no-hex": 1,
-    "no-descending-specificity": 6,
-    "no-duplicate-selectors": 1
-  },
-  "tasks/web/src/components/task-dialog.css": {
-    "no-descending-specificity": 1,
-    "no-duplicate-selectors": 1
-  },
-  "tasks/web/src/components/task-drag.css": {
-    "color-no-hex": 1
-  },
-  "tasks/web/src/components/task-menus.css": {
-    "color-named": 2,
-    "color-no-hex": 2
-  },
-  "tasks/web/src/components/task-planning.css": {
-    "declaration-no-important": 1,
-    "no-descending-specificity": 1
-  },
-  "tasks/web/src/components/task-quick-edit.css": {
     "no-descending-specificity": 2
   },
-  "tasks/web/src/components/task-tree.css": {
-    "no-descending-specificity": 5
+  "tasks/web/src/components/task-children.css": {
+    "no-descending-specificity": 4
   },
-  "tasks/web/src/components/upcoming-board.css": {
-    "no-descending-specificity": 1
+  "tasks/web/src/components/task-tree.css": {
+    "no-descending-specificity": 3
   },
   "tasks/web/src/goals.css": {
-    "declaration-no-important": 1,
     "no-descending-specificity": 5
   },
   "tasks/web/src/gtd.css": {
     "no-descending-specificity": 2
   },
   "tasks/web/src/gtd/gtd-time.css": {
-    "color-no-hex": 2,
-    "no-descending-specificity": 7
-  },
-  "tasks/web/src/mail.css": {
-    "color-named": 1
+    "no-descending-specificity": 6
   },
   "tasks/web/src/styles.css": {
-    "color-no-hex": 39,
     "declaration-no-important": 2,
-    "no-descending-specificity": 20,
-    "no-duplicate-selectors": 3,
-    "property-no-deprecated": 1
+    "no-descending-specificity": 10
+  },
+  "todofy/web/src/styles/app.css": {
+    "declaration-no-important": 2,
+    "no-descending-specificity": 3
+  },
+  "watch/web/src/styles.css": {
+    "declaration-no-important": 1
   }
 }

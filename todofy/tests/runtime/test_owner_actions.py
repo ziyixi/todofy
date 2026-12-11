@@ -7,7 +7,7 @@ import hashlib
 import json
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 import httpx
@@ -78,7 +78,7 @@ def actions_worker(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Worker]
         yield worker
 
 
-def _post(worker: Worker, path: str, body: dict[str, object]) -> httpx.Response:
+def _post(worker: Worker, path: str, body: Mapping[str, object]) -> httpx.Response:
     headers = csrf_headers() | {"content-type": "application/json"}
     return worker.owner.post(path, headers=headers, content=json.dumps(body).encode())
 

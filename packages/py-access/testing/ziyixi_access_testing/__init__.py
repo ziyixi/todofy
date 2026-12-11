@@ -85,7 +85,7 @@ def verifier(*, caller: Caller = "identity", down: bool = False) -> AccessVerifi
         ISSUER,
         AUDIENCE,
         caller=caller,
-        jwks_client=LocalKeys(down=down),  # type: ignore[arg-type]
+        jwks_client=LocalKeys(down=down),
     )
 
 

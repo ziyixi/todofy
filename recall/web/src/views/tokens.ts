@@ -32,7 +32,10 @@ type Route = keyof typeof TOKEN_WORDS;
 
 type ShownToken = { readonly name: string; readonly token: string } | null;
 
-/** One list for upload credentials; export access remains optional and folded. */
+/**
+ * One list for upload credentials. The export credential is shown, folded, only while one exists, so it can be renamed
+ * or stopped: the export routes are off (EXPORT_ROUTES), so recall makes no new export token and the view offers none.
+ */
 export function paintTokens(
   ctx: ViewContext,
   box: HTMLElement,
@@ -57,8 +60,11 @@ export function paintTokens(
   const sharedExists = ms(shared.createTime) !== null || shared.workerSecret;
   const active = tokens.filter((item) => !['machineTokens/ingest', 'machineTokens/export'].includes(item.name));
   if (sharedExists) active.push(shared);
-  const exportBox = disclosure('导出口令（可选）', el('ul', { class: 'rows token-list' }, row(exported)));
-  if (shown?.name === exported.name) exportBox.open = true;
+  const exportExists = ms(exported.createTime) !== null || exported.workerSecret;
+  const exportBox = exportExists
+    ? disclosure('导出口令（可选）', el('ul', { class: 'rows token-list' }, row(exported)))
+    : null;
+  if (exportBox !== null && shown?.name === exported.name) exportBox.open = true;
   fill(
     box,
     el('p', { class: 'hint' }, '为口令命名，方便辨认和单独停用。一个口令可用于多台设备。'),
@@ -82,6 +88,8 @@ interface TokenRow {
   readonly label: string;
   readonly made: number | null;
   readonly configuredOnly: boolean;
+  /** Whether recall can make this token anew (a machine token other than the export one). */
+  readonly makes: boolean;
 }
 
 /** One credential, with naming and dangerous actions in the same menu. */
@@ -105,6 +113,8 @@ function tokenRow(
     label: token.label || words?.name || '插件口令',
     made,
     configuredOnly: words !== null && token.workerSecret && made === null,
+    // An export token is only renamed or stopped here; recall makes no new one while its routes are off.
+    makes: words !== null && route !== 'export',
   };
   const until = ms(token.previousExpireTime);
   return el(
@@ -233,7 +243,10 @@ function renameForm(row: TokenRow): { rename: HTMLFormElement; field: HTMLInputE
   return { rename, field };
 }
 
-/** The row menu: rename always, then generate for a configured-only token or regenerate and stop otherwise. */
+/**
+ * The row menu: rename always; a configured-only token recall can make offers a managed one, and any other row offers
+ * regenerate (when recall can make it) and stop.
+ */
 function rowActions(row: TokenRow, rename: HTMLFormElement, field: HTMLInputElement): MenuAction[] {
   const { ctx, words } = row;
   const actions: MenuAction[] = [
@@ -246,7 +259,7 @@ function rowActions(row: TokenRow, rename: HTMLFormElement, field: HTMLInputElem
       },
     ],
   ];
-  if (row.configuredOnly) {
+  if (row.configuredOnly && row.makes) {
     actions.push([
       '生成可管理口令',
       () => {
@@ -254,8 +267,8 @@ function rowActions(row: TokenRow, rename: HTMLFormElement, field: HTMLInputElem
           void regenerate(row, false);
       },
     ]);
-  } else {
-    if (words !== null)
+  } else if (!row.configuredOnly) {
+    if (words !== null && row.makes)
       actions.push(
         [
           '重新生成',

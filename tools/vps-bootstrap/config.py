@@ -7,18 +7,24 @@ import os
 import re
 import stat
 from pathlib import Path
+from typing import NoReturn
 
 
 class BootstrapError(RuntimeError):
     """A fixed safe error code, without paths, credentials or upstream output."""
 
 
-def require(condition, code):
+def fail(code: str) -> NoReturn:
+    raise BootstrapError(code)
+
+
+def require(condition: object, code: str) -> None:
+    """`fail` unless `condition`; where the type checker must learn from the check, `if not ...: fail(...)`."""
     if not condition:
-        raise BootstrapError(code)
+        fail(code)
 
 
-def read_json(path, limit=262144, *, private=False):
+def read_json(path: str | Path, limit: int = 262144, *, private: bool = False) -> dict:
     path = Path(path)
     require(path.is_file() and not path.is_symlink(), "INPUT_FILE_INVALID")
     attributes = path.stat()
@@ -40,7 +46,7 @@ def read_json(path, limit=262144, *, private=False):
     return value
 
 
-def checksum(path):
+def checksum(path: str | Path) -> str:
     digest = hashlib.sha256()
     with Path(path).open("rb") as source:
         for chunk in iter(lambda: source.read(65536), b""):
@@ -48,7 +54,7 @@ def checksum(path):
     return digest.hexdigest()
 
 
-def load_bundle(directory):
+def load_bundle(directory: str | Path) -> dict:
     directory = Path(directory)
     value = read_json(directory / "manifest.json")
     require(
@@ -171,7 +177,7 @@ def load_bundle(directory):
     return value
 
 
-def operations_keys(text):
+def operations_keys(text: str) -> bool:
     """PLATFORM_OPS_PUBLIC_KEYS as the daemon reads it: 1 to 4 {key_id: unpadded base64url raw Ed25519 key}."""
     try:
         keys = json.loads(text) if len(text.encode()) <= 4096 else None
@@ -190,7 +196,7 @@ def operations_keys(text):
     )
 
 
-def credentials(path, allowed):
+def credentials(path: str | Path, allowed: dict) -> dict:
     value = read_json(path, private=True)
     # Older recovery artifacts may carry the retired gateway environment; it is ignored and never applied.
     require(

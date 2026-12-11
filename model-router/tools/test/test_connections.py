@@ -2,15 +2,17 @@
 
 import importlib.util
 import io
-from contextlib import redirect_stdout
-from pathlib import Path
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
 from unittest.mock import Mock
 
 SPEC = importlib.util.spec_from_file_location(
     "router_connections", Path(__file__).absolute().parents[1] / "check_connections.py"
 )
+if SPEC is None or SPEC.loader is None:
+    raise ImportError("cannot load check_connections.py")
 connections = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(connections)
 ACCOUNT = "a" * 32

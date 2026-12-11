@@ -3,7 +3,7 @@ import type { NewsletterConfigSync } from '@ziyixi/proto/fleet/telemetry/v1/host
 import fixture from '../../../contracts/fleet-report-v1/fixtures/healthy.json';
 import appsFixture from '../../../contracts/fleet-report-v1/fixtures/workload_apps.json';
 import inventoryFixture from '../../../contracts/fleet-report-v1/fixtures/workload_inventory.json';
-import { DAEMON_UNKNOWN_GRACE_MS, statusSnapshot, WORKLOAD_UNREADY_GRACE_MS } from '../src/health.ts';
+import { DAEMON_UNKNOWN_GRACE_MS, dueDeliveryDate, statusSnapshot, WORKLOAD_UNREADY_GRACE_MS } from '../src/health.ts';
 import { freshness, parseReport, reportCodes } from '../src/report.ts';
 
 const NOW = Date.parse('2026-10-03T00:00:00Z');
@@ -606,17 +606,45 @@ describe('Newsletter process and release projection', () => {
 });
 
 describe('Newsletter daily delivery evidence', () => {
-  it('reports a missed day only after the 07:00 Los Angeles window and its DST margin', () => {
-    expect(codes(delivered('provider_accepted', '2026-10-01T22:00:00Z'))).not.toContain('newsletter_delivery_overdue');
-    expect(codes(delivered('provider_accepted', '2026-10-01T19:00:00Z'))).toContain('newsletter_delivery_overdue');
-    const view = newsletterStatus(delivered('provider_accepted', '2026-10-01T19:00:00Z'));
+  const overdue = (time: string, now: string) =>
+    codes(delivered('provider_accepted', time), Date.parse(now)).includes('newsletter_delivery_overdue');
+
+  it("reports a missed day once that day's 09:30 Los Angeles target has passed", () => {
+    // NOW is 17:00 PDT on 2026-10-02: today's delivery was due at 09:30.
+    expect(codes(delivered('provider_accepted', '2026-10-02T13:30:00Z'))).not.toContain('newsletter_delivery_overdue');
+    expect(codes(delivered('provider_accepted', '2026-10-01T22:00:00Z'))).toContain('newsletter_delivery_overdue');
+    const view = newsletterStatus(delivered('provider_accepted', '2026-10-01T22:00:00Z'));
     expect(view.health).toBe('degraded');
     expect(view.signals).toContainEqual({
       code: 'newsletter_delivery_overdue',
       severity: 'warning',
-      since: '2026-10-01T19:00:00Z',
+      since: '2026-10-01T22:00:00Z',
       metrics: {},
     });
+  });
+  it('waits until 09:30 in Los Angeles, in summer and in winter time', () => {
+    expect(overdue('2026-10-01T13:30:00Z', '2026-10-02T16:29:00Z')).toBe(false);
+    expect(overdue('2026-10-01T13:30:00Z', '2026-10-02T16:30:00Z')).toBe(true);
+    // 2026-12-11: the edition of 12-11 was never sent; the 28 h rule would have warned only at 18:27Z.
+    expect(overdue('2026-12-10T14:27:39Z', '2026-12-11T17:29:00Z')).toBe(false);
+    expect(overdue('2026-12-10T14:27:39Z', '2026-12-11T17:30:00Z')).toBe(true);
+    expect(overdue('2026-12-11T17:10:00Z', '2026-12-11T17:30:00Z')).toBe(false);
+  });
+  it("judges the previous day before 09:30 and counts only a delivery made on that day's calendar date", () => {
+    // 00:00 PDT on 2026-10-03: 2026-10-02 is due, delivered at 06:30 PDT.
+    expect(overdue('2026-10-02T13:30:00Z', '2026-10-03T07:00:00Z')).toBe(false);
+    // 23:59 PDT on 2026-10-01 is the day before.
+    expect(overdue('2026-10-02T06:59:00Z', '2026-10-03T07:00:00Z')).toBe(true);
+  });
+  it('keeps the previous day across the 23 h and 25 h DST days', () => {
+    // 2027-03-14 springs forward: at 00:30 PDT on 03-15 the due day is 03-14, not 03-13.
+    expect(dueDeliveryDate(Date.parse('2027-03-15T07:30:00Z'))).toBe('2027-03-14');
+    expect(overdue('2027-03-14T13:30:00Z', '2027-03-15T07:30:00Z')).toBe(false);
+    expect(overdue('2027-03-13T14:30:00Z', '2027-03-15T07:30:00Z')).toBe(true);
+    // 2026-11-01 falls back: at 00:30 PST on 11-02 the due day is 11-01.
+    expect(dueDeliveryDate(Date.parse('2026-11-02T08:30:00Z'))).toBe('2026-11-01');
+    expect(dueDeliveryDate(Date.parse('2026-11-01T17:30:00Z'))).toBe('2026-11-01');
+    expect(dueDeliveryDate(Date.parse('2026-11-01T17:29:00Z'))).toBe('2026-10-31');
   });
   it('waits for an unknown provider outcome to outlive one run before warning', () => {
     expect(codes(delivered('unknown', '2026-10-02T22:00:00Z'))).not.toContain('newsletter_delivery_overdue');

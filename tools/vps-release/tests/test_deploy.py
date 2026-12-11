@@ -15,11 +15,12 @@ from ziyixi_proto.platform.runtime.v1 import runtime_service_pb as service
 from ziyixi_proto.rpc_status import RpcError, status_body
 from ziyixi_proto.wire_json import to_wire
 
-TOOL = Path(__file__).absolute().parents[1]
-sys.path.insert(0, str(TOOL))
+sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
 from deploy import BINDINGS, Deployment, verified_snapshot
 from release_identity import reconcile_id, release_id, resume_id, verified_images
 from transport import ReleaseFailure, TransientFailure, Transport, request_parts
+
+TOOL = Path(__file__).absolute().parents[1]
 
 SHA = "a" * 40
 IDENTITY = release_id(SHA)

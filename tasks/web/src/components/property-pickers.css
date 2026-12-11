@@ -43,7 +43,7 @@
   color: var(--muted);
 }
 .destination-inbox {
-  color: #246fe0;
+  color: var(--pc-todo-fixed-blue);
 }
 .destination-context {
   display: block;
@@ -61,12 +61,12 @@
   max-height: var(--available-height);
   overflow: auto;
   padding: 4px;
-  background: white;
+  background: var(--pc-white);
   color: var(--pc-fg-2);
   border: 1px solid var(--pc-line);
   border-radius: 8px;
   font-size: 13px;
-  box-shadow: 0 4px 20px #00000026;
+  box-shadow: 0 4px 20px var(--pc-shade-26);
   outline: none;
   transform-origin: var(--transform-origin);
   transition:
@@ -175,7 +175,7 @@
   font-size: 12px;
 }
 .schedule-preview {
-  color: #058527;
+  color: var(--pc-todo-fixed-green);
 }
 .schedule-error {
   color: var(--pc-danger);
@@ -251,7 +251,7 @@
 }
 .calendar-day[aria-selected='true'] {
   background: var(--accent-fill);
-  color: white;
+  color: var(--pc-white);
 }
 .calendar-day:focus-visible {
   outline: 2px solid var(--accent);

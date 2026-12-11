@@ -8,8 +8,9 @@ Read the root rules, [README](README.md), [design](docs/design.md) and [verifica
   of its planning stage; Steps inherit their direct parent's KR. Task completion never writes Goal progress or
   confirms milestones. GoalCatalog contains bounded definitions, not progress history; normal task views do not
   fetch it. Keep source OKRs and private import inputs out of Git. See [Goals](docs/goals.md).
-- TasksApi grants generic `read` or `read-write` binding access; TaskInbox grants create-only access per `source`
-  (`home`, `watch`). Do not hardcode other caller app names. Mail conversion and the Mail categories are Tasks
+- TasksApi grants generic `read` or `read-write` binding access, or `mcp`: only the methods in
+  `worker/src/binding-access.ts`. TaskInbox grants create-only access per `source` (`watch`, `private-app`). Do not
+  hardcode other caller app names. Mail conversion and the Mail categories are Tasks
   features over Todofy's Mail entry (`MAIL`); Todofy owns mail content and never writes a task.
 - Tasks owns task content, planning facts, dependencies, Plan, Focus and time, the GTD days and the weekly review;
   Todofy owns mail. Share code

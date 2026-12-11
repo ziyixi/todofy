@@ -5,9 +5,9 @@ imports those locks for builds and tests. Third-party source is downloaded with 
 
 | Ecosystem | Version declaration | Lock |
 | --- | --- | --- |
-| Node | Root pnpm catalog, Node 26.9.0 (`MODULE.bazel`, mirrored in `.node-version` for Actions), pnpm 11.25.0 | `pnpm-lock.yaml` |
-| Python | Root uv workspace/constraints, Python 3.14.7 | `uv.lock` |
-| Go | Root `go.mod`, Go 1.27.1 in `MODULE.bazel` | Root `go.sum` |
+| Node | Root pnpm catalog, Node 26.15.0 (`MODULE.bazel`, mirrored in `.node-version` for Actions), pnpm 11.25.0 | `pnpm-lock.yaml` |
+| Python | Root uv workspace/constraints, Python 3.14.11 | `uv.lock` |
+| Go | Root `go.mod`, Go 1.27.5 in `MODULE.bazel` | Root `go.sum` |
 | Bazel and rules | `.bazelversion`, `MODULE.bazel` | `MODULE.bazel.lock` |
 
 Node members use `catalog:` for external packages and `workspace:*` for shared repository packages. Python members
@@ -64,3 +64,19 @@ explicit checksums/digests.
 CI follows native dependency edges through these imported packages. It does not maintain a second manual version or
 file-to-application map. Each production image is checked and published independently; runtime identity comes from
 its release receipt and observed workload, not from a lock file alone.
+
+## Audit locked dependencies
+
+The daily [Dependency audit](../.github/workflows/dependency-audit.yml) runs the OSV-Scanner release that
+`tools/dependency-audit/audit.py` pins by version and SHA-256 over `pnpm-lock.yaml`, `uv.lock` and `go.mod` (the
+scanner reads Go's module versions from `go.mod`; `go.sum` only checks their hashes). `known.json` holds hashed keys of
+the recorded findings; a finding outside it fails the run with `DEPENDENCY_AUDIT_NEW_FINDINGS new=<n>`, and
+the public log names no package, version or advisory. To see them, on your own machine:
+
+```sh
+python3 tools/dependency-audit/audit.py install --into /tmp/osv-scanner
+python3 tools/dependency-audit/audit.py scan --scanner /tmp/osv-scanner --show
+```
+
+Upgrade the dependency where a fixed version exists. Record a finding with `--write-baseline` only once it has been
+looked at and cannot be upgraded yet; rewrite the baseline after upgrades too, so keys of fixed findings leave it.

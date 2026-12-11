@@ -574,7 +574,6 @@ generated `STATUS_APPS`). Each reads FleetState's latest signed host observation
 Every VPS app's status carries its own labelled workloads' `workload_unready` and `workload_job_failed` with counters
 `workloads`, `workloads_unready`, `jobs_failed` (Newsletter's and the gateway's main Deployment are judged by their
 process evidence instead); Fleet's own status carries the remaining workloads' (other apps', private and unlabelled).
-`NewsletterOps` and `CodexGatewayOps` remain only for the release before Home binds `VpsOps`.
 Replaying the same receipt never refreshes its receive time. Stale business counters are omitted and unavailable
 counts remain unknown.
 
@@ -585,7 +584,8 @@ Fleet reports heartbeat and available capacity counters; Newsletter adds fresh q
 
 Newsletter unknown records warn only for delivery/packet/Notion side effects. Interrupted activities alone remain
 informational. `unknown_revision` keys dismissal, so reducing a count does not reopen an incident. Delivery is
-independently overdue after 28 hours without accepted evidence, or 2.5 hours while the latest send is unknown;
+independently overdue once 09:30 America/Los_Angeles passes with no accepted delivery on that calendar day (before
+09:30, on the previous day), or 2.5 hours while the latest send is unknown;
 a rejected latest send reports `newsletter_delivery_rejected`. These observations never authorize an uncertain retry.
 
 ## Model Router

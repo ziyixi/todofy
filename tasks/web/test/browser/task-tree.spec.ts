@@ -1,5 +1,5 @@
 import { dragTask, beginTaskDrag, dropTaskOn } from './drag';
-import { createResource } from './seed';
+import { createResource, readTask } from './seed';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 function creator(request: APIRequestContext, resource = 'tasks') {
@@ -10,7 +10,7 @@ test('subtasks start folded and load only on expansion, with nested steps, editi
   page,
   request,
 }) => {
-  const create = await creator(request);
+  const create = creator(request);
   const parent = await create({
     title: `Synthetic tree parent ${crypto.randomUUID()}`,
   });
@@ -105,7 +105,7 @@ test('subtasks start folded and load only on expansion, with nested steps, editi
     .toEqual([sibling.title, 'Synthetic tree edited child', step.title]);
   await list.getByRole('button', { name: `Complete ${sibling.title}`, exact: true }).click();
   await expect(list.getByText(sibling.title, { exact: true })).toHaveCount(0);
-  expect((await (await request.get(`/api/tasks/v1/tasks/${sibling.id}`)).json()).completed).toBe(true);
+  expect((await readTask(request, sibling.id)).completed).toBe(true);
   await page.getByRole('checkbox', { name: 'Completed', exact: true }).check();
   await expect(list.getByText(sibling.title, { exact: true })).toBeVisible();
   await expect(list.getByRole('button', { name: `Reopen ${sibling.title}`, exact: true })).toBeVisible();
@@ -115,7 +115,7 @@ test('subtasks start folded and load only on expansion, with nested steps, editi
 });
 
 test('adding the first child in details makes its parent expandable in the main list', async ({ page, request }) => {
-  const create = await creator(request);
+  const create = creator(request);
   const parent = await create({
     title: `Synthetic first child parent ${crypto.randomUUID()}`,
   });
@@ -147,7 +147,7 @@ test('adding the first child in details makes its parent expandable in the main 
 });
 
 test('a matching Today subtask is not duplicated when its parent expands', async ({ page, request }) => {
-  const create = await creator(request);
+  const create = creator(request);
   const parent = await create({
     title: `Synthetic dated tree ${crypto.randomUUID()}`,
     due_date: '2000-01-01',
@@ -179,7 +179,7 @@ test('a matching Today subtask is not duplicated when its parent expands', async
 });
 
 test('expanded children use bounded pages and participate in selected-task actions', async ({ page, request }) => {
-  const create = await creator(request);
+  const create = creator(request);
   const parent = await create({
     title: `Synthetic paged tree ${crypto.randomUUID()}`,
   });
@@ -217,7 +217,7 @@ test('task details reorder both subtasks and steps by dragging and keep the save
   page,
   request,
 }) => {
-  const create = await creator(request);
+  const create = creator(request);
   const parent = await create({
     title: `Synthetic editor order ${crypto.randomUUID()}`,
   });
@@ -294,7 +294,7 @@ test('task details reorder both subtasks and steps by dragging and keep the save
     [stepA, 'step', 30],
     [stepB, 'step', 45],
   ] as const) {
-    const saved = await (await request.get(`/api/tasks/v1/tasks/${child.id}`)).json();
+    const saved = await readTask(request, child.id);
     expect(saved.parent_id).toBe(parent.id);
     expect(saved.kind).toBe(kind);
     expect(saved.duration_minutes || 0).toBe(duration);
@@ -306,7 +306,7 @@ test('saving directly opened tasks, subtasks and steps closes each editor and re
   page,
   request,
 }) => {
-  const create = await creator(request);
+  const create = creator(request);
   const parent = await create({
     title: `Synthetic saving parent ${crypto.randomUUID()}`,
   });
@@ -339,17 +339,15 @@ test('saving directly opened tasks, subtasks and steps closes each editor and re
       await title.fill(`${task.title} ${suffix}`);
       await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
       await expect(dialog).not.toBeVisible();
-      expect((await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json()).title).toBe(
-        `${task.title} ${suffix}`,
-      );
+      expect((await readTask(request, task.id)).title).toBe(`${task.title} ${suffix}`);
     }
-    const before = await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json();
+    const before = await readTask(request, task.id);
     const writes = patches;
     await page.goto(`/?task=${task.id}#/inbox`);
     await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
     await expect(dialog).not.toBeVisible();
     expect(patches).toBe(writes);
-    expect((await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json()).etag).toBe(before.etag);
+    expect((await readTask(request, task.id)).etag).toBe(before.etag);
   }
 });
 
@@ -357,10 +355,8 @@ test('main-list dragging can detach a subtask without changing its dates, projec
   page,
   request,
 }) => {
-  const project = await (
-    await creator(request, 'projects')
-  )({ title: `Synthetic detach project ${crypto.randomUUID()}` });
-  const create = await creator(request);
+  const project = await creator(request, 'projects')({ title: `Synthetic detach project ${crypto.randomUUID()}` });
+  const create = creator(request);
   const parent = await create({
     title: `Synthetic detach parent ${crypto.randomUUID()}`,
     project_id: project.id,
@@ -386,7 +382,7 @@ test('main-list dragging can detach a subtask without changing its dates, projec
     kind: 'step',
     duration_minutes: 45,
   });
-  const before = await (await request.get(`/api/tasks/v1/tasks/${child.id}`)).json();
+  const before = await readTask(request, child.id);
   await page.goto(`/#/project/${project.id}`);
   await page
     .getByRole('button', {
@@ -424,12 +420,12 @@ test('main-list dragging can detach a subtask without changing its dates, projec
     parent.title,
     other.title,
   ]);
-  const after = await (await request.get(`/api/tasks/v1/tasks/${child.id}`)).json();
+  const after = await readTask(request, child.id);
   expect(after.parent_id || '').toBe('');
-  for (const key of ['id', 'kind', 'project_id', 'section_id', 'due_date', 'deadline', 'priority'])
+  for (const key of ['id', 'kind', 'project_id', 'section_id', 'due_date', 'deadline', 'priority'] as const)
     expect(after[key]).toEqual(before[key]);
   for (const descendant of [grandchild, step])
-    expect((await (await request.get(`/api/tasks/v1/tasks/${descendant.id}`)).json()).parent_id).toBe(child.id);
+    expect((await readTask(request, descendant.id)).parent_id).toBe(child.id);
   await page
     .getByRole('button', {
       name: `Expand subtasks for ${child.title}`,
@@ -445,7 +441,7 @@ test("an expanded branch deletes subtasks and steps at once, updates the parent'
   page,
   request,
 }) => {
-  const create = await creator(request);
+  const create = creator(request);
   const parent = await create({
     title: `Synthetic branch edits ${crypto.randomUUID()}`,
   });
@@ -518,7 +514,7 @@ test('an expanded branch stays open after a reload and in another view until it 
   page,
   request,
 }) => {
-  const create = await creator(request);
+  const create = creator(request);
   const label = await createResource(request, 'labels', {
     title: `synthetic-remembered-${crypto.randomUUID().slice(0, 8)}`,
     color: '#246fe0',

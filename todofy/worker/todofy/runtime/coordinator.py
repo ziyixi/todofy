@@ -10,8 +10,6 @@ COORDINATOR binding, which calls these methods over JS RPC after its own checks
     newsletter_auth_failure()              count a failed Basic credential -> 401 | 429
     owner_ui(owner, method, request, cursor)   the owner API todofy.ui.v1 (owner_ui.py) for the Access owner
     mail(method, request)                  the Mail entry todofy.mail.v1 (mail.py) for the Workers bound to it
-    owner_api(owner, method, path, ...)    the owner API before todofy.ui.v1 (api.py), for the previous gateway
-                                           during this deploy only; removed in the next release
     setup()                                the core's facts for the setup page -> dict
     ops_status() / ops_set_guard(json) /   the gateway's ``Ops`` entrypoint (contracts/ops-v1):
     ops_canary_result(id)                      {"ok": value} or {"error": OpsErrorCode}
@@ -85,7 +83,7 @@ from todofy.runtime import (
     second_copy,
 )
 from todofy.runtime.config import flag, integer, source_id
-from todofy.runtime.http import NO_CONTENT, Result, failed, not_found, ok
+from todofy.runtime.http import NO_CONTENT, Result, failed, not_found
 from todofy.runtime.interop import now_ms, now_s, read_capped, sha256_hex
 from todofy.runtime.ledger import WORKER, CompletedSummary, EventRow, OwnerAction
 from todofy.runtime.owner_ui import handle as handle_owner_ui
@@ -111,12 +109,16 @@ USAGE_KEEP_DAYS = 7
 DO_SCHEMA = (
     # Neither todoist_blocked_until nor next_reminder_check is read any more: Tasks has no account-wide block, and
     # Home sends the daily reminder.
-    "CREATE TABLE IF NOT EXISTS control (id INTEGER PRIMARY KEY CHECK (id = 1),"
-    " next_reminder_check INTEGER NOT NULL DEFAULT 0, next_report INTEGER NOT NULL DEFAULT 0,"
-    " next_maintenance INTEGER NOT NULL DEFAULT 0, todoist_blocked_until INTEGER NOT NULL DEFAULT 0)",
+    (
+        "CREATE TABLE IF NOT EXISTS control (id INTEGER PRIMARY KEY CHECK (id = 1),"
+        " next_reminder_check INTEGER NOT NULL DEFAULT 0, next_report INTEGER NOT NULL DEFAULT 0,"
+        " next_maintenance INTEGER NOT NULL DEFAULT 0, todoist_blocked_until INTEGER NOT NULL DEFAULT 0)"
+    ),
     "INSERT INTO control (id) VALUES (1) ON CONFLICT DO NOTHING",
-    "CREATE TABLE IF NOT EXISTS llm_usage (day TEXT PRIMARY KEY, reserved_tokens INTEGER NOT NULL DEFAULT 0,"
-    " used_tokens INTEGER NOT NULL DEFAULT 0, calls INTEGER NOT NULL DEFAULT 0)",
+    (
+        "CREATE TABLE IF NOT EXISTS llm_usage (day TEXT PRIMARY KEY, reserved_tokens INTEGER NOT NULL DEFAULT 0,"
+        " used_tokens INTEGER NOT NULL DEFAULT 0, calls INTEGER NOT NULL DEFAULT 0)"
+    ),
     # The Todoist call window, the Plus metadata cache and the one-time brief backfill of the releases before.
     "DROP TABLE IF EXISTS todoist_calls",
     "DROP TABLE IF EXISTS plus_cache",
@@ -131,13 +133,14 @@ DO_SCHEMA = (
     "DROP TABLE IF EXISTS ops_report",
     "CREATE TABLE IF NOT EXISTS report_requests (hour_bucket INTEGER PRIMARY KEY, count INTEGER NOT NULL)",
     # Failed precompute attempts per report and UTC day (reports.tick caps them).
-    "CREATE TABLE IF NOT EXISTS report_failures (kind TEXT NOT NULL, top_n INTEGER NOT NULL, day TEXT NOT NULL,"
-    " count INTEGER NOT NULL, PRIMARY KEY (kind, top_n, day))",
+    (
+        "CREATE TABLE IF NOT EXISTS report_failures (kind TEXT NOT NULL, top_n INTEGER NOT NULL, day TEXT NOT NULL,"
+        " count INTEGER NOT NULL, PRIMARY KEY (kind, top_n, day))"
+    ),
     # Summary reservations whose Gemini call is in flight: settled by the step itself, or
     # by the next alarm after an eviction (counted as spent, like reports._generate).
     "CREATE TABLE IF NOT EXISTS llm_inflight (event_id TEXT PRIMARY KEY, day TEXT NOT NULL, reserved INTEGER NOT NULL)",
 )
-MAX_OWNER_CHARS = 254
 NEWSLETTER_KINDS = frozenset({reports.SUMMARY, reports.RECOMMENDATION})
 TICK_COLUMNS = ("next_report", "next_maintenance")
 SET_CONTROL = {column: f"UPDATE control SET {column} = ? WHERE id = 1" for column in TICK_COLUMNS}
@@ -221,29 +224,12 @@ class TodofyCore(DurableObject):
         """A newsletter request whose Basic credential the gateway rejected."""
         return await self._answer(reports.count_auth_failure(self.env.DB, now_s()))
 
-    async def owner_api(
-        self, owner: str, method: str, path: str, query: str, content_length: str | None, body: Any
-    ) -> dict[str, Any]:
-        """One request of the owner API before todofy.ui.v1, for the canonical owner the gateway verified with Access.
-
-        Only the gateway deployed before todofy.ui.v1 calls it, while CI deploys the new gateway after this core
-        (docs/gateway-contract.md §6.4). Remove it, and api.py's routes, in the next release."""
-        if "@" not in owner or len(owner) > MAX_OWNER_CHARS:
-            return failed(401, ApiError.UNAUTHORIZED).wire()
-        if method == "POST" and flag(self.env, "MAINTENANCE_MODE"):
-            return failed(503, ApiError.MAINTENANCE).wire()
-        if method == "POST" and backup.holds_ledger(self.env, self.sql, now_s()):
-            # A backup job keeps the ledger still for a minute or so (at most its lease).
-            return failed(503, ApiError.UNAVAILABLE).wire()
-        request = api.OwnerRequest(method, path, query, content_length, body)
-        return await self._answer(api.handle(request, self.env, self, owner))
-
     async def owner_ui(self, owner: str, method: str, request: str, cursor: str | None = None) -> dict[str, Any]:
         """One todofy.ui.v1 rpc (proto/todofy/ui/v1) for the canonical owner the gateway verified with Access:
         ``request`` is the decoded request as wire JSON, ``cursor`` the JSON of its page token's cursor. Answers
         {"ok", "next_cursor"} or {"error", "detail", "retry_after"} (runtime/owner_ui.py), never raises for an
         expected outcome."""
-        return await handle_owner_ui(self.env, self, owner, method, request, cursor)
+        return await handle_owner_ui(self.env, self, owner, method, request_json=request, cursor_json=cursor)
 
     def setup(self) -> dict[str, Any]:
         """The core's facts for the setup page (never secret values)."""
@@ -262,7 +248,7 @@ class TodofyCore(DurableObject):
         now = now_s()
         try:
             return {"ok": await ops.status(self.env, self, now)}
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # status is a value, never thrown
             # D1 or storage failed: report it as a value (health "down"), never throw.
             _log(ops="status_unavailable", error=type(exc).__name__)
             return {"ok": ops.unavailable(self.env, self.sql, now)}
@@ -279,7 +265,7 @@ class TodofyCore(DurableObject):
                 await self.wake()
         except ops_rules.InvalidInput:
             return self._ops_error(ops_rules.OpsError.INVALID_INPUT)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # any other failure answers UNAVAILABLE
             _log(ops="set_guard_failed", error=type(exc).__name__)
             return self._ops_error(ops_rules.OpsError.UNAVAILABLE)
         _log(ops="guard", level=state["level"], reason=state["reason"])
@@ -291,7 +277,7 @@ class TodofyCore(DurableObject):
             return {"ok": await ops.canary(self.env, self.sql, checked, now_s())}
         except ops_rules.InvalidInput:
             return self._ops_error(ops_rules.OpsError.INVALID_INPUT)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # any other failure answers UNAVAILABLE
             _log(ops="canary_result_failed", error=type(exc).__name__)
             return self._ops_error(ops_rules.OpsError.UNAVAILABLE)
 
@@ -306,7 +292,7 @@ class TodofyCore(DurableObject):
                 await self.wake()
         except ops_rules.InvalidInput:
             return self._ops_error(ops_rules.OpsError.INVALID_INPUT)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # any other failure answers UNAVAILABLE
             # D1 or storage failed, or the ledger is full (op_catalog.LedgerFull).
             _log(ops="run_op_failed", error=type(exc).__name__)
             return self._ops_error(ops_rules.OpsError.UNAVAILABLE)
@@ -319,7 +305,7 @@ class TodofyCore(DurableObject):
             run = op_catalog.read(self, catalog_rules.run_id(run_id), now_ms())
         except ops_rules.InvalidInput:
             return self._ops_error(ops_rules.OpsError.INVALID_INPUT)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # any other failure answers UNAVAILABLE
             _log(ops="get_op_run_failed", error=type(exc).__name__)
             return self._ops_error(ops_rules.OpsError.UNAVAILABLE)
         return {"error": "not_found"} if run is None else {"ok": run}
@@ -348,7 +334,13 @@ class TodofyCore(DurableObject):
             return failed(400, ApiError.INVALID_PAYLOAD)
         digest = await sha256_hex(body)
         stored = await ledger.ingest(
-            self.env.DB, source_id(self.env), event.event_id, body.decode(), digest, now_s(), event.canary_run_id
+            self.env.DB,
+            source_id(self.env),
+            event.event_id,
+            body.decode(),
+            digest,
+            now=now_s(),
+            canary_run_id=event.canary_run_id,
         )
         _log(ingest=stored, event_id=event.event_id, canary=event.canary_run_id is not None)
         if stored == ledger.Stored.CONFLICT:
@@ -367,17 +359,8 @@ class TodofyCore(DurableObject):
         if current is None or current > now:
             await self.ctx.storage.setAlarm(now)
 
-    async def reconcile(
-        self, owner: str, event_id: str, action: str, version: int, action_request_id: str, task_id: str | None
-    ) -> Result:
-        """An owner action on one event (api.reconcile validated the request)."""
-        refused = await self.apply_reconcile(owner, event_id, action, version, action_request_id, task_id)
-        if refused is not None:
-            return failed(409 if refused != ApiError.NOT_FOUND else 404, refused)
-        return await self.event(event_id)
-
     async def apply_reconcile(
-        self, owner: str, event_id: str, action: str, version: int, action_request_id: str, task_id: str | None
+        self, owner: str, event_id: str, action: str, version: int, *, action_request_id: str, task_id: str | None
     ) -> ApiError | None:
         """Apply (or replay) an owner action; the refusal's code, or None when the event now reflects it.
 
@@ -403,21 +386,14 @@ class TodofyCore(DurableObject):
             columns = {"attempt_count": 0, "crashes": 0, "next_attempt_at": now}
         else:  # allowed_actions offers nothing else but DISMISS
             to, code, columns = EventState.IGNORED, Code.DISMISSED_BY_OWNER, {"next_attempt_at": 0}
-        moved = await ledger.transition(db, row, to, actor=ledger.OWNER, now=now, code=code, action=recorded, **columns)
+        moved = await ledger.transition(
+            db, row, to, actor=ledger.OWNER, now=now, code=code, completed=None, action=recorded, **columns
+        )
         if moved is None:
             return ApiError.VERSION_CONFLICT
         _log(reconcile=action, event_id=event_id, state=to)
         await self.wake()
         return None
-
-    async def recompute(self, owner: str, action_request_id: str, kind: str, top_n: int) -> Result:
-        """The owner's report recompute, replayed by action_request_id (api.recompute validated it)."""
-        status, result = await self.recompute_outcome(owner, action_request_id, kind, top_n)
-        if status == 200:
-            return ok(result)
-        if status == 409:
-            return failed(409, ApiError.ACTION_REQUEST_CONFLICT)
-        return reports.report_error(status, result, now_s())
 
     async def recompute_outcome(self, owner: str, action_request_id: str, kind: str, top_n: int) -> tuple[int, Any]:
         """(200, the report dict) or (status, ApiError): a new computation, or the replay of a stored report.
@@ -429,14 +405,16 @@ class TodofyCore(DurableObject):
         RECOMPUTE_CLAIM_STALE_S)."""
         db, now = self.env.DB, now_s()
         request_hash = _request_hash({"kind": kind, "top_n": top_n})
-        claim = await ledger.claim_action(db, owner, action_request_id, "recompute", request_hash, now)
+        claim = await ledger.claim_action(db, owner, action_request_id, "recompute", request_hash, now=now)
         if claim.claim == ledger.Claim.CONFLICT:
             return 409, ApiError.ACTION_REQUEST_CONFLICT
         if claim.claim == ledger.Claim.REPLAY:
             if claim.http_status == 200:
                 return 200, json.loads(claim.result_ref or "null")
             stale_before = now - RECOMPUTE_CLAIM_STALE_S
-            if not await ledger.take_over_action(db, owner, action_request_id, request_hash, now, stale_before):
+            if not await ledger.take_over_action(
+                db, owner, action_request_id, request_hash, now=now, stale_before=stale_before
+            ):
                 return 503, ApiError.UNAVAILABLE
         status, result = await self.compute_report(kind, top_n, now)
         if status == 200:
@@ -448,16 +426,14 @@ class TodofyCore(DurableObject):
     async def compute_report(self, kind: str, top_n: int, now: int) -> tuple[int, Any]:
         """(200, report) or (status, ApiError) for one on-demand report (newsletter or owner)."""
         try:
-            return 200, await reports.compute(self.env, self, kind, top_n, now, REPORT_ON_DEMAND_BUDGET * 1000)
+            return 200, await reports.compute(
+                self.env, self, kind, top_n, now, budget_ms=REPORT_ON_DEMAND_BUDGET * 1000
+            )
         except reports.ReportError as exc:
             return exc.status, exc.code
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # any other failure answers 503
             _log(report="failed", kind=kind, top_n=top_n, error=type(exc).__name__)
             return 503, ApiError.UNAVAILABLE
-
-    async def event(self, event_id: str) -> Result:
-        detail = await self.event_detail(event_id)
-        return failed(404, ApiError.NOT_FOUND) if detail is None else ok(detail)
 
     async def event_detail(self, event_id: str) -> dict[str, Any] | None:
         """The OpenAPI EventDetail of one event as a dict, or None when there is no such event."""
@@ -677,7 +653,7 @@ class TodofyCore(DurableObject):
             await self._arm_watchdog()
             try:
                 await second_copy.run(env, self.sql, now_ms())
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  # the step stays due and runs again
                 # Its state stays as it was; the step is due again.
                 _log(second_copy="error", error=type(exc).__name__)
         if not worked and notes_archive.due_s(env, self.sql) <= now_s():
@@ -686,7 +662,7 @@ class TodofyCore(DurableObject):
             await self._arm_watchdog()
             try:
                 await notes_archive.run(env, self.sql, now_s())
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  # the archive is deferred and runs again
                 _log(notes_archive="error", error=type(exc).__name__)
                 notes_archive.defer(self.sql, now_s())
         await self._ticks()
@@ -870,7 +846,7 @@ class TodofyCore(DurableObject):
             try:
                 next_at = await self._tick(column, now)
                 finished = True
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  # one tick must not stall the others
                 # One failing tick must not stall the ledger or the other ticks.
                 _log(tick=column, error=type(exc).__name__)
                 next_at = now + TICK_RETRY
@@ -893,7 +869,7 @@ class TodofyCore(DurableObject):
         try:
             next_at = await metrics.flush(self.env, self.sql, now)
             finished = True
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # the flush runs again later
             _log(tick="metrics", error=type(exc).__name__)
             next_at = now + TICK_RETRY
         metrics.set_next_flush(self.sql, next_at)

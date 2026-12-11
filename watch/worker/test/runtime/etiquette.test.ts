@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { FailureReason, Watch_State } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import type { MessageInitShape } from '@ziyixi/proto/protobuf';
 import type { WatchSchema } from '@ziyixi/proto/watch/ui/v1/watch_pb';
+import { OWN_SUFFIXES } from '../../src/deployment.ts';
 import { page } from '../fake-sites.ts';
 import { DAY, HOUR, MINUTE, op, resetWatches, startHarness, T0, watchRow, type Harness } from './harness.ts';
 
@@ -459,7 +460,8 @@ describe('redirects, size and time', () => {
     const targets = [
       'http://127.0.0.1/admin',
       'https://home.ziyixi.science/',
-      'https://app.cloudflare-579.workers.dev/',
+      // The account's own workers.dev suffix (generated from config/cloud.toml).
+      `https://app.${OWN_SUFFIXES.find((suffix) => suffix.endsWith('.workers.dev')) ?? ''}/`,
       'http://plain.example.com/',
       'https://[::1]/',
     ];

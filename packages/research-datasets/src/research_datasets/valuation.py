@@ -177,10 +177,10 @@ class _PriceBook:
                 if aid not in adj_map:
                     continue
                 a_days, a_closes = adj_map[aid]
-                a_lookup = dict(zip(a_days, a_closes))
+                a_lookup = dict(zip(a_days, a_closes, strict=True))
                 ratio_days: list[date] = []
                 ratios: list[float] = []
-                for d, rc in zip(r_days, r_closes):
+                for d, rc in zip(r_days, r_closes, strict=True):
                     ac = a_lookup.get(d)
                     if ac is not None and rc > 0.0 and ac > 0.0:
                         ratio_days.append(d)
@@ -198,7 +198,7 @@ class _PriceBook:
         aids = df["asset_id"].astype(str).tolist()
         dates = df["date"].tolist()
         closes = df["close"].tolist()
-        for aid, d_raw, c_raw in zip(aids, dates, closes):
+        for aid, d_raw, c_raw in zip(aids, dates, closes, strict=True):
             d = _parse_date(d_raw)
             if d is None or c_raw is None:
                 continue
@@ -656,7 +656,7 @@ def _cover_symbol_resolver(
                 for start, end, aid, status in exact_history.get(target, ()):
                     if start <= day <= end:
                         (verified if status == "verified" else provisional).add(aid)
-                exact = verified or provisional
+                exact: set[str] | None = verified or provisional
             else:
                 exact = exact_universe.get(target)
             if exact and len(exact) == 1:
@@ -762,7 +762,7 @@ def valuation(
 ) -> pd.DataFrame:
     """Compute point-in-time market values, enterprise value, and valuation yields."""
     clocks.policy(time_policy)
-    if not set(KEYS + ["decision_at"]).issubset(samples.columns):
+    if not {*KEYS, "decision_at"}.issubset(samples.columns):
         if (
             set(KEYS).issubset(samples.columns)
             and not isinstance(version_or_material, Mapping)
@@ -925,13 +925,13 @@ def valuation(
                 existing.append(aid)
 
     # Also include any common sample asset mapped via issuer_history
-    for aid, c in zip(asset_list, sample_ciks):
+    for aid, c in zip(asset_list, sample_ciks, strict=True):
         if c and is_common_by_asset.get(aid, True):
             existing = sibling_assets_by_cik.setdefault(c, [])
             if aid not in existing:
                 existing.append(aid)
 
-    for c, aids in sibling_assets_by_cik.items():
+    for aids in sibling_assets_by_cik.values():
         aids.sort(key=lambda a: (symbol_by_asset.get(a, "~"), a))
 
     all_needed_assets = list(
@@ -1096,6 +1096,7 @@ def valuation(
         num_ccy: str,
         mcap_val: float,
         mcap_st: str,
+        *,
         session_d: date,
     ) -> tuple[float, str]:
         if mcap_st not in _USABLE_VAL_STATUSES:
@@ -1390,7 +1391,7 @@ def valuation(
             ("fcf_yield", fcf_v, fcf_s, fcf_c),
             ("dividend_yield", div_v, div_s, div_c),
         ):
-            yv, ys = _yield_metric(float(v_arr[i]), s_arr[i], c_arr[i], mcap_iss, mcap_iss_st, sig)
+            yv, ys = _yield_metric(float(v_arr[i]), s_arr[i], c_arr[i], mcap_iss, mcap_iss_st, session_d=sig)
             out_vals[out_name][i] = yv
             out_sts[out_name].append(ys)
 
@@ -1492,7 +1493,8 @@ def valuation(
                 debt_approx = False
                 debt_err: str | None = None
                 if debt_s[i] in {"ok", "approximate"}:
-                    if debt_pe[i] is None or abs((debt_pe[i] - cash_pe_i).days) > 7:
+                    debt_end = debt_pe[i]
+                    if debt_end is None or abs((debt_end - cash_pe_i).days) > 7:
                         debt_err = "period_mismatch"
                     else:
                         d_conv, d_ok = _convert_currency(float(debt_v[i]), debt_c[i], sig, fx_lookup)
@@ -1538,7 +1540,7 @@ def valuation(
                         opt_approx = opt_approx or (ost == "approximate")
                     elif ost in {"metric_missing", "not_captured", "not_yet_available"}:
                         continue
-                    elif ost == "stale" and (opt_pe_arr[i] is None or opt_pe_arr[i] < cash_pe_i):
+                    elif ost == "stale" and ((stale_end := opt_pe_arr[i]) is None or stale_end < cash_pe_i):
                         opt_approx = True
                         continue
                     else:

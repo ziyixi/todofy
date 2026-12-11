@@ -4,6 +4,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 import numpy as np
@@ -15,6 +16,8 @@ from tests import test_sdk as fixture
 
 
 class PanelRegressionTest(unittest.TestCase):
+    objects: ClassVar[dict[str, bytes]]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.objects, _ = fixture._build_synthetic_bundle()
@@ -186,7 +189,7 @@ class ContractRegressionTest(unittest.TestCase):
                 "Dataset.daily_features": lambda: ds.daily_features(["AAPL"], **window),
                 "Dataset.prepare": lambda: ds.prepare(**selection),
                 "Dataset.fundamental_features": lambda: ds.fundamental_features(["AAPL"], **window),
-                "extra_features": lambda: research_datasets.extra_features(
+                "extra_features": lambda: research_datasets.extra_features(  # type: ignore[call-arg]  # no time_policy
                     ds, ds.candidates(["AAPL"], universe="static", **window)
                 ),
                 "Dataset.extra_features": lambda: ds.extra_features(["AAPL"], **window),
@@ -569,7 +572,7 @@ class ProvenanceAndAsofTest(unittest.TestCase):
 
 
 class TransportRegressionTest(unittest.TestCase):
-    objects: dict[str, bytes]
+    objects: ClassVar[dict[str, bytes]]
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -701,7 +704,7 @@ class TransportRegressionTest(unittest.TestCase):
                     research_datasets.connect(fixture.TOKEN, base_url=base_url, cache_dir=tmp)
                 self.assertEqual(caught.exception.reason, "BASE_URL_INVALID")
             with self.assertRaises(TypeError):
-                research_datasets.connect(base_url="https://dataset.example.test/read/v1")
+                research_datasets.connect(base_url="https://dataset.example.test/read/v1")  # type: ignore[call-arg]  # no key
 
 
 if __name__ == "__main__":

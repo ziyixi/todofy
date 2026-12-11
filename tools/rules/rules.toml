@@ -146,8 +146,8 @@ fix = "Fix what the check names (screenshots: the test outputs' ui-check/*.png);
 
 [[rule]]
 id = "TASKS-PARITY"
-rule = "Tasks 的网页与 Mac 客户端同步：每个功能两端都有，或在 tasks/parity/features.toml 写明只属一端的原因；待办台账只许减少。"
+rule = "Tasks 的网页端与 Mac 端功能同步：tasks/parity/features.toml 的每个功能两端都有 feature 注释并调用它的 rpc，只在一端的写明原因，待办只减不增。"
 config = ["tasks/parity/features.toml"]
 check = ["tasks/parity/check_features.py"]
 ledger = ["tasks/parity/todo_baseline.json"]
-fix = "python3 tasks/parity/check_features.py names each feature, client and rpc; after finishing a todo: python3 tasks/parity/check_features.py --write-baseline"
+fix = "Add the feature to the missing client (with its `feature: <id>` comment) or say in features.toml why it is one-sided; after finishing a todo: python3 tasks/parity/check_features.py --write-baseline"

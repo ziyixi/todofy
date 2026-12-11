@@ -34,7 +34,7 @@ export function useRowSwipe(enabled: boolean, onSwipe: (side: SwipeSide, x: numb
   }
   return {
     offset,
-    side: (offset > 0 ? 'complete' : offset < 0 ? 'schedule' : undefined) as SwipeSide | undefined,
+    side: offset > 0 ? 'complete' : offset < 0 ? 'schedule' : undefined,
     ready: Math.abs(offset) >= SWIPE_ACT,
     height,
     handlers: {

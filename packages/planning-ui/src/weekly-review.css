@@ -42,6 +42,9 @@
   /* Lines up with the ticked lines' text: checkbox width plus gap. */
   padding-left: 23px;
 }
+.weekly-review-line > strong {
+  font-weight: 600;
+}
 .weekly-review ol > li.is-ticked .weekly-review-line > strong {
   color: var(--plus-muted);
 }
@@ -52,9 +55,6 @@
   gap: 4px 10px;
   min-width: 0;
   flex: 1;
-}
-.weekly-review-line > strong {
-  font-weight: 600;
 }
 .weekly-review-count {
   font-variant-numeric: tabular-nums;

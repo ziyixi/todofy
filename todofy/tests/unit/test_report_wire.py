@@ -40,9 +40,11 @@ def build(kind: str, case: dict[str, Any]) -> dict[str, Any]:
     if kind == "recommendation":
         tasks = [Recommendation(t["rank"], t["title"], t["reason"]) for t in case["tasks"]]
         return recommendation_report(
-            tasks, case["count"], case["status"], case["model"], case["top_n"], STAMPS, case["counts"]
+            tasks, case["count"], case["status"], case["model"], case["top_n"], stamps=STAMPS, counts=case["counts"]
         )
-    return recommendation_from_answer(case["text"], case["count"], case["model"], case["top_n"], STAMPS, case["counts"])
+    return recommendation_from_answer(
+        case["text"], case["count"], case["model"], case["top_n"], stamps=STAMPS, counts=case["counts"]
+    )
 
 
 def written() -> dict[str, str]:
@@ -138,9 +140,9 @@ def test_the_builders_refuse_what_the_newsletter_would():
 def test_an_answer_too_large_for_the_newsletter_is_model_output_invalid():
     answer = json.dumps([{"rank": 1, "title": "t", "reason": "r"}])
     counts = {"new_count": 1, "carryover_count": 0}
-    report = recommendation_from_answer(answer, 1, "m", 3, STAMPS, counts, max_bytes=100)
+    report = recommendation_from_answer(answer, 1, "m", 3, stamps=STAMPS, counts=counts, max_bytes=100)
     assert (report["status"], report["tasks"], report["new_count"]) == ("model_output_invalid", [], 1)
-    assert recommendation_from_answer(answer, 1, "m", 3, STAMPS, counts)["status"] == "ok"
+    assert recommendation_from_answer(answer, 1, "m", 3, stamps=STAMPS, counts=counts)["status"] == "ok"
 
 
 def test_the_newsletters_text_rule_is_the_contracts_format():

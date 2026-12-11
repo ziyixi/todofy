@@ -283,8 +283,9 @@ it('keeps only the newest manual backup, beside the scheduled ones it never coun
   await rt.run('runOp', input('00000010'));
   await rt.call('owner', 'r2Calls');
   const current = (await rt.job('owner', Date.now())).at(-1)?.state?.last_key ?? '';
-  // The first step's eleven parts, the manifest and latest.json, then one listing and one delete.
-  expect(await rt.call('owner', 'r2Calls')).toBe(11 + 2 + 2);
+  // The first step's nine parts (not the push path's two tables), the manifest and latest.json, then one listing and
+  // one delete.
+  expect(await rt.call('owner', 'r2Calls')).toBe(9 + 2 + 2);
   expect(await prefixes(rt.bucket)).toEqual([...old, current]);
 
   // The store had no backup state: its first scheduled job was due at once and still is. It keeps the newest manual

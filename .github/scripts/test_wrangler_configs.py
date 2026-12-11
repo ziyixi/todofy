@@ -14,8 +14,6 @@ value; these tests keep ci.yml, the wrappers and the configs in step. They read 
 why they live here and not in any app (root AGENTS.md). Standard library only.
 """
 
-from workflow_sources import effective_ci, jobs as source_jobs, workflow_data
-
 import contextlib
 import io
 import json
@@ -26,6 +24,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
+
+from workflow_sources import effective_ci, workflow_data
+from workflow_sources import jobs as source_jobs
 
 try:
     import tomllib
@@ -38,14 +40,14 @@ except ModuleNotFoundError:
     ) from None
 
 sys.path.insert(0, str(Path(__file__).parent))
-import drift_desired  # noqa: E402
+import drift_desired
 from ops_bindings import (
     home_only_findings,
-    main as ops_bindings_main,
     ops_entrypoint_findings,
     private_configs,
     private_findings,
-)  # noqa: E402
+)
+from ops_bindings import main as ops_bindings_main
 
 REPO = Path(__file__).absolute().parents[2]
 WORKFLOW = REPO / ".github" / "workflows" / "ci.yml"
@@ -143,6 +145,8 @@ TOGGLES = {
     "DASHBOARD_CANARY_ENABLED",
     # Home's passkey registration window: closed unless the owner sets the instant it closes (dashboard/docs/setup.md).
     "DASHBOARD_PASSKEY_REGISTRATION_UNTIL",
+    # Home's passkey recovery: off unless the owner sets `reset` to register without a registered passkey's proof.
+    "DASHBOARD_PASSKEY_RECOVERY",
     # mailsort's ceiling (live, shadow or off): the emergency switch of mailsort/docs/design.md section 10.
     "MAILSORT_MODE",
 }
@@ -302,7 +306,8 @@ def steps(job: str) -> list[dict]:
     found = []
     for chunk in re.split(r"^      - ", job, flags=re.MULTILINE)[1:]:
         lines = ("      - " + chunk).splitlines()
-        step = {"name": "", "env": {}, "run": "", "working-directory": ""}
+        env: dict[str, str] = {}
+        step: dict[str, str | dict[str, str]] = {"name": "", "env": env, "run": "", "working-directory": ""}
         index = 0
         while index < len(lines):
             line = lines[index]
@@ -323,7 +328,7 @@ def steps(job: str) -> list[dict]:
                 for entry in block:
                     match = re.match(r"^          ([A-Z0-9_]+): ?(.*)$", entry)
                     if match:
-                        step["env"][match.group(1)] = match.group(2).strip()
+                        env[match.group(1)] = match.group(2).strip()
             elif name == "run":
                 step["run"] = rest if rest not in ("|", ">") else "\n".join(entry[10:] for entry in block)
         found.append(step)
@@ -534,9 +539,9 @@ class Files(unittest.TestCase):
         )
 
     def test_only_home_binds_its_durable_object_and_the_apps_ops_entrypoints(self):
-        """HomeState's RPC takes the role and the clock as arguments, and an app's Ops entrypoint runs a catalog operation
-        for its caller (dashboard/docs/design.md section 16): no config but Home's binds HomeState, any class of Home's
-        script, or an `Ops` entrypoint."""
+        """HomeState's RPC takes the role and the clock as arguments, and an app's Ops entrypoint runs a catalog
+        operation for its caller (dashboard/docs/design.md section 16): no config but Home's binds HomeState, any class
+        of Home's script, or an `Ops` entrypoint."""
         configs = {path: load(path) for path in [*PRODUCTION.values(), *UNDEPLOYED.values(), *sorted(TEST_CONFIGS)]}
         home = PRODUCTION["home"]
         self.assertEqual(home_only_findings(configs, home), [])
@@ -569,9 +574,9 @@ class Files(unittest.TestCase):
         )
 
     def test_private_workers_bind_only_their_own_report_to_home(self):
-        """A private Worker's config is outside this repository's catalog: private-check.yml runs ops_bindings.py over the
-        pinned private checkout. It may bind Home's OpsReportApi once, with props `app` exactly its own Worker's name,
-        and nothing only Home or Personal MCP binds; the run prints no finding."""
+        """A private Worker's config is outside this repository's catalog: private-check.yml runs ops_bindings.py over
+        the pinned private checkout. It may bind Home's OpsReportApi once, with props `app` exactly its own Worker's
+        name, and nothing only Home or Personal MCP binds; the run prints no finding."""
         report = {
             "binding": "HOME_REPORT",
             "service": "home",
@@ -663,9 +668,9 @@ class Files(unittest.TestCase):
 
     def test_backup_copies_reach_storage_only_through_the_allowlisted_props(self):
         """Storage's BackupObjects (storage/README.md "BackupObjects") serves the props {app, namespace} that its
-        BACKUP_OBJECT_CALLERS names, nothing else: every binding of it is BACKUP_COPIES with exactly the app's own id and
-        `<app>-copies`, and the allowlist names exactly the bound apps, each with that namespace. Todofy's copy runs in
-        its Python Worker, todofy-core, under the app's id. One more pair belongs to a private application, whose
+        BACKUP_OBJECT_CALLERS names, nothing else: every binding of it is BACKUP_COPIES with exactly the app's own id
+        and `<app>-copies`, and the allowlist names exactly the bound apps, each with that namespace. Todofy's copy runs
+        in its Python Worker, todofy-core, under the app's id. One more pair belongs to a private application, whose
         config is not in this repository; its name is generic like everything public about it."""
         app_of = {"todofy-core": "todofy"}
         bound = {}
@@ -764,7 +769,7 @@ class Undeployed(unittest.TestCase):
     A new app starts here, as the links app did until L2 and the watch app until W2."""
 
     # Worker name -> its deploy wrapper, for every UNDEPLOYED config (none since W2).
-    WRAPPER: dict[str, str] = {}
+    WRAPPER: ClassVar[dict[str, str]] = {}
 
     def test_every_undeployed_config_names_its_wrapper(self):
         self.assertEqual(set(self.WRAPPER), set(UNDEPLOYED))
@@ -941,7 +946,8 @@ class Hosts(unittest.TestCase):
         self.assertEqual(load(PRODUCTION["todofy-core"])["vars"]["TODOFY_PUBLIC_HOST"], self.todofy)
 
     def test_the_dashboard_links_to_the_app_hosts(self):
-        """Each app tile opens its Worker's PUBLIC_HOST; the links tile opens the launcher /_/ (links/docs/design.md)."""
+        """Each app tile opens its Worker's PUBLIC_HOST; the links tile opens the launcher /_/
+        (links/docs/design.md)."""
         registry = (REPO / "dashboard" / "worker" / "src" / "registry.ts").read_text()
         urls = dict(re.findall(r"id: '(mail-hero|todofy|links)',[^}]*?url: '([^']+)'", registry, re.DOTALL))
         links = load(PRODUCTION["links"])["vars"]["PUBLIC_HOST"]
@@ -1142,7 +1148,10 @@ class Workflow(unittest.TestCase):
         self.assertEqual(needs(job), ["changes"])
 
         def step(command: str) -> str:
-            return f"      - name: Step\n        run: |\n          npx --no-install wrangler {command} -c ../wrangler.toml\n"
+            return (
+                "      - name: Step\n        run: |\n"
+                f"          npx --no-install wrangler {command} -c ../wrangler.toml\n"
+            )
 
         token = "owner@example.com\n          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}"
         environment = "    environment:\n      name: production\n    steps:\n"
@@ -1348,7 +1357,8 @@ class Workflow(unittest.TestCase):
                 )
 
     def test_links_holds_the_bundle_it_dry_runs_to_its_budget(self):
-        """Links checks and Links deploy measure the dry run's bundle (deploy/bundle-size.mjs) in the step that writes it."""
+        """Links checks and Links deploy measure the dry run's bundle (deploy/bundle-size.mjs) in the step that writes
+        it."""
         for job in ("links-deploy",):
             [dry] = [s for s in steps(self.jobs[job]) if "--dry-run" in s["run"] and "deploy-vars.mjs exec" in s["run"]]
             with self.subTest(job=job):
@@ -1406,7 +1416,8 @@ class Workflow(unittest.TestCase):
                 )
 
     def test_watch_holds_the_bundle_it_dry_runs_to_its_budget(self):
-        """Watch checks and Watch deploy measure the dry run's bundle (deploy/bundle-size.mjs) in the step that writes it."""
+        """Watch checks and Watch deploy measure the dry run's bundle (deploy/bundle-size.mjs) in the step that writes
+        it."""
         for job in ("watch-deploy",):
             [dry] = [s for s in steps(self.jobs[job]) if "--dry-run" in s["run"] and "deploy-vars.mjs exec" in s["run"]]
             with self.subTest(job=job):
@@ -1445,8 +1456,9 @@ class Workflow(unittest.TestCase):
 
     def test_links_and_watch_accept_exactly_the_owner_values_the_dashboard_accepts(self):
         """The same secrets feed these wrappers: their owner and alias rules must be the same lines, or a valid
-        dashboard value could stop Links deploy or Watch deploy, or the reverse. Here, in Changes, a change to any one wrapper runs this comparison, whichever app's checks it runs.
-        A wrapper built on the shared core (WRAPPER_CORE) is held to the core's lines."""
+        dashboard value could stop Links deploy or Watch deploy, or the reverse. Here, in Changes, a change to any one
+        wrapper runs this comparison, whichever app's checks it runs. A wrapper built on the shared core (WRAPPER_CORE)
+        is held to the core's lines."""
         rules = r"^(?:const ACCESS_EMAIL|const MAX_ALIASES|const MAX_LIST_CHARS) = .+$"
         dashboard, links, watch, console = (
             re.findall(rules, wrapper_rules(WRAPPERS[app][0]), re.MULTILINE)
@@ -1459,8 +1471,8 @@ class Workflow(unittest.TestCase):
 
     def test_homes_deploy_waits_for_every_worker_it_binds(self):
         """Home's service bindings name other Workers' entrypoints (the apps' Ops, Fleet's projections, the relay's
-        WebsiteSync), which must be live first: Dashboard deploy needs the deploy job of each bound Worker's release unit
-        and goes on only after that job succeeded or did not run, so a release never binds a missing entrypoint."""
+        WebsiteSync), which must be live first: Dashboard deploy needs the deploy job of each bound Worker's release
+        unit and goes on only after that job succeeded or did not run, so a release never binds a missing entrypoint."""
         units = {worker["script"]: worker["release"] for worker in load_catalog(REPO).workers}
         source = source_jobs(WORKFLOW.read_text())
         deploys = {}
@@ -1478,17 +1490,24 @@ class Workflow(unittest.TestCase):
                 self.assertIn(f"needs.{job}.result == 'success'", home)
 
     def test_homes_github_actions_allowlist_names_workflows_that_run_on_main_by_themselves(self):
-        """dashboard/worker/src/github-actions.ts reads the latest completed runs on main of ACTIONS_WORKFLOWS, one a tick:
-        each must be a workflow of this repository that starts on main without a person (a push, a schedule or another
-        workflow's run on main). A missing file would answer 404 every tick, and a dispatched-only one has no runs to read
-        unless someone starts it."""
+        """dashboard/worker/src/github-actions.ts reads the latest completed runs on main of ACTIONS_WORKFLOWS, one a
+        tick: each must be a workflow of this repository that starts on main without a person (a push, a schedule or
+        another workflow's run on main). A missing file would answer 404 every tick, and a dispatched-only one has no
+        runs to read unless someone starts it."""
         source = (REPO / "dashboard" / "worker" / "src" / "github-actions.ts").read_text()
         table = source.split("export const ACTIONS_WORKFLOWS = [", 1)[1].split("] as const;", 1)[0]
         entries = re.findall(r"\{ file: '([a-z0-9-]+\.yml)', code: '(actions_[a-z0-9_]+_failed)' \}", table)
         self.assertEqual(len(entries), table.count("file:"))
         self.assertEqual(
             {file for file, _ in entries},
-            {"ci.yml", "personal-cloud-reconcile.yml", "content-config.yml", "vps-drill.yml", "code-backup.yml"},
+            {
+                "ci.yml",
+                "personal-cloud-reconcile.yml",
+                "content-config.yml",
+                "vps-drill.yml",
+                "account-drill.yml",
+                "code-backup.yml",
+            },
         )
         self.assertEqual(len({code for _, code in entries}), len(entries))
         for file, _ in entries:
@@ -1514,6 +1533,7 @@ class Workflow(unittest.TestCase):
                 "private-deploy.yml",
                 "private-ops.yml",
                 "vps-drill.yml",
+                "account-drill.yml",
                 "content-config.yml",
                 "code-backup.yml",
             },
@@ -1523,10 +1543,10 @@ class Workflow(unittest.TestCase):
                 self.assertTrue((REPO / ".github" / "workflows" / file).is_file())
 
     def test_the_newsletter_console_takes_only_homes_owner_identity_and_probes_both_hosts(self):
-        """The console has no secret of its own: its deploy reads Home's identity secrets and Home's map (which the wrapper
-        filters to the identity), never Home's analytics token; it guards the host, deploys, checks the version, then
-        probes Access on the console's host and on Newsletter's read path; it ships after the VPS release, and Home's
-        deploy, whose NEWSLETTER_CONSOLE binding names the console's Ops entrypoint, after it."""
+        """The console has no secret of its own: its deploy reads Home's identity secrets and Home's map (which the
+        wrapper filters to the identity), never Home's analytics token; it guards the host, deploys, checks the version,
+        then probes Access on the console's host and on Newsletter's read path; it ships after the VPS release, and
+        Home's deploy, whose NEWSLETTER_CONSOLE binding names the console's Ops entrypoint, after it."""
         job = self.jobs["newsletter-console-deploy"]
         deploy_steps = steps(job)
         [secret] = [step for step in deploy_steps if "deploy-vars.mjs secrets" in step["run"]]

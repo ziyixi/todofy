@@ -1,4 +1,4 @@
-"""Static checks of infra/ against the apps' production wrangler.toml files: python3 -m unittest discover -s .github/scripts
+"""Static checks of infra/ against the production wrangler.toml files: python3 -m unittest discover -s .github/scripts
 
 They live here, not in infra/, for the reason test_wrangler_configs.py does: they read other apps' folders,
 and the Changes job runs this directory on every push, so a wrangler.toml change that infra/ no longer
@@ -31,12 +31,12 @@ What they keep true (infra/README.md):
 """
 
 import importlib.util
-import json
 import os
 import re
 import sys
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 try:
     import tomllib
@@ -48,8 +48,8 @@ except ModuleNotFoundError:
         "uv run --locked --only-group ci python -m unittest discover -s .github/scripts"
     ) from None
 
-import infra_guard  # noqa: E402  (same directory; unittest discover puts it on sys.path)
-import test_wrangler_configs  # noqa: E402
+import infra_guard
+import test_wrangler_configs
 
 REPO = Path(__file__).absolute().parents[2]
 INFRA = REPO / "infra"
@@ -72,6 +72,8 @@ from cloud_profile import load_profile, load_resources  # noqa: E402
 
 # The public configuration generator, loaded by file: its module name "generate" is too generic for sys.path.
 _spec = importlib.util.spec_from_file_location("cloud_config_generate", REPO / "tools" / "cloud-config" / "generate.py")
+if _spec is None or _spec.loader is None:
+    raise ImportError("generate.py has no module loader")
 generate = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(generate)
 
@@ -110,6 +112,14 @@ def hcl_map(text: str, name: str) -> dict[str, str]:
     if not match:
         raise AssertionError(f"locals map {name} not found")
     return dict(re.findall(r'^\s*"([^"]+)"\s*=\s*(.+?)\s*$', match.group(1), re.MULTILINE))
+
+
+def matched(pattern: str, text: str, flags: int = 0) -> re.Match[str]:
+    """re.search that must find the pattern: a missing block fails the test, naming the pattern."""
+    match = re.search(pattern, text, flags)
+    if match is None:
+        raise AssertionError(f"no match for {pattern!r}")
+    return match
 
 
 class Boundary(unittest.TestCase):
@@ -239,11 +249,10 @@ class Coverage(unittest.TestCase):
         """The apply's gate also matches a FROZEN object by id: that id must be the one ids.tf records as adopted (the
         import blocks are gone since the first P4 apply)."""
         ids = (INFRA / "ids.tf").read_text()
-        recorded = {
-            "cloudflare_zero_trust_access_application.mail_hero_backup": re.search(
-                r'^\s*mail_hero_backup_app_id\s*=\s*"([^"]+)"', ids, re.MULTILINE
-            ).group(1)
-        }
+        # A new account has no legacy backup application: ids.tf records null and the gate holds no id for it.
+        value = re.search(r'^\s*mail_hero_backup_app_id\s*=\s*(null|"([^"]+)")\s*$', ids, re.MULTILINE)
+        self.assertIsNotNone(value)
+        recorded = {"cloudflare_zero_trust_access_application.mail_hero_backup": value.group(2)}
         self.assertEqual(infra_state.FROZEN_OBJECTS, recorded)
 
     def test_declared_resource_count_matches_the_bootstrap(self):
@@ -289,8 +298,10 @@ class MatchesTheApps(unittest.TestCase):
         code = (INFRA / "access.tf").read_text()
         owner = hcl_map(code, "owner_apps")
         destinations = {
-            key: [re.search(r'domain\s*=\s*"([^"]+)"', value).group(1)]
-            + re.findall(r'"([^"]+)"', re.search(r"more\s*=\s*\[(.*?)\]", value).group(1))
+            key: [
+                matched(r'domain\s*=\s*"([^"]+)"', value).group(1),
+                *re.findall(r'"([^"]+)"', matched(r"more\s*=\s*\[(.*?)\]", value).group(1)),
+            ]
             for key, value in owner.items()
         }
         # Every app's application stays; a new app's (generated from its [[access]]) may join them.
@@ -331,11 +342,13 @@ class MatchesTheApps(unittest.TestCase):
     def access_destinations(self, code: str) -> dict[str, list[str]]:
         """Every Access application's destinations (host or host/path, `*` as the last segment) by application key."""
         owner = {
-            key: [re.search(r'domain\s*=\s*"([^"]+)"', value).group(1)]
-            + re.findall(r'"([^"]+)"', re.search(r"more\s*=\s*\[(.*?)\]", value).group(1))
+            key: [
+                matched(r'domain\s*=\s*"([^"]+)"', value).group(1),
+                *re.findall(r'"([^"]+)"', matched(r"more\s*=\s*\[(.*?)\]", value).group(1)),
+            ]
             for key, value in hcl_map(code, "owner_apps").items()
         }
-        backup = re.search(
+        backup = matched(
             r'resource "cloudflare_zero_trust_access_application" "mail_hero_backup" \{.*?^\s*domain\s*=\s*"([^"]+)"',
             code,
             re.DOTALL | re.MULTILINE,
@@ -377,8 +390,8 @@ class MatchesTheApps(unittest.TestCase):
                 self.assertEqual("outside_access: true" in body, on_access_host)
 
     def test_recall_machine_routes_bypass_only_their_three_exact_paths(self):
-        """The Bypass of recall's machine routes (recall/docs/design.md section 2.1): its own everyone-bypass policy, the
-        two exact routes and the blobs below the third, never the owner API, the UI or the whole host."""
+        """The Bypass of recall's machine routes (recall/docs/design.md section 2.1): its own everyone-bypass policy,
+        the two exact routes and the blobs below the third, never the owner API, the UI or the whole host."""
         code = (INFRA / "access.tf").read_text()
         application = re.search(
             r'resource "cloudflare_zero_trust_access_application" "recall_machine" \{(.*?)^\}',
@@ -504,6 +517,30 @@ class MatchesTheApps(unittest.TestCase):
             "{ for key, app in cloudflare_zero_trust_access_application.personal_mcp_ops : key => app.aud },", outputs
         )
         self.assertNotIn("client_", outputs)
+
+    def test_the_tasks_mac_identity_is_its_own_token_on_tasks_only(self):
+        """The Tasks Mac app's service token (non-identity) is admitted on the Tasks owner application only, next to
+        the owner policies; its credentials leave only through the sensitive handoff output."""
+        code = (INFRA / "access.tf").read_text()
+        application = re.search(
+            r'resource "cloudflare_zero_trust_access_application" "owner" \{(.*?)^\}', code, re.DOTALL | re.MULTILINE
+        ).group(1)
+        policy = re.search(
+            r'resource "cloudflare_zero_trust_access_policy" "tasks_mac" \{(.*?)^\}', code, re.DOTALL | re.MULTILINE
+        ).group(1)
+        handoff = re.search(r'^output "tasks_mac_bootstrap" \{(.*?)^\}', code, re.DOTALL | re.MULTILINE).group(1)
+        self.assertIn('decision   = "non_identity"', policy)
+        self.assertIn("token_id = cloudflare_zero_trust_access_service_token.tasks_mac.id", policy)
+        self.assertNotIn('"bypass"', application + policy)
+        self.assertNotIn("everyone", application + policy)
+        self.assertEqual(code.count("cloudflare_zero_trust_access_policy.tasks_mac.id"), 1)
+        self.assertIn(
+            'each.key == "tasks" ? [{ id = cloudflare_zero_trust_access_policy.tasks_mac.id, precedence = 3 }] : []',
+            application,
+        )
+        self.assertIn("sensitive = true", handoff)
+        self.assertIn('cloudflare_zero_trust_access_application.owner["tasks"].aud', handoff)
+        self.assertNotIn("client_", (INFRA / "outputs.tf").read_text())
 
     def test_home_platform_operations_identity_is_limited_to_the_operations_path(self):
         """Home's own service token reaches only the deployment daemon's operations path: a path application with a
@@ -670,7 +707,7 @@ class MatchesTheApps(unittest.TestCase):
     # Buckets declared before any production config binds them: an "Infra apply" creates them between the release
     # that declares them and the one that binds them, whose preflight stops on a missing bucket. None today: Home and
     # Storage bind their backup buckets. Until bound, each is registered in config/account-resources.toml.
-    AHEAD_OF_BINDING: set[str] = set()
+    AHEAD_OF_BINDING: ClassVar[set[str]] = set()
 
     def test_d1_databases_and_buckets_are_the_ones_the_production_configs_bind(self):
         storage = (INFRA / "storage.tf").read_text()

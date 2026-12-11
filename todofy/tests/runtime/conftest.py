@@ -6,7 +6,7 @@ a hanging upstream or a spent token budget would otherwise leak into the next
 module.
 """
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 
 import pytest
 
@@ -57,7 +57,7 @@ def gemini() -> Iterator[ModelRouterFake]:
 def launch(tmp_path_factory: pytest.TempPathFactory, gemini: ModelRouterFake) -> Iterator[Launch]:
     """Start the gateway, core and Tasks wired to this module's fakes; ``NAME=None`` drops a var, others
     override."""
-    running: list[Iterator[Worker]] = []
+    running: list[Generator[Worker]] = []
 
     def start(config: str = GATEWAY_CONFIG, **overrides: str | None) -> Worker:
         variables = {name: value for name, value in (pipeline_vars(gemini) | overrides).items() if value is not None}

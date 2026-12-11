@@ -30,9 +30,11 @@ import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.m
 // in Linux CI. 168 KiB keeps the same modest build headroom.
 // December 10: Model Router's private batch RPCs on ModelService (their messages ride in the inference descriptor every
 // Router client carries) bring it from 167.9 to 168.3 KiB in Linux CI. 172 KiB keeps the same modest build headroom.
-// December 11: splitting the shared wire codec (proto/ts), edge auth's policy check and the backup copy into named
-// helpers for the lint size ceilings brings it from 171.6 to 172.5 KiB. 173 KiB admits only that.
-export const BUDGET_GZIP_BYTES = 173 * 1024;
+// December 11: the backup kit's retention contract and drill-proven copy (packages/backup-kit write.ts) bring it to
+// 172.1 KiB in Linux CI. 176 KiB keeps the same modest build headroom. Splitting the shared wire codec (proto/ts), edge
+// auth's policy check and the backup copy into named helpers for the lint size ceilings adds about 0.9 KiB on top, which
+// fits under the same 176 KiB.
+export const BUDGET_GZIP_BYTES = 176 * 1024;
 
 if (isMain(import.meta.url))
   process.exitCode = checkWorkerBundle('The mailsort app', process.argv[2], BUDGET_GZIP_BYTES);

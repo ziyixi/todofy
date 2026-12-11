@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable, Mapping
+from typing import Any, NoReturn
 
 MAX_CAPTURE_BYTES = 2 * 1024 * 1024
 MAX_LINE = 64 * 1024
@@ -18,8 +19,8 @@ _HTTP = re.compile(
 )
 
 
-def _unique(pairs):
-    result = {}
+def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
     for key, value in pairs:
         if key in result:
             raise ValueError("duplicate_json_key")
@@ -27,15 +28,16 @@ def _unique(pairs):
     return result
 
 
-def _reject_constant(value):
+def _reject_constant(value: str) -> NoReturn:
     raise ValueError("non_finite_json_number")
 
 
-def _json(text):
+def _json(text: str) -> Any:
+    """Decoded JSON (each caller checks its shape) that refuses duplicate keys and non-finite numbers."""
     return json.loads(text, object_pairs_hook=_unique, parse_constant=_reject_constant)
 
 
-def _numbers(detail):
+def _numbers(detail: object) -> tuple[int | None, list[int]]:
     if not isinstance(detail, str) or len(detail) > MAX_DETAIL:
         return None, []
     match = _HTTP.match(detail)

@@ -10,12 +10,17 @@ import type { DiagnosticStatus, Status } from '../src/messages.ts';
 import { harness, INGEST_TOKEN, MINUTE, T0 } from './fake-chrome.ts';
 
 describe('what the owner may type', () => {
-  it('a server: https, or http on loopback, without a path, query, fragment or user', () => {
+  it("a server: recall's own origin, or a loopback one, without a path, query, fragment or user", () => {
     expect(parseServer(' https://recall.ziyixi.science ')).toBe('https://recall.ziyixi.science');
-    expect(parseServer('https://recall.example.com/')).toBe('https://recall.example.com');
+    expect(parseServer('https://recall.ziyixi.science/')).toBe('https://recall.ziyixi.science');
     expect(parseServer('http://127.0.0.1:8797')).toBe('http://127.0.0.1:8797');
     expect(parseServer('http://localhost:8797/')).toBe('http://localhost:8797');
+    expect(parseServer('https://localhost:8797')).toBe('https://localhost:8797');
     for (const bad of [
+      'https://recall.example.com',
+      'https://recall.example.com/',
+      'https://evil.recall.ziyixi.science',
+      'http://recall.ziyixi.science',
       'http://recall.example.com',
       'https://recall.example.com/api',
       'https://recall.example.com/?a=1',
@@ -108,8 +113,22 @@ describe('saving', () => {
 
   it("a new server is one of recall's own hosts: its pages are never recorded", async () => {
     const { ctx } = await harness();
-    await saveSettings(ctx, { server: 'https://recall.example.com', label: 'x', token: '' });
-    expect((await currentDenylist(ctx)).ownHosts).toEqual(['recall.ziyixi.science', 'recall.example.com']);
+    await saveSettings(ctx, { server: 'http://127.0.0.1:8797', label: 'x', token: '' });
+    expect((await currentDenylist(ctx)).ownHosts).toEqual(['recall.ziyixi.science', '127.0.0.1']);
+  });
+
+  it('a new server without a new token clears the stored token; the same server keeps it', async () => {
+    const { ctx } = await harness();
+    await saveSettings(ctx, { server: 'https://recall.ziyixi.science', label: 'x', token: INGEST_TOKEN });
+    await saveSettings(ctx, { server: 'https://recall.ziyixi.science', label: 'y', token: '' });
+    expect(await getToken(ctx.db)).toBe(INGEST_TOKEN);
+    await saveSettings(ctx, { server: 'http://127.0.0.1:8797', label: 'y', token: '' });
+    expect(await getToken(ctx.db)).toBe('');
+    const local = `recall_ingest_${'L'.repeat(43)}`;
+    await saveSettings(ctx, { server: 'http://localhost:8797', label: 'y', token: local });
+    expect(await getToken(ctx.db)).toBe(local);
+    await saveSettings(ctx, { server: 'https://recall.ziyixi.science', label: 'y', token: '' });
+    expect(await getToken(ctx.db)).toBe('');
   });
 });
 

@@ -4,6 +4,8 @@ messages (proto/todofy/ui/v1), and the IDL's enums against core/vocab.py."""
 import json
 import re
 from pathlib import Path
+from types import ModuleType
+from typing import Any
 
 import pytest
 from ziyixi_proto.todofy.ui.v1 import mail_event_pb, reports_pb, status_pb
@@ -362,7 +364,7 @@ GET_EVENT = f'{{"name": "mailEvents/{EVENT}"}}'
 
 
 class Stubs:
-    def __init__(self, owner_ui: object, api: object, js_exception: type[Exception]) -> None:
+    def __init__(self, owner_ui: ModuleType, api: ModuleType, js_exception: type[Exception]) -> None:
         self.owner_ui = owner_ui
         self.api = api
         self.JsException = js_exception
@@ -390,14 +392,14 @@ class Coordinator:
         self.detail = detail
         self.sql = sql
         self.reconcile_refused = None
-        self.recompute_result = (200, {})
+        self.recompute_result: tuple[int, dict[str, object]] = (200, {})
 
     async def event_detail(self, _event_id: str) -> object:
         if self.error is not None:
             raise self.error
         return self.detail
 
-    async def apply_reconcile(self, *_args: object) -> object:
+    async def apply_reconcile(self, *_args: object, **_kwargs: object) -> object:
         return self.reconcile_refused
 
     async def recompute_outcome(self, *_args: object) -> tuple[int, object]:
@@ -425,17 +427,20 @@ class Coordinator:
 def handle(
     runtime: Stubs,
     coordinator: Coordinator,
+    *,
     method: str = "GetMailEvent",
     request: str = GET_EVENT,
     env: object = None,
     owner: str = OWNER,
     cursor: str | None = None,
-) -> dict[str, object]:
+) -> dict[str, Any]:
     import asyncio
     import types
 
     env_obj = env or types.SimpleNamespace()
-    return asyncio.run(runtime.owner_ui.handle(env_obj, coordinator, owner, method, request, cursor))
+    return asyncio.run(
+        runtime.owner_ui.handle(env_obj, coordinator, owner, method, request_json=request, cursor_json=cursor)
+    )
 
 
 def refusal(reason: str, detail: str | None = None, retry_after: int | None = None) -> dict[str, object]:
@@ -610,41 +615,3 @@ def test_runtime_api_and_owner_ui_readers(runtime: Stubs) -> None:
 
     metrics_res = handle(runtime, coord, method="ListMetricDays", request='{"page_size": 5}', env=env)
     assert "metric_days" in json.loads(metrics_res["ok"])
-
-    # Exercise legacy /api/v1 routes in runtime/api.py
-    req = runtime.api.OwnerRequest
-    assert (
-        asyncio.run(runtime.api.handle(req("GET", "/api/v1/overview", "", None, None), env, coord, OWNER)).status == 200
-    )
-    assert (
-        asyncio.run(
-            runtime.api.handle(req("GET", "/api/v1/events", "view=recent&limit=10", None, None), env, coord, OWNER)
-        ).status
-        == 200
-    )
-    assert (
-        asyncio.run(
-            runtime.api.handle(
-                req("GET", "/api/v1/events", "view=attention&state=pending", None, None), env, coord, OWNER
-            )
-        ).status
-        == 400
-    )
-    assert (
-        asyncio.run(
-            runtime.api.handle(req("GET", "/api/v1/metrics/daily", "days=7", None, None), env, coord, OWNER)
-        ).status
-        == 200
-    )
-    assert (
-        asyncio.run(
-            runtime.api.handle(req("GET", f"/api/v1/legacy_text/{EVENT}", "", None, None), env, coord, OWNER)
-        ).status
-        == 200
-    )
-    assert (
-        asyncio.run(
-            runtime.api.handle(req("GET", "/api/v1/legacy_text/not-a-key!", "", None, None), env, coord, OWNER)
-        ).status
-        == 404
-    )

@@ -10,6 +10,7 @@ import {
   type PlanningState,
   type SeedTask,
 } from './planning-stub';
+import { readTask, sentBody } from './seed';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'America/Los_Angeles' });
 
@@ -45,7 +46,7 @@ test('a native lane reorder keeps its siblings pending and the next stage drag s
     releaseReorder = resolve;
   });
   await page.route('**/api/tasks/v1/tasks:reorder', async (route) => {
-    expect(route.request().postDataJSON().lane_order).toEqual({
+    expect(sentBody<{ lane_order: unknown }>(route.request()).lane_order).toEqual({
       lane: 'weekly',
       task_ids: ['native-second', 'native-first'],
     });
@@ -92,7 +93,7 @@ test('a native lane reorder keeps its siblings pending and the next stage drag s
   ]);
   // The reorder's answer replaced both tasks: no read, and the next write is over the new etag.
   expect(planReads(state)).toBe(1);
-  const { etag } = await (await request.get('/api/tasks/v1/tasks/native-first')).json();
+  const { etag } = await readTask(request, 'native-first');
   await drag(firstHandle, month);
   await expect(month.locator('[data-outcome-id="native-first"]')).toBeVisible();
   await expect(month.locator('.review-draggable.is-pending')).toHaveCount(0);
