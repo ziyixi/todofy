@@ -90,9 +90,7 @@ def scan(config_path: Path) -> tuple[dict, Counter]:
             raise SystemExit(f"{config_path}: no Python files under {directory}")
         for path in paths:
             relative = path.relative_to(root).as_posix()
-            for function, count in reads(
-                path.read_text(encoding="utf-8"), names
-            ).items():
+            for function, count in reads(path.read_text(encoding="utf-8"), names).items():
                 counts[f"{relative}::{function}"] += count
     return config, counts
 
@@ -103,17 +101,13 @@ def check(config: dict, counts: Counter) -> tuple[list[str], list[str]]:
     baseline = config["baseline"]
     failures, gains = [], []
     for site in sorted(registered - set(counts)):
-        failures.append(
-            f"{site}: registered but reads none of {sorted(config['names'])}; drop it from registered"
-        )
+        failures.append(f"{site}: registered but reads none of {sorted(config['names'])}; drop it from registered")
     for site, count in sorted(counts.items()):
         if site in registered:
             continue
         allowed = baseline.get(site, 0)
         if count > allowed:
-            failures.append(
-                f"{site}: {count} reads of {sorted(config['names'])}, {allowed} allowed"
-            )
+            failures.append(f"{site}: {count} reads of {sorted(config['names'])}, {allowed} allowed")
     for site, allowed in sorted(baseline.items()):
         if counts.get(site, 0) < allowed:
             gains.append(f"{site}: {counts.get(site, 0)} reads, baseline {allowed}")
@@ -132,11 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     config, counts = scan(args.config)
     if args.write_baseline:
         registered = set(config["registered"])
-        config["baseline"] = {
-            site: count
-            for site, count in sorted(counts.items())
-            if site not in registered
-        }
+        config["baseline"] = {site: count for site, count in sorted(counts.items()) if site not in registered}
         args.config.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
         print(f"{args.config}: baseline holds {len(config['baseline'])} sites")
         return 0

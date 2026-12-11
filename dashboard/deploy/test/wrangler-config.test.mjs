@@ -64,12 +64,15 @@ test('the Durable Object, its backup bucket, the Ops service bindings, its secon
   assert.ok(ops.length > 0);
   assert.equal(new Set(ops.map((service) => service.binding)).size, ops.length);
   for (const service of ops) {
-    const adapter = { NEWSLETTER: 'NewsletterOps', CODEX_GATEWAY: 'CodexGatewayOps' }[service.binding];
+    // A VPS app's status: Fleet's one VpsOps, told the app by the binding's props.
+    const vps = service.service === 'fleet' && service.binding !== 'FLEET';
     assert.deepEqual(service, {
       binding: service.binding,
-      service: adapter ? 'fleet' : service.service,
-      entrypoint: adapter ?? 'Ops',
+      service: service.service,
+      entrypoint: vps ? 'VpsOps' : 'Ops',
+      ...(vps ? { props: { app: service.props?.app } } : {}),
     });
+    if (vps) assert.match(service.props.app, /^[a-z][a-z0-9-]*$/);
   }
   assert.deepEqual(config.services.slice(-2), [
     { binding: 'WEBSITE_SYNC', service: 'ziyixi-notion-publish', entrypoint: 'WebsiteSync' },

@@ -1,7 +1,9 @@
 /** Pure projection into Home ops-v1. Process health never claims provider success. */
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
+import type { WorkloadObservation } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
 import type { Report } from './report.ts';
-import { FRESH_MS, freshness, reportCodes } from './report.ts';
+import { failedJob, FRESH_MS, freshness, reportCodes, unready } from './report.ts';
+import { STATUS_APPS } from './status-apps.ts';
 import { releaseReady, runtimeHealthReady, workload } from './runtime.ts';
 import { configCounters, configState } from './newsletter-config.ts';
 
@@ -77,11 +79,48 @@ function deliveryOverdue(newsletter: Report['newsletter'], now: number): boolean
 export const DAEMON_UNKNOWN_GRACE_MS = FRESH_MS;
 
 /**
+ * How long a labelled Deployment may stay not ready before it warns: one freshness window, so a rollout or a Pod's
+ * restart passes quietly. Any app's workload counts, found by its label alone (no list in Fleet).
+ */
+export const WORKLOAD_UNREADY_GRACE_MS = FRESH_MS;
+
+/** The apps whose main Deployment (alias = app id) this file judges by process evidence instead of readiness. */
+const PROCESS_JUDGED: ReadonlySet<string> = new Set(['newsletter', 'codex-gateway']);
+
+/**
+ * The workloads an app's status alerts on: an app Fleet reports for has its own labelled ones (less the main process
+ * judged above); Fleet's own status has the rest (other apps', private apps' and unlabelled ones).
+ */
+function alertedWorkloads(rows: readonly WorkloadObservation[], app: string): WorkloadObservation[] {
+  if (app === 'fleet') return rows.filter((item) => item.app === undefined || !STATUS_APPS.includes(item.app));
+  return rows.filter((item) => item.app === app && !(PROCESS_JUDGED.has(app) && item.workload_key === app));
+}
+
+/**
+ * `workload_unready` (after the grace, by when the code last appeared anywhere: a second app's workload going unready
+ * while one already is warns at once) and `workload_job_failed`, each with its count.
+ */
+function workloadSignals(
+  report: Report,
+  app: string,
+  now: number,
+  since: (code: string) => number | null,
+): ops.Signal[] {
+  const notReady = alertedWorkloads(report.workload_inventory?.workloads ?? [], app).filter(unready).length;
+  const failed = alertedWorkloads(report.workload_inventory?.jobs ?? [], app).filter(failedJob).length;
+  const signals: ops.Signal[] = [];
+  if (notReady > 0 && (since('workload_unready') ?? -Infinity) <= now - WORKLOAD_UNREADY_GRACE_MS)
+    signals.push({ code: 'workload_unready', severity: 'warning', metrics: { count: notReady } });
+  if (failed > 0) signals.push({ code: 'workload_job_failed', severity: 'warning', metrics: { count: failed } });
+  return signals;
+}
+
+/**
  * `since(code)` is when the current run of a report code began (the newest `changes` row adding it), or null when that
  * is no longer known, which counts as long-standing.
  */
 export function statusSnapshot(
-  app: 'fleet' | 'newsletter' | 'codex-gateway',
+  app: string,
   report: Report | null,
   receivedAt: number | null,
   now: number,
@@ -119,17 +158,20 @@ export function statusSnapshot(
       signals.push(...newsletterOutcomes(report.newsletter, now));
       const config = configState(report.newsletter.config_sync, now);
       add(`newsletter_config_${config}`, config === 'failed' || config === 'stale' ? 'warning' : 'info');
-    } else {
+    } else if (app === 'fleet') {
       for (const code of reportCodes(report)) {
         if (code.startsWith('newsletter_')) continue;
+        if (code === 'workload_unready' || code === 'workload_job_failed') continue;
         const unobserved =
           /^daemon_.+_unknown$/.test(code) && (since(code) ?? -Infinity) > now - DAEMON_UNKNOWN_GRACE_MS;
         const critical =
           (code.startsWith('daemon_') && !unobserved) ||
           ['cluster_unavailable', 'release_failed', 'release_held'].includes(code);
-        add(code, critical ? 'critical' : code === 'release_in_progress' ? 'info' : 'warning');
+        const quiet = code === 'release_in_progress' || code === 'workload_inventory_incomplete';
+        add(code, critical ? 'critical' : quiet ? 'info' : 'warning');
       }
     }
+    signals.push(...workloadSignals(report, app, now, since));
   }
   const counters: Record<string, number> = {};
   if (receivedAt !== null) counters.heartbeat_age_seconds = Math.floor(Math.max(0, now - receivedAt) / 1000);
@@ -145,6 +187,15 @@ export function statusSnapshot(
     } else if (app === 'fleet') {
       if (typeof report.disk_used_percent === 'number') counters.disk_used_percent = report.disk_used_percent;
       if (typeof report.memory_used_percent === 'number') counters.memory_used_percent = report.memory_used_percent;
+    }
+    // Fleet counts every workload on the server; an app, its own.
+    if (report.workload_inventory) {
+      const own = (item: WorkloadObservation) => app === 'fleet' || item.app === app;
+      const deployments = (report.workload_inventory.workloads ?? []).filter(own);
+      const jobs = (report.workload_inventory.jobs ?? []).filter(own);
+      counters.workloads = deployments.length + jobs.length;
+      counters.workloads_unready = deployments.filter(unready).length;
+      counters.jobs_failed = jobs.filter(failedJob).length;
     }
   }
   const rank = (severity: ops.Severity): number => (severity === 'critical' ? 0 : severity === 'warning' ? 1 : 2);
