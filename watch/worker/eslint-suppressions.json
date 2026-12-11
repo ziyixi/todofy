@@ -36,14 +36,6 @@
       "count": 1
     }
   },
-  "src/restore.ts": {
-    "complexity": {
-      "count": 1
-    },
-    "max-depth": {
-      "count": 1
-    }
-  },
   "src/triggers.ts": {
     "complexity": {
       "count": 1
