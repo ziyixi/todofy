@@ -10,11 +10,6 @@
       "count": 2
     }
   },
-  "src/backup.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "src/feedback.ts": {
     "complexity": {
       "count": 1
