@@ -7,7 +7,7 @@ import { SetupCheck_Result, SetupCheckSchema, SetupStatusSchema } from '@ziyixi/
 import { timestamp } from '../api/client';
 import { CopyButton, Modal, formatBytes, formatDate } from '../components/UI';
 import { installFakeServer, rpcError } from '../test/fakeServer';
-import { renderAt, settings } from '../test/fixtures';
+import { first, renderAt, settings } from '../test/fixtures';
 import SetupPage from './SetupPage';
 
 afterEach(() => {
@@ -94,7 +94,7 @@ describe('SetupPage', () => {
 
     expect((await screen.findAllByText('无法加载内容')).length).toBeGreaterThan(0);
     delete fake.fail.getSetupStatus;
-    fireEvent.click(screen.getAllByRole('button', { name: /重试/ })[0]);
+    fireEvent.click(first(screen.getAllByRole('button', { name: /重试/ })));
     expect(await screen.findByText('邮件路由')).toBeTruthy();
   });
 });

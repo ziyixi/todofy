@@ -156,9 +156,9 @@ export function Modal({
           'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled)',
         ) || []),
       ];
-      if (!focusable.length) return;
       const first = focusable[0],
-        last = focusable[focusable.length - 1];
+        last = focusable.at(-1);
+      if (!first || !last) return;
       if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();

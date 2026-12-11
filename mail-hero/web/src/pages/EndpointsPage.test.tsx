@@ -48,7 +48,7 @@ it('sends a connection test after the warning and names the delivery it made', a
   fireEvent.click(await screen.findByRole('button', { name: '确认发送' }));
   await waitFor(() => expect(fake.callsOf('testEndpoint')).toHaveLength(1));
   expect(fake.callsOf('testEndpoint')[0]).toMatchObject({ name: NAME });
-  expect(fake.callsOf('testEndpoint')[0]['requestId']).toMatch(/^[0-9a-f-]{36}$/);
+  expect(fake.firstCallOf('testEndpoint')['requestId']).toMatch(/^[0-9a-f-]{36}$/);
   expect((await screen.findByText(/测试事件已创建/)).textContent).toContain('test-event');
 });
 
@@ -226,7 +226,7 @@ it('creates with a request ID and edits with the masked fields and the etag', as
     updateMask: { paths: ['display_name', 'uri', 'auth_type', 'rate_per_minute', 'timeout_seconds', 'etag'] },
   });
   // The credential is never echoed back into the form.
-  expect((fake.callsOf('updateEndpoint')[0]['endpoint'] as { credential: string }).credential).toBe('');
+  expect((fake.firstCallOf('updateEndpoint')['endpoint'] as { credential: string }).credential).toBe('');
 });
 
 it('shows no unblock action for a healthy target', async () => {

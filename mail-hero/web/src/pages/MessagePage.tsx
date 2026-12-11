@@ -96,6 +96,7 @@ export default function MessagePage() {
   const message = result.data?.message;
   const content = result.data?.content;
   const deliveries = result.data?.deliveries || [];
+  const latestDelivery = deliveries.at(-1);
   const liveEndpoints = useMemo(() => endpoints.data || [], [endpoints.data]);
   const activeEndpoint = liveEndpoints.find((endpoint) => idOf(endpoint.name) === endpointId);
 
@@ -451,8 +452,8 @@ export default function MessagePage() {
                   <Send size={17} /> 发送到 webhook <ArrowRight size={15} />
                 </button>
               )}
-              {deliveries.length > 0 && (
-                <Link to={`/deliveries/${encodeURIComponent(idOf(deliveries[deliveries.length - 1].name))}`}>
+              {latestDelivery && (
+                <Link to={`/deliveries/${encodeURIComponent(idOf(latestDelivery.name))}`}>
                   <FileText size={17} /> 查看投递详情 <ArrowRight size={15} />
                 </Link>
               )}

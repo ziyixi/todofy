@@ -23,6 +23,13 @@ const failure = (
   );
 afterEach(() => vi.unstubAllGlobals());
 
+/** The first fetch; a test whose client sent nothing fails here. */
+function firstOf<T>(calls: readonly T[]): T {
+  const [call] = calls;
+  if (call === undefined) throw new Error('the client sent no request');
+  return call;
+}
+
 /** The URL and init of every fetch, in order. */
 function stub(...responses: Response[]) {
   const fetcher = vi.fn((_url: string, _init?: RequestInit) => Promise.resolve(responses.shift() ?? json({})));
@@ -49,7 +56,7 @@ describe('the mailhero.ui.v2 client', () => {
         init: expect.objectContaining({ credentials: 'same-origin', cache: 'no-store', redirect: 'error' }),
       }),
     ]);
-    expect(calls()[0].headers).not.toHaveProperty('X-CSRF-Token');
+    expect(firstOf(calls()).headers).not.toHaveProperty('X-CSRF-Token');
   });
 
   it('lays the delivery dashboard query out as SummarizeDeliveryAttempts', async () => {
@@ -61,7 +68,7 @@ describe('the mailhero.ui.v2 client', () => {
       granularity: SummarizeDeliveryAttemptsRequest_Granularity.DAY,
       timeZone: 'America/Los_Angeles',
     });
-    const url = new URL(calls()[0].url, 'https://mail-hero.example.test');
+    const url = new URL(firstOf(calls()).url, 'https://mail-hero.example.test');
     expect(url.pathname).toBe('/api/v2/deliveries/-/attempts:summarize');
     expect(Object.fromEntries(url.searchParams)).toEqual({
       start_time: '2026-09-01T07:00:00Z',

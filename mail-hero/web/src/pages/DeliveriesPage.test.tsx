@@ -5,7 +5,7 @@ import { create } from '@ziyixi/proto/protobuf';
 import { ListDeliveriesResponseSchema } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import { timestamp } from '../api/client';
 import { installFakeServer } from '../test/fakeServer';
-import { delivery, renderAt } from '../test/fixtures';
+import { delivery, first, renderAt } from '../test/fixtures';
 import DeliveriesPage from './DeliveriesPage';
 
 beforeAll(() => {
@@ -71,6 +71,6 @@ it('labels an ops canary event so it is never mistaken for mail', async () => {
   await screen.findByText('canary-1…');
   const tags = container.querySelectorAll('.canary-tag');
   expect(tags.length).toBe(1);
-  expect(tags[0].textContent).toBe('金丝雀');
-  expect(tags[0].closest('tr')?.textContent).toContain('canary-1');
+  expect(first(tags).textContent).toBe('金丝雀');
+  expect(first(tags).closest('tr')?.textContent).toContain('canary-1');
 });

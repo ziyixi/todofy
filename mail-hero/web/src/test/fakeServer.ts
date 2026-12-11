@@ -75,6 +75,8 @@ export interface FakeServer {
   readonly fail: Partial<Record<Method, RpcError>>;
   /** The decoded requests of one rpc. */
   callsOf(method: Method): Record<string, unknown>[];
+  /** The first decoded request of one rpc; a test whose UI never sent it fails here. */
+  firstCallOf(method: Method): Record<string, unknown>;
 }
 
 /** A google.rpc.Status error as the Worker answers it (errors.proto). */
@@ -237,11 +239,17 @@ export function installFakeServer(initial: Partial<FakeState> = {}): FakeServer 
     const result = await transcoder.handle(new Request(url, init), undefined);
     return result?.response ?? transcoder.errorResponse(rpcError(Code.NOT_FOUND, 'NOT_FOUND'));
   });
+  const callsOf = (method: Method) => calls.filter((call) => call.method === method).map((call) => call.request);
   return {
     state,
     calls,
     answer,
     fail,
-    callsOf: (method) => calls.filter((call) => call.method === method).map((call) => call.request),
+    callsOf,
+    firstCallOf: (method) => {
+      const [request] = callsOf(method);
+      if (request === undefined) throw new Error(`the UI sent no ${method} request`);
+      return request;
+    },
   };
 }

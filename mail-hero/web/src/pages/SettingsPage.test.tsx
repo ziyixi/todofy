@@ -183,7 +183,7 @@ it('rejects a resolved period shorter than the content period before any preview
   await screen.findByText('确认分阶段保留策略？');
   expect(fake.callsOf('previewRetentionPolicy')).toHaveLength(1);
   // A period kept forever is unset (proto3 optional), never zero.
-  const [request] = fake.callsOf('previewRetentionPolicy');
+  const request = fake.firstCallOf('previewRetentionPolicy');
   expect(request).toMatchObject({ rawRetentionDays: 7, ledgerRetentionDays: 180, applyExisting: false });
   expect([request['contentRetentionDays'], request['resolvedRetentionDays']]).toEqual([undefined, undefined]);
   expect(fake.callsOf('updateSettings')).toEqual([]);
@@ -231,7 +231,7 @@ it('disabling the resolved period says stored resolved mail is no longer cleaned
   previews(fake, { resolvedMessageCount: 3 });
   save();
   await screen.findByText('确认分阶段保留策略？');
-  expect(fake.callsOf('previewRetentionPolicy')[0]['resolvedRetentionDays']).toBeUndefined();
+  expect(fake.firstCallOf('previewRetentionPolicy')['resolvedRetentionDays']).toBeUndefined();
   const line = screen.getByText(/已处理异常邮件：不自动清理/);
   expect(line.textContent).toContain('保存后它们不再自动清理');
   expect(line.textContent).not.toContain('删除');

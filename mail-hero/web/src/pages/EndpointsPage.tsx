@@ -101,7 +101,8 @@ export default function EndpointsPage() {
     }
   }
   useEffect(() => {
-    if (!selectedId && items.length) setSelectedId(idOf(items[0].name));
+    const firstItem = items[0];
+    if (!selectedId && firstItem) setSelectedId(idOf(firstItem.name));
   }, [items, selectedId]);
   function open(kind: typeof modal, endpoint?: Endpoint) {
     setActionError('');
