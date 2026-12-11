@@ -146,12 +146,15 @@ export function TimeChart(props: Props) {
           ))}
         </ul>
       )}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The chart is one focusable group
+          whose arrow keys step through its points, as its label says; no widget role describes a chart. */}
       <div
         ref={ref}
         className="plot"
         role="group"
         aria-roledescription="图表"
         aria-label={`${title}，${RANGE_LABELS[range]}。用左右方向键逐点查看数值`}
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Focus is how the keyboard reaches the points.
         tabIndex={hasData ? 0 : -1}
         onKeyDown={hasData ? onKey : undefined}
         onFocus={() => hasData && setActive((value) => value ?? lastIndex())}
