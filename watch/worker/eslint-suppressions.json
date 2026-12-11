@@ -1,12 +1,4 @@
 {
-  "src/backup.ts": {
-    "complexity": {
-      "count": 1
-    },
-    "max-depth": {
-      "count": 2
-    }
-  },
   "src/browser.ts": {
     "complexity": {
       "count": 2
