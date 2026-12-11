@@ -270,7 +270,8 @@ def iso(value: dt.datetime) -> str:
 
 def parse_time(value: object) -> dt.datetime | None:
     try:
-        return dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        # Not redundant: fromisoformat alone refuses a date-only value such as "2024-01-02Z".
+        return dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))  # noqa: FURB162  # see above
     except ValueError:
         return None
 
