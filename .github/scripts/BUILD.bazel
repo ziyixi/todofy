@@ -37,12 +37,19 @@ py_test(
     data = [
         ":repository_sources",
         "//tools/bazel/python:node_binary",
+        "@com_github_rhysd_actionlint//cmd/actionlint",
         "@python_deps//ruff:data",
+        "@python_deps//shellcheck_py:data",
+        "@python_deps//zizmor:data",
     ],
     env = {
+        # test_workflow_lint.py runs the locked actionlint, ShellCheck and zizmor over .github and the shell scripts.
+        "ACTIONLINT": "$(rootpath @com_github_rhysd_actionlint//cmd/actionlint)",
         "BAZEL_NODE": "$(rootpath //tools/bazel/python:node_binary)",
         # test_python_lint.py runs the locked Ruff over every tracked Python file.
         "RUFF": "$(rootpath @python_deps//ruff:data)",
+        "SHELLCHECK": "$(rootpath @python_deps//shellcheck_py:data)",
+        "ZIZMOR": "$(rootpath @python_deps//zizmor:data)",
     },
     legacy_create_init = False,
     main = "bazel_test.py",

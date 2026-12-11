@@ -76,6 +76,14 @@ file and rule must not rise above `python_lint_baseline.json`, where findings th
 An app's `ruff_test` (`tools/bazel/python/tests.bzl`) judges its own files against the same counts.
 `python3 .github/scripts/test_python_lint.py --write-baseline` records lower counts after a fix.
 
+Workflows, composite actions and shell scripts have their linters in the same audit
+(`.github/scripts/test_workflow_lint.py`, with locked binaries: actionlint from the root `go.mod`'s tools, ShellCheck and
+zizmor from the root `uv.lock`'s `lint` group). actionlint (`.github/actionlint.yaml`) checks every workflow and runs
+ShellCheck on each `run:` script; ShellCheck also checks each shell `run:` step of `.github/actions/*` (with `${{ }}`
+blanked) and every tracked `*.sh`. Any finding of either fails; a deliberate pattern carries
+`# shellcheck disable=SCxxxx # why`. zizmor (`.github/zizmor.yml`, offline, pedantic) audits `.github` for security
+problems; its older findings are frozen per file and audit in `workflow_lint_baseline.json`, and only a rise fails.
+
 A Vite web UI's root package (`<app>/web/BUILD.bazel`) is one `web_package` call (`tools/bazel/web.bzl`): the npm
 packages and labels it lists reach the bundle, the type check and the lint together, and it reads `<app>/web/src`'s
 `application_sources_srcs`, `typecheck_project_srcs`, `lint_sources`, `check` and `unit_tests` (and, with `scripts`,

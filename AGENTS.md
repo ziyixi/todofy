@@ -59,6 +59,9 @@
   `requires-python` 的 pyproject 自己写 `target-version`（否则 Ruff 按 3.14 排版，旧解释器读不了）。每个 .py 都要
   `ruff format` 过、`ruff check` 的计数不超过 `.github/scripts/python_lint_baseline.json`（`test_python_lint.py` 与各
   `ruff_test` 都按它判）；修完用 `--write-baseline` 降低，不用它放过新问题。
+  工作流、复合 action 与 shell 脚本由 `.github/scripts/test_workflow_lint.py` 检查：actionlint 与 ShellCheck 必须零问题
+  （确属有意的写法在上一行加 `# shellcheck disable=SCxxxx # 原因`），zizmor 安全审计按文件、审计项计数不超过
+  `workflow_lint_baseline.json`；新工作流的权限逐项写注释说明用途。
 - 第二个应用需要同一段代码时，把它移进 `packages/`（运行时）或 `tools/`（测试、构建、部署），不再复制；评审拒绝第三份副本。
   `.github/scripts/test_shared_code.py` 按应用统计与其他应用逐词相同的代码行，超过基线 `shared_code_baseline.json`
   20 行以上即失败，并要求 BUILD 标签不指向其他应用、共享代码不指向应用；去掉副本的改动用 `--write-baseline` 记下新基线。

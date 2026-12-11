@@ -347,7 +347,8 @@ class ApiLinter(unittest.TestCase):
             sorted(str(path.relative_to(REPO)) for path in tracked("*") if path.name in {"go.mod", "go.sum"}),
             ["go.mod", "go.sum"],
         )
-        self.assertIn(f"tool {API_LINTER}/cmd/api-linter\n", self.go_mod)
+        # A lone `tool` directive, or one line of a `tool ( ... )` block (go.mod has other tools).
+        self.assertRegex(self.go_mod, rf"(?m)^(?:tool |\t){re.escape(API_LINTER)}/cmd/api-linter$")
         versions = re.findall(rf"^\s*{re.escape(API_LINTER)} (v\S+)", self.go_mod, re.MULTILINE)
         self.assertEqual(len(versions), 1, versions)
         self.assertRegex(versions[0], rf"^v{EXACT.pattern}$")

@@ -5,6 +5,9 @@ requires-python = ">=3.14,<3.15"
 
 [dependency-groups]
 ci = ["pyyaml"]
+# ShellCheck and zizmor for .github/scripts/test_workflow_lint.py (Bazel: @python_deps//<name>:data; actionlint is a
+# Go tool in go.mod).
+lint = ["shellcheck-py", "zizmor"]
 private = ["duckdb==2.0.0", "google-colab-cli==0.8.0"]
 research = ["pandas", "pyarrow"]
 
@@ -32,10 +35,12 @@ constraint-dependencies = [
   "pyyaml==6.0.3",
   "PyJWT==2.15.1",
   "ruff==0.16.9",
+  "shellcheck-py==0.11.0.1",
   "types-protobuf==7.35.1.20260827",
   "types-pyyaml==6.0.12.20260906",
   "uvicorn==0.52.4",
   "workers-py==1.17.4",
+  "zizmor==1.33.1",
   "ziyixi-protos==0.1.0.dev7",
 ]
 build-constraint-dependencies = ["setuptools==84.0.0"]

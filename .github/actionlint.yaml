@@ -1,0 +1,8 @@
+# actionlint's settings; .github/scripts/test_workflow_lint.py runs it (with ShellCheck on every run: script) over every
+# workflow, and any finding fails the audit.
+paths:
+  .github/workflows/**/*.{yml,yaml}:
+    ignore:
+      # actionlint 1.7.12 predates concurrency's `queue: max` (GitHub, 2026-05-07: a group keeps up to 100 pending
+      # runs in order instead of replacing the pending one). Drop this once actionlint knows the key.
+      - 'unexpected key "queue" for "concurrency" section'
