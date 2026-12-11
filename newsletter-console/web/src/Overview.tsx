@@ -277,14 +277,16 @@ function Hero({ edition, run }: { edition: Edition | undefined; run: Run | undef
   );
 }
 
+/** The worker's health in a word: healthy, failing, or unknown when the service has not said. */
+function workerWord(healthy: boolean | undefined): Word {
+  if (healthy === true) return { label: '健康', tone: 'ok' };
+  if (healthy === false) return { label: '异常', tone: 'bad' };
+  return { label: '未知', tone: 'unknown' };
+}
+
 function ServiceCard({ service, delivery }: { service: ServiceState | undefined; delivery: Edition | undefined }) {
   const unknown = Object.entries(service?.unknown_category_counts ?? {}).filter(([, n]) => n > 0);
-  const worker: Word =
-    service?.worker_healthy === true
-      ? { label: '健康', tone: 'ok' }
-      : service?.worker_healthy === false
-        ? { label: '异常', tone: 'bad' }
-        : { label: '未知', tone: 'unknown' };
+  const worker = workerWord(service?.worker_healthy);
   return (
     <section className="card service" aria-labelledby="service-title">
       <h2 id="service-title">服务状态</h2>
@@ -347,15 +349,65 @@ function pendingOf(backup: ReplicaCounts | undefined): number {
   );
 }
 
+/** The latest run's time, or its state while it has no end, with its issue and deadline. */
+function RunTile({ run }: { run: Run | undefined }) {
+  const elapsed = seconds(run?.start_time, run?.end_time);
+  return (
+    <div>
+      <dt>最近一次运行用时</dt>
+      <dd className="value">{run?.end_time ? duration(elapsed) : run ? runState(run.state).label : '—'}</dd>
+      <dd>{run ? `${issueDate(run.issue_date)} · 期限 ${duration(run.deadline_seconds)}` : '尚无运行'}</dd>
+    </div>
+  );
+}
+
+/** The latest run's feeds: how many read well of all, the failures and the seeds. */
+function FeedsTile({ feeds }: { feeds: Run['feeds'] }) {
+  return (
+    <div>
+      <dt>订阅源 · 最近一次</dt>
+      <dd className="value">
+        {feeds ? (
+          <>
+            {feeds.ok_count ?? 0}
+            <span className="unit"> / {feeds.source_count ?? 0} 正常</span>
+          </>
+        ) : (
+          '—'
+        )}
+      </dd>
+      <dd>
+        {feeds
+          ? `失败 ${String(feeds.failed_count ?? 0)}${feeds.seed_count === undefined ? '' : ` · 线索 ${String(feeds.seed_count)}`}`
+          : '订阅源节点尚未完成'}
+      </dd>
+    </div>
+  );
+}
+
+/** What waits for the Notion backup, and since when; or that the backup is off. */
+function BackupTile({ backup }: { backup: ReplicaCounts | undefined }) {
+  const pending = pendingOf(backup);
+  return (
+    <div>
+      <dt>Notion 待同步</dt>
+      <dd className="value">{backup === undefined ? '未启用' : pending}</dd>
+      <dd>
+        {backup === undefined
+          ? '异步备份已关闭'
+          : pending > 0 && backup.oldest_pending_time
+            ? `最早一条自 ${time(backup.oldest_pending_time, true)} 起`
+            : '副本与记录一致'}
+      </dd>
+    </div>
+  );
+}
+
 function Tiles({ overview }: { overview: OverviewView }) {
   const days = overview.days ?? [];
   const delivered = days.filter((day) => day.delivery_state === 'provider_accepted').length;
   const run = overview.latest_run;
-  const elapsed = seconds(run?.start_time, run?.end_time);
   const usage = overview.week_usage;
-  const feeds = run?.feeds;
-  const backup = overview.backup;
-  const pending = pendingOf(backup);
   return (
     <dl className="tiles" aria-label="关键数字">
       <div>
@@ -366,11 +418,7 @@ function Tiles({ overview }: { overview: OverviewView }) {
         </dd>
         <dd>最近 {days.length} 天，邮件服务已接收</dd>
       </div>
-      <div>
-        <dt>最近一次运行用时</dt>
-        <dd className="value">{run?.end_time ? duration(elapsed) : run ? runState(run.state).label : '—'}</dd>
-        <dd>{run ? `${issueDate(run.issue_date)} · 期限 ${duration(run.deadline_seconds)}` : '尚无运行'}</dd>
-      </div>
+      <RunTile run={run} />
       <div>
         <dt>模型调用 · 7 天</dt>
         <dd className="value">
@@ -388,35 +436,8 @@ function Tiles({ overview }: { overview: OverviewView }) {
           输出 {count(usage?.output_tokens ?? 0)} · 缓存命中 {count(usage?.cached_input_tokens ?? 0)}
         </dd>
       </div>
-      <div>
-        <dt>订阅源 · 最近一次</dt>
-        <dd className="value">
-          {feeds ? (
-            <>
-              {feeds.ok_count ?? 0}
-              <span className="unit"> / {feeds.source_count ?? 0} 正常</span>
-            </>
-          ) : (
-            '—'
-          )}
-        </dd>
-        <dd>
-          {feeds
-            ? `失败 ${String(feeds.failed_count ?? 0)}${feeds.seed_count === undefined ? '' : ` · 线索 ${String(feeds.seed_count)}`}`
-            : '订阅源节点尚未完成'}
-        </dd>
-      </div>
-      <div>
-        <dt>Notion 待同步</dt>
-        <dd className="value">{backup === undefined ? '未启用' : pending}</dd>
-        <dd>
-          {backup === undefined
-            ? '异步备份已关闭'
-            : pending > 0 && backup.oldest_pending_time
-              ? `最早一条自 ${time(backup.oldest_pending_time, true)} 起`
-              : '副本与记录一致'}
-        </dd>
-      </div>
+      <FeedsTile feeds={run?.feeds} />
+      <BackupTile backup={overview.backup} />
     </dl>
   );
 }
@@ -461,6 +482,21 @@ function Step({ node }: { node: RunNode }) {
   );
 }
 
+/** The flow's last step, delivery: its state and when the run's own issue last changed it. */
+function DeliveryStep({ delivery, edition }: { delivery: Word; edition: Edition | undefined }) {
+  return (
+    <li className={`step ${delivery.tone}`}>
+      <span className="step-dot" aria-hidden="true">
+        {SHAPES[delivery.tone]}
+      </span>
+      <span className="step-name">投递</span>
+      <span className="step-word">{delivery.label}</span>
+      <span className="step-time">{edition?.delivery?.update_time ? time(edition.delivery.update_time) : '—'}</span>
+      <span className="budget none" aria-hidden="true" />
+    </li>
+  );
+}
+
 function Flow({ run, edition }: { run: Run | undefined; edition: Edition | undefined }) {
   // Read again while the run is in progress, so the chain keeps up with the attention line above it.
   const detail = useQuery({ ...runQuery(run?.name ?? ''), enabled: Boolean(run?.name) });
@@ -487,15 +523,7 @@ function Flow({ run, edition }: { run: Run | undefined; edition: Edition | undef
             {nodes.map((node) => (
               <Step key={node.node_id} node={node} />
             ))}
-            <li className={`step ${delivery.tone}`}>
-              <span className="step-dot" aria-hidden="true">
-                {SHAPES[delivery.tone]}
-              </span>
-              <span className="step-name">投递</span>
-              <span className="step-word">{delivery.label}</span>
-              <span className="step-time">{own?.delivery?.update_time ? time(own.delivery.update_time) : '—'}</span>
-              <span className="budget none" aria-hidden="true" />
-            </li>
+            <DeliveryStep delivery={delivery} edition={own} />
           </ol>
           {publish >= 0 ? (
             <div className="side">
