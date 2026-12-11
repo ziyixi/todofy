@@ -1,0 +1,128 @@
+"""Every TypeScript and JavaScript file is linted: python3 -m unittest discover -s .github/scripts
+
+A file is linted when an `eslint.config.js` (or `.mjs`) sits in its directory or in one above it, below the repository
+root. That config is one call of a tools/config/eslint.mjs preset, and the package's Bazel lint test runs it
+(`worker_package`, `web_package`, `package_lint` or a direct `eslint_test`).
+
+Ratchet. lint_coverage_baseline.json lists the directories that still hold files outside every config. A file outside
+every config in any other directory fails: put the code under an app's or a package's lint, or give its directory an
+eslint.config.js that calls a preset (and a lint test that runs it). A listed directory whose files are all linted now
+passes and says so; drop it with `python3 .github/scripts/test_lint_coverage.py --write-baseline`. A stale entry does
+not fail, so two branches that each lint a different directory merge green.
+
+Standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path, PurePosixPath
+
+REPO = Path(__file__).absolute().parents[2]
+BASELINE = Path(__file__).with_name("lint_coverage_baseline.json")
+SOURCE_SUFFIXES = {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
+CONFIGS = ("eslint.config.js", "eslint.config.mjs")
+
+
+def source_files(root: Path = REPO) -> list[PurePosixPath]:
+    """Committed and new (not ignored) TypeScript and JavaScript files; the private submodule is its own repository."""
+    out = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        check=True,
+        capture_output=True,
+    ).stdout.decode()
+    paths = [PurePosixPath(name) for name in out.split("\0") if name]
+    return sorted(
+        path for path in paths
+        if path.suffix in SOURCE_SUFFIXES and "node_modules" not in path.parts and (root / path).is_file()
+    )
+
+
+def linted(path: PurePosixPath, root: Path = REPO) -> bool:
+    """Whether a config sits in the file's directory or one above it, below the root."""
+    directory = path.parent
+    while directory != PurePosixPath("."):
+        if any((root / directory / name).is_file() for name in CONFIGS):
+            return True
+        directory = directory.parent
+    return False
+
+
+def unlinted_directories(files: list[PurePosixPath], root: Path = REPO) -> set[str]:
+    return {str(path.parent) for path in files if not linted(path, root)}
+
+
+def read_baseline() -> list[str]:
+    data = json.loads(BASELINE.read_text(encoding="utf-8"))
+    unlinted = data.get("unlinted") if set(data) == {"unlinted"} else None
+    if not isinstance(unlinted, list) or unlinted != sorted(set(unlinted)) \
+            or not all(isinstance(entry, str) for entry in unlinted):
+        raise ValueError(f"{BASELINE.name} holds exactly `unlinted`: sorted, distinct directories")
+    return unlinted
+
+
+def write_baseline(directories: set[str]) -> None:
+    BASELINE.write_text(json.dumps({"unlinted": sorted(directories)}, indent=2) + "\n", encoding="utf-8")
+
+
+def new_and_gone(directories: set[str], baseline: list[str]) -> tuple[list[str], list[str]]:
+    """Unlinted directories the baseline does not list (fail), and listed ones now linted (pass, say so)."""
+    return sorted(directories - set(baseline)), sorted(set(baseline) - directories)
+
+
+class LintCoverageTest(unittest.TestCase):
+    def test_no_directory_joins_the_unlinted_list(self):
+        new, gone = new_and_gone(unlinted_directories(source_files()), read_baseline())
+        if gone:
+            print(
+                "\nlint coverage: linted now, drop them with "
+                "`python3 .github/scripts/test_lint_coverage.py --write-baseline`: " + " ".join(gone),
+                file=sys.stderr,
+            )
+        self.assertFalse(
+            new,
+            "TypeScript or JavaScript outside every eslint.config.js. Put the code under an app's or a package's lint, "
+            "or give the directory an eslint.config.js that calls a tools/config/eslint.mjs preset and a Bazel lint "
+            "test that runs it: " + " ".join(new),
+        )
+
+    def test_a_config_covers_its_directory_and_every_one_below(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            files = {
+                "app/worker/eslint.config.js": "",
+                "app/worker/src/index.ts": "",
+                "app/worker/src/deep/x.ts": "",
+                "app/deploy/release.mjs": "",
+                "app/deploy/test/release.test.mjs": "",
+                "root.mjs": "",
+            }
+            for name, text in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text)
+            found = unlinted_directories([PurePosixPath(name) for name in files], root)
+        self.assertEqual(found, {".", "app/deploy", "app/deploy/test"})
+
+    def test_only_a_new_directory_fails_so_two_linting_branches_merge_green(self):
+        # Two branches each lint one listed directory and each drop only their own entry.
+        new, gone = new_and_gone({"b", "d"}, ["a", "b", "c"])
+        self.assertEqual((new, gone), (["d"], ["a", "c"]))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--write-baseline", action="store_true", help="record the current directories as the baseline")
+    args = parser.parse_args()
+    directories = unlinted_directories(source_files())
+    if args.write_baseline:
+        write_baseline(directories)
+    print(f"directories with unlinted TypeScript or JavaScript: {len(directories)} (baseline {len(read_baseline())})")
+
+
+if __name__ == "__main__":
+    main()

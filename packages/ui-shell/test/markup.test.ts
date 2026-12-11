@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+/* eslint-disable no-restricted-syntax -- these tests mount the HTML a server writes from switcherHtml */
 import { afterEach, describe, expect, it } from 'vitest'
 import { mountAppSwitcher, switcherHtml, type ShellApp } from '../src/index.ts'
 

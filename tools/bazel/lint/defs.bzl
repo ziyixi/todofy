@@ -1,6 +1,7 @@
 """Run the locked ESLint CLI over exact child-owned source files."""
 
 load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@npm//:eslint/package_json.bzl", _root_eslint = "bin")
 load("//tools/bazel:paths.bzl", "relative_path", "source_label")
 
 # The shared presets (tools/config/eslint.mjs) and the packages they import: in every lint's inputs, so an
@@ -58,5 +59,29 @@ def eslint_test(name, runner, sources, config = "eslint.config.js", data = [], a
         chdir = project,
         data = [":" + name + "_inputs", ":" + name + "_cli"],
         tags = tags,
+        **kwargs
+    )
+
+def package_lint(deps, name = "lint", **kwargs):
+    """Lint a shared package under //packages with its eslint.config.js (a call of a tools/config/eslint.mjs preset).
+
+    The lint reads the package's src and test files and its root *.ts (the Vitest configuration), with the type check's
+    inputs so the typed rules see the types tsc sees. ESLint is the repository root's, so a package needs no lint
+    packages of its own.
+
+    Args:
+      name: the test's name.
+      deps: the type check's npm packages and workspace links (the deps of the package's `:types`).
+      **kwargs: passed to eslint_test.
+    """
+    package = "//" + native.package_name()
+    eslint_test(
+        name = name,
+        data = deps + native.glob(["package.json", "tsconfig*.json"]),
+        runner = _root_eslint.eslint_binary,
+        sources = [package + "/src:typecheck_sources", package + "/test:typecheck_sources"] + native.glob(
+            ["*.ts"],
+            allow_empty = True,
+        ),
         **kwargs
     )

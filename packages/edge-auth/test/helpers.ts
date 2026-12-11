@@ -73,11 +73,7 @@ export type CertsFetch = ReturnType<typeof certsEndpoint>;
 
 /** A fake certs endpoint serving `{keys: current()}`; override one answer with mockImplementationOnce. */
 export function certsEndpoint(current: () => unknown[]) {
-  return vi.fn((url: string, init: RequestInit): Promise<Response> => {
-    void url;
-    void init;
-    return Promise.resolve(Response.json({ keys: current() }));
-  });
+  return vi.fn<(url: string, init: RequestInit) => Promise<Response>>(() => Promise.resolve(Response.json({ keys: current() })));
 }
 
 export function get(url: string, headers: Record<string, string> = {}): Request {

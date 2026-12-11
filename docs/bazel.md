@@ -40,6 +40,11 @@ Every `eslint.config.js` calls a preset of `tools/config/eslint.mjs` (`worker` f
 browser UIs) with its own directory and, at most, a few app-specific rule objects. `eslint_test`
 (`tools/bazel/lint/defs.bzl`) puts `//tools/config:eslint_preset` and the packages it imports from the root
 `package.json` in every lint's inputs, so a rule added to a preset reaches every app's lint without BUILD edits.
+Both presets fail on a disable comment that no longer suppresses anything. A shared package lints with one
+`package_lint(deps = [...])` call (the deps of its `:types`), which runs the root's ESLint over its `src`, `test` and root
+`*.ts` and joins the package's `:check`. `.github/scripts/test_lint_coverage.py` fails when TypeScript or JavaScript sits
+outside every `eslint.config.js` in a directory that `lint_coverage_baseline.json` does not list; the list only shrinks
+(`--write-baseline` drops directories that are linted now).
 
 A Vite web UI's root package (`<app>/web/BUILD.bazel`) is one `web_package` call (`tools/bazel/web.bzl`): the npm
 packages and labels it lists reach the bundle, the type check and the lint together, and it reads `<app>/web/src`'s

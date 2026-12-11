@@ -58,6 +58,7 @@ export interface BackupObjects {
 }
 /** The object's synchronous key-value storage (`ctx.storage.kv`), as much of it as the copy uses. */
 export interface CopyKv {
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the shape of ctx.storage.kv.get<T>
   get<T = unknown>(key: string): T | undefined;
   put(key: string, value: unknown): void;
 }
@@ -227,7 +228,12 @@ type Outcome = string;
 
 /** The stream a create sends of bytes already read. */
 function streamOf(data: Uint8Array<ArrayBuffer>): ReadableStream<Uint8Array> {
-  return new Response(data).body ?? new Blob([]).stream();
+  return bytes(new Response(data).body ?? new Blob([]).stream());
+}
+
+/** A native body stream, whose chunks are bytes (the Workers types leave its chunk type `any`). */
+function bytes(stream: ReadableStream): ReadableStream<Uint8Array> {
+  return stream as ReadableStream<Uint8Array>;
 }
 
 /** Copies one object (or finds it copied); answers the outcome or a refusal's code. A failed read or call rejects. */
@@ -248,11 +254,11 @@ async function copyObject(bucket: R2Bucket, copies: BackupObjects, entry: Source
     hash = await contentHashOf(data);
     body = () => Promise.resolve(streamOf(data));
   } else {
-    hash = await contentHash(object.body);
+    hash = await contentHash(bytes(object.body));
     body = async () => {
       const again = await bucket.get(entry.key, { onlyIf: { etagMatches: object.etag } });
       if (again === null || !('body' in again)) throw new Error('source_changed');
-      return again.body;
+      return bytes(again.body);
     };
   }
   const found = async (): Promise<Outcome | null> => {
@@ -405,9 +411,9 @@ async function copyStep(state: CopyState, job: CopyJob, deps: CopyDeps & { copie
   return 'done';
 }
 
-/** Ends the job: copied when `code` is 'done', dropped for a newer backup, or failed with `code`. */
+/** Records the job's end: copied when `code` is 'done', dropped for a newer backup, or failed with `code`. The caller
+ * clears `state.job` (in its own body, so the type checker sees the slot change). */
 function end(state: CopyState, job: CopyJob, code: string, newest: Newest | null, now: number): void {
-  state.job = null;
   const counts = { steps: job.steps, created: job.created, existing: job.existing, skipped: job.skipped, bytes: job.bytes,
     ...(job.listing === undefined ? {} : { listed_pages: job.listing.pages }) };
   if (code === 'done') {
@@ -464,7 +470,10 @@ export async function runCopyOnly(deps: CopyDeps, now: number, held = false): Pr
     const outcome = await copyStep(state, job, { ...deps, copies }, bucket);
     job.errors = 0;
     if (outcome === 'more') job.next_at = now + CONTINUE_MS;
-    else end(state, job, outcome, newest, now);
+    else {
+      end(state, job, outcome, newest, now);
+      state.job = null;
+    }
   } catch (error) {
     // R2, Storage or the network failed (or a bug): the step runs again from this object, its metadata read first
     // (a listing step: from the page it stopped at).
@@ -473,7 +482,10 @@ export async function runCopyOnly(deps: CopyDeps, now: number, held = false): Pr
     if (!(error instanceof ListingFailed)) job.stat_first = true;
     job.next_at = now + RETRY_MS;
     log({ error: error instanceof Error ? error.name : 'unknown', prefix: job.prefix, errors: job.errors });
-    if (job.errors >= MAX_ERRORS) end(state, job, 'storage_error', newest, now);
+    if (job.errors >= MAX_ERRORS) {
+      end(state, job, 'storage_error', newest, now);
+      state.job = null;
+    }
   }
   // A newer backup waiting (one completed meanwhile, or this one was left for it) starts its job at once.
   if (!state.job && newest !== null && startAt(state, newest) === 0) state.job = newJob(state, newest, now);

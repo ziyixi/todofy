@@ -29,6 +29,26 @@ const nodeScripts = {
   languageOptions: { globals: { console: 'readonly', process: 'readonly', URL: 'readonly', Buffer: 'readonly' } },
 };
 
+/** What both presets add to the typescript-eslint configs. */
+const house = {
+  // A disable comment that no longer suppresses anything fails, so stale exceptions do not pile up.
+  linterOptions: { reportUnusedDisableDirectives: 'error' },
+  rules: {
+    // Destructuring a field away is how a copy without it is written: `const { secret: _secret, ...rest } = value`.
+    '@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true }],
+  },
+};
+
+/** The strict config refuses numbers in templates too; a number prints the same everywhere, so it may. */
+const numberTemplates = {
+  rules: {
+    '@typescript-eslint/restrict-template-expressions': [
+      'error',
+      { allowAny: false, allowBoolean: false, allowNullish: false, allowNumber: true, allowRegExp: false, allowNever: false },
+    ],
+  },
+};
+
 /** Strict type-checked rules (Workers, packages and tools). */
 export function worker(dir, ...extra) {
   return defineConfig(
@@ -36,6 +56,8 @@ export function worker(dir, ...extra) {
     js.configs.recommended,
     tseslint.configs.strictTypeChecked,
     typed(dir),
+    house,
+    numberTemplates,
     configFiles,
     nodeScripts,
     ...extra,
@@ -66,6 +88,7 @@ export function web(dir, ...extra) {
     js.configs.recommended,
     tseslint.configs.recommendedTypeChecked,
     typed(dir),
+    house,
     noRawHtml,
     configFiles,
     nodeScripts,

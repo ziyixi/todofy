@@ -91,8 +91,9 @@ describe('HMAC keys', () => {
   });
 
   it('refuses anything else', async () => {
-    for (const bad of ['', 'ab'.repeat(31), 'ab'.repeat(33), `${'ab'.repeat(31)}zz`, ` ${'ab'.repeat(32)}`, `${'ab'.repeat(32)}\n`, 7 as never]) {
-      expect(await importHmacKeyHex(bad), String(bad).slice(0, 10)).toBeNull();
+    const bad: unknown[] = ['', 'ab'.repeat(31), 'ab'.repeat(33), `${'ab'.repeat(31)}zz`, ` ${'ab'.repeat(32)}`, `${'ab'.repeat(32)}\n`, 7];
+    for (const value of bad) {
+      expect(await importHmacKeyHex(value as string), String(value).slice(0, 10)).toBeNull();
     }
   });
 

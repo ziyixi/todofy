@@ -89,11 +89,11 @@ it('reads by primary key with row filters, without the KV family or the manual t
   const bucket = new Bucket();
   await runJob(backup, storage, bucket, NOW);
   const prefix = `backups/${timestamp(NOW).replaceAll(':', '')}/`;
-  const manifest = JSON.parse(bucket.text(prefix + MANIFEST));
+  const manifest = JSON.parse(bucket.text(prefix + MANIFEST)) as { tables: { key: string[]; rows: number }[] };
   expect(Object.keys(manifest)).toEqual(['format', 'started_at', 'created_at', 'schema_version', 'tables', 'excluded']);
-  expect(manifest.tables.map((table: Record<string, unknown>) => Object.keys(table))).toEqual(
+  expect(manifest.tables.map((table) => Object.keys(table))).toEqual(
     [['name', 'sql', 'columns', 'key', 'rows', 'bytes', 'parts'], ['name', 'sql', 'columns', 'key', 'rows', 'bytes', 'parts']]);
-  expect(manifest.tables.map((table: { key: string[]; rows: number }) => [table.key, table.rows])).toEqual([[['key'], 1], [['day', 'ns'], 2]]);
+  expect(manifest.tables.map((table) => [table.key, table.rows])).toEqual([[['key'], 1], [['day', 'ns'], 2]]);
   expect(bucket.lines(`${prefix}tables/metadata/00001.ndjson.gz`)).toEqual([['kept', 'k']]);
   expect(bucket.lines(`${prefix}tables/usage/00001.ndjson.gz`)).toEqual([['2026-11-01', 'a', 1], ['2026-11-02', 'b', 2]]);
   expect(bucket.objects.get(prefix + MANIFEST)?.meta).toEqual({ httpMetadata: { contentType: 'application/json' } });
@@ -110,12 +110,12 @@ it('splits a store larger than a step into parts, by rowid up to the planned max
   // Rows written after the plan are past max_rowid and wait for the next backup.
   db.prepare('INSERT INTO big VALUES (?, ?)').run(10, 'late');
   await runJob(backup, storage, bucket, NOW + BACKUP_CONTINUE_MS);
-  const [table] = JSON.parse(bucket.text(PREFIX + MANIFEST)).tables;
-  expect(table.max_rowid).toBe(9);
-  expect(table.rows).toBe(9);
+  const manifest = JSON.parse(bucket.text(PREFIX + MANIFEST)) as { tables: { max_rowid: number; rows: number; parts: { rows: number }[] }[] };
+  const [table] = manifest.tables;
+  expect(table).toMatchObject({ max_rowid: 9, rows: 9 });
   // A step reads until BACKUP_STEP_BYTES of row JSON: four 1 MiB rows, then the next step.
   expect(BACKUP_STEP_BYTES).toBe(4 << 20);
-  expect(table.parts.map((part: { rows: number }) => part.rows)).toEqual([4, 4, 1]);
+  expect(table?.parts.map((part) => part.rows)).toEqual([4, 4, 1]);
 });
 
 it('writes nothing for an empty store, and its no-data rows do not count', async () => {
@@ -147,8 +147,9 @@ it('fails a job after three failed steps and retries it later, then at the next 
   }
   const state = storage.kv.get<BackupState>(BACKUP_KEY);
   expect(state?.next_run).toBe(nextDaily(NOW + 2 * (BACKUP_FAILED_RETRY_MS + 2 * BACKUP_ERROR_RETRY_MS) + 2 * BACKUP_ERROR_RETRY_MS, 323));
-  expect(log.mock.calls.map(([line]) => JSON.parse(String(line)).backup).filter((fields) => 'failed' in fields))
-    .toEqual(Array(3).fill({ failed: 'storage_error', prefix: expect.stringMatching(/^backups\//), trigger: 'scheduled' }));
+  const logged = log.mock.calls.map(([line]) => (JSON.parse(String(line)) as { backup: Record<string, unknown> }).backup);
+  expect(logged.filter((fields) => 'failed' in fields)).toEqual(Array.from({ length: 3 }, () => (
+    { failed: 'storage_error', prefix: expect.stringMatching(/^backups\//) as unknown, trigger: 'scheduled' })));
   expect(backupOps(backup.backupStatus(storage, bucket.bucket).facts, NOW + BACKUP_STALE_MS + 1, { critical: 'c', warning: 'w' }).signals)
     .toEqual([{ code: 'backup_stale', severity: 'c', metrics: { has_backup: 0 } }, { code: 'backup_failed', severity: 'w', metrics: {} }]);
 });
@@ -161,7 +162,9 @@ it('runs a manual job without moving the schedule and reports its end in the ste
   const scheduled = storage.kv.get<BackupState>(BACKUP_KEY);
   const later = NOW + 3_600_000;
   backup.startManual(storage, 'run-1', later);
-  expect(() => backup.startManual(storage, 'run-2', later)).toThrow('backup_busy');
+  expect(() => {
+    backup.startManual(storage, 'run-2', later);
+  }).toThrow('backup_busy');
   expect(backup.manualProgress(storage, 'run-1')).toBe('queued');
   const ended = vi.fn();
   let now = later;

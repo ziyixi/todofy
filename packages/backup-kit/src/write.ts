@@ -471,7 +471,7 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
         last = 'max_rowid' in cursor ? row[0] as number : rowKey(cursor, row);
       }
       reads.push({ lines, key: partKey(job.prefix, `tables/${cursor.name}`, cursor.parts.length + 1),
-        store: (part) => { if (part) cursor.parts.push(part); cursor.last = last as never; cursor.done = done; } });
+        store: (part) => { if (part) cursor.parts.push(part); cursor.last = last; cursor.done = done; } });
     }
     for (const read of reads) read.store(read.lines.length ? await storePart(bucket, read.key, read.lines) : null);
   }

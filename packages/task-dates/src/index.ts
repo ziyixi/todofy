@@ -85,6 +85,13 @@ export function daysBetween(from: string, to: string): number {
   if (Number.isNaN(start) || Number.isNaN(end)) throw new TaskDateError('Invalid date');
   return Math.round((end - start) / DAY);
 }
+/** A capture group the pattern always fills (not an optional one). */
+function group(match: RegExpExecArray, index: number): string {
+  const value = match[index];
+  if (value === undefined) throw new TaskDateError('Unsupported recurrence');
+  return value;
+}
+
 function calendar(date: string): Date {
   return new Date(`${date}T00:00:00Z`);
 }
@@ -132,25 +139,27 @@ export function recurrenceRule(text: string, start: string): { rule: RecurrenceR
         month: RRule.MONTHLY,
         year: RRule.YEARLY,
       };
-      const unit = interval[2]!.replace(/s$/, '') as keyof typeof frequencies;
+      const unit = group(interval, 2).replace(/s$/, '') as keyof typeof frequencies;
       options = { freq: frequencies[unit], interval: Number(interval[1] ?? 1) };
     } else if (weekday) {
       if (afterCompletion) throw new TaskDateError('Completion-based weekday rules are not supported');
-      const byweekday = weekdays[weekday[2]!.slice(0, 3) as keyof typeof weekdays];
+      const byweekday = weekdays[group(weekday, 2).slice(0, 3) as keyof typeof weekdays];
       options = {
         freq: RRule.WEEKLY,
         interval: Number(weekday[1] ?? 1),
         byweekday: [byweekday],
       };
       // A newly entered biweekly rule starts on the next named weekday, then repeats every N weeks.
-      ruleStart = new RRule({ freq: RRule.WEEKLY, byweekday: [byweekday], dtstart: ruleStart }, true).after(ruleStart, true)!;
+      const first = new RRule({ freq: RRule.WEEKLY, byweekday: [byweekday], dtstart: ruleStart }, true).after(ruleStart, true);
+      if (!first) throw new TaskDateError('Recurrence has no next occurrence');
+      ruleStart = first;
     } else if (plain === 'every 30th') {
       if (afterCompletion) throw new TaskDateError('Completion-based calendar dates are not supported');
       // Owner's monthly rule: the 30th, or February's last day, without changing the next month's target.
       options = { freq: RRule.MONTHLY, bymonthday: [30, -1], bysetpos: 1 };
     } else if (annual) {
       if (afterCompletion) throw new TaskDateError('Completion-based calendar dates are not supported');
-      const month = months.indexOf(annual[2]!.slice(0, 3)) + 1;
+      const month = months.indexOf(group(annual, 2).slice(0, 3)) + 1;
       const day = Number(annual[1]);
       if (!validDate(`2000-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`))
         throw new TaskDateError('Invalid annual calendar date');
@@ -221,10 +230,11 @@ export function previewDate(text: string, referenceDate: string, zone: string): 
     };
   }
   const result = en.casual.parse(text, { instant: calendar(referenceDate), timezone: 0 }, { forwardDate: true });
-  if (result.length !== 1 || result[0]!.index !== 0 || result[0]!.text.trim() !== text.trim() || result[0]!.end)
+  const [only] = result;
+  if (result.length !== 1 || !only || only.index !== 0 || only.text.trim() !== text.trim() || only.end)
     throw new TaskDateError('Enter one complete date');
-  const parsed = result[0]!.start;
-  const dueDate = `${parsed.get('year')}-${String(parsed.get('month')).padStart(2, '0')}-${String(parsed.get('day')).padStart(2, '0')}`;
+  const parsed = only.start;
+  const dueDate = `${String(parsed.get('year'))}-${String(parsed.get('month')).padStart(2, '0')}-${String(parsed.get('day')).padStart(2, '0')}`;
   if (!validDate(dueDate)) throw new TaskDateError('Invalid date');
   if (!parsed.isCertain('hour')) return { dueDate, dueDatetime: '', dueTimezone: '', recurrence: '' };
   const wall = `${dueDate}T${String(parsed.get('hour')).padStart(2, '0')}:${String(parsed.get('minute') ?? 0).padStart(2, '0')}:00`;

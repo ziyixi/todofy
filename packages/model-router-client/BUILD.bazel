@@ -5,6 +5,7 @@ load("@npm//:defs.bzl", "npm_link_all_packages")
 load("//proto/bazel:ts_package.bzl", "proto_package")
 load("//tools/bazel:js.bzl", "workspace_package_link")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "package_lint")
 
 package(default_visibility = ["//packages/model-router-client:__subpackages__"])
 
@@ -54,6 +55,7 @@ alias(
 test_suite(
     name = "check",
     tests = [
+        ":lint",
         "//packages/model-router-client/python/tests:test_client",
         "//packages/model-router-client/test:check",
     ],
@@ -111,4 +113,12 @@ ts_project(
 alias(
     name = "typecheck",
     actual = ":types_typecheck",
+)
+
+package_lint(
+    deps = [
+        "//packages/model-router-client:node_modules/@cloudflare/workers-types",
+        "//packages/model-router-client:node_modules/vitest",
+        "//packages/model-router-client:proto_typecheck_link",
+    ],
 )

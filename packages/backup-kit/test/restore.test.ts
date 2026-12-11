@@ -209,7 +209,7 @@ it('loads at most RESTORE_STEP_PARTS parts a step, reads rows back and fails a c
 });
 
 it('ends a drill by emptying the scratch, keeps its outcome and never finishes it for the app', async () => {
-  const { bucket } = await backedUp(rowidConfig, SOURCE, (storage) => storage.kv.put('settings', 1));
+  const { bucket } = await backedUp(rowidConfig, SOURCE, (storage) => { storage.kv.put('settings', 1); });
   const hooks: number[] = [];
   const restore = sqlRestore(sqlBackup(rowidConfig), {
     finish: (sql) => { hooks.push(sql.exec<{ n: number }>('SELECT count(*) AS n FROM items').one().n); },

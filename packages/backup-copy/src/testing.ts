@@ -71,7 +71,7 @@ export class FakeBackupObjects implements BackupObjects {
       return Promise.reject(new Error('UNAVAILABLE'));
     }
     try { return Promise.resolve(listPage([...this.objects.keys()], (key) => this.metadata(key), prefix, cursor, pageSize)); }
-    catch (error) { return Promise.reject(error as Error); }
+    catch (error) { return Promise.reject(error instanceof Error ? error : new Error(String(error))); }
   }
 
   get(key: string): Promise<{ metadata: unknown; body: ReadableStream<Uint8Array> } | null> {
@@ -106,6 +106,7 @@ export class FakeBackupObjects implements BackupObjects {
 /** A key-value storage that copies values in and out, as a Durable Object's does. */
 export class MemoryKv implements CopyKv {
   readonly values = new Map<string, unknown>();
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the shape of ctx.storage.kv.get<T>
   get<T = unknown>(key: string): T | undefined {
     return structuredClone(this.values.get(key)) as T | undefined;
   }

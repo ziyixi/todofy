@@ -180,7 +180,7 @@ describe('service tokens', () => {
     expect(await mh(await service(), listing(Array.from({ length: 9 }, (_, i) => `t${i}.access`).join(',')))).toEqual(
       failure('not_configured'),
     );
-    expect(await mh(await service(), listing(`${'x'.repeat(129)}`))).toEqual(failure('not_configured'));
+    expect(await mh(await service(), listing('x'.repeat(129)))).toEqual(failure('not_configured'));
   });
 });
 

@@ -15,7 +15,7 @@ function transport(respond: (request: Request) => Response | Promise<Response>) 
   return { calls, client: createModelClient(binding) };
 }
 function callAt(calls: readonly Request[], index = 0): Request {
-  const request = calls[index];
+  const request = calls.at(index);
   if (!request) throw new Error('expected a synthetic call');
   return request;
 }

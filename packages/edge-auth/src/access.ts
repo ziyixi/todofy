@@ -199,8 +199,11 @@ function requestUrl(request: Request): URL | null {
   }
 }
 
-/** The package's own invariant, whatever the app's flag says. */
-function isLocal(request: Request, hosts: DevBypassPolicy['hosts']): boolean {
+/**
+ * The package's own invariant, whatever the app's flag says. `hosts` is re-checked as a plain value: an app may build
+ * its policy from untyped configuration, and an unknown value must never bypass.
+ */
+function isLocal(request: Request, hosts: unknown): boolean {
   if (request.headers.has('cf-ray')) return false;
   const url = requestUrl(request);
   if (url === null) return false;
@@ -217,7 +220,25 @@ function trimmed(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function normaliseConfig(policy: AccessPolicy): Config | null {
+/**
+ * The policy as validation reads it: an app may build its AccessPolicy from env or untyped JSON, so no field is trusted
+ * to hold the type it declares until normaliseConfig has checked it.
+ */
+interface UncheckedPolicy {
+  readonly issuer?: unknown;
+  readonly audience?: unknown;
+  readonly owner?: unknown;
+  readonly aliases?: unknown;
+  readonly emailMatch?: unknown;
+  readonly nbfLeewaySeconds?: unknown;
+  readonly tokenSource?: { readonly emptyHeader?: unknown; readonly cookie?: unknown } | null;
+  readonly jwks?: { readonly ttlMs?: unknown; readonly refreshCooldownMs?: unknown } | null;
+  readonly loopbackIssuer?: unknown;
+  readonly audienceMatch?: unknown;
+  readonly serviceTokens?: unknown;
+}
+
+function normaliseConfig(policy: UncheckedPolicy): Config | null {
   const caseInsensitive = policy.emailMatch === 'case-insensitive';
   if (!caseInsensitive && policy.emailMatch !== 'exact') return null;
   const fold = (email: string): string => (caseInsensitive ? asciiLowerCase(email) : email);
@@ -272,14 +293,17 @@ function normaliseConfig(policy: AccessPolicy): Config | null {
   };
 }
 
-function readToken(request: Request, source: AccessPolicy['tokenSource']): string | 'no_token' | 'oversize' {
+/** The request's token, or why there is none to verify. */
+type TokenRead = { readonly token: string } | { readonly missing: 'no_token' | 'oversize' };
+
+function readToken(request: Request, source: AccessPolicy['tokenSource']): TokenRead {
   const header = request.headers.get(ACCESS_TOKEN_HEADER);
   const token =
     header !== null && (header !== '' || source.emptyHeader === 'missing')
       ? header
       : readCookie(request, ACCESS_TOKEN_COOKIE, source.cookie);
-  if (!token) return 'no_token';
-  return token.length > ACCESS_MAX_TOKEN_CHARS ? 'oversize' : token;
+  if (!token) return { missing: 'no_token' };
+  return token.length > ACCESS_MAX_TOKEN_CHARS ? { missing: 'oversize' } : { token };
 }
 
 interface ParsedToken {
@@ -455,9 +479,9 @@ export function createAccessVerifier(options: AccessVerifierOptions = {}): Acces
     }
     if (config === null) return fail('not_configured');
 
-    const token = readToken(request, policy.tokenSource);
-    if (token === 'no_token' || token === 'oversize') return fail('missing_token', token);
-    const parsed = parseToken(token);
+    const read = readToken(request, policy.tokenSource);
+    if ('missing' in read) return fail('missing_token', read.missing);
+    const parsed = parseToken(read.token);
     if (parsed === null) return fail('invalid_token', 'malformed');
 
     const key = await signingKey(config, parsed.kid);
