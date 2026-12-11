@@ -20,7 +20,14 @@ import { mailFixtures } from './fixtures.ts';
 
 const current = mailFixtures();
 const legacy = mailFixtures(true);
-const plain = current.find((f) => f.name === 'plain_text.json')!.value as { message: Record<string, unknown> };
+/** The fixture of this name; a missing one fails the suite. */
+function fixtureNamed(name: string): (typeof current)[number] {
+  const found = current.find((f) => f.name === name);
+  if (found === undefined) throw new Error(`no fixture ${name}`);
+  return found;
+}
+
+const plain = fixtureNamed('plain_text.json').value as { message: Record<string, unknown> };
 
 /** plain_text with some fields of the event and of its message changed; undefined drops a field. */
 function mutate(change: Record<string, unknown>, message: Record<string, unknown> = {}): unknown {
@@ -41,12 +48,13 @@ describe('mail-received-v1 fixtures', () => {
 
   test("a frozen legacy event reads, and is never the codec's own bytes: retries resend what was frozen", () => {
     const [fixture] = legacy;
-    const read = fromWire(MailReceivedEventSchema, fixture!.value);
+    if (fixture === undefined) throw new Error('no legacy fixture');
+    const read = fromWire(MailReceivedEventSchema, fixture.value);
     expect(read.message.message?.warnings).toEqual([]);
     expect(read.message.message?.textTruncated).toBeUndefined();
     const rewritten = JSON.stringify(toWire(MailReceivedEventSchema, read.message));
-    expect(rewritten).not.toBe(fixture!.text);
-    expect(rewritten).toBe(fixture!.text.replace(',"attachments":[]', ',"warnings":[],"attachments":[]'));
+    expect(rewritten).not.toBe(fixture.text);
+    expect(rewritten).toBe(fixture.text.replace(',"attachments":[]', ',"warnings":[],"attachments":[]'));
   });
 });
 
@@ -129,7 +137,7 @@ describe('Mail Hero builds with the generated message', () => {
   });
 
   test("a built event is the fixture's bytes, and a write refuses what a read refuses", () => {
-    const fixture = current.find((f) => f.name === 'attachments_capacity.json')!;
+    const fixture = fixtureNamed('attachments_capacity.json');
     const built = create(MailReceivedEventSchema, {
       type: 'mail.received.v1',
       eventId: 'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710007',
@@ -161,8 +169,9 @@ describe('Mail Hero builds with the generated message', () => {
       },
     });
     expect(JSON.stringify(toWire(MailReceivedEventSchema, built))).toBe(fixture.text);
-    built.message!.subject = '\x1c';
-    built.message!.text = '';
+    if (built.message === undefined) throw new Error('the event has no message');
+    built.message.subject = '\x1c';
+    built.message.text = '';
     expect(() => toWire(MailReceivedEventSchema, built)).toThrow(
       new WireJsonError('message: no value of subject, text matches Visible'),
     );

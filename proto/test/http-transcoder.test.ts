@@ -5,7 +5,13 @@
  */
 import { describe, expect, test, vi } from 'vitest';
 import { create, createFileRegistry, setExtension, type DescService, type MessageInitShape } from '@bufbuild/protobuf';
-import { FileDescriptorProtoSchema, MethodOptionsSchema, type FileDescriptorProto } from '@bufbuild/protobuf/wkt';
+import {
+  FieldDescriptorProto_Label as L,
+  FieldDescriptorProto_Type as T,
+  FileDescriptorProtoSchema,
+  MethodOptionsSchema,
+  type FileDescriptorProto,
+} from '@bufbuild/protobuf/wkt';
 import { CommonReasonSchema } from '../ts/common/errors/v1/errors_pb.ts';
 import { file_google_api_annotations, http } from '../ts/google/api/annotations_pb.ts';
 import { HttpRuleSchema } from '../ts/google/api/http_pb.ts';
@@ -262,14 +268,21 @@ function serviceWith(
     syntax: 'proto3',
     dependency: ['google/api/annotations.proto'],
     messageType: [
-      { name: 'Inner', field: [{ name: 'name', number: 1, type: 9, label: 1, jsonName: 'name' }] },
+      { name: 'Inner', field: [{ name: 'name', number: 1, type: T.STRING, label: L.OPTIONAL, jsonName: 'name' }] },
       {
         name: 'Request',
         field: [
           field.type === 'string'
-            ? { name: field.name, number: 1, type: 9, label: 1, jsonName: field.name }
-            : { name: field.name, number: 1, type: 11, label: 1, typeName: '.fixture.v1.Inner', jsonName: field.name },
-          { name: 'count', number: 2, type: 5, label: 1, jsonName: 'count' },
+            ? { name: field.name, number: 1, type: T.STRING, label: L.OPTIONAL, jsonName: field.name }
+            : {
+                name: field.name,
+                number: 1,
+                type: T.MESSAGE,
+                label: L.OPTIONAL,
+                typeName: '.fixture.v1.Inner',
+                jsonName: field.name,
+              },
+          { name: 'count', number: 2, type: T.INT32, label: L.OPTIONAL, jsonName: 'count' },
         ],
       },
     ],
@@ -290,11 +303,15 @@ function serviceWith(
 
 function build(service: DescService): () => unknown {
   return () =>
-    new HttpTranscoder(service as never, { call: () => Promise.resolve(undefined as never) } as never, {
-      domain: 'a.example.com',
-      maxBodyBytes: 64,
-      authorize: () => undefined,
-    }).routes();
+    new HttpTranscoder(
+      service,
+      { call: () => Promise.resolve(undefined as never) },
+      {
+        domain: 'a.example.com',
+        maxBodyBytes: 64,
+        authorize: () => undefined,
+      },
+    ).routes();
 }
 
 describe('bindings refused when the routes are built', () => {

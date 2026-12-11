@@ -109,7 +109,7 @@ function take(wire: JsonObject, path: readonly string[]): JsonValue | undefined 
   }
   const last = path[path.length - 1] ?? '';
   const value = node[last];
-  delete node[last];
+  Reflect.deleteProperty(node, last);
   return value;
 }
 

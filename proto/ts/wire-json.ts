@@ -77,8 +77,9 @@ import {
   type Message,
   type MessageShape,
 } from '@bufbuild/protobuf';
-import { reflect, type ReflectMessage } from '@bufbuild/protobuf/reflect';
+import { reflect, type ReflectList, type ReflectMap, type ReflectMessage } from '@bufbuild/protobuf/reflect';
 import {
+  FeatureSet_FieldPresence,
   FieldMaskSchema,
   timestampDate,
   timestampFromDate,
@@ -189,7 +190,7 @@ const RFC3339_UTC = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0
 const requiredCache = new WeakMap<DescField, boolean>();
 const wireTables = new WeakMap<DescEnum, ReadonlyMap<string, number>>();
 /** FeatureSet.FieldPresence.IMPLICIT: a proto3 field without `optional` (unset means default). */
-const IMPLICIT = 2;
+const IMPLICIT = FeatureSet_FieldPresence.IMPLICIT;
 
 /** Whether toWire writes null for `field` when it has no value: a REQUIRED enum, message or explicit-presence scalar. */
 function nullable(field: DescField): boolean {
@@ -317,6 +318,11 @@ function scalarToWire(field: DescField, scalar: ScalarType | undefined, value: u
   }
 }
 
+/** Whether `value` is an integer from `min` to `max`. */
+function isIntegerIn(value: JsonValue, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+
 function scalarFromWire(scalar: ScalarType | undefined, value: JsonValue, path: string): string | boolean | number {
   switch (scalar) {
     case ScalarType.STRING:
@@ -328,12 +334,11 @@ function scalarFromWire(scalar: ScalarType | undefined, value: JsonValue, path: 
     case ScalarType.INT32:
     case ScalarType.SINT32:
     case ScalarType.SFIXED32:
-      if (typeof value === 'number' && Number.isInteger(value) && value >= -0x80000000 && value <= 0x7fffffff)
-        return value;
+      if (isIntegerIn(value, -0x80000000, 0x7fffffff)) return value;
       break;
     case ScalarType.UINT32:
     case ScalarType.FIXED32:
-      if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff) return value;
+      if (isIntegerIn(value, 0, 0xffffffff)) return value;
       break;
     case ScalarType.DOUBLE:
       // JSON.parse never yields NaN or an infinity; the check keeps a hand-built input to the same rule.
@@ -405,62 +410,69 @@ export function toWire<Desc extends DescMessage>(
 function writeMessage(r: ReflectMessage): JsonObject {
   const out: JsonObject = {};
   for (const field of byNumber(r.desc)) {
-    const set = r.isSet(field);
-    const always = required(field);
-    switch (field.fieldKind) {
-      case 'scalar': {
-        if (set) out[field.name] = scalarToWire(field, field.scalar, r.get(field));
-        else if (always)
-          out[field.name] = field.presence === IMPLICIT ? scalarToWire(field, field.scalar, r.get(field)) : null;
-        break;
-      }
-      case 'enum': {
-        const wire = set ? enumToWire(field, field.enum, r.get(field) as number) : null;
-        if (wire !== null) out[field.name] = wire;
-        else if (always) out[field.name] = null;
-        break;
-      }
-      case 'message': {
-        if (set) out[field.name] = messageToWire(r.get(field) as ReflectMessage);
-        else if (always) out[field.name] = null;
-        break;
-      }
-      case 'list': {
-        const list = r.get(field);
-        const items: JsonValue[] = [];
-        for (const item of list) {
-          if (field.listKind === 'message') items.push(messageToWire(item as ReflectMessage));
-          else if (field.listKind === 'enum') items.push(enumToWire(field, field.enum, item as number));
-          else items.push(scalarToWire(field, field.scalar, item));
-        }
-        if (items.length > 0 || always || writesEmpty(field)) out[field.name] = items;
-        break;
-      }
-      case 'map': {
-        if (field.mapKey !== ScalarType.STRING)
-          throw new WireJsonError(`${field.name}: only string map keys are in the profile`);
-        const map = r.get(field);
-        const entries: [string, JsonValue][] = [];
-        for (const [key, value] of map) {
-          const wire =
-            field.mapKind === 'message'
-              ? messageToWire(value as ReflectMessage)
-              : field.mapKind === 'enum'
-                ? enumToWire(field, field.enum, value as number)
-                : scalarToWire(field, field.scalar, value);
-          // A map entry always has a value: the zero enum value has no wire name, so it cannot be written.
-          if (wire === null) throw new WireJsonError(`${field.name}: a map value cannot be the zero enum value`);
-          entries.push([key as string, wire]);
-        }
-        if (!keepsOrder(field)) entries.sort(([a], [b]) => compareCodePoints(a, b));
-        if (entries.length > 0 || always || writesEmpty(field)) out[field.name] = Object.fromEntries(entries);
-        break;
-      }
-      default:
-        throw new WireJsonError(`${(field as DescField).name}: this field kind is not in the profile`);
-    }
+    const wire = fieldToWire(r, field, required(field));
+    if (wire !== undefined) out[field.name] = wire;
   }
   return out;
+}
+
+/** The wire value of one field (null for a REQUIRED one without a value), or undefined when the profile omits it. */
+function fieldToWire(r: ReflectMessage, field: DescField, always: boolean): JsonValue | undefined {
+  const set = r.isSet(field);
+  switch (field.fieldKind) {
+    case 'scalar': {
+      if (set) return scalarToWire(field, field.scalar, r.get(field));
+      if (!always) return undefined;
+      return field.presence === IMPLICIT ? scalarToWire(field, field.scalar, r.get(field)) : null;
+    }
+    case 'enum': {
+      const wire = set ? enumToWire(field, field.enum, r.get(field) as number) : null;
+      return wire ?? (always ? null : undefined);
+    }
+    case 'message': {
+      if (set) return messageToWire(r.get(field) as ReflectMessage);
+      return always ? null : undefined;
+    }
+    case 'list':
+      return listToWire(field, r.get(field), always);
+    case 'map':
+      return mapToWire(field, r.get(field), always);
+    default:
+      throw new WireJsonError(`${(field as DescField).name}: this field kind is not in the profile`);
+  }
+}
+
+function listToWire(
+  field: DescField & { fieldKind: 'list' },
+  list: ReflectList,
+  always: boolean,
+): JsonValue | undefined {
+  const items: JsonValue[] = [];
+  for (const item of list) {
+    if (field.listKind === 'message') items.push(messageToWire(item as ReflectMessage));
+    else if (field.listKind === 'enum') items.push(enumToWire(field, field.enum, item as number));
+    else items.push(scalarToWire(field, field.scalar, item));
+  }
+  return items.length > 0 || always || writesEmpty(field) ? items : undefined;
+}
+
+function mapToWire(field: DescField & { fieldKind: 'map' }, map: ReflectMap, always: boolean): JsonValue | undefined {
+  if (field.mapKey !== ScalarType.STRING)
+    throw new WireJsonError(`${field.name}: only string map keys are in the profile`);
+  const entries: [string, JsonValue][] = [];
+  for (const [key, value] of map) {
+    const wire =
+      field.mapKind === 'message'
+        ? messageToWire(value as ReflectMessage)
+        : field.mapKind === 'enum'
+          ? enumToWire(field, field.enum, value as number)
+          : scalarToWire(field, field.scalar, value);
+    // A map entry always has a value: the zero enum value has no wire name, so it cannot be written.
+    if (wire === null) throw new WireJsonError(`${field.name}: a map value cannot be the zero enum value`);
+    entries.push([key as string, wire]);
+  }
+  if (!keepsOrder(field)) entries.sort(([a], [b]) => compareCodePoints(a, b));
+  return entries.length > 0 || always || writesEmpty(field) ? Object.fromEntries(entries) : undefined;
 }
 
 function messageToWire(value: ReflectMessage): JsonValue {
@@ -480,15 +492,22 @@ function messageToWire(value: ReflectMessage): JsonValue {
   return writeMessage(value);
 }
 
+/** The code points of `text`, as Python iterates a str (a string iterates by code point). */
+function codePoints(text: string): number[] {
+  const out: number[] = [];
+  for (const char of text) out.push(char.codePointAt(0) ?? 0);
+  return out;
+}
+
 /**
  * Orders strings by Unicode code point, as Python's sorted() does (UTF-16 order differs above U+FFFF). The object
  * built from the sorted entries still lists array-index keys first (see the module comment).
  */
 function compareCodePoints(a: string, b: string): number {
-  const left = [...a];
-  const right = [...b];
+  const left = codePoints(a);
+  const right = codePoints(b);
   for (let i = 0; i < Math.min(left.length, right.length); i++) {
-    const diff = (left[i]?.codePointAt(0) ?? 0) - (right[i]?.codePointAt(0) ?? 0);
+    const diff = (left[i] ?? 0) - (right[i] ?? 0);
     if (diff !== 0) return diff;
   }
   return left.length - right.length;
@@ -551,11 +570,7 @@ function readMessage(schema: DescMessage, json: unknown, path: string, state: Re
       continue;
     }
     if (value === null) {
-      // null is how outputs write "no value"; inputs omit the field instead (contracts' rule), so a
-      // strict (input) reader refuses null, except for a REQUIRED field declared `optional`, whose null is
-      // the value "none" (toWire writes it so). A lenient reader takes it only where toWire can write it.
-      if (strict && !(required(field) && field.proto.proto3Optional)) throw new WireJsonError(`${at}: null`);
-      if (!nullable(field)) throw new WireJsonError(`${at}: wrong type`);
+      readNull(field, at, strict);
       continue;
     }
     switch (field.fieldKind) {
@@ -573,46 +588,76 @@ function readMessage(schema: DescMessage, json: unknown, path: string, state: Re
           readValueMessage(field.message, value, at, field.name === partial ? { ...state, required: false } : state),
         );
         break;
-      case 'list': {
-        if (!Array.isArray(value)) throw new WireJsonError(`${at}: not an array`);
-        const list = r.get(field);
-        value.forEach((item: JsonValue, i) => {
-          const itemAt = `${at}[${String(i)}]`;
-          if (field.listKind === 'message') list.add(readValueMessage(field.message, item, itemAt, state));
-          else if (field.listKind === 'enum') {
-            const number = readEnum(field.enum, item, itemAt, strict, unrecognized);
-            if (number !== undefined) list.add(number);
-          } else list.add(scalarFromWire(field.scalar, item, itemAt));
-        });
+      case 'list':
+        readList(field, r.get(field), value, at, state);
         break;
-      }
-      case 'map': {
-        if (field.mapKey !== ScalarType.STRING)
-          throw new WireJsonError(`${at}: only string map keys are in the profile`);
-        if (!isObject(value)) throw new WireJsonError(`${at}: not an object`);
-        const map = r.get(field);
-        // Paths never carry data, and a map key is data: an entry's path is the map's, with `{}`.
-        const entryAt = `${at}{}`;
-        for (const [entryKey, item] of Object.entries(value)) {
-          if (item === null) throw new WireJsonError(`${entryAt}: wrong type`);
-          if (field.mapKind === 'message') map.set(entryKey, readValueMessage(field.message, item, entryAt, state));
-          else if (field.mapKind === 'enum') {
-            const number = readEnum(field.enum, item, entryAt, strict, unrecognized);
-            if (number !== undefined) map.set(entryKey, number);
-          } else map.set(entryKey, scalarFromWire(field.scalar, item, entryAt));
-        }
+      case 'map':
+        readMap(field, r.get(field), value, at, state);
         break;
-      }
       default:
         throw new WireJsonError(`${at}: this field kind is not in the profile`);
     }
   }
-  for (const field of state.required ? schema.fields : []) {
+  if (state.required) checkPresent(schema, json, path);
+  return message;
+}
+
+/**
+ * A field's null: how outputs write "no value"; inputs omit the field instead (contracts' rule), so a strict (input)
+ * reader refuses null, except for a REQUIRED field declared `optional`, whose null is the value "none" (toWire writes
+ * it so). A lenient reader takes it only where toWire can write it.
+ */
+function readNull(field: DescField, at: string, strict: boolean): void {
+  if (strict && !(required(field) && field.proto.proto3Optional)) throw new WireJsonError(`${at}: null`);
+  if (!nullable(field)) throw new WireJsonError(`${at}: wrong type`);
+}
+
+function readList(
+  field: DescField & { fieldKind: 'list' },
+  list: ReflectList,
+  value: JsonValue,
+  at: string,
+  state: ReadState,
+): void {
+  if (!Array.isArray(value)) throw new WireJsonError(`${at}: not an array`);
+  value.forEach((item: JsonValue, i) => {
+    const itemAt = `${at}[${String(i)}]`;
+    if (field.listKind === 'message') list.add(readValueMessage(field.message, item, itemAt, state));
+    else if (field.listKind === 'enum') {
+      const number = readEnum(field.enum, item, itemAt, state.strict, state.unrecognized);
+      if (number !== undefined) list.add(number);
+    } else list.add(scalarFromWire(field.scalar, item, itemAt));
+  });
+}
+
+function readMap(
+  field: DescField & { fieldKind: 'map' },
+  map: ReflectMap,
+  value: JsonValue,
+  at: string,
+  state: ReadState,
+): void {
+  if (field.mapKey !== ScalarType.STRING) throw new WireJsonError(`${at}: only string map keys are in the profile`);
+  if (!isObject(value)) throw new WireJsonError(`${at}: not an object`);
+  // Paths never carry data, and a map key is data: an entry's path is the map's, with `{}`.
+  const entryAt = `${at}{}`;
+  for (const [entryKey, item] of Object.entries(value)) {
+    if (item === null) throw new WireJsonError(`${entryAt}: wrong type`);
+    if (field.mapKind === 'message') map.set(entryKey, readValueMessage(field.message, item, entryAt, state));
+    else if (field.mapKind === 'enum') {
+      const number = readEnum(field.enum, item, entryAt, state.strict, state.unrecognized);
+      if (number !== undefined) map.set(entryKey, number);
+    } else map.set(entryKey, scalarFromWire(field.scalar, item, entryAt));
+  }
+}
+
+/** Every REQUIRED field of `schema` is in `json`. */
+function checkPresent(schema: DescMessage, json: JsonObject, path: string): void {
+  for (const field of schema.fields) {
     if (required(field) && !Object.hasOwn(json, field.name)) {
       throw new WireJsonError(`${path === '' ? field.name : `${path}.${field.name}`}: missing`);
     }
   }
-  return message;
 }
 
 const closedEnums = new WeakMap<DescEnum, boolean>();

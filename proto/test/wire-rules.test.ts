@@ -6,7 +6,11 @@
  * test/python/test_wire_rules.py is the Python twin.
  */
 import { create, createFileRegistry } from '@bufbuild/protobuf';
-import { FileDescriptorProtoSchema } from '@bufbuild/protobuf/wkt';
+import {
+  FieldDescriptorProto_Label as L,
+  FieldDescriptorProto_Type as T,
+  FileDescriptorProtoSchema,
+} from '@bufbuild/protobuf/wkt';
 import { describe, expect, test } from 'vitest';
 import { BookSchema, ShelfSchema } from '../ts/prototest/v1/prototest_pb.ts';
 import {
@@ -220,28 +224,42 @@ describe('a message type no rule reaches is not walked', () => {
         {
           name: 'Wrapper',
           field: [
-            { name: 'lines', number: 1, type: 11, label: 3, typeName: '.prototest.v1.ParcelLine', jsonName: 'lines' },
+            {
+              name: 'lines',
+              number: 1,
+              type: T.MESSAGE,
+              label: L.REPEATED,
+              typeName: '.prototest.v1.ParcelLine',
+              jsonName: 'lines',
+            },
             {
               name: 'by_sku',
               number: 2,
-              type: 11,
-              label: 3,
+              type: T.MESSAGE,
+              label: L.REPEATED,
               typeName: '.fixture.v1.Wrapper.BySkuEntry',
               jsonName: 'bySku',
             },
-            { name: 'inner', number: 3, type: 11, label: 1, typeName: '.fixture.v1.Wrapper', jsonName: 'inner' },
+            {
+              name: 'inner',
+              number: 3,
+              type: T.MESSAGE,
+              label: L.OPTIONAL,
+              typeName: '.fixture.v1.Wrapper',
+              jsonName: 'inner',
+            },
           ],
           nestedType: [
             {
               name: 'BySkuEntry',
               options: { mapEntry: true },
               field: [
-                { name: 'key', number: 1, type: 9, label: 1, jsonName: 'key' },
+                { name: 'key', number: 1, type: T.STRING, label: L.OPTIONAL, jsonName: 'key' },
                 {
                   name: 'value',
                   number: 2,
-                  type: 11,
-                  label: 1,
+                  type: T.MESSAGE,
+                  label: L.OPTIONAL,
                   typeName: '.prototest.v1.ParcelLine',
                   jsonName: 'value',
                 },
