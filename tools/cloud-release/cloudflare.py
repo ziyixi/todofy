@@ -117,8 +117,10 @@ def live_bindings(bindings: object) -> dict[str, dict]:
 
 
 def binding_differences(
-    config: dict, desired: dict, resources: dict, bindings: object, sha: str, *, tree: str | None = None
+    config: dict, desired: dict, resources: dict, bindings: object, sha: str | None, *, tree: str | None = None
 ) -> list[dict[str, str]]:
+    """What differs between the desired bindings and a version's live ones. A `sha` of None, as the account inventory
+    passes for a Worker without a live BUILD_SHA, matches only a missing build identity."""
     live = live_bindings(bindings)
     changes = []
     expected = {item["name"]: item for item in desired["bindings"]}

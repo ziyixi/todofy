@@ -22,11 +22,12 @@ import graphlib
 import itertools
 import json
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from catalog import REPO, Catalog, CatalogError, load_catalog
+from catalog import REPO, Catalog, CatalogError, fail, load_catalog
 
 DOC = "docs/rebuild.md"
 DOC_START = "<!-- BEGIN rebuild-plan -->"
@@ -182,7 +183,7 @@ def skipped(item: dict) -> str:
     return f"{label}：{item['note']}" if item.get("note") else label
 
 
-def capability(block: dict, name: str, declared) -> str:
+def capability(block: dict, name: str, declared: Callable[[dict], str]) -> str:
     item = block["capabilities"].get(name)
     if item is None:
         return "—"
@@ -214,6 +215,17 @@ def state_cell(block: dict) -> str:
     if volumes:
         text += "；卷 " + "、".join(f"`{volume}`" for volume in volumes)
     return text
+
+
+def declared_blocks(catalog: Catalog) -> dict[str, dict]:
+    """Each app's `[platform]` block. The document shows every app's; an app without one is refused (completeness.py
+    reports it too)."""
+    blocks = {}
+    for app, block in catalog.platform.items():
+        if block is None:
+            fail(f"{app}.platform")
+        blocks[app] = block
+    return blocks
 
 
 def app_order(catalog: Catalog, result: Plan) -> list[str]:
@@ -262,8 +274,9 @@ def doc_region(catalog: Catalog) -> str:
         "| 应用 | 运行在 | 状态 | 备份 | 账户外副本 | 恢复演练 |",
         "| --- | --- | --- | --- | --- | --- |",
     ]
+    blocks = declared_blocks(catalog)
     for app in app_order(catalog, result):
-        block = catalog.platform[app]
+        block = blocks[app]
         lines.append(
             "| "
             + " | ".join(
@@ -281,7 +294,7 @@ def doc_region(catalog: Catalog) -> str:
         )
     redo = [
         (app, item)
-        for app, block in sorted(catalog.platform.items())
+        for app, block in sorted(blocks.items())
         for item in block.get("held_credentials", [])
         if not item["vault"]
     ]
