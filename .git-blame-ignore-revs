@@ -4,3 +4,10 @@
 
 # One Prettier layout for every TypeScript and JavaScript file (#457).
 0dd6d1b983bf50822b1054810dde0d57aa798dbf
+
+# One Ruff layout for every Python file (#459).
+752ce54e772d40a618fb1adf10becfb8f9dd6d71
+# The feature group builders put back byte for byte after that sweep (#459).
+c1f32537e0de26ce71d84c4c1919d72eef6e573e
+# One Prettier layout for every CSS file (#459).
+58981ccae27297989b6049be01896c941b5c99b7

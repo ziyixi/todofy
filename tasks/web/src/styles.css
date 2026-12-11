@@ -18,7 +18,7 @@
   --line: var(--pc-line);
   --muted: var(--pc-muted);
   /* Two quieter greys for secondary text and marks (meta lines, handles, hints), as Todoist's layout has. */
-  --subtle: var(--pc-tick);
+  --subtle: var(--pc-subtle);
   --faint: var(--pc-neutral-dash);
   --danger: var(--pc-danger);
   --td-ui-font-family: var(--pc-font-sans);

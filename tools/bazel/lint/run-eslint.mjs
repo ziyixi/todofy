@@ -71,11 +71,17 @@ if (mode !== '') {
 const result = spawnSync(resolve(root, binary), [...args, ...extra, ...files], { cwd: root, stdio: 'inherit' });
 if (result.error) throw result.error;
 process.exitCode = result.status ?? 1;
+if (mode === '' && process.exitCode !== 0) {
+  console.error(
+    'ESLint findings: rule LINT-TS (and rule SIZE for complexity and the max-* limits) in tools/rules/rules.toml ' +
+      'says how to fix them; the suppressions file only freezes findings older than a rule.',
+  );
+}
 if (format && mode === '') {
   const changed = await unformatted();
   if (changed.length > 0) {
     console.error(
-      `Prettier would reformat ${changed.length} file(s); run \`pnpm format\` (or ` +
+      `Prettier would reformat ${changed.length} file(s) (rule FORMAT-TS); run \`pnpm format\` (or ` +
         `\`PRETTIER=write bazel run\` on this lint):\n  ${changed.join('\n  ')}`,
     );
     process.exitCode = 1;

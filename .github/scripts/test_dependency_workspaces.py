@@ -1,4 +1,7 @@
-"""Root workspaces own dependency versions, installation and release reachability."""
+"""Root workspaces own dependency versions, installation and release reachability.
+
+This is rule DEPENDENCIES of tools/rules/rules.toml (what it means and how to fix a failure).
+"""
 
 import json
 import subprocess

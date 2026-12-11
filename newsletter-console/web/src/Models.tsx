@@ -234,7 +234,7 @@ function Nodes({ nodes }: { nodes: readonly ModelUsageNode[] }) {
       {nodes.length === 0 ? (
         <p className="muted">这段时间没有模型调用。</p>
       ) : (
-        <div className="table-scroll">
+        <div className="table-scroll" role="region" aria-label="按节点表格" tabIndex={0}>
           <table className="node-usage">
             <thead>
               <tr>

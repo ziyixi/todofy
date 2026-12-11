@@ -1,5 +1,7 @@
 """Shared code stays shared: python3 -m unittest discover -s .github/scripts
 
+This is rule SHARED-CODE of tools/rules/rules.toml (what it means, its ledger, how to fix a failure).
+
 Root AGENTS.md: when a second app needs the same code it moves to packages/ (runtime) or tools/ (tests, build, deploy);
 a third copy is refused. Two checks hold that line.
 

@@ -20,6 +20,14 @@ loads the macro from this module and passes its own labels. Website checks its e
 route contracts. Recall runs the built options/background/probe code with real WebKit DOM, IndexedDB, image encoding
 and gzip behind a synthetic extension API bridge. The latter does not establish Orion iOS API or suspension behavior.
 
+Every web UI (Tasks too, beside its own suite) uses one shared check, `ui_check()` (in this module's `defs.bzl`): `tools/ui-check/ui.spec.mjs`
+serves the package's built bundle and the synthetic API answers of its `ui_check.json`, opens each page the config
+names at 1440 px, 390 px and 390 px in the dark scheme, and fails on a serious or critical axe violation (WCAG 2.1 A and
+AA), a page-wide horizontal scroll, a page or console error, or a request nothing answers. A screenshot of each view goes
+to the test's outputs (`ui-check/<page>-<view>.png`). The config's `known` list freezes findings older than the check
+(only a new one fails). `.github/scripts/test_ui_check_coverage.py` holds every package that bundles a UI to having
+one. A service worker is blocked there; the app's own browser tests cover it.
+
 Adapters canonicalize declared specs because Playwright discovery skips symlinks, use the registered Node/tool inputs
 and put traces/reports in test outputs. Browser profiles are temporary. Shared-port Tasks cases are exclusive and CI
 runs its browser group with `--local_test_jobs=1`.

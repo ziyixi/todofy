@@ -10,6 +10,7 @@ only test*.py, so it never loads this module. The cases moved here from the audi
 - InfraDocPrivacy: test_infra_config.Boundary's account-ID and email scan, on infra's Markdown.
 - PrivateName: test_private_release_workflow's private-name scan (word and substring), on all Markdown. The scan and
   shown() live in private_name_scan.py, which contracts/private-name-v1's cases test.
+- RuleCitations: AGENTS.md cites every rule of tools/rules/rules.toml and only those (test_rules_registry).
 
 A privacy finding names its file, line and rule only, never the text that matched, because CI logs are public.
 Every failure message passes its paths (and any document text it shows) through shown(), so a file named after the
@@ -27,6 +28,7 @@ from private_name_scan import PRIVATE_NAME_RULES, PRIVATE_SUBSTRING, PRIVATE_TER
 from private_name_scan import findings as scan
 from test_doc_references import REPO, stale_references, tracked_files
 from test_infra_config import ACCOUNT_ID, EMAIL
+from test_rules_registry import AGENTS, REGISTRY, citation_problems, load
 from test_wrangler_configs import LEGACY_VARIABLES, TOGGLES, assert_dev_commands_pin_their_origin, dev_commands
 from workflow_sources import effective_ci
 
@@ -133,6 +135,13 @@ class PrivateName(unittest.TestCase):
         reported = missing(["AGENTS.md", f"tools/{PRIVATE_TERM.upper()}/README.md", "docs/gone.md"], documents)
         # Only the missing paths, never the documents that were found, and none spells the private name.
         self.assertEqual(reported, ["docs/gone.md", "tools/***/README.md"])
+
+
+class RuleCitations(unittest.TestCase):
+    def test_agents_cites_every_rule_and_only_registered_ones(self) -> None:
+        rules = load((REPO / REGISTRY).read_text(encoding="utf-8"))
+        problems = citation_problems(rules, (REPO / AGENTS).read_text(encoding="utf-8"))
+        self.assertFalse(problems, "\n".join(problems))
 
 
 if __name__ == "__main__":

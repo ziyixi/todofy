@@ -1,0 +1,240 @@
+{
+  "origin": "https://mailsort.test",
+  "now": "2026-10-01T08:00:00Z",
+  "pages": [
+    {
+      "name": "overview",
+      "path": "/overview"
+    },
+    {
+      "name": "labels",
+      "path": "/labels"
+    },
+    {
+      "name": "settings",
+      "path": "/settings"
+    }
+  ],
+  "api": {
+    "GET /api/v2/labelReport": {
+      "status": 200,
+      "body": {
+        "name": "labelReport",
+        "labels": [
+          {
+            "label": "labels/p1",
+            "auto_count": 10,
+            "unsure_count": 1
+          },
+          {
+            "label": "labels/p2",
+            "auto_count": 10,
+            "unsure_count": 1
+          },
+          {
+            "label": "labels/p3",
+            "auto_count": 10,
+            "unsure_count": 1
+          },
+          {
+            "label": "labels/p4",
+            "auto_count": 10,
+            "unsure_count": 1
+          }
+        ],
+        "decided_count": 50,
+        "auto_count": 40,
+        "no_label_count": 5,
+        "unsure_count": 5,
+        "shown_count": 2
+      }
+    },
+    "GET /api/v2/labels?page_size=50": {
+      "status": 200,
+      "body": {
+        "labels": [
+          {
+            "name": "labels/p1",
+            "display_name": "P1",
+            "description": "P1 的说明",
+            "enabled": true,
+            "gmail_state": "linked",
+            "description_version": 1,
+            "etag": "etag-p1",
+            "keep_in_inbox": true
+          },
+          {
+            "name": "labels/p2",
+            "display_name": "P2",
+            "description": "P2 的说明",
+            "enabled": true,
+            "gmail_state": "linked",
+            "description_version": 1,
+            "etag": "etag-p2"
+          },
+          {
+            "name": "labels/p3",
+            "display_name": "P3",
+            "description": "P3 的说明",
+            "enabled": true,
+            "gmail_state": "linked",
+            "description_version": 1,
+            "etag": "etag-p3"
+          },
+          {
+            "name": "labels/p4",
+            "display_name": "P4",
+            "description": "P4 的说明",
+            "enabled": true,
+            "gmail_state": "linked",
+            "description_version": 1,
+            "etag": "etag-p4"
+          }
+        ]
+      }
+    },
+    "GET /api/v2/serviceStatus": {
+      "status": 200,
+      "body": {
+        "name": "serviceStatus",
+        "effective_mode": "shadow",
+        "auth_state": "ok",
+        "last_sync_time": "2026-10-01T07:58:00Z",
+        "next_alarm_time": "2026-10-01T08:05:00Z",
+        "pending_count": 2,
+        "review_count": 2,
+        "decided_today_count": 12,
+        "decision_model": "claude-opus-5-5",
+        "recent_error_codes": ["gmail_429"],
+        "build": "test",
+        "priorities_initialized": true,
+        "claude_budget": {
+          "model": "claude-opus-5-5",
+          "effort": "medium",
+          "month": "2026-10",
+          "limit_usd": 20,
+          "spent_usd": 0.5234,
+          "input_tokens": 24000,
+          "output_tokens": 1200,
+          "last_request_time": "2026-10-01T07:50:00Z",
+          "next_batch_time": "2026-10-01T09:00:00Z"
+        }
+      }
+    },
+    "GET /api/v2/mailFlows/today": {
+      "status": 200,
+      "body": {
+        "name": "mailFlows/today",
+        "start_time": "2026-10-01T07:00:00Z",
+        "end_time": "2026-10-01T08:00:00Z",
+        "counts": [
+          {
+            "stage": "skipped",
+            "outcome": "thread_sorted",
+            "mail_count": 3
+          },
+          {
+            "stage": "clef",
+            "outcome": "archived",
+            "label": "labels/p2",
+            "mail_count": 5
+          },
+          {
+            "stage": "clef",
+            "outcome": "kept_in_inbox",
+            "label": "labels/p1",
+            "mail_count": 2
+          },
+          {
+            "stage": "clef",
+            "outcome": "archived",
+            "label": "labels/p4",
+            "mail_count": 4
+          },
+          {
+            "stage": "clef",
+            "outcome": "unsure",
+            "mail_count": 2
+          },
+          {
+            "stage": "deferred",
+            "outcome": "deferred",
+            "mail_count": 2
+          }
+        ]
+      }
+    },
+    "GET /api/v2/classificationPrompt": {
+      "status": 200,
+      "body": {
+        "name": "classificationPrompt",
+        "base_text": "按 P1、P2、P3、P4 判断合成邮件。",
+        "personal_rules": "合成个人规则。",
+        "etag": "initial"
+      }
+    },
+    "GET /api/v2/settings": {
+      "status": 200,
+      "body": {
+        "name": "settings",
+        "mode": "shadow",
+        "effective_mode": "shadow",
+        "run_write_limit": 10,
+        "daily_write_limit": 150,
+        "etag": "s1",
+        "classification_interval_minutes": 15,
+        "available_models": [
+          {
+            "id": "claude-opus-5-5",
+            "display_name": "Claude Opus 5.5",
+            "provider": "anthropic",
+            "kind": "text",
+            "configured": true,
+            "efforts": ["low", "medium", "high"]
+          },
+          {
+            "id": "gpt-6.1-sol",
+            "display_name": "Sol 6.1",
+            "provider": "codex",
+            "kind": "text",
+            "configured": true,
+            "efforts": ["low", "medium", "high"]
+          },
+          {
+            "id": "openai/gpt-6.1-sol",
+            "display_name": "Sol 6.1",
+            "provider": "openai",
+            "kind": "text",
+            "configured": true,
+            "efforts": ["low", "medium", "high"]
+          },
+          {
+            "id": "openai/gpt-6-astra",
+            "display_name": "GPT-6 Astra",
+            "provider": "openai",
+            "kind": "text",
+            "efforts": ["low", "medium", "high"]
+          }
+        ]
+      }
+    },
+    "GET /api/v2/replayEvaluation": {
+      "status": 404,
+      "body": {
+        "error": {
+          "code": 404,
+          "message": "no replay",
+          "status": "NOT_FOUND",
+          "details": [
+            {
+              "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+              "reason": "NOT_FOUND",
+              "domain": "sort.ziyixi.science"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "known": []
+}

@@ -20,6 +20,7 @@
   --pc-paper-6: #cfc9bc;
   --pc-paper-7: #a8a194;
   --pc-paper-8: #8c8578;
+  --pc-paper-9: #6b6458;
   --pc-ink-900: #1d2126;
   --pc-ink-700: #3a3f46;
   --pc-ink-500: #5a5f66;
@@ -57,6 +58,8 @@
   --pc-line: var(--pc-paper-3);
   --pc-track: var(--pc-paper-4);
   --pc-tick: var(--pc-paper-8);
+  /* The quietest word colour (meta lines, hints): still 4.5:1, unlike --pc-tick, which is for marks. */
+  --pc-subtle: var(--pc-paper-9);
   --pc-hover: var(--pc-paper-3);
 
   /* The one accent. */
@@ -178,6 +181,7 @@
     --pc-line: #2a2d32;
     --pc-track: #30343a;
     --pc-tick: #8a857b;
+    --pc-subtle: #9d988e;
     --pc-hover: #2c3035;
     --pc-accent: #8fb6de;
     --pc-accent-bg: #22344a;
