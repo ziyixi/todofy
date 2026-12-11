@@ -64,14 +64,19 @@ function claudeEntry(value: Record<string, unknown>, model: string): TokenUsage 
     cacheWriteTokens: cacheWrite,
     billingKind: 'api',
   };
+  const cost = claudeCost(value, model, usage);
+  if (cost !== undefined) usage.estimatedCostMicrousd = cost;
+  return usage;
+}
+
+/** Prices a Claude entry only when its 5-minute and 1-hour cache writes add up to its reported cache writes. */
+function claudeCost(value: Record<string, unknown>, model: string, usage: TokenUsage): number | undefined {
+  const cacheWrite = usage.cacheWriteTokens;
   const creation = record(value['cache_creation']);
   const cache5m = tokenCount(creation?.['ephemeral_5m_input_tokens'] ?? (creation === null ? cacheWrite : 0));
   const cache1h = tokenCount(creation?.['ephemeral_1h_input_tokens'] ?? 0);
-  if (cache5m !== null && cache1h !== null && cache5m + cache1h === cacheWrite) {
-    const cost = estimateCostMicrousd(model, usage, { fiveMinuteTokens: cache5m, oneHourTokens: cache1h });
-    if (cost !== undefined) usage.estimatedCostMicrousd = cost;
-  }
-  return usage;
+  if (cache5m === null || cache1h === null || cache5m + cache1h !== cacheWrite) return undefined;
+  return estimateCostMicrousd(model, usage, { fiveMinuteTokens: cache5m, oneHourTokens: cache1h });
 }
 
 export function addUsage(left: TokenUsage, right: TokenUsage): TokenUsage {
@@ -183,16 +188,13 @@ export function geminiUsage(value: unknown, reportedModel = ''): TokenUsage {
   return cost === undefined ? result : { ...result, estimatedCostMicrousd: cost };
 }
 
-/** Responses totals already include cached input, cache writes and output reasoning. */
-export function openaiUsage(
-  value: unknown,
-  reportedModel: string,
-  serviceTier: unknown,
-  requestedBilling?: { serviceTier: 'default'; cacheWriteTtl: '30m' },
-): TokenUsage {
-  const usage = record(value);
-  if (usage === null) return unknownUsage();
-  const details = record(usage['input_tokens_details']);
+type OpenAIBilling = { serviceTier: 'default'; cacheWriteTtl: '30m' };
+
+/** The token counts of a Responses usage block, available only when every count is present and consistent. */
+function openaiTokens(
+  usage: Record<string, unknown>,
+  details: Record<string, unknown> | null,
+): { result: TokenUsage; writes: number | null } {
   const input = tokenCount(usage['input_tokens']);
   const output = tokenCount(usage['output_tokens']);
   const cached = tokenCount(details?.['cached_tokens']);
@@ -215,6 +217,15 @@ export function openaiUsage(
     cacheWriteTokens: writes ?? 0,
     billingKind: 'api',
   };
+  return { result, writes };
+}
+
+/** Splits cache writes into 30-minute and 12-hour lifetimes, filling a missing side from the reported total. */
+function openaiCacheCreation(
+  details: Record<string, unknown> | null,
+  writes: number | null,
+  requestedBilling?: OpenAIBilling,
+): { thirtyMinuteTokens: number; twelveHourTokens: number } | undefined {
   const lifetimeDetails = details?.['cache_write_tokens_details'];
   const lifetimes = record(lifetimeDetails);
   let thirtyMinuteTokens = tokenCount(lifetimes?.['ttl_30m_tokens']);
@@ -229,8 +240,23 @@ export function openaiUsage(
       twelveHourTokens = 0;
     }
   }
-  const cacheCreation =
-    thirtyMinuteTokens !== null && twelveHourTokens !== null ? { thirtyMinuteTokens, twelveHourTokens } : undefined;
+  return thirtyMinuteTokens !== null && twelveHourTokens !== null
+    ? { thirtyMinuteTokens, twelveHourTokens }
+    : undefined;
+}
+
+/** Responses totals already include cached input, cache writes and output reasoning. */
+export function openaiUsage(
+  value: unknown,
+  reportedModel: string,
+  serviceTier: unknown,
+  requestedBilling?: OpenAIBilling,
+): TokenUsage {
+  const usage = record(value);
+  if (usage === null) return unknownUsage();
+  const details = record(usage['input_tokens_details']);
+  const { result, writes } = openaiTokens(usage, details);
+  const cacheCreation = openaiCacheCreation(details, writes, requestedBilling);
   // Missing billing metadata can use this call's known defaults; explicit provider values take precedence.
   const tier = serviceTier ?? requestedBilling?.serviceTier;
   const cost = tier === 'default' ? estimateCostMicrousd(`openai/${reportedModel}`, result, cacheCreation) : undefined;

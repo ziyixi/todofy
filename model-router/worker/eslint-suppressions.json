@@ -12,16 +12,6 @@
       "count": 1
     }
   },
-  "src/providers/claude.ts": {
-    "complexity": {
-      "count": 2
-    }
-  },
-  "src/providers/usage.ts": {
-    "complexity": {
-      "count": 2
-    }
-  },
   "src/schema.ts": {
     "max-depth": {
       "count": 1
