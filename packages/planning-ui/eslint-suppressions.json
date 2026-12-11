@@ -19,11 +19,6 @@
       "count": 2
     }
   },
-  "src/api.ts": {
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "src/idle-pause.ts": {
     "complexity": {
       "count": 1
@@ -40,11 +35,6 @@
       "count": 1
     },
     "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "test/api.test.ts": {
-    "max-lines": {
       "count": 1
     }
   }
