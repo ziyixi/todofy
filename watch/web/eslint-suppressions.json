@@ -24,10 +24,5 @@
     "max-lines-per-function": {
       "count": 1
     }
-  },
-  "src/views/health.ts": {
-    "complexity": {
-      "count": 1
-    }
   }
 }

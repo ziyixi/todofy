@@ -12,11 +12,6 @@
       "count": 1
     }
   },
-  "src/views/overview.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "src/views/unread-classification.ts": {
     "complexity": {
       "count": 1
