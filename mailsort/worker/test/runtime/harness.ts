@@ -44,7 +44,6 @@ export const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 export const REFRESH_TOKEN = 'synthetic-refresh-token';
 export const SCOPE_MODIFY = 'https://www.googleapis.com/auth/gmail.modify';
-export const SCOPE_READONLY = 'https://www.googleapis.com/auth/gmail.readonly';
 
 export const SYNTHETIC_BINDINGS: Readonly<Record<string, string>> = {
   PUBLIC_HOST,

@@ -393,7 +393,3 @@ export async function lifecycleStorage(env: Env): Promise<Row> {
     actual_usage_status: 'not_measured',
   };
 }
-
-export function retentionCutoff(days: number, timestamp = Date.now()): string {
-  return new Date(timestamp - days * DAY).toISOString();
-}

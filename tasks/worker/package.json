@@ -29,7 +29,6 @@
     "typescript": "catalog:",
     "vitest": "catalog:",
     "wrangler": "catalog:",
-    "prettier": "catalog:",
     "smol-toml": "catalog:"
   }
 }
