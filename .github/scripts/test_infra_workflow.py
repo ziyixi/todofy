@@ -123,6 +123,7 @@ class InfraApplyWorkflow(unittest.TestCase):
         self.assertIn("path: ${{ runner.temp }}/codex-gateway-bootstrap.cms", self.code)
         self.assertIn("path: ${{ runner.temp }}/personal-mcp-ops-bootstrap.cms", self.code)
         self.assertIn("path: ${{ runner.temp }}/platform-ops-bootstrap.cms", self.code)
+        self.assertIn("path: ${{ runner.temp }}/tasks-mac-bootstrap.cms", self.code)
         self.assertIn("retention-days: 1", self.code)
         # Exported and uploaded only when the dispatch asks for the handoff.
         self.assertEqual(

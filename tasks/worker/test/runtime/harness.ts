@@ -69,6 +69,8 @@ export async function startHarness(
     tree?: string;
     /** Answers the Worker's pushes to Apple's and Google's push services (web-push.ts); refused by default. */
     push?: (request: Request) => Response | Promise<Response>;
+    /** ACCESS_SERVICE_TOKENS, the Mac app's listed client IDs; unset, so no service token is admitted, by default. */
+    serviceTokens?: string;
   } = {},
 ) {
   const temp = await mkdtemp(join(tmpdir(), 'tasks-d1-'));
@@ -110,6 +112,7 @@ export async function startHarness(
             DEV_AUTH_BYPASS: options.bypass === false ? 'false' : 'true',
             ...(options.build ? { BUILD_SHA: options.build } : {}),
             ...(options.tree ? { BUILD_TREE: options.tree } : {}),
+            ...(options.serviceTokens ? { ACCESS_SERVICE_TOKENS: options.serviceTokens } : {}),
           },
           outboundService: (request: Request) => {
             if (options.jwks && request.url === 'https://synthetic.cloudflareaccess.com/cdn-cgi/access/certs')

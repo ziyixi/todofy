@@ -133,11 +133,11 @@ one kept: that run is being re-run, which keeps its id but leaves the completed 
 
 While a workflow's latest decisive run failed (`failure`, `timed_out`, `startup_failure`), the digest has its own code
 (`actions_ci_failed`, `actions_reconcile_failed`, `actions_content_config_failed`, `actions_vps_drill_failed`,
-`actions_code_backup_failed`; warning, source `dashboard`, metrics
+`actions_account_drill_failed`, `actions_code_backup_failed`; warning, source `dashboard`, metrics
 the conclusion as 1, `run_id`, `workflow_id`; `since` the first failure after the last success, which a failed re-run
 keeps), until a later run succeeds. Once every workflow's runs were read, the tick's one read lists the repository's
 workflows every six hours instead, keeping only which of CI, the reconcile, the private lane, the private operations,
-the drill and the content release are not `active` (or not listed): while one is, the digest has one
+the two drills, the content release and the code backup are not `active` (or not listed): while one is, the digest has one
 `actions_workflow_disabled` warning (`workflows_disabled`), until a later listing finds them all enabled. A failed read
 (an HTTP error, a rate limit, a timeout, an oversized or malformed answer) waits a tick, then twice as long each time up to 12 hours, and at least as long as a rate limit asks; from the
 second in a row the digest has one `actions_unavailable` warning (`consecutive_failures`, `http_status`, `rate_limited`)

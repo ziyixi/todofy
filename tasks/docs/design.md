@@ -109,12 +109,14 @@ sends the same one etag-checked write as task details. Enter in the name saves, 
 full editor; clicking a row still opens task details.
 
 A list's completion, row-menu edit (date, deadline, priority, label, move), drag, detach, deletion and batch action
-leaves a notice with Undo for ten seconds; the next notice or Dismiss withdraws it. Undo writes the earlier values
-over the action's result etag, reopens a completed task, moves a recurring task's dates back (the occurrence stays in
-its history), and restores a deletion with `UndeleteTask`. A delete only stamps `deleted_at` on the subtree, its Focus
-queue rows and dependencies, all with one time; Undelete clears exactly that stamp, parents first, and the reference
-triggers refuse it when the project, section, parent or a label is gone. A batch's Undo reverses the writes that ran,
-newest first, also after a failure part way. Plan, Focus and task-details saves keep their own flows without Undo.
+leaves a notice with Undo for ten seconds; the next notice or Dismiss withdraws it. Undo writes the earlier values over
+the action's result etag, reopens a completed task (with the subtasks and Focus queue rows its completion closed, which
+carry its completion time; the dependencies a completion removed stay removed), moves a recurring task's dates back (the
+occurrence stays in its history), and restores a deletion with `UndeleteTask`. A delete only stamps `deleted_at` on the
+subtree, its Focus queue rows and dependencies, all with one time; Undelete clears exactly that stamp, parents first (a
+dependency only once both its tasks are live, and never to a task completed since), and the reference triggers refuse it
+when the project, section, parent or a label is gone. A batch's Undo reverses the writes that ran, newest first, also
+after a failure part way. Plan, Focus and task-details saves keep their own flows without Undo.
 
 Upcoming shows its seven days as a dated list or as a board with one column per day (List/Board above the week;
 the choice stays in this browser, and without one a window at least 1200 px wide starts on the board). A board

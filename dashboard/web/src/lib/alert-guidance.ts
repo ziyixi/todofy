@@ -34,6 +34,7 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
     case 'actions_reconcile_failed':
     case 'actions_content_config_failed':
     case 'actions_vps_drill_failed':
+    case 'actions_account_drill_failed':
     case 'actions_code_backup_failed':
       return {
         explanation:

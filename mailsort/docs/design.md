@@ -199,6 +199,9 @@ Haiku 5.5 is the selected model (settings page, medium effort) and the variable 
 
 Gmail changes retain `intended/applied/undo_intended/undone`, original labels/Inbox state and stable request IDs.
 Retries of existing intents precede new decisions. Undo uses the existing eligibility rules and ledger.
+A legacy review answer other than the automatic label fails that label's write still waiting for Gmail (`owner_chose`),
+so no later retry overrides the owner. What a pass, a Gmail change, a review answer or skip and an undo do to one mail
+is held to [mailsort-lifecycle-v1](../../contracts/mailsort-lifecycle-v1/README.md).
 The model does not perform a new post-call manual-edit concurrency check; this personal app retains its ordinary
 initial checks and established retry behavior.
 

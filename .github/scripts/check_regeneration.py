@@ -97,6 +97,9 @@ def remaining(values):
 
 
 values, profile = current_identity()
+# A new account has no legacy application (bootstrap's fresh mode records none): there the KEPT files name only the old
+# account's objects, which no configuration reads, so the stale-entry check holds only where it is recorded.
+legacy = tomllib.loads((root / CONFIG[0]).read_text()).get("standalone_access_app_ids", {}).get("mail-hero-backup")
 write_synthetic(values, profile)
 regenerate()
 found = remaining(values)
@@ -104,7 +107,9 @@ problems = [
     f"{relative}: still names {', '.join(fields)}" for relative, fields in found.items() if relative not in KEPT
 ]
 problems += [
-    f"{relative}: in KEPT but names no current identity any more" for relative in KEPT if relative not in found
+    f"{relative}: in KEPT but names no current identity any more"
+    for relative in KEPT
+    if legacy and relative not in found
 ]
 if problems:
     print(

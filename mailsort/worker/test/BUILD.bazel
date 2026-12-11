@@ -628,6 +628,17 @@ workerd_vitest_test(
     deps = COMMON_TEST_DEPS_2,
 )
 
+# One mail's lifecycle against contracts/mailsort-lifecycle-v1's cases (built by Lean, so Linux x86-64 only).
+workerd_vitest_test(
+    name = "runtime_lifecycle-contract_test",
+    data = COMMON_TEST_DATA_3 + ["//contracts/mailsort-lifecycle-v1:cases"],
+    env = {"MAILSORT_LIFECYCLE_CASES": "$(rootpath //contracts/mailsort-lifecycle-v1:cases)"},
+    project = "mailsort/worker",
+    runner = vitest.vitest_test,
+    tests = [":runtime/lifecycle-contract.test.ts"],
+    deps = COMMON_TEST_DEPS_2,
+)
+
 workerd_vitest_test(
     name = "runtime_ops_test",
     data = COMMON_TEST_DATA_3,
