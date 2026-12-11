@@ -124,6 +124,7 @@ export function validateContentSnapshotWithOptions(
     "/blog",
     "/publications",
     "/privacy/mailsort",
+    "/privacy/drive-notebooks",
     "/feed.xml",
     "/sitemap.xml",
     "/robots.txt",

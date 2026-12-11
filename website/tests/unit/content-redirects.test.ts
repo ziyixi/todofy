@@ -30,6 +30,7 @@ describe("literal redirect sources", () => {
     "/blog",
     "/publications",
     "/privacy/mailsort",
+    "/privacy/drive-notebooks",
     "/feed.xml",
     "/sitemap.xml",
     "/robots.txt",
