@@ -27,18 +27,5 @@
     "max-lines-per-function": {
       "count": 1
     }
-  },
-  "src/components/TaskFields.tsx": {
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "src/components/TaskQuickEdit.tsx": {
-    "jsx-a11y/no-noninteractive-element-interactions": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
   }
 }
