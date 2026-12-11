@@ -408,6 +408,60 @@ class Reconciliation(Fixture, unittest.TestCase):
         self.until("done")
         self.assertEqual(self.controller.resume(request).phase, "ready")
 
+    def test_a_held_release_blocks_new_ones_and_only_held_releases_continue(self):
+        self.create()
+        self.kube.fail = True
+        self.controller.step()
+        held = self.store.get(IDENTITY)
+        self.assertEqual(held.phase, "held")
+        events = list(self.events)
+        later = "6d0f3b9e-2c41-4f7a-9e85-1b7c3a2d4e5f"
+        with self.assertRaises(RpcError) as error:
+            self.controller.create(
+                api.CreateReleaseRequest(
+                    release_id=CONTINUE,
+                    request_id=later,
+                    release=pb.Release(targets=tuple(replace(target, request_id=later) for target in TARGETS)),
+                )
+            )
+        self.assertEqual(
+            (error.exception.code, error.exception.reason),
+            ("FAILED_PRECONDITION", "RELEASE_HELD"),
+        )
+        with self.assertRaises(RpcError) as error:
+            self.controller.resume(api.ResumeReleaseRequest(name="releases/" + CONTINUE, request_id=later, etag="e"))
+        self.assertEqual(
+            (error.exception.code, error.exception.reason),
+            ("NOT_FOUND", "RELEASE_NOT_FOUND"),
+        )
+        self.assertEqual(self.store.get(IDENTITY), held)
+        self.assertEqual(self.events, events)
+
+        request = api.ResumeReleaseRequest(name="releases/" + IDENTITY, request_id=CONTINUE, etag=held.etag)
+        self.assertEqual(self.controller.resume(request).phase, "accepted")
+        # A continuation identity names one resume; it cannot be spent again on another etag.
+        with self.assertRaises(RpcError) as error:
+            self.controller.resume(replace(request, etag="0" * 32))
+        self.assertEqual(
+            (error.exception.code, error.exception.reason),
+            ("ALREADY_EXISTS", "RESUME_CONFLICT"),
+        )
+        self.kube.fail = False
+        self.until("done")
+        ready = self.store.get(IDENTITY)
+        self.assertEqual(ready.phase, "ready")
+        events = list(self.events)
+        # Continuing a ready release would close admission and apply again; it is refused.
+        with self.assertRaises(RpcError) as error:
+            self.controller.resume(api.ResumeReleaseRequest(name=request.name, request_id=later, etag=ready.etag))
+        self.assertEqual(
+            (error.exception.code, error.exception.reason),
+            ("FAILED_PRECONDITION", "RELEASE_NOT_HELD"),
+        )
+        self.assertFalse(self.controller.step())
+        self.assertEqual(self.store.get(IDENTITY), ready)
+        self.assertEqual(self.events, events)
+
     def test_invalid_or_changed_frozen_targets_never_reset_a_release(self):
         self.create()
         altered = pb.ReleaseTarget(
