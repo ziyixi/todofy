@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         CredentialImport.run()
         NSApp.setActivationPolicy(.regular)
         Task { @MainActor in
+            IdleWatcher.shared.start()
             await NativeSurfaces.shared.refreshToday()
             // Today, the badge, the widget and the menu bar stay current while the window is closed.
             while !Task.isCancelled {

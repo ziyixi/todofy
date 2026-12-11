@@ -20,6 +20,7 @@ struct GeneralSettings: View {
     @AppStorage("native.dockBadge") private var dockBadge = true
     @AppStorage("native.notifications") private var notifications = true
     @State private var openAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var idle = IdleWatcher.shared
     @State private var error = ""
 
     var body: some View {
@@ -27,6 +28,7 @@ struct GeneralSettings: View {
             Toggle("Show Today's count on the Dock icon", isOn: $dockBadge)
                 .onChange(of: dockBadge) { Task { await NativeSurfaces.shared.refreshToday() } }
             Toggle("Notify me when a timed task is due", isOn: $notifications)
+            Toggle("Pause a count-up when I'm away", isOn: Binding(get: { idle.enabled }, set: { idle.enabled = $0 }))
             // feature: mac.login-item
             Toggle("Open at login", isOn: Binding(get: { openAtLogin }, set: { value in
                 do {

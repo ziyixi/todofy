@@ -180,6 +180,39 @@ final class PlanningModel {
         }
     }
 
+    /// Pause when away's Pause or Resume, taking effect at `at` (now without it): answers the confirmed timer, or nil
+    /// when the write failed (`quiet`: a retry, whose failure was shown already).
+    func idleCommand(_ action: TasksApi.CommandFocusTimerRequest.Action, at: Date?, quiet: Bool) async -> TasksApi.FocusTimer? {
+        // The latest confirmed timer, which the menu bar keeps fresh even while Focus was never opened.
+        let current = NativeSurfaces.shared.timer ?? timer
+        let taskId = current.taskId
+        let key = "idle:\(action.rawValue):\(taskId):\(current.etag):\(at.map { WireTimestamp.format($0) } ?? "now")"
+        let requestId = requests[key] ?? TasksConnection.requestId()
+        requests[key] = requestId
+        do {
+            let result = try await api.commandFocusTimer(.with {
+                $0.name = "focusTimer"
+                $0.requestId = requestId
+                $0.etag = current.etag.isEmpty ? "0" : current.etag
+                $0.action = action
+                $0.taskId = taskId
+                $0.effectiveTime = at
+            })
+            requests[key] = nil
+            if let value = result.timer { timer = value }
+            if let entry = result.entry { upsert(entry) }
+            NativeSurfaces.shared.timer = timer
+            return result.timer ?? timer
+        } catch {
+            if !quiet { self.error = describeError(error) }
+            if let value = try? await api.getFocusTimer(.with { $0.name = "focusTimer" }) {
+                timer = value
+                NativeSurfaces.shared.timer = value
+            }
+            return nil
+        }
+    }
+
     func refreshTimer() async {
         if let value = try? await api.getFocusTimer(.with { $0.name = "focusTimer" }) {
             timer = value
@@ -326,8 +359,8 @@ final class PlanningModel {
     // MARK: Weekly bets
 
     // feature: plan.weekly-bets
-    func setBet(area: String, text: String, keyResultId: String? = nil) async {
-        let weekStart = plan.weekStart
+    func setBet(area: String, text: String, keyResultId: String? = nil, week: String = "") async {
+        let weekStart = week.isEmpty ? plan.weekStart : week
         let current = plan.weeklyBets.first { $0.area == area && $0.weekStart == weekStart }
         let paths = keyResultId == nil ? ["text"] : ["key_result_id"]
         do {

@@ -9,6 +9,7 @@ struct PlanPage: View {
     @AppStorage("plan.tab") private var tab = "review"
     @AppStorage("plan.area") private var area = "all"
     @State private var selected = ""
+    @State private var reviewing = false
 
     var body: some View {
         let byId = model.byId
@@ -27,6 +28,9 @@ struct PlanPage: View {
                     .frame(width: 180)
                     Text("\(count("work"))/5 work · \(count("personal"))/3 personal").foregroundStyle(Palette.muted).font(.callout)
                     Button {
+                        reviewing.toggle()
+                    } label: { Label("Weekly review", systemImage: "checklist") }
+                    Button {
                         Task { await model.load(week: model.week) }
                     } label: { Image(systemName: "arrow.clockwise") }
                         .help("Refresh")
@@ -35,6 +39,12 @@ struct PlanPage: View {
                 if !model.error.isEmpty { Text(model.error).foregroundStyle(Palette.danger) }
                 if model.loading, model.tasks.isEmpty { ProgressView().controlSize(.small) }
                 WeeklyBets()
+                if reviewing {
+                    WeeklyReviewPanel(onPlanSteps: { id in
+                        tab = "week"
+                        selected = id
+                    }, onClose: { reviewing = false })
+                }
                 if tab == "review" { review } else { PlanWeek(selected: $selected, committed: committed) }
                 Text("Plan resets each Sunday: the week's commitments and bets start fresh.").font(.caption).foregroundStyle(Palette.muted)
             }
@@ -186,6 +196,10 @@ struct OutcomeCard: View {
                 Button("Not set") { Task { await model.updatePlanning(task, area: "") } }
             }
             Button("Mark waiting") { Task { await model.updatePlanning(task, flags: ["waiting": true]) } }
+            // feature: plan.dependencies
+            // Plan's cards and steps open the task details, whose Depends on section picks dependencies from every
+            // loaded task (one picker on the Mac; the web has a second copy in Plan's own editor).
+            Button("Depends on…") { Task { await app.openTask(task.id) } }
             Button("Open details") { Task { await app.openTask(task.id) } }
         }
     }
@@ -196,11 +210,15 @@ struct OutcomeCard: View {
 struct WeeklyBets: View {
     @State private var model = PlanningModel.shared
     @State private var drafts: [String: String] = [:]
+    /// The bets' week (a Monday); this week when empty. The weekly review writes next week's on Saturday.
+    var week = ""
+
+    private var shownWeek: String { week.isEmpty ? model.plan.weekStart : week }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             ForEach([("work", "Work bet"), ("personal", "Personal bet")], id: \.0) { area, title in
-                let bet = model.plan.weeklyBets.first { $0.area == area && $0.weekStart == model.plan.weekStart }
+                let bet = model.plan.weeklyBets.first { $0.area == area && $0.weekStart == shownWeek }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(title).font(.subheadline.bold())
                     TextField("What would make this week a win?", text: Binding(
@@ -212,7 +230,9 @@ struct WeeklyBets: View {
                     HStack {
                         GoalField(label: "Goal", keyResultId: Binding(
                             get: { bet?.keyResultId ?? "" },
-                            set: { value in Task { await model.setBet(area: area, text: drafts[area] ?? bet?.text ?? "", keyResultId: value) } }
+                            set: { value in
+                                Task { await model.setBet(area: area, text: drafts[area] ?? bet?.text ?? "", keyResultId: value, week: shownWeek) }
+                            }
                         ), title: bet?.keyResultTitle ?? "")
                         Spacer()
                         if let draft = drafts[area], draft != (bet?.text ?? "") {
@@ -230,7 +250,7 @@ struct WeeklyBets: View {
     private func save(_ area: String) {
         guard let text = drafts[area] else { return }
         Task {
-            await model.setBet(area: area, text: text)
+            await model.setBet(area: area, text: text, week: shownWeek)
             drafts[area] = nil
         }
     }
@@ -292,6 +312,12 @@ struct PlanWeek: View {
                             }
                             .padding(6)
                             .background(RoundedRectangle(cornerRadius: 6).fill(Palette.surface2))
+                            .contentShape(Rectangle())
+                            .onTapGesture { Task { await app.openTask(step.id) } }
+                            .contextMenu {
+                                Button("Depends on…") { Task { await app.openTask(step.id) } }
+                                Button("Open details") { Task { await app.openTask(step.id) } }
+                            }
                             // Steps already arranged this week are greyed and stay put.
                             .modifier(DraggableUnlessPlanned(id: step.id, planned: planned[step.id] != nil))
                         }
@@ -316,6 +342,9 @@ struct PlanWeek: View {
                     .card()
                 }
             }
+            QuickTray(tasks: PlanLogic.quickTray(
+                model.tasks, today: model.today, queued: queued(week),
+                steps: outcome.map { PlanLogic.steps(of: $0, in: model.tasks).filter { !PlanLogic.isParked($0) } } ?? []))
             HStack {
                 Button { Task { await model.loadWeek(TaskDates.shift(week, days: -7)) } } label: { Image(systemName: "chevron.left") }
                 Text("Week of \(TaskDates.longDate(week))").font(.headline)
@@ -332,12 +361,81 @@ struct PlanWeek: View {
         }
     }
 
+    /// Open steps queued on a day of the shown week.
+    private func queued(_ week: String) -> Set<String> {
+        var result = Set<String>()
+        for day in model.days where day.day >= week && day.day <= TaskDates.shift(week, days: 6) {
+            result.formUnion(day.taskIds)
+        }
+        return result
+    }
+
     private func plannedDays(_ week: String) -> [String: String] {
         var result: [String: String] = [:]
         for day in model.days where day.day >= week && day.day <= TaskDates.shift(week, days: 6) {
             for id in day.taskIds { result[id] = day.day }
         }
         return result
+    }
+}
+
+// feature: plan.quick-tray
+/// The week's Quick tasks (QuickTasks), a quiet line under Next steps: one-line cards that drag onto a day as a step
+/// does; "N more" shows the rest. Nothing shows without one.
+struct QuickTray: View {
+    @Environment(AppModel.self) private var app
+    @State private var model = PlanningModel.shared
+    let tasks: [TaskItem]
+    @State private var expanded = false
+    private let shownCount = 6
+
+    var body: some View {
+        if !tasks.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Text("Quick tasks").font(.subheadline.bold())
+                    Text("\(tasks.count)").foregroundStyle(Palette.muted)
+                    if tasks.count > shownCount {
+                        Text("·").foregroundStyle(Palette.muted)
+                        Button(expanded ? "Show fewer" : "\(tasks.count - shownCount) more") { expanded.toggle() }
+                            .buttonStyle(.link)
+                    }
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 8)], alignment: .leading, spacing: 6) {
+                    ForEach(expanded ? tasks : Array(tasks.prefix(shownCount)), id: \.id) { task in
+                        card(task)
+                    }
+                }
+            }
+        }
+    }
+
+    private func card(_ task: TaskItem) -> some View {
+        let byId = model.byId
+        let area = PlanLogic.effectiveArea(task, byId)
+        // Its session is running or paused, so it cannot move.
+        let timing = model.timer.taskId == task.id && (model.timer.state == .running || model.timer.state == .paused)
+        return HStack(spacing: 6) {
+            Image(systemName: "line.3.horizontal").foregroundStyle(Palette.muted)
+                .help(timing ? "Stop the current session before moving this step" : "Drag onto a day")
+            Button(PlanLogic.displayedTitle(task.title)) { Task { await app.openTask(task.id) } }
+                .buttonStyle(.plain)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            CompleteButton(task: task, busy: model.busy.contains(task.id)) {
+                Task {
+                    await app.complete(task)
+                    await model.load(week: model.week)
+                }
+            }
+        }
+        .padding(6)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.surface2))
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2).fill(area == "work" ? Palette.accent : (area == "personal" ? Palette.ok : Palette.border))
+                .frame(width: 3)
+        }
+        .modifier(DraggableUnlessPlanned(id: task.id, planned: timing))
     }
 }
 

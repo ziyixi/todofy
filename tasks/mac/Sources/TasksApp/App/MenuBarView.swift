@@ -28,6 +28,7 @@ struct MenuBarView: View {
     @State private var today = true
     @State private var adding = false
     @State private var message = ""
+    @State private var idle = IdleWatcher.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -56,6 +57,14 @@ struct MenuBarView: View {
                         }
                         .help(timer.state == .running ? "Pause" : "Resume")
                         Button { command(.stop, timer.taskId) } label: { Image(systemName: "stop.fill") }.help("Stop and save the time")
+                    }
+                    if let away = idle.question {
+                        HStack {
+                            Text("Away for \(away.minutes) min — count it?").font(.callout)
+                            Spacer()
+                            Button("Keep") { idle.answer(keep: true) }.disabled(away.answered)
+                            Button("Discard") { idle.answer(keep: false) }.disabled(away.answered)
+                        }
                     }
                 }
                 .padding(10)

@@ -135,6 +135,83 @@ public enum PlanLogic {
         return leaves
     }
 
+    /// startDate (native): the day a deadline's start-ahead window opens, or empty without a lead.
+    public static func startDate(_ deadline: String, leadDays: Int) -> String {
+        guard !deadline.isEmpty, leadDays > 0 else { return "" }
+        return TaskDates.shift(deadline, days: -leadDays)
+    }
+
+    // feature: plan.quick-tray
+    /// The native Quick / Ops filter's tasks (weekly-review.ts quickTasks): the `quick` label, and no due date, or a
+    /// due day or a deadline at most two days after `today`, overdue included. A deadline keeps it out until its start
+    /// window opens (the deadline day without a lead), unless already active. Dated ones first, by day, then the
+    /// undated; higher priority first within each.
+    public static func quickTasks(_ tasks: [TaskItem], today: String) -> [TaskItem] {
+        let last = TaskDates.shift(today, days: 2)
+        let window = { (task: TaskItem) -> String in
+            let start = startDate(task.deadline, leadDays: task.leadDays)
+            return start.isEmpty ? task.deadline : start
+        }
+        let shown = tasks.filter { task in
+            let day = String(task.dueDate.prefix(10))
+            return task.planningFlags.contains("quick")
+                && (task.deadline.isEmpty || has(task, "active") || today >= window(task))
+                && (day.isEmpty || day <= last || (!task.deadline.isEmpty && task.deadline <= last))
+        }
+        return shown.enumerated().sorted { left, right in
+            let (a, b) = (left.element, right.element)
+            let (dayA, dayB) = (String(a.dueDate.prefix(10)), String(b.dueDate.prefix(10)))
+            if dayA.isEmpty != dayB.isEmpty { return !dayA.isEmpty }
+            if dayA != dayB { return dayA < dayB }
+            if a.priority != b.priority { return a.priority > b.priority }
+            return left.offset < right.offset
+        }.map(\.element)
+    }
+
+    /// The week's Quick tasks (quickTray): none already queued open in a shown day, among the next steps shown, or
+    /// set aside in Parked.
+    public static func quickTray(_ tasks: [TaskItem], today: String, queued: Set<String>, steps: [TaskItem]) -> [TaskItem] {
+        let shown = Set(steps.map(\.id))
+        return quickTasks(tasks, today: today).filter {
+            isSchedulable($0) && !queued.contains($0.id) && !shown.contains($0.id) && !isParked($0)
+        }
+    }
+
+    // MARK: Weekly review (weekly-review.ts)
+
+    /// Labels a someday task carries.
+    public static let somedayFlags = ["parked", "onhold"]
+
+    /// Tasks with a deadline but no start-ahead choice (missing_lead), earliest deadline first.
+    public static func withoutLead(_ tasks: [TaskItem]) -> [TaskItem] {
+        tasks.filter(\.missingLead).sorted { $0.deadline < $1.deadline }
+    }
+
+    /// Commitments with nothing open queued in these days: neither the outcome nor any of its steps.
+    public static func unscheduledCommitments(_ committed: [TaskItem], tasks: [TaskItem], queued: Set<String>) -> [TaskItem] {
+        committed.filter { task in
+            !queued.contains(task.id) && !steps(of: task, in: tasks).contains { queued.contains($0.id) }
+        }
+    }
+
+    /// Tasks carrying any of the flags, untouched the longest first; unknown ages come last.
+    public static func oldestUntouched(_ tasks: [TaskItem], flags: [String]) -> [TaskItem] {
+        tasks.filter { task in flags.contains { has(task, $0) } }
+            .enumerated()
+            .sorted { left, right in
+                let (a, b) = (left.element.updateTime ?? .distantFuture, right.element.updateTime ?? .distantFuture)
+                return a != b ? a < b : left.offset < right.offset
+            }
+            .map(\.element)
+    }
+
+    /// "No change in 12 days", in whole 24-hour periods since the last edit; empty when unknown.
+    public static func untouchedText(_ task: TaskItem, now: Date = Date()) -> String {
+        guard let changed = task.updateTime else { return "" }
+        let days = max(0, Int(now.timeIntervalSince(changed) / 86_400))
+        return days == 0 ? "Changed within a day" : "No change in \(days) \(days == 1 ? "day" : "days")"
+    }
+
     /// displayedTitle: without [TASK]/[EXP]/[COL] prefixes and <k:…> markers.
     public static func displayedTitle(_ title: String) -> String {
         var value = title.replacing(#/^\[(?:TASK|EXP|COL)\]\s*/#, with: "")

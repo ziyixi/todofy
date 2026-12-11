@@ -1782,6 +1782,7 @@ proto_vitest_test(
     tests = [":parity.test.ts"],
     deps = [
         ":src__pasted-tasks",
+        "//packages/planning-ui:lib",
         ":src__recurrence-controls",
         "//tasks/web:node_modules/vitest",
     ],

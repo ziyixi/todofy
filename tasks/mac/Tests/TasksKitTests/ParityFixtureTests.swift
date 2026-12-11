@@ -62,4 +62,107 @@ final class ParityFixtureTests: XCTestCase {
         }
         XCTAssertEqual(PastedTasks.titles(String(repeating: "a", count: 600) + "\nb").first?.count, 500)
     }
+
+    func testIdlePause() throws {
+        let file = try fixture("idle-pause")
+        XCTAssertEqual(IdlePause.awayAfter, try XCTUnwrap(file["awayAfterSeconds"] as? Double))
+        XCTAssertEqual(IdlePause.beat, try XCTUnwrap(file["beatSeconds"] as? Double))
+        let t0 = try XCTUnwrap(ISO8601DateFormatter().date(from: try XCTUnwrap(file["t0"] as? String)))
+        let date = { (seconds: Any?) in t0.addingTimeInterval(seconds as? Double ?? 0) }
+        let seconds = { (value: Date) in (value.timeIntervalSince(t0) * 1000).rounded() / 1000 }
+        for item in try XCTUnwrap(file["cases"] as? [[String: Any]]) {
+            let name = try XCTUnwrap(item["name"] as? String)
+            var state = IdlePause.start
+            var commands: [[String: AnyHashable]] = []
+            for event in try XCTUnwrap(item["events"] as? [[String: Any]]) {
+                let (next, command) = IdlePause.step(state, try idleEvent(event, date))
+                state = next
+                switch command {
+                case let .pause(at, retry): commands.append(["action": "pause", "at": seconds(at), "retry": retry])
+                case let .resume(at?): commands.append(["action": "resume", "at": seconds(at)])
+                case .resume(nil): commands.append(["action": "resume"])
+                case nil: break
+                }
+            }
+            XCTAssertEqual(describe(state.phase, seconds), try hashable(item["phase"]), name)
+            XCTAssertEqual(commands, try XCTUnwrap(item["commands"] as? [[String: Any]]).map { try hashable($0) }, name)
+            if let minutes = item["awayMinutes"] as? Int, case let .asking(_, pausedAt, returnedAt, _) = state.phase {
+                XCTAssertEqual(IdlePause.awayMinutes(pausedAt: pausedAt, returnedAt: returnedAt), minutes, name)
+            }
+        }
+    }
+
+    private func idleEvent(_ event: [String: Any], _ date: (Any?) -> Date) throws -> IdlePause.Event {
+        let at = date(event["at"])
+        switch try XCTUnwrap(event["type"] as? String) {
+        case "allow": return .allow(try XCTUnwrap(event["allowed"] as? Bool), at: at)
+        case "timer":
+            let timer = (event["timer"] as? [String: Any]).map {
+                IdlePause.WatchedTimer(
+                    taskId: $0["taskId"] as? String ?? "", etag: $0["etag"] as? String ?? "",
+                    countingUp: $0["countingUp"] as? Bool ?? false, pausedAt: $0["pausedAt"].map { date($0) })
+            }
+            return .timer(timer, at: at)
+        case "reading":
+            let reading = (event["reading"] as? [String: Any]).map {
+                IdlePause.Reading(idle: $0["idle"] as? Bool ?? false, locked: $0["locked"] as? Bool ?? false)
+            }
+            return .reading(reading, at: at)
+        case "beat": return .beat(at: at)
+        case "paused": return .paused(etag: try XCTUnwrap(event["etag"] as? String), pausedAt: date(event["pausedAt"]))
+        case "failed": return .failed(at: at)
+        case "answer": return .answer(keep: try XCTUnwrap(event["keep"] as? Bool))
+        case let other: throw XCTSkip("unknown event \(other)")
+        }
+    }
+
+    /// A phase in the fixture's form: its name and fields, times in seconds after t0.
+    private func describe(_ phase: IdlePause.Phase, _ seconds: (Date) -> Double) -> [String: AnyHashable] {
+        switch phase {
+        case .off: return ["name": "off"]
+        case .arming: return ["name": "arming"]
+        case .watching: return ["name": "watching"]
+        case let .pausing(taskId, since, sending, returnedAt):
+            var value: [String: AnyHashable] = ["name": "pausing", "taskId": taskId, "since": seconds(since), "sending": sending]
+            if let returnedAt { value["returnedAt"] = seconds(returnedAt) }
+            return value
+        case let .away(etag, pausedAt): return ["name": "away", "etag": etag, "pausedAt": seconds(pausedAt)]
+        case let .asking(etag, pausedAt, returnedAt, answered):
+            return ["name": "asking", "etag": etag, "pausedAt": seconds(pausedAt), "returnedAt": seconds(returnedAt), "answered": answered]
+        }
+    }
+
+    /// JSON values as comparable ones: numbers as Double, booleans as Bool.
+    private func hashable(_ value: Any?) throws -> [String: AnyHashable] {
+        let object = try XCTUnwrap(value as? [String: Any])
+        return object.mapValues { field -> AnyHashable in
+            if let number = field as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() { return number.doubleValue }
+            if let flag = field as? Bool { return flag }
+            return field as? String ?? ""
+        }
+    }
+
+    func testQuickTasks() throws {
+        let file = try fixture("quick-tasks")
+        let today = try XCTUnwrap(file["today"] as? String)
+        let tasks = try XCTUnwrap(file["tasks"] as? [[String: Any]]).map { item in
+            TaskItem.with {
+                $0.id = item["id"] as? String ?? ""
+                $0.title = $0.id
+                $0.kind = item["kind"] as? String ?? ""
+                $0.planningFlags = item["flags"] as? [String] ?? []
+                $0.dueDate = item["due"] as? String ?? ""
+                $0.deadline = item["deadline"] as? String ?? ""
+                $0.leadDays = item["leadDays"] as? Int ?? 0
+                $0.priority = item["priority"] as? Int ?? 0
+            }
+        }
+        XCTAssertEqual(PlanLogic.quickTasks(tasks, today: today).map(\.id), try XCTUnwrap(file["quick"] as? [String]))
+        let tray = try XCTUnwrap(file["tray"] as? [String: Any])
+        let steps = try XCTUnwrap(tray["steps"] as? [String])
+        let shown = PlanLogic.quickTray(
+            tasks, today: today, queued: Set(try XCTUnwrap(tray["queued"] as? [String])),
+            steps: tasks.filter { steps.contains($0.id) })
+        XCTAssertEqual(shown.map(\.id), try XCTUnwrap(tray["expect"] as? [String]))
+    }
 }

@@ -255,20 +255,14 @@ rpcs = ["ListFocusDays", "MoveFocusStep"]
 id = "plan.weekly-review"
 title = "Weekly review checklist"
 rpcs = ["GetWeeklyReview"]
-todo = "mac"
-why = "Not ported yet; the web's Plan has it."
 
 [[feature]]
 id = "plan.quick-tray"
 title = "Quick tasks tray in Plan"
-todo = "mac"
-why = "Not ported yet."
 
 [[feature]]
 id = "plan.dependencies"
 title = "Pick dependencies from Plan"
-todo = "mac"
-why = "The Mac app edits dependencies in task details only (task.dependencies)."
 
 [[feature]]
 id = "focus.timer"
@@ -287,8 +281,6 @@ title = "A small always-visible timer"
 [[feature]]
 id = "focus.idle-pause"
 title = "Pause the timer while away"
-todo = "mac"
-why = "Not ported yet; the Mac can read system idle time for it."
 
 [[feature]]
 id = "focus.pip"

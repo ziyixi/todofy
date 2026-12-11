@@ -14,7 +14,10 @@ final class NativeSurfaces {
     var todayTasks: [TaskItem] = []
     var todayCount = 0
     var timeZone = ""
-    var timer: TasksApi.FocusTimer?
+    var timer: TasksApi.FocusTimer? {
+        // Pause when away follows every confirmed change of the timer.
+        didSet { IdleWatcher.shared.timerChanged(timer) }
+    }
     var timerTitle = ""
     var lastError = ""
     private var catalog = Catalog()

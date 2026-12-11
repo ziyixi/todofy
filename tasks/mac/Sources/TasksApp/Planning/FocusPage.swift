@@ -7,6 +7,7 @@ import TasksKit
 struct FocusPage: View {
     @Environment(AppModel.self) private var app
     @State private var model = PlanningModel.shared
+    @State private var idle = IdleWatcher.shared
     @State private var date = ""
     @State private var target = 0
     @State private var showCompleted = false
@@ -66,6 +67,11 @@ struct FocusPage: View {
                         .frame(width: 160)
                         .disabled(model.timer.state == .running || model.timer.state == .paused)
                     }
+                    if isToday {
+                        Toggle("Pause when away", isOn: Binding(get: { idle.enabled }, set: { idle.enabled = $0 }))
+                            .toggleStyle(.checkbox)
+                            .help("A count-up pauses when the screen locks, the Mac sleeps or after 10 minutes without input; when you are back it asks whether to count that time.")
+                    }
                     Button("Open Plan") { app.route = Route(page: .plan) }
                 }
                 if isToday, !model.timer.finishedTaskId.isEmpty, model.timer.finishedSeconds > 0 {
@@ -120,6 +126,7 @@ struct FocusPage: View {
 struct FocusBlock: View {
     @Environment(AppModel.self) private var app
     @State private var model = PlanningModel.shared
+    @State private var idle = IdleWatcher.shared
     let id: String
     let day: String
     let isToday: Bool
@@ -159,7 +166,15 @@ struct FocusBlock: View {
                         Text(Clock.duration(model.elapsed(now: context.date))).monospacedDigit().font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(model.timer.state == .running ? Palette.accent : Palette.muted)
                     }
-                    if model.timer.state == .running {
+                    if let away = idle.question {
+                        // The away question takes Resume's place: Keep counts the time away, Discard resumes now.
+                        Text("Away for \(away.minutes) min — count it?").font(.callout).foregroundStyle(Palette.muted)
+                        Button("Keep") { idle.answer(keep: true) }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(away.answered || model.busy.contains("timer"))
+                        Button("Discard") { idle.answer(keep: false) }
+                            .disabled(away.answered || model.busy.contains("timer"))
+                    } else if model.timer.state == .running {
                         Button { Task { await model.timerCommand(.pause, taskId: id) } } label: { Image(systemName: "pause.fill") }
                             .help("Pause")
                     } else {

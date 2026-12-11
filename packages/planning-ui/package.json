@@ -21,6 +21,7 @@
     "./focus.css": "./src/focus.css",
     "./BetText": "./src/BetText.tsx",
     "./weekly-review": "./src/weekly-review.ts",
+    "./idle-pause": "./src/idle-pause.ts",
     "./WeeklyReview": "./src/WeeklyReview.tsx",
     "./drag-announcements": "./src/drag-announcements.ts",
     "./api": "./src/api.ts",
