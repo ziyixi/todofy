@@ -1096,6 +1096,7 @@ def valuation(
         num_ccy: str,
         mcap_val: float,
         mcap_st: str,
+        *,
         session_d: date,
     ) -> tuple[float, str]:
         if mcap_st not in _USABLE_VAL_STATUSES:
@@ -1390,7 +1391,7 @@ def valuation(
             ("fcf_yield", fcf_v, fcf_s, fcf_c),
             ("dividend_yield", div_v, div_s, div_c),
         ):
-            yv, ys = _yield_metric(float(v_arr[i]), s_arr[i], c_arr[i], mcap_iss, mcap_iss_st, sig)
+            yv, ys = _yield_metric(float(v_arr[i]), s_arr[i], c_arr[i], mcap_iss, mcap_iss_st, session_d=sig)
             out_vals[out_name][i] = yv
             out_sts[out_name].append(ys)
 

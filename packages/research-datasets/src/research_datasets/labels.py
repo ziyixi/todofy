@@ -274,7 +274,7 @@ def total_return_series(
             rows[keep & terminal],
             cols[keep & terminal],
             close,
-            raw_last,
+            raw_last=raw_last,
         )
     latest = _latest_exits(delistings)
     position = {asset: index for index, asset in enumerate(assets)}
@@ -302,6 +302,7 @@ def _terminal_exits(
     positions: np.ndarray,
     cols: np.ndarray,
     close: np.ndarray,
+    *,
     raw_last: pd.Series,
 ) -> None:
     """Fill one exit per security from its latest terminal row."""
@@ -1302,9 +1303,9 @@ def barra_residuals(
     ff12: Any,
     beta: np.ndarray,
     mcap_usd: np.ndarray | None,
+    *,
     rvol63: np.ndarray | None,
     population: np.ndarray,
-    *,
     min_group: int = NEUTRAL_MIN_GROUP,
     winsor_pct: tuple[float, float] = (1.0, 99.0),
     mcap_bound_usd: float = MCAP_BOUND_USD,
@@ -1504,8 +1505,8 @@ def _window_vols(
     lo: np.ndarray,
     hi: np.ndarray,
     beta: np.ndarray,
-    rows_ok: np.ndarray,
     *,
+    rows_ok: np.ndarray,
     need: float,
     horizon: int,
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -1553,11 +1554,11 @@ def residual_vol_labels(
     rm: np.ndarray,
     bar_invalid: np.ndarray | None,
     sr_loo: np.ndarray,
+    *,
     asset_idx: np.ndarray,
     session_idx: np.ndarray,
     beta_row: np.ndarray,
     horizons: Sequence[int],
-    *,
     last_idx: int,
     exit_known: Mapping[int, np.ndarray] | None = None,
 ) -> dict[str, np.ndarray]:
@@ -1623,7 +1624,7 @@ def residual_vol_labels(
                 np.minimum(s + 1, n_sess - 1),
                 np.minimum(s + h, n_sess - 1),
                 b,
-                f_ok,
+                rows_ok=f_ok,
                 need=float(max(3, int(0.75 * h))),
                 horizon=h,
             )
@@ -1636,7 +1637,7 @@ def residual_vol_labels(
                 np.maximum(0, s - w + 1),
                 s,
                 b,
-                np.ones(len(rows), dtype=bool),
+                rows_ok=np.ones(len(rows), dtype=bool),
                 need=float(math.ceil(0.75 * w)),
                 horizon=h,
             )
@@ -1836,10 +1837,10 @@ def attach_residual_labels(
         rm,
         None,
         sr_loo,
-        ai,
-        si,
-        beta_row,
-        horizon_list,
+        asset_idx=ai,
+        session_idx=si,
+        beta_row=beta_row,
+        horizons=horizon_list,
         last_idx=n_sess - 1,
         exit_known=exit_known,
     )
@@ -1870,8 +1871,8 @@ def attach_residual_labels(
             ind_ff12,
             beta_row,
             mcap,
-            rvol_row,
-            base_pop,
+            rvol63=rvol_row,
+            population=base_pop,
             size_score=size_score,
             min_obs=min_obs,
         )

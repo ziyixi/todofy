@@ -157,6 +157,7 @@ def _build_rich_synthetic_version(
         ps: str | None,
         pe: str,
         form: str,
+        *,
         filed: str,
         val: str,
         seq: int = 1,
@@ -201,8 +202,8 @@ def _build_rich_synthetic_version(
             "2024-01-01",
             "2024-03-31",
             "10-Q",
-            "2024-05-01",
-            "100000000",
+            filed="2024-05-01",
+            val="100000000",
         )
         _add_f(
             cik,
@@ -210,10 +211,10 @@ def _build_rich_synthetic_version(
             "2024-01-01",
             "2024-03-31",
             "10-Q",
-            "2024-05-01",
-            "500000000",
+            filed="2024-05-01",
+            val="500000000",
         )
-        _add_f(cik, "Assets", None, "2024-03-31", "10-Q", "2024-05-01", "1000000000")
+        _add_f(cik, "Assets", None, "2024-03-31", "10-Q", filed="2024-05-01", val="1000000000")
         # Restated Q1 2024 in 10-Q/A on restate_filed (2024-06-12)
         _add_f(
             cik,
@@ -221,8 +222,8 @@ def _build_rich_synthetic_version(
             "2024-01-01",
             "2024-03-31",
             "10-Q/A",
-            restate_filed,
-            "60000000",
+            filed=restate_filed,
+            val="60000000",
             seq=2,
         )
         _add_f(
@@ -231,8 +232,8 @@ def _build_rich_synthetic_version(
             "2024-01-01",
             "2024-03-31",
             "10-Q/A",
-            restate_filed,
-            "450000000",
+            filed=restate_filed,
+            val="450000000",
             seq=2,
         )
 

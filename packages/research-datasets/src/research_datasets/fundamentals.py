@@ -605,6 +605,7 @@ class FactEngine:
         period_kind: str,
         cik: np.ndarray,
         decision: np.ndarray,
+        *,
         limit: np.ndarray,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Status codes, selected rows (-1: none), values and alt-tag counts."""
@@ -758,7 +759,7 @@ class _Samples:
             period_kind,
             self.cik[query],
             self.decision[query],
-            (self.limit if limit is None else limit)[query],
+            limit=(self.limit if limit is None else limit)[query],
         )
         picked = np.flatnonzero(chosen >= 0)
         if len(picked):
@@ -822,6 +823,7 @@ def _features(
     metrics: Mapping[str, str],
     period_kind: str,
     time_policy: str,
+    *,
     provenance: bool,
 ) -> pd.DataFrame:
     engine = inputs.engine(time_policy)
@@ -885,7 +887,7 @@ def prepare_fundamental_features(
     clocks.policy(time_policy)
     _check_samples(samples)
     inputs = FactInputs(version_or_material, samples["asset_id"], list(metrics))
-    return _features(inputs, samples, metrics, period_kind, time_policy, provenance)
+    return _features(inputs, samples, metrics, period_kind, time_policy, provenance=provenance)
 
 
 def _previous_year(ordinal: np.ndarray) -> np.ndarray:
@@ -943,6 +945,7 @@ def _ratios(
     currency: str,
     period_kind: str,
     time_policy: str,
+    *,
     provenance: bool,
 ) -> pd.DataFrame:
     engine = inputs.engine(time_policy)
@@ -1119,7 +1122,7 @@ def prepare_fundamental_ratios(
     clocks.policy(time_policy)
     _check_samples(samples)
     inputs = FactInputs(version_or_material, samples["asset_id"], list(RATIO_INPUTS))
-    return _ratios(inputs, samples, currency, period_kind, time_policy, provenance)
+    return _ratios(inputs, samples, currency, period_kind, time_policy, provenance=provenance)
 
 
 # ---------------------------------------------------------------------------
@@ -1174,7 +1177,10 @@ def features_by_period(
     if inputs is None:
         wanted = dict.fromkeys(name for names in metrics.values() for name in names)
         inputs = FactInputs(version, samples["asset_id"], list(wanted))
-    parts = {kind: _features(inputs, samples, names, kind, time_policy, provenance) for kind, names in metrics.items()}
+    parts = {
+        kind: _features(inputs, samples, names, kind, time_policy, provenance=provenance)
+        for kind, names in metrics.items()
+    }
     if len(parts) == 1:
         return next(iter(parts.values()))
     merged = _merge_periods(samples, parts)
@@ -1201,7 +1207,9 @@ def ratios_by_period(
     _check_samples(samples)
     if inputs is None:
         inputs = FactInputs(version, samples["asset_id"], list(RATIO_INPUTS))
-    parts = {kind: _ratios(inputs, samples, currency, kind, time_policy, provenance) for kind in period_kinds}
+    parts = {
+        kind: _ratios(inputs, samples, currency, kind, time_policy, provenance=provenance) for kind in period_kinds
+    }
     if len(parts) == 1:
         return next(iter(parts.values()))
     merged = _merge_periods(samples, parts)

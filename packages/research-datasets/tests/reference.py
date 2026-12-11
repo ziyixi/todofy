@@ -101,6 +101,7 @@ class EventIndex:
         selected: set[str],
         policy: str,
         zones: Mapping[str, str],
+        *,
         stories: Mapping[tuple[str, str], str],
         specs: Sequence[EventSpec],
     ) -> None:
@@ -147,13 +148,13 @@ class EventIndex:
                 story = _story(versions[-1]["row"], stories)
                 if policy == "public_reconstructed":
                     zone = clocks.source_zone(source, zones)
-                    self._reconstruct(placed, spec.name, uid, versions, assets, story, zone)
+                    self._reconstruct(placed, spec.name, uid, versions, assets, story=story, zone=zone)
                 else:
                     self._observe(spec.name, uid, versions, assets, story)
         for key, entries in placed.items():
             self.placed[key] = [instant for instant, _ in first_of_story(entries)]
 
-    def _reconstruct(self, placed, source, uid, versions, assets, story, zone) -> None:
+    def _reconstruct(self, placed, source, uid, versions, assets, *, story, zone) -> None:
         """``source`` is the spec name the counts are kept under."""
         links = [asset for asset in dict.fromkeys(versions[-1]["links"]) if asset in assets]
         if not links:
@@ -299,7 +300,7 @@ def parse_checks(rows: Iterable[Mapping[str, Any]]) -> list[tuple]:
     return parsed
 
 
-def coverage(checks, source, previous, decision, zone, policy) -> tuple[str, str]:
+def coverage(checks, source, previous, decision, zone, *, policy) -> tuple[str, str]:
     """Window label and basis ('' unless every day of (previous, decision] is countable)."""
     if pd.isna(decision):
         return "unknown", ""
@@ -388,8 +389,8 @@ def features(
         set(asset_ids),
         policy,
         zones,
-        story_keys(material.get("news_versions")),
-        specs,
+        stories=story_keys(material.get("news_versions")),
+        specs=specs,
     )
     grouped: dict[tuple[str, str], list] = {}
     for row in material["source_checks"].to_dict("records"):
@@ -412,7 +413,7 @@ def features(
                     previous,
                     decision,
                     clocks.source_zone(source, zones),
-                    policy,
+                    policy=policy,
                 )
                 for source in sources
             }
@@ -748,6 +749,7 @@ def reference_fundamental_features(
         metric: str,
         unit: str,
         decision: pd.Timestamp | None,
+        *,
         report_limit: date | None,
         signal_day: date,
     ) -> dict[str, Any]:
@@ -917,7 +919,9 @@ def reference_fundamental_features(
         )
         features: dict[str, Any] = {}
         for metric, unit in metrics.items():
-            features.update(_eval_metric(cik_padded, verified, metric, unit, decision, report_limit, signal))
+            features.update(
+                _eval_metric(cik_padded, verified, metric, unit, decision, report_limit=report_limit, signal_day=signal)
+            )
         results.append(features)
     columns = [
         f"{metric}_{name}"

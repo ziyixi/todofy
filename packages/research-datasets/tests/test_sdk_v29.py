@@ -267,6 +267,7 @@ def _sector_residual_reference(
     beta: np.ndarray,
     sector: np.ndarray,
     member: np.ndarray,
+    *,
     min_group: int = 5,
 ) -> np.ndarray:
     n_assets, n_sess = ret.shape
@@ -294,6 +295,7 @@ def _residual_vol_reference(
     sr: np.ndarray,
     a: int,
     s: int,
+    *,
     b: float,
     h: int,
     last_idx: int,
@@ -794,8 +796,8 @@ class BarraResidualTests(unittest.TestCase):
             data["sectors"],
             data["beta"],
             data["mcap"],
-            data["rvol"],
-            np.ones(len(data["y"]), dtype=bool),
+            rvol63=data["rvol"],
+            population=np.ones(len(data["y"]), dtype=bool),
             **kwargs,
         )
 
@@ -872,8 +874,8 @@ class BarraResidualTests(unittest.TestCase):
             data["sectors"],
             data["beta"],
             None,
-            data["rvol"],
-            np.ones(len(data["y"]), dtype=bool),
+            rvol63=data["rvol"],
+            population=np.ones(len(data["y"]), dtype=bool),
         )
         self.assertEqual(meta_eq["sessions_equal_weight"], meta_eq["sessions_total"])
         self.assertTrue(np.isfinite(no_mcap[first]).all())
@@ -915,10 +917,10 @@ class ResidualVolatilityTests(unittest.TestCase):
             rm,
             None,
             sr,
-            rows_a,
-            rows_s,
-            beta_row,
-            (5, 21, 63),
+            asset_idx=rows_a,
+            session_idx=rows_s,
+            beta_row=beta_row,
+            horizons=(5, 21, 63),
             last_idx=n_sess - 1,
         )
         for h in (5, 21, 63):
@@ -929,9 +931,9 @@ class ResidualVolatilityTests(unittest.TestCase):
                     sr,
                     int(rows_a[i]),
                     int(rows_s[i]),
-                    float(beta_row[i]),
-                    h,
-                    n_sess - 1,
+                    b=float(beta_row[i]),
+                    h=h,
+                    last_idx=n_sess - 1,
                 )
                 for name, value in ref.items():
                     got = found[name][i]

@@ -392,6 +392,7 @@ def _stream_parquet_prices(
     version: Any,
     kind: str,
     asset_list: Sequence[str],
+    *,
     asset_pos: Mapping[str, int],
     day_pos: Mapping[str, int],
     fields: Mapping[str, int],
@@ -473,6 +474,7 @@ def _stream_parquet_daily_returns(
     disputed_mat: np.ndarray,
     version: Any,
     asset_list: Sequence[str],
+    *,
     asset_pos: Mapping[str, int],
     day_pos: Mapping[str, int],
     wanted_cols: Sequence[str],
@@ -536,12 +538,16 @@ def build_price_store(
         "vwap": 5,
         "trade_count": 6,
     }
-    if not _stream_parquet_prices(tensor, version, "raw", asset_list, asset_pos, day_pos, raw_fields):
+    if not _stream_parquet_prices(
+        tensor, version, "raw", asset_list, asset_pos=asset_pos, day_pos=day_pos, fields=raw_fields
+    ):
         raw_df = _project_prices(version, asset_list, adjusted=False, fields=tuple(raw_fields))
         _fill_price_channels(tensor, raw_df, asset_pos, day_pos, fields=raw_fields)
         del raw_df
 
-    if not _stream_parquet_prices(tensor, version, "all", asset_list, asset_pos, day_pos, {"close": 7}):
+    if not _stream_parquet_prices(
+        tensor, version, "all", asset_list, asset_pos=asset_pos, day_pos=day_pos, fields={"close": 7}
+    ):
         adj_df = _project_prices(version, asset_list, adjusted=True, fields=("close",))
         _fill_price_channels(tensor, adj_df, asset_pos, day_pos, fields={"close": 7})
         del adj_df
@@ -557,7 +563,9 @@ def build_price_store(
             "flags",
             "tr_status",
         ]
-        if not _stream_parquet_daily_returns(tensor, disputed_mat, version, asset_list, asset_pos, day_pos, wanted_dr):
+        if not _stream_parquet_daily_returns(
+            tensor, disputed_mat, version, asset_list, asset_pos=asset_pos, day_pos=day_pos, wanted_cols=wanted_dr
+        ):
             if hasattr(version, "_read_family"):
                 dr_df = version._read_family(
                     "daily_returns",

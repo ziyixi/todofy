@@ -178,6 +178,7 @@ def _rows(
     sources: set[str],
     policy: str,
     zones: Mapping[str, str],
+    *,
     stories: pd.DataFrame | None,
 ) -> tuple[_Rows | None, dict[str, int]]:
     """Validate and sort the rows of ``sources``; count rows of unknown sources."""
@@ -427,6 +428,7 @@ def _reconstructed(
     passes: np.ndarray,
     b: np.ndarray,
     shape: tuple[int, int],
+    *,
     zone: ZoneInfo,
     selected: int,
 ) -> EventMatrices:
@@ -596,7 +598,9 @@ def _observed(
     latest = np.r_[starts[1:], len(frame)] - 1
     story = rows.story[low:high][latest][entry_chain]
     uid = frame["event_uid"].astype(str).to_numpy(dtype=object)[latest][entry_chain]
-    counted = _story_counted(seen, entry_key, entry_asset, entry_first, decision, story, uid, intervals)
+    counted = _story_counted(
+        seen, entry_key, entry_asset, entry_first, decision, story=story, uid=uid, intervals=intervals
+    )
     np.add.at(counts, (entry_asset[counted], window[counted]), 1)
     return EventMatrices(counts, missing, public_missing)
 
@@ -607,6 +611,7 @@ def _story_counted(
     asset: np.ndarray,
     first: np.ndarray,
     decision: np.ndarray,
+    *,
     story: np.ndarray,
     uid: np.ndarray,
     intervals: pd.DataFrame,
@@ -679,7 +684,7 @@ def event_matrices(
         {spec.source for spec in specs},
         policy,
         zones,
-        story_keys(news_versions),
+        stories=story_keys(news_versions),
     )
     result = {}
     for spec in specs:
@@ -691,7 +696,7 @@ def event_matrices(
         passes = _passes(rows.frame.iloc[span[0] : span[1]], rows.chain[span[0] : span[1]], spec)
         if policy == "public_reconstructed":
             zone = clocks.source_zone(spec.source, zones)
-            result[spec.name] = _reconstructed(rows, span, passes, boundaries, shape, zone, selected)
+            result[spec.name] = _reconstructed(rows, span, passes, boundaries, shape, zone=zone, selected=selected)
         else:
             result[spec.name] = _observed(rows, span, passes, boundaries, shape)
     return result, dict(sorted(skipped.items()))

@@ -495,6 +495,7 @@ def _combine_period_add(
     b: PeriodValue,
     sign: int,
     basis: str,
+    *,
     start: date | None,
     end: date,
 ) -> PeriodValue | None:
@@ -538,7 +539,7 @@ def _fill_derived_fallbacks(
         rev = rev_map.get(key)
         cor = cor_map.get(key)
         if rev is not None and cor is not None:
-            pv = _combine_period_add(rev, cor, -1, "rev_minus_cor", key[0], key[1])
+            pv = _combine_period_add(rev, cor, -1, "rev_minus_cor", start=key[0], end=key[1])
             if pv is not None:
                 gp_map[key] = pv
 
@@ -556,11 +557,11 @@ def _fill_derived_fallbacks(
                 ep = eq_p_map.get(key)
                 mi = mi_map.get(key)
                 if ep is not None and mi is not None:
-                    eq_tot = _combine_period_add(ep, mi, 1, "eq_plus_mi", None, key[1])
+                    eq_tot = _combine_period_add(ep, mi, 1, "eq_plus_mi", start=None, end=key[1])
                 elif ep is not None and not has_nci:
                     eq_tot = ep
             if le is not None and eq_tot is not None:
-                pv = _combine_period_add(le, eq_tot, -1, "le_minus_eq", None, key[1])
+                pv = _combine_period_add(le, eq_tot, -1, "le_minus_eq", start=None, end=key[1])
                 if pv is not None:
                     tl_map[key] = pv
 
@@ -1133,7 +1134,7 @@ class IssuerStateMachine:
             tot = get("net_income_total")
             nci = get("net_income_nci")
             if tot is not None and nci is not None:
-                return _combine_period_add(tot, nci, -1, "total_minus_nci", start, end)
+                return _combine_period_add(tot, nci, -1, "total_minus_nci", start=start, end=end)
             if tot is not None and not has_nci:
                 return _relabel_period(tot, "total_no_nci")
             com = get("net_income_common")
@@ -1150,7 +1151,7 @@ class IssuerStateMachine:
             tot = get("equity_total")
             mi = get("minority_interest")
             if tot is not None and mi is not None:
-                return _combine_period_add(tot, mi, -1, "total_minus_nci", start, end)
+                return _combine_period_add(tot, mi, -1, "total_minus_nci", start=start, end=end)
             if tot is not None and not has_nci:
                 return _relabel_period(tot, "total_no_nci")
             if tot is not None:
@@ -1170,14 +1171,14 @@ class IssuerStateMachine:
             ocf = get("operating_cash_flow")
             capex = get("capex")
             if ocf is not None and capex is not None:
-                return _combine_period_add(ocf, capex, -1, "ocf_minus_capex", start, end)
+                return _combine_period_add(ocf, capex, -1, "ocf_minus_capex", start=start, end=end)
             return None
 
         if name == "ebitda":
             oi = get("operating_income")
             da = get("d_and_a")
             if oi is not None and da is not None:
-                return _combine_period_add(oi, da, 1, "oi_plus_da", start, end)
+                return _combine_period_add(oi, da, 1, "oi_plus_da", start=start, end=end)
             return None
 
         if name == "total_debt":
@@ -1187,19 +1188,19 @@ class IssuerStateMachine:
             stb = get("short_term_borrowings")
             ltd_c = get("long_term_debt_current")
             if dc is not None and ltd_nc is not None:
-                return _combine_period_add(dc, ltd_nc, 1, "dc_ltdnc", start, end)
+                return _combine_period_add(dc, ltd_nc, 1, "dc_ltdnc", start=start, end=end)
             if ltd is not None and stb is not None:
-                return _combine_period_add(ltd, stb, 1, "ltd_stb", start, end)
+                return _combine_period_add(ltd, stb, 1, "ltd_stb", start=start, end=end)
             if ltd_c is not None and ltd_nc is not None:
-                pair = _combine_period_add(ltd_c, ltd_nc, 1, "ltdc_ltdnc", start, end)
+                pair = _combine_period_add(ltd_c, ltd_nc, 1, "ltdc_ltdnc", start=start, end=end)
                 if pair is not None and stb is not None and pair.usable:
-                    return _combine_period_add(pair, stb, 1, "ltdc_ltdnc", start, end)
+                    return _combine_period_add(pair, stb, 1, "ltdc_ltdnc", start=start, end=end)
                 return pair
             if ltd is not None and dc is None and (ltd_c is None or ltd_nc is None):
                 return _relabel_period(ltd, "ltd_stb")
             if ltd_nc is not None and dc is None and ltd_c is None:
                 if stb is not None:
-                    return _combine_period_add(ltd_nc, stb, 1, "dc_ltdnc", start, end)
+                    return _combine_period_add(ltd_nc, stb, 1, "dc_ltdnc", start=start, end=end)
                 return _relabel_period(ltd_nc, "dc_ltdnc")
             if dc is not None and ltd_nc is None and ltd is None and ltd_c is None:
                 return _relabel_period(dc, "dc_ltdnc")
@@ -2127,8 +2128,8 @@ class IssuerStateMachine:
                 concept_periods.get(c_name, {}),
                 quarters_by_concept.get(c_name, {}),
                 ttm_by_concept.get(c_name, {}),
-                fy_periods,
-                is_annual_only,
+                fy_periods=fy_periods,
+                is_annual_only=is_annual_only,
             )
             if chosen is None:
                 if view_name in self.last_emitted and self.last_emitted[view_name][0] != "metric_missing":
@@ -2204,6 +2205,7 @@ class IssuerStateMachine:
         p_map: Mapping[tuple[date | None, date], PeriodValue],
         q_map: Mapping[tuple[date, int], PeriodValue],
         ttm_map: Mapping[date, PeriodValue],
+        *,
         fy_periods: set[tuple[date, date]],
         is_annual_only: bool,
     ) -> PeriodValue | None:
@@ -2214,8 +2216,8 @@ class IssuerStateMachine:
                 p_map,
                 q_map,
                 ttm_map,
-                fy_periods,
-                is_annual_only,
+                fy_periods=fy_periods,
+                is_annual_only=is_annual_only,
             )
 
         if suffix == "i":
@@ -2317,6 +2319,7 @@ class IssuerStateMachine:
         p_map: Mapping[tuple[date | None, date], PeriodValue],
         q_map: Mapping[tuple[date, int], PeriodValue],
         ttm_map: Mapping[date, PeriodValue],
+        *,
         fy_periods: set[tuple[date, date]],
         is_annual_only: bool,
     ) -> PeriodValue | None:
@@ -2326,8 +2329,8 @@ class IssuerStateMachine:
             p_map,
             q_map,
             ttm_map,
-            fy_periods,
-            is_annual_only,
+            fy_periods=fy_periods,
+            is_annual_only=is_annual_only,
         )
         if cur is None:
             return None
@@ -3062,6 +3065,7 @@ def _evaluate_check_diagnostics(
     signal_days: Sequence[date],
     decision_ns: np.ndarray,
     unique_assets: Sequence[str],
+    *,
     time_policy: str,
 ) -> list[_SampleCheckDiag]:
     n = len(sample_ciks)
@@ -3225,7 +3229,7 @@ def derived_fundamentals(
         signal_days,
         decision_ns,
         unique_assets,
-        time_policy,
+        time_policy=time_policy,
     )
     annual_only_flags = [
         _is_annual_only_at(annual_steps_map.get(sample_ciks[i]), int(decision_ns[i]))
@@ -3485,6 +3489,7 @@ def fundamental_factors(derived: pd.DataFrame) -> pd.DataFrame:
         denominator: np.ndarray,
         statuses: tuple[np.ndarray, ...],
         finite_inputs: np.ndarray,
+        *,
         matching_period: np.ndarray,
         mismatched_units: np.ndarray,
     ) -> tuple[np.ndarray, pd.Categorical]:
@@ -3518,8 +3523,8 @@ def fundamental_factors(derived: pd.DataFrame) -> pd.DataFrame:
             dv,
             (ns, ds),
             np.isfinite(nv) & np.isfinite(dv),
-            matching,
-            units_mismatch(nc, dc),
+            matching_period=matching,
+            mismatched_units=units_mismatch(nc, dc),
         )
 
     def _accruals() -> tuple[np.ndarray, pd.Categorical]:
@@ -3534,8 +3539,8 @@ def fundamental_factors(derived: pd.DataFrame) -> pd.DataFrame:
             tav,
             (nis, ocfs, tas),
             np.isfinite(niv) & np.isfinite(ocfv) & np.isfinite(tav),
-            np.isfinite(nip) & np.isfinite(ocfp) & np.isfinite(tap) & (span <= 7.0),
-            units_mismatch(nic, ocfc) | units_mismatch(nic, tac) | units_mismatch(ocfc, tac),
+            matching_period=np.isfinite(nip) & np.isfinite(ocfp) & np.isfinite(tap) & (span <= 7.0),
+            mismatched_units=units_mismatch(nic, ocfc) | units_mismatch(nic, tac) | units_mismatch(ocfc, tac),
         )
 
     def _passthrough(view: str) -> tuple[np.ndarray, pd.Categorical]:

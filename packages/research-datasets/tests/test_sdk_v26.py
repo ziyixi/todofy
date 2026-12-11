@@ -133,6 +133,7 @@ class SdkV26UpgradesTest(unittest.TestCase):
             unit: str,
             ps: str | None,
             pe: str,
+            *,
             form: str,
             filed: str,
             val: str,
@@ -175,9 +176,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD",
             "2024-01-01",
             "2024-03-31",
-            "10-Q",
-            "2024-05-01",
-            "100000000",
+            form="10-Q",
+            filed="2024-05-01",
+            val="100000000",
         )
         add_fact(
             "us-gaap",
@@ -185,9 +186,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD",
             "2024-01-01",
             "2024-03-31",
-            "10-Q",
-            "2024-05-01",
-            "20000000",
+            form="10-Q",
+            filed="2024-05-01",
+            val="20000000",
         )
         add_fact(
             "us-gaap",
@@ -195,9 +196,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD/shares",
             "2024-01-01",
             "2024-03-31",
-            "10-Q",
-            "2024-05-01",
-            "4.00",
+            form="10-Q",
+            filed="2024-05-01",
+            val="4.00",
         )
         add_fact(
             "us-gaap",
@@ -205,9 +206,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD",
             None,
             "2024-03-31",
-            "10-Q",
-            "2024-05-01",
-            "500000000",
+            form="10-Q",
+            filed="2024-05-01",
+            val="500000000",
         )
         add_fact(
             "dei",
@@ -215,9 +216,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "shares",
             None,
             "2024-03-31",
-            "10-Q",
-            "2024-05-01",
-            "5000000",
+            form="10-Q",
+            filed="2024-05-01",
+            val="5000000",
         )
 
         # Q2 2024 (6M YTD + 3M, pre-split, filed 2024-08-01): Rev YTD=$220M (Q2=$120M), NI YTD=$45M (Q2=$25M)
@@ -227,9 +228,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD",
             "2024-01-01",
             "2024-06-30",
-            "10-Q",
-            "2024-08-01",
-            "220000000",
+            form="10-Q",
+            filed="2024-08-01",
+            val="220000000",
         )
         add_fact(
             "us-gaap",
@@ -237,9 +238,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD",
             "2024-01-01",
             "2024-06-30",
-            "10-Q",
-            "2024-08-01",
-            "45000000",
+            form="10-Q",
+            filed="2024-08-01",
+            val="45000000",
         )
         add_fact(
             "us-gaap",
@@ -247,9 +248,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD/shares",
             "2024-04-01",
             "2024-06-30",
-            "10-Q",
-            "2024-08-01",
-            "5.00",
+            form="10-Q",
+            filed="2024-08-01",
+            val="5.00",
         )
 
         # Q3 2024 (9M YTD only, post-split 20M shares, filed 2024-11-01): Rev YTD=$350M (Q3=$130M), NI YTD=$75M
@@ -260,9 +261,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD",
             "2024-01-01",
             "2024-09-30",
-            "10-Q",
-            "2024-11-01",
-            "350000000",
+            form="10-Q",
+            filed="2024-11-01",
+            val="350000000",
         )
         add_fact(
             "us-gaap",
@@ -270,9 +271,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD",
             "2024-01-01",
             "2024-09-30",
-            "10-Q",
-            "2024-11-01",
-            "75000000",
+            form="10-Q",
+            filed="2024-11-01",
+            val="75000000",
         )
         add_fact(
             "us-gaap",
@@ -280,9 +281,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD/shares",
             "2024-07-01",
             "2024-09-30",
-            "10-Q",
-            "2024-11-01",
-            "1.50",
+            form="10-Q",
+            filed="2024-11-01",
+            val="1.50",
         )
 
         # FY 2024 10-K (NO standalone Q4! Must derive Q4 = FY - 9M: rev=$150M, ni=$35M)
@@ -292,9 +293,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD",
             "2024-01-01",
             "2024-12-31",
-            "10-K",
-            "2025-02-15",
-            "500000000",
+            form="10-K",
+            filed="2025-02-15",
+            val="500000000",
         )
         add_fact(
             "us-gaap",
@@ -302,9 +303,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD",
             "2024-01-01",
             "2024-12-31",
-            "10-K",
-            "2025-02-15",
-            "110000000",
+            form="10-K",
+            filed="2025-02-15",
+            val="110000000",
         )
         add_fact(
             "us-gaap",
@@ -312,9 +313,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD/shares",
             "2024-01-01",
             "2024-12-31",
-            "10-K",
-            "2025-02-15",
-            "5.50",
+            form="10-K",
+            filed="2025-02-15",
+            val="5.50",
         )
 
         ver = _SyntheticVersion(
