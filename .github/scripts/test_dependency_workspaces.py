@@ -171,3 +171,25 @@ class DependencyWorkspaces(unittest.TestCase):
                             "uv.lock",
                             step["with"]["cache-dependency-glob"].splitlines(),
                         )
+
+    def test_the_daily_dependency_audit_reads_only_and_scans_every_root_lock(self):
+        """The Dependency audit runs on its schedule or by hand, never on a push, with read-only contents, and scans the
+        root locks with the scanner audit.py pins by digest; the lockfiles it names are the root ones."""
+        workflow = workflow_data(ROOT / ".github/workflows/dependency-audit.yml")
+        self.assertEqual(set(workflow["on"]), {"schedule", "workflow_dispatch"})
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        [job] = workflow["jobs"].values()
+        self.assertEqual(job["permissions"], {"contents": "read"})
+        checkout, install, scan = job["steps"]
+        self.assertTrue(checkout["uses"].startswith("actions/checkout@"))
+        self.assertEqual(checkout["with"]["persist-credentials"], "false")
+        self.assertEqual(
+            install["run"], 'python3 tools/dependency-audit/audit.py install --into "$RUNNER_TEMP/osv-scanner"'
+        )
+        self.assertEqual(
+            scan["run"], 'python3 tools/dependency-audit/audit.py scan --scanner "$RUNNER_TEMP/osv-scanner"'
+        )
+        source = (ROOT / "tools/dependency-audit/audit.py").read_text()
+        self.assertIn('LOCKFILES = ("pnpm-lock.yaml", "uv.lock", "go.mod")', source)
+        for lockfile in ("pnpm-lock.yaml", "uv.lock", "go.mod", "go.sum"):
+            self.assertIn(lockfile, tracked_names())

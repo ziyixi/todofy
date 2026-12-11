@@ -1,0 +1,35 @@
+name: Dependency audit
+
+# Daily, the pinned OSV-Scanner checks the locked Node, Python and Go dependencies (pnpm-lock.yaml, uv.lock, go.mod)
+# against the OSV database (tools/dependency-audit/audit.py). A finding not already in the hashed baseline fails the
+# run; the log shows only a fixed code and a count. Name the findings locally with `audit.py scan --show`.
+on:
+  schedule:
+    - cron: '41 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  # Reads the checkout's lockfiles and the audit script; nothing is written.
+  contents: read
+
+concurrency:
+  group: dependency-audit
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Audit the locked dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # Reads the checkout's lockfiles and the audit script; nothing is written.
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The scanner's release binary, written only when its bytes have the digest pinned in audit.py.
+      - name: Install the pinned OSV-Scanner
+        run: python3 tools/dependency-audit/audit.py install --into "$RUNNER_TEMP/osv-scanner"
+      - name: Audit the lockfiles
+        run: python3 tools/dependency-audit/audit.py scan --scanner "$RUNNER_TEMP/osv-scanner"
