@@ -61,6 +61,7 @@ def today_tasks() -> list[Task]:
             project_id="work",
             priority=2,
             description="Outline, numbers, next steps. Pull the figures from last quarter's sheet first.",
+            description_preview="Outline, numbers, next steps.",
             due_date=TODAY,
             due_datetime="2026-12-11T22:00:00Z",
             due_timezone=ZONE,
@@ -97,7 +98,12 @@ def inbox_tasks() -> list[Task]:
     return [
         task("plumber", "Call the plumber about the sink", priority=1),
         task("lamp", "Look for a new desk lamp", label_ids=["errand"]),
-        task("article", "Read the article on habits", description="Saved from the newsletter"),
+        task(
+            "article",
+            "Read the article on habits",
+            description="Saved from the newsletter",
+            description_preview="Saved from the newsletter",
+        ),
     ]
 
 

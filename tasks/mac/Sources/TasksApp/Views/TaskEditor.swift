@@ -648,11 +648,13 @@ struct TaskDependenciesSection: View {
 }
 
 extension View {
-    /// A grouped form laid straight on the details panel: no second backdrop or inset around its rows.
+    /// A grouped form laid straight on the details panel: no second backdrop, and its own inset taken back so its
+    /// rows line up with the title above.
     func detailsForm() -> some View {
         formStyle(.grouped)
             .scrollDisabled(true)
             .scrollContentBackground(.hidden)
-            .contentMargins(.all, 0, for: .scrollContent)
+            .padding(.horizontal, -20)
+            .padding(.vertical, -14)
     }
 }
