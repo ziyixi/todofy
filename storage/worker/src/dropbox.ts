@@ -60,20 +60,50 @@ export function insufficientSpace(): RpcError {
   return failure(Code.RESOURCE_EXHAUSTED, 'INSUFFICIENT_SPACE', 507);
 }
 
-async function providerFailure(response: Response, upload = false): Promise<never> {
+type Tagged = Record<string, unknown>;
+
+/** A provider failure's error summary, its error and the path reason under it; empty when the body is unreadable. */
+async function providerError(
+  response: Response,
+): Promise<{ summary: string; error: Tagged | null; reason: Tagged | null }> {
   let summary = '';
-  let body: Record<string, unknown> = {};
+  let body: Tagged = {};
   try {
     body = record(await readJson(response));
     summary = typeof body.error_summary === 'string' ? body.error_summary : '';
   } catch {
     /* A provider failure never exposes its response body. */
   }
-  const tagged = (value: unknown): Record<string, unknown> | null =>
-    typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+  const tagged = (value: unknown): Tagged | null =>
+    typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Tagged) : null;
   const error = tagged(body.error);
   const path = error?.['.tag'] === 'path' ? tagged(error.path) : null;
-  const reason = tagged(path?.reason) ?? path;
+  return { summary, error, reason: tagged(path?.reason) ?? path };
+}
+
+/** The answer to a 409 whose meaning is known; null for any other conflict. */
+function conflictFailure(
+  summary: string,
+  error: Tagged | null,
+  reason: Tagged | null,
+  upload: boolean,
+): RpcError | null {
+  if (reason?.['.tag'] === 'insufficient_space' || /^path\/(?:reason\/)?insufficient_space(?:\/|$)/.test(summary))
+    return insufficientSpace();
+  // A move's source is gone (files/move_v2), like a lookup's object.
+  if (/^(?:path(?:_lookup)?|from_lookup)\/not_found(?:\/|$)/.test(summary)) return failure(Code.NOT_FOUND, 'NOT_FOUND');
+  // A move's destination exists: moves are create-only (autorename off), like an upload's add.
+  if (/^to\/conflict(?:\/|$)/.test(summary)) return failure(Code.ABORTED, 'REVISION_CONFLICT');
+  // Only list_folder/continue answers reset: Dropbox invalidated the cursor, so only a new listing can follow.
+  if (error?.['.tag'] === 'reset' || /^reset(?:\/|$)/.test(summary))
+    return failure(Code.INVALID_ARGUMENT, 'CURSOR_INVALID');
+  if (upload && (reason?.['.tag'] === 'conflict' || /^path\/(?:reason\/)?conflict(?:\/|$)/.test(summary)))
+    return failure(Code.ABORTED, 'REVISION_CONFLICT');
+  return null;
+}
+
+async function providerFailure(response: Response, upload = false): Promise<never> {
+  const { summary, error, reason } = await providerError(response);
   const locked =
     error?.['.tag'] === 'too_many_write_operations' ||
     reason?.['.tag'] === 'too_many_write_operations' ||
@@ -84,26 +114,8 @@ async function providerFailure(response: Response, upload = false): Promise<neve
       headers: { 'retry-after': retryAfter(response, error) },
     });
   }
-  if (
-    response.status === 409 &&
-    (reason?.['.tag'] === 'insufficient_space' || /^path\/(?:reason\/)?insufficient_space(?:\/|$)/.test(summary))
-  )
-    throw insufficientSpace();
-  // A move's source is gone (files/move_v2), like a lookup's object.
-  if (response.status === 409 && /^(?:path(?:_lookup)?|from_lookup)\/not_found(?:\/|$)/.test(summary))
-    throw failure(Code.NOT_FOUND, 'NOT_FOUND');
-  // A move's destination exists: moves are create-only (autorename off), like an upload's add.
-  if (response.status === 409 && /^to\/conflict(?:\/|$)/.test(summary))
-    throw failure(Code.ABORTED, 'REVISION_CONFLICT');
-  // Only list_folder/continue answers reset: Dropbox invalidated the cursor, so only a new listing can follow.
-  if (response.status === 409 && (error?.['.tag'] === 'reset' || /^reset(?:\/|$)/.test(summary)))
-    throw failure(Code.INVALID_ARGUMENT, 'CURSOR_INVALID');
-  if (
-    response.status === 409 &&
-    upload &&
-    (reason?.['.tag'] === 'conflict' || /^path\/(?:reason\/)?conflict(?:\/|$)/.test(summary))
-  )
-    throw failure(Code.ABORTED, 'REVISION_CONFLICT');
+  const known = response.status === 409 ? conflictFailure(summary, error, reason, upload) : null;
+  if (known !== null) throw known;
   if (response.status === 400 || error?.['.tag'] === 'content_hash_mismatch')
     throw failure(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
   if (response.status === 401 || response.status === 403) throw failure(Code.FAILED_PRECONDITION, 'CONNECTION_INVALID');

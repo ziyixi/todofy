@@ -3,6 +3,7 @@ import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import {
   BatchCreateManifestSchema,
   BatchCreateResponseSchema,
+  type BatchCreateManifest,
   type BatchCreateObject,
   type ObjectMetadata,
 } from '@ziyixi/proto/storage/objects/v1/objects_pb';
@@ -51,6 +52,36 @@ const ENTRY_FAILURE_TAGS = new Set([
   'no_write_permission',
 ]);
 
+/** A JSON object's fields, or null for any other value. */
+function recordOf(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/** A Dropbox tag from the closed list, or other. */
+function knownTag(tag: unknown): string {
+  return typeof tag === 'string' && ENTRY_FAILURE_TAGS.has(tag) ? tag : 'other';
+}
+
+/** The failed entry's tag, its failure's tag and that failure's detail tag, each from a closed list. */
+function entryTags(entry: Record<string, unknown> | null) {
+  const tag = entry?.['.tag'];
+  const failureRecord = recordOf(entry?.failure);
+  const failureTag = failureRecord?.['.tag'];
+  const detail =
+    failureTag === 'lookup_failed'
+      ? failureRecord?.lookup_failed
+      : failureTag === 'path'
+        ? failureRecord?.path
+        : undefined;
+  return {
+    entry_tag: entry === null ? 'none' : tag === 'success' || tag === 'failure' ? tag : 'other',
+    entry_failure_tag: tag !== 'failure' ? 'none' : knownTag(failureTag),
+    entry_detail_tag: tag !== 'failure' || detail === undefined ? 'none' : knownTag(recordOf(detail)?.['.tag']),
+  };
+}
+
 function logFailure(
   error: unknown,
   answer: RpcError,
@@ -59,23 +90,7 @@ function logFailure(
   entry: Record<string, unknown> | null,
 ): void {
   const rpc = error instanceof RpcError ? error : null;
-  const tag = entry?.['.tag'];
-  const failure = entry?.failure;
-  const failureRecord =
-    typeof failure === 'object' && failure !== null && !Array.isArray(failure)
-      ? (failure as Record<string, unknown>)
-      : null;
-  const failureTag = failureRecord?.['.tag'];
-  const detail =
-    failureTag === 'lookup_failed'
-      ? failureRecord?.lookup_failed
-      : failureTag === 'path'
-        ? failureRecord?.path
-        : undefined;
-  const detailTag =
-    typeof detail === 'object' && detail !== null && !Array.isArray(detail)
-      ? (detail as Record<string, unknown>)['.tag']
-      : undefined;
+  const tags = entryTags(entry);
   try {
     console.error(
       JSON.stringify({
@@ -83,19 +98,7 @@ function logFailure(
         phase,
         finish_started: finishing,
         finish_response_received: phase === 'verify',
-        entry_tag: entry === null ? 'none' : tag === 'success' || tag === 'failure' ? tag : 'other',
-        entry_failure_tag:
-          tag !== 'failure'
-            ? 'none'
-            : typeof failureTag === 'string' && ENTRY_FAILURE_TAGS.has(failureTag)
-              ? failureTag
-              : 'other',
-        entry_detail_tag:
-          tag !== 'failure' || detail === undefined
-            ? 'none'
-            : typeof detailTag === 'string' && ENTRY_FAILURE_TAGS.has(detailTag)
-              ? detailTag
-              : 'other',
+        ...tags,
         cause_reason:
           rpc === null ? 'UNEXPECTED_ERROR' : DIAGNOSTIC_REASONS.has(rpc.reason) ? rpc.reason : 'UNKNOWN_RPC_ERROR',
         cause_http_status:
@@ -212,7 +215,11 @@ export interface BatchResult {
   readonly createdBytes: number;
 }
 
-export async function batchCreate(request: Request, client: ClientRow, dropbox: Dropbox): Promise<BatchResult> {
+/** The batch request's checked manifest, the body's exact length and the body itself. */
+function batchRequest(
+  request: Request,
+  client: ClientRow,
+): { manifest: BatchCreateManifest; length: number; body: NonNullable<Request['body']> } {
   if (client.access !== Client_Access.READ_WRITE) throw failure(Code.PERMISSION_DENIED, 'READ_ONLY');
   if (
     new URL(request.url).search !== '' ||
@@ -243,6 +250,65 @@ export async function batchCreate(request: Request, client: ClientRow, dropbox: 
   if (!/^(0|[1-9][0-9]{0,9})$/.test(declared)) badRequest();
   if (Number(declared) !== length || request.body === null)
     throw failure(Code.INVALID_ARGUMENT, 'UPLOAD_LENGTH_MISMATCH');
+  return { manifest, length, body: request.body };
+}
+
+/** The upload session ids start_batch answered: one distinct, non-empty id per object. */
+function sessionIds(value: unknown, count: number): string[] {
+  if (
+    !Array.isArray(value) ||
+    value.length !== count ||
+    value.some((id) => typeof id !== 'string' || id.length === 0 || id.length > 1024) ||
+    new Set(value).size !== value.length
+  )
+    throw incomplete();
+  return value as string[];
+}
+
+/** One finish entry as the object it stored: created, or an existing identical object under a create-only key. */
+async function verifiedEntry(
+  dropbox: Dropbox,
+  namespace: string,
+  entry: Record<string, unknown>,
+  expected: BatchCreateObject,
+): Promise<ObjectMetadata> {
+  let metadata: ObjectMetadata;
+  const failed = pathFailure(entry);
+  if (entry['.tag'] === 'success') metadata = objectMetadata({ ...entry, '.tag': 'file' }, namespace, expected.key);
+  else if (failed === 'conflict') {
+    // With refresh, start, append and finish, 32 conflicts use 36 of an invocation's 50 subrequests.
+    const existing = await dropbox.json('files/get_metadata', {
+      path: providerPath(namespace, expected.key),
+      include_deleted: false,
+    });
+    if (existing['.tag'] === 'folder') throw failure(Code.ABORTED, 'REVISION_CONFLICT');
+    metadata = objectMetadata(existing, namespace, expected.key);
+  } else if (failed === 'insufficient_space') throw dropbox.recordFailure(insufficientSpace());
+  else throw incomplete();
+  if (metadata.sizeBytes !== expected.sizeBytes || metadata.contentHash !== expected.contentHash) {
+    if (failed === 'conflict') throw failure(Code.ABORTED, 'REVISION_CONFLICT');
+    throw incomplete();
+  }
+  return metadata;
+}
+
+/** The upload's own length or hash refusal, which answers the batch in place of the provider's failure. */
+async function streamFailureOf(pumping: Promise<void> | undefined): Promise<RpcError | undefined> {
+  if (pumping === undefined) return undefined;
+  try {
+    await pumping;
+  } catch (streamError) {
+    if (
+      streamError instanceof RpcError &&
+      (streamError.reason === 'UPLOAD_LENGTH_MISMATCH' || streamError.reason === 'UPLOAD_HASH_MISMATCH')
+    )
+      return streamError;
+  }
+  return undefined;
+}
+
+export async function batchCreate(request: Request, client: ClientRow, dropbox: Dropbox): Promise<BatchResult> {
+  const { manifest, length, body } = batchRequest(request, client);
 
   const controller = new AbortController();
   let pumping: Promise<void> | undefined;
@@ -252,15 +318,7 @@ export async function batchCreate(request: Request, client: ClientRow, dropbox: 
   let diagnosticEntry: Record<string, unknown> | null = null;
   try {
     const started = await dropbox.json('files/upload_session/start_batch', { num_sessions: manifest.objects.length });
-    const sessionValues = started.session_ids;
-    if (
-      !Array.isArray(sessionValues) ||
-      sessionValues.length !== manifest.objects.length ||
-      sessionValues.some((id) => typeof id !== 'string' || id.length === 0 || id.length > 1024) ||
-      new Set(sessionValues).size !== sessionValues.length
-    )
-      throw incomplete();
-    const sessions = sessionValues as string[];
+    const sessions = sessionIds(started.session_ids, manifest.objects.length);
     phase = 'append';
     const stream = new FixedLengthStream(length);
     outgoing = stream.readable;
@@ -278,7 +336,7 @@ export async function batchCreate(request: Request, client: ClientRow, dropbox: 
         if (received !== length) throw failure(Code.INVALID_ARGUMENT, 'UPLOAD_LENGTH_MISMATCH');
       },
     });
-    pumping = request.body.pipeThrough(limiter).pipeTo(stream.writable, { signal: controller.signal });
+    pumping = body.pipeThrough(limiter).pipeTo(stream.writable, { signal: controller.signal });
     void pumping.catch(() => undefined);
     const appended = await dropbox.appendBatch(
       {
@@ -319,24 +377,7 @@ export async function batchCreate(request: Request, client: ClientRow, dropbox: 
       diagnosticEntry = entry;
       const expected = manifest.objects[index];
       if (expected === undefined) throw incomplete();
-      let metadata: ObjectMetadata;
-      const failed = pathFailure(entry);
-      if (entry['.tag'] === 'success')
-        metadata = objectMetadata({ ...entry, '.tag': 'file' }, client.namespace, expected.key);
-      else if (failed === 'conflict') {
-        // With refresh, start, append and finish, 32 conflicts use 36 of an invocation's 50 subrequests.
-        const existing = await dropbox.json('files/get_metadata', {
-          path: providerPath(client.namespace, expected.key),
-          include_deleted: false,
-        });
-        if (existing['.tag'] === 'folder') throw failure(Code.ABORTED, 'REVISION_CONFLICT');
-        metadata = objectMetadata(existing, client.namespace, expected.key);
-      } else if (failed === 'insufficient_space') throw dropbox.recordFailure(insufficientSpace());
-      else throw incomplete();
-      if (metadata.sizeBytes !== expected.sizeBytes || metadata.contentHash !== expected.contentHash) {
-        if (failed === 'conflict') throw failure(Code.ABORTED, 'REVISION_CONFLICT');
-        throw incomplete();
-      }
+      const metadata = await verifiedEntry(dropbox, client.namespace, entry, expected);
       objects.push(metadata);
       if (entry['.tag'] === 'success') createdBytes += metadata.sizeBytes;
     }
@@ -347,18 +388,7 @@ export async function batchCreate(request: Request, client: ClientRow, dropbox: 
   } catch (error) {
     controller.abort();
     await outgoing?.cancel().catch(() => undefined);
-    let streamFailure: RpcError | undefined;
-    if (pumping !== undefined) {
-      try {
-        await pumping;
-      } catch (streamError) {
-        if (
-          streamError instanceof RpcError &&
-          (streamError.reason === 'UPLOAD_LENGTH_MISMATCH' || streamError.reason === 'UPLOAD_HASH_MISMATCH')
-        )
-          streamFailure = streamError;
-      }
-    }
+    const streamFailure = await streamFailureOf(pumping);
     const answer = streamFailure ?? failedBatch(error, finishing);
     logFailure(streamFailure ?? error, answer, phase, finishing, diagnosticEntry);
     throw answer;

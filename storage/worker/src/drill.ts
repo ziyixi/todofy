@@ -205,11 +205,17 @@ function dueApp(state: DrillState, apps: readonly string[], now: number): string
   return found;
 }
 
-/**
- * The tables a manifest names, in its order, with their parts: a `tables` list at the top, or under the one key whose
- * value holds it (Tasks' `tasks`, the links app's `links`), and a `kv` family.
- */
-export function planOf(manifest: unknown, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
+/** One table of a manifest, or its kv family, before its parts are checked. */
+interface Family {
+  readonly name: string;
+  readonly width: number;
+  readonly kv: boolean;
+  readonly rows: unknown;
+  readonly parts: unknown;
+}
+
+/** The families a manifest names: its tables in order (at the top or under the one key that holds them), then kv. */
+function familiesOf(manifest: unknown): Family[] {
   if (
     !isRecord(manifest) ||
     typeof manifest.format !== 'string' ||
@@ -224,7 +230,7 @@ export function planOf(manifest: unknown, backup: string): { tables: PlanTable[]
     list = (nested[0] as Record<string, unknown>).tables;
   }
   if (!Array.isArray(list)) throw new DrillFailure('format_unsupported');
-  const families: { name: string; width: number; kv: boolean; rows: unknown; parts: unknown }[] = [];
+  const families: Family[] = [];
   for (const table of list as unknown[]) {
     if (
       !isRecord(table) ||
@@ -245,6 +251,33 @@ export function planOf(manifest: unknown, backup: string): { tables: PlanTable[]
     families.push({ name: KV_FAMILY, width: 2, kv: true, rows: manifest.kv.rows, parts: manifest.kv.parts });
   }
   if (families.length > MAX_TABLES) throw new DrillFailure('format_unsupported');
+  return families;
+}
+
+/** A part: a key inside the backup without empty, `.` or `..` segments, its row and byte counts and its SHA-256. */
+function validPart(
+  part: unknown,
+  backup: string,
+): part is Record<string, unknown> & { key: string; rows: number; bytes: number; sha256: string } {
+  return (
+    isRecord(part) &&
+    typeof part.key === 'string' &&
+    part.key.startsWith(backup) &&
+    part.key.length <= 1024 &&
+    !part.key.split('/').some((segment) => segment === '' || segment === '.' || segment === '..') &&
+    isCount(part.rows) &&
+    isCount(part.bytes) &&
+    typeof part.sha256 === 'string' &&
+    SHA256.test(part.sha256)
+  );
+}
+
+/**
+ * The tables a manifest names, in its order, with their parts: a `tables` list at the top, or under the one key whose
+ * value holds it (Tasks' `tasks`, the links app's `links`), and a `kv` family.
+ */
+export function planOf(manifest: unknown, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
+  const families = familiesOf(manifest);
   const tables: PlanTable[] = [];
   const parts: PlanPart[] = [];
   let total = 0;
@@ -253,19 +286,7 @@ export function planOf(manifest: unknown, backup: string): { tables: PlanTable[]
       throw new DrillFailure('manifest_invalid');
     let rows = 0;
     for (const part of family.parts as unknown[]) {
-      if (
-        !isRecord(part) ||
-        typeof part.key !== 'string' ||
-        !part.key.startsWith(backup) ||
-        part.key.length > 1024 ||
-        part.key.split('/').some((segment) => segment === '' || segment === '.' || segment === '..') ||
-        !isCount(part.rows) ||
-        !isCount(part.bytes) ||
-        typeof part.sha256 !== 'string' ||
-        !SHA256.test(part.sha256)
-      ) {
-        throw new DrillFailure('manifest_invalid');
-      }
+      if (!validPart(part, backup)) throw new DrillFailure('manifest_invalid');
       if (part.bytes > MAX_PART_BYTES || parts.length >= MAX_PARTS) throw new DrillFailure('too_large');
       parts.push({ table: index, key: part.key, rows: part.rows, bytes: part.bytes, sha256: part.sha256 });
       rows += part.rows;

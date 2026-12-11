@@ -83,6 +83,38 @@ function providerSignal(facts: StatusFacts, now: number): Item | null {
 }
 
 /** The status; without facts (StorageState could not be read) status_unavailable and nothing else. */
+type OpsPart = { readonly counters: Record<string, number>; readonly signals: readonly Item[] };
+
+/** The drill's, the VPS's, its copy's and the code backup's counters and signals, for those the facts include. */
+function optionalOps(facts: StatusFacts, now: number): OpsPart[] {
+  const parts: OpsPart[] = [];
+  if (facts.drill !== undefined) parts.push(drillOps(facts.drill.state, facts.drill.apps, now, facts.drill.own));
+  if (facts.vps !== undefined) parts.push(vpsOps(facts.vps, now));
+  if (facts.vpsCopy !== undefined) parts.push(copyOps(facts.vpsCopy, facts.vps?.at ?? null, now));
+  if (facts.code !== undefined) parts.push(codeOps(facts.code, now));
+  return parts;
+}
+
+/** The quota over or near its limit, and, while connected, a reconciling scan that is too old or never ran. */
+function quotaSignals(quota: StatusFacts['quota'], connected: boolean, now: number): Item[] {
+  const signals: Item[] = [];
+  const quotaMetrics = { used_bytes: quota.used, limit_bytes: quota.limit };
+  if (quota.state === 'exceeded')
+    signals.push({ code: 'quota_exceeded', severity: Severity.CRITICAL, metrics: quotaMetrics });
+  if (quota.state === 'warning')
+    signals.push({ code: 'quota_warning', severity: Severity.WARNING, metrics: quotaMetrics });
+  if (connected && now - quota.reconciled > SCAN_STALE_SIGNAL_MS)
+    signals.push({
+      code: 'scan_stale',
+      severity: Severity.WARNING,
+      metrics:
+        quota.reconciled === 0
+          ? { has_scan: 0 }
+          : { age_hours: Math.floor((now - quota.reconciled) / 3_600_000), has_scan: 1 },
+    });
+  return signals;
+}
+
 export function buildOpsStatus(facts?: StatusFacts, now = Date.now()): wire.OpsStatus {
   const signals: Item[] = [];
   const counters: Record<string, number> = {};
@@ -101,44 +133,15 @@ export function buildOpsStatus(facts?: StatusFacts, now = Date.now()): wire.OpsS
     Object.assign(counters, backup.counters);
     signals.push(...backup.signals);
     lastBackupAt = backup.lastBackupAt;
-    if (facts.drill !== undefined) {
-      const drill = drillOps(facts.drill.state, facts.drill.apps, now, facts.drill.own);
-      Object.assign(counters, drill.counters);
-      signals.push(...drill.signals);
-    }
-    if (facts.vps !== undefined) {
-      const vps = vpsOps(facts.vps, now);
-      Object.assign(counters, vps.counters);
-      signals.push(...vps.signals);
-    }
-    if (facts.vpsCopy !== undefined) {
-      const copy = copyOps(facts.vpsCopy, facts.vps?.at ?? null, now);
-      Object.assign(counters, copy.counters);
-      signals.push(...copy.signals);
-    }
-    if (facts.code !== undefined) {
-      const code = codeOps(facts.code, now);
-      Object.assign(counters, code.counters);
-      signals.push(...code.signals);
+    for (const part of optionalOps(facts, now)) {
+      Object.assign(counters, part.counters);
+      signals.push(...part.signals);
     }
     if (facts.restoring) signals.push({ code: 'maintenance_mode', severity: Severity.CRITICAL });
     if (!facts.connected) signals.push({ code: 'provider_not_connected', severity: Severity.WARNING });
     const provider = providerSignal(facts, now);
     if (provider !== null) signals.push(provider);
-    const quotaMetrics = { used_bytes: quota.used, limit_bytes: quota.limit };
-    if (quota.state === 'exceeded')
-      signals.push({ code: 'quota_exceeded', severity: Severity.CRITICAL, metrics: quotaMetrics });
-    if (quota.state === 'warning')
-      signals.push({ code: 'quota_warning', severity: Severity.WARNING, metrics: quotaMetrics });
-    if (facts.connected && now - quota.reconciled > SCAN_STALE_SIGNAL_MS)
-      signals.push({
-        code: 'scan_stale',
-        severity: Severity.WARNING,
-        metrics:
-          quota.reconciled === 0
-            ? { has_scan: 0 }
-            : { age_hours: Math.floor((now - quota.reconciled) / 3_600_000), has_scan: 1 },
-      });
+    signals.push(...quotaSignals(quota, facts.connected, now));
   }
   signals.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
   const maintenance = facts?.restoring ?? false;
