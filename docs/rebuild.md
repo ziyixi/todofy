@@ -269,7 +269,7 @@ Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，�
 | `storage` | Cloudflare | 有 | R2 `STORAGE_BACKUPS` | 不做：副本存回自己护不住自己，只留 R2 | 自带 |
 | `website` | Cloudflare | 无 | — | — | — |
 | `links` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `links-copies` | Storage 每月 |
-| `mail-hero` | Cloudflare | 有 | R2 `BACKUP_STORE` | Dropbox `mail-hero-copies` | 待补：副本是原生快照格式，Storage 月度演练还读不了 |
+| `mail-hero` | Cloudflare | 有 | R2 `BACKUP_STORE` | Dropbox `mail-hero-copies` | 待补：Storage 已月度演练副本，但副本轮换会删掉演练过的快照 |
 | `mailsort` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `mailsort-copies` | 自带 |
 | `todofy` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `todofy-copies` | Storage 每月 |
 | `tasks` | Cloudflare | 有 | R2 `BACKUPS` | Dropbox `tasks-copies` | Storage 每月 |

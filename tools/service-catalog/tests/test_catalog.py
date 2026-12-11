@@ -142,7 +142,9 @@ class CatalogTests(unittest.TestCase):
             },
             # Mail Hero's snapshots and Todofy's backups have their second copies too (2026-11-29); Mail
             # Hero's rolling retention also says when it holds another lineage's snapshots (2026-12-10).
-            "mail-hero": {"app_only_signals": ["backup_stale", "backup_active", *checked, "second_copy_retention_held"]},
+            "mail-hero": {
+                "app_only_signals": ["backup_stale", "backup_active", *checked, "second_copy_retention_held"]
+            },
             "todofy": {
                 "app_only_signals": ["backup_stale", "backup_failed", "backup_disabled", "backup_active", *copies]
             },
