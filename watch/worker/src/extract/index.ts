@@ -71,86 +71,95 @@ export async function extract(options: ExtractOptions): Promise<Extraction> {
     blocks: [],
   };
   try {
-    return await extractAs(options, type, info);
+    const page = await extractAs(options, type, info);
+    return typeof page === 'string' ? { ok: false, failure: page, info } : { ok: true, page, info };
   } catch {
     return { ok: false, failure: 'PARSE_ERROR', info };
   }
+}
+
+/** A page's lines: its own Markdown rendering, or its elements through the selectors; or why it has none. */
+async function htmlPage(
+  options: ExtractOptions,
+  source: Extract<SourceConfig, { kind: 'html' }>,
+  { body, label }: { body: Uint8Array; label: string },
+  type: string,
+  info: { markdown: boolean; blocks: HtmlBlock[] },
+): Promise<RawPage | FailureCode> {
+  if (type === 'text/markdown') {
+    info.markdown = true;
+    const text = decodeBody(body, label);
+    if (isMojibake(text)) return 'MOJIBAKE';
+    const { lines, truncated } = markdownLines(text, source.keepLinks, options.url);
+    if (isTooShort(lines)) return 'TOO_SHORT';
+    return { lines, items: null, availability: null, truncated };
+  }
+  const result = await extractHtml(relabelled(body, label), {
+    include: source.include,
+    exclude: source.exclude,
+    keepLinks: source.keepLinks,
+    keepLandmarks: source.keepLandmarks,
+    blocks: options.blocks,
+    baseUrl: options.url,
+  });
+  info.blocks = result.blocks;
+  if (isMojibake(result.lines.join('\n'))) return 'MOJIBAKE';
+  if (!result.includeMatched) return 'SELECTOR_MISS';
+  // A whole page must be long enough to be the page; a selected part (a price) only must not be empty.
+  if (source.include.length === 0 ? isTooShort(result.lines) : result.lines.length === 0) return 'TOO_SHORT';
+  return { lines: result.lines, items: null, availability: null, truncated: result.truncated };
 }
 
 async function extractAs(
   options: ExtractOptions,
   type: string,
   info: { charset: Charset; mediaType: string; markdown: boolean; blocks: HtmlBlock[] },
-): Promise<Extraction> {
+): Promise<RawPage | FailureCode> {
   const { source } = options;
   const { charset } = info;
   // HTMLRewriter reads ASCII-compatible encodings only: a UTF-16 body is handed on as UTF-8.
   const { bytes: body, label } = asUtf8(options.body, charset.label);
-  const fail = (failure: FailureCode): Extraction => ({ ok: false, failure, info });
-  const done = (page: RawPage): Extraction => ({ ok: true, page, info });
-  if (!contentTypeFits(source, type, markdownAllowed(source))) return fail('WRONG_CONTENT_TYPE');
+  if (!contentTypeFits(source, type, markdownAllowed(source))) return 'WRONG_CONTENT_TYPE';
 
   switch (source.kind) {
-    case 'html': {
-      if (type === 'text/markdown') {
-        info.markdown = true;
-        const text = decodeBody(body, label);
-        if (isMojibake(text)) return fail('MOJIBAKE');
-        const { lines, truncated } = markdownLines(text, source.keepLinks, options.url);
-        if (isTooShort(lines)) return fail('TOO_SHORT');
-        return done({ lines, items: null, availability: null, truncated });
-      }
-      const result = await extractHtml(relabelled(body, label), {
-        include: source.include,
-        exclude: source.exclude,
-        keepLinks: source.keepLinks,
-        keepLandmarks: source.keepLandmarks,
-        blocks: options.blocks,
-        baseUrl: options.url,
-      });
-      info.blocks = result.blocks;
-      if (isMojibake(result.lines.join('\n'))) return fail('MOJIBAKE');
-      if (!result.includeMatched) return fail('SELECTOR_MISS');
-      // A whole page must be long enough to be the page; a selected part (a price) only must not be empty.
-      if (source.include.length === 0 ? isTooShort(result.lines) : result.lines.length === 0) return fail('TOO_SHORT');
-      return done({ lines: result.lines, items: null, availability: null, truncated: result.truncated });
-    }
+    case 'html':
+      return htmlPage(options, source, { body, label }, type, info);
     case 'embedded': {
       const selector = source.embedded === 'json_ld' ? 'script[type="application/ld+json"]' : 'script#__NEXT_DATA__';
       const texts = await scriptTexts(relabelled(body, label), selector, 50);
-      if (texts.some(isMojibake)) return fail('MOJIBAKE');
+      if (texts.some(isMojibake)) return 'MOJIBAKE';
       const structured =
         source.embedded === 'json_ld'
           ? readJsonLd(texts, source.path)
           : texts[0] === undefined
             ? null
             : jsonValuesOf(parseJson(texts[0]), source.path);
-      if (structured === null || structured.lines.length === 0) return fail('PARSE_ERROR');
-      return done({
+      if (structured === null || structured.lines.length === 0) return 'PARSE_ERROR';
+      return {
         lines: structured.lines,
         items: structured.items,
         availability: structured.availability,
         truncated: false,
-      });
+      };
     }
     case 'feed': {
       const text = decodeBody(body, label);
-      if (isMojibake(text)) return fail('MOJIBAKE');
+      if (isMojibake(text)) return 'MOJIBAKE';
       const feed = parseFeed(text, source.includeSummaries);
-      if (!feed.ok) return fail('PARSE_ERROR');
-      return done({
+      if (!feed.ok) return 'PARSE_ERROR';
+      return {
         lines: feed.items.map((item) => item.text),
         items: feed.items,
         availability: null,
         truncated: false,
-      });
+      };
     }
     case 'json': {
       const text = decodeBody(body, label);
       const values = jsonValuesOf(parseJson(text), source.path);
-      if (values === null || values.lines.length === 0) return fail('PARSE_ERROR');
-      if (isMojibake(values.lines.join('\n'))) return fail('MOJIBAKE');
-      return done({ lines: values.lines, items: values.items, availability: null, truncated: false });
+      if (values === null || values.lines.length === 0) return 'PARSE_ERROR';
+      if (isMojibake(values.lines.join('\n'))) return 'MOJIBAKE';
+      return { lines: values.lines, items: values.items, availability: null, truncated: false };
     }
   }
 }
