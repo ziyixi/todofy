@@ -152,23 +152,11 @@ function forecastOf(row: QuotaRow, plan: QuotaPlan): ReactElement | null {
 
 /**
  * Under a quota's bar: the amount used of the allowance, what is left of it where it is stated, the plan's notes and an
- * urgent estimate; then the estimate when it is not urgent, the sources and the limit's page.
+ * estimate reaching the 80 % line; then the estimate when it does not, the sources and the limit's page.
  */
-function QuotaDetails({
-  row,
-  reg,
-  plan,
-  label,
-  forecast,
-  urgent,
-}: {
-  row: QuotaRow;
-  reg: Reg;
-  plan: QuotaPlan;
-  label: string;
-  forecast: ReactElement | null;
-  urgent: boolean;
-}) {
+function QuotaDetails({ row, reg, plan, label }: { row: QuotaRow; reg: Reg; plan: QuotaPlan; label: string }) {
+  const forecast = forecastOf(row, plan);
+  const urgent = row.projected_percent !== null && row.projected_percent >= GUARD_SHED_PERCENT;
   const source = httpsUrl(row.source);
   const hidden = forecast !== null && !urgent;
   const remaining = quotaRemaining(row);
@@ -233,8 +221,6 @@ export function QuotaItem({ row, reg, plan = 'free' }: { row: QuotaRow; reg: Reg
   const label = QUOTA[row.id] ?? row.id;
   const tone = quotaTone(row);
   const isPaidMonthly = plan === 'paid' && row.period === 'monthly';
-  const forecast = forecastOf(row, plan);
-  const urgent = row.projected_percent !== null && row.projected_percent >= GUARD_SHED_PERCENT;
   return (
     <li className={`quota quota-${tone.tone}`}>
       <div className="quota-head">
@@ -254,7 +240,7 @@ export function QuotaItem({ row, reg, plan = 'free' }: { row: QuotaRow; reg: Reg
         </span>
       </div>
       <Meter row={row} labelId={labelId} />
-      <QuotaDetails row={row} reg={reg} plan={plan} label={label} forecast={forecast} urgent={urgent} />
+      <QuotaDetails row={row} reg={reg} plan={plan} label={label} />
     </li>
   );
 }

@@ -64,7 +64,8 @@ export function App() {
   const cloudflare = useView('cloudflare', shellView === 'cloudflare' || page !== null);
   const ops = useView('ops', shellView === 'ops');
   const inbox = useOpsInbox(tab === 'home' || tab === 'items');
-  const active = { home, flows, cloudflare, ops }[shellView];
+  const views = { home, flows, cloudflare, ops };
+  const active = views[shellView];
   // The strip never says 全部正常 over what the inbox has for the owner (the badge's count, the same read); an item that
   // only waits for Home to close it (its condition recovered, not a security item) asks nothing, so neither counts it.
   const owner = inbox.data ? ownerWaiting(inbox.data) : undefined;
@@ -119,10 +120,7 @@ export function App() {
             route={route}
             page={page}
             registry={registry.data}
-            home={home}
-            flows={flows}
-            cloudflare={cloudflare}
-            ops={ops}
+            views={views}
             active={active}
             inbox={inbox}
             owner={owner}
@@ -149,11 +147,12 @@ interface ViewQueries {
 }
 
 /** What the shown tab's content reads: the route, the registry, the views' and the inbox's queries. */
-interface TabContentProps extends ViewQueries {
+interface TabContentProps {
   route: Route;
   /** The app whose page is shown, or null. */
   page: string | null;
   registry: Reg;
+  views: ViewQueries;
   /** The view the shown tab's shell is read from. */
   active: ViewQueries[keyof ViewQueries];
   inbox: ReturnType<typeof useOpsInbox>;
@@ -162,19 +161,8 @@ interface TabContentProps extends ViewQueries {
 }
 
 /** The shown tab under the attention strip, with its view's load failure if any. */
-function TabContent({
-  route,
-  page,
-  registry,
-  home,
-  flows,
-  cloudflare,
-  ops,
-  active,
-  inbox,
-  owner,
-  now,
-}: TabContentProps) {
+function TabContent({ route, page, registry, views, active, inbox, owner, now }: TabContentProps) {
+  const { home, flows, cloudflare, ops } = views;
   const tab = route.view;
   const shell: ShellFields | undefined = active.data;
   return (

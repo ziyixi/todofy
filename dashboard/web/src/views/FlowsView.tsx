@@ -293,73 +293,65 @@ function FlowBody({
   const attention = useAttention();
   const stageState = (id: string) => state?.stages.find((stage) => stage.id === id);
   const current = flow.stages.find((stage) => stage.id === selected);
+  const fresh = state ? <p className="small flow-fresh">{freshLine(state, now)}</p> : null;
+  // Open, each stage is a button that selects it; closed, a pill. Either follows an arrow from the stage before.
+  const chain = flow.stages.map((stage, index) => {
+    const item = stageState(stage.id);
+    const level = item?.level ?? 'unknown';
+    const dismissed = dismissedFor(attention, { flow: flow.id, stage: stage.id }, level);
+    const shape = `stage-${level}${dismissed ? ' stage-dismissed' : ''}`;
+    const word = dismissed ? '提醒已关闭' : LEVEL[level].word;
+    const count = stageCount(stage, item, now);
+    const badge = item?.canary ? CANARY_BADGE[item.canary] : null;
+    return (
+      <li key={stage.id} className={open ? 'stage' : undefined}>
+        {index > 0 ? (
+          <span className="stage-arrow" aria-hidden="true">
+            →
+          </span>
+        ) : null}
+        {open ? (
+          <button
+            type="button"
+            className={`stage-node ${shape}`}
+            aria-pressed={selected === stage.id}
+            aria-label={`阶段 ${index + 1} ${stage.name}：${word}，${count}${badge ? `，${canaryWords(badge.label)}` : ''}`}
+            onClick={() => onSelect(stage.id)}
+          >
+            <span className="stage-name">
+              {dismissed ? null : <LevelShape level={level} />}
+              {stage.name}
+            </span>
+            <span className={`level-word level-${dismissed ? 'neutral' : LEVEL[level].tone}`}>{word}</span>
+            <span className="stage-count">{count}</span>
+            {badge ? <span className={`canary-badge canary-${item?.canary}`}>{badge.label}</span> : null}
+          </button>
+        ) : (
+          <span className={`stage-pill ${shape}`}>
+            {dismissed ? null : <LevelShape level={level} size={10} />}
+            {stage.name}
+            <span className="visually-hidden">：{dismissed ? '本批提醒已关闭' : word}</span>
+          </span>
+        )}
+      </li>
+    );
+  });
   if (!open) {
     return (
       <>
         <ol className="pill-chain" aria-label="阶段">
-          {flow.stages.map((stage, index) => {
-            const stageLevel = stageState(stage.id)?.level ?? 'unknown';
-            const stageDismissed = dismissedFor(attention, { flow: flow.id, stage: stage.id }, stageLevel);
-            return (
-              <li key={stage.id}>
-                {index > 0 ? (
-                  <span className="stage-arrow" aria-hidden="true">
-                    →
-                  </span>
-                ) : null}
-                <span className={`stage-pill stage-${stageLevel}${stageDismissed ? ' stage-dismissed' : ''}`}>
-                  {stageDismissed ? null : <LevelShape level={stageLevel} size={10} />}
-                  {stage.name}
-                  <span className="visually-hidden">
-                    ：{stageDismissed ? '本批提醒已关闭' : LEVEL[stageLevel].word}
-                  </span>
-                </span>
-              </li>
-            );
-          })}
+          {chain}
         </ol>
-        {state ? <p className="small flow-fresh">{freshLine(state, now)}</p> : null}
+        {fresh}
       </>
     );
   }
   return (
     <>
       <p className="small muted">{flow.description}</p>
-      {state ? <p className="small flow-fresh">{freshLine(state, now)}</p> : null}
+      {fresh}
       <ol className="stage-chain" aria-label="阶段">
-        {flow.stages.map((stage, index) => {
-          const item = stageState(stage.id);
-          const stageLevel = item?.level ?? 'unknown';
-          const stageDismissed = dismissedFor(attention, { flow: flow.id, stage: stage.id }, stageLevel);
-          const count = stageCount(stage, item, now);
-          const badge = item?.canary ? CANARY_BADGE[item.canary] : null;
-          return (
-            <li key={stage.id} className="stage">
-              {index > 0 ? (
-                <span className="stage-arrow" aria-hidden="true">
-                  →
-                </span>
-              ) : null}
-              <button
-                type="button"
-                className={`stage-node stage-${stageLevel}${stageDismissed ? ' stage-dismissed' : ''}`}
-                aria-pressed={selected === stage.id}
-                aria-label={`阶段 ${index + 1} ${stage.name}：${stageDismissed ? '提醒已关闭' : LEVEL[stageLevel].word}，${count}${badge ? `，${canaryWords(badge.label)}` : ''}`}
-                onClick={() => onSelect(stage.id)}
-              >
-                <span className="stage-name">
-                  {stageDismissed ? null : <LevelShape level={stageLevel} />}
-                  {stage.name}
-                </span>
-                <span className={`level-word level-${stageDismissed ? 'neutral' : LEVEL[stageLevel].tone}`}>
-                  {stageDismissed ? '提醒已关闭' : LEVEL[stageLevel].word}
-                </span>
-                <span className="stage-count">{count}</span>
-                {badge ? <span className={`canary-badge canary-${item?.canary}`}>{badge.label}</span> : null}
-              </button>
-            </li>
-          );
-        })}
+        {chain}
       </ol>
       <div className="flow-detail">
         {current ? (
