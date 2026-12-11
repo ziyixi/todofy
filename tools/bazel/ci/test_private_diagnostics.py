@@ -240,6 +240,8 @@ class PrivateDiagnosticsTests(unittest.TestCase):
             "restore",
             "archive_layout",
             "replica",
+            "structure",
+            "job_store_busy",
             "job_upload_refused",
             "job_restore_pending",
             "job_workspace_diverged",
