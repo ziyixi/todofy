@@ -321,6 +321,12 @@ backup; a `BackupObjects` binding is a declared second copy; every public `BACKU
 row, every k3s CronJob named for a backup, drill or snapshot (an app's backup `job` or drill `job`), every database a backup job names and every k3s volume
 claim belongs to exactly one declaration.
 
+Every k3s workload (Deployment, StatefulSet, DaemonSet, CronJob) says which app it belongs to, so Fleet shows it under
+that app without a list of its own: its `app.kubernetes.io/part-of` label (on the object, or added by its directory's
+`kustomization.yaml`) is the id of an app that declares `[platform.vps]`, and its `fleet.ziyixi.science/workload` alias
+(lowercase, at most 32 characters, unique across both repositories) sits on it and on its Pods. A private workload names
+the application whose directory holds it. A missing or wrong label is a `PLATFORM_WORKLOAD_*` finding.
+
 Every code an entry lists in `app_only_signals` needs its Chinese label in Home
 ([`labels.ts`](../dashboard/web/src/lib/labels.ts)), or Home shows the raw code: Home's labels test reads the generated
 registry and fails on a code without one.
