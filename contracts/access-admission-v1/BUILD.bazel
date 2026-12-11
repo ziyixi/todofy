@@ -1,0 +1,20 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lean:defs.bzl", "lean_contract")
+
+package(default_visibility = ["//contracts:__pkg__"])
+
+lean_contract(
+    name = "contract",
+    src = "AccessAdmission.lean",
+    cases = "cases",
+    cases_visibility = ["//packages/edge-auth/test:__pkg__"],
+    # The shared Access verifier every Worker compiles in (packages/edge-auth/src/access.ts).
+    implementations = ["//packages/edge-auth/test:admission-contract_test"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":contract"],
+)
+
+source_audit_files()
