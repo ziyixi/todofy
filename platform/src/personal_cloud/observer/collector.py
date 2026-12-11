@@ -8,6 +8,7 @@ import os
 import re
 import urllib.parse
 import uuid
+from typing import Any
 
 from ziyixi_proto.fleet.telemetry.v1.host_report_pb import (
     HostReport,
@@ -132,7 +133,7 @@ def runtime_status(env: dict[str, str]) -> dict[str, object] | None:
 
 
 def newsletter(env: dict[str, str]) -> dict[str, object]:
-    unknown = {
+    unknown: dict[str, object] = {
         "state": "unavailable",
         "worker_healthy": None,
         "drain_state": "unknown",
@@ -241,7 +242,8 @@ def observe(env: dict[str, str], sequence: int) -> bytes:
         for name in configured_daemons(env)
         if name != "cloudflared_platform" or env.get("FLEET_EXPECT_PLATFORM_TUNNEL") == "true"
     }
-    value = {
+    # The report as wire JSON, section by section; HostReport validates it when it is encoded.
+    value: dict[str, Any] = {
         "version": "fleet-report-v1",
         "host_key": env.get("FLEET_HOST_KEY", "vps"),
         "epoch": int(env.get("FLEET_HOST_EPOCH", "1")),

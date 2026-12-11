@@ -5,6 +5,7 @@ import datetime as dt
 import json
 import os
 import tempfile
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from ziyixi_proto.fleet.telemetry.v1.host_report_pb import SystemDaemonSnapshot
@@ -24,12 +25,12 @@ READ_CODES = {"NOT_READ", "READ_OK", "UNREADABLE", "INVALID", "STALE", "FUTURE"}
 READ_CODE = "NOT_READ"
 
 
-def configured_daemons(env=None):
+def configured_daemons(env: Mapping[str, str] | None = None) -> tuple[str, ...]:
     env = os.environ if env is None else env
     return expected_daemons(json.loads(env.get("FLEET_EXPECTED_DAEMONS", json.dumps(DAEMON_ALIASES))))
 
 
-def legacy_daemons(daemons):
+def legacy_daemons(daemons: Mapping[str, dict[str, str]]) -> dict[str, dict[str, str]]:
     """Keep the v1 map shape without claiming unconfigured daemons were observed."""
     return {
         **{name: {"state": "unknown"} for name in ("k3s", "cloudflared", "ssh")},
@@ -37,7 +38,9 @@ def legacy_daemons(daemons):
     }
 
 
-def write_termination(code, *, units=None, snapshot=None):
+def write_termination(
+    code: str, *, units: Iterable[Mapping[str, str]] | None = None, snapshot: str | None = None
+) -> None:
     """Only fixed status metadata; never logs or D-Bus response contents."""
     if code not in {
         "SYSTEMD_COMPLETE",
@@ -46,9 +49,10 @@ def write_termination(code, *, units=None, snapshot=None):
         "OBSERVER_FAILED",
     }:
         raise ValueError("invalid termination code")
-    value = {"version": 1, "code": code}
+    value: dict[str, object] = {"version": 1, "code": code}
     if units is not None:
-        value["units"] = []
+        kept: list[Mapping[str, str]] = []
+        value["units"] = kept
         for unit in units:
             if (
                 set(unit) == {"unit", "state", "stage", "code"}
@@ -57,7 +61,7 @@ def write_termination(code, *, units=None, snapshot=None):
                 and unit["stage"] in DIAGNOSTIC_STAGES
                 and unit["code"] in DIAGNOSTIC_CODES
             ):
-                value["units"].append(unit)
+                kept.append(unit)
     if snapshot in READ_CODES:
         value["snapshot"] = snapshot
     raw = json.dumps(value, separators=(",", ":"), ensure_ascii=True).encode()
@@ -108,18 +112,19 @@ def read() -> dict[str, dict[str, str]]:
         return unknown
 
 
-def write(diagnostics=None) -> None:
+def write(diagnostics: list[dict[str, str]] | None = None) -> None:
     """No application configuration or credentials are read by this init command."""
     diagnostics = diagnostics if diagnostics is not None else []
-    value = {
+    configured: dict[str, dict[str, str]] = {}
+    value: dict[str, object] = {
         "observation_time": dt.datetime.now(dt.UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
-        "configured_daemons": {},
+        "configured_daemons": configured,
     }
     for name in configured_daemons():
-        detail = {}
+        detail: dict[str, str] = {}
         diagnostics.append(detail)
-        value["configured_daemons"][name] = daemon(name, diagnostic=detail)
-    value["daemons"] = legacy_daemons(value["configured_daemons"])
+        configured[name] = daemon(name, diagnostic=detail)
+    value["daemons"] = legacy_daemons(configured)
     message = from_wire(SystemDaemonSnapshot, value, strict=True).message
     raw = json.dumps(to_wire(message), separators=(",", ":"), ensure_ascii=True).encode()
     if len(raw) > MAX_BYTES:
@@ -146,7 +151,7 @@ def write(diagnostics=None) -> None:
 
 
 def main() -> int:
-    diagnostics = []
+    diagnostics: list[dict[str, str]] = []
     try:
         write(diagnostics)
     except (ObserverError, OSError, KeyError, TypeError, ValueError) as error:

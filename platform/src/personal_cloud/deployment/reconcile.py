@@ -3,13 +3,16 @@
 import hashlib
 import json
 import time
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 
 from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
 from ziyixi_proto.wire_json import from_wire, to_wire
 
-from .admission import AdmissionUnavailable
-from .kubernetes import DependencyUnavailable
+from .admission import Admission, AdmissionUnavailable
+from .kubernetes import DependencyUnavailable, Kube
+from .resources import Renderer
+from .store import Record, Store
 
 PLAN_SECONDS = 25
 RESOURCE_KEYS = {
@@ -30,7 +33,7 @@ RESOURCE_KEYS = {
 }
 
 
-def declared_view(value, declaration):
+def declared_view(value: object, declaration: object) -> object:
     """Compare declared fields only, while preserving meaningful missing/list differences."""
     if isinstance(declaration, dict):
         if not isinstance(value, dict):
@@ -54,15 +57,15 @@ def declared_view(value, declaration):
 class Planner:
     def __init__(
         self,
-        store,
-        renderer,
-        kube,
-        admission,
+        store: Store,
+        renderer: Renderer,
+        kube: Kube,
+        admission: Admission,
         *,
-        clock=lambda: datetime.now(UTC),
-        monotonic=time.monotonic,
-        source_sha=None,
-    ):
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        monotonic: Callable[[], float] = time.monotonic,
+        source_sha: Callable[[], str | None] | None = None,
+    ) -> None:
         self.store, self.renderer, self.kube, self.admission = (
             store,
             renderer,
@@ -72,16 +75,24 @@ class Planner:
         self.clock, self.monotonic = clock, monotonic
         self.source_sha = source_sha
 
-    def _remaining(self, deadline):
+    def _remaining(self, deadline: float) -> float:
         remaining = deadline - self.monotonic()
         if remaining <= 0:
             raise DependencyUnavailable()
         return min(5, remaining)
 
-    def targets(self):
+    def targets(self) -> tuple[dict, ...]:
         return self.store.accepted_targets({item.key for item in self.renderer.workloads.values()})
 
-    def _plan(self, record, *, state, changes=(), reason=None, fingerprint=None):
+    def _plan(
+        self,
+        record: Record | None,
+        *,
+        state: str,
+        changes: Iterable[pb.ReconcileChange] = (),
+        reason: str | None = None,
+        fingerprint: str | None = None,
+    ) -> pb.ReconcilePlan:
         value = pb.ReconcilePlan(
             name="reconcilePlan",
             state=state,
@@ -94,13 +105,14 @@ class Planner:
         )
         return from_wire(pb.ReconcilePlan, to_wire(value), strict=True).message
 
-    def collect(self):
+    def collect(self) -> pb.ReconcilePlan:
         record = self.store.latest()
         if record is None:
             return self._plan(None, state="unavailable", reason="NO_ACCEPTED_RELEASE")
         if record.phase != "ready":
             return self._plan(record, state="manual_required", reason="RELEASE_IN_PROGRESS")
-        changes, live = [], []
+        changes: list[pb.ReconcileChange] = []
+        live: list[tuple[str, object]] = []
         deadline = self.monotonic() + PLAN_SECONDS
         try:
             targets = tuple(from_wire(pb.ReleaseTarget, value, strict=True).message for value in self.targets())
@@ -163,7 +175,9 @@ class Planner:
                 reason="RUNTIME_COMPARISON_UNAVAILABLE",
             )
 
-    def _compare(self, desired, key, deadline):
+    def _compare(
+        self, desired: dict, key: str, deadline: float
+    ) -> tuple[pb.ReconcileChange | None, object, dict | None]:
         try:
             actual = self.kube.get(
                 desired["kind"],

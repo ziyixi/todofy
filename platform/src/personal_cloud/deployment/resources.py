@@ -1,6 +1,7 @@
 """Render the baked Kustomize List; requests contain identities, never Kubernetes objects."""
 
 import json
+from collections.abc import Iterable
 from copy import deepcopy
 from importlib.resources import files
 
@@ -114,7 +115,7 @@ class Renderer:
             return "codex-gateway"
         return "personal-cloud" if name.startswith("platform-") else "newsletter"
 
-    def sources(self, targets):
+    def sources(self, targets: Iterable[pb.ReleaseTarget]) -> tuple[dict, ...]:
         selected = {target.workload_key for target in targets}
         return tuple(
             source

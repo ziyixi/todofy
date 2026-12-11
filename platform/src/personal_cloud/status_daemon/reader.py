@@ -1,6 +1,7 @@
 """Fixed bounded observations; this reader never mutates resources or executes commands."""
 
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 import httpx
@@ -24,7 +25,7 @@ CA_FILE = DEFAULT_CA
 
 
 class ReadError(RuntimeError):
-    def __init__(self, *, missing: bool = False):
+    def __init__(self, *, missing: bool = False) -> None:
         super().__init__("read_unavailable")
         self.missing = missing
 
@@ -40,7 +41,7 @@ def read_json(
     """Private monitor GET, using httpx's transport with no redirects or environment proxy."""
     deadline = time.monotonic() + min(3, timeout)
 
-    def read(active):
+    def read(active: httpx.Client) -> dict:
         try:
             with active.stream(
                 "GET",
@@ -80,11 +81,11 @@ class Reader:
         *,
         token_file: str = TOKEN_FILE,
         ca_file: str = CA_FILE,
-        kube_client=None,
-        transport=read_json,
-        clock=lambda: datetime.now(UTC),
-        monotonic=time.monotonic,
-    ):
+        kube_client: Client | None = None,
+        transport: Callable[[str, dict, int, float], dict] = read_json,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
         self.config, self.monitor_token, self.process_request_id = (
             config,
             monitor_token,
@@ -95,7 +96,7 @@ class Reader:
         )
         self.transport, self.clock, self.monotonic = transport, clock, monotonic
 
-    def close(self):
+    def close(self) -> None:
         self.kube.close()
 
     def _remaining(self, deadline: float) -> float:

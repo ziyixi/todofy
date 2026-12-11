@@ -3,6 +3,7 @@
 import re
 import threading
 from pathlib import Path
+from typing import Protocol
 
 from kubernetes import client
 from kubernetes.client.exceptions import ApiException
@@ -23,10 +24,20 @@ DEFAULT_CA = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
 class DependencyUnavailable(RuntimeError):
     """A fixed safe error; the raw SDK response never crosses the API or logs."""
 
-    def __init__(self, *, missing: bool = False, conflict: bool = False):
+    def __init__(self, *, missing: bool = False, conflict: bool = False) -> None:
         super().__init__("KUBERNETES_UNAVAILABLE")
         self.missing = missing
         self.conflict = conflict
+
+
+class Kube(Protocol):
+    """The cluster operations the release controller and its planner use: Client, or a test double."""
+
+    def apply(self, resource: dict) -> None: ...
+    def dry_run(self, resource: dict, *, timeout: float = 10) -> dict: ...
+    def patch(self, kind: str, name: str, change: dict) -> None: ...
+    def get(self, kind: str, name: str, *, timeout: float = 10) -> dict: ...
+    def close(self) -> None: ...
 
 
 class Client:
@@ -37,7 +48,7 @@ class Client:
         token_file: str = DEFAULT_TOKEN,
         ca_file: str = DEFAULT_CA,
         origin: str = "https://kubernetes.default.svc",
-    ):
+    ) -> None:
         if origin not in {
             "https://kubernetes.default.svc",
             "https://127.0.0.1:6443",
@@ -49,9 +60,9 @@ class Client:
         self.token_file = Path(token_file)
         self.ca_file = ca_file
         self.lock = threading.Lock()
-        self._api = None
+        self._api: client.ApiClient | None = None
 
-    def _configuration(self):
+    def _configuration(self) -> client.Configuration:
         config = client.Configuration()
         config.host = self.origin
         config.ssl_ca_cert = self.ca_file
@@ -61,7 +72,7 @@ class Client:
         config.debug = False
         config.api_key_prefix["BearerToken"] = "Bearer"
 
-        def refresh(configuration):
+        def refresh(configuration: client.Configuration) -> None:
             token = self.token_file.read_text().strip()
             if not re.fullmatch(r"[A-Za-z0-9_.-]{24,16384}", token):
                 raise ValueError("invalid_projected_identity")

@@ -70,7 +70,7 @@ def _safe(*values: float) -> bool:
     return all(0 <= value <= MAX_SAFE for value in values)
 
 
-def cpu_times(text: str | None, ticks_per_second: int) -> dict[str, float] | None:
+def cpu_times(text: str | None, ticks_per_second: int) -> dict[str, int] | None:
     """The aggregate `cpu` line of /proc/stat; the per-CPU lines only count CPUs."""
     if text is None or ticks_per_second <= 0:
         return None
@@ -135,7 +135,7 @@ def arc_reclaimable(text: str | None) -> int:
     return max(0, fields["size"] - fields["c_min"])
 
 
-def memory(text: str | None, arcstats: str | None = None) -> dict[str, float] | None:
+def memory(text: str | None, arcstats: str | None = None) -> dict[str, int] | None:
     """Available is MemAvailable plus the reclaimable ZFS ARC, never above MemTotal."""
     fields: dict[str, int] = {}
     for line in (text or "").splitlines():
@@ -163,7 +163,7 @@ def memory(text: str | None, arcstats: str | None = None) -> dict[str, float] | 
     return value
 
 
-def host_memory() -> dict[str, float] | None:
+def host_memory() -> dict[str, int] | None:
     """Both files are host-wide (not a container's cgroup view), so their sum is the host's."""
     return memory(_read(HOST_MEMINFO), _read(PROC / ARCSTATS))
 
@@ -246,8 +246,8 @@ def pod_aliases(pods: object) -> dict[tuple[str, str], str] | None:
     pods = current_pods(pods)
     if len(pods) > 64:
         return None
-    selected = {}
-    namespaces = {}
+    selected: dict[tuple[str, str], str] = {}
+    namespaces: dict[str, str] = {}
     for pod in pods:
         metadata = pod.get("metadata") if isinstance(pod, dict) else None
         if not isinstance(metadata, dict):
@@ -270,7 +270,7 @@ def workload_usage(value: object, pods: object = None) -> list[dict[str, object]
     items = value.get("items") if isinstance(value, dict) else None
     if not isinstance(items, list) or len(items) > 64:
         return []
-    list_metadata = value.get("metadata", {})
+    list_metadata = value.get("metadata", {}) if isinstance(value, dict) else {}
     if not isinstance(list_metadata, dict) or list_metadata.get("continue"):
         return []
     selected = pod_aliases(items if pods is None else pods)
@@ -309,10 +309,10 @@ def workload_usage(value: object, pods: object = None) -> list[dict[str, object]
     # The largest by memory when more workloads run than a report may carry, then by key.
     kept = sorted(usage.items(), key=lambda entry: -entry[1][1])[:MAX_WORKLOADS]
     result = []
-    for key, (cores, size) in sorted(kept):
-        if cores > 4096 or not _safe(size):
+    for key, (workload_cores, workload_bytes) in sorted(kept):
+        if workload_cores > 4096 or not _safe(workload_bytes):
             return []
-        result.append({"workload_key": key, "cpu_cores": round(cores, 4), "memory_bytes": size})
+        result.append({"workload_key": key, "cpu_cores": round(workload_cores, 4), "memory_bytes": workload_bytes})
     return result
 
 
@@ -373,7 +373,7 @@ def node_metrics(namespace: str, pods: object = None) -> dict[str, object] | Non
     filesystems = {role: usage for role, path in FILESYSTEMS.items() if (usage := filesystem(path)) is not None}
     if filesystems:
         value["filesystems"] = filesystems
-    usage = workloads(namespace, pods)
-    if usage:
-        value["workloads"] = usage
+    measured = workloads(namespace, pods)
+    if measured:
+        value["workloads"] = measured
     return value

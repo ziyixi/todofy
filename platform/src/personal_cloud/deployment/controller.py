@@ -2,33 +2,50 @@
 
 import contextlib
 import threading
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
-from typing import Any, NamedTuple
+from enum import Enum
+from typing import Any, NamedTuple, Protocol
 
 from ziyixi_proto.common.errors.v1.errors_pb import CommonReason
 from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
+from ziyixi_proto.platform.runtime.v1 import runtime_service_pb as api
 from ziyixi_proto.platform.runtime.v1.errors_pb import ErrorReason
 from ziyixi_proto.rpc_status import RpcError
 from ziyixi_proto.wire_json import from_wire, to_wire
 
 from ..status_daemon.adapters import baked_source_sha
-from .admission import AdmissionBusy, AdmissionConflict, AdmissionUnavailable
-from .kubernetes import DependencyUnavailable
+from ..status_daemon.config import Configuration, Workload
+from .admission import Admission, AdmissionBusy, AdmissionConflict, AdmissionUnavailable
+from .kubernetes import DependencyUnavailable, Kube
 from .reconcile import Planner
+from .resources import Renderer
 from .store import Record, Store
 
 WAIT_SECONDS = 600
+
+
+class _Invalidates(Protocol):
+    def invalidate(self) -> None: ...
+
+
+class Reads(Protocol):
+    """The status service the controller verifies a release with (status_daemon.server.Service)."""
+
+    @property
+    def cache(self) -> _Invalidates: ...
+    def snapshot(self) -> pb.NodeStatus: ...
 
 
 class _Step(NamedTuple):
     """What one step of a platform release works from (Controller._step)."""
 
     record: Record
-    targets: tuple
-    platform: Any
-    platform_target: Any
+    targets: tuple[pb.ReleaseTarget, ...]
+    platform: Workload
+    platform_target: pb.ReleaseTarget
     gate_key: str
-    resources: list
+    resources: tuple[dict, ...]
 
     def platform_deployment(self) -> dict[str, Any]:
         """The rendered Deployment of the platform itself."""
@@ -39,24 +56,24 @@ class _Step(NamedTuple):
         )
 
 
-def _error(code, reason, message):
+def _error(code: str, reason: Enum, message: str) -> RpcError:
     return RpcError(code, reason.name, message, domain="platform.ziyixi.science")
 
 
 class Controller:
     def __init__(
         self,
-        config,
+        config: Configuration,
         store: Store,
-        kube,
-        admission,
-        renderer,
+        kube: Kube,
+        admission: Admission,
+        renderer: Renderer,
         *,
-        reads,
-        source_sha=baked_source_sha,
-        process_request_id="",
-        clock=lambda: datetime.now(UTC),
-    ):
+        reads: Reads,
+        source_sha: Callable[[], str | None] = baked_source_sha,
+        process_request_id: str = "",
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
         self.config, self.store, self.kube, self.admission, self.renderer = (
             config,
             store,
@@ -70,15 +87,15 @@ class Controller:
         self.keys = {item.key for item in self.workloads.values()}
         self.stop = threading.Event()
         self.wake = threading.Event()
-        self.thread = None
-        self.worker_error = None
+        self.thread: threading.Thread | None = None
+        self.worker_error: str | None = None
         self.step_lock = threading.Lock()
         self.installed: set[str] = set()
         self.planner = Planner(store, renderer, kube, admission, clock=clock, source_sha=source_sha)
-        self.plan_cache = None
-        self.plan_observed = 0
+        self.plan_cache: pb.ReconcilePlan | None = None
+        self.plan_observed = 0.0
 
-    def create(self, request):
+    def create(self, request: api.CreateReleaseRequest) -> pb.Release:
         targets = request.release.targets
         selected = {target.workload_key for target in targets}
         paired = {self.workloads[key].key for key in ("newsletter", "personal-cloud")}
@@ -102,15 +119,15 @@ class Controller:
         self.wake.set()
         return self.release(record)
 
-    def get(self, request):
+    def get(self, request: api.GetReleaseRequest) -> pb.Release:
         return self.release(self.store.get(request.name.split("/", 1)[1]))
 
-    def resume(self, request):
+    def resume(self, request: api.ResumeReleaseRequest) -> pb.Release:
         record = self.store.resume(request.name.split("/", 1)[1], request.etag, request.request_id)
         self.wake.set()
         return self.release(record)
 
-    def plan(self, *, fresh=False):
+    def plan(self, *, fresh: bool = False) -> pb.ReconcilePlan:
         with self.step_lock:
             at = self.clock().timestamp()
             if fresh or self.plan_cache is None or at - self.plan_observed >= 30:
@@ -118,7 +135,7 @@ class Controller:
                 self.plan_observed = at
             return self.plan_cache
 
-    def reconcile(self, request):
+    def reconcile(self, request: api.ReconcileReleaseRequest) -> pb.Release:
         frozen = to_wire(request)
         with self.step_lock:
             previous = self.store.reconcile_receipt(frozen)
@@ -153,7 +170,7 @@ class Controller:
         self.wake.set()
         return self.release(record)
 
-    def summary(self):
+    def summary(self) -> pb.ReleaseSummary | None:
         record = self.store.latest()
         if record is None:
             return None
@@ -168,7 +185,7 @@ class Controller:
         return from_wire(pb.ReleaseSummary, to_wire(result), strict=True).message
 
     @staticmethod
-    def release(record: Record):
+    def release(record: Record) -> pb.Release:
         result = pb.Release(
             name="releases/" + record.identity,
             request_id=record.body["request_id"],
@@ -185,13 +202,13 @@ class Controller:
         )
         return from_wire(pb.Release, to_wire(result), strict=True).message
 
-    def start(self):
+    def start(self) -> None:
         if self.thread is not None:
             raise RuntimeError("already_started")
         self.thread = threading.Thread(target=self._run, name="release-controller", daemon=True)
         self.thread.start()
 
-    def close(self):
+    def close(self) -> None:
         self.stop.set()
         self.wake.set()
         if self.thread is not None:
@@ -199,7 +216,7 @@ class Controller:
         self.admission.close()
         self.kube.close()
 
-    def _run(self):
+    def _run(self) -> None:
         while not self.stop.is_set():
             try:
                 progressed = self.step()
@@ -211,10 +228,10 @@ class Controller:
             self.wake.wait(2)
             self.wake.clear()
 
-    def _next(self, record, phase, checkpoint, *, observed=()):
+    def _next(self, record: Record, phase: str, checkpoint: str, *, observed: tuple[dict, ...] = ()) -> None:
         self.store.checkpoint(record.identity, phase, checkpoint, observed=observed)
 
-    def _hold(self, record, reason, *, failed=False, observed=()):
+    def _hold(self, record: Record, reason: Enum, *, failed: bool = False, observed: tuple[dict, ...] = ()) -> None:
         if record.checkpoint in {"resume", "unsuspend", "finish"} and any(
             target["workload_key"] == self.workloads["newsletter"].key for target in record.body["targets"]
         ):
@@ -235,18 +252,18 @@ class Controller:
             observed=observed,
         )
 
-    def _timed_out(self, record):
+    def _timed_out(self, record: Record) -> bool:
         at = datetime.fromisoformat(record.updated)
         return (self.clock() - at).total_seconds() > WAIT_SECONDS
 
-    def _snapshot(self):
+    def _snapshot(self) -> pb.NodeStatus:
         self.reads.cache.invalidate()
         return self.reads.snapshot()
 
-    def _observations(self, snapshot):
+    def _observations(self, snapshot: pb.NodeStatus) -> tuple[dict, ...]:
         return tuple(to_wire(value) for value in snapshot.workloads if value.workload_key in self.keys)
 
-    def _verified(self, snapshot, targets, *, resumed=False):
+    def _verified(self, snapshot: pb.NodeStatus, targets: Iterable[pb.ReleaseTarget], *, resumed: bool = False) -> bool:
         selected = {target.workload_key for target in targets}
         observed = {value.workload_key: value for value in snapshot.workloads if value.workload_key in selected}
         if set(observed) != selected:
@@ -290,7 +307,7 @@ class Controller:
                 return False
         return True
 
-    def step(self):
+    def step(self) -> bool:
         with self.step_lock:
             record = self.store.active()
             if record is None or self.stop.is_set():
@@ -313,7 +330,7 @@ class Controller:
                 self._hold(record, CommonReason.INTERNAL, failed=True)
             return False
 
-    def _step(self, record):
+    def _step(self, record: Record) -> bool:
         targets = self.release(record).targets
         gateway = self.workloads.get("codex-gateway")
         if gateway and {target.workload_key for target in targets} == {gateway.key}:
@@ -488,7 +505,7 @@ class Controller:
         self._next(step.record, phase, checkpoint, observed=self._observations(snapshot))
         return True
 
-    def _gateway_step(self, record, targets, gateway):
+    def _gateway_step(self, record: Record, targets: tuple[pb.ReleaseTarget, ...], gateway: Workload) -> bool:
         """The inference service has no Newsletter admission or scheduled business work."""
         checkpoint = record.checkpoint
         if checkpoint == "suspend":

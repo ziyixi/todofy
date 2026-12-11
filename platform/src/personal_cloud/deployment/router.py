@@ -2,31 +2,35 @@
 
 import hmac
 import os
+from collections.abc import Callable, Mapping
+from enum import Enum
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 from ziyixi_proto.common.errors.v1.errors_pb import CommonReason
 from ziyixi_proto.http_routes import decode_request, match_path
+from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
 from ziyixi_proto.platform.runtime.v1 import runtime_service_pb as api
 from ziyixi_proto.rpc_status import RpcError
 from ziyixi_proto.wire_json import WireJsonError, to_wire
 
+from ..status_daemon.config import Configuration
 from .admission import Client as AdmissionClient
-from .controller import Controller
+from .controller import Controller, Reads
 from .kubernetes import DEFAULT_CA, DEFAULT_TOKEN, Client
 from .resources import Renderer
 from .store import Store
 
 
-def _error(code, reason, message):
+def _error(code: str, reason: Enum, message: str) -> RpcError:
     return RpcError(code, reason.name, message, domain="platform.ziyixi.science")
 
 
 class Router:
-    def __init__(self, controller, token: str):
+    def __init__(self, controller: Controller, token: str) -> None:
         self.controller, self.token = controller, token
 
-    def authorize(self, headers):
+    def authorize(self, headers: Mapping[str, str]) -> None:
         value = headers.get("Authorization", "")
         duplicates = hasattr(headers, "getlist") and len(headers.getlist("Authorization")) != 1
         if (
@@ -41,7 +45,9 @@ class Router:
                 "Release machine authentication is required.",
             )
 
-    def handle(self, method, target, headers, read_body):
+    def handle(
+        self, method: str, target: str, headers: Mapping[str, str], read_body: Callable[[], object]
+    ) -> tuple[int, dict]:
         self.authorize(headers)
         parsed = urlsplit(target)
         if parsed.fragment or len(parsed.query) > 2048:
@@ -104,17 +110,17 @@ class Router:
             "The requested release resource was not found.",
         )
 
-    def summary(self):
+    def summary(self) -> pb.ReleaseSummary | None:
         return self.controller.summary()
 
-    def plan(self):
+    def plan(self) -> pb.ReconcilePlan:
         return self.controller.plan()
 
-    def close(self):
+    def close(self) -> None:
         self.controller.close()
 
 
-def create_router(config, read_service):
+def create_router(config: Configuration, read_service: Reads) -> Router:
     token = os.environ.get("PLATFORM_DEPLOY_TOKEN", "")
     send_token = os.environ.get("NEWSLETTER_SEND_TOKEN", "")
     if (

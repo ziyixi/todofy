@@ -1,5 +1,7 @@
 """httpx client for Newsletter's existing versioned, private durable drain contract."""
 
+from typing import Protocol
+
 import httpx
 from ziyixi_proto.http_routes import decode_json_body
 
@@ -18,12 +20,19 @@ class AdmissionConflict(RuntimeError):
     """Another durable operation owns admission; never replace its identity."""
 
 
+class Admission(Protocol):
+    """Newsletter's drain gate as the release controller and its planner use it: Client, or a test double."""
+
+    def call(self, action: str, key: str, *, timeout: float = 10) -> dict: ...
+    def close(self) -> None: ...
+
+
 class Client:
-    def __init__(self, token: str, *, client: httpx.Client | None = None):
+    def __init__(self, token: str, *, client: httpx.Client | None = None) -> None:
         self.token = token
         self.http = client or httpx.Client(trust_env=False, follow_redirects=False, timeout=10)
 
-    def close(self):
+    def close(self) -> None:
         self.http.close()
 
     def call(self, action: str, key: str, *, timeout: float = 10) -> dict:
