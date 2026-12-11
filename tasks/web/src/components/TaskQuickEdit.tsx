@@ -33,6 +33,7 @@ export function draftOf(task: Task): TaskDraft {
 
 type Property = 'date' | 'deadline' | 'priority' | 'labels' | 'project';
 
+// feature: task.quick-edit
 /**
  * Todoist-style inline editing in the list (the row menu's Edit): name, description, date, deadline, priority,
  * labels and project, saved in one etag-checked write. The row is read once (GetTask) for the full description and

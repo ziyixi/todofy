@@ -38,6 +38,7 @@ function taskDraft(task?: Task, defaults?: Partial<TaskDraft>): TaskDraft {
   };
 }
 
+// feature: task.details
 export function TaskDialog({
   task,
   catalog,

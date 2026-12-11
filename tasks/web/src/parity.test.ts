@@ -1,0 +1,123 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, it } from 'vitest';
+import {
+  AWAY_AFTER_MS,
+  BEAT_MS,
+  IDLE_START,
+  awayMinutes,
+  idleStep,
+  type IdleCommand,
+  type IdleEvent,
+  type Phase,
+} from '@ziyixi/planning-ui/idle-pause';
+import type { DayQueue, PlanningTask } from '@ziyixi/planning-ui/model';
+import { quickTasks, quickTray } from '@ziyixi/planning-ui/weekly-review';
+import { pastedTitles, PASTE_MAX } from './pasted-tasks';
+import { readRepeat, repeatLabel, writeRepeat, type RepeatOptions } from './recurrence-controls';
+
+// The shared fixtures in tasks/parity/fixtures, which the Mac app's ParityFixtureTests runs too: a behaviour change
+// on one side fails here or there until the other side matches.
+function fixture<T>(name: string): T {
+  return JSON.parse(readFileSync(join(import.meta.dirname, '../../parity/fixtures', `${name}.json`), 'utf8')) as T;
+}
+
+interface Recurrence {
+  read: { rule: string; date: string; expect: Omit<Partial<RepeatOptions>, 'preserved'> & { preserved?: boolean } }[];
+  write: { rule: string; date: string; interval?: number; expect: string }[];
+  label: { rule: string; expect: string }[];
+}
+
+it('reads, writes and names repeat rules as the fixtures say', () => {
+  const cases = fixture<Recurrence>('recurrence');
+  for (const { rule, date, expect: want } of cases.read) {
+    const value = readRepeat(rule, date);
+    const { preserved, ...fields } = want;
+    expect(value, rule).toMatchObject(fields);
+    if (preserved !== undefined) expect(Boolean(value.preserved), rule).toBe(preserved);
+  }
+  for (const { rule, date, interval, expect: want } of cases.write) {
+    const value = readRepeat(rule, date);
+    expect(writeRepeat(interval === undefined ? value : { ...value, interval }), rule).toBe(want);
+  }
+  for (const { rule, expect: want } of cases.label) expect(repeatLabel(rule), rule).toBe(want);
+});
+
+it('splits pasted lines as the fixtures say', () => {
+  const cases = fixture<{ max: number; cases: { text: string; expect: string[] }[] }>('pasted-tasks');
+  expect(PASTE_MAX).toBe(cases.max);
+  for (const { text, expect: want } of cases.cases) expect(pastedTitles(text)).toEqual(want);
+});
+
+type Seconds = Record<string, unknown>;
+interface IdleCase {
+  name: string;
+  events: (Seconds & { type: IdleEvent['type'] })[];
+  phase: Seconds;
+  commands: Seconds[];
+  awayMinutes?: number;
+}
+
+it('pauses when away as the fixtures say', () => {
+  const file = fixture<{ t0: string; awayAfterSeconds: number; beatSeconds: number; cases: IdleCase[] }>('idle-pause');
+  expect(AWAY_AFTER_MS).toBe(file.awayAfterSeconds * 1000);
+  expect(BEAT_MS).toBe(file.beatSeconds * 1000);
+  const t0 = Date.parse(file.t0);
+  const times = new Set(['at', 'pausedAt', 'since', 'returnedAt']);
+  // The fixture's seconds after t0 as the decision's epoch milliseconds, and back.
+  const toMs = (value: Seconds): Seconds =>
+    Object.fromEntries(
+      Object.entries(value).map(([key, field]) => [
+        key,
+        times.has(key) && typeof field === 'number'
+          ? t0 + field * 1000
+          : field && typeof field === 'object'
+            ? toMs(field as Seconds)
+            : field,
+      ]),
+    );
+  const toSeconds = (value: Phase | IdleCommand): Seconds =>
+    Object.fromEntries(
+      Object.entries(value).map(([key, field]) => [key, times.has(key) ? ((field as number) - t0) / 1000 : field]),
+    );
+  for (const item of file.cases) {
+    let state = IDLE_START;
+    const commands: IdleCommand[] = [];
+    for (const event of item.events) {
+      const [next, command] = idleStep(state, toMs(event) as unknown as IdleEvent);
+      state = next;
+      if (command) commands.push(command);
+    }
+    expect(toSeconds(state.phase), item.name).toEqual(item.phase);
+    expect(commands.map(toSeconds), item.name).toEqual(item.commands);
+    if (item.awayMinutes !== undefined && state.phase.name === 'asking')
+      expect(awayMinutes(state.phase), item.name).toBe(item.awayMinutes);
+  }
+});
+
+interface QuickFixture {
+  today: string;
+  tasks: {
+    id: string;
+    kind: string;
+    flags: string[];
+    due: string;
+    deadline: string;
+    leadDays: number;
+    priority: number;
+  }[];
+  quick: string[];
+  tray: { queued: string[]; steps: string[]; expect: string[] };
+}
+
+it("lists Plan's Quick tasks as the fixtures say", () => {
+  const file = fixture<QuickFixture>('quick-tasks');
+  const tasks = file.tasks.map(
+    ({ flags, ...task }) => ({ ...task, title: task.id, planningFlags: flags }) as unknown as PlanningTask,
+  );
+  const plan = { tasks, timezone: 'UTC' };
+  expect(quickTasks(plan, file.today).map((task) => task.id)).toEqual(file.quick);
+  const days = [{ day: file.today, taskIds: file.tray.queued, completedTaskIds: [] }] as unknown as DayQueue[];
+  const steps = tasks.filter((task) => file.tray.steps.includes(task.id));
+  expect(quickTray(plan, file.today, days, steps).map((task) => task.id)).toEqual(file.tray.expect);
+});

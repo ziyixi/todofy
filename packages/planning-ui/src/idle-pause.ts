@@ -171,6 +171,7 @@ function waitingPause(state: IdleState, phase: Extract<Phase, { name: 'pausing' 
   return settle({ ...state, phase: OFF }, at);
 }
 
+// feature: focus.idle-pause
 export function idleStep(state: IdleState, event: IdleEvent): [IdleState, IdleCommand?] {
   const { phase } = state;
   switch (event.type) {

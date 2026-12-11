@@ -3,6 +3,7 @@ export const PASTE_MAX = 50;
 // A list marker that a copied list carries: "- ", "* ", "• ", "1. ", "2) " or a checkbox "[ ] " / "[x] ".
 const MARKER = /^(?:[-*•]\s+|\d{1,3}[.)]\s+)?(?:\[[ xX]\]\s+)?/;
 
+// feature: task.paste-lines
 /**
  * The task titles of a pasted text: one per non-empty line, without list markers, at most 500 characters each.
  * Fewer than two lines is an ordinary paste.

@@ -15,6 +15,7 @@ interface EditorProps {
   onSaved: (goal: SavedGoal) => Promise<void>;
 }
 
+// feature: goals.edit
 /** A draft belongs to this opening of the editor; background reads never replace the owner's typing. */
 export function GoalEditor({ year, objectives, objective, keyResult, kind, onClose, onSaved }: EditorProps) {
   const item = kind === 'objective' ? objective : keyResult;

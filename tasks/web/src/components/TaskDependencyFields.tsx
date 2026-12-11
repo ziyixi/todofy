@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link2, Plus, X } from 'lucide-react';
 import { api, describeError, type Task } from '../api';
 
+// feature: task.dependencies
 /** What the task waits for, as GetTask answered it; each change is one write of the task's dependencies. */
 export function TaskDependencyFields({
   task,

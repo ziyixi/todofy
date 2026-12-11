@@ -26,6 +26,7 @@ interface Props {
 type Draft = Omit<MailCategory, 'id'> & { key: number };
 const PRIORITIES = [1, 2, 3, 4];
 
+// feature: mail.categories
 /**
  * The Mail categories dialog: each category is one existing label and a priority (at most four,
  * names generated, none at all is fine). Converting a mail with a category adds them to its task.

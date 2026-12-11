@@ -2,6 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { api, describeError, type Task } from './api';
 import { isListView, type Route } from './routes';
 
+// feature: view.lists
+// feature: nav.search
+// feature: view.sort
+// feature: view.include-completed
 export function useTaskView(route: Route, search: string, date: string, orderBy: string, includeCompleted: boolean) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [nextPage, setNextPage] = useState('');

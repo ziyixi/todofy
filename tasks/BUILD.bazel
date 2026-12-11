@@ -38,6 +38,7 @@ test_suite(
     name = "check",
     tests = [
         "//tasks/deploy:check",
+        "//tasks/parity:check",
         "//tasks/shared:check",
         "//tasks/tools:check",
         "//tasks/web:check",
@@ -90,6 +91,8 @@ source_audit_files(
     ],
     deps = [
         "//tasks/deploy:source_audit_files",
+        "//tasks/mac:source_audit_files",
+        "//tasks/parity:source_audit_files",
         "//tasks/shared:source_audit_files",
         "//tasks/tools:source_audit_files",
         "//tasks/web:source_audit_files",

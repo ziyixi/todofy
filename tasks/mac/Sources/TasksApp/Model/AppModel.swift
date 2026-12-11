@@ -1,0 +1,940 @@
+import AppKit
+import Foundation
+import Observation
+import TasksKit
+import ZiyixiProto
+
+/// The batch actions of the selection bar (useTaskActions BatchAction).
+enum BatchAction: String, Sendable {
+    case complete, move, date, deadline, priority, label, duplicate, delete
+
+    var notice: String {
+        switch self {
+        case .complete: return "Selected tasks completed"
+        case .move: return "Selected tasks moved"
+        case .date: return "Selected tasks rescheduled"
+        case .deadline: return "Deadline set on selected tasks"
+        case .priority: return "Selected tasks updated"
+        case .label: return "Label added to selected tasks"
+        case .duplicate: return "Selected tasks duplicated"
+        case .delete: return "Selected tasks deleted"
+        }
+    }
+}
+
+/// What the task editor opens with: an existing task, or defaults for a new one.
+struct EditorRequest: Identifiable {
+    let id = UUID()
+    var task: TaskItem?
+    var defaults: TaskItem = TaskItem()
+    var goalTitle = ""
+    var previous: [String] = []
+}
+
+enum CatalogKind: String, Sendable { case project, section, label, filter }
+
+/// A row menu's second step (TaskMenu's chooser): more dates, a deadline or a new project.
+struct TaskChooser: Identifiable {
+    enum Kind { case schedule, deadline, move }
+    let id = UUID()
+    var task: TaskItem
+    var kind: Kind
+}
+
+struct CatalogEditorRequest: Identifiable {
+    let id = UUID()
+    var kind: CatalogKind
+    var project: Project?
+    var section: TaskSection?
+    var label: TaskLabel?
+    var filter: SavedFilter?
+    var projectId = ""
+}
+
+/// The app's state and actions: the port of the web app's App, useTaskView and useTaskActions. Every write goes
+/// through the Tasks API with its etag and a request ID; the view reads again after a write.
+@MainActor
+@Observable
+final class AppModel {
+    static let shared = AppModel()
+
+    let api = TasksConnection.shared
+    // Catalog
+    var catalog = Catalog()
+    var catalogError = ""
+    var catalogLoading = true
+    // Navigation and view options
+    var route = Route.today {
+        didSet {
+            guard route != oldValue else { return }
+            selected = []
+            selectMode = false
+            anchor = ""
+            notice = ""
+            if route.page.isList { scheduleRead(clear: true) }
+        }
+    }
+    var search = "" { didSet { if route.page == .search { scheduleRead(clear: false, delay: 0.22) } } }
+    var upcomingDate = "" { didSet { if route.page == .upcoming { scheduleRead(clear: false) } } }
+    var orderBy = "sort_order" { didSet { scheduleRead(clear: false) } }
+    var includeCompleted = false { didSet { scheduleRead(clear: false) } }
+    // The list
+    var tasks: [TaskItem] = []
+    var nextPage = ""
+    var loading = false
+    var listError = ""
+    private var generation = 0
+    private var loadedPages = 0
+    private var readTask: Task<Void, Never>?
+    // Selection, busy rows and notices
+    var selected: Set<String> = []
+    var selectMode = false
+    var anchor = ""
+    var busyIds: Set<String> = []
+    var notice = "" { didSet { if let offer = undoOffer, offer.notice != notice { undoOffer = nil } } }
+    private var undoOffer: (notice: String, run: () async throws -> Void)?
+    private var undoTimer: Task<Void, Never>?
+    var canUndo: Bool { undoOffer != nil && undoOffer?.notice == notice }
+    // Revisions other pages watch to read again
+    var mutationRevision = 0
+    var planRevision = 0
+    // Sheets
+    var editor: EditorRequest?
+    var catalogEditor: CatalogEditorRequest?
+    var chooser: TaskChooser?
+    var needsSignIn = false
+    private var completionRequests: [String: (requestId: String, etag: String)] = [:]
+    private var duplicateRequests: [String: (requestId: String, etag: String)] = [:]
+
+    var timeZone: String { catalog.timeZone }
+    var today: String { TaskDates.today(catalog.timeZone) }
+    var effectiveUpcomingDate: String { upcomingDate.isEmpty ? today : upcomingDate }
+    var selecting: Bool { selectMode || !selected.isEmpty }
+
+    // MARK: Catalog
+
+    @discardableResult
+    func loadCatalog() async -> Catalog? {
+        catalogError = ""
+        defer { catalogLoading = false }
+        do {
+            let loaded = try await api.getCatalog(.with {
+                $0.name = "catalog"
+                $0.includeTaskCounts = true
+            })
+            catalog = loaded
+            needsSignIn = false
+            NativeSurfaces.shared.catalogChanged(loaded)
+            return loaded
+        } catch {
+            if error is SignInRequired { needsSignIn = true }
+            catalogError = describeError(error)
+            return nil
+        }
+    }
+
+    func count(_ view: String, _ id: String = "") -> Int? {
+        catalog.taskCounts.first { $0.view == view && $0.id == id }?.count
+    }
+
+    var title: String {
+        switch route.page {
+        case .project: return catalog.projects.first { $0.id == route.id }?.title ?? "Project"
+        case .label: return catalog.labels.first { $0.id == route.id }?.title ?? "Label"
+        case .filter: return catalog.filters.first { $0.id == route.id }?.title ?? "Filter"
+        case .inbox: return "Inbox"
+        case .today: return "Today"
+        case .upcoming: return "Upcoming"
+        case .search: return "Search"
+        case .completed: return "Completed tasks"
+        case .plan: return "Plan"
+        case .focus: return "Focus"
+        case .mail: return "Mail"
+        case .gtd: return "GTD"
+        case .goals: return "Goals"
+        case .catalog: return "Labels & filters"
+        }
+    }
+
+    // MARK: The list (useTaskView)
+
+    private func scheduleRead(clear: Bool, delay: Double = 0) {
+        guard route.page.isList else { return }
+        if clear {
+            tasks = []
+            nextPage = ""
+        }
+        readTask?.cancel()
+        readTask = Task { [weak self] in
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            guard !Task.isCancelled else { return }
+            await self?.read()
+        }
+    }
+
+    /// One page, or with `keepRows` the first pages until they hold that many rows (at most five).
+    func read(pageToken: String = "", keepRows: Int = 0) async {
+        guard route.page.isList, !(route.page == .search && search.trimmingCharacters(in: .whitespaces).isEmpty) else {
+            generation += 1
+            tasks = []
+            nextPage = ""
+            listError = ""
+            loading = false
+            return
+        }
+        generation += 1
+        let request = generation
+        loading = true
+        listError = ""
+        let route = self.route
+        do {
+            var loaded: [TaskItem] = []
+            var seen = Set<String>()
+            var token = pageToken
+            var pages = 0
+            repeat {
+                let response = try await api.listTasks(.with {
+                    $0.view = route.page.rawValue
+                    $0.projectId = route.page == .project ? route.id : ""
+                    $0.labelId = route.page == .label ? route.id : ""
+                    $0.filterId = route.page == .filter ? route.id : ""
+                    $0.query = route.page == .search ? search : ""
+                    $0.date = route.page == .upcoming ? effectiveUpcomingDate : ""
+                    $0.pageSize = 100
+                    $0.pageToken = token
+                    $0.orderBy = orderBy
+                    $0.includeCompleted = includeCompleted
+                })
+                guard generation == request else { return }
+                for task in response.tasks where !seen.contains(task.id) {
+                    seen.insert(task.id)
+                    loaded.append(task)
+                }
+                token = response.nextPageToken
+                pages += 1
+            } while !token.isEmpty && loaded.count < keepRows && pages < 5
+            loadedPages = pageToken.isEmpty ? pages : loadedPages + pages
+            if pageToken.isEmpty {
+                tasks = loaded
+            } else {
+                let known = Set(tasks.map(\.id))
+                tasks += loaded.filter { !known.contains($0.id) }
+            }
+            nextPage = token
+            needsSignIn = false
+            if route.page == .today { NativeSurfaces.shared.todayChanged(tasks, catalog: catalog) }
+        } catch {
+            if generation == request {
+                if error is SignInRequired { needsSignIn = true }
+                listError = describeError(error)
+            }
+        }
+        if generation == request { loading = false }
+    }
+
+    /// After a write: page 1 as before, or as many rows as were shown when the owner loaded more pages.
+    func refresh() async {
+        await read(pageToken: "", keepRows: loadedPages > 1 ? tasks.count : 0)
+    }
+
+    func replace(_ task: TaskItem) {
+        if let index = tasks.firstIndex(where: { $0.id == task.id }) { tasks[index] = task }
+    }
+
+    func remove(_ id: String) { tasks.removeAll { $0.id == id } }
+
+    /// Everything a return to the app reads again (useReturnRefresh).
+    func refreshAll() async {
+        await loadCatalog()
+        if route.page.isList { await refresh() }
+        mutationRevision += 1
+        await NativeSurfaces.shared.refreshToday()
+    }
+
+    // MARK: Notices and Undo
+
+    func offerUndo(_ message: String, _ run: @escaping () async throws -> Void) {
+        undoTimer?.cancel()
+        notice = message
+        undoOffer = (message, run)
+        undoTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled else { return }
+            self?.undoOffer = nil
+        }
+    }
+
+    // feature: task.undo
+    func undo() async {
+        guard let offer = undoOffer else { return }
+        undoTimer?.cancel()
+        undoOffer = nil
+        notice = ""
+        var message = "Undone"
+        do { try await offer.run() } catch { message = "Could not undo: \(describeError(error))" }
+        taskChanged()
+        if route.page.isList { await refresh() }
+        notice = message
+    }
+
+    func taskChanged() {
+        mutationRevision += 1
+        planRevision += 1
+        Task { await loadCatalog() }
+    }
+
+    private func refreshAfterWrite() async {
+        if route.page.isList { await refresh() }
+    }
+
+    // MARK: Writes (useTaskActions)
+
+    private func update(_ task: TaskItem, paths: [String], requestId: String = TasksConnection.requestId(),
+                        _ set: (inout TaskItem) -> Void) async throws -> TaskItem
+    {
+        var body = TaskItem()
+        body.name = task.name
+        body.etag = task.etag
+        set(&body)
+        return try await api.updateTask(.with {
+            $0.requestId = requestId
+            $0.etag = task.etag
+            $0.task = body
+            $0.updateMask = paths
+        })
+    }
+
+    /// The write that puts `before`'s values of `paths` back over `after` (restoreWrite). Clearing a deadline also
+    /// clears its start-ahead days, so a deadline's undo brings those back too.
+    func restoreWrite(_ before: TaskItem, _ after: TaskItem, paths: [String]) -> () async throws -> Void {
+        var all = paths
+        if all.contains("deadline"), !all.contains("lead_days") { all.append("lead_days") }
+        return { [api] in
+            _ = try await api.updateTask(.with {
+                $0.requestId = TasksConnection.requestId()
+                $0.etag = after.etag
+                $0.task = TaskItem.restoreBody(from: before, name: after.name, etag: after.etag, paths: all)
+                $0.updateMask = all
+            })
+        }
+    }
+
+    func restoreCompletion(_ before: TaskItem, _ after: TaskItem) -> () async throws -> Void {
+        if after.completed {
+            return { [api] in
+                _ = try await api.reopenTask(.with {
+                    $0.name = after.name
+                    $0.etag = after.etag
+                    $0.requestId = TasksConnection.requestId()
+                })
+            }
+        }
+        return restoreWrite(before, after, paths: ["due_date", "due_datetime", "due_timezone", "deadline"])
+    }
+
+    /// One write of the task from details: its content and the planning paths details changed.
+    @discardableResult
+    func saveTask(_ draft: TaskItem, original: TaskItem?, requestId: String = TasksConnection.requestId(),
+                  planning: (paths: [String], apply: (inout TaskItem) -> Void)? = nil) async throws -> TaskItem
+    {
+        var writable = draft
+        if draft.kind != "step" { writable.keyResultId = draft.keyResultId } else { writable.keyResultId = "" }
+        let planningPaths = planning?.paths ?? []
+        if let original, planningPaths.isEmpty, TaskItem.sameContent(writable, original) {
+            notice = "Task saved"
+            return original
+        }
+        let saved: TaskItem
+        if let original {
+            var paths = taskEditFields.filter { $0 != "key_result_id" || draft.kind != "step" }
+            paths += planningPaths
+            saved = try await update(original, paths: paths, requestId: requestId) { body in
+                TaskItem.copyContent(from: writable, into: &body)
+                planning?.apply(&body)
+            }
+        } else {
+            var body = TaskItem()
+            TaskItem.copyContent(from: writable, into: &body)
+            if !planningPaths.isEmpty { planning?.apply(&body) }
+            saved = try await api.createTask(.with {
+                $0.requestId = requestId
+                $0.taskId = requestId
+                $0.task = body
+            })
+        }
+        taskChanged()
+        if original != nil { replace(saved) }
+        await refreshAfterWrite()
+        notice = original == nil ? "Task added" : "Task saved"
+        return saved
+    }
+
+    func deleteTask(_ task: TaskItem) async throws {
+        try await api.deleteTask(.with {
+            $0.name = task.name
+            $0.etag = task.etag
+            $0.requestId = TasksConnection.requestId()
+        })
+        taskChanged()
+        remove(task.id)
+        offerUndo("Task deleted") { [api] in
+            _ = try await api.undeleteTask(.with {
+                $0.name = task.name
+                $0.requestId = TasksConnection.requestId()
+            })
+        }
+        if !task.parentId.isEmpty { await refreshAfterWrite() }
+    }
+
+    /// Tasks created together from pasted lines, each under the request ID its line keeps; Undo deletes them.
+    // feature: task.paste-lines
+    func addTasks(_ drafts: [(draft: TaskItem, requestId: String)], planning: (paths: [String], apply: (inout TaskItem) -> Void)?) async throws {
+        var created: [TaskItem] = []
+        defer {
+            if !created.isEmpty {
+                taskChanged()
+                let made = created
+                offerUndo("\(made.count) \(made.count == 1 ? "task" : "tasks") added") { [api] in
+                    for task in made.reversed() {
+                        try await api.deleteTask(.with {
+                            $0.name = task.name
+                            $0.etag = task.etag
+                            $0.requestId = TasksConnection.requestId()
+                        })
+                    }
+                }
+                Task { await self.refreshAfterWrite() }
+            }
+        }
+        for (draft, requestId) in drafts {
+            var body = TaskItem()
+            TaskItem.copyContent(from: draft, into: &body)
+            if draft.kind == "step" { body.keyResultId = "" }
+            planning?.apply(&body)
+            created.append(try await api.createTask(.with {
+                $0.requestId = requestId
+                $0.taskId = requestId
+                $0.task = body
+            }))
+        }
+    }
+
+    func childAdded() {
+        taskChanged()
+        notice = "Task added"
+        Task { await refreshAfterWrite() }
+    }
+
+    /// Completes or reopens; a completion from Plan or Focus brings its request ID and Focus day.
+    func writeCompletion(_ task: TaskItem, reopen: Bool = false, requestId: String? = nil, focusDay: String = "")
+        async throws -> TaskItem
+    {
+        let key = "\(requestId != nil ? "queued" : (reopen ? "reopen" : "complete")):\(task.id)"
+        var completion = completionRequests[key]
+        if completion == nil || (requestId != nil && completion?.requestId != requestId) {
+            completion = (requestId ?? TasksConnection.requestId(), task.etag)
+            completionRequests[key] = completion
+        }
+        do {
+            let result: TaskItem
+            if reopen {
+                result = try await api.reopenTask(.with {
+                    $0.name = task.name
+                    $0.etag = completion!.etag
+                    $0.requestId = completion!.requestId
+                })
+            } else {
+                result = try await api.completeTask(.with {
+                    $0.name = task.name
+                    $0.etag = completion!.etag
+                    $0.requestId = completion!.requestId
+                    $0.focusDay = focusDay
+                })
+            }
+            if requestId == nil { completionRequests[key] = nil }
+            return result
+        } catch let error as RpcStatusError where [400, 409].contains(error.httpStatus) {
+            completionRequests[key] = nil
+            throw error
+        }
+    }
+
+    /// Completes (or reopens a completed) task from a list; the notice offers Undo. Answers an error message.
+    // feature: task.complete
+    @discardableResult
+    func complete(_ task: TaskItem) async -> String? {
+        await applyCompletion(task, reopen: task.completed, original: task)
+    }
+
+    @discardableResult
+    func finishTask(_ task: TaskItem, requestId: String, focusDay: String) async -> String? {
+        await applyCompletion(task, reopen: false, planned: (requestId, focusDay))
+    }
+
+    private func applyCompletion(_ task: TaskItem, reopen: Bool, planned: (String, String)? = nil,
+                                 original: TaskItem? = nil) async -> String?
+    {
+        busyIds.insert(task.id)
+        defer { busyIds.remove(task.id) }
+        notice = ""
+        do {
+            let result = try await writeCompletion(task, reopen: reopen, requestId: planned?.0, focusDay: planned?.1 ?? "")
+            if planned != nil { mutationRevision += 1 } else { taskChanged() }
+            if result.completed == (route.page == .completed) { replace(result) } else { remove(task.id) }
+            let confirmed = reopen ? "Task reopened" : (result.recurrence.isEmpty ? "Task completed" : "Occurrence completed · next date scheduled")
+            await refreshAfterWrite()
+            if let original, !reopen { offerUndo(confirmed, restoreCompletion(original, result)) } else { notice = confirmed }
+            NativeSurfaces.shared.taskCompleted(task.id)
+            return nil
+        } catch {
+            let message = describeError(error)
+            notice = message
+            return message
+        }
+    }
+
+    /// One narrow write from a list; its notice offers Undo.
+    func patchTask(_ task: TaskItem, paths: [String], message: String = "Task updated", _ set: @escaping (inout TaskItem) -> Void) async throws {
+        busyIds.insert(task.id)
+        defer { busyIds.remove(task.id) }
+        notice = ""
+        do {
+            let result = try await update(task, paths: paths, set)
+            taskChanged()
+            replace(result)
+            await refresh()
+            offerUndo(message, restoreWrite(task, result, paths: paths))
+        } catch {
+            notice = describeError(error)
+            throw error
+        }
+    }
+
+    // feature: task.menu.priority
+    func setPriority(_ task: TaskItem, _ priority: Int) async {
+        try? await patchTask(task, paths: ["priority"]) { $0.priority = priority }
+    }
+
+    /// The task's date; a timed task keeps its clock on the new day, and no date clears the repeat.
+    // feature: task.menu.schedule
+    func scheduleTask(_ task: TaskItem, date: String) async {
+        do {
+            let zone = task.dueTimezone.isEmpty ? timeZone : task.dueTimezone
+            let schedule = try await scheduled(date: date, time: TaskDates.clock(task.dueDatetime, zone), zone: zone)
+            var paths = ["due_date", "due_datetime", "due_timezone"]
+            if date.isEmpty { paths.append("recurrence") }
+            try await patchTask(task, paths: paths) { body in
+                body.dueDate = schedule.date
+                body.dueDatetime = schedule.datetime
+                body.dueTimezone = schedule.zone
+                if date.isEmpty { body.recurrence = "" }
+            }
+        } catch {
+            notice = describeError(error)
+        }
+    }
+
+    /// A date and clock time as the Worker stores them (scheduledDate): PreviewDate resolves the instant.
+    func scheduled(date: String, time: String, zone: String) async throws -> (date: String, datetime: String, zone: String) {
+        guard !date.isEmpty, !time.isEmpty else { return (date, "", "") }
+        let result = try await api.previewDate(.with {
+            $0.text = "\(date) at \(time)"
+            $0.timeZone = zone
+        })
+        return (result.dueDate, result.dueDatetime, result.dueTimezone)
+    }
+
+    /// A typed date ("next fri", "every monday") on a task from its menu (taskScheduleFromText).
+    func parseTaskSchedule(_ task: TaskItem, text: String) async {
+        do {
+            let result = try await api.previewDate(.with {
+                $0.text = text
+                $0.timeZone = task.dueTimezone.isEmpty ? timeZone : task.dueTimezone
+            })
+            await applyParsed(task, result)
+        } catch {
+            notice = describeError(error)
+        }
+    }
+
+    /// A typed date's answer applied to a row (task-date-actions.ts): a clock only on a Step.
+    func applyParsed(_ task: TaskItem, _ result: TasksApi.PreviewDateResponse) async {
+        let timed = task.kind == "step"
+        let ignored = !result.dueDatetime.isEmpty && !timed
+        do {
+            try await patchTask(
+                task, paths: ["due_date", "due_datetime", "due_timezone", "recurrence"],
+                message: ignored ? "Date saved. Set a time on a Step or Standalone action in task details." : "Task updated"
+            ) { body in
+                body.dueDate = result.dueDate
+                body.dueDatetime = timed ? result.dueDatetime : ""
+                body.dueTimezone = timed ? result.dueTimezone : ""
+                body.recurrence = result.recurrence
+            }
+        } catch {
+            notice = describeError(error)
+        }
+    }
+
+    // feature: task.menu.deadline
+    func setDeadline(_ task: TaskItem, _ deadline: String) async {
+        try? await patchTask(task, paths: ["deadline"]) { $0.deadline = deadline }
+    }
+
+    // feature: task.menu.move
+    func moveTask(_ task: TaskItem, projectId: String, sectionId: String) async {
+        try? await patchTask(task, paths: ["project_id", "section_id", "parent_id"]) { body in
+            body.projectId = projectId
+            body.sectionId = sectionId
+            body.parentId = task.projectId == projectId ? task.parentId : ""
+        }
+    }
+
+    // feature: task.menu.duplicate
+    func duplicateTask(_ task: TaskItem) async {
+        busyIds.insert(task.id)
+        defer { busyIds.remove(task.id) }
+        notice = ""
+        let request = duplicateRequests[task.id] ?? (TasksConnection.requestId(), task.etag)
+        duplicateRequests[task.id] = request
+        do {
+            _ = try await api.duplicateTask(.with {
+                $0.name = task.name
+                $0.etag = request.etag
+                $0.requestId = request.requestId
+            })
+            duplicateRequests[task.id] = nil
+            taskChanged()
+            await refresh()
+            notice = "Task duplicated"
+        } catch {
+            if let status = error as? RpcStatusError, [400, 409].contains(status.httpStatus) { duplicateRequests[task.id] = nil }
+            notice = describeError(error)
+        }
+    }
+
+    // feature: task.menu.copy-link
+    func copyTaskLink(_ task: TaskItem) {
+        let link = "\(TasksServer.production.absoluteString)/?task=\(task.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? task.id)"
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(link, forType: .string)
+        notice = "Task link copied"
+    }
+
+    /// A task (or the whole selection) dropped on Today, a project, Inbox or a label in the sidebar.
+    // feature: task.drag.sidebar
+    func dropOnCategory(_ id: String, route target: Route) async {
+        if selected.contains(id), selected.count > 1 {
+            switch target.page {
+            case .today: await batch(.date, value: today)
+            case .label: await batch(.label, value: target.id)
+            default: await batch(.move, value: target.page == .project ? target.id : "")
+            }
+            return
+        }
+        do {
+            let task = try await api.getTask(.with { $0.name = "tasks/\(id)" })
+            switch target.page {
+            case .today:
+                await scheduleTask(task, date: today)
+            case .label:
+                if task.labelIds.contains(target.id) {
+                    notice = "Label already applied"
+                    return
+                }
+                try await patchTask(task, paths: ["label_ids"]) { $0.labelIds = task.labelIds + [target.id] }
+            default:
+                try await patchTask(task, paths: ["project_id", "section_id", "parent_id"]) { body in
+                    body.projectId = target.page == .project ? target.id : ""
+                    body.sectionId = ""
+                    body.parentId = ""
+                }
+            }
+        } catch {
+            notice = describeError(error)
+        }
+    }
+
+    /// A task dropped on a day of Upcoming's board; with others selected the whole selection moves.
+    // feature: view.upcoming.board
+    func dropOnDay(_ task: TaskItem, date: String) async {
+        if selected.contains(task.id), selected.count > 1 {
+            await batch(.date, value: date)
+            return
+        }
+        if TaskDates.due(task) == date { return }
+        await scheduleTask(task, date: date)
+    }
+
+    /// Custom order: the task goes before or after `target`, or inside it as its first child (dropInList).
+    // feature: task.drag.reorder
+    func dropInList(_ task: TaskItem, target: TaskItem, position: DropPosition, peers: [TaskItem]) async {
+        guard task.id != target.id else { return }
+        let inside = position == .inside
+        let parentId = inside ? target.id : target.parentId
+        let sameGroup = task.parentId == parentId && task.projectId == target.projectId && task.sectionId == target.sectionId
+        if inside && sameGroup { return }
+        if !inside && sameGroup && orderBy != "sort_order" {
+            notice = "Choose Custom order before dragging tasks."
+            return
+        }
+        var sortOrder: Double?
+        do {
+            if inside {
+                let children = try await api.listTasks(.with {
+                    $0.parentId = target.id
+                    $0.pageSize = 1
+                    $0.orderBy = "sort_order"
+                    $0.includeCompleted = true
+                })
+                sortOrder = (children.tasks.first?.sortOrder ?? 0) - 1
+            } else {
+                let siblings = peers
+                    .filter { $0.parentId == target.parentId && $0.sectionId == target.sectionId && $0.projectId == target.projectId }
+                    .sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }
+                sortOrder = TaskOrder.dropOrder(siblings, moving: task.id, target: target.id, after: position == .after)
+            }
+            guard let sortOrder, !(sameGroup && sortOrder == task.sortOrder) else { return }
+            try await patchTask(task, paths: ["parent_id", "project_id", "section_id", "sort_order"]) { body in
+                body.parentId = parentId
+                body.projectId = target.projectId
+                body.sectionId = target.sectionId
+                body.sortOrder = sortOrder
+            }
+        } catch {
+            notice = describeError(error)
+        }
+    }
+
+    /// Moves a subtask out of its parent, to the end of its group (detach).
+    // feature: task.drag.detach
+    func detach(_ task: TaskItem) async {
+        guard !task.parentId.isEmpty, task.kind != "step" else { return }
+        let peers = tasks.filter { $0.parentId.isEmpty && $0.projectId == task.projectId && $0.sectionId == task.sectionId }
+        let sortOrder = max(0, peers.map { $0.sortOrder ?? 0 }.max() ?? 0) + 1
+        try? await patchTask(task, paths: ["parent_id", "sort_order"], message: "Task moved out of its parent") { body in
+            body.parentId = ""
+            body.sortOrder = sortOrder
+        }
+    }
+
+    // MARK: Selection and batch (TaskWorkspace, useTaskActions.batch)
+
+    /// A click toggles one task; a Shift-click adds every row between the last clicked one and this one.
+    // feature: task.select
+    func select(_ id: String, range: Bool, visible: [String]) {
+        let from = anchor
+        anchor = id
+        if range, !from.isEmpty, from != id, let start = visible.firstIndex(of: from), let end = visible.firstIndex(of: id) {
+            selected.formUnion(visible[min(start, end)...max(start, end)])
+            return
+        }
+        if selected.contains(id) { selected.remove(id) } else { selected.insert(id) }
+    }
+
+    func stopSelecting() {
+        selectMode = false
+        selected = []
+        anchor = ""
+    }
+
+    /// One action on every selected task (`value`: project, date, deadline, priority or label).
+    // feature: task.bulk
+    func batch(_ action: BatchAction, value: String = "") async {
+        let ids = Array(selected)
+        guard !ids.isEmpty else { return }
+        busyIds = Set(ids)
+        notice = ""
+        let subtree = [.complete, .move, .duplicate, .delete].contains(action)
+        var reversals: [() async throws -> Void] = []
+        let undoAll: () async throws -> Void = {
+            for reverse in reversals.reversed() { try await reverse() }
+        }
+        do {
+            var chosen: [TaskItem] = []
+            for id in ids {
+                if let known = tasks.first(where: { $0.id == id }) {
+                    chosen.append(known)
+                } else {
+                    chosen.append(try await api.getTask(.with { $0.name = "tasks/\(id)" }))
+                }
+            }
+            var byId = Dictionary(uniqueKeysWithValues: (tasks + chosen).map { ($0.id, $0) })
+            func ancestor(_ id: String) async throws -> TaskItem? {
+                if id.isEmpty { return nil }
+                if let known = byId[id] { return known }
+                let read = try await api.getTask(.with { $0.name = "tasks/\(id)" })
+                byId[id] = read
+                return read
+            }
+            var covered: [String: [String]] = [:]
+            for task in chosen {
+                var root = task
+                var parent = subtree && chosen.count > 1 ? try await ancestor(task.parentId) : nil
+                var depth = 0
+                while let current = parent, depth < 32 {
+                    if selected.contains(current.id) { root = current }
+                    parent = try await ancestor(current.parentId)
+                    depth += 1
+                }
+                covered[root.id, default: []].append(task.id)
+            }
+            for task in chosen where covered[task.id] != nil {
+                if let reverse = try await writeBatch(task, action, value) { reversals.append(reverse) }
+                if [.deadline, .priority, .label].contains(action) { continue }
+                selected.subtract(covered[task.id] ?? [task.id])
+            }
+            offerUndo(action.notice, undoAll)
+        } catch {
+            if reversals.isEmpty { notice = describeError(error) } else { offerUndo(describeError(error), undoAll) }
+        }
+        taskChanged()
+        await refresh()
+        busyIds = []
+    }
+
+    private func writeBatch(_ task: TaskItem, _ action: BatchAction, _ value: String) async throws -> (() async throws -> Void)? {
+        func write(_ paths: [String], _ set: @escaping (inout TaskItem) -> Void) async throws -> () async throws -> Void {
+            let result = try await update(task, paths: paths, set)
+            return restoreWrite(task, result, paths: paths)
+        }
+        switch action {
+        case .complete:
+            return restoreCompletion(task, try await writeCompletion(task))
+        case .delete:
+            try await api.deleteTask(.with {
+                $0.name = task.name
+                $0.etag = task.etag
+                $0.requestId = TasksConnection.requestId()
+            })
+            return { [api] in
+                _ = try await api.undeleteTask(.with {
+                    $0.name = task.name
+                    $0.requestId = TasksConnection.requestId()
+                })
+            }
+        case .move:
+            return try await write(["project_id", "section_id", "parent_id"]) { body in
+                body.projectId = value
+                body.sectionId = ""
+                body.parentId = ""
+            }
+        case .priority:
+            return try await write(["priority"]) { $0.priority = Int(value) ?? 4 }
+        case .deadline:
+            return try await write(["deadline"]) { $0.deadline = value }
+        case .duplicate:
+            let source = try await api.getTask(.with { $0.name = task.name })
+            let copy = try await api.duplicateTask(.with {
+                $0.name = source.name
+                $0.etag = source.etag
+                $0.requestId = TasksConnection.requestId()
+            })
+            return { [api] in
+                let current = try await api.getTask(.with { $0.name = copy.name })
+                try await api.deleteTask(.with {
+                    $0.name = current.name
+                    $0.etag = current.etag
+                    $0.requestId = TasksConnection.requestId()
+                })
+            }
+        case .label:
+            if task.labelIds.contains(value) { return nil }
+            return try await write(["label_ids"]) { $0.labelIds = task.labelIds + [value] }
+        case .date:
+            let zone = task.dueTimezone.isEmpty ? timeZone : task.dueTimezone
+            let schedule = try await scheduled(date: value, time: TaskDates.clock(task.dueDatetime, zone), zone: zone)
+            var paths = ["due_date", "due_datetime", "due_timezone"]
+            if value.isEmpty { paths.append("recurrence") }
+            return try await write(paths) { body in
+                body.dueDate = schedule.date
+                body.dueDatetime = schedule.datetime
+                body.dueTimezone = schedule.zone
+                if value.isEmpty { body.recurrence = "" }
+            }
+        }
+    }
+
+    // MARK: Opening tasks and editors
+
+    /// New task from the current page: the project of a project page, today's date on Today (addTask).
+    // feature: task.add
+    func addTask() {
+        var defaults = TaskItem()
+        defaults.projectId = route.page == .project ? route.id : ""
+        defaults.dueDate = route.page == .today ? today : ""
+        editor = EditorRequest(defaults: defaults)
+    }
+
+    func addTask(on date: String) {
+        var defaults = TaskItem()
+        defaults.dueDate = date
+        editor = EditorRequest(defaults: defaults)
+    }
+
+    /// The details of a task: GetTask answers the whole task, planning facts included.
+    // feature: task.details
+    func openTask(_ id: String, previous: [String] = []) async {
+        do {
+            let task = try await api.getTask(.with { $0.name = "tasks/\(id)" })
+            editor = EditorRequest(task: task, previous: previous)
+        } catch {
+            notice = describeError(error)
+        }
+    }
+}
+
+enum DropPosition: Sendable { case before, after, inside }
+
+extension TaskItem {
+    /// The content fields details write, copied from a draft.
+    static func copyContent(from draft: TaskItem, into body: inout TaskItem) {
+        body.title = draft.title
+        body.description = draft.description
+        body.projectId = draft.projectId
+        body.sectionId = draft.sectionId
+        body.parentId = draft.parentId
+        body.labelIds = draft.labelIds
+        body.priority = draft.priority
+        body.dueDate = draft.dueDate
+        body.dueDatetime = draft.dueDatetime
+        body.dueTimezone = draft.dueTimezone
+        body.deadline = draft.deadline
+        body.durationMinutes = draft.durationMinutes
+        body.recurrence = draft.recurrence
+        body.kind = draft.kind
+        body.effort = draft.effort
+        body.keyResultId = draft.keyResultId
+    }
+
+    static func sameContent(_ a: TaskItem, _ b: TaskItem) -> Bool {
+        var left = TaskItem()
+        var right = TaskItem()
+        copyContent(from: a, into: &left)
+        copyContent(from: b, into: &right)
+        return left == right
+    }
+
+    /// A body holding `before`'s values of `paths` (snake_case), for Undo.
+    static func restoreBody(from before: TaskItem, name: String, etag: String, paths: [String]) -> TaskItem {
+        let object = before.wireObject().filter { paths.contains($0.key) }
+        var body = (try? TaskItem(wireObject: object)) ?? TaskItem()
+        body.name = name
+        body.etag = etag
+        return body
+    }
+}
+
+/// The sort order of a task dropped before or after a sibling (tasks/web/src/task-order.ts taskDropOrder).
+enum TaskOrder {
+    static func dropOrder(_ siblings: [TaskItem], moving: String, target: String, after: Bool) -> Double? {
+        let remaining = siblings.filter { $0.id != moving }
+        guard let index = remaining.firstIndex(where: { $0.id == target }) else { return nil }
+        let position = index + (after ? 1 : 0)
+        let previous = position > 0 ? remaining[position - 1] : nil
+        let next = position < remaining.count ? remaining[position] : nil
+        if let previous, let next { return ((previous.sortOrder ?? 0) + (next.sortOrder ?? 0)) / 2 }
+        if let next { return (next.sortOrder ?? 0) - 1 }
+        return (previous?.sortOrder ?? 0) + 1
+    }
+}
