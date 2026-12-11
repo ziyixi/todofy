@@ -65,7 +65,9 @@ owner 的模型预算是每月一个总额，唯一的声明在 `worker/src/budg
   到线即停接新调用，答 `MODEL_SPEND_LIMIT`。三家各算各的，各有一个部分索引（迁移 0005、0006、0008）。
 - `callers`：Router 接受的每个调用方（owner 控制台、Mailsort、Todofy、Newsletter 和两个私有调用方）各有月度上限
   `cap_usd`、在途上限 `inflight` 和单次调用的估价上界 `per_call_usd`。调用方本月在三家的记录估价合计到上限即停
-  （`CALLER_SPEND_LIMIT`，`RESOURCE_EXHAUSTED`，到月底恢复）；普通调用在它已有 `inflight` 个调用运行时等待
+  （`CALLER_SPEND_LIMIT`，`RESOURCE_EXHAUSTED`，到月底恢复。调用方可写 `counted_from`：该 UTC 月只计这一时刻之后的
+  估价，下月起恢复整月计。上限 2026-12-11 才生效，Newsletter、Todofy、Mailsort 由此不把此前无上限时的花费算进 12 月
+  上限）；普通调用在它已有 `inflight` 个调用运行时等待
   （`CALLER_INFLIGHT_LIMIT`，`RESOURCE_EXHAUSTED`，`retry-after` 30 秒）。私有批处理按预留计入估价（见下文），
   不占在途名额，但预留加已记录估价必须放得进上限。
 
