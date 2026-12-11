@@ -25,11 +25,6 @@
       "count": 1
     }
   },
-  "src/evidence.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "src/extract/html.ts": {
     "complexity": {
       "count": 1
