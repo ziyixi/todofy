@@ -31,6 +31,7 @@ worker_package(
         "//proto/dashboard/mcp/v1:ts",
         "//proto/dashboard/ops/v1:ts",
         "//proto/graph/query/v1:ts",
+        "//proto/graph/review/v1:ts",
         "//proto/notes/v1:ts",
         "//proto/ops/catalog/v1:ts",
         "//proto/ops/v1:ts",

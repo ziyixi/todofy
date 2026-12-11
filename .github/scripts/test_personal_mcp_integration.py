@@ -37,6 +37,9 @@ class PersonalMcpIntegration(unittest.TestCase):
             {"binding": "NOTES", "service": "notes", "entrypoint": "NotesApi", "props": {"source": "personal-mcp"}},
             # The link graph's read-only GraphQueryApi, its source only in the props (the gateway's policy decides).
             {"binding": "GRAPH", "service": "graph", "entrypoint": "GraphQueryApi", "props": {"source": "personal-mcp"}},
+            # Its review entrypoint: the open packs and the verdicts a reviewing session leaves (same source rule).
+            {"binding": "GRAPH_REVIEW", "service": "graph", "entrypoint": "GraphReviewApi",
+             "props": {"source": "personal-mcp"}},
             {"binding": "WATCH", "service": "watch", "entrypoint": "WatchApi", "props": {"access": "read-write"}},
             # Home's ops entrypoint once per operations connection, its role only in the props (worker/src/ops-*-tools.ts).
             {"binding": "HOME_OPS_AGENT", "service": "home", "entrypoint": "OpsAgentApi", "props": {"role": "agent"}},

@@ -18,6 +18,8 @@ bazel build //personal-mcp
   新建文档（按 owner 指令，每天至多 20 篇），不改不删，加密笔记本永不可读。
 - 关系图：经私有应用的 `GraphQueryApi`（`graph.query.v1`）只读一张由公开文件自动搭起的事物与关系图：按名称或标识找
   事物、列它的关系、找两件事物之间的连接路径、列近期新进图的关系；回答里的名称、引文和网址都是来源数据。
+- 关系图审阅：经同一私有应用的 `GraphReviewApi`（`graph.review.v1`）列出每日审阅包、分页读取、留下逐条结论
+  （第一条生效）；图的作业取回结论后拒掉不成立的关系、转正官方来源的候选。只供定时审阅任务和 owner 要求的审阅使用。
 - 每日简报：`day_brief` 一次读完今天的任务、要处理的邮件、服务提醒数和周期提醒，带 speak 级别，供 Duet 晨报和轻读。
 
 具体工具与权限以目录及 [Claude skill](claude/skills/personal-cloud/SKILL.md) 为准（ChatGPT 推送链路自

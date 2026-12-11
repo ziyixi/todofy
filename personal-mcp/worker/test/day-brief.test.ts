@@ -2,6 +2,7 @@ import type { ReadHomeResponse } from '@ziyixi/proto/dashboard/mcp/v1/home_servi
 import { expect, it } from 'vitest';
 import { DAY_BRIEF_INSTRUCTIONS, registerDayBrief } from '../src/day-brief.ts';
 import type { ContentToolEnv } from '../src/content.ts';
+import type { GraphReviewService } from '@ziyixi/proto/graph/review/v1/graph_review_service_wire';
 import { createToolCaller } from './harness.ts';
 
 const NOW = new Date('2026-10-21T15:30:00Z');
@@ -141,6 +142,7 @@ function setup(
     now?: Date;
     weeklyCycles?: unknown[];
     edition?: { issue_date: string; title: string; items: unknown[] } | 'broken';
+    reviewPacks?: unknown;
   } = {},
 ) {
   const seen: Seen[] = [];
@@ -152,7 +154,22 @@ function setup(
         return Promise.resolve(backend(url.pathname, url.searchParams));
       },
     }) as unknown as Fetcher;
-  const env: ContentToolEnv = {
+  const reviewCalls: unknown[] = [];
+  const review =
+    sources.reviewPacks === undefined
+      ? {}
+      : {
+          GRAPH_REVIEW: {
+            listReviewPacks: (request: unknown) => {
+              reviewCalls.push(request);
+              return sources.reviewPacks instanceof Error
+                ? Promise.reject(sources.reviewPacks)
+                : Promise.resolve(sources.reviewPacks);
+            },
+          } as unknown as GraphReviewService,
+        };
+  const env: ContentToolEnv & { GRAPH_REVIEW?: GraphReviewService } = {
+    ...review,
     TODOFY_MAIL: binding('mail', sources.mail ?? MAIL),
     TASKS: binding('tasks', sources.tasks ?? TASKS),
     RECALL: binding('mail', () => new Response(null, { status: 500 })),
@@ -195,7 +212,7 @@ function setup(
   const call = createToolCaller('day-brief', (server) => {
     registerDayBrief(server, env, notices, () => sources.now ?? NOW, newsletter);
   });
-  return { seen, call };
+  return { seen, call, reviewCalls };
 }
 
 it('reads the whole day in one call with short fields and a report for the morning', async () => {
@@ -425,4 +442,42 @@ it('names the newest newsletter edition in the morning brief only, and never fai
   const broken = (await setup({ edition: 'broken' }).call('day_brief', {})).result;
   expect(broken?.isError).toBeUndefined();
   expect(broken?.structuredContent).not.toHaveProperty('newsletter');
+});
+
+it("relays the link graph review's newest report left since the last morning, in the morning brief only", async () => {
+  const pack = (day: string, reported_time?: string) => ({
+    day,
+    built_time: `${day}T12:50:00Z`,
+    total_items: 80,
+    judged_items: 80,
+    ...(reported_time
+      ? { report: { summary: `Synthetic report for ${day}.`, reviewer: 'claude-opus-5-5', reported_time } }
+      : {}),
+  });
+  const reviewPacks = {
+    packs: [pack('2026-10-21'), pack('2026-10-20', '2026-10-21T13:00:00Z'), pack('2026-10-19', '2026-10-19T13:00:00Z')],
+  };
+  const morning = setup({ reviewPacks });
+  const full = (await morning.call('day_brief', {})).result?.structuredContent as Record<string, unknown>;
+  expect(full['graph_review']).toEqual({
+    day: '2026-10-20',
+    summary: 'Synthetic report for 2026-10-20.',
+    reported_time: '2026-10-21T13:00:00Z',
+  });
+  expect(morning.reviewCalls).toEqual([{}]);
+  expect(DAY_BRIEF_INSTRUCTIONS).toContain('graph_review');
+  // An older report is not news; a light read never asks; a review that cannot be read is named and nothing else fails.
+  const stale = (
+    await setup({ reviewPacks: { packs: [pack('2026-10-19', '2026-10-19T13:00:00Z')] } }).call('day_brief', {})
+  ).result?.structuredContent;
+  expect(stale).not.toHaveProperty('graph_review');
+  const light = setup({ reviewPacks });
+  expect((await light.call('day_brief', { mode: 'light' })).result?.structuredContent).not.toHaveProperty(
+    'graph_review',
+  );
+  expect(light.reviewCalls).toEqual([]);
+  const down = (await setup({ reviewPacks: new Error('Synthetic outage') }).call('day_brief', {})).result
+    ?.structuredContent as Record<string, unknown>;
+  expect(down).not.toHaveProperty('graph_review');
+  expect(down['unavailable']).toEqual(['graph_review']);
 });
