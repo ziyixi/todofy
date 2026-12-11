@@ -68,7 +68,9 @@ suppressions, counted per file and rule): a count that rises fails, one that fal
 every current finding, only when a rule or a package is first turned on. Every lint runs the root's ESLint: an app's
 `package.json` lists no ESLint package, `worker_package` and `web_package` take no `eslint`, and a config imports only
 `tools/config/eslint.mjs` (which re-exports `tseslint` and `globals`); `test_lint_coverage.py` fails otherwise. Only
-the website keeps its own ESLint, for Next.js's configuration.
+the website keeps its own ESLint, for Next.js's configuration. The private checkout's packages call the same
+`eslint_test` with the same presets and Prettier options; they pass `source_root` (the checkout's directory here), so
+`bazel run`'s `ESLINT_SUPPRESSIONS` and `PRETTIER` modes write into it.
 
 Every lint test also checks its files' formatting: Prettier with the root `.prettierrc.yaml` (120 columns, single
 quotes, trailing commas, tagged templates left alone) must leave each file unchanged, except what the root

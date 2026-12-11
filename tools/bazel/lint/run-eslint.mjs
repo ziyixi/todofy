@@ -11,7 +11,7 @@
 // `PRETTIER=write bazel run //<package>:lint` formats the package's files in the source tree (as `pnpm format` does for
 // the whole repository).
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const SUPPRESSIONS = 'eslint-suppressions.json';
@@ -30,9 +30,17 @@ const root = process.env.TEST_SRCDIR
   ? resolve(process.env.TEST_SRCDIR, process.env.TEST_WORKSPACE)
   : resolve(process.env.JS_BINARY__RUNFILES ?? process.env.RUNFILES_DIR ?? `${process.argv[1]}.runfiles`, '_main');
 const [manifest, binary] = process.argv.slice(2);
-const { args, files, format } = JSON.parse(readFileSync(resolve(root, manifest), 'utf8'));
-// The test's working directory is the package (js_test chdir); files are relative to it.
-const source = (file) => join(workspace, relative(root, process.cwd()), file);
+const { args, files, format, source: directory } = JSON.parse(readFileSync(resolve(root, manifest), 'utf8'));
+if ((mode !== '' || write !== '') && directory === null) {
+  throw new Error(
+    "this package's repository is not in the source tree: its eslint_test names its directory (source_root)",
+  );
+}
+// The test's working directory is the package (js_test chdir); files are relative to it. In the source tree it is
+// the package's directory (`directory`, below the private checkout's for its packages).
+const source = (file) => join(workspace, directory, file);
+// Every file takes the root's options, the private checkout's too (its runfiles sit beside the main repository's).
+const config = resolve(root, '.prettierrc.yaml');
 
 /** The files Prettier would change; under PRETTIER=write, formats them in the source tree instead. */
 async function unformatted() {
@@ -42,8 +50,8 @@ async function unformatted() {
   const out = [];
   for (const file of files.filter((name) => FORMATTED.test(name))) {
     if ((await prettier.getFileInfo(resolve(file), { ignorePath })).ignored) continue;
-    const options = await prettier.resolveConfig(resolve(file), { editorconfig: false });
-    if (options === null) throw new Error(`no .prettierrc.yaml above ${file}`);
+    const options = await prettier.resolveConfig(resolve(file), { config, editorconfig: false });
+    if (options === null) throw new Error(`no ${config}`);
     const text = readFileSync(write === '' ? file : source(file), 'utf8');
     const formatted = await prettier.format(text, { ...options, filepath: resolve(file) });
     if (formatted === text) continue;
