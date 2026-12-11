@@ -45,11 +45,6 @@
       "count": 3
     }
   },
-  "src/priority-setup.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "src/writes.ts": {
     "complexity": {
       "count": 1
