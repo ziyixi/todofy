@@ -44,9 +44,19 @@ _INTEGER = re.compile(r"[+-]?[0-9]+")
 # the codec checks on every write.
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
+
 # todofy.report.v1.ReportStatus by its wire names (OK is "ok"), as D1's status column stores them.
-ReportStatus = StrEnum("ReportStatus", [(member.name, wire_name(member)) for member in pb.ReportStatus if member != 0])
-ReportStatus.__doc__ = "What a report is (todofy.report.v1.ReportStatus), by its wire names."
+def _report_status() -> Any:
+    """todofy.report.v1.ReportStatus by its wire names. Its members come from the generated enum at import time,
+    which the type checker does not see, so it is typed like the generated module."""
+    status = StrEnum(  # type: ignore[misc]  # computed members, read from the generated enum
+        "ReportStatus", [(member.name, wire_name(member)) for member in pb.ReportStatus if member != 0]
+    )
+    status.__doc__ = "What a report is (todofy.report.v1.ReportStatus), by its wire names."
+    return status
+
+
+ReportStatus = _report_status()
 
 
 @dataclass(frozen=True, slots=True)

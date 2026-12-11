@@ -178,7 +178,8 @@ def documents() -> list[tuple[str, Any]]:
     for name, document in fixtures().items():
         out.append((name, document))
         out += [(f"{name}#{i}", changed) for i, changed in enumerate(mutations(document))]
-    out += [("not an object", value) for value in (None, [], "x", 1)]
+    not_objects: tuple[object, ...] = (None, [], "x", 1)
+    out += [("not an object", value) for value in not_objects]
     out += [
         ("no message", {"type": "mail.received.v1"}),
         ("message is null", {**fixtures()["plain_text"], "message": None}),

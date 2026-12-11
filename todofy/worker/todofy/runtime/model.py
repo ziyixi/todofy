@@ -98,6 +98,7 @@ async def generate(
     available = True
     cost: int | None = 0
     retry_after = 0.0
+    code: Code | None
     result = ModelResult(ModelVerdict(False, Code.SUMMARY_FAILED), "", model, 0)
     for selected in dict.fromkeys((model, *fallback_models)):
         if deadline_ms <= now_ms():
@@ -130,27 +131,27 @@ async def generate(
             if rejected:
                 break
             continue
-        error, usage = answer.error, answer.usage
+        refusal, usage = answer.error, answer.usage
         if usage is not None:
             tokens += usage.input_tokens + usage.output_tokens
             prompt_tokens += usage.input_tokens
         available &= usage is not None and usage.available
         estimate = None if usage is None else usage.estimated_cost_microusd
         cost = None if cost is None or estimate is None else cost + estimate
-        retry_after = max(retry_after, 0 if error is None else error.retry_after_seconds)
+        retry_after = max(retry_after, 0 if refusal is None else refusal.retry_after_seconds)
         code = (
             None
-            if error is None
+            if refusal is None
             else (
                 Code.LLM_QUOTA
-                if error.reason in {"MODEL_QUOTA", "MODEL_RATE_LIMIT", "MODEL_SPEND_LIMIT"}
+                if refusal.reason in {"MODEL_QUOTA", "MODEL_RATE_LIMIT", "MODEL_SPEND_LIMIT"}
                 else Code.LLM_REQUEST_REJECTED
-                if error.reason in {"MODEL_AUTH", "MODEL_NOT_CONFIGURED"}
+                if refusal.reason in {"MODEL_AUTH", "MODEL_NOT_CONFIGURED"}
                 else Code.SUMMARY_FAILED
             )
         )
         result = ModelResult(
-            ModelVerdict(error is None, code, retry_after),
+            ModelVerdict(refusal is None, code, retry_after),
             answer.output,
             answer.model or selected,
             tokens,
@@ -159,6 +160,6 @@ async def generate(
             available,
             cost,
         )
-        if error is None or code == Code.LLM_REQUEST_REJECTED:
+        if refusal is None or code == Code.LLM_REQUEST_REJECTED:
             break
     return result

@@ -10,7 +10,7 @@ offers no reportOps since 2026-10-21: Home creates the daily reminder itself.
 import json
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from typing import Any
 
 import pytest
@@ -75,7 +75,7 @@ def seed(stack: OpsStack, event_id: str, state: str, *, body: bytes | None, crea
 
 @pytest.fixture(scope="module")
 def launch_stack(tmp_path_factory: pytest.TempPathFactory, gemini: ModelRouterFake) -> Iterator[StackLaunch]:
-    running: list[Iterator[OpsStack]] = []
+    running: list[Generator[OpsStack]] = []
 
     def start(**overrides: str) -> OpsStack:
         process = start_ops_stack(tmp_path_factory.mktemp("ops"), pipeline_vars(gemini) | overrides)
@@ -240,7 +240,7 @@ def test_set_guard_is_idempotent_bounded_and_expires(stack: OpsStack) -> None:
     short = stack.ok("setGuard", shed | {"until": stamp(time.time() + 2)}, definition="GuardState")
     assert short["level"] == "shed"
     time.sleep(3)
-    normal = {"level": "normal", "reason": None, "until": None, "set_at": None, "deferred": []}
+    normal: dict[str, object] = {"level": "normal", "reason": None, "until": None, "set_at": None, "deferred": []}
     assert stack.ok("status", definition="OpsStatus")["guard"] == normal
     assert stack.ok("setGuard", {"level": "normal", "reason": "done", "until": None}, definition="GuardState") == normal
 

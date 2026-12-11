@@ -417,7 +417,9 @@ class TodofyCore(DurableObject):
             columns = {"attempt_count": 0, "crashes": 0, "next_attempt_at": now}
         else:  # allowed_actions offers nothing else but DISMISS
             to, code, columns = EventState.IGNORED, Code.DISMISSED_BY_OWNER, {"next_attempt_at": 0}
-        moved = await ledger.transition(db, row, to, actor=ledger.OWNER, now=now, code=code, action=recorded, **columns)
+        moved = await ledger.transition(
+            db, row, to, actor=ledger.OWNER, now=now, code=code, completed=None, action=recorded, **columns
+        )
         if moved is None:
             return ApiError.VERSION_CONFLICT
         _log(reconcile=action, event_id=event_id, state=to)

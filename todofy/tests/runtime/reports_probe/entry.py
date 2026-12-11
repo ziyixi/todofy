@@ -153,6 +153,8 @@ class Default(WorkerEntrypoint):
             case "/ledger/transition":
                 # ledger.transition from a row snapshot whose state and version the test chooses.
                 row = await ledger.get(self.env.DB, args["source_id"], args["event_id"])
+                if row is None:
+                    raise LookupError("the test names an event it stored")
                 snapshot = replace(row, state=EventState(args["from_state"]), version=args["version"])
                 action = ledger.OwnerAction(**args["action"]) if args.get("action") else None
                 moved = await ledger.transition(

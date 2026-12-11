@@ -103,7 +103,8 @@ def export(db: sqlite3.Connection, root: Path, table: sql.Table, prefix: str, pa
     """What runtime/backup.py stores for one table: its pages (and deferred values), a part per two pages."""
     db.row_factory = sqlite3.Row
     max_rid = db.execute(sql.max_rowid(table)).fetchone()["n"] or 0
-    parts, last, pages = [], 0, 0
+    parts: list[dict[str, Any]] = []
+    last, pages = 0, 0
     part = layout.Part()
     while rows := db.execute(sql.page(table), (last, max_rid, page_rows)).fetchall():
         for group in (

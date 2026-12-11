@@ -105,6 +105,8 @@ class FakeServer:
     @property
     def url(self) -> str:
         host, port = self._httpd.server_address[:2]
+        if not isinstance(host, str):
+            raise TypeError("the fake listens on a numeric IPv4 address")
         return f"http://{host}:{port}"
 
     def queue(self, method: str, path: str, reply: Reply) -> None:

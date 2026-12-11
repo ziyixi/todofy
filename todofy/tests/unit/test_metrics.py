@@ -157,7 +157,8 @@ class Store:
     """The object's ``ctx.storage.sql``: records ``exec`` calls, or fails every one."""
 
     def __init__(self, fail: bool = False) -> None:
-        self.fail, self.calls = fail, []
+        self.fail = fail
+        self.calls: list[tuple[Any, ...]] = []
 
     def exec(self, *args: Any) -> None:
         if self.fail:
@@ -167,7 +168,8 @@ class Store:
 
 class Dataset:
     def __init__(self, fail: bool = False) -> None:
-        self.fail, self.points = fail, []
+        self.fail = fail
+        self.points: list[Any] = []
 
     def writeDataPoint(self, point: Any) -> None:
         if self.fail:

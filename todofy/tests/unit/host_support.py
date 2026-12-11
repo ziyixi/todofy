@@ -118,11 +118,15 @@ def stubbed_pyodide(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]
     before = set(sys.modules)
     clock = {"ms": 0}
     stubs = {name: types.ModuleType(name) for name in ("js", "pyodide", "pyodide.ffi", "workers")}
-    stubs["js"].Date = types.SimpleNamespace(now=lambda: clock["ms"])
-    stubs["js"].Object = types.SimpleNamespace(fromEntries=lambda entries: dict(entries))
-    stubs["pyodide.ffi"].to_js = lambda value, dict_converter=None: value
-    stubs["pyodide.ffi"].JsException = type("JsException", (Exception,), {})
-    stubs["workers"].fetch = None
+    vars(stubs["js"]).update(
+        Date=types.SimpleNamespace(now=lambda: clock["ms"]),
+        Object=types.SimpleNamespace(fromEntries=lambda entries: dict(entries)),
+    )
+    vars(stubs["pyodide.ffi"]).update(
+        to_js=lambda value, dict_converter=None: value,
+        JsException=type("JsException", (Exception,), {}),
+    )
+    vars(stubs["workers"]).update(fetch=None)
     for name in ("DurableObject", "Response", "WorkerEntrypoint", "Request"):
         setattr(stubs["workers"], name, object)
     for name, module in stubs.items():

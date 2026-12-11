@@ -4,6 +4,8 @@ messages (proto/todofy/ui/v1), and the IDL's enums against core/vocab.py."""
 import json
 import re
 from pathlib import Path
+from types import ModuleType
+from typing import Any
 
 import pytest
 from ziyixi_proto.todofy.ui.v1 import mail_event_pb, reports_pb, status_pb
@@ -362,7 +364,7 @@ GET_EVENT = f'{{"name": "mailEvents/{EVENT}"}}'
 
 
 class Stubs:
-    def __init__(self, owner_ui: object, api: object, js_exception: type[Exception]) -> None:
+    def __init__(self, owner_ui: ModuleType, api: ModuleType, js_exception: type[Exception]) -> None:
         self.owner_ui = owner_ui
         self.api = api
         self.JsException = js_exception
@@ -390,7 +392,7 @@ class Coordinator:
         self.detail = detail
         self.sql = sql
         self.reconcile_refused = None
-        self.recompute_result = (200, {})
+        self.recompute_result: tuple[int, dict[str, object]] = (200, {})
 
     async def event_detail(self, _event_id: str) -> object:
         if self.error is not None:
@@ -431,7 +433,7 @@ def handle(
     env: object = None,
     owner: str = OWNER,
     cursor: str | None = None,
-) -> dict[str, object]:
+) -> dict[str, Any]:
     import asyncio
     import types
 

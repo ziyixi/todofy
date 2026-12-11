@@ -18,12 +18,22 @@ from tests import mail_contract
 from tests.unit.host_support import D1, HostGemini, ObjectSql, error_reply, stubbed_pyodide, text_reply
 from todofy.core import op_catalog as rules
 from todofy.core import ops
+from todofy.core.vocab import EventState
 
 NOW = 1_792_240_000  # 2026-10-17T12:26:40Z
 NOW_MS = NOW * 1000
 DAY = 86_400
 CAP = rules.OPERATION_TABLE[rules.RETRY_STUCK_EVENTS].model_microusd
-PER_DAY = rules.OPERATION_TABLE[rules.RETRY_STUCK_EVENTS].per_utc_day
+
+
+def _per_day() -> int:
+    cap = rules.OPERATION_TABLE[rules.RETRY_STUCK_EVENTS].per_utc_day
+    if cap is None:
+        raise AssertionError("retry_stuck_events has a daily cap")
+    return cap
+
+
+PER_DAY = _per_day()
 SOURCE = "mail-hero-personal"
 PLAIN = json.loads(mail_contract.fixtures()["plain_text"].read_text())
 
@@ -523,7 +533,7 @@ def test_an_attempt_the_object_lost_after_its_call_goes_back_and_is_settled_by_t
 
     async def evicted(row: Any, now: int, attempt: Any = None) -> None:
         attempt.begin(row.event_id, row.version)
-        await ledger.transition(host.db, row, "summarizing", actor="worker", now=now)
+        await ledger.transition(host.db, row, EventState.SUMMARIZING, actor="worker", now=now)
         raise RuntimeError("evicted")
 
     host.core._summarize = evicted
