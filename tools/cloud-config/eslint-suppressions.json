@@ -1,0 +1,15 @@
+{
+  "worker-deploy.mjs": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "worker-secrets.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  }
+}

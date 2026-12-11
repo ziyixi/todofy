@@ -1,0 +1,55 @@
+{
+  "src/batch.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/cleanup.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "src/drill.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/dropbox.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/http.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/objects.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "src/ops-status.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/scan.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "test/backup.test.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "test/runtime/harness.ts": {
+    "complexity": {
+      "count": 1
+    }
+  }
+}

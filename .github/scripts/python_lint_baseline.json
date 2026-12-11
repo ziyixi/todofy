@@ -9,6 +9,7 @@
     "RUF005": 1
   },
   ".github/scripts/infra_guard.py": {
+    "C901": 1,
     "E501": 1,
     "UP037": 2
   },
@@ -17,12 +18,14 @@
     "SIM108": 1
   },
   ".github/scripts/private_revision.py": {
+    "PLR0917": 1,
     "RUF100": 1
   },
   ".github/scripts/private_source.py": {
     "RUF100": 2
   },
   ".github/scripts/test_app_isolation.py": {
+    "C901": 1,
     "E501": 2,
     "I001": 1,
     "SIM102": 1,
@@ -92,11 +95,13 @@
   },
   ".github/scripts/test_reconcile_workflow.py": {
     "E402": 2,
-    "E501": 1
+    "E501": 1,
+    "PLR0917": 2
   },
   ".github/scripts/test_release_probes.py": {
     "E501": 8,
-    "E731": 2
+    "E731": 2,
+    "PLR0917": 2
   },
   ".github/scripts/test_shared_code.py": {
     "E402": 1,
@@ -142,8 +147,10 @@
     "UP045": 1
   },
   "infra/scripts/infra_state.py": {
+    "C901": 1,
     "E501": 3,
     "I001": 2,
+    "PLR0917": 3,
     "SIM105": 1,
     "UP017": 2,
     "UP035": 1,
@@ -157,6 +164,7 @@
     "I001": 1
   },
   "infra/scripts/reconcile_policy.py": {
+    "PLR0917": 1,
     "RUF059": 1
   },
   "infra/tests/test_apply_diagnostics.py": {
@@ -166,6 +174,7 @@
     "B905": 1,
     "F401": 1,
     "I001": 1,
+    "PLR0917": 5,
     "RUF005": 2,
     "RUF059": 6,
     "SIM117": 3,
@@ -182,8 +191,11 @@
   },
   "mail-hero/deploy/backup/mailhero_backup.py": {
     "B905": 1,
+    "C901": 1,
     "E501": 10,
     "I001": 1,
+    "PLR0915": 1,
+    "PLR0917": 1,
     "SIM102": 1,
     "SIM105": 3,
     "SIM300": 1,
@@ -196,6 +208,7 @@
   "mail-hero/deploy/backup/test_backup.py": {
     "E501": 3,
     "I001": 1,
+    "PLR0917": 1,
     "UP017": 1
   },
   "mail-hero/deploy/backup/test_native_backup.py": {
@@ -215,7 +228,9 @@
   },
   "packages/research-datasets/src/research_datasets/client.py": {
     "B905": 3,
-    "E501": 1
+    "C901": 1,
+    "E501": 1,
+    "PLR0915": 1
   },
   "packages/research-datasets/src/research_datasets/clocks.py": {
     "B905": 1
@@ -224,64 +239,111 @@
     "SIM105": 2
   },
   "packages/research-datasets/src/research_datasets/events.py": {
-    "B905": 8
+    "B905": 8,
+    "PLR0915": 1,
+    "PLR0917": 3
   },
   "packages/research-datasets/src/research_datasets/extra_features.py": {
     "B905": 5,
+    "C901": 3,
+    "PLR0915": 3,
     "SIM108": 2
   },
   "packages/research-datasets/src/research_datasets/fundamentals.py": {
     "E501": 2,
+    "PLR0917": 3,
     "RUF005": 2
   },
   "packages/research-datasets/src/research_datasets/fundamentals_derived.py": {
     "B905": 1,
+    "C901": 9,
+    "PLR0915": 7,
+    "PLR0917": 5,
     "RUF005": 2,
     "RUF100": 1
   },
+  "packages/research-datasets/src/research_datasets/groups/domain.py": {
+    "C901": 3,
+    "PLR0915": 3
+  },
+  "packages/research-datasets/src/research_datasets/groups/price.py": {
+    "PLR0915": 1
+  },
   "packages/research-datasets/src/research_datasets/groups/signals.py": {
+    "C901": 3,
+    "PLR0915": 4,
     "SIM108": 2
   },
   "packages/research-datasets/src/research_datasets/industry.py": {
-    "B905": 1
+    "B905": 1,
+    "PLR0915": 1
+  },
+  "packages/research-datasets/src/research_datasets/labels.py": {
+    "PLR0915": 1,
+    "PLR0917": 4
   },
   "packages/research-datasets/src/research_datasets/materialize.py": {
+    "C901": 3,
     "E501": 1,
+    "PLR0915": 2,
     "RUF100": 2
   },
   "packages/research-datasets/src/research_datasets/ml_publish.py": {
     "SIM105": 1
   },
   "packages/research-datasets/src/research_datasets/panels.py": {
+    "C901": 1,
     "E501": 7,
+    "PLR0915": 1,
+    "PLR0917": 1,
     "RUF005": 2
   },
   "packages/research-datasets/src/research_datasets/raw_diagnostics.py": {
+    "C901": 2,
+    "PLR0915": 1,
     "RUF100": 1
   },
   "packages/research-datasets/src/research_datasets/release_features.py": {
     "B905": 1,
-    "E501": 1
+    "C901": 1,
+    "E501": 1,
+    "PLR0915": 1
+  },
+  "packages/research-datasets/src/research_datasets/risk.py": {
+    "PLR0917": 1
   },
   "packages/research-datasets/src/research_datasets/sec_events.py": {
     "B905": 14,
+    "C901": 3,
+    "PLR0915": 3,
     "RUF005": 1,
     "SIM109": 1
   },
   "packages/research-datasets/src/research_datasets/stores.py": {
+    "C901": 4,
+    "PLR0915": 3,
+    "PLR0917": 2,
     "SIM108": 1
   },
   "packages/research-datasets/src/research_datasets/training.py": {
-    "E501": 1
+    "C901": 4,
+    "E501": 1,
+    "PLR0915": 5
   },
   "packages/research-datasets/src/research_datasets/valuation.py": {
     "B007": 1,
     "B905": 4,
+    "C901": 2,
+    "PLR0915": 2,
+    "PLR0917": 1,
     "RUF005": 1
   },
   "packages/research-datasets/tests/reference.py": {
     "B905": 1,
+    "C901": 4,
     "E501": 2,
+    "PLR0915": 2,
+    "PLR0917": 4,
     "RUF005": 2
   },
   "packages/research-datasets/tests/test_candidates.py": {
@@ -297,6 +359,9 @@
   "packages/research-datasets/tests/test_extra_features.py": {
     "E501": 2
   },
+  "packages/research-datasets/tests/test_fundamentals_truncation.py": {
+    "PLR0917": 1
+  },
   "packages/research-datasets/tests/test_industry.py": {
     "E501": 1
   },
@@ -308,20 +373,30 @@
     "RUF005": 1
   },
   "packages/research-datasets/tests/test_sdk_v26.py": {
-    "E501": 2
+    "E501": 2,
+    "PLR0915": 1,
+    "PLR0917": 1
   },
   "packages/research-datasets/tests/test_sdk_v27.py": {
-    "E501": 2
+    "E501": 2,
+    "PLR0915": 1,
+    "PLR0917": 1
   },
   "packages/research-datasets/tests/test_sdk_v28.py": {
     "B905": 1,
     "E501": 1
   },
+  "packages/research-datasets/tests/test_sdk_v29.py": {
+    "PLR0917": 2
+  },
   "packages/research-datasets/tests/test_sdk_v29_features.py": {
-    "E721": 1
+    "E721": 1,
+    "PLR0917": 1
   },
   "packages/research-datasets/tests/test_sec_events.py": {
-    "B905": 2
+    "B905": 2,
+    "PLR0915": 1,
+    "PLR0917": 1
   },
   "packages/research-datasets/tests/test_stores_and_materialize.py": {
     "E501": 4
@@ -339,6 +414,9 @@
     "RUF021": 1
   },
   "platform/src/personal_cloud/deployment/controller.py": {
+    "C901": 1,
+    "PLR0915": 1,
+    "PLR0917": 1,
     "RUF100": 3,
     "SIM105": 1
   },
@@ -348,6 +426,9 @@
   "platform/src/personal_cloud/deployment/reconcile.py": {
     "B905": 1
   },
+  "platform/src/personal_cloud/deployment/resources.py": {
+    "C901": 1
+  },
   "platform/src/personal_cloud/deployment/store.py": {
     "E501": 1
   },
@@ -356,6 +437,9 @@
   },
   "platform/src/personal_cloud/observer/systemd_snapshot.py": {
     "SIM105": 1
+  },
+  "platform/src/personal_cloud/status_daemon/evidence.py": {
+    "PLR0917": 1
   },
   "platform/src/personal_cloud/status_daemon/server.py": {
     "RUF100": 1
@@ -369,6 +453,9 @@
   "proto/python/src/ziyixi_proto/http_routes.py": {
     "B905": 1,
     "UP035": 1
+  },
+  "proto/python/src/ziyixi_proto/wire_json.py": {
+    "PLR0917": 3
   },
   "proto/test/python/roundtrip.py": {
     "I001": 1
@@ -393,24 +480,63 @@
     "I001": 1
   },
   "proto/tools/gen_py.py": {
-    "E501": 1
+    "C901": 1,
+    "E501": 1,
+    "PLR0915": 1
   },
   "proto/tools/gen_schema.py": {
     "E501": 1
   },
+  "proto/tools/retired.py": {
+    "C901": 2
+  },
   "proto/tools/schema_golden.py": {
     "I001": 1
   },
+  "proto/tools/wire_rules.py": {
+    "C901": 1
+  },
+  "todofy/tests/unit/mail_cases.py": {
+    "C901": 1
+  },
+  "todofy/tests/unit/report_cases.py": {
+    "PLR0917": 1
+  },
+  "todofy/tests/unit/test_owner_ui.py": {
+    "PLR0917": 1
+  },
+  "todofy/worker/todofy/core/report_schema.py": {
+    "PLR0917": 2
+  },
+  "todofy/worker/todofy/runtime/coordinator.py": {
+    "PLR0917": 3
+  },
+  "todofy/worker/todofy/runtime/ledger.py": {
+    "PLR0917": 3
+  },
+  "todofy/worker/todofy/runtime/op_catalog.py": {
+    "PLR0917": 1
+  },
+  "todofy/worker/todofy/runtime/owner_ui.py": {
+    "PLR0917": 2
+  },
+  "todofy/worker/todofy/runtime/reports.py": {
+    "PLR0917": 3
+  },
   "tools/bazel/ci/graph_test.py": {
+    "C901": 1,
     "E501": 4,
+    "PLR0915": 1,
     "RUF005": 1
   },
   "tools/bazel/ci/metrics.py": {
-    "E501": 5
+    "E501": 5,
+    "PLR0917": 1
   },
   "tools/bazel/ci/plan.py": {
     "B905": 1,
     "E501": 3,
+    "PLR0917": 1,
     "RUF005": 1
   },
   "tools/bazel/ci/private_diagnostics.py": {
@@ -424,6 +550,7 @@
     "RUF100": 1
   },
   "tools/bazel/ci/releases.py": {
+    "PLR0917": 4,
     "RUF100": 3
   },
   "tools/bazel/ci/test_ci.py": {
@@ -432,10 +559,14 @@
     "RUF059": 1,
     "SIM117": 1
   },
+  "tools/bazel/ci/test_metrics.py": {
+    "PLR0917": 2
+  },
   "tools/bazel/ci/test_private_target_index.py": {
     "RUF005": 1
   },
   "tools/bazel/ci/test_releases.py": {
+    "PLR0917": 1,
     "RUF005": 1,
     "RUF012": 3
   },
@@ -448,10 +579,14 @@
     "I001": 1,
     "RUF100": 1
   },
+  "tools/cloud-bootstrap/cloud_api.py": {
+    "PLR0917": 1
+  },
   "tools/cloud-bootstrap/github_secrets.py": {
     "SIM108": 1
   },
   "tools/cloud-bootstrap/private_input.py": {
+    "C901": 1,
     "I001": 1
   },
   "tools/cloud-bootstrap/tests/test_bootstrap.py": {
@@ -464,13 +599,27 @@
     "I001": 1
   },
   "tools/cloud-bootstrap/tofu_bootstrap.py": {
+    "C901": 1,
     "I001": 1
   },
   "tools/cloud-config/cloud_profile.py": {
     "E501": 1
   },
+  "tools/cloud-config/generate.py": {
+    "C901": 1
+  },
+  "tools/cloud-release/api.py": {
+    "PLR0917": 1
+  },
+  "tools/cloud-release/cloudflare.py": {
+    "PLR0917": 3
+  },
   "tools/cloud-release/control.py": {
-    "I001": 1
+    "I001": 1,
+    "PLR0917": 1
+  },
+  "tools/cloud-release/deployments.py": {
+    "PLR0917": 1
   },
   "tools/cloud-release/tests/test_assets_session_retry.py": {
     "E501": 1
@@ -511,17 +660,22 @@
     "RUF100": 1
   },
   "tools/new_app.py": {
-    "E501": 2
+    "E501": 2,
+    "PLR0917": 1
   },
   "tools/service-catalog/catalog.py": {
     "B023": 2,
+    "C901": 1,
     "E501": 17,
-    "I001": 1
+    "I001": 1,
+    "PLR0915": 1,
+    "PLR0917": 1
   },
   "tools/service-catalog/ci_jobs.py": {
     "E501": 3
   },
   "tools/service-catalog/completeness.py": {
+    "C901": 2,
     "E501": 13,
     "RUF100": 2
   },
@@ -601,6 +755,9 @@
   },
   "tools/vps-bootstrap/tests/test_repair_gate.py": {
     "E402": 1
+  },
+  "tools/vps-release/reconcile.py": {
+    "PLR0917": 1
   },
   "tools/vps-release/tests/test_deploy.py": {
     "E402": 3

@@ -52,6 +52,9 @@
   旧代码的 lint 问题冻结在包的 `eslint-suppressions.json`（按文件、规则计数）：只许减少，新代码不得增加；修完用
   `ESLINT_SUPPRESSIONS=prune bazel run //<包>:lint` 降低计数。`ESLINT_SUPPRESSIONS=all` 只在新开规则或新接入包时用，
   不用它放过新问题。
+  体量与复杂度有上限，TS/JS 与 Python 同一把尺：函数圈复杂度 ≤20、位置参数 ≤5；TS/JS 另有嵌套 ≤4、文件 ≤1000 行、
+  函数 ≤120 行（测试文件的函数长度与回调嵌套不限），Python 另有函数 ≤80 条语句。超了就拆，不加禁用注释绕过；
+  旧代码的超限已冻结在上面两份台账里。
   TS/JS 的排版只由 Prettier（根 `.prettierrc.yaml`，网站用自己的）决定，每个 lint 测试都检查，不手调格式；
   `pnpm format` 或 `PRETTIER=write bazel run //<包>:lint` 改写。生成器逐字节核对的整份文件列进 `.prettierignore`，
   生成在字面量或顶层语句里的区段带 `// prettier-ignore`（`tools/service-catalog/catalog.py` 的做法）。

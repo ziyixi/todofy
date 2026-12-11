@@ -45,7 +45,10 @@ Every `eslint.config.js` calls a preset of `tools/config/eslint.mjs` (`worker` f
 `package.json` in every lint's inputs, so a rule added to a preset reaches every app's lint without BUILD edits.
 Both presets fail on a disable comment that no longer suppresses anything, and the lint fails on any warning. `web`
 adds React's rules of hooks with the React Compiler's checks and jsx-a11y's recommended rules (both only look at
-components, hooks and JSX). A shared package lints with one
+components, hooks and JSX). All three hold code to the same size ceilings: complexity 20, nesting depth 4, 1,000
+lines per file, 120 lines per function and 5 parameters (test files may run long functions and nest callbacks);
+Ruff's shared config holds Python to complexity 20, 80 statements per function and 5 positional parameters. Code that
+predates the ceilings keeps its findings frozen in the ledgers below. A shared package lints with one
 `package_lint(deps = [...])` call (the deps of its `:types`), which runs the root's ESLint over its `src`, `test` and root
 `*.ts` and joins the package's `:check`; a scripts directory (`<app>/deploy`, `<app>/tools`, `tools/<name>`) lints
 with one `scripts_lint()` call over its scripts and plain subdirectories. `.github/scripts/test_lint_coverage.py` fails when TypeScript or JavaScript sits
@@ -68,7 +71,7 @@ inside a literal has it), so the generator's layout and Prettier never fight. `t
 writes when the root's Prettier is installed. The website keeps its own `:format_test` and Prettier options.
 
 Python has one style too: `tools/config/ruff.toml` (120 columns, pycodestyle, pyflakes, isort, pyupgrade, bugbear,
-simplify and Ruff's own rules, a 3.13 target). Every other ruff configuration extends it (Newsletter keeps its own,
+simplify, Ruff's own rules and the size ceilings, a 3.13 target). Every other ruff configuration extends it (Newsletter keeps its own,
 stricter one); a `pyproject.toml` with `requires-python` sets `target-version` itself, because Ruff would otherwise
 format for 3.14 (`except A, B:`). `.github/scripts/test_python_lint.py` (part of `//.github/scripts:audit_test`, with
 the locked Ruff) checks every tracked Python file: `ruff format` must leave it unchanged, and `ruff check` counts per

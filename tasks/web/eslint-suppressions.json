@@ -6,6 +6,12 @@
     "@typescript-eslint/no-misused-promises": {
       "count": 2
     },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
     "react-hooks/exhaustive-deps": {
       "count": 2
     },
@@ -28,6 +34,12 @@
     }
   },
   "src/GoalsPage.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
     "react-hooks/exhaustive-deps": {
       "count": 3
     },
@@ -50,6 +62,12 @@
     }
   },
   "src/GtdPage.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
     "react-hooks/exhaustive-deps": {
       "count": 1
     },
@@ -58,10 +76,16 @@
     }
   },
   "src/MailPage.tsx": {
+    "complexity": {
+      "count": 1
+    },
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
     },
     "jsx-a11y/no-noninteractive-element-interactions": {
+      "count": 1
+    },
+    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -69,7 +93,13 @@
     "@typescript-eslint/no-misused-promises": {
       "count": 1
     },
+    "complexity": {
+      "count": 1
+    },
     "jsx-a11y/no-autofocus": {
+      "count": 1
+    },
+    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -96,12 +126,56 @@
       "count": 2
     }
   },
+  "src/components/GoalEditor.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/GoalPicker.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/GoalProgress.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
   "src/components/GoalRelatedTasks.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    },
     "react-hooks/exhaustive-deps": {
       "count": 2
     },
     "react-hooks/set-state-in-effect": {
       "count": 2
+    }
+  },
+  "src/components/ProjectPicker.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/RecurrencePicker.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/SchedulePicker.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/Sidebar.tsx": {
+    "max-lines-per-function": {
+      "count": 1
     }
   },
   "src/components/SidebarResize.tsx": {
@@ -121,6 +195,9 @@
     "jsx-a11y/no-noninteractive-element-interactions": {
       "count": 1
     },
+    "max-lines-per-function": {
+      "count": 1
+    },
     "react-hooks/exhaustive-deps": {
       "count": 1
     },
@@ -130,6 +207,12 @@
   },
   "src/components/TaskDependencyFields.tsx": {
     "jsx-a11y/no-autofocus": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-nested-callbacks": {
       "count": 1
     },
     "react-hooks/set-state-in-effect": {
@@ -162,8 +245,14 @@
     }
   },
   "src/components/TaskDialog.tsx": {
+    "complexity": {
+      "count": 2
+    },
     "jsx-a11y/no-noninteractive-element-interactions": {
       "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
     },
     "react-hooks/refs": {
       "count": 2
@@ -189,15 +278,37 @@
   "src/components/TaskFields.tsx": {
     "jsx-a11y/no-autofocus": {
       "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/TaskMenu.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/TaskMetadata.tsx": {
+    "complexity": {
+      "count": 1
     }
   },
   "src/components/TaskQuickEdit.tsx": {
     "jsx-a11y/no-noninteractive-element-interactions": {
       "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
     }
   },
   "src/components/TaskRow.tsx": {
+    "complexity": {
+      "count": 1
+    },
     "jsx-a11y/no-noninteractive-element-interactions": {
+      "count": 1
+    },
+    "max-lines-per-function": {
       "count": 1
     },
     "react-hooks/refs": {
@@ -208,6 +319,9 @@
     "jsx-a11y/no-noninteractive-element-interactions": {
       "count": 1
     },
+    "max-lines-per-function": {
+      "count": 1
+    },
     "react-hooks/refs": {
       "count": 2
     }
@@ -216,11 +330,20 @@
     "jsx-a11y/no-noninteractive-element-interactions": {
       "count": 1
     },
+    "max-lines-per-function": {
+      "count": 2
+    },
     "react-hooks/refs": {
       "count": 2
     }
   },
   "src/components/TaskTreeRow.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
     "react-hooks/exhaustive-deps": {
       "count": 1
     },
@@ -229,7 +352,13 @@
     }
   },
   "src/components/TaskWorkspace.tsx": {
+    "complexity": {
+      "count": 1
+    },
     "jsx-a11y/no-autofocus": {
+      "count": 1
+    },
+    "max-lines-per-function": {
       "count": 1
     },
     "react-hooks/refs": {
@@ -248,6 +377,9 @@
   },
   "src/recurrence-controls.ts": {
     "@typescript-eslint/no-unsafe-assignment": {
+      "count": 1
+    },
+    "complexity": {
       "count": 1
     }
   },
@@ -277,6 +409,12 @@
   },
   "src/useTaskActions.ts": {
     "@typescript-eslint/await-thenable": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
       "count": 1
     },
     "react-hooks/exhaustive-deps": {

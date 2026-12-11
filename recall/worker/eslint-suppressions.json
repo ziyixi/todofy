@@ -1,0 +1,59 @@
+{
+  "src/api.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/backup.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 2
+    }
+  },
+  "src/fts.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/ingest.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 3
+    }
+  },
+  "src/screenshot.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/search.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/store.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "test/runtime/fake-dropbox.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "test/smoke/smoke.mts": {
+    "complexity": {
+      "count": 1
+    }
+  }
+}

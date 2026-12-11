@@ -1,0 +1,212 @@
+{
+  "src/digest.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/drift.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/evaluate.ts": {
+    "complexity": {
+      "count": 4
+    }
+  },
+  "src/guardrails/command.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/guardrails/gate.ts": {
+    "complexity": {
+      "count": 5
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 6
+    }
+  },
+  "src/guardrails/idempotency.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/guardrails/lease.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/guardrails/switches.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/http.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/items/brief.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/items/machine.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/items/project.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/items/store.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/op-catalog-client.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/ops-calls.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/passkeys.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/platform-ops-client.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/private-catalog.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/probe.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/registry-check.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/registry.ts": {
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "src/state.ts": {
+    "complexity": {
+      "count": 3
+    },
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "src/usage-history.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 2
+    }
+  },
+  "src/usage.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/views.ts": {
+    "max-params": {
+      "count": 2
+    }
+  },
+  "src/webauthn.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "test/backup.test.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "test/drift-fixture.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "test/graphql-fixture.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "test/guardrails-fixture.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "test/guardrails.test.ts": {
+    "max-lines": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 5
+    }
+  },
+  "test/http.test.ts": {
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "test/op-queue.test.ts": {
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "test/ops-agent.test.ts": {
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "test/ops-home.test.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "test/runtime/backup.test.ts": {
+    "complexity": {
+      "count": 1
+    }
+  }
+}
