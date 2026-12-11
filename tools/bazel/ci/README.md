@@ -107,6 +107,11 @@ indexes the planner's selection against `bazel query 'tests(@private//:check)'` 
 with the private checkout's tree id), `decode` checks the list's digest and writes one shard's labels, and either
 prints only a fixed code when it fails.
 
+`private_failure_logs.py seal` turns the output a failing private check step kept in a runner directory into one
+file sealed with keys derived from the same tree id (an HMAC-SHA256 keystream and MAC, standard library only), removes
+the directory and prints only a fixed line or code; the job uploads that file. The private repository's
+`ci/failure_logs.py` opens it.
+
 CI runs only the unit tests (`//tools/bazel/ci:check`): grouping, sharding, cache trimming, cumulative publication
 retry, paired images, resume and artifact reuse. `graph_test.py` is a separate manual fixture, not part of any check
 or CI run. It builds a synthetic repository and runs real Git, Bazel and Target Determinator over source-only,

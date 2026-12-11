@@ -27,6 +27,7 @@ test_suite(
     tests = [
         ":metrics_test",
         ":private_diagnostics_test",
+        ":private_failure_logs_test",
         ":private_target_index_test",
         ":private_test_summary_test",
         ":release_tests",
@@ -109,6 +110,23 @@ py_test(
     legacy_create_init = False,
     main = "test_private_target_index.py",
     deps = [":private_target_index"],
+)
+
+# A failing Private Bazel job seals the output its steps kept (`python3 tools/bazel/ci/private_failure_logs.py seal`)
+# and uploads only the ciphertext; it prints fixed codes only.
+py_library(
+    name = "private_failure_logs",
+    srcs = ["private_failure_logs.py"],
+    imports = ["."],
+    deps = [":private_target_index"],
+)
+
+py_test(
+    name = "private_failure_logs_test",
+    srcs = ["test_private_failure_logs.py"],
+    legacy_create_init = False,
+    main = "test_private_failure_logs.py",
+    deps = [":private_failure_logs"],
 )
 
 py_test(
