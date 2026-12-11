@@ -87,6 +87,12 @@ the locked Ruff) checks every tracked Python file: `ruff format` must leave it u
 file and rule must not rise above `python_lint_baseline.json`, where findings that predate the shared rules are frozen.
 An app's `ruff_test` (`tools/bazel/python/tests.bzl`) judges its own files against the same counts.
 `python3 .github/scripts/test_python_lint.py --write-baseline` records lower counts after a fix.
+Python is type-checked too: `.github/scripts/test_python_types.py` (in the same audit, with the pinned mypy) runs mypy
+with `tools/config/mypy.ini` over every tracked Python file outside Newsletter (whose own `mypy_test` is stricter).
+Every function is annotated, except the test functions of `test_*.py` and `conftest.py`, and annotated bodies are
+checked. Each file is checked from its import root (the nearest directory above it without `__init__.py`), with the
+other roots of its top-level directory on `MYPYPATH`; third-party packages are left out (`--no-site-packages`), so the
+answer is the same on every machine. Counts per file and error code may not rise above `python_types_baseline.json`.
 
 Workflows, composite actions and shell scripts have their linters in the same audit
 (`.github/scripts/test_workflow_lint.py`, with locked binaries: actionlint from the root `go.mod`'s tools, ShellCheck and

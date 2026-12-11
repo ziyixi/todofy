@@ -55,6 +55,8 @@ py_test(
     main = "bazel_test.py",
     deps = [
         ":audit_workspace",
+        # test_python_types.py runs the pinned mypy in process over every tracked Python file.
+        "@python_deps//mypy",
         "@python_deps//pyyaml",
     ],
 )

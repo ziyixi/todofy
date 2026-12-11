@@ -65,6 +65,9 @@
   `requires-python` 的 pyproject 自己写 `target-version`（否则 Ruff 按 3.14 排版，旧解释器读不了）。每个 .py 都要
   `ruff format` 过、`ruff check` 的计数不超过 `.github/scripts/python_lint_baseline.json`（`test_python_lint.py` 与各
   `ruff_test` 都按它判）；修完用 `--write-baseline` 降低，不用它放过新问题。
+  类型检查用 `tools/config/mypy.ini`（Newsletter 保留自己的 mypy_test）：每个函数都写类型标注（`test_*.py`、`conftest.py`
+  的测试函数除外），标注过的函数体按类型检查；`.github/scripts/test_python_types.py` 按文件、错误码计数，不超过
+  `python_types_baseline.json`。
   工作流、复合 action 与 shell 脚本由 `.github/scripts/test_workflow_lint.py` 检查：actionlint 与 ShellCheck 必须零问题
   （确属有意的写法在上一行加 `# shellcheck disable=SCxxxx # 原因`），zizmor 安全审计按文件、审计项计数不超过
   `workflow_lint_baseline.json`；新工作流的权限逐项写注释说明用途。
