@@ -1321,6 +1321,11 @@
           "optional": true
         },
         {
+          "name": "ACCESS_SERVICE_TOKENS",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
           "name": "ASSETS",
           "type": "assets",
           "source": "config"
