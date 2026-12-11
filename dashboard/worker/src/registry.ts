@@ -583,7 +583,15 @@ const FLOWS: readonly FlowDef[] = [
         name: '收件与保存',
         entry: 'mail-hero',
         analytics: true,
-        signals: ['maintenance_mode', 'ingest_quota_80', 'capacity_70', 'capacity_85', 'capacity_95'],
+        signals: [
+          'maintenance_mode',
+          'inbound_silent',
+          'ingest_rejecting',
+          'ingest_quota_80',
+          'capacity_70',
+          'capacity_85',
+          'capacity_95',
+        ],
         counters: ['ingest_today_messages', 'capacity_used_bytes'],
       },
       {

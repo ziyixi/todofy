@@ -622,6 +622,11 @@
           "source": "config"
         },
         {
+          "name": "INGEST_SENDER_POLICY",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
           "name": "MAIL_STORE",
           "type": "r2_bucket",
           "source": "config"

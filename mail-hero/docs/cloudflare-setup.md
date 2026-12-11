@@ -13,6 +13,13 @@
 账户按低成本运行，不引入新的收费产品；容量与预算提醒不能替代账户消费上限或实测核对。
 
 - 默认逻辑容量 5 GiB、每 UTC 日 300 封和 256 MiB 原件。DO 在写 R2 前原子预留额度，D1 故障时仍生效；超过预算暂时拒绝接收，不能据此保证上游重投。
+- 预留前先按信封发件人与收件服务器（mx.cloudflare.net）自己最上方的认证头给邮件分级（`sender-class.ts`）：信封发件人是 owner
+  地址或其 `+caf_=` 转发形式、且该头显示同域 SPF 通过的为 `trusted`，其余为 `untrusted`。`INGEST_SENDER_POLICY`（wrangler.toml）
+  默认 `observe`，只计数（status 的 `ingest_today_trusted`、`ingest_today_untrusted`、`ingest_today_unverified`）；`enforce` 另给
+  `untrusted` 每日 30 封/32 MiB、每个信封发件人 5 封的份额，容量达 85% 时不再接收，超出即永久拒收（`intake.ts`）。协调器
+  只存类别、认证头种类和信封发件人的加盐摘要，30 天后随额度记录删除。
+- 协调器按原因（`daily_limit`、`capacity`、`sender_limit`）记录每天拒绝的预留，status 报 `ingest_rejecting`（warning）；转发模式下
+  36 小时没有保存任何真实邮件（金丝雀不经过收件）时报 `inbound_silent`（warning），提示检查来源邮箱的转发。
 - 正文只索引 UTF-8 前16 KiB，UI 必须显示搜索范围；详情仍读取实际保留的内容。
 - 失败、待处理和未对账邮件不为腾空间而删除。增长异常先保留来源副本与业务状态，按当前用量核对原因。
 - 私有桶不开公开下载。数据、备份与其他项目共同占用账户额度。
