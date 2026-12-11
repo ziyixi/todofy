@@ -49,9 +49,12 @@ export function codeConfigured(kv: Kv, key: string | undefined, now: number): vo
   kv.put(CODE_KEY, { since: now, at: null, drill: null } satisfies CodeBackupState);
 }
 
-/** The fixed client when `hash` is the configured key's digest; null for any other key or without one. */
-export function codeClient(key: string | undefined, hash: string): Promise<ClientRow | null> {
-  return fixedClient(key, hash, { id: CODE_CLIENT_ID, label: 'Code backup', namespace: CODE_NAMESPACE });
+/**
+ * The fixed client when `hash` is the digest of the configured key or, beside it, of the previous one (while the Fleet
+ * key changes, CODE_BACKUP_KEY_PREVIOUS); null for any other key or without a configured one.
+ */
+export function codeClient(key: string | undefined, hash: string, previous?: string): Promise<ClientRow | null> {
+  return fixedClient(key, hash, { id: CODE_CLIENT_ID, label: 'Code backup', namespace: CODE_NAMESPACE }, previous);
 }
 
 /** Records what a committed batch held: a run's manifest, a drill marker, both or neither. */

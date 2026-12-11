@@ -48,6 +48,16 @@ describe('the VPS backup key', () => {
     expect(await vpsClient('sto_short', await digest('sto_short'))).toBeNull();
   });
 
+  it('admits the previous key beside the current one while its slot holds one, and nothing for a cleared slot', async () => {
+    expect(await vpsClient(KEY, await digest(OTHER), OTHER)).toMatchObject({ id: VPS_CLIENT_ID });
+    expect(await vpsClient(KEY, await digest(KEY), OTHER)).toMatchObject({ id: VPS_CLIENT_ID });
+    // Never without a configured current key.
+    expect(await vpsClient(undefined, await digest(OTHER), OTHER)).toBeNull();
+    expect(await vpsClient(KEY, await digest(OTHER), ' ')).toBeNull();
+    expect(await vpsClient(KEY, await digest(' '), ' ')).toBeNull();
+    expect(await vpsClient(KEY, await digest('sto_short'), 'sto_short')).toBeNull();
+  });
+
   it('creates, stats, lists and reads, and never replaces', () => {
     expect(['batch_create', 'stat', 'list', 'get'].every((operation) => vpsAllowed(operation as never))).toBe(true);
     expect(['head', 'put'].some((operation) => vpsAllowed(operation as never))).toBe(false);

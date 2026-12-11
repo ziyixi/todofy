@@ -1420,6 +1420,7 @@ class Workflow(unittest.TestCase):
                 "FLEET_ACCESS_OWNER": "${{ secrets.FLEET_ACCESS_OWNER }}",
                 "FLEET_ACCESS_OWNER_ALIASES": "${{ secrets.FLEET_ACCESS_OWNER_ALIASES }}",
                 "FLEET_REPORT_HMAC_KEY": "${{ secrets.FLEET_REPORT_HMAC_KEY }}",
+                "FLEET_REPORT_HMAC_KEY_PREVIOUS": "${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}",
                 "FLEET_WORKER_SECRETS": "${{ secrets.FLEET_WORKER_SECRETS }}",
             },
         )

@@ -262,6 +262,7 @@ jobs:
           fleet-access-owner: ${{ secrets.FLEET_ACCESS_OWNER }}
           fleet-access-owner-aliases: ${{ secrets.FLEET_ACCESS_OWNER_ALIASES }}
           fleet-report-hmac-key: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
+          fleet-report-hmac-key-previous: ${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}
           fleet-worker-secrets: ${{ secrets.FLEET_WORKER_SECRETS }}
       - name: Release mailsort
         id: mailsort
@@ -330,6 +331,7 @@ jobs:
           dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
           dashboard-worker-secrets: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
           fleet-report-hmac-key: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
+          fleet-report-hmac-key-previous: ${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}
       # END service-catalog release-steps
       - name: Require Model Router owner connections before releasing callers
         if: inputs.app == 'model-router'

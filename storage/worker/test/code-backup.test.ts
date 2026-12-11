@@ -50,6 +50,14 @@ describe('the code backup key', () => {
     // The VPS client is configured with another key: this one does not reach its namespace.
     expect(await vpsClient('sto_' + 'v'.repeat(43), await digest(KEY))).toBeNull();
   });
+
+  it('admits the key derived from the previous Fleet key beside the current one, and nothing for a cleared slot', async () => {
+    const previous = 'sto_' + 'p'.repeat(43);
+    expect(await codeClient(KEY, await digest(previous), previous)).toMatchObject({ id: CODE_CLIENT_ID });
+    expect(await codeClient(KEY, await digest(KEY), previous)).toMatchObject({ id: CODE_CLIENT_ID });
+    expect(await codeClient(undefined, await digest(previous), previous)).toBeNull();
+    expect(await codeClient(KEY, await digest(' '), ' ')).toBeNull();
+  });
 });
 
 describe('a committed code backup', () => {

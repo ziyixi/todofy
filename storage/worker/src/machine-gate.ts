@@ -2,12 +2,12 @@
  * The machine routes' gate in the Worker (README "HTTP protocol"), before any Durable Object request: an Access Bypass
  * application lets the machine paths through Access, so the Worker answers every key it does not know itself. A
  * malformed Authorization is 401 at once. A well-formed key is compared, by its SHA-256, with the deployment's derived
- * keys (the VPS backup job's VPS_BACKUP_KEY and the code backup's CODE_BACKUP_KEY, hashed here) and with the digests of
- * the keys StorageState holds unrevoked, which this isolate keeps for KEYS_CACHE_MS: a key that is not among them is 401
- * without a call, and the digests are read again at most once per KEYS_RECHECK_MS for such a key (to see a key created
- * since). StorageState still authenticates every forwarded key itself (a key revoked since the read is refused there).
- * While a restore is unfinished StorageState answers no digests, and every well-formed key goes on to the object, which
- * refuses it with RESTORE_RUNNING.
+ * keys (the VPS backup job's VPS_BACKUP_KEY and the code backup's CODE_BACKUP_KEY, each with its _PREVIOUS slot while
+ * the Fleet key changes, hashed here) and with the digests of the keys StorageState holds unrevoked, which this isolate
+ * keeps for KEYS_CACHE_MS: a key that is not among them is 401 without a call, and the digests are read again at most
+ * once per KEYS_RECHECK_MS for such a key (to see a key created since). StorageState still authenticates every
+ * forwarded key itself (a key revoked since the read is refused there). While a restore is unfinished StorageState
+ * answers no digests, and every well-formed key goes on to the object, which refuses it with RESTORE_RUNNING.
  *
  * Each read of the digests carries the refusals this isolate counted since its last read (refusals.ts), so a refused
  * key costs no call of its own. With the loopback development bypass (the workerd suite) the digests are read for every
@@ -63,13 +63,25 @@ async function heldDigests(env: Env, maxAge: number): Promise<ReadonlySet<string
   return held.digests;
 }
 
-/** Whether `hash` is a derived key's: the VPS backup job's or the code backup's (vps-backup.ts, code-backup.ts). */
+/** The derived keys, each with the slot of the key derived from the previous Fleet key (deploy-vars.mjs). */
+const DERIVED = [
+  ['VPS_BACKUP_KEY', 'VPS_BACKUP_KEY_PREVIOUS'],
+  ['CODE_BACKUP_KEY', 'CODE_BACKUP_KEY_PREVIOUS'],
+] as const;
+
+/**
+ * Whether `hash` is a derived key's: the VPS backup job's or the code backup's (vps-backup.ts, code-backup.ts), or,
+ * beside a configured one, the key derived from the previous Fleet key (a cleared slot, one space, matches no key).
+ */
 async function derivedKey(env: Env, hash: string): Promise<boolean> {
-  for (const key of [env.VPS_BACKUP_KEY, env.CODE_BACKUP_KEY]) {
-    if (key === undefined) continue;
-    const value = derived.get(key) ?? (await digest(key));
-    derived.set(key, value);
-    if (hash === value) return true;
+  for (const [current, previous] of DERIVED) {
+    if (env[current] === undefined) continue;
+    for (const key of [env[current], env[previous]]) {
+      if (key === undefined) continue;
+      const value = derived.get(key) ?? (await digest(key));
+      derived.set(key, value);
+      if (hash === value) return true;
+    }
   }
   return false;
 }

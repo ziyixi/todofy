@@ -4,9 +4,9 @@ target = "cloudflare"
 
 [[workers]]
 config = "fleet/wrangler.toml"
-personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES", "REPORT_HMAC_KEY"]
+personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES", "REPORT_HMAC_KEY", "REPORT_HMAC_KEY_PREVIOUS"]
 manual_secrets = []
-optional_secrets = ["ACCESS_OWNER_ALIASES"]
+optional_secrets = ["ACCESS_OWNER_ALIASES", "REPORT_HMAC_KEY_PREVIOUS"]
 hosts = ["fleet"]
 entry = "fleet"
 role = "VPS 与后台服务监控"

@@ -394,21 +394,32 @@ describe('machine gate', () => {
         }),
         environment,
       );
-    const derived = { ...env, VPS_BACKUP_KEY: vpsKey, CODE_BACKUP_KEY: codeKey };
+    const previousKey = 'sto_' + 'p'.repeat(43);
+    const derived = {
+      ...env,
+      VPS_BACKUP_KEY: vpsKey,
+      CODE_BACKUP_KEY: codeKey,
+      VPS_BACKUP_KEY_PREVIOUS: ' ',
+      CODE_BACKUP_KEY_PREVIOUS: previousKey,
+    };
     expect((await send(vpsKey, derived)).status).toBe(401);
     expect((await send(codeKey, derived)).status).toBe(401);
+    // While the Fleet key changes, a key derived from the previous one is forwarded beside its current one.
+    expect((await send(previousKey, derived)).status).toBe(401);
     expect(digests).not.toHaveBeenCalled();
-    expect(forwarded).toHaveBeenCalledTimes(2);
+    expect(forwarded).toHaveBeenCalledTimes(3);
     // Restoring: the object refuses every machine request itself.
     expect((await send('sto_' + 'a'.repeat(43))).status).toBe(401);
-    expect(forwarded).toHaveBeenCalledTimes(3);
+    expect(forwarded).toHaveBeenCalledTimes(4);
     forgetMachineKeys();
     digests.mockRejectedValue(new Error('overloaded'));
     const unavailable = await send('sto_' + 'a'.repeat(43));
     expect(unavailable.status).toBe(503);
-    // Without the code backup's key configured, its key is no derived one: the object is asked and cannot answer.
+    // Without the code backup's key configured, its key is no derived one, nor is a previous one without its current
+    // key: the object is asked and cannot answer.
     expect((await send(codeKey, { ...env, VPS_BACKUP_KEY: vpsKey })).status).toBe(503);
-    expect(forwarded).toHaveBeenCalledTimes(3);
+    expect((await send(previousKey, { ...env, VPS_BACKUP_KEY_PREVIOUS: previousKey })).status).toBe(503);
+    expect(forwarded).toHaveBeenCalledTimes(4);
     forgetMachineKeys();
   });
 });

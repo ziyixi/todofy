@@ -18,6 +18,27 @@ function hexBytes(hex: string): Uint8Array {
   return Uint8Array.from(hex.match(/../g) ?? [], (item) => parseInt(item, 16));
 }
 
+const HMAC_KEY = /^[0-9a-f]{64}$/i;
+
+/** The keys a report may be signed with: the current one, then the previous one while set; none without a current. */
+function reportKeys(env: Env): string[] {
+  const secret = env.REPORT_HMAC_KEY ?? '';
+  if (!HMAC_KEY.test(secret)) return [];
+  const previous = env.REPORT_HMAC_KEY_PREVIOUS ?? '';
+  return HMAC_KEY.test(previous) && previous.toLowerCase() !== secret.toLowerCase() ? [secret, previous] : [secret];
+}
+
+/** Whether `signature` is the HMAC of `bytes` under one of the configured keys: the current, then the previous one. */
+async function signedByAKey(keys: readonly string[], signature: Uint8Array, bytes: Uint8Array): Promise<boolean> {
+  for (const secret of keys) {
+    const key = await crypto.subtle.importKey('raw', hexBytes(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
+      'verify',
+    ]);
+    if (await crypto.subtle.verify('HMAC', key, signature, bytes)) return true;
+  }
+  return false;
+}
+
 async function readBody(request: Request): Promise<Uint8Array | null> {
   const reader = request.body?.getReader();
   if (!reader) return null;
@@ -41,7 +62,10 @@ async function readBody(request: Request): Promise<Uint8Array | null> {
   return bytes.subarray(0, length);
 }
 
-/** No owner cookie grants access to this route: its sole identity is the independently scoped HMAC key. */
+/**
+ * No owner cookie grants access to this route: its sole identity is the independently scoped HMAC key. While that key
+ * changes, a report signed with REPORT_HMAC_KEY_PREVIOUS is accepted too; without a valid current key, none is.
+ */
 export async function handleReceipt(request: Request, env: Env, at: number): Promise<Response> {
   if (request.method !== 'POST') {
     return Response.json({ error: 'method_not_allowed' }, { status: 405, headers: { allow: 'POST' } });
@@ -53,17 +77,12 @@ export async function handleReceipt(request: Request, env: Env, at: number): Pro
   if (request.headers.get('x-fleet-key-id') !== REPORT_KEY_ID || !/^[0-9a-f]{64}$/.test(signature)) {
     return reject('unauthorized', 401);
   }
-  const secret = env.REPORT_HMAC_KEY ?? '';
-  if (!/^[0-9a-f]{64}$/i.test(secret)) return reject('not_configured', 503);
+  const keys = reportKeys(env);
+  if (keys.length === 0) return reject('not_configured', 503);
   try {
     const bytes = await readBody(request);
     if (!bytes) return reject('invalid_report', 400);
-    const key = await crypto.subtle.importKey('raw', hexBytes(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
-      'verify',
-    ]);
-    if (!(await crypto.subtle.verify('HMAC', key, hexBytes(signature), bytes))) {
-      return reject('unauthorized', 401);
-    }
+    if (!(await signedByAKey(keys, hexBytes(signature), bytes))) return reject('unauthorized', 401);
     let text: string;
     try {
       text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);

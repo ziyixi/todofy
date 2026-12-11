@@ -188,11 +188,12 @@ export class StorageState extends DurableObject<Env> {
     if (restoreUnfinished(this.ctx.storage)) restoreRunning();
     const hash = await digest(authorization.slice('Bearer '.length));
     // The VPS backup job's and the code backup's fixed keys (vps-backup.ts, code-backup.ts) create, stat, list and read
-    // in their own namespace only: append keys without update patterns (access.ts).
+    // in their own namespace only: append keys without update patterns (access.ts). While the Fleet key changes, each
+    // also admits the key derived from the previous one.
     const client =
       this.store.authenticate(hash) ??
-      (await vpsClient(this.env.VPS_BACKUP_KEY, hash)) ??
-      (await codeClient(this.env.CODE_BACKUP_KEY, hash));
+      (await vpsClient(this.env.VPS_BACKUP_KEY, hash, this.env.VPS_BACKUP_KEY_PREVIOUS)) ??
+      (await codeClient(this.env.CODE_BACKUP_KEY, hash, this.env.CODE_BACKUP_KEY_PREVIOUS));
     if (client === null) {
       // A key the Worker's gate still held (revoked since it read them): counted like the gate's own refusals.
       noteRefused(this.ctx.storage.kv, 1, Date.now());

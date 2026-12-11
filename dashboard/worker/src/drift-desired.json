@@ -79,6 +79,12 @@
           "name": "REPORT_HMAC_KEY",
           "type": "secret_text",
           "source": "deploy"
+        },
+        {
+          "name": "REPORT_HMAC_KEY_PREVIOUS",
+          "type": "secret_text",
+          "source": "deploy",
+          "optional": true
         }
       ],
       "personal": []
@@ -1240,6 +1246,11 @@
           "source": "deploy"
         },
         {
+          "name": "CODE_BACKUP_KEY_PREVIOUS",
+          "type": "secret_text",
+          "source": "deploy"
+        },
+        {
           "name": "PUBLIC_HOST",
           "type": "plain_text",
           "source": "config"
@@ -1261,6 +1272,11 @@
         },
         {
           "name": "VPS_BACKUP_KEY",
+          "type": "secret_text",
+          "source": "deploy"
+        },
+        {
+          "name": "VPS_BACKUP_KEY_PREVIOUS",
           "type": "secret_text",
           "source": "deploy"
         }

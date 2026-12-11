@@ -231,6 +231,21 @@ describe('real workerd SQLite receipt persistence', () => {
     ).toBe(401);
     expect((await harness.mf.dispatchFetch('https://fleet.example.com/', { headers: other })).status).toBe(401);
   });
+  it('accepts a report signed with the previous key only while that slot holds a key', async () => {
+    const previous = 'c'.repeat(64);
+    const signed = (key: string, data: unknown) =>
+      createHmac('sha256', Buffer.from(key, 'hex')).update(JSON.stringify(data)).digest('hex');
+    const next = { ...fixture, sequence: 2, receipt_id: 'f47ab98a-3b34-4dd3-8924-2a1ead4da4dc' };
+    harness = await startHarness({ bindings: { REPORT_HMAC_KEY_PREVIOUS: previous } });
+    expect((await harness.send(fixture, signed(previous, fixture))).status).toBe(200);
+    expect((await harness.send(next, signed('d'.repeat(64), next))).status).toBe(401);
+    expect((await harness.send(next)).status).toBe(200);
+    await harness.mf.dispose();
+    // A cleared slot (one space) admits only the current key.
+    harness = await startHarness({ bindings: { REPORT_HMAC_KEY_PREVIOUS: ' ' } });
+    expect((await harness.send(fixture, signed(previous, fixture))).status).toBe(401);
+    expect((await harness.send(fixture)).status).toBe(200);
+  });
   it('enforces the body bound before JSON decoding', async () => {
     const h = await start();
     expect((await h.send({ ...fixture, unexpected: 'x'.repeat(17000) })).status).toBe(413);
