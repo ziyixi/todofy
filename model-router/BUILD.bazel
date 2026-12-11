@@ -1,4 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@rules_python//python:defs.bzl", "py_test")
 load("//tools/bazel:cloudflare.bzl", "worker_artifact")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
@@ -37,9 +38,34 @@ filegroup(
     visibility = ["//tools/service-catalog:__subpackages__"],
 )
 
+# contracts/model-budget-v1's gate on budget.json: every caller's cap + inflight × per_call adds up to at most the
+# owner's total, proved by Lean (`decide`) on every check.
+py_test(
+    name = "budget_gate_test",
+    size = "small",
+    srcs = ["budget_gate_test.py"],
+    args = [
+        "$(rootpath @lean_toolchain//:bin/lean)",
+        "$(rootpath //model-router/worker/src:budget.json)",
+    ],
+    data = [
+        "//model-router/worker/src:budget.json",
+        "@lean_toolchain//:bin/lean",
+        "@lean_toolchain//:files",
+    ],
+    legacy_create_init = False,
+    main = "budget_gate_test.py",
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    deps = ["//contracts/model-budget-v1:gate"],
+)
+
 test_suite(
     name = "check",
     tests = [
+        ":budget_gate_test",
         "//model-router/tools:check",
         "//model-router/web:check",
         "//model-router/worker:check",

@@ -10,10 +10,11 @@
 // service binding gives generic access with the same protobuf messages, without exposing a machine-auth route: a
 // `read` binding may only read, and a `read-write` binding may also write. A caller that only creates tasks binds the
 // create-only TaskInbox instead (tasks.inbox.v1). Bodies are bounded to 64 KiB.
-// Every mutation but UpdateWeeklyBet and UpdateMailCategories requires a UUIDv4 or UUIDv5 request_id. Exact replays
-// return the original response; reusing it for different input is rejected. Updates require the current etag and an
-// explicit update_mask. UpdateWeeklyBet and UpdateMailCategories are value writes: sending the saved value again
-// answers it as saved.
+// Every mutation but UpdateWeeklyBet, UpdateMailCategories, UpdateReminderSettings and the push device methods requires
+// a UUIDv4 or UUIDv5 request_id. Exact replays return the original response; reusing it for different input is
+// rejected. Updates require the current etag and an explicit update_mask. UpdateWeeklyBet, UpdateMailCategories and
+// UpdateReminderSettings are value writes: sending the saved value again answers it as saved. A push device is named by
+// its endpoint, so saving the same subscription again updates the same device.
 syntax = "proto3";
 
 package tasks.ui.v1;
@@ -468,6 +469,55 @@ service TasksUiService {
   rpc GetGtdReport(GetGtdReportRequest) returns (GtdReport) {
     option (google.api.http) = {get: "/api/tasks/v1/{name=gtdReport}"};
     option (google.api.method_signature) = "name";
+  }
+  // Which pushes Tasks sends to the devices that turned notifications on, and the key a device subscribes with.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetReminderSettings(GetReminderSettingsRequest) returns (ReminderSettings) {
+    option (google.api.http) = {get: "/api/tasks/v1/{name=reminderSettings}"};
+    option (google.api.method_signature) = "name";
+  }
+  // Saves the masked reminder settings.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc UpdateReminderSettings(UpdateReminderSettingsRequest) returns (ReminderSettings) {
+    option (google.api.http) = {
+      patch: "/api/tasks/v1/{reminder_settings.name=reminderSettings}"
+      body: "reminder_settings"
+    };
+    option (google.api.method_signature) = "reminder_settings,update_mask";
+  }
+  // Every device that receives pushes, at most 10, newest first.
+  rpc ListPushDevices(ListPushDevicesRequest) returns (ListPushDevicesResponse) {
+    option (google.api.http) = {get: "/api/tasks/v1/pushDevices"};
+  }
+  // Saves a browser's push subscription. The device's ID comes from its endpoint, so a subscription saved again keeps
+  // its device and takes its new keys and display name. An 11th device is refused.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc CreatePushDevice(CreatePushDeviceRequest) returns (PushDevice) {
+    option (google.api.http) = {
+      post: "/api/tasks/v1/pushDevices"
+      body: "push_device"
+    };
+    option (google.api.method_signature) = "push_device";
+  }
+  // Stops pushes to a device and forgets its subscription.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc DeletePushDevice(DeletePushDeviceRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/api/tasks/v1/{name=pushDevices/*}"};
+    option (google.api.method_signature) = "name";
+  }
+  // Sends one test push to a device and answers it with the outcome: last_push_time, or last_error. A push service
+  // that no longer knows the subscription deletes the device, and the call answers NOT_FOUND.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc TestPushDevice(TestPushDeviceRequest) returns (PushDevice) {
+    option (google.api.http) = {
+      post: "/api/tasks/v1/{name=pushDevices/*}:test"
+      body: "*"
+    };
   }
 }
 
@@ -1285,4 +1335,130 @@ message DeleteGoalProgressRequest {
   string etag = 2 [(google.api.field_behavior) = REQUIRED];
   // One UUIDv4 or UUIDv5 for this action.
   string request_id = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// What Tasks pushes to the devices that turned notifications on. Before the first update it answers the defaults:
+// timed reminders at the task's time and a summary of Today at 09:00, account-local.
+message ReminderSettings {
+  option (google.api.resource) = {
+    type: "tasks.ziyixi.science/ReminderSettings"
+    pattern: "reminderSettings"
+    singular: "reminderSettings"
+    plural: "reminderSettings"
+  };
+
+  // Always reminderSettings.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // A push for each open task with a time, timed_lead_minutes before it.
+  bool timed = 2 [(google.api.field_behavior) = OPTIONAL];
+  // 0 through 1440: how many minutes before a task's time its push comes.
+  int32 timed_lead_minutes = 3 [(google.api.field_behavior) = OPTIONAL];
+  // A push at summary_hour that counts Today's open tasks (due today or overdue) and names the first few; none when
+  // Today is empty.
+  bool daily_summary = 4 [(google.api.field_behavior) = OPTIONAL];
+  // 0 through 23: the account-local hour of the summary.
+  int32 summary_hour = 5 [(google.api.field_behavior) = OPTIONAL];
+  // The VAPID public key a browser subscribes with (PushManager applicationServerKey): an uncompressed P-256 point,
+  // base64url. Tasks makes it itself; if it changes, every device subscribes again the next time it opens Tasks.
+  // (-- api-linter: core::0140::base64=disabled
+  //     aip.dev/not-precedent: Web Push APIs pass keys as base64url text (PushSubscription.toJSON(), the
+  //     applicationServerKey); the browser's text is kept as it is. --)
+  string web_push_key = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A browser or home-screen app that receives Tasks' pushes (Web Push, RFC 8030 and RFC 8291). Its subscription stays
+// in Tasks and is never answered back.
+message PushDevice {
+  option (google.api.resource) = {
+    type: "tasks.ziyixi.science/PushDevice"
+    pattern: "pushDevices/{push_device}"
+    singular: "pushDevice"
+    plural: "pushDevices"
+  };
+
+  // pushDevices/{id}: the first 16 hexadecimal digits of the endpoint's SHA-256.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // What the device is called, at most 80 characters, such as "iPhone · Home Screen".
+  string display_name = 2 [(google.api.field_behavior) = OPTIONAL];
+  // The subscription's endpoint (PushSubscription.endpoint): HTTPS on a known push service, at most 1024 characters.
+  string endpoint = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = INPUT_ONLY
+  ];
+  // The subscription's P-256 public key (keys.p256dh), base64url.
+  // (-- api-linter: core::0140::base64=disabled
+  //     aip.dev/not-precedent: Web Push APIs pass keys as base64url text (PushSubscription.toJSON(), the
+  //     applicationServerKey); the browser's text is kept as it is. --)
+  string p256dh = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = INPUT_ONLY
+  ];
+  // The subscription's 16-byte authentication secret (keys.auth), base64url.
+  // (-- api-linter: core::0140::base64=disabled
+  //     aip.dev/not-precedent: Web Push APIs pass keys as base64url text (PushSubscription.toJSON(), the
+  //     applicationServerKey); the browser's text is kept as it is. --)
+  string auth = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = INPUT_ONLY
+  ];
+  // The push service's host, such as web.push.apple.com.
+  string push_service = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the device was first saved.
+  google.protobuf.Timestamp create_time = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // The last push its service accepted; unset before one.
+  google.protobuf.Timestamp last_push_time = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Why the last push failed, such as "HTTP 403"; empty once a push goes out.
+  string last_error = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Read the reminder settings.
+message GetReminderSettingsRequest {
+  // Always reminderSettings.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "tasks.ziyixi.science/ReminderSettings"
+  ];
+}
+// Input to UpdateReminderSettings.
+message UpdateReminderSettingsRequest {
+  // The new values of the masked fields.
+  ReminderSettings reminder_settings = 1 [(google.api.field_behavior) = REQUIRED];
+  // timed, timed_lead_minutes, daily_summary and/or summary_hour; empty and * are refused.
+  google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+// Input to ListPushDevices: every device, which is at most 10.
+// (-- api-linter: core::0158::request-page-size-field=disabled
+//     aip.dev/not-precedent: one owner has at most 10 devices, answered in one page. --)
+// (-- api-linter: core::0158::request-page-token-field=disabled
+//     aip.dev/not-precedent: one owner has at most 10 devices, answered in one page. --)
+message ListPushDevicesRequest {}
+// Every push device, newest first.
+// (-- api-linter: core::0158::response-next-page-token-field=disabled
+//     aip.dev/not-precedent: one owner has at most 10 devices, answered in one page. --)
+message ListPushDevicesResponse {
+  // At most 10 devices.
+  repeated PushDevice push_devices = 1 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+// Input to CreatePushDevice.
+// (-- api-linter: core::0133::request-id-field=disabled
+//     aip.dev/not-precedent: a device's ID is derived from its endpoint, so the same subscription keeps one device. --)
+message CreatePushDeviceRequest {
+  // The subscription and the device's display name.
+  PushDevice push_device = 1 [(google.api.field_behavior) = REQUIRED];
+}
+// Input to DeletePushDevice.
+message DeletePushDeviceRequest {
+  // pushDevices/{id}.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "tasks.ziyixi.science/PushDevice"
+  ];
+}
+// Input to TestPushDevice.
+message TestPushDeviceRequest {
+  // pushDevices/{id}.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "tasks.ziyixi.science/PushDevice"
+  ];
 }

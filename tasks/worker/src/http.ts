@@ -5,6 +5,7 @@ import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { authenticate, checkCsrf } from './auth.ts';
 import { handlers, type ApiContext } from './api.ts';
 import { mailRequest } from './mail-proxy.ts';
+import { remindersChanged } from './reminder-api.ts';
 import type { Env } from './env.ts';
 import { BUILD_HEADER, UNKNOWN_ROUTE } from '../../shared/build.ts';
 
@@ -28,7 +29,12 @@ function secure(response: Response, build: string, cacheControl = 'private, no-s
   if (build) result.headers.set(BUILD_HEADER, build);
   return result;
 }
-export async function ownerRequest(request: Request, env: Env): Promise<Response> {
+/** A task write may move a reminder: after the response, the jobs object reads the next one again. */
+function afterTaskWrite(request: Request, response: Response | undefined, env: Env, ctx?: ExecutionContext): void {
+  if (!ctx || request.method === 'GET' || request.method === 'HEAD' || !response?.ok) return;
+  if (/^\/api\/tasks\/v1\/tasks(?:$|[/:])/.test(new URL(request.url).pathname)) ctx.waitUntil(remindersChanged(env));
+}
+export async function ownerRequest(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const requestId = crypto.randomUUID();
   let build = '';
   try {
@@ -62,6 +68,7 @@ export async function ownerRequest(request: Request, env: Env): Promise<Response
     }
     if (path.startsWith('/api/')) {
       const result = await api.handle(request, context, requestId);
+      afterTaskWrite(request, result?.response, env, ctx);
       return secure(
         result?.response ?? api.errorResponse(new RpcError(Code.NOT_FOUND, 'NOT_FOUND', UNKNOWN_ROUTE), requestId),
         build,
@@ -83,7 +90,7 @@ export async function ownerRequest(request: Request, env: Env): Promise<Response
   }
 }
 /** Only the named Worker service binding reaches this function. Public fetch always verifies Access. */
-export async function serviceRequest(request: Request, env: Env): Promise<Response> {
+export async function serviceRequest(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const requestId = crypto.randomUUID();
   const context: ApiContext = {
     env,
@@ -93,5 +100,6 @@ export async function serviceRequest(request: Request, env: Env): Promise<Respon
     internal: true,
   };
   const result = await api.handle(request, context, requestId);
+  afterTaskWrite(request, result?.response, env, ctx);
   return result?.response ?? api.errorResponse(new RpcError(Code.NOT_FOUND, 'NOT_FOUND', UNKNOWN_ROUTE), requestId);
 }

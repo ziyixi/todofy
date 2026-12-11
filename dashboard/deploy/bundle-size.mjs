@@ -42,9 +42,9 @@
 // fingerprints, and ops.v1's CredentialFingerprint descriptor) took it from 283.6 KiB to 285.1 KiB gzip. Raised on
 // 2026-12-11 from 295.0 KiB to 300.0 KiB: one Prettier layout for every source file took it to 296.8 KiB gzip in CI
 // (the bundle keeps the sources' comments and layout, so wrapped lines and trailing commas count). Raised on 2026-12-11
-// from 300.0 KiB to 305.0 KiB: the registry's first-deploy note for the Durable Object namespaces a new account has not
-// recorded yet, and the new-account drill's workflow in the GitHub Actions table, took it to 300.1 KiB gzip. Raise it
-// only in the commit that needs it, saying why there.
+// from 300.0 KiB to 305.0 KiB: the operations guardrails (worker/src/connection-renewal.ts, the workflows' states read
+// in worker/src/github-actions.ts, the wider merge watch in worker/src/infra-changes.ts and their ops.v1 descriptors)
+// took it to 301.4 KiB gzip in CI. Raise it only in the commit that needs it, saying why there.
 //
 //   node ../deploy/bundle-size.mjs "$RUNNER_TEMP/home-bundle"     (from worker/, after the dry run's --outdir)
 import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.mjs';

@@ -40,9 +40,9 @@ Router 复用现有 HTTP、截止时间、Schema 和用量处理，直接调用�
 当前目录提供 Astra、Sol 6.1、Terra 6.1 和 Luna；它们与 Codex 各自有独立的 Router ID、连接状态和统计。
 私有推理绑定可使用 Luna、Terra 6.1、Sol 6.1 与 Claude Haiku 5.5，并读取目录公布的预留费率。
 第二个私有调用方 `private-jobs` 服务无人值守的批处理作业：只能用 Claude Haiku 5.5 生成、用 BGE-M3 向量，同样走无状态路由、
-不存正文。它有两道自己的停止线，都按 UTC 月份计、到月底才恢复，答 `RESOURCE_EXHAUSTED`：自己本月的记录估价到 $30 即停
-（`CALLER_SPEND_LIMIT`）；全账户本月的 Anthropic 记录估价到 $90 即让路（`CALLER_YIELDED`），低于供应商上限，把余量留给
-其他应用。两道线是 Router 的护栏，不代替调用方自己的预算账本；数值在 `catalog.ts` 的私有调用方表里，改动走 PR。
+不存正文。它的额度与其他调用方一样写在 `budget.json`（见下节“月度预算”），另有一道让路线：全账户本月的 Anthropic 记录
+估价到 `yield_anthropic_usd`（$75）即让路（`CALLER_YIELDED`，`RESOURCE_EXHAUSTED`，到月底才恢复），低于供应商停止线，
+把余量留给其他应用。
 两个私有调用方都可以把 Claude 生成攒成私有批处理（见下文），按半价记账。
 API 的实际响应模型记在 `reported_model`，请求索引保留目录 ID，按模型筛选不会因供应商版本名变化而丢失记录。
 历史 Codex 记录只在读取时纠正 provider 显示，原记录及正文不改写。
@@ -51,12 +51,33 @@ Todofy 和 Mailsort 在各自设置页读取 Router 的目录，保存模型和�
 未配置的选项不可新选；当前选择暂不可用时仍显示出来并说明原因。新增 provider 不切换既有默认值。
 Newsletter 的短会话可用 Codex 或 Claude（见下节）；其他 provider 没有会话实现。
 
-OpenAI API 共享一枚 Router secret。`OPENAI_MONTHLY_LIMIT_USD` 限定 Router 在当前 UTC 月度已记录费用
-估算达到上限后，停止接受新 OpenAI API 请求；`ANTHROPIC_MONTHLY_LIMIT_USD` 对 Claude API 请求做同样的事，
-两家各算各的。它复用既有请求账本，不增加计费表（每家一个部分索引）；在途调用和未知用量
-可能产生差额，因此不等同于供应商的账单硬上限。供应商提供的硬限制可另外配置：Router 对 Claude 的估算
-偏高（Haiku 工具循环约为账单的 2 倍），所以 Router 的 Anthropic 上限设在 Console 月度硬上限之上，
-Console 那一道才是真正的账单上限。
+OpenAI API 共享一枚 Router secret。
+
+### 月度预算
+
+owner 的模型预算是每月一个总额，唯一的声明在 `worker/src/budget.json`，改额度只改这一处：
+
+- `providers`：每家供应商的月度停止线（Anthropic $95、OpenAI $10、Gemini $5）。当前 UTC 月该供应商已记录的估价
+  到线即停接新调用，答 `MODEL_SPEND_LIMIT`。三家各算各的，各有一个部分索引（迁移 0005、0006、0008）。
+- `callers`：Router 接受的每个调用方（owner 控制台、Mailsort、Todofy、Newsletter 和两个私有调用方）各有月度上限
+  `cap_usd`、在途上限 `inflight` 和单次调用的估价上界 `per_call_usd`。调用方本月在三家的记录估价合计到上限即停
+  （`CALLER_SPEND_LIMIT`，`RESOURCE_EXHAUSTED`，到月底恢复）；普通调用在它已有 `inflight` 个调用运行时等待
+  （`CALLER_INFLIGHT_LIMIT`，`RESOURCE_EXHAUSTED`，`retry-after` 30 秒）。私有批处理按预留计入估价（见下文），
+  不占在途名额，但预留加已记录估价必须放得进上限。
+
+规则与它的保证在 Lean 合同 [model-budget-v1](../../contracts/model-budget-v1/README.md)：按此规则准入，任何调用次序下
+调用方的月度估价都不超过 `cap + inflight × per_call`。`budget.test.ts` 用合同导出的用例检查 `budget.ts` 的 `admit`，并
+核对 `budget.json` 恰好列出 Router 接受的调用方；`//model-router:budget_gate_test` 由 Lean 证明各调用方的上界之和不超过
+`total_usd`（$100），超了检查失败。在途数：经 DO 的调用方数 D1 里未超时的 running 记录，私有调用方数本 isolate 内的调用
+（多个 isolate 可能各自放行，是合同 README 写明的前提）。准入与登记对同一调用方串行，不会两次都按同一个数放行。
+估价不等于账单：在途调用和未知用量可能产生差额，Console 的月度花费上限仍是账单硬上限。
+
+合同证明的上界依赖两条 Router 自己能核对的前提，在结算时检查（`budget.ts` 的 `callOverBound` 与 `premiseReport`）：
+普通调用（经 DO 或私有无状态路由）结算后的估价超过调用方的 `per_call_usd`，或私有批处理结算后的估价超过它请求记录里
+一直占着的预留，就在 D1 `budget_breaches`（迁移 0009，每月每个调用方每种一行，按请求元数据的期限清理）记一笔。
+Ops 状态报计数 `budget_calls_over_bound_month`、`budget_batches_over_reservation_month`，任一大于 0 时报 warning
+`budget_premise_broken`：调用的那条在本月最大估价仍高于当前 `per_call_usd` 时一直在（调高 budget.json 后预算检查
+重新核对总和），批处理的那条在最后一次后保留 7 天。它只是证据，不拒绝任何调用；读失败时不报计数也不报警。
 赠送 API credit 可用于 Responses，与 Codex 订阅额度独立；达到上述限制或耗尽 credit 返回
 `MODEL_SPEND_LIMIT`，普通速率限制另行返回。不自动回退到另一个供应商。
 
@@ -106,7 +127,8 @@ Router 立即提交并答 `batches/{UUID}`（运行中）。调用方用 `GetBat
 `BATCH_NOT_FOUND`（NOT_FOUND），调用方应重新提交这些条目。
 
 提交前，Router 按每条文本的 token 估计（另加 500）和输出上限，以半价算出这一批的最高费用作为预留。预留加上本月
-已记录的估价必须放得进 Anthropic 月度上限（否则 `MODEL_SPEND_LIMIT`），并通过调用方自己的两道停止线。预留记在
+已记录的估价必须放得进 Anthropic 停止线（否则 `MODEL_SPEND_LIMIT`），也必须放得进调用方自己的月度上限与让路线；
+检查和登记预留对同一调用方串行。预留记在
 批次的请求记录上（running），所以之后的调用都把它算进本月。供应商结束后的第一次读取把记录结算为实际用量：全部
 成功为 succeeded，全部被取消为 cancelled，否则为 failed，错误里写明几条失败和第一条的原因；缓存的月度估价按差额
 调整。有条目费用未知时保留预留值。D1 的 `batches` 表只把批次 UUID 对应到供应商的 batch ID、调用方和条目数，与
@@ -160,7 +182,7 @@ OpenAI 适配器固定请求 Standard，缓存沿用官方默认的 30 分钟。
 ### Anthropic estimate
 
 Ops 计数 `anthropic_estimated_month_usd` 是 Router 自己对当前 UTC 月 Claude 调用的估价（与
-`ANTHROPIC_MONTHLY_LIMIT_USD` 同一查询），只用于显示。真实账单要 Admin API，个人 Console 组织拿不到（2026-12-08
+Anthropic 停止线同一查询），只用于显示。真实账单要 Admin API，个人 Console 组织拿不到（2026-12-08
 实测 404），owner 选择不转团队组织，所以不读账单；硬上限是 Console 的月度花费上限。
 
 2026-12-08 对照 Console 费用页：token 估价与账单相符（Haiku 超 100k 的高价按每次迭代计，合计每天约 $0.1），

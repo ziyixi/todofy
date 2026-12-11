@@ -67,6 +67,8 @@ export async function startHarness(
     build?: string;
     /** BUILD_TREE, which a release sets beside BUILD_SHA; unset by default. */
     tree?: string;
+    /** Answers the Worker's pushes to Apple's and Google's push services (web-push.ts); refused by default. */
+    push?: (request: Request) => Response | Promise<Response>;
   } = {},
 ) {
   const temp = await mkdtemp(join(tmpdir(), 'tasks-d1-'));
@@ -109,10 +111,13 @@ export async function startHarness(
             ...(options.build ? { BUILD_SHA: options.build } : {}),
             ...(options.tree ? { BUILD_TREE: options.tree } : {}),
           },
-          outboundService: (request: Request) =>
-            options.jwks && request.url === 'https://synthetic.cloudflareaccess.com/cdn-cgi/access/certs'
-              ? Response.json(options.jwks)
-              : new Response('No external requests allowed', { status: 599 }),
+          outboundService: (request: Request) => {
+            if (options.jwks && request.url === 'https://synthetic.cloudflareaccess.com/cdn-cgi/access/certs')
+              return Response.json(options.jwks);
+            if (options.push && /^https:\/\/(?:web\.push\.apple\.com|fcm\.googleapis\.com)\//.test(request.url))
+              return options.push(request);
+            return new Response('No external requests allowed', { status: 599 });
+          },
         },
         // Home's Ops binding: GET the status, /guard tries setGuard, POST /runOp a RunOpInput, GET /getOpRun?run_id=;
         // a rejection answers {error: <code>}.

@@ -171,13 +171,14 @@ the private commit that added the check (`GUARD_SINCE`); a pinned revision that 
 in its history fails (`GUARDED_PATHS_GUARD_SINCE_STALE`), since the commit was rewritten or squash-merged, so the pull
 request that pins such a revision updates `GUARD_SINCE` too.
 
-On branch pushes the plan job also runs the pinned private fix-run gate (`private/ops/fix_gate.py`). It applies to a
+On branch pushes the plan job also runs the private fix-run gate (`ops/fix_gate.py`) of the private revision the
+merge base pins, main's, never the branch's own pin. It applies to a
 branch named `claude/ops-fix-*` or one whose commits since the merge base carry an `Ops-Fix-Item:` trailer, the
 unattended fix runs of Home's incident inbox ([Home design §11](../dashboard/docs/design.md#11-incident-inbox)): the
-change, the private files between the two pins included, must touch no guarded path of the pinned or the base's policy
+change, the private files between the two pins included, must touch no guarded path of the base's policy
 and stay within a file and line bound. The log shows only `OPS_FIX_GATE_OK`, `OPS_FIX_GATE_SKIPPED` or a fixed code
-with counts (`OPS_FIX_GATE_GUARDED`, `OPS_FIX_GATE_TOO_LARGE`, `OPS_FIX_GATE_FAILED`); a fix run's branch whose pin
-has no gate, or that has no merge base, fails (`OPS_FIX_GATE_UNAVAILABLE`).
+with counts (`OPS_FIX_GATE_GUARDED`, `OPS_FIX_GATE_TOO_LARGE`, `OPS_FIX_GATE_FAILED`); a fix run's branch whose base
+pin has no gate, or that has no merge base, fails (`OPS_FIX_GATE_UNAVAILABLE`).
 
 The private check job restores the shared repository and Bazel action caches and saves its compacted action cache on
 `main` pushes (just like public checks) so unchanged builds and tests hit the disk cache. Planning runs once in the

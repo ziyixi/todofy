@@ -2,12 +2,14 @@
 
 Branch: none
 Status: follow-up
-Updated: 2026-12-07
+Updated: 2026-12-11
 
 ## Remaining
 
-1. After the Router release, Home's drift check shows no difference for `ANTHROPIC_MONTHLY_LIMIT_USD` and the D1
-   index `requests_claude_started` exists (migration 0006 applied).
-2. The next Newsletter run and Mailsort/Todofy calls succeed (the month's Claude estimate is far below 150).
+1. After the Router release, Home's drift check shows no difference (the monthly limits now live in
+   `model-router/worker/src/budget.json`, not in Worker variables) and the D1 indexes `requests_claude_started` and
+   `requests_gemini_started` exist (migrations 0006 and 0008 applied).
+2. The next Newsletter run and Mailsort/Todofy calls succeed (each caller's month estimate is below its budget.json
+   cap; the Anthropic stop is 95).
 
 Archive this file once 1 and 2 are observed.

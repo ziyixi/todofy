@@ -27,6 +27,9 @@ to MCP events: it sees Work reports and source changes only when it reads them. 
 [`claude/skills/personal-cloud/SKILL.md`](../claude/skills/personal-cloud/SKILL.md), uploaded to the owner's claude.ai
 account, where Claude Duet also inherits account skills and connectors. The connector's tools are set to always allow,
 so that skill's write-authorization section carries the owner's confirmation rules. Re-upload it after a change.
+A Claude Code session rooted at either repository does not use this connector, the owner's operations connection, the
+operations round's tools or the mail and drive tools that send or share: both repositories' `.claude/settings.json`
+deny them (`.github/scripts/test_claude_settings.py` checks the public one), and a fix run keeps only its two tools.
 Reference: [Claude connector authentication](https://claude.com/docs/connectors/building/authentication).
 
 ## Day brief

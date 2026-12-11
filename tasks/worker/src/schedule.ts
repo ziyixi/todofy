@@ -14,7 +14,7 @@ export const COLLECT_HOUR = 6;
 export const RETRY_MS = 10 * 60_000;
 
 /** The instant of a local hour of a day; an hour a DST change skips is the next one. */
-function atLocal(day: string, hour: number, zone: string): number {
+export function atLocal(day: string, hour: number, zone: string): number {
   const wall = (value: number) => `${day}T${String(value).padStart(2, '0')}:00:00`;
   try {
     return Date.parse(zonedInstant(wall(hour), zone));

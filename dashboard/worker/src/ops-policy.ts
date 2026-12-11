@@ -201,6 +201,10 @@ export interface PolicySection {
     readonly brief_unread_after_hours: number;
     readonly home_tick_stale_after_minutes: number;
     readonly renewal_after_days: number;
+    /** How long a connection's grant lasts, in days; absent (an older policy): no connection is judged. */
+    readonly grant_days?: number;
+    /** When each connection was last granted (epoch ms, the date's UTC midnight); one left out is not judged. */
+    readonly connections_granted: Readonly<Partial<Record<ConnectionName, number>>>;
   };
   readonly owner_caps: {
     readonly total: number;
@@ -426,6 +430,44 @@ function integers<K extends string>(
   return Object.fromEntries(names.map((name) => [name, integer(object[name], min[name] ?? 0)])) as Record<K, number>;
 }
 
+/** The connections whose grants the policy may date (personal-mcp's main and its two operations connections). */
+export const CONNECTION_NAMES = ['main', 'ops', 'ops_owner'] as const;
+export type ConnectionName = (typeof CONNECTION_NAMES)[number];
+const GRANT_DATE = /^(20[0-9]{2})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+
+/** A `YYYY-MM-DD` date as its UTC midnight; a date that does not exist is refused. */
+function grantDate(value: unknown): number {
+  need(typeof value === 'string' && GRANT_DATE.test(value));
+  const at = Date.parse(`${value}T00:00:00Z`);
+  need(Number.isFinite(at) && new Date(at).toISOString().slice(0, 10) === value);
+  return at;
+}
+
+/** The health thresholds, and the connections' grant length and dates (optional: an older policy has neither). */
+function health(value: unknown): PolicySection['health'] {
+  const names = [
+    'agent_missing_after_missed_rounds',
+    'brief_unread_after_hours',
+    'home_tick_stale_after_minutes',
+    'renewal_after_days',
+  ] as const;
+  const object = closed(value, names, ['grant_days', 'connections_granted']);
+  const granted =
+    object.connections_granted === undefined ? {} : closed(object.connections_granted, [], CONNECTION_NAMES);
+  return {
+    ...integers(Object.fromEntries(names.map((name) => [name, object[name]])), names, {
+      agent_missing_after_missed_rounds: 1,
+      brief_unread_after_hours: 1,
+      home_tick_stale_after_minutes: 1,
+      renewal_after_days: 1,
+    }),
+    ...(object.grant_days === undefined ? {} : { grant_days: integer(object.grant_days, 1) }),
+    connections_granted: Object.fromEntries(
+      CONNECTION_NAMES.filter((name) => granted[name] !== undefined).map((name) => [name, grantDate(granted[name])]),
+    ),
+  };
+}
+
 /** The fix runs' limits, and whether Home approves an agent's code change itself (optional, false when absent). */
 function fixRun(value: unknown): PolicySection['fix_run'] {
   const object = closed(value, ['item_lock_max_minutes', 'merges_per_day', 'ci_failures_max'], ['auto_approve']);
@@ -482,21 +524,7 @@ function section(value: unknown): PolicySection {
     },
     lease: integers(object.lease, ['max_minutes'], { max_minutes: 1 }),
     fix_run: fixRun(object.fix_run),
-    health: integers(
-      object.health,
-      [
-        'agent_missing_after_missed_rounds',
-        'brief_unread_after_hours',
-        'home_tick_stale_after_minutes',
-        'renewal_after_days',
-      ],
-      {
-        agent_missing_after_missed_rounds: 1,
-        brief_unread_after_hours: 1,
-        home_tick_stale_after_minutes: 1,
-        renewal_after_days: 1,
-      },
-    ),
+    health: health(object.health),
     owner_caps: integers(object.owner_caps, ['total', 'approve_t2', 'approve_code_fix', 'close_or_shelve']),
     agent_caps: integers(object.agent_caps, ['ops_per_round', 'ops_per_app_per_day', 't1_per_day']),
     shelve_max_days: integer(object.shelve_max_days, 1),

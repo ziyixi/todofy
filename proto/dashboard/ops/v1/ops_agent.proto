@@ -2007,6 +2007,18 @@ message InfraChangeEntry {
       unique: true
     }
   ];
+  // What else it changed: private (the private repository's pin), release (the release tools), cloud_config (the
+  // Cloudflare configuration tools), mailbox (the app that holds the mailbox grant). Empty when none.
+  repeated string more_areas = 5 [(common.wire.v1.field) = {
+    allowed: [
+      "private",
+      "release",
+      "cloud_config",
+      "mailbox"
+    ]
+    max_items: 4
+    unique: true
+  }];
 }
 
 // The window's merges to main that changed CI or infrastructure, newest first: information, never a warning.

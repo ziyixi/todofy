@@ -212,6 +212,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   codex_bad_answer: 'Mailsort Codex 返回格式无效',
   codex_gateway_unavailable: 'Codex 推理服务暂不可用',
   model_execution_unknown: '推理结果待核对',
+  budget_premise_broken: '模型预算的前提被打破',
   // recall
   device_stale: '有浏览器超过 24 小时未上传',
   archive_not_connected: '浏览记录还没连上 Dropbox 备份',
@@ -254,6 +255,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   actions_vps_drill_failed: 'main 上的干净 VPS 安装演练失败',
   actions_account_drill_failed: 'main 上的新账户重建演练失败',
   actions_code_backup_failed: 'main 上的代码仓库备份失败',
+  actions_workflow_disabled: 'main 上有必须保持开启的工作流被停用',
   actions_unavailable: 'GitHub Actions 状态读取失败',
   app_unreachable: '应用无法连接',
   app_down: '应用不可用',
@@ -618,6 +620,11 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   comparison_7d_failed: { label: '对照模型 7 天未答', kind: 'count' },
   // model-router's own Anthropic estimate (model-router/docs/design.md "Anthropic estimate")
   anthropic_estimated_month_usd: { label: 'Anthropic 本月 Router 估算', kind: 'usd' },
+  // model-router's checks of contracts/model-budget-v1's premises (budget_premise_broken and its counters)
+  budget_calls_over_bound_month: { label: '本月超过单次上限的调用', kind: 'count' },
+  budget_batches_over_reservation_month: { label: '本月超过预留的批量', kind: 'count' },
+  calls_over_bound: { label: '超过单次上限的调用', kind: 'count' },
+  batches_over_reservation: { label: '超过预留的批量', kind: 'count' },
   last_sync_minutes: { label: '距上次同步（分钟）', kind: 'count' },
   // Signals' metrics every app may use (ops-v1 README's signal table).
   count: { label: '数量', kind: 'count' },
@@ -645,6 +652,7 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   startup_failure: { label: '未能启动（1 是）', kind: 'count' },
   workflow_id: { label: '工作流编号', kind: 'id' },
   rate_limited: { label: '被限流（1 是）', kind: 'count' },
+  workflows_disabled: { label: '被停用的工作流', kind: 'count' },
   // Home's own conditions (worker digest.ts, guardrails/conditions.ts and selftest.ts, ops-policy.ts)
   minutes_since: { label: '距上次检查（分钟）', kind: 'count' },
   total: { label: '差异合计', kind: 'count' },

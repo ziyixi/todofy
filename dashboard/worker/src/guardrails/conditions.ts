@@ -3,9 +3,11 @@
  * (gate.ts): Home's own items of them and their tables' retention. HomeState holds only these pieces (and the
  * switches), so its bundle and its tick never carry the write facade until a caller does.
  *
- * - `ops_out_of_window` (critical): an `/ops` check-in outside its windows happened; `ops_cap_exhausted` (critical): a
- *   cap was used up, the agent's or the owner's. Both stay until the owner clears them on Home (with the passkey of a
- *   later release): the switch they lowered stays down until then too. They are critical so that the brief speaks
+ * - `ops_out_of_window` (critical): a second `/ops` check-in outside its windows within OUT_OF_WINDOW_SPAN_MS of
+ *   another happened (a lone one, such as a late or repeated scheduled run, is only refused and audited, and the brief
+ *   counts it among the refused calls); `ops_cap_exhausted` (critical): a cap was used up, the agent's or the owner's.
+ *   Both stay until the owner clears them on Home (with the passkey of a later release): the switch they lowered stays
+ *   down until then too. They are critical so that the brief speaks
  *   (`new_critical`) while the agent, now read-only, writes no plan.
  * - `agent_missing` (warning): the policy's number of `ops_round` slots missed in a row (lease.ts missedSlots), judged
  *   only with a valid policy while the agent mode is not off.
@@ -24,6 +26,18 @@ export const CAP_EXHAUSTED_CODE = 'ops_cap_exhausted';
 export const AGENT_MISSING_CODE = 'agent_missing';
 /** Home's own codes of the guardrails: absent means recovered (Home's own state says so). */
 export const GUARD_CODES: readonly string[] = [OUT_OF_WINDOW_CODE, CAP_EXHAUSTED_CODE, AGENT_MISSING_CODE];
+
+/** How far back an earlier refused out-of-window check-in makes the next one an incident. */
+export const OUT_OF_WINDOW_SPAN_MS = DAY_MS;
+
+/** The check-ins refused outside their windows since `now - OUT_OF_WINDOW_SPAN_MS` (their audit rows). */
+export function recentOutOfWindow(readRows: ReadRows, now: number): number {
+  const [row] = readRows<{ n: number }>(
+    "SELECT COUNT(*) AS n FROM ops_audit WHERE op = 'checkin_start' AND result = 'out_of_window' AND at > ?",
+    now - OUT_OF_WINDOW_SPAN_MS,
+  );
+  return row?.n ?? 0;
+}
 
 /** Whether the agent missed the policy's number of rounds in a row (not judged while it is off or without a policy). */
 export function agentMissing(switches: Switches, readRows: ReadRows, state: PolicyState, now: number): boolean {
