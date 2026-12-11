@@ -38,7 +38,8 @@ What it buys:
 
 ## Premises the Router cannot prove here
 
-Each is named so the monthly bill check (handoff/lean-contracts.md, step 4) can read it back:
+Each is named so the monthly bill check (the next step in
+`docs/history/handoff/2026-12-11-model-budget-contract.md`) can read it back:
 
 - Every ordinary call costs at most its caller's `per_call_usd` (`CallsBounded`'s first half). The Router bounds
   input and output size; tool loops and web search fees make the bound an estimate, not a proof.
