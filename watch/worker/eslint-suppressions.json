@@ -7,11 +7,6 @@
       "count": 2
     }
   },
-  "src/config.ts": {
-    "complexity": {
-      "count": 3
-    }
-  },
   "src/evidence-extract.ts": {
     "complexity": {
       "count": 1
