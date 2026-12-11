@@ -50,6 +50,9 @@ providers directly. Release-tool installation disables lifecycle scripts and doe
 
 ## Upgrade a dependency
 
+Upgrades normally arrive by themselves: Renovate opens and merges the routine ones and scheduled runs do the rest
+([Dependency upgrades](dependency-upgrades.md)). By hand, the steps are these.
+
 For Node, edit the catalog and update `pnpm-lock.yaml` with pnpm. For Python, edit the root constraint and run
 `uv lock`. Review the lock diff and run the affected Bazel checks. Keep member dependency lists accurate rather than
 installing everything into every application.

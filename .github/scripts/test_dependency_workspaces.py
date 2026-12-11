@@ -108,6 +108,42 @@ class DependencyWorkspaces(unittest.TestCase):
             versions[package["name"]].add(package["version"])
         self.assertFalse({name: values for name, values in versions.items() if len(values) != 1})
 
+    def test_uv_lock_was_resolved_from_the_current_constraint_pins(self):
+        # Renovate bumps a pin in pyproject.toml without running uv lock (docs/dependency-upgrades.md). Bazel installs
+        # from uv.lock, so a stale lock would pass every check while installing the old version: fail here instead.
+        # Fix: `uv lock`, then commit uv.lock.
+        uv = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["uv"]
+        lock = tomllib.loads((ROOT / "uv.lock").read_text())
+
+        def normal(name: str) -> str:
+            return name.lower().replace("_", "-").replace(".", "-")
+
+        def pinned(pins: list[str]) -> dict[str, str]:
+            return {normal(pin.split("==", 1)[0]): pin.split("==", 1)[1] for pin in pins}
+
+        def recorded(entries: list[dict[str, str]]) -> dict[str, str | None]:
+            return {
+                normal(entry["name"]): entry["specifier"].removeprefix("==") if "specifier" in entry else None
+                for entry in entries
+            }
+
+        for key, manifest_key in (
+            ("constraint-dependencies", "constraints"),
+            ("build-constraint-dependencies", "build-constraints"),
+        ):
+            pins = pinned(uv.get(key, []))
+            locked = recorded(lock["manifest"].get(manifest_key, []))
+            with self.subTest(pins=key):
+                self.assertEqual(set(locked), set(pins), "uv.lock was not resolved from these pins: run uv lock")
+                for name, version in pins.items():
+                    if locked[name] is not None:
+                        self.assertEqual(locked[name], version, f"uv.lock pins another {name}: run uv lock")
+        versions = {normal(package["name"]): package["version"] for package in lock["package"]}
+        for name, version in pinned(uv["constraint-dependencies"]).items():
+            if name in versions:
+                with self.subTest(package=name):
+                    self.assertEqual(versions[name], version, f"uv.lock installs another {name}: run uv lock")
+
     def test_the_node_installer_uses_one_frozen_lock_and_no_shared_cache(self):
         path = ROOT / ".github/actions/setup-workspace/action.yml"
         action = workflow_data(path)
