@@ -64,7 +64,9 @@ export function jpegDimensions(bytes: Uint8Array): { readonly width: number; rea
       if (size < 8) return null;
       const height = view.getUint16(at + 5);
       const width = view.getUint16(at + 7);
-      return width > 0 && width <= VIEWPORT.width && height > 0 && height <= VIEWPORT.height ? { width, height } : null;
+      return Math.min(width, height) > 0 && width <= VIEWPORT.width && height <= VIEWPORT.height
+        ? { width, height }
+        : null;
     }
     at += 2 + size;
   }
