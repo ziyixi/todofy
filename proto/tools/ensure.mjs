@@ -46,7 +46,7 @@ function bazel(args, capture = false) {
   });
   if (result.error)
     throw new EnsureError(
-      `Bazel 9.3.1 could not start (${result.error.message}); install it on PATH or set BAZEL to its executable`,
+      `Bazel 9.3.3 could not start (${result.error.message}); install it on PATH or set BAZEL to its executable`,
     );
   if (result.status !== 0) throw new EnsureError(`Bazel proto materialization failed (exit ${String(result.status)})`);
   return result.stdout?.trim();

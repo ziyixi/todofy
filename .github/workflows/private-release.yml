@@ -109,7 +109,7 @@ jobs:
         if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
         with:
           path: ~/.cache/personal-cloud-bazel/repository
-          key: bazel-9.3.1-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
+          key: bazel-9.3.3-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
         with:
