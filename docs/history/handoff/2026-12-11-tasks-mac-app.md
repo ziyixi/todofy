@@ -1,8 +1,9 @@
 # Native Mac app for Tasks
 
 Branch: claude/project-thread-pidcuk
-Status: in-progress
+Status: merged
 Updated: 2026-12-11
+Archived: 2026-12-11
 
 ## Done
 
@@ -18,10 +19,11 @@ Updated: 2026-12-11
   feature), shared fixtures run by vitest (`parity.test.ts`) and XCTest. Rule in `tasks/AGENTS.md`.
 - `.github/workflows/tasks-mac.yml`: build and test on macOS for every push touching the app's inputs; on main sign,
   publish `tasks-mac-v<version>` and the Sparkle feed on `tasks-mac-appcast`.
-- Compiled and unit-tested with SwiftPM on a Mac (Xcode itself only on the runner).
+- The last four web-only features ported (pause when away, weekly review, Plan's Quick tasks, Plan dependencies):
+  the parity todo list is empty. Pause when away and Quick tasks have shared fixtures both test suites run.
+- Compiled and unit-tested with SwiftPM on a Mac (Xcode itself only on the runner); the macOS workflow's Xcode
+  build and XCTest passed on the branch.
 
 ## Remaining
 
-- Release signing identity and Sparkle key as repository secrets, and the public key in `tasks/mac/Config`.
-- Access credential for the app so it never needs a periodic sign-in (separate PR).
-- First green macOS run, merge, first release, install on the owner's Mac.
+Moved to [handoff/tasks-mac-followup.md](../../../handoff/tasks-mac-followup.md).
