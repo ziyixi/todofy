@@ -87,7 +87,7 @@ def apps(root: Path) -> tuple[list[str], set[str]]:
     return facts, ids
 
 
-def cleanups(root: Path, app_ids: set[str]) -> tuple[list[str], list[int]]:
+def cleanups(root: Path, app_ids: set[str]) -> tuple[list[str], list[str]]:
     registry = json.loads((root / HERE / "implementations.json").read_text())
     facts, keeps, seen = [], set(), set()
     for entry in registry["cleanups"]:
@@ -103,7 +103,10 @@ def cleanups(root: Path, app_ids: set[str]) -> tuple[list[str], list[int]]:
         keep = entry["keep"]
         if not isinstance(keep, int) or keep < 1:
             raise FactsError(f"{name}: keep must be a positive integer")
-        keeps.add(keep)
+        by_day = entry.get("by_day", False)
+        if not isinstance(by_day, bool):
+            raise FactsError(f"{name}: by_day must be true or false")
+        keeps.add(f"{keep}d" if by_day else str(keep))
         apps_list = ", ".join(lean_string(app) for app in entry["apps"])
         facts.append(
             f"{{ id := {lean_string(name)}, place := .{entry['place']}, apps := [{apps_list}], keep := {keep}, "

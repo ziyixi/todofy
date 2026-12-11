@@ -421,7 +421,7 @@ async function finish(db: D1Database, bucket: R2Bucket, state: BackupState, job:
  * One listing of the prefixes and a manifest check each (its custom metadata names a manual one), so the cost does not
  * grow with the parts the bucket holds.
  */
-async function applyRetention(bucket: R2Bucket, current: string, manual: boolean): Promise<void> {
+export async function applyRetention(bucket: R2Bucket, current: string, manual: boolean): Promise<void> {
   const listed = await bucket.list({ prefix: BACKUP_ROOT, delimiter: '/' });
   const older = listed.delimitedPrefixes
     .filter((prefix) => prefix < current)

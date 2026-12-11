@@ -37,7 +37,7 @@ def test_registered_with_its_real_keep() -> None:
     assert CASES["contract"] == "backup-retention-v1"
     assert ENTRY["keep"] == backup.KEEP_RECENT
     assert ENTRY["pins_proven"] is False
-    assert backup.KEEP_RECENT in CASES["keeps"]
+    assert str(backup.KEEP_RECENT) in CASES["keeps"]
 
 
 def test_deletes_only_what_the_contract_allows() -> None:

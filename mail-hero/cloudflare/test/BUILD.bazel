@@ -146,6 +146,22 @@ js_test(
     tags = ["unit"],
 )
 
+# retainedBackupKeys against contracts/backup-retention-v1's cases (tools/backup-contract; built by Lean, so Linux
+# x86-64 only).
+js_test(
+    name = "retention-contract_test",
+    chdir = "mail-hero/cloudflare",
+    data = [
+        ":retention-contract.test.mjs",
+        "//mail-hero/cloudflare:package_json",
+        "//mail-hero/cloudflare/src:native_backup-retention",
+        "//tools/backup-contract:lib",
+    ],
+    entry_point = ":retention-contract.test.mjs",
+    node_options = ["--test"],
+    tags = ["unit"],
+)
+
 js_test(
     name = "configure-webhook_test",
     chdir = "mail-hero/cloudflare",
@@ -677,6 +693,30 @@ js_test(
         "//mail-hero/cloudflare/src:native_ops-guard",
     ],
     entry_point = ":ops-golden.test.mjs",
+    node_options = ["--test"],
+    tags = ["unit"],
+)
+
+# plan, the second copy's retention, against contracts/backup-retention-v1's cases (tools/backup-contract; built by
+# Lean, so Linux x86-64 only).
+js_test(
+    name = "second-copy-contract_test",
+    chdir = "mail-hero/cloudflare",
+    data = [
+        ":second-copy-contract.test.mjs",
+        "//mail-hero/cloudflare:backup_copy_link",
+        "//mail-hero/cloudflare:ops_kit_link",
+        "//mail-hero/cloudflare:edge_auth_link",
+        "//mail-hero/cloudflare:package_json",
+        "//mail-hero/cloudflare:proto_link",
+        "//mail-hero/cloudflare/src:native_ops-core",
+        "//mail-hero/cloudflare/src:native_second-copy",
+        "//packages/backup-copy:lib",
+        "//proto/ops/v1:ts",
+        "//proto/ts:wire-json",
+        "//tools/backup-contract:lib",
+    ],
+    entry_point = ":second-copy-contract.test.mjs",
     node_options = ["--test"],
     tags = ["unit"],
 )

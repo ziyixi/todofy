@@ -11,27 +11,35 @@ After the copy `current` completes, a cleanup that keeps `keep` copies deletes a
 
 1. never contains `current`;
 2. contains only copies that exist and are older than `current`;
-3. never contains one of the newest `keep` complete copies (all of them, when there are fewer);
+3. never contains one of the newest `keep` complete copies (all of them, when there are fewer); a cleanup that counts
+   days (`by_day`, Mail Hero) instead never contains the newest complete copy of one of the newest `keep` days;
 4. for a cleanup that pins, never contains the newest copy a restore drill proved.
 
 `silent_safe` proves what the rules buy: when an application reports its last backup and its last passed drill
 truthfully and its cleanup keeps rules 1 and 4, a quiet Home (no `backup_stale`, no `restore_drill_stale`) means a
 fresh complete copy and a copy known to restore both exist. `keep30_loses_proven_when_drill_fails` and
 `keep7_loses_proven_by_day8` prove why rule 4 exists: a cleanup that only counts copies deletes the drill-proven copy
-after `keep` days, so the first failed drill after that leaves no copy known to restore.
+after `keep` days, so the first failed drill after that leaves no copy known to restore. The shared kit pins that copy;
+Model Router may not (a pinned copy would keep request bodies past the owner's fourteen days), so it drills every six
+days, and `keep7_drill6_keeps_proven` proves a seven-copy bucket drilled that often keeps a proven copy while drills
+pass.
 
 ## Cases
 
 `:cases` (`cases.json`, built, not committed) holds `statement` (the SHA-256 of `BackupRetention.lean`), the keeps in
-use and 433 scenes: histories of 0 to 40 days around both keeps (7 and 30), with failed jobs in seven patterns, days
-with a second job and a drill-proven copy of several ages. Each scene lists its copies as `[id, day, seq, complete,
-proven]` (the current copy first; a larger id is newer) and, for each keep, `may_delete` (rules 1 to 3) and
-`may_delete_pinned` (all four). A cleanup's test builds the scene in its own storage layout, runs its cleanup and
-checks that every copy it deleted is on the list. `mayDelete_iff_ok` proves that check is the contract, word for word.
+use (`7`, `30` and `7d`, seven days) and 432 scenes: histories of 0 to 40 days around the keeps, with failed jobs in
+seven patterns, days with a second job and a drill-proven copy of several ages. Each scene lists its copies as `[id,
+day, seq, complete, proven]` (the current copy first; a larger id is newer), `proven` (the copy a drill record names)
+and, for each keep, `may_delete` (rules 1 to 3) and `may_delete_pinned` (all four). A cleanup's test builds the scene
+in its own storage layout, runs its cleanup and checks that every copy it deleted is on the list;
+[tools/backup-contract](../../tools/backup-contract/README.md) does the reading, the judging and the shared
+`backups/<job start>/` layout for the TypeScript tests. `mayDelete_iff_ok` proves that check is the contract, word for
+word.
 
 Before writing the cases the exporter checks they have teeth: a reference cleanup keeps every scene, and cleanups
 that delete the current copy, count incomplete copies, keep one fewer, keep the oldest, delete a copy that is not
-there or ignore the proven copy each fail at least one.
+there or ignore the proven copy each fail at least one; for `7d`, cleanups that keep one day fewer or count copies
+instead of days fail too.
 
 ## Registry and gate
 
@@ -39,6 +47,8 @@ there or ignore the proven copy each fail at least one.
 the applications it serves, its `keep`, whether it pins the drill-proven copy and the test that runs the cases. Each
 test also checks its entry against its code, and `.github/scripts/test_backup_cleanups.py` checks every entry's
 source and test files.
+
+Every cleanup runs the cases today; the one waiver left is Model Router's proven copy (above).
 
 `gate_test` proves, on every check, that the platform as declared meets the guarantee's premises. `facts.py` reads
 every app.toml `[platform]` block, Storage's `BACKUP_ROLLING_RETENTION` and the registry into Lean data, and
@@ -56,7 +66,7 @@ still needed, so the list only shrinks: a fix deletes its waiver in the same cha
 declaration or a new cleanup is checked the moment it lands; the facts are generated, never written by hand.
 
 `bazel test //contracts/backup-retention-v1:check` runs the proofs (`contract_proofs`: warnings as errors, no declared
-axioms, every theorem on `propext`, `Quot.sound` and `Classical.choice` only), the gate and the shared kit's test.
+axioms, every theorem on `propext`, `Quot.sound` and `Classical.choice` only) and the gate.
 Each application's cleanup test runs in that application's own `check`. The toolchain is Linux x86-64 only
 (`@lean_toolchain`), so these targets are skipped on other hosts.
 

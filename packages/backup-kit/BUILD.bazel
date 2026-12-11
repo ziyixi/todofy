@@ -105,6 +105,7 @@ ts_project(
     deps = [
         "//packages/backup-kit:node_modules/@cloudflare/workers-types",
         "//packages/backup-kit:node_modules/vitest",
+        "//tools/backup-contract:types",
     ],
 )
 
@@ -131,5 +132,6 @@ package_lint(
     deps = [
         "//packages/backup-kit:node_modules/@cloudflare/workers-types",
         "//packages/backup-kit:node_modules/vitest",
+        "//tools/backup-contract:types",
     ],
 )

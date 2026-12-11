@@ -41,6 +41,7 @@ copied_source_files(
         "normalize.test.ts",
         "op-runs.test.ts",
         "ops-golden.test.ts",
+        "retention-contract.test.ts",
         "rules.test.ts",
         "second-copy.test.ts",
         "store.test.ts",
@@ -145,6 +146,33 @@ proto_vitest_test(
 )
 
 # The test watch/app.toml names as `operations_test` (//watch:operations_test).
+# The cleanup against contracts/backup-retention-v1's cases (tools/backup-contract; built by Lean, so Linux x86-64 only).
+proto_vitest_test(
+    name = "retention-contract_test",
+    config = "//watch/worker:test_config",
+    data = [
+        "//tools/backup-contract:lib",
+        "//watch/worker:backup_copy_types_link",
+        "//watch/worker:backup_kit_types_link",
+        "//watch/worker:ops_kit_types_link",
+        "//watch/worker:node_modules/vitest",
+        "//watch/worker:package_json",
+    ],
+    project = "watch/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":retention-contract.test.ts"],
+    deps = [
+        "//proto/ops/catalog/v1:ts",
+        "//proto/ts:wire-json",
+        "//watch/worker/src:backup",
+        "//watch/worker/src:module_group_39",
+        "//watch/worker/src:op-runs",
+        "//watch/worker/src:ops",
+        "//watch/worker/src:store",
+    ],
+)
+
 proto_vitest_test(
     name = "op-runs_test",
     config = "//watch/worker:test_config",

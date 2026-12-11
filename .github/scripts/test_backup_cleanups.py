@@ -3,8 +3,9 @@ python3 -m unittest discover -s .github/scripts
 
 contracts/backup-retention-v1/implementations.json lists each place that deletes old backup copies. Its Lean gate
 (gate_test) proves the platform's premises from that list, so the list must not drift from the code: each entry's
-source file must define its function, and an entry with a test must name a file that reads the contract's cases and
-looks up its own entry by id, in a package whose BUILD file gives its tests the cases.
+source file must define its function, and an entry with a test must name a file that reads the contract's cases (itself,
+or through tools/backup-contract) and looks up its own entry by id, in a package whose BUILD file gives its tests the
+cases.
 
 Standard library only.
 """
@@ -45,10 +46,15 @@ class BackupCleanups(unittest.TestCase):
                 self.assertTrue(test.is_file(), f"{entry['test']} does not exist")
                 text = test.read_text()
                 self.assertIn("backup-retention-v1", text)
-                self.assertIn("implementations.json", text)
-                self.assertRegex(text, rf"""["']{re.escape(entry["id"])}["']""")
+                shared = "tools/backup-contract/cases.mts" in text
+                if shared:
+                    self.assertRegex(text, rf"""\bcleanup\(["']{re.escape(entry["id"])}["']\)""")
+                else:
+                    self.assertIn("implementations.json", text)
+                    self.assertRegex(text, rf"""["']{re.escape(entry["id"])}["']""")
                 build = (test.parent / "BUILD.bazel").read_text()
-                self.assertIn('"//contracts/backup-retention-v1:', build, f"{entry['test']}'s BUILD gives it no cases")
+                cases = '"//tools/backup-contract:lib"' if shared else '"//contracts/backup-retention-v1:'
+                self.assertIn(cases, build, f"{entry['test']}'s BUILD gives it no cases")
 
 
 if __name__ == "__main__":

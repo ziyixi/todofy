@@ -162,6 +162,23 @@ proto_vitest_test(
     ],
 )
 
+# The cleanup against contracts/backup-retention-v1's cases (tools/backup-contract; built by Lean, so Linux x86-64 only).
+proto_vitest_test(
+    name = "retention-contract_test",
+    config = "//tasks/worker:test_config",
+    data = COMMON_TEST_DATA + ["//tools/backup-contract:lib"],
+    project = "tasks/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":retention-contract.test.ts"],
+    deps = [
+        "//proto/ops/v1:ts",
+        "//tasks/worker/src:backup-runner",
+        "//tasks/worker/src:env",
+        "//tasks/worker/src:op-runs",
+    ],
+)
+
 proto_vitest_test(
     name = "second-copy_test",
     config = "//tasks/worker:test_config",

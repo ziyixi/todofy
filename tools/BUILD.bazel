@@ -19,6 +19,7 @@ filegroup(
 test_suite(
     name = "check",
     tests = [
+        "//tools/backup-contract:check",
         "//tools/cloud-bootstrap:check",
         "//tools/cloud-config:check",
         "//tools/cloud-release:check",
@@ -80,6 +81,7 @@ source_audit_files(
         "deploy-probes/**",
     ],
     deps = [
+        "//tools/backup-contract:source_audit_files",
         "//tools/backup-restore:source_audit_files",
         "//tools/bazel:source_audit_files",
         "//tools/bazel/audit:source_audit_files",

@@ -35,6 +35,7 @@ copied_source_files(
         "ops-status.test.ts",
         "pages.test.ts",
         "resolve.test.ts",
+        "retention-contract.test.ts",
         "second-copy.test.ts",
         "targets.test.ts",
         "validate.d.ts",
@@ -132,6 +133,29 @@ proto_vitest_test(
         "//links/worker/src:ops-status",
         "//links/worker/src:serial",
         "//proto/ops/catalog/v1:ts",
+        "//proto/ts:wire-json",
+    ],
+)
+
+# The cleanup against contracts/backup-retention-v1's cases (tools/backup-contract; built by Lean, so Linux x86-64 only).
+proto_vitest_test(
+    name = "retention-contract_test",
+    config = "//links/worker:test_config",
+    data = [
+        "//links/worker:backup_copy_types_link",
+        "//links/worker:backup_kit_types_link",
+        "//links/worker:ops_kit_types_link",
+        "//links/worker:node_modules/vitest",
+        "//links/worker:package_json",
+        "//tools/backup-contract:lib",
+    ],
+    project = "links/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":retention-contract.test.ts"],
+    deps = [
+        "//links/worker/src:backup-runner",
+        "//proto/ops/v1:ts",
         "//proto/ts:wire-json",
     ],
 )

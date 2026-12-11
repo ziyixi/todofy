@@ -7,14 +7,14 @@ proves what holding it buys:
 
 1. **The interface** (`Ok`): the four clauses a cleanup's deletion list keeps.
 2. **What the tests check** (`mayDelete`): for each scene, the list of ids a cleanup may delete. `mayDelete_iff_ok`
-   proves "every deleted id is on the list" says exactly what `Ok` says, so the exported cases (`Export.lean`) are the
-   contract, not a copy of it.
+   proves "every deleted id is on the list" says exactly what `Ok` says, so the exported cases (`cases.json`, written
+   by `main` below) are the contract, not a copy of it.
 3. **The guarantee** (`silent_safe`): when the application reports truthfully, its cleanup keeps the contract and
    Home alerts on its thresholds, a quiet Home means a fresh complete copy and a restore-proven copy exist.
 4. **Why clause 4 exists** (`keep30_loses_proven_when_drill_fails`, `keep7_loses_proven_by_day8`): a cleanup that
    only counts copies deletes the one copy a drill proved.
 
-Implementations import nothing from here. Their tests read `cases/backup-retention.json`, run their own cleanup on
+Implementations import nothing from here. Their tests read the built `cases.json`, run their own cleanup on
 each scene and check every id it deletes is on the scene's list. Core library only.
 -/
 namespace Contracts.Backup
@@ -28,13 +28,17 @@ structure Copy where
   complete : Bool
   /-- The application's restore drill restored this copy and every check passed. -/
   proven : Bool
+  /-- The UTC day its job started, for a cleanup that counts days (`Scene.byDay`). -/
+  day : Nat := 0
   deriving Repr, DecidableEq
 
-/-- One cleanup: the copy that just completed (`current`), the bucket's older copies, and the declared count. -/
+/-- One cleanup: the copy that just completed (`current`), the bucket's older copies, and the declared count: of copies,
+or, with `byDay`, of days (the newest complete copy of a day stands for it). -/
 structure Scene where
   current : Copy
   older : List Copy
   keep : Nat
+  byDay : Bool := false
   deriving Repr
 
 /-- A cleanup's answer: the ids it deletes. -/
@@ -50,8 +54,17 @@ def wf (s : Scene) : Prop := s.current.complete = true ∧ ∀ c ∈ s.older, c.
 end Scene
 
 /-- The newest `keep` complete copies' ids, newest first. -/
-def newestComplete (s : Scene) : List Nat :=
+def newestCopies (s : Scene) : List Nat :=
   (((s.all.filter (·.complete)).map (·.id)).mergeSort (fun a b => decide (b ≤ a))).take s.keep
+
+/-- The newest complete copy of each of the newest `keep` days that have one, newest first. -/
+def newestDays (s : Scene) : List Nat :=
+  let sorted := (s.all.filter (·.complete)).mergeSort (fun a b => decide (b.id ≤ a.id))
+  let firsts := sorted.foldl (fun (acc : List Copy) c => if acc.any (·.day == c.day) then acc else acc ++ [c]) []
+  (firsts.take s.keep).map (·.id)
+
+/-- The copies clause 3 keeps: by count, or by day for a cleanup that counts days. -/
+def newestComplete (s : Scene) : List Nat := if s.byDay then newestDays s else newestCopies s
 
 /-- Folds in one copy, remembering the newest proven one. -/
 def pickProven (acc : Option Copy) (c : Copy) : Option Copy :=
@@ -70,8 +83,9 @@ def KeepsCurrent (s : Scene) (d : Decision) : Prop := s.current.id ∉ d
 /-- Clause 2: only copies that exist and are older than the current one are deleted. -/
 def OnlyOlder (s : Scene) (d : Decision) : Prop := ∀ i ∈ d, ∃ c ∈ s.older, c.id = i
 
-/-- Clause 3: the newest `keep` complete copies stay (all of them, when there are fewer). Counting alone is not
-enough: a cleanup that kept the oldest copies would hold `keep` copies and no recent history. -/
+/-- Clause 3: the newest `keep` complete copies stay (all of them, when there are fewer); for a cleanup that counts
+days, the newest complete copy of each of the newest `keep` days. Counting alone is not enough: a cleanup that kept the
+oldest copies would hold `keep` copies and no recent history. -/
 def KeepsNewest (s : Scene) (d : Decision) : Prop := ∀ i ∈ newestComplete s, i ∉ d
 
 /-- Clause 4: the newest drill-proven copy stays: until the next drill passes it is the only copy known to restore. -/
@@ -81,13 +95,13 @@ def KeepsProven (s : Scene) (d : Decision) : Prop := ∀ p, newestProven s.all =
 def Ok (s : Scene) (d : Decision) : Prop := KeepsCurrent s d ∧ OnlyOlder s d ∧ KeepsNewest s d ∧ KeepsProven s d
 
 /-- Clauses 1–3 only: what a cleanup must hold when its application is never drilled from these copies (its drill
-restores a second copy that is never deleted). `Platform.lean` decides which applications may use it. -/
+restores a second copy that is never deleted). `Gate.lean` decides which applications may use it. -/
 def OkUnpinned (s : Scene) (d : Decision) : Prop := KeepsCurrent s d ∧ OnlyOlder s d ∧ KeepsNewest s d
 
 /-! ## 2. What the tests check -/
 
 /-- The ids a cleanup may delete in a scene: older copies that are not the current one, not among the newest `keep`
-complete ones, and, for a cleanup that pins, not the newest proven one. `Export.lean` writes this list for every
+complete ones, and, for a cleanup that pins, not the newest proven one. The exporter (`main`) writes this list for every
 scene, and a cleanup's test checks only that each id it deletes is on it: `mayDelete_iff_ok` proves that is the
 contract, word for word. -/
 def mayDelete (s : Scene) (pinned : Bool) : List Nat :=
@@ -296,7 +310,7 @@ structure Day where
   proven : Bool
   deriving BEq
 
-def Day.toCopy (c : Day) : Copy := { id := c.day * 2 + c.seq, complete := c.complete, proven := c.proven }
+def Day.toCopy (c : Day) : Copy := { id := c.day * 2 + c.seq, complete := c.complete, proven := c.proven, day := c.day }
 
 /-- `n` days of older copies; `twice`: some days ran a second job; `provenDay`: the day whose copy a drill proved. -/
 def mkDays (n pattern : Nat) (twice : Bool) (provenDay : Option Nat) : List Day :=
@@ -330,8 +344,15 @@ def cases : List Case := Id.run do
                               current := { day := n, seq := 0, complete := true, proven := false } }
   return out.toList
 
-def Case.scene (c : Case) (keep : Nat) : Scene :=
-  { current := c.current.toCopy, older := c.older.map Day.toCopy, keep := keep }
+/-- A keep in use: a count, of days when `byDay` (written `7d`). -/
+structure Keep where
+  count : Nat
+  byDay : Bool := false
+
+def Keep.name (k : Keep) : String := s!"{k.count}" ++ (if k.byDay then "d" else "")
+
+def Case.scene (c : Case) (k : Keep) : Scene :=
+  { current := c.current.toCopy, older := c.older.map Day.toCopy, keep := k.count, byDay := k.byDay }
 
 /-! ### Broken cleanups the cases must catch -/
 
@@ -351,44 +372,66 @@ def mutants : List (String × Bool × (Scene → Decision)) :=
    ("deletes a copy that is not there", false, fun s => (s.current.id + 1) :: reference s),
    ("ignores the proven copy", true, unpinned)]
 
+/-- Deletes every older copy but those `keep` names (and the proven one): by days or by copies, whichever `byDay` is
+not. -/
+def keepOnly (keep : Scene → List Nat) (s : Scene) : Decision :=
+  (s.older.filter (fun c => !(keep s).contains c.id && (newestProven s.all).map (·.id) != some c.id)).map (·.id)
+
+/-- Broken cleanups that count days: the cases for a `7d` keep must catch each. -/
+def dayMutants : List (String × Bool × (Scene → Decision)) :=
+  [("deletes the current copy", false, fun s => s.current.id :: keepOnly newestDays s),
+   ("keeps one day fewer", false, keepOnly fun s => newestDays { s with keep := s.keep - 1 }),
+   ("keeps copies, not days", false, keepOnly newestCopies),
+   ("ignores the proven copy", true, fun s => (s.older.filter (fun c => !(newestDays s).contains c.id)).map (·.id))]
+
 /-- Clauses 1–3, or all four for a cleanup that pins. -/
 def judge (pinned : Bool) (s : Scene) (d : Decision) : Bool := d.all (mayDelete s pinned).contains
 
 /-- Problems with the cases themselves: empty when they have teeth. -/
-def problems (keeps : List Nat) : List String := Id.run do
+def problems (keeps : List Keep) : List String := Id.run do
   let mut out := []
   for keep in keeps do
+    if keep.byDay then
+      if !(cases.all fun c => judge true (c.scene keep) (keepOnly newestDays (c.scene keep))) then
+        out := out ++ [s!"keep {keep.name}: the reference cleanup breaks the contract"]
+      for (name, pinned, m) in dayMutants do
+        if cases.all (fun c => judge pinned (c.scene keep) (m (c.scene keep))) then
+          out := out ++ [s!"keep {keep.name}: no scene catches a cleanup that {name}"]
+      continue
     let refFails := (cases.filter fun c => !judge true (c.scene keep) (reference (c.scene keep)))
     if !refFails.isEmpty then
-      out := out ++ [s!"keep {keep}: the reference cleanup breaks the contract in {refFails.length} scenes"]
+      out := out ++ [s!"keep {keep.name}: the reference cleanup breaks the contract in {refFails.length} scenes"]
     if !(cases.all fun c => judge false (c.scene keep) (unpinned (c.scene keep))) then
-      out := out ++ [s!"keep {keep}: the unpinned reference cleanup breaks clauses 1-3"]
+      out := out ++ [s!"keep {keep.name}: the unpinned reference cleanup breaks clauses 1-3"]
     for (name, pinned, m) in mutants do
       if cases.all (fun c => judge pinned (c.scene keep) (m (c.scene keep))) then
-        out := out ++ [s!"keep {keep}: no scene catches a cleanup that {name}"]
+        out := out ++ [s!"keep {keep.name}: no scene catches a cleanup that {name}"]
   return out
 
 def nats (xs : List Nat) : String := "[" ++ ",".intercalate (xs.map toString) ++ "]"
 
+def names (keeps : List Keep) : String := "[" ++ ",".intercalate (keeps.map fun k => s!"\"{k.name}\"") ++ "]"
+
 def bit (b : Bool) : String := if b then "1" else "0"
 
-/-- One scene: its copies (`[id, day, seq, complete, proven]`, the current one first) and, for each keep, the ids a
-cleanup may delete (`mayDelete`): `may_delete` for one that does not pin, `may_delete_pinned` for one that does. -/
-def caseJson (keeps : List Nat) (c : Case) : String :=
+/-- One scene: its copies (`[id, day, seq, complete, proven]`, the current one first) and, for each keep by name, the
+ids a cleanup may delete (`mayDelete`): `may_delete` for one that does not pin, `may_delete_pinned` for one that does.
+-/
+def caseJson (keeps : List Keep) (c : Case) : String :=
   let all := c.current :: c.older
   let copies := ",".intercalate (all.map fun d =>
     s!"[{d.day * 2 + d.seq},{d.day},{d.seq},{bit d.complete},{bit d.proven}]")
   let lists (pinned : Bool) := "{" ++ ",".intercalate (keeps.map fun k =>
-    s!"\"{k}\":{nats (mayDelete (c.scene k) pinned)}") ++ "}"
+    s!"\"{k.name}\":{nats (mayDelete (c.scene k) pinned)}") ++ "}"
   -- The copy the cleanup's drill record names (its newest passed drill's), which a pinning cleanup keeps.
-  let proven := match newestProven (c.scene 1).all with
+  let proven := match newestProven (c.scene {count := 1}).all with
     | some p => toString p.id
     | none => "null"
   "{" ++ s!"\"id\":{c.id},\"current\":{c.current.day * 2},\"copies\":[{copies}],\"proven\":{proven}," ++
     s!"\"may_delete\":{lists false},\"may_delete_pinned\":{lists true}" ++ "}"
 
-def json (keeps : List Nat) : String :=
-  "{\"contract\":\"backup-retention-v1\",\"keeps\":" ++ nats keeps ++
+def json (keeps : List Keep) : String :=
+  "{\"contract\":\"backup-retention-v1\",\"keeps\":" ++ names keeps ++
     ",\"copy\":[\"id\",\"day\",\"seq\",\"complete\",\"proven\"],\"cases\":[\n" ++
     ",\n".intercalate (cases.map (caseJson keeps)) ++ "\n]}\n"
 
@@ -399,14 +442,16 @@ end Contracts.Backup
 /-! ## The exporter -/
 
 open Contracts.Backup.Cases in
-/-- `lean --run BackupRetention.lean OUT KEEP...`: writes the cases for each `keep` in use, after checking they still
-catch every broken cleanup above. -/
+/-- `lean --run BackupRetention.lean OUT KEEP...`: writes the cases for each `keep` in use (`7`, or `7d` for a cleanup
+that counts days), after checking they still catch every broken cleanup above. -/
 def main (args : List String) : IO UInt32 := do
   let out :: keepArgs := args
     | IO.eprintln "usage: BackupRetention.lean <out.json> <keep>..."; return 2
-  let keeps := keepArgs.filterMap String.toNat?
+  let keeps := keepArgs.filterMap fun a =>
+    if a.endsWith "d" then ((a.dropEnd 1).toString.toNat?).map ({ count := ·, byDay := true : Keep })
+    else a.toNat?.map ({ count := · : Keep })
   if keeps.isEmpty || keeps.length != keepArgs.length then
-    IO.eprintln "backup-retention-v1: give each keep in use as a positive number"; return 2
+    IO.eprintln "backup-retention-v1: give each keep in use as a positive number, or one with d for days"; return 2
   let found := problems keeps
   if !found.isEmpty then
     for p in found do IO.eprintln s!"backup-retention-v1 cases: {p}"

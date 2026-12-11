@@ -23,6 +23,7 @@ lean_contract(
     exporter_args = [
         "7",
         "30",
+        "7d",
     ],
     # Shared code never names an application's targets: an application's cleanup test runs in its own `check`, and
     # .github/scripts/test_backup_cleanups.py holds every registered test to reading these cases.
@@ -35,10 +36,7 @@ js_library(
         "implementations.json",
         ":cases",
     ],
-    visibility = [
-        "//model-router/worker/test:__pkg__",
-        "//packages/backup-kit/test:__pkg__",
-    ],
+    visibility = ["//tools/backup-contract:__pkg__"],
 )
 
 py_library(

@@ -82,6 +82,7 @@ ts_project(
         ":typecheck_proto_link",
         "//tasks/shared:colors",
         "//tasks/worker/src:index",
+        "//tools/backup-contract:types",
     ],
 )
 
@@ -122,6 +123,7 @@ eslint_test(
         "//tasks/worker/src:index",
         "//tasks/worker/test:lint_data",
         "//tasks/worker/test:runtime_harness",
+        "//tools/backup-contract:types",
         "//tools/worker-test:types",
         "//tools/workerd-cpu:lib",
     ],

@@ -61,7 +61,7 @@ structure Impl where
   keep : Nat
   /-- It keeps the newest drill-proven copy, and its test checks clause 4 too. -/
   pinsProven : Bool
-  /-- Its test reads `cases/backup-retention.json` and judges every answer. -/
+  /-- Its test reads the contract's `cases.json` and judges every answer. -/
   checked : Bool
   deriving Repr
 
@@ -99,7 +99,7 @@ def registered (impls : List Impl) (a : App) : List Finding :=
 def checked (i : Impl) : List Finding :=
   if i.checked then [] else
     [{ rule := "backup.checked", subject := i.id,
-       text := s!"{i.id}: its test does not run cases/backup-retention.json yet" }]
+       text := s!"{i.id}: its test does not run the contract's cases yet" }]
 
 /-- Deleting at `place` never removes the newest drill-proven copy: nothing is deleted there, or every cleanup there
 pins that copy (clause 4, checked by its cases). -/

@@ -40,7 +40,7 @@ vitest_test(
     config = "//packages/backup-kit:vitest_config",
     data = [
         ":helpers.ts",
-        "//contracts/backup-retention-v1:js_cases",
+        "//tools/backup-contract:lib",
         "//packages/backup-kit:package_metadata",
         "//packages/backup-kit:vitest_config",
         "//packages/backup-kit/src:lib",

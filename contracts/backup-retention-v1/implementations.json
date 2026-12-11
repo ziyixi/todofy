@@ -19,7 +19,7 @@
       "function": "applyRetention",
       "keep": 30,
       "pins_proven": false,
-      "test": null
+      "test": "mailsort/worker/test/retention-contract.test.ts"
     },
     {
       "id": "watch",
@@ -29,7 +29,7 @@
       "function": "applyRetention",
       "keep": 30,
       "pins_proven": false,
-      "test": null
+      "test": "watch/worker/test/retention-contract.test.ts"
     },
     {
       "id": "links",
@@ -39,17 +39,17 @@
       "function": "applyRetention",
       "keep": 30,
       "pins_proven": false,
-      "test": null
+      "test": "links/worker/test/retention-contract.test.ts"
     },
     {
       "id": "tasks",
       "place": "bucket",
       "apps": ["tasks"],
       "source": "tasks/worker/src/backup-runner.ts",
-      "function": "retainedBackups",
+      "function": "applyRetention",
       "keep": 7,
       "pins_proven": false,
-      "test": null
+      "test": "tasks/worker/test/retention-contract.test.ts"
     },
     {
       "id": "todofy",
@@ -78,18 +78,19 @@
       "source": "mail-hero/cloudflare/src/native/backup-retention.ts",
       "function": "retainedBackupKeys",
       "keep": 7,
+      "by_day": true,
       "pins_proven": false,
-      "test": null
+      "test": "mail-hero/cloudflare/test/retention-contract.test.mjs"
     },
     {
       "id": "mail-hero-copy",
       "place": "copy",
       "apps": ["mail-hero"],
       "source": "mail-hero/cloudflare/src/native/second-copy.ts",
-      "function": "runRetention",
+      "function": "plan",
       "keep": 7,
       "pins_proven": false,
-      "test": null
+      "test": "mail-hero/cloudflare/test/second-copy-contract.test.mjs"
     },
     {
       "id": "storage-vps-copy",
@@ -99,7 +100,7 @@
       "function": "copyRetention",
       "keep": 7,
       "pins_proven": false,
-      "test": null
+      "test": "storage/worker/test/retention-contract.test.ts"
     }
   ]
 }

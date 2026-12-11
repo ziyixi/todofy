@@ -187,10 +187,10 @@ proto_vitest_test(
     name = "retention-contract_test",
     config = "//model-router/worker:test_config",
     data = [
-        "//contracts/backup-retention-v1:js_cases",
         "//model-router/worker:node_modules/vitest",
         "//model-router/worker:package_json",
         "//model-router/worker:runtime_ops_kit_link",
+        "//tools/backup-contract:lib",
     ],
     project = "model-router/worker",
     runner = vitest.vitest_test,
