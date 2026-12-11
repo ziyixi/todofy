@@ -1,8 +1,9 @@
 # Tasks Mac app: match the web's sizes and layouts
 
 Branch: claude/project-thread-pidcuk
-Status: in-progress
+Status: merged
 Updated: 2026-12-11
+Archived: 2026-12-11
 
 ## Goal
 
@@ -25,6 +26,15 @@ columns, review lanes, dialog properties) as the reference.
   subtasks and dependencies, a narrower inspector.
 - Sidebar: web item sizes; smaller footer items.
 
+- Board cards use the whole column (the row menu floats over the corner) and
+  show only the time; sidebar rows are 34pt so a laptop window shows every
+  project.
+
+## Checked
+
+- SwiftPM compile and `swift test` on the Mac; synthetic-data snapshots of
+  Today, details, Upcoming and Plan against the 1.0.2534 shots.
+
 ## Next
 
-- Compile on the Mac, snapshot with synthetic data, compare with the web.
+- Owner review of the new shots; follow-up nitpicks go in a new branch.
