@@ -10,6 +10,7 @@
  * followed, the body is read under a streamed byte cap (a Content-Length through the tunnel proves nothing), and no
  * error ever copies Newsletter's body, headers or status text into the console's answer.
  */
+import { isUtf8 } from 'node:buffer';
 import { PreEncoded } from '@ziyixi/proto/http-transcoder';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 
@@ -174,11 +175,10 @@ async function exchange(read: Forwarded, note: (outcome: UpstreamOutcome) => voi
     note('too_large');
     throw unavailable();
   }
-  try {
-    // Newsletter writes UTF-8; anything else is not its answer. Decoding only checks that: the bytes read are what
-    // the console answers, never encoded again (cpu.test.ts).
-    new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
-  } catch {
+  // Newsletter writes UTF-8; anything else is not its answer. The runtime's own check (nodejs_compat's isUtf8) reads
+  // the bytes without building a string: the bytes read are what the console answers, never decoded or encoded again.
+  // workerd 1.20261207's TextDecoder took about four times as long on CJK text, over the cap's budget (cpu.test.ts).
+  if (!isUtf8(bytes)) {
     note('not_json');
     throw unavailable();
   }

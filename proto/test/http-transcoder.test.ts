@@ -163,8 +163,7 @@ describe('pre-encoded answers', () => {
   });
 
   test('UTF-8 bytes are answered as they are, like the text', async () => {
-    // workers-types allows TextEncoder's bytes to be shared memory, which they never are and a Response cannot send.
-    const bytes = new TextEncoder().encode(text) as Uint8Array<ArrayBuffer>;
+    const bytes = new TextEncoder().encode(text);
     const getBook = () => Promise.resolve(new PreEncoded(bytes));
     const passing = new HttpTranscoder(BookService, handlers({ getBook }), {
       domain: 'a.example.com',
@@ -290,11 +289,15 @@ function serviceWith(
 
 function build(service: DescService): () => unknown {
   return () =>
-    new HttpTranscoder(service as never, { call: () => Promise.resolve(undefined as never) } as never, {
-      domain: 'a.example.com',
-      maxBodyBytes: 64,
-      authorize: () => undefined,
-    }).routes();
+    new HttpTranscoder(
+      service,
+      { call: () => Promise.resolve(undefined as never) },
+      {
+        domain: 'a.example.com',
+        maxBodyBytes: 64,
+        authorize: () => undefined,
+      },
+    ).routes();
 }
 
 describe('bindings refused when the routes are built', () => {

@@ -30,6 +30,7 @@ test('the sole production Worker has one exact public host and sends all assets 
     'account_id',
     'main',
     'compatibility_date',
+    'compatibility_flags',
     'workers_dev',
     'preview_urls',
     'routes',
@@ -44,6 +45,8 @@ test('the sole production Worker has one exact public host and sends all assets 
   assert.equal(config.preview_urls, false);
   assert.deepEqual(config.routes, [{ pattern: `news.${profile.zone}`, custom_domain: true }]);
   assert.equal(config.main, 'worker/src/index.ts');
+  // node:buffer's isUtf8 (worker/src/upstream.ts) and nothing else of Node's.
+  assert.deepEqual(config.compatibility_flags, ['nodejs_compat']);
   assert.ok(existsSync(new URL(config.main, APP)));
   assert.deepEqual(config.assets, {
     directory: 'web/dist',
@@ -138,4 +141,7 @@ test('real workerd fixtures exercise the production compatibility date', () => {
   const dates = [...harness.matchAll(/compatibilityDate:\s*'([^']+)'/g)].map(([, date]) => date);
   assert.ok(dates.length > 0);
   for (const date of dates) assert.equal(date, config.compatibility_date);
+  // The console's own Worker runs with the production flags; the fixture beside it needs none.
+  const flags = [...harness.matchAll(/compatibilityFlags:\s*(\[[^\]]*\])/g)].map(([, list]) => list);
+  assert.deepEqual(flags, [JSON.stringify(config.compatibility_flags).replaceAll('"', "'")]);
 });
