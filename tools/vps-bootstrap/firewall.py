@@ -47,9 +47,7 @@ def install():
                 "FOREIGN_FIREWALL_CHAIN",
             )
         payload = rules(ipv6)
-        command(
-            [binary + "-restore", "--test", "--noflush", "--wait", "5"], data=payload
-        )
+        command([binary + "-restore", "--test", "--noflush", "--wait", "5"], data=payload)
         command([binary + "-restore", "--noflush", "--wait", "5"], data=payload)
         exists = command([binary, "-w", "5", "-C", "INPUT", "-j", CHAIN], check=False)
         if exists.returncode:

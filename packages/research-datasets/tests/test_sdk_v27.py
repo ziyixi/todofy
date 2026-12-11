@@ -76,9 +76,7 @@ def _build_rich_synthetic_version(
 
     # Inject a known deterministic weekend move on a Friday -> Monday pair
     fri_idx_s = next(
-        i
-        for i in range(10, n_s - 2)
-        if sessions[i].weekday() == 4 and (sessions[i + 1] - sessions[i]).days == 3
+        i for i in range(10, n_s - 2) if sessions[i].weekday() == 4 and (sessions[i + 1] - sessions[i]).days == 3
     )
     fri_d = sessions[fri_idx_s]
     mon_d = sessions[fri_idx_s + 1]
@@ -392,9 +390,7 @@ class SdkV27Tests(unittest.TestCase):
             self.assertTrue(fri_rows.any())
             wgap_btc = X.loc[fri_rows, "crypto_weekend_gap_btc"].iloc[0]
             wgap_eth = X.loc[fri_rows, "crypto_weekend_gap_eth"].iloc[0]
-            self.assertAlmostEqual(
-                float(wgap_btc), math.log(55000.0 / 50000.0), places=5
-            )
+            self.assertAlmostEqual(float(wgap_btc), math.log(55000.0 / 50000.0), places=5)
             self.assertAlmostEqual(float(wgap_eth), math.log(2850.0 / 3000.0), places=5)
 
             # Ordinary weekday transition (e.g. Monday -> Tuesday) has weekend_gap == 0.0
@@ -437,69 +433,33 @@ class SdkV27Tests(unittest.TestCase):
             X = mat.X
 
             # Before restatement filing (e.g. 2024-06-05): delta == 0, non_reliance == 0, amendment == 0
-            a1_before = (af["asset_id"] == ASSET_1) & (
-                af["signal_session"] == date(2024, 6, 5)
-            )
+            a1_before = (af["asset_id"] == ASSET_1) & (af["signal_session"] == date(2024, 6, 5))
             self.assertTrue(a1_before.any())
-            self.assertAlmostEqual(
-                float(X.loc[a1_before, "restate_ni_assets"].iloc[0]), 0.0, places=6
-            )
-            self.assertAlmostEqual(
-                float(X.loc[a1_before, "restate_rev_assets"].iloc[0]), 0.0, places=6
-            )
-            self.assertEqual(
-                float(X.loc[a1_before, "restate_ni_count_4q"].iloc[0]), 0.0
-            )
-            self.assertEqual(
-                float(X.loc[a1_before, "restate_any_downward_4q"].iloc[0]), 0.0
-            )
-            self.assertEqual(
-                float(X.loc[a1_before, "restate_sec_non_reliance_365d"].iloc[0]), 0.0
-            )
-            self.assertEqual(
-                float(X.loc[a1_before, "restate_sec_amendment_365d"].iloc[0]), 0.0
-            )
+            self.assertAlmostEqual(float(X.loc[a1_before, "restate_ni_assets"].iloc[0]), 0.0, places=6)
+            self.assertAlmostEqual(float(X.loc[a1_before, "restate_rev_assets"].iloc[0]), 0.0, places=6)
+            self.assertEqual(float(X.loc[a1_before, "restate_ni_count_4q"].iloc[0]), 0.0)
+            self.assertEqual(float(X.loc[a1_before, "restate_any_downward_4q"].iloc[0]), 0.0)
+            self.assertEqual(float(X.loc[a1_before, "restate_sec_non_reliance_365d"].iloc[0]), 0.0)
+            self.assertEqual(float(X.loc[a1_before, "restate_sec_amendment_365d"].iloc[0]), 0.0)
 
             # After restatement (2024-06-12), non_reliance (2024-06-14), amendment (2024-06-17):
-            a1_after = (af["asset_id"] == ASSET_1) & (
-                af["signal_session"] == date(2024, 6, 20)
-            )
+            a1_after = (af["asset_id"] == ASSET_1) & (af["signal_session"] == date(2024, 6, 20))
             self.assertTrue(a1_after.any())
             # (60M - 100M) / 1000M = -0.04; (450M - 500M) / 1000M = -0.05
-            self.assertAlmostEqual(
-                float(X.loc[a1_after, "restate_ni_assets"].iloc[0]), -0.04, places=5
-            )
-            self.assertAlmostEqual(
-                float(X.loc[a1_after, "restate_rev_assets"].iloc[0]), -0.05, places=5
-            )
+            self.assertAlmostEqual(float(X.loc[a1_after, "restate_ni_assets"].iloc[0]), -0.04, places=5)
+            self.assertAlmostEqual(float(X.loc[a1_after, "restate_rev_assets"].iloc[0]), -0.05, places=5)
             self.assertEqual(float(X.loc[a1_after, "restate_ni_count_4q"].iloc[0]), 1.0)
-            self.assertEqual(
-                float(X.loc[a1_after, "restate_rev_count_4q"].iloc[0]), 1.0
-            )
-            self.assertEqual(
-                float(X.loc[a1_after, "restate_any_downward_4q"].iloc[0]), 1.0
-            )
-            self.assertEqual(
-                float(X.loc[a1_after, "restate_sec_non_reliance_365d"].iloc[0]), 1.0
-            )
-            self.assertEqual(
-                float(X.loc[a1_after, "restate_sec_amendment_365d"].iloc[0]), 1.0
-            )
+            self.assertEqual(float(X.loc[a1_after, "restate_rev_count_4q"].iloc[0]), 1.0)
+            self.assertEqual(float(X.loc[a1_after, "restate_any_downward_4q"].iloc[0]), 1.0)
+            self.assertEqual(float(X.loc[a1_after, "restate_sec_non_reliance_365d"].iloc[0]), 1.0)
+            self.assertEqual(float(X.loc[a1_after, "restate_sec_amendment_365d"].iloc[0]), 1.0)
 
             # Financial bank ASSET_2 (SIC 6021): NI restatement visible, Revenue restatement masked NaN!
-            a2_after = (af["asset_id"] == ASSET_2) & (
-                af["signal_session"] == date(2024, 6, 20)
-            )
+            a2_after = (af["asset_id"] == ASSET_2) & (af["signal_session"] == date(2024, 6, 20))
             self.assertTrue(a2_after.any())
-            self.assertAlmostEqual(
-                float(X.loc[a2_after, "restate_ni_assets"].iloc[0]), -0.04, places=5
-            )
-            self.assertTrue(
-                math.isnan(float(X.loc[a2_after, "restate_rev_assets"].iloc[0]))
-            )
-            self.assertTrue(
-                math.isnan(float(X.loc[a2_after, "restate_rev_count_4q"].iloc[0]))
-            )
+            self.assertAlmostEqual(float(X.loc[a2_after, "restate_ni_assets"].iloc[0]), -0.04, places=5)
+            self.assertTrue(math.isnan(float(X.loc[a2_after, "restate_rev_assets"].iloc[0])))
+            self.assertTrue(math.isnan(float(X.loc[a2_after, "restate_rev_count_4q"].iloc[0])))
 
     def test_server_training_bundle_http_prefetch_and_zero_leakage_jax_view(
         self,
@@ -557,9 +517,7 @@ class SdkV27Tests(unittest.TestCase):
                     }
                 },
             }
-            files_map[f"datasets/{ds_id}/manifest.json"] = json.dumps(manifest).encode(
-                "utf-8"
-            )
+            files_map[f"datasets/{ds_id}/manifest.json"] = json.dumps(manifest).encode("utf-8")
 
             request_log: list[str] = []
 
@@ -571,9 +529,7 @@ class SdkV27Tests(unittest.TestCase):
                     parsed = urllib.parse.urlsplit(self.path)
                     request_log.append(self.path)
                     if parsed.path == "/datasets":
-                        body = json.dumps(
-                            {"datasets": [{"dataset_id": ds_id, "state": "ready"}]}
-                        ).encode("utf-8")
+                        body = json.dumps({"datasets": [{"dataset_id": ds_id, "state": "ready"}]}).encode("utf-8")
                         self.send_response(200)
                         self.send_header("Content-Type", "application/json")
                         self.send_header("Content-Length", str(len(body)))
@@ -649,12 +605,8 @@ class SdkV27Tests(unittest.TestCase):
                 self.assertTrue(near_end.any())
                 self.assertFalse(bool(train.y.loc[near_end, "trainable_21d"].any()))
                 self.assertFalse(bool(train.y.loc[near_end, "trainable_63d"].any()))
-                self.assertTrue(
-                    bool(train.y.loc[near_end, "h21_gauss_rank"].isna().all())
-                )
-                self.assertTrue(
-                    bool(train.y.loc[near_end, "h63_gauss_rank"].isna().all())
-                )
+                self.assertTrue(bool(train.y.loc[near_end, "h21_gauss_rank"].isna().all()))
+                self.assertTrue(bool(train.y.loc[near_end, "h63_gauss_rank"].isna().all()))
                 # Earlier row (e.g. 2024-05-31): h5 exits 2024-06-07 <= 2024-06-14 (mature!), h21 exits > 2024-06-14 (immature!)
                 mid_row = train.anchors["signal_session"] == date(2024, 5, 31)
                 if mid_row.any():
@@ -688,9 +640,7 @@ class SdkV27Tests(unittest.TestCase):
 
                 # Tier-2 fit_end isolation check: modifying future sparse values > fit_end leaves sparse_scales identical
                 loaded = load_training_bundle(ds2, progress=False)
-                v1 = slice_training_view(
-                    loaded, as_of=as_of_d, fit_end=fit_end_d, pad_to=128
-                )
+                v1 = slice_training_view(loaded, as_of=as_of_d, fit_end=fit_end_d, pad_to=128)
                 post_fit = loaded.sig_ordinals > fit_end_d.toordinal()
                 fit_ok_all = loaded.in_universe & (~loaded.is_benchmark)
                 if post_fit.any():
@@ -699,9 +649,7 @@ class SdkV27Tests(unittest.TestCase):
                         if cname in loaded.x_cols_np:
                             arr = loaded.x_cols_np[cname]
                             arr[post_fit] = 999999.0
-                            nz_idx = np.flatnonzero(
-                                np.isfinite(arr) & (arr != 0.0)
-                            ).astype(np.int32)
+                            nz_idx = np.flatnonzero(np.isfinite(arr) & (arr != 0.0)).astype(np.int32)
                             nz_v = arr[nz_idx]
                             loaded.sparse_csr[cname] = (
                                 nz_idx,
@@ -709,9 +657,7 @@ class SdkV27Tests(unittest.TestCase):
                                 np.sign(nz_v).astype(np.float32),
                                 fit_ok_all[nz_idx],
                             )
-                v2 = slice_training_view(
-                    loaded, as_of=as_of_d, fit_end=fit_end_d, pad_to=128
-                )
+                v2 = slice_training_view(loaded, as_of=as_of_d, fit_end=fit_end_d, pad_to=128)
                 self.assertEqual(
                     v1.transform_state["sparse_scales"],
                     v2.transform_state["sparse_scales"],
@@ -755,12 +701,8 @@ class SdkV27Tests(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            mat = research_datasets.materialize(
-                ver, recipe_yaml=recipe, cache_dir=root / "c1"
-            )
-            mono_x, mono_types = research_datasets.build_tier1_features(
-                mat.X, mat.anchors.frame
-            )
+            mat = research_datasets.materialize(ver, recipe_yaml=recipe, cache_dir=root / "c1")
+            mono_x, mono_types = research_datasets.build_tier1_features(mat.X, mat.anchors.frame)
 
             events: list[tuple[str, str, int, int]] = []
             meta = build_server_training_bundle(
@@ -818,16 +760,11 @@ class SdkV27Tests(unittest.TestCase):
 
             rng = np.random.default_rng(7)
             big_tbl = pa.table({"v": rng.standard_normal(4096).astype(np.float32)})
-            split_parts = _write_parquet_table_bounded(
-                big_tbl, root / "split_check", "check", max_bytes=4096
-            )
+            split_parts = _write_parquet_table_bounded(big_tbl, root / "split_check", "check", max_bytes=4096)
             self.assertGreater(len(split_parts), 1)
             self.assertTrue(all(p["size_bytes"] <= 4096 for p in split_parts))
             rejoined = pd.concat(
-                [
-                    pq.read_table(root / "split_check" / p["filename"]).to_pandas()
-                    for p in split_parts
-                ],
+                [pq.read_table(root / "split_check" / p["filename"]).to_pandas() for p in split_parts],
                 ignore_index=True,
             )
             np.testing.assert_allclose(

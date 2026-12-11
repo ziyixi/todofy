@@ -47,9 +47,7 @@ __all__ = [
 
 _DAY_NS = 86_400_000_000_000
 _THREE_DAYS_NS = 3 * _DAY_NS
-_USABLE_FUNDAMENTAL_STATUSES = frozenset(
-    {"ok", "approximate", "split_unverified", "ok_observed_only"}
-)
+_USABLE_FUNDAMENTAL_STATUSES = frozenset({"ok", "approximate", "split_unverified", "ok_observed_only"})
 
 REFERENCE_COLUMNS: tuple[str, ...] = (
     "ref_rf_3m",
@@ -171,9 +169,7 @@ def _validate_candidates(candidates: pd.DataFrame, time_policy: str) -> str:
     return policy
 
 
-def _empty_result(
-    candidates: pd.DataFrame, missing_families: Sequence[str]
-) -> pd.DataFrame:
+def _empty_result(candidates: pd.DataFrame, missing_families: Sequence[str]) -> pd.DataFrame:
     out = pd.DataFrame(index=candidates.index)
     out.attrs["extra_missing"] = list(dict.fromkeys(missing_families))
     return out
@@ -293,9 +289,7 @@ def _resolve_candidate_ciks(version: Any, candidates: pd.DataFrame) -> list[str]
     if n == 0:
         return []
     asset_ids = candidates["asset_id"].astype(str).tolist()
-    sessions = [
-        _parse_iso_day(s) or clocks.day(s) for s in candidates["signal_session"]
-    ]
+    sessions = [_parse_iso_day(s) or clocks.day(s) for s in candidates["signal_session"]]
     ciks: list[str] = [""] * n
     series = _fundamentals_derived.cik_at(version, asset_ids, sessions)
     for i, val in enumerate(series.tolist()):
@@ -332,32 +326,23 @@ def _extract_fundamental_numeric(
     """Extract a positive finite float array aligned to ``candidates`` from ``fundamentals``."""
     n = len(candidates)
     out = np.full(n, np.nan, dtype="float64")
-    if (
-        fundamentals is None
-        or not isinstance(fundamentals, pd.DataFrame)
-        or fundamentals.empty
-    ):
+    if fundamentals is None or not isinstance(fundamentals, pd.DataFrame) or fundamentals.empty:
         return out
 
     work = fundamentals
     if len(work) != n or (
-        {"asset_id", "signal_session"}.issubset(work.columns)
-        and not work.index.equals(candidates.index)
+        {"asset_id", "signal_session"}.issubset(work.columns) and not work.index.equals(candidates.index)
     ):
         if {"asset_id", "signal_session"}.issubset(work.columns):
             left = pd.DataFrame(
                 {
                     "asset_id": candidates["asset_id"].astype(str).to_numpy(),
-                    "signal_session": [
-                        _parse_iso_day(s) for s in candidates["signal_session"]
-                    ],
+                    "signal_session": [_parse_iso_day(s) for s in candidates["signal_session"]],
                 }
             )
             right = work.copy()
             right["asset_id"] = right["asset_id"].astype(str)
-            right["signal_session"] = [
-                _parse_iso_day(s) for s in right["signal_session"]
-            ]
+            right["signal_session"] = [_parse_iso_day(s) for s in right["signal_session"]]
             right = right.drop_duplicates(["asset_id", "signal_session"], keep="last")
             work = left.merge(right, on=["asset_id", "signal_session"], how="left")
         elif len(work) != n:
@@ -402,9 +387,7 @@ def _prepare_reference_series(
     series_ids: Sequence[str],
     time_policy: str,
 ) -> dict[str, _PreparedSeries]:
-    if df.empty or not {"series_id", "date", "value", "available_at"}.issubset(
-        df.columns
-    ):
+    if df.empty or not {"series_id", "date", "value", "available_at"}.issubset(df.columns):
         return {}
     wanted = set(series_ids)
     sub = df[df["series_id"].astype(str).isin(wanted)].copy()
@@ -421,11 +404,7 @@ def _prepare_reference_series(
     if sub.empty:
         return {}
     if "observation_sequence" in sub.columns:
-        sub["_seq"] = (
-            pd.to_numeric(sub["observation_sequence"], errors="coerce")
-            .fillna(1)
-            .astype("int64")
-        )
+        sub["_seq"] = pd.to_numeric(sub["observation_sequence"], errors="coerce").fillna(1).astype("int64")
     else:
         sub["_seq"] = np.ones(len(sub), dtype="int64")
 
@@ -535,8 +514,7 @@ def reference_features(
     for u_ns in unique_ns:
         d_ny = ns_to_date.get(u_ns)
         snaps: dict[str, tuple[float, float, int | None]] = {
-            sid: _series_snapshot_at(prepared.get(sid), u_ns, d_ny, max_age_days=10)
-            for sid in _CORE_REF_SERIES
+            sid: _series_snapshot_at(prepared.get(sid), u_ns, d_ny, max_age_days=10) for sid in _CORE_REF_SERIES
         }
         dtb3 = snaps["DTB3"][0]
         dgs3mo = snaps["DGS3MO"][0]
@@ -550,61 +528,35 @@ def reference_features(
         usd, usd_lag21, _ = snaps["DTWEXBGS"]
         oil, oil_lag21, _ = snaps["DCOILWTICO"]
 
-        vix_term = (
-            vix / vxv
-            if math.isfinite(vix) and math.isfinite(vxv) and vxv > 0.0
-            else np.nan
-        )
+        vix_term = vix / vxv if math.isfinite(vix) and math.isfinite(vxv) and vxv > 0.0 else np.nan
         usd_ret = (
             math.log(usd / usd_lag21)
-            if math.isfinite(usd)
-            and math.isfinite(usd_lag21)
-            and usd > 0.0
-            and usd_lag21 > 0.0
+            if math.isfinite(usd) and math.isfinite(usd_lag21) and usd > 0.0 and usd_lag21 > 0.0
             else np.nan
         )
         oil_ret = (
             math.log(oil / oil_lag21)
-            if math.isfinite(oil)
-            and math.isfinite(oil_lag21)
-            and oil > 0.0
-            and oil_lag21 > 0.0
+            if math.isfinite(oil) and math.isfinite(oil_lag21) and oil > 0.0 and oil_lag21 > 0.0
             else np.nan
         )
 
         row_vals = {
             "ref_rf_3m": dtb3 / 100.0 if math.isfinite(dtb3) else np.nan,
-            "ref_term_10y_3m": (
-                (dgs10 - dgs3mo) / 100.0
-                if math.isfinite(dgs10) and math.isfinite(dgs3mo)
-                else np.nan
-            ),
-            "ref_term_10y_2y": (
-                (dgs10 - dgs2) / 100.0
-                if math.isfinite(dgs10) and math.isfinite(dgs2)
-                else np.nan
-            ),
+            "ref_term_10y_3m": ((dgs10 - dgs3mo) / 100.0 if math.isfinite(dgs10) and math.isfinite(dgs3mo) else np.nan),
+            "ref_term_10y_2y": ((dgs10 - dgs2) / 100.0 if math.isfinite(dgs10) and math.isfinite(dgs2) else np.nan),
             "ref_real_10y": dfii10 / 100.0 if math.isfinite(dfii10) else np.nan,
             "ref_breakeven_10y": t10yie / 100.0 if math.isfinite(t10yie) else np.nan,
             "ref_credit_baa": baa10y / 100.0 if math.isfinite(baa10y) else np.nan,
             "ref_vix": vix if math.isfinite(vix) else np.nan,
             "ref_vix_term": vix_term,
             "ref_d10y_21d": (
-                (dgs10 - dgs10_lag21) / 100.0
-                if math.isfinite(dgs10) and math.isfinite(dgs10_lag21)
-                else np.nan
+                (dgs10 - dgs10_lag21) / 100.0 if math.isfinite(dgs10) and math.isfinite(dgs10_lag21) else np.nan
             ),
-            "ref_dvix_21d": (
-                vix - vix_lag21
-                if math.isfinite(vix) and math.isfinite(vix_lag21)
-                else np.nan
-            ),
+            "ref_dvix_21d": (vix - vix_lag21 if math.isfinite(vix) and math.isfinite(vix_lag21) else np.nan),
             "ref_usd_ret_21d": usd_ret,
             "ref_oil_ret_21d": oil_ret,
         }
-        ages = [
-            snap[2] for snap in snaps.values() if snap[2] is not None and snap[2] >= 0
-        ]
+        ages = [snap[2] for snap in snaps.values() if snap[2] is not None and snap[2] >= 0]
         fresh_ages = [a for a in ages if a <= 10]
         age_out = max(fresh_ages) if fresh_ages else (min(ages) if ages else None)
         cache[u_ns] = (row_vals, age_out)
@@ -636,9 +588,7 @@ def reference_features(
 def _resolve_reference_etf_ids(version: Any) -> tuple[dict[str, str], bool]:
     """Map needed ETF symbols to ``asset_id`` and report whether ETF reference scope exists."""
     manifest = _manifest_of(version)
-    has_ref_block = isinstance(manifest.get("reference"), Mapping) and bool(
-        manifest["reference"].get("reference_etfs")
-    )
+    has_ref_block = isinstance(manifest.get("reference"), Mapping) and bool(manifest["reference"].get("reference_etfs"))
     records = _universe_records(version)
     non_spy_ref = set(REFERENCE_ETFS) - {"SPY"}
     has_non_spy_etf = False
@@ -658,9 +608,7 @@ def _resolve_reference_etf_ids(version: Any) -> tuple[dict[str, str], bool]:
 
     resolved: dict[str, str] = {}
     for sym, matches in by_symbol.items():
-        active = [
-            m for m in matches if str(m.get("status", "active")).lower() == "active"
-        ]
+        active = [m for m in matches if str(m.get("status", "active")).lower() == "active"]
         chosen = active[0] if len(active) == 1 else matches[0]
         resolved[sym] = str(chosen["asset_id"])
     return resolved, True
@@ -717,9 +665,7 @@ def market_etf_features(
             piv = piv.reindex(index=calendar_days, columns=etf_ids)
             levels = piv.astype("float64")
 
-    missing_etf_ids = [
-        aid for aid in etf_ids if aid not in levels.columns or levels[aid].isna().all()
-    ]
+    missing_etf_ids = [aid for aid in etf_ids if aid not in levels.columns or levels[aid].isna().all()]
     if missing_etf_ids and hasattr(version, "prices"):
         adj_df = version.prices(missing_etf_ids, adjusted=True)
         if adj_df is not None and not adj_df.empty and "close" in adj_df.columns:
@@ -739,9 +685,7 @@ def market_etf_features(
                 piv_p = work_p.pivot(index="date", columns="asset_id", values="close")
                 for aid in missing_etf_ids:
                     if aid in piv_p.columns:
-                        levels[aid] = (
-                            piv_p[aid].reindex(calendar_days).astype("float64")
-                        )
+                        levels[aid] = piv_p[aid].reindex(calendar_days).astype("float64")
 
     ret21 = levels / levels.shift(21) - 1.0
     ret63 = levels / levels.shift(63) - 1.0
@@ -827,18 +771,12 @@ class _InsiderChecksIndex:
     cik_daily_spans: dict[str, list[tuple[int, int, int]]]
 
 
-def _prepare_insider_checks(
-    checks_df: pd.DataFrame | None, time_policy: str
-) -> _InsiderChecksIndex:
+def _prepare_insider_checks(checks_df: pd.DataFrame | None, time_policy: str) -> _InsiderChecksIndex:
     idx = _InsiderChecksIndex(dataset_spans=[], global_days=[], cik_daily_spans={})
     if checks_df is None or checks_df.empty or "source" not in checks_df.columns:
         return idx
 
-    work = checks_df[
-        checks_df["source"]
-        .astype(str)
-        .isin({"sec_insider_dataset", "sec_insider_daily"})
-    ].copy()
+    work = checks_df[checks_df["source"].astype(str).isin({"sec_insider_dataset", "sec_insider_daily"})].copy()
     if work.empty:
         return idx
 
@@ -881,19 +819,13 @@ def _prepare_insider_checks(
             s_ord, e_ord = p_start.toordinal(), p_end.toordinal()
             err_code = str(rec.get("error_code") or "").strip()
             scope_ciks = _extract_ciks_cell(rec.get("scope_ciks"))
-            if (
-                status == "empty"
-                and err_code == "SEC_NO_DAILY_INDEX"
-                and not scope_ciks
-            ):
+            if status == "empty" and err_code == "SEC_NO_DAILY_INDEX" and not scope_ciks:
                 for d_ord in range(s_ord, e_ord + 1):
                     idx.global_days.append((c_ns, d_ord))
             else:
                 for cik in scope_ciks:
                     if cik:
-                        idx.cik_daily_spans.setdefault(cik, []).append(
-                            (c_ns, s_ord, e_ord)
-                        )
+                        idx.cik_daily_spans.setdefault(cik, []).append((c_ns, s_ord, e_ord))
     return idx
 
 
@@ -911,11 +843,7 @@ def _insider_coverage_for_sample(
     # Filings in [decision_date - 180d, decision_date - 1d] correspond to [decision_at - 180d, decision_at).
     start_ord = (decision_date - timedelta(days=180)).toordinal()
     end_ord = (decision_date - timedelta(days=1)).toordinal()
-    weekdays = [
-        d_ord
-        for d_ord in range(start_ord, end_ord + 1)
-        if date.fromordinal(d_ord).weekday() < 5
-    ]
+    weekdays = [d_ord for d_ord in range(start_ord, end_ord + 1) if date.fromordinal(d_ord).weekday() < 5]
     if not weekdays:
         return "not_covered"
 
@@ -969,13 +897,7 @@ def insider_features(
 
     n = len(candidates)
     sample_ciks = _resolve_candidate_ciks(version, candidates)
-    mapped_assets = list(
-        dict.fromkeys(
-            aid
-            for aid, cik in zip(candidates["asset_id"].astype(str), sample_ciks)
-            if cik
-        )
-    )
+    mapped_assets = list(dict.fromkeys(aid for aid, cik in zip(candidates["asset_id"].astype(str), sample_ciks) if cik))
     if mapped_assets:
         tx_df, present = _read_optional_family(
             version,
@@ -1004,11 +926,7 @@ def insider_features(
     # Index Form 4 P/A and S/D transactions by 10-digit issuer CIK.
     tx_by_cik: dict[str, tuple[np.ndarray, list[_InsiderTx]]] = {}
     if not tx_df.empty and "available_at" in tx_df.columns:
-        cik_col = (
-            "issuer_cik"
-            if "issuer_cik" in tx_df.columns
-            else ("cik" if "cik" in tx_df.columns else None)
-        )
+        cik_col = "issuer_cik" if "issuer_cik" in tx_df.columns else ("cik" if "cik" in tx_df.columns else None)
         if cik_col is not None and "document_type" in tx_df.columns:
             work = tx_df.copy()
             # Strictly Form 4 only (exclude 4/A, 5, 5/A, 3).
@@ -1042,23 +960,12 @@ def insider_features(
                         pr_f = np.nan
                     tx_val = (
                         sh_f * pr_f
-                        if math.isfinite(sh_f)
-                        and sh_f > 0.0
-                        and math.isfinite(pr_f)
-                        and pr_f > 0.0
+                        if math.isfinite(sh_f) and sh_f > 0.0 and math.isfinite(pr_f) and pr_f > 0.0
                         else np.nan
                     )
-                    owners = _extract_ciks_cell(
-                        rec.get("owner_ciks")
-                        if "owner_ciks" in rec
-                        else rec.get("owner_cik")
-                    )
+                    owners = _extract_ciks_cell(rec.get("owner_ciks") if "owner_ciks" in rec else rec.get("owner_cik"))
                     off_raw = rec.get("any_officer")
-                    any_off = (
-                        bool(off_raw)
-                        if isinstance(off_raw, (bool, np.bool_))
-                        else False
-                    )
+                    any_off = bool(off_raw) if isinstance(off_raw, (bool, np.bool_)) else False
                     buckets.setdefault(str(rec["_cik"]), []).append(
                         _InsiderTx(
                             avail_ns=int(rec["_eff_ns"]),
@@ -1154,9 +1061,7 @@ def insider_features(
             total_val = buy_val + sell_val
             net_val = buy_val - sell_val
             net_ratio = net_val / total_val if total_val > 0.0 else np.nan
-            net_mcap = (
-                net_val / mcap_i if math.isfinite(mcap_i) and mcap_i > 0.0 else np.nan
-            )
+            net_mcap = net_val / mcap_i if math.isfinite(mcap_i) and mcap_i > 0.0 else np.nan
             float_data[f"ins_buy_filings_{w}d"][i] = buy_filings
             float_data[f"ins_buyers_{w}d"][i] = buyers_cnt
             float_data[f"ins_sellers_{w}d"][i] = sellers_cnt
@@ -1178,12 +1083,8 @@ def insider_features(
             "ins_net_value_mcap",
         ):
             cols_out[f"{stem}_{w}d"] = float_data[f"{stem}_{w}d"]
-        cols_out[f"ins_officer_buy_{w}d"] = pd.array(
-            bool_data[f"ins_officer_buy_{w}d"], dtype="boolean"
-        )
-    cols_out["ins_coverage"] = pd.Categorical(
-        cov_labels, categories=list(INSIDER_COVERAGE_CATEGORIES)
-    )
+        cols_out[f"ins_officer_buy_{w}d"] = pd.array(bool_data[f"ins_officer_buy_{w}d"], dtype="boolean")
+    cols_out["ins_coverage"] = pd.Categorical(cov_labels, categories=list(INSIDER_COVERAGE_CATEGORIES))
     out = pd.DataFrame(cols_out, index=candidates.index)
     out.attrs["extra_missing"] = missing_notes
     return out
@@ -1194,9 +1095,7 @@ def insider_features(
 # ---------------------------------------------------------------------------
 
 
-def _extended_session_ordinals(
-    calendar_days: Sequence[date], min_day: date, max_day: date
-) -> np.ndarray:
+def _extended_session_ordinals(calendar_days: Sequence[date], min_day: date, max_day: date) -> np.ndarray:
     """Build sorted session date ordinals covering ``[min_day, max_day]``."""
     base = sorted({clocks.day(d) for d in calendar_days})
     if not base:
@@ -1235,9 +1134,7 @@ def _extended_session_ordinals(
     return np.array([*pre, *mid, *post], dtype="int64")
 
 
-def _first_short_interest_available_ns(
-    version: Any, calendar_days: Sequence[Any]
-) -> int:
+def _first_short_interest_available_ns(version: Any, calendar_days: Sequence[Any]) -> int:
     """Compute UTC nanosecond ``available_at`` of the first archive settlement file."""
     manifest = _manifest_of(version)
     # Each settlement's first observations use the publication clock, which rises
@@ -1328,9 +1225,7 @@ def short_interest_features(
 
     n = len(candidates)
     decision_ns = clocks.instants(candidates["decision_at"])
-    sig_days = [
-        _parse_iso_day(s) or clocks.day(s) for s in candidates["signal_session"]
-    ]
+    sig_days = [_parse_iso_day(s) or clocks.day(s) for s in candidates["signal_session"]]
     shares_out = _extract_fundamental_numeric(
         fundamentals,
         candidates,
@@ -1355,9 +1250,7 @@ def short_interest_features(
     max_day = max(sig_days) if sig_days else date(2026, 12, 31)
 
     by_asset: dict[str, list[_ShortInterestRow]] = {}
-    if not si_df.empty and {"asset_id", "settlement_date", "available_at"}.issubset(
-        si_df.columns
-    ):
+    if not si_df.empty and {"asset_id", "settlement_date", "available_at"}.issubset(si_df.columns):
         work = si_df.copy()
         if "link_basis" in work.columns and not allow_unverified_links:
             work = work[
@@ -1383,16 +1276,10 @@ def short_interest_features(
             s_min = min(work["_s_day"].tolist())
             min_day = min(min_day, s_min)
             if "observation_sequence" in work.columns:
-                work["_seq"] = (
-                    pd.to_numeric(work["observation_sequence"], errors="coerce")
-                    .fillna(1)
-                    .astype("int64")
-                )
+                work["_seq"] = pd.to_numeric(work["observation_sequence"], errors="coerce").fillna(1).astype("int64")
             else:
                 work["_seq"] = np.ones(len(work), dtype="int64")
-            work = work.sort_values(
-                ["asset_id", "_s_day", "_seq", "_eff_ns"], kind="mergesort"
-            )
+            work = work.sort_values(["asset_id", "_s_day", "_seq", "_eff_ns"], kind="mergesort")
             for rec in work.to_dict("records"):
                 aid = str(rec["asset_id"])
                 s_day: date = rec["_s_day"]
@@ -1400,24 +1287,11 @@ def short_interest_features(
                 prev_s = pd.to_numeric(rec.get("previous_short"), errors="coerce")
                 dtc = pd.to_numeric(rec.get("days_to_cover"), errors="coerce")
                 adv = pd.to_numeric(rec.get("avg_daily_volume"), errors="coerce")
-                cur_f = (
-                    float(cur_s)
-                    if pd.notna(cur_s) and math.isfinite(float(cur_s))
-                    else np.nan
-                )
-                prev_f = (
-                    float(prev_s)
-                    if pd.notna(prev_s) and math.isfinite(float(prev_s))
-                    else np.nan
-                )
+                cur_f = float(cur_s) if pd.notna(cur_s) and math.isfinite(float(cur_s)) else np.nan
+                prev_f = float(prev_s) if pd.notna(prev_s) and math.isfinite(float(prev_s)) else np.nan
                 if pd.notna(dtc) and math.isfinite(float(dtc)):
                     dtc_f = float(dtc)
-                elif (
-                    math.isfinite(cur_f)
-                    and pd.notna(adv)
-                    and math.isfinite(float(adv))
-                    and float(adv) > 0.0
-                ):
+                elif math.isfinite(cur_f) and pd.notna(adv) and math.isfinite(float(adv)) and float(adv) > 0.0:
                     dtc_f = cur_f / float(adv)
                 else:
                     dtc_f = np.nan
@@ -1460,20 +1334,14 @@ def short_interest_features(
 
         best: _ShortInterestRow | None = None
         for r in rows_a:
-            if r.avail_ns <= d_ns and (
-                best is None
-                or (r.settlement_ord, r.seq) >= (best.settlement_ord, best.seq)
-            ):
+            if r.avail_ns <= d_ns and (best is None or (r.settlement_ord, r.seq) >= (best.settlement_ord, best.seq)):
                 best = r
         if best is None:
             si_cov.append("unlinked")
             continue
 
         s_pos = int(np.searchsorted(session_ords, best.settlement_ord, side="left"))
-        sig_pos = (
-            int(np.searchsorted(session_ords, sig_days[i].toordinal(), side="right"))
-            - 1
-        )
+        sig_pos = int(np.searchsorted(session_ords, sig_days[i].toordinal(), side="right")) - 1
         age_sess = max(0, sig_pos - s_pos)
         si_age[i] = age_sess
 
@@ -1504,9 +1372,7 @@ def short_interest_features(
             "si_change": si_chg,
             "si_age_sessions": pd.array(si_age, dtype="Int16"),
             "si_split_flag": pd.array(si_split, dtype="boolean"),
-            "si_coverage": pd.Categorical(
-                si_cov, categories=list(SHORT_INTEREST_COVERAGE_CATEGORIES)
-            ),
+            "si_coverage": pd.Categorical(si_cov, categories=list(SHORT_INTEREST_COVERAGE_CATEGORIES)),
         },
         index=candidates.index,
     )
@@ -1546,13 +1412,7 @@ def text_change_features(
 
     n = len(candidates)
     sample_ciks = _resolve_candidate_ciks(version, candidates)
-    mapped_assets = list(
-        dict.fromkeys(
-            aid
-            for aid, cik in zip(candidates["asset_id"].astype(str), sample_ciks)
-            if cik
-        )
-    )
+    mapped_assets = list(dict.fromkeys(aid for aid, cik in zip(candidates["asset_id"].astype(str), sample_ciks) if cik))
     if mapped_assets:
         txt_df, present = _read_optional_family(
             version,
@@ -1632,21 +1492,9 @@ def text_change_features(
                 cos_v = pd.to_numeric(rec.get("cosine"), errors="coerce")
                 jac_v = pd.to_numeric(rec.get("jaccard"), errors="coerce")
                 len_v = pd.to_numeric(rec.get("length_log_ratio"), errors="coerce")
-                cos_f = (
-                    float(cos_v)
-                    if pd.notna(cos_v) and math.isfinite(float(cos_v))
-                    else np.nan
-                )
-                jac_f = (
-                    float(jac_v)
-                    if pd.notna(jac_v) and math.isfinite(float(jac_v))
-                    else np.nan
-                )
-                len_f = (
-                    float(len_v)
-                    if pd.notna(len_v) and math.isfinite(float(len_v))
-                    else np.nan
-                )
+                cos_f = float(cos_v) if pd.notna(cos_v) and math.isfinite(float(cos_v)) else np.nan
+                jac_f = float(jac_v) if pd.notna(jac_v) and math.isfinite(float(jac_v)) else np.nan
+                len_f = float(len_v) if pd.notna(len_v) and math.isfinite(float(len_v)) else np.nan
 
                 if sec_name == "full":
                     entry["full_status"] = st_s
@@ -1677,9 +1525,7 @@ def text_change_features(
                     )
                 )
             for filings_list in by_cik.values():
-                filings_list.sort(
-                    key=lambda item: (item.filing_date, item.avail_ns, item.accession)
-                )
+                filings_list.sort(key=lambda item: (item.filing_date, item.avail_ns, item.accession))
 
     sim_full = np.full(n, np.nan, dtype="float64")
     jac_full = np.full(n, np.nan, dtype="float64")
@@ -1841,16 +1687,8 @@ def borrow_features(
         obs_out[i] = True
         s_val = raw_short[i]
         e_val = raw_etb[i]
-        short_out[i] = (
-            bool(s_val)
-            if isinstance(s_val, (bool, np.bool_)) and not pd.isna(s_val)
-            else None
-        )
-        etb_out[i] = (
-            bool(e_val)
-            if isinstance(e_val, (bool, np.bool_)) and not pd.isna(e_val)
-            else None
-        )
+        short_out[i] = bool(s_val) if isinstance(s_val, (bool, np.bool_)) and not pd.isna(s_val) else None
+        etb_out[i] = bool(e_val) if isinstance(e_val, (bool, np.bool_)) and not pd.isna(e_val) else None
 
     out = pd.DataFrame(
         {
@@ -1893,9 +1731,7 @@ def _rank_eligible_mask(version: Any, candidates: pd.DataFrame) -> np.ndarray:
             for row in _universe_records(version)
             if row.get("asset_id") and _candidates.flagged(row)
         }
-        bench_mask = (
-            candidates["asset_id"].astype(str).isin(flagged).to_numpy(dtype=bool)
-        )
+        bench_mask = candidates["asset_id"].astype(str).isin(flagged).to_numpy(dtype=bool)
 
     return member_mask & (~bench_mask)
 
@@ -1917,9 +1753,7 @@ def extra_features(
     ordered_groups = list(dict.fromkeys(groups))
     unknown = [g for g in ordered_groups if g not in EXTRA_GROUPS]
     if unknown:
-        raise ValueError(
-            f"Unknown extra feature group(s) {unknown}; valid groups are {EXTRA_GROUPS}"
-        )
+        raise ValueError(f"Unknown extra feature group(s) {unknown}; valid groups are {EXTRA_GROUPS}")
 
     frames: list[pd.DataFrame] = []
     missing_all: list[str] = []
@@ -1930,9 +1764,7 @@ def extra_features(
         elif group == "market_etf":
             part = market_etf_features(version, candidates, time_policy=policy)
         elif group == "insider":
-            part = insider_features(
-                version, candidates, time_policy=policy, fundamentals=fundamentals
-            )
+            part = insider_features(version, candidates, time_policy=policy, fundamentals=fundamentals)
         elif group == "short_interest":
             part = short_interest_features(
                 version,
@@ -1969,9 +1801,7 @@ def extra_features(
             if col not in result.columns:
                 continue
             vals = pd.to_numeric(result[col], errors="coerce").where(eligible)
-            ranked = vals.groupby(sessions_key, sort=False).rank(
-                pct=True, method="average"
-            )
+            ranked = vals.groupby(sessions_key, sort=False).rank(pct=True, method="average")
             result[f"{col}_rank"] = ranked.astype("float64")
 
     result.attrs["extra_missing"] = missing_all

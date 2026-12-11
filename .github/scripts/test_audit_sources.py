@@ -101,7 +101,9 @@ class AuditSources(unittest.TestCase):
         }
         for path in build_files():
             for label, names in stale.items():
-                for load in re.findall(r'^load\("' + re.escape(label) + r'",([^)]*)\)', (ROOT / path).read_text(), re.M):
+                for load in re.findall(
+                    r'^load\("' + re.escape(label) + r'",([^)]*)\)', (ROOT / path).read_text(), re.M
+                ):
                     with self.subTest(path=path, label=label):
                         self.assertFalse(set(re.findall(r'"([^"]+)"', load)) & set(names))
 

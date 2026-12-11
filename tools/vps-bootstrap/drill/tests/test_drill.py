@@ -88,11 +88,16 @@ class DrillTests(unittest.TestCase):
         self.assertEqual(rows.synthetic(30, b"seed"), rows.synthetic(30, b"seed"))
         self.assertNotEqual(rows.synthetic(30, b"seed"), rows.synthetic(30, b"other"))
         (self.base / "work").mkdir()
-        manifest = run_export({"newsletter": database}, PartStore(self.base / "parts"), started=NOW, work=self.base / "work")
+        manifest = run_export(
+            {"newsletter": database}, PartStore(self.base / "parts"), started=NOW, work=self.base / "work"
+        )
         (table,) = [table for table in manifest["tables"] if table["table"] == rows.TABLE]
         decoded = []
         for part in table["parts"]:
-            decoded.extend(json.loads(line) for line in gzip.decompress((self.base / "parts" / part["key"]).read_bytes()).splitlines())
+            decoded.extend(
+                json.loads(line)
+                for line in gzip.decompress((self.base / "parts" / part["key"]).read_bytes()).splitlines()
+            )
         from_database = rows.database_rows(database)
         self.assertEqual(len(from_database), 30)
         self.assertEqual(rows.digest(decoded), rows.digest(from_database))
@@ -117,7 +122,9 @@ class DrillTests(unittest.TestCase):
         self.assertEqual(result["backup"], expected["backup"])
         found = rows.database_rows(target)
         self.assertEqual((len(found), rows.digest(found)), (expected["rows"], expected["digest"]))
-        self.assertEqual(recover({"newsletter": target}, lambda: StorageObjects(origin, key), self.base)["outcome"], "current")
+        self.assertEqual(
+            recover({"newsletter": target}, lambda: StorageObjects(origin, key), self.base)["outcome"], "current"
+        )
         with self.assertRaisesRegex(BackupError, "list_refused"):
             StorageObjects(origin, "sto_" + "x" * 43).keys("backups/")
         self.assertGreater(storage.counts["refused"], 0)
@@ -154,12 +161,19 @@ class DrillTests(unittest.TestCase):
 
     def test_the_registry_serves_each_layout_by_digest_only_under_its_repository(self):
         config_blob = b'{"architecture":"amd64"}'
-        manifest = json.dumps({"mediaType": registry.OCI_MANIFEST, "config": {"digest": "sha256:" + hashlib.sha256(config_blob).hexdigest()}}).encode()
+        manifest = json.dumps(
+            {
+                "mediaType": registry.OCI_MANIFEST,
+                "config": {"digest": "sha256:" + hashlib.sha256(config_blob).hexdigest()},
+            }
+        ).encode()
         digest = layout(self.base / "platform", {"config": config_blob}, manifest)
         other = layout(self.base / "newsletter", {}, b'{"mediaType":"application/vnd.oci.image.index.v1+json"}')
         self.assertEqual(registry.layout_digest(self.base / "platform"), digest)
         pulls = {}
-        layouts = registry.Layouts({"ziyixi/todofy-platform": self.base / "platform", "ziyixi/todofy-newsletter": self.base / "newsletter"})
+        layouts = registry.Layouts(
+            {"ziyixi/todofy-platform": self.base / "platform", "ziyixi/todofy-newsletter": self.base / "newsletter"}
+        )
         server = registry.serve(layouts, 0, pulls)
         self.addCleanup(server.shutdown)
         origin = "http://127.0.0.1:" + str(server.server_address[1])
@@ -235,8 +249,10 @@ class DrillTests(unittest.TestCase):
 
         def unchanged(items):
             return [
-                item for item in items
-                if item["kind"] != "CronJob" and (item["kind"], item["metadata"]["name"]) != ("Deployment", "newsletter")
+                item
+                for item in items
+                if item["kind"] != "CronJob"
+                and (item["kind"], item["metadata"]["name"]) != ("Deployment", "newsletter")
             ]
 
         self.assertEqual(unchanged(patched), unchanged(original["items"]))
@@ -245,7 +261,8 @@ class DrillTests(unittest.TestCase):
         self.assertIn({"name": "SSL_CERT_FILE", "value": clean_host.CA_MOUNT + "/ca.pem"}, container["env"])
         self.assertEqual(len(container["env"]), len(before["containers"][0]["env"]) + 1)
         self.assertIn(
-            {"name": clean_host.CA_VOLUME, "mountPath": clean_host.CA_MOUNT, "readOnly": True}, container["volumeMounts"]
+            {"name": clean_host.CA_VOLUME, "mountPath": clean_host.CA_MOUNT, "readOnly": True},
+            container["volumeMounts"],
         )
         self.assertIn(
             {"name": clean_host.CA_VOLUME, "hostPath": {"path": str(clean_host.CA_DIRECTORY), "type": "Directory"}},
@@ -288,7 +305,8 @@ class DrillTests(unittest.TestCase):
         images = json.loads((work / "images.json").read_text())
         self.assertEqual(images["platform"]["repository"], "ghcr.io/ziyixi/todofy-platform")
         self.assertEqual(
-            images["platform"]["reference"], "ghcr.io/ziyixi/todofy-platform@" + registry.layout_digest(layouts["platform"])
+            images["platform"]["reference"],
+            "ghcr.io/ziyixi/todofy-platform@" + registry.layout_digest(layouts["platform"]),
         )
         self.assertEqual(json.loads((work / "expected.json").read_text()), expected)
         with self.assertRaisesRegex(ValueError, "work_not_empty"):

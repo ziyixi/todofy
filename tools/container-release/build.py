@@ -18,24 +18,13 @@ IMAGE_FORMAT = (
 
 def build(service: str, sha: str) -> dict[str, str]:
     """Build one real checkout identity before handing it to the existing probes."""
-    if (
-        service not in SERVICES
-        or not re.fullmatch(r"[0-9a-f]{40}", sha)
-        or sha == "0" * 40
-    ):
+    if service not in SERVICES or not re.fullmatch(r"[0-9a-f]{40}", sha) or sha == "0" * 40:
         raise ValueError("A service and a real, full source SHA are required")
-    head = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
-    ).strip()
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if head != sha:
         raise ValueError("The source SHA must match the checked-out HEAD")
     version = (ROOT / ".bazelversion").read_text().strip()
-    if (
-        subprocess.check_output(
-            ["bazel", "version", "--gnu_format"], cwd=ROOT, text=True
-        ).strip()
-        != "bazel " + version
-    ):
+    if subprocess.check_output(["bazel", "version", "--gnu_format"], cwd=ROOT, text=True).strip() != "bazel " + version:
         raise ValueError("Bazel must match the repository's fixed version")
     cache = Path.home() / ".cache/personal-cloud-bazel"
     options = [

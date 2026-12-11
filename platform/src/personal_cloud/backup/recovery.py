@@ -47,9 +47,7 @@ def newest(keys: list[str]) -> str | None:
     return complete[-1] if complete else None
 
 
-def download(
-    reader: StorageObjects, backup: str, names: frozenset[str], root: Path
-) -> dict:
+def download(reader: StorageObjects, backup: str, names: frozenset[str], root: Path) -> dict:
     """The manifest and the parts of the named databases' tables under `root`, each checked against the manifest."""
     raw = reader.read(backup + MANIFEST, MAX_MANIFEST_BYTES)
     try:
@@ -67,19 +65,12 @@ def download(
     for table in tables:
         for part in table["parts"]:
             key = part["key"]
-            if (
-                not isinstance(key, str)
-                or not key.startswith(backup)
-                or PART_KEY.fullmatch(key) is None
-            ):
+            if not isinstance(key, str) or not key.startswith(backup) or PART_KEY.fullmatch(key) is None:
                 raise BackupError("manifest_invalid")
             if ".." in key.split("/"):
                 raise BackupError("manifest_invalid")
             data = reader.read(key, MAX_PART_BYTES)
-            if (
-                len(data) != part["bytes"]
-                or hashlib.sha256(data).hexdigest() != part["sha256"]
-            ):
+            if len(data) != part["bytes"] or hashlib.sha256(data).hexdigest() != part["sha256"]:
                 raise BackupError("part_mismatch")
             path = root / key
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -99,9 +90,7 @@ def selected(environ: Mapping[str, str]) -> dict[str, Path]:
     return {name: known[name] for name in names}
 
 
-def recover(
-    targets: Mapping[str, Path], reader_for: Callable[[], StorageObjects], work: Path
-) -> dict:
+def recover(targets: Mapping[str, Path], reader_for: Callable[[], StorageObjects], work: Path) -> dict:
     missing = {name: path for name, path in targets.items() if not path.exists()}
     for path in missing.values():
         if any(path.with_name(path.name + suffix).exists() for suffix in COMPANIONS):
@@ -141,9 +130,7 @@ def recover(
 
 
 def _log(value: dict) -> None:
-    print(
-        json.dumps({"event": "vps_restore", **value}, separators=(",", ":")), flush=True
-    )
+    print(json.dumps({"event": "vps_restore", **value}, separators=(",", ":")), flush=True)
 
 
 def main(

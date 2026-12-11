@@ -11,11 +11,7 @@ from pathlib import Path
 def stage(*manifests: str, git_index: bool = False) -> Path:
     """Copy the union of the manifests' files into a fresh workspace and make it the import root."""
     if node := os.environ.get("BAZEL_NODE"):
-        os.environ["PATH"] = (
-            str(Path(node).absolute().parent)
-            + os.pathsep
-            + os.environ.get("PATH", os.defpath)
-        )
+        os.environ["PATH"] = str(Path(node).absolute().parent) + os.pathsep + os.environ.get("PATH", os.defpath)
     workspace = Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"]
     root = Path(os.environ["TEST_TMPDIR"]).resolve() / "repository"
     root.mkdir()
@@ -25,16 +21,12 @@ def stage(*manifests: str, git_index: bool = False) -> Path:
     for relative in files:
         path = Path(relative)
         if path.is_absolute() or ".." in path.parts:
-            raise ValueError(
-                "The repository fixture must contain workspace-relative files"
-            )
+            raise ValueError("The repository fixture must contain workspace-relative files")
         destination = root / path
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(workspace / path, destination)
     sys.path[:] = [
-        str(root / Path(path).relative_to(workspace))
-        if Path(path).is_relative_to(workspace)
-        else path
+        str(root / Path(path).relative_to(workspace)) if Path(path).is_relative_to(workspace) else path
         for path in sys.path
     ]
     sys.path[:0] = [str(root / ".github/scripts")]

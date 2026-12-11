@@ -223,9 +223,10 @@ def report(counts: dict[str, Counter], pairs: dict, baseline: dict) -> list[str]
     for kind in ("source", "test"):
         before, now = sum(baseline["lines"][kind].values()), sum(counts[kind].values())
         lines.append(f"{kind}: {now} lines in copied stretches (baseline {before})")
-    lines.append("largest owner pairs: " + ", ".join(
-        f"{a}+{b} {n}" for (a, b), n in sorted(pairs.items(), key=lambda item: (-item[1], item[0]))[:8]
-    ))
+    lines.append(
+        "largest owner pairs: "
+        + ", ".join(f"{a}+{b} {n}" for (a, b), n in sorted(pairs.items(), key=lambda item: (-item[1], item[0]))[:8])
+    )
     return lines
 
 
@@ -320,8 +321,11 @@ class SharedCodeTest(unittest.TestCase):
         details = []
         for kind, owner, before, now in rises:
             files = sorted(
-                ((path, partners) for path, partners in by_file.items() if owner_of(PurePosixPath(path)) == owner
-                 and kind_of(PurePosixPath(path)) == kind),
+                (
+                    (path, partners)
+                    for path, partners in by_file.items()
+                    if owner_of(PurePosixPath(path)) == owner and kind_of(PurePosixPath(path)) == kind
+                ),
                 key=lambda item: -sum(item[1].values()),
             )[:5]
             where = "; ".join(
@@ -341,9 +345,15 @@ class SharedCodeTest(unittest.TestCase):
 
     def test_baseline_names_only_owners(self):
         baseline = read_baseline()
-        known = set(APPS) | {"proto"} | {
-            f"{p.parts[0]}/{p.parts[1]}" for p in self.files if p.parts[0] in ("packages", "tools") and len(p.parts) > 2
-        }
+        known = (
+            set(APPS)
+            | {"proto"}
+            | {
+                f"{p.parts[0]}/{p.parts[1]}"
+                for p in self.files
+                if p.parts[0] in ("packages", "tools") and len(p.parts) > 2
+            }
+        )
         stale = sorted(o for kind in baseline["lines"].values() for o in kind if o not in known)
         self.assertFalse(stale, f"{BASELINE.name} names owners that no longer exist: {stale}")
 
@@ -399,8 +409,9 @@ class SharedCodeTest(unittest.TestCase):
         within = {"source": Counter({"watch": 100 + SLACK}), "test": Counter()}
         beyond = {"source": Counter({"watch": 101 + SLACK, "links": SLACK + 1}), "test": Counter({"recall": SLACK})}
         self.assertEqual(over_baseline(within, baseline), [])
-        self.assertEqual(over_baseline(beyond, baseline),
-                         [("source", "links", 0, SLACK + 1), ("source", "watch", 100, 101 + SLACK)])
+        self.assertEqual(
+            over_baseline(beyond, baseline), [("source", "links", 0, SLACK + 1), ("source", "watch", 100, 101 + SLACK)]
+        )
 
     def test_layering_flags_crossing_labels(self):
         files = {
@@ -428,6 +439,7 @@ class SharedCodeTest(unittest.TestCase):
             ],
         )
         self.assertEqual(used, set())
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])

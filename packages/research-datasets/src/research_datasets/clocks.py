@@ -32,12 +32,8 @@ NEW_YORK = ZoneInfo(NEW_YORK_ZONE)
 NAT = np.iinfo(np.int64).min  # int64 view of NaT; earlier than every instant
 NEVER = np.iinfo(np.int64).max  # later than every instant
 GRACE_NS = int(CAPTURE_GRACE / timedelta(microseconds=1)) * 1000
-CAPTURE_DEADLINE = (
-    datetime.combine(date(2000, 1, 3), DECISION_TIME) + CAPTURE_GRACE
-).time()
-_ISO_INSTANT = re.compile(
-    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$"
-)
+CAPTURE_DEADLINE = (datetime.combine(date(2000, 1, 3), DECISION_TIME) + CAPTURE_GRACE).time()
+_ISO_INSTANT = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$")
 _EPOCH_ORDINAL = date(1970, 1, 1).toordinal()
 _DAY_NS = 86_400_000_000_000
 
@@ -82,9 +78,7 @@ def clock(value: Any) -> pd.Timestamp | None:
 @lru_cache(maxsize=16384)
 def at(value: date, hour: int, minute: int = 0) -> pd.Timestamp:
     """A New York wall time on a date, as a UTC instant."""
-    return pd.Timestamp(
-        datetime.combine(value, time(hour, minute), NEW_YORK)
-    ).tz_convert("UTC")
+    return pd.Timestamp(datetime.combine(value, time(hour, minute), NEW_YORK)).tz_convert("UTC")
 
 
 def decision_at(value: date) -> pd.Timestamp:
@@ -93,9 +87,7 @@ def decision_at(value: date) -> pd.Timestamp:
 
 def policy(time_policy: str) -> str:
     if time_policy not in POLICIES:
-        raise ValueError(
-            "Choose an explicit supported time policy: " + " or ".join(POLICIES)
-        )
+        raise ValueError("Choose an explicit supported time policy: " + " or ".join(POLICIES))
     return time_policy
 
 
@@ -104,10 +96,7 @@ def mapping(value: Any) -> dict[str, Any]:
     if isinstance(value, Mapping):
         return dict(value)
     if isinstance(value, (list, tuple, np.ndarray)):
-        return dict(
-            (item["key"], item["value"]) if isinstance(item, Mapping) else item
-            for item in value
-        )
+        return dict((item["key"], item["value"]) if isinstance(item, Mapping) else item for item in value)
     return {}
 
 
@@ -311,20 +300,14 @@ def sec_public(accepted: pd.Timestamp, filing_date: date) -> pd.Timestamp:
     return max(accepted, sec_floor(filing_date))
 
 
-def sec_public_fallback(
-    accepted: pd.Timestamp | str, filing_date: date | str | None = None
-) -> pd.Timestamp:
+def sec_public_fallback(accepted: pd.Timestamp | str, filing_date: date | str | None = None) -> pd.Timestamp:
     """SEC public instant using ``filing_date`` when present, else the 17:30 ET
     federal-holiday fallback rule."""
     ts = accepted if isinstance(accepted, pd.Timestamp) else clock(accepted)
     if ts is None or ts.tzinfo is None:
         raise ValueError("accepted must be an offset-bearing timestamp")
     if isinstance(filing_date, str):
-        effective = (
-            day_str(filing_date.strip())
-            if filing_date.strip()
-            else sec_filing_date_from_acceptance(ts)
-        )
+        effective = day_str(filing_date.strip()) if filing_date.strip() else sec_filing_date_from_acceptance(ts)
     elif filing_date is not None:
         effective = filing_date
     else:
@@ -335,9 +318,7 @@ def sec_public_fallback(
 def _next_midnight(value: Any, zone: str) -> pd.Timestamp | None:
     try:
         following = day(value) + timedelta(days=1)
-        return pd.Timestamp(
-            datetime.combine(following, time(), ZoneInfo(zone))
-        ).tz_convert("UTC")
+        return pd.Timestamp(datetime.combine(following, time(), ZoneInfo(zone))).tz_convert("UTC")
     except (ValueError, KeyError):
         return None
 
@@ -356,11 +337,7 @@ def public_clock(
     contract = SOURCE_CONTRACTS.get(source)
     if precision == "second":
         public = clock(row.get("public_at"))
-        if (
-            public is not None
-            and contract is not None
-            and contract.clock == "sec_filing"
-        ):
+        if public is not None and contract is not None and contract.clock == "sec_filing":
             filed = date_field(row, "filing_date", "filed")
             if filed is not None:
                 public = sec_public(public, filed)
@@ -421,9 +398,7 @@ def instants(values: Any) -> np.ndarray:
         fast[text] = pd.Series(cells[text], dtype=object).str.match(_ISO_INSTANT)
     result = np.full(len(cells), NAT, dtype=np.int64)
     if fast.any():
-        result[fast] = nanos(
-            pd.to_datetime(cells[fast], utc=True, format="ISO8601", errors="coerce")
-        )
+        result[fast] = nanos(pd.to_datetime(cells[fast], utc=True, format="ISO8601", errors="coerce"))
     slow = ~fast
     if slow.any():
         result[slow] = map_unique(cells[slow], lambda value: _ns(clock(value)))
@@ -497,11 +472,7 @@ def public_clocks(
         public[second] = instants(frame["public_at"].to_numpy(dtype=object)[second])
         sec = second & np.isin(
             sources,
-            [
-                name
-                for name, item in SOURCE_CONTRACTS.items()
-                if item.clock == "sec_filing"
-            ],
+            [name for name, item in SOURCE_CONTRACTS.items() if item.clock == "sec_filing"],
         )
         sec &= public != NAT
         if sec.any():
@@ -513,11 +484,7 @@ def public_clocks(
                     sec_indices = np.flatnonzero(sec)[missing_floor]
                     public[sec_indices] = np.fromiter(
                         (
-                            _ns(
-                                sec_public_fallback(
-                                    pd.Timestamp(int(val), tz="UTC"), None
-                                )
-                            )
+                            _ns(sec_public_fallback(pd.Timestamp(int(val), tz="UTC"), None))
                             for val in public[sec_indices]
                         ),
                         dtype=np.int64,
@@ -527,26 +494,16 @@ def public_clocks(
     if dated.any() and "public_date" in frame.columns:
         cells = frame["public_date"].to_numpy(dtype=object)[dated]
         zone_of = {
-            source: zones.get(source)
-            or (
-                SOURCE_CONTRACTS[source].timezone
-                if source in SOURCE_CONTRACTS
-                else None
-            )
+            source: zones.get(source) or (SOURCE_CONTRACTS[source].timezone if source in SOURCE_CONTRACTS else None)
             for source in set(sources[dated])
         }
         pairs = [
             None
-            if value is None
-            or value == ""
-            or (not isinstance(value, date) and pd.isna(value))
-            or not zone_of[source]
+            if value is None or value == "" or (not isinstance(value, date) and pd.isna(value)) or not zone_of[source]
             else (value, zone_of[source])
             for value, source in zip(cells, sources[dated])
         ]
-        public[dated] = map_unique(
-            pairs, lambda pair: _ns(_next_midnight(pair[0], pair[1]))
-        )
+        public[dated] = map_unique(pairs, lambda pair: _ns(_next_midnight(pair[0], pair[1])))
     invalid = (second | dated) & (public == NAT)
     return public, invalid
 
@@ -601,24 +558,15 @@ class Calendar:
     ) -> None:
         self.days: list[date] = [day(value) for value in sessions]
         if not self.days or self.days != sorted(set(self.days)):
-            raise ValueError(
-                "Frozen calendar must contain unique ordered session dates"
-            )
+            raise ValueError("Frozen calendar must contain unique ordered session dates")
         self.next_session = None if next_session is None else day(next_session)
-        if self.next_session is not None and (
-            self.next_session <= self.days[-1] or self.next_session.weekday() > 4
-        ):
+        if self.next_session is not None and (self.next_session <= self.days[-1] or self.next_session.weekday() > 4):
             raise ValueError("next_session must be a weekday after the last session")
         self._index = {value: position for position, value in enumerate(self.days)}
-        effective_closes: dict[str, str] = (
-            nyse_early_closes(self.days) if infer_early_closes else {}
-        )
+        effective_closes: dict[str, str] = nyse_early_closes(self.days) if infer_early_closes else {}
         for key, value in (closes or {}).items():
             effective_closes[str(key)] = str(value)
-        self._closes = {
-            day(key): time.fromisoformat(value)
-            for key, value in effective_closes.items()
-        }
+        self._closes = {day(key): time.fromisoformat(value) for key, value in effective_closes.items()}
         following = [] if self.next_session is None else [self.next_session]
         # decisions[i] = 06:00 New York on session i; one more entry for the session
         # after the last (NAT unless next_session is known).
@@ -630,9 +578,7 @@ class Calendar:
         self.closes = wall_instants(self.days, LABEL_CLOSE_TIME)
         for value, close in self._closes.items():
             if value in self._index:
-                self.closes[self._index[value]] = _ns(
-                    at(value, close.hour, close.minute)
-                )
+                self.closes[self._index[value]] = _ns(at(value, close.hour, close.minute))
 
     def __len__(self) -> int:
         return len(self.days)
@@ -664,9 +610,7 @@ class Calendar:
         """Calendar positions of session dates (date, string or timestamp); a value
         that is not a frozen session raises."""
         codes, uniques = pd.factorize(pd.Series(values, dtype=object))
-        found = np.array(
-            [self._index.get(day(value), -1) for value in uniques], dtype=np.int64
-        )
+        found = np.array([self._index.get(day(value), -1) for value in uniques], dtype=np.int64)
         if (codes < 0).any() or (found < 0).any():
             bad = "missing" if (codes < 0).any() else uniques[np.argmin(found)]
             raise ValueError(f"{bad} is not a frozen session")

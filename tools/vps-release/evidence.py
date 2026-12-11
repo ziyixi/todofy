@@ -10,11 +10,7 @@ def write_evidence(path, release):
     if release.phase != "ready" or not release.targets:
         raise ReleaseFailure("RELEASE_EVIDENCE_INVALID")
     source = next(
-        (
-            target
-            for target in release.targets
-            if target.workload_key == "platform-runtime"
-        ),
+        (target for target in release.targets if target.workload_key == "platform-runtime"),
         release.targets[0],
     )
     value = {

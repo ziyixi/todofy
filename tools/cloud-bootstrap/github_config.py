@@ -26,8 +26,13 @@ def api(path: str, method: str = "GET", body: dict | None = None, *, missing: bo
     if body is not None:
         arguments.extend(["--input", "-"])
     try:
-        result = subprocess.run(arguments, input=json.dumps(body).encode() if body is not None else None,
-                                capture_output=True, timeout=60, check=False)
+        result = subprocess.run(
+            arguments,
+            input=json.dumps(body).encode() if body is not None else None,
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
     except (OSError, subprocess.TimeoutExpired):
         raise BootstrapError("GITHUB_CONFIGURATION_UNAVAILABLE") from None
     if result.returncode:

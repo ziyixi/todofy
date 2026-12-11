@@ -8,6 +8,9 @@
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 11
+    },
+    "complexity": {
+      "count": 1
     }
   },
   "src/native/api-common.ts": {
@@ -28,6 +31,9 @@
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 4
+    },
+    "max-params": {
+      "count": 1
     }
   },
   "src/native/api-deliveries.ts": {
@@ -39,6 +45,9 @@
     },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 5
+    },
+    "max-params": {
+      "count": 1
     }
   },
   "src/native/api-delivery-stats.ts": {
@@ -75,6 +84,12 @@
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
+    },
+    "complexity": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 1
     }
   },
   "src/native/api-messages.ts": {
@@ -109,6 +124,12 @@
     },
     "@typescript-eslint/restrict-template-expressions": {
       "count": 4
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
     }
   },
   "src/native/api-v2.ts": {
@@ -125,6 +146,9 @@
       "count": 8
     },
     "@typescript-eslint/no-unnecessary-type-parameters": {
+      "count": 1
+    },
+    "max-lines": {
       "count": 1
     }
   },
@@ -168,6 +192,12 @@
     },
     "@typescript-eslint/restrict-template-expressions": {
       "count": 4
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
     }
   },
   "src/native/backup-checksum.ts": {
@@ -205,6 +235,12 @@
     },
     "@typescript-eslint/require-await": {
       "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
     }
   },
   "src/native/backup.ts": {
@@ -221,6 +257,9 @@
   "src/native/capacity.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 12
+    },
+    "complexity": {
+      "count": 1
     }
   },
   "src/native/content-policy.ts": {
@@ -249,6 +288,15 @@
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 13
+    },
+    "complexity": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
     }
   },
   "src/native/dependencies.ts": {
@@ -303,6 +351,12 @@
     },
     "@typescript-eslint/use-unknown-in-catch-callback-variable": {
       "count": 2
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
     }
   },
   "src/native/native-backup-artifacts.ts": {
@@ -311,6 +365,9 @@
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 18
+    },
+    "complexity": {
+      "count": 1
     }
   },
   "src/native/native-backup-runner.ts": {
@@ -343,6 +400,15 @@
     },
     "@typescript-eslint/restrict-template-expressions": {
       "count": 8
+    },
+    "complexity": {
+      "count": 3
+    },
+    "max-depth": {
+      "count": 7
+    },
+    "max-lines-per-function": {
+      "count": 1
     }
   },
   "src/native/ops-catalog.ts": {
@@ -373,6 +439,12 @@
       "count": 5
     },
     "@typescript-eslint/no-unsafe-assignment": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 3
+    },
+    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -407,6 +479,12 @@
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 5
+    },
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
     },
     "no-control-regex": {
       "count": 1
@@ -448,6 +526,21 @@
     },
     "@typescript-eslint/restrict-template-expressions": {
       "count": 7
+    },
+    "complexity": {
+      "count": 6
+    },
+    "max-depth": {
+      "count": 3
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 4
+    },
+    "max-params": {
+      "count": 2
     }
   },
   "src/native/second-copy.ts": {
@@ -459,6 +552,15 @@
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
     },
     "prefer-const": {
       "count": 1
@@ -489,6 +591,11 @@
       "count": 1
     }
   },
+  "test/native-backup-runner-runtime.test.mjs": {
+    "max-lines": {
+      "count": 1
+    }
+  },
   "test/native-lifecycle.test.mjs": {
     "@typescript-eslint/no-this-alias": {
       "count": 1
@@ -500,6 +607,14 @@
   "test/native-resolved-runtime.test.mjs": {
     "@typescript-eslint/no-unused-vars": {
       "count": 3
+    }
+  },
+  "test/ops-catalog.test.mjs": {
+    "max-lines": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
     }
   }
 }

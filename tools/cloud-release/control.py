@@ -87,18 +87,12 @@ def release_inputs(source, app):
     resources = read_toml(source / "config/resources.toml")
     target_profile = read_toml(ROOT / "config/cloud.toml")
     target_resources = read_toml(ROOT / "config/resources.toml")
-    if any(
-        profile.get(key) != target_profile.get(key)
-        for key in ("repository", "zone", "access_issuer")
-    ) or any(
-        resources.get(key) != target_resources.get(key)
-        for key in ("account_id", "zone_id")
+    if any(profile.get(key) != target_profile.get(key) for key in ("repository", "zone", "access_issuer")) or any(
+        resources.get(key) != target_resources.get(key) for key in ("account_id", "zone_id")
     ):
         raise ReleaseError("RELEASE_ENVIRONMENT_CHANGED")
     configs = [read_toml(source / path) for path in WORKERS[app]]
-    desired = json.loads(
-        (source / "dashboard/worker/src/drift-desired.json").read_text()
-    )["workers"]
+    desired = json.loads((source / "dashboard/worker/src/drift-desired.json").read_text())["workers"]
     for config in configs:
         if config["account_id"] != resources["account_id"]:
             raise ReleaseError("RELEASE_ENVIRONMENT_CHANGED")
@@ -113,11 +107,18 @@ def release_inputs(source, app):
             }
         # Only this retired secret may remain until owner deletion after the keyless rollout.
         if config["name"] in {"home", "links", "watch", "mailsort", "recall", "tasks", "todofy", "model-router"}:
-            bindings.setdefault("CSRF_SIGNING_KEY", {"name": "CSRF_SIGNING_KEY", "type": "secret_text", "optional": True})
+            bindings.setdefault(
+                "CSRF_SIGNING_KEY", {"name": "CSRF_SIGNING_KEY", "type": "secret_text", "optional": True}
+            )
         # Retained old model connections are tolerated only as live bindings through cutover.
         for name in {
             "todofy-core": ("GEMINI_API_KEY",),
-            "mailsort": ("ANTHROPIC_API_KEY", "CODEX_ENDPOINT_TOKEN", "CODEX_ACCESS_CLIENT_ID", "CODEX_ACCESS_CLIENT_SECRET"),
+            "mailsort": (
+                "ANTHROPIC_API_KEY",
+                "CODEX_ENDPOINT_TOKEN",
+                "CODEX_ACCESS_CLIENT_ID",
+                "CODEX_ACCESS_CLIENT_SECRET",
+            ),
         }.get(config["name"], ()):
             bindings.setdefault(name, {"name": name, "type": "secret_text", "optional": True})
         wanted["bindings"] = list(bindings.values())
@@ -129,11 +130,7 @@ def operational_values(app, desired):
     result = {}
     for item in desired["bindings"]:
         name = item["name"]
-        if (
-            item.get("source") == "deploy"
-            and item["type"] == "plain_text"
-            and name not in BUILD_IDENTITIES
-        ):
+        if item.get("source") == "deploy" and item["type"] == "plain_text" and name not in BUILD_IDENTITIES:
             value = os.environ.get(prefix + "_" + name)
             if value is None or value == "":
                 raise ReleaseError("OPERATIONAL_INPUT_MISSING")
@@ -160,11 +157,7 @@ def source_tree(source):
 
 def declared_tree(source, configs, desired):
     """The source tree when one of the release's Workers declares BUILD_TREE; otherwise None."""
-    if any(
-        binding["name"] == "BUILD_TREE"
-        for config in configs
-        for binding in desired[config["name"]]["bindings"]
-    ):
+    if any(binding["name"] == "BUILD_TREE" for config in configs for binding in desired[config["name"]]["bindings"]):
         return source_tree(source)
     return None
 
@@ -200,9 +193,7 @@ def _latest_jobs(github, repository, run_id):
 
 def _checked_receipt_source(github, repository, sha, main_sha):
     if sha != main_sha:
-        comparison = github.call(
-            "/repos/" + repository + "/compare/" + sha + "..." + main_sha
-        )
+        comparison = github.call("/repos/" + repository + "/compare/" + sha + "..." + main_sha)
         if (
             not isinstance(comparison, dict)
             or comparison.get("status") != "ahead"
@@ -216,9 +207,7 @@ def _checked_receipt_source(github, repository, sha, main_sha):
         + sha
         + "&event=push&branch=main&status=completed&per_page=50"
     )
-    if not isinstance(listing, dict) or not isinstance(
-        listing.get("workflow_runs"), list
-    ):
+    if not isinstance(listing, dict) or not isinstance(listing.get("workflow_runs"), list):
         raise ReleaseError("RECEIPT_CI_GATE_NOT_VERIFIED")
     runs = [
         value
@@ -244,10 +233,7 @@ def _checked_receipt_source(github, repository, sha, main_sha):
         and value.get("status") == "completed"
         and value.get("head_sha", sha) == sha
     ]
-    if (
-        not gates
-        or max(gates, key=lambda value: value["id"]).get("conclusion") != "success"
-    ):
+    if not gates or max(gates, key=lambda value: value["id"]).get("conclusion") != "success":
         raise ReleaseError("RECEIPT_CI_GATE_NOT_VERIFIED")
 
 
@@ -260,9 +246,7 @@ def _require_ci_success(github, repository, sha):
         + sha
         + "&branch=main&status=completed&per_page=50"
     )
-    if not isinstance(listing, dict) or not isinstance(
-        listing.get("workflow_runs"), list
-    ):
+    if not isinstance(listing, dict) or not isinstance(listing.get("workflow_runs"), list):
         raise ReleaseError("RELEASE_CI_NOT_GREEN")
     runs = [
         value
@@ -309,11 +293,7 @@ def select_source(
         if current.get("object", {}).get("sha") != expected_main_sha:
             raise ReleaseError("RECONCILE_MAIN_CHANGED")
     if record_only:
-        if (
-            repair
-            or not expected_main_sha
-            or os.environ.get("GITHUB_SHA") != expected_main_sha
-        ):
+        if repair or not expected_main_sha or os.environ.get("GITHUB_SHA") != expected_main_sha:
             raise ReleaseError("RECORD_ONLY_MODE_INVALID")
         saved = receipt(github, repository, app, deployment_id)
         if source_sha and source_sha != saved["sha"]:
@@ -351,11 +331,7 @@ def preflight(source, app, sha, repair, cloud, github, check_only=False):
     changes = []
     for config in configs:
         saved = next(
-            (
-                item
-                for item in (baseline or {}).get("workers", [])
-                if item["script"] == config["name"]
-            ),
+            (item for item in (baseline or {}).get("workers", []) if item["script"] == config["name"]),
             None,
         )
         if repair and (saved is None or saved.get("config_hash") != digest(config)):
@@ -382,9 +358,7 @@ def preflight(source, app, sha, repair, cloud, github, check_only=False):
             config["name"],
             desired[config["name"]],
         )
-        changes += [
-            {"script": config["name"], **change} for change in status["changes"]
-        ]
+        changes += [{"script": config["name"], **change} for change in status["changes"]]
     if not repair:
         # Normal releases apply the owner's GitHub variables; repair cannot change live switches.
         for change in changes:
@@ -398,18 +372,13 @@ def preflight(source, app, sha, repair, cloud, github, check_only=False):
             ):
                 # Explicit owner-approved retirement; other undeclared bindings still stop release/repair.
                 change["reason"] = "LEGACY_WEBSITE_BINDING_RETIRED"
-            if (
-                change["reason"] == "BINDING_UNDECLARED"
-                and change["field"] in RETIRED_BINDINGS.get(app, ())
-            ):
+            if change["reason"] == "BINDING_UNDECLARED" and change["field"] in RETIRED_BINDINGS.get(app, ()):
                 # Explicit owner-approved retirement; repair still cannot remove it.
                 change["reason"] = "RETIRED_BINDING"
     if any(item["reason"] in MANUAL for item in changes):
         print(json.dumps({"state": "manual_required", "changes": changes}))
         raise ReleaseError("REPAIR_MANUAL_REQUIRED")
-    print(
-        json.dumps({"state": "repairable" if changes else "clean", "changes": changes})
-    )
+    print(json.dumps({"state": "repairable" if changes else "clean", "changes": changes}))
     return not check_only and (not repair or bool(changes))
 
 
@@ -445,12 +414,7 @@ def record(source, app, sha, cloud, github, *, resume_id=None, private_sha=None)
         ):
             raise ReleaseError("WORKER_ROUTES_NOT_VERIFIED")
         evidence.append(item)
-    run_url = (
-        "https://github.com/"
-        + profile["repository"]
-        + "/actions/runs/"
-        + os.environ["GITHUB_RUN_ID"]
-    )
+    run_url = "https://github.com/" + profile["repository"] + "/actions/runs/" + os.environ["GITHUB_RUN_ID"]
     proof = {"workers": evidence, "persistent_resources": persistent}
     if private_sha is not None:
         proof["private_sha"] = private_sha
@@ -488,9 +452,7 @@ def main():
     try:
         if os.environ.get("GITHUB_REF") != "refs/heads/main":
             raise ReleaseError("MAIN_REQUIRED")
-        if args.record_only and (
-            args.repair or args.check_only or args.operation == "preflight"
-        ):
+        if args.record_only and (args.repair or args.check_only or args.operation == "preflight"):
             raise ReleaseError("RECORD_ONLY_MODE_INVALID")
         if args.deployment_id and not args.record_only:
             raise ReleaseError("RECORD_ONLY_MODE_INVALID")
@@ -557,27 +519,19 @@ def main():
                             cloud,
                             github,
                             private_sha=private_sha,
-                            **(
-                                {"resume_id": int(args.deployment_id)}
-                                if args.record_only
-                                else {}
-                            ),
+                            **({"resume_id": int(args.deployment_id)} if args.record_only else {}),
                         )
                     )
                 )
                 return 0
         with open(os.environ["GITHUB_OUTPUT"], "a") as handle:
-            handle.writelines(
-                name + "=" + value + "\n" for name, value in output.items()
-            )
+            handle.writelines(name + "=" + value + "\n" for name, value in output.items())
         if args.operation == "prepare":
             with open(os.environ["GITHUB_ENV"], "a") as handle:
                 handle.write("BUILD_SOURCE_SHA=" + output["source_sha"] + "\n")
         return 0
     except (ReleaseError, KeyError, OSError, ValueError) as error:
-        code = (
-            str(error) if isinstance(error, ReleaseError) else "RELEASE_INPUT_INVALID"
-        )
+        code = str(error) if isinstance(error, ReleaseError) else "RELEASE_INPUT_INVALID"
         print(json.dumps({"error_code": code}))
         return 1
 

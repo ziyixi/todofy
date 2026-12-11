@@ -21,42 +21,68 @@ NOW = "2026-09-26T00:00:00.000Z"
 
 class SyntheticSnapshot:
     """Local fixture using the repository's real SQLite/D1 table definitions."""
+
     def __init__(self):
         self.database = sqlite3.connect(":memory:")
         self.database.row_factory = sqlite3.Row
         for migration in sorted((Path(__file__).absolute().parents[2] / "cloudflare/migrations").glob("*.sql")):
             self.database.executescript(migration.read_text())
-        self.database.execute("INSERT INTO webhook_endpoints(id,label,created_at,updated_at) VALUES('endpoint','Synthetic',?,?)", (NOW, NOW))
-        self.database.execute("INSERT INTO endpoint_revisions(id,endpoint_id,revision,url,auth_type,credential_ciphertext,created_at) VALUES('revision','endpoint',1,'https://example.invalid/hook','bearer','synthetic-ciphertext',?)", (NOW,))
+        self.database.execute(
+            "INSERT INTO webhook_endpoints(id,label,created_at,updated_at) VALUES('endpoint','Synthetic',?,?)",
+            (NOW, NOW),
+        )
+        self.database.execute(
+            "INSERT INTO endpoint_revisions(id,endpoint_id,revision,url,auth_type,credential_ciphertext,created_at) VALUES('revision','endpoint',1,'https://example.invalid/hook','bearer','synthetic-ciphertext',?)",
+            (NOW,),
+        )
         parsed_key = f"parsed/{MESSAGE}/claim/message.json"
         attachment_key = f"parsed/{MESSAGE}/claim/attachment-1"
-        self.payload = b'{"type":"mail.received.v1","event_id":"' + EVENT.encode() + b'","message":{"text":"Synthetic frozen bytes"}}'
+        self.payload = (
+            b'{"type":"mail.received.v1","event_id":"'
+            + EVENT.encode()
+            + b'","message":{"text":"Synthetic frozen bytes"}}'
+        )
         self.content = {
             f"raw/{MESSAGE}.eml": b"Subject: Synthetic backup fixture\r\n\r\nSynthetic body\r\n",
             parsed_key: backup.canonical({"text": "Synthetic body", "attachments": [{"r2_key": attachment_key}]}),
             attachment_key: b"synthetic attachment bytes",
             f"payload/{EVENT}.json": self.payload,
         }
-        self.database.execute("""INSERT INTO messages(id,received_at,last_received_at,envelope_from,envelope_recipient,
+        self.database.execute(
+            """INSERT INTO messages(id,received_at,last_received_at,envelope_from,envelope_recipient,
             raw_key,size_bytes,receive_mode,parse_state,parsed_key,subject,content_bytes)
             VALUES(?,?,?,'sender@example.test','hero@example.test',?,42,'archive','ready',?,'Synthetic backup fixture',1000)""",
-            (MESSAGE, NOW, NOW, f"raw/{MESSAGE}.eml", parsed_key))
-        self.database.execute("""INSERT INTO deliveries(event_id,message_id,endpoint_revision_id,generation,payload_key,
+            (MESSAGE, NOW, NOW, f"raw/{MESSAGE}.eml", parsed_key),
+        )
+        self.database.execute(
+            """INSERT INTO deliveries(event_id,message_id,endpoint_revision_id,generation,payload_key,
             payload_sha256,payload_size_bytes,state,next_attempt_at,created_at)
             VALUES(?,?,'revision',1,?,?,?,'sending',?,?)""",
-            (EVENT, MESSAGE, f"payload/{EVENT}.json", backup.digest(self.payload), len(self.payload), NOW, NOW))
+            (EVENT, MESSAGE, f"payload/{EVENT}.json", backup.digest(self.payload), len(self.payload), NOW, NOW),
+        )
         self.database.execute("INSERT INTO message_search VALUES(?,0,'Synthetic indexed content')", (MESSAGE,))
         # Exercise sequential pagination rather than only empty or one-row pages.
-        self.database.executemany("INSERT INTO audit_log(id,owner,action,resource_type,created_at) VALUES(?,'owner','synthetic','test',?)", [(str(i), NOW) for i in range(103)])
+        self.database.executemany(
+            "INSERT INTO audit_log(id,owner,action,resource_type,created_at) VALUES(?,'owner','synthetic','test',?)",
+            [(str(i), NOW) for i in range(103)],
+        )
         self.database.commit()
         self.blocks = {}
         self.cancelled = False
         self.refresh_objects()
 
     def refresh_objects(self):
-        self.objects = [{"key": key, "size": len(value), "etag": backup.digest(value)[:32], "uploaded": NOW,
-            "customMetadata": {"synthetic": "yes", "ingest_seq": "1"}, "httpMetadata": {"contentType": "application/octet-stream"}}
-            for key, value in sorted(self.content.items())]
+        self.objects = [
+            {
+                "key": key,
+                "size": len(value),
+                "etag": backup.digest(value)[:32],
+                "uploaded": NOW,
+                "customMetadata": {"synthetic": "yes", "ingest_seq": "1"},
+                "httpMetadata": {"contentType": "application/octet-stream"},
+            }
+            for key, value in sorted(self.content.items())
+        ]
 
     def json(self, action, query=None, payload=None):
         query = query or {}
@@ -70,18 +96,50 @@ class SyntheticSnapshot:
         if action == "/objects":
             return {"objects": self.objects, "complete": True, "next_cursor": None}, b""
         if action == "/manifest":
-            value = {"version": 1, "backup_id": BACKUP, "created_at": NOW, "cut_at": NOW, "cut_seq": 1,
-                "blocks": sorted(self.blocks.values(), key=lambda x: x["name"]), "objects": self.objects, "credential_key_included": False}
+            value = {
+                "version": 1,
+                "backup_id": BACKUP,
+                "created_at": NOW,
+                "cut_at": NOW,
+                "cut_seq": 1,
+                "blocks": sorted(self.blocks.values(), key=lambda x: x["name"]),
+                "objects": self.objects,
+                "credential_key_included": False,
+            }
             return {"manifest": value, "manifest_sha256": backup.digest(backup.canonical(value))}, b""
         if action == "/control":
-            name, value = "control.json", {"version": 1, "cut_seq": 1, "jobs": [], "uploads": [], "alarm_restore": "rebuild_and_force_pause"}
+            name, value = (
+                "control.json",
+                {"version": 1, "cut_seq": 1, "jobs": [], "uploads": [], "alarm_restore": "rebuild_and_force_pause"},
+            )
         elif action == "/database-schema":
-            schema = [dict(row) for row in self.database.execute("SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' AND sql IS NOT NULL ORDER BY type,name")]
-            name, value = "database-schema.json", {"schema": schema, "tables": [r["name"] for r in schema if r["type"] == "table"]}
+            schema = [
+                dict(row)
+                for row in self.database.execute(
+                    "SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' AND sql IS NOT NULL ORDER BY type,name"
+                )
+            ]
+            name, value = (
+                "database-schema.json",
+                {"schema": schema, "tables": [r["name"] for r in schema if r["type"] == "table"]},
+            )
         elif action == "/database":
             table, offset = query["table"], query["offset"]
-            rows = [dict(row) for row in self.database.execute(f'SELECT * FROM "{table}" ORDER BY rowid LIMIT 100 OFFSET ?', (offset,))]
-            name, value = f"database/{table}/{offset}.json", {"table": table, "offset": offset, "rows": rows, "next_offset": offset + 100 if len(rows) == 100 else None}
+            rows = [
+                dict(row)
+                for row in self.database.execute(
+                    f'SELECT * FROM "{table}" ORDER BY rowid LIMIT 100 OFFSET ?', (offset,)
+                )
+            ]
+            name, value = (
+                f"database/{table}/{offset}.json",
+                {
+                    "table": table,
+                    "offset": offset,
+                    "rows": rows,
+                    "next_offset": offset + 100 if len(rows) == 100 else None,
+                },
+            )
         else:
             raise AssertionError(action)
         raw = backup.canonical(value)
@@ -139,8 +197,12 @@ class BackupTests(unittest.TestCase):
         return archive
 
     def test_collection_and_restore_reject_missing_live_references_with_valid_hashes(self):
-        cases = {"raw": f"raw/{MESSAGE}.eml", "parsed": f"parsed/{MESSAGE}/claim/message.json",
-                 "attachments": f"parsed/{MESSAGE}/claim/attachment-1", "payloads": f"payload/{EVENT}.json"}
+        cases = {
+            "raw": f"raw/{MESSAGE}.eml",
+            "parsed": f"parsed/{MESSAGE}/claim/message.json",
+            "attachments": f"parsed/{MESSAGE}/claim/attachment-1",
+            "payloads": f"payload/{EVENT}.json",
+        }
         original_objects = self.client.objects
         for kind, key in cases.items():
             with self.subTest(kind=kind):
@@ -163,12 +225,25 @@ class BackupTests(unittest.TestCase):
         self.client.database.execute("UPDATE messages SET raw_expired_at=?,raw_key=NULL", (NOW,))
         self.client.content.pop(raw_key)
         self.client.content.pop(attachment_key)
-        self.client.content[parsed_key] = backup.canonical({"text": "Synthetic body", "attachments": [
-            {"filename": "omitted.bin", "storage_status": "omitted", "omitted_reason": "size_limit", "size": 3 * 1024 * 1024}]})
+        self.client.content[parsed_key] = backup.canonical(
+            {
+                "text": "Synthetic body",
+                "attachments": [
+                    {
+                        "filename": "omitted.bin",
+                        "storage_status": "omitted",
+                        "omitted_reason": "size_limit",
+                        "size": 3 * 1024 * 1024,
+                    }
+                ],
+            }
+        )
         self.client.refresh_objects()
         stage = self.new_stage("intentional-omissions")
         index = backup.collect_snapshot(self.client, stage)
-        self.assertEqual(index["reference_validation"], {"messages": 1, "raw": 0, "parsed": 1, "attachments": 0, "payloads": 1})
+        self.assertEqual(
+            index["reference_validation"], {"messages": 1, "raw": 0, "parsed": 1, "attachments": 0, "payloads": 1}
+        )
         archive = self.root / "intentional.tar.gz"
         backup.create_archive(stage, archive)
         state = backup.restore_archive(archive, self.root / "intentional-restored")
@@ -184,10 +259,15 @@ class BackupTests(unittest.TestCase):
         self.client.content.clear()
         self.client.refresh_objects()
         index = backup.collect_snapshot(self.client, self.new_stage("deleted-no-content"))
-        self.assertEqual(index["reference_validation"], {"messages": 1, "raw": 0, "parsed": 0, "attachments": 0, "payloads": 0})
+        self.assertEqual(
+            index["reference_validation"], {"messages": 1, "raw": 0, "parsed": 0, "attachments": 0, "payloads": 0}
+        )
 
     def test_event_construction_failure_is_not_a_missing_payload(self):
-        self.client.database.execute("UPDATE deliveries SET state='failed',last_error='invalid_payload',payload_key=NULL,payload_size_bytes=0,payload_sha256=?", (backup.digest(b""),))
+        self.client.database.execute(
+            "UPDATE deliveries SET state='failed',last_error='invalid_payload',payload_key=NULL,payload_size_bytes=0,payload_sha256=?",
+            (backup.digest(b""),),
+        )
         self.client.content.pop(f"payload/{EVENT}.json")
         self.client.refresh_objects()
         index = backup.collect_snapshot(self.client, self.new_stage("construction-failure"))
@@ -212,7 +292,9 @@ class BackupTests(unittest.TestCase):
         with self.assertRaisesRegex(backup.BackupError, "backup_payload_reference_mismatch"):
             backup.collect_snapshot(self.client, self.new_stage("changed-frozen-payload"))
         self.client.content[f"payload/{EVENT}.json"] = self.client.payload
-        self.client.content[f"parsed/{MESSAGE}/claim/message.json"] = backup.canonical({"text": "Body", "attachments": [{"storage_status": "stored"}]})
+        self.client.content[f"parsed/{MESSAGE}/claim/message.json"] = backup.canonical(
+            {"text": "Body", "attachments": [{"storage_status": "stored"}]}
+        )
         self.client.refresh_objects()
         with self.assertRaisesRegex(backup.BackupError, "backup_attachments_reference_missing"):
             backup.collect_snapshot(self.client, self.new_stage("missing-attachment-key"))
@@ -220,10 +302,20 @@ class BackupTests(unittest.TestCase):
     def test_latest_deletion_can_exclude_unneeded_missing_content_on_restore(self):
         incomplete = self.archive_without_objects("previous-missing-content", set(self.client.content))
         journal = self.root / "newest-deletions.json"
-        journal.write_bytes(backup.canonical({"version": 1, "fetched_at": "2026-09-27T00:00:00Z", "items": [{"id": MESSAGE, "scope": "content", "deleted_at": NOW}]}))
+        journal.write_bytes(
+            backup.canonical(
+                {
+                    "version": 1,
+                    "fetched_at": "2026-09-27T00:00:00Z",
+                    "items": [{"id": MESSAGE, "scope": "content", "deleted_at": NOW}],
+                }
+            )
+        )
         state = backup.restore_archive(incomplete, self.root / "deleted-missing-restored", journal)
         self.assertEqual(state["objects_restored"], 0)
-        self.assertEqual(state["reference_validation"], {"messages": 1, "raw": 0, "parsed": 0, "attachments": 0, "payloads": 0})
+        self.assertEqual(
+            state["reference_validation"], {"messages": 1, "raw": 0, "parsed": 0, "attachments": 0, "payloads": 0}
+        )
 
     def test_collect_and_isolated_restore_preserve_frozen_bytes_and_pause_delivery(self):
         destination = self.root / "restored"
@@ -235,7 +327,10 @@ class BackupTests(unittest.TestCase):
         db = sqlite3.connect(destination / "database.sqlite")
         self.assertEqual(db.execute("SELECT send_paused FROM app_settings").fetchone()[0], 1)
         self.assertEqual(db.execute("SELECT paused FROM webhook_endpoints").fetchone()[0], 1)
-        self.assertEqual(db.execute("SELECT state,last_error FROM deliveries").fetchone(), ("failed", "restore_reconciliation_required"))
+        self.assertEqual(
+            db.execute("SELECT state,last_error FROM deliveries").fetchone(),
+            ("failed", "restore_reconciliation_required"),
+        )
         self.assertEqual(db.execute("SELECT count(*) FROM audit_log").fetchone()[0], 103)
         db.close()
         restored = json.loads((destination / "r2-objects.json").read_bytes())["objects"]
@@ -250,7 +345,15 @@ class BackupTests(unittest.TestCase):
 
     def test_latest_content_deletion_prevents_object_and_search_resurrection(self):
         journal = self.root / "latest-deletions.json"
-        journal.write_bytes(backup.canonical({"version": 1, "fetched_at": "2026-09-27T00:00:00Z", "items": [{"id": MESSAGE, "scope": "content", "deleted_at": "2026-09-26T02:00:00Z"}]}))
+        journal.write_bytes(
+            backup.canonical(
+                {
+                    "version": 1,
+                    "fetched_at": "2026-09-27T00:00:00Z",
+                    "items": [{"id": MESSAGE, "scope": "content", "deleted_at": "2026-09-26T02:00:00Z"}],
+                }
+            )
+        )
         state = backup.restore_archive(self.archive, self.root / "deleted", journal)
         self.assertEqual(state["objects_restored"], 0)
         self.assertFalse(state["activation_allowed"])
@@ -264,18 +367,30 @@ class BackupTests(unittest.TestCase):
 
     def test_raw_expiry_preserves_parsed_body_and_frozen_event(self):
         journal = self.root / "latest-deletions.json"
-        journal.write_bytes(backup.canonical({"version": 1, "fetched_at": "2026-09-27T00:00:00Z", "items": [{"id": MESSAGE, "scope": "raw", "deleted_at": "2026-09-26T02:00:00Z"}]}))
+        journal.write_bytes(
+            backup.canonical(
+                {
+                    "version": 1,
+                    "fetched_at": "2026-09-27T00:00:00Z",
+                    "items": [{"id": MESSAGE, "scope": "raw", "deleted_at": "2026-09-26T02:00:00Z"}],
+                }
+            )
+        )
         state = backup.restore_archive(self.archive, self.root / "raw-expired", journal)
         self.assertEqual(state["objects_restored"], 3)
         db = sqlite3.connect(self.root / "raw-expired/database.sqlite")
         self.assertIsNone(db.execute("SELECT raw_key FROM messages").fetchone()[0])
         self.assertIsNotNone(db.execute("SELECT parsed_key FROM messages").fetchone()[0])
         self.assertEqual(db.execute("SELECT raw_purged_at FROM messages").fetchone()[0], "2026-09-26T02:00:00Z")
-        self.assertEqual(db.execute("SELECT logical_bytes FROM app_settings").fetchone()[0], 958 + len(self.client.payload))
+        self.assertEqual(
+            db.execute("SELECT logical_bytes FROM app_settings").fetchone()[0], 958 + len(self.client.payload)
+        )
         db.close()
 
     def test_database_tombstone_alone_excludes_objects_pending_source_purge(self):
-        self.client.database.execute("UPDATE messages SET content_deleted_at=?,raw_key=NULL,parsed_key=NULL,content_bytes=0", (NOW,))
+        self.client.database.execute(
+            "UPDATE messages SET content_deleted_at=?,raw_key=NULL,parsed_key=NULL,content_bytes=0", (NOW,)
+        )
         self.client.database.commit()
         stage = self.root / "tombstone-snapshot"
         stage.mkdir()
@@ -311,8 +426,10 @@ class BackupTests(unittest.TestCase):
 
     def test_failed_collection_cancels_lease(self):
         old = self.client.download
+
         def fail(*args, **kwargs):
             raise backup.BackupError("synthetic_download_failure")
+
         self.client.download = fail
         stage = self.root / "failed"
         stage.mkdir()
@@ -327,11 +444,20 @@ class BackupTests(unittest.TestCase):
         home = self.root / "recovery-keyring"
         home.mkdir(mode=0o700)
         args = ["gpg", "--batch", "--homedir", str(home), "--pinentry-mode", "loopback", "--passphrase", ""]
-        subprocess.run([*args, "--quick-generate-key", "Mail Hero Synthetic <fixture@example.test>", "rsa2048", "encr", "1d"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        listing = subprocess.check_output([*args, "--with-colons", "--fingerprint", "--list-keys"], stderr=subprocess.DEVNULL).decode()
+        subprocess.run(
+            [*args, "--quick-generate-key", "Mail Hero Synthetic <fixture@example.test>", "rsa2048", "encr", "1d"],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        listing = subprocess.check_output(
+            [*args, "--with-colons", "--fingerprint", "--list-keys"], stderr=subprocess.DEVNULL
+        ).decode()
         fingerprint = next(line.split(":")[9] for line in listing.splitlines() if line.startswith("fpr:"))
         public = self.root / "public.asc"
-        public.write_bytes(subprocess.check_output([*args, "--armor", "--export", fingerprint], stderr=subprocess.DEVNULL))
+        public.write_bytes(
+            subprocess.check_output([*args, "--armor", "--export", fingerprint], stderr=subprocess.DEVNULL)
+        )
         app_key = self.root / "synthetic-app-key"
         app_key.write_bytes(b"ab" * 32)
         with self.assertRaisesRegex(backup.BackupError, "encrypted_credential_key_envelope_required"):
@@ -343,7 +469,9 @@ class BackupTests(unittest.TestCase):
         encrypted = self.root / "fixture.tar.gz.gpg"
         backup.encrypt_archive(self.archive, encrypted, public, fingerprint)
         decrypted = self.root / "decrypted.tar.gz"
-        backup.run_gpg(["--homedir", str(home), "--output", str(decrypted), "--decrypt", str(encrypted)], stdout=subprocess.DEVNULL)
+        backup.run_gpg(
+            ["--homedir", str(home), "--output", str(decrypted), "--decrypt", str(encrypted)], stdout=subprocess.DEVNULL
+        )
         self.assertEqual(backup.file_hash(self.archive), backup.file_hash(decrypted))
         state = backup.restore_archive(decrypted, self.root / "crypto-restored")
         self.assertFalse(state["activation_allowed"])
@@ -381,10 +509,17 @@ class ArtifactVerificationTests(unittest.TestCase):
                     return {"key": self.key, "upload_id": "synthetic-upload", "part_size": backup.PART_BYTES}, b""
                 if action == "/artifacts/complete":
                     self.remote = b"".join(self.parts)
-                    return {"key": self.key, "size_bytes": len(self.remote), "sha256": self.expected["sha256"], "manifest_sha256": self.expected["manifest_sha256"]}, b""
+                    return {
+                        "key": self.key,
+                        "size_bytes": len(self.remote),
+                        "sha256": self.expected["sha256"],
+                        "manifest_sha256": self.expected["manifest_sha256"],
+                    }, b""
                 if action == "/finish":
                     assert self.downloaded
-                    expected_mac = hmac.new(bytes.fromhex("ab" * 32), backup.canonical(payload["receipt"]), hashlib.sha256).hexdigest()
+                    expected_mac = hmac.new(
+                        bytes.fromhex("ab" * 32), backup.canonical(payload["receipt"]), hashlib.sha256
+                    ).hexdigest()
                     assert payload["receipt_mac"] == expected_mac
                     self.finished = True
                     return {"state": "remote_verified"}, b""

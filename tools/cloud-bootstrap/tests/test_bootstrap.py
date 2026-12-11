@@ -49,12 +49,19 @@ class PrivateInput(unittest.TestCase):
         value["github_secrets"] = first
         self.assertEqual(private_input.generated_secrets(value), first)
         self.assertFalse(any(name.endswith("_CSRF_SIGNING_KEY") for name in first))
-        adopted = private_input.generated_secrets({"github_secrets": {"MAIL_HERO_CREDENTIAL_KEY": "existing"}}, generate=False)
+        adopted = private_input.generated_secrets(
+            {"github_secrets": {"MAIL_HERO_CREDENTIAL_KEY": "existing"}}, generate=False
+        )
         self.assertEqual(adopted, {"MAIL_HERO_CREDENTIAL_KEY": "existing"})
 
     def test_existing_vps_keys_and_env_survive(self):
-        value = {"vps": {"newsletter_env": {"SMTP_PASSWORD": "existing-smtp", "NEWSLETTER_EDITOR_TOKEN": "existing-editor"},
-                         "platform_env": {"PLATFORM_DEPLOY_TOKEN": "existing-deploy"}, "fleet_key": "existing-hmac"}}
+        value = {
+            "vps": {
+                "newsletter_env": {"SMTP_PASSWORD": "existing-smtp", "NEWSLETTER_EDITOR_TOKEN": "existing-editor"},
+                "platform_env": {"PLATFORM_DEPLOY_TOKEN": "existing-deploy"},
+                "fleet_key": "existing-hmac",
+            }
+        }
         configured = private_input.generated_secrets(value)
         vps = private_input.vps_credentials(value, configured, "new-connector")
         self.assertEqual(vps["newsletter_env"]["SMTP_PASSWORD"], "existing-smtp")
@@ -89,14 +96,23 @@ class PrivateInput(unittest.TestCase):
             token.write_text("synthetic-private-token\n")
             token.chmod(0o600)
             private_input.write_private(source, {"version": 1, "cloudflare_api_token_file": str(token)}, ROOT)
-            self.assertEqual(private_input.read_private(source, ROOT)["cloudflare_api_token"], "synthetic-private-token")
+            self.assertEqual(
+                private_input.read_private(source, ROOT)["cloudflare_api_token"], "synthetic-private-token"
+            )
             token.chmod(0o644)
             with self.assertRaisesRegex(BootstrapError, "PERMISSIONS_INVALID"):
                 private_input.read_private(source, ROOT)
 
     def test_notion_read_credentials_belong_only_to_website_actions(self):
-        result = private_input.generated_secrets({"github_secrets": {
-            "WEBSITE_NOTION_TOKEN": "synthetic-notion", "WEBSITE_NOTION_DATA_SOURCE_ID": "synthetic-source"}}, generate=False)
+        result = private_input.generated_secrets(
+            {
+                "github_secrets": {
+                    "WEBSITE_NOTION_TOKEN": "synthetic-notion",
+                    "WEBSITE_NOTION_DATA_SOURCE_ID": "synthetic-source",
+                }
+            },
+            generate=False,
+        )
         self.assertEqual(result["WEBSITE_NOTION_TOKEN"], "synthetic-notion")
         self.assertEqual(result["WEBSITE_NOTION_DATA_SOURCE_ID"], "synthetic-source")
         self.assertNotIn("WEBSITE_RELAY_NOTION_WEBHOOK_SECRET", result)
@@ -132,7 +148,11 @@ class GitHub(unittest.TestCase):
         self.assertEqual(private["worker_secrets"]["links"]["CSRF_SIGNING_KEY"], 7)
         self.assertFalse(missing)
         for name in ("csrf_signing_key", "CSRF_SIGNING_KEY_EXTRA", "UNDECLARED"):
-            value = {"worker_secrets": {"links": {"KEY": "existing", "CSRF_SIGNING_KEY": "retired", name: "synthetic-private"}}}
+            value = {
+                "worker_secrets": {
+                    "links": {"KEY": "existing", "CSRF_SIGNING_KEY": "retired", name: "synthetic-private"}
+                }
+            }
             with self.subTest(name=name), self.assertRaises(BootstrapError) as caught:
                 github_secrets.worker_secret_values(value, {}, specs)
             self.assertEqual(str(caught.exception), "WORKER_SECRET_NAME_INVALID")
@@ -152,16 +172,24 @@ class GitHub(unittest.TestCase):
         scalar = {"DASHBOARD_ACCESS_OWNER": "owner@example.test", "DASHBOARD_CF_ANALYTICS_TOKEN": "synthetic-analytics"}
         maps, missing = github_secrets.worker_secret_values({}, scalar, specs, complete=False)
         self.assertEqual(maps, {})
-        maps, missing = github_secrets.worker_secret_values({"worker_secrets": {"home": {}}}, scalar, specs, complete=False)
-        self.assertEqual(json.loads(maps["DASHBOARD_WORKER_SECRETS"]),
-                         {"ACCESS_OWNER": "owner@example.test", "CF_ANALYTICS_TOKEN": "synthetic-analytics"})
+        maps, missing = github_secrets.worker_secret_values(
+            {"worker_secrets": {"home": {}}}, scalar, specs, complete=False
+        )
+        self.assertEqual(
+            json.loads(maps["DASHBOARD_WORKER_SECRETS"]),
+            {"ACCESS_OWNER": "owner@example.test", "CF_ANALYTICS_TOKEN": "synthetic-analytics"},
+        )
         self.assertNotIn("NEWSLETTER_CONSOLE_WORKER_SECRETS", maps)
         maps, missing = github_secrets.worker_secret_values({}, scalar, specs)
         self.assertNotIn("NEWSLETTER_CONSOLE_WORKER_SECRETS", maps)
         self.assertFalse([name for name in missing if name.startswith("newsletter-console.")])
         with self.assertRaises(BootstrapError) as caught:
-            github_secrets.worker_secret_values({"worker_secrets": {"newsletter-console": {"ACCESS_OWNER": "synthetic-private"}}},
-                                                scalar, specs, complete=False)
+            github_secrets.worker_secret_values(
+                {"worker_secrets": {"newsletter-console": {"ACCESS_OWNER": "synthetic-private"}}},
+                scalar,
+                specs,
+                complete=False,
+            )
         self.assertEqual(str(caught.exception), "WORKER_SECRETS_INVALID")
         self.assertNotIn("synthetic-private", str(caught.exception))
 
@@ -169,12 +197,17 @@ class GitHub(unittest.TestCase):
         specs = {"app": {"github_secret": "APP_WORKER_SECRETS", "required": ["KEY"], "optional": []}}
         owner_machine = {"app": ["GRANT_TOKEN"]}
         maps, missing = github_secrets.worker_secret_values(
-            {"worker_secrets": {"app": {"KEY": "existing"}}}, {}, specs, owner_machine=owner_machine)
+            {"worker_secrets": {"app": {"KEY": "existing"}}}, {}, specs, owner_machine=owner_machine
+        )
         self.assertEqual(json.loads(maps["APP_WORKER_SECRETS"]), {"KEY": "existing"})
-        for private, scalar in (({"worker_secrets": {"app": {"KEY": "existing", "GRANT_TOKEN": "synthetic-grant"}}}, {}),
-                                ({"worker_secrets": {"app": {"KEY": "existing"}}}, {"APP_GRANT_TOKEN": "synthetic-grant"})):
-            with self.subTest(private=sorted(private["worker_secrets"]["app"]), scalar=sorted(scalar)), \
-                    self.assertRaises(github_secrets.BootstrapError) as caught:
+        for private, scalar in (
+            ({"worker_secrets": {"app": {"KEY": "existing", "GRANT_TOKEN": "synthetic-grant"}}}, {}),
+            ({"worker_secrets": {"app": {"KEY": "existing"}}}, {"APP_GRANT_TOKEN": "synthetic-grant"}),
+        ):
+            with (
+                self.subTest(private=sorted(private["worker_secrets"]["app"]), scalar=sorted(scalar)),
+                self.assertRaises(github_secrets.BootstrapError) as caught,
+            ):
                 github_secrets.worker_secret_values(private, scalar, specs, owner_machine=owner_machine)
             self.assertEqual(str(caught.exception), "WORKER_SECRET_OWNER_MACHINE_ONLY")
             self.assertNotIn("synthetic-grant", str(caught.exception))
@@ -186,8 +219,9 @@ class GitHub(unittest.TestCase):
         owner_machine = cloud_profile.owner_machine_secrets(ROOT)
         for name in ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN"):
             with self.subTest(name=name), self.assertRaises(github_secrets.BootstrapError):
-                github_secrets.worker_secret_values({}, {"MAILSORT_" + name: "synthetic"}, specs, complete=False,
-                                                    owner_machine=owner_machine)
+                github_secrets.worker_secret_values(
+                    {}, {"MAILSORT_" + name: "synthetic"}, specs, complete=False, owner_machine=owner_machine
+                )
 
     def test_migrated_and_router_provider_connections_never_enter_github(self):
         import cloud_profile
@@ -196,16 +230,25 @@ class GitHub(unittest.TestCase):
         owner_machine = cloud_profile.owner_machine_secrets(ROOT)
         retired = {
             "todofy-core": ["GEMINI_API_KEY"],
-            "mailsort": ["ANTHROPIC_API_KEY", "CODEX_ENDPOINT_TOKEN", "CODEX_ACCESS_CLIENT_ID", "CODEX_ACCESS_CLIENT_SECRET"],
+            "mailsort": [
+                "ANTHROPIC_API_KEY",
+                "CODEX_ENDPOINT_TOKEN",
+                "CODEX_ACCESS_CLIENT_ID",
+                "CODEX_ACCESS_CLIENT_SECRET",
+            ],
             "model-router": ["ANTHROPIC_API_KEY", "GEMINI_API_KEY"],
         }
         for worker, names in retired.items():
             prefix = specs[worker]["github_secret"].removesuffix("_WORKER_SECRETS")
             for name in names:
-                for private, scalar in (({"worker_secrets": {worker: {name: "synthetic-private-provider"}}}, {}),
-                                        ({}, {prefix + "_" + name: "synthetic-private-provider"})):
+                for private, scalar in (
+                    ({"worker_secrets": {worker: {name: "synthetic-private-provider"}}}, {}),
+                    ({}, {prefix + "_" + name: "synthetic-private-provider"}),
+                ):
                     with self.subTest(worker=worker, name=name), self.assertRaises(BootstrapError) as caught:
-                        github_secrets.worker_secret_values(private, scalar, specs, complete=False, owner_machine=owner_machine)
+                        github_secrets.worker_secret_values(
+                            private, scalar, specs, complete=False, owner_machine=owner_machine
+                        )
                     self.assertEqual(str(caught.exception), "WORKER_SECRET_OWNER_MACHINE_ONLY")
                     self.assertNotIn("synthetic-private-provider", str(caught.exception))
 
@@ -224,13 +267,27 @@ class GitHub(unittest.TestCase):
 
         result = github_config.initialize("owner/cloud", call=api)
         self.assertEqual(result["environments_created"], ["production"])
-        environments = [(path, body) for path, method, body in calls if method in ("PUT", "POST") and "/environments/" in path]
-        self.assertEqual(environments, [
-            ("repos/owner/cloud/environments/production",
-             {"deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}),
-            ("repos/owner/cloud/environments/production/deployment-branch-policies", {"name": "main", "type": "branch"}),
-        ])
-        variables = {body["name"]: body["value"] for path, method, body in calls if method == "POST" and path.endswith("variables")}
+        environments = [
+            (path, body) for path, method, body in calls if method in ("PUT", "POST") and "/environments/" in path
+        ]
+        self.assertEqual(
+            environments,
+            [
+                (
+                    "repos/owner/cloud/environments/production",
+                    {"deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}},
+                ),
+                (
+                    "repos/owner/cloud/environments/production/deployment-branch-policies",
+                    {"name": "main", "type": "branch"},
+                ),
+            ],
+        )
+        variables = {
+            body["name"]: body["value"]
+            for path, method, body in calls
+            if method == "POST" and path.endswith("variables")
+        }
         self.assertEqual(variables["TODOFY_PROCESSING_PAUSED"], "true")
         self.assertEqual(variables["MAIL_HERO_FORCE_SEND_PAUSED"], "true")
         self.assertEqual(variables["PERSONAL_CLOUD_AUTO_REPAIR"], "false")
@@ -247,10 +304,16 @@ class GitHub(unittest.TestCase):
             if path == "repos/owner/cloud":
                 return {"default_branch": "main", "owner": {"id": 7, "type": "User"}}
             if "/variables?" in path:
-                return {"variables": [{"name": name, "value": "operator-existing"} for name in github_config.DEFAULT_VARIABLES]}
+                return {
+                    "variables": [
+                        {"name": name, "value": "operator-existing"} for name in github_config.DEFAULT_VARIABLES
+                    ]
+                }
             return {"protection_rules": [{"type": "required_reviewers"}]}
 
-        self.assertEqual(github_config.initialize("owner/cloud", call=api), {"environments_created": [], "variables_created": []})
+        self.assertEqual(
+            github_config.initialize("owner/cloud", call=api), {"environments_created": [], "variables_created": []}
+        )
         self.assertFalse(writes)
 
     def test_the_retired_website_schedule_flag_is_never_created(self):
@@ -287,13 +350,25 @@ class Cloud(unittest.TestCase):
 
     def test_mail_rule_requires_exact_dedicated_inbox_domain(self):
         adopt_metadata.validate_address("receive" + "@inbox.example.invalid", "example.invalid")
-        for value in ("receive" + "@example.invalid", "receive" + "@other.example.invalid", "x\n" + "@inbox.example.invalid"):
+        for value in (
+            "receive" + "@example.invalid",
+            "receive" + "@other.example.invalid",
+            "x\n" + "@inbox.example.invalid",
+        ):
             with self.assertRaises(BootstrapError):
                 adopt_metadata.validate_address(value, "example.invalid")
 
     def test_adopt_gate_only_allows_imports_and_noops(self):
-        plan = {"resource_changes": [{"mode": "managed", "type": "cloudflare_zero_trust_access_policy",
-                "address": "cloudflare_zero_trust_access_policy.owner", "change": {"actions": ["no-op"]}}]}
+        plan = {
+            "resource_changes": [
+                {
+                    "mode": "managed",
+                    "type": "cloudflare_zero_trust_access_policy",
+                    "address": "cloudflare_zero_trust_access_policy.owner",
+                    "change": {"actions": ["no-op"]},
+                }
+            ]
+        }
         tofu_bootstrap.bootstrap_gate(plan, "adopt")
         for action in (["create"], ["update"], ["delete"], ["delete", "create"]):
             plan["resource_changes"][0]["change"]["actions"] = action
@@ -302,8 +377,16 @@ class Cloud(unittest.TestCase):
 
     def test_extend_creates_only_explicit_new_resources_and_never_updates_existing(self):
         address = 'cloudflare_d1_database.app["tasks"]'
-        plan = {"resource_changes": [{"mode": "managed", "type": "cloudflare_d1_database",
-                "address": address, "change": {"actions": ["create"]}}]}
+        plan = {
+            "resource_changes": [
+                {
+                    "mode": "managed",
+                    "type": "cloudflare_d1_database",
+                    "address": address,
+                    "change": {"actions": ["create"]},
+                }
+            ]
+        }
         tofu_bootstrap.bootstrap_gate(plan, "extend", (address,))
         with self.assertRaisesRegex(BootstrapError, "EXTEND_UNEXPECTED_CREATE"):
             tofu_bootstrap.bootstrap_gate(plan, "extend", ('cloudflare_d1_database.app["other"]',))
@@ -313,8 +396,16 @@ class Cloud(unittest.TestCase):
                 tofu_bootstrap.bootstrap_gate(plan, "extend", (address,))
 
     def test_adopt_plan_never_writes_state_or_creates_account_resources(self):
-        plan = {"resource_changes": [{"mode": "managed", "type": "cloudflare_zero_trust_access_policy",
-                "address": "cloudflare_zero_trust_access_policy.owner", "change": {"actions": ["no-op"]}}]}
+        plan = {
+            "resource_changes": [
+                {
+                    "mode": "managed",
+                    "type": "cloudflare_zero_trust_access_policy",
+                    "address": "cloudflare_zero_trust_access_policy.owner",
+                    "change": {"actions": ["no-op"]},
+                }
+            ]
+        }
         operations = []
 
         class Session:
@@ -334,14 +425,34 @@ class Cloud(unittest.TestCase):
             def cleanup(self):
                 operations.append("cleanup")
 
-        values = {"account_id": ACCOUNT, "access_owner_emails": ["owner"], "access_github_owner_emails": ["owner"],
-                  "access_allowed_idp_ids": ["idp"], "access_github_idp_id": "idp"}
-        private = {"infra_values": values, "cloudflare_api_token": "synthetic", "infra_state_passphrase": "synthetic-passphrase"}
+        values = {
+            "account_id": ACCOUNT,
+            "access_owner_emails": ["owner"],
+            "access_github_owner_emails": ["owner"],
+            "access_allowed_idp_ids": ["idp"],
+            "access_github_idp_id": "idp",
+        }
+        private = {
+            "infra_values": values,
+            "cloudflare_api_token": "synthetic",
+            "infra_state_passphrase": "synthetic-passphrase",
+        }
         resources = {"account_id": ACCOUNT, "zone_id": ZONE, "managed_ids": {}, "standalone_access_app_ids": {}}
-        with tempfile.TemporaryDirectory() as directory, mock.patch.object(tofu_bootstrap, "verify_target"), \
-                mock.patch.object(tofu_bootstrap, "prepare"), mock.patch.object(tofu_bootstrap, "ensure_workers_subdomain") as workers:
-            report, credentials = tofu_bootstrap.run(private, {"zone": "example.invalid", "workers_dev_subdomain": "desired"},
-                                                     resources, "adopt", Path(directory), session_factory=Session, check_only=True)
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.object(tofu_bootstrap, "verify_target"),
+            mock.patch.object(tofu_bootstrap, "prepare"),
+            mock.patch.object(tofu_bootstrap, "ensure_workers_subdomain") as workers,
+        ):
+            report, credentials = tofu_bootstrap.run(
+                private,
+                {"zone": "example.invalid", "workers_dev_subdomain": "desired"},
+                resources,
+                "adopt",
+                Path(directory),
+                session_factory=Session,
+                check_only=True,
+            )
             self.assertEqual(report, {"actions": {"no-op": 1}, "state_exists": True, "creates": []})
             self.assertFalse(credentials)
             self.assertEqual(workers.call_args.args[3], False)
@@ -349,10 +460,23 @@ class Cloud(unittest.TestCase):
         self.assertEqual(operations, ["HEAD", "HEAD", "init", "plan", "cleanup"])
 
     def test_inventory_does_not_export_private_attributes(self):
-        plan = {"planned_values": {"outputs": {"access_aud": {"value": {"app": "public-audience"}},
-                "d1_database_ids": {"value": {"app": "public-db"}}}, "root_module": {"resources": [{
-                    "mode": "managed", "address": "cloudflare_zero_trust_access_service_token.platform_deploy",
-                    "values": {"id": "public-id", "client_secret": "synthetic-hidden"}}]}}}
+        plan = {
+            "planned_values": {
+                "outputs": {
+                    "access_aud": {"value": {"app": "public-audience"}},
+                    "d1_database_ids": {"value": {"app": "public-db"}},
+                },
+                "root_module": {
+                    "resources": [
+                        {
+                            "mode": "managed",
+                            "address": "cloudflare_zero_trust_access_service_token.platform_deploy",
+                            "values": {"id": "public-id", "client_secret": "synthetic-hidden"},
+                        }
+                    ]
+                },
+            }
+        }
         previous = {"account_id": ACCOUNT, "zone_id": ZONE, "d1_databases": {}, "durable_objects": {}}
         self.assertNotIn("synthetic-hidden", json.dumps(inventory.exported_resources(previous, plan, fresh=True)))
 
@@ -363,18 +487,36 @@ class Cloud(unittest.TestCase):
         import cloud_profile
 
         self.assertEqual(inventory.MANAGED_ADDRESSES, cloud_profile.MANAGED_ADDRESSES)
-        ids = {address: f"0000000{index}-0000-4000-8000-000000000000"
-               for index, address in enumerate(sorted(inventory.OPERATIONS_ADDRESSES), start=1)}
-        plan = {"planned_values": {"outputs": {
-                    "access_aud": {"value": {"personal-mcp-ops": "agent-audience", "personal-mcp-ops-owner": "owner-audience"}},
-                    "d1_database_ids": {"value": {}}},
-                "root_module": {"resources": [{"mode": "managed", "address": address,
-                                               "values": {"id": identifier, "client_secret": "synthetic-hidden"}}
-                                              for address, identifier in ids.items()]}}}
+        ids = {
+            address: f"0000000{index}-0000-4000-8000-000000000000"
+            for index, address in enumerate(sorted(inventory.OPERATIONS_ADDRESSES), start=1)
+        }
+        plan = {
+            "planned_values": {
+                "outputs": {
+                    "access_aud": {
+                        "value": {"personal-mcp-ops": "agent-audience", "personal-mcp-ops-owner": "owner-audience"}
+                    },
+                    "d1_database_ids": {"value": {}},
+                },
+                "root_module": {
+                    "resources": [
+                        {
+                            "mode": "managed",
+                            "address": address,
+                            "values": {"id": identifier, "client_secret": "synthetic-hidden"},
+                        }
+                        for address, identifier in ids.items()
+                    ]
+                },
+            }
+        }
         previous = {"account_id": ACCOUNT, "zone_id": ZONE, "d1_databases": {}, "durable_objects": {}}
         exported = inventory.exported_resources(previous, plan, fresh=False)
-        self.assertEqual(exported["access_audiences"],
-                         {"personal-mcp-ops": "agent-audience", "personal-mcp-ops-owner": "owner-audience"})
+        self.assertEqual(
+            exported["access_audiences"],
+            {"personal-mcp-ops": "agent-audience", "personal-mcp-ops-owner": "owner-audience"},
+        )
         self.assertEqual(exported["managed_ids"], ids)
         self.assertEqual(exported["access_app_ids"], {})
         self.assertEqual(exported["access_policy_ids"], {})
@@ -389,14 +531,27 @@ class Cloud(unittest.TestCase):
         import cloud_profile
 
         self.assertEqual(inventory.MANAGED_ADDRESSES, cloud_profile.MANAGED_ADDRESSES)
-        addresses = sorted(f"cloudflare_zero_trust_access_{kind}.platform_ops"
-                           for kind in ("service_token", "policy", "application"))
-        ids = {address: f"0000000{index}-0000-4000-8000-000000000000"
-               for index, address in enumerate(addresses, start=1)}
-        plan = {"planned_values": {"outputs": {"access_aud": {"value": {}}, "d1_database_ids": {"value": {}}},
-                "root_module": {"resources": [{"mode": "managed", "address": address,
-                                               "values": {"id": identifier, "client_secret": "synthetic-hidden"}}
-                                              for address, identifier in ids.items()]}}}
+        addresses = sorted(
+            f"cloudflare_zero_trust_access_{kind}.platform_ops" for kind in ("service_token", "policy", "application")
+        )
+        ids = {
+            address: f"0000000{index}-0000-4000-8000-000000000000" for index, address in enumerate(addresses, start=1)
+        }
+        plan = {
+            "planned_values": {
+                "outputs": {"access_aud": {"value": {}}, "d1_database_ids": {"value": {}}},
+                "root_module": {
+                    "resources": [
+                        {
+                            "mode": "managed",
+                            "address": address,
+                            "values": {"id": identifier, "client_secret": "synthetic-hidden"},
+                        }
+                        for address, identifier in ids.items()
+                    ]
+                },
+            }
+        }
         previous = {"account_id": ACCOUNT, "zone_id": ZONE, "d1_databases": {}, "durable_objects": {}}
         exported = inventory.exported_resources(previous, plan, fresh=False)
         self.assertEqual(exported["managed_ids"], ids)
@@ -413,8 +568,16 @@ class Cloud(unittest.TestCase):
 
     def test_watch_evidence_extension_plans_a_create_without_importing_the_new_bucket(self):
         address = 'cloudflare_r2_bucket.app["watch-evidence"]'
-        plan = {"resource_changes": [{"mode": "managed", "type": "cloudflare_r2_bucket",
-                "address": address, "change": {"actions": ["create"]}}]}
+        plan = {
+            "resource_changes": [
+                {
+                    "mode": "managed",
+                    "type": "cloudflare_r2_bucket",
+                    "address": address,
+                    "change": {"actions": ["create"]},
+                }
+            ]
+        }
 
         class Session:
             def __init__(self, **kwargs):
@@ -432,49 +595,96 @@ class Cloud(unittest.TestCase):
             def cleanup(self):
                 pass
 
-        values = {"account_id": ACCOUNT, "access_owner_emails": ["owner"], "access_github_owner_emails": ["owner"],
-                  "access_allowed_idp_ids": ["idp"], "access_github_idp_id": "idp"}
-        private = {"infra_values": values, "cloudflare_api_token": "synthetic",
-                   "infra_state_passphrase": "synthetic-passphrase", "create_addresses": [address]}
+        values = {
+            "account_id": ACCOUNT,
+            "access_owner_emails": ["owner"],
+            "access_github_owner_emails": ["owner"],
+            "access_allowed_idp_ids": ["idp"],
+            "access_github_idp_id": "idp",
+        }
+        private = {
+            "infra_values": values,
+            "cloudflare_api_token": "synthetic",
+            "infra_state_passphrase": "synthetic-passphrase",
+            "create_addresses": [address],
+        }
         resources = {"account_id": ACCOUNT, "zone_id": ZONE}
-        with tempfile.TemporaryDirectory() as directory, mock.patch.object(tofu_bootstrap, "verify_target"), \
-                mock.patch.object(tofu_bootstrap, "prepare"), mock.patch.object(tofu_bootstrap, "ensure_workers_subdomain"), \
-                mock.patch.object(tofu_bootstrap, "refuse_conflicts"):
-            report, credentials = tofu_bootstrap.run(private, {"zone": "example.invalid", "workers_dev_subdomain": "desired",
-                "vps": {"k3s_api_host": "k3s-api.example.invalid"}},
-                                                     resources, "extend", Path(directory), session_factory=Session, check_only=True)
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.object(tofu_bootstrap, "verify_target"),
+            mock.patch.object(tofu_bootstrap, "prepare"),
+            mock.patch.object(tofu_bootstrap, "ensure_workers_subdomain"),
+            mock.patch.object(tofu_bootstrap, "refuse_conflicts"),
+        ):
+            report, credentials = tofu_bootstrap.run(
+                private,
+                {
+                    "zone": "example.invalid",
+                    "workers_dev_subdomain": "desired",
+                    "vps": {"k3s_api_host": "k3s-api.example.invalid"},
+                },
+                resources,
+                "extend",
+                Path(directory),
+                session_factory=Session,
+                check_only=True,
+            )
         self.assertEqual(report["creates"], [address])
         self.assertFalse(credentials)
 
     def test_fresh_and_adopt_inventory_retains_gateway_audience_and_drops_only_retired_backup(self):
-        audiences = {"links": "worker-audience", "mail-hero": "mail-audience",
-                     "codex-gateway": "gateway-audience", "mail-hero-backup": "legacy-audience", "unexpected": "unexpected-audience"}
-        plan = {"planned_values": {"outputs": {"access_aud": {"value": audiences},
-                "d1_database_ids": {"value": {}}}, "root_module": {"resources": []}}}
+        audiences = {
+            "links": "worker-audience",
+            "mail-hero": "mail-audience",
+            "codex-gateway": "gateway-audience",
+            "mail-hero-backup": "legacy-audience",
+            "unexpected": "unexpected-audience",
+        }
+        plan = {
+            "planned_values": {
+                "outputs": {"access_aud": {"value": audiences}, "d1_database_ids": {"value": {}}},
+                "root_module": {"resources": []},
+            }
+        }
         previous = {"account_id": ACCOUNT, "zone_id": ZONE, "d1_databases": {}, "durable_objects": {}}
         for fresh in (True, False):
             with self.subTest(fresh=fresh):
                 exported = inventory.exported_resources(previous, plan, fresh=fresh)
-                self.assertEqual(exported["access_audiences"], {"links": "worker-audience",
-                                 "mail-hero": "mail-audience", "codex-gateway": "gateway-audience", "unexpected": "unexpected-audience"})
+                self.assertEqual(
+                    exported["access_audiences"],
+                    {
+                        "links": "worker-audience",
+                        "mail-hero": "mail-audience",
+                        "codex-gateway": "gateway-audience",
+                        "unexpected": "unexpected-audience",
+                    },
+                )
         self.assertEqual(len(audiences), 5, "the full Terraform output remains available for drift checks")
 
     def test_only_missing_state_addresses_import_and_resume(self):
         calls = []
-        session = SimpleNamespace(tofu=SimpleNamespace(run=lambda *args: calls.append(args) or 0),
-                                  values_file=Path("/private/synthetic.tfvars"))
-        imports = {"cloudflare_zero_trust_access_identity_provider.github[0]": "accounts/selected/id",
-                   "cloudflare_zero_trust_access_application.mail_hero_backup[0]": "selected/legacy"}
+        session = SimpleNamespace(
+            tofu=SimpleNamespace(run=lambda *args: calls.append(args) or 0),
+            values_file=Path("/private/synthetic.tfvars"),
+        )
+        imports = {
+            "cloudflare_zero_trust_access_identity_provider.github[0]": "accounts/selected/id",
+            "cloudflare_zero_trust_access_application.mail_hero_backup[0]": "selected/legacy",
+        }
         existing = {"cloudflare_zero_trust_access_application.mail_hero_backup"}
-        with mock.patch.object(state_imports, "addresses", return_value=existing), \
-                mock.patch.object(state_imports.infra_state, "backup_state") as backup:
+        with (
+            mock.patch.object(state_imports, "addresses", return_value=existing),
+            mock.patch.object(state_imports.infra_state, "backup_state") as backup,
+        ):
             imported = state_imports.adopt(session, imports, True, {})
             backup.assert_called_once()
         self.assertEqual(imported, ["cloudflare_zero_trust_access_identity_provider.github[0]"])
         self.assertEqual(calls[0][0], "import")
         self.assertNotIn("apply", calls[0])
-        with mock.patch.object(state_imports, "addresses", return_value=existing | set(imported)), \
-                mock.patch.object(state_imports.infra_state, "backup_state") as backup:
+        with (
+            mock.patch.object(state_imports, "addresses", return_value=existing | set(imported)),
+            mock.patch.object(state_imports.infra_state, "backup_state") as backup,
+        ):
             self.assertEqual(state_imports.adopt(session, imports, True, {}), [])
             backup.assert_not_called()
 
@@ -494,7 +704,6 @@ class Cloud(unittest.TestCase):
         self.assertEqual(caught.exception.details, {"address": address, "headlines": ["Error: Cannot import <…>"]})
         self.assertNotIn(private_value, json.dumps(caught.exception.details))
         self.assertEqual(len(calls), 1)
-
 
     def test_adopt_metadata_prepare_validates_fresh_and_adopt_inputs(self):
         with self.assertRaisesRegex(BootstrapError, "INFRA_PRIVATE_INPUT_INVALID"):
@@ -586,7 +795,11 @@ class Cloud(unittest.TestCase):
             adopt_metadata.prepare(
                 {
                     "cloudflare_api_token": "tok",
-                    "infra_values": {"account_id": ACCOUNT, "access_github_idp_id": "gh-idp", "access_allowed_idp_ids": []},
+                    "infra_values": {
+                        "account_id": ACCOUNT,
+                        "access_github_idp_id": "gh-idp",
+                        "access_allowed_idp_ids": [],
+                    },
                 },
                 {},
                 "example.invalid",
@@ -608,9 +821,11 @@ class Cloud(unittest.TestCase):
                 {"zone_id": ZONE},
                 "example.invalid",
                 "adopt",
-                fetch=lambda token, path: fake_fetch(token, path)
-                if not path.endswith("/bad-rule")
-                else {"enabled": False, "actions": [], "matchers": []},
+                fetch=lambda token, path: (
+                    fake_fetch(token, path)
+                    if not path.endswith("/bad-rule")
+                    else {"enabled": False, "actions": [], "matchers": []}
+                ),
             )
 
 
@@ -622,9 +837,12 @@ class Finalize(unittest.TestCase):
         # only finalize's APPS, however that is written.
         from control import WORKERS, read_toml
 
-        bound = {binding["class_name"]
-                 for app in finalize.APPS for path in WORKERS[app]
-                 for binding in read_toml(ROOT / path).get("durable_objects", {}).get("bindings", [])}
+        bound = {
+            binding["class_name"]
+            for app in finalize.APPS
+            for path in WORKERS[app]
+            for binding in read_toml(ROOT / path).get("durable_objects", {}).get("bindings", [])
+        }
         self.assertEqual(bound, set(finalize.DO_KEYS))
 
     def test_github_client_and_namespaces_validate_live_observation(self):
@@ -650,10 +868,7 @@ class Finalize(unittest.TestCase):
                 finalize.Github().call("repos/x/y")
 
         sha = "a" * 40
-        expected_ns = {
-            key: f"{ idx + 1:032x}"
-            for idx, key in enumerate(sorted(finalize.DO_KEYS.values()))
-        }
+        expected_ns = {key: f"{idx + 1:032x}" for idx, key in enumerate(sorted(finalize.DO_KEYS.values()))}
         app_keys = list(finalize.DO_KEYS.values())
         fake_configs = [[{"name": "worker-a"}], [{"name": "worker-b"}]]
 
@@ -828,9 +1043,7 @@ class InventoryPullRequest(unittest.TestCase):
             with mock.patch.object(inventory_pr, "_run", side_effect=valid_runner):
                 url = inventory_pr.create(repo, "owner/cloud")
             self.assertEqual(url, "https://github.com/owner/cloud/pull/42")
-            self.assertTrue(
-                any(cmd[:3] == ["gh", "workflow", "run"] for cmd in calls)
-            )
+            self.assertTrue(any(cmd[:3] == ["gh", "workflow", "run"] for cmd in calls))
 
 
 if __name__ == "__main__":

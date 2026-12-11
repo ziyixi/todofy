@@ -1,6 +1,44 @@
 {
+  "src/App.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/Backup.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/Models.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/Overview.tsx": {
+    "complexity": {
+      "count": 3
+    }
+  },
+  "src/Reader.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/RunDetail.tsx": {
+    "complexity": {
+      "count": 3
+    }
+  },
   "src/Timeline.tsx": {
     "react-hooks/purity": {
+      "count": 1
+    }
+  },
+  "src/chart.ts": {
+    "max-params": {
       "count": 1
     }
   }

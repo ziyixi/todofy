@@ -38,7 +38,7 @@ class AssetsSessionRetry(unittest.TestCase):
                 f'root="{root}"\n'
                 'echo "$*" >> "$root/calls"\n'
                 'n=$(wc -l < "$root/calls"); n=$((n))\n'
-                f"[ -f \"$root/$n.txt\" ] || n={len(answers)}\n"
+                f'[ -f "$root/$n.txt" ] || n={len(answers)}\n'
                 'cat "$root/$n.txt" >&2\n'
                 'exit "$(cat "$root/$n.status")"\n'
             )
@@ -48,7 +48,10 @@ class AssetsSessionRetry(unittest.TestCase):
             env = {**os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}"}
             result = subprocess.run(
                 ["bash", str(HELPER), "deploy", "--config", "../wrangler.toml"],
-                env=env, capture_output=True, text=True, check=False,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
             )
             read = lambda name: (root / name).read_text().splitlines() if (root / name).exists() else []  # noqa: E731
             return result.returncode, result.stdout + result.stderr, read("calls"), read("pauses")

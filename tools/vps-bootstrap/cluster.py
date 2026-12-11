@@ -40,13 +40,9 @@ def start(bundle):
     bundle = Path(bundle)
     pinned_binary(read_json(bundle / "versions.json"))
     directory("/etc/rancher/k3s", mode=0o700)
-    write_file(
-        "/etc/rancher/k3s/config.yaml", (bundle / "units/k3s-config.yaml").read_bytes()
-    )
+    write_file("/etc/rancher/k3s/config.yaml", (bundle / "units/k3s-config.yaml").read_bytes())
     for name in ("firewall.v4", "firewall.v6"):
-        write_file(
-            Path("/etc/rancher/k3s") / name, (bundle / "units" / name).read_bytes()
-        )
+        write_file(Path("/etc/rancher/k3s") / name, (bundle / "units" / name).read_bytes())
     write_file(
         "/etc/systemd/system/k3s.service",
         (bundle / "units/k3s.service").read_bytes(),
@@ -58,9 +54,7 @@ def start(bundle):
     while time.monotonic() < deadline:
         result = kubectl(["get", "--raw=/readyz"], check=False, timeout=10)
         if result.returncode == 0:
-            require(
-                Path(KUBECONFIG).stat().st_mode & 0o077 == 0, "KUBECONFIG_NOT_PRIVATE"
-            )
+            require(Path(KUBECONFIG).stat().st_mode & 0o077 == 0, "KUBECONFIG_NOT_PRIVATE")
             return
         time.sleep(2)
     raise BootstrapError("K3S_READY_TIMEOUT")
@@ -85,9 +79,7 @@ def secrets(profile, private):
             "fleet-observer-settings",
             {
                 "FLEET_REPORT_HMAC_KEY": private["fleet_key"],
-                "FLEET_REPORT_URL": "https://"
-                + profile["fleet_host"]
-                + "/api/internal/fleet/v1/receipt",
+                "FLEET_REPORT_URL": "https://" + profile["fleet_host"] + "/api/internal/fleet/v1/receipt",
             },
         ),
     )
@@ -98,10 +90,7 @@ def secrets(profile, private):
                 "kind": "Secret",
                 "metadata": {"name": name, "namespace": namespace},
                 "type": "Opaque",
-                "data": {
-                    key: base64.b64encode(value.encode()).decode()
-                    for key, value in variables.items()
-                },
+                "data": {key: base64.b64encode(value.encode()).decode() for key, value in variables.items()},
             }
         )
     apply({"apiVersion": "v1", "kind": "List", "items": items})
@@ -118,9 +107,7 @@ RESTORE_DEADLINE_SECONDS = 3600
 
 def restore_job(runtime, namespace):
     cronjobs = [
-        item
-        for item in runtime["items"]
-        if item["kind"] == "CronJob" and item["metadata"]["name"] == "platform-backup"
+        item for item in runtime["items"] if item["kind"] == "CronJob" and item["metadata"]["name"] == "platform-backup"
     ]
     require(len(cronjobs) == 1, "RESTORE_TEMPLATE_MISSING")
     spec = copy.deepcopy(cronjobs[0]["spec"]["jobTemplate"]["spec"])
@@ -167,16 +154,14 @@ def restore_state(bundle, namespace, *, sleep=time.sleep, clock=time.monotonic):
     kubectl(["create", "-f", "-"], data=json.dumps(job).encode(), timeout=60)
     deadline = clock() + RESTORE_DEADLINE_SECONDS + 120
     while True:
-        status = json.loads(
-            kubectl(["-n", namespace, "get", "job", RESTORE_JOB, "-o", "json"]).stdout
-        ).get("status", {})
+        status = json.loads(kubectl(["-n", namespace, "get", "job", RESTORE_JOB, "-o", "json"]).stdout).get(
+            "status", {}
+        )
         if status.get("succeeded") or status.get("failed"):
             break
         require(clock() < deadline, "STATE_RESTORE_TIMEOUT")
         sleep(5)
-    logs = kubectl(
-        ["-n", namespace, "logs", "job/" + RESTORE_JOB, "--tail=20"], check=False
-    )
+    logs = kubectl(["-n", namespace, "logs", "job/" + RESTORE_JOB, "--tail=20"], check=False)
     result = None
     for line in logs.stdout.decode(errors="replace").splitlines():
         try:
@@ -198,11 +183,7 @@ def restore_state(bundle, namespace, *, sleep=time.sleep, clock=time.monotonic):
 def held_runtime(bundle, namespace):
     runtime = read_json(Path(bundle) / "runtime.json")
     apply(runtime)
-    names = [
-        item["metadata"]["name"]
-        for item in runtime["items"]
-        if item["kind"] == "Deployment"
-    ]
+    names = [item["metadata"]["name"] for item in runtime["items"] if item["kind"] == "Deployment"]
     for name in names:
         kubectl(
             [
@@ -228,9 +209,7 @@ def services(bundle, private, cloudflared):
     )
     write_file("/etc/cloudflared/platform-token", private["connector_token"].encode())
     for name in ("cloudflared-platform.service",):
-        text = (
-            (bundle / "units" / name).read_text().replace("@CLOUDFLARED@", cloudflared)
-        )
+        text = (bundle / "units" / name).read_text().replace("@CLOUDFLARED@", cloudflared)
         write_file(Path("/etc/systemd/system") / name, text.encode(), mode=0o644)
     command(["systemctl", "daemon-reload"])
     command(

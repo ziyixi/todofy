@@ -118,17 +118,12 @@ class Client:
                 raise TypeError("invalid_kubernetes_response")
             return result
         except ApiException as error:
-            raise DependencyUnavailable(
-                missing=error.status == 404, conflict=error.status == 409
-            ) from None
+            raise DependencyUnavailable(missing=error.status == 404, conflict=error.status == 409) from None
         except (HTTPError, OSError, ValueError, TypeError):
             raise DependencyUnavailable() from None
 
     def apply(self, resource: dict) -> None:
-        if (
-            resource["kind"] in {"Pod", "Node"}
-            or resource["metadata"]["namespace"] != self.namespace
-        ):
+        if resource["kind"] in {"Pod", "Node"} or resource["metadata"]["namespace"] != self.namespace:
             raise ValueError("invalid_runtime_resource")
         self._call(
             resource["kind"],
@@ -140,10 +135,7 @@ class Client:
         )
 
     def dry_run(self, resource: dict, *, timeout: float = 10) -> dict:
-        if (
-            resource["kind"] in {"Pod", "Node"}
-            or resource["metadata"]["namespace"] != self.namespace
-        ):
+        if resource["kind"] in {"Pod", "Node"} or resource["metadata"]["namespace"] != self.namespace:
             raise ValueError("invalid_runtime_resource")
         return self._call(
             resource["kind"],

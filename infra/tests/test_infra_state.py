@@ -41,9 +41,17 @@ VALUES = {
     "access_allowed_idp_ids": [SENTINEL_IDP],
     "access_github_idp_id": SENTINEL_IDP,
 }
-SECRETS = (SENTINEL_EMAIL, SENTINEL_IDP, ACCOUNT, TOKEN, TOKEN_ID, PASSPHRASE, hashlib.sha256(TOKEN.encode()).hexdigest())
+SECRETS = (
+    SENTINEL_EMAIL,
+    SENTINEL_IDP,
+    ACCOUNT,
+    TOKEN,
+    TOKEN_ID,
+    PASSPHRASE,
+    hashlib.sha256(TOKEN.encode()).hexdigest(),
+)
 ADDRESSES = [
-    'cloudflare_zero_trust_access_policy.owner',
+    "cloudflare_zero_trust_access_policy.owner",
     'cloudflare_zero_trust_access_application.owner["mail-hero"]',
     'cloudflare_d1_database.app["todofy"]',
 ]
@@ -63,14 +71,19 @@ def change(actions, importing=False):
 # Synthetic production configs and the planned outputs that match them (the outputs check reads both).
 AUD = "a" * 64
 CONFIGS = {
-    "app/wrangler.toml": {"name": "app", "vars": {"ACCESS_AUDIENCE": AUD},
-                          "d1_databases": [{"database_name": "app", "database_id": "db-id-1"}],
-                          "r2_buckets": [{"bucket_name": "app-store"}]},
+    "app/wrangler.toml": {
+        "name": "app",
+        "vars": {"ACCESS_AUDIENCE": AUD},
+        "d1_databases": [{"database_name": "app", "database_id": "db-id-1"}],
+        "r2_buckets": [{"bucket_name": "app-store"}],
+    },
     "site/wrangler.toml": {"name": "site"},
 }
-OUTPUTS = {"access_aud": {"value": {"app": AUD, "app-backup": "b" * 64}},
-           "d1_database_ids": {"value": {"app": "db-id-1"}},
-           "r2_bucket_names": {"value": ["app-store"]}}
+OUTPUTS = {
+    "access_aud": {"value": {"app": AUD, "app-backup": "b" * 64}},
+    "d1_database_ids": {"value": {"app": "db-id-1"}},
+    "r2_bucket_names": {"value": ["app-store"]},
+}
 
 
 # A plan that creates the Access application of an app no production config names yet (a new app before its first
@@ -78,8 +91,12 @@ OUTPUTS = {"access_aud": {"value": {"app": AUD, "app-backup": "b" * 64}},
 # known entries in `after` and the new key in `after_unknown` (checked with OpenTofu 1.12.6 on 2026-10-01).
 NEW_APP = 'cloudflare_zero_trust_access_application.owner["new-app"]'
 CREATED_AUD = {
-    "access_aud": {"actions": ["update"], "before": OUTPUTS["access_aud"]["value"],
-                   "after": OUTPUTS["access_aud"]["value"], "after_unknown": {"new-app": True}},
+    "access_aud": {
+        "actions": ["update"],
+        "before": OUTPUTS["access_aud"]["value"],
+        "after": OUTPUTS["access_aud"]["value"],
+        "after_unknown": {"new-app": True},
+    },
 }
 CREATED_AUD_PLANNED = dict(OUTPUTS, access_aud={"sensitive": False})
 
@@ -99,7 +116,12 @@ def plan_at(rows, outputs=None, planned_outputs=None):
         "format_version": "1.2",
         "variables": {"state_passphrase": {"value": PASSPHRASE}, "account_id": {"value": ACCOUNT}},
         "resource_changes": [
-            {"address": address, "mode": "managed", "type": resource_type(address), "change": change(actions, importing)}
+            {
+                "address": address,
+                "mode": "managed",
+                "type": resource_type(address),
+                "change": change(actions, importing),
+            }
             for address, actions, importing in rows
         ],
         "output_changes": outputs or {},
@@ -109,14 +131,19 @@ def plan_at(rows, outputs=None, planned_outputs=None):
 
 def plan(*rows, outputs=None, planned_outputs=None):
     """A `tofu show -json` plan: one (actions, importing) pair per address."""
-    return plan_at([(address, actions, importing) for address, (actions, importing) in zip(ADDRESSES * 10, rows)],
-                   outputs, planned_outputs)
+    return plan_at(
+        [(address, actions, importing) for address, (actions, importing) in zip(ADDRESSES * 10, rows)],
+        outputs,
+        planned_outputs,
+    )
 
 
 @contextlib.contextmanager
 def synthetic_configs():
-    with mock.patch.object(infra_state, "tomllib", object()), \
-            mock.patch.object(infra_state, "read_wrangler_configs", lambda repo=None: CONFIGS):
+    with (
+        mock.patch.object(infra_state, "tomllib", object()),
+        mock.patch.object(infra_state, "read_wrangler_configs", lambda repo=None: CONFIGS),
+    ):
         yield
 
 
@@ -171,8 +198,11 @@ class FakeTofu:
         tofu.write_text(FAKE_TOFU.format(python=sys.executable, email=SENTINEL_EMAIL, account=ACCOUNT))
         tofu.chmod(tofu.stat().st_mode | stat.S_IEXEC)
         self.record = root / "calls.jsonl"
-        self.env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "FAKE_RECORD": str(self.record),
-                    "HOME": str(root)}
+        self.env = {
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_RECORD": str(self.record),
+            "HOME": str(root),
+        }
 
     def fixture(self, name: str, document) -> str:
         path = self.root / f"{name}.json"
@@ -369,6 +399,7 @@ class Credentials(InfraTestCase):
             if path == "/user/tokens/verify":
                 return {"id": TOKEN_ID, "status": "active"}
             raise infra_state.Refused("Cloudflare API HTTP 401 for a GET")
+
         self.assertEqual(infra_state.token_id(ACCOUNT, user_only), TOKEN_ID)
 
     def test_inactive_or_unverifiable_tokens_are_refused(self):
@@ -377,6 +408,7 @@ class Credentials(InfraTestCase):
 
         def nothing(path):
             raise infra_state.Refused("Cloudflare API HTTP 403 for a GET")
+
         with self.assertRaisesRegex(infra_state.Refused, "INFRA_R2_ACCESS_KEY_ID"):
             infra_state.token_id(ACCOUNT, nothing)
 
@@ -403,22 +435,38 @@ class Credentials(InfraTestCase):
     def test_value_scalars_cover_every_value(self):
         values = dict(VALUES, access_owner_emails=["one" + AT + "example.invalid", "two" + AT + "example.invalid"])
         scalars = infra_state.value_scalars(values)
-        self.assertEqual(scalars, [ACCOUNT, "one" + AT + "example.invalid", "two" + AT + "example.invalid",
-                                   SENTINEL_EMAIL, SENTINEL_IDP, SENTINEL_IDP])
+        self.assertEqual(
+            scalars,
+            [
+                ACCOUNT,
+                "one" + AT + "example.invalid",
+                "two" + AT + "example.invalid",
+                SENTINEL_EMAIL,
+                SENTINEL_IDP,
+                SENTINEL_IDP,
+            ],
+        )
 
     def test_sigv4_signs_path_style_requests_deterministically(self):
         now = datetime.datetime(2026, 10, 1, tzinfo=datetime.timezone.utc)
         url = "https://example.invalid/infra-state/production/terraform.tfstate"
         first = infra_state.sigv4_headers("GET", url, ("key-id", "key-secret"), now=now)
         self.assertEqual(first, infra_state.sigv4_headers("GET", url, ("key-id", "key-secret"), now=now))
-        self.assertTrue(first["authorization"].startswith("AWS4-HMAC-SHA256 Credential=key-id/20261001/auto/s3/aws4_request, "))
+        self.assertTrue(
+            first["authorization"].startswith("AWS4-HMAC-SHA256 Credential=key-id/20261001/auto/s3/aws4_request, ")
+        )
         self.assertNotIn("key-secret", json.dumps(first))
         other = infra_state.sigv4_headers("GET", url, ("key-id", "other-secret"), now=now)
         self.assertNotEqual(first["authorization"], other["authorization"])
 
     def test_encrypted_state_detection(self):
-        encrypted = {"serial": 1, "lineage": "l", "meta": {"key_provider.pbkdf2.state": "x"}, "encrypted_data": "x",
-                     "encryption_version": "v0"}
+        encrypted = {
+            "serial": 1,
+            "lineage": "l",
+            "meta": {"key_provider.pbkdf2.state": "x"},
+            "encrypted_data": "x",
+            "encryption_version": "v0",
+        }
         self.assertTrue(infra_state.encrypted_state(json.dumps(encrypted).encode()))
         self.assertFalse(infra_state.encrypted_state(json.dumps({"version": 4, "resources": []}).encode()))
         self.assertFalse(infra_state.encrypted_state(b"not json"))
@@ -427,16 +475,42 @@ class Credentials(InfraTestCase):
 class ChildEnvironment(InfraTestCase):
     def test_strips_everything_that_could_print_or_redirect(self):
         base = {
-            "PATH": "/bin", "HOME": "/home/x", "TF_PLUGIN_CACHE_DIR": "/cache",
-            "TF_LOG": "TRACE", "TF_LOG_PATH": "/tmp/log", "TF_ENCRYPTION": "fallback", "TF_CLI_ARGS_plan": "-x",
-            "TF_VAR_access_owner_emails": "[]", "TF_WORKSPACE": "other", "AWS_PROFILE": "p", "AWS_ENDPOINT_URL": "u",
-            "INFRA_STATE_PASSPHRASE": PASSPHRASE, "INFRA_TFVARS": "{}", "INFRA_R2_SECRET_ACCESS_KEY": "s",
+            "PATH": "/bin",
+            "HOME": "/home/x",
+            "TF_PLUGIN_CACHE_DIR": "/cache",
+            "TF_LOG": "TRACE",
+            "TF_LOG_PATH": "/tmp/log",
+            "TF_ENCRYPTION": "fallback",
+            "TF_CLI_ARGS_plan": "-x",
+            "TF_VAR_access_owner_emails": "[]",
+            "TF_WORKSPACE": "other",
+            "AWS_PROFILE": "p",
+            "AWS_ENDPOINT_URL": "u",
+            "INFRA_STATE_PASSPHRASE": PASSPHRASE,
+            "INFRA_TFVARS": "{}",
+            "INFRA_R2_SECRET_ACCESS_KEY": "s",
         }
-        env = infra_state.child_env(base, token=TOKEN, passphrase_value=PASSPHRASE, credentials=("k", "s"),
-                                    s3_endpoint="https://example.invalid", data_dir=Path("/data"))
-        for name in ("TF_LOG", "TF_LOG_PATH", "TF_ENCRYPTION", "TF_CLI_ARGS_plan", "TF_VAR_access_owner_emails",
-                     "TF_WORKSPACE", "AWS_PROFILE", "AWS_ENDPOINT_URL", "INFRA_STATE_PASSPHRASE", "INFRA_TFVARS",
-                     "INFRA_R2_SECRET_ACCESS_KEY"):
+        env = infra_state.child_env(
+            base,
+            token=TOKEN,
+            passphrase_value=PASSPHRASE,
+            credentials=("k", "s"),
+            s3_endpoint="https://example.invalid",
+            data_dir=Path("/data"),
+        )
+        for name in (
+            "TF_LOG",
+            "TF_LOG_PATH",
+            "TF_ENCRYPTION",
+            "TF_CLI_ARGS_plan",
+            "TF_VAR_access_owner_emails",
+            "TF_WORKSPACE",
+            "AWS_PROFILE",
+            "AWS_ENDPOINT_URL",
+            "INFRA_STATE_PASSPHRASE",
+            "INFRA_TFVARS",
+            "INFRA_R2_SECRET_ACCESS_KEY",
+        ):
             with self.subTest(name=name):
                 self.assertNotIn(name, env)
         self.assertEqual(env["PATH"], "/bin")
@@ -447,13 +521,15 @@ class ChildEnvironment(InfraTestCase):
         self.assertEqual(env["TF_INPUT"], "0")
 
     def test_error_headlines_are_sanitised(self):
-        log = "\n".join([
-            "Initializing...",
-            f"│ Error: Invalid value for variable \"emails\" {SENTINEL_EMAIL}",
-            f"Error: failed to read https://{ACCOUNT}.r2.cloudflarestorage.com/infra-state with {TOKEN}",
-            f"Error: decryption failed: '{PASSPHRASE}'",
-            f"  some detail {SENTINEL_EMAIL}",
-        ])
+        log = "\n".join(
+            [
+                "Initializing...",
+                f'│ Error: Invalid value for variable "emails" {SENTINEL_EMAIL}',
+                f"Error: failed to read https://{ACCOUNT}.r2.cloudflarestorage.com/infra-state with {TOKEN}",
+                f"Error: decryption failed: '{PASSPHRASE}'",
+                f"  some detail {SENTINEL_EMAIL}",
+            ]
+        )
         lines = infra_state.error_headlines(log)
         self.assertEqual(len(lines), 3)
         self.assertTrue(all(line.startswith("Error: ") for line in lines))
@@ -463,11 +539,13 @@ class ChildEnvironment(InfraTestCase):
 
 class Verdicts(InfraTestCase):
     def test_drift_exit_codes(self):
-        self.assertEqual(infra_state.drift_exit(self.summary(plan((["no-op"], False)) )), 0)
+        self.assertEqual(infra_state.drift_exit(self.summary(plan((["no-op"], False)))), 0)
         self.assertEqual(infra_state.drift_exit(self.summary(plan((["update"], False)))), 2)
         self.assertEqual(infra_state.drift_exit(self.summary(plan((["no-op"], True)))), 2)  # an import is an action
         self.assertEqual(infra_state.drift_exit(self.summary(plan((["create"], False)))), 2)
-        self.assertEqual(infra_state.drift_exit(self.summary(plan((["no-op"], False), outputs={"x": {"actions": ["create"]}}))), 2)
+        self.assertEqual(
+            infra_state.drift_exit(self.summary(plan((["no-op"], False), outputs={"x": {"actions": ["create"]}}))), 2
+        )
         for actions in (["delete"], ["delete", "create"], ["create", "delete"], ["forget"]):
             with self.subTest(actions=actions):
                 self.assertEqual(infra_state.drift_exit(self.summary(plan((["no-op"], False), (actions, False)))), 3)
@@ -475,7 +553,9 @@ class Verdicts(InfraTestCase):
     def test_import_only_decision(self):
         decide = bootstrap_state.import_decision
         self.assertEqual(decide(self.summary(plan(*[(["no-op"], True)] * 3)), 3), "apply")
-        self.assertEqual(decide(self.summary(plan((["no-op"], True), (["no-op"], False), (["no-op"], True))), 3), "apply")
+        self.assertEqual(
+            decide(self.summary(plan((["no-op"], True), (["no-op"], False), (["no-op"], True))), 3), "apply"
+        )
         self.assertEqual(decide(self.summary(plan(*[(["no-op"], False)] * 3)), 3), "done")
         # A new state has no outputs yet: creating them is part of the import-only apply.
         with_outputs = plan(*[(["no-op"], True)] * 3, outputs={"x": {"actions": ["create"]}})
@@ -505,7 +585,9 @@ class Verdicts(InfraTestCase):
         with self.assertRaises(infra_state.Refused):
             bootstrap_state.final_check(2, self.summary(plan(*[(["no-op"], False)] * 3)), 3)
         with self.assertRaises(infra_state.Refused):
-            bootstrap_state.final_check(0, self.summary(plan((["no-op"], False), (["update"], False), (["no-op"], False))), 3)
+            bootstrap_state.final_check(
+                0, self.summary(plan((["no-op"], False), (["update"], False), (["no-op"], False))), 3
+            )
 
 
 class PlanCommand(InfraTestCase):
@@ -516,9 +598,13 @@ class PlanCommand(InfraTestCase):
             env.update(FAKE_PLAN=fake.fixture("plan", document), FAKE_PLAN_EXIT=str(plan_exit))
             env.update(extra_env or {})
             out, err = io.StringIO(), io.StringIO()
-            with mock.patch.dict(os.environ, env, clear=True), synthetic_configs(), \
-                    mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)), \
-                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with (
+                mock.patch.dict(os.environ, env, clear=True),
+                synthetic_configs(),
+                mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)),
+                contextlib.redirect_stdout(out),
+                contextlib.redirect_stderr(err),
+            ):
                 code = infra_state.main(["plan", "--work-dir", str(parent)])
             # The run's own directory (values, plan, log) is removed; the given parent and its file are not.
             assert_parent_untouched(self, parent)
@@ -547,9 +633,11 @@ class PlanCommand(InfraTestCase):
         code, out, err, _ = self.run_plan(plan((["update"], False), (["no-op"], False)), plan_exit=2)
         self.assertEqual(code, 2)
         self.assertIn("update: 1", out)
-        fingerprint = infra_state.plan_fingerprint(infra_state.summarize(plan((["update"], False), (["no-op"], False)))[0])
+        fingerprint = infra_state.plan_fingerprint(
+            infra_state.summarize(plan((["update"], False), (["no-op"], False)))[0]
+        )
         self.assertIn(f'"Infra apply" expect for this plan: update=1@{fingerprint}', out)
-        self.assertIn('`cloudflare_zero_trust_access_policy.owner`', out)
+        self.assertIn("`cloudflare_zero_trust_access_policy.owner`", out)
         self.assert_clean(out + err)
         code, out, err, _ = self.run_plan(plan((["delete", "create"], False)), plan_exit=2)
         self.assertEqual(code, 3)
@@ -579,9 +667,13 @@ class PlanCommand(InfraTestCase):
     def test_keep_work_dir_keeps_the_log_but_never_the_values_or_the_plan(self):
         with self.fake_tofu_workspace() as (_, fake, parent, env):
             env["FAKE_PLAN"] = fake.fixture("plan", plan((["no-op"], False)))
-            with mock.patch.dict(os.environ, env, clear=True), synthetic_configs(), \
-                    mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)), \
-                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            with (
+                mock.patch.dict(os.environ, env, clear=True),
+                synthetic_configs(),
+                mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
                 self.assertEqual(infra_state.main(["plan", "--work-dir", str(parent), "--keep-work-dir"]), 0)
             [run] = assert_parent_untouched(self, parent, keep_work_dir=True)
             self.assertEqual(sorted(p.name for p in run.iterdir() if p.is_file()), ["tofu.log"])
@@ -618,8 +710,19 @@ class PlanCommand(InfraTestCase):
         self.assertEqual(code, 0)
         masks = [line for line in out.splitlines() if line.startswith("::add-mask::")]
         # Every scalar inside INFRA_TFVARS (GitHub masks only the whole JSON string), then the derived pair.
-        self.assertEqual(masks, [f"::add-mask::{value}" for value in (
-            ACCOUNT, SENTINEL_EMAIL, SENTINEL_IDP, TOKEN_ID, hashlib.sha256(TOKEN.encode()).hexdigest())])
+        self.assertEqual(
+            masks,
+            [
+                f"::add-mask::{value}"
+                for value in (
+                    ACCOUNT,
+                    SENTINEL_EMAIL,
+                    SENTINEL_IDP,
+                    TOKEN_ID,
+                    hashlib.sha256(TOKEN.encode()).hexdigest(),
+                )
+            ],
+        )
         self.assertTrue(out.startswith("\n".join(masks) + "\n"), "masks are registered before anything else is printed")
         rest = "\n".join(line for line in out.splitlines() if not line.startswith("::add-mask::"))
         self.assert_clean(rest + err)
@@ -641,7 +744,9 @@ class Outputs(InfraTestCase):
         }
         for name, (outputs, needle) in cases.items():
             with self.subTest(case=name):
-                problems = infra_state.output_problems(infra_state.planned_outputs(plan(planned_outputs=outputs)), CONFIGS)
+                problems = infra_state.output_problems(
+                    infra_state.planned_outputs(plan(planned_outputs=outputs)), CONFIGS
+                )
                 self.assertTrue(any(needle in problem for problem in problems), problems)
                 for value in (AUD, "db-id-1", "db-id-2"):
                     self.assertNotIn(value, "\n".join(problems))
@@ -656,24 +761,46 @@ class Outputs(InfraTestCase):
         # A known entry that differs is still caught next to the unknown one.
         changed = dict(CREATED_AUD, access_aud=dict(CREATED_AUD["access_aud"], after={"app": "c" * 64}))
         problems = infra_state.output_problems(
-            infra_state.planned_outputs(plan_at([(NEW_APP, ["create"], False)], changed, CREATED_AUD_PLANNED)), CONFIGS)
+            infra_state.planned_outputs(plan_at([(NEW_APP, ["create"], False)], changed, CREATED_AUD_PLANNED)), CONFIGS
+        )
         self.assertEqual(problems, ["app/wrangler.toml: vars.ACCESS_AUDIENCE differs from access_aud for its Worker"])
 
     def test_a_config_that_names_a_created_application_or_database_fails_with_names_only(self):
         """Its AUD or id exists only after the apply, so the committed value cannot be the right one."""
         names_it = dict(CONFIGS, **{"new/wrangler.toml": {"name": "new-app", "vars": {"ACCESS_AUDIENCE": "0" * 64}}})
         problems = infra_state.output_problems(infra_state.planned_outputs(creates_new_app()), names_it)
-        self.assertEqual(problems, ["new/wrangler.toml: vars.ACCESS_AUDIENCE names an Access application this plan "
-                                    "creates (its AUD is known only after the apply)"])
-        database = {"d1_database_ids": {"actions": ["update"], "after": {"app": "db-id-1"},
-                                        "after_unknown": {"new-db": True}}}
+        self.assertEqual(
+            problems,
+            [
+                "new/wrangler.toml: vars.ACCESS_AUDIENCE names an Access application this plan "
+                "creates (its AUD is known only after the apply)"
+            ],
+        )
+        database = {
+            "d1_database_ids": {"actions": ["update"], "after": {"app": "db-id-1"}, "after_unknown": {"new-db": True}}
+        }
         planned = dict(OUTPUTS, d1_database_ids={"sensitive": False})
-        binds_it = dict(CONFIGS, **{"new/wrangler.toml": {"name": "new-app", "d1_databases": [
-            {"database_name": "new-db", "database_id": "00000000-0000-0000-0000-000000000000"}]}})
-        problems = infra_state.output_problems(infra_state.planned_outputs(plan(outputs=database, planned_outputs=planned)),
-                                               binds_it)
-        self.assertEqual(problems, ["new/wrangler.toml: a d1_databases entry names a database this plan creates "
-                                    "(its id is known only after the apply)"])
+        binds_it = dict(
+            CONFIGS,
+            **{
+                "new/wrangler.toml": {
+                    "name": "new-app",
+                    "d1_databases": [
+                        {"database_name": "new-db", "database_id": "00000000-0000-0000-0000-000000000000"}
+                    ],
+                }
+            },
+        )
+        problems = infra_state.output_problems(
+            infra_state.planned_outputs(plan(outputs=database, planned_outputs=planned)), binds_it
+        )
+        self.assertEqual(
+            problems,
+            [
+                "new/wrangler.toml: a d1_databases entry names a database this plan creates "
+                "(its id is known only after the apply)"
+            ],
+        )
         for value in (AUD, "db-id-1"):
             self.assertNotIn(value, "\n".join(problems))
 
@@ -686,23 +813,57 @@ class Outputs(InfraTestCase):
         for value, expected in (
             (connection, []),
             ("", []),
-            ("d" * 64, ["app/wrangler.toml: vars.OPS_OWNER_ACCESS_AUDIENCE differs from access_aud for its connection"]),
+            (
+                "d" * 64,
+                ["app/wrangler.toml: vars.OPS_OWNER_ACCESS_AUDIENCE differs from access_aud for its connection"],
+            ),
             (AUD, ["app/wrangler.toml: vars.OPS_OWNER_ACCESS_AUDIENCE differs from access_aud for its connection"]),
         ):
-            configs = dict(CONFIGS, **{"app/wrangler.toml": dict(CONFIGS["app/wrangler.toml"], vars={
-                "ACCESS_AUDIENCE": AUD, "OPS_OWNER_HOST": "app-ops-owner.example.test", "OPS_OWNER_ACCESS_AUDIENCE": value})})
+            configs = dict(
+                CONFIGS,
+                **{
+                    "app/wrangler.toml": dict(
+                        CONFIGS["app/wrangler.toml"],
+                        vars={
+                            "ACCESS_AUDIENCE": AUD,
+                            "OPS_OWNER_HOST": "app-ops-owner.example.test",
+                            "OPS_OWNER_ACCESS_AUDIENCE": value,
+                        },
+                    )
+                },
+            )
             with self.subTest(value=value[:1]):
                 problems = infra_state.output_problems(planned, configs)
                 self.assertEqual(problems, expected)
                 self.assertNotIn(connection, "\n".join(problems))
         # A connection whose application this plan creates: fine while empty, never once a value is committed.
-        created = {"access_aud": {"actions": ["update"], "before": OUTPUTS["access_aud"]["value"],
-                                  "after": OUTPUTS["access_aud"]["value"], "after_unknown": {"app-ops": True}}}
+        created = {
+            "access_aud": {
+                "actions": ["update"],
+                "before": OUTPUTS["access_aud"]["value"],
+                "after": OUTPUTS["access_aud"]["value"],
+                "after_unknown": {"app-ops": True},
+            }
+        }
         planned = infra_state.planned_outputs(plan_at([(NEW_APP, ["create"], False)], created, CREATED_AUD_PLANNED))
-        for value, expected in (("", []), ("0" * 64, ["app/wrangler.toml: vars.OPS_ACCESS_AUDIENCE names an Access "
-                                                      "application this plan creates (its AUD is known only after the apply)"])):
-            configs = dict(CONFIGS, **{"app/wrangler.toml": dict(CONFIGS["app/wrangler.toml"], vars={
-                "ACCESS_AUDIENCE": AUD, "OPS_ACCESS_AUDIENCE": value})})
+        for value, expected in (
+            ("", []),
+            (
+                "0" * 64,
+                [
+                    "app/wrangler.toml: vars.OPS_ACCESS_AUDIENCE names an Access "
+                    "application this plan creates (its AUD is known only after the apply)"
+                ],
+            ),
+        ):
+            configs = dict(
+                CONFIGS,
+                **{
+                    "app/wrangler.toml": dict(
+                        CONFIGS["app/wrangler.toml"], vars={"ACCESS_AUDIENCE": AUD, "OPS_ACCESS_AUDIENCE": value}
+                    )
+                },
+            )
             with self.subTest(created=value[:1]):
                 self.assertEqual(infra_state.output_problems(planned, configs), expected)
 
@@ -755,12 +916,26 @@ class ApplyGates(InfraTestCase):
     def test_expect_is_parsed_strictly_and_round_trips(self):
         fp = "0123456789ab"
         self.assertEqual(infra_state.parse_expect(f"import=5,outputs=3@{fp}"), ({"import": 5, "outputs": 3}, fp))
-        self.assertEqual(infra_state.parse_expect(f" update=1  import+update=2 create=0 @{fp} "),
-                         ({"update": 1, "import+update": 2}, fp))
+        self.assertEqual(
+            infra_state.parse_expect(f" update=1  import+update=2 create=0 @{fp} "),
+            ({"update": 1, "import+update": 2}, fp),
+        )
         self.assertEqual(infra_state.parse_expect("none"), ({}, None))
-        for text in ("", "   ", "import", "import=x", "import=1,import=2", "destroy=1", "import=5;outputs=3",
-                     "import=5,outputs=3", "import=5@", "import=5@0123", "import=5@0123456789AB", "create=0@" + fp,
-                     "none@" + fp):
+        for text in (
+            "",
+            "   ",
+            "import",
+            "import=x",
+            "import=1,import=2",
+            "destroy=1",
+            "import=5;outputs=3",
+            "import=5,outputs=3",
+            "import=5@",
+            "import=5@0123",
+            "import=5@0123456789AB",
+            "create=0@" + fp,
+            "none@" + fp,
+        ):
             with self.subTest(text=text):
                 with self.assertRaises(infra_state.Refused):
                     infra_state.parse_expect(text)
@@ -770,12 +945,20 @@ class ApplyGates(InfraTestCase):
                 self.assertEqual(parsed, (found, fp if found else None))
 
     def test_plan_counts(self):
-        document = plan((["no-op"], True), (["update"], True), (["no-op"], False),
-                        outputs={"x": {"actions": ["create"]}, "y": {"actions": ["no-op"]}})
-        self.assertEqual(infra_state.plan_counts(self.summary(document)), {"import": 1, "import+update": 1, "outputs": 1})
+        document = plan(
+            (["no-op"], True),
+            (["update"], True),
+            (["no-op"], False),
+            outputs={"x": {"actions": ["create"]}, "y": {"actions": ["no-op"]}},
+        )
+        self.assertEqual(
+            infra_state.plan_counts(self.summary(document)), {"import": 1, "import+update": 1, "outputs": 1}
+        )
 
     def test_the_fingerprint_binds_addresses_and_actions_not_values_or_order(self):
-        base = plan_at([(ADDRESSES[0], ["no-op"], True), (ADDRESSES[1], ["update"], False), (ADDRESSES[2], ["no-op"], False)])
+        base = plan_at(
+            [(ADDRESSES[0], ["no-op"], True), (ADDRESSES[1], ["update"], False), (ADDRESSES[2], ["no-op"], False)]
+        )
         fp = fingerprint_of(base)
         self.assertRegex(fp, r"^[0-9a-f]{12}$")
         reordered = dict(base, resource_changes=list(reversed(base["resource_changes"])))
@@ -785,21 +968,29 @@ class ApplyGates(InfraTestCase):
         other_values = json.loads(json.dumps(base).replace(SENTINEL_EMAIL, "x" + SENTINEL_EMAIL))
         self.assertEqual(fingerprint_of(other_values), fp, "values never enter the fingerprint")
         # Same counts (update=1), another object: a different fingerprint.
-        same_counts = plan_at([(ADDRESSES[0], ["no-op"], True), (ADDRESSES[1], ["no-op"], False),
-                               (ADDRESSES[2], ["update"], False)])
-        self.assertEqual(infra_state.plan_counts(self.summary(same_counts)), infra_state.plan_counts(self.summary(base)))
+        same_counts = plan_at(
+            [(ADDRESSES[0], ["no-op"], True), (ADDRESSES[1], ["no-op"], False), (ADDRESSES[2], ["update"], False)]
+        )
+        self.assertEqual(
+            infra_state.plan_counts(self.summary(same_counts)), infra_state.plan_counts(self.summary(base))
+        )
         self.assertNotEqual(fingerprint_of(same_counts), fp)
         self.assertNotEqual(fingerprint_of(dict(base, output_changes={"x": {"actions": ["create"]}})), fp)
 
     def test_types_outside_the_allowlist_and_data_sources(self):
-        document = plan_at([
-            ('cloudflare_dns_record.x', ["create"], False),
-            ('cloudflare_r2_bucket.app["a"]', ["update"], False),
-            ('cloudflare_workers_script.y', ["no-op"], False),  # no action: not reported
-        ])
-        document["resource_changes"].append({"address": "data.cloudflare_zone.z", "mode": "data", "type": "cloudflare_zone",
-                                             "change": change(["read"])})
-        self.assertEqual(infra_state.type_violations(document), ["a cloudflare_zone data source", "cloudflare_dns_record"])
+        document = plan_at(
+            [
+                ("cloudflare_dns_record.x", ["create"], False),
+                ('cloudflare_r2_bucket.app["a"]', ["update"], False),
+                ("cloudflare_workers_script.y", ["no-op"], False),  # no action: not reported
+            ]
+        )
+        document["resource_changes"].append(
+            {"address": "data.cloudflare_zone.z", "mode": "data", "type": "cloudflare_zone", "change": change(["read"])}
+        )
+        self.assertEqual(
+            infra_state.type_violations(document), ["a cloudflare_zone data source", "cloudflare_dns_record"]
+        )
         document["resource_changes"][0]["type"] = f"weird {SENTINEL_EMAIL}"
         self.assertNotIn(SENTINEL_EMAIL, "".join(infra_state.type_violations(document)))
 
@@ -812,8 +1003,13 @@ class ApplyGates(InfraTestCase):
         self.assertEqual(infra_state.type_violations(document), ["cloudflare_dns_record"])
 
     def test_frozen_objects_may_be_imported_but_never_written(self):
-        for actions, importing, frozen in ((["no-op"], False, []), (["no-op"], True, []), (["update"], False, [BACKUP]),
-                                           (["update"], True, [BACKUP]), (["delete", "create"], False, [BACKUP])):
+        for actions, importing, frozen in (
+            (["no-op"], False, []),
+            (["no-op"], True, []),
+            (["update"], False, [BACKUP]),
+            (["update"], True, [BACKUP]),
+            (["delete", "create"], False, [BACKUP]),
+        ):
             with self.subTest(actions=actions, importing=importing):
                 self.assertEqual(infra_state.frozen_violations(plan_at([(BACKUP, actions, importing)])), frozen)
 
@@ -832,16 +1028,22 @@ class ApplyGates(InfraTestCase):
         """A `moved` rename (or a for_each refactor) plus a change must not write to the backup app under a new name."""
         renamed = "cloudflare_zero_trust_access_application.backup"
         self.assertEqual(self.frozen_by(renamed, ["update"], previous=BACKUP), [BACKUP])
-        self.assertEqual(self.frozen_by('cloudflare_zero_trust_access_application.owner["backup"]', ["update"],
-                                        previous=BACKUP), [BACKUP])
+        self.assertEqual(
+            self.frozen_by('cloudflare_zero_trust_access_application.owner["backup"]', ["update"], previous=BACKUP),
+            [BACKUP],
+        )
         self.assertEqual(self.frozen_by(renamed, ["update"], before_id=BACKUP_ID), [BACKUP])
         self.assertEqual(self.frozen_by(renamed, ["update"], import_id=BACKUP_ID), [BACKUP])  # import+update
         self.assertEqual(self.frozen_by(f'{BACKUP}["k"]', ["update"]), [BACKUP])
         # Moves and imports without a change only touch the state; other objects are not frozen.
         self.assertEqual(self.frozen_by(renamed, ["no-op"], previous=BACKUP), [])
         self.assertEqual(self.frozen_by(renamed, ["no-op"], import_id=BACKUP_ID), [])
-        self.assertEqual(self.frozen_by(renamed, ["update"], previous="cloudflare_zero_trust_access_application.x",
-                                        before_id="0000"), [])
+        self.assertEqual(
+            self.frozen_by(
+                renamed, ["update"], previous="cloudflare_zero_trust_access_application.x", before_id="0000"
+            ),
+            [],
+        )
         # The gate refuses the moved+update plan from the review (S3), whatever the expected counts say.
         moved = plan_at([(renamed, ["update"], False)])
         moved["resource_changes"][0]["previous_address"] = BACKUP
@@ -850,8 +1052,14 @@ class ApplyGates(InfraTestCase):
         self.assertNotIn(renamed, str(caught.exception))
 
     def gate(self, document, expected, fingerprint=None, allow=False, problems=()):
-        infra_state.apply_gate(self.summary(document), document, expected,
-                               fingerprint if fingerprint is not None else fingerprint_of(document), allow, list(problems))
+        infra_state.apply_gate(
+            self.summary(document),
+            document,
+            expected,
+            fingerprint if fingerprint is not None else fingerprint_of(document),
+            allow,
+            list(problems),
+        )
 
     def test_the_gate_passes_exactly_the_expected_plan(self):
         imports = plan(*[(["no-op"], True)] * 2, outputs={"x": {"actions": ["create"]}})
@@ -863,8 +1071,14 @@ class ApplyGates(InfraTestCase):
             "no fingerprint": (imports, {"import": 2, "outputs": 1}, "", False, (), "fingerprint"),
             "destructive": (plan((["delete"], False)), {"delete": 1}, None, False, (), "deletes, replaces or forgets"),
             "outputs differ": (imports, {"import": 2, "outputs": 1}, None, False, ("x",), "wrangler.toml"),
-            "type": (plan_at([("cloudflare_dns_record.x", ["create"], False)]), {"create": 1}, None, False, (),
-                     "ALLOWED_TYPES"),
+            "type": (
+                plan_at([("cloudflare_dns_record.x", ["create"], False)]),
+                {"create": 1},
+                None,
+                False,
+                (),
+                "ALLOWED_TYPES",
+            ),
             "frozen": (plan_at([(BACKUP, ["update"], False)]), {"update": 1}, None, False, (), "FROZEN"),
         }
         for name, (document, expected, fingerprint, allow, problems, needle) in refusals.items():
@@ -885,10 +1099,23 @@ class ApplyGates(InfraTestCase):
 
 
 # What "Infra apply" runs in: a GitHub Actions runner, the workflow of that name, dispatched on main.
-APPLY_CONTEXT = {"GITHUB_ACTIONS": "true", "GITHUB_RUN_ID": "1", "RUNNER_TEMP": tempfile.gettempdir(),
-                 "GITHUB_REF": "refs/heads/main", "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_WORKFLOW": "Infra apply"}
-ENCRYPTED_STATE = json.dumps({"serial": 7, "lineage": "l", "meta": {"key_provider.pbkdf2.state": "salt"},
-                              "encrypted_data": "x", "encryption_version": "v0"}).encode()
+APPLY_CONTEXT = {
+    "GITHUB_ACTIONS": "true",
+    "GITHUB_RUN_ID": "1",
+    "RUNNER_TEMP": tempfile.gettempdir(),
+    "GITHUB_REF": "refs/heads/main",
+    "GITHUB_EVENT_NAME": "workflow_dispatch",
+    "GITHUB_WORKFLOW": "Infra apply",
+}
+ENCRYPTED_STATE = json.dumps(
+    {
+        "serial": 7,
+        "lineage": "l",
+        "meta": {"key_provider.pbkdf2.state": "salt"},
+        "encrypted_data": "x",
+        "encryption_version": "v0",
+    }
+).encode()
 
 
 class ApplyCommand(InfraTestCase):
@@ -907,10 +1134,14 @@ class ApplyCommand(InfraTestCase):
             )
             env.update(extra_env or {})
             out, err = io.StringIO(), io.StringIO()
-            with mock.patch.dict(os.environ, env, clear=True), synthetic_configs(), \
-                    mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)), \
-                    mock.patch.object(infra_state, "s3_request", self.bucket_s3(bucket, requests)), \
-                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with (
+                mock.patch.dict(os.environ, env, clear=True),
+                synthetic_configs(),
+                mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)),
+                mock.patch.object(infra_state, "s3_request", self.bucket_s3(bucket, requests)),
+                contextlib.redirect_stdout(out),
+                contextlib.redirect_stderr(err),
+            ):
                 code = infra_state.main(["apply", "--work-dir", str(parent)])
             assert_parent_untouched(self, parent)
             return code, out.getvalue(), err.getvalue(), fake.calls(), bucket, requests
@@ -928,17 +1159,20 @@ class ApplyCommand(InfraTestCase):
         self.assertRegex(backup, r"^backups/production/terraform\.tfstate\.\d{8}T\d{6}Z-run42$")
         self.assertEqual(bucket[backup], ENCRYPTED_STATE)
         # The copy is written before tofu starts, never over an existing key, and read back.
-        self.assertEqual([r[:2] for r in requests],
-                         [("GET", "production/terraform.tfstate"), ("HEAD", backup), ("PUT", backup), ("GET", backup)])
+        self.assertEqual(
+            [r[:2] for r in requests],
+            [("GET", "production/terraform.tfstate"), ("HEAD", backup), ("PUT", backup), ("GET", backup)],
+        )
         self.assertIn("every gate passed", out)
-        self.assertIn('apply: done', out)
+        self.assertIn("apply: done", out)
         self.assert_clean(out + err)
 
     def test_applies_a_new_apps_application_whose_aud_no_config_names_yet(self):
         """README.md "Adding an app": the create passes the outputs check and the verify plan knows the new AUD."""
         verify = plan(*[(["no-op"], False)] * 2)
-        verify["planned_values"]["outputs"] = dict(OUTPUTS, access_aud={"value": dict(OUTPUTS["access_aud"]["value"],
-                                                                                      **{"new-app": "d" * 64})})
+        verify["planned_values"]["outputs"] = dict(
+            OUTPUTS, access_aud={"value": dict(OUTPUTS["access_aud"]["value"], **{"new-app": "d" * 64})}
+        )
         code, out, err, calls, _, _ = self.run_apply(creates_new_app(), verify=verify)
         self.assertEqual(code, 0, err)
         self.assertEqual([c["args"][0] for c in calls], ["init", "plan", "show", "apply", "plan", "show"])
@@ -948,21 +1182,27 @@ class ApplyCommand(InfraTestCase):
 
     def test_failed_apply_reports_only_gated_resource_and_numeric_provider_status(self):
         diagnostic = {
-            "@module": "tofu.ui", "type": "diagnostic", "@message": TOKEN,
+            "@module": "tofu.ui",
+            "type": "diagnostic",
+            "@message": TOKEN,
             "diagnostic": {
-                "severity": "error", "summary": TOKEN, "address": ADDRESSES[0],
+                "severity": "error",
+                "summary": TOKEN,
+                "address": ADDRESSES[0],
                 "detail": f'POST "{infra_state.API}/accounts/{ACCOUNT}/access/policies": '
-                          '403 Forbidden ' + json.dumps({"errors": [{"code": 10000, "message": SENTINEL_EMAIL}],
-                                                        "result": {"token": TOKEN}}),
+                "403 Forbidden "
+                + json.dumps({"errors": [{"code": 10000, "message": SENTINEL_EMAIL}], "result": {"token": TOKEN}}),
                 "snippet": {"code": PASSPHRASE},
             },
         }
         code, out, err, calls, _, _ = self.run_apply(
-            self.imports(), extra_env={"FAKE_APPLY_EXIT": "1", "FAKE_APPLY_DIAGNOSTICS": json.dumps([diagnostic])})
+            self.imports(), extra_env={"FAKE_APPLY_EXIT": "1", "FAKE_APPLY_DIAGNOSTICS": json.dumps([diagnostic])}
+        )
         self.assertEqual(code, 1)
         self.assertIn("tofu apply failed", err)
-        record = json.loads(next(line.split("tofu diagnostic ", 1)[1] for line in err.splitlines()
-                                 if "tofu diagnostic " in line))
+        record = json.loads(
+            next(line.split("tofu diagnostic ", 1)[1] for line in err.splitlines() if "tofu diagnostic " in line)
+        )
         self.assertEqual(record, {"resource": ADDRESSES[0], "http_status": 403, "api_codes": [10000]})
         self.assertEqual([call["args"][0] for call in calls], ["init", "plan", "show", "apply"])
         self.assertIn("-json", calls[-1]["args"])
@@ -976,13 +1216,20 @@ class ApplyCommand(InfraTestCase):
             "counts without a fingerprint": dict(expect="import=2,outputs=1"),
             "no expect": dict(expect=""),
             "bad confirm": dict(extra_env={"INFRA_CONFIRM_DESTRUCTIVE": "yes"}),
-            "outputs differ": dict(first=plan(*[(["no-op"], True)] * 2, outputs={"x": {"actions": ["create"]}},
-                                              planned_outputs=dict(OUTPUTS, d1_database_ids={"value": {}}))),
+            "outputs differ": dict(
+                first=plan(
+                    *[(["no-op"], True)] * 2,
+                    outputs={"x": {"actions": ["create"]}},
+                    planned_outputs=dict(OUTPUTS, d1_database_ids={"value": {}}),
+                )
+            ),
             "unencrypted state": dict(bucket={"production/terraform.tfstate": b'{"version": 4, "resources": []}'}),
             "no state": dict(bucket={}),
         }
-        taken = {"production/terraform.tfstate": ENCRYPTED_STATE,
-                 "backups/production/terraform.tfstate.20261001T120000Z-run7": b"older"}
+        taken = {
+            "production/terraform.tfstate": ENCRYPTED_STATE,
+            "backups/production/terraform.tfstate.20261001T120000Z-run7": b"older",
+        }
         cases["backup key taken"] = dict(bucket=taken, extra_env={"GITHUB_RUN_ID": "7"})
         noon = datetime.datetime(2026, 10, 1, 12, 0, 0, tzinfo=datetime.timezone.utc)
         with mock.patch.object(infra_state, "utc_now", lambda: noon):
@@ -1009,8 +1256,9 @@ class ApplyCommand(InfraTestCase):
         self.assertEqual(code, 3)
         self.assertIn("delete-replace-forget", err)
         self.assertFalse([c for c in calls if c["args"][:1] == ["apply"]])
-        code, out, err, calls, _, _ = self.run_apply(replace,
-                                                     extra_env={"INFRA_CONFIRM_DESTRUCTIVE": "delete-replace-forget"})
+        code, out, err, calls, _, _ = self.run_apply(
+            replace, extra_env={"INFRA_CONFIRM_DESTRUCTIVE": "delete-replace-forget"}
+        )
         self.assertEqual(code, 0, err)
         self.assertEqual(len([c for c in calls if c["args"][:1] == ["apply"]]), 1)
 
@@ -1035,8 +1283,10 @@ class ApplyCommand(InfraTestCase):
                 session,
                 {"VPS_BOOTSTRAP_CERT": "cert-pem", "CLOUDFLARE_API_TOKEN": TOKEN},
             )
-        self.assertEqual(calls, ["platform_bootstrap", "codex_gateway_bootstrap", "personal_mcp_ops_bootstrap",
-                                 "platform_ops_bootstrap"])
+        self.assertEqual(
+            calls,
+            ["platform_bootstrap", "codex_gateway_bootstrap", "personal_mcp_ops_bootstrap", "platform_ops_bootstrap"],
+        )
         # Every sensitive output is exported to its own artifact, and nothing else is.
         self.assertEqual(list(platform_export.ARTIFACTS), calls)
         self.assertEqual(set(infra_state.OUTPUTS) - set(infra_state.PUBLIC_OUTPUTS), set(calls))
@@ -1059,9 +1309,11 @@ class ApplyCommand(InfraTestCase):
         self.assertFalse([c for c in calls if c["args"][:1] == ["apply"]])
 
     def test_a_verify_plan_with_changes_fails_after_the_apply(self):
-        code, out, err, calls, _, _ = self.run_apply(self.imports(), verify=plan((["update"], False), (["no-op"], False)))
+        code, out, err, calls, _, _ = self.run_apply(
+            self.imports(), verify=plan((["update"], False), (["no-op"], False))
+        )
         self.assertEqual(code, 1)
-        self.assertIn("not \"No changes\"", err)
+        self.assertIn('not "No changes"', err)
         self.assertEqual(len([c for c in calls if c["args"][:1] == ["apply"]]), 1)
 
     def test_runs_only_in_the_apply_workflow_dispatched_on_main(self):
@@ -1073,13 +1325,16 @@ class ApplyCommand(InfraTestCase):
             "push": dict(APPLY_CONTEXT, GITHUB_EVENT_NAME="push"),
             "another workflow": dict(APPLY_CONTEXT, GITHUB_WORKFLOW="CI and deploy"),
             # The reconcile prints the expect line and never applies, even with its removed reviewed-apply input set.
-            "reconcile": dict(APPLY_CONTEXT, GITHUB_WORKFLOW="Personal cloud reconcile",
-                              INFRA_REVIEWED_APPLY="reviewed-plan"),
+            "reconcile": dict(
+                APPLY_CONTEXT, GITHUB_WORKFLOW="Personal cloud reconcile", INFRA_REVIEWED_APPLY="reviewed-plan"
+            ),
             "not a runner": {k: v for k, v in APPLY_CONTEXT.items() if k != "GITHUB_ACTIONS"},
         }
         for name, context in contexts.items():
-            with self.subTest(context=name), \
-                    mock.patch.object(infra_state, "Session", side_effect=AssertionError("no Session")):
+            with (
+                self.subTest(context=name),
+                mock.patch.object(infra_state, "Session", side_effect=AssertionError("no Session")),
+            ):
                 code, out, err, calls, bucket, requests = self.run_apply(self.imports(), context=context)
                 self.assertEqual(code, 1)
                 self.assertIn('runs only in the "Infra apply" workflow dispatched on main', err)
@@ -1120,10 +1375,14 @@ class ReconcileCommand(InfraTestCase):
             if check_only:
                 argv.insert(1, "--check-only")
             out, err = io.StringIO(), io.StringIO()
-            with mock.patch.dict(os.environ, env, clear=True), synthetic_configs(), \
-                    mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)), \
-                    mock.patch.object(infra_state, "s3_request", self.bucket_s3(bucket, requests)), \
-                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with (
+                mock.patch.dict(os.environ, env, clear=True),
+                synthetic_configs(),
+                mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)),
+                mock.patch.object(infra_state, "s3_request", self.bucket_s3(bucket, requests)),
+                contextlib.redirect_stdout(out),
+                contextlib.redirect_stderr(err),
+            ):
                 code = infra_state.main(argv)
             if check_only:
                 self.assertEqual(requests, [])  # no saved plan, no state backup
@@ -1147,20 +1406,24 @@ class ReconcileCommand(InfraTestCase):
         return {
             "format_version": "1.2",
             "variables": {"state_passphrase": {"value": PASSPHRASE}, "account_id": {"value": ACCOUNT}},
-            "resource_changes": [{
-                "address": 'cloudflare_dns_record.platform["runtime"]',
-                "mode": "managed",
-                "type": "cloudflare_dns_record",
-                "change": {"actions": ["update"], "before": before, "after": after},
-            }],
+            "resource_changes": [
+                {
+                    "address": 'cloudflare_dns_record.platform["runtime"]',
+                    "mode": "managed",
+                    "type": "cloudflare_dns_record",
+                    "change": {"actions": ["update"], "before": before, "after": after},
+                }
+            ],
             "output_changes": {},
             "planned_values": {
                 "outputs": OUTPUTS,
                 "root_module": {
-                    "resources": [{
-                        "address": "cloudflare_zero_trust_tunnel_cloudflared.platform",
-                        "values": {"id": tunnel_id},
-                    }],
+                    "resources": [
+                        {
+                            "address": "cloudflare_zero_trust_tunnel_cloudflared.platform",
+                            "values": {"id": tunnel_id},
+                        }
+                    ],
                 },
             },
         }
@@ -1179,8 +1442,9 @@ class ReconcileCommand(InfraTestCase):
         self.assertEqual(expect, self.expect_line(out))
         # The same text a reviewer of this address table would dispatch, and it passes Infra apply's gate.
         self.assertEqual(expect, expect_for(document))
-        infra_state.apply_gate(infra_state.summarize(document)[0], document, *infra_state.parse_expect(expect),
-                               False, [])
+        infra_state.apply_gate(
+            infra_state.summarize(document)[0], document, *infra_state.parse_expect(expect), False, []
+        )
         self.assertNotIn("confirm_destructive", summary)
         self.assertNotIn("plan_key", out + summary + output)
         self.assert_clean(out + err + summary)
@@ -1193,8 +1457,9 @@ class ReconcileCommand(InfraTestCase):
         expect = self.expect_line(summary)
         self.assertEqual(expect, expect_for(document))
         self.assertIn(f"; confirm_destructive {infra_state.CONFIRM_PHRASE} only if", summary)
-        infra_state.apply_gate(infra_state.summarize(document)[0], document, *infra_state.parse_expect(expect),
-                               True, [])
+        infra_state.apply_gate(
+            infra_state.summarize(document)[0], document, *infra_state.parse_expect(expect), True, []
+        )
 
     def test_a_plan_infra_apply_would_refuse_says_so_instead_of_an_expect(self):
         changed = dict(OUTPUTS, access_aud={"value": {"app": "c" * 64}})
@@ -1212,9 +1477,7 @@ class ReconcileCommand(InfraTestCase):
 
     def test_auto_repair_backs_up_state_applies_and_verifies_or_refuses_drift(self):
         repairable = self.repairable_dns_plan()
-        code, out, err, summary, output, calls, requests = self.run_reconcile(
-            repairable, plan_exit=2, check_only=False
-        )
+        code, out, err, summary, output, calls, requests = self.run_reconcile(repairable, plan_exit=2, check_only=False)
         self.assertEqual(code, 0, err)
         self.assertEqual(output, "state=repaired\n")
         self.assertIn('{"event":"infra_reconcile","status":"repaired"}', out)
@@ -1242,11 +1505,13 @@ class ReconcileCommand(InfraTestCase):
 
 
 # A ListObjectsV2 answer: two backups and one key that is not a backup name (counted, never printed).
-LISTING = (b'<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>infra-state</Name>'
-           b"<Contents><Key>backups/production/terraform.tfstate.20261001T120000Z-run7</Key></Contents>"
-           b"<Contents><Key>backups/production/terraform.tfstate.20261002T120000Z</Key></Contents>"
-           b"<Contents><Key>backups/production/" + SENTINEL_EMAIL.encode() + b"</Key></Contents>"
-           b"<IsTruncated>false</IsTruncated></ListBucketResult>")
+LISTING = (
+    b'<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>infra-state</Name>'
+    b"<Contents><Key>backups/production/terraform.tfstate.20261001T120000Z-run7</Key></Contents>"
+    b"<Contents><Key>backups/production/terraform.tfstate.20261002T120000Z</Key></Contents>"
+    b"<Contents><Key>backups/production/" + SENTINEL_EMAIL.encode() + b"</Key></Contents>"
+    b"<IsTruncated>false</IsTruncated></ListBucketResult>"
+)
 
 
 class Backups(InfraTestCase):
@@ -1261,26 +1526,35 @@ class Backups(InfraTestCase):
 
         with self.fake_tofu_workspace() as (_, fake, _, env):
             out, err = io.StringIO(), io.StringIO()
-            with mock.patch.dict(os.environ, env, clear=True), \
-                    mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)), \
-                    mock.patch.object(infra_state, "s3_request", s3), \
-                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with (
+                mock.patch.dict(os.environ, env, clear=True),
+                mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)),
+                mock.patch.object(infra_state, "s3_request", s3),
+                contextlib.redirect_stdout(out),
+                contextlib.redirect_stderr(err),
+            ):
                 code = infra_state.main(["list-backups"])
             self.assertEqual(fake.calls(), [], "listing never runs tofu")
             return code, out.getvalue(), err.getvalue(), requests
 
     def test_lists_every_page_and_prints_backup_keys_only(self):
-        first = (200, b"<ListBucketResult><Contents><Key>backups/production/terraform.tfstate.20260930T010203Z-run3"
-                      b"</Key></Contents><IsTruncated>true</IsTruncated>"
-                      b"<NextContinuationToken>page-2</NextContinuationToken></ListBucketResult>")
+        first = (
+            200,
+            b"<ListBucketResult><Contents><Key>backups/production/terraform.tfstate.20260930T010203Z-run3"
+            b"</Key></Contents><IsTruncated>true</IsTruncated>"
+            b"<NextContinuationToken>page-2</NextContinuationToken></ListBucketResult>",
+        )
         code, out, err, requests = self.run_list([first, (200, LISTING)])
         self.assertEqual(code, 0, err)
-        self.assertEqual(out.splitlines(), [
-            "infra-state/backups/production/terraform.tfstate.20260930T010203Z-run3",
-            "infra-state/backups/production/terraform.tfstate.20261001T120000Z-run7",
-            "infra-state/backups/production/terraform.tfstate.20261002T120000Z",
-            "backups: 3 (and 1 other keys under the prefix, not shown)",
-        ])
+        self.assertEqual(
+            out.splitlines(),
+            [
+                "infra-state/backups/production/terraform.tfstate.20260930T010203Z-run3",
+                "infra-state/backups/production/terraform.tfstate.20261001T120000Z-run7",
+                "infra-state/backups/production/terraform.tfstate.20261002T120000Z",
+                "backups: 3 (and 1 other keys under the prefix, not shown)",
+            ],
+        )
         self.assertEqual([r[2].get("continuation-token") for r in requests], [None, "page-2"])
         self.assertEqual({(r[0], r[1]) for r in requests}, {("GET", "infra-state")})
         self.assert_clean(out + err)
@@ -1291,10 +1565,18 @@ class Backups(InfraTestCase):
         self.assertIn("HTTP 403", err)
 
     def test_the_query_is_signed(self):
-        headers = infra_state.sigv4_headers("GET", "https://r2.invalid/infra-state?list-type=2&prefix=backups%2Fproduction%2F",
-                                            ("id", "secret"), now=datetime.datetime(2026, 10, 1, tzinfo=datetime.timezone.utc))
-        other = infra_state.sigv4_headers("GET", "https://r2.invalid/infra-state?list-type=2&prefix=backups%2F",
-                                          ("id", "secret"), now=datetime.datetime(2026, 10, 1, tzinfo=datetime.timezone.utc))
+        headers = infra_state.sigv4_headers(
+            "GET",
+            "https://r2.invalid/infra-state?list-type=2&prefix=backups%2Fproduction%2F",
+            ("id", "secret"),
+            now=datetime.datetime(2026, 10, 1, tzinfo=datetime.timezone.utc),
+        )
+        other = infra_state.sigv4_headers(
+            "GET",
+            "https://r2.invalid/infra-state?list-type=2&prefix=backups%2F",
+            ("id", "secret"),
+            now=datetime.datetime(2026, 10, 1, tzinfo=datetime.timezone.utc),
+        )
         self.assertNotEqual(headers["authorization"], other["authorization"])
 
 
@@ -1335,13 +1617,25 @@ class Rotation(InfraTestCase):
                 return 200, json.dumps({"meta": {f"key_provider.pbkdf2.{name}": "s"}, "encrypted_data": "x"}).encode()
 
             out, err = io.StringIO(), io.StringIO()
-            with mock.patch.dict(os.environ, env, clear=True), \
-                    mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)), \
-                    mock.patch.object(infra_state, "s3_request", s3), \
-                    mock.patch.object(infra_state, "committed_key_provider", lambda: "state_2"), \
-                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                code = infra_state.main(["rotate-passphrase", "--var-file", str(values), "--old-passphrase-file", str(old),
-                                         "--work-dir", str(parent)])
+            with (
+                mock.patch.dict(os.environ, env, clear=True),
+                mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)),
+                mock.patch.object(infra_state, "s3_request", s3),
+                mock.patch.object(infra_state, "committed_key_provider", lambda: "state_2"),
+                contextlib.redirect_stdout(out),
+                contextlib.redirect_stderr(err),
+            ):
+                code = infra_state.main(
+                    [
+                        "rotate-passphrase",
+                        "--var-file",
+                        str(values),
+                        "--old-passphrase-file",
+                        str(old),
+                        "--work-dir",
+                        str(parent),
+                    ]
+                )
             assert_parent_untouched(self, parent)
             self.listed = listed
             return code, out.getvalue(), err.getvalue(), fake.calls()
@@ -1425,12 +1719,15 @@ class Bootstrap(InfraTestCase):
                 return 0
 
             out, err = io.StringIO(), io.StringIO()
-            with mock.patch.dict(os.environ, env, clear=True), \
-                    mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)), \
-                    mock.patch.object(infra_state, "s3_request", s3), \
-                    mock.patch.object(bootstrap_state, "load_admin", lambda: Admin), \
-                    mock.patch.object(bootstrap_state, "create_bucket", create), \
-                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with (
+                mock.patch.dict(os.environ, env, clear=True),
+                mock.patch.object(infra_state, "cloudflare_get", lambda token, path: fake_fetch(path)),
+                mock.patch.object(infra_state, "s3_request", s3),
+                mock.patch.object(bootstrap_state, "load_admin", lambda: Admin),
+                mock.patch.object(bootstrap_state, "create_bucket", create),
+                contextlib.redirect_stdout(out),
+                contextlib.redirect_stderr(err),
+            ):
                 code = bootstrap_state.main(["--var-file", str(values), "--expect", "3", "--work-dir", str(parent)])
             # The bootstrap keeps its own new directory (the log) inside the parent and nothing else changes.
             runs = assert_parent_untouched(self, parent, keep_work_dir=True)
@@ -1472,7 +1769,8 @@ class Bootstrap(InfraTestCase):
 
     def test_already_bootstrapped_skips_apply(self):
         code, out, err, calls, created, _ = self.run_bootstrap(
-            plan(*[(["no-op"], False)] * 3), bucket={"exists": True, "state": True})
+            plan(*[(["no-op"], False)] * 3), bucket={"exists": True, "state": True}
+        )
         self.assertEqual(code, 0, err)
         self.assertEqual(created, [])
         self.assertFalse([call for call in calls if call["args"][:1] == ["apply"]])
@@ -1483,8 +1781,9 @@ class Bootstrap(InfraTestCase):
         """S1: with the state object present, a plan that imports (or only creates outputs) is "Infra apply"'s job: the
         bootstrap refuses before any apply, from any branch, with nothing written."""
         for name, first in {
-            "imports into a populated state": plan((["no-op"], False), (["no-op"], True), (["no-op"], True),
-                                                   outputs={"x": {"actions": ["create"]}}),
+            "imports into a populated state": plan(
+                (["no-op"], False), (["no-op"], True), (["no-op"], True), outputs={"x": {"actions": ["create"]}}
+            ),
             "outputs only": plan(*[(["no-op"], False)] * 3, outputs={"x": {"actions": ["create"]}}),
         }.items():
             with self.subTest(case=name):
@@ -1498,14 +1797,17 @@ class Bootstrap(InfraTestCase):
 
     def test_final_plan_must_be_no_changes(self):
         code, out, err, _, _, _ = self.run_bootstrap(
-            plan(*[(["no-op"], True)] * 3), final=plan((["no-op"], False), (["update"], False), (["no-op"], False)),
-            env_extra={"FAKE_PLAN_EXIT_FINAL": "2"})
+            plan(*[(["no-op"], True)] * 3),
+            final=plan((["no-op"], False), (["update"], False), (["no-op"], False)),
+            env_extra={"FAKE_PLAN_EXIT_FINAL": "2"},
+        )
         self.assertEqual(code, 1)
-        self.assertIn("not \"No changes\"", err)
+        self.assertIn('not "No changes"', err)
 
     def test_passphrase_required_before_anything_runs(self):
-        code, out, err, calls, created, _ = self.run_bootstrap(plan(*[(["no-op"], True)] * 3),
-                                                               env_extra={"INFRA_STATE_PASSPHRASE": ""})
+        code, out, err, calls, created, _ = self.run_bootstrap(
+            plan(*[(["no-op"], True)] * 3), env_extra={"INFRA_STATE_PASSPHRASE": ""}
+        )
         self.assertEqual(code, 1)
         self.assertIn("no unencrypted fallback", err)
         self.assertEqual(created, [])

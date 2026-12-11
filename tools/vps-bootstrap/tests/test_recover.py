@@ -83,18 +83,12 @@ class CurrentRecovery(unittest.TestCase):
 
         def kubectl(argv, **options):
             commands.append((argv, options))
-            output = (
-                b"deployment.apps/platform-runtime\n"
-                if "--ignore-not-found" in argv
-                else b""
-            )
+            output = b"deployment.apps/platform-runtime\n" if "--ignore-not-found" in argv else b""
             return CompletedProcess(argv, 0, stdout=output, stderr=b"")
 
         with (
             patch.object(recover.os, "geteuid", return_value=0),
-            patch.object(
-                recover, "__file__", str(self.bundle / "installer/recover.py")
-            ),
+            patch.object(recover, "__file__", str(self.bundle / "installer/recover.py")),
             patch.object(recover.host, "bootstrap_completed", return_value=True),
             patch.object(recover.host, "real_path", return_value=self.ledger),
             patch.object(recover, "host_services") as services,
@@ -122,25 +116,15 @@ class CurrentRecovery(unittest.TestCase):
                 ("ConfigMap", "platform-release"),
             },
         )
-        release = next(
-            x for x in applied if x["metadata"]["name"] == "platform-release"
-        )
+        release = next(x for x in applied if x["metadata"]["name"] == "platform-release")
         self.assertEqual(release["data"]["request_id"], IDENTITY)
         self.assertNotIn("phase", release["data"])
-        writes = [
-            (argv, options)
-            for argv, options in commands
-            if "apply" in argv or "patch" in argv
-        ]
+        writes = [(argv, options) for argv, options in commands if "apply" in argv or "patch" in argv]
         self.assertEqual(len(writes), 2)
         self.assertIn("--field-manager=personal-cloud", writes[0][0])
         self.assertNotIn("scale", writes[0][0])
-        self.assertEqual(
-            json.loads(writes[1][1]["data"])["data"], {"phase": "activated"}
-        )
-        self.assertFalse(
-            any("secret" in argv and "apply" in argv for argv, _ in commands)
-        )
+        self.assertEqual(json.loads(writes[1][1]["data"])["data"], {"phase": "activated"})
+        self.assertFalse(any("secret" in argv and "apply" in argv for argv, _ in commands))
         # The restored daemon's own Pod reads the API and resolves a public name through CoreDNS.
         probes = [argv[-2:] for argv, _ in commands if "exec" in argv]
         self.assertEqual(
@@ -158,17 +142,13 @@ class CurrentRecovery(unittest.TestCase):
         foreign = {**self.public, "source_sha": "e" * 40}
         with (
             patch.object(recover.os, "geteuid", return_value=0),
-            patch.object(
-                recover, "__file__", str(self.bundle / "installer/recover.py")
-            ),
+            patch.object(recover, "__file__", str(self.bundle / "installer/recover.py")),
             patch.object(recover.host, "bootstrap_completed", return_value=True),
             patch.object(recover.host, "real_path", return_value=self.ledger),
             patch.object(recover, "load_bundle", side_effect=[self.public, foreign]),
             patch.object(recover, "host_services") as services,
             patch.object(recover.cluster, "kubectl") as kubectl,
-            self.assertRaisesRegex(
-                config.BootstrapError, "RECOVERY_BUNDLE_NOT_CURRENT_ACCEPTED"
-            ),
+            self.assertRaisesRegex(config.BootstrapError, "RECOVERY_BUNDLE_NOT_CURRENT_ACCEPTED"),
         ):
             recover.recover(self.bundle, self.bundle)
         services.assert_not_called()
@@ -186,23 +166,17 @@ class CurrentRecovery(unittest.TestCase):
     def test_ready_and_inflight_activation_are_derived_from_the_ledger(self):
         with patch.object(recover.host, "real_path", return_value=self.ledger):
             self.assertEqual(
-                recover.accepted_release(self.public["profile"], self.public)[
-                    "activation"
-                ],
+                recover.accepted_release(self.public["profile"], self.public)["activation"],
                 "activated",
             )
             self.store.checkpoint(IDENTITY, "verifying", "verify")
             self.assertEqual(
-                recover.accepted_release(self.public["profile"], self.public)[
-                    "activation"
-                ],
+                recover.accepted_release(self.public["profile"], self.public)["activation"],
                 "applying",
             )
             self.store.checkpoint(IDENTITY, "held", "resume")
             self.assertEqual(
-                recover.accepted_release(self.public["profile"], self.public)[
-                    "activation"
-                ],
+                recover.accepted_release(self.public["profile"], self.public)["activation"],
                 "activated",
             )
 
@@ -215,9 +189,7 @@ class CurrentRecovery(unittest.TestCase):
 
         with (
             patch.object(recover.os, "geteuid", return_value=0),
-            patch.object(
-                recover, "__file__", str(self.bundle / "installer/recover.py")
-            ),
+            patch.object(recover, "__file__", str(self.bundle / "installer/recover.py")),
             patch.object(recover.host, "bootstrap_completed", return_value=True),
             patch.object(recover.host, "real_path", return_value=self.ledger),
             patch.object(recover, "host_services"),
@@ -237,9 +209,7 @@ class CurrentRecovery(unittest.TestCase):
         with (
             patch.object(recover.host, "write_file") as write,
             patch.object(recover, "command") as command,
-            self.assertRaisesRegex(
-                config.BootstrapError, "RECOVERY_HOST_VERSION_REVIEW_REQUIRED"
-            ),
+            self.assertRaisesRegex(config.BootstrapError, "RECOVERY_HOST_VERSION_REVIEW_REQUIRED"),
         ):
             recover.host_services(self.bundle, other)
         write.assert_not_called()

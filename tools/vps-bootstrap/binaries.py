@@ -20,15 +20,11 @@ def pinned_binary(path, url, expected, conflict_code):
     require(path.parent.is_dir(), "BINARY_DIRECTORY_INVALID")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     deadline = time.monotonic() + 600
-    with tempfile.NamedTemporaryFile(
-        dir=path.parent, prefix=".personal-cloud-binary-", delete=False
-    ) as target:
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".personal-cloud-binary-", delete=False) as target:
         temporary = Path(target.name)
         try:
             with opener.open(url, timeout=30) as response:
-                require(
-                    response.geturl().startswith("https://"), "BINARY_SOURCE_INVALID"
-                )
+                require(response.geturl().startswith("https://"), "BINARY_SOURCE_INVALID")
                 length = 0
                 while chunk := response.read(65536):
                     length += len(chunk)
@@ -81,11 +77,7 @@ def install_connector(versions):
         host.directory(directory, mode=0o755)
     pinned = versions["cloudflared"]
     url = (
-        "https://github.com/cloudflare/cloudflared/releases/download/"
-        + pinned["version"]
-        + "/cloudflared-linux-amd64"
+        "https://github.com/cloudflare/cloudflared/releases/download/" + pinned["version"] + "/cloudflared-linux-amd64"
     )
-    pinned_binary(
-        CONNECTOR, url, pinned["linux_amd64_sha256"], "FOREIGN_PLATFORM_CONNECTOR"
-    )
+    pinned_binary(CONNECTOR, url, pinned["linux_amd64_sha256"], "FOREIGN_PLATFORM_CONNECTOR")
     connector_preflight(versions)

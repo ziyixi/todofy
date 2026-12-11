@@ -27,9 +27,7 @@ CONFIG = Configuration(
     "vps",
     "personal-cloud",
     (
-        Workload(
-            "newsletter", "newsletter", "newsletter", "newsletter-release", "newsletter"
-        ),
+        Workload("newsletter", "newsletter", "newsletter", "newsletter-release", "newsletter"),
         Workload(
             "platform-runtime",
             "platform-runtime",
@@ -62,11 +60,7 @@ def asset():
     return {
         "apiVersion": "v1",
         "kind": "List",
-        "items": [
-            item
-            for name in names
-            for item in yaml.safe_load_all((directory / name).read_text())
-        ],
+        "items": [item for name in names for item in yaml.safe_load_all((directory / name).read_text())],
     }
 
 
@@ -123,9 +117,7 @@ class Fixture:
                 if inner.fail:
                     raise DependencyUnavailable()
                 owner.events.append(("patch", kind, name, deepcopy(change)))
-                owner.resource_state.setdefault((kind, name), {}).update(
-                    deepcopy(change)
-                )
+                owner.resource_state.setdefault((kind, name), {}).update(deepcopy(change))
 
             def apply(inner, item):
                 if inner.fail:
@@ -170,9 +162,7 @@ class Fixture:
         self.generation = 3
         self.bad_digest = False
         self.health = "healthy"
-        self.reads = SimpleNamespace(
-            cache=SimpleNamespace(invalidate=Mock()), snapshot=self.snapshot
-        )
+        self.reads = SimpleNamespace(cache=SimpleNamespace(invalidate=Mock()), snapshot=self.snapshot)
         self.controller = self.make_controller()
 
     def make_controller(self, **options):
@@ -196,9 +186,7 @@ class Fixture:
             actual = pb.ReleaseTarget(
                 workload_key=target.workload_key,
                 source_sha=SHA,
-                image_digest="sha256:" + "f" * 64
-                if self.bad_digest
-                else target.image_digest,
+                image_digest="sha256:" + "f" * 64 if self.bad_digest else target.image_digest,
                 request_id=REQUEST,
                 generation=self.generation,
             )
@@ -208,9 +196,7 @@ class Fixture:
                     name="workloads/" + target.workload_key,
                     workload_key=target.workload_key,
                     process_state="running",
-                    admission_state=("accepting" if active else "frozen")
-                    if newsletter
-                    else "unsupported",
+                    admission_state=("accepting" if active else "frozen") if newsletter else "unsupported",
                     health_state=self.health if newsletter else "unsupported",
                     unknown_count=int(self.admission.unknown) if newsletter else None,
                     observed_at=self.at.isoformat().replace("+00:00", "Z"),
@@ -232,13 +218,9 @@ class Fixture:
         )
 
     def create(self, **changes):
-        request = api.CreateReleaseRequest(
-            release_id=IDENTITY, request_id=REQUEST, release=pb.Release(targets=TARGETS)
-        )
+        request = api.CreateReleaseRequest(release_id=IDENTITY, request_id=REQUEST, release=pb.Release(targets=TARGETS))
         return self.controller.create(
-            request
-            if not changes
-            else api.CreateReleaseRequest(**{**request.__dict__, **changes})
+            request if not changes else api.CreateReleaseRequest(**{**request.__dict__, **changes})
         )
 
     def until(self, checkpoint):

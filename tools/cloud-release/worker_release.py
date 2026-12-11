@@ -47,7 +47,17 @@ def deploy_command(wrangler, bundle, config, secrets_file, variables):
     secrets = Path(secrets_file)
     if not secrets.is_file() or secrets.stat().st_mode & 0o077:
         raise ReleaseError("WORKER_SECRETS_FILE_INVALID")
-    return [*wrangler, "deploy", str(bundle), "--no-bundle", "--config", str(config), "--secrets-file", str(secrets), *pairs]
+    return [
+        *wrangler,
+        "deploy",
+        str(bundle),
+        "--no-bundle",
+        "--config",
+        str(config),
+        "--secrets-file",
+        str(secrets),
+        *pairs,
+    ]
 
 
 def _read(run, command, code):
@@ -72,21 +82,30 @@ def _json(text, code):
 
 def served_build(run, wrangler, config):
     """The BUILD_SHA of the one version production serves at 100 % (None when that version has none)."""
-    status = _read(run, [*wrangler, "deployments", "status", "--json", "--config", str(config)],
-                   "WORKER_DEPLOYMENT_UNREADABLE")
+    status = _read(
+        run, [*wrangler, "deployments", "status", "--json", "--config", str(config)], "WORKER_DEPLOYMENT_UNREADABLE"
+    )
     versions = status.get("versions")
-    if not isinstance(versions, list) or len(versions) != 1 or not isinstance(versions[0], dict) \
-            or versions[0].get("percentage") != 100:
+    if (
+        not isinstance(versions, list)
+        or len(versions) != 1
+        or not isinstance(versions[0], dict)
+        or versions[0].get("percentage") != 100
+    ):
         raise ReleaseError("WORKER_VERSION_SPLIT")
     version = versions[0].get("version_id")
     # An API answer never becomes a Wrangler argument unchecked.
     if not isinstance(version, str) or not VERSION_ID.fullmatch(version):
         raise ReleaseError("WORKER_VERSION_INVALID")
-    details = _read(run, [*wrangler, "versions", "view", version, "--json", "--config", str(config)],
-                    "WORKER_VERSION_UNREADABLE")
+    details = _read(
+        run, [*wrangler, "versions", "view", version, "--json", "--config", str(config)], "WORKER_VERSION_UNREADABLE"
+    )
     bindings = (details.get("resources") or {}).get("bindings") if isinstance(details.get("resources"), dict) else None
-    builds = [binding.get("text") for binding in bindings or []
-              if isinstance(binding, dict) and binding.get("name") == "BUILD_SHA" and binding.get("type") == "plain_text"]
+    builds = [
+        binding.get("text")
+        for binding in bindings or []
+        if isinstance(binding, dict) and binding.get("name") == "BUILD_SHA" and binding.get("type") == "plain_text"
+    ]
     return builds[0] if len(builds) == 1 and isinstance(builds[0], str) else None
 
 

@@ -78,7 +78,9 @@ _spec.loader.exec_module(generate)
 # Owner applications that also gate a path of the platform runtime host (the catalog's runtime_paths): the console's
 # read path into Newsletter, which the platform tunnel routes to a loopback port with that application's audience.
 RUNTIME_HOST = load_profile(REPO)["vps"]["platform_runtime_host"]
-RUNTIME_PATHS = {"newsletter-console": {f"{RUNTIME_HOST}/api/newsletter/v1/*": ("/api/newsletter/v1/.*", "http://127.0.0.1:18767")}}
+RUNTIME_PATHS = {
+    "newsletter-console": {f"{RUNTIME_HOST}/api/newsletter/v1/*": ("/api/newsletter/v1/.*", "http://127.0.0.1:18767")}
+}
 
 
 def uncommented(text: str) -> str:
@@ -121,26 +123,49 @@ class Boundary(unittest.TestCase):
         backends = [
             (path.name, b)
             for path in sorted(INFRA.glob("*.tf"))
-            for block in infra_guard.parse(path.read_text()).blocks if block.type == "terraform"
-            for b in block.blocks if b.type in ("backend", "cloud")
+            for block in infra_guard.parse(path.read_text()).blocks
+            if block.type == "terraform"
+            for b in block.blocks
+            if b.type in ("backend", "cloud")
         ]
         self.assertEqual([(name, b.type, b.labels) for name, b in backends], [("versions.tf", "backend", ["s3"])])
         backend = backends[0][1]
         self.assertEqual(backend.attrs["bucket"], [("STR", '"infra-state"')])
         self.assertEqual(backend.attrs["region"], [("STR", '"auto"')])
-        for flag in ("use_path_style", "skip_credentials_validation", "skip_region_validation",
-                     "skip_requesting_account_id", "skip_metadata_api_check", "skip_s3_checksum"):
+        for flag in (
+            "use_path_style",
+            "skip_credentials_validation",
+            "skip_region_validation",
+            "skip_requesting_account_id",
+            "skip_metadata_api_check",
+            "skip_s3_checksum",
+        ):
             with self.subTest(flag=flag):
                 self.assertTrue(backend.is_true(flag))
-        for name in ("key", "endpoint", "endpoints", "access_key", "secret_key", "token", "profile",
-                     "shared_credentials_files", "use_lockfile", "dynamodb_table", "workspace_key_prefix"):
+        for name in (
+            "key",
+            "endpoint",
+            "endpoints",
+            "access_key",
+            "secret_key",
+            "token",
+            "profile",
+            "shared_credentials_files",
+            "use_lockfile",
+            "dynamodb_table",
+            "workspace_key_prefix",
+        ):
             with self.subTest(attribute=name):
                 self.assertNotIn(name, backend.attrs)
                 self.assertFalse(backend.children(name))
 
     def test_state_and_plan_encryption_use_the_passphrase_variable_only(self):
-        terraform = [b for path in sorted(INFRA.glob("*.tf")) for b in infra_guard.parse(path.read_text()).blocks
-                     if b.type == "terraform"]
+        terraform = [
+            b
+            for path in sorted(INFRA.glob("*.tf"))
+            for b in infra_guard.parse(path.read_text()).blocks
+            if b.type == "terraform"
+        ]
         [encryption] = [b for t in terraform for b in t.children("encryption")]
         [provider] = encryption.children("key_provider")
         # The provider's name changes at every passphrase rotation (state, state_2, ...); the method's never does.
@@ -163,7 +188,9 @@ class Boundary(unittest.TestCase):
         pin = re.search(r'source\s*=\s*"cloudflare/cloudflare"\s*\n\s*version\s*=\s*"(\d+\.\d+\.\d+)"', versions)
         self.assertIsNotNone(pin, "the provider must be pinned to an exact version")
         lock = (INFRA / ".terraform.lock.hcl").read_text()
-        self.assertEqual(re.findall(r'^provider "([^"]+)"', lock, re.MULTILINE), ["registry.opentofu.org/cloudflare/cloudflare"])
+        self.assertEqual(
+            re.findall(r'^provider "([^"]+)"', lock, re.MULTILINE), ["registry.opentofu.org/cloudflare/cloudflare"]
+        )
         self.assertIn(f'version     = "{pin.group(1)}"', lock)
 
     def test_no_account_ids_or_emails_committed(self):
@@ -196,7 +223,8 @@ class Coverage(unittest.TestCase):
         outputs = [
             block.labels[0]
             for path in sorted(INFRA.glob("*.tf"))
-            for block in infra_guard.parse(path.read_text()).blocks if block.type == "output"
+            for block in infra_guard.parse(path.read_text()).blocks
+            if block.type == "output"
         ]
         self.assertEqual(sorted(outputs), sorted(infra_state.OUTPUTS))
 
@@ -211,8 +239,11 @@ class Coverage(unittest.TestCase):
         """The apply's gate also matches a FROZEN object by id: that id must be the one ids.tf records as adopted (the
         import blocks are gone since the first P4 apply)."""
         ids = (INFRA / "ids.tf").read_text()
-        recorded = {"cloudflare_zero_trust_access_application.mail_hero_backup":
-                    re.search(r'^\s*mail_hero_backup_app_id\s*=\s*"([^"]+)"', ids, re.MULTILINE).group(1)}
+        recorded = {
+            "cloudflare_zero_trust_access_application.mail_hero_backup": re.search(
+                r'^\s*mail_hero_backup_app_id\s*=\s*"([^"]+)"', ids, re.MULTILINE
+            ).group(1)
+        }
         self.assertEqual(infra_state.FROZEN_OBJECTS, recorded)
 
     def test_declared_resource_count_matches_the_bootstrap(self):
@@ -263,16 +294,38 @@ class MatchesTheApps(unittest.TestCase):
             for key, value in owner.items()
         }
         # Every app's application stays; a new app's (generated from its [[access]]) may join them.
-        self.assertLessEqual({"mail-hero", "todofy", "home", "links", "watch", "fleet", "mailsort", "recall", "storage",
-                              "tasks", "personal-mcp", "model-router", "newsletter-console"}, set(owner))
+        self.assertLessEqual(
+            {
+                "mail-hero",
+                "todofy",
+                "home",
+                "links",
+                "watch",
+                "fleet",
+                "mailsort",
+                "recall",
+                "storage",
+                "tasks",
+                "personal-mcp",
+                "model-router",
+                "newsletter-console",
+            },
+            set(owner),
+        )
         for worker, uris in destinations.items():
             hosts = {route["pattern"] for route in config(worker).get("routes", []) if route.get("custom_domain")}
             with self.subTest(app=worker):
                 self.assertTrue(uris)
                 self.assertIn(uris[0].split("/")[0], hosts, "the first destination is the app's own host")
                 # Any other host is the platform runtime host, at exactly a declared path (never the whole host).
-                self.assertEqual({uri for uri in uris if uri.split("/")[0] not in hosts}, set(RUNTIME_PATHS.get(worker, {})))
-        backup = re.search(r'resource "cloudflare_zero_trust_access_application" "mail_hero_backup" \{(.*?)^\}', code, re.DOTALL | re.MULTILINE)
+                self.assertEqual(
+                    {uri for uri in uris if uri.split("/")[0] not in hosts}, set(RUNTIME_PATHS.get(worker, {}))
+                )
+        backup = re.search(
+            r'resource "cloudflare_zero_trust_access_application" "mail_hero_backup" \{(.*?)^\}',
+            code,
+            re.DOTALL | re.MULTILINE,
+        )
         self.assertIn('domain                      = "mail-hero.ziyixi.science/api/internal/backup/*"', backup.group(1))
 
     def access_destinations(self, code: str) -> dict[str, list[str]]:
@@ -282,7 +335,11 @@ class MatchesTheApps(unittest.TestCase):
             + re.findall(r'"([^"]+)"', re.search(r"more\s*=\s*\[(.*?)\]", value).group(1))
             for key, value in hcl_map(code, "owner_apps").items()
         }
-        backup = re.search(r'resource "cloudflare_zero_trust_access_application" "mail_hero_backup" \{.*?^\s*domain\s*=\s*"([^"]+)"', code, re.DOTALL | re.MULTILINE)
+        backup = re.search(
+            r'resource "cloudflare_zero_trust_access_application" "mail_hero_backup" \{.*?^\s*domain\s*=\s*"([^"]+)"',
+            code,
+            re.DOTALL | re.MULTILINE,
+        )
         return {**owner, "mail-hero-backup": [backup.group(1)]}
 
     def test_the_dashboard_probes_only_paths_outside_access(self):
@@ -293,7 +350,9 @@ class MatchesTheApps(unittest.TestCase):
         code = (INFRA / "access.tf").read_text()
         destinations = self.access_destinations(code)
         registry = (REPO / "dashboard" / "worker" / "src" / "registry.ts").read_text()
-        probes = re.findall(r"type: 'public_http',(.*?)\}", registry, re.DOTALL) + re.findall(r"probe: \{(.*?)\}", registry)
+        probes = re.findall(r"type: 'public_http',(.*?)\}", registry, re.DOTALL) + re.findall(
+            r"probe: \{(.*?)\}", registry
+        )
         self.assertGreaterEqual(len(probes), 2)
 
         def governs(destination: str, host: str, path: str) -> bool:
@@ -317,17 +376,20 @@ class MatchesTheApps(unittest.TestCase):
                 on_access_host = any(uri.split("/")[0] == host for uris in destinations.values() for uri in uris)
                 self.assertEqual("outside_access: true" in body, on_access_host)
 
-
     def test_recall_machine_routes_bypass_only_their_three_exact_paths(self):
         """The Bypass of recall's machine routes (recall/docs/design.md section 2.1): its own everyone-bypass policy, the
         two exact routes and the blobs below the third, never the owner API, the UI or the whole host."""
         code = (INFRA / "access.tf").read_text()
-        application = re.search(r'resource "cloudflare_zero_trust_access_application" "recall_machine" \{(.*?)^\}',
-                                code, re.S | re.M).group(1)
-        policy = re.search(r'resource "cloudflare_zero_trust_access_policy" "recall_machine" \{(.*?)^\}',
-                           code, re.S | re.M).group(1)
+        application = re.search(
+            r'resource "cloudflare_zero_trust_access_application" "recall_machine" \{(.*?)^\}', code, re.S | re.M
+        ).group(1)
+        policy = re.search(
+            r'resource "cloudflare_zero_trust_access_policy" "recall_machine" \{(.*?)^\}', code, re.S | re.M
+        ).group(1)
         prefix = "recall.ziyixi.science/api/machine/v1/"
-        self.assertEqual(re.findall(r'uri = "([^"]+)"', application), [prefix + "batches", prefix + "changes", prefix + "blobs/*"])
+        self.assertEqual(
+            re.findall(r'uri = "([^"]+)"', application), [prefix + "batches", prefix + "changes", prefix + "blobs/*"]
+        )
         self.assertIn(f'domain     = "{prefix}batches"', application)
         self.assertEqual(application.count("*"), 1)
         self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["recall_machine"])
@@ -344,13 +406,16 @@ class MatchesTheApps(unittest.TestCase):
 
     def test_storage_bypasses_only_its_three_bearer_authenticated_operations(self):
         code = (INFRA / "access.tf").read_text()
-        application = re.search(r'resource "cloudflare_zero_trust_access_application" "storage_machine" \{(.*?)^\}',
-                                code, re.S | re.M).group(1)
-        policy = re.search(r'resource "cloudflare_zero_trust_access_policy" "storage_machine" \{(.*?)^\}',
-                           code, re.S | re.M).group(1)
+        application = re.search(
+            r'resource "cloudflare_zero_trust_access_application" "storage_machine" \{(.*?)^\}', code, re.S | re.M
+        ).group(1)
+        policy = re.search(
+            r'resource "cloudflare_zero_trust_access_policy" "storage_machine" \{(.*?)^\}', code, re.S | re.M
+        ).group(1)
         prefix = "storage.${local.platform_zone}/api/storage/v1/"
-        self.assertEqual(re.findall(r'uri = "([^"]+)"', application),
-                         [prefix + name for name in ("stat", "list", "content")])
+        self.assertEqual(
+            re.findall(r'uri = "([^"]+)"', application), [prefix + name for name in ("stat", "list", "content")]
+        )
         self.assertNotIn("*", application)
         self.assertIn('decision   = "bypass"', policy)
         self.assertIn("include    = [{ everyone = {} }]", policy)
@@ -359,11 +424,13 @@ class MatchesTheApps(unittest.TestCase):
 
     def test_fleet_receipt_bypasses_only_the_exact_signed_machine_path(self):
         code = (INFRA / "access.tf").read_text()
-        application = re.search(r'resource "cloudflare_zero_trust_access_application" "fleet_receipt" \{(.*?)^\}',
-                                code, re.S | re.M).group(1)
-        policy = re.search(r'resource "cloudflare_zero_trust_access_policy" "fleet_receipt" \{(.*?)^\}',
-                           code, re.S | re.M).group(1)
-        exact = '${local.fleet_hostname}/api/internal/fleet/v1/receipt'
+        application = re.search(
+            r'resource "cloudflare_zero_trust_access_application" "fleet_receipt" \{(.*?)^\}', code, re.S | re.M
+        ).group(1)
+        policy = re.search(
+            r'resource "cloudflare_zero_trust_access_policy" "fleet_receipt" \{(.*?)^\}', code, re.S | re.M
+        ).group(1)
+        exact = "${local.fleet_hostname}/api/internal/fleet/v1/receipt"
         self.assertIn('domain                      = "' + exact + '"', application)
         self.assertIn('uri = "' + exact + '"', application)
         self.assertNotIn("*", application)
@@ -375,8 +442,12 @@ class MatchesTheApps(unittest.TestCase):
 
     def test_codex_access_identity_is_limited_to_the_inference_path(self):
         code = (INFRA / "platform.tf").read_text()
-        application = re.search(r'resource "cloudflare_zero_trust_access_application" "codex_gateway" \{(.*?)^\}', code, re.S | re.M).group(1)
-        policy = re.search(r'resource "cloudflare_zero_trust_access_policy" "codex_gateway" \{(.*?)^\}', code, re.S | re.M).group(1)
+        application = re.search(
+            r'resource "cloudflare_zero_trust_access_application" "codex_gateway" \{(.*?)^\}', code, re.S | re.M
+        ).group(1)
+        policy = re.search(
+            r'resource "cloudflare_zero_trust_access_policy" "codex_gateway" \{(.*?)^\}', code, re.S | re.M
+        ).group(1)
         self.assertIn('domain                     = "${local.platform_runtime_hostname}/api/codex/v1/*"', application)
         self.assertIn('decision   = "non_identity"', policy)
         self.assertIn("token_id = cloudflare_zero_trust_access_service_token.codex_gateway.id", policy)
@@ -384,17 +455,19 @@ class MatchesTheApps(unittest.TestCase):
         self.assertNotIn("bypass", application + policy)
         self.assertIn('path     = "/api/codex/v1/.*"', code)
         self.assertIn('service  = "http://127.0.0.1:18766"', code)
-        self.assertIn('aud_tag   = [cloudflare_zero_trust_access_application.codex_gateway.aud]', code)
+        self.assertIn("aud_tag   = [cloudflare_zero_trust_access_application.codex_gateway.aud]", code)
 
     def test_the_operations_agent_identity_is_its_own_token_on_its_own_connection(self):
         """Personal MCP's operations agent connection admits its own service token (non-identity), next to the owner
         policies; the owner's operations connection admits no token. The token's credentials leave only through the
         sensitive handoff output, which the public access_aud output never carries."""
         code = (INFRA / "access.tf").read_text()
-        application = re.search(r'resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" \{(.*?)^\}',
-                                code, re.S | re.M).group(1)
-        policy = re.search(r'resource "cloudflare_zero_trust_access_policy" "personal_mcp_ops" \{(.*?)^\}',
-                           code, re.S | re.M).group(1)
+        application = re.search(
+            r'resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" \{(.*?)^\}', code, re.S | re.M
+        ).group(1)
+        policy = re.search(
+            r'resource "cloudflare_zero_trust_access_policy" "personal_mcp_ops" \{(.*?)^\}', code, re.S | re.M
+        ).group(1)
         handoff = re.search(r'^output "personal_mcp_ops_bootstrap" \{(.*?)^\}', code, re.S | re.M).group(1)
         self.assertIn('decision   = "non_identity"', policy)
         self.assertIn("token_id = cloudflare_zero_trust_access_service_token.personal_mcp_ops.id", policy)
@@ -403,13 +476,17 @@ class MatchesTheApps(unittest.TestCase):
         for other in ("platform_deploy", "codex_gateway"):
             self.assertNotIn(other, application + policy)
         self.assertEqual(code.count("cloudflare_zero_trust_access_policy.personal_mcp_ops.id"), 1)
-        self.assertIn('each.key == "personal-mcp-ops" ? [{ id = cloudflare_zero_trust_access_policy.personal_mcp_ops.id, '
-                      'precedence = 3 }] : []', application)
+        self.assertIn(
+            'each.key == "personal-mcp-ops" ? [{ id = cloudflare_zero_trust_access_policy.personal_mcp_ops.id, '
+            "precedence = 3 }] : []",
+            application,
+        )
         self.assertIn("sensitive = true", handoff)
         self.assertIn('cloudflare_zero_trust_access_application.personal_mcp_ops["personal-mcp-ops"].aud', handoff)
         outputs = (INFRA / "outputs.tf").read_text()
-        self.assertIn("{ for key, app in cloudflare_zero_trust_access_application.personal_mcp_ops : key => app.aud },",
-                      outputs)
+        self.assertIn(
+            "{ for key, app in cloudflare_zero_trust_access_application.personal_mcp_ops : key => app.aud },", outputs
+        )
         self.assertNotIn("client_", outputs)
 
     def test_home_platform_operations_identity_is_limited_to_the_operations_path(self):
@@ -417,11 +494,17 @@ class MatchesTheApps(unittest.TestCase):
         non-identity policy for that token, and a tunnel rule to the daemon that requires this application's audience,
         before the daemon's catch-all (which keeps the release credential's application)."""
         code = (INFRA / "platform.tf").read_text()
-        application = re.search(r'resource "cloudflare_zero_trust_access_application" "platform_ops" \{(.*?)^\}', code, re.S | re.M).group(1)
-        policy = re.search(r'resource "cloudflare_zero_trust_access_policy" "platform_ops" \{(.*?)^\}', code, re.S | re.M).group(1)
+        application = re.search(
+            r'resource "cloudflare_zero_trust_access_application" "platform_ops" \{(.*?)^\}', code, re.S | re.M
+        ).group(1)
+        policy = re.search(
+            r'resource "cloudflare_zero_trust_access_policy" "platform_ops" \{(.*?)^\}', code, re.S | re.M
+        ).group(1)
         handoff = re.search(r'^output "platform_ops_bootstrap" \{(.*?)^\}', code, re.S | re.M).group(1)
         self.assertIn('domain                     = "${local.platform_runtime_hostname}/api/ops/v1/*"', application)
-        self.assertEqual(re.findall(r'uri = "([^"]+)"', application), ["${local.platform_runtime_hostname}/api/ops/v1/*"])
+        self.assertEqual(
+            re.findall(r'uri = "([^"]+)"', application), ["${local.platform_runtime_hostname}/api/ops/v1/*"]
+        )
         self.assertIn('decision   = "non_identity"', policy)
         self.assertIn("token_id = cloudflare_zero_trust_access_service_token.platform_ops.id", policy)
         self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["platform_ops"])
@@ -443,19 +526,29 @@ class MatchesTheApps(unittest.TestCase):
     def test_k3s_transport_reuses_the_runtime_access_identity_and_preserves_http_routes(self):
         code = (INFRA / "platform.tf").read_text()
         self.assertEqual(hcl_map(code, "platform_machine_hosts"), {"runtime": "local.platform_runtime_hostname"})
-        self.assertEqual(hcl_map(code, "platform_tunnel_hosts"), {
-            "runtime": "local.platform_runtime_hostname", "k3s-api": "local.platform_k3s_api_hostname"})
-        application = re.search(r'resource "cloudflare_zero_trust_access_application" "platform_machine" \{(.*?)^\}',
-                                code, re.S | re.M).group(1)
+        self.assertEqual(
+            hcl_map(code, "platform_tunnel_hosts"),
+            {"runtime": "local.platform_runtime_hostname", "k3s-api": "local.platform_k3s_api_hostname"},
+        )
+        application = re.search(
+            r'resource "cloudflare_zero_trust_access_application" "platform_machine" \{(.*?)^\}', code, re.S | re.M
+        ).group(1)
         self.assertIn("for_each = local.platform_machine_hosts", application)
         self.assertRegex(application, r"domain\s*= each.value")
         self.assertIn('{ type = "public", uri = each.value }', application)
         self.assertIn('{ type = "public", uri = local.platform_k3s_api_hostname }', application)
         ingress = re.search(r"ingress = \[\n(.*?)^    \]", code, re.S | re.M).group(1)
         rules = re.findall(r"^      \{\n(.*?)^      \},?$", ingress, re.S | re.M)
-        self.assertEqual([re.search(r'service  = "([^"]+)"', rule).group(1) for rule in rules], [
-            "http://127.0.0.1:18766", "http://127.0.0.1:18767", "http://127.0.0.1:18765", "http://127.0.0.1:18765",
-            "tcp://127.0.0.1:6443"])
+        self.assertEqual(
+            [re.search(r'service  = "([^"]+)"', rule).group(1) for rule in rules],
+            [
+                "http://127.0.0.1:18766",
+                "http://127.0.0.1:18767",
+                "http://127.0.0.1:18765",
+                "http://127.0.0.1:18765",
+                "tcp://127.0.0.1:6443",
+            ],
+        )
         api = rules[-1]
         self.assertIn("hostname = local.platform_k3s_api_hostname", api)
         self.assertNotIn("path", api)
@@ -482,12 +575,18 @@ class MatchesTheApps(unittest.TestCase):
                     [index] = [i for i, found in enumerate(paths) if found and found.group(1) == path]
                     self.assertLess(index, catch_all)
                     self.assertIn(f'service  = "{service}"', rules[index])
-                    self.assertIn(f'aud_tag   = [cloudflare_zero_trust_access_application.owner["{worker}"].aud]', rules[index])
+                    self.assertIn(
+                        f'aud_tag   = [cloudflare_zero_trust_access_application.owner["{worker}"].aud]', rules[index]
+                    )
                     self.assertIn("required  = true", rules[index])
                     self.assertEqual(code.count(f'service  = "{service}"'), 1)
-        self.assertEqual([found.group(1) for found in paths if found], [rule[0] for rule in reconcile_policy.PATH_RULES])
+        self.assertEqual(
+            [found.group(1) for found in paths if found], [rule[0] for rule in reconcile_policy.PATH_RULES]
+        )
         services = re.findall(r'service  = "([^"]+)"', ingress)
-        self.assertEqual(services[:len(reconcile_policy.PATH_RULES)], [rule[1] for rule in reconcile_policy.PATH_RULES])
+        self.assertEqual(
+            services[: len(reconcile_policy.PATH_RULES)], [rule[1] for rule in reconcile_policy.PATH_RULES]
+        )
 
     def test_every_worker_that_checks_access_has_an_application_of_its_name(self):
         """The access_aud output is keyed by Worker name; a Worker whose ACCESS_AUDIENCE no application key matches
@@ -505,8 +604,10 @@ class MatchesTheApps(unittest.TestCase):
         its Custom Domains. Only Personal MCP has such connections, its two operations connections."""
         from cloud_profile import connection_key, connection_vars
 
-        connections = {key: re.search(r'domain = "([^"]+)"', value).group(1)
-                       for key, value in hcl_map((INFRA / "access.tf").read_text(), "personal_mcp_ops_apps").items()}
+        connections = {
+            key: re.search(r'domain = "([^"]+)"', value).group(1)
+            for key, value in hcl_map((INFRA / "access.tf").read_text(), "personal_mcp_ops_apps").items()
+        }
         found = set()
         for worker in PRODUCTION:
             variables = config(worker).get("vars", {})
@@ -532,7 +633,9 @@ class MatchesTheApps(unittest.TestCase):
         goes only while Model Router's own code keeps its backups."""
         assert_router_keeps_its_backups_in_code(self)
         storage = (INFRA / "storage.tf").read_text()
-        lifecycles = dict(re.findall(r'^resource "cloudflare_r2_bucket_lifecycle" "(\w+)" \{\n(.*?)^\}', storage, re.S | re.M))
+        lifecycles = dict(
+            re.findall(r'^resource "cloudflare_r2_bucket_lifecycle" "(\w+)" \{\n(.*?)^\}', storage, re.S | re.M)
+        )
         self.assertEqual(set(lifecycles), {"model_router_request_bodies", "model_router_backups"})
         body, backups = lifecycles["model_router_request_bodies"], lifecycles["model_router_backups"]
         self.assertIn('cloudflare_r2_bucket.app["model-router-request-bodies"].name', body)
@@ -574,9 +677,13 @@ class MatchesTheApps(unittest.TestCase):
         what keeps them; while one is still declared, it is no shorter than the seven days the bucket had."""
         assert_router_keeps_its_backups_in_code(self)
         storage = (INFRA / "storage.tf").read_text()
-        block = re.search(r'^resource "cloudflare_r2_bucket_lifecycle" "model_router_backups" \{\n(.*?)^\}', storage, re.S | re.M)
+        block = re.search(
+            r'^resource "cloudflare_r2_bucket_lifecycle" "model_router_backups" \{\n(.*?)^\}', storage, re.S | re.M
+        )
         self.assertIsNotNone(block)
-        ages = re.findall(r"delete_objects_transition\s*=\s*\{\s*condition\s*=\s*\{[^}]*max_age\s*=\s*(\d+)", block.group(1))
+        ages = re.findall(
+            r"delete_objects_transition\s*=\s*\{\s*condition\s*=\s*\{[^}]*max_age\s*=\s*(\d+)", block.group(1)
+        )
         for age in ages:
             self.assertGreaterEqual(int(age), 7 * 86400)
 

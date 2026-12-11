@@ -68,11 +68,7 @@ _SIZE_KEYS = frozenset({"sha256", "size_bytes"})
 
 
 def fixture_sessions(start: str) -> list[date]:
-    return [
-        d
-        for d in pd.bdate_range(start, FIXTURE_END).date
-        if d not in research_datasets.nyse_holidays(d.year)
-    ]
+    return [d for d in pd.bdate_range(start, FIXTURE_END).date if d not in research_datasets.nyse_holidays(d.year)]
 
 
 def _canon(value: Any) -> Any:
@@ -127,8 +123,7 @@ def frame_fingerprint(frame: pd.DataFrame) -> dict[str, Any]:
         ser = frame[col]
         values = (
             ser.astype(object).to_numpy()
-            if isinstance(ser.dtype, pd.CategoricalDtype)
-            or pd.api.types.is_datetime64_any_dtype(ser.dtype)
+            if isinstance(ser.dtype, pd.CategoricalDtype) or pd.api.types.is_datetime64_any_dtype(ser.dtype)
             else ser.to_numpy()
         )
         out[str(col)] = column_fingerprint(values)
@@ -156,10 +151,7 @@ def recipe_contract() -> dict[str, Any]:
 def operator_hash_contract(names: list[str] | None = None) -> dict[str, Any]:
     """Builder-source digest of every group registered in 2.8.4 (default parameters)."""
     groups = list(FEATURE_GROUPS) if names is None else list(names)
-    lines = [
-        f"{g}:{FEATURE_GROUPS[g].operator_hash(dict(FEATURE_GROUPS[g].default_params))}"
-        for g in groups
-    ]
+    lines = [f"{g}:{FEATURE_GROUPS[g].operator_hash(dict(FEATURE_GROUPS[g].default_params))}" for g in groups]
     return {
         "groups": groups,
         "digest": hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest(),
@@ -174,9 +166,7 @@ def server_bundle_contract(start: str) -> dict[str, Any]:
         warnings.simplefilter("ignore")
         root = Path(tmp)
         version._client = SimpleNamespace(cache_dir=root / "cache")
-        meta = build_server_training_bundle(
-            version, root / "bundle", cache_dir=root / "server-cache"
-        )
+        meta = build_server_training_bundle(version, root / "bundle", cache_dir=root / "server-cache")
         bundle_dir = root / "bundle"
         plain = json.loads(json.dumps(meta))
         arts = plain["artifacts"]
@@ -187,17 +177,12 @@ def server_bundle_contract(start: str) -> dict[str, Any]:
             ("labels_parts", "labels", "n_label_parts"),
             ("x_tier1_parts", "x", "n_x_parts"),
         ):
-            names = [
-                pq.read_schema(bundle_dir / p["filename"]).names for p in arts[kind]
-            ]
+            names = [pq.read_schema(bundle_dir / p["filename"]).names for p in arts[kind]]
             out[f"{key}_parquet_columns"] = names[0]
             out[f"{key}_parquet_columns_consistent"] = all(n == names[0] for n in names)
             out[count_key] = len(names)
             frame = pd.concat(
-                [
-                    pq.read_table(bundle_dir / p["filename"]).to_pandas()
-                    for p in arts[kind]
-                ],
+                [pq.read_table(bundle_dir / p["filename"]).to_pandas() for p in arts[kind]],
                 ignore_index=True,
             )
             values[key] = frame_fingerprint(frame)
@@ -208,8 +193,7 @@ def server_bundle_contract(start: str) -> dict[str, Any]:
             plain["price_shape"],
         )
         values["price_store"] = {
-            str(ch): column_fingerprint(tensor[:, :, i])
-            for i, ch in enumerate(plain["price_channels"])
+            str(ch): column_fingerprint(tensor[:, :, i]) for i, ch in enumerate(plain["price_channels"])
         }
         out["meta_keys"] = sorted(plain)
         out["artifact_keys"] = sorted(arts)
@@ -259,9 +243,7 @@ def float_fingerprint_mismatches(
     return bad
 
 
-def fingerprint_mismatches(
-    found: dict[str, Any], expected: dict[str, Any]
-) -> list[str]:
+def fingerprint_mismatches(found: dict[str, Any], expected: dict[str, Any]) -> list[str]:
     if expected.get("kind") == "float":
         if found.get("kind") != "float":
             return ["kind"]
@@ -272,14 +254,8 @@ def fingerprint_mismatches(
 def dumps(value: Any, indent: int = 0) -> str:
     """JSON with nested objects indented and flat lists or fingerprints on one line."""
     pad = " " * (indent + 1)
-    if (
-        isinstance(value, dict)
-        and value
-        and any(isinstance(v, (dict, list)) for v in value.values())
-    ):
-        items = [
-            f"{pad}{json.dumps(k)}: {dumps(v, indent + 1)}" for k, v in value.items()
-        ]
+    if isinstance(value, dict) and value and any(isinstance(v, (dict, list)) for v in value.values()):
+        items = [f"{pad}{json.dumps(k)}: {dumps(v, indent + 1)}" for k, v in value.items()]
         return "{\n" + ",\n".join(items) + "\n" + " " * indent + "}"
     if isinstance(value, list) and any(isinstance(v, (dict, list)) for v in value):
         items = [f"{pad}{dumps(v, indent + 1)}" for v in value]

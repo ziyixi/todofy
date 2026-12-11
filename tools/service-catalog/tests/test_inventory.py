@@ -14,7 +14,15 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
 from catalog import CatalogError
 import inventory
-from inventory import compare, configuration_changes, expected, observe, pending, private_attachment, supplemental_expected
+from inventory import (
+    compare,
+    configuration_changes,
+    expected,
+    observe,
+    pending,
+    private_attachment,
+    supplemental_expected,
+)
 
 SYNTHETIC = {
     "workers": {"result": [{"id": "demo"}]},
@@ -31,8 +39,11 @@ class FakeApi:
 
     def call(self, path, **kwargs):
         self.requests.append((path, kwargs))
-        kind = "workers" if path.endswith("/scripts") else (
-            "d1" if "/d1/" in path else "do" if "/durable_objects/" in path else "r2")
+        kind = (
+            "workers"
+            if path.endswith("/scripts")
+            else ("d1" if "/d1/" in path else "do" if "/durable_objects/" in path else "r2")
+        )
         return self.responses[kind]
 
 
@@ -92,7 +103,9 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(set(merged["r2"]) - set(wanted["r2"]), {"demo-store-one", "demo-store-two"})
         self.assertEqual(compare(merged, merged), [])
         actual = {**merged, "workers": [*merged["workers"], "unknown-extra"]}
-        self.assertEqual(compare(merged, actual), [{"kind": "workers", "identity": "unknown-extra", "change": "unregistered"}])
+        self.assertEqual(
+            compare(merged, actual), [{"kind": "workers", "identity": "unknown-extra", "change": "unregistered"}]
+        )
         self.assertEqual(attachment["registry"]["workers"][0]["entry"], attachment["registry"]["entries"][0]["id"])
 
     def test_private_attachment_shapes_it_cannot_read_fail_without_echoing_them(self):
@@ -125,13 +138,18 @@ class InventoryTests(unittest.TestCase):
             def call(self, path):
                 self.requests.append(path)
                 if path.endswith("/settings"):
-                    return {"bindings": [{"name": "STORE", "type": "r2_bucket", "bucket_name": "unused-private-target"}]}
+                    return {
+                        "bindings": [{"name": "STORE", "type": "r2_bucket", "bucket_name": "unused-private-target"}]
+                    }
                 if path.endswith("/schedules"):
                     return {"schedules": []}
                 if path.endswith("/subdomain"):
                     return self.flags
                 if path.endswith("/domains"):
-                    return [{"hostname": "demo-" + name + ".ziyixi.science", "service": "demo-edge-" + name} for name in ("one", "two")]
+                    return [
+                        {"hostname": "demo-" + name + ".ziyixi.science", "service": "demo-edge-" + name}
+                        for name in ("one", "two")
+                    ]
                 if path.endswith("/routes"):
                     return []
                 raise AssertionError("unexpected request")
@@ -166,8 +184,7 @@ class InventoryTests(unittest.TestCase):
             allowed = pending()
         self.assertEqual(allowed, {"workers": ["recall"], "r2": ["recall-store"]})
         self.assertLessEqual(set(allowed["r2"]), set(wanted["r2"]))
-        before = {kind: [name for name in names if name not in allowed.get(kind, ())]
-                  for kind, names in wanted.items()}
+        before = {kind: [name for name in names if name not in allowed.get(kind, ())] for kind, names in wanted.items()}
         self.assertEqual(compare(wanted, before, allowed), [])
         self.assertEqual(compare(wanted, wanted, allowed), [])
         self.assertEqual({item["identity"] for item in compare(wanted, before)}, {"recall", "recall-store"})
@@ -178,38 +195,59 @@ class InventoryTests(unittest.TestCase):
                 self.assertEqual([item["change"] for item in changes], ["missing", "unregistered"])
 
     def test_a_pending_workers_namespace_is_not_reported_and_no_other_is_hidden(self):
-        rows = [{"id": "synthetic-pending", "script": "demo"}, {"id": "synthetic-other", "script": "other"},
-                {"id": "synthetic-unnamed"}, {"id": "synthetic-odd", "script": ["demo"]}]
+        rows = [
+            {"id": "synthetic-pending", "script": "demo"},
+            {"id": "synthetic-other", "script": "other"},
+            {"id": "synthetic-unnamed"},
+            {"id": "synthetic-odd", "script": ["demo"]},
+        ]
         api = FakeApi({**SYNTHETIC, "do": {"result": rows, "result_info": {"total_count": 4, "total_pages": 1}}})
-        self.assertEqual(observe(api, "synthetic-account", {"demo"})["do"],
-                         ["synthetic-odd", "synthetic-other", "synthetic-unnamed"])
+        self.assertEqual(
+            observe(api, "synthetic-account", {"demo"})["do"], ["synthetic-odd", "synthetic-other", "synthetic-unnamed"]
+        )
         self.assertEqual(len(observe(api, "synthetic-account")["do"]), 4)
 
     def test_a_recorded_namespace_ends_the_pending_entry(self):
-        catalog = SimpleNamespace(configs={"demo": {"durable_objects": {"bindings": [{"class_name": "RecallState"}]}}},
-                                  entries=[{"id": "demo"}])
+        catalog = SimpleNamespace(
+            configs={"demo": {"durable_objects": {"bindings": [{"class_name": "RecallState"}]}}},
+            entries=[{"id": "demo"}],
+        )
         extras = {"version": 1, "r2": []}
-        with patch("inventory.load_catalog", return_value=catalog), patch("inventory.read_toml", return_value=extras), \
-             patch.object(inventory, "FIRST_DEPLOY_PENDING", {"demo"}):
+        with (
+            patch("inventory.load_catalog", return_value=catalog),
+            patch("inventory.read_toml", return_value=extras),
+            patch.object(inventory, "FIRST_DEPLOY_PENDING", {"demo"}),
+        ):
             with patch("inventory.load_resources", return_value={"durable_objects": {}}):
                 self.assertEqual(expected()["do"], [])
-            with patch("inventory.load_resources", return_value={"durable_objects": {"recall-state": "synthetic"}}), \
-                 self.assertRaisesRegex(CatalogError, "first-deploy pending namespace already recorded"):
+            with (
+                patch("inventory.load_resources", return_value={"durable_objects": {"recall-state": "synthetic"}}),
+                self.assertRaisesRegex(CatalogError, "first-deploy pending namespace already recorded"),
+            ):
                 expected()
-            with patch.object(inventory, "FIRST_DEPLOY_PENDING", {"unknown"}), \
-                 self.assertRaisesRegex(CatalogError, "first-deploy pending Worker"):
+            with (
+                patch.object(inventory, "FIRST_DEPLOY_PENDING", {"unknown"}),
+                self.assertRaisesRegex(CatalogError, "first-deploy pending Worker"),
+            ):
                 pending()
 
     def test_cannot_claim_complete_with_a_full_page(self):
         with self.assertRaisesRegex(ValueError, "bounded account inventory"):
-            observe(FakeApi({**SYNTHETIC, "workers": {"result": [{"id": str(i)} for i in range(100)]}}), "synthetic-account")
+            observe(
+                FakeApi({**SYNTHETIC, "workers": {"result": [{"id": str(i)} for i in range(100)]}}), "synthetic-account"
+            )
 
     def test_complete_inventory_retains_pagination_proof_and_uses_only_gets(self):
         api = FakeApi()
-        self.assertEqual(observe(api, "synthetic-account"), {
-            "workers": ["demo"], "d1": ["synthetic-database"],
-            "do": ["synthetic-namespace"], "r2": ["demo-bucket"],
-        })
+        self.assertEqual(
+            observe(api, "synthetic-account"),
+            {
+                "workers": ["demo"],
+                "d1": ["synthetic-database"],
+                "do": ["synthetic-namespace"],
+                "r2": ["demo-bucket"],
+            },
+        )
         self.assertEqual(len(api.requests), 4)
         self.assertTrue(all(kwargs == {"include_metadata": True} for _, kwargs in api.requests))
 
@@ -243,11 +281,15 @@ class InventoryTests(unittest.TestCase):
                 observe(FakeApi({**SYNTHETIC, kind: response}), "synthetic-account")
 
     def expected_extras(self, extras, bound_buckets=()):
-        catalog = SimpleNamespace(configs={"demo": {"r2_buckets": [{"bucket_name": name} for name in bound_buckets]}},
-                                  entries=[{"id": "demo"}])
-        with patch("inventory.load_catalog", return_value=catalog), \
-             patch("inventory.load_resources", return_value={}), \
-             patch("inventory.read_toml", return_value=extras):
+        catalog = SimpleNamespace(
+            configs={"demo": {"r2_buckets": [{"bucket_name": name} for name in bound_buckets]}},
+            entries=[{"id": "demo"}],
+        )
+        with (
+            patch("inventory.load_catalog", return_value=catalog),
+            patch("inventory.load_resources", return_value={}),
+            patch("inventory.read_toml", return_value=extras),
+        ):
             return expected()
 
     def test_extra_bucket_has_one_known_owner(self):
@@ -274,8 +316,10 @@ class InventoryTests(unittest.TestCase):
 
     def test_extra_inventory_shape_is_exact(self):
         for extras in [
-            {"version": True, "r2": []}, {"version": 1, "r2": {}},
-            {"version": 1, "r2": [None]}, {"version": 1, "r2": [], "adopt_all": True},
+            {"version": True, "r2": []},
+            {"version": 1, "r2": {}},
+            {"version": 1, "r2": [None]},
+            {"version": 1, "r2": [], "adopt_all": True},
         ]:
             with self.subTest(fields=list(extras)), self.assertRaises(CatalogError):
                 self.expected_extras(extras)

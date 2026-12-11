@@ -91,43 +91,27 @@ FORBIDDEN_LEAKAGE_RE = re.compile(
 
 
 def _load_default_recipe_yaml() -> str:
-    return (
-        resources.files("research_datasets")
-        .joinpath("default_training_recipe.yaml")
-        .read_text(encoding="utf-8")
-    )
+    return resources.files("research_datasets").joinpath("default_training_recipe.yaml").read_text(encoding="utf-8")
 
 
 DEFAULT_TRAINING_RECIPE_YAML: str = _load_default_recipe_yaml()
 
 
-def audit_features(
-    columns: Sequence[str], frame: pd.DataFrame | None = None
-) -> pd.DataFrame:
+def audit_features(columns: Sequence[str], frame: pd.DataFrame | None = None) -> pd.DataFrame:
     """Reject universe-ranking tokens, leakage names, indicators, and cursor pointers from X."""
     hits: list[dict[str, str]] = []
     for col in columns:
         name = str(col)
         delim = f"_{name.lower()}_"
         for tok in EXCLUDED_FEATURE_TOKENS:
-            if f"_{tok.lower()}_" in delim or (
-                tok == "turnover" and tok in name.lower()
-            ):
-                hits.append(
-                    {"feature": name, "rule": "excluded_universe_field", "match": tok}
-                )
-        if (
-            name in POINTER_COLUMNS
-            or name.endswith(("_idx", "_snap_id", "_cursor"))
-            or name == "row_id"
-        ):
+            if f"_{tok.lower()}_" in delim or (tok == "turnover" and tok in name.lower()):
+                hits.append({"feature": name, "rule": "excluded_universe_field", "match": tok})
+        if name in POINTER_COLUMNS or name.endswith(("_idx", "_snap_id", "_cursor")) or name == "row_id":
             hits.append({"feature": name, "rule": "pointer_column", "match": name})
         if INDICATOR_PATTERN.search(name):
             hits.append({"feature": name, "rule": "missing_indicator", "match": name})
         if FORBIDDEN_LEAKAGE_RE.match(name):
-            hits.append(
-                {"feature": name, "rule": "forbidden_leakage_name", "match": name}
-            )
+            hits.append({"feature": name, "rule": "forbidden_leakage_name", "match": name})
     del frame
     return pd.DataFrame(hits, columns=["feature", "rule", "match"])
 
@@ -136,23 +120,13 @@ def _check_identifier_token(token: str, path: str) -> None:
     if not token:
         return
     if FORBIDDEN_LEAKAGE_RE.match(token) or INDICATOR_PATTERN.search(token):
-        raise ValueError(
-            f"RECIPE_FORBIDDEN_LEAKAGE_COLUMN: {path} references forbidden identifier {token!r}"
-        )
+        raise ValueError(f"RECIPE_FORBIDDEN_LEAKAGE_COLUMN: {path} references forbidden identifier {token!r}")
     delim = f"_{token.lower()}_"
     for bad in EXCLUDED_FEATURE_TOKENS:
         if f"_{bad.lower()}_" in delim or (bad == "turnover" and bad in token.lower()):
-            raise ValueError(
-                f"RECIPE_FORBIDDEN_LEAKAGE_COLUMN: {path} references excluded field {token!r}"
-            )
-    if (
-        token in POINTER_COLUMNS
-        or token.endswith(("_idx", "_snap_id", "_cursor"))
-        or token == "row_id"
-    ):
-        raise ValueError(
-            f"RECIPE_FORBIDDEN_LEAKAGE_COLUMN: {path} references pointer column {token!r}"
-        )
+            raise ValueError(f"RECIPE_FORBIDDEN_LEAKAGE_COLUMN: {path} references excluded field {token!r}")
+    if token in POINTER_COLUMNS or token.endswith(("_idx", "_snap_id", "_cursor")) or token == "row_id":
+        raise ValueError(f"RECIPE_FORBIDDEN_LEAKAGE_COLUMN: {path} references pointer column {token!r}")
 
 
 def _scan_recipe_tokens(value: Any, path: str) -> None:
@@ -203,9 +177,7 @@ def validate_recipe(
     _scan_recipe_tokens(parsed, "root")
     groups = parsed.get("feature_groups")
     if not isinstance(groups, dict) or not groups:
-        raise ValueError(
-            "RECIPE_MISSING_FEATURE_GROUPS: non-empty feature_groups required"
-        )
+        raise ValueError("RECIPE_MISSING_FEATURE_GROUPS: non-empty feature_groups required")
 
     unknown = sorted(set(groups) - set(FEATURE_GROUPS))
     if unknown:
@@ -218,28 +190,19 @@ def validate_recipe(
                 f"RECIPE_INVALID_GROUP_CONFIG: {gname!r} must be a mapping"
             )
         if "enabled" in gcfg and not isinstance(gcfg["enabled"], bool):
-            raise ValueError(
-                f"RECIPE_INVALID_GROUP_CONFIG: {gname!r}.enabled must be bool"
-            )
+            raise ValueError(f"RECIPE_INVALID_GROUP_CONFIG: {gname!r}.enabled must be bool")
         if "windows" in gcfg:
             wins = gcfg["windows"]
             if (
                 not isinstance(wins, list)
                 or not wins
-                or any(
-                    isinstance(w, bool) or not isinstance(w, int) or w <= 0 or w > 2520
-                    for w in wins
-                )
+                or any(isinstance(w, bool) or not isinstance(w, int) or w <= 0 or w > 2520 for w in wins)
             ):
-                raise ValueError(
-                    f"RECIPE_INVALID_WINDOW: {gname!r}.windows must be ints in [1, 2520]"
-                )
+                raise ValueError(f"RECIPE_INVALID_WINDOW: {gname!r}.windows must be ints in [1, 2520]")
         if gcfg.get("enabled", True):
             enabled_any = True
     if not enabled_any:
-        raise ValueError(
-            "RECIPE_NO_ENABLED_GROUPS: at least one feature group must be enabled"
-        )
+        raise ValueError("RECIPE_NO_ENABLED_GROUPS: at least one feature group must be enabled")
 
     time_policy = str(parsed.get("time_policy", "public_reconstructed"))
     clocks.policy(time_policy)
@@ -251,30 +214,17 @@ def validate_recipe(
     if (
         not isinstance(horizons, list)
         or not horizons
-        or any(
-            isinstance(h, bool) or not isinstance(h, int) or h <= 0 or h > 756
-            for h in horizons
-        )
+        or any(isinstance(h, bool) or not isinstance(h, int) or h <= 0 or h > 756 for h in horizons)
     ):
-        raise ValueError(
-            "RECIPE_INVALID_HORIZONS: horizons_trading_days must be ints in [1, 756]"
-        )
+        raise ValueError("RECIPE_INVALID_HORIZONS: horizons_trading_days must be ints in [1, 756]")
 
     exclude_cols = parsed.get("exclude_columns") or []
-    if not isinstance(exclude_cols, list) or any(
-        not isinstance(c, str) for c in exclude_cols
-    ):
-        raise ValueError(
-            "RECIPE_INVALID_EXCLUDE: exclude_columns must be a list of strings"
-        )
+    if not isinstance(exclude_cols, list) or any(not isinstance(c, str) for c in exclude_cols):
+        raise ValueError("RECIPE_INVALID_EXCLUDE: exclude_columns must be a list of strings")
 
     bridge_cols = parsed.get("bridge_columns") or []
-    if not isinstance(bridge_cols, list) or any(
-        not isinstance(c, str) for c in bridge_cols
-    ):
-        raise ValueError(
-            "RECIPE_INVALID_BRIDGE: bridge_columns must be a list of strings"
-        )
+    if not isinstance(bridge_cols, list) or any(not isinstance(c, str) for c in bridge_cols):
+        raise ValueError("RECIPE_INVALID_BRIDGE: bridge_columns must be a list of strings")
 
     sha = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
     return parsed, raw_text, sha
@@ -311,10 +261,7 @@ def _write_verified_part(
     op_hash: str,
 ) -> None:
     part_path.parent.mkdir(parents=True, exist_ok=True)
-    arrays = {
-        col: pa.array(frame[col].to_numpy(dtype=np.float32), type=pa.float32())
-        for col in declared_cols
-    }
+    arrays = {col: pa.array(frame[col].to_numpy(dtype=np.float32), type=pa.float32()) for col in declared_cols}
     table = pa.table(arrays)
     existing_meta = dict(table.schema.metadata or {})
     existing_meta.update(
@@ -385,9 +332,7 @@ def _trailing_dvol_21d(
     n_a, n_s = price_store.data.shape[0], price_store.data.shape[1]
     if n == 0 or n_s == 0 or n_a == 0:
         return out
-    valid = (
-        (asset_idxs >= 0) & (asset_idxs < n_a) & (sess_idxs >= 0) & (sess_idxs < n_s)
-    )
+    valid = (asset_idxs >= 0) & (asset_idxs < n_a) & (sess_idxs >= 0) & (sess_idxs < n_s)
     if not valid.any():
         return out
     close_ch = price_store.channel("close_raw")
@@ -404,13 +349,7 @@ def _trailing_dvol_21d(
         vol_r = vol_ch[a0:a1].astype(np.float64)
         inv_r = inv_ch[a0:a1].astype(np.float64)
         bad = np.isfinite(inv_r) & (inv_r > 0.5)
-        ok = (
-            ~bad
-            & np.isfinite(close_r)
-            & (close_r > 0.0)
-            & np.isfinite(vol_r)
-            & (vol_r >= 0.0)
-        )
+        ok = ~bad & np.isfinite(close_r) & (close_r > 0.0) & np.isfinite(vol_r) & (vol_r >= 0.0)
         dv = np.where(ok, close_r * vol_r, 0.0)
         csum = np.zeros((m, n_s + 1), dtype=np.float64)
         ccnt = np.zeros((m, n_s + 1), dtype=np.int32)
@@ -533,11 +472,7 @@ def _build_anchors(
             else:
                 ev_ends[i] = s0
 
-    entry_vals = (
-        cands["entry_session"].tolist()
-        if "entry_session" in cands.columns
-        else [None] * n
-    )
+    entry_vals = cands["entry_session"].tolist() if "entry_session" in cands.columns else [None] * n
     in_uni = (
         cands["in_universe"].fillna(False).to_numpy(dtype=bool)
         if "in_universe" in cands.columns
@@ -570,19 +505,12 @@ def _build_anchors(
                 if len(fin_q):
                     snap_sh[sp_i] = float(sh_vec[int(fin_q[-1])])
                     ep_day = (
-                        pd.Timestamp(
-                            int(fund_store.snap_epoch_ns[sp_i]), unit="ns", tz="UTC"
-                        )
+                        pd.Timestamp(int(fund_store.snap_epoch_ns[sp_i]), unit="ns", tz="UTC")
                         .tz_convert(clocks.NEW_YORK)
                         .date()
                     )
-                    pos_s = (
-                        int(np.searchsorted(cal_ords, ep_day.toordinal(), side="right"))
-                        - 1
-                    )
-                    snap_s_idx[sp_i] = (
-                        max(0, min(pos_s, n_s - 1)) if len(cal_ords) else -1
-                    )
+                    pos_s = int(np.searchsorted(cal_ords, ep_day.toordinal(), side="right")) - 1
+                    snap_s_idx[sp_i] = max(0, min(pos_s, n_s - 1)) if len(cal_ords) else -1
         for i in range(n):
             if is_bench[i]:
                 continue
@@ -621,11 +549,7 @@ def _build_anchors(
                         and raw_ref > 0.0
                     ):
                         cand_m = (adj_sig / px_r) / (adj_ref / raw_ref)
-                        if (
-                            np.isfinite(cand_m)
-                            and cand_m > 0.0
-                            and not (0.8 <= cand_m <= 1.25)
-                        ):
+                        if np.isfinite(cand_m) and cand_m > 0.0 and not (0.8 <= cand_m <= 1.25):
                             split_mult = cand_m
             mc_val = snap_sh[sp_id] * split_mult * px_r
             if np.isfinite(mc_val) and mc_val > 0.0:
@@ -679,21 +603,13 @@ def _compute_labels(
     af = anchors.frame
     horizon_list, single = _labels.horizons(horizons)
     policy = _labels.terminal_policy(None)
-    rule = _candidates.membership_rule(
-        "universe_membership" in _candidates.families(version), universe, version
-    )
+    rule = _candidates.membership_rule("universe_membership" in _candidates.families(version), universe, version)
     bench_id = str(version.resolve(benchmark)[0]) if benchmark else ""
     asset_ids = list(dict.fromkeys(af["asset_id"].astype(str)))
     signal_pos = cal.positions(af["signal_session"])
     n_cal = len(cal)
-    first = (
-        cal.days[min(int(signal_pos.min()) + 1, n_cal - 1)] if len(signal_pos) else None
-    )
-    last = (
-        cal.days[min(int(signal_pos.max()) + max(horizon_list), n_cal - 1)]
-        if len(signal_pos)
-        else None
-    )
+    first = cal.days[min(int(signal_pos.min()) + 1, n_cal - 1)] if len(signal_pos) else None
+    last = cal.days[min(int(signal_pos.max()) + max(horizon_list), n_cal - 1)] if len(signal_pos) else None
     if max_date is not None and last is not None:
         last = min(last, max_date)
     inputs = _return_inputs(
@@ -710,9 +626,7 @@ def _compute_labels(
     del inputs
     _clear_version_cache(version)
     manifest_cutoff = clocks.day(version.manifest["cutoff_date"])
-    eff_cutoff = (
-        min(manifest_cutoff, max_date) if max_date is not None else manifest_cutoff
-    )
+    eff_cutoff = min(manifest_cutoff, max_date) if max_date is not None else manifest_cutoff
     y_base = _labels.label_frame(
         af[[*KEYS, "decision_at"]],
         series,
@@ -731,13 +645,9 @@ def _compute_labels(
     pa.default_memory_pool().release_unused()
     rf_arr: np.ndarray | None = None
     if "reference_series" in _candidates.families(version):
-        rf_s = _risk_free_daily(
-            version, series="DTB3", time_policy=time_policy
-        ).reindex(list(cal.days))
+        rf_s = _risk_free_daily(version, series="DTB3", time_policy=time_policy).reindex(list(cal.days))
         if rf_s.isna().any():
-            rf_alt = _risk_free_daily(
-                version, series="DGS3MO", time_policy=time_policy
-            ).reindex(list(cal.days))
+            rf_alt = _risk_free_daily(version, series="DGS3MO", time_policy=time_policy).reindex(list(cal.days))
             rf_s = rf_s.combine_first(rf_alt)
         rf_arr = rf_s.to_numpy(dtype=np.float64)
     return _labels.attach_risk_adjusted_labels(
@@ -763,18 +673,14 @@ def _order_by_dependencies(
     while pending:
         rest: list[tuple[str, Any]] = []
         for name, cfg in pending:
-            deps = [
-                d for d in FEATURE_GROUPS[name].depends_on if d in names and d != name
-            ]
+            deps = [d for d in FEATURE_GROUPS[name].depends_on if d in names and d != name]
             if all(d in done for d in deps):
                 placed.append((name, cfg))
                 done.add(name)
             else:
                 rest.append((name, cfg))
         if len(rest) == len(pending):
-            raise ValueError(
-                "RECIPE_GROUP_DEPENDENCY_CYCLE: " + ", ".join(name for name, _ in rest)
-            )
+            raise ValueError("RECIPE_GROUP_DEPENDENCY_CYCLE: " + ", ".join(name for name, _ in rest))
         pending = rest
     return placed
 
@@ -836,27 +742,17 @@ def materialize(
     eff_policy = str(time_policy or recipe.get("time_policy", "public_reconstructed"))
     clocks.policy(eff_policy)
     eff_sampling = str(sampling or recipe.get("sampling", "weekly"))
-    horizons = tuple(
-        int(h) for h in recipe.get("horizons_trading_days", DEFAULT_HORIZONS)
-    )
+    horizons = tuple(int(h) for h in recipe.get("horizons_trading_days", DEFAULT_HORIZONS))
     max_d = clocks.day(max_date) if max_date is not None else None
     next_d = clocks.day(next_session) if next_session is not None else None
-    if (
-        next_d is not None
-        and max_d is not None
-        and max_d < clocks.day(version.calendar[-1])
-    ):
-        raise ValueError(
-            "next_session requires the latest frozen calendar, not an earlier max_date"
-        )
+    if next_d is not None and max_d is not None and max_d < clocks.day(version.calendar[-1]):
+        raise ValueError("next_session requires the latest frozen calendar, not an earlier max_date")
     eff_end: str | date | None = end
     if max_d is not None:
         eff_end = min(clocks.day(end), max_d) if end is not None else max_d
 
     universe_records = _candidates.records(version.universe)
-    all_assets = list(
-        dict.fromkeys(str(r["asset_id"]) for r in universe_records if r.get("asset_id"))
-    )
+    all_assets = list(dict.fromkeys(str(r["asset_id"]) for r in universe_records if r.get("asset_id")))
     bench_ids = version.resolve(benchmark) if benchmark else []
     bench_id = str(bench_ids[0]) if bench_ids else None
 
@@ -869,9 +765,7 @@ def materialize(
         {
             "dataset_id": str(version.id),
             "manifest_sha256": str(version.manifest_sha256),
-            "symbols": selected_assets
-            if (symbols is not None and symbols != "all")
-            else "default",
+            "symbols": selected_assets if (symbols is not None and symbols != "all") else "default",
             "start": str(start) if start is not None else "",
             "end": str(eff_end) if eff_end is not None else "",
             "max_date": max_d.isoformat() if max_d is not None else "",
@@ -891,11 +785,7 @@ def materialize(
     stores_dir = mat_root / "stores"
     parts_dir = mat_root / "parts"
 
-    cal_sessions = (
-        [d for d in version.calendar if clocks.day(d) <= max_d]
-        if max_d is not None
-        else version.calendar
-    )
+    cal_sessions = [d for d in version.calendar if clocks.day(d) <= max_d] if max_d is not None else version.calendar
     cal = _candidates.calendar(version, cal_sessions, next_session=next_d)
     dedup_dropped = 0
     want_bench_idx = all_assets.index(bench_id) if bench_id in all_assets else -1
@@ -928,9 +818,7 @@ def materialize(
             assert _preloaded_price_store is not None
             pstore = _preloaded_price_store
         else:
-            pstore = build_price_store(
-                version, all_assets, cal.days, benchmark_id=bench_id, max_date=max_d
-            )
+            pstore = build_price_store(version, all_assets, cal.days, benchmark_id=bench_id, max_date=max_d)
             # Persist PriceStore immediately and reopen memory-mapped so FundStore/EventStore
             # builds do not stack their RSS on top of the 570 MB writable PriceStore array.
             pstore.save(stores_dir)
@@ -1066,9 +954,7 @@ def materialize(
     declared_by_group: dict[str, list[str]] = {}
     ordered_groups: list[tuple[str, str, list[str]]] = []
 
-    active_specs: list[
-        tuple[str, Any, dict[str, Any], list[str], str, Path, list[str]]
-    ] = []
+    active_specs: list[tuple[str, Any, dict[str, Any], list[str], str, Path, list[str]]] = []
     all_cols: list[str] = []
     op_hash_by_group: dict[str, str] = {}
     for gname, gcfg in _order_by_dependencies(
@@ -1081,9 +967,7 @@ def materialize(
         }
         if spec.depends_on:
             # A dependency's operator hash invalidates this group's cached part too.
-            merged_params["_deps"] = {
-                dep: op_hash_by_group.get(dep, "absent") for dep in spec.depends_on
-            }
+            merged_params["_deps"] = {dep: op_hash_by_group.get(dep, "absent") for dep in spec.depends_on}
         declared = list(group_columns(gname, merged_params))
         op_hash = spec.operator_hash(merged_params)
         op_hash_by_group[gname] = op_hash
@@ -1092,17 +976,13 @@ def materialize(
         part_paths[gname] = str(p_path)
         declared_by_group[gname] = declared
         ordered_groups.append((gname, str(p_path), list(kept)))
-        active_specs.append(
-            (gname, spec, merged_params, declared, op_hash, p_path, kept)
-        )
+        active_specs.append((gname, spec, merged_params, declared, op_hash, p_path, kept))
         all_cols.extend(kept)
 
     # Enforce hard physical barrier: pointer columns & forbidden tokens never enter X
     hits = audit_features(list(all_cols))
     if not hits.empty:
-        raise DatasetError(
-            "INTEGRITY", f"特征矩阵审计未通过：{hits.to_dict('records')}"
-        )
+        raise DatasetError("INTEGRITY", f"特征矩阵审计未通过：{hits.to_dict('records')}")
 
     n_rows = len(anchors.frame)
     # Allocate monolithic (C, N).T float32 buffer only when callers request in-memory mat.X.
@@ -1159,9 +1039,7 @@ def materialize(
             built_parts[gname] = (p_path, op_hash, declared)
             if mat is not None:
                 for j, c in enumerate(kept):
-                    mat[:, col_offset + j] = part_df[c].to_numpy(
-                        dtype=np.float32, copy=False
-                    )
+                    mat[:, col_offset + j] = part_df[c].to_numpy(dtype=np.float32, copy=False)
                 col_offset += len(kept)
             del part_df
         else:
@@ -1190,9 +1068,7 @@ def materialize(
             built_parts[gname] = (p_path, op_hash, declared)
             if mat is not None:
                 for j, c in enumerate(kept):
-                    mat[:, col_offset + j] = built[c].to_numpy(
-                        dtype=np.float32, copy=False
-                    )
+                    mat[:, col_offset + j] = built[c].to_numpy(dtype=np.float32, copy=False)
                 col_offset += len(kept)
             recomputed_groups.append(gname)
             del built
@@ -1235,11 +1111,7 @@ def materialize(
                 time_policy=eff_policy,
                 max_date=max_d,
             )
-            cat_cols = [
-                c
-                for c in y_df.columns
-                if isinstance(y_df[c].dtype, pd.CategoricalDtype)
-            ]
+            cat_cols = [c for c in y_df.columns if isinstance(y_df[c].dtype, pd.CategoricalDtype)]
             if cat_cols:
                 y_serializable = y_df.copy()
                 for c in cat_cols:

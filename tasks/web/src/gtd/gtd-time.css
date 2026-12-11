@@ -101,16 +101,16 @@
   font-variant-numeric: tabular-nums;
   text-align: left;
 }
-.gtd-time [data-level="0"] {
+.gtd-time [data-level='0'] {
   background: var(--pc-surface-2);
 }
-.gtd-time [data-level="1"] {
+.gtd-time [data-level='1'] {
   background: var(--pc-accent-bg);
 }
-.gtd-time [data-level="2"] {
+.gtd-time [data-level='2'] {
   background: color-mix(in srgb, var(--pc-accent) 25%, var(--pc-surface));
 }
-.gtd-time [data-level="3"] {
+.gtd-time [data-level='3'] {
   background: color-mix(in srgb, var(--pc-accent) 45%, var(--pc-surface));
 }
 .gtd-time .gtd-time-month-day.is-outside,
@@ -176,13 +176,13 @@
 .gtd-time .gtd-time-bar > span {
   flex-basis: 0;
 }
-.gtd-time .gtd-time-bar [data-area="work"] {
+.gtd-time .gtd-time-bar [data-area='work'] {
   background: var(--gtd-time-work);
 }
-.gtd-time .gtd-time-bar [data-area="personal"] {
+.gtd-time .gtd-time-bar [data-area='personal'] {
   background: var(--gtd-time-personal);
 }
-.gtd-time .gtd-time-bar [data-area="unassigned"] {
+.gtd-time .gtd-time-bar [data-area='unassigned'] {
   background: var(--gtd-time-unassigned);
 }
 .gtd-time .gtd-time-bar-day {

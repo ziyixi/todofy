@@ -1,0 +1,7 @@
+{
+  "workerd-cpu.mts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  }
+}

@@ -14,8 +14,7 @@ FIXTURES = REPO / "contracts/storage-objects-v1/fixtures"
 
 def content_hash(data):
     blocks = (
-        hashlib.sha256(data[index : index + 4 * 1024 * 1024]).digest()
-        for index in range(0, len(data), 4 * 1024 * 1024)
+        hashlib.sha256(data[index : index + 4 * 1024 * 1024]).digest() for index in range(0, len(data), 4 * 1024 * 1024)
     )
     return hashlib.sha256(b"".join(blocks)).hexdigest()
 

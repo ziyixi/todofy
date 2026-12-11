@@ -8,12 +8,21 @@ import tempfile
 import unittest
 from unittest.mock import Mock
 
-SPEC = importlib.util.spec_from_file_location("router_connections", Path(__file__).absolute().parents[1] / "check_connections.py")
+SPEC = importlib.util.spec_from_file_location(
+    "router_connections", Path(__file__).absolute().parents[1] / "check_connections.py"
+)
 connections = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(connections)
 ACCOUNT = "a" * 32
 PRIVATE_TOKEN = "synthetic-private-bypass-token-never-print"
-NAMES = ["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY", "CODEX_ACCESS_CLIENT_ID", "CODEX_ACCESS_CLIENT_SECRET", "MODEL_ROUTER_NEWSLETTER_TOKEN"]
+NAMES = [
+    "ANTHROPIC_API_KEY",
+    "GEMINI_API_KEY",
+    "OPENAI_API_KEY",
+    "CODEX_ACCESS_CLIENT_ID",
+    "CODEX_ACCESS_CLIENT_SECRET",
+    "MODEL_ROUTER_NEWSLETTER_TOKEN",
+]
 
 
 class ConnectionReadiness(unittest.TestCase):
@@ -23,7 +32,7 @@ class ConnectionReadiness(unittest.TestCase):
         self.root = Path(temporary.name)
         (self.root / "model-router").mkdir()
         (self.root / "model-router/wrangler.toml").write_text(f'name = "model-router"\naccount_id = "{ACCOUNT}"\n')
-        (self.root / "model-router/app.toml").write_text('[[workers]]\nowner_machine_secrets = ' + repr(NAMES) + '\n')
+        (self.root / "model-router/app.toml").write_text("[[workers]]\nowner_machine_secrets = " + repr(NAMES) + "\n")
 
     def check(self, listed):
         api = Mock()

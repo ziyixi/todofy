@@ -1119,6 +1119,7 @@ jobs:
               echo "Checked and built in: $REUSED_RUN_URL"
             fi
             echo
+            # shellcheck disable=SC2016 # the backticks are Markdown in the release notes
             echo 'Chrome install: `npm run install-extension -- <this zip>` in recall/extension (recall/extension/README.md).'
             echo 'iPhone: download recall-orion-v<version>.zip into Files, then Orion > Extensions > + > Install from file. See recall/docs/mobile.md.'
           } > "$RUNNER_TEMP/release-notes.md"

@@ -27,11 +27,7 @@ class Api:
         if provider not in {"cloudflare", "github"} or not token:
             raise ReleaseError("PROVIDER_CREDENTIAL_MISSING")
         self.provider, self.token = provider, token
-        self.base = (
-            "https://api.cloudflare.com/client/v4"
-            if provider == "cloudflare"
-            else "https://api.github.com"
-        )
+        self.base = "https://api.cloudflare.com/client/v4" if provider == "cloudflare" else "https://api.github.com"
         self.opener = opener or urllib.request.build_opener(NoRedirect())
 
     def call(self, path, *, method="GET", body=None, include_metadata=False):
@@ -44,11 +40,7 @@ class Api:
             r"/repos/[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*/compare/[0-9a-f]{40}\.\.\.[0-9a-f]{40}",
             path,
         )
-        if (
-            not path.startswith("/")
-            or (".." in path and not comparison)
-            or "\n" in path
-        ):
+        if not path.startswith("/") or (".." in path and not comparison) or "\n" in path:
             raise ReleaseError("PROVIDER_PATH_INVALID")
         request = urllib.request.Request(
             self.base + path,
@@ -59,11 +51,7 @@ class Api:
                 "Accept": "application/json",
                 "Content-Type": content_type,
                 "User-Agent": "TodofyPersonalCloud/1.0",
-                **(
-                    {"X-GitHub-Api-Version": "2022-11-28"}
-                    if self.provider == "github"
-                    else {}
-                ),
+                **({"X-GitHub-Api-Version": "2022-11-28"} if self.provider == "github" else {}),
             },
         )
         try:
@@ -78,9 +66,7 @@ class Api:
                     {
                         "event": "release_provider_failure",
                         "provider": self.provider,
-                        "method": method
-                        if method in {"GET", "POST", "PUT", "PATCH", "DELETE"}
-                        else "other",
+                        "method": method if method in {"GET", "POST", "PUT", "PATCH", "DELETE"} else "other",
                         "http_status": error.code,
                     }
                 ),

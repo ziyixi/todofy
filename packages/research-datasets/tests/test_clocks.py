@@ -43,9 +43,7 @@ def filing(uid: str, accepted: str, filing_date: str | None) -> dict:
 
 class ClockTest(unittest.TestCase):
     def test_decision_is_0600_new_york_on_entry_session_across_dst(self) -> None:
-        calendar = clocks.Calendar(
-            ["2026-01-02", "2026-01-05", "2026-03-06", "2026-03-09"]
-        )
+        calendar = clocks.Calendar(["2026-01-02", "2026-01-05", "2026-03-06", "2026-03-09"])
         # Signal 2026-01-02 enters on 01-05 (EST); signal 03-06 enters on 03-09 (EDT).
         self.assertEqual(calendar.decision_at(1), pd.Timestamp("2026-01-05T11:00Z"))
         self.assertEqual(calendar.decision_at(3), pd.Timestamp("2026-03-09T10:00Z"))
@@ -68,12 +66,8 @@ class ClockTest(unittest.TestCase):
         self.assertEqual(counts(calendar, rows).tolist(), [0, 1, 2])
         self.assertEqual(calendar.open_at(3), pd.Timestamp("2026-03-09T13:30Z"))
         # observed_content accepts captures until 09:00 New York on the entry session.
-        self.assertEqual(
-            calendar.capture_deadline(1), pd.Timestamp("2026-01-05T14:00Z")
-        )
-        self.assertEqual(
-            calendar.capture_deadline(3), pd.Timestamp("2026-03-09T13:00Z")
-        )
+        self.assertEqual(calendar.capture_deadline(1), pd.Timestamp("2026-01-05T14:00Z"))
+        self.assertEqual(calendar.capture_deadline(3), pd.Timestamp("2026-03-09T13:00Z"))
         self.assertTrue(pd.isna(calendar.capture_deadline(4)))
         self.assertEqual(live.capture_deadline(4), pd.Timestamp("2026-03-10T13:00Z"))
         closes = clocks.Calendar(calendar.days, closes={"2026-03-09": "13:00"})
@@ -90,9 +84,7 @@ class ClockTest(unittest.TestCase):
             ("holiday", "2026-10-12T14:00:00Z", "2026-10-13", "2026-10-13T10:00:00Z"),
             ("undated", "2026-03-06T23:10:00Z", None, "2026-03-06T23:10:00Z"),
         ]
-        frame = pd.DataFrame(
-            [filing(uid, accepted, date) for uid, accepted, date, _ in cases]
-        )
+        frame = pd.DataFrame([filing(uid, accepted, date) for uid, accepted, date, _ in cases])
         public, invalid = clocks.public_clocks(frame, {})
         for row, (uid, _, _, expected) in zip(frame.to_dict("records"), cases):
             with self.subTest(case=uid):
@@ -148,22 +140,11 @@ class ClockTest(unittest.TestCase):
             pd.Timestamp("2026-03-06T20:00:00Z"),
             pd.Timestamp("2026-03-06T20:00:00"),
         ]
-        expected = [
-            clocks.NAT if clock is None else clock.value
-            for clock in map(clocks.clock, values)
-        ]
-        self.assertEqual(
-            clocks.instants(np.array(values, dtype=object)).tolist(), expected
-        )
-        self.assertEqual(
-            expected[:4], [utc("2026-03-06T20:00:00Z")] * 2 + expected[2:4]
-        )
-        public = np.array(
-            [clocks.NAT, utc("2026-03-06T20:00Z"), utc("2026-03-06T20:00Z")]
-        )
-        capture = np.array(
-            [utc("2026-03-06T23:00Z"), clocks.NAT, utc("2026-03-07T02:00Z")]
-        )
+        expected = [clocks.NAT if clock is None else clock.value for clock in map(clocks.clock, values)]
+        self.assertEqual(clocks.instants(np.array(values, dtype=object)).tolist(), expected)
+        self.assertEqual(expected[:4], [utc("2026-03-06T20:00:00Z")] * 2 + expected[2:4])
+        public = np.array([clocks.NAT, utc("2026-03-06T20:00Z"), utc("2026-03-06T20:00Z")])
+        capture = np.array([utc("2026-03-06T23:00Z"), clocks.NAT, utc("2026-03-07T02:00Z")])
         invalid = np.array([False, False, False])
         observed = clocks.available_at(public, invalid, "observed_content", (capture,))
         self.assertEqual(

@@ -236,9 +236,7 @@ _UNVERIFIED_NEWS_PREFIXES: tuple[str, ...] = (
 
 
 def _is_blocked_unverified_news(name: str, *, allow_unverified_news: bool) -> bool:
-    return (not allow_unverified_news) and str(name).startswith(
-        _UNVERIFIED_NEWS_PREFIXES
-    )
+    return (not allow_unverified_news) and str(name).startswith(_UNVERIFIED_NEWS_PREFIXES)
 
 
 # Type D market-wide regime features (identical across all stocks on a given date).
@@ -246,9 +244,7 @@ _TYPE_D_PREFIXES: tuple[str, ...] = ("ref_", "etf_", "crypto_")
 
 
 def _is_sec_semantic_feature(name: str) -> bool:
-    return name.startswith(("ev8k_", "diff_item1a_", "diff_mdna_")) or name == (
-        "diff_substantive_chg_ratio"
-    )
+    return name.startswith(("ev8k_", "diff_item1a_", "diff_mdna_")) or name == ("diff_substantive_chg_ratio")
 
 
 def _classify_feature(name: str) -> str:
@@ -305,20 +301,13 @@ def _sector_gauss_rank(
     """Single-session FF12-conditional GaussRank falling back to full-universe when sector < 15."""
     full_gr = gauss_rank_cross_section(values, sessions, valid_mask)
     vals = np.asarray(values, dtype=np.float64)
-    mask = (
-        np.asarray(valid_mask, dtype=bool)
-        & np.isfinite(vals)
-        & (ind_codes >= 0)
-        & (ind_codes < 12)
-    )
+    mask = np.asarray(valid_mask, dtype=bool) & np.isfinite(vals) & (ind_codes >= 0) & (ind_codes < 12)
     if not mask.any():
         return full_gr
 
     valid_idx = np.flatnonzero(mask)
     sub_v = vals[valid_idx]
-    g_codes = sessions[valid_idx].astype(np.int64, copy=False) * 16 + ind_codes[
-        valid_idx
-    ].astype(np.int64, copy=False)
+    g_codes = sessions[valid_idx].astype(np.int64, copy=False) * 16 + ind_codes[valid_idx].astype(np.int64, copy=False)
     k = len(valid_idx)
     order = np.lexsort((sub_v, g_codes))
     g_s = g_codes[order]
@@ -396,13 +385,9 @@ def build_tier1_features(
     cs_mask = in_uni & ~is_bench
 
     if "ind_ff12_code" in x_raw.columns:
-        raw_ind = pd.to_numeric(x_raw["ind_ff12_code"], errors="coerce").to_numpy(
-            dtype=np.float64
-        )
+        raw_ind = pd.to_numeric(x_raw["ind_ff12_code"], errors="coerce").to_numpy(dtype=np.float64)
         ok_ind = np.isfinite(raw_ind) & (raw_ind >= 0) & (raw_ind < 12)
-        ind_codes = np.where(ok_ind, np.nan_to_num(raw_ind, nan=12.0), 12.0).astype(
-            np.int32
-        )
+        ind_codes = np.where(ok_ind, np.nan_to_num(raw_ind, nan=12.0), 12.0).astype(np.int32)
     else:
         ind_codes = np.full(n, 12, dtype=np.int32)
 
@@ -421,33 +406,25 @@ def build_tier1_features(
     fund_age_cols = [
         c
         for c in x_raw.columns
-        if c.endswith("_age_days")
-        and c not in {"earn_sue_age_days", "txt_age_days", "fund_age_days"}
+        if c.endswith("_age_days") and c not in {"earn_sue_age_days", "txt_age_days", "fund_age_days"}
     ]
     if fund_age_cols:
         age_mat = np.column_stack(
-            [
-                pd.to_numeric(x_raw[c], errors="coerce").to_numpy(dtype=np.float64)
-                for c in fund_age_cols
-            ]
+            [pd.to_numeric(x_raw[c], errors="coerce").to_numpy(dtype=np.float64) for c in fund_age_cols]
         )
         with np.errstate(invalid="ignore"):
             any_fin = np.any(np.isfinite(age_mat), axis=1)
             f_age = np.full(n, np.nan, dtype=np.float64)
             if any_fin.any():
                 f_age[any_fin] = np.nanmin(age_mat[any_fin], axis=1)
-        out_cols["fund_age_days"] = np.where(
-            np.isfinite(f_age), np.maximum(f_age, 0.0), np.nan
-        ).astype(np.float32)
+        out_cols["fund_age_days"] = np.where(np.isfinite(f_age), np.maximum(f_age, 0.0), np.nan).astype(np.float32)
         col_types["tier2_c_sparse"].append("fund_age_days")
 
     for raw_name in x_raw.columns:
         if (
             raw_name in _TYPE_B_DROP_COLS
             or raw_name in fund_age_cols
-            or _is_blocked_unverified_news(
-                str(raw_name), allow_unverified_news=allow_unverified_news
-            )
+            or _is_blocked_unverified_news(str(raw_name), allow_unverified_news=allow_unverified_news)
         ):
             col_types["dropped"].append(str(raw_name))
             continue
@@ -456,18 +433,12 @@ def build_tier1_features(
         out_name = _INVERT_MULTIPLES.get(str(raw_name), str(raw_name))
         if raw_name in _INVERT_MULTIPLES:
             with np.errstate(divide="ignore", invalid="ignore"):
-                arr = np.where(
-                    np.isfinite(arr) & (np.abs(arr) > 1e-6), 1.0 / arr, np.nan
-                )
+                arr = np.where(np.isfinite(arr) & (np.abs(arr) > 1e-6), 1.0 / arr, np.nan)
 
         arr = _clip_physical_domain(out_name, arr)
 
         # Drop strictly empty (0% finite) placeholder columns.
-        if (
-            out_name != "ind_ff12_code"
-            and not _is_sec_semantic_feature(out_name)
-            and not np.any(np.isfinite(arr))
-        ):
+        if out_name != "ind_ff12_code" and not _is_sec_semantic_feature(out_name) and not np.any(np.isfinite(arr)):
             col_types["dropped"].append(out_name)
             continue
 
@@ -525,16 +496,11 @@ def _compact_labels_frame(y_df: pd.DataFrame, horizons: Sequence[int]) -> pd.Dat
     cols = [c for c in wanted if c in y_df.columns]
     out = y_df[cols].copy()
     if "signal_session" in out.columns:
-        out["signal_session"] = [
-            clocks.day(v).isoformat() for v in out["signal_session"]
-        ]
+        out["signal_session"] = [clocks.day(v).isoformat() for v in out["signal_session"]]
     for h in horizons:
         ec = f"h{int(h)}_exit_session"
         if ec in out.columns:
-            out[ec] = [
-                clocks.day(v).isoformat() if pd.notna(v) and v is not None else ""
-                for v in out[ec]
-            ]
+            out[ec] = [clocks.day(v).isoformat() if pd.notna(v) and v is not None else "" for v in out[ec]]
     for col in out.columns:
         if pd.api.types.is_float_dtype(out[col].dtype):
             out[col] = out[col].astype(np.float32)
@@ -679,11 +645,7 @@ def _transform_tier1_column(
     arr = _clip_physical_domain(out_name, arr)
 
     # Drop strictly empty (0% finite) placeholder columns.
-    if (
-        out_name != "ind_ff12_code"
-        and not _is_sec_semantic_feature(out_name)
-        and not np.any(np.isfinite(arr))
-    ):
+    if out_name != "ind_ff12_code" and not _is_sec_semantic_feature(out_name) and not np.any(np.isfinite(arr)):
         return out_name, "dropped", None
 
     ctype = _classify_feature(out_name)
@@ -780,13 +742,9 @@ def _stream_tier1_x_shards(
     for _gname, p_path, kept_cols in ordered_groups:
         if "ind_ff12_code" in kept_cols:
             ind_tbl = pq.read_table(p_path, columns=["ind_ff12_code"])
-            raw_ind = pd.to_numeric(
-                ind_tbl.column(0).to_pandas(), errors="coerce"
-            ).to_numpy(dtype=np.float64)
+            raw_ind = pd.to_numeric(ind_tbl.column(0).to_pandas(), errors="coerce").to_numpy(dtype=np.float64)
             ok_ind = np.isfinite(raw_ind) & (raw_ind >= 0) & (raw_ind < 12)
-            ind_codes = np.where(ok_ind, np.nan_to_num(raw_ind, nan=12.0), 12.0).astype(
-                np.int32
-            )
+            ind_codes = np.where(ok_ind, np.nan_to_num(raw_ind, nan=12.0), 12.0).astype(np.int32)
             del ind_tbl, raw_ind
             break
 
@@ -797,8 +755,7 @@ def _stream_tier1_x_shards(
         age_in_group = [
             c
             for c in kept_cols
-            if c.endswith("_age_days")
-            and c not in {"earn_sue_age_days", "txt_age_days", "fund_age_days"}
+            if c.endswith("_age_days") and c not in {"earn_sue_age_days", "txt_age_days", "fund_age_days"}
         ]
         if age_in_group:
             fund_age_sources.append((p_path, age_in_group))
@@ -821,17 +778,13 @@ def _stream_tier1_x_shards(
             for p_path, age_cols in fund_age_sources:
                 age_tbl = pq.read_table(p_path, columns=age_cols)
                 for col_i in range(age_tbl.num_columns):
-                    vals = pd.to_numeric(
-                        age_tbl.column(col_i).to_pandas(), errors="coerce"
-                    ).to_numpy(dtype=np.float64)
+                    vals = pd.to_numeric(age_tbl.column(col_i).to_pandas(), errors="coerce").to_numpy(dtype=np.float64)
                     fin = np.isfinite(vals)
                     if fin.any():
                         take = fin & (~np.isfinite(f_age) | (vals < f_age))
                         f_age[take] = vals[take]
                 del age_tbl
-            f_age_out = np.where(
-                np.isfinite(f_age), np.maximum(f_age, 0.0), np.nan
-            ).astype(np.float32)
+            f_age_out = np.where(np.isfinite(f_age), np.maximum(f_age, 0.0), np.nan).astype(np.float32)
             age_tmp = tmp_dir / "g_000_fund_age.parquet"
             pq.write_table(
                 pa.table({"fund_age_days": pa.array(f_age_out, type=pa.float32())}),
@@ -863,9 +816,7 @@ def _stream_tier1_x_shards(
                 for c in kept_cols
                 if c not in _TYPE_B_DROP_COLS
                 and c not in fund_age_set
-                and not _is_blocked_unverified_news(
-                    str(c), allow_unverified_news=allow_unverified_news
-                )
+                and not _is_blocked_unverified_news(str(c), allow_unverified_news=allow_unverified_news)
             ]
             # Record dropped columns in exact column order.
             if not read_cols:
@@ -879,9 +830,7 @@ def _stream_tier1_x_shards(
                 if (
                     raw_name in _TYPE_B_DROP_COLS
                     or raw_name in fund_age_set
-                    or _is_blocked_unverified_news(
-                        str(raw_name), allow_unverified_news=allow_unverified_news
-                    )
+                    or _is_blocked_unverified_news(str(raw_name), allow_unverified_news=allow_unverified_news)
                 ):
                     col_types["dropped"].append(str(raw_name))
                     continue
@@ -921,13 +870,7 @@ def _stream_tier1_x_shards(
         if "ind_ff12_code" not in emitted_cols:
             ind_tmp = tmp_dir / "g_999_ind.parquet"
             pq.write_table(
-                pa.table(
-                    {
-                        "ind_ff12_code": pa.array(
-                            ind_codes.astype(np.float32), type=pa.float32()
-                        )
-                    }
-                ),
+                pa.table({"ind_ff12_code": pa.array(ind_codes.astype(np.float32), type=pa.float32())}),
                 ind_tmp,
                 row_group_size=step,
                 compression="snappy",
@@ -954,15 +897,11 @@ def _stream_tier1_x_shards(
             col_arrays: dict[str, pa.ChunkedArray] = {}
             for rdr in readers:
                 rg_tbl = rdr.read_row_group(part_i)
-                for col_name, col_arr in zip(
-                    rg_tbl.schema.names, rg_tbl.columns, strict=True
-                ):
+                for col_name, col_arr in zip(rg_tbl.schema.names, rg_tbl.columns, strict=True):
                     col_arrays[col_name] = col_arr
                 del rg_tbl
             ordered_names = [c for c in tier1_columns if c in col_arrays]
-            chunk_tbl = pa.table(
-                [col_arrays[c] for c in ordered_names], names=ordered_names
-            )
+            chunk_tbl = pa.table([col_arrays[c] for c in ordered_names], names=ordered_names)
             written_parts = _write_parquet_table_bounded(
                 chunk_tbl,
                 out_dir,
@@ -1000,9 +939,7 @@ def build_server_training_bundle(
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     _, norm_yaml, r_sha = validate_recipe(
-        recipe_yaml
-        if recipe_yaml is not None
-        else (dataset.recipe_yaml() if hasattr(dataset, "recipe_yaml") else None)
+        recipe_yaml if recipe_yaml is not None else (dataset.recipe_yaml() if hasattr(dataset, "recipe_yaml") else None)
     )
 
     # Fallback gracefully if benchmark ETF (e.g. SPY) is absent in a tiny synthetic test fixture.
@@ -1026,9 +963,7 @@ def build_server_training_bundle(
         cancel_check=cancel_check,
     )
     assert mat.stores is not None and mat.y is not None
-    horizons = tuple(
-        int(h) for h in mat.recipe.get("horizons_trading_days", DEFAULT_JAX_HORIZONS)
-    )
+    horizons = tuple(int(h) for h in mat.recipe.get("horizons_trading_days", DEFAULT_JAX_HORIZONS))
     anc_frame = mat.anchors.frame
     anc_order_sha = str(mat.anchors.order_sha256)
     anc_sampling = str(mat.anchors.sampling)
@@ -1042,17 +977,12 @@ def build_server_training_bundle(
         on_progress("writing_training_bundle", "anchors.parquet", 1, 4)
     anc_df = anc_frame.copy()
     anc_df["asset_id"] = anc_df["asset_id"].astype(str)
-    anc_df["signal_session"] = [
-        clocks.day(v).isoformat() for v in anc_df["signal_session"]
-    ]
+    anc_df["signal_session"] = [clocks.day(v).isoformat() for v in anc_df["signal_session"]]
     anc_df["entry_session"] = [
-        clocks.day(v).isoformat() if pd.notna(v) and v is not None else ""
-        for v in anc_df["entry_session"]
+        clocks.day(v).isoformat() if pd.notna(v) and v is not None else "" for v in anc_df["entry_session"]
     ]
     anc_tbl = pa.Table.from_pandas(anc_df, preserve_index=False)
-    anchors_parts = _write_parquet_table_bounded(
-        anc_tbl, out_dir, "anchors", max_bytes=MAX_TRAINING_SHARD_BYTES
-    )
+    anchors_parts = _write_parquet_table_bounded(anc_tbl, out_dir, "anchors", max_bytes=MAX_TRAINING_SHARD_BYTES)
     del anc_df, anc_tbl
 
     # 2. Compact labels parquet shards — write in bounded slices & immediately free mat.y
@@ -1074,9 +1004,7 @@ def build_server_training_bundle(
     else:
         for l_lo in range(0, len(y_compact), label_step):
             l_hi = min(len(y_compact), l_lo + label_step)
-            l_tbl = pa.Table.from_pandas(
-                y_compact.iloc[l_lo:l_hi], preserve_index=False
-            )
+            l_tbl = pa.Table.from_pandas(y_compact.iloc[l_lo:l_hi], preserve_index=False)
             labels_parts.extend(
                 _write_parquet_table_bounded(
                     l_tbl,
@@ -1135,19 +1063,15 @@ def build_server_training_bundle(
 
     # 4. Streaming per-group Tier-1 X shards (never materializes full monolithic X in RAM)
     news_cfg = (mat.recipe.get("feature_groups") or {}).get("news_intensity") or {}
-    eff_allow_news = bool(
-        allow_unverified_news or news_cfg.get("verified_delisted_coverage", False)
-    )
-    x_parts, n_rows, n_features_tier1, tier1_columns, col_types = (
-        _stream_tier1_x_shards(
-            ordered_groups,
-            anc_frame,
-            out_dir,
-            x_rows_per_part=x_rows_per_part,
-            allow_unverified_news=eff_allow_news,
-            on_progress=on_progress,
-            cancel_check=cancel_check,
-        )
+    eff_allow_news = bool(allow_unverified_news or news_cfg.get("verified_delisted_coverage", False))
+    x_parts, n_rows, n_features_tier1, tier1_columns, col_types = _stream_tier1_x_shards(
+        ordered_groups,
+        anc_frame,
+        out_dir,
+        x_rows_per_part=x_rows_per_part,
+        allow_unverified_news=eff_allow_news,
+        on_progress=on_progress,
+        cancel_check=cancel_check,
     )
 
     bundle_id = f"tb-v{TRAINING_FEATURE_SEMANTICS_VERSION}-{r_sha[:12]}"
@@ -1224,9 +1148,7 @@ class _StdlibProgressBar:
             pct = min(100.0, 100.0 * self.done / self.total)
             mb_done = self.done / (1024 * 1024)
             mb_tot = self.total / (1024 * 1024)
-            sys.stderr.write(
-                f"\r{self.desc}: {pct:5.1f}% ({mb_done:.1f}/{mb_tot:.1f} MiB) {self.postfix}"
-            )
+            sys.stderr.write(f"\r{self.desc}: {pct:5.1f}% ({mb_done:.1f}/{mb_tot:.1f} MiB) {self.postfix}")
             sys.stderr.flush()
             self._last_print = now
 
@@ -1264,9 +1186,7 @@ def training_bundle_descriptor(manifest: Mapping[str, Any]) -> Mapping[str, Any]
     return None
 
 
-def _bundle_file_items(
-    bundle_meta: Mapping[str, Any], key_prefix: str
-) -> list[dict[str, Any]]:
+def _bundle_file_items(bundle_meta: Mapping[str, Any], key_prefix: str) -> list[dict[str, Any]]:
     arts = bundle_meta["artifacts"]
     items: list[dict[str, Any]] = []
 
@@ -1331,9 +1251,7 @@ def prefetch_training_bundle(
 
     total_bytes = sum(int(it["size_bytes"]) for it in missing)
     bar = (
-        _open_progress_bar(
-            total_bytes, f"research_datasets {str(dataset.id)[:8]} training bundle"
-        )
+        _open_progress_bar(total_bytes, f"research_datasets {str(dataset.id)[:8]} training bundle")
         if progress
         else None
     )
@@ -1394,11 +1312,9 @@ class _LoadedTrainingBundle:
     price_store: PriceStore
     macro_store: MacroStore
     session_ordinals: np.ndarray  # [T_sessions] int32
-    macro_causal_z: dict[
-        str, np.ndarray
-    ]  # col -> [T_sessions] float32 (strictly causal)
-    sparse_csr: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = (
-        field(default_factory=dict)
+    macro_causal_z: dict[str, np.ndarray]  # col -> [T_sessions] float32 (strictly causal)
+    sparse_csr: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = field(
+        default_factory=dict
     )  # col -> (nz_idx int32, abs_nz float32, sign_nz float32, nz_fit_ok bool)
     binary_prefix: dict[str, tuple[np.ndarray, np.ndarray]] = field(
         default_factory=dict
@@ -1406,9 +1322,7 @@ class _LoadedTrainingBundle:
     seq_prefix: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = field(
         default_factory=dict
     )  # ch -> (cnt_csum float64 [T+1], s1_csum float64 [T+1], s2_csum float64 [T+1])
-    sparse_fit_cache: dict[tuple[str, int], tuple[float, np.ndarray]] = field(
-        default_factory=dict, repr=False
-    )
+    sparse_fit_cache: dict[tuple[str, int], tuple[float, np.ndarray]] = field(default_factory=dict, repr=False)
     feature_semantics_version: int = TRAINING_FEATURE_SEMANTICS_VERSION
     recipe_sha256: str | None = None
     sampling: str | None = None
@@ -1423,9 +1337,7 @@ class _LoadedTrainingBundle:
     derived_label_meta: dict[str, Any] = field(default_factory=dict, repr=False)
 
 
-def _residual_horizon_list(
-    loaded: _LoadedTrainingBundle, horizons: Sequence[int]
-) -> tuple[int, ...]:
+def _residual_horizon_list(loaded: _LoadedTrainingBundle, horizons: Sequence[int]) -> tuple[int, ...]:
     if isinstance(horizons, (int, np.integer)) and not isinstance(horizons, bool):
         horizons = (int(horizons),)
     out: list[int] = []
@@ -1434,17 +1346,14 @@ def _residual_horizon_list(
             raise ValueError("residual_horizons must be positive integers")
         if int(h) not in loaded.horizons:
             raise ValueError(
-                f"RESIDUAL_HORIZON_UNAVAILABLE: horizon {int(h)} is not in the bundle "
-                f"horizons {list(loaded.horizons)}"
+                f"RESIDUAL_HORIZON_UNAVAILABLE: horizon {int(h)} is not in the bundle horizons {list(loaded.horizons)}"
             )
         if int(h) not in out:
             out.append(int(h))
     return tuple(out)
 
 
-def _ensure_residual_labels(
-    loaded: _LoadedTrainingBundle, horizons: Sequence[int]
-) -> tuple[int, ...]:
+def _ensure_residual_labels(loaded: _LoadedTrainingBundle, horizons: Sequence[int]) -> tuple[int, ...]:
     """Compute residual labels once per missing horizon on the whole loaded bundle."""
     wanted = _residual_horizon_list(loaded, horizons)
     done = loaded.derived_label_meta.setdefault("residual_labels", {})
@@ -1474,9 +1383,7 @@ def _ensure_residual_labels(
         done[key] = int(sum(int(v.get(key, 0)) for v in per_h.values()))
     done["weights"] = _weight_basis(per_h)
     if "market_cap_usd" not in anchors.columns:
-        done["size_exposure"] = (
-            "val_log_market_cap" if size_score is not None else "unavailable"
-        )
+        done["size_exposure"] = "val_log_market_cap" if size_score is not None else "unavailable"
     return wanted
 
 
@@ -1501,16 +1408,12 @@ def _compute_causal_macro_z(macro_store: MacroStore) -> dict[str, np.ndarray]:
                 np.nan,
             )
             std = np.sqrt(var)
-            z = np.where(
-                fin & np.isfinite(mean) & (std > 1e-8), (raw - mean) / std, 0.0
-            )
+            z = np.where(fin & np.isfinite(mean) & (std > 1e-8), (raw - mean) / std, 0.0)
         out[str(col_name)] = (4.0 * np.tanh(z / 4.0)).astype(np.float32)
     return out
 
 
-def _extract_exit_ordinals(
-    labels_df: pd.DataFrame, horizons: Sequence[int]
-) -> dict[int, np.ndarray]:
+def _extract_exit_ordinals(labels_df: pd.DataFrame, horizons: Sequence[int]) -> dict[int, np.ndarray]:
     n = len(labels_df)
     out: dict[int, np.ndarray] = {}
     for h in horizons:
@@ -1571,10 +1474,7 @@ def _bundle_reuse_mode(
     """Classify server bundle reuse against verified bundle metadata."""
     if recipe_yaml is None and next_session is None:
         return "exact", None
-    if (
-        int(meta.get("feature_semantics_version", 1))
-        < TRAINING_FEATURE_SEMANTICS_VERSION
-    ):
+    if int(meta.get("feature_semantics_version", 1)) < TRAINING_FEATURE_SEMANTICS_VERSION:
         return "fallback", None
     if recipe_yaml is not None:
         _, _, requested_sha = validate_recipe(recipe_yaml)
@@ -1599,9 +1499,7 @@ def _bundle_matches_request(
     next_session: str | date | None,
 ) -> bool:
     """Return True only when the pre-materialized bundle matches the request identically."""
-    mode, _ = _bundle_reuse_mode(
-        dataset, meta, recipe_yaml=recipe_yaml, next_session=next_session
-    )
+    mode, _ = _bundle_reuse_mode(dataset, meta, recipe_yaml=recipe_yaml, next_session=next_session)
     return mode == "exact"
 
 
@@ -1625,11 +1523,7 @@ def _prefilter_reuse_mode(
         desc_sha = desc.get("recipe_sha256")
         if isinstance(desc_sha, str) and desc_sha and desc_sha != requested_sha:
             return "fallback", None, requested_sha, "weekly"
-    sampling = str(
-        desc.get("sampling")
-        or (req_recipe.get("sampling") if req_recipe is not None else None)
-        or "weekly"
-    )
+    sampling = str(desc.get("sampling") or (req_recipe.get("sampling") if req_recipe is not None else None) or "weekly")
     if next_session is not None:
         mode, tail_day = _anchor_reuse_mode(
             dataset,
@@ -1719,9 +1613,7 @@ def _raw_source_with_tail(
         return out
     out["tail_start"] = int(tail_start)
     out["tail_rows"] = len(tail_x)
-    out["tail_missing"] = {
-        str(c): np.asarray(m, dtype=bool) for c, m in (tail_missing or {}).items()
-    }
+    out["tail_missing"] = {str(c): np.asarray(m, dtype=bool) for c, m in (tail_missing or {}).items()}
     out["tail_values"] = {
         str(c): pd.to_numeric(tail_x[c], errors="coerce").to_numpy(dtype=np.float64)
         for c in binary_cols
@@ -1742,13 +1634,9 @@ def _append_final_anchor_to_loaded(
     """Return a new _LoadedTrainingBundle with one strictly later anchor appended."""
     if tail_anc.empty:
         return None
-    tail_sig_ords = np.array(
-        [clocks.day(d).toordinal() for d in tail_anc["signal_session"]], dtype=np.int32
-    )
+    tail_sig_ords = np.array([clocks.day(d).toordinal() for d in tail_anc["signal_session"]], dtype=np.int32)
     tail_a_idx = tail_anc["asset_idx"].to_numpy(dtype=np.int32, copy=True)
-    if len(base.sig_ordinals) > 0 and int(tail_sig_ords.min()) <= int(
-        base.sig_ordinals[-1]
-    ):
+    if len(base.sig_ordinals) > 0 and int(tail_sig_ords.min()) <= int(base.sig_ordinals[-1]):
         return None
     if len(tail_sig_ords) > 1:
         order = np.lexsort((tail_a_idx, tail_sig_ords))
@@ -1758,15 +1646,11 @@ def _append_final_anchor_to_loaded(
         tail_sig_ords = tail_sig_ords[order]
         tail_a_idx = tail_a_idx[order]
         if tail_missing:
-            tail_missing = {
-                c: np.asarray(m, dtype=bool)[order] for c, m in tail_missing.items()
-            }
+            tail_missing = {c: np.asarray(m, dtype=bool)[order] for c, m in tail_missing.items()}
 
     expected_x = set(base.x_tier1_cols)
     actual_x = {c for c in tail_x.columns if c != "ind_ff12_code"}
-    if actual_x != expected_x or not set(base.labels_cols_order).issubset(
-        tail_labels.columns
-    ):
+    if actual_x != expected_x or not set(base.labels_cols_order).issubset(tail_labels.columns):
         return None
 
     tail_anc_aligned = tail_anc.copy()
@@ -1785,9 +1669,7 @@ def _append_final_anchor_to_loaded(
     )
 
     if "ind_ff12_code" in tail_x.columns:
-        raw_ind = pd.to_numeric(tail_x["ind_ff12_code"], errors="coerce").to_numpy(
-            dtype=np.float64
-        )
+        raw_ind = pd.to_numeric(tail_x["ind_ff12_code"], errors="coerce").to_numpy(dtype=np.float64)
         tail_ind = np.where(
             np.isfinite(raw_ind) & (raw_ind >= 0) & (raw_ind < 12),
             raw_ind.astype(np.int32),
@@ -1798,17 +1680,11 @@ def _append_final_anchor_to_loaded(
     ind_ff12 = np.ascontiguousarray(np.concatenate([base.ind_ff12, tail_ind]))
 
     tail_si = tail_anc_aligned["session_idx"].to_numpy(dtype=np.int32, copy=True)
-    tail_in_uni = (
-        tail_anc_aligned["in_universe"].fillna(True).to_numpy(dtype=bool, copy=True)
-    )
-    tail_is_bench = (
-        tail_anc_aligned["is_benchmark"].fillna(False).to_numpy(dtype=bool, copy=True)
-    )
+    tail_in_uni = tail_anc_aligned["in_universe"].fillna(True).to_numpy(dtype=bool, copy=True)
+    tail_is_bench = tail_anc_aligned["is_benchmark"].fillna(False).to_numpy(dtype=bool, copy=True)
     tail_fit_ok = tail_in_uni & (~tail_is_bench)
 
-    tier1_set = set(base.col_types.get("tier1_a1", ())) | set(
-        base.col_types.get("tier1_a2", ())
-    )
+    tier1_set = set(base.col_types.get("tier1_a1", ())) | set(base.col_types.get("tier1_a2", ()))
     bin_set = set(base.col_types.get("tier2_c_binary", ()))
     sparse_set = set(base.col_types.get("tier2_c_sparse", ()))
     macro_set = set(base.col_types.get("tier2_d_macro", ()))
@@ -1862,53 +1738,32 @@ def _append_final_anchor_to_loaded(
             )
         else:
             np.nan_to_num(arr, copy=False, nan=0.0, posinf=4.0, neginf=-4.0)
-        x_cols_np[col] = np.ascontiguousarray(
-            np.concatenate([base.x_cols_np[col], arr])
-        )
+        x_cols_np[col] = np.ascontiguousarray(np.concatenate([base.x_cols_np[col], arr]))
 
     labels_cols_np: dict[str, np.ndarray] = {}
     for col in base.labels_cols_order:
         ser = tail_labels[col]
         if col.startswith("trainable_"):
-            tail_arr = np.ascontiguousarray(
-                ser.fillna(False).to_numpy(dtype=bool, copy=True)
-            )
-        elif pd.api.types.is_float_dtype(ser.dtype) or np.issubdtype(
-            base.labels_cols_np[col].dtype, np.floating
-        ):
-            tail_arr = np.ascontiguousarray(
-                pd.to_numeric(ser, errors="coerce").to_numpy(
-                    dtype=np.float32, copy=True
-                )
-            )
+            tail_arr = np.ascontiguousarray(ser.fillna(False).to_numpy(dtype=bool, copy=True))
+        elif pd.api.types.is_float_dtype(ser.dtype) or np.issubdtype(base.labels_cols_np[col].dtype, np.floating):
+            tail_arr = np.ascontiguousarray(pd.to_numeric(ser, errors="coerce").to_numpy(dtype=np.float32, copy=True))
         else:
             tail_arr = ser.to_numpy(copy=True)
-        labels_cols_np[col] = np.ascontiguousarray(
-            np.concatenate([base.labels_cols_np[col], tail_arr])
-        )
+        labels_cols_np[col] = np.ascontiguousarray(np.concatenate([base.labels_cols_np[col], tail_arr]))
 
     tail_exits = _extract_exit_ordinals(tail_labels, base.horizons)
     label_exit_ords = {
-        h: np.ascontiguousarray(
-            np.concatenate([base.label_exit_ords[h], tail_exits[h]])
-        )
-        for h in base.horizons
+        h: np.ascontiguousarray(np.concatenate([base.label_exit_ords[h], tail_exits[h]])) for h in base.horizons
     }
     return _LoadedTrainingBundle(
         dataset_id=base.dataset_id,
         bundle_id=f"{base.bundle_id}-next-{clocks.day(next_session).isoformat()}",
         anchors_df=anc_df,
-        sig_ordinals=np.ascontiguousarray(
-            np.concatenate([base.sig_ordinals, tail_sig_ords])
-        ),
+        sig_ordinals=np.ascontiguousarray(np.concatenate([base.sig_ordinals, tail_sig_ords])),
         asset_idx=np.ascontiguousarray(np.concatenate([base.asset_idx, tail_a_idx])),
         session_idx=np.ascontiguousarray(np.concatenate([base.session_idx, tail_si])),
-        in_universe=np.ascontiguousarray(
-            np.concatenate([base.in_universe, tail_in_uni])
-        ),
-        is_benchmark=np.ascontiguousarray(
-            np.concatenate([base.is_benchmark, tail_is_bench])
-        ),
+        in_universe=np.ascontiguousarray(np.concatenate([base.in_universe, tail_in_uni])),
+        is_benchmark=np.ascontiguousarray(np.concatenate([base.is_benchmark, tail_is_bench])),
         x_cols_np=x_cols_np,
         x_tier1_cols=base.x_tier1_cols,
         ind_ff12=ind_ff12,
@@ -1947,39 +1802,31 @@ def load_training_bundle(
 ) -> _LoadedTrainingBundle:
     """Load pre-materialized server training shards (or local materialize fallback) into RAM."""
     desc = training_bundle_descriptor(dataset.manifest)
-    prefilter_mode, prefilter_tail_day, requested_sha, prefilter_sampling = (
-        _prefilter_reuse_mode(
-            dataset,
-            desc,
-            recipe_yaml=recipe_yaml,
-            next_session=next_session,
-            include_final_session=include_final_session,
-        )
+    prefilter_mode, prefilter_tail_day, requested_sha, prefilter_sampling = _prefilter_reuse_mode(
+        dataset,
+        desc,
+        recipe_yaml=recipe_yaml,
+        next_session=next_session,
+        include_final_session=include_final_session,
     )
     if prefilter_mode == "append_final_anchor" and next_session is not None:
         assert prefilter_tail_day is not None
         cached_base = getattr(dataset, "_training_bundle_cache", {}).get("__default__")
         if (
             isinstance(cached_base, _LoadedTrainingBundle)
-            and cached_base.feature_semantics_version
-            >= TRAINING_FEATURE_SEMANTICS_VERSION
+            and cached_base.feature_semantics_version >= TRAINING_FEATURE_SEMANTICS_VERSION
             and (requested_sha is None or cached_base.recipe_sha256 == requested_sha)
-            and (
-                cached_base.sampling is None
-                or cached_base.sampling == prefilter_sampling
-            )
+            and (cached_base.sampling is None or cached_base.sampling == prefilter_sampling)
         ):
-            tail_anc, tail_x, tail_labels, tail_missing = (
-                _materialize_final_anchor_tail(
-                    dataset,
-                    last_day=prefilter_tail_day,
-                    recipe_yaml=recipe_yaml,
-                    next_session=next_session,
-                    include_final_session=include_final_session,
-                    price_store=cached_base.price_store,
-                    macro_store=cached_base.macro_store,
-                    horizons=cached_base.horizons,
-                )
+            tail_anc, tail_x, tail_labels, tail_missing = _materialize_final_anchor_tail(
+                dataset,
+                last_day=prefilter_tail_day,
+                recipe_yaml=recipe_yaml,
+                next_session=next_session,
+                include_final_session=include_final_session,
+                price_store=cached_base.price_store,
+                macro_store=cached_base.macro_store,
+                horizons=cached_base.horizons,
             )
             combined = _append_final_anchor_to_loaded(
                 cached_base,
@@ -2035,11 +1882,7 @@ def load_training_bundle(
 
         if "anchors_parts" in arts:
             anc_frames = [pd.read_parquet(_get_path(p)) for p in arts["anchors_parts"]]
-            anc_df = (
-                pd.concat(anc_frames, ignore_index=True)
-                if anc_frames
-                else pd.DataFrame()
-            )
+            anc_df = pd.concat(anc_frames, ignore_index=True) if anc_frames else pd.DataFrame()
         else:
             anc_df = pd.read_parquet(_get_path(arts["anchors"]))
         anc_df["signal_session"] = pd.Series(
@@ -2048,10 +1891,7 @@ def load_training_bundle(
             dtype=object,
         )
         anc_df["entry_session"] = pd.Series(
-            [
-                clocks.day(v) if isinstance(v, str) and v else None
-                for v in anc_df["entry_session"]
-            ],
+            [clocks.day(v) if isinstance(v, str) and v else None for v in anc_df["entry_session"]],
             index=anc_df.index,
             dtype=object,
         )
@@ -2067,11 +1907,7 @@ def load_training_bundle(
         }
         if "labels_parts" in arts:
             lbl_frames = [pd.read_parquet(_get_path(p)) for p in arts["labels_parts"]]
-            labels_df = (
-                pd.concat(lbl_frames, ignore_index=True)
-                if lbl_frames
-                else pd.DataFrame()
-            )
+            labels_df = pd.concat(lbl_frames, ignore_index=True) if lbl_frames else pd.DataFrame()
         else:
             labels_df = pd.read_parquet(_get_path(arts["labels"]))
         if "signal_session" in labels_df.columns:
@@ -2112,14 +1948,10 @@ def load_training_bundle(
         if next_session is not None:
             bundle_id += f"-next-{clocks.day(next_session).isoformat()}"
         feature_semantics_version = int(meta.get("feature_semantics_version", 1))
-        bundle_recipe_sha = (
-            str(meta["recipe_sha256"]) if meta.get("recipe_sha256") else None
-        )
+        bundle_recipe_sha = str(meta["recipe_sha256"]) if meta.get("recipe_sha256") else None
         bundle_sampling = str(meta["sampling"]) if meta.get("sampling") else None
         loaded_from_server = True
-        if feature_semantics_version < 2 and any(
-            _is_sec_semantic_feature(str(c)) for c in x_df.columns
-        ):
+        if feature_semantics_version < 2 and any(_is_sec_semantic_feature(str(c)) for c in x_df.columns):
             warnings.warn(
                 "Legacy training bundle has unknown_provenance SEC missingness; "
                 "its precomputed zeros cannot be repaired from X. Pass recipe_yaml "
@@ -2129,17 +1961,15 @@ def load_training_bundle(
             )
         if reuse_mode == "append_final_anchor" and next_session is not None:
             assert tail_day is not None
-            tail_anc, tail_x, tail_labels, tail_missing = (
-                _materialize_final_anchor_tail(
-                    dataset,
-                    last_day=tail_day,
-                    recipe_yaml=recipe_yaml,
-                    next_session=next_session,
-                    include_final_session=include_final_session,
-                    price_store=price_store,
-                    macro_store=macro_store,
-                    horizons=horizons,
-                )
+            tail_anc, tail_x, tail_labels, tail_missing = _materialize_final_anchor_tail(
+                dataset,
+                last_day=tail_day,
+                recipe_yaml=recipe_yaml,
+                next_session=next_session,
+                include_final_session=include_final_session,
+                price_store=price_store,
+                macro_store=macro_store,
+                horizons=horizons,
             )
             if (
                 not tail_anc.empty
@@ -2161,13 +1991,9 @@ def load_training_bundle(
                     tail_anc_aligned["row_id"] = np.arange(
                         len(anc_df), len(anc_df) + len(tail_anc_aligned), dtype=np.int64
                     )
-                anc_df = pd.concat(
-                    [anc_df, tail_anc_aligned[list(anc_df.columns)]], ignore_index=True
-                )
+                anc_df = pd.concat([anc_df, tail_anc_aligned[list(anc_df.columns)]], ignore_index=True)
                 x_df = pd.concat([x_df, tail_x[list(x_df.columns)]], ignore_index=True)
-                labels_df = pd.concat(
-                    [labels_df, tail_labels[list(labels_df.columns)]], ignore_index=True
-                )
+                labels_df = pd.concat([labels_df, tail_labels[list(labels_df.columns)]], ignore_index=True)
             else:
                 loaded_from_server = False
     if not loaded_from_server:
@@ -2183,20 +2009,13 @@ def load_training_bundle(
         )
         assert mat.stores is not None and mat.y is not None
         anc_df = mat.anchors.frame.copy()
-        news_cfg_local = (mat.recipe.get("feature_groups") or {}).get(
-            "news_intensity"
-        ) or {}
+        news_cfg_local = (mat.recipe.get("feature_groups") or {}).get("news_intensity") or {}
         x_df, col_types = build_tier1_features(
             mat.X,
             anc_df,
-            allow_unverified_news=bool(
-                news_cfg_local.get("verified_delisted_coverage", False)
-            ),
+            allow_unverified_news=bool(news_cfg_local.get("verified_delisted_coverage", False)),
         )
-        horizons = tuple(
-            int(h)
-            for h in mat.recipe.get("horizons_trading_days", DEFAULT_JAX_HORIZONS)
-        )
+        horizons = tuple(int(h) for h in mat.recipe.get("horizons_trading_days", DEFAULT_JAX_HORIZONS))
         labels_df = _compact_labels_frame(mat.y, horizons)
         labels_df["signal_session"] = pd.Series(
             [clocks.day(v) for v in labels_df["signal_session"]],
@@ -2205,9 +2024,7 @@ def load_training_bundle(
         )
         price_store = mat.stores.prices
         macro_store = mat.stores.macro
-        bundle_id = (
-            f"local-v{TRAINING_FEATURE_SEMANTICS_VERSION}-{mat.recipe_sha256[:12]}"
-        )
+        bundle_id = f"local-v{TRAINING_FEATURE_SEMANTICS_VERSION}-{mat.recipe_sha256[:12]}"
         if next_session is not None:
             bundle_id += f"-next-{clocks.day(next_session).isoformat()}"
         feature_semantics_version = TRAINING_FEATURE_SEMANTICS_VERSION
@@ -2219,9 +2036,7 @@ def load_training_bundle(
             "rows": len(mat.anchors.frame),
         }
 
-    sig_ords = np.array(
-        [clocks.day(d).toordinal() for d in anc_df["signal_session"]], dtype=np.int32
-    )
+    sig_ords = np.array([clocks.day(d).toordinal() for d in anc_df["signal_session"]], dtype=np.int32)
     a_idx = anc_df["asset_idx"].to_numpy(dtype=np.int32, copy=True)
     # Sort once by (signal_session, asset_idx) so Tier-2 <= as_of / <= fit_end slicing is O(1) contiguous!
     if len(sig_ords) > 1 and not bool(np.all(sig_ords[1:] >= sig_ords[:-1])):
@@ -2233,9 +2048,7 @@ def load_training_bundle(
         a_idx = a_idx[order]
 
     if "ind_ff12_code" in x_df.columns:
-        raw_ind = pd.to_numeric(x_df["ind_ff12_code"], errors="coerce").to_numpy(
-            dtype=np.float64
-        )
+        raw_ind = pd.to_numeric(x_df["ind_ff12_code"], errors="coerce").to_numpy(dtype=np.float64)
         ind_ff12 = np.where(
             np.isfinite(raw_ind) & (raw_ind >= 0) & (raw_ind < 12),
             raw_ind.astype(np.int32),
@@ -2312,13 +2125,9 @@ def load_training_bundle(
     for col in labels_cols_order:
         ser = labels_df[col]
         if col.startswith("trainable_"):
-            labels_cols_np[col] = np.ascontiguousarray(
-                ser.fillna(False).to_numpy(dtype=bool, copy=True)
-            )
+            labels_cols_np[col] = np.ascontiguousarray(ser.fillna(False).to_numpy(dtype=bool, copy=True))
         elif pd.api.types.is_float_dtype(ser.dtype):
-            labels_cols_np[col] = np.ascontiguousarray(
-                ser.to_numpy(dtype=np.float32, copy=True)
-            )
+            labels_cols_np[col] = np.ascontiguousarray(ser.to_numpy(dtype=np.float32, copy=True))
         else:
             labels_cols_np[col] = ser.to_numpy(copy=True)
 
@@ -2394,9 +2203,7 @@ class JaxTrainingBatch:
     y_max_dd: Any = None  # [T_weeks, pad_to, H] float32
     max_dd_mask: Any = None  # [T_weeks, pad_to, H] bool
     _price_store: PriceStore | None = field(default=None, repr=False)
-    _seq_stats: Mapping[str, tuple[float, float]] = field(
-        default_factory=dict, repr=False
-    )
+    _seq_stats: Mapping[str, tuple[float, float]] = field(default_factory=dict, repr=False)
 
     def seq_window_batch(
         self,
@@ -2420,10 +2227,7 @@ class JaxTrainingBatch:
             dtype=np.float32,
         )
         stds = np.array(
-            [
-                max(self._seq_stats.get(c, (0.0, 1.0))[1], 1e-6)
-                for c in SEQ_PRICE_CHANNELS
-            ],
+            [max(self._seq_stats.get(c, (0.0, 1.0))[1], 1e-6) for c in SEQ_PRICE_CHANNELS],
             dtype=np.float32,
         )
 
@@ -2444,25 +2248,17 @@ class JaxTrainingBatch:
                 continue
             act_ok = active[ok]
             a_ok = a_ids[ok]
-            raw_seg = p_data[a_ok, s_lo : s_end + 1, :][:, :, ch_indices].astype(
-                np.float32, copy=False
-            )
-            inv_seg = p_data[a_ok, s_lo : s_end + 1, inv_ch].astype(
-                np.float32, copy=False
-            )
+            raw_seg = p_data[a_ok, s_lo : s_end + 1, :][:, :, ch_indices].astype(np.float32, copy=False)
+            inv_seg = p_data[a_ok, s_lo : s_end + 1, inv_ch].astype(np.float32, copy=False)
             bad = (~np.isfinite(inv_seg)) | (inv_seg > 0.5)
             norm_seg = (raw_seg - means[None, None, :]) / stds[None, None, :]
-            norm_seg = np.where(
-                np.isfinite(norm_seg) & (~bad[:, :, None]), norm_seg, 0.0
-            )
+            norm_seg = np.where(np.isfinite(norm_seg) & (~bad[:, :, None]), norm_seg, 0.0)
             norm_seg = np.clip(norm_seg, -8.0, 8.0)
             out[bi, act_ok, pad_left:, : len(SEQ_PRICE_CHANNELS)] = norm_seg
             # A missing modeled channel can outlive the invalid price bar (for
             # example the next return still needs yesterday's missing close).
             step_bad = bad | (~np.isfinite(raw_seg)).any(axis=-1)
-            out[bi, act_ok, pad_left:, len(SEQ_PRICE_CHANNELS)] = step_bad.astype(
-                np.float32
-            )
+            out[bi, act_ok, pad_left:, len(SEQ_PRICE_CHANNELS)] = step_bad.astype(np.float32)
 
         result: dict[str, Any] = {
             "x_seq": out,
@@ -2500,9 +2296,7 @@ class TrainingView:
     _x_cols_order: tuple[str, ...] = field(default=(), repr=False)
     _macro_cols_np: dict[str, np.ndarray] = field(default_factory=dict, repr=False)
     _macro_cols_order: tuple[str, ...] = field(default=(), repr=False)
-    _jax_cache: dict[tuple[Any, ...], JaxTrainingBatch] = field(
-        default_factory=dict, repr=False
-    )
+    _jax_cache: dict[tuple[Any, ...], JaxTrainingBatch] = field(default_factory=dict, repr=False)
     # Trading sessions up to as_of (kept even when include_stores=False).
     _sessions: tuple[date, ...] = field(default=(), repr=False)
     # The loaded bundle this view was sliced from; read only by the on-request raw accessors.
@@ -2527,9 +2321,7 @@ class TrainingView:
 
         return training_view_raw_missing(self)[1]
 
-    def raw_diagnostics(
-        self, dataset: Any = None, *, columns: Sequence[str] | None = None
-    ) -> pd.DataFrame:
+    def raw_diagnostics(self, dataset: Any = None, *, columns: Sequence[str] | None = None) -> pd.DataFrame:
         """Unranked diagnostic columns aligned with ``X``; never part of ``X`` (on request).
 
         Without ``dataset`` only the bundle-backed columns are filled; pass the dataset to
@@ -2557,8 +2349,7 @@ class TrainingView:
             for h in (
                 horizons
                 if horizons is not None
-                else [h for h in DEFAULT_JAX_HORIZONS if h in self.horizons]
-                or list(self.horizons)
+                else [h for h in DEFAULT_JAX_HORIZONS if h in self.horizons] or list(self.horizons)
             )
         )
         cache_key = (eff_pad, eff_h, bool(as_jax))
@@ -2673,9 +2464,7 @@ class TrainingView:
         for r_i, (r_col, use_log) in enumerate(risk_specs):
             if r_col not in self.y.columns:
                 continue
-            rv = pd.to_numeric(self.y[r_col], errors="coerce").to_numpy(
-                dtype=np.float64
-            )
+            rv = pd.to_numeric(self.y[r_col], errors="coerce").to_numpy(dtype=np.float64)
             if use_log:
                 ok = np.isfinite(rv) & (rv > 1e-8)
                 risk_vals_all[ok, r_i] = np.log(rv[ok]).astype(np.float32)
@@ -2768,9 +2557,7 @@ class TrainingView:
     def _check_as_of(self, value: date | str | None, name: str) -> date:
         found = self.as_of if value is None else clocks.day(value)
         if found > self.as_of:
-            raise ValueError(
-                f"LEAKAGE_GUARD: {name} ({found}) cannot exceed view as_of ({self.as_of})"
-            )
+            raise ValueError(f"LEAKAGE_GUARD: {name} ({found}) cannot exceed view as_of ({self.as_of})")
         return found
 
     def _require_prices(self) -> PriceStore:
@@ -2812,11 +2599,7 @@ class TrainingView:
                     & ~af["is_benchmark"].fillna(False).to_numpy(dtype=bool)
                 )
                 a_idx = af["asset_idx"].to_numpy(dtype=np.int64)[keep]
-                ids = [
-                    str(prices.assets[i])
-                    for i in sorted(set(a_idx.tolist()))
-                    if 0 <= i < len(prices.assets)
-                ]
+                ids = [str(prices.assets[i]) for i in sorted(set(a_idx.tolist())) if 0 <= i < len(prices.assets)]
             asset_ids = ids
         return risk.daily_returns_panel(
             prices,
@@ -2828,26 +2611,17 @@ class TrainingView:
             yang_zhang_window=yang_zhang_window,
         )
 
-    def yang_zhang_at_anchors(
-        self, *, window: int = 21, min_periods: int | None = None
-    ) -> np.ndarray:
+    def yang_zhang_at_anchors(self, *, window: int = 21, min_periods: int | None = None) -> np.ndarray:
         """Causal Yang-Zhang daily volatility at each anchor row (float64, NaN if unknown)."""
         prices = self._require_prices()
         ai = self.anchors["asset_idx"].to_numpy(dtype=np.int64)
         si = self.anchors["session_idx"].to_numpy(dtype=np.int64)
         out = np.full(len(ai), np.nan, dtype=np.float64)
-        ok = (
-            (ai >= 0)
-            & (ai < prices.data.shape[0])
-            & (si >= 0)
-            & (si < prices.data.shape[1])
-        )
+        ok = (ai >= 0) & (ai < prices.data.shape[0]) & (si >= 0) & (si < prices.data.shape[1])
         if not ok.any():
             return out
         uniq, pos = np.unique(ai[ok], return_inverse=True)
-        vol = risk.yang_zhang_volatility(
-            prices, window=window, min_periods=min_periods, asset_rows=uniq
-        )
+        vol = risk.yang_zhang_volatility(prices, window=window, min_periods=min_periods, asset_rows=uniq)
         out[ok] = vol[pos, si[ok]]
         return out
 
@@ -2880,9 +2654,7 @@ class TrainingView:
             calendar=self._sessions or None,
         )
 
-    def staggered_folds(
-        self, *, horizon: int, rows: np.ndarray | Sequence[int] | None = None
-    ) -> list[np.ndarray]:
+    def staggered_folds(self, *, horizon: int, rows: np.ndarray | Sequence[int] | None = None) -> list[np.ndarray]:
         """Row indices of staggered folds whose ``H``-session labels never overlap.
 
         Folds step over the sampled signal sessions ``ceil(H / step)`` apart, where
@@ -2899,11 +2671,7 @@ class TrainingView:
             chosen = np.arange(len(si), dtype=np.int64)
         else:
             arr = np.asarray(rows)
-            chosen = (
-                np.flatnonzero(arr)
-                if arr.dtype == bool
-                else arr.astype(np.int64).reshape(-1)
-            )
+            chosen = np.flatnonzero(arr) if arr.dtype == bool else arr.astype(np.int64).reshape(-1)
         steps = np.diff(np.unique(si))
         step = max(1, int(np.median(steps))) if len(steps) else 1
         sessions = np.unique(si[chosen])
@@ -2941,9 +2709,7 @@ class TrainingView:
         if rows is not None:
             chosen = _rows_mask(rows, len(self.anchors))
             mask = chosen if mask is None else (mask & chosen)
-        return label_uniqueness_weights(
-            self.anchors, self.y, horizon=horizon, rows=mask
-        )
+        return label_uniqueness_weights(self.anchors, self.y, horizon=horizon, rows=mask)
 
 
 def slice_training_view(
@@ -2966,17 +2732,11 @@ def slice_training_view(
     residual_list: tuple[int, ...] = ()
     if residual_horizons is not None:
         residual_list = _ensure_residual_labels(loaded, residual_horizons)
-    max_sess_d = (
-        loaded.price_store.sessions[-1]
-        if loaded.price_store.sessions
-        else date(1970, 1, 1)
-    )
+    max_sess_d = loaded.price_store.sessions[-1] if loaded.price_store.sessions else date(1970, 1, 1)
     as_of_d = clocks.day(as_of) if as_of is not None else max_sess_d
     fit_end_d = clocks.day(fit_end) if fit_end is not None else as_of_d
     if fit_end_d > as_of_d:
-        raise ValueError(
-            f"LEAKAGE_GUARD: fit_end ({fit_end_d}) cannot exceed as_of ({as_of_d})"
-        )
+        raise ValueError(f"LEAKAGE_GUARD: fit_end ({fit_end_d}) cannot exceed as_of ({as_of_d})")
 
     as_of_ord = as_of_d.toordinal()
     fit_end_ord = fit_end_d.toordinal()
@@ -2984,12 +2744,8 @@ def slice_training_view(
     # 1. Hard <= as_of O(1) contiguous prefix cutoff (bundle is sorted by signal_session)
     n_cut = int(np.searchsorted(loaded.sig_ordinals, as_of_ord, side="right"))
     n_fit = int(np.searchsorted(loaded.sig_ordinals, fit_end_ord, side="right"))
-    max_s_idx = (
-        int(np.searchsorted(loaded.session_ordinals, as_of_ord, side="right")) - 1
-    )
-    fit_s_idx = (
-        int(np.searchsorted(loaded.session_ordinals, fit_end_ord, side="right")) - 1
-    )
+    max_s_idx = int(np.searchsorted(loaded.session_ordinals, as_of_ord, side="right")) - 1
+    fit_s_idx = int(np.searchsorted(loaded.session_ordinals, fit_end_ord, side="right")) - 1
 
     anc_cut = loaded.anchors_df.iloc[:n_cut]
     ind_cut = loaded.ind_ff12[:n_cut]
@@ -2998,9 +2754,7 @@ def slice_training_view(
 
     # 2. Tier-2 split-aware scaling strictly fitted on <= fit_end;
     # Tier-1 A1/A2, binary, and causal macro columns are zero-copy contiguous views!
-    x_out_cols: dict[str, np.ndarray] = {
-        col: loaded.x_cols_np[col][:n_cut] for col in loaded.x_tier1_cols
-    }
+    x_out_cols: dict[str, np.ndarray] = {col: loaded.x_cols_np[col][:n_cut] for col in loaded.x_tier1_cols}
     sparse_scales: dict[str, float] = {}
     n_total = len(loaded.sig_ordinals)
     for col in loaded.col_types.get("tier2_c_sparse", ()):
@@ -3064,9 +2818,7 @@ def slice_training_view(
             if fin.any():
                 vf = vals[fin]
                 inv_s = np.float32(1.0 / scale)
-                scaled[fin] = np.float32(4.0) * np.tanh(
-                    (np.sign(vf) * np.log1p(np.abs(vf) * inv_s)) * np.float32(0.25)
-                )
+                scaled[fin] = np.float32(4.0) * np.tanh((np.sign(vf) * np.log1p(np.abs(vf) * inv_s)) * np.float32(0.25))
             x_out_cols[col] = scaled
 
     binary_rates: dict[str, float] = {}
@@ -3085,9 +2837,7 @@ def slice_training_view(
             binary_rates[col] = float(np.mean(fin_fit > 0.5)) if len(fin_fit) else 0.0
 
     # 3. Per-horizon label maturity masking: exit_session_H <= as_of AND session_idx + H <= max_s_idx
-    y_out_cols: dict[str, np.ndarray] = {
-        col: loaded.labels_cols_np[col][:n_cut] for col in loaded.labels_cols_order
-    }
+    y_out_cols: dict[str, np.ndarray] = {col: loaded.labels_cols_np[col][:n_cut] for col in loaded.labels_cols_order}
     for h_r in residual_list:
         fwd_cols, trail_cols = residual_label_columns(h_r)
         for col in (*fwd_cols, *trail_cols):
@@ -3179,9 +2929,7 @@ def slice_training_view(
 
     macro_col_set = set(loaded.col_types.get("tier2_d_macro", ()))
     macro_cols_order = tuple(col for col in loaded.x_tier1_cols if col in macro_col_set)
-    macro_cols_np: dict[str, np.ndarray] = {
-        col: x_out_cols[col] for col in macro_cols_order
-    }
+    macro_cols_np: dict[str, np.ndarray] = {col: x_out_cols[col] for col in macro_cols_order}
     macro_x_frame = pd.DataFrame(macro_cols_np, copy=False)
 
     s_stop_m = min(max(0, max_s_idx + 1), loaded.macro_store.data.shape[0])
@@ -3197,9 +2945,7 @@ def slice_training_view(
     )
 
     if exclude_macro_from_X:
-        cs_cols_order = tuple(
-            col for col in loaded.x_tier1_cols if col not in macro_col_set
-        )
+        cs_cols_order = tuple(col for col in loaded.x_tier1_cols if col not in macro_col_set)
         cs_cols_np = {col: x_out_cols[col] for col in cs_cols_order}
     else:
         cs_cols_order = loaded.x_tier1_cols
@@ -3216,18 +2962,11 @@ def slice_training_view(
         "fit_session_idx": fit_s_idx,
         "exclude_macro_from_X": bool(exclude_macro_from_X),
         "feature_semantics_version": loaded.feature_semantics_version,
-        "sec_semantics": (
-            "preserved"
-            if loaded.feature_semantics_version >= 2
-            else "unknown_provenance"
-        ),
+        "sec_semantics": ("preserved" if loaded.feature_semantics_version >= 2 else "unknown_provenance"),
     }
     if residual_list:
         res_meta = loaded.derived_label_meta.get("residual_labels", {})
-        per_h_meta = {
-            str(h): dict(res_meta.get("per_horizon", {}).get(str(h), {}))
-            for h in residual_list
-        }
+        per_h_meta = {str(h): dict(res_meta.get("per_horizon", {}).get(str(h), {})) for h in residual_list}
         transform_state["residual_labels"] = {
             **{k: v for k, v in res_meta.items() if k != "per_horizon"},
             "horizons": list(residual_list),

@@ -288,6 +288,12 @@ source_audit_files(
     ],
 )
 
+# The Ruff configuration (it extends tools/config/ruff.toml), for the checks under checks/.
+exports_files(
+    ["pyproject.toml"],
+    visibility = ["//codex-gateway:__subpackages__"],
+)
+
 filegroup(
     name = "python_lint_inputs",
     srcs = [

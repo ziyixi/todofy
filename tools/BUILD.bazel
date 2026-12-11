@@ -101,6 +101,7 @@ source_audit_files(
         "//tools/cloud-release:source_audit_files",
         "//tools/config:source_audit_files",
         "//tools/container-release:source_audit_files",
+        "//tools/css:source_audit_files",
         "//tools/handoff:source_audit_files",
         "//tools/infra-plan-summary:source_audit_files",
         "//tools/new-app:source_audit_files",

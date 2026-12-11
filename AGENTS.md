@@ -41,7 +41,9 @@
 - 应用从不互相导入代码、配置或测试工具。允许共享的只有 `contracts/`、`proto/`、`packages/`；
   `tools/` 只供测试、构建、部署脚本和应用自己 `tools/` 下的 owner 本机工具使用，生产源码与包不得导入应用或这些工具。
   各工具的共享配置（如 Worker 的 TypeScript 选项 `tools/config/tsconfig.worker.json`）放 `tools/config/`，应用的 tsconfig
-  用 `extends` 继承它、只写自己的 include/exclude，不再逐字复制。ESLint 规则只在 `tools/config/eslint.mjs` 的预设里
+  用 `extends` 继承它、只写自己的 include/exclude，不再逐字复制。每个 tsconfig（连同所继承的）至少打开两个基础
+  配置共有的严格选项，`.github/scripts/test_tsconfig_strictness.py` 只放过 `tsconfig_strictness_baseline.json` 里
+  仍缺的项（只减不增），新项目从底线起步。ESLint 规则只在 `tools/config/eslint.mjs` 的预设里
   （`worker`、`web`、`scripts`）：应用的 `eslint.config.js` 只导入这个预设模块，两个应用都要的规则加进预设，不在应用里各写一份；
   ESLint 及其插件只装在根 `package.json`（网站除外），应用的 `package.json` 不列。
   每个 TS/JS 文件都要落在某个 `eslint.config.js` 之下：`.github/scripts/test_lint_coverage.py` 只放过
@@ -50,9 +52,25 @@
   旧代码的 lint 问题冻结在包的 `eslint-suppressions.json`（按文件、规则计数）：只许减少，新代码不得增加；修完用
   `ESLINT_SUPPRESSIONS=prune bazel run //<包>:lint` 降低计数。`ESLINT_SUPPRESSIONS=all` 只在新开规则或新接入包时用，
   不用它放过新问题。
+  体量与复杂度有上限，TS/JS 与 Python 同一把尺：函数圈复杂度 ≤20、位置参数 ≤5；TS/JS 另有嵌套 ≤4、文件 ≤1000 行、
+  函数 ≤120 行（测试文件的函数长度与回调嵌套不限），Python 另有函数 ≤80 条语句。超了就拆，不加禁用注释绕过；
+  旧代码的超限已冻结在上面两份台账里。
   TS/JS 的排版只由 Prettier（根 `.prettierrc.yaml`，网站用自己的）决定，每个 lint 测试都检查，不手调格式；
   `pnpm format` 或 `PRETTIER=write bazel run //<包>:lint` 改写。生成器逐字节核对的整份文件列进 `.prettierignore`，
   生成在字面量或顶层语句里的区段带 `// prettier-ignore`（`tools/service-catalog/catalog.py` 的做法）。
+  CSS 同样只由 Prettier 排版，颜色只用 `@ziyixi/ui-tokens` 的令牌（十六进制、颜色名和颜色函数只在
+  `packages/ui-tokens/src/tokens.css`），不写 `!important`；`//tools/css:check` 检查全部 CSS，旧问题冻结在
+  `tools/css/stylelint_baseline.json`，只许减少。
+  Python 风格只在 `tools/config/ruff.toml`：其他 ruff 配置都 `extend` 它（Newsletter 保留自己更严的一份），带
+  `requires-python` 的 pyproject 自己写 `target-version`（否则 Ruff 按 3.14 排版，旧解释器读不了）。每个 .py 都要
+  `ruff format` 过、`ruff check` 的计数不超过 `.github/scripts/python_lint_baseline.json`（`test_python_lint.py` 与各
+  `ruff_test` 都按它判）；修完用 `--write-baseline` 降低，不用它放过新问题。
+  类型检查用 `tools/config/mypy.ini`（Newsletter 保留自己的 mypy_test）：每个函数都写类型标注（`test_*.py`、`conftest.py`
+  的测试函数除外），标注过的函数体按类型检查；`.github/scripts/test_python_types.py` 按文件、错误码计数，不超过
+  `python_types_baseline.json`。
+  工作流、复合 action 与 shell 脚本由 `.github/scripts/test_workflow_lint.py` 检查：actionlint 与 ShellCheck 必须零问题
+  （确属有意的写法在上一行加 `# shellcheck disable=SCxxxx # 原因`），zizmor 安全审计按文件、审计项计数不超过
+  `workflow_lint_baseline.json`；新工作流的权限逐项写注释说明用途。
 - 第二个应用需要同一段代码时，把它移进 `packages/`（运行时）或 `tools/`（测试、构建、部署），不再复制；评审拒绝第三份副本。
   `.github/scripts/test_shared_code.py` 按应用统计与其他应用逐词相同的代码行，超过基线 `shared_code_baseline.json`
   20 行以上即失败，并要求 BUILD 标签不指向其他应用、共享代码不指向应用；去掉副本的改动用 `--write-baseline` 记下新基线。

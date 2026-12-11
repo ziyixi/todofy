@@ -23,9 +23,7 @@ def main():
     name = "todofy-k3s-acceptance-" + uuid.uuid4().hex
     version = json.loads((ROOT / "versions.json").read_text())["k3s"]["version"]
     image = "docker.io/rancher/k3s:" + version.replace("+", "-") + "@" + IMAGE_DIGEST
-    with tempfile.TemporaryDirectory(
-        prefix="k3s-acceptance-", dir=os.environ["TEST_TMPDIR"]
-    ) as temporary:
+    with tempfile.TemporaryDirectory(prefix="k3s-acceptance-", dir=os.environ["TEST_TMPDIR"]) as temporary:
         directory = Path(temporary)
         try:
             docker(
@@ -49,9 +47,7 @@ def main():
                 "--disable-agent",
                 "--disable=traefik,servicelb,metrics-server,local-storage,coredns",
             )
-            actual = docker(
-                "exec", name, "k3s", "--version", capture_output=True
-            ).stdout
+            actual = docker("exec", name, "k3s", "--version", capture_output=True).stdout
             if not actual.startswith("k3s version " + version + " ("):
                 raise ValueError("The isolated k3s version differs from versions.json")
             kubectl = [
@@ -79,12 +75,8 @@ def main():
                     str(ROOT / "k3s/bootstrap" / filename),
                     name + ":/tmp/" + filename,
                 )
-            docker(
-                *kubectl, "apply", "-f", "/tmp/namespace.yaml", "-f", "/tmp/rbac.yaml"
-            )
-            docker(
-                "cp", name + ":/etc/rancher/k3s/k3s.yaml", str(directory / "kubeconfig")
-            )
+            docker(*kubectl, "apply", "-f", "/tmp/namespace.yaml", "-f", "/tmp/rbac.yaml")
+            docker("cp", name + ":/etc/rancher/k3s/k3s.yaml", str(directory / "kubeconfig"))
             docker(
                 "cp",
                 name + ":/var/lib/rancher/k3s/server/tls/server-ca.crt",

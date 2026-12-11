@@ -118,10 +118,7 @@ class _SyntheticVersion:
         self._families = families
         self._prices_adj = prices_adj
         self._prices_raw = prices_raw
-        data_families = {
-            name: {"schema_version": 1, "rows": len(df)}
-            for name, df in families.items()
-        }
+        data_families = {name: {"schema_version": 1, "rows": len(df)} for name, df in families.items()}
         self.manifest: dict[str, Any] = {
             "dataset_id": self.id,
             "schema_version": 3,
@@ -151,19 +148,13 @@ class _SyntheticVersion:
             if item in known:
                 out.append(str(item))
                 continue
-            matches = [
-                u
-                for u in self._universe
-                if str(u.get("symbol", "")).upper() == str(item).upper()
-            ]
+            matches = [u for u in self._universe if str(u.get("symbol", "")).upper() == str(item).upper()]
             if not matches:
                 raise DatasetError("SYMBOL_NOT_FOUND", f"Missing {item}")
             out.append(str(matches[0]["asset_id"]))
         return out
 
-    def prices(
-        self, symbols: Any = None, *, adjusted: bool = True, **_: Any
-    ) -> pd.DataFrame:
+    def prices(self, symbols: Any = None, *, adjusted: bool = True, **_: Any) -> pd.DataFrame:
         df = self._prices_adj if adjusted else self._prices_raw
         if df.empty or symbols is None or symbols == "all":
             return df.copy()
@@ -195,10 +186,7 @@ class _SyntheticVersion:
                     for u in self._universe
                     if str(u["asset_id"]) in ids and u.get("cik")
                 }
-                if (
-                    "issuer_history" in self._families
-                    and not self._families["issuer_history"].empty
-                ):
+                if "issuer_history" in self._families and not self._families["issuer_history"].empty:
                     ih = self._families["issuer_history"]
                     for row in ih.to_dict("records"):
                         if (
@@ -221,9 +209,7 @@ class _SyntheticVersion:
     def source_checks(self, symbols: Any = None, **_: Any) -> pd.DataFrame:
         return self.family("source_checks", symbols=symbols)
 
-    def fundamentals(
-        self, symbols: Any = None, *, columns: Any = None, **_: Any
-    ) -> pd.DataFrame:
+    def fundamentals(self, symbols: Any = None, *, columns: Any = None, **_: Any) -> pd.DataFrame:
         return self.family("fundamentals", symbols=symbols, columns=columns)
 
 
@@ -296,9 +282,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
                         "date": d.isoformat(),
                         "row_kind": "session",
                         "tr_index": lvl / 100.0,
-                        "daily_return": np.nan
-                        if idx == 0
-                        else (lvl / (lvl - (1.5 if aid == ASSET_1 else 0.5)) - 1.0),
+                        "daily_return": np.nan if idx == 0 else (lvl / (lvl - (1.5 if aid == ASSET_1 else 0.5)) - 1.0),
                     }
                 )
         prices_df = pd.DataFrame(price_rows)
@@ -404,9 +388,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             },
         )
 
-        pstore = build_price_store(
-            ver, [ASSET_1, ASSET_SPY], cal.days, benchmark_id=ASSET_SPY
-        )
+        pstore = build_price_store(ver, [ASSET_1, ASSET_SPY], cal.days, benchmark_id=ASSET_SPY)
         estore_re = build_event_store(
             ver,
             pstore.assets,
@@ -447,9 +429,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
 
         # Conservative clock hides the date-only event captured at t+1 12:00 ET at t+1 06:00 ET!
         sl_cons_t1 = estore_cons.slice_asset_events(0, dec_t1)
-        self.assertEqual(
-            len(sl_cons_t1["public_at_ns"]), 2
-        )  # excludes late-captured date_only event
+        self.assertEqual(len(sl_cons_t1["public_at_ns"]), 2)  # excludes late-captured date_only event
         self.assertEqual(sl_cons_t1["reaction_1d_ready"][:2].tolist(), [True, False])
         self.assertFalse(bool(sl_cons_t1["reaction_3d_ready"].any()))
 
@@ -487,8 +467,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
                 include_labels=False,
             )
             row_t = res.anchors.frame[
-                (res.anchors.frame["asset_id"] == ASSET_1)
-                & (res.anchors.frame["signal_session"] == day_t)
+                (res.anchors.frame["asset_id"] == ASSET_1) & (res.anchors.frame["signal_session"] == day_t)
             ]
             self.assertEqual(len(row_t), 1)
             ridx = int(row_t.index[0])
@@ -501,9 +480,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             # Regression guard: weekly sampling with late-starting source coverage
             # must pass daily cal.days[first:last+1] to event_features().
             late_checks = checks_df.copy()
-            late_checks.loc[late_checks["source"] == "alpaca_news", "checked_start"] = (
-                sessions[22].isoformat()
-            )
+            late_checks.loc[late_checks["source"] == "alpaca_news", "checked_start"] = sessions[22].isoformat()
             late_ver = _SyntheticVersion(
                 calendar=sessions,
                 universe=universe,
@@ -699,9 +676,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             prices_raw=pd.DataFrame(price_rows),
             manifest_extra={"source_timezones": {"sec": "America/New_York"}},
         )
-        pstore = build_price_store(
-            ver, [ASSET_1, ASSET_SPY], cal.days, benchmark_id=ASSET_SPY
-        )
+        pstore = build_price_store(ver, [ASSET_1, ASSET_SPY], cal.days, benchmark_id=ASSET_SPY)
         self.assertGreater(pstore.channel("close_adj").shape[1], 252)
         self.assertEqual(pstore.channel("close_adj").shape[1], 270)
 
@@ -722,9 +697,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
         self.assertNotEqual(snap_pre, snap_post)
         q_pre = fstore.slice_snapshot(snap_pre, dec_pre)
         q_post = fstore.slice_snapshot(snap_post, dec_post)
-        self.assertEqual(
-            len(q_pre["values"]), 16
-        )  # > 12 quarters retained untruncated!
+        self.assertEqual(len(q_pre["values"]), 16)  # > 12 quarters retained untruncated!
         self.assertEqual(len(q_post["values"]), 16)
         self.assertAlmostEqual(float(q_pre["values"][-1, 0]), 1150.0, places=2)
         self.assertAlmostEqual(float(q_post["values"][-1, 0]), 2500.0, places=2)
@@ -817,20 +790,14 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
 
             # 1) Cold build across default recipe
             cold = ds.materialize(cache_dir=cache_dir)
-            enabled = [
-                g
-                for g, cfg in cold.recipe["feature_groups"].items()
-                if cfg.get("enabled", True)
-            ]
+            enabled = [g for g, cfg in cold.recipe["feature_groups"].items() if cfg.get("enabled", True)]
             self.assertEqual(cold.report["recomputed_groups"], enabled)
 
             # 2) Change one group param (price_vol_beta) -> only price_vol_beta recomputes
             parsed = yaml.safe_load(DEFAULT_TRAINING_RECIPE_YAML)
             self.assertFalse(parsed["feature_groups"]["news_intensity"]["enabled"])
             parsed["feature_groups"]["price_vol_beta"]["windows"] = [5, 21, 63, 126]
-            warm_one = ds.materialize(
-                recipe_yaml=yaml.safe_dump(parsed, sort_keys=False), cache_dir=cache_dir
-            )
+            warm_one = ds.materialize(recipe_yaml=yaml.safe_dump(parsed, sort_keys=False), cache_dir=cache_dir)
             self.assertEqual(warm_one.report["recomputed_groups"], ["price_vol_beta"])
             self.assertEqual(
                 warm_one.report["cached_groups"],
@@ -841,9 +808,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
 
             # 3) Change exclude_columns only -> 0 recomputed groups & 100% cache hit
             parsed["exclude_columns"] = ["pmom_ret_5d"]
-            warm_excl = ds.materialize(
-                recipe_yaml=yaml.safe_dump(parsed, sort_keys=False), cache_dir=cache_dir
-            )
+            warm_excl = ds.materialize(recipe_yaml=yaml.safe_dump(parsed, sort_keys=False), cache_dir=cache_dir)
             self.assertEqual(warm_excl.report["recomputed_groups"], [])
             self.assertEqual(warm_excl.report["cached_groups"], enabled)
             self.assertNotIn("pmom_ret_5d", warm_excl.X.columns)
@@ -851,21 +816,13 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
 
     def test_load_local_and_dataset_recipe_yaml(self) -> None:
         objects, _ = fixture._build_synthetic_bundle()
-        all_tbl = pq.read_table(
-            io.BytesIO(objects[f"datasets/{fixture.DATASET_ID}/all/part-0000.parquet"])
-        ).to_pandas()
-        dr_df = (
-            all_tbl[["asset_id", "date", "close"]]
-            .sort_values(["asset_id", "date"])
-            .copy()
-        )
+        all_tbl = pq.read_table(io.BytesIO(objects[f"datasets/{fixture.DATASET_ID}/all/part-0000.parquet"])).to_pandas()
+        dr_df = all_tbl[["asset_id", "date", "close"]].sort_values(["asset_id", "date"]).copy()
         first_mask = dr_df.groupby("asset_id").cumcount() == 0
         dr_df["row_kind"] = np.where(first_mask, "first", "session")
         dr_df["open_raw"] = dr_df["close"] - 0.5
         dr_df["close_raw"] = dr_df["close"]
-        dr_df["tr_index"] = dr_df.groupby("asset_id")["close"].transform(
-            lambda s: s / float(s.iloc[0])
-        )
+        dr_df["tr_index"] = dr_df.groupby("asset_id")["close"].transform(lambda s: s / float(s.iloc[0]))
         dr_df["tr_status"] = np.where(first_mask, "first", "ok")
         dr_df["terminal_basis"] = ""
         dr_df["cash_amount"] = 0.0
@@ -977,9 +934,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             time_policy="pit_v1",
             sampling="weekly",
         )
-        stores = Stores(
-            anchors=anchors, prices=pstore, fundamentals=None, events=None, macro=None
-        )
+        stores = Stores(anchors=anchors, prices=pstore, fundamentals=None, events=None, macro=None)
         ver = SimpleNamespace(calendar=sessions, manifest={"data_families": {}})
         ctx = GroupBuildContext(
             version=ver,
@@ -989,12 +944,8 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
         out = build_price_range_anchor(ctx, {"windows": [21, 252]})
         self.assertLessEqual(float(out["prange_dist_high_21d"].iloc[0]), 0.0)
         self.assertGreaterEqual(float(out["prange_dist_low_21d"].iloc[0]), 0.0)
-        self.assertAlmostEqual(
-            float(out["prange_dist_high_21d"].iloc[0]), 1.0 / 1.1 - 1.0, places=5
-        )
-        self.assertAlmostEqual(
-            float(out["prange_dist_low_21d"].iloc[0]), 1.0 / 0.9 - 1.0, places=5
-        )
+        self.assertAlmostEqual(float(out["prange_dist_high_21d"].iloc[0]), 1.0 / 1.1 - 1.0, places=5)
+        self.assertAlmostEqual(float(out["prange_dist_low_21d"].iloc[0]), 1.0 / 0.9 - 1.0, places=5)
 
     def test_price_store_never_mixes_units_and_masks_adjustment_suspect(self) -> None:
         from types import SimpleNamespace
@@ -1106,9 +1057,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             time_policy="pit_v1",
             sampling="weekly",
         )
-        stores = Stores(
-            anchors=anchors, prices=pstore, fundamentals=None, events=None, macro=None
-        )
+        stores = Stores(anchors=anchors, prices=pstore, fundamentals=None, events=None, macro=None)
         ctx = GroupBuildContext(
             version=SimpleNamespace(calendar=sessions, manifest={"data_families": {}}),
             stores=stores,
@@ -1146,9 +1095,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
         tensor[0, :70, ch["trade_count_raw"]] = 100.0
         tensor[0, 70:, ch["trade_count_raw"]] = 400.0
 
-        pstore = PriceStore(
-            tensor, assets=(ASSET_1,), sessions=sessions, benchmark_idx=-1
-        )
+        pstore = PriceStore(tensor, assets=(ASSET_1,), sessions=sessions, benchmark_idx=-1)
         sample_idxs = [69, 70, 75, 131, 132]
         anc_df = pd.DataFrame(
             {
@@ -1156,9 +1103,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
                 "asset_id": [ASSET_1] * len(sample_idxs),
                 "signal_session": [sessions[i].isoformat() for i in sample_idxs],
                 "entry_session": [sessions[i].isoformat() for i in sample_idxs],
-                "decision_at": [
-                    pd.Timestamp(sessions[i], tz="UTC") for i in sample_idxs
-                ],
+                "decision_at": [pd.Timestamp(sessions[i], tz="UTC") for i in sample_idxs],
                 "in_universe": [True] * len(sample_idxs),
                 "is_benchmark": [False] * len(sample_idxs),
                 "asset_idx": [0] * len(sample_idxs),
@@ -1176,9 +1121,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             time_policy="pit_v1",
             sampling="weekly",
         )
-        stores = Stores(
-            anchors=anchors, prices=pstore, fundamentals=None, events=None, macro=None
-        )
+        stores = Stores(anchors=anchors, prices=pstore, fundamentals=None, events=None, macro=None)
         ctx = GroupBuildContext(
             version=SimpleNamespace(calendar=sessions, manifest={"data_families": {}}),
             stores=stores,
@@ -1186,15 +1129,11 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
         )
         out = build_price_liquidity_shock(ctx, {})
         # Session 69 (pre-split): finite ~1.0; sessions 70, 75, 131 (70+61): NaN; session 132 (70+62): finite
-        self.assertAlmostEqual(
-            float(out["pliq_trade_shock_5d_63d"].iloc[0]), 1.0, places=5
-        )
+        self.assertAlmostEqual(float(out["pliq_trade_shock_5d_63d"].iloc[0]), 1.0, places=5)
         self.assertTrue(np.isnan(out["pliq_trade_shock_5d_63d"].iloc[1]))
         self.assertTrue(np.isnan(out["pliq_trade_shock_5d_63d"].iloc[2]))
         self.assertTrue(np.isnan(out["pliq_trade_shock_5d_63d"].iloc[3]))
-        self.assertAlmostEqual(
-            float(out["pliq_trade_shock_5d_63d"].iloc[4]), 1.0, places=5
-        )
+        self.assertAlmostEqual(float(out["pliq_trade_shock_5d_63d"].iloc[4]), 1.0, places=5)
         self.assertTrue(np.all(np.isfinite(out["pliq_rel_vol_5d_63d"].to_numpy())))
 
     def test_fund_store_includes_issuer_history_for_delisted_asset(self) -> None:
@@ -1315,8 +1254,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
                 include_labels=False,
             )
             late_rows = res.anchors.frame[
-                (res.anchors.frame["asset_id"] == asset_dlst)
-                & (res.anchors.frame["session_idx"] >= 6)
+                (res.anchors.frame["asset_id"] == asset_dlst) & (res.anchors.frame["session_idx"] >= 6)
             ]
             self.assertGreater(len(late_rows), 0)
             self.assertTrue((late_rows["fund_snap_id"] >= 0).all())
@@ -1437,15 +1375,11 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
 
         sessions = _nyse_sessions(date(2025, 1, 2), 10)
         cal = clocks.Calendar(sessions)
-        tensor = np.full(
-            (1, len(sessions), len(PRICE_CHANNELS)), np.nan, dtype=np.float32
-        )
+        tensor = np.full((1, len(sessions), len(PRICE_CHANNELS)), np.nan, dtype=np.float32)
         tensor[0, :, 3] = 100.0
         tensor[0, :, 4] = 1000.0
         tensor[0, :, 7] = 100.0
-        pstore = PriceStore(
-            tensor, assets=(ASSET_1,), sessions=sessions, benchmark_idx=-1
-        )
+        pstore = PriceStore(tensor, assets=(ASSET_1,), sessions=sessions, benchmark_idx=-1)
         estore = EventStore(
             assets=(ASSET_1,),
             asset_offsets=np.array([0, 0], dtype=np.int64),
@@ -1498,9 +1432,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             time_policy="public_reconstructed",
             sampling="weekly",
         )
-        stores = Stores(
-            anchors=anchors, prices=pstore, fundamentals=None, events=estore, macro=None
-        )
+        stores = Stores(anchors=anchors, prices=pstore, fundamentals=None, events=estore, macro=None)
         ver = _SyntheticVersion(
             calendar=sessions,
             universe=[
@@ -1515,22 +1447,10 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
                 "fundamentals": pd.DataFrame(),
                 "earnings_announcements": pd.DataFrame(),
             },
-            prices_adj=pd.DataFrame(
-                [
-                    {"asset_id": ASSET_1, "date": d.isoformat(), "close": 100.0}
-                    for d in sessions
-                ]
-            ),
-            prices_raw=pd.DataFrame(
-                [
-                    {"asset_id": ASSET_1, "date": d.isoformat(), "close": 100.0}
-                    for d in sessions
-                ]
-            ),
+            prices_adj=pd.DataFrame([{"asset_id": ASSET_1, "date": d.isoformat(), "close": 100.0} for d in sessions]),
+            prices_raw=pd.DataFrame([{"asset_id": ASSET_1, "date": d.isoformat(), "close": 100.0} for d in sessions]),
         )
-        ctx = GroupBuildContext(
-            version=ver, stores=stores, time_policy="public_reconstructed"
-        )
+        ctx = GroupBuildContext(version=ver, stores=stores, time_policy="public_reconstructed")
         fake_earn = pd.DataFrame(
             {
                 "earn_days_since": [10.0, 20.0, 30.0],
@@ -1589,12 +1509,8 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
         from research_datasets.stores import PRICE_CHANNELS, Anchors, PriceStore, Stores
 
         sessions = _nyse_sessions(date(2025, 1, 2), 5)
-        tensor = np.full(
-            (1, len(sessions), len(PRICE_CHANNELS)), np.nan, dtype=np.float32
-        )
-        pstore = PriceStore(
-            tensor, assets=(ASSET_1,), sessions=sessions, benchmark_idx=-1
-        )
+        tensor = np.full((1, len(sessions), len(PRICE_CHANNELS)), np.nan, dtype=np.float32)
+        pstore = PriceStore(tensor, assets=(ASSET_1,), sessions=sessions, benchmark_idx=-1)
         anc_df = pd.DataFrame(
             {
                 "row_id": list(range(5)),
@@ -1619,9 +1535,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             time_policy="public_reconstructed",
             sampling="weekly",
         )
-        stores = Stores(
-            anchors=anchors, prices=pstore, fundamentals=None, events=None, macro=None
-        )
+        stores = Stores(anchors=anchors, prices=pstore, fundamentals=None, events=None, macro=None)
         ver = _SyntheticVersion(
             calendar=sessions,
             universe=[{"asset_id": ASSET_1, "symbol": "FIN1", "cik": CIK_1}],
@@ -1629,14 +1543,10 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             prices_adj=pd.DataFrame(),
             prices_raw=pd.DataFrame(),
         )
-        ctx = GroupBuildContext(
-            version=ver, stores=stores, time_policy="public_reconstructed"
-        )
+        ctx = GroupBuildContext(version=ver, stores=stores, time_policy="public_reconstructed")
         # 6021 (bank), 6311 (insurer carrier), 6798 (REIT), 6411 (ins broker), 6211 (sec broker)
         fake_ind = pd.DataFrame({"sic": [6021, 6311, 6798, 6411, 6211]})
-        with patch(
-            "research_datasets.groups.domain._industry.industry", return_value=fake_ind
-        ):
+        with patch("research_datasets.groups.domain._industry.industry", return_value=fake_ind):
             mask = _sic_financial_mask(ctx)
         self.assertEqual(mask.tolist(), [True, True, False, False, False])
 
@@ -1654,9 +1564,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
         cal = clocks.Calendar(sessions)
         asset_2 = "22222222-2222-4222-8222-222222222222"
         assets = (ASSET_1, asset_2)
-        tensor = np.full(
-            (2, len(sessions), len(PRICE_CHANNELS)), np.nan, dtype=np.float32
-        )
+        tensor = np.full((2, len(sessions), len(PRICE_CHANNELS)), np.nan, dtype=np.float32)
         for idx in range(len(sessions)):
             # Asset 1 jumps 10% after SEC filing on session 5, flat later
             lvl1 = 100.0 if idx <= 5 else 110.0
@@ -1676,9 +1584,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
         sec_pub = int(pd.Timestamp(_et_iso(sessions[5], 8, 30)).value)
         alp_1_pub = int(pd.Timestamp(_et_iso(sessions[12], 12, 0)).value)
         alp_2_pub = int(pd.Timestamp(_et_iso(sessions[15], 10, 0)).value)
-        fin_pubs = [
-            int(pd.Timestamp(_et_iso(sessions[15], 10, m)).value) for m in range(10)
-        ]
+        fin_pubs = [int(pd.Timestamp(_et_iso(sessions[15], 10, m)).value) for m in range(10)]
         ev_rows_obs = [
             {
                 "source": "alpaca_news",
@@ -1718,9 +1624,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
                     "observation_sequence": 1,
                     "event_date": sessions[15].isoformat(),
                     "asset_ids": [ASSET_1 if k < 9 else asset_2],
-                    "asset_first_seen_at": {
-                        (ASSET_1 if k < 9 else asset_2): _et_iso(sessions[15], 10, k)
-                    },
+                    "asset_first_seen_at": {(ASSET_1 if k < 9 else asset_2): _et_iso(sessions[15], 10, k)},
                     "content_first_seen_at": _et_iso(sessions[15], 10, k),
                     "observation_recorded_at": _et_iso(sessions[15], 10, k),
                     "public_time_precision": "second",
@@ -1756,9 +1660,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
 
         estore = EventStore(
             assets=assets,
-            asset_offsets=np.array(
-                [0, len(pub_0), len(pub_0) + len(pub_1)], dtype=np.int64
-            ),
+            asset_offsets=np.array([0, len(pub_0), len(pub_0) + len(pub_1)], dtype=np.int64),
             public_at_ns=np.array([*pub_0, *pub_1], dtype=np.int64),
             available_at_ns=np.array([*pub_0, *pub_1], dtype=np.int64),
             source_id=np.array([*src_0, *src_1], dtype=np.uint8),
@@ -1768,12 +1670,8 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             pre_ret_21d=np.full(len(pub_0) + len(pub_1), np.nan, dtype=np.float32),
             post_1d_ret=np.array([0.10, 0.0, *([0.0] * 11)], dtype=np.float32),
             post_3d_ret=np.array([0.10, 0.0, *([0.0] * 11)], dtype=np.float32),
-            post_1d_ready_ns=np.full(
-                len(pub_0) + len(pub_1), cal.closes[6], dtype=np.int64
-            ),
-            post_3d_ready_ns=np.full(
-                len(pub_0) + len(pub_1), cal.closes[8], dtype=np.int64
-            ),
+            post_1d_ready_ns=np.full(len(pub_0) + len(pub_1), cal.closes[6], dtype=np.int64),
+            post_3d_ready_ns=np.full(len(pub_0) + len(pub_1), cal.closes[8], dtype=np.int64),
             time_policy="public_reconstructed",
         )
         # Rows at sessions[3] (pre any news -> must be NaN), sessions[13] (after SEC@5 & ALP@12), sessions[16] (after FIN@15)
@@ -1786,10 +1684,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
                 "asset_id": row_aids,
                 "signal_session": [sessions[k] for k in sig_idxs],
                 "entry_session": [sessions[k + 1] for k in sig_idxs],
-                "decision_at": [
-                    pd.Timestamp(cal.decisions[k + 1], unit="ns", tz="UTC")
-                    for k in sig_idxs
-                ],
+                "decision_at": [pd.Timestamp(cal.decisions[k + 1], unit="ns", tz="UTC") for k in sig_idxs],
                 "in_universe": [True] * 4,
                 "is_benchmark": [False] * 4,
                 "asset_idx": row_aidxs,
@@ -1807,9 +1702,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             time_policy="public_reconstructed",
             sampling="weekly",
         )
-        stores = Stores(
-            anchors=anchors, prices=pstore, fundamentals=None, events=estore, macro=None
-        )
+        stores = Stores(anchors=anchors, prices=pstore, fundamentals=None, events=estore, macro=None)
         ver = _SyntheticVersion(
             calendar=sessions,
             universe=[
@@ -1822,18 +1715,10 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
                 "earnings_announcements": pd.DataFrame(),
             },
             prices_adj=pd.DataFrame(
-                [
-                    {"asset_id": aid, "date": d.isoformat(), "close": 100.0}
-                    for aid in assets
-                    for d in sessions
-                ]
+                [{"asset_id": aid, "date": d.isoformat(), "close": 100.0} for aid in assets for d in sessions]
             ),
             prices_raw=pd.DataFrame(
-                [
-                    {"asset_id": aid, "date": d.isoformat(), "close": 100.0}
-                    for aid in assets
-                    for d in sessions
-                ]
+                [{"asset_id": aid, "date": d.isoformat(), "close": 100.0} for aid in assets for d in sessions]
             ),
             manifest_extra={
                 "source_timezones": {
@@ -1843,17 +1728,11 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
                 }
             },
         )
-        ctx = GroupBuildContext(
-            version=ver, stores=stores, time_policy="public_reconstructed"
-        )
+        ctx = GroupBuildContext(version=ver, stores=stores, time_policy="public_reconstructed")
         ev_out = build_earnings_pead_sue(ctx, {})
         # Session 13 & 16 on ASSET_1 still keep SEC filing's +0.10 reaction (not overwritten by news @12)
-        self.assertAlmostEqual(
-            float(ev_out.loc[1, "ev_last_post_1d_ret"]), 0.10, places=5
-        )
-        self.assertAlmostEqual(
-            float(ev_out.loc[2, "ev_last_post_1d_ret"]), 0.10, places=5
-        )
+        self.assertAlmostEqual(float(ev_out.loc[1, "ev_last_post_1d_ret"]), 0.10, places=5)
+        self.assertAlmostEqual(float(ev_out.loc[2, "ev_last_post_1d_ret"]), 0.10, places=5)
 
         news_out = build_news_intensity(ctx, {"half_lives_days": [5.0]})
         # Row 0 (session 3 < first alpaca session 12 & finnhub session 15): all news columns must be NaN
@@ -1862,9 +1741,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
         self.assertTrue(np.isnan(news_out.loc[0, "news_decay_hl_5d"]))
         # Session 13 (after alpaca @12, before finnhub @15): finnhub stays NaN while normalized alpaca ~ 1.0 (not inflated!)
         self.assertTrue(np.isnan(news_out.loc[1, "finnhub_news_events_1d"]))
-        self.assertAlmostEqual(
-            float(news_out.loc[1, "news_decay_hl_5d"]), 1.0, places=4
-        )
+        self.assertAlmostEqual(float(news_out.loc[1, "news_decay_hl_5d"]), 1.0, places=4)
         # Session 16 (finnhub turns on at 9x volume on ASSET_1): normalized cross-sectionally (no 9x jump!)
         self.assertLess(float(news_out.loc[2, "news_decay_hl_5d"]), 2.5)
 

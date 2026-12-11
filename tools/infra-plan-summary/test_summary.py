@@ -73,20 +73,35 @@ def plan():
         "prior_state": {"values": {"root_module": {"resources": [{"values": RECORD}]}}},
         "configuration": {"root_module": {"variables": {"txt": {"default": TXT}}}},
         "resource_changes": [
-            {"address": "cloudflare_zero_trust_access_policy.owner", "change": change(["no-op"], POLICY, POLICY, f"{ACCOUNT}/policy")},
+            {
+                "address": "cloudflare_zero_trust_access_policy.owner",
+                "change": change(["no-op"], POLICY, POLICY, f"{ACCOUNT}/policy"),
+            },
             {"address": 'cloudflare_d1_database.app["mail-hero"]', "change": change(["no-op"], RECORD, RECORD)},
-            {"address": "cloudflare_zero_trust_access_policy.github_owner", "change": change(["update"], POLICY, changed)},
-            {"address": 'cloudflare_r2_bucket.app["todofy-backups"]', "change": change(["delete", "create"], RECORD, RECORD)},
+            {
+                "address": "cloudflare_zero_trust_access_policy.github_owner",
+                "change": change(["update"], POLICY, changed),
+            },
+            {
+                "address": 'cloudflare_r2_bucket.app["todofy-backups"]',
+                "change": change(["delete", "create"], RECORD, RECORD),
+            },
             {"address": "cloudflare_dns_record.verification", "change": change(["delete"], RECORD, None)},
             {"address": "cloudflare_zero_trust_access_application.new", "change": change(["create"], None, POLICY)},
-            {"address": "cloudflare_zero_trust_access_application.adopted", "change": change(["update"], POLICY, changed, f"accounts/{ACCOUNT}/app")},
+            {
+                "address": "cloudflare_zero_trust_access_application.adopted",
+                "change": change(["update"], POLICY, changed, f"accounts/{ACCOUNT}/app"),
+            },
             # A for_each key that is a personal value: the address itself must be withheld.
             {"address": f'cloudflare_dns_record.by_value["{EMAIL}"]', "change": change(["create"], None, RECORD)},
             {"address": f'cloudflare_dns_record.by_value["{TXT}"]', "change": change(["create"], None, RECORD)},
             # for_each keys that are values but look like plain keys: replaced by placeholders.
             {"address": f'cloudflare_dns_record.by_key["{ACCOUNT}"]', "change": change(["create"], None, RECORD)},
             {"address": f'cloudflare_dns_record.by_key["{TOKEN}"]', "change": change(["create"], None, RECORD)},
-            {"address": f'module.m["{DOTTED}"].cloudflare_dns_record.by_key["{VERIFICATION}"]', "change": change(["update"], RECORD, RECORD)},
+            {
+                "address": f'module.m["{DOTTED}"].cloudflare_dns_record.by_key["{VERIFICATION}"]',
+                "change": change(["update"], RECORD, RECORD),
+            },
         ],
         "resource_drift": [
             {"address": "cloudflare_zero_trust_access_policy.owner", "change": change(["update"], POLICY, changed)},
@@ -137,15 +152,23 @@ class NeverPrintsValues(unittest.TestCase):
                 self.assertNotIn(key, address)
                 self.assertRegex(address, r'^a\.b\["<key [0-9]+>"\]$')
         # The same key gets the same placeholder within one summary; committed keys print as they are.
-        self.assertEqual(summary.safe_address(f'c.d["{TOKEN}"]', keys), 'c.d' + summary.safe_address(f'a.b["{TOKEN}"]', keys)[3:])
-        self.assertEqual(summary.safe_address('module.x["watch"].a.b["mail-hero"]', keys), 'module.x["watch"].a.b["mail-hero"]')
+        self.assertEqual(
+            summary.safe_address(f'c.d["{TOKEN}"]', keys), "c.d" + summary.safe_address(f'a.b["{TOKEN}"]', keys)[3:]
+        )
+        self.assertEqual(
+            summary.safe_address('module.x["watch"].a.b["mail-hero"]', keys), 'module.x["watch"].a.b["mail-hero"]'
+        )
         self.assertEqual(summary.safe_address('a.b["mail-hero"]'), 'a.b["<key 1>"]')
 
     def test_invalid_input_is_never_quoted(self):
-        for text in (f'{{"format_version": "1.2", "resource_changes": [{{"address": "{EMAIL}"', TXT, EMAIL,
-                     json.dumps({"variables": {"x": {"value": EMAIL}}}),
-                     json.dumps({"format_version": "1.2", "resource_changes": [{"address": "a.b", "change": EMAIL}]}),
-                     json.dumps({"format_version": "1.2", "resource_changes": EMAIL})):
+        for text in (
+            f'{{"format_version": "1.2", "resource_changes": [{{"address": "{EMAIL}"',
+            TXT,
+            EMAIL,
+            json.dumps({"variables": {"x": {"value": EMAIL}}}),
+            json.dumps({"format_version": "1.2", "resource_changes": [{"address": "a.b", "change": EMAIL}]}),
+            json.dumps({"format_version": "1.2", "resource_changes": EMAIL}),
+        ):
             with self.subTest(text=text[:20]):
                 code, out, err = run(text)
                 self.assertEqual(code, 2)
@@ -156,7 +179,9 @@ class NeverPrintsValues(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "plan.json")
             Path(path).write_text(json.dumps(plan()))
-            result = subprocess.run([sys.executable, str(SCRIPT), "--all", path], capture_output=True, text=True, check=False)
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "--all", path], capture_output=True, text=True, check=False
+            )
         self.assertEqual(result.returncode, 0)
         self.assert_clean(result.stdout, result.stderr)
         self.assertIn("cloudflare_zero_trust_access_policy.owner", result.stdout)
@@ -213,8 +238,12 @@ class Actions(unittest.TestCase):
     def test_addresses(self):
         for address in ("a.b", "a.b[0]", "data.x.y", "module.x[2].a.b[1]"):
             self.assertEqual(summary.safe_address(address), address)
-        self.assertEqual(summary.safe_address('module.x.cloudflare_r2_bucket.app["mail-hero-store"]', summary.Keys(frozenset({"mail-hero-store"}))),
-                         'module.x.cloudflare_r2_bucket.app["mail-hero-store"]')
+        self.assertEqual(
+            summary.safe_address(
+                'module.x.cloudflare_r2_bucket.app["mail-hero-store"]', summary.Keys(frozenset({"mail-hero-store"}))
+            ),
+            'module.x.cloudflare_r2_bucket.app["mail-hero-store"]',
+        )
         for address in ('a.b["x y"]', 'a.b["a@b"]', "a b", "", None, 3, "a." * 200 + "b", 'a.b["x"]\n| x |'):
             self.assertEqual(summary.safe_address(address), summary.WITHHELD)
 

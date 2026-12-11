@@ -25,8 +25,7 @@ def read_document(path: Path, repository: Path):
         raise BootstrapError("PRIVATE_INPUT_PATH_INVALID")
     try:
         info = resolved.stat()
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
-                or info.st_mode & 0o077 or info.st_size > 65536):
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_size > 65536:
             raise BootstrapError("PRIVATE_INPUT_PERMISSIONS_INVALID")
         value = json.loads(resolved.read_text())
     except (OSError, ValueError) as error:
@@ -51,7 +50,12 @@ def read_private(path: Path, repository: Path) -> dict:
             raise BootstrapError("CLOUDFLARE_TOKEN_PATH_INVALID")
         try:
             info = resolved.stat()
-            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_size > 16384:
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_uid != os.getuid()
+                or info.st_mode & 0o077
+                or info.st_size > 16384
+            ):
                 raise BootstrapError("CLOUDFLARE_TOKEN_PERMISSIONS_INVALID")
             token = resolved.read_text().strip()
         except OSError:
@@ -95,10 +99,14 @@ def update_private(path: Path, value: dict, repository: Path) -> None:
 def generated_secrets(value: dict, *, generate: bool = True) -> dict:
     """Reuse persisted keys, including old application keys; generate only missing ones."""
     configured = value.get("github_secrets", {})
-    if not isinstance(configured, dict) or not all(isinstance(k, str) and isinstance(v, str)
-                                                for k, v in configured.items()):
+    if not isinstance(configured, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in configured.items()
+    ):
         raise BootstrapError("GITHUB_SECRETS_INVALID")
-    retired = {prefix + "_CSRF_SIGNING_KEY" for prefix in ("DASHBOARD", "LINKS", "WATCH", "MAILSORT", "RECALL", "BRIEF", "TASKS", "TODOFY", "MODEL_ROUTER")}
+    retired = {
+        prefix + "_CSRF_SIGNING_KEY"
+        for prefix in ("DASHBOARD", "LINKS", "WATCH", "MAILSORT", "RECALL", "BRIEF", "TASKS", "TODOFY", "MODEL_ROUTER")
+    }
     result = {name: value for name, value in configured.items() if name not in retired}
     worker_values = value.get("worker_secrets", {})
     if not isinstance(worker_values, dict):
@@ -109,10 +117,17 @@ def generated_secrets(value: dict, *, generate: bool = True) -> dict:
         if not isinstance(worker, str):
             raise BootstrapError("WORKER_SECRETS_INVALID")
         prefix = {"home": "DASHBOARD", "ziyixi-website": "WEBSITE", "ziyixi-notion-publish": "WEBSITE_RELAY"}.get(
-            worker, worker.upper().replace("-", "_"))
+            worker, worker.upper().replace("-", "_")
+        )
         for name, item in bindings.items():
-            if name in {"CREDENTIAL_KEY", "BACKUP_TOKEN", "BACKUP_RECEIPT_KEY", "REPORT_HMAC_KEY",
-                        "CF_ANALYTICS_TOKEN", "RECEIVE_ADDRESS"}:
+            if name in {
+                "CREDENTIAL_KEY",
+                "BACKUP_TOKEN",
+                "BACKUP_RECEIPT_KEY",
+                "REPORT_HMAC_KEY",
+                "CF_ANALYTICS_TOKEN",
+                "RECEIVE_ADDRESS",
+            }:
                 source = prefix + "_" + name
                 if source in result and result[source] != item:
                     raise BootstrapError("WORKER_SECRET_CONSUMER_MISMATCH")
@@ -122,9 +137,16 @@ def generated_secrets(value: dict, *, generate: bool = True) -> dict:
         raise BootstrapError("VPS_PRIVATE_INPUT_INVALID")
     for field in ("newsletter_env", "trigger_env", "platform_env"):
         existing = previous.get(field, {})
-        if not isinstance(existing, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in existing.items()):
+        if not isinstance(existing, dict) or any(
+            not isinstance(k, str) or not isinstance(v, str) for k, v in existing.items()
+        ):
             raise BootstrapError("VPS_PRIVATE_INPUT_INVALID")
-        for name in ("PLATFORM_DEPLOY_TOKEN", "NEWSLETTER_EDITOR_TOKEN", "NEWSLETTER_SEND_TOKEN", "NEWSLETTER_MONITOR_TOKEN"):
+        for name in (
+            "PLATFORM_DEPLOY_TOKEN",
+            "NEWSLETTER_EDITOR_TOKEN",
+            "NEWSLETTER_SEND_TOKEN",
+            "NEWSLETTER_MONITOR_TOKEN",
+        ):
             if name in existing:
                 result.setdefault(name, existing[name])
     if previous.get("fleet_key"):
@@ -138,11 +160,20 @@ def generated_secrets(value: dict, *, generate: bool = True) -> dict:
         integration.setdefault("report_password", secrets.token_urlsafe(32))
         if any(not isinstance(item, str) or not item for item in integration.values()):
             raise BootstrapError("INTEGRATION_CREDENTIALS_INVALID")
-        result.setdefault("TODOFY_MAIL_WEBHOOK_TOKEN_SHA256", hashlib.sha256(integration["mail_webhook_token"].encode()).hexdigest())
-        result.setdefault("TODOFY_REPORT_BASIC_AUTH_SHA256", hashlib.sha256(
-            (integration["report_user"] + ":" + integration["report_password"]).encode()).hexdigest())
-    for name in ("PLATFORM_DEPLOY_TOKEN", "NEWSLETTER_EDITOR_TOKEN", "NEWSLETTER_SEND_TOKEN",
-                 "NEWSLETTER_MONITOR_TOKEN", "MAIL_HERO_BACKUP_TOKEN"):
+        result.setdefault(
+            "TODOFY_MAIL_WEBHOOK_TOKEN_SHA256", hashlib.sha256(integration["mail_webhook_token"].encode()).hexdigest()
+        )
+        result.setdefault(
+            "TODOFY_REPORT_BASIC_AUTH_SHA256",
+            hashlib.sha256((integration["report_user"] + ":" + integration["report_password"]).encode()).hexdigest(),
+        )
+    for name in (
+        "PLATFORM_DEPLOY_TOKEN",
+        "NEWSLETTER_EDITOR_TOKEN",
+        "NEWSLETTER_SEND_TOKEN",
+        "NEWSLETTER_MONITOR_TOKEN",
+        "MAIL_HERO_BACKUP_TOKEN",
+    ):
         if generate and not result.get(name):
             result[name] = secrets.token_urlsafe(32)
     for name in ("FLEET_REPORT_HMAC_KEY", "MAIL_HERO_CREDENTIAL_KEY", "MAIL_HERO_BACKUP_RECEIPT_KEY"):
@@ -172,7 +203,13 @@ def vps_credentials(value: dict, configured: dict[str, str], connector: str) -> 
     previous = value.get("vps", {})
     if not isinstance(previous, dict):
         raise BootstrapError("VPS_PRIVATE_INPUT_INVALID")
-    required = {"PLATFORM_DEPLOY_TOKEN", "NEWSLETTER_EDITOR_TOKEN", "NEWSLETTER_SEND_TOKEN", "NEWSLETTER_MONITOR_TOKEN", "FLEET_REPORT_HMAC_KEY"}
+    required = {
+        "PLATFORM_DEPLOY_TOKEN",
+        "NEWSLETTER_EDITOR_TOKEN",
+        "NEWSLETTER_SEND_TOKEN",
+        "NEWSLETTER_MONITOR_TOKEN",
+        "FLEET_REPORT_HMAC_KEY",
+    }
     if required - set(configured):
         raise BootstrapError("VPS_EXISTING_KEYS_REQUIRED")
     newsletter = dict(previous.get("newsletter_env", {}))
@@ -184,18 +221,28 @@ def vps_credentials(value: dict, configured: dict[str, str], connector: str) -> 
         newsletter.setdefault(variable, configured[variable])
         if newsletter[variable] != configured[variable]:
             raise BootstrapError("VPS_SECRET_CONSUMER_MISMATCH")
-    trigger = {**previous.get("trigger_env", {}),
-               "NEWSLETTER_EDITOR_TOKEN": newsletter["NEWSLETTER_EDITOR_TOKEN"],
-               "NEWSLETTER_SEND_TOKEN": newsletter["NEWSLETTER_SEND_TOKEN"]}
+    trigger = {
+        **previous.get("trigger_env", {}),
+        "NEWSLETTER_EDITOR_TOKEN": newsletter["NEWSLETTER_EDITOR_TOKEN"],
+        "NEWSLETTER_SEND_TOKEN": newsletter["NEWSLETTER_SEND_TOKEN"],
+    }
     platform = dict(previous.get("platform_env", {}))
     platform.setdefault("PLATFORM_DEPLOY_TOKEN", configured["PLATFORM_DEPLOY_TOKEN"])
     fleet_key = previous.get("fleet_key", configured["FLEET_REPORT_HMAC_KEY"])
-    if platform["PLATFORM_DEPLOY_TOKEN"] != configured["PLATFORM_DEPLOY_TOKEN"] or fleet_key != configured["FLEET_REPORT_HMAC_KEY"]:
+    if (
+        platform["PLATFORM_DEPLOY_TOKEN"] != configured["PLATFORM_DEPLOY_TOKEN"]
+        or fleet_key != configured["FLEET_REPORT_HMAC_KEY"]
+    ):
         raise BootstrapError("VPS_SECRET_CONSUMER_MISMATCH")
-    result = {"schema_version": 1, "newsletter_env": newsletter, "trigger_env": trigger,
-            "platform_env": platform, "fleet_key": fleet_key,
-            "connector_token": connector,
-            "old_paths": previous.get("old_paths", {})}
+    result = {
+        "schema_version": 1,
+        "newsletter_env": newsletter,
+        "trigger_env": trigger,
+        "platform_env": platform,
+        "fleet_key": fleet_key,
+        "connector_token": connector,
+        "old_paths": previous.get("old_paths", {}),
+    }
     if "codex_gateway_env" in previous:
         gateway = previous["codex_gateway_env"]
         if not isinstance(gateway, dict) or set(gateway) != {"CODEX_GATEWAY_TOKEN"}:

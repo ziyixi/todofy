@@ -76,11 +76,20 @@ class OpCatalogWire(unittest.TestCase):
 
     def test_a_writer_checks_the_same_rules(self) -> None:
         with self.assertRaises(WireJsonError):
-            to_wire(pb.OpRun(run_id="op-2026-01-02-0a1b2c3d", op="synthetic_op", state="succeeded", code="Not a code",
-                             started_at="2026-01-02T03:04:05Z"))
+            to_wire(
+                pb.OpRun(
+                    run_id="op-2026-01-02-0a1b2c3d",
+                    op="synthetic_op",
+                    state="succeeded",
+                    code="Not a code",
+                    started_at="2026-01-02T03:04:05Z",
+                )
+            )
         self.assertTrue(format_matches(pb.FORMATS["Code"], "retry_stuck_events"))
-        self.assertEqual(json.loads(compact(to_wire(pb.GetOpRunRequest(run_id="op-2026-01-02-0a1b2c3d")))),
-                         {"run_id": "op-2026-01-02-0a1b2c3d"})
+        self.assertEqual(
+            json.loads(compact(to_wire(pb.GetOpRunRequest(run_id="op-2026-01-02-0a1b2c3d")))),
+            {"run_id": "op-2026-01-02-0a1b2c3d"},
+        )
 
 
 if __name__ == "__main__":

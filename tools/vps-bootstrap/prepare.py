@@ -30,26 +30,18 @@ def allowed_keys(root):
     tree = ast.parse((root / "newsletter/src/newsletter/settings.py").read_text())
     names = set()
     for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Call)
-            and node.args
-            and isinstance(node.args[0], ast.Constant)
-        ):
+        if isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant):
             function = node.func
             accepted = isinstance(function, ast.Name) and function.id in {
                 "_number_env",
                 "_boolean_env",
             }
-            accepted |= (
-                isinstance(function, ast.Attribute) and function.attr == "getenv"
-            )
+            accepted |= isinstance(function, ast.Attribute) and function.attr == "getenv"
             name = node.args[0].value
             if accepted and isinstance(name, str) and name.isupper():
                 names.add(name)
     blocked = {"PATH", "HOME", "PYTHONPATH", "OPENAI_API_KEY"} | CONTROLLED
-    names = {
-        name for name in names if name not in blocked and not name.startswith("LD_")
-    }
+    names = {name for name in names if name not in blocked and not name.startswith("LD_")}
     return {
         "newsletter": sorted(names),
         "trigger": [
@@ -77,9 +69,7 @@ def foundation(root, profile):
         "../observer-discovery/rbac.yaml",
         "storage.yaml",
     ):
-        items.extend(
-            yaml.safe_load_all((root / "platform/k3s/bootstrap" / name).read_text())
-        )
+        items.extend(yaml.safe_load_all((root / "platform/k3s/bootstrap" / name).read_text()))
     namespace = profile["vps"]["namespace"]
     state_root = profile["vps"]["state_root"]
     for item in items:
@@ -192,9 +182,7 @@ WantedBy=multi-user.target
         if path.name != "prepare.py":
             shutil.copyfile(path, output / "installer" / path.name)
     files = {
-        path.relative_to(output).as_posix(): checksum(path)
-        for path in sorted(output.rglob("*"))
-        if path.is_file()
+        path.relative_to(output).as_posix(): checksum(path) for path in sorted(output.rglob("*")) if path.is_file()
     }
     write(
         "manifest.json",
@@ -204,10 +192,7 @@ WantedBy=multi-user.target
             "images": images,
             "files": files,
             "profile": {
-                **{
-                    key: profile["vps"][key]
-                    for key in ("namespace", "state_root", "observer_node_key")
-                },
+                **{key: profile["vps"][key] for key in ("namespace", "state_root", "observer_node_key")},
                 "fleet_host": profile["platform_hostname"],
                 "runtime_host": profile["vps"]["platform_runtime_host"],
                 "repository": profile["repository"],
@@ -231,11 +216,7 @@ def main():
             {
                 "newsletter": args.newsletter_image,
                 "platform": args.platform_image,
-                **(
-                    {"codex-gateway": args.codex_gateway_image}
-                    if args.codex_gateway_image
-                    else {}
-                ),
+                **({"codex-gateway": args.codex_gateway_image} if args.codex_gateway_image else {}),
             },
             args.output,
         )

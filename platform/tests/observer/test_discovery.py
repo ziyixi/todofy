@@ -26,9 +26,7 @@ def deployment(key="new-service", namespace="private-space", *, desired=1):
                     "containers": [
                         {
                             "name": "main",
-                            "readinessProbe": {
-                                "httpGet": {"path": "/ready", "port": 8080}
-                            },
+                            "readinessProbe": {"httpGet": {"path": "/ready", "port": 8080}},
                         }
                     ]
                 }
@@ -87,13 +85,9 @@ class DiscoveryTests(unittest.TestCase):
         desired = deployment()
         desired["status"]["readyReplicas"] = 0
         self.assertEqual(inventory([desired], [])["workloads"][0]["state"], "starting")
+        self.assertEqual(inventory([deployment(desired=0)], [])["workloads"][0]["state"], "stopped")
         self.assertEqual(
-            inventory([deployment(desired=0)], [])["workloads"][0]["state"], "stopped"
-        )
-        self.assertEqual(
-            inventory([desired], [pod(phase="Pending", ready=False)])["workloads"][0][
-                "state"
-            ],
+            inventory([desired], [pod(phase="Pending", ready=False)])["workloads"][0]["state"],
             "starting",
         )
         self.assertEqual(
@@ -104,9 +98,7 @@ class DiscoveryTests(unittest.TestCase):
     def test_generation_and_invalid_status_cannot_claim_readiness(self):
         stale = deployment()
         stale["status"]["observedGeneration"] = 1
-        self.assertEqual(
-            inventory([stale], [pod()])["workloads"][0]["state"], "starting"
-        )
+        self.assertEqual(inventory([stale], [pod()])["workloads"][0]["state"], "starting")
         for field, value in (
             ("observedGeneration", None),
             ("readyReplicas", -1),
@@ -114,14 +106,10 @@ class DiscoveryTests(unittest.TestCase):
         ):
             invalid = deployment()
             invalid["status"][field] = value
-            self.assertEqual(
-                inventory([invalid], [pod()])["workloads"][0]["state"], "unknown"
-            )
+            self.assertEqual(inventory([invalid], [pod()])["workloads"][0]["state"], "unknown")
         unprobed = deployment()
         unprobed["spec"]["template"]["spec"]["containers"][0].pop("readinessProbe")
-        self.assertFalse(
-            inventory([unprobed], [pod()])["workloads"][0]["readiness_probe"]
-        )
+        self.assertFalse(inventory([unprobed], [pod()])["workloads"][0]["readiness_probe"])
 
     def test_deployment_failure_conditions_override_starting_without_claiming_ready(
         self,
@@ -134,21 +122,14 @@ class DiscoveryTests(unittest.TestCase):
             failed["status"].update(readyReplicas=0, conditions=[condition])
             for observed in (1, 2):
                 failed["status"]["observedGeneration"] = observed
-                self.assertEqual(
-                    inventory([failed], [])["workloads"][0]["state"], "degraded"
-                )
+                self.assertEqual(inventory([failed], [])["workloads"][0]["state"], "degraded")
 
     def test_terminating_and_terminal_pods_do_not_change_counts_aliases_or_limit(self):
         pending = pod(phase="Pending", ready=False)
         terminating = pod()
-        terminating["metadata"].update(
-            name="old-pod", deletionTimestamp="2026-11-08T00:00:00Z"
-        )
+        terminating["metadata"].update(name="old-pod", deletionTimestamp="2026-11-08T00:00:00Z")
         terminating["status"]["containerStatuses"][0]["restartCount"] = 99
-        terminal = [
-            pod(namespace="another-space", phase=phase)
-            for phase in ("Succeeded", "Failed")
-        ]
+        terminal = [pod(namespace="another-space", phase=phase) for phase in ("Succeeded", "Failed")]
         value, selected = discovery.inventory(
             {"items": [deployment()]},
             {"items": [terminating, *terminal * 33, pending]},
@@ -169,9 +150,7 @@ class DiscoveryTests(unittest.TestCase):
             ([deployment()], [pod(namespace="another-space")]),
             ([], [pod(), pod(namespace="another-space")]),
         ):
-            value, selected = discovery.inventory(
-                {"items": deployments}, {"items": pods}
-            )
+            value, selected = discovery.inventory({"items": deployments}, {"items": pods})
             self.assertEqual(value, {"state": "unavailable", "workloads": []})
             self.assertEqual(selected, [])
 

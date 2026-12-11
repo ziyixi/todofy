@@ -104,14 +104,22 @@ class FreshDrillTest(unittest.TestCase):
     def test_anything_but_a_create_fails_with_a_fixed_code(self):
         cases = (
             ({"resource_changes": []}, "BOOTSTRAP_PLAN_EMPTY"),
-            ({"resource_changes": [change("cloudflare_zero_trust_access_policy.owner", ["create"], True)]},
-             "FRESH_ADOPTION_NOT_ALLOWED"),
-            ({"resource_changes": [change("cloudflare_zero_trust_access_policy.owner", ["update"])]},
-             "BOOTSTRAP_EXISTING_RESOURCE_CHANGE"),
-            ({"resource_changes": [change("cloudflare_zero_trust_access_policy.owner", ["no-op"])]},
-             "FRESH_DRILL_NOT_EMPTY"),
-            ({"resource_changes": [change("cloudflare_worker_script.app", ["create"])]},
-             "BOOTSTRAP_RESOURCE_OUTSIDE_SCOPE"),
+            (
+                {"resource_changes": [change("cloudflare_zero_trust_access_policy.owner", ["create"], True)]},
+                "FRESH_ADOPTION_NOT_ALLOWED",
+            ),
+            (
+                {"resource_changes": [change("cloudflare_zero_trust_access_policy.owner", ["update"])]},
+                "BOOTSTRAP_EXISTING_RESOURCE_CHANGE",
+            ),
+            (
+                {"resource_changes": [change("cloudflare_zero_trust_access_policy.owner", ["no-op"])]},
+                "FRESH_DRILL_NOT_EMPTY",
+            ),
+            (
+                {"resource_changes": [change("cloudflare_worker_script.app", ["create"])]},
+                "BOOTSTRAP_RESOURCE_OUTSIDE_SCOPE",
+            ),
         )
         for plan, code in cases:
             with self.subTest(code=code):
@@ -127,8 +135,9 @@ class FreshDrillTest(unittest.TestCase):
 
     def test_a_failed_plan_keeps_only_sanitized_headlines(self):
         result, operations = self.drill(CREATES, fail=True)
-        self.assertEqual(result, {"status": "failed", "code": "FRESH_DRILL_TOFU_FAILED",
-                                  "headlines": ["Error: synthetic"]})
+        self.assertEqual(
+            result, {"status": "failed", "code": "FRESH_DRILL_TOFU_FAILED", "headlines": ["Error: synthetic"]}
+        )
         self.assertEqual(operations[-1], ("cleanup",))
 
     def test_main_prints_one_line_and_exits_by_status(self):
@@ -142,8 +151,10 @@ class FreshDrillTest(unittest.TestCase):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 self.assertEqual(fresh_drill.main([], {"RUNNER_TEMP": directory}), 1)
-            self.assertEqual(json.loads(out.getvalue()),
-                             {"event": "fresh_drill", "status": "failed", "code": "FRESH_DRILL_INPUT_INVALID"})
+            self.assertEqual(
+                json.loads(out.getvalue()),
+                {"event": "fresh_drill", "status": "failed", "code": "FRESH_DRILL_INPUT_INVALID"},
+            )
             self.assertNotIn("synthetic-token", out.getvalue())
 
 

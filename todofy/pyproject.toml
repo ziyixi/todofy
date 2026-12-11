@@ -23,15 +23,10 @@ dev = [
 package = false
 
 [tool.ruff]
-line-length = 120
-# The code runs on 3.14; a 3.13 target keeps `except (A, B):` parenthesised.
+extend = "../tools/config/ruff.toml"
+# Set here too: a pyproject.toml's requires-python (3.14) would otherwise win over the shared 3.13 target.
 target-version = "py313"
 src = ["worker", "."]
-
-[tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
-# Chinese UI strings use full-width punctuation on purpose.
-ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.pytest.ini_options]
 pythonpath = ["worker", "."]
