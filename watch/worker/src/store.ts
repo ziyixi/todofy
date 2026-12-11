@@ -549,7 +549,6 @@ export class Store {
 
   // ---- snapshots ---------------------------------------------------------------------------------------------------
 
-  /** Stores a text's encoded bytes (encodeSnapshot) and how many lines they keep. */
   insertSnapshot(
     watchId: string,
     now: number,
