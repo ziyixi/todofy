@@ -14,18 +14,5 @@
     "max-lines-per-function": {
       "count": 1
     }
-  },
-  "src/components/SchedulePicker.tsx": {
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "src/components/Sidebar.tsx": {
-    "max-lines-per-function": {
-      "count": 1
-    }
   }
 }
