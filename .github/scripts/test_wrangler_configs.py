@@ -37,7 +37,13 @@ except ModuleNotFoundError:
 
 sys.path.insert(0, str(Path(__file__).parent))
 import drift_desired  # noqa: E402
-from ops_bindings import home_only_findings, main as ops_bindings_main, ops_entrypoint_findings, private_configs, private_findings  # noqa: E402
+from ops_bindings import (
+    home_only_findings,
+    main as ops_bindings_main,
+    ops_entrypoint_findings,
+    private_configs,
+    private_findings,
+)  # noqa: E402
 
 REPO = Path(__file__).absolute().parents[2]
 WORKFLOW = REPO / ".github" / "workflows" / "ci.yml"
@@ -146,9 +152,12 @@ CI_VARIABLE = "CI_REUSE_MODE"
 LANE_VARIABLE = "PRIVATE_LANE"
 # Every Worker deploy job: the ci.yml jobs that call the release recipe to deploy. The shared recipe check calls it
 # check_only for many apps and deploys nothing (test_worker_release_workflow covers it).
-DEPLOY_JOBS = tuple(name for name, block in source_jobs(WORKFLOW.read_text()).items()
-                    if "uses: ./.github/workflows/worker-release.yml" in block
-                    and not re.search(r"^      check_only: true$", block, re.M))
+DEPLOY_JOBS = tuple(
+    name
+    for name, block in source_jobs(WORKFLOW.read_text()).items()
+    if "uses: ./.github/workflows/worker-release.yml" in block
+    and not re.search(r"^      check_only: true$", block, re.M)
+)
 # The retired generators' required GitHub variables, still set in production: a revert of the committed-config
 # layout needs them (README "Rolling back the committed-config layout"), and nothing may read them now.
 LEGACY_VARIABLES = {
@@ -281,9 +290,7 @@ def workflow_jobs() -> dict[str, str]:
 
 
 def job_environment(job: str) -> dict[str, str]:
-    return dict(re.findall(
-        r"^      ([A-Z0-9_]+): ?(.*)$", job.split("    steps:\n", 1)[0], re.M
-    ))
+    return dict(re.findall(r"^      ([A-Z0-9_]+): ?(.*)$", job.split("    steps:\n", 1)[0], re.M))
 
 
 def steps(job: str) -> list[dict]:
@@ -445,8 +452,13 @@ class Files(unittest.TestCase):
                 self.assertIn(service["service"], PRODUCTION)
                 # A VPS app's status is Fleet's one VpsOps, told the app by the binding's props.
                 vps = service["service"] == "fleet" and service["binding"] != "FLEET"
-                expected = "VpsOps" if vps else {"WEBSITE_SYNC": "WebsiteSync",
-                                                 "BACKUP_COPIES": "BackupObjects"}.get(service["binding"], "Ops")
+                expected = (
+                    "VpsOps"
+                    if vps
+                    else {"WEBSITE_SYNC": "WebsiteSync", "BACKUP_COPIES": "BackupObjects"}.get(
+                        service["binding"], "Ops"
+                    )
+                )
                 self.assertEqual(service["entrypoint"], expected)
                 if vps:
                     self.assertEqual(set(service["props"]), {"app"})
@@ -459,8 +471,12 @@ class Files(unittest.TestCase):
             load(PRODUCTION["watch"])["services"],
             [
                 {"binding": "TASKS", "service": "tasks", "entrypoint": "TaskInbox", "props": {"source": "watch"}},
-                {"binding": "BACKUP_COPIES", "service": "storage", "entrypoint": "BackupObjects",
-                 "props": {"app": "watch", "namespace": "watch-copies"}},
+                {
+                    "binding": "BACKUP_COPIES",
+                    "service": "storage",
+                    "entrypoint": "BackupObjects",
+                    "props": {"app": "watch", "namespace": "watch-copies"},
+                },
             ],
         )
 
@@ -472,18 +488,46 @@ class Files(unittest.TestCase):
         configs = {path: load(path) for path in [*PRODUCTION.values(), *UNDEPLOYED.values(), *sorted(TEST_CONFIGS)]}
         self.assertEqual(ops_entrypoint_findings(configs, PRODUCTION["personal-mcp"]), [])
         mcp = PRODUCTION["personal-mcp"]
-        agent = {"binding": "HOME_OPS_AGENT", "service": "home", "entrypoint": "OpsAgentApi", "props": {"role": "agent"}}
+        agent = {
+            "binding": "HOME_OPS_AGENT",
+            "service": "home",
+            "entrypoint": "OpsAgentApi",
+            "props": {"role": "agent"},
+        }
         owner = {**agent, "binding": "HOME_OPS_OWNER", "props": {"role": "owner"}}
-        self.assertEqual([service for service in configs[mcp]["services"] if service.get("entrypoint") == "OpsAgentApi"], [agent, owner])
+        self.assertEqual(
+            [service for service in configs[mcp]["services"] if service.get("entrypoint") == "OpsAgentApi"],
+            [agent, owner],
+        )
         self.assertEqual(ops_entrypoint_findings({mcp: {"services": [agent, owner]}}, mcp), [])
-        self.assertEqual(ops_entrypoint_findings({"watch/wrangler.toml": {"services": [agent]}}, mcp), ["watch/wrangler.toml HOME_OPS_AGENT: not Personal MCP"])
-        self.assertEqual(ops_entrypoint_findings({mcp: {"services": [agent, {**owner, "props": {"role": "agent"}}]}}, mcp), [f"{mcp}: role agent bound twice"])
+        self.assertEqual(
+            ops_entrypoint_findings({"watch/wrangler.toml": {"services": [agent]}}, mcp),
+            ["watch/wrangler.toml HOME_OPS_AGENT: not Personal MCP"],
+        )
+        self.assertEqual(
+            ops_entrypoint_findings({mcp: {"services": [agent, {**owner, "props": {"role": "agent"}}]}}, mcp),
+            [f"{mcp}: role agent bound twice"],
+        )
         for props in ({"role": "admin"}, {}, {"role": "agent", "app": "synthetic"}, None):
             bad = {key: value for key, value in {**agent, "props": props}.items() if value is not None}
-            self.assertEqual(ops_entrypoint_findings({mcp: {"services": [bad]}}, mcp), [f"{mcp} HOME_OPS_AGENT: props must be exactly role agent or owner"])
-        self.assertEqual(ops_entrypoint_findings({mcp: {"services": [{**agent, "service": "home-copy"}]}}, mcp), [f"{mcp} HOME_OPS_AGENT: not Home's"])
-        report = {"binding": "HOME_REPORT", "service": "home", "entrypoint": "OpsReportApi", "props": {"app": "synthetic"}}
-        self.assertEqual(ops_entrypoint_findings({mcp: {"services": [report]}}, mcp), [f"{mcp} HOME_REPORT: OpsReportApi is bound only privately"])
+            self.assertEqual(
+                ops_entrypoint_findings({mcp: {"services": [bad]}}, mcp),
+                [f"{mcp} HOME_OPS_AGENT: props must be exactly role agent or owner"],
+            )
+        self.assertEqual(
+            ops_entrypoint_findings({mcp: {"services": [{**agent, "service": "home-copy"}]}}, mcp),
+            [f"{mcp} HOME_OPS_AGENT: not Home's"],
+        )
+        report = {
+            "binding": "HOME_REPORT",
+            "service": "home",
+            "entrypoint": "OpsReportApi",
+            "props": {"app": "synthetic"},
+        }
+        self.assertEqual(
+            ops_entrypoint_findings({mcp: {"services": [report]}}, mcp),
+            [f"{mcp} HOME_REPORT: OpsReportApi is bound only privately"],
+        )
 
     def test_only_home_binds_its_durable_object_and_the_apps_ops_entrypoints(self):
         """HomeState's RPC takes the role and the clock as arguments, and an app's Ops entrypoint runs a catalog operation
@@ -493,43 +537,102 @@ class Files(unittest.TestCase):
         home = PRODUCTION["home"]
         self.assertEqual(home_only_findings(configs, home), [])
         state = {"name": "HOME", "class_name": "HomeState", "script_name": "home"}
-        self.assertEqual(home_only_findings({"watch/wrangler.toml": {"durable_objects": {"bindings": [state]}}}, home),
-                         ["watch/wrangler.toml HOME: binds Home's Durable Object"])
+        self.assertEqual(
+            home_only_findings({"watch/wrangler.toml": {"durable_objects": {"bindings": [state]}}}, home),
+            ["watch/wrangler.toml HOME: binds Home's Durable Object"],
+        )
         other = {"name": "HOME_OTHER", "class_name": "SyntheticState", "script_name": "home"}
-        self.assertEqual(home_only_findings({"storage/wrangler.toml": {"durable_objects": {"bindings": [other]}}}, home),
-                         ["storage/wrangler.toml HOME_OTHER: binds Home's Durable Object"])
+        self.assertEqual(
+            home_only_findings({"storage/wrangler.toml": {"durable_objects": {"bindings": [other]}}}, home),
+            ["storage/wrangler.toml HOME_OTHER: binds Home's Durable Object"],
+        )
         ops = {"binding": "STORAGE", "service": "storage", "entrypoint": "Ops"}
-        self.assertEqual(home_only_findings({"tasks/wrangler.toml": {"services": [ops]}}, home),
-                         ["tasks/wrangler.toml STORAGE: binds an app's Ops entrypoint, which only Home calls"])
-        self.assertEqual(home_only_findings({home: {"services": [ops], "durable_objects": {"bindings": [{"name": "HOME", "class_name": "HomeState"}]}}}, home), [])
+        self.assertEqual(
+            home_only_findings({"tasks/wrangler.toml": {"services": [ops]}}, home),
+            ["tasks/wrangler.toml STORAGE: binds an app's Ops entrypoint, which only Home calls"],
+        )
+        self.assertEqual(
+            home_only_findings(
+                {
+                    home: {
+                        "services": [ops],
+                        "durable_objects": {"bindings": [{"name": "HOME", "class_name": "HomeState"}]},
+                    }
+                },
+                home,
+            ),
+            [],
+        )
 
     def test_private_workers_bind_only_their_own_report_to_home(self):
         """A private Worker's config is outside this repository's catalog: private-check.yml runs ops_bindings.py over the
         pinned private checkout. It may bind Home's OpsReportApi once, with props `app` exactly its own Worker's name,
         and nothing only Home or Personal MCP binds; the run prints no finding."""
-        report = {"binding": "HOME_REPORT", "service": "home", "entrypoint": "OpsReportApi", "props": {"app": "synthetic-reserved"}}
-        own = {"name": "synthetic-reserved", "services": [report, {"binding": "HOME", "service": "home", "entrypoint": "HomeApi"}]}
+        report = {
+            "binding": "HOME_REPORT",
+            "service": "home",
+            "entrypoint": "OpsReportApi",
+            "props": {"app": "synthetic-reserved"},
+        }
+        own = {
+            "name": "synthetic-reserved",
+            "services": [report, {"binding": "HOME", "service": "home", "entrypoint": "HomeApi"}],
+        }
         self.assertEqual(private_findings({"synthetic/wrangler.toml": own}), [])
         cases = [
-            ({**own, "services": [{**report, "props": {"app": "synthetic-other"}}]}, "props must be exactly app, its own Worker's name"),
-            ({**own, "services": [{**report, "props": {"app": "synthetic-reserved", "role": "owner"}}]}, "props must be exactly app, its own Worker's name"),
+            (
+                {**own, "services": [{**report, "props": {"app": "synthetic-other"}}]},
+                "props must be exactly app, its own Worker's name",
+            ),
+            (
+                {**own, "services": [{**report, "props": {"app": "synthetic-reserved", "role": "owner"}}]},
+                "props must be exactly app, its own Worker's name",
+            ),
             ({**own, "services": [{**report, "service": "home-copy"}]}, "not Home's"),
-            ({**own, "services": [{"binding": "HOME_OPS_AGENT", "service": "home", "entrypoint": "OpsAgentApi", "props": {"role": "owner"}}]},
-             "OpsAgentApi is Personal MCP's alone"),
-            ({**own, "durable_objects": {"bindings": [{"name": "HOME", "class_name": "HomeState", "script_name": "home"}]}}, "binds Home's Durable Object"),
-            ({**own, "services": [{"binding": "STORAGE", "service": "storage", "entrypoint": "Ops"}]}, "binds an app's Ops entrypoint, which only Home calls"),
+            (
+                {
+                    **own,
+                    "services": [
+                        {
+                            "binding": "HOME_OPS_AGENT",
+                            "service": "home",
+                            "entrypoint": "OpsAgentApi",
+                            "props": {"role": "owner"},
+                        }
+                    ],
+                },
+                "OpsAgentApi is Personal MCP's alone",
+            ),
+            (
+                {
+                    **own,
+                    "durable_objects": {
+                        "bindings": [{"name": "HOME", "class_name": "HomeState", "script_name": "home"}]
+                    },
+                },
+                "binds Home's Durable Object",
+            ),
+            (
+                {**own, "services": [{"binding": "STORAGE", "service": "storage", "entrypoint": "Ops"}]},
+                "binds an app's Ops entrypoint, which only Home calls",
+            ),
         ]
         for config, finding in cases:
             with self.subTest(finding=finding):
                 found = private_findings({"synthetic/wrangler.toml": config})
                 self.assertEqual(len(found), 1, found)
                 self.assertTrue(found[0].endswith(finding), found)
-        self.assertEqual(private_findings({"synthetic/wrangler.toml": {**own, "services": [report, report]}}), ["synthetic/wrangler.toml: OpsReportApi bound more than once"])
+        self.assertEqual(
+            private_findings({"synthetic/wrangler.toml": {**own, "services": [report, report]}}),
+            ["synthetic/wrangler.toml: OpsReportApi bound more than once"],
+        )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "app").mkdir()
-            (root / "app" / "wrangler.toml").write_text('name = "synthetic-reserved"\n[[services]]\nbinding = "HOME_REPORT"\nservice = "home"\n'
-                                                        'entrypoint = "OpsReportApi"\nprops = { app = "synthetic-reserved" }\n')
+            (root / "app" / "wrangler.toml").write_text(
+                'name = "synthetic-reserved"\n[[services]]\nbinding = "HOME_REPORT"\nservice = "home"\n'
+                'entrypoint = "OpsReportApi"\nprops = { app = "synthetic-reserved" }\n'
+            )
             (root / "app" / "node_modules").mkdir()
             (root / "app" / "node_modules" / "wrangler.toml").write_text("not toml [")
             self.assertEqual(sorted(private_configs(root)), ["app/wrangler.toml"])
@@ -538,11 +641,16 @@ class Files(unittest.TestCase):
                 self.assertEqual(ops_bindings_main(["--private", str(root)]), 0)
             self.assertEqual(output.getvalue(), "")
             (root / "rogue").mkdir()
-            (root / "rogue" / "wrangler.toml").write_text('name = "rogue"\n[[services]]\nbinding = "SYNTHETIC_SECRET_NAME"\nservice = "home"\n'
-                                                          'entrypoint = "OpsAgentApi"\nprops = { role = "owner" }\n')
+            (root / "rogue" / "wrangler.toml").write_text(
+                'name = "rogue"\n[[services]]\nbinding = "SYNTHETIC_SECRET_NAME"\nservice = "home"\n'
+                'entrypoint = "OpsAgentApi"\nprops = { role = "owner" }\n'
+            )
             (root / "broken").mkdir()
             (root / "broken" / "wrangler.test.toml").write_text("not toml [")
-            self.assertEqual(sorted(private_configs(root)), ["app/wrangler.toml", "broken/wrangler.test.toml (unreadable)", "rogue/wrangler.toml"])
+            self.assertEqual(
+                sorted(private_configs(root)),
+                ["app/wrangler.toml", "broken/wrangler.test.toml (unreadable)", "rogue/wrangler.toml"],
+            )
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 self.assertEqual(ops_bindings_main(["--private", str(root)]), 1)
@@ -576,7 +684,9 @@ class Files(unittest.TestCase):
         self.assertEqual(allowlist.pop("private-backup"), "private-backup-copies")
         self.assertEqual(allowlist, bound)
         # Only Mail Hero's namespace is under rolling retention (owner 2026-12-10): it retires its own old snapshots.
-        self.assertEqual(json.loads(load(PRODUCTION["storage"])["vars"]["BACKUP_ROLLING_RETENTION"]), ["mail-hero-copies"])
+        self.assertEqual(
+            json.loads(load(PRODUCTION["storage"])["vars"]["BACKUP_ROLLING_RETENTION"]), ["mail-hero-copies"]
+        )
 
     def test_native_task_bindings_select_the_matching_source_and_access(self):
         tasks = load(PRODUCTION["tasks"])
@@ -584,27 +694,58 @@ class Files(unittest.TestCase):
         gateway = load(PRODUCTION["todofy"])
         # Tasks converts mail through Todofy's Mail entry; Todofy writes and reads no task, and Tasks backs itself up
         # (its second copy through Storage's BackupObjects).
-        self.assertEqual(tasks["services"], [
-            {"binding": "MAIL", "service": "todofy", "entrypoint": "Mail", "props": {"access": "read-write"}},
-            {"binding": "BACKUP_COPIES", "service": "storage", "entrypoint": "BackupObjects",
-             "props": {"app": "tasks", "namespace": "tasks-copies"}},
-        ])
+        self.assertEqual(
+            tasks["services"],
+            [
+                {"binding": "MAIL", "service": "todofy", "entrypoint": "Mail", "props": {"access": "read-write"}},
+                {
+                    "binding": "BACKUP_COPIES",
+                    "service": "storage",
+                    "entrypoint": "BackupObjects",
+                    "props": {"app": "tasks", "namespace": "tasks-copies"},
+                },
+            ],
+        )
         # The core uses only the authenticated inference boundary, Storage's create-only BackupObjects for its
         # backup's second copy and the notes application's ArchiveDocument for the daily report's copy, which it
         # writes only into Todofy's own archive notebook; native task ownership stays in Tasks.
-        self.assertEqual(core["services"], [
-            {"binding": "MODEL_ROUTER", "service": "model-router", "entrypoint": "Inference", "props": {"app": "todofy"}},
-            {"binding": "BACKUP_COPIES", "service": "storage", "entrypoint": "BackupObjects",
-             "props": {"app": "todofy", "namespace": "todofy-copies"}},
-            {"binding": "NOTES_ARCHIVE", "service": "notes", "entrypoint": "NotesApi", "props": {"source": "todofy"}},
-        ])
+        self.assertEqual(
+            core["services"],
+            [
+                {
+                    "binding": "MODEL_ROUTER",
+                    "service": "model-router",
+                    "entrypoint": "Inference",
+                    "props": {"app": "todofy"},
+                },
+                {
+                    "binding": "BACKUP_COPIES",
+                    "service": "storage",
+                    "entrypoint": "BackupObjects",
+                    "props": {"app": "todofy", "namespace": "todofy-copies"},
+                },
+                {
+                    "binding": "NOTES_ARCHIVE",
+                    "service": "notes",
+                    "entrypoint": "NotesApi",
+                    "props": {"source": "todofy"},
+                },
+            ],
+        )
         # The gateway's bindings relay the newsletter's notes to the owner's assistant (Personal MCP) and its archive
         # copies to the notes application, which writes them only into the newsletter's own archive notebook.
-        self.assertEqual(gateway["services"], [
-            {"binding": "NEWSLETTER_NOTES", "service": "personal-mcp", "entrypoint": "NewsletterBridge"},
-            {"binding": "NEWSLETTER_ARCHIVE", "service": "notes", "entrypoint": "NotesApi",
-             "props": {"source": "newsletter"}},
-        ])
+        self.assertEqual(
+            gateway["services"],
+            [
+                {"binding": "NEWSLETTER_NOTES", "service": "personal-mcp", "entrypoint": "NewsletterBridge"},
+                {
+                    "binding": "NEWSLETTER_ARCHIVE",
+                    "service": "notes",
+                    "entrypoint": "NotesApi",
+                    "props": {"source": "newsletter"},
+                },
+            ],
+        )
         for config in (core, gateway):
             # Tasks is the only task store: no source switch remains.
             self.assertNotIn("TASK_SOURCE", config["vars"])
@@ -637,7 +778,9 @@ class Undeployed(unittest.TestCase):
                 self.assertIs(config.get("preview_urls"), False)
                 self.assertNotIn("routes", config)
                 self.assertNotIn("route", config)
-                self.assertFalse([var for var in config.get("vars", {}) if var.startswith("DEV_") or var in PERSONAL_VARS])
+                self.assertFalse(
+                    [var for var in config.get("vars", {}) if var.startswith("DEV_") or var in PERSONAL_VARS]
+                )
                 self.assertNotIn("@", uncommented(path))
 
     def test_no_deploy_job_and_only_placeholder_inputs(self):
@@ -645,7 +788,12 @@ class Undeployed(unittest.TestCase):
         for name, wrapper in self.WRAPPER.items():
             app_jobs = {job: block for job, block in jobs.items() if job.startswith(f"{name}-")}
             self.assertEqual(set(app_jobs), {f"{name}-checks"})
-            inputs = {input_name for names in markers(wrapper).values() for input_name in names if not input_name.startswith("GITHUB_")}
+            inputs = {
+                input_name
+                for names in markers(wrapper).values()
+                for input_name in names
+                if not input_name.startswith("GITHUB_")
+            }
             self.assertTrue(inputs)
             seen = set()
             for job_name, job in app_jobs.items():
@@ -654,7 +802,9 @@ class Undeployed(unittest.TestCase):
                     for input_name in inputs & set(step["env"]):
                         seen.add(input_name)
                         with self.subTest(job=job_name, step=step["name"], input=input_name):
-                            self.assertRegex(step["env"][input_name], r"^(''|[a-z.-]*@([a-z-]+\.)*example\.com|'0{64}')$")
+                            self.assertRegex(
+                                step["env"][input_name], r"^(''|[a-z.-]*@([a-z-]+\.)*example\.com|'0{64}')$"
+                            )
                     for line in step["run"].replace("\\\n", " ").splitlines():
                         if "deploy" in wrangler_commands(line):
                             self.assertIn("--dry-run", line)
@@ -815,7 +965,9 @@ class Hosts(unittest.TestCase):
             with self.subTest(worker=worker):
                 self.assertIn(worker, scripts)
                 for database in load(path).get("d1_databases", []):
-                    self.assertIn(database["database_id"], d1, f"D1 {database['database_name']} is not a registry resource")
+                    self.assertIn(
+                        database["database_id"], d1, f"D1 {database['database_name']} is not a registry resource"
+                    )
 
     def test_every_production_worker_with_a_host_has_a_visible_tile(self):
         """A registered Worker can still be off 首页: the links app was, from L2 until 2026-10-02, under a hidden entry
@@ -867,7 +1019,10 @@ const WORKERS: readonly WorkerDef[] = [
 """
         self.assertEqual(
             registry_entries(sample),
-            {"links": {"group": "hidden", "url": None}, "watch": {"group": "apps", "url": "https://watch.ziyixi.science/"}},
+            {
+                "links": {"group": "hidden", "url": None},
+                "watch": {"group": "apps", "url": "https://watch.ziyixi.science/"},
+            },
         )
         self.assertEqual(registry_workers(sample), {"links": "links"})
 
@@ -947,9 +1102,16 @@ class Workflow(unittest.TestCase):
         before = {name: block for name, block in self.jobs.items() if name == "gate" or "gate" not in needs(block)}
         self.assertEqual(
             set(before),
-            {"changes", "private-prep", "checks", "artifacts", "private", "gate",
-             # The private lane's echo-only Home marker waits for Changes alone and holds nothing.
-             "home-lane-marker"},
+            {
+                "changes",
+                "private-prep",
+                "checks",
+                "artifacts",
+                "private",
+                "gate",
+                # The private lane's echo-only Home marker waits for Changes alone and holds nothing.
+                "home-lane-marker",
+            },
         )
         for name, block in before.items():
             with self.subTest(job=name):
@@ -1002,7 +1164,9 @@ class Workflow(unittest.TestCase):
         such a wrapper passes exactly the file that the same job's `secrets` call wrote for that Worker."""
         found = set()
         written_pattern = re.compile(r"deploy[-_]vars\.(?:mjs|py) secrets(?: (core|gateway))? (\S+)")
-        exec_pattern = re.compile(r"deploy[-_]vars\.(?:mjs|py) exec(?: (core|gateway))? -- .*\b(?:py)?wrangler deploy\b")
+        exec_pattern = re.compile(
+            r"deploy[-_]vars\.(?:mjs|py) exec(?: (core|gateway))? -- .*\b(?:py)?wrangler deploy\b"
+        )
         for app, (wrapper, _, _) in WRAPPERS.items():
             inputs = markers(wrapper)
             with self.subTest(app=app):
@@ -1075,18 +1239,28 @@ class Workflow(unittest.TestCase):
         # secrets, so a variable read anywhere in a workflow or action is public. Each one here holds a switch or a
         # value that is public by design; anything private (the private release's settings) is a secret.
         reviewed = TOGGLES | {
-            "VPS_DEPLOY_ENABLED", CI_VARIABLE, "PERSONAL_CLOUD_AUTO_REPAIR", "WEBSITE_BOOTSTRAP_APPROVAL",
+            "VPS_DEPLOY_ENABLED",
+            CI_VARIABLE,
+            "PERSONAL_CLOUD_AUTO_REPAIR",
+            "WEBSITE_BOOTSTRAP_APPROVAL",
             # The owner's CMS recipient certificate (a public key) and the website's former repository name.
-            "VPS_BOOTSTRAP_CERT", "WEBSITE_LEGACY_REPOSITORY",
+            "VPS_BOOTSTRAP_CERT",
+            "WEBSITE_LEGACY_REPOSITORY",
         }
         sources = sorted([*(REPO / ".github/workflows").glob("*.yml"), *(REPO / ".github/actions").rglob("*.yml")])
         self.assertTrue(sources)
         # (A file name such as deploy-vars.mjs is not a variable.)
-        read = {match for path in sources for match in re.findall(r"(?<![\w./-])vars\.([A-Za-z_]\w*)", path.read_text())}
+        read = {
+            match for path in sources for match in re.findall(r"(?<![\w./-])vars\.([A-Za-z_]\w*)", path.read_text())
+        }
         self.assertLessEqual(read, reviewed, sorted(read - reviewed))
         # The former private lane switch is read nowhere, under any spelling GitHub accepts for it.
-        names = {name.upper() for path in sources for pair in re.findall(
-            r"(?i)\bvars\s*\.\s*([a-z_]\w*)|\bvars\s*\[\s*'([^']*)'\s*\]", path.read_text()) for name in pair}
+        names = {
+            name.upper()
+            for path in sources
+            for pair in re.findall(r"(?i)\bvars\s*\.\s*([a-z_]\w*)|\bvars\s*\[\s*'([^']*)'\s*\]", path.read_text())
+            for name in pair
+        }
         self.assertNotIn(LANE_VARIABLE, names)
         self.assertNotIn("toJSON(vars)", "".join(path.read_text() for path in sources))
 
@@ -1115,7 +1289,9 @@ class Workflow(unittest.TestCase):
         self.assertEqual(read["LINKS_ACCESS_OWNER_ALIASES"], {"DASHBOARD_ACCESS_OWNER_ALIASES"})
         self.assertNotIn("LINKS_CSRF_SIGNING_KEY", read)
         self.assertEqual(read["CLOUDFLARE_API_TOKEN"], {"CF_DEPLOY_TOKEN"})
-        self.assertEqual(set(read), {*markers(WRAPPERS["links"][0])["secrets"], "LINKS_WORKER_SECRETS", "CLOUDFLARE_API_TOKEN"})
+        self.assertEqual(
+            set(read), {*markers(WRAPPERS["links"][0])["secrets"], "LINKS_WORKER_SECRETS", "CLOUDFLARE_API_TOKEN"}
+        )
         self.assertNotRegex(effective_ci(), r"secrets\.LINKS_ACCESS_OWNER")
         writers = [step["name"] for step in steps(self.jobs["links-deploy"]) if "LINKS_ACCESS_OWNER" in step["env"]]
         self.assertEqual(writers, ["Write the Worker secrets file"])
@@ -1127,18 +1303,27 @@ class Workflow(unittest.TestCase):
         links = steps(self.jobs["links-deploy"])
         names = [step["name"] for step in links]
         guard = names.index("Check the hostnames against production")
-        [deploy] = [i for i, s in enumerate(links) if "deploy" in wrangler_commands(s["run"]) and "--dry-run" not in s["run"]]
+        [deploy] = [
+            i for i, s in enumerate(links) if "deploy" in wrangler_commands(s["run"]) and "--dry-run" not in s["run"]
+        ]
         self.assertLess(guard, deploy)
         script = links[deploy]["run"]
-        self.assertLess(script.index("wrangler d1 migrations apply DB --remote --config ../wrangler.toml"), script.index("deploy-vars.mjs exec"))
+        self.assertLess(
+            script.index("wrangler d1 migrations apply DB --remote --config ../wrangler.toml"),
+            script.index("deploy-vars.mjs exec"),
+        )
         check = links[deploy + 1]
         self.assertEqual(check["name"], "Check that production runs this commit")
-        self.assertEqual(check["run"], 'bash "$GITHUB_WORKSPACE/tools/deploy-probes/production.sh" links ../wrangler.toml DB')
+        self.assertEqual(
+            check["run"], 'bash "$GITHUB_WORKSPACE/tools/deploy-probes/production.sh" links ../wrangler.toml DB'
+        )
         probe = (REPO / "tools/deploy-probes/production.sh").read_text()
         for command in ("deployments status", "versions view", 'd1 migrations list "$d1" --remote'):
             self.assertIn(f"wrangler {command}", probe)
         # Reads only: no deploy, upload, rollback, secret or SQL in the check.
-        self.assertFalse({"deploy", "versions upload", "versions deploy", "rollback", "secret"} & set(wrangler_commands(probe)))
+        self.assertFalse(
+            {"deploy", "versions upload", "versions deploy", "rollback", "secret"} & set(wrangler_commands(probe))
+        )
         self.assertNotIn("execute", probe)
         self.assertEqual(
             names[deploy + 2 :],
@@ -1151,7 +1336,10 @@ class Workflow(unittest.TestCase):
         )
         for step in links[deploy + 1 :]:
             with self.subTest(step=step["name"]):
-                self.assertFalse({"deploy", "versions upload", "versions deploy", "rollback", "secret"} & set(wrangler_commands(step["run"])))
+                self.assertFalse(
+                    {"deploy", "versions upload", "versions deploy", "rollback", "secret"}
+                    & set(wrangler_commands(step["run"]))
+                )
 
     def test_links_holds_the_bundle_it_dry_runs_to_its_budget(self):
         """Links checks and Links deploy measure the dry run's bundle (deploy/bundle-size.mjs) in the step that writes it."""
@@ -1174,7 +1362,9 @@ class Workflow(unittest.TestCase):
         self.assertEqual(read["WATCH_ACCESS_OWNER_ALIASES"], {"DASHBOARD_ACCESS_OWNER_ALIASES"})
         self.assertNotIn("WATCH_CSRF_SIGNING_KEY", read)
         self.assertEqual(read["CLOUDFLARE_API_TOKEN"], {"CF_DEPLOY_TOKEN"})
-        self.assertEqual(set(read), {*markers(WRAPPERS["watch"][0])["secrets"], "WATCH_WORKER_SECRETS", "CLOUDFLARE_API_TOKEN"})
+        self.assertEqual(
+            set(read), {*markers(WRAPPERS["watch"][0])["secrets"], "WATCH_WORKER_SECRETS", "CLOUDFLARE_API_TOKEN"}
+        )
         self.assertNotRegex(effective_ci(), r"secrets\.WATCH_ACCESS_OWNER")
         writers = [step["name"] for step in steps(self.jobs["watch-deploy"]) if "WATCH_ACCESS_OWNER" in step["env"]]
         self.assertEqual(writers, ["Write the Worker secrets file"])
@@ -1186,16 +1376,28 @@ class Workflow(unittest.TestCase):
         names = [step["name"] for step in watch]
         guard = names.index("Check the hostnames against production")
         [dry] = [i for i, s in enumerate(watch) if "--dry-run" in s["run"] and "deploy-vars.mjs exec" in s["run"]]
-        [deploy] = [i for i, s in enumerate(watch) if "deploy" in wrangler_commands(s["run"]) and "--dry-run" not in s["run"]]
+        [deploy] = [
+            i for i, s in enumerate(watch) if "deploy" in wrangler_commands(s["run"]) and "--dry-run" not in s["run"]
+        ]
         self.assertLess(dry, guard)
         self.assertLess(guard, deploy)
         self.assertNotIn("d1", watch[deploy]["run"])
         check = watch[deploy + 1]
         self.assertEqual(check["name"], "Check that production runs this commit")
-        self.assertEqual(names[deploy + 2 :], ["Check that Access answers unauthenticated requests", "Remove the secrets file", "Verify provider identities and record successful deployment"])
+        self.assertEqual(
+            names[deploy + 2 :],
+            [
+                "Check that Access answers unauthenticated requests",
+                "Remove the secrets file",
+                "Verify provider identities and record successful deployment",
+            ],
+        )
         for step in watch[deploy + 1 :]:
             with self.subTest(step=step["name"]):
-                self.assertFalse({"deploy", "versions upload", "versions deploy", "rollback", "secret"} & set(wrangler_commands(step["run"])))
+                self.assertFalse(
+                    {"deploy", "versions upload", "versions deploy", "rollback", "secret"}
+                    & set(wrangler_commands(step["run"]))
+                )
 
     def test_watch_holds_the_bundle_it_dry_runs_to_its_budget(self):
         """Watch checks and Watch deploy measure the dry run's bundle (deploy/bundle-size.mjs) in the step that writes it."""
@@ -1210,12 +1412,15 @@ class Workflow(unittest.TestCase):
         job = self.jobs["fleet-deploy"]
         deploy_steps = steps(job)
         [secret] = [step for step in deploy_steps if "deploy-vars.mjs secrets" in step["run"]]
-        self.assertEqual(secret["env"], {
-            "FLEET_ACCESS_OWNER": "${{ secrets.FLEET_ACCESS_OWNER }}",
-            "FLEET_ACCESS_OWNER_ALIASES": "${{ secrets.FLEET_ACCESS_OWNER_ALIASES }}",
-            "FLEET_REPORT_HMAC_KEY": "${{ secrets.FLEET_REPORT_HMAC_KEY }}",
-            "FLEET_WORKER_SECRETS": "${{ secrets.FLEET_WORKER_SECRETS }}",
-        })
+        self.assertEqual(
+            secret["env"],
+            {
+                "FLEET_ACCESS_OWNER": "${{ secrets.FLEET_ACCESS_OWNER }}",
+                "FLEET_ACCESS_OWNER_ALIASES": "${{ secrets.FLEET_ACCESS_OWNER_ALIASES }}",
+                "FLEET_REPORT_HMAC_KEY": "${{ secrets.FLEET_REPORT_HMAC_KEY }}",
+                "FLEET_WORKER_SECRETS": "${{ secrets.FLEET_WORKER_SECRETS }}",
+            },
+        )
         runs = "\n".join(step["run"] for step in deploy_steps)
         guard = runs.index("cf-guard.mjs --config fleet/wrangler.toml")
         deploy = runs.index('wrangler deploy "$PWD/../.compiled/worker/index.js" --no-bundle --config ../wrangler.toml')
@@ -1224,7 +1429,7 @@ class Workflow(unittest.TestCase):
         self.assertLess(guard, deploy)
         self.assertLess(deploy, version)
         self.assertLess(version, probe)
-        self.assertIn("access.sh\" / /api/v1/fleetStatus", runs)
+        self.assertIn('access.sh" / /api/v1/fleetStatus', runs)
         self.assertNotIn("--remote", runs)
         self.assertNotIn("--var", runs)
         for name in ("fleet-deploy",):
@@ -1275,7 +1480,10 @@ class Workflow(unittest.TestCase):
         table = source.split("export const ACTIONS_WORKFLOWS = [", 1)[1].split("] as const;", 1)[0]
         entries = re.findall(r"\{ file: '([a-z0-9-]+\.yml)', code: '(actions_[a-z0-9_]+_failed)' \}", table)
         self.assertEqual(len(entries), table.count("file:"))
-        self.assertEqual({file for file, _ in entries}, {"ci.yml", "personal-cloud-reconcile.yml", "content-config.yml", "vps-drill.yml"})
+        self.assertEqual(
+            {file for file, _ in entries},
+            {"ci.yml", "personal-cloud-reconcile.yml", "content-config.yml", "vps-drill.yml"},
+        )
         self.assertEqual(len({code for _, code in entries}), len(entries))
         for file, _ in entries:
             with self.subTest(file=file):
@@ -1293,23 +1501,26 @@ class Workflow(unittest.TestCase):
         job = self.jobs["newsletter-console-deploy"]
         deploy_steps = steps(job)
         [secret] = [step for step in deploy_steps if "deploy-vars.mjs secrets" in step["run"]]
-        self.assertEqual(secret["env"], {
-            "NEWSLETTER_CONSOLE_ACCESS_OWNER": "${{ secrets.DASHBOARD_ACCESS_OWNER }}",
-            "NEWSLETTER_CONSOLE_ACCESS_OWNER_ALIASES": "${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}",
-            "DASHBOARD_WORKER_SECRETS": "${{ secrets.DASHBOARD_WORKER_SECRETS }}",
-        })
+        self.assertEqual(
+            secret["env"],
+            {
+                "NEWSLETTER_CONSOLE_ACCESS_OWNER": "${{ secrets.DASHBOARD_ACCESS_OWNER }}",
+                "NEWSLETTER_CONSOLE_ACCESS_OWNER_ALIASES": "${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}",
+                "DASHBOARD_WORKER_SECRETS": "${{ secrets.DASHBOARD_WORKER_SECRETS }}",
+            },
+        )
         self.assertNotIn("CF_ANALYTICS_TOKEN", job)
         self.assertNotIn("NEWSLETTER_CONSOLE_WORKER_SECRETS", effective_ci())
         runs = "\n".join(step["run"] for step in deploy_steps)
         guard = runs.index("cf-guard.mjs --config newsletter-console/wrangler.toml")
         deploy = runs.index('wrangler deploy "$PWD/../.compiled/worker/index.js" --no-bundle --config ../wrangler.toml')
         version = runs.index("production.sh")
-        probe = runs.index("access.sh\" / /api/v1/overview")
+        probe = runs.index('access.sh" / /api/v1/overview')
         self.assertLess(guard, deploy)
         self.assertLess(deploy, version)
         self.assertLess(version, probe)
         self.assertIn('PUBLIC_HOST="$NEWSLETTER_HOST" bash', runs)
-        self.assertIn("access.sh\" /api/newsletter/v1/overview", runs)
+        self.assertIn('access.sh" /api/newsletter/v1/overview', runs)
         self.assertNotIn("--remote", runs)
         self.assertIn("vps-deploy", needs(job))
         self.assertIn("newsletter-console-deploy", needs(self.jobs["dashboard-deploy"]))

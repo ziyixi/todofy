@@ -1,0 +1,25 @@
+{
+  "src/api.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/http.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ops-catalog.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/store.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  }
+}

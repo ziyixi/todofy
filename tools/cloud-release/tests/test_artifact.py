@@ -49,17 +49,13 @@ class WorkerArtifactTests(unittest.TestCase):
                 member = tarfile.TarInfo(name)
                 member.size = len(content)
                 tar.addfile(member, io.BytesIO(content))
-        self.manifest(
-            artifact, identity or {"app": app, "tree": "f" * 40, "source_sha": "a" * 40}
-        )
+        self.manifest(artifact, identity or {"app": app, "tree": "f" * 40, "source_sha": "a" * 40})
         return source, artifact
 
     @staticmethod
     def manifest(artifact, identity):
         archive = artifact / "worker.tar.gz"
-        (artifact / "manifest.json").write_text(
-            json.dumps({**identity, "archive_sha256": digest(archive)})
-        )
+        (artifact / "manifest.json").write_text(json.dumps({**identity, "archive_sha256": digest(archive)}))
 
     def test_build_names_the_code_tree_and_keeps_the_commit_as_provenance(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -81,9 +77,7 @@ class WorkerArtifactTests(unittest.TestCase):
 
             with (
                 patch.object(artifact, "ROOT", root),
-                patch.object(
-                    artifact.subprocess, "check_output", side_effect=check_output
-                ),
+                patch.object(artifact.subprocess, "check_output", side_effect=check_output),
                 patch.object(artifact.subprocess, "run") as bazel,
             ):
                 artifact.build("tasks", "a" * 40, root / "out", "//tasks")
@@ -124,9 +118,7 @@ class WorkerArtifactTests(unittest.TestCase):
             (source / "mailsort").mkdir(parents=True)
             (source / "mailsort/wrangler.toml").write_bytes(config)
             tree = commit(source)
-            self.manifest(
-                artifact, {"app": "mailsort", "tree": tree, "source_sha": "a" * 40}
-            )
+            self.manifest(artifact, {"app": "mailsort", "tree": tree, "source_sha": "a" * 40})
             stage("mailsort", "a" * 40, artifact, source)
             self.assertEqual(
                 (source / "mailsort/.compiled/worker/rules.txt").read_bytes(),
@@ -152,13 +144,9 @@ class WorkerArtifactTests(unittest.TestCase):
             tree = commit(source, "branch")
             # A squash merge: a new commit, message and SHA over the identical tree.
             self.assertEqual(commit(source, "squashed on main"), tree)
-            self.manifest(
-                artifact, {"app": "tasks", "tree": tree, "source_sha": "b" * 40}
-            )
+            self.manifest(artifact, {"app": "tasks", "tree": tree, "source_sha": "b" * 40})
             stage("tasks", "c" * 40, artifact, source)
-            self.assertEqual(
-                (source / "tasks/.compiled/wrangler.toml").read_bytes(), config
-            )
+            self.assertEqual((source / "tasks/.compiled/wrangler.toml").read_bytes(), config)
 
     def test_mismatched_source_and_changed_archive_are_refused(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -179,17 +167,11 @@ class WorkerArtifactTests(unittest.TestCase):
                     identity = {"app": "tasks", "tree": tree, "source_sha": "a" * 40}
                     self.manifest(
                         artifact,
-                        {
-                            key: value
-                            for key, value in {**identity, **change}.items()
-                            if value is not None
-                        },
+                        {key: value for key, value in {**identity, **change}.items() if value is not None},
                     )
                     with self.assertRaisesRegex(ValueError, "identity"):
                         stage("tasks", "a" * 40, artifact, source)
-            self.manifest(
-                artifact, {"app": "tasks", "tree": tree, "source_sha": "a" * 40}
-            )
+            self.manifest(artifact, {"app": "tasks", "tree": tree, "source_sha": "a" * 40})
             with self.assertRaisesRegex(ValueError, "configuration"):
                 stage("tasks", "a" * 40, artifact, source)
             with (artifact / "worker.tar.gz").open("ab") as stream:
@@ -213,9 +195,7 @@ class WorkerArtifactTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "identity"):
                 stage("tasks", "b" * 40, artifact, source)
             stage("tasks", "a" * 40, artifact, source)
-            self.assertEqual(
-                (source / "tasks/.compiled/wrangler.toml").read_bytes(), config
-            )
+            self.assertEqual((source / "tasks/.compiled/wrangler.toml").read_bytes(), config)
 
     def test_python_upload_uses_packaged_vendor_and_keeps_configuration(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -243,9 +223,7 @@ class WorkerArtifactTests(unittest.TestCase):
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_bytes(data)
             tree = commit(source)
-            self.manifest(
-                artifact, {"app": "todofy", "tree": tree, "source_sha": "a" * 40}
-            )
+            self.manifest(artifact, {"app": "todofy", "tree": tree, "source_sha": "a" * 40})
             stage("todofy", "a" * 40, artifact, source)
             self.assertFalse((source / "todofy/worker/source.py").exists())
             self.assertEqual(

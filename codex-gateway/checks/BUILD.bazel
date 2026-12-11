@@ -6,22 +6,22 @@ package(default_visibility = ["//codex-gateway:__subpackages__"])
 ruff_test(
     name = "ruff_check_test",
     command = "check",
-    config = "//:pyproject.toml",
+    config = "//codex-gateway:pyproject.toml",
     data = ["//codex-gateway:python_lint_inputs"],
     paths = [
-        "codex-gateway/src",
-        "codex-gateway/tests",
+        "src",
+        "tests",
     ],
 )
 
 ruff_test(
     name = "ruff_format_test",
     command = "format",
-    config = "//:pyproject.toml",
+    config = "//codex-gateway:pyproject.toml",
     data = ["//codex-gateway:python_lint_inputs"],
     paths = [
-        "codex-gateway/src",
-        "codex-gateway/tests",
+        "src",
+        "tests",
     ],
 )
 

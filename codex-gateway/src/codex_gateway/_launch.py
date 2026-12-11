@@ -5,9 +5,7 @@ import signal
 import subprocess
 import sys
 
-RUNTIME_ENV_KEYS = frozenset(
-    {"PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "CODEX_HOME"}
-)
+RUNTIME_ENV_KEYS = frozenset({"PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "CODEX_HOME"})
 
 
 def runtime_environment(environ: dict[str, str]) -> dict[str, str]:
@@ -44,12 +42,8 @@ def main() -> None:
     environment = runtime_environment(dict(os.environ))
     bundled = codex_cli_bin.bundled_path_dir()
     if bundled is not None:
-        environment["PATH"] = os.pathsep.join(
-            [str(bundled), environment.get("PATH", "")]
-        ).rstrip(os.pathsep)
-    process = subprocess.Popen(
-        [executable, *arguments], env=environment, close_fds=True
-    )
+        environment["PATH"] = os.pathsep.join([str(bundled), environment.get("PATH", "")]).rstrip(os.pathsep)
+    process = subprocess.Popen([executable, *arguments], env=environment, close_fds=True)
     try:
         process.wait()
     finally:

@@ -36,8 +36,10 @@ PRESET = "tools/config/eslint.mjs"
 # The website keeps Next.js's own ESLint configuration and installs its own ESLint.
 OWN_ESLINT = ("website",)
 IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"]([^'"]+)['"]""")
-ESLINT_PACKAGE = re.compile(r"^(eslint|typescript-eslint|@eslint/.+|@typescript-eslint/.+|eslint-(plugin|config)-.+|"
-                            r"@[^/]+/eslint-(plugin|config)(-.+)?)$")
+ESLINT_PACKAGE = re.compile(
+    r"^(eslint|typescript-eslint|@eslint/.+|@typescript-eslint/.+|eslint-(plugin|config)-.+|"
+    r"@[^/]+/eslint-(plugin|config)(-.+)?)$"
+)
 DEPENDENCY_FIELDS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
 
 
@@ -50,7 +52,8 @@ def source_files(root: Path = REPO) -> list[PurePosixPath]:
     ).stdout.decode()
     paths = [PurePosixPath(name) for name in out.split("\0") if name]
     return sorted(
-        path for path in paths
+        path
+        for path in paths
         if path.suffix in SOURCE_SUFFIXES and "node_modules" not in path.parts and (root / path).is_file()
     )
 
@@ -113,8 +116,11 @@ def unlinted_directories(files: list[PurePosixPath], root: Path = REPO) -> set[s
 def read_baseline() -> list[str]:
     data = json.loads(BASELINE.read_text(encoding="utf-8"))
     unlinted = data.get("unlinted") if set(data) == {"unlinted"} else None
-    if not isinstance(unlinted, list) or unlinted != sorted(set(unlinted)) \
-            or not all(isinstance(entry, str) for entry in unlinted):
+    if (
+        not isinstance(unlinted, list)
+        or unlinted != sorted(set(unlinted))
+        or not all(isinstance(entry, str) for entry in unlinted)
+    ):
         raise ValueError(f"{BASELINE.name} holds exactly `unlinted`: sorted, distinct directories")
     return unlinted
 
@@ -194,16 +200,29 @@ class LintCoverageTest(unittest.TestCase):
         config = PurePosixPath("app/worker/eslint.config.js")
         self.assertEqual(foreign_imports("import { worker } from '../../tools/config/eslint.mjs';", config), [])
         self.assertEqual(
-            foreign_imports("import x from 'eslint-plugin-x';\nimport { worker } from '../../tools/config/eslint.mjs';\n"
-                            "const y = await import('./local.mjs');", config),
+            foreign_imports(
+                "import x from 'eslint-plugin-x';\nimport { worker } from '../../tools/config/eslint.mjs';\n"
+                "const y = await import('./local.mjs');",
+                config,
+            ),
             ["eslint-plugin-x", "./local.mjs"],
         )
-        self.assertEqual(foreign_imports("import { w } from '../tools/config/eslint.mjs';", config),
-                         ["../tools/config/eslint.mjs"])
-        manifest = {"devDependencies": {"eslint": "1", "@eslint/js": "1", "eslint-plugin-react-hooks": "1",
-                                        "@next/eslint-plugin-next": "1", "vite": "1", "eslint-scope-ish": "1"}}
-        self.assertEqual(eslint_packages(manifest),
-                         ["@eslint/js", "@next/eslint-plugin-next", "eslint", "eslint-plugin-react-hooks"])
+        self.assertEqual(
+            foreign_imports("import { w } from '../tools/config/eslint.mjs';", config), ["../tools/config/eslint.mjs"]
+        )
+        manifest = {
+            "devDependencies": {
+                "eslint": "1",
+                "@eslint/js": "1",
+                "eslint-plugin-react-hooks": "1",
+                "@next/eslint-plugin-next": "1",
+                "vite": "1",
+                "eslint-scope-ish": "1",
+            }
+        }
+        self.assertEqual(
+            eslint_packages(manifest), ["@eslint/js", "@next/eslint-plugin-next", "eslint", "eslint-plugin-react-hooks"]
+        )
 
     def test_only_a_new_directory_fails_so_two_linting_branches_merge_green(self):
         # Two branches each lint one listed directory and each drop only their own entry.

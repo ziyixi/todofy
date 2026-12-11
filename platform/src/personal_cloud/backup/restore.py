@@ -19,11 +19,7 @@ from .export import DATABASE, FORMAT, MANIFEST, NAME, BackupError
 
 
 def decode(value: object) -> object:
-    if (
-        value is None
-        or isinstance(value, (str, int, float))
-        and not isinstance(value, bool)
-    ):
+    if value is None or isinstance(value, (str, int, float)) and not isinstance(value, bool):
         return value
     if isinstance(value, dict) and len(value) == 1:
         if isinstance(value.get("blob"), str):
@@ -52,9 +48,7 @@ def _rows(root: Path, part: dict, width: int) -> list[list[object]]:
     return rows
 
 
-def restore(
-    root: Path, prefix: str, target: Path, databases: frozenset[str] | None = None
-) -> dict[str, int]:
+def restore(root: Path, prefix: str, target: Path, databases: frozenset[str] | None = None) -> dict[str, int]:
     """Restores every database of the backup (or only the named ones) into `target`; answers the rows restored by
     `<database>/<table>`."""
     manifest = json.loads((root / prefix / MANIFEST).read_text())
@@ -76,34 +70,24 @@ def restore(
                 for item in entry["schema"]:
                     if item["type"] == "table":
                         database.execute(item["sql"])
-                for table in (
-                    table for table in manifest["tables"] if table["database"] == name
-                ):
+                for table in (table for table in manifest["tables"] if table["database"] == name):
                     if NAME.fullmatch(table["table"]) is None or any(
-                        column != "rowid" and NAME.fullmatch(column) is None
-                        for column in table["columns"]
+                        column != "rowid" and NAME.fullmatch(column) is None for column in table["columns"]
                     ):
                         raise BackupError("table_name_invalid")
-                    listed = ",".join(
-                        column if column == "rowid" else f'"{column}"'
-                        for column in table["columns"]
-                    )
+                    listed = ",".join(column if column == "rowid" else f'"{column}"' for column in table["columns"])
                     marks = ",".join("?" for _ in table["columns"])
                     for part in table["parts"]:
                         database.executemany(
                             f'INSERT INTO "{table["table"]}" ({listed}) VALUES ({marks})',
                             _rows(root, part, len(table["columns"])),
                         )
-                    count = database.execute(
-                        f'SELECT count(*) FROM "{table["table"]}"'
-                    ).fetchone()[0]
+                    count = database.execute(f'SELECT count(*) FROM "{table["table"]}"').fetchone()[0]
                     if count != table["rows"]:
                         raise BackupError("count_mismatch")
                     restored[table["name"]] = count
                 for table, sequence in entry["sequences"].items():
-                    database.execute(
-                        "DELETE FROM sqlite_sequence WHERE name = ?", (table,)
-                    )
+                    database.execute("DELETE FROM sqlite_sequence WHERE name = ?", (table,))
                     database.execute(
                         "INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)",
                         (table, sequence),

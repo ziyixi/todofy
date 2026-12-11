@@ -63,9 +63,11 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             ["observer-access"],
         )
         self.assertEqual(
-            [name for name, job in self.jobs.items()
-             if job.get("uses") == "./.github/workflows/worker-release.yml"
-             and job["with"]["app"] == "dashboard"],
+            [
+                name
+                for name, job in self.jobs.items()
+                if job.get("uses") == "./.github/workflows/worker-release.yml" and job["with"]["app"] == "dashboard"
+            ],
             ["dashboard-deploy"],
         )
         home = self.jobs["dashboard-deploy"]
@@ -139,7 +141,8 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         )
         held = set(waits)
         while more := {
-            name for name, job in self.jobs.items()
+            name
+            for name, job in self.jobs.items()
             if name not in held and held & set(selected_success.findall(job.get("if", "")))
         }:
             held |= more
@@ -156,18 +159,20 @@ class PrivateReleaseWorkflow(unittest.TestCase):
     def test_a_vps_rollout_does_not_pass_a_fleet_deploy_held_by_the_recipe_check(self):
         """The VPS rollouts wait for the Fleet consumer when Fleet is selected. A Fleet deploy held by a failed recipe
         check holds them as well, so a new observer never arrives before its receiver."""
-        self.context.update({
-            "needs.changes.outputs.platform_deploy": "true",
-            "needs.changes.outputs.codex_gateway_deploy": "true",
-            "needs.changes.outputs.fleet_deploy": "true",
-            "needs.changes.outputs.recipe_check": "true",
-            "needs.worker-recipe-check.result": "failure",
-            "needs.newsletter-deploy.result": "success",
-            "needs.platform-image.result": "success",
-            "needs.vps-bootstrap-bundle.result": "success",
-            "needs.codex-gateway-image.result": "success",
-            "needs.observer-access.result": "success",
-        })
+        self.context.update(
+            {
+                "needs.changes.outputs.platform_deploy": "true",
+                "needs.changes.outputs.codex_gateway_deploy": "true",
+                "needs.changes.outputs.fleet_deploy": "true",
+                "needs.changes.outputs.recipe_check": "true",
+                "needs.worker-recipe-check.result": "failure",
+                "needs.newsletter-deploy.result": "success",
+                "needs.platform-image.result": "success",
+                "needs.vps-bootstrap-bundle.result": "success",
+                "needs.codex-gateway-image.result": "success",
+                "needs.observer-access.result": "success",
+            }
+        )
         self.assertFalse(self.condition("fleet-deploy"))
         self.context["needs.fleet-deploy.result"] = "skipped"
         self.assertFalse(self.condition("vps-deploy"))
@@ -196,21 +201,26 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         access = self.jobs["observer-access"]
         self.assertEqual(set(access["needs"]), {"changes", "gate", "private"})
         self.assertEqual(access["uses"], "./.github/workflows/private-release.yml")
-        self.assertEqual(access["with"], {
-            "revision": "${{ needs.changes.outputs.private_sha }}",
-            "operation": "k3s-apply",
-            "manifests": "platform/k3s/observer-discovery",
-        })
+        self.assertEqual(
+            access["with"],
+            {
+                "revision": "${{ needs.changes.outputs.private_sha }}",
+                "operation": "k3s-apply",
+                "manifests": "platform/k3s/observer-discovery",
+            },
+        )
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
         self.assertEqual(access["permissions"], publisher["permissions"])
         self.assertEqual(publisher["concurrency"]["cancel-in-progress"], "false")
         self.assertTrue({"fleet-deploy", "observer-access"} <= set(self.jobs["vps-deploy"]["needs"]))
-        self.context.update({
-            "needs.changes.outputs.platform_deploy": "true",
-            "needs.newsletter-deploy.result": "success",
-            "needs.platform-image.result": "success",
-            "needs.vps-bootstrap-bundle.result": "success",
-        })
+        self.context.update(
+            {
+                "needs.changes.outputs.platform_deploy": "true",
+                "needs.newsletter-deploy.result": "success",
+                "needs.platform-image.result": "success",
+                "needs.vps-bootstrap-bundle.result": "success",
+            }
+        )
         self.assertTrue(self.condition("observer-access"))
         for status in ("failure", "cancelled", "skipped"):
             self.context["needs.observer-access.result"] = status
@@ -221,10 +231,12 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             self.context[f"needs.{prerequisite}.result"] = "failure"
             self.assertFalse(self.condition("observer-access"), prerequisite)
             self.context[f"needs.{prerequisite}.result"] = "success"
-        for field, value in (("github.ref", "refs/heads/codex/synthetic"),
-                             ("github.repository", "synthetic/fork"),
-                             ("vars.VPS_DEPLOY_ENABLED", "false"),
-                             ("needs.changes.outputs.platform_deploy", "false")):
+        for field, value in (
+            ("github.ref", "refs/heads/codex/synthetic"),
+            ("github.repository", "synthetic/fork"),
+            ("vars.VPS_DEPLOY_ENABLED", "false"),
+            ("needs.changes.outputs.platform_deploy", "false"),
+        ):
             original = self.context[field]
             self.context[field] = value
             self.assertFalse(self.condition("observer-access"), field)
@@ -251,9 +263,17 @@ class PrivateReleaseWorkflow(unittest.TestCase):
     def test_native_cluster_operations_skip_unrelated_tool_setup(self):
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
         steps = publisher["jobs"]["release"]["steps"]
-        setup = [step for step in steps if step.get("uses", "").startswith((
-            "./.github/actions/setup-bazel", "actions/setup-node@", "opentofu/setup-opentofu@",
-        ))]
+        setup = [
+            step
+            for step in steps
+            if step.get("uses", "").startswith(
+                (
+                    "./.github/actions/setup-bazel",
+                    "actions/setup-node@",
+                    "opentofu/setup-opentofu@",
+                )
+            )
+        ]
         self.assertEqual(len(setup), 3)
         cluster_only = {
             "artifact-check",
@@ -289,8 +309,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         ):
             self.context["inputs.operation"] = operation
             with self.subTest(operation=operation):
-                selected = [self.condition("observer-access", step["if"]) if step.get("if") else True
-                            for step in setup]
+                selected = [self.condition("observer-access", step["if"]) if step.get("if") else True for step in setup]
                 self.assertEqual(selected, [operation not in cluster_only] * 3)
         entry = next(step for step in steps if step.get("name") == ENTRY_STEP)
         self.assertNotIn("if", entry)
@@ -307,12 +326,15 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertEqual(steps.index(upload), steps.index(entry) + 1)
         self.assertIn("trap 'rm -f \"$log\"' EXIT", entry["run"])
         self.assertEqual(upload["uses"], "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a")
-        self.assertEqual(upload["with"], {
-            "name": "private-migration-gates-report",
-            "path": "${{ runner.temp }}/private-migration-gates-report.cms",
-            "retention-days": "3",
-            "if-no-files-found": "ignore",
-        })
+        self.assertEqual(
+            upload["with"],
+            {
+                "name": "private-migration-gates-report",
+                "path": "${{ runner.temp }}/private-migration-gates-report.cms",
+                "retention-days": "3",
+                "if-no-files-found": "ignore",
+            },
+        )
         for operation in (
             "private-migration-gates",
             "private-migration-gates-report",
@@ -366,15 +388,25 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.context["needs.changes.outputs.dashboard_deploy"] = "false"
         self.assertFalse(self.condition("dashboard-deploy"))
 
-    def operate(self, directory, operation, status, output, *, diagnostic_failure=False, settings=None,
-                workflow="private-release.yml", job="release", step=ENTRY_STEP):
+    def operate(
+        self,
+        directory,
+        operation,
+        status,
+        output,
+        *,
+        diagnostic_failure=False,
+        settings=None,
+        workflow="private-release.yml",
+        job="release",
+        step=ENTRY_STEP,
+    ):
         """Run the publisher's real step with a stand-in entry point that prints `output` and exits `status`.
 
         Returns the step's result, whether the entry point's stdout and stderr were the runner file, and whether
         that file is left behind."""
         publisher = workflow_data(ROOT / ".github/workflows" / workflow)
-        script = next(item for item in publisher["jobs"][job]["steps"]
-                      if item.get("name") == step)["run"]
+        script = next(item for item in publisher["jobs"][job]["steps"] if item.get("name") == step)["run"]
         temporary = Path(directory)
         (temporary / "entry-output").write_text(output)
         python = temporary / "python3"
@@ -383,7 +415,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             'if [ "$1" = tools/bazel/ci/private_diagnostics.py ]; then\n'
             '  if [ "$SYNTHETIC_DIAGNOSTIC_FAILURE" = true ]; then echo synthetic-private-helper-error >&2; exit 9; fi\n'
             '  exec "$SYNTHETIC_PYTHON" "$@"\n'
-            'fi\n'
+            "fi\n"
             '[ "$1" = private/ci/release.py ] && [ "$2" = --operation ] && '
             '[ "$3" = "$PRIVATE_RELEASE_OPERATION" ] || exit 99\n'
             'echo "synthetic-private-runtime" >&2\n'
@@ -415,7 +447,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                     "open(os.environ['RUNNER_TEMP'] + '/captured', 'w').write(str(same))"
                 ),
             },
-            capture_output=True, text=True, check=False,
+            capture_output=True,
+            text=True,
+            check=False,
         )
         return result, captured.exists() and captured.read_text() == "True", log.exists()
 
@@ -449,8 +483,13 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                     with self.subTest(operation=operation, status=status):
                         result, captured, left = self.operate(directory, operation, status, private_output)
                         self.assertEqual(result.returncode, status)
-                        outcome = ("PRIVATE_ARTIFACT_CHECK" if operation == "artifact-check" else "PRIVATE_PUBLICATION" if operation in {"release", "publish", "finish-worker"}
-                                   else "PRIVATE_OPERATION")
+                        outcome = (
+                            "PRIVATE_ARTIFACT_CHECK"
+                            if operation == "artifact-check"
+                            else "PRIVATE_PUBLICATION"
+                            if operation in {"release", "publish", "finish-worker"}
+                            else "PRIVATE_OPERATION"
+                        )
                         expected = f"::error::{outcome}_FAILED\n" if status else f"::notice::{outcome}_COMPLETE\n"
                         self.assertEqual(result.stdout + result.stderr, expected)
                         # The entry point wrote only to the runner file, which the step then removed.
@@ -463,8 +502,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 for setting in ("PRIVATE_DEPLOY_VARS", "K3S_CLUSTER_CA"):
                     with self.subTest(operation=operation, setting=setting):
                         # GitHub passes a missing secret as an empty string.
-                        result, captured, left = self.operate(directory, operation, 0, "synthetic\n",
-                                                              settings={setting: ""})
+                        result, captured, left = self.operate(
+                            directory, operation, 0, "synthetic\n", settings={setting: ""}
+                        )
                         self.assertEqual(result.returncode, 1)
                         self.assertEqual(result.stdout + result.stderr, f"::error::{setting}_MISSING\n")
                         # The entry point never ran.
@@ -472,8 +512,13 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             # Every other operation keeps running without them, as before.
             for operation in ("k3s-check", "verify", "publish", "infra-plan"):
                 with self.subTest(operation=operation):
-                    result, _, _ = self.operate(directory, operation, 0, "synthetic\n",
-                                                settings={"PRIVATE_DEPLOY_VARS": "", "K3S_CLUSTER_CA": ""})
+                    result, _, _ = self.operate(
+                        directory,
+                        operation,
+                        0,
+                        "synthetic\n",
+                        settings={"PRIVATE_DEPLOY_VARS": "", "K3S_CLUSTER_CA": ""},
+                    )
                     self.assertEqual(result.returncode, 0)
         workflow = (ROOT / ".github/workflows/private-release.yml").read_text()
         self.assertIn("PRIVATE_DEPLOY_VARS: ${{ secrets.PRIVATE_DEPLOY_VARS }}", workflow)
@@ -481,46 +526,102 @@ class PrivateReleaseWorkflow(unittest.TestCase):
 
     def test_only_fixed_shape_plan_results_reach_the_public_log(self):
         fingerprint = "create=1,update=12@0123456789abcdef"
-        plan = ("Private infrastructure plan: " + fingerprint + "\n"
-                '{"create":1,"update":12}\nsynthetic-private-resource\n')
-        k3s = ('{"event":"k3s_operation","operation":"plan","rendered_sha256":"' + "a" * 64
-               + '","rendered_bytes":42,"changed":%s}\n')
+        plan = (
+            "Private infrastructure plan: " + fingerprint + '\n{"create":1,"update":12}\nsynthetic-private-resource\n'
+        )
+        k3s = (
+            '{"event":"k3s_operation","operation":"plan","rendered_sha256":"'
+            + "a" * 64
+            + '","rendered_bytes":42,"changed":%s}\n'
+        )
         removed = '{"event":"k3s_cutover","binding":"removed"}\n'
         cutover = '{"event":"k3s_operation","operation":"cutover","scope":"release","removed":%s}\n'
         cases = [
-            ("infra-plan", 0, plan, "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::notice::PRIVATE_OPERATION_COMPLETE\n"),
+            (
+                "infra-plan",
+                0,
+                plan,
+                "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::notice::PRIVATE_OPERATION_COMPLETE\n",
+            ),
             # A refused apply still shows the fresh plan it compared, then fails with the entry point's status.
-            ("infra-apply", 7, plan, "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::error::PRIVATE_OPERATION_FAILED\n"),
-            ("infra-plan", 0, "Private infrastructure plan: synthetic-private-name@0123456789abcdef\n",
-             "::notice::PRIVATE_OPERATION_COMPLETE\n"),
-            ("infra-plan", 0, "Private infrastructure plan: " + fingerprint + " synthetic-private-name\n",
-             "::notice::PRIVATE_OPERATION_COMPLETE\n"),
+            (
+                "infra-apply",
+                7,
+                plan,
+                "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::error::PRIVATE_OPERATION_FAILED\n",
+            ),
+            (
+                "infra-plan",
+                0,
+                "Private infrastructure plan: synthetic-private-name@0123456789abcdef\n",
+                "::notice::PRIVATE_OPERATION_COMPLETE\n",
+            ),
+            (
+                "infra-plan",
+                0,
+                "Private infrastructure plan: " + fingerprint + " synthetic-private-name\n",
+                "::notice::PRIVATE_OPERATION_COMPLETE\n",
+            ),
             ("k3s-plan", 0, k3s % "true", "::notice::PRIVATE_K3S_PLAN_CHANGED\n::notice::PRIVATE_OPERATION_COMPLETE\n"),
-            ("k3s-plan", 0, k3s % "false", "::notice::PRIVATE_K3S_PLAN_UNCHANGED\n::notice::PRIVATE_OPERATION_COMPLETE\n"),
+            (
+                "k3s-plan",
+                0,
+                k3s % "false",
+                "::notice::PRIVATE_K3S_PLAN_UNCHANGED\n::notice::PRIVATE_OPERATION_COMPLETE\n",
+            ),
             ("k3s-plan", 7, k3s % "true", "::error::PRIVATE_OPERATION_FAILED\n"),
             ("k3s-plan", 0, k3s % '"synthetic-private-name"', "::notice::PRIVATE_OPERATION_COMPLETE\n"),
             ("k3s-apply", 0, k3s % "true", "::notice::PRIVATE_OPERATION_COMPLETE\n"),
             # The cutover shows its one irreversible step, also when the check after it fails.
-            ("k3s-cutover", 0, removed + cutover % "true",
-             "::notice::PRIVATE_K3S_CUTOVER_BINDING_REMOVED\n::notice::PRIVATE_OPERATION_COMPLETE\n"),
-            ("k3s-cutover", 7, removed, "::notice::PRIVATE_K3S_CUTOVER_BINDING_REMOVED\n::error::PRIVATE_OPERATION_FAILED\n"),
+            (
+                "k3s-cutover",
+                0,
+                removed + cutover % "true",
+                "::notice::PRIVATE_K3S_CUTOVER_BINDING_REMOVED\n::notice::PRIVATE_OPERATION_COMPLETE\n",
+            ),
+            (
+                "k3s-cutover",
+                7,
+                removed,
+                "::notice::PRIVATE_K3S_CUTOVER_BINDING_REMOVED\n::error::PRIVATE_OPERATION_FAILED\n",
+            ),
             ("k3s-cutover", 0, cutover % "false", "::notice::PRIVATE_OPERATION_COMPLETE\n"),
             ("k3s-cutover", 7, "synthetic-private-name\n", "::error::PRIVATE_OPERATION_FAILED\n"),
             ("k3s-cutover", 7, " " + removed, "::error::PRIVATE_OPERATION_FAILED\n"),
-            ("k3s-plan", 0, removed + k3s % "true",
-             "::notice::PRIVATE_K3S_PLAN_CHANGED\n::notice::PRIVATE_OPERATION_COMPLETE\n"),
+            (
+                "k3s-plan",
+                0,
+                removed + k3s % "true",
+                "::notice::PRIVATE_K3S_PLAN_CHANGED\n::notice::PRIVATE_OPERATION_COMPLETE\n",
+            ),
             ("verify", 0, plan + k3s % "true", "::notice::PRIVATE_OPERATION_COMPLETE\n"),
             # The second application's state shows its plan the same way, for the same reviewed apply.
-            ("notes-infra-plan", 0, plan,
-             "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::notice::PRIVATE_OPERATION_COMPLETE\n"),
-            ("notes-infra-apply", 7, plan,
-             "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::error::PRIVATE_OPERATION_FAILED\n"),
+            (
+                "notes-infra-plan",
+                0,
+                plan,
+                "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::notice::PRIVATE_OPERATION_COMPLETE\n",
+            ),
+            (
+                "notes-infra-apply",
+                7,
+                plan,
+                "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::error::PRIVATE_OPERATION_FAILED\n",
+            ),
             ("notes-release", 0, plan, "::notice::PRIVATE_OPERATION_COMPLETE\n"),
             # And the third's.
-            ("graph-infra-plan", 0, plan,
-             "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::notice::PRIVATE_OPERATION_COMPLETE\n"),
-            ("graph-infra-apply", 7, plan,
-             "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::error::PRIVATE_OPERATION_FAILED\n"),
+            (
+                "graph-infra-plan",
+                0,
+                plan,
+                "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::notice::PRIVATE_OPERATION_COMPLETE\n",
+            ),
+            (
+                "graph-infra-apply",
+                7,
+                plan,
+                "::notice::PRIVATE_INFRA_PLAN=" + fingerprint + "\n::error::PRIVATE_OPERATION_FAILED\n",
+            ),
             ("graph-release", 0, plan, "::notice::PRIVATE_OPERATION_COMPLETE\n"),
         ]
         with tempfile.TemporaryDirectory() as directory:
@@ -556,15 +657,20 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             for code, exposed in cases:
                 with self.subTest(code=code):
                     result, captured, left = self.operate(directory, "release", 7, code + "\n")
-                    expected = (f"::error::PRIVATE_CAUSE={code}\n" if exposed else "")
+                    expected = f"::error::PRIVATE_CAUSE={code}\n" if exposed else ""
                     expected += "::error::PRIVATE_PUBLICATION_FAILED\n"
                     self.assertEqual((result.returncode, result.stdout + result.stderr), (7, expected))
                     self.assertEqual((captured, left), (True, False))
 
     def test_failed_operation_projects_only_bounded_http_metadata(self):
         metadata = {
-            "event": "private_dependency_http_error", "dependency": "collector", "method": "GET",
-            "status": 530, "response": "html", "cf_challenge": False, "cf_error_code": 1033,
+            "event": "private_dependency_http_error",
+            "dependency": "collector",
+            "method": "GET",
+            "status": 530,
+            "response": "html",
+            "cf_challenge": False,
+            "cf_error_code": 1033,
             "message": "synthetic-private-token and https://synthetic-private.invalid",
         }
         cases = (
@@ -585,20 +691,32 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                     output = json.dumps(event) + "\nprivate_release_not_observed\n"
                     for status in (0, 7):
                         result, captured, left = self.operate(directory, "release", status, output)
-                        expected = (f"::error::PRIVATE_HTTP={projection}\n" if status and projection else "")
-                        expected += ("::error::PRIVATE_PUBLICATION_FAILED\n" if status else "::notice::PRIVATE_PUBLICATION_COMPLETE\n")
+                        expected = f"::error::PRIVATE_HTTP={projection}\n" if status and projection else ""
+                        expected += (
+                            "::error::PRIVATE_PUBLICATION_FAILED\n"
+                            if status
+                            else "::notice::PRIVATE_PUBLICATION_COMPLETE\n"
+                        )
                         self.assertEqual((result.returncode, result.stdout + result.stderr), (status, expected))
                         self.assertEqual((captured, left), (True, False))
 
     def test_runtime_diagnostics_survive_the_boundary_without_private_values_or_counts(self):
         tail = {
-            "available": True, "line_count": 9, "codes": {"STORAGE_RECOVERY_REQUIRED": 2},
+            "available": True,
+            "line_count": 9,
+            "codes": {"STORAGE_RECOVERY_REQUIRED": 2},
             "exception_classes": {"duckdb_memory": 1},
-            "durable_failures": {"causes": {}}, "traceback_count": 1,
+            "durable_failures": {"causes": {}},
+            "traceback_count": 1,
             "raw": "synthetic-private-token https://synthetic-private.invalid SELECT secret",
         }
-        event = {"event": "private_ingress_collector_logs_probe", "phase": "before_rollout",
-                 "available": True, "current": tail, "previous": {"available": False}}
+        event = {
+            "event": "private_ingress_collector_logs_probe",
+            "phase": "before_rollout",
+            "available": True,
+            "current": tail,
+            "previous": {"available": False},
+        }
         notices = "".join(
             "::notice::PRIVATE_DIAGNOSTIC=BEFORE_ROLLOUT,ACTIVE_LOG," + code + "\n"
             for code in ("DATABASE_MEMORY", "RECOVERY_REQUIRED", "TRACEBACK_PRESENT")
@@ -606,7 +724,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             for status in (0, 7):
                 result, captured, left = self.operate(directory, "release", status, json.dumps(event) + "\n")
-                terminal = "::error::PRIVATE_PUBLICATION_FAILED\n" if status else "::notice::PRIVATE_PUBLICATION_COMPLETE\n"
+                terminal = (
+                    "::error::PRIVATE_PUBLICATION_FAILED\n" if status else "::notice::PRIVATE_PUBLICATION_COMPLETE\n"
+                )
                 self.assertEqual((result.returncode, result.stdout + result.stderr), (status, notices + terminal))
                 self.assertEqual((captured, left), (True, False))
 
@@ -615,35 +735,49 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             for status in (0, 7):
                 with self.subTest(status=status):
                     result, captured, left = self.operate(
-                        directory, "release", status, "synthetic-private-output\n", diagnostic_failure=True,
+                        directory,
+                        "release",
+                        status,
+                        "synthetic-private-output\n",
+                        diagnostic_failure=True,
                     )
-                    terminal = "::error::PRIVATE_PUBLICATION_FAILED\n" if status else "::notice::PRIVATE_PUBLICATION_COMPLETE\n"
+                    terminal = (
+                        "::error::PRIVATE_PUBLICATION_FAILED\n"
+                        if status
+                        else "::notice::PRIVATE_PUBLICATION_COMPLETE\n"
+                    )
                     expected = "::notice::PRIVATE_DIAGNOSTIC_UNAVAILABLE\n" + terminal
                     self.assertEqual((result.returncode, result.stdout + result.stderr), (status, expected))
                     self.assertEqual((captured, left), (True, False))
 
     def test_private_history_fetches_only_pinned_ancestries_and_imports_a_divergent_base(self):
         check = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]
-        private_checkouts = [step for step in check["steps"]
-                             if step.get("uses") == "./.github/actions/private-checkout"]
+        private_checkouts = [
+            step for step in check["steps"] if step.get("uses") == "./.github/actions/private-checkout"
+        ]
         self.assertEqual(len(private_checkouts), 2)
         for step in private_checkouts:
             self.assertEqual(step["with"]["history"], "ancestry")
             self.assertEqual(step["with"]["ssh-key"], "${{ secrets.private_ssh_key }}")
         # A main run, and a caller that requires it, take the pinned commit only from the private main; a branch push,
         # simulated below, takes any.
-        self.assertEqual(private_checkouts[0]["with"]["branch"],
-                         "${{ (inputs.require_on_main || github.ref == 'refs/heads/main') && 'main' || 'any' }}")
+        self.assertEqual(
+            private_checkouts[0]["with"]["branch"],
+            "${{ (inputs.require_on_main || github.ref == 'refs/heads/main') && 'main' || 'any' }}",
+        )
         self.assertEqual(private_checkouts[1]["with"]["branch"], "any")
         self.assertEqual(private_checkouts[0]["with"]["revision"], "${{ inputs.revision }}")
         self.assertEqual(private_checkouts[0]["with"]["path"], "private")
         self.assertEqual(private_checkouts[1]["with"]["revision"], "${{ steps.baseline.outputs.revision }}")
         self.assertEqual(private_checkouts[1]["with"]["path"], ".private-baseline")
-        importer = next(step for step in check["steps"]
-                        if step.get("name") == "Import the pinned baseline ancestry locally")
+        importer = next(
+            step for step in check["steps"] if step.get("name") == "Import the pinned baseline ancestry locally"
+        )
         self.assertEqual(private_checkouts[1]["if"], importer["if"])
-        self.assertEqual(importer["if"],
-                         "steps.baseline.outputs.revision != '' && steps.baseline.outputs.revision != inputs.revision")
+        self.assertEqual(
+            importer["if"],
+            "steps.baseline.outputs.revision != '' && steps.baseline.outputs.revision != inputs.revision",
+        )
         baseline = next(step for step in check["steps"] if step.get("id") == "baseline")
         baseline_program = baseline["run"].split("python3 - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
         with tempfile.TemporaryDirectory() as directory:
@@ -660,8 +794,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             }
 
             def git(*args, cwd=source):
-                return subprocess.run(["git", *args], cwd=cwd, env=environment,
-                                      capture_output=True, text=True, check=True).stdout.strip()
+                return subprocess.run(
+                    ["git", *args], cwd=cwd, env=environment, capture_output=True, text=True, check=True
+                ).stdout.strip()
 
             def commit(text):
                 (source / "source.txt").write_text(text)
@@ -678,22 +813,35 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             current_private = commit("current")
             for step, revision in zip(private_checkouts, (current_private, base_private), strict=True):
                 # The workflow's own quiet fetch, served from the synthetic source instead of GitHub.
-                result, calls, _ = run_checkout(parent, temporary, source, revision=revision,
-                                                path=step["with"]["path"], history=step["with"]["history"],
-                                                branch="any")
+                result, calls, _ = run_checkout(
+                    parent,
+                    temporary,
+                    source,
+                    revision=revision,
+                    path=step["with"]["path"],
+                    history=step["with"]["history"],
+                    branch="any",
+                )
                 self.assertEqual((result.returncode, result.stdout + result.stderr, len(calls)), (0, "", 1))
                 checkout = parent / step["with"]["path"]
                 self.assertEqual(git("rev-parse", "HEAD", cwd=checkout), revision)
                 self.assertEqual(git("rev-parse", "--is-shallow-repository", cwd=checkout), "false")
                 self.assertEqual(git("for-each-ref", "--format=%(refname)", cwd=checkout), "")
                 git("cat-file", "-e", common + "^{commit}", cwd=checkout)
-            missing = subprocess.run(["git", "cat-file", "-e", base_private + "^{commit}"],
-                                     cwd=parent / "private", capture_output=True, check=False)
+            missing = subprocess.run(
+                ["git", "cat-file", "-e", base_private + "^{commit}"],
+                cwd=parent / "private",
+                capture_output=True,
+                check=False,
+            )
             self.assertNotEqual(missing.returncode, 0)
             result = subprocess.run(
-                ["bash", "-e", "-c", importer["run"]], cwd=parent,
+                ["bash", "-e", "-c", importer["run"]],
+                cwd=parent,
                 env={**environment, "BASE_PRIVATE_REVISION": base_private, "RUNNER_TEMP": str(temporary)},
-                capture_output=True, text=True, check=False,
+                capture_output=True,
+                text=True,
+                check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout + result.stderr, "")
@@ -709,9 +857,12 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             for base, expected, status in ((base_parent, base_private, 0), ("", "", 0), ("not-a-sha", "", 1)):
                 output.write_text("")
                 result = subprocess.run(
-                    [sys.executable, "-c", baseline_program], cwd=parent,
+                    [sys.executable, "-c", baseline_program],
+                    cwd=parent,
                     env={**environment, "BASE_SHA": base, "GITHUB_OUTPUT": str(output)},
-                    capture_output=True, text=True, check=False,
+                    capture_output=True,
+                    text=True,
+                    check=False,
                 )
                 self.assertEqual(result.returncode, status, result.stderr)
                 self.assertEqual(output.read_text(), f"revision={expected}\n" if not status else "")
@@ -731,11 +882,14 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         step = steps[names.index(name)]
         self.assertEqual(names.index(name), names.index("Import the pinned baseline ancestry locally") + 1)
         self.assertEqual(names.index(name) + 1, names.index("Verify the parent submodule revision"))
-        self.assertEqual(step["env"], {
-            "PRIVATE_PIN_FORWARD": "${{ inputs.forward }}",
-            "PRIVATE_REVISION": "${{ inputs.revision }}",
-            "BASE_PRIVATE_REVISION": "${{ steps.baseline.outputs.revision }}",
-        })
+        self.assertEqual(
+            step["env"],
+            {
+                "PRIVATE_PIN_FORWARD": "${{ inputs.forward }}",
+                "PRIVATE_REVISION": "${{ inputs.revision }}",
+                "BASE_PRIVATE_REVISION": "${{ steps.baseline.outputs.revision }}",
+            },
+        )
         for key in ("with", "uses", "shell", "continue-on-error"):
             self.assertNotIn(key, step)
         self.assertNotIn("${{", step["run"])
@@ -760,8 +914,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             }
 
             def git(*args):
-                return subprocess.run(["git", *args], cwd=private, env=environment,
-                                      capture_output=True, text=True, check=True).stdout.strip()
+                return subprocess.run(
+                    ["git", *args], cwd=private, env=environment, capture_output=True, text=True, check=True
+                ).stdout.strip()
 
             def commit(text):
                 (private / "source.txt").write_text(text)
@@ -798,15 +953,24 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 with self.subTest(forward=forward, base=base, revision=revision):
                     # With no `shell:` (private-check.yml sets none), Actions runs a `run` block with bash -e.
                     result = subprocess.run(
-                        ["bash", "-e", "-c", step["run"]], cwd=work,
-                        env={**environment, "PRIVATE_PIN_FORWARD": forward, "PRIVATE_REVISION": revision,
-                             "BASE_PRIVATE_REVISION": base},
-                        capture_output=True, text=True, check=False,
+                        ["bash", "-e", "-c", step["run"]],
+                        cwd=work,
+                        env={
+                            **environment,
+                            "PRIVATE_PIN_FORWARD": forward,
+                            "PRIVATE_REVISION": revision,
+                            "BASE_PRIVATE_REVISION": base,
+                        },
+                        capture_output=True,
+                        text=True,
+                        check=False,
                     )
                     self.assertEqual((result.returncode, result.stdout + result.stderr), (status, log))
             # The check reads and writes no ref.
-            self.assertEqual(git("for-each-ref", "--format=%(refname)"),
-                             "refs/heads/synthetic-other\nrefs/heads/synthetic-private-main")
+            self.assertEqual(
+                git("for-each-ref", "--format=%(refname)"),
+                "refs/heads/synthetic-other\nrefs/heads/synthetic-private-main",
+            )
 
     def test_the_callers_choose_the_forward_check_and_the_main_requirement(self):
         """ci.yml's private check moves the pin only forward from its base when the base pins one, with its needs
@@ -814,23 +978,33 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         private main. No other caller passes either input."""
         ci = workflow_data(ROOT / ".github/workflows/ci.yml")["jobs"]
         lane = workflow_data(ROOT / ".github/workflows/private-deploy.yml")["jobs"]
-        callers = {(name, workflow): job for workflow, jobs in (("ci.yml", ci), ("private-deploy.yml", lane))
-                   for name, job in jobs.items() if job.get("uses") == "./.github/workflows/private-check.yml"}
+        callers = {
+            (name, workflow): job
+            for workflow, jobs in (("ci.yml", ci), ("private-deploy.yml", lane))
+            for name, job in jobs.items()
+            if job.get("uses") == "./.github/workflows/private-check.yml"
+        }
         self.assertEqual(set(callers), {("private", "ci.yml"), ("plan", "private-deploy.yml")})
         self.assertEqual(ci["private"]["needs"], "private-prep")
-        self.assertEqual(ci["private"]["with"], {
-            "revision": "${{ needs.private-prep.outputs.private_sha }}",
-            "base": "${{ needs.private-prep.outputs.base }}",
-            "verified": "${{ needs.private-prep.outputs.private_verified == 'true' }}",
-            "forward": "when-base",
-        })
-        self.assertEqual(lane["plan"]["with"], {
-            "revision": "${{ needs.select.outputs.revision }}",
-            "base": "${{ needs.select.outputs.shadow_base }}",
-            "verified": "true",
-            "require_on_main": "true",
-            "forward": "required",
-        })
+        self.assertEqual(
+            ci["private"]["with"],
+            {
+                "revision": "${{ needs.private-prep.outputs.private_sha }}",
+                "base": "${{ needs.private-prep.outputs.base }}",
+                "verified": "${{ needs.private-prep.outputs.private_verified == 'true' }}",
+                "forward": "when-base",
+            },
+        )
+        self.assertEqual(
+            lane["plan"]["with"],
+            {
+                "revision": "${{ needs.select.outputs.revision }}",
+                "base": "${{ needs.select.outputs.shadow_base }}",
+                "verified": "true",
+                "require_on_main": "true",
+                "forward": "required",
+            },
+        )
         for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
             text = workflow.read_text()
             with self.subTest(workflow=workflow.name):
@@ -842,18 +1016,22 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         """private-release.yml's require_current_main defaults to false; the Private lane's release passes true,
         Private operations passes it exactly for `release`, and every other caller keeps the default."""
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
-        self.assertEqual(publisher["on"]["workflow_call"]["inputs"]["require_current_main"],
-                         {"type": "boolean", "default": "false"})
+        self.assertEqual(
+            publisher["on"]["workflow_call"]["inputs"]["require_current_main"], {"type": "boolean", "default": "false"}
+        )
         passed = {}
         for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
             for name, job in workflow_data(workflow).get("jobs", {}).items():
                 if job.get("uses") == "./.github/workflows/private-release.yml":
                     passed[(workflow.name, name)] = job.get("with", {}).get("require_current_main")
-        self.assertEqual(passed, {
-            ("ci.yml", "observer-access"): None,
-            ("private-deploy.yml", "release"): "true",
-            ("private-ops.yml", "operate"): "${{ inputs.operation == 'release' }}",
-        })
+        self.assertEqual(
+            passed,
+            {
+                ("ci.yml", "observer-access"): None,
+                ("private-deploy.yml", "release"): "true",
+                ("private-ops.yml", "operate"): "${{ inputs.operation == 'release' }}",
+            },
+        )
         operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")
         expression = operations["jobs"]["operate"]["with"]["require_current_main"]
         for operation in operations["on"]["workflow_dispatch"]["inputs"]["operation"]["options"]:
@@ -890,9 +1068,16 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         sleep.chmod(0o755)
         result = subprocess.run(
             ["bash", "-e", "-c", step["run"]],
-            env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
-                 "GITHUB_REPOSITORY": "ziyixi/todofy", "GITHUB_SHA": sha, "GH_TOKEN": "synthetic-token"},
-            capture_output=True, text=True, check=False,
+            env={
+                **os.environ,
+                "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+                "GITHUB_REPOSITORY": "ziyixi/todofy",
+                "GITHUB_SHA": sha,
+                "GH_TOKEN": "synthetic-token",
+            },
+            capture_output=True,
+            text=True,
+            check=False,
         )
         logged = calls.read_text().splitlines() if calls.exists() else []
         slept = [int(line) for line in sleeps.read_text().split()] if sleeps.exists() else []
@@ -912,9 +1097,10 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         for key in ("with", "uses", "shell", "continue-on-error"):
             self.assertNotIn(key, first)
         self.assertNotIn("${{", first["run"])
-        self.assertEqual([line.strip() for line in first["run"].splitlines() if "gh " in line],
-                         ['head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha 2> /dev/null)'
-                          ' || head=""'])
+        self.assertEqual(
+            [line.strip() for line in first["run"].splitlines() if "gh " in line],
+            ['head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha 2> /dev/null) || head=""'],
+        )
         self.assertEqual(job["steps"][1]["uses"].split("@")[0], "actions/checkout")
         for required in (True, False):
             with self.subTest(require_current_main=required):
@@ -986,12 +1172,15 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             for operation in ("k3s-check", "k3s-plan", "k3s-apply"):
                 for status in (0, 7):
                     with self.subTest(operation=operation, status=status):
-                        result, captured, left = self.operate(directory, operation, status, private_output,
-                                                              **options)
+                        result, captured, left = self.operate(directory, operation, status, private_output, **options)
                         self.assertEqual(result.returncode, status)
                         plan = "::notice::PRIVATE_K3S_PLAN_CHANGED\n" if operation == "k3s-plan" and not status else ""
                         scope = "::notice::PRIVATE_DIAGNOSTIC=K3S,SCOPE,ADMINISTRATION\n"
-                        final = "::error::PRIVATE_OPERATION_FAILED\n" if status else "::notice::PRIVATE_OPERATION_COMPLETE\n"
+                        final = (
+                            "::error::PRIVATE_OPERATION_FAILED\n"
+                            if status
+                            else "::notice::PRIVATE_OPERATION_COMPLETE\n"
+                        )
                         self.assertEqual(result.stdout + result.stderr, plan + scope + final)
                         self.assertNotIn("synthetic-private", result.stdout + result.stderr)
                         self.assertEqual((captured, left), (True, False))
@@ -999,8 +1188,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 with self.subTest(operation=operation):
                     result, captured, left = self.operate(directory, operation, 0, private_output, **options)
                     self.assertEqual(result.returncode, 1)
-                    self.assertEqual(result.stdout + result.stderr,
-                                     "::error::PRIVATE_ADMINISTRATION_OPERATION_INVALID\n")
+                    self.assertEqual(
+                        result.stdout + result.stderr, "::error::PRIVATE_ADMINISTRATION_OPERATION_INVALID\n"
+                    )
                     self.assertEqual((captured, left), (False, False))
 
     def test_public_workflows_and_tools_use_no_private_app_name(self):

@@ -8,6 +8,7 @@ exports_files([
     "infra_guard.py",
     "private_catalog.py",
     "private_source.py",
+    "python_lint_baseline.json",
     "test_infra_guard.py",
 ])
 
@@ -36,12 +37,26 @@ py_test(
     data = [
         ":repository_sources",
         "//tools/bazel/python:node_binary",
+        "@com_github_rhysd_actionlint//cmd/actionlint",
+        "@python_deps//ruff:data",
+        "@python_deps//shellcheck_py:data",
+        "@python_deps//zizmor:data",
     ],
-    env = {"BAZEL_NODE": "$(rootpath //tools/bazel/python:node_binary)"},
+    env = {
+        # test_workflow_lint.py runs the locked actionlint, ShellCheck and zizmor over .github and the shell scripts.
+        "ACTIONLINT": "$(rootpath @com_github_rhysd_actionlint//cmd/actionlint)",
+        "BAZEL_NODE": "$(rootpath //tools/bazel/python:node_binary)",
+        # test_python_lint.py runs the locked Ruff over every tracked Python file.
+        "RUFF": "$(rootpath @python_deps//ruff:data)",
+        "SHELLCHECK": "$(rootpath @python_deps//shellcheck_py:data)",
+        "ZIZMOR": "$(rootpath @python_deps//zizmor:data)",
+    },
     legacy_create_init = False,
     main = "bazel_test.py",
     deps = [
         ":audit_workspace",
+        # test_python_types.py runs the pinned mypy in process over every tracked Python file.
+        "@python_deps//mypy",
         "@python_deps//pyyaml",
     ],
 )

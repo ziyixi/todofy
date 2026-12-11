@@ -14,10 +14,7 @@ def expected_daemons(values):
     if (
         not isinstance(values, (tuple, list))
         or not 2 <= len(values) <= 4
-        or any(
-            not isinstance(value, str) or value not in DAEMON_ALIASES
-            for value in values
-        )
+        or any(not isinstance(value, str) or value not in DAEMON_ALIASES for value in values)
         or len(set(values)) != len(values)
         or not {"k3s", "ssh"} <= set(values)
     ):
@@ -26,9 +23,7 @@ def expected_daemons(values):
 
 
 def _matches(message: type, field: str, value: object) -> bool:
-    return isinstance(value, str) and format_matches(
-        field_rules(message, field).format, value
-    )
+    return isinstance(value, str) and format_matches(field_rules(message, field).format, value)
 
 
 @dataclass(frozen=True)
@@ -68,8 +63,7 @@ def workloads(text: str) -> tuple[Workload, ...]:
         if not _matches(pb.ReleaseTarget, "workload_key", value["workload_key"]):
             raise ValueError("invalid_configuration")
         if any(
-            not isinstance(value[key], str)
-            or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", value[key])
+            not isinstance(value[key], str) or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", value[key])
             for key in ("deployment", "container", "release_configmap")
         ):
             raise ValueError("invalid_configuration")
@@ -109,8 +103,7 @@ def configuration(text: str) -> Configuration:
     value = json.loads(text, object_pairs_hook=_unique)
     if (
         not isinstance(value, dict)
-        or set(value) - {"expected_daemons"}
-        != {"version", "node_key", "namespace", "workloads", "repository"}
+        or set(value) - {"expected_daemons"} != {"version", "node_key", "namespace", "workloads", "repository"}
         or type(value["version"]) is not int
         or value["version"] != 1
         or not _matches(pb.NodeStatus, "node_key", value["node_key"])

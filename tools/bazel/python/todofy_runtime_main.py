@@ -37,17 +37,13 @@ cache.mkdir(parents=True)
 bundle = Path(os.environ["BAZEL_PYODIDE"])
 shutil.copyfile(bundle, cache / bundle.name)
 sys.path[:] = [
-    str(root / Path(path).relative_to(workspace))
-    if Path(path).is_relative_to(workspace / "todofy")
-    else path
+    str(root / Path(path).relative_to(workspace)) if Path(path).is_relative_to(workspace / "todofy") else path
     for path in sys.path
 ]
 os.environ["PYTHONPATH"] = os.pathsep.join(sys.path)
 os.chdir(root)
 # Miniflare uses extra control descriptors; invoke the native binary directly.
-os.environ["BAZEL_WORKERD"] = subprocess.check_output(
-    [os.environ["BAZEL_WORKERD"]], text=True
-).strip()
+os.environ["BAZEL_WORKERD"] = subprocess.check_output([os.environ["BAZEL_WORKERD"]], text=True).strip()
 
 
 class RuntimeResults:
@@ -64,9 +60,7 @@ class RuntimeResults:
 
 
 results = RuntimeResults()
-arguments = sys.argv[1:] + [
-    "--basetemp=" + str(Path(os.environ["TEST_TMPDIR"]) / "pytest")
-]
+arguments = sys.argv[1:] + ["--basetemp=" + str(Path(os.environ["TEST_TMPDIR"]) / "pytest")]
 if output := os.environ.get("XML_OUTPUT_FILE"):
     arguments += ["--junitxml=" + output, "-o", "junit_family=xunit2"]
 status = pytest.main(arguments, plugins=[results])

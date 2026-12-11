@@ -172,24 +172,41 @@ class PureRules(unittest.TestCase):
         self.assertEqual(metrics.app_dir("model-router"), "model-router")
 
     def test_rerun_copies_of_passed_jobs_count_once(self):
-        first = {"name": "Changes", "run_attempt": 1, "conclusion": "success",
-                 "started_at": "2026-01-05T10:00:00Z", "completed_at": "2026-01-05T10:02:00Z"}
+        first = {
+            "name": "Changes",
+            "run_attempt": 1,
+            "conclusion": "success",
+            "started_at": "2026-01-05T10:00:00Z",
+            "completed_at": "2026-01-05T10:02:00Z",
+        }
         copy = {**first, "run_attempt": 2}
         skipped = {**first, "name": "Tasks deploy", "conclusion": "skipped"}
         self.assertEqual(metrics.executed([copy, first, skipped]), [first])
 
     def test_aggregators_count_only_when_nothing_else_failed(self):
         gate_only = {
-            "id": 1, "lane": "main", "event": "push", "status": "completed", "conclusion": "failure",
+            "id": 1,
+            "lane": "main",
+            "event": "push",
+            "status": "completed",
+            "conclusion": "failure",
             "run_attempt": 1,
-            "jobs": [{"name": "CI gate", "run_attempt": 1, "conclusion": "failure",
-                      "steps": [{"name": "Require all selected checks and compiled artifacts",
-                                 "conclusion": "failure"}]}],
+            "jobs": [
+                {
+                    "name": "CI gate",
+                    "run_attempt": 1,
+                    "conclusion": "failure",
+                    "steps": [{"name": "Require all selected checks and compiled artifacts", "conclusion": "failure"}],
+                }
+            ],
         }
         self.assertEqual(
             metrics.compute_failures([gate_only]),
-            {"runs": 1, "by_category": {"gate": 1},
-             "public_failed_steps": {"Require all selected checks and compiled artifacts": 1}},
+            {
+                "runs": 1,
+                "by_category": {"gate": 1},
+                "public_failed_steps": {"Require all selected checks and compiled artifacts": 1},
+            },
         )
 
 
@@ -247,11 +264,17 @@ class WorkflowContract(unittest.TestCase):
         checks = {name for name in names if name.startswith("Recipe check (")}
         self.assertEqual(
             checks,
-            {"Recipe check (${{ matrix.app }})", "Recipe check (${{ matrix.app }}) / ${{ inputs.app }} production release",
-             "Recipe check (${{ matrix.app }}) / ${{ inputs.app }} receipt only"},
+            {
+                "Recipe check (${{ matrix.app }})",
+                "Recipe check (${{ matrix.app }}) / ${{ inputs.app }} production release",
+                "Recipe check (${{ matrix.app }}) / ${{ inputs.app }} receipt only",
+            },
         )
-        for name in (*checks, "Recipe check (links) / links production release",
-                     "Recipe check (website-relay) / website-relay receipt only"):
+        for name in (
+            *checks,
+            "Recipe check (links) / links production release",
+            "Recipe check (website-relay) / website-relay receipt only",
+        ):
             with self.subTest(name=name):
                 self.assertEqual(metrics.classify_job(name), "recipe-check")
                 self.assertIsNone(metrics.WORKER_RELEASE_JOB.match(name))
@@ -294,25 +317,44 @@ class WorkflowContract(unittest.TestCase):
         for name in (metrics.LANE_MARKER, metrics.HOME_ARTIFACT):
             self.assertNotIn(name, ci)
         lane = self.job_names(".github/workflows/private-deploy.yml")
-        for name in (metrics.LANE_ADMIT, metrics.LANE_HOME_COMPARE, metrics.LANE_DEFERRED, metrics.LANE_SETTLED,
-                     metrics.HOME_RELEASE):
+        for name in (
+            metrics.LANE_ADMIT,
+            metrics.LANE_HOME_COMPARE,
+            metrics.LANE_DEFERRED,
+            metrics.LANE_SETTLED,
+            metrics.HOME_RELEASE,
+        ):
             self.assertIn(name, lane)
         # The shadow report is gone from the lane; the report still reads it in runs from before the lane released.
         self.assertNotIn(metrics.LANE_REPORT, lane)
         # The lane's release is the private-release category.
-        self.assertEqual({name for name in lane if metrics.classify_job(name) == "private-release"},
-                         {"Private deploy", "Private deploy / Release pinned private sources"})
+        self.assertEqual(
+            {name for name in lane if metrics.classify_job(name) == "private-release"},
+            {"Private deploy", "Private deploy / Release pinned private sources"},
+        )
         workflow = repo_file(".github/workflows/private-deploy.yml").read_text()
         self.assertIn('echo "::notice::PRIVATE_LANE_DEFERRED reason=$LANE_ADMIT_REASON"', workflow)
         # The line as the log shows it matches; the echoed command does not.
-        self.assertEqual(metrics.log_match("2026-12-18T09:31:01.0Z ##[notice]PRIVATE_LANE_DEFERRED reason=busy",
-                                           metrics.LANE_DEFERRED_LINE), ("busy",))
-        self.assertIsNone(metrics.log_match('echo "::notice::PRIVATE_LANE_DEFERRED reason=$LANE_ADMIT_REASON"',
-                                            metrics.LANE_DEFERRED_LINE))
-        self.assertEqual(metrics.log_match("PRIVATE_LANE_HOME redeploy=true reason=force_home", metrics.LANE_HOME_LINE),
-                         ("true", "force_home"))
-        for line in ("XPRIVATE_LANE_HOME redeploy=true reason=digest", "PRIVATE_LANE_HOME redeploy=true reason=other",
-                     "PRIVATE_LANE_HOME redeploy=true reason=digest extra"):
+        self.assertEqual(
+            metrics.log_match(
+                "2026-12-18T09:31:01.0Z ##[notice]PRIVATE_LANE_DEFERRED reason=busy", metrics.LANE_DEFERRED_LINE
+            ),
+            ("busy",),
+        )
+        self.assertIsNone(
+            metrics.log_match(
+                'echo "::notice::PRIVATE_LANE_DEFERRED reason=$LANE_ADMIT_REASON"', metrics.LANE_DEFERRED_LINE
+            )
+        )
+        self.assertEqual(
+            metrics.log_match("PRIVATE_LANE_HOME redeploy=true reason=force_home", metrics.LANE_HOME_LINE),
+            ("true", "force_home"),
+        )
+        for line in (
+            "XPRIVATE_LANE_HOME redeploy=true reason=digest",
+            "PRIVATE_LANE_HOME redeploy=true reason=other",
+            "PRIVATE_LANE_HOME redeploy=true reason=digest extra",
+        ):
             with self.subTest(line=line):
                 self.assertIsNone(metrics.log_match(line, metrics.LANE_HOME_LINE))
 
@@ -322,9 +364,21 @@ class SnapshotMetrics(unittest.TestCase):
         report = metrics.compute(fixture())
         self.assertEqual(
             report["coverage"],
-            {"runs": 12, "completed": 11, "main": 6, "branch": 4, "other_events": 1, "jobs": 11, "logs": 10,
-             "main_logs": 5, "main_plans": 0, "files": 11, "truncated": 1, "release_bases": 5,
-             "main_gitlinks": 6},
+            {
+                "runs": 12,
+                "completed": 11,
+                "main": 6,
+                "branch": 4,
+                "other_events": 1,
+                "jobs": 11,
+                "logs": 10,
+                "main_logs": 5,
+                "main_plans": 0,
+                "files": 11,
+                "truncated": 1,
+                "release_bases": 5,
+                "main_gitlinks": 6,
+            },
         )
         self.assertEqual(
             report["main_wall"], {"n": 6, "p50": 17.5, "p90": 22.5, "success": {"n": 4, "p50": 13.5, "p90": 18.5}}
@@ -336,8 +390,13 @@ class SnapshotMetrics(unittest.TestCase):
                 "sha_eligible": 1,
                 "tree_eligible": 3,
                 "tree_base_eligible": 2,
-                "actual": {"artifacts_reused": 1, "private_verified": 2, "tree_reused": 0,
-                           "known_artifacts": 5, "known_private": 6},
+                "actual": {
+                    "artifacts_reused": 1,
+                    "private_verified": 2,
+                    "tree_reused": 0,
+                    "known_artifacts": 5,
+                    "known_private": 6,
+                },
                 "wall_p50_sha_eligible": 5.0,
                 "wall_p50_other": 20.0,
             },
@@ -350,9 +409,16 @@ class SnapshotMetrics(unittest.TestCase):
                 "runs_by_pin_class": {"pin-only": 5, "pin+md": 1, "pin+code": 1, "no-pin": 4},
                 "pin_share": 0.6919,
                 "pure_pin": {"runs": 6, "runner_share": 0.6777, "wall_share": 0.5829},
-                "by_category": {"artifact": 13.0, "gate": 10.0, "plan": 21.0, "private-check": 70.0,
-                                "private-release": 28.0, "public-check": 34.0, "recipe-check": 1.0,
-                                "worker-release": 34.0},
+                "by_category": {
+                    "artifact": 13.0,
+                    "gate": 10.0,
+                    "plan": 21.0,
+                    "private-check": 70.0,
+                    "private-release": 28.0,
+                    "public-check": 34.0,
+                    "recipe-check": 1.0,
+                    "worker-release": 34.0,
+                },
                 "private_share": 0.4645,
             },
         )
@@ -379,22 +445,29 @@ class SnapshotMetrics(unittest.TestCase):
         )
         self.assertEqual(
             report["home"],
-            {"release_jobs": 4, "runs_succeeded": 3, "uploads": 3, "own": 1, "private_triggered": 3,
-             "dashboard_commits": 2},
+            {
+                "release_jobs": 4,
+                "runs_succeeded": 3,
+                "uploads": 3,
+                "own": 1,
+                "private_triggered": 3,
+                "dashboard_commits": 2,
+            },
         )
         self.assertEqual(
             report["main_failures"],
-            {"runs": 2, "by_category": {"private-check": 1, "worker-release": 1},
-             "public_failed_steps": {"Release dashboard": 1}},
+            {
+                "runs": 2,
+                "by_category": {"private-check": 1, "worker-release": 1},
+                "public_failed_steps": {"Release dashboard": 1},
+            },
         )
         self.assertEqual(report["reruns"], {"runs": 2, "recovered": 1, "main_runs": 2, "main_recovered": 1})
         self.assertEqual(
             report["private_retests"],
             {"main_moved": 4, "tested": 3, "sharded": 2, "already_passed_on_branch": 1, "runner_minutes": 4.0},
         )
-        self.assertEqual(
-            report["post_gate"], {"full_fleet": {"n": 0, "p50": None}, "narrow": {"n": 6, "p50": 4.5}}
-        )
+        self.assertEqual(report["post_gate"], {"full_fleet": {"n": 0, "p50": None}, "narrow": {"n": 6, "p50": 4.5}})
 
     def test_a_main_run_without_its_first_parent_is_a_gap_not_a_gitlink_move(self):
         snapshot = fixture()
@@ -513,8 +586,7 @@ class Collection(unittest.TestCase):
         compare = "repos/o/r/compare/main..." + sha
 
         merged = FakeGitHub({compare: {"merge_base_commit": {"sha": sha}, "files": []}})
-        git = FakeGit(commits={sha, parent}, changes={(parent, sha): ["docs/x.md", "private"]},
-                      merges={sha: parent})
+        git = FakeGit(commits={sha, parent}, changes={(parent, sha): ["docs/x.md", "private"]}, merges={sha: parent})
         self.assertEqual(metrics.run_files(merged, git, "o/r", run, "origin/main"), (["docs/x.md", "private"], False))
         self.assertIn(("merging_parent", sha, "origin/main"), git.calls)
 
@@ -570,8 +642,12 @@ class Collection(unittest.TestCase):
             {"app": "recall", "kind": "extension", "target": "//recall:extension"},
             {"app": "website-relay", "kind": "worker", "target": "//website:relay_release"},
         ]
-        recipe = {"kind": "worker", "target": "//tools/cloud-release:worker_recipe",
-                  "users": ["links", "newsletter-console", "website-relay"], "canary": "newsletter-console"}
+        recipe = {
+            "kind": "worker",
+            "target": "//tools/cloud-release:worker_recipe",
+            "users": ["links", "newsletter-console", "website-relay"],
+            "canary": "newsletter-console",
+        }
         plan = {"base": "c" * 40, "release_catalog": catalog, "releases": [], "recipes": [recipe], "release_all": False}
         self.assertEqual(metrics.plan_selection(plan), {"base": "c" * 40, "newsletter_console_deploy": "true"})
         self.assertEqual(
@@ -580,12 +656,18 @@ class Collection(unittest.TestCase):
         )
         self.assertEqual(
             metrics.plan_selection({**plan, "recipes": [], "release_all": True}),
-            {"base": "c" * 40, "links_deploy": "true", "newsletter_console_deploy": "true",
-             "website_relay_deploy": "true"},
+            {
+                "base": "c" * 40,
+                "links_deploy": "true",
+                "newsletter_console_deploy": "true",
+                "website_relay_deploy": "true",
+            },
         )
         # A plan from before recipes, and a dispatch's plan, select only their releases.
-        self.assertEqual(metrics.plan_selection({"base": "c" * 40, "releases": [catalog[0]]}),
-                         {"base": "c" * 40, "links_deploy": "true"})
+        self.assertEqual(
+            metrics.plan_selection({"base": "c" * 40, "releases": [catalog[0]]}),
+            {"base": "c" * 40, "links_deploy": "true"},
+        )
         self.assertEqual(metrics.plan_selection({**plan, "recipes": [], "release_all": False}), {"base": "c" * 40})
 
     def test_collection_keeps_no_titles_branch_names_or_raw_gitlinks(self):
@@ -611,22 +693,29 @@ class Collection(unittest.TestCase):
         stored = snapshot["runs"][0]
         self.assertEqual(
             stored["outputs"],
-            {"base": "c2" * 20, "private_verified": "false", "tasks_deploy": "true", "recipe_check": "true",
-             "recipe_check_matrix": '{"include":[{"app":"links"}]}', "release_all": "false"},
+            {
+                "base": "c2" * 20,
+                "private_verified": "false",
+                "tasks_deploy": "true",
+                "recipe_check": "true",
+                "recipe_check_matrix": '{"include":[{"app":"links"}]}',
+                "release_all": "false",
+            },
         )
         self.assertEqual(stored["files"], ["private"])
         self.assertEqual(stored["gitlink"], metrics.gitlink_token(raw["gitlink"]))
         self.assertEqual(
             stored["jobs"][1]["steps"],
-            [{"name": metrics.VERIFIED_SKIP_STEP, "conclusion": "skipped"},
-             {"name": metrics.PRIVATE_TEST_STEP, "conclusion": "skipped"}],
+            [
+                {"name": metrics.VERIFIED_SKIP_STEP, "conclusion": "skipped"},
+                {"name": metrics.PRIVATE_TEST_STEP, "conclusion": "skipped"},
+            ],
         )
         self.assertEqual(stored["jobs"][0]["steps"], [])
         dumped = json.dumps(snapshot)
         self.assertNotIn(SENTINEL, dumped)
         self.assertNotIn(raw["gitlink"], dumped)
         self.assertNotIn("example.org", dumped)
-
 
     def test_gitlinks_of_a_main_run_need_its_first_parent_in_the_clone(self):
         sha, tree, link, parent_link = "a" * 40, "7" * 40, "e" * 40, "d" * 40
@@ -640,8 +729,10 @@ class Collection(unittest.TestCase):
         self.assertEqual(metrics.run_gitlinks(github, FakeGit(), "o/r", branch), (token, None, True))
         local = FakeGit(commits={sha, sha + "^1"}, gitlinks={sha: link, sha + "^1": parent_link})
         self.assertEqual(metrics.run_gitlinks(github, local, "o/r", main), (token, parent, True))
-        self.assertEqual(metrics.run_gitlinks(github, FakeGit(commits={sha}, gitlinks={sha: link}), "o/r", main),
-                         (token, None, False))
+        self.assertEqual(
+            metrics.run_gitlinks(github, FakeGit(commits={sha}, gitlinks={sha: link}), "o/r", main),
+            (token, None, False),
+        )
         unchanged = FakeGit(commits={sha, sha + "^1"}, gitlinks={sha: link, sha + "^1": link})
         self.assertEqual(metrics.run_gitlinks(github, unchanged, "o/r", main), (token, token, True))
 
@@ -881,8 +972,16 @@ class ReuseShadow(unittest.TestCase):
         return "\ufeff" + "".join(f"2026-12-03T10:00:00.1234567Z {row}\n" for row in rows)
 
     def decision(self, scope, reason, tree, run_id="", head=""):
-        return {"mode": "sha", "tree": tree, "base": "c" * 40, "scope": scope, "reason": reason,
-                "run_id": run_id, "branch_head_sha": head, "run_url": "https://github.com/o/r/actions/runs/1"}
+        return {
+            "mode": "sha",
+            "tree": tree,
+            "base": "c" * 40,
+            "scope": scope,
+            "reason": reason,
+            "run_id": run_id,
+            "branch_head_sha": head,
+            "run_url": "https://github.com/o/r/actions/runs/1",
+        }
 
     def github(self):
         a, b = self.TREE_A, self.TREE_B
@@ -928,10 +1027,21 @@ class ReuseShadow(unittest.TestCase):
             "repos/o/r/actions/jobs/3041/logs": self.log(self.decision("none", "NO_GREEN_TREE_RUN", "f" * 40)),
         }
         listings = {
-            301: [("worker-tasks-" + a, 5001), ("worker-storage-" + a, 5002), ("worker-dashboard-" + a, 5003),
-                  ("bazel-plan-" + a, 5004), ("newsletter-image-" + "1" * 40, 5005)],
-            201: [("worker-tasks-" + a, 6001), ("worker-storage-" + a, 6002), ("worker-links-" + a, 6003),
-                  ("worker-tasks-" + b, 6004), ("worker-recall-" + a, 6005, True), ("worker-dashboard-" + a, 6006, True)],
+            301: [
+                ("worker-tasks-" + a, 5001),
+                ("worker-storage-" + a, 5002),
+                ("worker-dashboard-" + a, 5003),
+                ("bazel-plan-" + a, 5004),
+                ("newsletter-image-" + "1" * 40, 5005),
+            ],
+            201: [
+                ("worker-tasks-" + a, 6001),
+                ("worker-storage-" + a, 6002),
+                ("worker-links-" + a, 6003),
+                ("worker-tasks-" + b, 6004),
+                ("worker-recall-" + a, 6005, True),
+                ("worker-dashboard-" + a, 6006, True),
+            ],
             302: [("worker-tasks-" + b, 5101), ("worker-mail-hero-" + b, 5102)],
             202: [("worker-tasks-" + b, 6101), ("worker-mail-hero-" + b, 6102)],
         }
@@ -1075,9 +1185,7 @@ class ReuseShadow(unittest.TestCase):
         # A step that could not read its own tree logs it empty, with a failed lookup; nothing else may omit it.
         failed = {**self.decision("none", metrics.LOOKUP_FAILED, ""), "private_check": False}
         self.assertEqual(metrics.LOOKUP_FAILED, releases.REUSE_LOOKUP_FAILED)
-        self.assertEqual(
-            metrics.shadow_decision(self.log(failed)), {key: failed[key] for key in releases.SHADOW_KEYS}
-        )
+        self.assertEqual(metrics.shadow_decision(self.log(failed)), {key: failed[key] for key in releases.SHADOW_KEYS})
         for scope, reason, run_id, head in (
             ("none", "NO_GREEN_TREE_RUN", "", ""),
             ("full", "SAME_TREE_SAME_BASE", "201", "d" * 40),
@@ -1103,10 +1211,25 @@ class ReuseShadow(unittest.TestCase):
         report = metrics.compute_reuse_shadow(rows)
         self.assertEqual(report["reasons"], {"REUSE_LOOKUP_FAILED": 1, "SAME_TREE_SAME_BASE": 2})
         self.assertEqual(
-            {key: report["archives"][key] for key in
-             ("decisions_to_compare", "decisions_compared", "decisions_unchecked", "expired", "match", "mismatch")},
-            {"decisions_to_compare": 2, "decisions_compared": 0, "decisions_unchecked": 2, "expired": 1, "match": 0,
-             "mismatch": 0},
+            {
+                key: report["archives"][key]
+                for key in (
+                    "decisions_to_compare",
+                    "decisions_compared",
+                    "decisions_unchecked",
+                    "expired",
+                    "match",
+                    "mismatch",
+                )
+            },
+            {
+                "decisions_to_compare": 2,
+                "decisions_compared": 0,
+                "decisions_unchecked": 2,
+                "expired": 1,
+                "match": 0,
+                "mismatch": 0,
+            },
         )
         text = metrics.render_reuse(report)
         self.assertIn("0 of 2 full or partial decisions compared digests (2 without:", text)
@@ -1115,31 +1238,55 @@ class ReuseShadow(unittest.TestCase):
     def test_full_scope_minutes_are_split_by_mode(self):
         """In sha mode a full decision is a shadow, so its jobs are what main would have skipped; in tree mode main
         acted on it, so they are what main still ran. A window spanning the switch reports the two apart."""
+
         def row(run_id, mode, minutes):
             decision = {**self.decision("full", "SAME_TREE_SAME_BASE", self.TREE_A, "201", "d" * 40), "mode": mode}
-            return {"run_id": run_id, "decision": decision, "archives": [],
-                    "saved": {"public_checks": minutes, "worker_artifacts": 1.0, "private_tests": 2.0}}
+            return {
+                "run_id": run_id,
+                "decision": decision,
+                "archives": [],
+                "saved": {"public_checks": minutes, "worker_artifacts": 1.0, "private_tests": 2.0},
+            }
 
         none = {**self.decision("none", "NO_GREEN_TREE_RUN", self.TREE_A), "mode": "tree"}
-        rows = [row(301, "sha", 20.0), row(302, "sha", 4.0), row(303, "tree", 0.0),
-                {"run_id": 304, "decision": none, "saved": None, "archives": []}]
+        rows = [
+            row(301, "sha", 20.0),
+            row(302, "sha", 4.0),
+            row(303, "tree", 0.0),
+            {"run_id": 304, "decision": none, "saved": None, "archives": []},
+        ]
         report = metrics.compute_reuse_shadow(rows)
         self.assertEqual(report["modes"], {"sha": 2, "tree": 2})
         self.assertEqual(report["scopes"], {"full": 3, "partial": 0, "none": 1})
         self.assertEqual(
             report["would_save_minutes"],
-            {"full_runs": 2, "public_checks": 24.0, "worker_artifacts": 2.0, "private_tests": 4.0, "total": 30.0,
-             "per_full_run": {"n": 2, "p50": 15.0, "p90": 21.4}},
+            {
+                "full_runs": 2,
+                "public_checks": 24.0,
+                "worker_artifacts": 2.0,
+                "private_tests": 4.0,
+                "total": 30.0,
+                "per_full_run": {"n": 2, "p50": 15.0, "p90": 21.4},
+            },
         )
         self.assertEqual(
             report["still_ran_minutes"],
-            {"full_runs": 1, "public_checks": 0.0, "worker_artifacts": 1.0, "private_tests": 2.0, "total": 3.0,
-             "per_full_run": {"n": 1, "p50": 3.0, "p90": 3.0}},
+            {
+                "full_runs": 1,
+                "public_checks": 0.0,
+                "worker_artifacts": 1.0,
+                "private_tests": 2.0,
+                "total": 3.0,
+                "per_full_run": {"n": 1, "p50": 3.0, "p90": 3.0},
+            },
         )
         text = metrics.render_reuse(report)
         self.assertIn("sha mode (shadow), would-be saved on 2 full-scope runs: 30 runner min (public checks 24,", text)
-        self.assertIn("tree mode (acted on), still ran on 1 full-scope runs: 3 runner min (public checks 0, "
-                      "Worker archives 1, private tests 2); per run p50 3, p90 3", text)
+        self.assertIn(
+            "tree mode (acted on), still ran on 1 full-scope runs: 3 runner min (public checks 0, "
+            "Worker archives 1, private tests 2); per run p50 3, p90 3",
+            text,
+        )
 
     def test_the_parser_reads_exactly_what_the_baseline_step_prints(self):
         decision = {**self.decision("full", "SAME_TREE_SAME_BASE", self.TREE_A, "201", "d" * 40), "private_check": True}
@@ -1159,15 +1306,48 @@ class ReuseShadow(unittest.TestCase):
 
 def lane_snapshot():
     """Synthetic: an old-mode pin, eleven quiet new-mode pushes (one a pin), and the lane runs that followed."""
-    def ci(identifier, sha, created, mode="new", pin="no-pin", release=False, artifact=False, deferred=False):
-        return {"id": identifier, "head_sha": sha, "created_at": created, "conclusion": "success", "mode": mode,
-                "private_release": release, "home_artifact": artifact, "home_deferred": deferred, "pin_class": pin}
 
-    def lane(identifier, sha, created, event="workflow_run", mode="new", conclusion="success", settled=False,
-             deferred=False, released=False, home=None, deferral=None):
-        return {"id": identifier, "head_sha": sha, "event": event, "status": "completed", "conclusion": conclusion,
-                "created_at": created, "mode": mode, "settled": settled, "deferred": deferred, "released": released,
-                "home_deployed": home is not None, "home_reason": home or None, "deferral_reason": deferral}
+    def ci(identifier, sha, created, mode="new", pin="no-pin", release=False, artifact=False, deferred=False):
+        return {
+            "id": identifier,
+            "head_sha": sha,
+            "created_at": created,
+            "conclusion": "success",
+            "mode": mode,
+            "private_release": release,
+            "home_artifact": artifact,
+            "home_deferred": deferred,
+            "pin_class": pin,
+        }
+
+    def lane(
+        identifier,
+        sha,
+        created,
+        event="workflow_run",
+        mode="new",
+        conclusion="success",
+        settled=False,
+        deferred=False,
+        released=False,
+        home=None,
+        deferral=None,
+    ):
+        return {
+            "id": identifier,
+            "head_sha": sha,
+            "event": event,
+            "status": "completed",
+            "conclusion": conclusion,
+            "created_at": created,
+            "mode": mode,
+            "settled": settled,
+            "deferred": deferred,
+            "released": released,
+            "home_deployed": home is not None,
+            "home_reason": home or None,
+            "deferral_reason": deferral,
+        }
 
     rows = [ci(100, "0" * 40, "2026-12-17T08:00:00Z", mode="old", pin="pin-only", release=True, artifact=True)]
     rows += [ci(101 + index, f"{index + 1:x}" * 40, f"2026-12-18T{index + 8:02}:00:00Z") for index in range(10)]
@@ -1185,8 +1365,13 @@ def lane_snapshot():
         lane(206, "e" * 40, "2026-12-22T11:00:00Z", deferred=True, deferral="busy"),
         lane(207, "e" * 40, "2026-12-22T12:00:00Z", conclusion="skipped", mode=None),
     ]
-    return {"schema": 1, "repo": "o/r", "window": {"since": "2026-12-15T00:00:00Z", "until": "2026-12-30T00:00:00Z"},
-            "ci": rows, "lane": lanes}
+    return {
+        "schema": 1,
+        "repo": "o/r",
+        "window": {"since": "2026-12-15T00:00:00Z", "until": "2026-12-30T00:00:00Z"},
+        "ci": rows,
+        "lane": lanes,
+    }
 
 
 class LaneAdoption(unittest.TestCase):
@@ -1195,41 +1380,88 @@ class LaneAdoption(unittest.TestCase):
         self.assertEqual(
             report["ci"],
             {
-                "new": {"runs": 12, "private_release": 0, "home_artifact": 0, "home_deferred": 1,
-                        "by_pin_class": {"pin+md": {"runs": 1, "private_release": 0, "home_artifact": 0},
-                                         "no-pin": {"runs": 10, "private_release": 0, "home_artifact": 0},
-                                         "unknown": {"runs": 1, "private_release": 0, "home_artifact": 0}}},
-                "old": {"runs": 1, "private_release": 1, "home_artifact": 1, "home_deferred": 0,
-                        "by_pin_class": {"pin-only": {"runs": 1, "private_release": 1, "home_artifact": 1}}},
+                "new": {
+                    "runs": 12,
+                    "private_release": 0,
+                    "home_artifact": 0,
+                    "home_deferred": 1,
+                    "by_pin_class": {
+                        "pin+md": {"runs": 1, "private_release": 0, "home_artifact": 0},
+                        "no-pin": {"runs": 10, "private_release": 0, "home_artifact": 0},
+                        "unknown": {"runs": 1, "private_release": 0, "home_artifact": 0},
+                    },
+                },
+                "old": {
+                    "runs": 1,
+                    "private_release": 1,
+                    "home_artifact": 1,
+                    "home_deferred": 0,
+                    "by_pin_class": {"pin-only": {"runs": 1, "private_release": 1, "home_artifact": 1}},
+                },
             },
         )
-        self.assertEqual(report["mode"], {"new_pushes": 12, "old_pushes": 1, "first_new": "2026-12-18T08:00:00Z",
-                                          "old_after_new": 0})
+        self.assertEqual(
+            report["mode"], {"new_pushes": 12, "old_pushes": 1, "first_new": "2026-12-18T08:00:00Z", "old_after_new": 0}
+        )
         self.assertEqual(
             report["pins"],
             [
-                {"run_id": 100, "commit": "0" * 12, "mode": "old", "pin_class": "pin-only", "private_release": True,
-                 "home_artifact": True, "lane_run_id": 200, "lane_settled": False, "lane_released": False,
-                 "lane_home": None},
-                {"run_id": 120, "commit": "f" * 12, "mode": "new", "pin_class": "pin+md", "private_release": False,
-                 "home_artifact": False, "lane_run_id": 201, "lane_settled": False, "lane_released": False,
-                 "lane_home": None},
+                {
+                    "run_id": 100,
+                    "commit": "0" * 12,
+                    "mode": "old",
+                    "pin_class": "pin-only",
+                    "private_release": True,
+                    "home_artifact": True,
+                    "lane_run_id": 200,
+                    "lane_settled": False,
+                    "lane_released": False,
+                    "lane_home": None,
+                },
+                {
+                    "run_id": 120,
+                    "commit": "f" * 12,
+                    "mode": "new",
+                    "pin_class": "pin+md",
+                    "private_release": False,
+                    "home_artifact": False,
+                    "lane_run_id": 201,
+                    "lane_settled": False,
+                    "lane_released": False,
+                    "lane_home": None,
+                },
             ],
         )
-        self.assertEqual(report["lane"], {"runs": 8, "new_mode": 5, "old_mode": 1, "settled": 3, "deferred": 2,
-                                          "released": 2, "failed": 1,
-                                          "by_event": {"schedule": 1, "workflow_dispatch": 1, "workflow_run": 3}})
+        self.assertEqual(
+            report["lane"],
+            {
+                "runs": 8,
+                "new_mode": 5,
+                "old_mode": 1,
+                "settled": 3,
+                "deferred": 2,
+                "released": 2,
+                "failed": 1,
+                "by_event": {"schedule": 1, "workflow_dispatch": 1, "workflow_run": 3},
+            },
+        )
         self.assertEqual(report["home_redeploys"], {"total": 2, "by_reason": {"digest": 1, "unknown": 1}})
         self.assertEqual(
             report["deferrals"],
-            [{"run_id": 201, "reason": "freeze", "replayed_by": 203, "replay_event": "schedule", "hours": 14.0},
-             {"run_id": 206, "reason": "busy", "replayed_by": None, "replay_event": None, "hours": None}],
+            [
+                {"run_id": 201, "reason": "freeze", "replayed_by": 203, "replay_event": "schedule", "hours": 14.0},
+                {"run_id": 206, "reason": "busy", "replayed_by": None, "replay_event": None, "hours": None},
+            ],
         )
         self.assertEqual(
             report["criteria"],
             {
-                "new_mode_pushes_without_private_jobs": {"value": 12, "required": 10, "with_private_jobs": 0,
-                                                         "met": True},
+                "new_mode_pushes_without_private_jobs": {
+                    "value": 12,
+                    "required": 10,
+                    "with_private_jobs": 0,
+                    "met": True,
+                },
                 "lane_releases": {"value": 2, "required": 2, "met": True},
                 # A redeploy whose reason the expired log no longer shows does not count as one of the three.
                 "home_redeploys_on_digest_owed_or_force_home": {"value": 1, "other": 1, "met": False},
@@ -1238,8 +1470,11 @@ class LaneAdoption(unittest.TestCase):
         text = metrics.render_lane(report)
         self.assertIn("criterion lane_releases: 2 (met)", text)
         self.assertIn("deferral run 201 (freeze): replayed by run 203 (schedule) after 14 h", text)
-        self.assertIn("pin ffffffffffff (pin+md, new mode, CI run 120): private release job false, private Home "
-                      "artifact false; lane run 201 settled false, released false, Home not redeployed", text)
+        self.assertIn(
+            "pin ffffffffffff (pin+md, new mode, CI run 120): private release job false, private Home "
+            "artifact false; lane run 201 settled false, released false, Home not redeployed",
+            text,
+        )
 
     def test_criteria_fail_on_a_new_mode_private_job_too_few_pushes_or_releases(self):
         snapshot = lane_snapshot()
@@ -1265,53 +1500,85 @@ class LaneAdoption(unittest.TestCase):
         lane_runs = "repos/o/r/actions/workflows/private-deploy.yml/runs?created=A..B&per_page=100&page=1"
 
         def jobs(*entries):
-            return {"total_count": len(entries),
-                    "jobs": [{"id": job_id, "name": name, "conclusion": conclusion, "run_attempt": 1}
-                             for job_id, name, conclusion in entries]}
+            return {
+                "total_count": len(entries),
+                "jobs": [
+                    {"id": job_id, "name": name, "conclusion": conclusion, "run_attempt": 1}
+                    for job_id, name, conclusion in entries
+                ],
+            }
 
         def run(identifier, sha, created, **extra):
-            return {"id": identifier, "head_sha": sha, "head_branch": "main", "event": "push", "status": "completed",
-                    "conclusion": "success", "created_at": created, "display_title": SENTINEL + "title", **extra}
+            return {
+                "id": identifier,
+                "head_sha": sha,
+                "head_branch": "main",
+                "event": "push",
+                "status": "completed",
+                "conclusion": "success",
+                "created_at": created,
+                "display_title": SENTINEL + "title",
+                **extra,
+            }
 
         routes = {
-            ci_runs: {"total_count": 6, "workflow_runs": [
-                run(11, "a" * 40, "2026-12-18T08:00:00Z"),
-                run(12, "b" * 40, "2026-12-18T09:00:00Z"),
-                run(13, "c" * 40, "2026-12-18T10:00:00Z", head_branch=SENTINEL + "branch"),
-                run(14, "d" * 40, "2026-12-18T11:00:00Z", event="workflow_dispatch"),
-                run(15, "e" * 40, "2026-12-18T12:00:00Z"),
-                run(16, "f" * 40, "2026-12-18T07:00:00Z"),
-            ]},
+            ci_runs: {
+                "total_count": 6,
+                "workflow_runs": [
+                    run(11, "a" * 40, "2026-12-18T08:00:00Z"),
+                    run(12, "b" * 40, "2026-12-18T09:00:00Z"),
+                    run(13, "c" * 40, "2026-12-18T10:00:00Z", head_branch=SENTINEL + "branch"),
+                    run(14, "d" * 40, "2026-12-18T11:00:00Z", event="workflow_dispatch"),
+                    run(15, "e" * 40, "2026-12-18T12:00:00Z"),
+                    run(16, "f" * 40, "2026-12-18T07:00:00Z"),
+                ],
+            },
             "repos/o/r/actions/runs/11/jobs?filter=latest&per_page=50&page=1": jobs(
-                (1, "Private release in the private lane", "success"), (2, "Defer Home to the private lane", "success"),
-                (3, "Private deploy", "skipped"), (4, metrics.HOME_ARTIFACT, "skipped"),
-                (5, "Dashboard deploy / dashboard production release", "success")),
+                (1, "Private release in the private lane", "success"),
+                (2, "Defer Home to the private lane", "success"),
+                (3, "Private deploy", "skipped"),
+                (4, metrics.HOME_ARTIFACT, "skipped"),
+                (5, "Dashboard deploy / dashboard production release", "success"),
+            ),
             "repos/o/r/actions/runs/12/jobs?filter=latest&per_page=50&page=1": jobs(
                 (6, "Private release in the private lane", "skipped"),
-                (7, "Private deploy / Release pinned private sources", "success"), (8, metrics.HOME_ARTIFACT, "success")),
+                (7, "Private deploy / Release pinned private sources", "success"),
+                (8, metrics.HOME_ARTIFACT, "success"),
+            ),
             # The single path: no release marker and none of CI's own private release jobs.
             "repos/o/r/actions/runs/15/jobs?filter=latest&per_page=50&page=1": jobs(
                 (9, "Defer Home to the private lane", "skipped"),
-                (10, "Dashboard deploy / dashboard production release", "success")),
+                (10, "Dashboard deploy / dashboard production release", "success"),
+            ),
             # Before the release marker existed: CI's own private release, skipped with nothing to release.
             "repos/o/r/actions/runs/16/jobs?filter=latest&per_page=50&page=1": jobs(
-                (17, "Private deploy", "skipped"), (18, metrics.HOME_ARTIFACT, "success")),
-            lane_runs: {"total_count": 4, "workflow_runs": [
-                run(21, "a" * 40, "2026-12-18T09:00:00Z", event="workflow_run"),
-                run(22, "a" * 40, "2026-12-18T09:30:00Z", event="schedule"),
-                run(23, "b" * 40, "2026-12-18T10:00:00Z", event="workflow_run", conclusion="skipped"),
-                run(24, "b" * 40, "2026-12-18T10:30:00Z", event="workflow_dispatch", head_branch=SENTINEL + "branch"),
-            ]},
+                (17, "Private deploy", "skipped"), (18, metrics.HOME_ARTIFACT, "success")
+            ),
+            lane_runs: {
+                "total_count": 4,
+                "workflow_runs": [
+                    run(21, "a" * 40, "2026-12-18T09:00:00Z", event="workflow_run"),
+                    run(22, "a" * 40, "2026-12-18T09:30:00Z", event="schedule"),
+                    run(23, "b" * 40, "2026-12-18T10:00:00Z", event="workflow_run", conclusion="skipped"),
+                    run(
+                        24, "b" * 40, "2026-12-18T10:30:00Z", event="workflow_dispatch", head_branch=SENTINEL + "branch"
+                    ),
+                ],
+            },
             "repos/o/r/actions/runs/21/jobs?filter=latest&per_page=50&page=1": jobs(
-                (31, "Admit the private release", "success"), (32, "Private deploy / Release pinned private sources",
-                                                               "success"),
+                (31, "Admit the private release", "success"),
+                (32, "Private deploy / Release pinned private sources", "success"),
                 (33, "Compare Home's private inputs", "success"),
                 (34, "Dashboard deploy / dashboard production release", "success"),
-                (35, "Private lane settled", "success"), (36, "Private lane deferred", "skipped"),
-                (37, "Report the shadow comparison", "skipped")),
+                (35, "Private lane settled", "success"),
+                (36, "Private lane deferred", "skipped"),
+                (37, "Report the shadow comparison", "skipped"),
+            ),
             "repos/o/r/actions/runs/22/jobs?filter=latest&per_page=50&page=1": jobs(
-                (41, "Admit the private release", "success"), (42, "Private lane deferred", "success"),
-                (43, "Private lane settled", "skipped")),
+                (41, "Admit the private release", "success"),
+                (42, "Private lane deferred", "success"),
+                (43, "Private lane settled", "skipped"),
+            ),
         }
         texts = {
             "repos/o/r/actions/jobs/33/logs": (
@@ -1324,8 +1591,10 @@ class LaneAdoption(unittest.TestCase):
                 "2026-12-18T09:31:01.0000000Z ##[notice]PRIVATE_LANE_DEFERRED reason=busy\n"
             ),
         }
-        git = FakeGit(commits={"a" * 40, "b" * 40}, changes={("a" * 40 + "^1", "a" * 40): ["private"],
-                                                              ("b" * 40 + "^1", "b" * 40): ["docs/x.md"]})
+        git = FakeGit(
+            commits={"a" * 40, "b" * 40},
+            changes={("a" * 40 + "^1", "a" * 40): ["private"], ("b" * 40 + "^1", "b" * 40): ["docs/x.md"]},
+        )
         return FakeGitHub(routes, texts), git
 
     def test_collection_reads_conclusions_and_fixed_log_lines_only(self):
@@ -1333,34 +1602,107 @@ class LaneAdoption(unittest.TestCase):
         snapshot = metrics.collect_lane(github, git, "o/r", "A", "B")
         self.assertEqual(
             snapshot["ci"],
-            [{"id": 16, "head_sha": "f" * 40, "created_at": "2026-12-18T07:00:00Z", "conclusion": "success",
-              "mode": "old", "private_release": False, "home_artifact": True, "home_deferred": False,
-              "pin_class": None},
-             {"id": 11, "head_sha": "a" * 40, "created_at": "2026-12-18T08:00:00Z", "conclusion": "success",
-              "mode": "new", "private_release": False, "home_artifact": False, "home_deferred": True,
-              "pin_class": "pin-only"},
-             {"id": 12, "head_sha": "b" * 40, "created_at": "2026-12-18T09:00:00Z", "conclusion": "success",
-              "mode": "old", "private_release": True, "home_artifact": True, "home_deferred": False,
-              "pin_class": "no-pin"},
-             {"id": 15, "head_sha": "e" * 40, "created_at": "2026-12-18T12:00:00Z", "conclusion": "success",
-              "mode": "new", "private_release": False, "home_artifact": False, "home_deferred": False,
-              "pin_class": None}],
+            [
+                {
+                    "id": 16,
+                    "head_sha": "f" * 40,
+                    "created_at": "2026-12-18T07:00:00Z",
+                    "conclusion": "success",
+                    "mode": "old",
+                    "private_release": False,
+                    "home_artifact": True,
+                    "home_deferred": False,
+                    "pin_class": None,
+                },
+                {
+                    "id": 11,
+                    "head_sha": "a" * 40,
+                    "created_at": "2026-12-18T08:00:00Z",
+                    "conclusion": "success",
+                    "mode": "new",
+                    "private_release": False,
+                    "home_artifact": False,
+                    "home_deferred": True,
+                    "pin_class": "pin-only",
+                },
+                {
+                    "id": 12,
+                    "head_sha": "b" * 40,
+                    "created_at": "2026-12-18T09:00:00Z",
+                    "conclusion": "success",
+                    "mode": "old",
+                    "private_release": True,
+                    "home_artifact": True,
+                    "home_deferred": False,
+                    "pin_class": "no-pin",
+                },
+                {
+                    "id": 15,
+                    "head_sha": "e" * 40,
+                    "created_at": "2026-12-18T12:00:00Z",
+                    "conclusion": "success",
+                    "mode": "new",
+                    "private_release": False,
+                    "home_artifact": False,
+                    "home_deferred": False,
+                    "pin_class": None,
+                },
+            ],
         )
         self.assertEqual(
             snapshot["lane"],
-            [{"id": 21, "head_sha": "a" * 40, "event": "workflow_run", "status": "completed", "conclusion": "success",
-              "created_at": "2026-12-18T09:00:00Z", "mode": "new", "settled": True, "deferred": False,
-              "released": True, "home_deployed": True, "home_reason": "owed", "deferral_reason": None},
-             {"id": 22, "head_sha": "a" * 40, "event": "schedule", "status": "completed", "conclusion": "success",
-              "created_at": "2026-12-18T09:30:00Z", "mode": "new", "settled": False, "deferred": True,
-              "released": False, "home_deployed": False, "home_reason": None, "deferral_reason": "busy"},
-             {"id": 23, "head_sha": "b" * 40, "event": "workflow_run", "status": "completed", "conclusion": "skipped",
-              "created_at": "2026-12-18T10:00:00Z", "mode": None, "settled": False, "deferred": False,
-              "released": False, "home_deployed": False, "home_reason": None, "deferral_reason": None}],
+            [
+                {
+                    "id": 21,
+                    "head_sha": "a" * 40,
+                    "event": "workflow_run",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "created_at": "2026-12-18T09:00:00Z",
+                    "mode": "new",
+                    "settled": True,
+                    "deferred": False,
+                    "released": True,
+                    "home_deployed": True,
+                    "home_reason": "owed",
+                    "deferral_reason": None,
+                },
+                {
+                    "id": 22,
+                    "head_sha": "a" * 40,
+                    "event": "schedule",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "created_at": "2026-12-18T09:30:00Z",
+                    "mode": "new",
+                    "settled": False,
+                    "deferred": True,
+                    "released": False,
+                    "home_deployed": False,
+                    "home_reason": None,
+                    "deferral_reason": "busy",
+                },
+                {
+                    "id": 23,
+                    "head_sha": "b" * 40,
+                    "event": "workflow_run",
+                    "status": "completed",
+                    "conclusion": "skipped",
+                    "created_at": "2026-12-18T10:00:00Z",
+                    "mode": None,
+                    "settled": False,
+                    "deferred": False,
+                    "released": False,
+                    "home_deployed": False,
+                    "home_reason": None,
+                    "deferral_reason": None,
+                },
+            ],
         )
         # A skipped run's jobs, a branch run and a dispatch of CI are never read; nothing private or personal is kept.
-        self.assertFalse(any("/runs/23/" in path or "/runs/13/" in path or "/runs/14/" in path
-                             for path in github.paths))
+        self.assertFalse(
+            any("/runs/23/" in path or "/runs/13/" in path or "/runs/14/" in path for path in github.paths)
+        )
         self.assertNotIn(SENTINEL, json.dumps(snapshot))
         self.assertNotIn(SENTINEL, json.dumps(metrics.compute_lane(snapshot)))
 
@@ -1374,8 +1716,13 @@ class LaneAdoption(unittest.TestCase):
             def run(arguments, **kwargs):
                 output = io.StringIO()
                 with contextlib.redirect_stderr(io.StringIO()):
-                    code = metrics.main(["lane", *arguments], roots=lambda _: [root],
-                                        now=lambda: dt.datetime(2026, 12, 30, tzinfo=dt.UTC), stdout=output, **kwargs)
+                    code = metrics.main(
+                        ["lane", *arguments],
+                        roots=lambda _: [root],
+                        now=lambda: dt.datetime(2026, 12, 30, tzinfo=dt.UTC),
+                        stdout=output,
+                        **kwargs,
+                    )
                 return code, output.getvalue()
 
             code, text = run(["--snapshot", str(saved), "--json"])
@@ -1393,14 +1740,17 @@ class LaneAdoption(unittest.TestCase):
             # Collected live with the default window (the last 15 days), then saved outside the repository.
             github, git = self.collection()
             window = "created=2026-12-15T00:00:00Z..2026-12-30T00:00:00Z&per_page=100&page=1"
-            github.routes = {path.replace("created=A..B&per_page=100&page=1", window): value
-                             for path, value in github.routes.items()}
+            github.routes = {
+                path.replace("created=A..B&per_page=100&page=1", window): value for path, value in github.routes.items()
+            }
             github.routes["repos/o/r"] = {"private": False}
             outside = Path(directory) / "collected.json"
             code, text = run(["--repo", "o/r", "--save-snapshot", str(outside)], github=github, git=git)
             self.assertEqual(code, 0)
-            self.assertEqual(json.loads(outside.read_text())["window"],
-                             {"since": "2026-12-15T00:00:00Z", "until": "2026-12-30T00:00:00Z"})
+            self.assertEqual(
+                json.loads(outside.read_text())["window"],
+                {"since": "2026-12-15T00:00:00Z", "until": "2026-12-30T00:00:00Z"},
+            )
             self.assertIn("Home redeploys from the lane: 1 (owed 1)", text)
 
 

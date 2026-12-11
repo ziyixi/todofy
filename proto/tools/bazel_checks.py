@@ -24,11 +24,19 @@ if __name__ == "__main__":
         subprocess.run([args.googleapis_check, str(args.image)], check=True)
         with tempfile.TemporaryDirectory(prefix="proto-api-lint-") as temporary:
             report = Path(temporary) / "report.yaml"
-            result = subprocess.run([
-                args.api_linter, "--descriptor-set-in", str(args.image),
-                "--output-format", "yaml", "--output-path", str(report), "--set-exit-status",
-                *(source for source in args.source if not source.startswith("prototest/")),
-            ])
+            result = subprocess.run(
+                [
+                    args.api_linter,
+                    "--descriptor-set-in",
+                    str(args.image),
+                    "--output-format",
+                    "yaml",
+                    "--output-path",
+                    str(report),
+                    "--set-exit-status",
+                    *(source for source in args.source if not source.startswith("prototest/")),
+                ]
+            )
             if result.returncode:
                 if report.exists():
                     print(report.read_text(encoding="utf-8"))

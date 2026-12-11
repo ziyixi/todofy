@@ -152,8 +152,10 @@ def plan_for(configs: dict[str, dict]) -> Plan:
         if edge.entrypoint:
             placeholders[edge.callee].add(edge.entrypoint)
     # Callee first; a binding to a placeholder does not order anything.
-    ordering = {worker: {callee for callee in graph.get(worker, set()) if callee not in standing_in}
-                for worker in sorted(workers)}
+    ordering = {
+        worker: {callee for callee in graph.get(worker, set()) if callee not in standing_in}
+        for worker in sorted(workers)
+    }
     sorter = graphlib.TopologicalSorter(ordering)
     sorter.prepare()
     order: list[str] = []
@@ -228,8 +230,10 @@ def doc_region(catalog: Catalog) -> str:
     """The generated part of docs/rebuild.md: the deploy order and each app's data and recovery capabilities."""
     result = plan(catalog)
     public = {name: entrypoints for name, entrypoints in result.placeholders.items() if name not in result.external}
-    stand_ins = "、".join(f"`{name}`" + (f"（入口 {'、'.join(f'`{e}`' for e in entrypoints)}）" if entrypoints else "")
-                          for name, entrypoints in public.items())
+    stand_ins = "、".join(
+        f"`{name}`" + (f"（入口 {'、'.join(f'`{e}`' for e in entrypoints)}）" if entrypoints else "")
+        for name, entrypoints in public.items()
+    )
     if result.external:
         stand_ins += ("，以及" if stand_ins else "") + f"私有仓库的 {len(result.external)} 个 Worker"
     lines = [
@@ -254,19 +258,32 @@ def doc_region(catalog: Catalog) -> str:
     ]
     for app in app_order(catalog, result):
         block = catalog.platform[app]
-        lines.append("| " + " | ".join(cell(text) for text in (
-            f"`{app}`",
-            TARGETS.get(catalog.apps[app]["target"], catalog.apps[app]["target"]),
-            state_cell(block),
-            capability(block, "backup", backup_cell),
-            capability(block, "second_copy", copy_cell),
-            capability(block, "restore_drill", drill_cell),
-        )) + " |")
-    redo = [(app, item) for app, block in sorted(catalog.platform.items())
-            for item in block.get("held_credentials", []) if not item["vault"]]
+        lines.append(
+            "| "
+            + " | ".join(
+                cell(text)
+                for text in (
+                    f"`{app}`",
+                    TARGETS.get(catalog.apps[app]["target"], catalog.apps[app]["target"]),
+                    state_cell(block),
+                    capability(block, "backup", backup_cell),
+                    capability(block, "second_copy", copy_cell),
+                    capability(block, "restore_drill", drill_cell),
+                )
+            )
+            + " |"
+        )
+    redo = [
+        (app, item)
+        for app, block in sorted(catalog.platform.items())
+        for item in block.get("held_credentials", [])
+        if not item["vault"]
+    ]
     if redo:
         lines += ["", "换服务器或账户后由 owner 重新做的凭据（不进 vault）：", ""]
-        lines += [f"- `{app}` 的 `{item['name']}`" + (f"：{item['note']}" if item.get("note") else "") for app, item in redo]
+        lines += [
+            f"- `{app}` 的 `{item['name']}`" + (f"：{item['note']}" if item.get("note") else "") for app, item in redo
+        ]
     lines.append("")
     lines.append("私有应用的声明和发布在私有仓库。")
     return "\n".join(lines)
@@ -297,7 +314,9 @@ def main(argv: list[str] | None = None) -> int:
             content = doc_file(loaded)
             current = (loaded.root / DOC).read_text()
             if args.check and content != current:
-                raise CatalogError(f"Rebuild plan in {DOC} is stale: run python3 tools/service-catalog/rebuild_order.py --write")
+                raise CatalogError(
+                    f"Rebuild plan in {DOC} is stale: run python3 tools/service-catalog/rebuild_order.py --write"
+                )
             if args.write and content != current:
                 (REPO / DOC).write_text(content)
             print(f"Rebuild plan: {len(result.order)} Workers, {len(loaded.platform)} apps; {DOC} current.")
@@ -305,8 +324,17 @@ def main(argv: list[str] | None = None) -> int:
     except CatalogError as error:
         print(str(error), file=sys.stderr)
         return 1
-    print(json.dumps({"placeholders": result.placeholders, "order": result.order, "external": result.external,
-                      "cycles": result.cycles}, indent=2))
+    print(
+        json.dumps(
+            {
+                "placeholders": result.placeholders,
+                "order": result.order,
+                "external": result.external,
+                "cycles": result.cycles,
+            },
+            indent=2,
+        )
+    )
     return 0
 
 

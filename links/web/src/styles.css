@@ -164,7 +164,11 @@ button:disabled {
 }
 
 .key {
-  font: 600 1.0625rem ui-monospace, SFMono-Regular, Menlo, monospace;
+  font:
+    600 1.0625rem ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
 }
 
 .desc {

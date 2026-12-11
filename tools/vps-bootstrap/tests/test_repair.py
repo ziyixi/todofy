@@ -110,14 +110,10 @@ class RepairTests(unittest.TestCase):
             self.checkpoints,
             ["stopping", "stopped", "gate_transfer", "gate_frozen", "complete_held"],
         )
-        kinds = [
-            item[0] if isinstance(item, tuple) else item for item in self.runtime.calls
-        ]
+        kinds = [item[0] if isinstance(item, tuple) else item for item in self.runtime.calls]
         self.assertLess(kinds.index("stop"), kinds.index("job"))
         self.apply.assert_called_once_with(self.directory, "personal-cloud")
-        self.assertEqual(
-            self.marker["previous_bundle_sha256"], repair_checks.PREVIOUS_MANIFEST
-        )
+        self.assertEqual(self.marker["previous_bundle_sha256"], repair_checks.PREVIOUS_MANIFEST)
 
     def test_running_business_is_not_stopped_or_interrupted(self):
         self.runtime.failure = "busy"
@@ -146,11 +142,7 @@ class RepairTests(unittest.TestCase):
     def test_retry_of_partial_gate_explicitly_uses_resume_interrupted(self):
         self.marker = {**IDENTITY, "phase": "gate_transfer", "daily_job_uids": []}
         repair.repair(self.directory, self.directory)
-        job = next(
-            item[1]
-            for item in self.runtime.calls
-            if isinstance(item, tuple) and item[0] == "job"
-        )
+        job = next(item[1] for item in self.runtime.calls if isinstance(item, tuple) and item[0] == "job")
         self.assertIn(
             "--resume-interrupted",
             job["spec"]["template"]["spec"]["containers"][0]["command"],
@@ -206,9 +198,7 @@ class RepairMetadataTests(unittest.TestCase):
             connection.commit()
             profile = {"state_root": str(root)}
             repair_checks.empty_ledger(profile)
-            connection.execute(
-                "INSERT INTO releases VALUES('existing','must-not-be-read')"
-            )
+            connection.execute("INSERT INTO releases VALUES('existing','must-not-be-read')")
             connection.commit()
             with self.assertRaisesRegex(BootstrapError, "REPAIR_API_RELEASE_EXISTS"):
                 repair_checks.empty_ledger(profile)
@@ -219,9 +209,7 @@ class RepairMetadataTests(unittest.TestCase):
             patch.object(repair_checks, "checksum", return_value="wrong"),
             patch.object(repair_checks, "load_bundle") as load,
         ):
-            with self.assertRaisesRegex(
-                BootstrapError, "REPAIR_PREVIOUS_BUNDLE_MISMATCH"
-            ):
+            with self.assertRaisesRegex(BootstrapError, "REPAIR_PREVIOUS_BUNDLE_MISMATCH"):
                 repair_checks.inputs("old", "new")
             load.assert_not_called()
 
@@ -231,15 +219,11 @@ class RepairMetadataTests(unittest.TestCase):
                 {
                     "name": "app",
                     "image": "pin",
-                    "env": [
-                        {"name": "NEWSLETTER_RELEASE_REQUEST_ID", "value": "original"}
-                    ],
+                    "env": [{"name": "NEWSLETTER_RELEASE_REQUEST_ID", "value": "original"}],
                     "volumeMounts": [{"name": "state", "mountPath": "/state"}],
                 }
             ],
-            "volumes": [
-                {"name": "state", "persistentVolumeClaim": {"claimName": "fixed"}}
-            ],
+            "volumes": [{"name": "state", "persistentVolumeClaim": {"claimName": "fixed"}}],
         }
         defaulted = copy.deepcopy(pod)
         defaulted["volumes"][0]["persistentVolumeClaim"]["readOnly"] = False
@@ -253,9 +237,7 @@ class RepairMetadataTests(unittest.TestCase):
     def test_marker_identity_conflict_is_never_overwritten(self):
         with tempfile.TemporaryDirectory() as temporary:
             marker = Path(temporary) / "repair.json"
-            marker.write_text(
-                json.dumps({**IDENTITY, "phase": "stopped", "daily_job_uids": []})
-            )
+            marker.write_text(json.dumps({**IDENTITY, "phase": "stopped", "daily_job_uids": []}))
             marker.chmod(0o600)
             with (
                 patch.object(repair, "MARKER", marker),
@@ -314,18 +296,14 @@ class RuntimePreconditionTests(unittest.TestCase):
             }
             self.items.append(wanted)
             actual = copy.deepcopy(wanted)
-            actual["spec"]["template"]["spec"]["volumes"][0]["configMap"][
-                "defaultMode"
-            ] = 420
+            actual["spec"]["template"]["spec"]["volumes"][0]["configMap"]["defaultMode"] = 420
             self.deployments[name] = actual
             self.pods[name] = {
                 "items": [
                     {
                         "status": {
                             "phase": "Running",
-                            "containerStatuses": [
-                                {"name": "app", "imageID": image, "ready": True}
-                            ],
+                            "containerStatuses": [{"name": "app", "imageID": image, "ready": True}],
                         }
                     }
                 ]
@@ -355,16 +333,14 @@ class RuntimePreconditionTests(unittest.TestCase):
         self.runtime.expected(self.resources, first=True)
 
     def test_wrong_service_account_is_rejected_even_if_image_labels_match(self):
-        self.deployments["platform-runtime"]["spec"]["template"]["spec"][
-            "serviceAccountName"
-        ] = "admin"
+        self.deployments["platform-runtime"]["spec"]["template"]["spec"]["serviceAccountName"] = "admin"
         with self.assertRaisesRegex(BootstrapError, "REPAIR_RUNTIME_CHANGED"):
             self.runtime.expected(self.resources, first=True)
 
     def test_bare_container_config_id_does_not_prove_actual_manifest(self):
-        self.pods["platform-runtime"]["items"][0]["status"]["containerStatuses"][0][
-            "imageID"
-        ] = "containerd://sha256:" + "e" * 64
+        self.pods["platform-runtime"]["items"][0]["status"]["containerStatuses"][0]["imageID"] = (
+            "containerd://sha256:" + "e" * 64
+        )
         with self.assertRaisesRegex(BootstrapError, "REPAIR_PHYSICAL_IMAGE_INVALID"):
             self.runtime.expected(self.resources, first=True)
 
@@ -385,9 +361,7 @@ class RuntimePreconditionTests(unittest.TestCase):
             "unknown": {"delivery": 3},
             "queued": {"editions": 2},
         }
-        self.runtime.call = lambda args: CompletedProcess(
-            args, 0, json.dumps(value).encode(), b""
-        )
+        self.runtime.call = lambda args: CompletedProcess(args, 0, json.dumps(value).encode(), b"")
         self.assertEqual(
             self.runtime.admission(repair_checks.PREVIOUS_SHA)["unknown"],
             {"delivery": 3},
@@ -404,9 +378,7 @@ class RuntimePreconditionTests(unittest.TestCase):
                     {
                         "metadata": {
                             "uid": "daily",
-                            "ownerReferences": [
-                                {"kind": "CronJob", "name": "newsletter-daily"}
-                            ],
+                            "ownerReferences": [{"kind": "CronJob", "name": "newsletter-daily"}],
                         },
                         "status": {"active": 1},
                     }
@@ -446,13 +418,7 @@ class RuntimePreconditionTests(unittest.TestCase):
                 elif kind == "CronJob":
                     item["spec"] = {
                         "suspend": name == "newsletter-daily",
-                        "jobTemplate": {
-                            "spec": {
-                                "template": {
-                                    "spec": {"containers": [{"image": images[svc]}]}
-                                }
-                            }
-                        },
+                        "jobTemplate": {"spec": {"template": {"spec": {"containers": [{"image": images[svc]}]}}}},
                     }
                 elif kind == "ConfigMap" and name != "platform-runtime-config":
                     item["data"] = {
@@ -499,10 +465,7 @@ class RuntimePreconditionTests(unittest.TestCase):
 
             unsuspended = make_runtime_doc(SHA)
             for item in unsuspended["items"]:
-                if (
-                    item["kind"] == "CronJob"
-                    and item["metadata"]["name"] == "newsletter-daily"
-                ):
+                if item["kind"] == "CronJob" and item["metadata"]["name"] == "newsletter-daily":
                     item["spec"]["suspend"] = False
             (new_dir / "runtime.json").write_text(json.dumps(unsuspended))
             with self.assertRaisesRegex(BootstrapError, "REPAIR_RUNTIME_NOT_HELD"):
@@ -510,10 +473,7 @@ class RuntimePreconditionTests(unittest.TestCase):
 
             bad_cm = make_runtime_doc(SHA)
             for item in bad_cm["items"]:
-                if (
-                    item["kind"] == "ConfigMap"
-                    and item["metadata"]["name"] == "newsletter-release"
-                ):
+                if item["kind"] == "ConfigMap" and item["metadata"]["name"] == "newsletter-release":
                     item["data"]["phase"] = "ready"
             (new_dir / "runtime.json").write_text(json.dumps(bad_cm))
             with self.assertRaisesRegex(BootstrapError, "REPAIR_RELEASE_INVALID"):
@@ -529,13 +489,9 @@ class RuntimePreconditionTests(unittest.TestCase):
                 patch.object(
                     repair_checks,
                     "load_bundle",
-                    side_effect=lambda d: (
-                        old_public if Path(d) == old_dir else new_public
-                    ),
+                    side_effect=lambda d: old_public if Path(d) == old_dir else new_public,
                 ),
-                patch.object(
-                    repair_checks.host, "bootstrap_completed", return_value=True
-                ),
+                patch.object(repair_checks.host, "bootstrap_completed", return_value=True),
             ):
                 prev, pub, old_rt, new_rt = repair_checks.inputs(old_dir, new_dir)
                 self.assertEqual(prev["source_sha"], repair_checks.PREVIOUS_SHA)
@@ -544,15 +500,11 @@ class RuntimePreconditionTests(unittest.TestCase):
                 self.assertEqual(new_rt["kind"], "List")
 
                 (new_dir / "units/k3s.service").write_text("changed\n")
-                with self.assertRaisesRegex(
-                    BootstrapError, "REPAIR_HOST_CONFIGURATION_CHANGED"
-                ):
+                with self.assertRaisesRegex(BootstrapError, "REPAIR_HOST_CONFIGURATION_CHANGED"):
                     repair_checks.inputs(old_dir, new_dir)
 
                 (new_dir / "foundation.json").write_text(json.dumps({"items": [1]}))
-                with self.assertRaisesRegex(
-                    BootstrapError, "REPAIR_FOUNDATION_CHANGED"
-                ):
+                with self.assertRaisesRegex(BootstrapError, "REPAIR_FOUNDATION_CHANGED"):
                     repair_checks.inputs(old_dir, new_dir)
 
 
@@ -579,9 +531,7 @@ class RepairCliTests(unittest.TestCase):
                     "load_bundle",
                     return_value={"profile": {"namespace": "personal-cloud"}},
                 ),
-                patch.object(
-                    reader, "install_reader", return_value="2027-10-03T00:00:00Z"
-                ) as grant,
+                patch.object(reader, "install_reader", return_value="2027-10-03T00:00:00Z") as grant,
                 contextlib.redirect_stdout(io.StringIO()),
             ):
                 self.assertEqual(install.main(), 0)
@@ -614,9 +564,7 @@ class RepairCliTests(unittest.TestCase):
                     "load_bundle",
                     return_value={"profile": {"namespace": "personal-cloud"}},
                 ),
-                patch.object(
-                    repair, "install_reader", return_value="2027-10-03T00:00:00Z"
-                ) as reader_fn,
+                patch.object(repair, "install_reader", return_value="2027-10-03T00:00:00Z") as reader_fn,
                 contextlib.redirect_stdout(io.StringIO()) as output,
             ):
                 self.assertEqual(repair.main(), 0)
@@ -686,9 +634,7 @@ class RepairCliTests(unittest.TestCase):
             patch.object(
                 runtime,
                 "get",
-                return_value={
-                    "status": {"conditions": [{"type": "Complete", "status": "True"}]}
-                },
+                return_value={"status": {"conditions": [{"type": "Complete", "status": "True"}]}},
             ),
             patch.object(repair_kube.cluster, "apply"),
         ):

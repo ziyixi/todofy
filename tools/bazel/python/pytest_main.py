@@ -10,11 +10,7 @@ import pytest
 
 if __name__ == "__main__":
     if binaries := os.environ.get("BAZEL_TEST_BIN"):
-        os.environ["PATH"] = (
-            str(Path(binaries).absolute())
-            + os.pathsep
-            + os.environ.get("PATH", os.defpath)
-        )
+        os.environ["PATH"] = str(Path(binaries).absolute()) + os.pathsep + os.environ.get("PATH", os.defpath)
     if font := os.environ.get("NEWSLETTER_CHART_FONT"):
         os.environ["NEWSLETTER_CHART_FONT"] = str(Path(font).absolute())
     if os.environ.get("BAZEL_COPY_WORKSPACE") == "1":
@@ -28,9 +24,7 @@ if __name__ == "__main__":
             ignore=shutil.ignore_patterns("*.venv"),
         )
         sys.path[:] = [
-            str(copied / Path(path).relative_to(workspace))
-            if Path(path).is_relative_to(workspace)
-            else path
+            str(copied / Path(path).relative_to(workspace)) if Path(path).is_relative_to(workspace) else path
             for path in sys.path
         ]
         os.environ["PYTHONPATH"] = os.pathsep.join(sys.path)
@@ -42,8 +36,6 @@ if __name__ == "__main__":
         builder = venv.EnvBuilder(with_pip=False)
         builder.create(child)
         context = builder.ensure_directories(child)
-        (Path(context.lib_path) / "bazel-imports.pth").write_text(
-            "\n".join(sys.path) + "\n"
-        )
+        (Path(context.lib_path) / "bazel-imports.pth").write_text("\n".join(sys.path) + "\n")
         sys.executable = context.env_exec_cmd
     raise SystemExit(pytest.main(sys.argv[1:]))

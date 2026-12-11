@@ -64,10 +64,7 @@ def material(rows=None):
             "limitations": ["Synthetic"],
         },
         "universe": pd.DataFrame(
-            [
-                {"asset_id": asset, "cik": CIK, "issuer_mapping_status": "verified"}
-                for asset in (CLASS_A, CLASS_B)
-            ]
+            [{"asset_id": asset, "cik": CIK, "issuer_mapping_status": "verified"} for asset in (CLASS_A, CLASS_B)]
             + [{"asset_id": UNMAPPED, "cik": "", "issuer_mapping_status": "unknown"}]
         ),
         "fundamentals": pd.DataFrame([fact()] if rows is None else rows),
@@ -97,9 +94,7 @@ class FundamentalFeaturesTest(unittest.TestCase):
     def test_later_capture_and_later_filing_do_not_change_earlier_samples(self):
         baseline = self.prepare()
         # Captured 14:00Z: usable from 11:00Z (capture grace), after the first decision.
-        later = fact(
-            observation_sequence=2, value="110", observed_at="2026-03-09T14:00:00Z"
-        )
+        later = fact(observation_sequence=2, value="110", observed_at="2026-03-09T14:00:00Z")
         source = material([fact(), later])
         result = self.prepare(source)
         assert_frame_equal(baseline.iloc[:1], result.iloc[:1])
@@ -162,9 +157,7 @@ class FundamentalFeaturesTest(unittest.TestCase):
             ]
         )
         result = self.prepare(source)
-        self.assertEqual(
-            result.revenue_status.tolist(), ["ok", "ok", "retracted", "ok"]
-        )
+        self.assertEqual(result.revenue_status.tolist(), ["ok", "ok", "retracted", "ok"])
         self.assertEqual(result.revenue_value.iloc[:2].tolist(), [100, 110])
         self.assertTrue(pd.isna(result.revenue_value.iloc[2]))
         self.assertEqual(result.revenue_value.iloc[3], 100)
@@ -201,9 +194,7 @@ class FundamentalFeaturesTest(unittest.TestCase):
         )
         self.assertEqual(len(result), 12)
         self.assertEqual(result.revenue_value.iloc[:8].tolist(), [100] * 8)
-        self.assertEqual(
-            result.revenue_status.iloc[8:].tolist(), ["mapping_missing"] * 4
-        )
+        self.assertEqual(result.revenue_status.iloc[8:].tolist(), ["mapping_missing"] * 4)
         self.assertEqual(
             set(self.prepare(metrics={"revenue": "EUR"}).revenue_status),
             {"unit_unavailable"},
@@ -216,25 +207,19 @@ class FundamentalFeaturesTest(unittest.TestCase):
             set(self.prepare(material([fact(period_end="")])).revenue_status),
             {"period_unavailable"},
         )
-        self.assertEqual(
-            set(self.prepare(metrics={"cash": "USD"}).cash_status), {"metric_missing"}
-        )
+        self.assertEqual(set(self.prepare(metrics={"cash": "USD"}).cash_status), {"metric_missing"})
         empty = self.prepare(candidates=candidates.iloc[:0])
         self.assertEqual(len(empty), 0)
         self.assertIn("revenue_status", empty)
 
     def test_unknown_public_is_observed_only_and_declared_bad_clocks_stay_unknown(self):
-        source = material(
-            [fact(public_at="", public_date="", public_time_precision="unknown")]
-        )
+        source = material([fact(public_at="", public_date="", public_time_precision="unknown")])
         observed = self.prepare(source)
         self.assertEqual(set(observed.revenue_status), {"ok_observed_only"})
         self.assertTrue(observed.revenue_public_clock_missing.all())
         self.assertEqual(set(observed.revenue_availability_basis), {"observed_only"})
         self.assertEqual(
-            set(
-                self.prepare(source, time_policy="public_reconstructed").revenue_status
-            ),
+            set(self.prepare(source, time_policy="public_reconstructed").revenue_status),
             {"clock_unknown"},
         )
         for changes in ({"public_at": "2026-03-06T12:00:00"}, {"observed_at": ""}):
@@ -251,27 +236,17 @@ class FundamentalFeaturesTest(unittest.TestCase):
             ("2026-03-10T13:01:00Z", ["metric_missing"] * 2 + ["clock_unknown"] * 2),
         ):
             with self.subTest(observed=observed):
-                source = material(
-                    [fact(public_at="2026-03-09T12:00:00", observed_at=observed)]
-                )
+                source = material([fact(public_at="2026-03-09T12:00:00", observed_at=observed)])
                 self.assertEqual(self.prepare(source).revenue_status.tolist(), expected)
                 self.assertEqual(
-                    set(
-                        self.prepare(
-                            source, time_policy="public_reconstructed"
-                        ).revenue_status
-                    ),
+                    set(self.prepare(source, time_policy="public_reconstructed").revenue_status),
                     {"clock_unknown"},
                 )
 
     def test_multiple_metrics_preserve_candidate_order_and_do_not_multiply_rows(self):
-        source = material(
-            [fact(), fact(fact_id="income", metric="net_income", value="10")]
-        )
+        source = material([fact(), fact(fact_id="income", metric="net_income", value="10")])
         candidates = samples((CLASS_A, CLASS_B)).iloc[[3, 0, 3, 7, 4]]
-        result = self.prepare(
-            source, candidates, metrics={"revenue": "USD", "net_income": "USD"}
-        )
+        result = self.prepare(source, candidates, metrics={"revenue": "USD", "net_income": "USD"})
         assert_frame_equal(
             result[["asset_id", "signal_session"]],
             candidates[["asset_id", "signal_session"]],
@@ -355,12 +330,8 @@ class FundamentalFeaturesTest(unittest.TestCase):
         )
         for policy in ("public_reconstructed", "observed_content"):
             with self.subTest(policy=policy):
-                result = self.prepare(
-                    material([accepted]), candidates, time_policy=policy
-                )
-                self.assertEqual(
-                    result.revenue_status.tolist(), ["metric_missing", "ok"]
-                )
+                result = self.prepare(material([accepted]), candidates, time_policy=policy)
+                self.assertEqual(result.revenue_status.tolist(), ["metric_missing", "ok"])
                 self.assertEqual(
                     result.revenue_available_at.iloc[1],
                     pd.Timestamp("2026-10-13T10:00:00Z"),
@@ -410,9 +381,7 @@ class FundamentalFeaturesTest(unittest.TestCase):
                     result.revenue_status.tolist(),
                     ["ok", "ok", "period_unavailable", "ok"],
                 )
-                self.assertEqual(
-                    result.revenue_raw_value.tolist(), ["100", "100", None, "100"]
-                )
+                self.assertEqual(result.revenue_raw_value.tolist(), ["100", "100", None, "100"])
                 self.assertEqual(result.revenue_period_end.iloc[0], "2025-12-31")
 
         # The latest available period (06-30) is above the limit and the largest stored
@@ -473,9 +442,7 @@ class FundamentalFeaturesTest(unittest.TestCase):
                     result = self.prepare(material(later), limited, time_policy=policy)
                 self.assertEqual(result.revenue_status.tolist(), ["ok"] * 3)
                 # A limit at 06-30 takes the latest period; once 03-31 is public it wins.
-                self.assertEqual(
-                    result.revenue_raw_value.tolist(), ["100", "500", "300"]
-                )
+                self.assertEqual(result.revenue_raw_value.tolist(), ["100", "500", "300"])
                 self.assertEqual(
                     result.revenue_period_end.tolist(),
                     ["2025-12-31", "2026-06-30", "2026-03-31"],
@@ -575,9 +542,7 @@ def random_material(seed: int) -> tuple[dict, pd.DataFrame]:
                     "currency": "USD",
                     "period_start": start,
                     "period_end": rng.choice([end] * 8 + ["", None]),
-                    "period_kind": rng.choice(
-                        ["quarter", "quarter", "annual", "instant"]
-                    ),
+                    "period_kind": rng.choice(["quarter", "quarter", "annual", "instant"]),
                     "accession": rng.choice(["acc-1", "acc-1", "acc-2"]),
                 }
                 public = instant()
@@ -605,11 +570,7 @@ def random_material(seed: int) -> tuple[dict, pd.DataFrame]:
                     elif roll < 0.18:
                         row["public_at"] = text(public)[:-1]  # declared, unreadable
                     elif roll < 0.25:
-                        row["filed"] = (
-                            (public + timedelta(days=rng.randrange(0, 3)))
-                            .date()
-                            .isoformat()
-                        )
+                        row["filed"] = (public + timedelta(days=rng.randrange(0, 3))).date().isoformat()
                     if rng.random() < 0.05:
                         row["observed_at"] = ""
                     chain_rows.append(row)
@@ -628,10 +589,7 @@ def random_material(seed: int) -> tuple[dict, pd.DataFrame]:
     rng.shuffle(rows)
     facts = pd.DataFrame(rows)
     universe = pd.DataFrame(
-        [
-            {"asset_id": asset, "cik": cik, "issuer_mapping_status": status}
-            for asset, cik, status in UNIVERSE
-        ]
+        [{"asset_id": asset, "cik": cik, "issuer_mapping_status": status} for asset, cik, status in UNIVERSE]
     )
     sample_rows = []
     for asset, *_ in UNIVERSE:
@@ -694,9 +652,7 @@ class FundamentalsPortTest(unittest.TestCase):
             "capex": "EUR",
             "cash": "USD",
         }
-        with mock.patch.object(
-            fundamentals.FactEngine, "_scan_lower", autospec=True, side_effect=counted
-        ):
+        with mock.patch.object(fundamentals.FactEngine, "_scan_lower", autospec=True, side_effect=counted):
             for seed in range(30):
                 source, candidates = random_material(seed)
                 for policy in ("public_reconstructed", "observed_content"):
@@ -723,9 +679,7 @@ class FundamentalsPortTest(unittest.TestCase):
                                     statuses[status] = statuses.get(status, 0) + 1
         # Not vacuous: every status occurs (but not_yet_available, which would reveal a
         # later filing) and the lower-period scan was exercised.
-        self.assertEqual(
-            set(statuses), set(fundamentals.STATUSES) - {"not_yet_available"}
-        )
+        self.assertEqual(set(statuses), set(fundamentals.STATUSES) - {"not_yet_available"})
         self.assertGreater(len(scans), 0)
         self.assertGreater(statuses["ok"], 1000)
 

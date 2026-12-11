@@ -1,0 +1,76 @@
+{
+  "src/backup-runner.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/catalog.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/focus-timer.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/focus.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/gtd-report.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/http.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/ops.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/plan.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/receipts.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/task-order.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/task-read.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/task-validation.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "src/task-write.ts": {
+    "complexity": {
+      "count": 1
+    }
+  }
+}

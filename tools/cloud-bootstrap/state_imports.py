@@ -10,8 +10,14 @@ from private_input import BootstrapError
 
 def addresses(session) -> set[str]:
     try:
-        result = subprocess.run([session.tofu.binary, "state", "list"], cwd=session.tofu.directory,
-                                env=session.tofu.env, capture_output=True, timeout=60, check=False)
+        result = subprocess.run(
+            [session.tofu.binary, "state", "list"],
+            cwd=session.tofu.directory,
+            env=session.tofu.env,
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
     except (OSError, subprocess.TimeoutExpired):
         raise BootstrapError("BOOTSTRAP_STATE_LIST_FAILED") from None
     if result.returncode or len(result.stdout) > 1048576:
@@ -29,7 +35,9 @@ def adopt(session, imports: dict[str, str], existed: bool, env: dict[str, str]) 
         infra_state.backup_state(session, "production", env)
     imported = []
     for address, identifier in sorted(missing.items()):
-        code = session.tofu.run("import", "-input=false", "-no-color", f"-var-file={session.values_file}", address, identifier)
+        code = session.tofu.run(
+            "import", "-input=false", "-no-color", f"-var-file={session.values_file}", address, identifier
+        )
         if code:
             raise BootstrapError("BOOTSTRAP_IMPORT_FAILED", {"address": address, "headlines": session.tofu.headlines()})
         imported.append(address)

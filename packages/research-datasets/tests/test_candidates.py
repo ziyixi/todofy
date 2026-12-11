@@ -66,9 +66,7 @@ def rows(frame: pd.DataFrame, asset_id: str) -> pd.DataFrame:
 class MembershipTest(unittest.TestCase):
     def test_monthly_membership_uses_entry_session_month(self) -> None:
         version = membership_version()
-        frame = research_datasets.build_candidates(
-            version, [A, B, C], keep_non_members=True
-        )
+        frame = research_datasets.build_candidates(version, [A, B, C], keep_non_members=True)
         thursday, friday = date(2026, 1, 29), date(2026, 1, 30)
         # Signal Thursday enters Friday (January); signal Friday enters Monday (February).
         self.assertEqual(rows(frame, A).loc[thursday, "entry_session"], friday)
@@ -83,54 +81,34 @@ class MembershipTest(unittest.TestCase):
         self.assertTrue(pd.isna(rows(frame, A).loc[date(2026, 2, 27), "in_universe"]))
         self.assertTrue(pd.isna(rows(frame, A).loc[DAYS[-1], "in_universe"]))
         kept = research_datasets.build_candidates(version, [A, B, C])
-        self.assertEqual(
-            set(rows(kept, A).index), {day for day in DAYS if day < friday}
-        )
+        self.assertEqual(set(rows(kept, A).index), {day for day in DAYS if day < friday})
         self.assertEqual(kept.attrs["parameters"]["universe_basis"], "pit")
-        self.assertEqual(
-            kept.attrs["counts"]["not_in_universe_dropped"], len(frame) - len(kept)
-        )
+        self.assertEqual(kept.attrs["counts"]["not_in_universe_dropped"], len(frame) - len(kept))
         # The manifest's known months turn March into a known month without a row.
-        extended = membership_version(
-            manifest={"universe_rule": {"last_effective_month": "2026-03"}}
-        )
+        extended = membership_version(manifest={"universe_rule": {"last_effective_month": "2026-03"}})
         frame = research_datasets.build_candidates(extended, [A], keep_non_members=True)
         self.assertFalse(rows(frame, A).loc[date(2026, 2, 27), "in_universe"])
-        liquid = research_datasets.build_candidates(
-            version, [A], universe="pit-liquid-v1", keep_non_members=True
-        )
+        liquid = research_datasets.build_candidates(version, [A], universe="pit-liquid-v1", keep_non_members=True)
         self.assertFalse(rows(liquid, A).loc[thursday, "in_universe"])
         # Labels judge candidates under the rule they were built with.
         with self.assertRaisesRegex(ValueError, "pit-liquid-v1"):
-            research_datasets.forward_returns(
-                version, liquid, benchmark=BENCH, horizons=1
-            )
+            research_datasets.forward_returns(version, liquid, benchmark=BENCH, horizons=1)
         matched = research_datasets.forward_returns(
             version, liquid, benchmark=BENCH, horizons=1, universe="pit-liquid-v1"
         )
         self.assertFalse(rows(matched, A).loc[thursday, "in_universe"])
         self.assertFalse(rows(matched, A).loc[thursday, "trainable_1d"])
-        static_rows = research_datasets.build_candidates(
-            version, [A], universe="static"
-        )
+        static_rows = research_datasets.build_candidates(version, [A], universe="static")
         with self.assertRaisesRegex(ValueError, "static"):
-            research_datasets.forward_returns(
-                version, static_rows, benchmark=BENCH, horizons=1
-            )
+            research_datasets.forward_returns(version, static_rows, benchmark=BENCH, horizons=1)
         # A rule version without rows must be one the version exports.
         with self.assertRaisesRegex(ValueError, "pit-typo-v1"):
             research_datasets.build_candidates(version, [A], universe="pit-typo-v1")
-        exported = membership_version(
-            manifest={"universe_rule": {"export_rules": ["pit-other-v1"]}}
-        )
-        other = research_datasets.build_candidates(
-            exported, [A], universe="pit-other-v1", keep_non_members=True
-        )
+        exported = membership_version(manifest={"universe_rule": {"export_rules": ["pit-other-v1"]}})
+        other = research_datasets.build_candidates(exported, [A], universe="pit-other-v1", keep_non_members=True)
         self.assertTrue(other["in_universe"].isna().all())
         # Labels: membership gates trainable; a static universe needs the opt-in.
-        labels = research_datasets.forward_returns(
-            version, frame, benchmark=BENCH, horizons=1
-        )
+        labels = research_datasets.forward_returns(version, frame, benchmark=BENCH, horizons=1)
         self.assertEqual(
             labels.loc[labels["signal_session"] == thursday, "trainable_1d"].tolist(),
             [True],
@@ -171,11 +149,7 @@ class MembershipTest(unittest.TestCase):
 class SamplingTest(unittest.TestCase):
     def test_weekly_monthly_sampling_completed_periods_only(self) -> None:
         # Friday 2026-04-03 is a holiday; the calendar ends Wednesday 2026-04-29.
-        days = [
-            day
-            for day in pd.bdate_range("2026-03-23", "2026-04-29").date
-            if day != date(2026, 4, 3)
-        ]
+        days = [day for day in pd.bdate_range("2026-03-23", "2026-04-29").date if day != date(2026, 4, 3)]
         weekly = [days[p] for p in candidates.sample_positions(days, "weekly")]
         self.assertEqual(weekly[:2], [date(2026, 3, 27), date(2026, 4, 2)])
         self.assertEqual(weekly[-1], date(2026, 4, 24))  # the last week is partial
@@ -187,11 +161,7 @@ class SamplingTest(unittest.TestCase):
         # explicitly adds the mid-week cutoff as a prospective anchor.
         self.assertEqual(last(days, date(2026, 4, 30)), date(2026, 4, 24))
         self.assertEqual(
-            days[
-                candidates.sample_positions(
-                    days, "weekly", date(2026, 4, 30), include_final_session=True
-                )[-1]
-            ],
+            days[candidates.sample_positions(days, "weekly", date(2026, 4, 30), include_final_session=True)[-1]],
             date(2026, 4, 29),
         )
         self.assertEqual(last(days, date(2026, 5, 4)), date(2026, 4, 29))
@@ -200,9 +170,7 @@ class SamplingTest(unittest.TestCase):
         monthly = [days[p] for p in candidates.sample_positions(days, "monthly")]
         self.assertEqual(monthly, [date(2026, 3, 31)])
         completed = candidates.sample_positions(days, "monthly", date(2026, 5, 1))
-        self.assertEqual(
-            [days[p] for p in completed], [date(2026, 3, 31), date(2026, 4, 29)]
-        )
+        self.assertEqual([days[p] for p in completed], [date(2026, 3, 31), date(2026, 4, 29)])
         self.assertEqual(len(candidates.sample_positions(days, "daily")), len(days))
         with self.assertRaisesRegex(ValueError, "sampling"):
             candidates.sample_positions(days, "hourly")
@@ -211,10 +179,7 @@ class SamplingTest(unittest.TestCase):
             [A, BENCH],
             days=days,
             families={
-                "daily_returns": session_rows(
-                    A, [10.0 + i for i in range(len(days))], days=days
-                )
-                + benchmark_rows(days)
+                "daily_returns": session_rows(A, [10.0 + i for i in range(len(days))], days=days) + benchmark_rows(days)
             },
         )
         labels = research_datasets.forward_returns(
@@ -238,19 +203,13 @@ class ClockTest(unittest.TestCase):
         frame = research_datasets.build_candidates(version, [A])
         self.assertTrue(pd.isna(frame.iloc[-1]["decision_at"]))
         self.assertIsNone(frame.iloc[-1]["entry_session"])
-        live = research_datasets.build_candidates(
-            version, [A], next_session="2026-02-02"
-        )
+        live = research_datasets.build_candidates(version, [A], next_session="2026-02-02")
         last = live.iloc[-1]
         self.assertEqual(last["decision_at"], pd.Timestamp("2026-02-02T11:00:00Z"))
-        self.assertEqual(
-            last["capture_deadline_at"], pd.Timestamp("2026-02-02T14:00:00Z")
-        )
+        self.assertEqual(last["capture_deadline_at"], pd.Timestamp("2026-02-02T14:00:00Z"))
         self.assertEqual(last["label_start"], pd.Timestamp("2026-02-02T14:30:00Z"))
         self.assertEqual(last["entry_session"], date(2026, 2, 2))
-        self.assertEqual(
-            live.iloc[0]["previous_decision_at"], pd.Timestamp("2026-01-26T11:00:00Z")
-        )
+        self.assertEqual(live.iloc[0]["previous_decision_at"], pd.Timestamp("2026-01-26T11:00:00Z"))
         with self.assertRaisesRegex(ValueError, "next_session"):
             research_datasets.build_candidates(version, [A], next_session="2026-01-31")
 
@@ -258,18 +217,12 @@ class ClockTest(unittest.TestCase):
         # Frozen through Friday 01-30 with January membership only; the next session
         # is in February, whose membership is ranked on its first session.
         january = [member(A, "2026-01", True), member(B, "2026-01", False)]
-        version = LabelVersion(
-            [A, B, BENCH], days=DAYS[:5], families={"universe_membership": january}
-        )
-        live = research_datasets.build_candidates(
-            version, [A, B], next_session="2026-02-02", keep_non_members=True
-        )
+        version = LabelVersion([A, B, BENCH], days=DAYS[:5], families={"universe_membership": january})
+        live = research_datasets.build_candidates(version, [A, B], next_session="2026-02-02", keep_non_members=True)
         last = live[live["signal_session"] == DAYS[4]].set_index("asset_id")
         self.assertEqual(last["in_universe"].tolist(), [True, False])
         self.assertEqual(last["membership_carried"].tolist(), [True, True])
-        self.assertFalse(
-            live.loc[live["signal_session"] < DAYS[4], "membership_carried"].any()
-        )
+        self.assertFalse(live.loc[live["signal_session"] < DAYS[4], "membership_carried"].any())
         kept = research_datasets.build_candidates(
             version, [A, B], start=DAYS[4], end=DAYS[4], next_session="2026-02-02"
         )
@@ -279,19 +232,13 @@ class ClockTest(unittest.TestCase):
         self.assertFalse(kept.attrs["parameters"]["live_membership_unknown"])
         # Only the month right after the last known one is carried: a March live
         # session with January membership is unknown (NA, dropped under pit).
-        stale = research_datasets.build_candidates(
-            version, [A, B], next_session="2026-03-02", keep_non_members=True
-        )
-        self.assertTrue(
-            stale.loc[stale["signal_session"] == DAYS[4], "in_universe"].isna().all()
-        )
+        stale = research_datasets.build_candidates(version, [A, B], next_session="2026-03-02", keep_non_members=True)
+        self.assertTrue(stale.loc[stale["signal_session"] == DAYS[4], "in_universe"].isna().all())
         self.assertFalse(stale["membership_carried"].any())
         self.assertIsNone(stale.attrs["parameters"]["membership_carried_from"])
         self.assertTrue(stale.attrs["parameters"]["live_membership_unknown"])
         self.assertTrue(
-            research_datasets.build_candidates(
-                version, [A], start=DAYS[4], next_session="2026-03-02"
-            ).empty
+            research_datasets.build_candidates(version, [A], start=DAYS[4], next_session="2026-03-02").empty
         )
         self.assertEqual(candidates.following_month("2026-12"), "2027-01")
         # Without a live session nothing is carried: the last signal has no entry.
@@ -305,25 +252,19 @@ class ClockTest(unittest.TestCase):
             families={"universe_membership": january},
             manifest={"universe_rule": {"last_effective_month": "2026-02"}},
         )
-        live = research_datasets.build_candidates(
-            ranked, [A], next_session="2026-02-02", keep_non_members=True
-        )
+        live = research_datasets.build_candidates(ranked, [A], next_session="2026-02-02", keep_non_members=True)
         self.assertFalse(live.iloc[-1]["in_universe"])
         self.assertFalse(live["membership_carried"].any())
 
     def test_half_day_label_end_uses_frozen_close_and_defaults_to_1600(self) -> None:
         closes = [10.0 + i for i in range(len(DAYS))]
-        families = {
-            "daily_returns": session_rows(A, closes, days=DAYS) + benchmark_rows(DAYS)
-        }
+        families = {"daily_returns": session_rows(A, closes, days=DAYS) + benchmark_rows(DAYS)}
         for manifest, expected in (
             ({}, "2026-01-30T21:00:00Z"),
             ({"calendar_closes": {"2026-01-30": "13:00"}}, "2026-01-30T18:00:00Z"),
         ):
             with self.subTest(closes=manifest):
-                version = LabelVersion(
-                    [A, BENCH], days=DAYS, families=families, manifest=manifest
-                )
+                version = LabelVersion([A, BENCH], days=DAYS, families=families, manifest=manifest)
                 labels = research_datasets.forward_returns(
                     version,
                     pd.DataFrame({"asset_id": [A], "signal_session": [DAYS[2]]}),
@@ -332,9 +273,7 @@ class ClockTest(unittest.TestCase):
                     allow_static_universe=True,
                 )
                 self.assertEqual(labels.iloc[0]["label_end"], pd.Timestamp(expected))
-                self.assertEqual(
-                    labels.iloc[0]["label_start"], pd.Timestamp("2026-01-29T14:30:00Z")
-                )
+                self.assertEqual(labels.iloc[0]["label_start"], pd.Timestamp("2026-01-29T14:30:00Z"))
 
     def test_membership_rule_reads_manifest_universe_rule_version(self) -> None:
         v2_rows = [member(A, "2026-01", True, rule="pit-largecap-v2")]
@@ -355,9 +294,7 @@ class ClockTest(unittest.TestCase):
                 }
             },
         )
-        self.assertEqual(
-            candidates.membership_rule(True, "pit", v2_version), "pit-largecap-v2"
-        )
+        self.assertEqual(candidates.membership_rule(True, "pit", v2_version), "pit-largecap-v2")
         self.assertEqual(
             candidates.membership_rule(
                 True,
@@ -373,9 +310,7 @@ class ClockTest(unittest.TestCase):
             "pit-largecap-v2",
         )
         self.assertEqual(
-            candidates.membership_rule(
-                True, "pit", {"universe_rule": {"rule_version": "pit-largecap-v1"}}
-            ),
+            candidates.membership_rule(True, "pit", {"universe_rule": {"rule_version": "pit-largecap-v1"}}),
             "pit-largecap-v1",
         )
         built = research_datasets.build_candidates(v2_version, [A])
@@ -393,9 +328,7 @@ class UniverseRuleTest(unittest.TestCase):
             (B, "2026-02"): True,
         }
         rows = [
-            member(
-                item, month, flag if rule == "pit-largecap-v2" else not flag, rule=rule
-            )
+            member(item, month, flag if rule == "pit-largecap-v2" else not flag, rule=rule)
             for rule in ("pit-largecap-v1", "pit-largecap-v2")
             for (item, month), flag in v2_cells.items()
         ]
@@ -431,9 +364,7 @@ class UniverseRuleTest(unittest.TestCase):
             return [pd.NA if pd.isna(v) else bool(v) for v in frame["in_universe"]]
 
         # Candidates: membership, kept rows and the recorded rule all come from v2.
-        grid = research_datasets.build_candidates(
-            version, [A, B], keep_non_members=True
-        )
+        grid = research_datasets.build_candidates(version, [A, B], keep_non_members=True)
         self.assertEqual(grid.attrs["parameters"]["universe_rule"], "pit-largecap-v2")
         self.assertEqual(observed(grid), expected(grid))
         members = sum(v is True for v in expected(grid))
@@ -445,9 +376,7 @@ class UniverseRuleTest(unittest.TestCase):
         self.assertEqual(kept.attrs["parameters"]["universe_rule"], "pit-largecap-v2")
 
         # Labels built from symbols: the same v2 rows, masks and parameters.
-        labels = research_datasets.forward_returns(
-            version, [A, B], benchmark=BENCH, horizons=1
-        )
+        labels = research_datasets.forward_returns(version, [A, B], benchmark=BENCH, horizons=1)
         self.assertEqual(
             labels[["asset_id", "signal_session"]].values.tolist(),
             kept[["asset_id", "signal_session"]].values.tolist(),
@@ -457,9 +386,7 @@ class UniverseRuleTest(unittest.TestCase):
         self.assertEqual(labels.attrs["masks"]["1"]["not_in_universe"], 8)
         self.assertEqual(labels.attrs["counts"]["not_in_universe_dropped"], 8)
         # Labels over the full grid: not_in_universe rows are exactly v2's non-members.
-        graded = research_datasets.forward_returns(
-            version, grid, benchmark=BENCH, horizons=1
-        )
+        graded = research_datasets.forward_returns(version, grid, benchmark=BENCH, horizons=1)
         self.assertEqual(observed(graded), expected(grid))
         self.assertEqual(graded.attrs["masks"]["1"]["not_in_universe"], 8)
         outside = ~graded["in_universe"].fillna(False).to_numpy(dtype=bool)
@@ -467,9 +394,7 @@ class UniverseRuleTest(unittest.TestCase):
         self.assertTrue(graded.loc[~outside, "trainable_1d"].all())
 
         # The v1 rows are present and differ: asking for v1 is explicit and recorded.
-        legacy = research_datasets.build_candidates(
-            version, [A, B], universe="pit-largecap-v1", keep_non_members=True
-        )
+        legacy = research_datasets.build_candidates(version, [A, B], universe="pit-largecap-v1", keep_non_members=True)
         self.assertEqual(legacy.attrs["parameters"]["universe_rule"], "pit-largecap-v1")
         self.assertEqual(observed(legacy), expected(legacy, rule_is_v2=False))
         with self.assertRaisesRegex(ValueError, "pit-largecap-v1"):
@@ -503,9 +428,7 @@ class UniverseRuleTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, missing):
             research_datasets.build_candidates(older, [A], universe="pit-largecap-v2")
         with self.assertRaisesRegex(ValueError, missing):
-            research_datasets.forward_returns(
-                older, [A], benchmark=BENCH, horizons=1, universe="pit-largecap-v2"
-            )
+            research_datasets.forward_returns(older, [A], benchmark=BENCH, horizons=1, universe="pit-largecap-v2")
         pit = research_datasets.build_candidates(older, [A])
         self.assertEqual(pit.attrs["parameters"]["universe_rule"], "pit-largecap-v1")
         self.assertTrue(pit["in_universe"].all())

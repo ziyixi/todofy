@@ -69,9 +69,7 @@ def _validate_window(name: str, value: object, minimum: int) -> int:
     return int(value)
 
 
-def _channel64(
-    price_store: PriceStore, name: str, rows: object, stop: int
-) -> np.ndarray:
+def _channel64(price_store: PriceStore, name: str, rows: object, stop: int) -> np.ndarray:
     return np.asarray(price_store.channel(name)[rows, :stop], dtype=np.float64)
 
 
@@ -152,11 +150,7 @@ def yang_zhang_volatility(
     the sessions read to ``[0, stop)``; ``asset_rows`` limits the assets (in that order).
     """
     w = _validate_window("window", window, 2)
-    mp = (
-        max(10, math.ceil(0.8 * w))
-        if min_periods is None
-        else _validate_window("min_periods", min_periods, 2)
-    )
+    mp = max(10, math.ceil(0.8 * w)) if min_periods is None else _validate_window("min_periods", min_periods, 2)
     n_sess = price_store.data.shape[1]
     t_stop = n_sess if stop is None else max(0, min(int(stop), n_sess))
     rows = (
@@ -233,34 +227,22 @@ def daily_returns_panel(
     ``labels.total_return_series`` (float32 storage keeps the error near 1e-7).
     """
     lookback = _validate_window("lookback_sessions", lookback_sessions, 2)
-    if isinstance(min_obs_ratio, bool) or not isinstance(
-        min_obs_ratio, (int, float, np.floating)
-    ):
+    if isinstance(min_obs_ratio, bool) or not isinstance(min_obs_ratio, (int, float, np.floating)):
         raise TypeError("min_obs_ratio must be a number in [0, 1]")
     ratio = float(min_obs_ratio)
     if not 0.0 <= ratio <= 1.0:
         raise ValueError("min_obs_ratio must be in [0, 1]")
-    yz_window = (
-        None
-        if yang_zhang_window is None
-        else _validate_window("yang_zhang_window", yang_zhang_window, 2)
-    )
+    yz_window = None if yang_zhang_window is None else _validate_window("yang_zhang_window", yang_zhang_window, 2)
     as_of_d = clocks.day(as_of)
     ords = np.array([d.toordinal() for d in price_store.sessions], dtype=np.int64)
     end = int(np.searchsorted(ords, as_of_d.toordinal(), side="right"))
     if end == 0:
         raise ValueError("NO_SESSIONS_BEFORE_AS_OF")
     start = max(0, end - lookback)
-    cols, bench_id = _resolve_columns(
-        price_store, asset_ids, include_benchmark=include_benchmark
-    )
+    cols, bench_id = _resolve_columns(price_store, asset_ids, include_benchmark=include_benchmark)
     col_idx = np.asarray(cols, dtype=np.int64)
-    ret = np.asarray(
-        price_store.channel("ret_1d")[col_idx, start:end], dtype=np.float64
-    ).T
-    inv = np.asarray(
-        price_store.channel("bar_invalid")[col_idx, start:end], dtype=np.float64
-    ).T
+    ret = np.asarray(price_store.channel("ret_1d")[col_idx, start:end], dtype=np.float64).T
+    inv = np.asarray(price_store.channel("bar_invalid")[col_idx, start:end], dtype=np.float64).T
     valid = np.isfinite(ret) & ~(np.isfinite(inv) & (inv > 0.5))
     returns = np.where(valid, ret, np.nan)
     n_t = end - start
@@ -296,9 +278,7 @@ def daily_returns_panel(
                 benchmark_idx=price_store.benchmark_idx,
                 channels=price_store.channels,
             )
-            full[:, lo:end] = yang_zhang_volatility(
-                sub_store, window=yz_window, asset_rows=kept_rows
-            )
+            full[:, lo:end] = yang_zhang_volatility(sub_store, window=yz_window, asset_rows=kept_rows)
         yz = np.ascontiguousarray(full[:, start:end].T)
 
     return DailyReturnsPanel(

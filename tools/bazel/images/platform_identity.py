@@ -21,6 +21,5 @@ if __name__ == "__main__":
     (root / "build-info.json").write_text(content)
     (root / "app/personal_cloud/build-info.json").write_text(content)
     args.labels.write_text(
-        "org.opencontainers.image.source=https://github.com/ziyixi/todofy\n"
-        f"org.opencontainers.image.revision={sha}\n"
+        f"org.opencontainers.image.source=https://github.com/ziyixi/todofy\norg.opencontainers.image.revision={sha}\n"
     )

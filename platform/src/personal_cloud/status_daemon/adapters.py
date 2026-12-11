@@ -66,15 +66,11 @@ def newsletter(value: dict) -> Business:
     healthy = value["worker_healthy"]
     sha, request = value["build_source_sha"], value["release_request_id"]
     return Business(
-        admission={"active": "accepting", "draining": "draining", "frozen": "frozen"}[
-            drain
-        ],
+        admission={"active": "accepting", "draining": "draining", "frozen": "frozen"}[drain],
         health="unhealthy" if not healthy else "healthy",
         worker_healthy=healthy,
         source_sha=sha if _matches(pb.ReleaseTarget, "source_sha", sha) else None,
-        request_id=request
-        if _matches(pb.ReleaseTarget, "request_id", request)
-        else None,
+        request_id=request if _matches(pb.ReleaseTarget, "request_id", request) else None,
         active_count=value["inflight_count"],
         unknown_count=value["unknown_count"],
     )
@@ -86,18 +82,12 @@ def local_process(request_id: str) -> Business:
         health="unsupported",
         worker_healthy=True,
         source_sha=baked_source_sha(),
-        request_id=request_id
-        if _matches(pb.ReleaseTarget, "request_id", request_id)
-        else None,
+        request_id=request_id if _matches(pb.ReleaseTarget, "request_id", request_id) else None,
     )
 
 
 def codex_gateway(value: dict) -> Business:
-    if (
-        not isinstance(value, dict)
-        or value.get("service") != "codex-gateway"
-        or value.get("status") != "ok"
-    ):
+    if not isinstance(value, dict) or value.get("service") != "codex-gateway" or value.get("status") != "ok":
         return Business(admission="unsupported")
     sha, request = value.get("source_sha"), value.get("release_request_id")
     return Business(
@@ -105,7 +95,5 @@ def codex_gateway(value: dict) -> Business:
         health="healthy",
         worker_healthy=True,
         source_sha=sha if _matches(pb.ReleaseTarget, "source_sha", sha) else None,
-        request_id=request
-        if _matches(pb.ReleaseTarget, "request_id", request)
-        else None,
+        request_id=request if _matches(pb.ReleaseTarget, "request_id", request) else None,
     )

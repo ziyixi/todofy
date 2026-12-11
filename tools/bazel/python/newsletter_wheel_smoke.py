@@ -15,9 +15,7 @@ import smoke_wheel
 from packaging import requirements
 
 
-def install_bazel_runtime(
-    archive: pathlib.Path, wheels: list[pathlib.Path], environment: pathlib.Path
-) -> None:
+def install_bazel_runtime(archive: pathlib.Path, wheels: list[pathlib.Path], environment: pathlib.Path) -> None:
     """Install declared artifacts into a clean venv without network access."""
     builder = venv.EnvBuilder(with_pip=False)
     builder.create(environment)
@@ -41,9 +39,7 @@ def install_bazel_runtime(
             if required.marker is not None and not required.marker.evaluate():
                 continue
             name = package_utils.canonicalize_name(required.name)
-            if name not in installed or not required.specifier.contains(
-                installed[name].version
-            ):
+            if name not in installed or not required.specifier.contains(installed[name].version):
                 raise ValueError(f"Unsatisfied packaged dependency: {required.name}")
 
 
@@ -56,9 +52,7 @@ def test_packaged_wheel_smoke():
         os.environ["NEWSLETTER_WHEEL"],
         dist / f"personal_newsletter-{version}-py3-none-any.whl",
     )
-    shutil.copyfile(
-        os.environ["NEWSLETTER_SDIST"], dist / f"personal_newsletter-{version}.tar.gz"
-    )
+    shutil.copyfile(os.environ["NEWSLETTER_SDIST"], dist / f"personal_newsletter-{version}.tar.gz")
     sys.argv[:] = [
         "smoke_wheel.py",
         "--dist",

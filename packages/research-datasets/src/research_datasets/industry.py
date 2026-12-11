@@ -176,21 +176,13 @@ def _read_profiles_and_universe(
 ) -> tuple[pd.DataFrame, dict[str, Mapping[str, Any]], bool]:
     if isinstance(version_or_material, Mapping):
         raw_uni = version_or_material.get("universe", [])
-        uni_records = (
-            raw_uni.to_dict("records")
-            if isinstance(raw_uni, pd.DataFrame)
-            else list(raw_uni)
-        )
+        uni_records = raw_uni.to_dict("records") if isinstance(raw_uni, pd.DataFrame) else list(raw_uni)
         uni_map = {str(r["asset_id"]): r for r in uni_records if "asset_id" in r}
         has_family = "issuer_profiles" in version_or_material or "issuer_profiles" in (
             version_or_material.get("manifest", {}).get("data_families") or {}
         )
         raw_prof = version_or_material.get("issuer_profiles")
-        prof_df = (
-            raw_prof
-            if isinstance(raw_prof, pd.DataFrame)
-            else pd.DataFrame(raw_prof or [])
-        )
+        prof_df = raw_prof if isinstance(raw_prof, pd.DataFrame) else pd.DataFrame(raw_prof or [])
         return prof_df, uni_map, has_family
 
     uni_records = _candidates.records(version_or_material.universe)
@@ -216,11 +208,7 @@ def industry(
     if not set(KEYS).issubset(samples.columns):
         raise ValueError("Samples require candidate KEYS (asset_id, signal_session)")
 
-    basis = (
-        "observed_before_decision"
-        if time_policy == "observed_content"
-        else "current_backfilled"
-    )
+    basis = "observed_before_decision" if time_policy == "observed_content" else "current_backfilled"
     out = samples[KEYS].copy()
     n = len(samples)
     if n == 0:
@@ -242,27 +230,19 @@ def industry(
     if time_policy == "observed_content":
         if "decision_at" in samples.columns:
             decision_ns = clocks.instants(samples["decision_at"].to_numpy(dtype=object))
-        elif not isinstance(version_or_material, Mapping) and hasattr(
-            version_or_material, "calendar"
-        ):
+        elif not isinstance(version_or_material, Mapping) and hasattr(version_or_material, "calendar"):
             ensured = _candidates.ensure_samples(version_or_material, samples)
             decision_ns = clocks.instants(ensured["decision_at"].to_numpy(dtype=object))
         else:
-            raise ValueError(
-                "observed_content industry lookup requires decision_at in samples"
-            )
+            raise ValueError("observed_content industry lookup requires decision_at in samples")
 
     asset_list = samples["asset_id"].astype(str).tolist()
     session_list = [clocks.day(v) for v in samples["signal_session"].tolist()]
     sample_ciks = cik_at(version_or_material, asset_list, session_list).tolist()
     mapped_ciks = {c for c in sample_ciks if c}
-    mapped_assets = list(
-        dict.fromkeys(aid for aid, c in zip(asset_list, sample_ciks) if c)
-    )
+    mapped_assets = list(dict.fromkeys(aid for aid, c in zip(asset_list, sample_ciks) if c))
 
-    prof_df, uni_map, has_family = _read_profiles_and_universe(
-        version_or_material, mapped_assets, mapped_ciks
-    )
+    prof_df, uni_map, has_family = _read_profiles_and_universe(version_or_material, mapped_assets, mapped_ciks)
 
     # Index profiles per CIK sorted by (observed_ns, observation_sequence)
     by_cik: dict[str, list[tuple[int, int, str, str, str]]] = {}
@@ -281,18 +261,11 @@ def industry(
             if cik not in mapped_ciks:
                 continue
             seq_raw = rec.get("observation_sequence", idx)
-            seq = (
-                int(seq_raw)
-                if isinstance(seq_raw, (int, np.integer))
-                and not isinstance(seq_raw, bool)
-                else idx
-            )
+            seq = int(seq_raw) if isinstance(seq_raw, (int, np.integer)) and not isinstance(seq_raw, bool) else idx
             sic_val = normalize_sic(rec.get("sic"))
             fye_val = str(rec.get("fiscal_year_end") or "").strip()
             cat_val = str(rec.get("filer_category") or "").strip()
-            by_cik.setdefault(cik, []).append(
-                (int(obs_ns_arr[idx]), seq, sic_val, fye_val, cat_val)
-            )
+            by_cik.setdefault(cik, []).append((int(obs_ns_arr[idx]), seq, sic_val, fye_val, cat_val))
         for entries in by_cik.values():
             entries.sort(key=lambda item: (item[0], item[1]))
 
@@ -312,11 +285,7 @@ def industry(
             if time_policy == "observed_content":
                 d_ns = int(decision_ns[i])
                 if d_ns != clocks.NAT:
-                    visible = [
-                        e
-                        for e in entries
-                        if e[0] != clocks.NAT and (e[0] - clocks.GRACE_NS) <= d_ns
-                    ]
+                    visible = [e for e in entries if e[0] != clocks.NAT and (e[0] - clocks.GRACE_NS) <= d_ns]
                     if visible:
                         _, _, sv, fv, cv = visible[-1]
                         chosen = (sv, fv, cv)

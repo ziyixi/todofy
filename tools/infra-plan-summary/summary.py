@@ -174,14 +174,22 @@ def destructive(summary: dict[str, Any]) -> bool:
     return any(base_action(word) in DESTRUCTIVE for word, _ in summary["rows"])
 
 
-def main(argv: list[str] | None = None, stdin: TextIO | None = None, stdout: TextIO | None = None,
-         stderr: TextIO | None = None) -> int:
+def main(
+    argv: list[str] | None = None,
+    stdin: TextIO | None = None,
+    stdout: TextIO | None = None,
+    stderr: TextIO | None = None,
+) -> int:
     stdin, stdout, stderr = stdin or sys.stdin, stdout or sys.stdout, stderr or sys.stderr
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     parser.add_argument("plan", nargs="?", help="tofu show -json output (default: stdin)")
     parser.add_argument("--all", action="store_true", help="also list resources without changes")
-    parser.add_argument("--fail-on-destroy", action="store_true", help="exit 3 if anything is deleted, replaced or forgotten")
-    parser.add_argument("--keys-from", metavar="DIR", help="print for_each keys written as map keys in DIR/*.tf (e.g. infra)")
+    parser.add_argument(
+        "--fail-on-destroy", action="store_true", help="exit 3 if anything is deleted, replaced or forgotten"
+    )
+    parser.add_argument(
+        "--keys-from", metavar="DIR", help="print for_each keys written as map keys in DIR/*.tf (e.g. infra)"
+    )
     args = parser.parse_args(argv)
     try:
         if args.plan:

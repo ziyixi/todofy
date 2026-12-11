@@ -312,8 +312,15 @@ h1 {
 .complete-button svg {
   stroke-width: 1.5;
 }
-.complete-button .complete-hover-check { position: absolute; opacity: 0; transition: opacity 100ms; }
-.complete-button:hover .complete-hover-check, .complete-button:focus-visible .complete-hover-check { opacity: 1; }
+.complete-button .complete-hover-check {
+  position: absolute;
+  opacity: 0;
+  transition: opacity 100ms;
+}
+.complete-button:hover .complete-hover-check,
+.complete-button:focus-visible .complete-hover-check {
+  opacity: 1;
+}
 .priority-1 {
   color: var(--tasks-p1);
 }
@@ -812,7 +819,7 @@ h1 {
   color: var(--pc-fg-2);
   font-size: 13px;
 }
-.catalog-form input[type="color"] {
+.catalog-form input[type='color'] {
   width: 45px;
   height: 32px;
   padding: 3px;
@@ -1218,11 +1225,7 @@ h1 {
   z-index: 9;
   inset: 0 0 auto;
   height: var(--titlebar-height);
-  background: linear-gradient(
-    to right,
-    var(--sidebar) var(--sidebar-width),
-    var(--pc-surface) var(--sidebar-width)
-  );
+  background: linear-gradient(to right, var(--sidebar) var(--sidebar-width), var(--pc-surface) var(--sidebar-width));
   app-region: drag;
   -webkit-app-region: drag;
 }
@@ -1242,10 +1245,7 @@ h1 {
   .titlebar-area {
     --area-left: max(env(titlebar-area-x, 0px), var(--sidebar-width));
     left: var(--area-left);
-    width: calc(
-      env(titlebar-area-x, 0px) + env(titlebar-area-width, 100vw) -
-        var(--area-left)
-    );
+    width: calc(env(titlebar-area-x, 0px) + env(titlebar-area-width, 100vw) - var(--area-left));
   }
 }
 .titlebar-search {
@@ -1298,9 +1298,7 @@ h1 {
   position: fixed;
   z-index: 10;
   top: calc(env(titlebar-area-y, 0px) + (var(--titlebar-height) - 28px) / 2);
-  left: calc(
-    env(titlebar-area-x, 0px) + env(titlebar-area-width, 100vw) - 34px
-  );
+  left: calc(env(titlebar-area-x, 0px) + env(titlebar-area-width, 100vw) - 34px);
   width: 28px;
   height: 28px;
   app-region: no-drag;

@@ -74,26 +74,14 @@ def verdict(ruleset, *, interface, source, destination, protocol, port):
         if not line.startswith("-A " + firewall.CHAIN + " "):
             continue
         words = line.split()
-        option = {
-            words[index]: words[index + 1]
-            for index in range(len(words) - 1)
-            if words[index].startswith("-")
-        }
+        option = {words[index]: words[index + 1] for index in range(len(words) - 1) if words[index].startswith("-")}
         ports = option.get("--dports", option.get("--dport"))
         if (
             ("-p" in option and option["-p"] != protocol)
             or (ports and str(port) not in ports.split(","))
             or ("-i" in option and option["-i"] != interface)
-            or (
-                "-s" in option
-                and ipaddress.ip_address(source)
-                not in ipaddress.ip_network(option["-s"])
-            )
-            or (
-                "-d" in option
-                and ipaddress.ip_address(destination)
-                not in ipaddress.ip_network(option["-d"])
-            )
+            or ("-s" in option and ipaddress.ip_address(source) not in ipaddress.ip_network(option["-s"]))
+            or ("-d" in option and ipaddress.ip_address(destination) not in ipaddress.ip_network(option["-d"]))
         ):
             continue
         return option["-j"]
@@ -179,16 +167,10 @@ class FakeHost:
             ]
             return self.reply(links + ([self.interface] if self.interface else []))
         if argv == ["systemctl", "start", UNIT] and self.interface is None:
-            self.interface = link(
-                node_address.INTERFACE, "dummy", node_address.ADDRESS + "/32"
-            )
+            self.interface = link(node_address.INTERFACE, "dummy", node_address.ADDRESS + "/32")
         if argv == ["systemctl", "restart", "k3s.service"]:
             self.restarts += 1
-            settings = (
-                json.loads(self.config.read_text())
-                if self.config
-                else node_address.SETTINGS
-            )
+            settings = json.loads(self.config.read_text()) if self.config else node_address.SETTINGS
             self.advertised = self.running = settings.get("node-ip", LAN)
             self.kubelet = "fixed" if settings.get("resolv-conf") else "dhcp"
         return CompletedProcess(argv, 0, b"", b"")
@@ -203,9 +185,7 @@ class FakeHost:
                 self.advertised = self.running
             return self.reply(
                 {
-                    "metadata": {
-                        "annotations": {node_address.RUNNING_ADDRESS: self.running}
-                    },
+                    "metadata": {"annotations": {node_address.RUNNING_ADDRESS: self.running}},
                     "status": {
                         "addresses": [
                             {"type": "InternalIP", "address": self.advertised},
@@ -227,9 +207,7 @@ class FakeHost:
             )
         if args[2:5] == ["get", "deployment", "coredns"]:
             marker = {node_address.UPSTREAM_MARKER: self.marker} if self.marker else {}
-            return self.reply(
-                {"spec": {"template": {"metadata": {"annotations": marker}}}}
-            )
+            return self.reply({"spec": {"template": {"metadata": {"annotations": marker}}}})
         if "patch" in args:
             change = json.loads(args[-1])["spec"]["template"]["metadata"]
             marker = change["annotations"][node_address.UPSTREAM_MARKER]
@@ -285,9 +263,7 @@ class NodeAddressTests(unittest.TestCase):
     def install_host(self, *, legacy=True):
         for name, destination, _ in self.paths():
             content = self.unit(name)
-            destination.write_bytes(
-                node_address.legacy(name, content) if legacy else content
-            )
+            destination.write_bytes(node_address.legacy(name, content) if legacy else content)
 
     def paths(self):
         with self.synthetic_paths():
@@ -298,9 +274,7 @@ class NodeAddressTests(unittest.TestCase):
         with (
             patch.object(node_address, "SYSTEMD", self.systemd),
             patch.object(node_address, "K3S", self.k3s),
-            patch.object(
-                node_address, "NETWORK_MANAGER_DIRECTORY", self.network_manager
-            ),
+            patch.object(node_address, "NETWORK_MANAGER_DIRECTORY", self.network_manager),
             patch.object(node_address, "ETCD", self.root / "var/lib/etcd"),
         ):
             yield
@@ -391,9 +365,7 @@ class NodeAddressTests(unittest.TestCase):
             [
                 "ExecStart=/usr/sbin/modprobe dummy numdummies=0",
                 "ExecStart=-/usr/sbin/ip link add pcloud0 type dummy",
-                "ExecStart=/usr/sbin/ip address replace "
-                + node_address.ADDRESS
-                + "/32 dev pcloud0",
+                "ExecStart=/usr/sbin/ip address replace " + node_address.ADDRESS + "/32 dev pcloud0",
                 "ExecStart=/usr/sbin/ip link set dev pcloud0 up",
             ],
         )
@@ -410,11 +382,7 @@ class NodeAddressTests(unittest.TestCase):
     def test_bundle_gives_the_kubelet_fixed_public_ipv4_resolvers(self):
         text = self.unit(node_address.RESOLV_CONF).decode()
         # As the kubelet parses it: comments skipped, nameservers in order, no search or options.
-        fields = [
-            line.split()
-            for line in text.splitlines()
-            if line.strip() and not line.lstrip().startswith("#")
-        ]
+        fields = [line.split() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
         self.assertEqual({field[0] for field in fields}, {"nameserver"})
         servers = [field[1] for field in fields]
         self.assertEqual(servers, ["1.1.1.1", "1.0.0.1", "8.8.8.8"])
@@ -491,9 +459,7 @@ class NodeAddressTests(unittest.TestCase):
                 [line for line in lines if line.startswith("-I ")],
                 ["-I INPUT 1 -j " + firewall.CHAIN],
             )
-            self.assertFalse(
-                [line for line in lines if "FORWARD" in line or "OUTPUT" in line]
-            )
+            self.assertFalse([line for line in lines if "FORWARD" in line or "OUTPUT" in line])
             self.assertNotIn(b" 53 ", ruleset)
         ipv6 = firewall.rules(True, include_jump=True)
         self.assertNotIn(fixed.encode(), ipv6)
@@ -558,11 +524,7 @@ class NodeAddressTests(unittest.TestCase):
             {
                 "spec": {
                     "template": {
-                        "metadata": {
-                            "annotations": {
-                                "personal-cloud/upstream-dns": "1.1.1.1 1.0.0.1 8.8.8.8"
-                            }
-                        }
+                        "metadata": {"annotations": {"personal-cloud/upstream-dns": "1.1.1.1 1.0.0.1 8.8.8.8"}}
                     }
                 }
             },
@@ -594,9 +556,7 @@ class NodeAddressTests(unittest.TestCase):
             ],
         )
         # The upstream probe runs before any write; both checks run after CoreDNS is replaced.
-        upstreams, read, lookup = [
-            (index, argv) for index, argv in enumerate(fake.log) if "exec" in argv
-        ][:3]
+        upstreams, read, lookup = [(index, argv) for index, argv in enumerate(fake.log) if "exec" in argv][:3]
         self.assertLess(upstreams[0], fake.log.index(["systemctl", "daemon-reload"]))
         self.assertEqual(
             upstreams[1][-5:],
@@ -670,9 +630,7 @@ class NodeAddressTests(unittest.TestCase):
         fake = self.fake(advertised=node_address.ADDRESS, marker=node_address.UPSTREAMS)
         with self.synthetic_host(fake):
             result = node_address.migrate(self.bundle)
-        self.assertEqual(
-            (result["restarted"], result["coredns_recreated"]), (False, False)
-        )
+        self.assertEqual((result["restarted"], result["coredns_recreated"]), (False, False))
         self.assertFalse([argv for argv in fake.log if "patch" in argv])
         self.assertTrue([argv for argv in fake.kubectl_calls if "rollout" in argv])
         self.assertEqual((fake.restarts, fake.recreations), (0, 0))
@@ -685,9 +643,7 @@ class NodeAddressTests(unittest.TestCase):
             result = node_address.rollback(self.bundle)
         self.assertTrue(result["restarted"])
         self.assertTrue(result["coredns_recreated"])
-        self.assertEqual(
-            (fake.running, fake.kubelet, fake.coredns), (LAN, "dhcp", "dhcp")
-        )
+        self.assertEqual((fake.running, fake.kubelet, fake.coredns), (LAN, "dhcp", "dhcp"))
         self.assertEqual((fake.restarts, fake.recreations), (1, 1))
         with self.synthetic_host(fake):
             again = node_address.rollback(self.bundle)
@@ -717,21 +673,11 @@ class NodeAddressTests(unittest.TestCase):
             },
         )
         # K3s and CoreDNS are back on the DHCP-provided servers; the unused file stays for K3s.
-        self.assertEqual(
-            (fake.kubelet, fake.coredns, fake.marker), ("dhcp", "dhcp", None)
-        )
+        self.assertEqual((fake.kubelet, fake.coredns, fake.marker), ("dhcp", "dhcp", None))
         self.assertEqual((fake.restarts, fake.recreations), (2, 2))
         self.assertTrue((self.k3s / "resolv.conf").is_file())
-        restarts = [
-            index
-            for index, argv in enumerate(fake.log)
-            if argv == ["systemctl", "restart", "k3s.service"]
-        ]
-        removal = [
-            index
-            for index, argv in enumerate(fake.log)
-            if "patch" in argv and "null" in argv[-1]
-        ]
+        restarts = [index for index, argv in enumerate(fake.log) if argv == ["systemctl", "restart", "k3s.service"]]
+        removal = [index for index, argv in enumerate(fake.log) if "patch" in argv and "null" in argv[-1]]
         self.assertEqual(len(removal), 1)
         self.assertGreater(removal[0], restarts[-1])
 
@@ -741,9 +687,7 @@ class NodeAddressTests(unittest.TestCase):
         fake = self.fake(blocked=True, pod_exec=True)
         with (
             self.synthetic_host(fake),
-            self.assertRaisesRegex(
-                config.BootstrapError, "CLUSTER_DNS_UPSTREAM_UNREACHABLE"
-            ),
+            self.assertRaisesRegex(config.BootstrapError, "CLUSTER_DNS_UPSTREAM_UNREACHABLE"),
         ):
             node_address.migrate(self.bundle)
         self.assertEqual({path: path.read_bytes() for path in before}, before)
@@ -772,9 +716,7 @@ class NodeAddressTests(unittest.TestCase):
         ):
             with self.subTest(name=name):
                 self.install_host()
-                destination = next(
-                    path for unit, path, _ in self.paths() if unit == name
-                )
+                destination = next(path for unit, path, _ in self.paths() if unit == name)
                 content = destination.read_bytes()
                 lines = content.splitlines(keepends=True)
                 destination.write_bytes(b"".join([lines[0], change, *lines[1:]]))
@@ -827,9 +769,7 @@ class NodeAddressTests(unittest.TestCase):
                     self.assertRaisesRegex(config.BootstrapError, code),
                 ):
                     node_address.migrate(self.bundle)
-                self.assertFalse(
-                    [argv for argv in fake.calls if argv[0] == "systemctl"]
-                )
+                self.assertFalse([argv for argv in fake.calls if argv[0] == "systemctl"])
                 for name, destination, _ in self.paths():
                     self.assertEqual(
                         destination.read_bytes(),
@@ -865,9 +805,7 @@ class NodeAddressTests(unittest.TestCase):
             patch.object(node_address.cluster, "kubectl", side_effect=both),
             patch.object(node_address, "DEADLINE", 0.01),
             patch.object(node_address.time, "sleep"),
-            self.assertRaisesRegex(
-                config.BootstrapError, "NODE_ADDRESS_NOT_ADVERTISED"
-            ),
+            self.assertRaisesRegex(config.BootstrapError, "NODE_ADDRESS_NOT_ADVERTISED"),
         ):
             node_address.wait_cluster(self.node)
 
@@ -886,9 +824,7 @@ class NodeAddressTests(unittest.TestCase):
             },
         )
         for name, destination, _ in self.paths():
-            self.assertEqual(
-                destination.read_bytes(), node_address.legacy(name, self.unit(name))
-            )
+            self.assertEqual(destination.read_bytes(), node_address.legacy(name, self.unit(name)))
         self.assertEqual(
             fake.calls,
             [["systemctl", "daemon-reload"], ["systemctl", "restart", "k3s.service"]],
@@ -963,9 +899,7 @@ class NodeAddressTests(unittest.TestCase):
                 "checksum",
                 return_value=versions["k3s"]["linux_amd64_sha256"],
             ),
-            patch.object(
-                recover.binaries, "connector_preflight", return_value="/opt/cloudflared"
-            ),
+            patch.object(recover.binaries, "connector_preflight", return_value="/opt/cloudflared"),
             patch.object(recover.host, "real_path", return_value=token),
             patch.object(recover.host, "write_file", side_effect=record("write")),
             patch.object(recover.observer_policy, "install"),
@@ -981,12 +915,8 @@ class NodeAddressTests(unittest.TestCase):
             ),
             patch.object(node_address, "preflight", side_effect=record("preflight")),
             patch.object(node_address, "install", side_effect=record("install")),
-            patch.object(
-                node_address, "wait_cluster", side_effect=record("wait_cluster")
-            ),
-            patch.object(
-                node_address, "upstream_dns", side_effect=record("upstream_dns")
-            ),
+            patch.object(node_address, "wait_cluster", side_effect=record("wait_cluster")),
+            patch.object(node_address, "upstream_dns", side_effect=record("upstream_dns")),
         ):
             yield
 
@@ -1011,12 +941,8 @@ class NodeAddressTests(unittest.TestCase):
         # CoreDNS is recreated under the restarted K3s's fixed resolv-conf.
         self.assertEqual(order[restart + 2][:2], ("upstream_dns", ()))
         written = {str(args[0]): args[1] for name, args, _ in order if name == "write"}
-        self.assertEqual(
-            written["/etc/rancher/k3s/config.yaml"], self.unit("k3s-config.yaml")
-        )
-        self.assertEqual(
-            written["/etc/rancher/k3s/firewall.v4"], self.unit("firewall.v4")
-        )
+        self.assertEqual(written["/etc/rancher/k3s/config.yaml"], self.unit("k3s-config.yaml"))
+        self.assertEqual(written["/etc/rancher/k3s/firewall.v4"], self.unit("firewall.v4"))
 
     def test_recovery_still_refuses_any_other_host_configuration_change(self):
         installed = self.installed_before_address()
@@ -1027,9 +953,7 @@ class NodeAddressTests(unittest.TestCase):
         order = []
         with (
             self.recovery_host(order),
-            self.assertRaisesRegex(
-                config.BootstrapError, "RECOVERY_HOST_CONFIGURATION_REVIEW_REQUIRED"
-            ),
+            self.assertRaisesRegex(config.BootstrapError, "RECOVERY_HOST_CONFIGURATION_REVIEW_REQUIRED"),
         ):
             recover.host_services(installed, self.bundle)
         self.assertEqual(order, [])

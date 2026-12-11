@@ -27,10 +27,14 @@ def inspect(image: str) -> str:
 
 
 def registry_digest(image: str, repository: str = IMAGE) -> str:
-    values = json.loads(subprocess.check_output(
-        ["docker", "image", "inspect", "--format", "{{json .RepoDigests}}", image], text=True))
-    matches = {value for value in values or [] if isinstance(value, str)
-               and re.fullmatch(re.escape(repository) + r"@sha256:[0-9a-f]{64}", value)}
+    values = json.loads(
+        subprocess.check_output(["docker", "image", "inspect", "--format", "{{json .RepoDigests}}", image], text=True)
+    )
+    matches = {
+        value
+        for value in values or []
+        if isinstance(value, str) and re.fullmatch(re.escape(repository) + r"@sha256:[0-9a-f]{64}", value)
+    }
     if len(matches) != 1:
         raise ValueError("Published registry digest is unavailable or ambiguous")
     return matches.pop()
@@ -41,8 +45,10 @@ def save(image: str, sha: str, directory: Path) -> None:
     directory.mkdir(parents=True, exist_ok=False)
     archive = directory / "image.tar"
     subprocess.run(["docker", "save", "--output", str(archive), image_id], check=True)
-    (directory / "manifest.json").write_text(json.dumps({"version": 1, "sha": sha, "image_id": image_id,
-                                                       "archive_sha256": digest(archive)}, sort_keys=True) + "\n")
+    (directory / "manifest.json").write_text(
+        json.dumps({"version": 1, "sha": sha, "image_id": image_id, "archive_sha256": digest(archive)}, sort_keys=True)
+        + "\n"
+    )
 
 
 def verify(sha: str, directory: Path) -> dict:
@@ -52,10 +58,16 @@ def verify(sha: str, directory: Path) -> dict:
     if manifest_path.stat().st_size > 2048:
         raise ValueError("Invalid release manifest")
     manifest = json.loads(manifest_path.read_text())
-    if (not isinstance(manifest, dict) or set(manifest) != {"version", "sha", "image_id", "archive_sha256"}
-            or type(manifest["version"]) is not int or manifest["version"] != 1 or manifest["sha"] != sha
-            or not isinstance(manifest["image_id"], str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", manifest["image_id"])
-            or manifest["archive_sha256"] != digest(archive)):
+    if (
+        not isinstance(manifest, dict)
+        or set(manifest) != {"version", "sha", "image_id", "archive_sha256"}
+        or type(manifest["version"]) is not int
+        or manifest["version"] != 1
+        or manifest["sha"] != sha
+        or not isinstance(manifest["image_id"], str)
+        or not re.fullmatch(r"sha256:[0-9a-f]{64}", manifest["image_id"])
+        or manifest["archive_sha256"] != digest(archive)
+    ):
         raise ValueError("Release artifact identity or checksum mismatch")
     return manifest
 
@@ -72,8 +84,11 @@ def publish(sha: str, directory: Path, repository: str = IMAGE) -> dict:
         subprocess.run(["docker", "tag", image_id, target], check=True)
         subprocess.run(["docker", "push", target], check=True)
     # Docker image IDs are not registry manifest digests. Promotion must pin this pullable identity.
-    receipt = {"source_sha": sha, "tested_image_id": image_id,
-               "image": registry_digest(f"{repository}:service-{sha}", repository)}
+    receipt = {
+        "source_sha": sha,
+        "tested_image_id": image_id,
+        "image": registry_digest(f"{repository}:service-{sha}", repository),
+    }
     print(json.dumps(receipt, sort_keys=True))
     return receipt
 

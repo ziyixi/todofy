@@ -13,9 +13,7 @@ from transport import ReleaseFailure, TransientFailure, Transport
 from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
 from ziyixi_proto.platform.runtime.v1 import runtime_service_pb as service
 
-ROOT = Path(
-    os.environ.get("BUILD_WORKSPACE_DIRECTORY", Path(__file__).resolve().parents[2])
-)
+ROOT = Path(os.environ.get("BUILD_WORKSPACE_DIRECTORY", Path(__file__).resolve().parents[2]))
 BINDINGS = {binding.rpc: binding for binding in service.HTTP_BINDINGS}
 
 
@@ -27,14 +25,10 @@ def fresh(value: str, now: datetime) -> bool:
         return False
 
 
-def verified_snapshot(
-    node: pb.NodeStatus, targets: tuple[pb.ReleaseTarget, ...], name: str, now: datetime
-) -> bool:
+def verified_snapshot(node: pb.NodeStatus, targets: tuple[pb.ReleaseTarget, ...], name: str, now: datetime) -> bool:
     """Source labels alone never pass: require independent actual digest/provenance and adapter readiness."""
     gateway_only = {target.workload_key for target in targets} == {"codex-gateway"}
-    if (not gateway_only and node.state not in {"ready", "degraded"}) or not fresh(
-        node.observed_at, now
-    ):
+    if (not gateway_only and node.state not in {"ready", "degraded"}) or not fresh(node.observed_at, now):
         return False
     summary = node.current_release
     if (
@@ -45,9 +39,7 @@ def verified_snapshot(
     ):
         return False
     statuses = {item.workload_key: item for item in node.workloads}
-    if len(statuses) != len(node.workloads) or not {
-        target.workload_key for target in targets
-    } <= set(statuses):
+    if len(statuses) != len(node.workloads) or not {target.workload_key for target in targets} <= set(statuses):
         return False
     for target in targets:
         item = statuses.get(target.workload_key)
@@ -69,11 +61,7 @@ def verified_snapshot(
         ):
             return False
         release = item.release
-        if (
-            release is None
-            or release.state != "ready"
-            or not fresh(release.observed_at, now)
-        ):
+        if release is None or release.state != "ready" or not fresh(release.observed_at, now):
             return False
         for evidence in (release.desired, release.actual):
             if evidence is None or any(
@@ -83,8 +71,7 @@ def verified_snapshot(
                 return False
         generation = release.desired.generation
         if generation is not None and (
-            release.actual.generation != generation
-            or release.observed_generation != generation
+            release.actual.generation != generation or release.observed_generation != generation
         ):
             return False
     return True
@@ -113,9 +100,7 @@ class Deployment:
             if remaining <= 0:
                 raise ReleaseFailure("RELEASE_OBSERVATION_TIMEOUT")
             try:
-                result = self.transport.call(
-                    BINDINGS[method], request, timeout=min(30, remaining)
-                )
+                result = self.transport.call(BINDINGS[method], request, timeout=min(30, remaining))
             except TransientFailure:
                 # Recreate can replace the daemon for minutes. Keep exactly the frozen
                 # Create/Resume identity throughout the one overall operation budget.
@@ -144,23 +129,15 @@ class Deployment:
             raise ReleaseFailure("INVALID_DEPLOYMENT_TIMEOUT")
         if (resume and digests is not None) or (
             not resume
-            and (
-                digests is None
-                or set(digests)
-                not in ({"newsletter", "platform-runtime"}, {"codex-gateway"})
-            )
+            and (digests is None or set(digests) not in ({"newsletter", "platform-runtime"}, {"codex-gateway"}))
         ):
             raise ReleaseFailure("INVALID_DEPLOYMENT_IMAGES")
         deadline = self.monotonic() + timeout
-        gateway_only = gateway_only or (
-            digests is not None and set(digests) == {"codex-gateway"}
-        )
+        gateway_only = gateway_only or (digests is not None and set(digests) == {"codex-gateway"})
         identity = release_id(sha, gateway_only=gateway_only)
         name = "releases/" + identity
         if resume:
-            release = self.call(
-                "GetRelease", service.GetReleaseRequest(name=name), deadline
-            )
+            release = self.call("GetRelease", service.GetReleaseRequest(name=name), deadline)
             targets = self.frozen_targets(release, sha, name)
             if release.phase in {"held", "failed"}:
                 release = self.call(
@@ -210,11 +187,7 @@ class Deployment:
                     self.business_state = {
                         item.workload_key: {
                             "health_state": item.health_state,
-                            **(
-                                {"unknown_count": item.unknown_count}
-                                if item.unknown_count is not None
-                                else {}
-                            ),
+                            **({"unknown_count": item.unknown_count} if item.unknown_count is not None else {}),
                         }
                         for item in node.workloads
                     }
@@ -222,31 +195,22 @@ class Deployment:
             if self.monotonic() >= deadline:
                 raise ReleaseFailure("RELEASE_OBSERVATION_TIMEOUT")
             self.wait(deadline)
-            release = self.call(
-                "GetRelease", service.GetReleaseRequest(name=name), deadline
-            )
+            release = self.call("GetRelease", service.GetReleaseRequest(name=name), deadline)
 
     def ready_repair(self, node, targets, original_name, deadline):
         """Adopt a physically verified later repair of the same frozen images/source."""
         summary = node.current_release
         if summary is None or summary.phase != "ready" or summary.name == original_name:
             return None
-        candidate = self.call(
-            "GetRelease", service.GetReleaseRequest(name=summary.name), deadline
-        )
+        candidate = self.call("GetRelease", service.GetReleaseRequest(name=summary.name), deadline)
         expected = {(x.workload_key, x.source_sha, x.image_digest) for x in targets}
-        actual = {
-            (x.workload_key, x.source_sha, x.image_digest) for x in candidate.targets
-        }
+        actual = {(x.workload_key, x.source_sha, x.image_digest) for x in candidate.targets}
         if (
             candidate.source_release is None
             or candidate.phase != "ready"
             or len(candidate.targets) != len(targets)
             or expected != actual
-            or any(
-                x.request_id != candidate.request_id or x.generation is not None
-                for x in candidate.targets
-            )
+            or any(x.request_id != candidate.request_id or x.generation is not None for x in candidate.targets)
         ):
             return None
         self.validate(candidate, summary.name, candidate.targets)
@@ -255,9 +219,7 @@ class Deployment:
         return None
 
     @staticmethod
-    def frozen_targets(
-        release: pb.Release, sha: str, name: str
-    ) -> tuple[pb.ReleaseTarget, ...]:
+    def frozen_targets(release: pb.Release, sha: str, name: str) -> tuple[pb.ReleaseTarget, ...]:
         """Adopt only this source's original configured, strictly decoded creation targets."""
         targets = release.targets
         keys = {target.workload_key for target in targets}
@@ -266,9 +228,7 @@ class Deployment:
             len(targets) != len(keys)
             or keys not in ({"newsletter", "platform-runtime"}, {"codex-gateway"})
             or any(
-                target.source_sha != sha
-                or target.request_id != identity
-                or target.generation is not None
+                target.source_sha != sha or target.request_id != identity or target.generation is not None
                 for target in targets
             )
         ):
@@ -277,9 +237,7 @@ class Deployment:
         return targets
 
     @staticmethod
-    def validate(
-        release: pb.Release, name: str, targets: tuple[pb.ReleaseTarget, ...]
-    ) -> None:
+    def validate(release: pb.Release, name: str, targets: tuple[pb.ReleaseTarget, ...]) -> None:
         if (
             release.name != name
             or release.request_id != targets[0].request_id
@@ -319,17 +277,10 @@ def main() -> int:
     parser.add_argument("--evidence-file", type=Path)
     args = parser.parse_args()
     if args.resume and (
-        args.newsletter_image is not None
-        or args.platform_image is not None
-        or args.codex_gateway_image is not None
+        args.newsletter_image is not None or args.platform_image is not None or args.codex_gateway_image is not None
     ):
-        parser.error(
-            "--resume reads the original frozen images; do not supply new images"
-        )
-    if not args.resume and (
-        bool(args.codex_gateway_image)
-        == bool(args.newsletter_image or args.platform_image)
-    ):
+        parser.error("--resume reads the original frozen images; do not supply new images")
+    if not args.resume and (bool(args.codex_gateway_image) == bool(args.newsletter_image or args.platform_image)):
         parser.error("select the gateway image or both paired runtime images")
     transport = None
     try:

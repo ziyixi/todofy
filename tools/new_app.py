@@ -57,9 +57,15 @@ def icon_names(root: Path) -> set[str]:
     """The icons both the switcher (packages/ui-shell) and Home's tiles (its ENTRY_ICONS, keyed by every entry's icon)
     draw."""
     switcher = (root / "packages/ui-shell/src/icon-paths.ts").read_text()
-    tiles = (root / "dashboard/web/src/components/status.tsx").read_text().split("const ENTRY_ICONS", 1)[1].split("\n}", 1)[0]
+    tiles = (
+        (root / "dashboard/web/src/components/status.tsx")
+        .read_text()
+        .split("const ENTRY_ICONS", 1)[1]
+        .split("\n}", 1)[0]
+    )
     return set(re.findall(r"^  '?([a-z][a-z-]*)'?:(?: |$)", switcher, re.M)) & set(
-        re.findall(r"^  '?([a-z][a-z-]*)'?: [A-Z]", tiles, re.M))
+        re.findall(r"^  '?([a-z][a-z-]*)'?: [A-Z]", tiles, re.M)
+    )
 
 
 def hue_names(root: Path) -> set[str]:
@@ -72,7 +78,9 @@ def hue_names(root: Path) -> set[str]:
     return set(re.findall(r"^  ([a-z]+): ", block.group(1), re.M)) & used
 
 
-def fields(root: Path, app: str, name: str, description: str, role: str, group: str, icon: str, accent: str) -> dict[str, str]:
+def fields(
+    root: Path, app: str, name: str, description: str, role: str, group: str, icon: str, accent: str
+) -> dict[str, str]:
     """Every value the template names, from the arguments and the next free places in the existing manifests."""
     if not APP_ID.fullmatch(app):
         raise NewAppError("id: lowercase letters, digits and hyphens, 2 to 30, starting with a letter")
@@ -95,10 +103,14 @@ def fields(root: Path, app: str, name: str, description: str, role: str, group: 
     if app in {config.get("name") for config in configs} | {label for worker in workers for label in worker["hosts"]}:
         raise NewAppError(f"{app} is already a Worker or host label")
     if app in {entry["id"] for entry in entries} or binding in {
-            entry.get("status", {}).get("binding") for entry in entries}:
+        entry.get("status", {}).get("binding") for entry in entries
+    }:
         raise NewAppError(f"{app} is already a Home entry or binding")
-    switcher = [manifest["platform"]["switcher"] for manifest in existing
-                if "order" in manifest.get("platform", {}).get("switcher", {})]
+    switcher = [
+        manifest["platform"]["switcher"]
+        for manifest in existing
+        if "order" in manifest.get("platform", {}).get("switcher", {})
+    ]
     dates = sorted(config["compatibility_date"] for config in configs if "compatibility_date" in config)
     return {
         "app": app,
@@ -123,8 +135,11 @@ def fields(root: Path, app: str, name: str, description: str, role: str, group: 
 
 def dev_ports(root: Path) -> list[int]:
     """The local ports the apps' `wrangler dev` commands already listen on."""
-    return [int(port) for path in sorted(root.glob("*/worker/package.json"))
-            for port in re.findall(r"wrangler dev [^\"]*--port (\d+)", path.read_text())]
+    return [
+        int(port)
+        for path in sorted(root.glob("*/worker/package.json"))
+        for port in re.findall(r"wrangler dev [^\"]*--port (\d+)", path.read_text())
+    ]
 
 
 def render(text: str, values: dict[str, str], where: str) -> str:
@@ -155,7 +170,9 @@ def regenerate(root: Path, lock: bool) -> None:
             raise NewAppError(f"{command[0]} failed:\n{result.stdout}{result.stderr}")
     if lock:
         if shutil.which("pnpm") is None:
-            raise NewAppError("pnpm is not installed: run `pnpm install --lockfile-only` to add the app's lock importer")
+            raise NewAppError(
+                "pnpm is not installed: run `pnpm install --lockfile-only` to add the app's lock importer"
+            )
         subprocess.run(LOCK, cwd=root, check=True)
 
 
@@ -180,8 +197,9 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     parser.add_argument("--no-lock", action="store_true", help="leave pnpm-lock.yaml to a later `pnpm install`")
     args = parser.parse_args(argv)
     try:
-        values = fields(root, args.app, args.name, args.description, args.role or args.name, args.group, args.icon,
-                        args.accent)
+        values = fields(
+            root, args.app, args.name, args.description, args.role or args.name, args.group, args.icon, args.accent
+        )
         format_app(root, write_app(root, values))
         try:
             regenerate(root, lock=not args.no_lock)

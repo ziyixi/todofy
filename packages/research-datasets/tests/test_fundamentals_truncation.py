@@ -68,9 +68,7 @@ INSTANT = {
 
 
 def new_york(day: date, hour: int, minute: int) -> pd.Timestamp:
-    return pd.Timestamp(datetime.combine(day, time(hour, minute), NEW_YORK)).tz_convert(
-        "UTC"
-    )
+    return pd.Timestamp(datetime.combine(day, time(hour, minute), NEW_YORK)).tz_convert("UTC")
 
 
 def iso(value: pd.Timestamp) -> str:
@@ -205,17 +203,13 @@ class Issuer:
                         self.emit(tag, ytd, start, end, form, public, accession)
                     three_month = not (annual or twelve or tag in YTD_ONLY)
                     if three_month and (q == 0 or rng.random() < 0.8):
-                        self.emit(
-                            tag, ytd / (q + 1), q_start, end, form, public, accession
-                        )
+                        self.emit(tag, ytd / (q + 1), q_start, end, form, public, accession)
                     # The prior-year comparative, sometimes restated.
                     if prior is not None and rng.random() < 0.7:
                         key = (tag, prior[0], prior[1][q])
                         if key in prior[2]:
                             restated = prior[2][key] * rng.choice((1, 1, 1, 0.95, 1.2))
-                            self.emit(
-                                tag, restated, key[1], key[2], form, public, accession
-                            )
+                            self.emit(tag, restated, key[1], key[2], form, public, accession)
                 for tag in INSTANT:
                     if rng.random() < 0.05:
                         continue
@@ -266,9 +260,7 @@ class Issuer:
                     public_a, accession_a = self.filing(end, lag + rng.choice((20, 90)))
                     tag = rng.choice(list(FLOW))
                     value = reported.get((tag, start, end), 100.0) * 1.07
-                    self.emit(
-                        tag, value, start, end, f"{form}/A", public_a, accession_a
-                    )
+                    self.emit(tag, value, start, end, f"{form}/A", public_a, accession_a)
             prior = (start, ends, reported)
             start = ends[3] + timedelta(days=1)
 
@@ -315,9 +307,7 @@ def random_material(seed: int) -> tuple[dict[str, Any], pd.DataFrame, pd.DataFra
         price = 50.0
         for day in days:
             price = max(1.0, price * (1 + rng.gauss(0, 0.01)))
-            closes.append(
-                {"asset_id": row["asset_id"], "date": day.isoformat(), "close": price}
-            )
+            closes.append({"asset_id": row["asset_id"], "date": day.isoformat(), "close": price})
     material = {
         "manifest": {
             "calendar": [day.isoformat() for day in days],
@@ -361,16 +351,12 @@ def available_at(facts: pd.DataFrame, time_policy: str) -> pd.Series:
     return public.where(public >= observed, observed)
 
 
-def same_day_boundaries(
-    clocks: pd.Series, decisions: pd.Series
-) -> list[tuple[pd.Timedelta, pd.Timestamp]]:
+def same_day_boundaries(clocks: pd.Series, decisions: pd.Series) -> list[tuple[pd.Timedelta, pd.Timestamp]]:
     """(gap, clock) of fact clocks later on a decision day than its 06:00 decision,
     shortest gap first. One nanosecond before such a clock the fact is dropped while
     the same-day decision stays, so a look-ahead window shorter than a day (a date-level
     availability, a grace added to the decision) shows there and rarely elsewhere."""
-    by_day = {
-        instant.tz_convert(NEW_YORK).date(): instant for instant in set(decisions)
-    }
+    by_day = {instant.tz_convert(NEW_YORK).date(): instant for instant in set(decisions)}
     found = []
     for clock in sorted(set(clocks)):
         decision = by_day.get(clock.tz_convert(NEW_YORK).date())
@@ -385,9 +371,7 @@ def outputs(
     splits: pd.DataFrame,
     time_policy: str,
 ) -> dict[str, pd.DataFrame]:
-    derived = derived_fundamentals(
-        material, samples, time_policy=time_policy, provenance=True
-    )
+    derived = derived_fundamentals(material, samples, time_policy=time_policy, provenance=True)
     return {
         "derived": derived,
         "factors": fundamental_factors(derived),
@@ -429,13 +413,9 @@ class TruncationInvarianceTest(unittest.TestCase):
                 # One nanosecond before facts public later on a decision day.
                 boundaries = same_day_boundaries(clocks, decisions)
                 with self.subTest(seed=seed, policy=time_policy, check="boundaries"):
-                    self.assertGreaterEqual(
-                        len(boundaries), BOUNDARY_NEAREST + BOUNDARY_RANDOM
-                    )
+                    self.assertGreaterEqual(len(boundaries), BOUNDARY_NEAREST + BOUNDARY_RANDOM)
                     self.assertLessEqual(boundaries[0][0], timedelta(hours=1))
-                chosen = boundaries[:BOUNDARY_NEAREST] + rng.sample(
-                    boundaries[BOUNDARY_NEAREST:], BOUNDARY_RANDOM
-                )
+                chosen = boundaries[:BOUNDARY_NEAREST] + rng.sample(boundaries[BOUNDARY_NEAREST:], BOUNDARY_RANDOM)
                 picks += [clock - pd.Timedelta(1, "ns") for _, clock in chosen]
                 for cutoff in sorted(set(picks)):
                     past = (decisions <= cutoff).to_numpy()
@@ -452,12 +432,8 @@ class TruncationInvarianceTest(unittest.TestCase):
                         time_policy,
                     )
                     for name, frame in full.items():
-                        with self.subTest(
-                            seed=seed, policy=time_policy, cutoff=str(cutoff), out=name
-                        ):
-                            assert_frame_equal(
-                                frame[past].reset_index(drop=True), truncated[name]
-                            )
+                        with self.subTest(seed=seed, policy=time_policy, cutoff=str(cutoff), out=name):
+                            assert_frame_equal(frame[past].reset_index(drop=True), truncated[name])
 
     def assert_cases_covered(
         self,
@@ -469,16 +445,10 @@ class TruncationInvarianceTest(unittest.TestCase):
         """The histories must reach the paths this guard is about."""
         derived, value = full["derived"], full["valuation"]
         statuses = Counter(
-            str(status)
-            for column in derived.columns
-            if column.endswith("_status")
-            for status in derived[column]
+            str(status) for column in derived.columns if column.endswith("_status") for status in derived[column]
         )
         bases = Counter(
-            str(basis)
-            for column in derived.columns
-            if column.endswith("_basis")
-            for basis in derived[column].dropna()
+            str(basis) for column in derived.columns if column.endswith("_basis") for basis in derived[column].dropna()
         )
         with self.subTest(seed=seed, policy=time_policy, check="coverage"):
             for status in ("ok", "approximate", "annual_only", "stale"):
@@ -493,27 +463,16 @@ class TruncationInvarianceTest(unittest.TestCase):
                 )
             # The twelve-week filer (always issuer 2) reaches its own fiscal slots: a Q3
             # from the 36- and 24-week YTDs, a Q4 from the 364/371-day year less 36 weeks.
-            revenue = facts[
-                facts["cik"].eq(f"{2:010d}")
-                & facts["tag"].eq("Revenues")
-                & facts["period_start"].notna()
-            ]
-            length = (
-                pd.to_datetime(revenue["period_end"])
-                - pd.to_datetime(revenue["period_start"])
-            ).dt.days + 1
-            quarters = derived[
-                derived["asset_id"].eq(asset(2)) & derived["revenue_q_value"].notna()
-            ]
+            revenue = facts[facts["cik"].eq(f"{2:010d}") & facts["tag"].eq("Revenues") & facts["period_start"].notna()]
+            length = (pd.to_datetime(revenue["period_end"]) - pd.to_datetime(revenue["period_start"])).dt.days + 1
+            quarters = derived[derived["asset_id"].eq(asset(2)) & derived["revenue_q_value"].notna()]
             ends = quarters["revenue_q_period_end"].astype(str)
             for days, basis in (
                 ({252}, "ytd_difference"),
                 ({364, 371}, "fy_minus_ytd"),
             ):
                 slot = ends.isin(set(revenue.loc[length.isin(days), "period_end"]))
-                self.assertTrue(
-                    quarters.loc[slot, "revenue_q_basis"].eq(basis).any(), basis
-                )
+                self.assertTrue(quarters.loc[slot, "revenue_q_basis"].eq(basis).any(), basis)
 
 
 if __name__ == "__main__":

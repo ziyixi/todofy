@@ -65,9 +65,7 @@ OTHER_MODEL = "other/model-x"
 
 # Digest of "group:operator_hash" lines for the enabled default-recipe groups, captured
 # from the unmodified 2.8.4 builders. A change means a cached production part rebuilds.
-DEFAULT_OPERATOR_HASH_DIGEST = (
-    "6333305f687d2fa78633ff3099539ddb41ddf61386638475bb8eb9fa59c991fe"
-)
+DEFAULT_OPERATOR_HASH_DIGEST = "6333305f687d2fa78633ff3099539ddb41ddf61386638475bb8eb9fa59c991fe"
 
 
 def _default_operator_hash_lines() -> list[str]:
@@ -85,9 +83,7 @@ def _default_operator_hash_lines() -> list[str]:
     return lines
 
 
-def _anchor_frame(
-    rows: list[tuple[str, date, int]], extra: dict[str, list[Any]] | None = None
-) -> pd.DataFrame:
+def _anchor_frame(rows: list[tuple[str, date, int]], extra: dict[str, list[Any]] | None = None) -> pd.DataFrame:
     """Anchors with ``decision_at`` given as UTC nanoseconds."""
     frame = pd.DataFrame(
         {
@@ -129,9 +125,7 @@ def _rich_version(sessions: list[date], *, nt_on: date | None = None) -> Any:
     ver = _build_rich_synthetic_version(sessions=sessions)
     if nt_on is not None:
         ev = ver._families["event_observations"]
-        ver._families["event_observations"] = pd.concat(
-            [ev, pd.DataFrame([_nt_event(nt_on)])], ignore_index=True
-        )
+        ver._families["event_observations"] = pd.concat([ev, pd.DataFrame([_nt_event(nt_on)])], ignore_index=True)
         ver.manifest["data_families"]["event_observations"]["rows"] += 1
     return ver
 
@@ -160,9 +154,7 @@ def _add_earnings(ver: Any, sessions: list[date]) -> None:
                 "reaction_session_initial": react.isoformat() if react else None,
                 "reaction_session": react.isoformat() if react else None,
                 "volume_ratio_reaction": 1.5,
-                "reaction_known_at": f"{react.isoformat()}T21:00:00Z"
-                if react
-                else None,
+                "reaction_known_at": f"{react.isoformat()}T21:00:00Z" if react else None,
             }
         )
     ver._families["earnings_announcements"] = pd.DataFrame(rows)
@@ -205,9 +197,7 @@ class RawDiagnosticsTests(unittest.TestCase):
             ver = _rich_version(sessions)
             if values is not None:
                 _add_later_restatement(ver, "2024-07-16", values)
-            out = raw_diagnostics(
-                ver, anchors, time_policy=POLICY, columns=["raw_fq_restated"]
-            )
+            out = raw_diagnostics(ver, anchors, time_policy=POLICY, columns=["raw_fq_restated"])
             return out["raw_fq_restated"].astype(float).tolist()
 
         self.assertEqual(flags(None), [0.0, 1.0, 1.0])
@@ -234,9 +224,7 @@ class RawDiagnosticsTests(unittest.TestCase):
         )
         pd.testing.assert_frame_equal(hist.drop(columns="revisions"), plain)
         q1 = hist[hist["period_end"] == date(2024, 3, 31)].set_index("concept")
-        self.assertEqual(
-            [v for _, v in q1.loc["net_income", "revisions"]], [60e6, 70e6]
-        )
+        self.assertEqual([v for _, v in q1.loc["net_income", "revisions"]], [60e6, 70e6])
         self.assertEqual([v for _, v in q1.loc["revenue", "revisions"]], [450e6, 460e6])
 
     def test_earnings_next_days_and_basis_match_the_earnings_group(self) -> None:
@@ -254,19 +242,13 @@ class RawDiagnosticsTests(unittest.TestCase):
             ver._client = SimpleNamespace(cache_dir=Path(tmp) / "cache")
             mat = research_datasets.materialize(ver, recipe_yaml=recipe)
             cols = ["raw_earn_days_until_next", "earn_next_basis"]
-            fresh = raw_diagnostics(
-                ver, mat.anchors.frame, time_policy=POLICY, columns=cols
-            )
-            reused = raw_diagnostics(
-                ver, mat.anchors.frame, time_policy=POLICY, columns=cols, x=mat.X
-            )
+            fresh = raw_diagnostics(ver, mat.anchors.frame, time_policy=POLICY, columns=cols)
+            reused = raw_diagnostics(ver, mat.anchors.frame, time_policy=POLICY, columns=cols, x=mat.X)
         ref = mat.X["earn_days_until_next_est"].to_numpy(dtype=np.float32)
         a1 = (mat.anchors.frame["asset_id"] == ASSET_1).to_numpy()
         self.assertTrue(np.isfinite(ref[a1]).all())
         for out in (fresh, reused):
-            np.testing.assert_array_equal(
-                out["raw_earn_days_until_next"].to_numpy(dtype=np.float32), ref
-            )
+            np.testing.assert_array_equal(out["raw_earn_days_until_next"].to_numpy(dtype=np.float32), ref)
             self.assertEqual(set(out.loc[a1, "earn_next_basis"]), {"prior_year_lag"})
             self.assertTrue(out.loc[~a1, "earn_next_basis"].isna().all())
             self.assertEqual(
@@ -291,15 +273,9 @@ class RawDiagnosticsTests(unittest.TestCase):
             time_policy=POLICY,
             columns=["raw_market_cap_usd", "raw_adv21_usd"],
         )
-        np.testing.assert_array_equal(
-            out["raw_market_cap_usd"].to_numpy(), [np.nan, 1.0e9, np.nan, np.nan]
-        )
-        np.testing.assert_array_equal(
-            out["raw_adv21_usd"].to_numpy(), [1.0, 2.0, 3.0, np.nan]
-        )
-        self.assertEqual(
-            out.attrs["raw_diagnostics"]["market_cap_out_of_bounds_rows"], 2
-        )
+        np.testing.assert_array_equal(out["raw_market_cap_usd"].to_numpy(), [np.nan, 1.0e9, np.nan, np.nan])
+        np.testing.assert_array_equal(out["raw_adv21_usd"].to_numpy(), [1.0, 2.0, 3.0, np.nan])
+        self.assertEqual(out.attrs["raw_diagnostics"]["market_cap_out_of_bounds_rows"], 2)
         # The bound lives only in the diagnostic: the anchors keep their raw values.
         self.assertEqual(float(anchors["market_cap_usd"].iloc[2]), 3.0e13)
         with self.assertRaisesRegex(ValueError, "RAW_DIAGNOSTICS_UNKNOWN_COLUMN"):
@@ -332,9 +308,7 @@ class RawDiagnosticsTests(unittest.TestCase):
             time_policy=POLICY,
             columns=["raw_veto_nt_90d", "raw_veto_non_reliance_365d"],
         )
-        np.testing.assert_array_equal(
-            out["raw_veto_nt_90d"].to_numpy(), [0.0, 1.0, 1.0, 1.0, 0.0, 0.0]
-        )
+        np.testing.assert_array_equal(out["raw_veto_nt_90d"].to_numpy(), [0.0, 1.0, 1.0, 1.0, 0.0, 0.0])
         self.assertEqual(out.attrs["raw_diagnostics"]["nt_rows"], 3)
         # An invalid decision instant is unknown, never "no veto".
         flag = sec_kind_window_flag(
@@ -361,9 +335,7 @@ class RawDiagnosticsTests(unittest.TestCase):
             mat = research_datasets.materialize(ver, recipe_yaml=recipe)
             x_before = mat.X.copy()
             anc_before = mat.anchors.frame.copy()
-            diag = raw_diagnostics(
-                ver, mat.anchors.frame, time_policy=POLICY, stores=mat.stores, x=mat.X
-            )
+            diag = raw_diagnostics(ver, mat.anchors.frame, time_policy=POLICY, stores=mat.stores, x=mat.X)
             self.assertEqual(list(diag.columns), list(RAW_DIAGNOSTIC_COLUMNS))
             self.assertFalse(set(diag.columns) & set(mat.X.columns))
             pd.testing.assert_frame_equal(mat.X, x_before)
@@ -384,9 +356,7 @@ class RawDiagnosticsTests(unittest.TestCase):
                 time_policy=POLICY,
                 columns=["raw_veto_non_reliance_365d"],
             )
-            np.testing.assert_array_equal(
-                fresh["raw_veto_non_reliance_365d"].to_numpy()[ok], ref[ok]
-            )
+            np.testing.assert_array_equal(fresh["raw_veto_non_reliance_365d"].to_numpy()[ok], ref[ok])
 
             af = mat.anchors.frame
             a1 = (af["asset_id"] == ASSET_1).to_numpy()
@@ -403,9 +373,7 @@ class RawDiagnosticsTests(unittest.TestCase):
             self.assertTrue(np.all(fq[before][np.isfinite(fq[before])] == 0.0))
             self.assertTrue(np.all(fq[after] == 1.0))
             # No 8-K structured events in this fixture.
-            self.assertIn(
-                "sec_8k_events", diag.attrs["raw_diagnostics"]["missing_sources"]
-            )
+            self.assertIn("sec_8k_events", diag.attrs["raw_diagnostics"]["missing_sources"])
             self.assertIn(
                 "earnings_announcements",
                 diag.attrs["raw_diagnostics"]["missing_sources"],
@@ -467,9 +435,7 @@ class RawDiagnosticsTests(unittest.TestCase):
                 (ASSET_2, sessions[18], dec[3]),
             ]
         )
-        out = raw_diagnostics(
-            ver, anchors, time_policy=POLICY, columns=["raw_ev8k_model_ids_90d"]
-        )
+        out = raw_diagnostics(ver, anchors, time_policy=POLICY, columns=["raw_ev8k_model_ids_90d"])
         self.assertEqual(
             out["raw_ev8k_model_ids_90d"].tolist(),
             ["model-a", "model-a|model-b", "", ""],
@@ -552,9 +518,7 @@ class TrainingViewRawTests(unittest.TestCase):
             loaded = load_training_bundle(ver, progress=False, recipe_yaml=recipe)
             self.assertEqual(loaded.macro_store.time_policy, "observed_content")
             for include_stores in (True, False):
-                view = slice_training_view(
-                    loaded, as_of=sessions[-1], pad_to=8, include_stores=include_stores
-                )
+                view = slice_training_view(loaded, as_of=sessions[-1], pad_to=8, include_stores=include_stores)
                 self.assertEqual(view.macro_store is None, not include_stores)
                 with patch.object(rd_mod, "raw_diagnostics", side_effect=spy):
                     out = view.raw_diagnostics(ver, columns=["raw_veto_nt_90d"])
@@ -566,9 +530,7 @@ class TrainingViewRawTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "RAW_DIAGNOSTICS_DATASET_MISMATCH"):
                 view.raw_diagnostics(other, columns=["raw_veto_nt_90d"])
             unknown = dataclasses.replace(view, _source_bundle=None, macro_store=None)
-            with self.assertRaisesRegex(
-                ValueError, "RAW_DIAGNOSTICS_TIME_POLICY_UNKNOWN"
-            ):
+            with self.assertRaisesRegex(ValueError, "RAW_DIAGNOSTICS_TIME_POLICY_UNKNOWN"):
                 unknown.raw_diagnostics(ver, columns=["raw_veto_nt_90d"])
             # The public reader takes no default policy.
             with self.assertRaises(TypeError):
@@ -596,9 +558,7 @@ class TrainingViewRawTests(unittest.TestCase):
             bundle_dir = root / "server-bundle"
             base_ver = _build_rich_synthetic_version(sessions=sessions)
             base_ver._client = SimpleNamespace(cache_dir=root / "build-cache")
-            metadata = build_server_training_bundle(
-                base_ver, bundle_dir, recipe_yaml=recipe, benchmark="SPY"
-            )
+            metadata = build_server_training_bundle(base_ver, bundle_dir, recipe_yaml=recipe, benchmark="SPY")
 
             def version(name: str, *, server: bool) -> Any:
                 ver = _build_rich_synthetic_version(sessions=sessions)
@@ -616,9 +576,7 @@ class TrainingViewRawTests(unittest.TestCase):
                             },
                         }
                     }
-                    ver._client._artifact = lambda item, on_chunk=None: (
-                        bundle_dir / str(item["key"]).rsplit("/", 1)[-1]
-                    )
+                    ver._client._artifact = lambda item, on_chunk=None: bundle_dir / str(item["key"]).rsplit("/", 1)[-1]
                     ver._client._artifact_cached = lambda _: True
                 return ver
 
@@ -662,9 +620,7 @@ class TrainingViewRawTests(unittest.TestCase):
                 for j, col in enumerate(cols):
                     ctype = summary.loc[col, "column_type"]
                     if ctype in {"tier2_c_binary", "tier2_c_sparse", "tier2_d_macro"}:
-                        np.testing.assert_array_equal(
-                            mask[:, j], c_mask[:, j], err_msg=col
-                        )
+                        np.testing.assert_array_equal(mask[:, j], c_mask[:, j], err_msg=col)
                         self.assertEqual(summary.loc[col, "basis"], "exact", col)
                         self.assertEqual(c_summary.loc[col, "basis"], "exact", col)
                 # A binary 0 on the live row is "no event", never missing.
@@ -676,11 +632,7 @@ class TrainingViewRawTests(unittest.TestCase):
                     diag["raw_veto_non_reliance_365d"].to_numpy(),
                     c_diag["raw_veto_non_reliance_365d"].to_numpy(),
                 )
-                self.assertTrue(
-                    np.isfinite(
-                        diag["raw_veto_non_reliance_365d"].to_numpy()[tail]
-                    ).all()
-                )
+                self.assertTrue(np.isfinite(diag["raw_veto_non_reliance_365d"].to_numpy()[tail]).all())
 
             # Without any pre-fill source a binary 0 still never counts as missing.
             blind = slice_training_view(
@@ -711,19 +663,13 @@ class TrainingViewRawTests(unittest.TestCase):
             bundle_dir.rename(archive_dir)
             descriptor = {"key": f"{key_prefix}/bundle.json", **meta["bundle_json"]}
             manifest = {**ver.manifest, "training_bundle": {"bundle_json": descriptor}}
-            (root / f"datasets/{ver.id}/manifest.json").write_text(
-                json.dumps(manifest), encoding="utf-8"
-            )
-            frozen = load_training_bundle(
-                research_datasets.load_local(root, ver.id), progress=False
-            )
+            (root / f"datasets/{ver.id}/manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            frozen = load_training_bundle(research_datasets.load_local(root, ver.id), progress=False)
             self.assertTrue(frozen.bundle_id.startswith("tb-v2-"))
 
             views = {}
             for name, loaded in (("local", local), ("frozen", frozen)):
-                view = slice_training_view(
-                    loaded, as_of=sessions[60], fit_end=sessions[40], pad_to=8
-                )
+                view = slice_training_view(loaded, as_of=sessions[60], fit_end=sessions[40], pad_to=8)
                 x_before = view.X.copy()
                 y_before = view.y.copy()
                 anc_before = view.anchors.copy()
@@ -736,15 +682,9 @@ class TrainingViewRawTests(unittest.TestCase):
                 pd.testing.assert_frame_equal(view.anchors, anc_before)
                 self.assertEqual(mask.shape, view.X.shape)
                 self.assertEqual(mask.dtype, np.bool_)
-                self.assertEqual(
-                    packed.shape, (len(view.X), math.ceil(view.X.shape[1] / 8))
-                )
-                np.testing.assert_array_equal(
-                    unpack_missing_mask(packed, view.X.shape[1]), mask
-                )
-                np.testing.assert_array_equal(
-                    unpack_missing_mask(pack_missing_mask(mask), mask.shape[1]), mask
-                )
+                self.assertEqual(packed.shape, (len(view.X), math.ceil(view.X.shape[1] / 8)))
+                np.testing.assert_array_equal(unpack_missing_mask(packed, view.X.shape[1]), mask)
+                np.testing.assert_array_equal(unpack_missing_mask(pack_missing_mask(mask), mask.shape[1]), mask)
                 self.assertEqual(list(summary.index), list(view.X.columns))
                 self.assertEqual(
                     list(summary.columns),
@@ -772,9 +712,7 @@ class TrainingViewRawTests(unittest.TestCase):
             # The frozen bundle: binary/sparse columns stay exact, ranked ones are heuristic.
             f_view, f_mask, f_summary = views["frozen"]
             self.assertEqual(f_summary.loc["pmom_ret_21d", "basis"], "zero_heuristic")
-            self.assertEqual(
-                f_summary.loc["restate_sec_non_reliance_365d", "basis"], "exact"
-            )
+            self.assertEqual(f_summary.loc["restate_sec_non_reliance_365d", "basis"], "exact")
             self.assertEqual(f_summary.attrs["source"], "bundle_tier1")
             j = list(f_view.X.columns).index("restate_sec_non_reliance_365d")
             jl = list(view.X.columns).index("restate_sec_non_reliance_365d")
@@ -791,9 +729,7 @@ class TrainingViewRawTests(unittest.TestCase):
                 self.assertEqual(v.transform_state["raw_diagnostics"], "legacy_partial")
                 nr = diag["raw_veto_non_reliance_365d"].to_numpy(dtype=np.float32)
                 rid = v.anchors["row_id"].to_numpy(dtype=np.int64)
-                ref = mat.X["restate_sec_non_reliance_365d"].to_numpy(dtype=np.float32)[
-                    rid
-                ]
+                ref = mat.X["restate_sec_non_reliance_365d"].to_numpy(dtype=np.float32)[rid]
                 np.testing.assert_array_equal(nr, ref)
                 mc = diag["raw_market_cap_usd"].to_numpy()
                 self.assertTrue(np.all(np.isnan(mc) | (mc <= 2.0e13)))
@@ -951,9 +887,7 @@ def _insider_rows(
     return rows
 
 
-def _insider_checks(
-    year: int, *, skip: tuple[str, ...] = (), month_end: date | None = None
-) -> list[dict[str, Any]]:
+def _insider_checks(year: int, *, skip: tuple[str, ...] = (), month_end: date | None = None) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for y in range(year - 3, year + 1):
         for q in range(1, 5):
@@ -983,9 +917,7 @@ def _insider_checks(
     return rows
 
 
-def _insider_version(
-    sessions: list[date], tx: list[dict[str, Any]], checks: list[dict[str, Any]]
-) -> SyntheticVersion:
+def _insider_version(sessions: list[date], tx: list[dict[str, Any]], checks: list[dict[str, Any]]) -> SyntheticVersion:
     return SyntheticVersion(
         calendar=sessions,
         universe=[
@@ -1013,10 +945,7 @@ def _insider_candidates(sessions: list[date]) -> pd.DataFrame:
                 "asset_id": ASSET_1,
                 "signal_session": sessions[idx],
                 "entry_session": entry,
-                "decision_at": pd.Timestamp(entry)
-                .tz_localize("America/New_York")
-                .replace(hour=6)
-                .tz_convert("UTC"),
+                "decision_at": pd.Timestamp(entry).tz_localize("America/New_York").replace(hour=6).tz_convert("UTC"),
                 "in_universe": True,
                 "is_benchmark": False,
             }
@@ -1087,9 +1016,7 @@ class InsiderOpportunisticTests(unittest.TestCase):
             if col != "ins_opp_classifiable":
                 self.assertTrue(out[col].isna().all(), col)
         # Data that only starts mid-year is never classifiable for that window.
-        out_2019 = self._run(
-            _insider_rows(2023), _insider_checks(2023, skip=("2020q1", "2020q2"))
-        )
+        out_2019 = self._run(_insider_rows(2023), _insider_checks(2023, skip=("2020q1", "2020q2")))
         self.assertEqual(out_2019["ins_opp_classifiable"].tolist(), [0.0, 0.0])
 
     def test_value_scaling_is_nan_for_implausible_market_cap(self) -> None:
@@ -1102,9 +1029,7 @@ class InsiderOpportunisticTests(unittest.TestCase):
         self.assertEqual(out["ins_opp_buyers_90d"].tolist(), [3.0, 3.0])
 
     def test_uncovered_recent_window_gives_nan_windows(self) -> None:
-        checks = [
-            c for c in _insider_checks(2023) if c["source"] != "sec_insider_daily"
-        ]
+        checks = [c for c in _insider_checks(2023) if c["source"] != "sec_insider_daily"]
         checks = [c for c in checks if c["unit_key"] != "2023q2"]
         out = self._run(_insider_rows(2023), checks)
         self.assertEqual(out["ins_opp_classifiable"].tolist(), [1.0, 1.0])
@@ -1144,9 +1069,7 @@ def _embedding_version(sessions: list[date]) -> tuple[Any, dict[str, np.ndarray]
     other = np.zeros(dim, dtype=np.float32)
     other[1] = 1.0
 
-    def emb(
-        acc: str, cik: str, day: date, vec: np.ndarray, model: str
-    ) -> dict[str, Any]:
+    def emb(acc: str, cik: str, day: date, vec: np.ndarray, model: str) -> dict[str, Any]:
         return {
             "accession": acc,
             "cik": cik,
@@ -1269,9 +1192,7 @@ class EmbeddingPeerRelativeTests(unittest.TestCase):
     def test_peer_relative_formula_model_filter_and_missing_dependencies(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            mat = research_datasets.materialize(
-                self.ver, recipe_yaml=self.recipe, cache_dir=root / "mat"
-            )
+            mat = research_datasets.materialize(self.ver, recipe_yaml=self.recipe, cache_dir=root / "mat")
             self.assertEqual(
                 mat.report["recomputed_groups"],
                 ["llm_filing_semantics", "embedding_peer_relative"],
@@ -1293,11 +1214,7 @@ class EmbeddingPeerRelativeTests(unittest.TestCase):
 
             af = mat.anchors.frame
             cik_of = {ASSET_1: CIK_1, ASSET_2: CIK_2, ASSET_3: CIK_3}
-            cos = {
-                (a, b): float(np.dot(self.vecs[a], self.vecs[b]))
-                for a in self.vecs
-                for b in self.vecs
-            }
+            cos = {(a, b): float(np.dot(self.vecs[a], self.vecs[b])) for a in self.vecs for b in self.vecs}
             checked = 0
             for col_out, col_src in (
                 ("emb_rel_ev8k_mna_sentiment", "ev8k_mna_sentiment"),
@@ -1307,19 +1224,14 @@ class EmbeddingPeerRelativeTests(unittest.TestCase):
                     rows = af.index[af["signal_session"] == s]
                     if len(rows) != 3 or s <= self.sessions[5]:
                         continue
-                    vals = {
-                        cik_of[str(af.loc[r, "asset_id"])]: float(mat.X.loc[r, col_src])
-                        for r in rows
-                    }
+                    vals = {cik_of[str(af.loc[r, "asset_id"])]: float(mat.X.loc[r, col_src]) for r in rows}
                     for r in rows:
                         me = cik_of[str(af.loc[r, "asset_id"])]
                         peers = [c for c in vals if c != me]
                         w = np.array([cos[(me, c)] for c in peers])
                         pv = np.array([vals[c] for c in peers])
                         expected = vals[me] - float(np.dot(w, pv) / w.sum())
-                        self.assertAlmostEqual(
-                            float(mat.X.loc[r, col_out]), expected, places=5
-                        )
+                        self.assertAlmostEqual(float(mat.X.loc[r, col_out]), expected, places=5)
                         self.assertEqual(float(mat.X.loc[r, "emb_rel_n_peers"]), 2.0)
                         checked += 1
             self.assertGreater(checked, 20)
@@ -1337,38 +1249,21 @@ class EmbeddingPeerRelativeTests(unittest.TestCase):
                     },
                 },
             }
-            mat_o = research_datasets.materialize(
-                self.ver, recipe_yaml=other, cache_dir=root / "mat"
-            )
+            mat_o = research_datasets.materialize(self.ver, recipe_yaml=other, cache_dir=root / "mat")
             self.assertEqual(
                 mat_o.report["group_reports"]["embedding_peer_relative"]["model_id"],
                 OTHER_MODEL,
             )
-            a2_late = (af["asset_id"] == ASSET_2) & (
-                af["signal_session"] > self.sessions[21]
-            )
-            self.assertTrue(
-                (mat_o.X.loc[a2_late, "emb_rel_n_peers"] == 0.0).all() and a2_late.any()
-            )
-            self.assertTrue(
-                mat_o.X.loc[af["asset_id"] == ASSET_1, "emb_rel_n_peers"].isna().all()
-            )
-            self.assertTrue(
-                mat_o.X[[c for c in EMB_REL_COLUMNS if c != "emb_rel_n_peers"]]
-                .isna()
-                .all()
-                .all()
-            )
+            a2_late = (af["asset_id"] == ASSET_2) & (af["signal_session"] > self.sessions[21])
+            self.assertTrue((mat_o.X.loc[a2_late, "emb_rel_n_peers"] == 0.0).all() and a2_late.any())
+            self.assertTrue(mat_o.X.loc[af["asset_id"] == ASSET_1, "emb_rel_n_peers"].isna().all())
+            self.assertTrue(mat_o.X[[c for c in EMB_REL_COLUMNS if c != "emb_rel_n_peers"]].isna().all().all())
 
     def test_cache_invalidates_when_a_dependency_changes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cache = Path(tmp) / "mat"
-            research_datasets.materialize(
-                self.ver, recipe_yaml=self.recipe, cache_dir=cache
-            )
-            warm = research_datasets.materialize(
-                self.ver, recipe_yaml=self.recipe, cache_dir=cache
-            )
+            research_datasets.materialize(self.ver, recipe_yaml=self.recipe, cache_dir=cache)
+            warm = research_datasets.materialize(self.ver, recipe_yaml=self.recipe, cache_dir=cache)
             self.assertEqual(warm.report["recomputed_groups"], [])
             self.assertNotIn("group_reports", warm.report)
             changed = {
@@ -1381,9 +1276,7 @@ class EmbeddingPeerRelativeTests(unittest.TestCase):
                     },
                 },
             }
-            cold = research_datasets.materialize(
-                self.ver, recipe_yaml=changed, cache_dir=cache
-            )
+            cold = research_datasets.materialize(self.ver, recipe_yaml=changed, cache_dir=cache)
             self.assertEqual(
                 cold.report["recomputed_groups"],
                 ["llm_filing_semantics", "embedding_peer_relative"],
@@ -1391,16 +1284,10 @@ class EmbeddingPeerRelativeTests(unittest.TestCase):
             # Without the dependency in the recipe the hash changes again (absent marker).
             alone = {
                 **self.recipe,
-                "feature_groups": {
-                    "embedding_peer_relative": {"enabled": True, "top_k": 5}
-                },
+                "feature_groups": {"embedding_peer_relative": {"enabled": True, "top_k": 5}},
             }
-            solo = research_datasets.materialize(
-                self.ver, recipe_yaml=alone, cache_dir=cache
-            )
-            self.assertEqual(
-                solo.report["recomputed_groups"], ["embedding_peer_relative"]
-            )
+            solo = research_datasets.materialize(self.ver, recipe_yaml=alone, cache_dir=cache)
+            self.assertEqual(solo.report["recomputed_groups"], ["embedding_peer_relative"])
             self.assertIn(
                 "llm_filing_semantics",
                 solo.report["group_reports"]["missing_dependencies"],
@@ -1417,14 +1304,10 @@ class EmbeddingPeerRelativeTests(unittest.TestCase):
             "feature_groups": {"insider_opportunistic": {"enabled": True}},
         }
         with tempfile.TemporaryDirectory() as tmp:
-            mat = research_datasets.materialize(
-                self.ver, recipe_yaml=recipe, cache_dir=Path(tmp) / "mat"
-            )
+            mat = research_datasets.materialize(self.ver, recipe_yaml=recipe, cache_dir=Path(tmp) / "mat")
             self.assertEqual(list(mat.X.columns), list(INSIDER_OPP_COLUMNS))
             samples = mat.anchors.frame[["asset_id", "signal_session", "decision_at"]]
-            direct = insider_opportunistic_features(
-                self.ver, samples, time_policy="public_reconstructed"
-            )
+            direct = insider_opportunistic_features(self.ver, samples, time_policy="public_reconstructed")
             np.testing.assert_allclose(
                 mat.X.to_numpy(dtype=np.float64),
                 direct.to_numpy(dtype=np.float64).astype(np.float32),

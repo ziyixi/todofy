@@ -98,19 +98,16 @@ def _pod_status(pod: dict) -> tuple[str, int]:
     if not isinstance(containers, list) or not isinstance(init, list):
         raise TypeError("invalid_pod_status")
     restarts = sum(item.get("restartCount", 0) for item in containers + init)
-    if not _count(restarts) or any(
-        not _count(item.get("restartCount", 0)) for item in containers + init
-    ):
+    if not _count(restarts) or any(not _count(item.get("restartCount", 0)) for item in containers + init):
         raise ValueError("invalid_pod_restarts")
     if phase == "Pending":
         return "starting", restarts
     if phase != "Running" or not containers:
         return "unknown", restarts
     conditions = status.get("conditions", [])
-    ready = any(
-        item.get("type") == "Ready" and item.get("status") == "True"
-        for item in conditions
-    ) and all(item.get("ready") is True for item in containers)
+    ready = any(item.get("type") == "Ready" and item.get("status") == "True" for item in conditions) and all(
+        item.get("ready") is True for item in containers
+    )
     return "ready" if ready else "degraded", restarts
 
 
@@ -127,10 +124,7 @@ def _observation(deployment: dict, pods: list[dict], key: str) -> dict[str, obje
         containers = spec["template"]["spec"]["containers"]
         if not isinstance(containers, list) or not 1 <= len(containers) <= 16:
             return row
-        row["readiness_probe"] = all(
-            isinstance(container.get("readinessProbe"), dict)
-            for container in containers
-        )
+        row["readiness_probe"] = all(isinstance(container.get("readinessProbe"), dict) for container in containers)
         desired = spec.get("replicas", 1)
         ready = status.get("readyReplicas", 0)
         generation = deployment["metadata"].get("generation")
@@ -149,14 +143,8 @@ def _observation(deployment: dict, pods: list[dict], key: str) -> dict[str, obje
         if observed > generation:
             return row
         failed = any(
-            (
-                condition.get("type") == "Progressing"
-                and condition.get("status") == "False"
-            )
-            or (
-                condition.get("type") == "ReplicaFailure"
-                and condition.get("status") == "True"
-            )
+            (condition.get("type") == "Progressing" and condition.get("status") == "False")
+            or (condition.get("type") == "ReplicaFailure" and condition.get("status") == "True")
             for condition in status.get("conditions", [])
         )
         if desired > 0 and failed:
@@ -198,12 +186,8 @@ def _schedule(cronjob: dict, key: str) -> dict[str, object]:
         active = status.get("active", [])
         if type(suspended) is not bool or not isinstance(active, list):
             return row
-        scheduled, succeeded = (
-            status.get(name) for name in ("lastScheduleTime", "lastSuccessfulTime")
-        )
-        if (scheduled is not None and _time(scheduled) is None) or (
-            succeeded is not None and _time(succeeded) is None
-        ):
+        scheduled, succeeded = (status.get(name) for name in ("lastScheduleTime", "lastSuccessfulTime"))
+        if (scheduled is not None and _time(scheduled) is None) or (succeeded is not None and _time(succeeded) is None):
             return row
         row.update(suspended=suspended, active_count=min(len(active), MAX_COUNT))
         if scheduled is not None:
@@ -229,17 +213,13 @@ def _app(metadata: dict) -> str | None:
     return app if isinstance(app, str) and WORKLOAD_KEY.fullmatch(app) else None
 
 
-def inventory(
-    deployments: object, pods: object, cronjobs: object = None
-) -> tuple[dict[str, object], list]:
+def inventory(deployments: object, pods: object, cronjobs: object = None) -> tuple[dict[str, object], list]:
     """Public aliases, apps and counts only; return selected Pods separately for the metrics join. CronJobs that could
     not be read (None) leave the inventory incomplete."""
     unavailable = {"state": "unavailable", "workloads": [], "jobs": []}
     deployments, deployment_truncated = _items(deployments)
     pods, pod_truncated = _items(pods, pods=True)
-    schedules, schedule_truncated = (
-        _items(cronjobs) if cronjobs is not None else ([], True)
-    )
+    schedules, schedule_truncated = _items(cronjobs) if cronjobs is not None else ([], True)
     if deployments is None or pods is None or schedules is None:
         return unavailable, []
     # Partial lists cannot establish unique aliases or complete per-workload counts.
@@ -257,12 +237,7 @@ def inventory(
                 return unavailable, []
             key = workload_key(metadata.get("labels"))
             namespace = metadata.get("namespace")
-            if (
-                key is None
-                or not isinstance(namespace, str)
-                or not namespace
-                or key in declared
-            ):
+            if key is None or not isinstance(namespace, str) or not namespace or key in declared:
                 return unavailable, []
             if key in namespaces and namespaces[key] != namespace:
                 return unavailable, []
@@ -273,12 +248,7 @@ def inventory(
         if kind == "deployment":
             row = _observation(
                 item,
-                [
-                    pod
-                    for pod in pods
-                    if selected[pod["metadata"]["namespace"], pod["metadata"]["name"]]
-                    == key
-                ],
+                [pod for pod in pods if selected[pod["metadata"]["namespace"], pod["metadata"]["name"]] == key],
                 key,
             )
         else:
@@ -288,11 +258,7 @@ def inventory(
             row["app"] = app
         rows[kind].append(row)
     workloads, jobs = rows["deployment"], rows["cronjob"]
-    complete = (
-        len(workloads) <= MAX_DEPLOYMENTS
-        and len(jobs) <= MAX_JOBS
-        and not schedule_truncated
-    )
+    complete = len(workloads) <= MAX_DEPLOYMENTS and len(jobs) <= MAX_JOBS and not schedule_truncated
     return {
         "state": "observed" if complete else "truncated",
         "workloads": workloads[:MAX_DEPLOYMENTS],

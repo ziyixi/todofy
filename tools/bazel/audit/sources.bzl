@@ -101,3 +101,25 @@ source_manifest = rule(
     attrs = {"srcs": attr.label(mandatory = True)},
     outputs = {"out": "%{name}.json"},
 )
+
+def _source_subset_impl(ctx):
+    files = [
+        source
+        for source in ctx.attr.srcs[DefaultInfo].files.to_list()
+        if source.is_source and source.extension in ctx.attr.extensions and
+           not any([source.short_path.startswith(prefix) for prefix in ctx.attr.exclude_prefixes])
+    ]
+    ctx.actions.write(ctx.outputs.out, json.encode(sorted([source.short_path for source in files])))
+    return [DefaultInfo(files = depset([ctx.outputs.out]), runfiles = ctx.runfiles(files = files))]
+
+source_subset = rule(
+    implementation = _source_subset_impl,
+    doc = """A manifest of the repository's source files with some extensions (and those files as runfiles): a
+    whole-repository check of one kind of file, rerun only when such a file changes.""",
+    attrs = {
+        "exclude_prefixes": attr.string_list(doc = "Workspace-relative path prefixes to leave out."),
+        "extensions": attr.string_list(mandatory = True, doc = "File extensions without the dot."),
+        "srcs": attr.label(mandatory = True),
+    },
+    outputs = {"out": "%{name}.json"},
+)

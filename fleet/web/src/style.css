@@ -46,7 +46,13 @@ main {
   margin: 0 auto;
   padding: 20px var(--pc-space-4) 48px;
 }
-h1, h2, h3, p, dl, dd, ul {
+h1,
+h2,
+h3,
+p,
+dl,
+dd,
+ul {
   margin: 0;
 }
 ul {
@@ -56,7 +62,7 @@ ul {
 h1 {
   font-size: clamp(1.5rem, 3.4vw, 1.9rem);
   font-weight: 700;
-  letter-spacing: .01em;
+  letter-spacing: 0.01em;
 }
 h2 {
   font-size: 1.05rem;
@@ -64,7 +70,7 @@ h2 {
   margin-bottom: 14px;
 }
 h3 {
-  font-size: .95rem;
+  font-size: 0.95rem;
   font-weight: 650;
 }
 p + p {
@@ -72,7 +78,7 @@ p + p {
 }
 code {
   font-family: var(--pc-font-mono);
-  font-size: .82rem;
+  font-size: 0.82rem;
   overflow-wrap: anywhere;
   color: var(--fg-2);
 }
@@ -90,7 +96,7 @@ select:focus-visible,
 }
 .muted {
   color: var(--muted);
-  font-size: .87rem;
+  font-size: 0.87rem;
 }
 .visually-hidden {
   position: absolute;
@@ -107,7 +113,7 @@ select:focus-visible,
 }
 button {
   font: inherit;
-  font-size: .9rem;
+  font-size: 0.9rem;
   color: var(--fg);
   border: 1px solid var(--border);
   border-radius: var(--pc-radius-m);
@@ -120,7 +126,7 @@ button:hover {
   background: var(--surface-2);
 }
 button:disabled {
-  opacity: .55;
+  opacity: 0.55;
   cursor: default;
 }
 
@@ -154,13 +160,25 @@ article h3 {
   white-space: nowrap;
   font-weight: 600;
 }
-.mark.ok, .state.ok { color: var(--ok); }
-.mark.warn, .state.warn { color: var(--warn); }
-.mark.bad, .state.bad { color: var(--bad); }
-.mark.unknown, .state.unknown { color: var(--unknown); }
+.mark.ok,
+.state.ok {
+  color: var(--ok);
+}
+.mark.warn,
+.state.warn {
+  color: var(--warn);
+}
+.mark.bad,
+.state.bad {
+  color: var(--bad);
+}
+.mark.unknown,
+.state.unknown {
+  color: var(--unknown);
+}
 .compare-row .mark {
   margin-left: 6px;
-  font-size: .8rem;
+  font-size: 0.8rem;
 }
 .states li {
   display: flex;
@@ -218,7 +236,7 @@ article h3 {
 .node header p {
   margin: 0;
   color: var(--muted);
-  font-size: .87rem;
+  font-size: 0.87rem;
 }
 .tiles {
   display: grid;
@@ -235,12 +253,12 @@ article h3 {
   min-width: 0;
 }
 .tiles dt {
-  font-size: .82rem;
+  font-size: 0.82rem;
   color: var(--muted);
   margin-bottom: 4px;
 }
 .tiles dd {
-  font-size: .85rem;
+  font-size: 0.85rem;
   color: var(--fg-2);
 }
 .tiles dd.value {
@@ -287,8 +305,12 @@ article h3 {
   border-radius: 3px;
   background: var(--accent);
 }
-.meter.warn > span { background: var(--warn-bar); }
-.meter.bad > span { background: var(--bad-bar); }
+.meter.warn > span {
+  background: var(--warn-bar);
+}
+.meter.bad > span {
+  background: var(--bad-bar);
+}
 
 /* Detail lists */
 .counts {
@@ -298,7 +320,7 @@ article h3 {
   margin: 14px 0;
 }
 .counts dt {
-  font-size: .82rem;
+  font-size: 0.82rem;
   color: var(--muted);
 }
 .counts dd {
@@ -321,7 +343,7 @@ article h3 {
 .compare-row dt {
   grid-row: span 2;
   color: var(--muted);
-  font-size: .87rem;
+  font-size: 0.87rem;
 }
 .compare-row dd {
   grid-column: 2;
@@ -336,7 +358,7 @@ article h3 {
   flex: none;
   width: 3em;
   color: var(--muted);
-  font-size: .8rem;
+  font-size: 0.8rem;
 }
 .changes li {
   display: flex;
@@ -347,7 +369,7 @@ article h3 {
 }
 footer {
   margin-top: 24px;
-  font-size: .85rem;
+  font-size: 0.85rem;
   color: var(--muted);
 }
 
@@ -362,7 +384,7 @@ footer {
 .node-name,
 .node-select {
   color: var(--muted);
-  font-size: .9rem;
+  font-size: 0.9rem;
 }
 .node-select select {
   font: inherit;
@@ -399,7 +421,7 @@ footer {
   display: block;
   padding: 5px 12px;
   border-radius: var(--pc-radius-s);
-  font-size: .87rem;
+  font-size: 0.87rem;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -410,14 +432,14 @@ footer {
 }
 .scope-note {
   color: var(--muted);
-  font-size: .82rem;
+  font-size: 0.82rem;
   margin: 12px 0 16px;
 }
 .charts {
-  transition: opacity .2s;
+  transition: opacity 0.2s;
 }
 .charts.refreshing {
-  opacity: .55;
+  opacity: 0.55;
 }
 .chart-grid {
   display: grid;
@@ -446,14 +468,14 @@ footer {
 .chart-sub {
   flex-basis: 100%;
   color: var(--muted);
-  font-size: .8rem;
+  font-size: 0.8rem;
 }
 .legend {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 16px;
   margin: 8px 0 2px;
-  font-size: .82rem;
+  font-size: 0.82rem;
   color: var(--fg-2);
 }
 .legend li,
@@ -499,7 +521,7 @@ footer {
 .reference {
   stroke: var(--tick);
   stroke-width: 1;
-  opacity: .7;
+  opacity: 0.7;
 }
 .crosshair {
   stroke: var(--tick);
@@ -515,7 +537,7 @@ footer {
   display: grid;
   place-items: center;
   color: var(--muted);
-  font-size: .85rem;
+  font-size: 0.85rem;
 }
 .tooltip {
   position: absolute;
@@ -526,7 +548,7 @@ footer {
   border: 1px solid var(--border);
   border-radius: var(--pc-radius-m);
   padding: 8px 10px;
-  font-size: .8rem;
+  font-size: 0.8rem;
   min-width: 132px;
   white-space: nowrap;
   z-index: 2;
@@ -551,7 +573,7 @@ footer {
 }
 .chart-table {
   margin-top: 4px;
-  font-size: .82rem;
+  font-size: 0.82rem;
 }
 .chart-table summary {
   cursor: pointer;
@@ -617,12 +639,12 @@ thead th {
   gap: 20px 24px;
 }
 .chart.compact figcaption h3 {
-  font-size: .85rem;
+  font-size: 0.85rem;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 .chart.compact .chart-latest {
-  font-size: .85rem;
+  font-size: 0.85rem;
 }
 .empty-state p {
   color: var(--fg-2);

@@ -167,11 +167,11 @@
 .sidebar .sidebar-project-toggle svg {
   transition: transform 120ms ease;
 }
-.sidebar .sidebar-project-toggle[aria-expanded="true"] svg {
+.sidebar .sidebar-project-toggle[aria-expanded='true'] svg {
   transform: rotate(90deg);
 }
 .sidebar .sidebar-projects::after {
-  content: "";
+  content: '';
   display: block;
   margin: 20px 12px 0;
   border-top: 1px solid var(--line);

@@ -52,19 +52,29 @@ def expected(root=REPO):
                 continue
             result["do"].append(identities["durable_objects"][key])
     extras = read_toml(root / "config/account-resources.toml")
-    require(set(extras) == {"version", "r2"} and type(extras["version"]) is int
-            and extras["version"] == 1 and isinstance(extras["r2"], list)
-            and len(extras["r2"]) < PAGE_LIMIT, "account resource inventory")
+    require(
+        set(extras) == {"version", "r2"}
+        and type(extras["version"]) is int
+        and extras["version"] == 1
+        and isinstance(extras["r2"], list)
+        and len(extras["r2"]) < PAGE_LIMIT,
+        "account resource inventory",
+    )
     entries = {entry["id"] for entry in catalog.entries}
     registered_buckets = set(result["r2"])
     for item in extras["r2"]:
-        require(isinstance(item, dict) and set(item) == {"name", "entry", "management"}
-                and isinstance(item["management"], str) and item["management"] in {"bootstrap", "external"}
-                # Home's existing hidden entry owns legacy backups outside this repository.
-                and isinstance(item["entry"], str) and (item["entry"] in entries
-                    or (item["entry"] == "self-hosted" and item["management"] == "external"))
-                and isinstance(item["name"], str) and BUCKET_NAME.fullmatch(item["name"]) is not None,
-                "account resource ownership")
+        require(
+            isinstance(item, dict)
+            and set(item) == {"name", "entry", "management"}
+            and isinstance(item["management"], str)
+            and item["management"] in {"bootstrap", "external"}
+            # Home's existing hidden entry owns legacy backups outside this repository.
+            and isinstance(item["entry"], str)
+            and (item["entry"] in entries or (item["entry"] == "self-hosted" and item["management"] == "external"))
+            and isinstance(item["name"], str)
+            and BUCKET_NAME.fullmatch(item["name"]) is not None,
+            "account resource ownership",
+        )
         require(item["name"] not in registered_buckets, "duplicate account resource ownership")
         registered_buckets.add(item["name"])
         result["r2"].append(item["name"])
@@ -75,9 +85,12 @@ def pending(root=REPO):
     """The registered identities that may still be absent: each FIRST_DEPLOY_PENDING Worker and the buckets it binds."""
     configs = load_catalog(root).configs
     require(FIRST_DEPLOY_PENDING <= set(configs), "first-deploy pending Worker")
-    return {"workers": sorted(FIRST_DEPLOY_PENDING),
-            "r2": sorted(b["bucket_name"] for script in FIRST_DEPLOY_PENDING
-                         for b in configs[script].get("r2_buckets", []))}
+    return {
+        "workers": sorted(FIRST_DEPLOY_PENDING),
+        "r2": sorted(
+            b["bucket_name"] for script in FIRST_DEPLOY_PENDING for b in configs[script].get("r2_buckets", [])
+        ),
+    }
 
 
 def private_attachment(raw):
@@ -92,13 +105,24 @@ def private_attachment(raw):
     try:
         value = json.loads(raw)
         registry, desired = value["registry"], value["desired"]["workers"]
-        require(isinstance(registry["workers"], list) and isinstance(registry["resources"], list)
-                and isinstance(desired, dict), PRIVATE_CATALOG_ERROR)
+        require(
+            isinstance(registry["workers"], list)
+            and isinstance(registry["resources"], list)
+            and isinstance(desired, dict),
+            PRIVATE_CATALOG_ERROR,
+        )
         scripts = [worker["script"] for worker in registry["workers"]]
-        require(all(isinstance(script, str) and SCRIPT_NAME.fullmatch(script) for script in [*scripts, *desired]),
-                PRIVATE_CATALOG_ERROR)
-        require(all(resource["kind"] in {"r2", "d1", "do"} and isinstance(resource["match"], str)
-                    for resource in registry["resources"]), PRIVATE_CATALOG_ERROR)
+        require(
+            all(isinstance(script, str) and SCRIPT_NAME.fullmatch(script) for script in [*scripts, *desired]),
+            PRIVATE_CATALOG_ERROR,
+        )
+        require(
+            all(
+                resource["kind"] in {"r2", "d1", "do"} and isinstance(resource["match"], str)
+                for resource in registry["resources"]
+            ),
+            PRIVATE_CATALOG_ERROR,
+        )
         return value
     except (ValueError, TypeError, KeyError):
         raise ValueError(PRIVATE_CATALOG_ERROR) from None
@@ -108,9 +132,14 @@ def supplemental_expected(wanted, attachment):
     if attachment is None:
         return wanted
     registration = attachment["registry"]
-    return {kind: sorted([*names, *(worker["script"] for worker in registration["workers"])]) if kind == "workers"
-            else sorted([*names, *(resource["match"] for resource in registration["resources"] if resource["kind"] == kind)])
-            for kind, names in wanted.items()}
+    return {
+        kind: sorted([*names, *(worker["script"] for worker in registration["workers"])])
+        if kind == "workers"
+        else sorted(
+            [*names, *(resource["match"] for resource in registration["resources"] if resource["kind"] == kind)]
+        )
+        for kind, names in wanted.items()
+    }
 
 
 def configuration_changes(api, account, zone_id, attachment):
@@ -124,19 +153,33 @@ def configuration_changes(api, account, zone_id, attachment):
             settings = api.call(base + "/settings")
             require(isinstance(settings, dict), "PRIVATE_CATALOG_OBSERVATION_INVALID")
             bindings = settings.get("bindings")
-            require(isinstance(bindings, list) and len(bindings) <= 100
-                    and all(isinstance(binding, dict) for binding in bindings), "PRIVATE_CATALOG_OBSERVATION_INVALID")
+            require(
+                isinstance(bindings, list)
+                and len(bindings) <= 100
+                and all(isinstance(binding, dict) for binding in bindings),
+                "PRIVATE_CATALOG_OBSERVATION_INVALID",
+            )
             # Source identity belongs to the private release job; this comparison observes binding names/types only.
-            expected_bindings = [{**binding, "type": "secret_text" if binding["name"] in desired["personal"] else binding["type"]}
-                                 for binding in desired["bindings"]]
+            expected_bindings = [
+                {**binding, "type": "secret_text" if binding["name"] in desired["personal"] else binding["type"]}
+                for binding in desired["bindings"]
+            ]
             build = next((binding.get("text") for binding in bindings if binding.get("name") == "BUILD_SHA"), None)
             names = binding_differences({}, {**desired, "bindings": expected_bindings}, {}, bindings, build)
             schedules, flags = api.call(base + "/schedules"), api.call(base + "/subdomain")
             rows = schedules.get("schedules") if isinstance(schedules, dict) else schedules
-            require(isinstance(rows, list) and len(rows) <= 10 and all(isinstance(row, dict) and isinstance(row.get("cron"), str) for row in rows)
-                    and isinstance(flags, dict) and all(type(flags.get(key)) is bool for key in ("enabled", "previews_enabled")), "PRIVATE_CATALOG_OBSERVATION_INVALID")
+            require(
+                isinstance(rows, list)
+                and len(rows) <= 10
+                and all(isinstance(row, dict) and isinstance(row.get("cron"), str) for row in rows)
+                and isinstance(flags, dict)
+                and all(type(flags.get(key)) is bool for key in ("enabled", "previews_enabled")),
+                "PRIVATE_CATALOG_OBSERVATION_INVALID",
+            )
             changes += len(names) + (sorted(row["cron"] for row in rows) != sorted(desired["crons"]))
-            changes += (flags["enabled"] != desired["workers_dev"]) + (flags["previews_enabled"] != desired["preview_urls"])
+            changes += (flags["enabled"] != desired["workers_dev"]) + (
+                flags["previews_enabled"] != desired["preview_urls"]
+            )
             changes += len(routes_differences(api, account, zone_id, script, desired))
     except (TypeError, KeyError, AttributeError):
         # A registration shape Home's parser would refuse; its values stay out of the diagnostic.
@@ -146,17 +189,25 @@ def configuration_changes(api, account, zone_id, attachment):
 
 def compare(wanted, observed, may_be_absent=None):
     allowed = may_be_absent or {}
-    return [{"kind": kind, "identity": name, "change": change}
-            for kind in wanted for change, values in (
-                ("missing", set(wanted[kind]) - set(observed[kind]) - set(allowed.get(kind, ()))),
-                ("unregistered", set(observed[kind]) - set(wanted[kind])))
-            for name in sorted(values)]
+    return [
+        {"kind": kind, "identity": name, "change": change}
+        for kind in wanted
+        for change, values in (
+            ("missing", set(wanted[kind]) - set(observed[kind]) - set(allowed.get(kind, ()))),
+            ("unregistered", set(observed[kind]) - set(wanted[kind])),
+        )
+        for name in sorted(values)
+    ]
 
 
 def observe(api, account, pending_scripts=frozenset()):
     base = "/accounts/" + account
-    paths = {"workers": ("/workers/scripts", "id"), "d1": ("/d1/database?per_page=100", "uuid"),
-             "do": ("/workers/durable_objects/namespaces?per_page=100", "id"), "r2": ("/r2/buckets?per_page=100", "name")}
+    paths = {
+        "workers": ("/workers/scripts", "id"),
+        "d1": ("/d1/database?per_page=100", "uuid"),
+        "do": ("/workers/durable_objects/namespaces?per_page=100", "id"),
+        "r2": ("/r2/buckets?per_page=100", "name"),
+    }
     result = {}
     for kind, (path, key) in paths.items():
         response = api.call(base + path, include_metadata=True)
@@ -173,16 +224,26 @@ def observe(api, account, pending_scripts=frozenset()):
                 require(info.get("cursor") in (None, ""), "incomplete account inventory: " + kind)
             else:
                 require(isinstance(info, dict), "account inventory pagination: " + kind)
-                require(type(info.get("total_count")) is int and info["total_count"] == len(rows)
-                        and type(info.get("page", 1)) is int and info.get("page", 1) == 1
-                        and type(info.get("total_pages", 1)) is int and info.get("total_pages", 1) in (0, 1),
-                        "incomplete account inventory: " + kind)
-        require(all(isinstance(row, dict) and isinstance(row.get(key), str)
-                    and 0 < len(row[key]) <= 256 for row in rows), "account inventory response: " + kind)
+                require(
+                    type(info.get("total_count")) is int
+                    and info["total_count"] == len(rows)
+                    and type(info.get("page", 1)) is int
+                    and info.get("page", 1) == 1
+                    and type(info.get("total_pages", 1)) is int
+                    and info.get("total_pages", 1) in (0, 1),
+                    "incomplete account inventory: " + kind,
+                )
+        require(
+            all(isinstance(row, dict) and isinstance(row.get(key), str) and 0 < len(row[key]) <= 256 for row in rows),
+            "account inventory response: " + kind,
+        )
         require(len({row[key] for row in rows}) == len(rows), "duplicate account inventory: " + kind)
         # A FIRST_DEPLOY_PENDING Worker's namespace has no registered id yet.
-        result[kind] = sorted(row[key] for row in rows if not (
-            kind == "do" and isinstance(row.get("script"), str) and row["script"] in pending_scripts))
+        result[kind] = sorted(
+            row[key]
+            for row in rows
+            if not (kind == "do" and isinstance(row.get("script"), str) and row["script"] in pending_scripts)
+        )
     return result
 
 
@@ -202,6 +263,7 @@ def main():
         require(output.read_text() == text, "generated account inventory is stale")
     else:
         from api import Api
+
         try:
             attachment = private_attachment(private_catalog_input(args.private_catalog_file))
             wanted = supplemental_expected(wanted, attachment)
@@ -211,9 +273,16 @@ def main():
             changes = compare(wanted, observed, pending())
             configuration = configuration_changes(api, resources["account_id"], resources["zone_id"], attachment)
             # Public logs contain counts only. Exact identities are already shown in the owner's Dashboard.
-            print(json.dumps({"event": "account_inventory", "changes": len(changes),
-                              "by_kind": {kind: sum(c["kind"] == kind for c in changes) for kind in wanted},
-                              "private_configuration_changes": configuration}))
+            print(
+                json.dumps(
+                    {
+                        "event": "account_inventory",
+                        "changes": len(changes),
+                        "by_kind": {kind: sum(c["kind"] == kind for c in changes) for kind in wanted},
+                        "private_configuration_changes": configuration,
+                    }
+                )
+            )
             return 1 if changes or configuration else 0
         except ValueError as error:
             print(str(error), file=sys.stderr)

@@ -44,7 +44,8 @@ def build_files(root: Path = REPO) -> list[PurePosixPath]:
     ).stdout.decode()
     paths = [PurePosixPath(name) for name in out.split("\0") if name]
     return sorted(
-        path for path in paths
+        path
+        for path in paths
         if (path.name in ("BUILD", "BUILD.bazel") or path.suffix == ".bzl") and (root / path).is_file()
     )
 
@@ -71,8 +72,11 @@ def count_public(files: list[PurePosixPath], root: Path = REPO) -> Counter:
 def read_baseline() -> dict[str, int]:
     data = json.loads(BASELINE.read_text(encoding="utf-8"))
     public = data.get("public") if set(data) == {"public"} else None
-    if not isinstance(public, dict) or list(public) != sorted(public) \
-            or not all(isinstance(n, int) and n > 0 for n in public.values()):
+    if (
+        not isinstance(public, dict)
+        or list(public) != sorted(public)
+        or not all(isinstance(n, int) and n > 0 for n in public.values())
+    ):
         raise ValueError(f"{BASELINE.name} holds exactly `public`: sorted owners with positive counts")
     return public
 
@@ -153,7 +157,9 @@ def main() -> None:
     counts = count_public(build_files())
     if args.write_baseline:
         write_baseline(counts)
-    print(f"//visibility:public in BUILD and .bzl files: {sum(counts.values())} (baseline {sum(read_baseline().values())})")
+    print(
+        f"//visibility:public in BUILD and .bzl files: {sum(counts.values())} (baseline {sum(read_baseline().values())})"
+    )
 
 
 if __name__ == "__main__":

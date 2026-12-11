@@ -9,8 +9,9 @@ import subprocess
 from private_input import BootstrapError
 
 
-def worker_secret_values(private: dict, scalar: dict, specs: dict, *, complete: bool = True,
-                         owner_machine: dict | None = None) -> tuple[dict[str, str], list[str]]:
+def worker_secret_values(
+    private: dict, scalar: dict, specs: dict, *, complete: bool = True, owner_machine: dict | None = None
+) -> tuple[dict[str, str], list[str]]:
     """The GitHub <APP>_WORKER_SECRETS maps. `owner_machine` (cloud_profile.owner_machine_secrets) names the secrets
     the owner puts only from their own machine, such as mailsort's Gmail grant: given as a worker binding or as a
     <PREFIX>_<NAME> GitHub secret, they are refused, so bootstrap can never upload them to GitHub."""
@@ -21,14 +22,21 @@ def worker_secret_values(private: dict, scalar: dict, specs: dict, *, complete: 
     # These caller connections retired to Router; new private input must not upload them again.
     for worker, names in {
         "todofy-core": ("GEMINI_API_KEY",),
-        "mailsort": ("ANTHROPIC_API_KEY", "CODEX_ENDPOINT_TOKEN", "CODEX_ACCESS_CLIENT_ID", "CODEX_ACCESS_CLIENT_SECRET"),
+        "mailsort": (
+            "ANTHROPIC_API_KEY",
+            "CODEX_ENDPOINT_TOKEN",
+            "CODEX_ACCESS_CLIENT_ID",
+            "CODEX_ACCESS_CLIENT_SECRET",
+        ),
     }.items():
         protected.setdefault(worker, set()).update(names)
     for worker, names in protected.items():
         bindings = configured.get(worker, {})
         prefix = specs[worker]["github_secret"].removesuffix("_WORKER_SECRETS") if worker in specs else ""
-        if any((isinstance(bindings, dict) and name in bindings) or (prefix and prefix + "_" + name in scalar)
-               for name in names):
+        if any(
+            (isinstance(bindings, dict) and name in bindings) or (prefix and prefix + "_" + name in scalar)
+            for name in names
+        ):
             raise BootstrapError("WORKER_SECRET_OWNER_MACHINE_ONLY")
     # A Worker that borrows the owner's identity from another Worker's map (cloud_profile identity_from) has no map of
     # its own: writing one here would replace its source's map with the identity alone.
@@ -58,8 +66,10 @@ def worker_secret_values(private: dict, scalar: dict, specs: dict, *, complete: 
                 bindings[name] = scalar[source]
         if set(bindings) - set(spec["required"]) - set(spec["optional"]):
             raise BootstrapError("WORKER_SECRET_NAME_INVALID")
-        if any(not isinstance(value, str) or not value or len(value) > 16384 or "\x00" in value
-               for value in bindings.values()):
+        if any(
+            not isinstance(value, str) or not value or len(value) > 16384 or "\x00" in value
+            for value in bindings.values()
+        ):
             raise BootstrapError("WORKER_SECRET_VALUE_INVALID")
         missing.extend(worker + "." + name for name in spec["required"] if not bindings.get(name))
         result[spec["github_secret"]] = json.dumps(bindings, sort_keys=True, separators=(",", ":"))
@@ -73,9 +83,14 @@ def set_production(repository: str, secrets: dict[str, str], run=subprocess.run)
         if re.fullmatch(r"[A-Z][A-Z0-9_]+", name) is None or not isinstance(value, str) or "\x00" in value:
             raise BootstrapError("GITHUB_SECRET_INVALID")
         try:
-            result = run(["gh", "secret", "set", name, "--repo", repository, "--env", "production"],
-                         input=value.encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         timeout=60, check=False)
+            result = run(
+                ["gh", "secret", "set", name, "--repo", repository, "--env", "production"],
+                input=value.encode(),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=60,
+                check=False,
+            )
         except (OSError, subprocess.TimeoutExpired):
             raise BootstrapError("GITHUB_SECRET_WRITE_FAILED") from None
         if result.returncode:

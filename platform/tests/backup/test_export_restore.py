@@ -40,9 +40,7 @@ def seed(path: Path) -> None:
             (9, "three", b"", -float("inf")),
         ],
     )
-    database.executemany(
-        "INSERT INTO journal(entity) VALUES (?)", [("a",), ("b",), ("c",)]
-    )
+    database.executemany("INSERT INTO journal(entity) VALUES (?)", [("a",), ("b",), ("c",)])
     database.execute("DELETE FROM journal WHERE seq = 3")
     database.executemany("INSERT INTO marks VALUES (?, ?)", [("x", "1"), ("a", "2")])
     database.execute("INSERT INTO notes VALUES ('hello')")
@@ -109,9 +107,7 @@ class ExportRestoreTests(unittest.TestCase):
         database = sqlite3.connect(target / "newsletter.sqlite3")
         self.addCleanup(database.close)
         self.assertEqual(
-            database.execute(
-                "SELECT rowid, title, body, score FROM editions ORDER BY id"
-            ).fetchall(),
+            database.execute("SELECT rowid, title, body, score FROM editions ORDER BY id").fetchall(),
             [
                 (1, "一", b"\x00\xff", 1.5),
                 (5, "two", None, float("inf")),
@@ -124,14 +120,10 @@ class ExportRestoreTests(unittest.TestCase):
             [("three",), ("two",), ("一",)],
         )
         database.execute("INSERT INTO journal(entity) VALUES ('d')")
-        self.assertEqual(
-            database.execute("SELECT max(seq) FROM journal").fetchone(), (5,)
-        )
+        self.assertEqual(database.execute("SELECT max(seq) FROM journal").fetchone(), (5,))
         database.execute("INSERT INTO notes VALUES ('x')")
         self.assertEqual(
-            database.execute(
-                "SELECT count(*) FROM journal WHERE entity = 'note'"
-            ).fetchone(),
+            database.execute("SELECT count(*) FROM journal WHERE entity = 'note'").fetchone(),
             (2,),
         )
         self.assertIn(

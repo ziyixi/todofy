@@ -44,20 +44,31 @@ class WebsiteSecretRetirement(unittest.TestCase):
 
     def test_deletes_only_known_names_and_preserves_dispatch_and_unknown_secrets(self):
         api = Mock()
-        api.call.side_effect = [[
-            {"name": "NOTION_TOKEN"}, {"name": "NOTION_DATA_SOURCE_ID"},
-            {"name": "NOTION_WEBHOOK_SECRET"}, {"name": "GITHUB_DISPATCH_TOKEN"},
-            {"name": "NOTION_TOKEN_EXTRA"}, {"name": "OTHER_PRIVATE_SECRET"},
-        ], None, None, None]
+        api.call.side_effect = [
+            [
+                {"name": "NOTION_TOKEN"},
+                {"name": "NOTION_DATA_SOURCE_ID"},
+                {"name": "NOTION_WEBHOOK_SECRET"},
+                {"name": "GITHUB_DISPATCH_TOKEN"},
+                {"name": "NOTION_TOKEN_EXTRA"},
+                {"name": "OTHER_PRIVATE_SECRET"},
+            ],
+            None,
+            None,
+            None,
+        ]
         result, event = self.run_retirement(api)
         self.assertEqual(result, 0)
         self.assertEqual(event["status"], "complete")
-        self.assertEqual(api.call.call_args_list, [
-            call(PATH),
-            call(PATH + "/NOTION_DATA_SOURCE_ID", method="DELETE"),
-            call(PATH + "/NOTION_TOKEN", method="DELETE"),
-            call(PATH + "/NOTION_WEBHOOK_SECRET", method="DELETE"),
-        ])
+        self.assertEqual(
+            api.call.call_args_list,
+            [
+                call(PATH),
+                call(PATH + "/NOTION_DATA_SOURCE_ID", method="DELETE"),
+                call(PATH + "/NOTION_TOKEN", method="DELETE"),
+                call(PATH + "/NOTION_WEBHOOK_SECRET", method="DELETE"),
+            ],
+        )
 
     def test_repeated_retirement_and_partial_progress_are_safe(self):
         for names in ([], ["GITHUB_DISPATCH_TOKEN"], ["NOTION_WEBHOOK_SECRET"]):
@@ -83,8 +94,7 @@ class WebsiteSecretRetirement(unittest.TestCase):
                 api.call.assert_not_called()
 
     def test_invalid_inventory_stops_before_any_secret_is_deleted(self):
-        for inventory in ({"name": "NOTION_TOKEN"}, [None], [{"name": []}],
-                          [{"name": "NOTION_TOKEN"}, {}]):
+        for inventory in ({"name": "NOTION_TOKEN"}, [None], [{"name": []}], [{"name": "NOTION_TOKEN"}, {}]):
             with self.subTest(inventory=inventory):
                 api = Mock()
                 api.call.return_value = inventory
@@ -99,9 +109,13 @@ class WebsiteSecretRetirement(unittest.TestCase):
         result, event = self.run_retirement(api)
         self.assertEqual(result, 1)
         self.assertEqual(event["status"], "failed")
-        self.assertEqual(api.call.call_args_list, [
-            call(PATH), call(PATH + "/NOTION_TOKEN", method="DELETE"),
-        ])
+        self.assertEqual(
+            api.call.call_args_list,
+            [
+                call(PATH),
+                call(PATH + "/NOTION_TOKEN", method="DELETE"),
+            ],
+        )
 
 
 if __name__ == "__main__":

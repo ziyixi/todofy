@@ -88,9 +88,7 @@ class StatusOwnership(unittest.TestCase):
             ):
                 token = Path(temporary) / "token"
                 token.write_text("synthetic-projected-token-value")
-                active = Client(
-                    CONFIG.namespace, token_file=str(token), ca_file="synthetic-ca"
-                )
+                active = Client(CONFIG.namespace, token_file=str(token), ca_file="synthetic-ca")
                 self.addCleanup(active.close)
                 server = Ownership()
                 with patch(
@@ -105,12 +103,8 @@ class StatusOwnership(unittest.TestCase):
                             active.apply(bootstrap)
                     if legacy:
                         for name in ("newsletter-release", "platform-release"):
-                            server.legacy_update(
-                                ("ConfigMap", name), ("data", "phase"), "activated"
-                            )
-                        server.legacy_update(
-                            ("CronJob", "newsletter-daily"), ("spec", "suspend"), False
-                        )
+                            server.legacy_update(("ConfigMap", name), ("data", "phase"), "activated")
+                        server.legacy_update(("CronJob", "newsletter-daily"), ("spec", "suspend"), False)
                     for generation in ("a", "b"):
                         targets = tuple(
                             pb.ReleaseTarget(
@@ -121,37 +115,25 @@ class StatusOwnership(unittest.TestCase):
                             )
                             for item in CONFIG.workloads
                         )
-                        active.patch(
-                            "CronJob", "newsletter-daily", {"spec": {"suspend": True}}
-                        )
+                        active.patch("CronJob", "newsletter-daily", {"spec": {"suspend": True}})
                         for resource in renderer.render(targets, "synthetic-release"):
                             name = resource["metadata"]["name"]
                             if name not in selected:
                                 continue
                             active.apply(resource)
                             self.assertIs(
-                                server.values[("CronJob", "newsletter-daily")][
-                                    ("spec", "suspend")
-                                ],
+                                server.values[("CronJob", "newsletter-daily")][("spec", "suspend")],
                                 True,
                             )
                             if resource["kind"] == "ConfigMap":
-                                active.patch(
-                                    "ConfigMap", name, {"data": {"phase": "applying"}}
-                                )
+                                active.patch("ConfigMap", name, {"data": {"phase": "applying"}})
                                 self.assertEqual(
-                                    server.values[("ConfigMap", name)][
-                                        ("data", "phase")
-                                    ],
+                                    server.values[("ConfigMap", name)][("data", "phase")],
                                     "applying",
                                 )
                         for name in ("newsletter-release", "platform-release"):
-                            active.patch(
-                                "ConfigMap", name, {"data": {"phase": "activated"}}
-                            )
-                        active.patch(
-                            "CronJob", "newsletter-daily", {"spec": {"suspend": False}}
-                        )
+                            active.patch("ConfigMap", name, {"data": {"phase": "activated"}})
+                        active.patch("CronJob", "newsletter-daily", {"spec": {"suspend": False}})
 
                         # The old manifest policy must conflict: otherwise this simulator
                         # would not detect the production regression it is intended to cover.
@@ -165,9 +147,7 @@ class StatusOwnership(unittest.TestCase):
                             active.apply(wrong)
                 status = "personal-cloud-runtime-status"
                 self.assertEqual(
-                    server.owners[("ConfigMap", "newsletter-release")][
-                        ("data", "phase")
-                    ],
+                    server.owners[("ConfigMap", "newsletter-release")][("data", "phase")],
                     {status},
                 )
                 self.assertEqual(
@@ -176,13 +156,9 @@ class StatusOwnership(unittest.TestCase):
                 )
                 for method, _, query, headers, body in server.calls:
                     self.assertEqual(method, "PATCH")
-                    self.assertEqual(
-                        headers["Content-Type"], "application/apply-patch+yaml"
-                    )
+                    self.assertEqual(headers["Content-Type"], "application/apply-patch+yaml")
                     manager = query["fieldManager"][0]
-                    self.assertEqual(
-                        query["force"], ["true" if manager == status else "false"]
-                    )
+                    self.assertEqual(query["force"], ["true" if manager == status else "false"])
                     if manager == status:
                         self.assertEqual(
                             set(body),

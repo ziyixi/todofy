@@ -181,7 +181,16 @@ def kubectl(*args: str, timeout: int = 120, check: bool = True) -> subprocess.Co
 def install(bundle: Path, credentials: Path) -> tuple[int, list[dict]]:
     """Runs the bundle's own installer as the README says, echoing its lines (phases and codes only)."""
     process = subprocess.Popen(
-        ["/usr/bin/python3", "-E", "-s", str(bundle / "installer/install.py"), "--bundle", str(bundle), "--credentials", str(credentials)],
+        [
+            "/usr/bin/python3",
+            "-E",
+            "-s",
+            str(bundle / "installer/install.py"),
+            "--bundle",
+            str(bundle),
+            "--credentials",
+            str(credentials),
+        ],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -204,7 +213,9 @@ def install(bundle: Path, credentials: Path) -> tuple[int, list[dict]]:
 
 
 def phase(events: list[dict], name: str) -> str | None:
-    found = [item.get("status") for item in events if item.get("event") == "vps_bootstrap" and item.get("phase") == name]
+    found = [
+        item.get("status") for item in events if item.get("event") == "vps_bootstrap" and item.get("phase") == name
+    ]
     return found[-1] if found else None
 
 
@@ -239,7 +250,9 @@ def backup_round_trip(storage: fake_storage.Storage, namespace: str, expected: d
             break
         require(time.monotonic() < deadline, "BACKUP_TIMEOUT")
         time.sleep(5)
-    logs = kubectl("-n", namespace, "logs", "job/" + BACKUP_JOB, "--tail=20", check=False).stdout.decode(errors="replace")
+    logs = kubectl("-n", namespace, "logs", "job/" + BACKUP_JOB, "--tail=20", check=False).stdout.decode(
+        errors="replace"
+    )
     outcome = None
     for line in logs.splitlines():
         try:
@@ -247,7 +260,11 @@ def backup_round_trip(storage: fake_storage.Storage, namespace: str, expected: d
         except ValueError:
             continue
         # The job kit's last line (packages/py-jobkit `run`): `done` with counts, or `failed` with a code.
-        if isinstance(value, dict) and value.get("job") == "platform-backup" and value.get("event") in {"done", "failed"}:
+        if (
+            isinstance(value, dict)
+            and value.get("job") == "platform-backup"
+            and value.get("event") in {"done", "failed"}
+        ):
             outcome = value
     require(status.get("succeeded") and outcome is not None and outcome.get("event") == "done", "BACKUP_FAILED")
     added = sorted(manifests(storage) - before)
@@ -310,9 +327,7 @@ def drill(work: Path, source_bundle: Path) -> dict:
     prepare_host(list(references.values()))
     storage = fake_storage.Storage(work / "storage", (work / "storage.key").read_text().strip())
     pulls: dict[str, int] = {}
-    layouts = registry.Layouts(
-        {item["repository"].split("/", 1)[1]: Path(item["layout"]) for item in images.values()}
-    )
+    layouts = registry.Layouts({item["repository"].split("/", 1)[1]: Path(item["layout"]) for item in images.values()})
     runtime = json.loads((bundle / "runtime.json").read_text())
     settings = json.loads(credentials.read_text())["newsletter_env"]
     router, router_server = start_router(work, runtime, settings)
@@ -323,7 +338,15 @@ def drill(work: Path, source_bundle: Path) -> dict:
         require(code == 0 and phase(events, "bootstrap") == "complete_held", "INSTALL_FAILED")
         require(phase(events, "state_restore") == "restored", "STATE_NOT_RESTORED")
         require(router.counts["lists"] >= 1, "NEWSLETTER_DID_NOT_ASK_ITS_ROUTER")
-        log({"phase": "installed", "restore": "restored", "pulls": pulls, "storage": dict(storage.counts), "router": dict(router.counts)})
+        log(
+            {
+                "phase": "installed",
+                "restore": "restored",
+                "pulls": pulls,
+                "storage": dict(storage.counts),
+                "router": dict(router.counts),
+            }
+        )
         restored_rows(Path(manifest["profile"]["state_root"]), expected)
         log({"phase": "restored_rows", "rows": expected["rows"]})
         round_trip = backup_round_trip(storage, namespace, expected)

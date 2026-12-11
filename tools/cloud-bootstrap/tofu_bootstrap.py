@@ -39,8 +39,11 @@ def bootstrap_gate(plan: dict, mode: str, create_addresses: tuple[str, ...] = ()
                 if delta.get("actions") in (["no-op"], ["create"]):
                     continue
                 before, after = delta.get("before") or {}, delta.get("after") or {}
-                fields = sorted(key for key in before.keys() | after.keys()
-                                if key.replace("_", "").isalnum() and before.get(key) != after.get(key))
+                fields = sorted(
+                    key
+                    for key in before.keys() | after.keys()
+                    if key.replace("_", "").isalnum() and before.get(key) != after.get(key)
+                )
                 changes.append({"address": resource["address"], "actions": delta.get("actions", []), "fields": fields})
             raise BootstrapError("BOOTSTRAP_EXISTING_RESOURCE_CHANGE", {"changes": changes})
         if mode == "adopt" and actions == ["create"]:
@@ -54,9 +57,14 @@ def bootstrap_gate(plan: dict, mode: str, create_addresses: tuple[str, ...] = ()
 
 
 def output(session, name: str) -> dict:
-    result = subprocess.run([session.tofu.binary, "output", "-json", name],
-                            cwd=session.tofu.directory, env=session.tofu.env,
-                            capture_output=True, timeout=60, check=False)
+    result = subprocess.run(
+        [session.tofu.binary, "output", "-json", name],
+        cwd=session.tofu.directory,
+        env=session.tofu.env,
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
     if result.returncode or len(result.stdout) > 16384:
         raise BootstrapError("BOOTSTRAP_OUTPUT_UNAVAILABLE")
     try:
@@ -68,12 +76,24 @@ def output(session, name: str) -> dict:
         raise BootstrapError("BOOTSTRAP_OUTPUT_INVALID") from None
 
 
-def run(private: dict, profile: dict, resources: dict, mode: str, parent: Path,
-        *, fetch=request, page_fetch=list_page, session_factory=infra_state.Session, check_only: bool = False) -> tuple[dict, dict]:
+def run(
+    private: dict,
+    profile: dict,
+    resources: dict,
+    mode: str,
+    parent: Path,
+    *,
+    fetch=request,
+    page_fetch=list_page,
+    session_factory=infra_state.Session,
+    check_only: bool = False,
+) -> tuple[dict, dict]:
     try:
         if private.get("infra_values", {}).get("account_id") != resources["account_id"]:
             raise BootstrapError("INFRA_ACCOUNT_MISMATCH")
-        verify_target(private["cloudflare_api_token"], resources["account_id"], resources["zone_id"], profile["zone"], fetch)
+        verify_target(
+            private["cloudflare_api_token"], resources["account_id"], resources["zone_id"], profile["zone"], fetch
+        )
         prepare(private, resources, profile["zone"], mode, fetch)
         values = infra_state.parse_values(json.dumps(private["infra_values"]))
         token = private["cloudflare_api_token"]
@@ -83,12 +103,17 @@ def run(private: dict, profile: dict, resources: dict, mode: str, parent: Path,
     if not isinstance(token, str) or not token or not isinstance(phrase, str) or len(phrase) < 16:
         raise BootstrapError("INFRA_PRIVATE_INPUT_INVALID")
     creates = private.get("create_addresses", [])
-    if mode == "extend" and (not isinstance(creates, list) or not 1 <= len(creates) <= 10
-                             or not all(isinstance(address, str) for address in creates)):
+    if mode == "extend" and (
+        not isinstance(creates, list)
+        or not 1 <= len(creates) <= 10
+        or not all(isinstance(address, str) for address in creates)
+    ):
         raise BootstrapError("EXTEND_CREATE_ADDRESSES_REQUIRED")
     if values["account_id"] != resources["account_id"]:
         raise BootstrapError("INFRA_ACCOUNT_MISMATCH")
-    ensure_workers_subdomain(token, values["account_id"], profile["workers_dev_subdomain"], mode == "fresh" and not check_only, fetch)
+    ensure_workers_subdomain(
+        token, values["account_id"], profile["workers_dev_subdomain"], mode == "fresh" and not check_only, fetch
+    )
     env = {"CLOUDFLARE_API_TOKEN": token, "INFRA_STATE_PASSPHRASE": phrase, "PATH": os.environ.get("PATH", "")}
     work = infra_state.new_work_dir(parent, env, prefix="cloud-bootstrap-")
     config = work / "config"
@@ -127,12 +152,24 @@ def run(private: dict, profile: dict, resources: dict, mode: str, parent: Path,
         bootstrap_gate(plan, mode, tuple(creates))
         if mode in ("fresh", "extend"):
             refuse_conflicts(plan, token, values["account_id"], resources["zone_id"], page_fetch=page_fetch)
-            refuse_hostname_conflicts(plan, token, values["account_id"], resources["zone_id"],
-                                     profile["vps"]["k3s_api_host"], page_fetch=page_fetch)
+            refuse_hostname_conflicts(
+                plan,
+                token,
+                values["account_id"],
+                resources["zone_id"],
+                profile["vps"]["k3s_api_host"],
+                page_fetch=page_fetch,
+            )
         if check_only:
-            return {"actions": dict(infra_state.counts(summary)), "state_exists": existed,
-                    "creates": sorted(item["address"] for item in plan.get("resource_changes", [])
-                                      if item.get("change", {}).get("actions") == ["create"])}, {}
+            return {
+                "actions": dict(infra_state.counts(summary)),
+                "state_exists": existed,
+                "creates": sorted(
+                    item["address"]
+                    for item in plan.get("resource_changes", [])
+                    if item.get("change", {}).get("actions") == ["create"]
+                ),
+            }, {}
         if code != 0:
             if existed:
                 infra_state.backup_state(session, "production", env)
@@ -148,13 +185,17 @@ def run(private: dict, profile: dict, resources: dict, mode: str, parent: Path,
         if mode == "extend":
             return inventory, {}
         credentials = output(session, "platform_bootstrap")
-        connector = fetch(token, "/accounts/" + values["account_id"] + "/cfd_tunnel/" + credentials["tunnel_id"] + "/token")
+        connector = fetch(
+            token, "/accounts/" + values["account_id"] + "/cfd_tunnel/" + credentials["tunnel_id"] + "/token"
+        )
         if not isinstance(connector, str) or not connector:
             raise BootstrapError("CONNECTOR_OUTPUT_INVALID")
         credentials["connector_token"] = connector
         return inventory, credentials
     except infra_state.Refused:
-        raise BootstrapError("BOOTSTRAP_TOFU_FAILED", {"headlines": session.tofu.headlines() if session else []}) from None
+        raise BootstrapError(
+            "BOOTSTRAP_TOFU_FAILED", {"headlines": session.tofu.headlines() if session else []}
+        ) from None
     finally:
         if session:
             session.cleanup()

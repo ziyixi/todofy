@@ -162,17 +162,14 @@ def sec_public_clock(
     return accepted
 
 
-def _extract_vocabulary(
-    version_or_manifest: Any, *, fallback: bool = False
-) -> dict[str, Any] | None:
+def _extract_vocabulary(version_or_manifest: Any, *, fallback: bool = False) -> dict[str, Any] | None:
     manifest = getattr(version_or_manifest, "manifest", version_or_manifest)
     raw = (
         manifest.get("sec_event_kinds")
         if isinstance(manifest, Mapping) and "sec_event_kinds" in manifest
         else (
             manifest
-            if isinstance(manifest, Mapping)
-            and any(k in manifest for k in ("kinds", "items", "forms"))
+            if isinstance(manifest, Mapping) and any(k in manifest for k in ("kinds", "items", "forms"))
             else None
         )
     )
@@ -182,9 +179,7 @@ def _extract_vocabulary(
     if "kinds" in raw or "items" in raw or "forms" in raw:
         items = {str(k): str(v) for k, v in (raw.get("items") or {}).items()}
         forms = {str(k): str(v) for k, v in (raw.get("forms") or {}).items()}
-        if isinstance(raw.get("kinds"), Sequence) and not isinstance(
-            raw.get("kinds"), str
-        ):
+        if isinstance(raw.get("kinds"), Sequence) and not isinstance(raw.get("kinds"), str):
             kinds = [str(k) for k in raw["kinds"] if str(k)]
         else:
             kinds = []
@@ -240,9 +235,7 @@ def classify_sec_filing(
         return []
 
     parsed = (
-        _extract_vocabulary(vocabulary, fallback=True)
-        if vocabulary is not None
-        else dict(DEFAULT_SEC_EVENT_VOCABULARY)
+        _extract_vocabulary(vocabulary, fallback=True) if vocabulary is not None else dict(DEFAULT_SEC_EVENT_VOCABULARY)
     )
     assert parsed is not None
     item_map: Mapping[str, str] = parsed["items"]
@@ -287,18 +280,11 @@ def sec_event_specs(
     vocab = _extract_vocabulary(version_or_manifest, fallback=fallback)
     if vocab is None:
         return ()
-    return tuple(
-        EventSpec(f"{prefix}{kind}", "sec", kinds_any=frozenset({kind}))
-        for kind in vocab["kinds"]
-    )
+    return tuple(EventSpec(f"{prefix}{kind}", "sec", kinds_any=frozenset({kind})) for kind in vocab["kinds"])
 
 
 def _ensure_calendar(calendar: _clocks.Calendar | Sequence[Any]) -> _clocks.Calendar:
-    return (
-        calendar
-        if isinstance(calendar, _clocks.Calendar)
-        else _clocks.Calendar(calendar)
-    )
+    return calendar if isinstance(calendar, _clocks.Calendar) else _clocks.Calendar(calendar)
 
 
 def _sample_coverage_ok(samples: pd.DataFrame) -> np.ndarray:
@@ -331,11 +317,7 @@ def _clock_lookup(
 ) -> tuple[dict[tuple[str, str], int], dict[str, int]]:
     by_pair: dict[tuple[str, str], int] = {}
     by_uid: dict[str, int] = {}
-    if (
-        clocks_frame is None
-        or clocks_frame.empty
-        or "event_uid" not in clocks_frame.columns
-    ):
+    if clocks_frame is None or clocks_frame.empty or "event_uid" not in clocks_frame.columns:
         return by_pair, by_uid
     clock_col = (
         "available_at"
@@ -366,20 +348,10 @@ def _extract_row_kinds(
 ) -> list[tuple[str, ...]]:
     has_ek = "event_kinds" in frame.columns
     has_form = "form" in frame.columns
-    ek_cells = (
-        frame["event_kinds"].to_numpy(dtype=object)
-        if has_ek
-        else np.full(len(frame), None, dtype=object)
-    )
-    form_cells = (
-        frame["form"].to_numpy(dtype=object)
-        if has_form
-        else np.full(len(frame), None, dtype=object)
-    )
+    ek_cells = frame["event_kinds"].to_numpy(dtype=object) if has_ek else np.full(len(frame), None, dtype=object)
+    form_cells = frame["form"].to_numpy(dtype=object) if has_form else np.full(len(frame), None, dtype=object)
     item_cells = (
-        frame["items"].to_numpy(dtype=object)
-        if "items" in frame.columns
-        else np.full(len(frame), "", dtype=object)
+        frame["items"].to_numpy(dtype=object) if "items" in frame.columns else np.full(len(frame), "", dtype=object)
     )
     out: list[tuple[str, ...]] = []
     last_chain = -1
@@ -421,12 +393,7 @@ def _sec_event_intervals(
     ``(event_clock_ns, vis_low_ns, vis_high_ns)`` handle ``observed_content`` versions
     where a link or kind is added after publication or later removed.
     """
-    if (
-        observations is None
-        or observations.empty
-        or not selected_assets
-        or not wanted_kinds
-    ):
+    if observations is None or observations.empty or not selected_assets or not wanted_kinds:
         return {}
 
     frame = observations
@@ -447,9 +414,7 @@ def _sec_event_intervals(
             "unknown",
         )
     seq = (
-        pd.to_numeric(frame["observation_sequence"], errors="coerce")
-        .fillna(1)
-        .to_numpy(dtype=np.int64)
+        pd.to_numeric(frame["observation_sequence"], errors="coerce").fillna(1).to_numpy(dtype=np.int64)
         if "observation_sequence" in frame.columns
         else np.ones(len(frame), dtype=np.int64)
     )
@@ -478,9 +443,7 @@ def _sec_event_intervals(
     trans_lists: dict[tuple[str, str], list[tuple[int, int, int]]] = {}
 
     if time_policy == "public_reconstructed":
-        first_pub = np.minimum.reduceat(
-            np.where(public_ns == NAT, NEVER, public_ns), starts
-        )
+        first_pub = np.minimum.reduceat(np.where(public_ns == NAT, NEVER, public_ns), starts)
         for ch_idx, last_row in enumerate(latest.tolist()):
             kinds_here = [k for k in row_kinds[last_row] if k in wanted_kinds]
             if not kinds_here:
@@ -502,13 +465,9 @@ def _sec_event_intervals(
         captures: list[np.ndarray] = []
         for cap_name in ("content_first_seen_at", "observation_recorded_at"):
             if cap_name in frame.columns:
-                captures.append(
-                    _clocks.instants(frame[cap_name].to_numpy(dtype=object))
-                )
+                captures.append(_clocks.instants(frame[cap_name].to_numpy(dtype=object)))
         avail_ns = (
-            _clocks.available_at(public_ns, invalid, "observed_content", captures)
-            if captures
-            else public_ns.copy()
+            _clocks.available_at(public_ns, invalid, "observed_content", captures) if captures else public_ns.copy()
         )
         first_seen_col = (
             frame["asset_first_seen_at"].to_numpy(dtype=object)
@@ -549,15 +508,9 @@ def _sec_event_intervals(
                         assoc = pair_override
                     else:
                         fs_ts = _clocks.clock(fs_map.get(raw_a)) if fs_map else None
-                        assoc = (
-                            max(low_ns, int(fs_ts.as_unit("ns").value) - GRACE_NS)
-                            if fs_ts is not None
-                            else low_ns
-                        )
+                        assoc = max(low_ns, int(fs_ts.as_unit("ns").value) - GRACE_NS) if fs_ts is not None else low_ns
                     prev = first_assoc_by_asset.get(raw_a)
-                    first_assoc_by_asset[raw_a] = (
-                        assoc if prev is None else min(prev, assoc)
-                    )
+                    first_assoc_by_asset[raw_a] = assoc if prev is None else min(prev, assoc)
 
             # Merge contiguous visibility spans per (asset, kind)
             active_spans: dict[tuple[str, str], list[list[int]]] = {}
@@ -599,9 +552,7 @@ def _sec_event_intervals(
                     perm_lists.setdefault((a_id, k_name), []).append(ev_clock)
                 else:
                     for s_low, s_high in spans:
-                        trans_lists.setdefault((a_id, k_name), []).append(
-                            (ev_clock, s_low, s_high)
-                        )
+                        trans_lists.setdefault((a_id, k_name), []).append((ev_clock, s_low, s_high))
 
     compiled: dict[tuple[str, str], tuple[np.ndarray, list[tuple[int, int, int]]]] = {}
     all_keys = set(perm_lists) | set(trans_lists)
@@ -700,10 +651,7 @@ def typed_event_features(
                 w_rows = active_idx[w_ok]
                 hi = dec_ns[w_rows]
                 lo = low_bounds[w][w_rows]
-                cnt = (
-                    np.searchsorted(perm, hi, "right")
-                    - np.searchsorted(perm, lo, "right")
-                ).astype(np.float64)
+                cnt = (np.searchsorted(perm, hi, "right") - np.searchsorted(perm, lo, "right")).astype(np.float64)
                 for ev_c, v_lo, v_hi in trans:
                     vis = (v_lo <= hi) & (hi < v_hi) & (lo < ev_c) & (ev_c <= hi)
                     cnt += vis.astype(np.float64)
@@ -728,16 +676,9 @@ def typed_event_features(
             # Bulk 365-day guard
             if is_bulk is not None:
                 lo_365 = c_ns - _YEAR_365_NS
-                cnt_365 = np.searchsorted(perm, c_ns, "right") - np.searchsorted(
-                    perm, lo_365, "right"
-                )
+                cnt_365 = np.searchsorted(perm, c_ns, "right") - np.searchsorted(perm, lo_365, "right")
                 for ev_c, v_lo, v_hi in trans:
-                    vis = (
-                        (v_lo <= c_ns)
-                        & (c_ns < v_hi)
-                        & (lo_365 < ev_c)
-                        & (ev_c <= c_ns)
-                    )
+                    vis = (v_lo <= c_ns) & (c_ns < v_hi) & (lo_365 < ev_c) & (ev_c <= c_ns)
                     cnt_365 = cnt_365 + vis.astype(np.int64)
                 flagged = cnt_365 > bulk_threshold
                 if flagged.any():
@@ -786,11 +727,7 @@ def _return_levels_matrix(
 
     def _fill_from(df: pd.DataFrame, val_col: str, skip_terminal: bool) -> set[str]:
         filled: set[str] = set()
-        if (
-            df is None
-            or df.empty
-            or not {"asset_id", "date", val_col}.issubset(df.columns)
-        ):
+        if df is None or df.empty or not {"asset_id", "date", val_col}.issubset(df.columns):
             return filled
         sub = df
         if skip_terminal and "row_kind" in sub.columns:
@@ -813,16 +750,10 @@ def _return_levels_matrix(
                 filled.add(str(a_str))
         return filled
 
-    tr_assets = (
-        _fill_from(daily_returns, "tr_index", skip_terminal=True)
-        if daily_returns is not None
-        else set()
-    )
+    tr_assets = _fill_from(daily_returns, "tr_index", skip_terminal=True) if daily_returns is not None else set()
     if adjusted is not None and len(tr_assets) < len(asset_list):
         rem = (
-            adjusted[~adjusted["asset_id"].astype(str).isin(tr_assets)]
-            if "asset_id" in adjusted.columns
-            else adjusted
+            adjusted[~adjusted["asset_id"].astype(str).isin(tr_assets)] if "asset_id" in adjusted.columns else adjusted
         )
         _fill_from(rem, "close", skip_terminal=False)
     return mat, pos_map
@@ -877,8 +808,7 @@ def _select_asof_primary(cands: Sequence[_CandRow], cutoff_ns: int) -> _CandRow:
                 or row.vol_ratio > best_known.vol_ratio
                 or (
                     row.vol_ratio == best_known.vol_ratio
-                    and (row.pub_ns, row.ann_id)
-                    < (best_known.pub_ns, best_known.ann_id)
+                    and (row.pub_ns, row.ann_id) < (best_known.pub_ns, best_known.ann_id)
                 )
             )
         ):
@@ -939,9 +869,7 @@ def _build_asset_ann_steps(rows: Sequence[_CandRow]) -> list[_AnnStep]:
                 prim_i = _select_asof_primary(by_period[po], t_ns)
                 lags_by_ord.append((po, prim_i.pub_ord - po))
             same_q_matches = [
-                (abs(po - target_prev_ord), lag)
-                for po, lag in lags_by_ord
-                if abs(po - target_prev_ord) <= 20
+                (abs(po - target_prev_ord), lag) for po, lag in lags_by_ord if abs(po - target_prev_ord) <= 20
             ]
             if same_q_matches:
                 same_q_matches.sort(key=lambda item: item[0])
@@ -1016,9 +944,7 @@ def earnings_calendar_asof(
     earn = earn.loc[keep_earn].copy()
     earn["_obs_ns"] = obs_ns[keep_earn]
     earn["_seq"] = (
-        pd.to_numeric(earn["observation_sequence"], errors="coerce")
-        .fillna(1)
-        .to_numpy(dtype=np.int64)
+        pd.to_numeric(earn["observation_sequence"], errors="coerce").fillna(1).to_numpy(dtype=np.int64)
         if "observation_sequence" in earn.columns
         else np.ones(len(earn), dtype=np.int64)
     )
@@ -1040,11 +966,7 @@ def earnings_calendar_asof(
     # Resolve linked assets per finnhub_earnings uid from event_observations <= asof
     linked_by_uid: dict[str, set[str]] = {}
     seen_uids: set[str] = set()
-    if (
-        event_observations is not None
-        and not event_observations.empty
-        and "event_uid" in event_observations.columns
-    ):
+    if event_observations is not None and not event_observations.empty and "event_uid" in event_observations.columns:
         ev = event_observations
         if "source" in ev.columns:
             mask_src = (ev["source"].astype(str) == "finnhub_earnings") | (
@@ -1057,11 +979,7 @@ def earnings_calendar_asof(
             rec_col = (
                 "observation_recorded_at"
                 if "observation_recorded_at" in ev.columns
-                else (
-                    "observed_at"
-                    if "observed_at" in ev.columns
-                    else "content_first_seen_at"
-                )
+                else ("observed_at" if "observed_at" in ev.columns else "content_first_seen_at")
             )
             rec_ns = (
                 _clocks.instants(ev[rec_col].to_numpy(dtype=object))
@@ -1073,28 +991,22 @@ def earnings_calendar_asof(
                 ev_sub = ev.loc[valid_ev].copy()
                 ev_sub["_rec_ns"] = rec_ns[valid_ev]
                 ev_sub["_seq"] = (
-                    pd.to_numeric(ev_sub["observation_sequence"], errors="coerce")
-                    .fillna(1)
-                    .to_numpy(dtype=np.int64)
+                    pd.to_numeric(ev_sub["observation_sequence"], errors="coerce").fillna(1).to_numpy(dtype=np.int64)
                     if "observation_sequence" in ev_sub.columns
                     else np.ones(len(ev_sub), dtype=np.int64)
                 )
-                ev_sub = ev_sub.sort_values(
-                    ["event_uid", "_seq", "_rec_ns"], kind="mergesort"
-                ).drop_duplicates("event_uid", keep="last")
+                ev_sub = ev_sub.sort_values(["event_uid", "_seq", "_rec_ns"], kind="mergesort").drop_duplicates(
+                    "event_uid", keep="last"
+                )
                 assets_cells = (
                     ev_sub["asset_ids"].to_numpy(dtype=object)
                     if "asset_ids" in ev_sub.columns
                     else np.full(len(ev_sub), None, dtype=object)
                 )
-                for uid_val, cell in zip(
-                    ev_sub["event_uid"].astype(str).tolist(), assets_cells
-                ):
+                for uid_val, cell in zip(ev_sub["event_uid"].astype(str).tolist(), assets_cells):
                     seen_uids.add(uid_val)
                     if isinstance(cell, (list, tuple, np.ndarray)):
-                        linked_by_uid[uid_val] = {
-                            str(x) for x in cell if x is not None and str(x) != ""
-                        }
+                        linked_by_uid[uid_val] = {str(x) for x in cell if x is not None and str(x) != ""}
                     else:
                         linked_by_uid[uid_val] = set()
     else:
@@ -1104,9 +1016,9 @@ def earnings_calendar_asof(
     has_asset_col = "asset_id" in earn.columns
     if has_asset_col:
         earn["asset_id"] = earn["asset_id"].astype(str)
-        earn = earn.sort_values(
-            ["event_uid", "asset_id", "_seq", "_obs_ns"], kind="mergesort"
-        ).drop_duplicates(["event_uid", "asset_id"], keep="last")
+        earn = earn.sort_values(["event_uid", "asset_id", "_seq", "_obs_ns"], kind="mergesort").drop_duplicates(
+            ["event_uid", "asset_id"], keep="last"
+        )
         rows_out: list[dict[str, Any]] = []
         for rec in earn.to_dict("records"):
             uid_s = str(rec["event_uid"])
@@ -1119,9 +1031,9 @@ def earnings_calendar_asof(
             rec["still_linked"] = is_linked
             rows_out.append(rec)
     else:
-        earn = earn.sort_values(
-            ["event_uid", "_seq", "_obs_ns"], kind="mergesort"
-        ).drop_duplicates("event_uid", keep="last")
+        earn = earn.sort_values(["event_uid", "_seq", "_obs_ns"], kind="mergesort").drop_duplicates(
+            "event_uid", keep="last"
+        )
         rows_out = []
         for rec in earn.to_dict("records"):
             uid_s = str(rec["event_uid"])
@@ -1148,17 +1060,13 @@ def earnings_calendar_asof(
     )
     joined["_period_key"] = [
         f"{int(y)}Q{int(q)}" if np.isfinite(y) and np.isfinite(q) else f"uid:{u}"
-        for y, q, u in zip(
-            fy.to_numpy(), fq.to_numpy(), joined["event_uid"].astype(str)
-        )
+        for y, q, u in zip(fy.to_numpy(), fq.to_numpy(), joined["event_uid"].astype(str))
     ]
     joined = joined.sort_values(
         ["asset_id", "_period_key", "still_linked", "_obs_ns", "_seq", "event_uid"],
         kind="mergesort",
     ).drop_duplicates(["asset_id", "_period_key"], keep="last")
-    joined = joined.drop(columns=["_obs_ns", "_seq", "_period_key"]).reset_index(
-        drop=True
-    )
+    joined = joined.drop(columns=["_obs_ns", "_seq", "_period_key"]).reset_index(drop=True)
     return joined
 
 
@@ -1202,14 +1110,10 @@ def _calendar_next_ordinals_per_sample(
             if cal_df.empty or "event_date" not in cal_df.columns:
                 continue
             by_asset: dict[str, list[int]] = {}
-            for aid, ev_date in zip(
-                cal_df["asset_id"].astype(str), cal_df["event_date"]
-            ):
+            for aid, ev_date in zip(cal_df["asset_id"].astype(str), cal_df["event_date"]):
                 if isinstance(ev_date, str) and ev_date:
                     try:
-                        by_asset.setdefault(aid, []).append(
-                            _clocks.day_str(ev_date).toordinal()
-                        )
+                        by_asset.setdefault(aid, []).append(_clocks.day_str(ev_date).toordinal())
                     except ValueError:
                         continue
                 elif isinstance(ev_date, date):
@@ -1239,11 +1143,7 @@ def _calendar_next_ordinals_per_sample(
         df = df[df["still_linked"].fillna(False).astype(bool)]
     if df.empty or "asset_id" not in df.columns:
         return out
-    date_col = (
-        "event_date"
-        if "event_date" in df.columns
-        else ("report_date" if "report_date" in df.columns else None)
-    )
+    date_col = "event_date" if "event_date" in df.columns else ("report_date" if "report_date" in df.columns else None)
     if date_col is None:
         return out
     obs_ns = (
@@ -1258,9 +1158,7 @@ def _calendar_next_ordinals_per_sample(
     )
     row_avail = np.maximum(obs_ns, rec_ns)
     by_asset_rows: dict[str, list[tuple[int, int]]] = {}
-    for aid, d_val, av in zip(
-        df["asset_id"].astype(str), df[date_col], row_avail.tolist()
-    ):
+    for aid, d_val, av in zip(df["asset_id"].astype(str), df[date_col], row_avail.tolist()):
         if av == NAT:
             continue
         try:
@@ -1279,9 +1177,7 @@ def _calendar_next_ordinals_per_sample(
             int(p_star_ord[idx]) + 1 if p_star_ord[idx] > 0 else 0,
             int(prim_pub_ord[idx]) + 14 if prim_pub_ord[idx] > 0 else 0,
         )
-        valid_ords = [
-            ev_ord for av, ev_ord in entries if av <= c_val and ev_ord >= floor_ord
-        ]
+        valid_ords = [ev_ord for av, ev_ord in entries if av <= c_val and ev_ord >= floor_ord]
         if valid_ords:
             out[idx] = min(valid_ords)
     return out
@@ -1317,9 +1213,7 @@ def earnings_features(
         *selected_assets,
         *([str(benchmark_id)] if benchmark_id is not None else []),
     ]
-    levels, level_pos = _return_levels_matrix(
-        cal, price_assets, adjusted, daily_returns
-    )
+    levels, level_pos = _return_levels_matrix(cal, price_assets, adjusted, daily_returns)
     bench_col = level_pos.get(str(benchmark_id)) if benchmark_id is not None else None
     cal_day_index = {d.isoformat(): idx for idx, d in enumerate(cal.days)}
 
@@ -1331,9 +1225,7 @@ def earnings_features(
         and "asset_id" in announcements.columns
         and "public_at" in announcements.columns
     ):
-        ann = announcements[
-            announcements["asset_id"].astype(str).isin(set(selected_assets))
-        ]
+        ann = announcements[announcements["asset_id"].astype(str).isin(set(selected_assets))]
         if "role" in ann.columns:
             ann = ann[ann["role"].astype(str) == "results_candidate"]
         if not ann.empty:
@@ -1346,24 +1238,15 @@ def earnings_features(
             )
             pub_ns = np.fromiter(
                 (
-                    int(ts.as_unit("ns").value)
-                    if (ts := sec_public_clock(p, f)) is not None
-                    else NAT
+                    int(ts.as_unit("ns").value) if (ts := sec_public_clock(p, f)) is not None else NAT
                     for p, f in zip(pub_raw, fdate_raw)
                 ),
                 dtype=np.int64,
                 count=len(ann),
             )
-            if (
-                time_policy == "observed_content"
-                and "observed_available_at" in ann.columns
-            ):
-                obs_ns = _clocks.instants(
-                    ann["observed_available_at"].to_numpy(dtype=object)
-                )
-                avail_ns = _clocks.available_at(
-                    pub_ns, pub_ns == NAT, "observed_content", (obs_ns,)
-                )
+            if time_policy == "observed_content" and "observed_available_at" in ann.columns:
+                obs_ns = _clocks.instants(ann["observed_available_at"].to_numpy(dtype=object))
+                avail_ns = _clocks.available_at(pub_ns, pub_ns == NAT, "observed_content", (obs_ns,))
             else:
                 avail_ns = pub_ns.copy()
 
@@ -1374,9 +1257,7 @@ def earnings_features(
             )
             rk_ns = np.where(rk_raw == NAT, NEVER, rk_raw)
             vol_ratios = (
-                pd.to_numeric(ann["volume_ratio_reaction"], errors="coerce").to_numpy(
-                    dtype=np.float64
-                )
+                pd.to_numeric(ann["volume_ratio_reaction"], errors="coerce").to_numpy(dtype=np.float64)
                 if "volume_ratio_reaction" in ann.columns
                 else np.full(len(ann), np.nan, dtype=np.float64)
             )
@@ -1395,10 +1276,7 @@ def earnings_features(
                 else np.full(len(ann), "8k_item_2_02", dtype=object)
             )
             p_est_col = (
-                ann["period_end_estimated"]
-                .fillna("")
-                .astype(str)
-                .to_numpy(dtype=object)
+                ann["period_end_estimated"].fillna("").astype(str).to_numpy(dtype=object)
                 if "period_end_estimated" in ann.columns
                 else np.full(len(ann), "", dtype=object)
             )
@@ -1408,19 +1286,14 @@ def earnings_features(
                 else np.full(len(ann), "", dtype=object)
             )
             r0_sess_col = (
-                ann["reaction_session_initial"]
-                .fillna("")
-                .astype(str)
-                .to_numpy(dtype=object)
+                ann["reaction_session_initial"].fillna("").astype(str).to_numpy(dtype=object)
                 if "reaction_session_initial" in ann.columns
                 else np.full(len(ann), "", dtype=object)
             )
             valid_pub = pub_ns != NAT
             pub_ords = np.zeros(len(ann), dtype=np.int64)
             if valid_pub.any():
-                pub_ords[valid_pub] = _clocks.local_ordinals(
-                    pub_ns[valid_pub], NEW_YORK
-                )
+                pub_ords[valid_pub] = _clocks.local_ordinals(pub_ns[valid_pub], NEW_YORK)
 
             a_ids = ann["asset_id"].astype(str).to_numpy(dtype=object)
             for i in range(len(ann)):
@@ -1452,11 +1325,7 @@ def earnings_features(
                             if bench_col is not None:
                                 b_end = levels[r_idx + 1, bench_col]
                                 b_pre = levels[r_idx - 2, bench_col]
-                                if (
-                                    np.isfinite(b_end)
-                                    and np.isfinite(b_pre)
-                                    and b_pre > 0
-                                ):
+                                if np.isfinite(b_end) and np.isfinite(b_pre) and b_pre > 0:
                                     ear_val = float((c_end / c_pre) - (b_end / b_pre))
                             else:
                                 ear_val = float(c_end / c_pre - 1.0)
@@ -1501,9 +1370,7 @@ def earnings_features(
         steps = _build_asset_ann_steps(cands_by_asset.get(aid, ()))
         if not steps:
             continue
-        step_clocks = np.fromiter(
-            (s.clock_ns for s in steps), dtype=np.int64, count=len(steps)
-        )
+        step_clocks = np.fromiter((s.clock_ns for s in steps), dtype=np.int64, count=len(steps))
         pos = np.searchsorted(step_clocks, dec_ns[ok_idx], "right") - 1
         matched = pos >= 0
         if not matched.any():
@@ -1511,39 +1378,19 @@ def earnings_features(
         m_rows = ok_idx[matched]
         m_pos = pos[matched]
 
-        s_pub_ord = np.fromiter(
-            (s.pub_ord for s in steps), dtype=np.int64, count=len(steps)
-        )[m_pos]
-        s_r0_pos = np.fromiter(
-            (s.r0_pos for s in steps), dtype=np.int64, count=len(steps)
-        )[m_pos]
+        s_pub_ord = np.fromiter((s.pub_ord for s in steps), dtype=np.int64, count=len(steps))[m_pos]
+        s_r0_pos = np.fromiter((s.r0_pos for s in steps), dtype=np.int64, count=len(steps))[m_pos]
         s_kind = np.array([s.kind for s in steps], dtype=object)[m_pos]
-        s_cnt = np.fromiter(
-            (s.cands_count for s in steps), dtype=np.float64, count=len(steps)
-        )[m_pos]
-        s_vol = np.fromiter(
-            (s.vol_ratio for s in steps), dtype=np.float64, count=len(steps)
-        )[m_pos]
-        s_ear = np.fromiter((s.ear for s in steps), dtype=np.float64, count=len(steps))[
-            m_pos
-        ]
-        s_pend = np.fromiter(
-            (s.ear_pending for s in steps), dtype=bool, count=len(steps)
-        )[m_pos]
-        s_prev = np.fromiter(
-            (s.ear_prev for s in steps), dtype=np.float64, count=len(steps)
-        )[m_pos]
-        s_next_ord = np.fromiter(
-            (s.prior_lag_next_ord for s in steps), dtype=np.int64, count=len(steps)
-        )[m_pos]
-        s_p_ord = np.fromiter(
-            (s.p_star_ord for s in steps), dtype=np.int64, count=len(steps)
-        )[m_pos]
+        s_cnt = np.fromiter((s.cands_count for s in steps), dtype=np.float64, count=len(steps))[m_pos]
+        s_vol = np.fromiter((s.vol_ratio for s in steps), dtype=np.float64, count=len(steps))[m_pos]
+        s_ear = np.fromiter((s.ear for s in steps), dtype=np.float64, count=len(steps))[m_pos]
+        s_pend = np.fromiter((s.ear_pending for s in steps), dtype=bool, count=len(steps))[m_pos]
+        s_prev = np.fromiter((s.ear_prev for s in steps), dtype=np.float64, count=len(steps))[m_pos]
+        s_next_ord = np.fromiter((s.prior_lag_next_ord for s in steps), dtype=np.int64, count=len(steps))[m_pos]
+        s_p_ord = np.fromiter((s.p_star_ord for s in steps), dtype=np.int64, count=len(steps))[m_pos]
         s_p_str = np.array([s.p_star or None for s in steps], dtype=object)[m_pos]
 
-        days_since[m_rows] = np.maximum(0, ref_ord[m_rows] - s_pub_ord).astype(
-            np.float64
-        )
+        days_since[m_rows] = np.maximum(0, ref_ord[m_rows] - s_pub_ord).astype(np.float64)
         dec_pos = sig_pos[m_rows] + 1
         sessions_since[m_rows] = np.maximum(0, dec_pos - s_r0_pos).astype(np.float64)
         last_kind[m_rows] = s_kind
@@ -1570,22 +1417,16 @@ def earnings_features(
     )
     use_cal = cov_ok & (cal_next_ord > 0)
     use_lag = cov_ok & ~use_cal & (prior_lag_next_ord > 0)
-    chosen_next_ord = np.where(
-        use_cal, cal_next_ord, np.where(use_lag, prior_lag_next_ord, 0)
-    )
+    chosen_next_ord = np.where(use_cal, cal_next_ord, np.where(use_lag, prior_lag_next_ord, 0))
     has_next = chosen_next_ord > 0
 
-    days_until_next = np.where(
-        has_next, (chosen_next_ord - ref_ord).astype(np.float64), np.nan
-    )
+    days_until_next = np.where(has_next, (chosen_next_ord - ref_ord).astype(np.float64), np.nan)
     next_basis = np.full(n, None, dtype=object)
     next_basis[use_cal] = "finnhub_calendar"
     next_basis[use_lag] = "prior_year_lag"
     next_overdue = has_next & (chosen_next_ord < ref_ord)
 
-    cal_ordinals = np.fromiter(
-        (d.toordinal() for d in cal.days), dtype=np.int64, count=len(cal.days)
-    )
+    cal_ordinals = np.fromiter((d.toordinal() for d in cal.days), dtype=np.int64, count=len(cal.days))
     within_cols: dict[str, np.ndarray] = {}
     for h in horizon_list:
         exit_pos = sig_pos + h
@@ -1594,13 +1435,9 @@ def earnings_features(
         clipped = np.minimum(exit_pos, len(cal_ordinals) - 1)
         extra_sessions = np.maximum(0, exit_pos - (len(cal_ordinals) - 1))
         extra_days = (extra_sessions * 7 + 4) // 5
-        horizon_end_ord = np.where(
-            in_cal, cal_ordinals[clipped], cal_ordinals[-1] + extra_days
-        )
+        horizon_end_ord = np.where(in_cal, cal_ordinals[clipped], cal_ordinals[-1] + extra_days)
         within_cols[f"earn_next_within_{h}s"] = pd.arrays.BooleanArray(
-            has_next
-            & (chosen_next_ord >= ref_ord)
-            & (chosen_next_ord <= horizon_end_ord),
+            has_next & (chosen_next_ord >= ref_ord) & (chosen_next_ord <= horizon_end_ord),
             ~cov_ok,
         )
 
@@ -1610,9 +1447,7 @@ def earnings_features(
             "signal_session": samples["signal_session"].to_numpy(),
             "earn_days_since": days_since,
             "earn_sessions_since": sessions_since,
-            "earn_last_kind": pd.Categorical(
-                last_kind, categories=list(EARNINGS_KINDS)
-            ),
+            "earn_last_kind": pd.Categorical(last_kind, categories=list(EARNINGS_KINDS)),
             "earn_candidates_in_period": cands_in_period,
             "earn_volume_ratio": vol_ratio_out,
             "earn_ear": ear_out,
@@ -1661,11 +1496,7 @@ def _resolve_sample_ciks(
         return [mapping.get(a, "") for a in assets]
 
     if isinstance(asset_ciks, pd.DataFrame):
-        if (
-            asset_ciks.empty
-            or "asset_id" not in asset_ciks.columns
-            or "cik" not in asset_ciks.columns
-        ):
+        if asset_ciks.empty or "asset_id" not in asset_ciks.columns or "cik" not in asset_ciks.columns:
             return [""] * n
         df = asset_ciks
         if "status" in df.columns:
@@ -1697,9 +1528,7 @@ def _resolve_sample_ciks(
                 for a, s, c in zip(df["asset_id"], df["signal_session"], df["cik"])
             }
             return [pair_map.get((a, d), "") for a, d in zip(assets, sig_days)]
-        static_map = {
-            str(a): _normalize_cik_str(c) for a, c in zip(df["asset_id"], df["cik"])
-        }
+        static_map = {str(a): _normalize_cik_str(c) for a, c in zip(df["asset_id"], df["cik"])}
         return [static_map.get(a, "") for a in assets]
 
     raise TypeError("asset_ciks must be a Mapping, Series, or DataFrame")
@@ -1733,11 +1562,7 @@ def _raw_prices_by_asset(
 ) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
     """Per asset -> sorted ``(close_ns, day_ordinal, close_price)``."""
     out: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
-    if (
-        raw is None
-        or raw.empty
-        or not {"asset_id", "date", "close"}.issubset(raw.columns)
-    ):
+    if raw is None or raw.empty or not {"asset_id", "date", "close"}.issubset(raw.columns):
         return out
     sub = raw[raw["asset_id"].astype(str).isin(selected_assets)].copy()
     if sub.empty:
@@ -1747,18 +1572,12 @@ def _raw_prices_by_asset(
     sub = sub[np.isfinite(sub["_close"]) & (sub["_close"] > 0)]
     if sub.empty:
         return out
-    sub["_day"] = [
-        x.date() if isinstance(x, pd.Timestamp) else _clocks.day(x) for x in sub["date"]
-    ]
-    sub = sub.sort_values(["asset_id", "_day"], kind="mergesort").drop_duplicates(
-        ["asset_id", "_day"], keep="last"
-    )
+    sub["_day"] = [x.date() if isinstance(x, pd.Timestamp) else _clocks.day(x) for x in sub["date"]]
+    sub = sub.sort_values(["asset_id", "_day"], kind="mergesort").drop_duplicates(["asset_id", "_day"], keep="last")
     for aid, grp in sub.groupby("asset_id", sort=False):
         days_list = grp["_day"].tolist()
         close_ns = _clocks.wall_instants(days_list, time(16, 0))
-        ords = np.fromiter(
-            (d.toordinal() for d in days_list), dtype=np.int64, count=len(days_list)
-        )
+        ords = np.fromiter((d.toordinal() for d in days_list), dtype=np.int64, count=len(days_list))
         prices = grp["_close"].to_numpy(dtype=np.float64)
         out[str(aid)] = (close_ns, ords, prices)
     return out
@@ -1800,9 +1619,7 @@ def _build_sue_steps(
                 pt,
                 pt.delta / p
                 if np.isfinite(pt.delta)
-                and np.isfinite(
-                    p := _price_before_filing(bars, pt.avail_ns, pt.avail_ny_ord)
-                )
+                and np.isfinite(p := _price_before_filing(bars, pt.avail_ns, pt.avail_ny_ord))
                 and p > 0
                 else float("nan"),
             )
@@ -1815,11 +1632,7 @@ def _build_sue_steps(
     steps: list[_SueStep] = []
     for t_ns in transitions:
         vis_dil = [(pt, sc) for pt, sc in dil_scaled if pt.avail_ns <= t_ns]
-        vis_eps = (
-            vis_dil
-            if vis_dil
-            else [(pt, sc) for pt, sc in bas_scaled if pt.avail_ns <= t_ns]
-        )
+        vis_eps = vis_dil if vis_dil else [(pt, sc) for pt, sc in bas_scaled if pt.avail_ns <= t_ns]
         vis_rev = [pt for pt in rev_pts if pt.avail_ns <= t_ns]
 
         sue_eps = float("nan")
@@ -1830,16 +1643,10 @@ def _build_sue_steps(
             eps_anchor, cur_sc = vis_eps[-1]
             sue_eps_price = cur_sc
             if np.isfinite(cur_sc):
-                prior_window = [
-                    sc
-                    for pt, sc in vis_eps[:-1]
-                    if pt.period_ord < eps_anchor.period_ord
-                ][-8:]
+                prior_window = [sc for pt, sc in vis_eps[:-1] if pt.period_ord < eps_anchor.period_ord][-8:]
                 valid_priors = [sc for sc in prior_window if np.isfinite(sc)]
                 if len(valid_priors) >= 6:
-                    disp = float(
-                        np.std(np.array(valid_priors, dtype=np.float64), ddof=1)
-                    )
+                    disp = float(np.std(np.array(valid_priors, dtype=np.float64), ddof=1))
                     if np.isfinite(disp) and disp > 0:
                         sue_eps = float(np.clip(cur_sc / disp, -10.0, 10.0))
 
@@ -1850,20 +1657,14 @@ def _build_sue_steps(
             rev_anchor = vis_rev[-1]
             cur_d = rev_anchor.delta
             if np.isfinite(cur_d):
-                prior_rev_window = [
-                    pt.delta
-                    for pt in vis_rev[:-1]
-                    if pt.period_ord < rev_anchor.period_ord
-                ][-8:]
+                prior_rev_window = [pt.delta for pt in vis_rev[:-1] if pt.period_ord < rev_anchor.period_ord][-8:]
                 valid_rev_priors = [d for d in prior_rev_window if np.isfinite(d)]
                 if len(valid_rev_priors) >= 6:
                     prior_arr = np.array(valid_rev_priors, dtype=np.float64)
                     drift_r = float(np.mean(prior_arr))
                     disp_r = float(np.std(prior_arr, ddof=1))
                     if np.isfinite(disp_r) and disp_r > 0:
-                        sue_rev = float(
-                            np.clip((cur_d - drift_r) / disp_r, -10.0, 10.0)
-                        )
+                        sue_rev = float(np.clip((cur_d - drift_r) / disp_r, -10.0, 10.0))
 
         anchor = eps_anchor if eps_anchor is not None else rev_anchor
         steps.append(
@@ -1872,14 +1673,10 @@ def _build_sue_steps(
                 sue_eps=sue_eps,
                 sue_eps_price=sue_eps_price,
                 sue_revenue=sue_rev,
-                period_end_str=anchor.period_end.isoformat()
-                if anchor is not None
-                else None,
+                period_end_str=anchor.period_end.isoformat() if anchor is not None else None,
                 period_ord=anchor.period_ord if anchor is not None else 0,
                 basis=eps_anchor.basis if eps_anchor is not None else None,
-                approximate=bool(eps_anchor.approximate)
-                if eps_anchor is not None
-                else False,
+                approximate=bool(eps_anchor.approximate) if eps_anchor is not None else False,
             )
         )
     return steps
@@ -1930,33 +1727,21 @@ def sue_features(
         q_df = quarterly.copy()
         q_df["_cik"] = [_normalize_cik_str(c) for c in q_df["cik"]]
         q_df = q_df[
-            q_df["_cik"].isin(needed_ciks)
-            & q_df["concept"].astype(str).isin({"eps_diluted", "eps_basic", "revenue"})
+            q_df["_cik"].isin(needed_ciks) & q_df["concept"].astype(str).isin({"eps_diluted", "eps_basic", "revenue"})
         ]
         if "status_first" in q_df.columns:
             q_df = q_df[q_df["status_first"].astype(str).isin({"ok", "approximate"})]
         if not q_df.empty:
             q_df = q_df.reset_index(drop=True)
-            avail_arr = _clocks.instants(
-                q_df["available_at_first"].to_numpy(dtype=object)
-            )
+            avail_arr = _clocks.instants(q_df["available_at_first"].to_numpy(dtype=object))
             valid_av = avail_arr != NAT
             avail_ny = np.zeros(len(q_df), dtype=np.int64)
             if valid_av.any():
-                avail_ny[valid_av] = _clocks.local_ordinals(
-                    avail_arr[valid_av], NEW_YORK
-                )
-            v_first = pd.to_numeric(q_df["value_first"], errors="coerce").to_numpy(
-                dtype=np.float64
-            )
-            v_prior = pd.to_numeric(
-                q_df["prior_year_value_first"], errors="coerce"
-            ).to_numpy(dtype=np.float64)
+                avail_ny[valid_av] = _clocks.local_ordinals(avail_arr[valid_av], NEW_YORK)
+            v_first = pd.to_numeric(q_df["value_first"], errors="coerce").to_numpy(dtype=np.float64)
+            v_prior = pd.to_numeric(q_df["prior_year_value_first"], errors="coerce").to_numpy(dtype=np.float64)
             basis_col = (
-                q_df["basis_first"]
-                .fillna("reported")
-                .astype(str)
-                .to_numpy(dtype=object)
+                q_df["basis_first"].fillna("reported").astype(str).to_numpy(dtype=object)
                 if "basis_first" in q_df.columns
                 else np.full(len(q_df), "reported", dtype=object)
             )
@@ -2001,9 +1786,7 @@ def sue_features(
     basis_out = np.full(n, None, dtype=object)
     approx_out = np.zeros(n, dtype=bool)
 
-    pair_keys = pd.MultiIndex.from_arrays(
-        [assets_col, np.array(sample_ciks, dtype=object)]
-    )
+    pair_keys = pd.MultiIndex.from_arrays([assets_col, np.array(sample_ciks, dtype=object)])
     codes, uniques = pd.factorize(pair_keys, sort=False)
     for code, (aid_raw, cik_raw) in enumerate(uniques):
         aid = str(aid_raw)
@@ -2022,9 +1805,7 @@ def sue_features(
         )
         if not steps:
             continue
-        step_clocks = np.fromiter(
-            (s.clock_ns for s in steps), dtype=np.int64, count=len(steps)
-        )
+        step_clocks = np.fromiter((s.clock_ns for s in steps), dtype=np.int64, count=len(steps))
         pos = np.searchsorted(step_clocks, dec_ns[ok_idx], "right") - 1
         matched = pos >= 0
         if not matched.any():
@@ -2032,30 +1813,20 @@ def sue_features(
         m_rows = ok_idx[matched]
         m_pos = pos[matched]
 
-        sue_eps_out[m_rows] = np.fromiter(
-            (s.sue_eps for s in steps), dtype=np.float64, count=len(steps)
-        )[m_pos]
-        sue_eps_price_out[m_rows] = np.fromiter(
-            (s.sue_eps_price for s in steps), dtype=np.float64, count=len(steps)
-        )[m_pos]
-        sue_rev_out[m_rows] = np.fromiter(
-            (s.sue_revenue for s in steps), dtype=np.float64, count=len(steps)
-        )[m_pos]
+        sue_eps_out[m_rows] = np.fromiter((s.sue_eps for s in steps), dtype=np.float64, count=len(steps))[m_pos]
+        sue_eps_price_out[m_rows] = np.fromiter((s.sue_eps_price for s in steps), dtype=np.float64, count=len(steps))[
+            m_pos
+        ]
+        sue_rev_out[m_rows] = np.fromiter((s.sue_revenue for s in steps), dtype=np.float64, count=len(steps))[m_pos]
         p_strs = np.array([s.period_end_str for s in steps], dtype=object)[m_pos]
-        p_ords = np.fromiter(
-            (s.period_ord for s in steps), dtype=np.int64, count=len(steps)
-        )[m_pos]
+        p_ords = np.fromiter((s.period_ord for s in steps), dtype=np.int64, count=len(steps))[m_pos]
         period_end_out[m_rows] = p_strs
         period_ord_out[m_rows] = p_ords
         has_p = p_ords > 0
         if has_p.any():
-            age_days_out[m_rows[has_p]] = (
-                sig_ords[m_rows[has_p]] - p_ords[has_p]
-            ).astype(np.float64)
+            age_days_out[m_rows[has_p]] = (sig_ords[m_rows[has_p]] - p_ords[has_p]).astype(np.float64)
         basis_out[m_rows] = np.array([s.basis for s in steps], dtype=object)[m_pos]
-        approx_out[m_rows] = np.fromiter(
-            (s.approximate for s in steps), dtype=bool, count=len(steps)
-        )[m_pos]
+        approx_out[m_rows] = np.fromiter((s.approximate for s in steps), dtype=bool, count=len(steps))[m_pos]
 
     # Stale flag: SUE period older than as-of primary announcement period (or > quarterly stale age)
     stale_out = np.zeros(n, dtype=bool)
@@ -2071,8 +1842,7 @@ def sue_features(
                     prim_ords[i] = 0
         has_prim = prim_ords > 0
         stale_out[has_sue_period & has_prim] = (
-            period_ord_out[has_sue_period & has_prim]
-            < prim_ords[has_sue_period & has_prim] - 10
+            period_ord_out[has_sue_period & has_prim] < prim_ords[has_sue_period & has_prim] - 10
         )
         fallback_mask = has_sue_period & ~has_prim
         stale_out[fallback_mask] = age_days_out[fallback_mask] > STALE_AFTER_DAYS["q"]
@@ -2122,11 +1892,7 @@ def label_announcement_flags(
 
     cand_pos_by_asset: dict[str, np.ndarray] = {}
     prim_pos_by_asset: dict[str, np.ndarray] = {}
-    if (
-        announcements is not None
-        and not announcements.empty
-        and "asset_id" in announcements.columns
-    ):
+    if announcements is not None and not announcements.empty and "asset_id" in announcements.columns:
         ann = announcements
         if "role" in ann.columns:
             ann = ann[ann["role"].astype(str) == "results_candidate"]
@@ -2137,10 +1903,7 @@ def label_announcement_flags(
                 else np.full(len(ann), "", dtype=object)
             )
             r0_col = (
-                ann["reaction_session_initial"]
-                .fillna("")
-                .astype(str)
-                .to_numpy(dtype=object)
+                ann["reaction_session_initial"].fillna("").astype(str).to_numpy(dtype=object)
                 if "reaction_session_initial" in ann.columns
                 else np.full(len(ann), "", dtype=object)
             )
@@ -2151,9 +1914,7 @@ def label_announcement_flags(
             )
             cand_lists: dict[str, list[int]] = {}
             prim_lists: dict[str, list[int]] = {}
-            for aid, r_s, r0_s, is_p in zip(
-                ann["asset_id"].astype(str), r_col, r0_col, prim_col.tolist()
-            ):
+            for aid, r_s, r0_s, is_p in zip(ann["asset_id"].astype(str), r_col, r0_col, prim_col.tolist()):
                 chosen = str(r_s).strip() or str(r0_s).strip()
                 if not chosen:
                     continue

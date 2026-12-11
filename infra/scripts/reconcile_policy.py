@@ -15,12 +15,24 @@ TUNNEL_CONFIG = "cloudflare_zero_trust_tunnel_cloudflared_config.platform"
 # path, its loopback service, the Access application whose audience the connector requires, and that application's
 # destination for the path (an exact `domain`, or one of an owner application's `destinations`).
 PATH_RULES = (
-    ("/api/codex/v1/.*", "http://127.0.0.1:18766", "cloudflare_zero_trust_access_application.codex_gateway",
-     "/api/codex/v1/*"),
-    ("/api/newsletter/v1/.*", "http://127.0.0.1:18767",
-     'cloudflare_zero_trust_access_application.owner["newsletter-console"]', "/api/newsletter/v1/*"),
-    ("/api/ops/v1/.*", "http://127.0.0.1:18765", "cloudflare_zero_trust_access_application.platform_ops",
-     "/api/ops/v1/*"),
+    (
+        "/api/codex/v1/.*",
+        "http://127.0.0.1:18766",
+        "cloudflare_zero_trust_access_application.codex_gateway",
+        "/api/codex/v1/*",
+    ),
+    (
+        "/api/newsletter/v1/.*",
+        "http://127.0.0.1:18767",
+        'cloudflare_zero_trust_access_application.owner["newsletter-console"]',
+        "/api/newsletter/v1/*",
+    ),
+    (
+        "/api/ops/v1/.*",
+        "http://127.0.0.1:18765",
+        "cloudflare_zero_trust_access_application.platform_ops",
+        "/api/ops/v1/*",
+    ),
 )
 
 
@@ -43,8 +55,9 @@ def manual_reasons(plan: dict, team: str = "", k3s_api_host: str = "") -> list[d
     return reasons
 
 
-def _manual_reason(item: dict, change: dict, tunnel: str, app: dict, team: str, path_apps: dict | None = None,
-                   k3s_api_host: str = "") -> str | None:
+def _manual_reason(
+    item: dict, change: dict, tunnel: str, app: dict, team: str, path_apps: dict | None = None, k3s_api_host: str = ""
+) -> str | None:
     if item.get("mode") != "managed" or change.get("actions") != ["update"]:
         return "IDENTITY_OR_RESOURCE_CHANGE"
     if change.get("importing") or _unknown_required(change.get("after_unknown", {})):
@@ -55,19 +68,20 @@ def _manual_reason(item: dict, change: dict, tunnel: str, app: dict, team: str, 
     address = item.get("address")
     if address in {DNS, K3S_DNS}:
         allowed = {"content", "proxied", "ttl", "modified_on"}
-        if not all(before.get(key) == after.get(key) and after.get(key)
-                   for key in ("id", "zone_id", "name", "type")):
+        if not all(before.get(key) == after.get(key) and after.get(key) for key in ("id", "zone_id", "name", "type")):
             return "DNS_IDENTITY_CHANGE"
         if address == K3S_DNS and (not k3s_api_host or after.get("name") != k3s_api_host):
             return "DNS_IDENTITY_CHANGE"
-        if (after.get("type") != "CNAME" or after.get("proxied") is not True
-                or not _tunnel_target(after.get("content"))
-                or after.get("content") != str(tunnel) + ".cfargotunnel.com"):
+        if (
+            after.get("type") != "CNAME"
+            or after.get("proxied") is not True
+            or not _tunnel_target(after.get("content"))
+            or after.get("content") != str(tunnel) + ".cfargotunnel.com"
+        ):
             return "DNS_TARGET_UNSAFE"
     elif address == TUNNEL_CONFIG:
         allowed = {"config", "version", "created_at"}
-        if not all(before.get(key) == after.get(key) and after.get(key)
-                   for key in ("id", "account_id", "tunnel_id")):
+        if not all(before.get(key) == after.get(key) and after.get(key) for key in ("id", "account_id", "tunnel_id")):
             return "CONNECTOR_IDENTITY_CHANGE"
         if not _loopback_ingress(after.get("config"), app, team, path_apps, k3s_api_host):
             return "CONNECTOR_TARGET_UNSAFE"
@@ -77,8 +91,9 @@ def _manual_reason(item: dict, change: dict, tunnel: str, app: dict, team: str, 
     return None if changed <= allowed else "UNSUPPORTED_ATTRIBUTE_CHANGE"
 
 
-def _loopback_ingress(config: object, app: dict, team: str, path_apps: dict | None = None,
-                      k3s_api_host: str = "") -> bool:
+def _loopback_ingress(
+    config: object, app: dict, team: str, path_apps: dict | None = None, k3s_api_host: str = ""
+) -> bool:
     """The runtime host's path rules in PATH_RULES order (each present one exact and pinned to its application's
     audience), then the daemon, its declared Kubernetes transport, then 404. Any other rule needs review."""
     if not isinstance(config, dict):
@@ -96,60 +111,86 @@ def _loopback_ingress(config: object, app: dict, team: str, path_apps: dict | No
             return False
         path, service, address, destination = rules.pop(0)
         path_app = (path_apps or {}).get(address)
-        if (not isinstance(path_app, dict)
-                or not _destination(path_app, str(app.get("domain")) + destination)
-                or rule.get("hostname") != app.get("domain") or not app.get("domain")
-                or rule.get("service") != service
-                or not _authenticated_origin(rule.get("origin_request"), path_app, team)):
+        if (
+            not isinstance(path_app, dict)
+            or not _destination(path_app, str(app.get("domain")) + destination)
+            or rule.get("hostname") != app.get("domain")
+            or not app.get("domain")
+            or rule.get("service") != service
+            or not _authenticated_origin(rule.get("origin_request"), path_app, team)
+        ):
             return False
         ingress = ingress[1:]
     if k3s_api_host and _destination(app, k3s_api_host):
         if len(ingress) != 3 or not isinstance(ingress[1], dict):
             return False
         api = ingress[1]
-        if (k3s_api_host == app.get("domain") or api.get("hostname") != k3s_api_host
-                or api.get("path") or api.get("service") != "tcp://127.0.0.1:6443"
-                or not _authenticated_origin(api.get("origin_request"), app, team)):
+        if (
+            k3s_api_host == app.get("domain")
+            or api.get("hostname") != k3s_api_host
+            or api.get("path")
+            or api.get("service") != "tcp://127.0.0.1:6443"
+            or not _authenticated_origin(api.get("origin_request"), app, team)
+        ):
             return False
         ingress = [ingress[0], ingress[2]]
-    return (len(ingress) == 2
-            and isinstance(ingress[0], dict) and isinstance(ingress[1], dict)
-            and isinstance(ingress[0].get("hostname"), str) and not ingress[0].get("path")
-            and ingress[0]["hostname"] == app.get("domain") and bool(app.get("domain"))
-            and ingress[0].get("service") == "http://127.0.0.1:18765"
-            and ingress[1].get("service") == "http_status:404"
-            and not ingress[1].get("hostname") and not ingress[1].get("path")
-            and _authenticated_origin(ingress[0].get("origin_request"), app, team))
+    return (
+        len(ingress) == 2
+        and isinstance(ingress[0], dict)
+        and isinstance(ingress[1], dict)
+        and isinstance(ingress[0].get("hostname"), str)
+        and not ingress[0].get("path")
+        and ingress[0]["hostname"] == app.get("domain")
+        and bool(app.get("domain"))
+        and ingress[0].get("service") == "http://127.0.0.1:18765"
+        and ingress[1].get("service") == "http_status:404"
+        and not ingress[1].get("hostname")
+        and not ingress[1].get("path")
+        and _authenticated_origin(ingress[0].get("origin_request"), app, team)
+    )
 
 
 def _destination(app: dict, uri: str) -> bool:
     """Whether the Access application gates exactly `uri`: its domain, or one of its public destinations."""
     destinations = app.get("destinations")
-    return app.get("domain") == uri or (isinstance(destinations, list) and any(
-        isinstance(item, dict) and item.get("type") == "public" and item.get("uri") == uri for item in destinations))
+    return app.get("domain") == uri or (
+        isinstance(destinations, list)
+        and any(
+            isinstance(item, dict) and item.get("type") == "public" and item.get("uri") == uri for item in destinations
+        )
+    )
 
 
 def _authenticated_origin(origin: object, app: dict, team: str) -> bool:
     if not isinstance(origin, dict):
         return False
     access = origin.get("access")
-    return (isinstance(access, dict) and access.get("required") is True
-            and isinstance(access.get("team_name"), str) and access["team_name"] == team and bool(team)
-            and isinstance(access.get("aud_tag"), list) and len(access["aud_tag"]) == 1
-            and isinstance(access["aud_tag"][0], str)
-            and re.fullmatch(r"[0-9a-f]{64}", access["aud_tag"][0]) is not None
-            and access["aud_tag"] == [app.get("aud")])
+    return (
+        isinstance(access, dict)
+        and access.get("required") is True
+        and isinstance(access.get("team_name"), str)
+        and access["team_name"] == team
+        and bool(team)
+        and isinstance(access.get("aud_tag"), list)
+        and len(access["aud_tag"]) == 1
+        and isinstance(access["aud_tag"][0], str)
+        and re.fullmatch(r"[0-9a-f]{64}", access["aud_tag"][0]) is not None
+        and access["aud_tag"] == [app.get("aud")]
+    )
 
 
 def _tunnel_target(value: object) -> bool:
-    return (isinstance(value, str)
-            and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.cfargotunnel\.com", value) is not None)
+    return (
+        isinstance(value, str)
+        and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.cfargotunnel\.com", value) is not None
+    )
 
 
 def _unknown_required(unknown: object) -> bool:
     # Provider-generated timestamps/version may be unknown; the repair's target and authentication may not.
     if not isinstance(unknown, dict):
         return bool(unknown)
+
     def has_unknown(value):
         if isinstance(value, dict):
             return any(has_unknown(item) for item in value.values())
@@ -157,12 +198,17 @@ def _unknown_required(unknown: object) -> bool:
             return any(has_unknown(item) for item in value)
         return bool(value)
 
-    return any(has_unknown(value) for key, value in unknown.items() if key not in {"modified_on", "created_at", "version"})
+    return any(
+        has_unknown(value) for key, value in unknown.items() if key not in {"modified_on", "created_at", "version"}
+    )
 
 
 def context_problem(env: dict[str, str]) -> str | None:
-    if (env.get("GITHUB_ACTIONS") != "true" or env.get("GITHUB_WORKFLOW") != WORKFLOW
-            or env.get("GITHUB_REF") != "refs/heads/main"):
+    if (
+        env.get("GITHUB_ACTIONS") != "true"
+        or env.get("GITHUB_WORKFLOW") != WORKFLOW
+        or env.get("GITHUB_REF") != "refs/heads/main"
+    ):
         return "RECONCILE_CONTEXT_INVALID"
     event = env.get("GITHUB_EVENT_NAME")
     if event in {"schedule", "workflow_dispatch"}:
@@ -175,9 +221,13 @@ def context_problem(env: dict[str, str]) -> str | None:
         expected_sha = env.get("INFRA_RECONCILE_SOURCE_SHA", env.get("GITHUB_SHA"))
         # A successful CI run, or (new private lane mode) a successful Private lane run whose release the reconcile's
         # context job verified as settled or deferred; the workflow decides which of them it follows.
-        valid = (run["name"] in SOURCE_WORKFLOWS and run["conclusion"] == "success" and run["head_branch"] == "main"
-                 and run["head_sha"] == expected_sha
-                 and run["head_repository"]["full_name"] == env["GITHUB_REPOSITORY"])
+        valid = (
+            run["name"] in SOURCE_WORKFLOWS
+            and run["conclusion"] == "success"
+            and run["head_branch"] == "main"
+            and run["head_sha"] == expected_sha
+            and run["head_repository"]["full_name"] == env["GITHUB_REPOSITORY"]
+        )
     except (OSError, ValueError, TypeError, KeyError):
         valid = False
     return None if valid else "RECONCILE_SOURCE_UNVERIFIED"

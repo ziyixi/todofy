@@ -70,9 +70,7 @@ class AccessVerifier:
         if caller not in SHAPE_CLAIMS:
             raise ValueError("Invalid Access caller")
         self.issuer, self.audience, self.caller = issuer, audience, caller
-        self.jwks = jwks_client or jwt.PyJWKClient(
-            issuer + "/cdn-cgi/access/certs", timeout=5
-        )
+        self.jwks = jwks_client or jwt.PyJWKClient(issuer + "/cdn-cgi/access/certs", timeout=5)
 
     def verify(self, assertion: str) -> None:
         """Checks the signature, registered claims and the caller's shape.
@@ -81,11 +79,7 @@ class AccessVerifier:
             InvalidAccessTokenError: Not an assertion of this application for this caller.
             AccessKeysUnavailableError: The issuer's keys are unreachable.
         """
-        if (
-            not isinstance(assertion, str)
-            or not assertion
-            or len(assertion.encode()) > MAX_ASSERTION_BYTES
-        ):
+        if not isinstance(assertion, str) or not assertion or len(assertion.encode()) > MAX_ASSERTION_BYTES:
             raise InvalidAccessTokenError from None
         try:
             header = jwt.get_unverified_header(assertion)
@@ -122,11 +116,7 @@ class AccessVerifier:
             # A service token has a client name and no subject.
             return claims["sub"] == "" and _text(claims["common_name"])
         # A login has a subject and an email; a client name means a service token.
-        return (
-            _text(claims["sub"])
-            and _text(claims["email"])
-            and not claims.get("common_name")
-        )
+        return _text(claims["sub"]) and _text(claims["email"]) and not claims.get("common_name")
 
 
 def policy_verifier(path: Path, *, caller: Caller) -> AccessVerifier | None:
@@ -138,8 +128,6 @@ def policy_verifier(path: Path, *, caller: Caller) -> AccessVerifier | None:
         if len(body) > MAX_POLICY_BYTES:
             return None
         value = json.loads(body)
-        return AccessVerifier(
-            value["access_issuer"], value["access_audience"], caller=caller
-        )
+        return AccessVerifier(value["access_issuer"], value["access_audience"], caller=caller)
     except (OSError, ValueError, TypeError, KeyError):
         return None

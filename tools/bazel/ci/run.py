@@ -13,9 +13,7 @@ from plan import GROUPS, cache_family
 DISK_CACHE_LIMIT = 1536 * 1024 * 1024
 
 
-def command(
-    bazel: str, group: str, patterns: str, cache: Path, startup: Sequence[str] = ()
-) -> list[str]:
+def command(bazel: str, group: str, patterns: str, cache: Path, startup: Sequence[str] = ()) -> list[str]:
     args = [
         bazel,
         *startup,
@@ -26,12 +24,7 @@ def command(
         "--disk_cache=" + str(cache / "actions"),
     ]
     args.append(
-        "--local_test_jobs="
-        + (
-            "1"
-            if cache_family(group) in ("workerd", "cpu", "browser", "container")
-            else "4"
-        )
+        "--local_test_jobs=" + ("1" if cache_family(group) in ("workerd", "cpu", "browser", "container") else "4")
     )
     if group == "cpu":
         args.append("--nocache_test_results")
@@ -68,9 +61,7 @@ if __name__ == "__main__":
         patterns = Path(temporary) / "targets.txt"
         patterns.write_text("\n".join(targets) + "\n", encoding="utf-8")
         subprocess.run(
-            command(
-                args.bazel, args.group, str(patterns), cache, args.bazel_startup_option
-            ),
+            command(args.bazel, args.group, str(patterns), cache, args.bazel_startup_option),
             check=True,
         )
     # Bazel's own GC runs only once its server is idle and shutdown interrupts it, so the

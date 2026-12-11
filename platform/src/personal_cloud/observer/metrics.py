@@ -159,9 +159,7 @@ def memory(text: str | None, arcstats: str | None = None) -> dict[str, float] | 
         or value["swap_free_bytes"] > value["swap_total_bytes"]
     ):
         return None
-    value["available_bytes"] = min(
-        value["total_bytes"], value["available_bytes"] + arc_reclaimable(arcstats)
-    )
+    value["available_bytes"] = min(value["total_bytes"], value["available_bytes"] + arc_reclaimable(arcstats))
     return value
 
 
@@ -314,9 +312,7 @@ def workload_usage(value: object, pods: object = None) -> list[dict[str, object]
     for key, (cores, size) in sorted(kept):
         if cores > 4096 or not _safe(size):
             return []
-        result.append(
-            {"workload_key": key, "cpu_cores": round(cores, 4), "memory_bytes": size}
-        )
+        result.append({"workload_key": key, "cpu_cores": round(cores, 4), "memory_bytes": size})
     return result
 
 
@@ -374,11 +370,7 @@ def node_metrics(namespace: str, pods: object = None) -> dict[str, object] | Non
         "network": network(_read(HOST_NET_DEV)),
     }
     value.update({name: group for name, group in groups.items() if group is not None})
-    filesystems = {
-        role: usage
-        for role, path in FILESYSTEMS.items()
-        if (usage := filesystem(path)) is not None
-    }
+    filesystems = {role: usage for role, path in FILESYSTEMS.items() if (usage := filesystem(path)) is not None}
     if filesystems:
         value["filesystems"] = filesystems
     usage = workloads(namespace, pods)

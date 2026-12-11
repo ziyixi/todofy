@@ -85,9 +85,7 @@ class FakeTurn:
                 }
             },
         )
-        yield SimpleNamespace(
-            method="turn/completed", payload={"turn": {"status": "completed"}}
-        )
+        yield SimpleNamespace(method="turn/completed", payload={"turn": {"status": "completed"}})
 
 
 class FakeSdk:
@@ -129,9 +127,7 @@ class FakeSdk:
 
     async def account(self, *, refresh_token):
         assert refresh_token is False
-        return SimpleNamespace(
-            account=SimpleNamespace(root=SimpleNamespace(type=self.account_type))
-        )
+        return SimpleNamespace(account=SimpleNamespace(root=SimpleNamespace(type=self.account_type)))
 
     async def request(self, method, data, *, response_model):
         assert method == "skills/list" and data["forceReload"] is True
@@ -140,9 +136,7 @@ class FakeSdk:
                 SimpleNamespace(
                     cwd=data["cwds"][0],
                     errors=[],
-                    skills=[SimpleNamespace(enabled=self.enabled_skill)]
-                    if self.enabled_skill
-                    else [],
+                    skills=[SimpleNamespace(enabled=self.enabled_skill)] if self.enabled_skill else [],
                 )
             ]
         )

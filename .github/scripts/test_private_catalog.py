@@ -37,21 +37,15 @@ class PrivateCatalogue(unittest.TestCase):
                 if valid:
                     self.assertEqual(private_catalog.revision("selected-source"), SHA)
                 else:
-                    with self.assertRaisesRegex(
-                        ValueError, "^PRIVATE_CATALOG_SOURCE_INVALID$"
-                    ):
+                    with self.assertRaisesRegex(ValueError, "^PRIVATE_CATALOG_SOURCE_INVALID$"):
                         private_catalog.revision("selected-source")
-                git.assert_called_once_with(
-                    "selected-source", "ls-tree", "HEAD", "private"
-                )
+                git.assert_called_once_with("selected-source", "ls-tree", "HEAD", "private")
 
     def test_git_failures_do_not_expose_provider_or_checkout_output(self):
         with patch.object(
             private_catalog.subprocess,
             "run",
-            return_value=subprocess.CompletedProcess(
-                [], 1, "synthetic-private-value", "synthetic-path"
-            ),
+            return_value=subprocess.CompletedProcess([], 1, "synthetic-private-value", "synthetic-path"),
         ):
             with self.assertRaisesRegex(ValueError, "^PRIVATE_CATALOG_SOURCE_INVALID$"):
                 private_catalog.git("selected-source", "rev-parse", "HEAD")
@@ -96,18 +90,21 @@ class PrivateCatalogue(unittest.TestCase):
                 private_catalog.generate(root, output)
                 self.assertEqual(json.loads(output.read_text()), {"synthetic": True})
                 self.assertEqual(output.stat().st_mode & 0o777, 0o600)
-                with self.assertRaisesRegex(
-                    ValueError, "^PRIVATE_CATALOG_GENERATION_FAILED$"
-                ):
+                with self.assertRaisesRegex(ValueError, "^PRIVATE_CATALOG_GENERATION_FAILED$"):
                     private_catalog.generate(root, output)
             self.assertEqual(stdout.getvalue() + stderr.getvalue(), "")
 
     def test_the_private_apps_capability_reports_join_the_written_catalogue(self):
         status = {"type": "public_http", "enabled": True, "url": "https://synthetic.example/healthz", "expect": [200]}
-        catalogue = {"registry": {"entries": [
-            {"id": "synthetic", "status": {"type": "link_only"}},
-            {"id": "synthetic-ops", "status": {**status, "body": "ops_v1"}},
-        ]}, "desired": {}}
+        catalogue = {
+            "registry": {
+                "entries": [
+                    {"id": "synthetic", "status": {"type": "link_only"}},
+                    {"id": "synthetic-ops", "status": {**status, "body": "ops_v1"}},
+                ]
+            },
+            "desired": {},
+        }
         script = (
             "import json, os, sys\n"
             "fd = os.open(sys.argv[4], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)\n"
@@ -125,13 +122,22 @@ class PrivateCatalogue(unittest.TestCase):
             stdout, stderr = io.StringIO(), io.StringIO()
             with self.pinned(root), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
                 private_catalog.generate(root, output)
-            self.assertEqual(json.loads(output.read_text())["capabilities"], [
-                {"source": "synthetic-ops", "capability": "backup", "from": "synthetic-ops", "counter": None},
-                {"source": "synthetic-ops", "capability": "restore_drill", "from": "synthetic-ops",
-                 "counter": "restore_drill_age_hours"},
-            ])
+            self.assertEqual(
+                json.loads(output.read_text())["capabilities"],
+                [
+                    {"source": "synthetic-ops", "capability": "backup", "from": "synthetic-ops", "counter": None},
+                    {
+                        "source": "synthetic-ops",
+                        "capability": "restore_drill",
+                        "from": "synthetic-ops",
+                        "counter": "restore_drill_age_hours",
+                    },
+                ],
+            )
             self.assertEqual(output.stat().st_mode & 0o777, 0o600)
-            self.assertEqual(sorted(path.name for path in output.parent.iterdir() if path.is_file()), ["catalogue.json"])
+            self.assertEqual(
+                sorted(path.name for path in output.parent.iterdir() if path.is_file()), ["catalogue.json"]
+            )
             self.assertEqual(stdout.getvalue() + stderr.getvalue(), "")
             # A status entry no application owns fails the generation and leaves no file.
             output.unlink()
@@ -149,9 +155,7 @@ class PrivateCatalogue(unittest.TestCase):
                 "git",
                 side_effect=["b" * 40, f"160000 commit {SHA}\tprivate"],
             ):
-                with self.assertRaisesRegex(
-                    ValueError, "^PRIVATE_CATALOG_SOURCE_INVALID$"
-                ):
+                with self.assertRaisesRegex(ValueError, "^PRIVATE_CATALOG_SOURCE_INVALID$"):
                     private_catalog.generate(root, output)
             self.assertFalse(output.exists())
 
@@ -173,9 +177,7 @@ class PrivateCatalogue(unittest.TestCase):
                     contextlib.redirect_stdout(stdout),
                     contextlib.redirect_stderr(stderr),
                 ):
-                    with self.assertRaisesRegex(
-                        ValueError, "^PRIVATE_CATALOG_GENERATION_FAILED$"
-                    ):
+                    with self.assertRaisesRegex(ValueError, "^PRIVATE_CATALOG_GENERATION_FAILED$"):
                         private_catalog.generate(root, output)
                 self.assertFalse(output.exists())
                 self.assertEqual(stdout.getvalue() + stderr.getvalue(), "")
@@ -183,11 +185,7 @@ class PrivateCatalogue(unittest.TestCase):
     def test_checkout_action_uses_only_the_existing_read_key_and_pinned_source(self):
         action = workflow_data(ROOT / ".github/actions/private-catalog/action.yml")
         sequence = action["runs"]["steps"]
-        checkout = next(
-            step
-            for step in sequence
-            if step.get("uses") == "./.github/actions/private-checkout"
-        )
+        checkout = next(step for step in sequence if step.get("uses") == "./.github/actions/private-checkout")
         self.assertEqual(
             checkout["with"],
             {
@@ -263,13 +261,26 @@ class PrivateCatalogue(unittest.TestCase):
                 self.assertNotIn("GH_TOKEN", str(step))
         inputs = action["inputs"]
         self.assertEqual(
-            {name: (inputs[name]["required"], inputs[name]["default"]) for name in ("source", "github-token", "source-sha", "revision")},
-            {"source": ("false", "gitlink"), "github-token": ("false", ""), "source-sha": ("false", ""), "revision": ("false", "")},
+            {
+                name: (inputs[name]["required"], inputs[name]["default"])
+                for name in ("source", "github-token", "source-sha", "revision")
+            },
+            {
+                "source": ("false", "gitlink"),
+                "github-token": ("false", ""),
+                "source-sha": ("false", ""),
+                "revision": ("false", ""),
+            },
         )
-        self.assertEqual(action["outputs"], {"revision": {
-            "description": action["outputs"]["revision"]["description"],
-            "value": "${{ steps.private_catalog_source.outputs.revision }}",
-        }})
+        self.assertEqual(
+            action["outputs"],
+            {
+                "revision": {
+                    "description": action["outputs"]["revision"]["description"],
+                    "value": "${{ steps.private_catalog_source.outputs.revision }}",
+                }
+            },
+        )
 
 
 class SelectedRevision(unittest.TestCase):
@@ -308,7 +319,9 @@ class SelectedRevision(unittest.TestCase):
         calls, released = self.released()
         with self.git(), released:
             self.assertEqual(
-                private_catalog.selected("selected-source", "released", SOURCE, api="synthetic-api", repository=REPOSITORY),
+                private_catalog.selected(
+                    "selected-source", "released", SOURCE, api="synthetic-api", repository=REPOSITORY
+                ),
                 RELEASED,
             )
         self.assertEqual(calls, [("synthetic-api", REPOSITORY, SOURCE)])
@@ -345,8 +358,9 @@ class SelectedRevision(unittest.TestCase):
                 ("released", SOURCE, "synthetic-private-value"),
                 ("released", "f" * 40, ""),
             ):
-                with self.subTest(arguments=arguments), self.assertRaisesRegex(
-                    ValueError, "^PRIVATE_CATALOG_SOURCE_INVALID$"
+                with (
+                    self.subTest(arguments=arguments),
+                    self.assertRaisesRegex(ValueError, "^PRIVATE_CATALOG_SOURCE_INVALID$"),
                 ):
                     private_catalog.selected("selected-source", *arguments)
         self.assertEqual(calls, [])
@@ -358,8 +372,9 @@ class SelectedRevision(unittest.TestCase):
             _, released = self.released(private_source.Refused(code))
             with self.subTest(code=code), self.git(), released:
                 with self.assertRaises(private_source.Refused) as caught:
-                    private_catalog.selected("selected-source", "released", SOURCE, api="synthetic-api",
-                                             repository=REPOSITORY)
+                    private_catalog.selected(
+                        "selected-source", "released", SOURCE, api="synthetic-api", repository=REPOSITORY
+                    )
                 self.assertEqual(private_catalog.exit_code(caught.exception), code)
         for error, code in (
             (ValueError("PRIVATE_CATALOG_SOURCE_INVALID"), "PRIVATE_CATALOG_SOURCE_INVALID"),
@@ -389,8 +404,9 @@ class SelectedRevision(unittest.TestCase):
 
             with patch.object(private_catalog, "git", side_effect=git):
                 for expected in (SHA, "synthetic-private-value", ""):
-                    with self.subTest(expected=expected), self.assertRaisesRegex(
-                        ValueError, "^PRIVATE_CATALOG_SOURCE_INVALID$"
+                    with (
+                        self.subTest(expected=expected),
+                        self.assertRaisesRegex(ValueError, "^PRIVATE_CATALOG_SOURCE_INVALID$"),
                     ):
                         private_catalog.generate(root, Path(directory) / "catalogue.json", expected)
                 self.assertFalse((Path(directory) / "catalogue.json").exists())
@@ -406,8 +422,12 @@ class Records:
         base = "/repos/" + REPOSITORY
         self.answers = {
             base + "/deployments?environment=private&per_page=100": [
-                {"id": 7, "sha": parent, "creator": {"login": "github-actions[bot]"},
-                 "payload": {"private_sha": private, "parent_sha": parent}},
+                {
+                    "id": 7,
+                    "sha": parent,
+                    "creator": {"login": "github-actions[bot]"},
+                    "payload": {"private_sha": private, "parent_sha": parent},
+                },
             ],
             base + "/deployments/7/statuses?per_page=10": [{"state": "success"}],
             base + f"/compare/{parent}...{parent}?per_page=1": {"status": "identical"},
@@ -466,8 +486,13 @@ class RevisionStep(unittest.TestCase):
             ["git", "-C", str(self.parent), "commit", "-q", "-m", "synthetic"],
         ):
             subprocess.run(command, env=self.environment, check=True, capture_output=True)
-        self.head = subprocess.run(["git", "-C", str(self.parent), "rev-parse", "HEAD"], env=self.environment,
-                                   check=True, capture_output=True, text=True).stdout.strip()
+        self.head = subprocess.run(
+            ["git", "-C", str(self.parent), "rev-parse", "HEAD"],
+            env=self.environment,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
         # The step's python3 is this interpreter, never another one on PATH.
         self.tools = self.temporary / "bin"
         self.tools.mkdir()
@@ -511,8 +536,10 @@ class RevisionStep(unittest.TestCase):
                 self.run_step("released", token="synthetic-token", api=records.url),
                 (0, "", f"revision={RELEASED}\n"),
             )
-        self.assertEqual(records.requests[0], (
-            f"/repos/{REPOSITORY}/deployments?environment=private&per_page=100", "Bearer synthetic-token"))
+        self.assertEqual(
+            records.requests[0],
+            (f"/repos/{REPOSITORY}/deployments?environment=private&per_page=100", "Bearer synthetic-token"),
+        )
         self.assertTrue(all(authorization == "Bearer synthetic-token" for _, authorization in records.requests))
 
     def test_failures_print_only_a_fixed_code(self):
@@ -521,10 +548,14 @@ class RevisionStep(unittest.TestCase):
             for arguments, code in (
                 ({"source": "released", "token": "synthetic-token"}, "PRIVATE_SOURCE_RECORD_INVALID"),
                 ({"source": "released"}, "PRIVATE_SOURCE_INPUT_INVALID"),
-                ({"source": "released", "token": "synthetic-token", "source_sha": ""},
-                 "PRIVATE_CATALOG_SOURCE_INVALID"),
-                ({"source": "released", "token": "synthetic-token", "source_sha": "f" * 40},
-                 "PRIVATE_CATALOG_SOURCE_INVALID"),
+                (
+                    {"source": "released", "token": "synthetic-token", "source_sha": ""},
+                    "PRIVATE_CATALOG_SOURCE_INVALID",
+                ),
+                (
+                    {"source": "released", "token": "synthetic-token", "source_sha": "f" * 40},
+                    "PRIVATE_CATALOG_SOURCE_INVALID",
+                ),
                 ({"source": "synthetic-private-value"}, "PRIVATE_CATALOG_SOURCE_INVALID"),
                 ({"source": "gitlink", "revision": "synthetic-private-value"}, "PRIVATE_CATALOG_SOURCE_INVALID"),
             ):

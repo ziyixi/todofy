@@ -20,9 +20,7 @@ class SnapshotTests(unittest.TestCase):
     def value(self, age=0):
         observed = dt.datetime.now(dt.UTC) - dt.timedelta(seconds=age)
         return {
-            "observation_time": observed.isoformat(timespec="seconds").replace(
-                "+00:00", "Z"
-            ),
+            "observation_time": observed.isoformat(timespec="seconds").replace("+00:00", "Z"),
             "daemons": {name: {"state": "active"} for name in snapshot.UNITS},
         }
 
@@ -36,9 +34,7 @@ class SnapshotTests(unittest.TestCase):
             durable.write_bytes(b"existing receipt bytes")
             with (
                 patch.object(snapshot, "SNAPSHOT_PATH", path),
-                patch.object(
-                    snapshot, "daemon", return_value={"state": "active"}
-                ) as daemon,
+                patch.object(snapshot, "daemon", return_value={"state": "active"}) as daemon,
             ):
                 snapshot.write()
                 wire = json.loads(path.read_bytes())
@@ -47,9 +43,7 @@ class SnapshotTests(unittest.TestCase):
                     wire,
                 )
                 self.assertEqual(snapshot.read(), wire["daemons"])
-            self.assertEqual(
-                [call.args[0] for call in daemon.call_args_list], list(snapshot.UNITS)
-            )
+            self.assertEqual([call.args[0] for call in daemon.call_args_list], list(snapshot.UNITS))
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o640)
             self.assertEqual(durable.read_bytes(), b"existing receipt bytes")
             self.assertLessEqual(path.stat().st_size, snapshot.MAX_BYTES)
@@ -75,15 +69,11 @@ class SnapshotTests(unittest.TestCase):
             path = Path(directory) / "snapshot.json"
             with (
                 patch.object(snapshot, "SNAPSHOT_PATH", path),
-                patch.object(
-                    snapshot, "daemon", return_value={"state": "active"}
-                ) as daemon,
+                patch.object(snapshot, "daemon", return_value={"state": "active"}) as daemon,
             ):
                 snapshot.write()
                 self.assertEqual(set(snapshot.read()), set(aliases))
-                self.assertEqual(
-                    [call.args[0] for call in daemon.call_args_list], aliases
-                )
+                self.assertEqual([call.args[0] for call in daemon.call_args_list], aliases)
             wire = json.loads(path.read_bytes())
             self.assertNotIn("cloudflared", wire["configured_daemons"])
             self.assertEqual(wire["daemons"]["cloudflared"], {"state": "unknown"})
@@ -97,9 +87,7 @@ class SnapshotTests(unittest.TestCase):
             path = Path(directory) / "snapshot.json"
             path.write_text(json.dumps(self.value()))
             with patch.object(snapshot, "SNAPSHOT_PATH", path):
-                self.assertEqual(
-                    snapshot.read(), {name: {"state": "active"} for name in aliases}
-                )
+                self.assertEqual(snapshot.read(), {name: {"state": "active"} for name in aliases})
 
     def test_configured_snapshot_cannot_hide_missing_keys_or_disagree_with_legacy_state(
         self,
@@ -177,9 +165,7 @@ class SnapshotTests(unittest.TestCase):
             with (
                 patch.object(snapshot, "SNAPSHOT_PATH", path),
                 patch.object(snapshot, "daemon", return_value={"state": "active"}),
-                patch.object(
-                    snapshot.os, "replace", side_effect=OSError("synthetic failure")
-                ),
+                patch.object(snapshot.os, "replace", side_effect=OSError("synthetic failure")),
                 self.assertRaises(OSError),
             ):
                 snapshot.write()
@@ -205,9 +191,7 @@ class SnapshotTests(unittest.TestCase):
             ):
                 self.assertEqual(snapshot.main(), 1)
             self.assertFalse(path.exists())
-            self.assertEqual(
-                json.loads(termination.read_bytes())["code"], "SYSTEMD_FAILED"
-            )
+            self.assertEqual(json.loads(termination.read_bytes())["code"], "SYSTEMD_FAILED")
             self.assertEqual(
                 json.loads(output.getvalue()),
                 {
@@ -223,9 +207,7 @@ class SnapshotTests(unittest.TestCase):
             termination = Path(directory) / "termination"
 
             def active(name, *, diagnostic):
-                diagnostic.update(
-                    unit=name, state="active", stage="ACTIVE_STATE", code="OK"
-                )
+                diagnostic.update(unit=name, state="active", stage="ACTIVE_STATE", code="OK")
                 return {"state": "active"}
 
             with (
@@ -239,9 +221,7 @@ class SnapshotTests(unittest.TestCase):
                 self.assertEqual(snapshot.READ_CODE, "READ_OK")
             value = json.loads(termination.read_bytes())
             self.assertEqual(value["code"], "SYSTEMD_COMPLETE")
-            self.assertEqual(
-                {unit["unit"] for unit in value["units"]}, set(snapshot.UNITS)
-            )
+            self.assertEqual({unit["unit"] for unit in value["units"]}, set(snapshot.UNITS))
             self.assertLessEqual(termination.stat().st_size, 1024)
 
     def test_termination_never_includes_untrusted_fields_or_unbounded_values(self):
@@ -268,12 +248,8 @@ class SnapshotTests(unittest.TestCase):
                 self.assertNotIn(b"private", termination.read_bytes())
                 snapshot.write_termination("SYSTEMD_COMPLETE", units=[valid] * 30)
                 self.assertLessEqual(termination.stat().st_size, 1024)
-                self.assertEqual(
-                    json.loads(termination.read_bytes())["code"], "DIAGNOSTIC_TOO_LARGE"
-                )
-            with patch.object(
-                snapshot, "TERMINATION_PATH", Path(directory) / "absent" / "file"
-            ):
+                self.assertEqual(json.loads(termination.read_bytes())["code"], "DIAGNOSTIC_TOO_LARGE")
+            with patch.object(snapshot, "TERMINATION_PATH", Path(directory) / "absent" / "file"):
                 snapshot.write_termination("OBSERVER_FAILED", snapshot="NOT_READ")
 
 

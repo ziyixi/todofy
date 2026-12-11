@@ -17,7 +17,15 @@ from cloud_profile import ProfileError, load_profile, load_resources, owner_mach
 from github_config import initialize as initialize_github
 from github_secrets import set_production, worker_secret_values  # noqa: E402
 from bootstrap_inventory import write_resources  # noqa: E402
-from private_input import BootstrapError, generated_secrets, read_document, read_private, update_private, vps_credentials, write_private  # noqa: E402
+from private_input import (
+    BootstrapError,
+    generated_secrets,
+    read_document,
+    read_private,
+    update_private,
+    vps_credentials,
+    write_private,
+)  # noqa: E402
 from tofu_bootstrap import run as cloud_bootstrap  # noqa: E402
 from finalize import namespaces  # noqa: E402
 from inventory_pr import create as inventory_pr
@@ -34,7 +42,9 @@ def materialize(private: dict, specs: dict, *, fresh: bool) -> tuple[dict, list[
         raise BootstrapError("INFRA_PRIVATE_INPUT_INVALID")
     infra_state.parse_values(json.dumps(private["infra_values"]))
     scalar = generated_secrets(private, generate=fresh)
-    maps, missing = worker_secret_values(private, scalar, specs, complete=fresh, owner_machine=owner_machine_secrets(REPO))
+    maps, missing = worker_secret_values(
+        private, scalar, specs, complete=fresh, owner_machine=owner_machine_secrets(REPO)
+    )
     return {**scalar, **maps}, missing
 
 
@@ -53,7 +63,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, help="prepare: new owner-only JSON; secrets: new VPS private JSON")
     parser.add_argument("--resources-output", type=Path, default=REPO / "config/resources.toml")
     parser.add_argument("--work-dir", type=Path, default=Path.home() / ".cache/todofy-infra")
-    parser.add_argument("--create-pr", action="store_true", help="finalize: create an inventory-only PR and dispatch full branch CI")
+    parser.add_argument(
+        "--create-pr", action="store_true", help="finalize: create an inventory-only PR and dispatch full branch CI"
+    )
     args = parser.parse_args(argv)
     try:
         private = read_private(args.private_file, REPO)
@@ -80,7 +92,9 @@ def main(argv: list[str] | None = None) -> int:
             export_inventory(args.resources_output, inventory)
             update_private(args.private_file, private, REPO)
             # Only this private tfvars secret changes: no application key is generated or rotated.
-            set_production(profile["repository"], {"INFRA_TFVARS": json.dumps(private["infra_values"], separators=(",", ":"))})
+            set_production(
+                profile["repository"], {"INFRA_TFVARS": json.dumps(private["infra_values"], separators=(",", ":"))}
+            )
             url = inventory_pr(REPO, profile["repository"]) if args.create_pr else ""
             event("finalized", inventory_updated=True, pull_request=url)
             return 0
@@ -94,7 +108,10 @@ def main(argv: list[str] | None = None) -> int:
             if not isinstance(configured, dict):
                 raise BootstrapError("GITHUB_SECRETS_INVALID")
             captured = {}
-            for binding, field in (("PLATFORM_ACCESS_CLIENT_ID", "client_id"), ("PLATFORM_ACCESS_CLIENT_SECRET", "client_secret")):
+            for binding, field in (
+                ("PLATFORM_ACCESS_CLIENT_ID", "client_id"),
+                ("PLATFORM_ACCESS_CLIENT_SECRET", "client_secret"),
+            ):
                 value = credentials.get(field)
                 if isinstance(value, str) and value:
                     captured[binding] = value
@@ -118,7 +135,9 @@ def main(argv: list[str] | None = None) -> int:
         if not isinstance(connector, str) or not connector:
             raise BootstrapError("CONNECTOR_TOKEN_MISSING_RUN_CLOUD")
         # A fresh environment starts with one token; the release token can be narrowed later (README "Cloudflare token 权限").
-        configured.update({name: configured.get("CF_API_TOKEN", "") for name in ("MAIL_HERO_CF_API_TOKEN", "CF_DEPLOY_TOKEN")})
+        configured.update(
+            {name: configured.get("CF_API_TOKEN", "") for name in ("MAIL_HERO_CF_API_TOKEN", "CF_DEPLOY_TOKEN")}
+        )
         private["github_secrets"] = configured
         update_private(args.private_file, private, REPO)
         vps = vps_credentials(private, configured, connector)
@@ -132,8 +151,11 @@ def main(argv: list[str] | None = None) -> int:
         event("production_secrets_set", secret_names=sorted(configured), vps_private_written=True, **setup)
         return 0
     except (BootstrapError, ProfileError, infra_state.Refused, OSError) as error:
-        event("failed", error_code=str(error) if isinstance(error, BootstrapError) else "BOOTSTRAP_CONFIGURATION_OR_TOOL_FAILED",
-              **(error.details if isinstance(error, BootstrapError) else {}))
+        event(
+            "failed",
+            error_code=str(error) if isinstance(error, BootstrapError) else "BOOTSTRAP_CONFIGURATION_OR_TOOL_FAILED",
+            **(error.details if isinstance(error, BootstrapError) else {}),
+        )
         return 1
 
 

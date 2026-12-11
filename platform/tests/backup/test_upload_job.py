@@ -30,9 +30,7 @@ class Storage:
 
     def __call__(self, request, *, timeout, limit):
         status = self.statuses.pop(0) if self.statuses else 200
-        self.headers.append(
-            {name.lower(): value for name, value in request.header_items()}
-        )
+        self.headers.append({name.lower(): value for name, value in request.header_items()})
         if status == 200:
             manifest = json.loads(request.get_header("X-storage-batch"))
             body = request.data
@@ -42,10 +40,7 @@ class Storage:
                 assert jobkit.content_hash(data) == entry["content_hash"]
                 objects[entry["key"]] = data
                 offset += entry["size_bytes"]
-            assert (
-                offset == len(body)
-                and jobkit.content_hash(body) == manifest["content_hash"]
-            )
+            assert offset == len(body) and jobkit.content_hash(body) == manifest["content_hash"]
             self.batches.append(objects)
         return jobkit.Response(status, {"retry-after": "1"} if status == 429 else {})
 
@@ -63,9 +58,7 @@ class UploadTests(unittest.TestCase):
 
     def test_batches_are_bounded_and_the_manifest_goes_last_alone(self):
         storage = Storage()
-        store = upload.UploadStore(
-            ORIGIN, upload.storage_key(REPORT), transport=storage, sleep=lambda _: None
-        )
+        store = upload.UploadStore(ORIGIN, upload.storage_key(REPORT), transport=storage, sleep=lambda _: None)
         for index in range(40):
             store.put(
                 f"backups/2026-12-09T104000Z/db/t/{index:05d}.ndjson.gz",
@@ -77,9 +70,7 @@ class UploadTests(unittest.TestCase):
         )
         store.put("backups/2026-12-09T104000Z/manifest.json", b"{}")
         self.assertEqual([len(batch) for batch in storage.batches], [32, 8, 1, 1])
-        self.assertEqual(
-            list(storage.batches[-1]), ["backups/2026-12-09T104000Z/manifest.json"]
-        )
+        self.assertEqual(list(storage.batches[-1]), ["backups/2026-12-09T104000Z/manifest.json"])
         self.assertEqual((store.objects, store.batches), (42, 4))
         sent = storage.headers[0]
         self.assertEqual(sent["authorization"], "Bearer " + upload.storage_key(REPORT))
@@ -91,9 +82,7 @@ class UploadTests(unittest.TestCase):
     ):
         storage = Storage([503, 429, 0])
         slept = []
-        store = upload.UploadStore(
-            ORIGIN, "sto_" + "k" * 43, transport=storage, sleep=slept.append
-        )
+        store = upload.UploadStore(ORIGIN, "sto_" + "k" * 43, transport=storage, sleep=slept.append)
         store.put("backups/2026-12-09T104000Z/manifest.json", b"{}")
         self.assertEqual((len(storage.batches), slept), (1, [4, 1, 16]))
         refused = upload.UploadStore(
@@ -104,9 +93,7 @@ class UploadTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(BackupError, "^upload_refused$"):
             refused.put("backups/2026-12-09T104000Z/manifest.json", b"{}")
-        unauthorized = upload.UploadStore(
-            ORIGIN, "sto_" + "k" * 43, transport=Storage([401]), sleep=lambda _: None
-        )
+        unauthorized = upload.UploadStore(ORIGIN, "sto_" + "k" * 43, transport=Storage([401]), sleep=lambda _: None)
         with self.assertRaisesRegex(BackupError, "^upload_refused$"):
             unauthorized.put("backups/2026-12-09T104000Z/manifest.json", b"{}")
 
@@ -148,9 +135,7 @@ class JobTests(unittest.TestCase):
         with redirect_stdout(output):
             code = job.main(
                 environ,
-                store=lambda origin, key: upload.UploadStore(
-                    origin, key, transport=self.storage, sleep=lambda _: None
-                ),
+                store=lambda origin, key: upload.UploadStore(origin, key, transport=self.storage, sleep=lambda _: None),
                 now=lambda: STARTED,
                 clock=lambda: 0.0,
             )
@@ -184,9 +169,7 @@ class JobTests(unittest.TestCase):
                 "backups/2026-12-09T104000Z/manifest.json",
             ],
         )
-        manifest = json.loads(
-            self.storage.batches[-1]["backups/2026-12-09T104000Z/manifest.json"]
-        )
+        manifest = json.loads(self.storage.batches[-1]["backups/2026-12-09T104000Z/manifest.json"])
         self.assertEqual(manifest["format"], "vps-backup-v1")
 
     def test_failures_are_fixed_codes(self):

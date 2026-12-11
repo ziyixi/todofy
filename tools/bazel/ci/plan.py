@@ -92,15 +92,10 @@ def recorded_durations(path: Path = DURATIONS) -> dict[str, int]:
         return {}
     seconds = document.get("seconds") if isinstance(document, dict) else None
     if not isinstance(seconds, dict) or not all(
-        isinstance(label, str)
-        and label.startswith("//")
-        and type(value) is int
-        and value > 0
+        isinstance(label, str) and label.startswith("//") and type(value) is int and value > 0
         for label, value in seconds.items()
     ):
-        raise ValueError(
-            f"{path.name}: seconds must map public labels to positive integers"
-        )
+        raise ValueError(f"{path.name}: seconds must map public labels to positive integers")
     return seconds
 
 
@@ -110,9 +105,7 @@ def weights(labels: Iterable[str], seconds: Mapping[str, int]) -> dict[str, int]
     return {label: seconds.get(label, default) for label in labels}
 
 
-def pack(
-    labels: Iterable[str], shards: Sequence[str], seconds: Mapping[str, int]
-) -> dict[str, list[str]]:
+def pack(labels: Iterable[str], shards: Sequence[str], seconds: Mapping[str, int]) -> dict[str, list[str]]:
     """Heaviest first onto the least loaded shard, the lower index on a tie; empty shards are omitted.
 
     Weights are integers and ties fall to the label and then the shard index, so the result depends only on
@@ -128,17 +121,13 @@ def pack(
     return {shard: sorted(group) for shard, group in zip(shards, members) if group}
 
 
-def target_groups(
-    xml: str, selected: set[str], durations: Mapping[str, int] | None = None
-) -> dict[str, list[str]]:
+def target_groups(xml: str, selected: set[str], durations: Mapping[str, int] | None = None) -> dict[str, list[str]]:
     groups: dict[str, list[str]] = {}
     for rule in ET.fromstring(xml).findall("rule"):
         label = rule.attrib["name"]
         if label not in selected:
             continue
-        tags = {
-            item.attrib["value"] for item in rule.findall("./list[@name='tags']/string")
-        }
+        tags = {item.attrib["value"] for item in rule.findall("./list[@name='tags']/string")}
         if "manual" in tags:
             continue
         group = next(
@@ -146,9 +135,7 @@ def target_groups(
             None,
         )
         if group is None:
-            group = {"py_test": "python", "js_test": "node"}.get(
-                rule.attrib["class"], "check"
-            )
+            group = {"py_test": "python", "js_test": "node"}.get(rule.attrib["class"], "check")
         groups.setdefault(group, []).append(label)
     if workerd := groups.pop("workerd", []):
         seconds = recorded_durations() if durations is None else durations
@@ -160,16 +147,12 @@ def main_always_targets(xml: str, selected: set[str]) -> list[str]:
     """The selected leaves main reruns; every such leaf in the scope must opt out of Bazel's caches."""
     labels = []
     for rule in ET.fromstring(xml).findall("rule"):
-        tags = {
-            item.attrib["value"] for item in rule.findall("./list[@name='tags']/string")
-        }
+        tags = {item.attrib["value"] for item in rule.findall("./list[@name='tags']/string")}
         if "manual" in tags or not tags & MAIN_ALWAYS_TAGS:
             continue
         label = rule.attrib["name"]
         if not tags & UNCACHED_TAGS:
-            raise ValueError(
-                f"{label}: a main_always, cpu or container test needs the external or no-cache tag"
-            )
+            raise ValueError(f"{label}: a main_always, cpu or container test needs the external or no-cache tag")
         if label in selected:
             labels.append(label)
     return sorted(labels)
@@ -248,10 +231,7 @@ def main_always_plan(verified: dict, *, tree: str, base: str, release_all: bool)
     rerun = set(verified["main_always"])
     if not rerun <= {label for group in verified["groups"].values() for label in group}:
         raise ValueError("The verified branch plan lists main_always leaves it did not check")
-    groups = {
-        group: [label for label in members if label in rerun]
-        for group, members in verified["groups"].items()
-    }
+    groups = {group: [label for label in members if label in rerun] for group, members in verified["groups"].items()}
     return {
         "tree": tree,
         "base": base,
@@ -326,9 +306,7 @@ def write_plan(path: Path, plan: dict) -> None:
             handle.write("has_work=" + str(bool(groups)).lower() + "\n")
             handle.write("base=" + plan["base"] + "\n")
             handle.write("tree=" + plan["tree"] + "\n")
-    print(
-        f"{plan['reason']}; {plan['selector']}: {sum(map(len, groups.values()))} targets in {len(groups)} groups"
-    )
+    print(f"{plan['reason']}; {plan['selector']}: {sum(map(len, groups.values()))} targets in {len(groups)} groups")
 
 
 def source_tree() -> str:
@@ -341,9 +319,7 @@ def cache_family(group: str) -> str:
 
 
 def ci_matrix(groups: dict[str, list[str]]) -> dict[str, list[dict[str, str]]]:
-    return {
-        "include": [{"group": group, "cache": cache_family(group)} for group in groups]
-    }
+    return {"include": [{"group": group, "cache": cache_family(group)} for group in groups]}
 
 
 def leaf_query(roots: list[str], resume_vps_release: bool = False) -> str:
@@ -358,21 +334,13 @@ def test_leaves(roots: str, resume_vps_release: bool = False) -> str:
     return query
 
 
-def dispatch_releases(
-    catalog: dict[str, dict[str, str]], app: str
-) -> dict[str, dict[str, str]]:
+def dispatch_releases(catalog: dict[str, dict[str, str]], app: str) -> dict[str, dict[str, str]]:
     if not app:
         return catalog
     from releases import select
 
-    chosen = {
-        (item["kind"], item["app"]) for item in select(list(catalog.values()), [], app)
-    }
-    return {
-        label: item
-        for label, item in catalog.items()
-        if (item["kind"], item["app"]) in chosen
-    }
+    chosen = {(item["kind"], item["app"]) for item in select(list(catalog.values()), [], app)}
+    return {label: item for label, item in catalog.items() if (item["kind"], item["app"]) in chosen}
 
 
 def dispatch_check_roots(
@@ -388,9 +356,7 @@ def dispatch_check_roots(
         packages.add("//platform")
     missing = packages - {root.split(":")[0] for root in roots}
     if missing:
-        raise ValueError(
-            "Requested apps have no public :check facade: " + ", ".join(sorted(missing))
-        )
+        raise ValueError("Requested apps have no public :check facade: " + ", ".join(sorted(missing)))
     return [
         root
         for root in roots
@@ -407,9 +373,7 @@ def check_scope(
     resume_vps_release: bool = False,
     selected_releases: dict[str, dict[str, str]] | None = None,
 ) -> tuple[list[str], str, str]:
-    repository_cache = "--repository_cache=" + str(
-        Path.home() / ".cache/personal-cloud-bazel/repository"
-    )
+    repository_cache = "--repository_cache=" + str(Path.home() / ".cache/personal-cloud-bazel/repository")
     roots = sorted(
         set(
             run(
@@ -426,9 +390,7 @@ def check_scope(
     )
     if not roots:
         raise RuntimeError("No public :check facades were found")
-    roots = dispatch_check_roots(
-        roots, selected_releases or {}, app, resume_vps_release
-    )
+    roots = dispatch_check_roots(roots, selected_releases or {}, app, resume_vps_release)
     # Discover the leaf closure without configured analysis. The TD call receives
     # its literal candidates so excluded containers never enter cquery's universe.
     query = leaf_query(roots, resume_vps_release)
@@ -447,30 +409,16 @@ def release_metadata(xml: str) -> dict[str, dict[str, str]]:
         label = rule.attrib["name"]
         tags = rule_tags(rule)
         release_tags = [tag for tag in tags if tag.startswith("release:")]
-        artifacts = [
-            tag.removeprefix("artifact:") for tag in tags if tag.startswith("artifact:")
-        ]
-        if (
-            rule.attrib["class"] != "filegroup"
-            or len(release_tags) != 1
-            or len(artifacts) != 1
-        ):
-            raise ValueError(
-                f"{label}: release facade needs one release tag and one artifact tag on a filegroup"
-            )
+        artifacts = [tag.removeprefix("artifact:") for tag in tags if tag.startswith("artifact:")]
+        if rule.attrib["class"] != "filegroup" or len(release_tags) != 1 or len(artifacts) != 1:
+            raise ValueError(f"{label}: release facade needs one release tag and one artifact tag on a filegroup")
         parts = release_tags[0].split(":")
-        if (
-            len(parts) != 3
-            or parts[1] not in RELEASE_KINDS
-            or not re.fullmatch(r"[a-z][a-z0-9-]*", parts[2])
-        ):
+        if len(parts) != 3 or parts[1] not in RELEASE_KINDS or not re.fullmatch(r"[a-z][a-z0-9-]*", parts[2]):
             raise ValueError(f"{label}: invalid release kind or app identifier")
         owner = re.fullmatch(r"//([a-z][a-z0-9-]*):[^/:]+", label)
         artifact = re.fullmatch(r"//([a-z][a-z0-9-]*):[A-Za-z0-9_.+-]+", artifacts[0])
         if owner is None or artifact is None or owner[1] != artifact[1]:
-            raise ValueError(
-                f"{label}: artifact must be a target in the same app root package"
-            )
+            raise ValueError(f"{label}: artifact must be a target in the same app root package")
         identity = (parts[1], parts[2])
         if identity in identities:
             raise ValueError(f"{label}: duplicate release kind/app identity")
@@ -516,7 +464,9 @@ def recipe_metadata(xml: str, releases_xml: str) -> dict[str, dict]:
                 raise ValueError(f"{label}: a {kind} release uses no shared recipe")
             continue
         if users != [kind] or kind not in by_kind:
-            raise ValueError(f"{label}: a {kind} release names an existing recipe with exactly one recipe-user:{kind} tag")
+            raise ValueError(
+                f"{label}: a {kind} release names an existing recipe with exactly one recipe-user:{kind} tag"
+            )
         if canaries not in ([], [kind]):
             raise ValueError(f"{label}: a release can be the canary of its own recipe only")
         recipe = by_kind[kind]
@@ -540,22 +490,17 @@ def query_xml(bazel: str, startup: list[str], query: str) -> str:
             "query",
             query,
             "--output=xml",
-            "--repository_cache="
-            + str(Path.home() / ".cache/personal-cloud-bazel/repository"),
+            "--repository_cache=" + str(Path.home() / ".cache/personal-cloud-bazel/repository"),
         ]
     )
 
 
-def release_scope(
-    bazel: str, startup: list[str], query: str
-) -> dict[str, dict[str, str]]:
+def release_scope(bazel: str, startup: list[str], query: str) -> dict[str, dict[str, str]]:
     return release_metadata(query_xml(bazel, startup, query))
 
 
 def recipe_scope(bazel: str, startup: list[str], query: str) -> dict[str, dict]:
-    return recipe_metadata(
-        query_xml(bazel, startup, RECIPES_QUERY), query_xml(bazel, startup, query)
-    )
+    return recipe_metadata(query_xml(bazel, startup, RECIPES_QUERY), query_xml(bazel, startup, query))
 
 
 def release_all(base: str) -> bool:
@@ -563,9 +508,7 @@ def release_all(base: str) -> bool:
     git parses trailers: in the final trailer block, never a line in the body). Without a base everything is selected."""
     if not base:
         return False
-    trailers = run(
-        ["git", "log", "--format=%(trailers:only,unfold)", "--end-of-options", base + "..HEAD"]
-    )
+    trailers = run(["git", "log", "--format=%(trailers:only,unfold)", "--end-of-options", base + "..HEAD"])
     return RELEASE_ALL_TRAILER in trailers.splitlines()
 
 
@@ -575,15 +518,11 @@ def selection_query(tests: str, releases: dict[str, dict[str, str]]) -> str:
     return "(" + tests + ") union set(" + " ".join(sorted(releases)) + ")"
 
 
-def baseline_targets(
-    base: str, bazel: str, startup: list[str], include_releases: bool
-) -> set[str] | None:
+def baseline_targets(base: str, bazel: str, startup: list[str], include_releases: bool) -> set[str] | None:
     """Discover eligible baseline targets without configuring their dependencies."""
     if not base:
         return None
-    revision = run(
-        ["git", "rev-parse", "--verify", "--end-of-options", base + "^{commit}"]
-    )
+    revision = run(["git", "rev-parse", "--verify", "--end-of-options", base + "^{commit}"])
     module = subprocess.run(
         ["git", "cat-file", "-e", revision + ":MODULE.bazel"],
         capture_output=True,
@@ -620,8 +559,7 @@ def baseline_targets(
                     "query",
                     query,
                     "--output=label",
-                    "--repository_cache="
-                    + str(Path.home() / ".cache/personal-cloud-bazel/repository"),
+                    "--repository_cache=" + str(Path.home() / ".cache/personal-cloud-bazel/repository"),
                 ],
                 cwd=source,
             )
@@ -644,9 +582,7 @@ def affected_targets(
         return candidates, "base has no MODULE.bazel; all current targets"
     added = candidates - before
     shared = candidates & before
-    repository_cache = "--repository_cache=" + str(
-        Path.home() / ".cache/personal-cloud-bazel/repository"
-    )
+    repository_cache = "--repository_cache=" + str(Path.home() / ".cache/personal-cloud-bazel/repository")
     if added:
         # Target Determinator filters incompatible shared targets. Do the same for additions.
         compatible = run(
@@ -660,9 +596,7 @@ def affected_targets(
                 repository_cache,
             ]
         )
-        added.intersection_update(
-            label.removeprefix("@@") for label in compatible.splitlines()
-        )
+        added.intersection_update(label.removeprefix("@@") for label in compatible.splitlines())
     if not shared:
         return added, "no shared targets with the baseline"
     if run([determinator, "--version"]) != TD_VERSION:
@@ -699,9 +633,7 @@ def main() -> None:
         action="store_true",
         help="Check source without building images for an explicit VPS continuation",
     )
-    parser.add_argument(
-        "--base", help="Use an explicit already-resolved baseline for local validation"
-    )
+    parser.add_argument("--base", help="Use an explicit already-resolved baseline for local validation")
     parser.add_argument(
         "--release-input-query",
         nargs="?",
@@ -730,9 +662,7 @@ def main() -> None:
         parser.error("release comparison requires an explicit cumulative --base")
     if (args.verified_plan is None) != (args.verified_scope is None):
         parser.error("--verified-plan and --verified-scope go together")
-    if args.verified_plan is not None and (
-        args.app or args.resume_vps_release or args.release_input_query is None
-    ):
+    if args.verified_plan is not None and (args.app or args.resume_vps_release or args.release_input_query is None):
         parser.error("a verified branch plan applies only to a push plan with the release catalog")
     if args.app and args.release_input_query is None:
         parser.error("--app requires the release catalog from --release-input-query")
@@ -744,9 +674,7 @@ def main() -> None:
         parser.error("--resume-vps-release requires one VPS application")
     # Read and shape-check the verified plan before any Bazel work.
     verified = verified_plan(args.verified_plan) if args.verified_plan else None
-    base, reason = (
-        (args.base, "explicit baseline") if args.base is not None else baseline()
-    )
+    base, reason = (args.base, "explicit baseline") if args.base is not None else baseline()
     if args.fast_lane:
         # The Changes job skipped the Bazel set-up and the repository cache for it, so no Bazel command runs here.
         print("Fast lane: the verified branch plan reruns and releases nothing; planned without Bazel")
@@ -763,11 +691,7 @@ def main() -> None:
     releases = dispatch_releases(catalog, args.app)
     # A dispatch names its releases; only a push compares the shared recipes and reads the Release-All trailer.
     pushed = args.release_input_query is not None and not args.app
-    recipes = (
-        recipe_scope(args.bazel, args.bazel_startup_option, args.release_input_query)
-        if pushed
-        else {}
-    )
+    recipes = recipe_scope(args.bazel, args.bazel_startup_option, args.release_input_query) if pushed else {}
     if args.verified_scope == "full":
         write_plan(
             args.output,
@@ -790,13 +714,9 @@ def main() -> None:
     )
     candidates = {rule.attrib["name"] for rule in ET.fromstring(xml).findall("rule")}
     if args.resume_vps_release:
-        releases = {
-            label: item for label, item in releases.items() if item["kind"] != "image"
-        }
+        releases = {label: item for label, item in releases.items() if item["kind"] != "image"}
     # Compare only labels from both graphs. New leaves and release facades are affected by definition.
-    before = baseline_targets(
-        base, args.bazel, args.bazel_startup_option, args.release_input_query is not None
-    )
+    before = baseline_targets(base, args.bazel, args.bazel_startup_option, args.release_input_query is not None)
     selected, selector = affected_targets(
         base,
         args.bazel,
@@ -822,9 +742,7 @@ def main() -> None:
             "check_roots": roots,
             "groups": groups,
             "release_catalog": [catalog[label] for label in sorted(catalog)],
-            "releases": [
-                releases[label] for label in sorted(releases) if label in selected
-            ],
+            "releases": [releases[label] for label in sorted(releases) if label in selected],
             # Affected shared recipes: releases.py really releases each one's canary and checks its other users.
             "recipes": [recipes[label] for label in sorted(recipes) if label in selected],
             "release_all": pushed and release_all(base),

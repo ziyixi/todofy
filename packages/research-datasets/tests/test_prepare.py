@@ -77,9 +77,7 @@ class PriceAndOutputTest(unittest.TestCase):
         )
         past = full[0]["signal_session"] <= cutoff
         assert_frame_equal(full[0][past], shorter[0][past])
-        self.assertLess(
-            shorter[3]["counts"]["pair_valid"], full[3]["counts"]["pair_valid"]
-        )
+        self.assertLess(shorter[3]["counts"]["pair_valid"], full[3]["counts"]["pair_valid"])
 
     def test_twenty_returns_need_twenty_one_consecutive_closes(self):
         material = fixture()
@@ -90,9 +88,7 @@ class PriceAndOutputTest(unittest.TestCase):
         broken = deepcopy(material)
         gap = date.fromisoformat(broken["calendar"][10])
         adjusted = broken["all"]
-        broken["all"] = adjusted[
-            ~((adjusted["asset_id"] == ASSET) & (adjusted["date"] == gap))
-        ]
+        broken["all"] = adjusted[~((adjusted["asset_id"] == ASSET) & (adjusted["date"] == gap))]
         first = features(broken).iloc[0]
         self.assertTrue(first.price_history_missing)
         self.assertTrue(pd.isna(first.momentum20))
@@ -102,9 +98,7 @@ class PriceAndOutputTest(unittest.TestCase):
         material = fixture()
         both = {"asset_ids": [ASSET, OTHER]}
         frame, labels, splits, _ = prepare(material, **both)
-        self.assertTrue(
-            (splits.groupby("signal_session")["split"].nunique() == 1).all()
-        )
+        self.assertTrue((splits.groupby("signal_session")["split"].nunique() == 1).all())
         for previous, following in (("train", "validation"), ("validation", "test")):
             boundary = splits.loc[splits["split"] == following, "decision_at"].min()
             kept = splits[(splits["split"] == previous) & ~splits["purged"]]
@@ -121,9 +115,7 @@ class PriceAndOutputTest(unittest.TestCase):
 
     def test_split_free_preparation_keeps_every_candidate(self):
         material = fixture()
-        frame, labels, splits, record = prepare(
-            material, train_end=None, validation_end=None
-        )
+        frame, labels, splits, record = prepare(material, train_end=None, validation_end=None)
         self.assertIsNone(splits)
         assert_frame_equal(
             frame[["asset_id", "signal_session"]],
@@ -142,9 +134,7 @@ class PriceAndOutputTest(unittest.TestCase):
             ):
                 actual = pd.read_parquet(Path(directory) / f"{name}.parquet")
                 assert_frame_equal(expected, actual)
-            self.assertEqual(
-                json.loads((Path(directory) / "run.json").read_text()), record
-            )
+            self.assertEqual(json.loads((Path(directory) / "run.json").read_text()), record)
         self.assertEqual(record["manifest_sha256"], material["manifest_sha256"])
         self.assertEqual(record["code_sha256"], research_datasets.code_digest())
         self.assertEqual(record["package_version"], research_datasets.__version__)
@@ -255,9 +245,7 @@ class ObservedClockTest(unittest.TestCase):
 
     def test_same_capture_second_uses_sequence_and_the_deadline_is_inclusive(self):
         clock = "2026-03-09T09:59:00Z"
-        linked = event(
-            "tie", public_at=clock, observation_recorded_at="2026-03-09T12:59:00Z"
-        )
+        linked = event("tie", public_at=clock, observation_recorded_at="2026-03-09T12:59:00Z")
         removed = event(
             "tie",
             observation_sequence=2,
@@ -273,9 +261,7 @@ class ObservedClockTest(unittest.TestCase):
         ):
             with self.subTest(recorded=recorded):
                 later = {**removed, "observation_recorded_at": recorded}
-                self.assertEqual(
-                    row(features(fixture(), [later, linked])).sec_events_1d, count
-                )
+                self.assertEqual(row(features(fixture(), [later, linked])).sec_events_1d, count)
         duplicate = {**removed, "observation_sequence": 1}
         with self.assertRaisesRegex(ValueError, "Duplicate observation_sequence"):
             features(fixture(), [duplicate, linked])
@@ -286,9 +272,7 @@ class ObservedCoverageTest(unittest.TestCase):
         material = fixture([check(asset) for asset in (ASSET, OTHER)])
         self.assertEqual(row(features(material)).sec_events_1d, 0)
         # A history-limited read is countable inside its window.
-        limited = fixture(
-            [check(status="partial", error_code="SOURCE_HISTORY_LIMIT"), check(OTHER)]
-        )
+        limited = fixture([check(status="partial", error_code="SOURCE_HISTORY_LIMIT"), check(OTHER)])
         self.assertEqual(row(features(limited)).sec_events_1d, 0)
         # A check captured after the 09:00 New York deadline does not cover that decision
         # under observed_content; reconstruction uses it.

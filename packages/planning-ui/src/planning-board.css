@@ -1,6 +1,6 @@
-@import "./review-board.css";
-@import "./planning-week.css";
-@import "./weekly-review.css";
+@import './review-board.css';
+@import './planning-week.css';
+@import './weekly-review.css';
 
 .planning-view {
   min-width: 0;
@@ -30,7 +30,7 @@
   font-size: 14px;
   font-weight: 600;
 }
-.planning-view-tabs button[aria-selected="true"] {
+.planning-view-tabs button[aria-selected='true'] {
   background: var(--plus-bg);
   box-shadow: var(--plus-shadow-1);
 }
@@ -44,7 +44,7 @@
 }
 /* The legend: Work's and Personal's dots are the cards' edge colours. Unassigned has none. */
 .planning-area-filter button[data-area]::before {
-  content: "";
+  content: '';
   display: inline-block;
   width: 8px;
   height: 8px;
@@ -53,7 +53,7 @@
   vertical-align: 1px;
   background: var(--plus-area-work);
 }
-.planning-area-filter button[data-area="personal"]::before {
+.planning-area-filter button[data-area='personal']::before {
   background: var(--plus-area-personal);
 }
 /* The one colour: days past a deadline. */

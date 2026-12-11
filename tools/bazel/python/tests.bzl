@@ -7,6 +7,10 @@ _UNITTEST_MAIN = Label("//tools/bazel/python:unittest_main.py")
 _RUFF_MAIN = Label("//tools/bazel/python:check_ruff.py")
 _RUFF = Label("@python_deps//ruff:data")
 
+# Every app's Ruff configuration extends the shared one; check findings above the repository's frozen counts fail.
+_RUFF_BASE = Label("//tools/config:ruff_base")
+_RUFF_BASELINE = Label("//.github/scripts:python_lint_baseline.json")
+
 def pytest_test(name, srcs, config, plugins = [], args = None, data = [], env = {}, deps = [], **kwargs):
     """Run explicit pytest selectors with the repository's locked runner; by default the first source file."""
     if args == None:
@@ -40,12 +44,17 @@ def unittest_test(name, srcs, modules, args = [], **kwargs):
     )
 
 def ruff_test(name, command, config, paths, data = [], **kwargs):
-    """Check declared paths using Ruff without a cache."""
+    """Check declared paths using Ruff without a cache.
+
+    `check` passes while no file's count of a rule rises above .github/scripts/python_lint_baseline.json (the frozen
+    findings of code that predates a rule); `format` fails on any file Ruff would change.
+    """
     py_test(
         name = name,
         srcs = [_RUFF_MAIN],
         args = [_rootpath(_RUFF), _rootpath(config), command] + (["--check"] if command == "format" else []) + paths,
-        data = [config, _RUFF] + data,
+        data = [config, _RUFF, _RUFF_BASE, _RUFF_BASELINE] + data,
+        env = {"RUFF_BASELINE": _rootpath(_RUFF_BASELINE)} if command == "check" else {},
         legacy_create_init = False,
         main = _RUFF_MAIN,
         **kwargs
@@ -57,7 +66,7 @@ def ruff_binary(name, command, config, paths, data = [], **kwargs):
         name = name,
         srcs = [_RUFF_MAIN],
         args = [_rootpath(_RUFF), _rootpath(config), command] + paths,
-        data = [config, _RUFF] + data,
+        data = [config, _RUFF, _RUFF_BASE] + data,
         legacy_create_init = False,
         main = _RUFF_MAIN,
         **kwargs

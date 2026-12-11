@@ -60,9 +60,7 @@ class SdkV28Tests(unittest.TestCase):
             "sampling": "weekly",
             "time_policy": "public_reconstructed",
             "horizons_trading_days": [5],
-            "feature_groups": {
-                "price_momentum_reversal": {"enabled": True, "windows": [1, 5]}
-            },
+            "feature_groups": {"price_momentum_reversal": {"enabled": True, "windows": [1, 5]}},
         }
         for canonical in (False, True):
             with (
@@ -74,8 +72,7 @@ class SdkV28Tests(unittest.TestCase):
                 version._client = SimpleNamespace(cache_dir=root / "cache")
                 adjusted = version._prices_adj
                 adjusted.loc[
-                    adjusted.asset_id.eq(ASSET_1)
-                    & adjusted.date.eq(sessions[30].isoformat()),
+                    adjusted.asset_id.eq(ASSET_1) & adjusted.date.eq(sessions[30].isoformat()),
                     "close",
                 ] = np.nan
                 # vwap is not a modeled sequence channel. A missing high affects
@@ -86,9 +83,7 @@ class SdkV28Tests(unittest.TestCase):
                     raw.asset_id.eq(ASSET_1) & raw.date.eq(sessions[34].isoformat()),
                     "high",
                 ] = np.nan
-                local = load_training_bundle(
-                    version, progress=False, recipe_yaml=recipe
-                )
+                local = load_training_bundle(version, progress=False, recipe_yaml=recipe)
                 bundle_dir = root / "bundle"
                 metadata = build_server_training_bundle(
                     version,
@@ -105,15 +100,9 @@ class SdkV28Tests(unittest.TestCase):
                     **version.manifest,
                     "training_bundle": {"bundle_json": descriptor},
                 }
-                (root / f"datasets/{version.id}/manifest.json").write_text(
-                    json.dumps(manifest), encoding="utf-8"
-                )
-                frozen_bytes = {
-                    path.name: path.read_bytes() for path in archive.iterdir()
-                }
-                frozen = load_training_bundle(
-                    research_datasets.load_local(root, version.id), progress=False
-                )
+                (root / f"datasets/{version.id}/manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+                frozen_bytes = {path.name: path.read_bytes() for path in archive.iterdir()}
+                frozen = load_training_bundle(research_datasets.load_local(root, version.id), progress=False)
                 vendor_prices = None
                 if not canonical:
                     vendor = _SyntheticVersion(
@@ -142,9 +131,7 @@ class SdkV28Tests(unittest.TestCase):
                     if vendor_prices is not None:
                         batch = replace(
                             batch,
-                            _price_store=PriceStore.load(root / "vendor-store")
-                            if prebuilt
-                            else vendor_prices,
+                            _price_store=PriceStore.load(root / "vendor-store") if prebuilt else vendor_prices,
                         )
                     sequence = batch.seq_window_batch([-1], window=40)["x_seq"]
                     self.assertEqual(sequence.shape, (1, 128, 40, 7))
@@ -176,9 +163,7 @@ class SdkV28Tests(unittest.TestCase):
                     self.assertEqual(sequence[0, subject_slot, at(29), -1], 0)
                     self.assertEqual(sequence[0, subject_slot, at(32), -1], 0)
                     self.assertEqual(sequence[0, subject_slot, at(34), -1], 1)
-                    self.assertTrue(
-                        (sequence[0, control_slot, at(29) : at(35), -1] == 0).all()
-                    )
+                    self.assertTrue((sequence[0, control_slot, at(29) : at(35), -1] == 0).all())
                     # The aggregate seventh indicator does not erase other finite
                     # numeric channels on a partially unavailable sequence row.
                     for day_index in (31, 34):
@@ -233,11 +218,7 @@ class SdkV28Tests(unittest.TestCase):
             metadata = build_server_training_bundle(
                 version, bundle_dir, recipe_yaml=recipe, cache_dir=root / "server-cache"
             )
-            frozen_bytes = {
-                path.name: path.read_bytes()
-                for path in bundle_dir.iterdir()
-                if path.is_file()
-            }
+            frozen_bytes = {path.name: path.read_bytes() for path in bundle_dir.iterdir() if path.is_file()}
             artifact_reads = []
 
             def artifact(item, **kwargs):
@@ -280,13 +261,9 @@ class SdkV28Tests(unittest.TestCase):
             self.assertEqual(forecast.anchors["signal_session"].max(), cutoff)
             latest = forecast.anchors["signal_session"] == cutoff
             self.assertTrue(latest.any())
-            self.assertEqual(
-                set(forecast.anchors.loc[latest, "entry_session"]), {following}
-            )
+            self.assertEqual(set(forecast.anchors.loc[latest, "entry_session"]), {following})
             for horizon in (5, 21, 63):
-                self.assertTrue(
-                    forecast.y.loc[latest, f"h{horizon}_asset_return"].isna().all()
-                )
+                self.assertTrue(forecast.y.loc[latest, f"h{horizon}_asset_return"].isna().all())
                 self.assertFalse(forecast.y.loc[latest, f"trainable_{horizon}d"].any())
             self.assertEqual(tuple(forecast.price_store.sessions), tuple(sessions))
             self.assertEqual(tuple(forecast.macro_store.sessions), tuple(sessions))
@@ -296,9 +273,7 @@ class SdkV28Tests(unittest.TestCase):
                 forecast.anchors.iloc[: len(historical.anchors)].drop(columns="row_id"),
                 historical.anchors.drop(columns="row_id"),
             )
-            pd.testing.assert_frame_equal(
-                forecast.X.iloc[: len(historical.X)], historical.X
-            )
+            pd.testing.assert_frame_equal(forecast.X.iloc[: len(historical.X)], historical.X)
             batch = forecast.to_jax(pad_to=128, horizons=(5, 21, 63), as_jax=False)
             self.assertEqual(batch.signal_sessions[-1], cutoff)
             self.assertTrue(batch.valid_mask[-1].any())
@@ -312,11 +287,7 @@ class SdkV28Tests(unittest.TestCase):
             self.assertNotEqual(forecast.bundle_id, historical.bundle_id)
             self.assertEqual(
                 frozen_bytes,
-                {
-                    path.name: path.read_bytes()
-                    for path in bundle_dir.iterdir()
-                    if path.is_file()
-                },
+                {path.name: path.read_bytes() for path in bundle_dir.iterdir() if path.is_file()},
             )
             research_datasets.Dataset.training(
                 version,
@@ -336,9 +307,7 @@ class SdkV28Tests(unittest.TestCase):
                 progress=False,
             )
             self.assertEqual(live_fit.transform_state["fit_end"], cutoff.isoformat())
-            self.assertEqual(
-                live_fit.transform_state["fit_session_idx"], len(sessions) - 1
-            )
+            self.assertEqual(live_fit.transform_state["fit_session_idx"], len(sessions) - 1)
             for horizon in (5, 21, 63):
                 self.assertFalse(live_fit.y.loc[latest, f"trainable_{horizon}d"].any())
             warm = research_datasets.Dataset.materialize(
@@ -348,13 +317,9 @@ class SdkV28Tests(unittest.TestCase):
             self.assertEqual(warm.anchors.frame["signal_session"].max(), cutoff)
             cache_keys = set(version._training_bundle_cache)
             with self.assertRaisesRegex(ValueError, "next_session"):
-                research_datasets.Dataset.training(
-                    version, next_session=cutoff, progress=False
-                )
+                research_datasets.Dataset.training(version, next_session=cutoff, progress=False)
             with self.assertRaisesRegex(ValueError, "max_date"):
-                research_datasets.Dataset.materialize(
-                    version, recipe, max_date=fit_end, next_session=following
-                )
+                research_datasets.Dataset.materialize(version, recipe, max_date=fit_end, next_session=following)
             self.assertEqual(set(version._training_bundle_cache), cache_keys)
 
     def test_sec_unknown_survives_materialization_frozen_bundle_and_jax(self) -> None:
@@ -375,9 +340,7 @@ class SdkV28Tests(unittest.TestCase):
             "diff_substantive_chg_ratio",
         )
 
-        def diff_row(
-            day: int, form: str, model: str, value: float | None
-        ) -> dict[str, Any]:
+        def diff_row(day: int, form: str, model: str, value: float | None) -> dict[str, Any]:
             is_k = form == "10-K"
             return {
                 "accession": f"diff-{day}",
@@ -386,10 +349,7 @@ class SdkV28Tests(unittest.TestCase):
                 "section": "item_1a_risk_factors" if is_k else "item_2_mdna",
                 "accepted_at": f"{sessions[day].isoformat()}T17:00:00Z",
                 "model_id": model,
-                **{
-                    c: value if (i < 2) == is_k or i == 4 else None
-                    for i, c in enumerate(diff_cols)
-                },
+                **{c: value if (i < 2) == is_k or i == 4 else None for i, c in enumerate(diff_cols)},
             }
 
         families = {
@@ -491,41 +451,23 @@ class SdkV28Tests(unittest.TestCase):
                     if not use_csr:
                         loaded.sparse_csr.clear()
                         loaded.sparse_fit_cache.clear()
-                    view = slice_training_view(
-                        loaded, as_of=sessions[30], fit_end=sessions[12], pad_to=128
-                    )
-                    unknown = (view.anchors["asset_id"] == ASSET_1) & (
-                        view.anchors["signal_session"] == sessions[17]
-                    )
-                    known = (view.anchors["asset_id"] == ASSET_2) & (
-                        view.anchors["signal_session"] == sessions[17]
-                    )
-                    self.assertTrue(
-                        view.X.loc[unknown, list(ev_cols)].isna().all().all()
-                    )
-                    self.assertTrue(
-                        (view.X.loc[known, list(ev_cols)] == 0.0).all().all()
-                    )
+                    view = slice_training_view(loaded, as_of=sessions[30], fit_end=sessions[12], pad_to=128)
+                    unknown = (view.anchors["asset_id"] == ASSET_1) & (view.anchors["signal_session"] == sessions[17])
+                    known = (view.anchors["asset_id"] == ASSET_2) & (view.anchors["signal_session"] == sessions[17])
+                    self.assertTrue(view.X.loc[unknown, list(ev_cols)].isna().all().all())
+                    self.assertTrue((view.X.loc[known, list(ev_cols)] == 0.0).all().all())
                     self.assertTrue(view.X.loc[unknown, diff_cols[0]].isna().all())
                     batch = view.to_jax(as_jax=False)
                     week = batch.signal_sessions.index(sessions[17])
                     slot_unknown = int(
-                        np.flatnonzero(
-                            batch.asset_idx[week]
-                            == view.anchors.loc[unknown, "asset_idx"].iloc[0]
-                        )[0]
+                        np.flatnonzero(batch.asset_idx[week] == view.anchors.loc[unknown, "asset_idx"].iloc[0])[0]
                     )
                     slot_known = int(
-                        np.flatnonzero(
-                            batch.asset_idx[week]
-                            == view.anchors.loc[known, "asset_idx"].iloc[0]
-                        )[0]
+                        np.flatnonzero(batch.asset_idx[week] == view.anchors.loc[known, "asset_idx"].iloc[0])[0]
                     )
                     for col in ev_cols:
                         j = batch.feature_names.index(col)
-                        self.assertTrue(
-                            math.isnan(float(batch.x_tab[week, slot_unknown, j]))
-                        )
+                        self.assertTrue(math.isnan(float(batch.x_tab[week, slot_unknown, j])))
                         self.assertEqual(float(batch.x_tab[week, slot_known, j]), 0.0)
                     self.assertTrue(
                         math.isnan(
@@ -538,14 +480,10 @@ class SdkV28Tests(unittest.TestCase):
                             )
                         )
                     )
-                    self.assertEqual(
-                        view.transform_state["sparse_scales"][ev_cols[0]], 1.0
-                    )
+                    self.assertEqual(view.transform_state["sparse_scales"][ev_cols[0]], 1.0)
                     self.assertEqual(view.transform_state["sec_semantics"], "preserved")
 
-            public_view = ds.training(
-                as_of=sessions[30], fit_end=sessions[12], pad_to=128, progress=False
-            )
+            public_view = ds.training(as_of=sessions[30], fit_end=sessions[12], pad_to=128, progress=False)
             pd.testing.assert_frame_equal(public_view.X, view.X)
 
             # Old immutable bundles remain readable, with their unrecoverable
@@ -569,9 +507,7 @@ class SdkV28Tests(unittest.TestCase):
                     pad_to=128,
                     progress=False,
                 )
-            self.assertEqual(
-                legacy_view.transform_state["sec_semantics"], "unknown_provenance"
-            )
+            self.assertEqual(legacy_view.transform_state["sec_semantics"], "unknown_provenance")
 
     def test_sec_legacy_zero_markers_are_unknown_and_verified_zeros_remain_known(
         self,
@@ -609,12 +545,8 @@ class SdkV28Tests(unittest.TestCase):
                     "model_id": model_id,
                 }
                 frames = {
-                    "sec_8k_events": pd.DataFrame(
-                        [{**common, **dict.fromkeys(ev_cols, 0.0)}]
-                    ),
-                    "sec_filing_diffs": pd.DataFrame(
-                        [{**common, **dict.fromkeys(diff_cols, 0.0)}]
-                    ),
+                    "sec_8k_events": pd.DataFrame([{**common, **dict.fromkeys(ev_cols, 0.0)}]),
+                    "sec_filing_diffs": pd.DataFrame([{**common, **dict.fromkeys(diff_cols, 0.0)}]),
                 }
                 ctx = SimpleNamespace(
                     stores=SimpleNamespace(anchors=SimpleNamespace(frame=af)),
@@ -667,9 +599,7 @@ class SdkV28Tests(unittest.TestCase):
         self.assertLessEqual(float(x_t1["earn_days_since"].max()), 365.0)
 
         # Explicit opt-in permits verified news
-        x_opt, _ = research_datasets.build_tier1_features(
-            x_raw, anchors_df, allow_unverified_news=True
-        )
+        x_opt, _ = research_datasets.build_tier1_features(x_raw, anchors_df, allow_unverified_news=True)
         self.assertIn("alpaca_news_events_21d", x_opt.columns)
         self.assertIn("news_21d_rank", x_opt.columns)
         del ver
@@ -806,9 +736,7 @@ class SdkV28Tests(unittest.TestCase):
             self.assertIn("market_cap_usd", af.columns)
             self.assertIn("adv21_usd", af.columns)
 
-            post_filing = (af["asset_id"] == ASSET_1) & (
-                af["signal_session"] >= date(2024, 3, 5)
-            )
+            post_filing = (af["asset_id"] == ASSET_1) & (af["signal_session"] >= date(2024, 3, 5))
             self.assertTrue(post_filing.any())
             # 10,000,000 diluted shares * $80.00 = $800,000,000 (NOT adv21 = $160,000,000!)
             self.assertAlmostEqual(
@@ -1044,30 +972,18 @@ class SdkV28Tests(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            mat = research_datasets.materialize(
-                ver, recipe_yaml=recipe, cache_dir=root / "mat"
-            )
+            mat = research_datasets.materialize(ver, recipe_yaml=recipe, cache_dir=root / "mat")
             af = mat.anchors.frame
 
             # Before session 70: 8-K & Diff features are 0 / NaN (zero look-ahead!)
             pre_70 = (af["asset_id"] == ASSET_1) & (af["signal_session"] < sessions[70])
-            self.assertTrue(
-                np.all(mat.X.loc[pre_70, "ev8k_mna_sentiment"].to_numpy() == 0.0)
-            )
-            self.assertTrue(
-                bool(mat.X.loc[pre_70, "diff_item1a_new_risk_sev"].isna().all())
-            )
+            self.assertTrue(np.all(mat.X.loc[pre_70, "ev8k_mna_sentiment"].to_numpy() == 0.0))
+            self.assertTrue(bool(mat.X.loc[pre_70, "diff_item1a_new_risk_sev"].isna().all()))
             # Before session 100: emb_self_yoy_cos is NaN (future 10-K embedding not leaked!)
-            pre_100 = (af["asset_id"] == ASSET_1) & (
-                af["signal_session"] < sessions[100]
-            )
+            pre_100 = (af["asset_id"] == ASSET_1) & (af["signal_session"] < sessions[100])
             self.assertTrue(bool(mat.X.loc[pre_100, "emb_self_yoy_cos"].isna().all()))
-            post_100 = (af["asset_id"] == ASSET_1) & (
-                af["signal_session"] >= sessions[101]
-            )
-            self.assertAlmostEqual(
-                float(mat.X.loc[post_100, "emb_self_yoy_cos"].iloc[0]), 0.6, places=3
-            )
+            post_100 = (af["asset_id"] == ASSET_1) & (af["signal_session"] >= sessions[101])
+            self.assertAlmostEqual(float(mat.X.loc[post_100, "emb_self_yoy_cos"].iloc[0]), 0.6, places=3)
             # Around session 80, ASSET_1 picks up ASSET_2's rally via Qwen3 cosine spillover
             s80 = (
                 (af["asset_id"] == ASSET_1)
@@ -1094,9 +1010,7 @@ class SdkV28Tests(unittest.TestCase):
             )
 
             # Date-constant macro features are separated out of X into macro_X & j.x_macro!
-            self.assertFalse(
-                any(c.startswith(("ref_", "etf_", "crypto_")) for c in v_curr.X.columns)
-            )
+            self.assertFalse(any(c.startswith(("ref_", "etf_", "crypto_")) for c in v_curr.X.columns))
             self.assertGreater(v_curr.macro_X.shape[1], 0)
             self.assertGreater(v_curr.macro_state.shape[1], 0)
             self.assertTrue(any(c.startswith("ix_") for c in v_curr.X.columns))
@@ -1106,9 +1020,7 @@ class SdkV28Tests(unittest.TestCase):
                 j_batch.x_macro.shape,
                 (len(j_batch.signal_sessions), v_curr.macro_X.shape[1]),
             )
-            self.assertEqual(
-                j_batch.y_max_dd.shape, (len(j_batch.signal_sessions), 128, 2)
-            )
+            self.assertEqual(j_batch.y_max_dd.shape, (len(j_batch.signal_sessions), 128, 2))
 
             # Scorecard & Placebo Survivorship Audit
             sc = continuous_feature_scorecard(v_prev, v_curr, horizon=5)
@@ -1117,12 +1029,8 @@ class SdkV28Tests(unittest.TestCase):
 
             placebo_x = pd.DataFrame(
                 {
-                    "dividend_yield_benign": np.where(
-                        af["asset_id"] == ASSET_3, np.nan, 0.02
-                    ),
-                    "tainted_vendor_col": np.where(
-                        af["asset_id"] == ASSET_3, np.nan, 1.0
-                    ),
+                    "dividend_yield_benign": np.where(af["asset_id"] == ASSET_3, np.nan, 0.02),
+                    "tainted_vendor_col": np.where(af["asset_id"] == ASSET_3, np.nan, 1.0),
                     "clean_embed_col": np.ones(len(af), dtype=np.float32),
                 }
             )
@@ -1149,9 +1057,7 @@ class SdkV28Tests(unittest.TestCase):
                 received["auth"] = self.headers.get("Authorization")
                 received["sha_hdr"] = self.headers.get("X-Bundle-Sha256")
                 received["json"] = json.loads(raw.decode("utf-8"))
-                resp = json.dumps({"ok": True, "version_id": "quant-v0.1"}).encode(
-                    "utf-8"
-                )
+                resp = json.dumps({"ok": True, "version_id": "quant-v0.1"}).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(resp)))
@@ -1206,9 +1112,7 @@ class SdkV28Tests(unittest.TestCase):
             self.assertEqual(received["auth"], "Bearer mlw_secret_test")
             body = received["json"]
             comp_bytes = base64.b64decode(body["bundle_zst_b64"])
-            self.assertEqual(
-                hashlib.sha256(comp_bytes).hexdigest(), received["sha_hdr"]
-            )
+            self.assertEqual(hashlib.sha256(comp_bytes).hexdigest(), received["sha_hdr"])
             tar_raw = unpack_model_bundle_archive(comp_bytes)
             with tarfile.open(fileobj=io.BytesIO(tar_raw), mode="r:") as tf:
                 names = set(tf.getnames())
@@ -1236,9 +1140,7 @@ class SdkV28Tests(unittest.TestCase):
             {
                 "schema_version": 1,
                 "sampling": "weekly",
-                "feature_groups": {
-                    "price_momentum_reversal": {"enabled": True, "windows": [1, 5]}
-                },
+                "feature_groups": {"price_momentum_reversal": {"enabled": True, "windows": [1, 5]}},
             }
         )
         # Monday cutoff (2026-11-30) has last completed weekly anchor Friday 2026-11-27.
@@ -1274,9 +1176,7 @@ class SdkV28Tests(unittest.TestCase):
                 recipe_yaml={
                     "schema_version": 1,
                     "sampling": "weekly",
-                    "feature_groups": {
-                        "price_momentum_reversal": {"enabled": True, "windows": [1, 10]}
-                    },
+                    "feature_groups": {"price_momentum_reversal": {"enabled": True, "windows": [1, 10]}},
                 },
                 next_session="2026-12-01",
             )
@@ -1355,9 +1255,7 @@ class SdkV28Tests(unittest.TestCase):
             # Ground truth: full cold materialize (no server training bundle in manifest).
             cold_ver = _build_rich_synthetic_version(sessions=sessions)
             cold_ver.recipe_yaml = lambda: recipe
-            cold_ver._client = SimpleNamespace(
-                cache_dir=root / "cold-cache", quiet=True
-            )
+            cold_ver._client = SimpleNamespace(cache_dir=root / "cold-cache", quiet=True)
             cold_ver._training_bundle_cache = {}
             cold_ver._df_cache = {}
             cold_view = research_datasets.Dataset.training(
@@ -1385,9 +1283,7 @@ class SdkV28Tests(unittest.TestCase):
             fast_ver._client = SimpleNamespace(
                 cache_dir=root / "fast-cache",
                 quiet=True,
-                _artifact=lambda item, on_chunk=None: (
-                    bundle_dir / str(item["key"]).rsplit("/", 1)[-1]
-                ),
+                _artifact=lambda item, on_chunk=None: bundle_dir / str(item["key"]).rsplit("/", 1)[-1],
                 _artifact_cached=lambda _: True,
             )
             fast_ver._training_bundle_cache = {}
@@ -1417,9 +1313,7 @@ class SdkV28Tests(unittest.TestCase):
             self.assertIsNotNone(calls[0]["_preloaded_price_store"])
             self.assertIsNotNone(calls[0]["_preloaded_macro_store"])
             self.assertTrue(fast_view.bundle_id.startswith("tb-v2-"))
-            self.assertTrue(
-                fast_view.bundle_id.endswith(f"-next-{following.isoformat()}")
-            )
+            self.assertTrue(fast_view.bundle_id.endswith(f"-next-{following.isoformat()}"))
             pd.testing.assert_frame_equal(
                 fast_view.anchors.drop(columns="row_id"),
                 cold_view.anchors.drop(columns="row_id"),
@@ -1435,10 +1329,7 @@ class SdkV28Tests(unittest.TestCase):
         import urllib.parse
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-        payloads = {
-            f"parts/part-{i}.parquet": f"synthetic-shard-{i}".encode() * 64
-            for i in range(6)
-        }
+        payloads = {f"parts/part-{i}.parquet": f"synthetic-shard-{i}".encode() * 64 for i in range(6)}
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
@@ -1577,12 +1468,8 @@ class SdkV28Tests(unittest.TestCase):
                 # A cached part is not read again, so it is not counted as cold again.
                 client._artifact(item)
                 self.assertEqual(client.usage()["cold_parts"], 1)
-                self.assertIn(
-                    "retry-after", research_datasets.client._HINTS["COLD_READ_BUSY"]
-                )
-                self.assertIn(
-                    "冷备份", research_datasets.client._HINTS["COLD_COPY_LOST"]
-                )
+                self.assertIn("retry-after", research_datasets.client._HINTS["COLD_READ_BUSY"])
+                self.assertIn("冷备份", research_datasets.client._HINTS["COLD_COPY_LOST"])
         finally:
             server.shutdown()
             server.server_close()

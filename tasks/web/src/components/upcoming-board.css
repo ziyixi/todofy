@@ -14,7 +14,7 @@
   font-size: 12px;
   color: var(--muted);
 }
-.upcoming-layout button[aria-pressed="true"] {
+.upcoming-layout button[aria-pressed='true'] {
   background: var(--pc-accent-bg);
   color: var(--pc-fg);
 }
@@ -89,7 +89,7 @@
   line-height: 1.4;
 }
 /* The column already names the day: a card shows its date only with a clock time. */
-.board-day .task-meta [data-due="date"] {
+.board-day .task-meta [data-due='date'] {
   display: none;
 }
 /* The menu button floats over the card's corner instead of taking a narrow column's width. */

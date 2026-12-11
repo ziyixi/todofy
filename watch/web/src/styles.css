@@ -74,7 +74,9 @@ a.add {
 }
 
 a.add[aria-current='page'] {
-  box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent);
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 4px var(--accent);
 }
 
 input,
@@ -359,7 +361,11 @@ button:disabled {
 }
 
 .block .tag {
-  font: 0.75rem ui-monospace, SFMono-Regular, Menlo, monospace;
+  font:
+    0.75rem ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
   color: var(--muted);
   flex: none;
 }
@@ -390,7 +396,11 @@ button:disabled {
 }
 
 .selected {
-  font: 0.8rem ui-monospace, SFMono-Regular, Menlo, monospace;
+  font:
+    0.8rem ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
   padding-left: 1.25rem;
   overflow-wrap: anywhere;
 }
@@ -491,7 +501,11 @@ ul.ignored .text {
   border: 1px solid var(--line);
   border-radius: 0.4rem;
   background: var(--panel);
-  font: 0.85rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font:
+    0.85rem/1.5 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
 }
 
 .evidence-uri {

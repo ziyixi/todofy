@@ -17,7 +17,10 @@ def typescript_template(config: Path, plugin: Path, output: Path) -> dict:
     if set(template) != {"version", "plugins"} or template["version"] != "v2" or len(template["plugins"]) != 1:
         raise ValueError("Bazel generation requires the current v2 single-plugin buf.gen.yaml")
     configured = template["plugins"][0]
-    if configured.get("local") != ["node", "node_modules/@bufbuild/protoc-gen-es/bin/protoc-gen-es"] or configured.get("out") != "ts":
+    if (
+        configured.get("local") != ["node", "node_modules/@bufbuild/protoc-gen-es/bin/protoc-gen-es"]
+        or configured.get("out") != "ts"
+    ):
         raise ValueError("buf.gen.yaml must use the pinned local protobuf-es plugin and the ts package output")
     template["plugins"] = [{**configured, "local": str(plugin.resolve()), "out": str(output)}]
     return template
@@ -77,7 +80,9 @@ def main() -> None:
                     raise ValueError("An explicit schema target requires exactly one output")
                 path = args.output[0].split("=", 1)[0]
                 targets = (
-                    generator.Target(args.package, path, args.schema_identity, args.schema_title, root=args.schema_root),
+                    generator.Target(
+                        args.package, path, args.schema_identity, args.schema_title, root=args.schema_root
+                    ),
                 )
             generated = generator.generate(image, packages, targets=targets)
         for mapping in args.output:

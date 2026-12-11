@@ -52,9 +52,7 @@ def missing(required: Iterable[str], documents: Iterable[str]) -> list[str]:
     return sorted(shown(path) for path in set(required) - set(documents))
 
 
-def findings(
-    paths: Iterable[str], rules: dict[str, re.Pattern], read: Callable[[str], str] = read_file
-) -> list[str]:
+def findings(paths: Iterable[str], rules: dict[str, re.Pattern], read: Callable[[str], str] = read_file) -> list[str]:
     """`path:line: rule` for each line that matches a rule (the first that matches), never the matched text."""
     found = []
     for path in paths:

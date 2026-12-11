@@ -15,6 +15,12 @@
     },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 3
     }
   },
   "src/errors.ts": {
@@ -35,6 +41,9 @@
   "src/ops.ts": {
     "@typescript-eslint/restrict-template-expressions": {
       "count": 1
+    },
+    "complexity": {
+      "count": 1
     }
   },
   "src/providers/claude.ts": {
@@ -43,6 +52,9 @@
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 3
+    },
+    "complexity": {
+      "count": 2
     }
   },
   "src/providers/common.ts": {
@@ -56,15 +68,34 @@
   "src/providers/gemini.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
+    },
+    "complexity": {
+      "count": 1
     }
   },
   "src/providers/openai.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
+    },
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/providers/usage.ts": {
+    "complexity": {
+      "count": 2
     }
   },
   "src/providers/workers-ai.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/schema.ts": {
+    "max-depth": {
       "count": 1
     }
   },
@@ -76,6 +107,12 @@
       "count": 1
     },
     "@typescript-eslint/restrict-template-expressions": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -106,6 +143,9 @@
   "test/ops-catalog.test.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
+    },
+    "max-params": {
+      "count": 1
     }
   },
   "test/pricing.test.ts": {
@@ -116,6 +156,14 @@
   "test/providers.test.ts": {
     "@typescript-eslint/no-confusing-void-expression": {
       "count": 4
+    },
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "test/runtime-harness.ts": {
+    "complexity": {
+      "count": 1
     }
   },
   "test/runtime-ops-catalog.test.ts": {
@@ -131,6 +179,9 @@
       "count": 27
     },
     "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "max-lines": {
       "count": 1
     }
   },

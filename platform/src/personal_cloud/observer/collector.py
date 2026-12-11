@@ -85,16 +85,11 @@ def kube(env: dict[str, str]) -> dict[str, object]:
 def runtime_status(env: dict[str, str]) -> dict[str, object] | None:
     """Read the shared bounded RuntimeService contract, never a provider body."""
     try:
-        url = env.get(
-            "FLEET_RUNTIME_URL", "http://platform-runtime:8080/api/v1/nodeStatus"
-        )
+        url = env.get("FLEET_RUNTIME_URL", "http://platform-runtime:8080/api/v1/nodeStatus")
         parsed_url = urllib.parse.urlsplit(url)
         if (
             parsed_url.scheme != "http"
-            or re.fullmatch(
-                r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", parsed_url.hostname or ""
-            )
-            is None
+            or re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", parsed_url.hostname or "") is None
             or parsed_url.port != 8080
             or parsed_url.path != "/api/v1/nodeStatus"
             or parsed_url.username
@@ -125,9 +120,7 @@ def runtime_status(env: dict[str, str]) -> dict[str, object] | None:
             ):
                 if target and target["workload_key"] != key:
                     return None
-            snapshots.extend(
-                [workload["observed_at"], workload["release"]["observed_at"]]
-            )
+            snapshots.extend([workload["observed_at"], workload["release"]["observed_at"]])
         for timestamp in snapshots:
             observed = dt.datetime.fromisoformat(timestamp)
             age = (now - observed).total_seconds()
@@ -213,18 +206,12 @@ def resource_percentages() -> tuple[float | None, float | None]:
     disk = memory = None
     try:
         stats = os.statvfs("/var/lib/observer")
-        disk = (
-            round((1 - stats.f_bavail / stats.f_blocks) * 100, 1)
-            if stats.f_blocks
-            else None
-        )
+        disk = round((1 - stats.f_bavail / stats.f_blocks) * 100, 1) if stats.f_blocks else None
     except OSError:
         pass
     # The same reading as the node metrics, so Fleet's memory_high agrees with its memory chart.
     if (reading := host_memory()) is not None:
-        memory = round(
-            (1 - reading["available_bytes"] / reading["total_bytes"]) * 100, 1
-        )
+        memory = round((1 - reading["available_bytes"] / reading["total_bytes"]) * 100, 1)
     return disk, memory
 
 
@@ -252,8 +239,7 @@ def observe(env: dict[str, str], sequence: int) -> bytes:
     selected = {
         name: daemons[name]
         for name in configured_daemons(env)
-        if name != "cloudflared_platform"
-        or env.get("FLEET_EXPECT_PLATFORM_TUNNEL") == "true"
+        if name != "cloudflared_platform" or env.get("FLEET_EXPECT_PLATFORM_TUNNEL") == "true"
     }
     value = {
         "version": "fleet-report-v1",
@@ -261,9 +247,7 @@ def observe(env: dict[str, str], sequence: int) -> bytes:
         "epoch": int(env.get("FLEET_HOST_EPOCH", "1")),
         "sequence": sequence,
         "receipt_id": str(uuid.uuid4()),
-        "observation_time": dt.datetime.now(dt.UTC)
-        .isoformat(timespec="seconds")
-        .replace("+00:00", "Z"),
+        "observation_time": dt.datetime.now(dt.UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
         "daemons": legacy_daemons(selected),
         "configured_daemons": selected,
         "cluster": cluster,
@@ -279,9 +263,7 @@ def observe(env: dict[str, str], sequence: int) -> bytes:
         if value[key] is None:
             value.pop(key)
     for section in ("cluster", "newsletter"):
-        value[section] = {
-            key: item for key, item in value[section].items() if item is not None
-        }
+        value[section] = {key: item for key, item in value[section].items() if item is not None}
     data = _encode(value)
     # Optional observations never cost the heartbeat its size budget.
     if len(data) > 16_384:
@@ -303,6 +285,4 @@ def observe(env: dict[str, str], sequence: int) -> bytes:
 
 def _encode(value: dict[str, object]) -> bytes:
     message = from_wire(HostReport, value, strict=True).message
-    return json.dumps(
-        to_wire(message), separators=(",", ":"), ensure_ascii=True
-    ).encode()
+    return json.dumps(to_wire(message), separators=(",", ":"), ensure_ascii=True).encode()
