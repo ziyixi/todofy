@@ -243,8 +243,8 @@ class FileWriter:
                     params.append(f"{camel(field['name'])}{optional}: {member.split(': ', 1)[1].rstrip(';')}")
                 lines.append(f"  {lower_first(method['name'])}({', '.join(params)}): Promise<{output}>;")
             else:
-                request = self.type_name(method["inputType"], where)
-                lines.append(f"  {lower_first(method['name'])}(input: {request}): Promise<{output}>;")
+                request_type = self.type_name(method["inputType"], where)
+                lines.append(f"  {lower_first(method['name'])}(input: {request_type}): Promise<{output}>;")
         lines.append("}")
         return lines
 

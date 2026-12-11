@@ -445,8 +445,8 @@ def _value_in(kind: str, ref: Any, item: Any, at: str, *, strict: bool, unrecogn
             return item
         case "int32" if (number := _int_in(item)) is not None:
             return number
-        case "double" if (number := _double_in(item)) is not None:
-            return number
+        case "double" if (double := _double_in(item)) is not None:
+            return double
         case "timestamp" if isinstance(item, str) and (canonical := _timestamp_in(item)) is not None:
             return canonical
         case "fieldmask" if isinstance(item, str) and (paths := _field_mask_in(item)) is not None:
@@ -614,7 +614,7 @@ def _item_violation(
                 return f"{at}: does not match {rules.format.name}"
             return _allowed_violation(value, at, rules, extra, lenient)
         case "int32" | "double":
-            for bounds in (rules, *extra):
+            for bounds in _all_bounds(rules, extra):
                 if bounds.minimum is not None and value < bounds.minimum:
                     return f"{at}: below the minimum"
                 if bounds.maximum is not None and value > bounds.maximum:
@@ -622,10 +622,15 @@ def _item_violation(
     return None
 
 
+def _all_bounds(rules: Rules, extra: tuple[Bounds, ...]) -> tuple[Rules | Bounds, ...]:
+    """A field's own rules, then the rules of each case that applies."""
+    return (rules, *extra)
+
+
 def _allowed_violation(value: str, at: str, rules: Rules, extra: tuple[Bounds, ...], lenient: bool) -> str | None:
     if lenient and rules.open:
         return None
-    for bounds in (rules, *extra):
+    for bounds in _all_bounds(rules, extra):
         if bounds.allowed is not None and value not in bounds.allowed:
             return f"{at}: not an allowed value"
     return None

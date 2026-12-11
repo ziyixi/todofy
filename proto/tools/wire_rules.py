@@ -530,7 +530,8 @@ def variants(file: dict[str, Any], message: dict[str, Any], enums: dict[str, dic
             )
         ]
     target = next(f for f in fields if f["name"] == union)
-    own = rules[union].bounds.allowed if rules[union] is not None else None
+    union_rules = rules[union]
+    own = union_rules.bounds.allowed if union_rules is not None else None
     out = []
     for value in wire_names(enums[target["typeName"]]):
         if own is not None and value not in own:

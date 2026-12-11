@@ -357,8 +357,10 @@ def generate_client(service: dict[str, Any], index: Index, client: str) -> list[
         lines += [
             f"        public func {ident(function)}(_ request: {request}) async throws -> {response} {{",
             "            try await transport.call(",
-            f"                WireBinding(rpc: {swift_string(method['name'])}, method: {swift_string(verb)}, "
-            f"template: {swift_string(template)}, body: {swift_string(body)}, updateMask: {mask_literal}),",
+            (
+                f"                WireBinding(rpc: {swift_string(method['name'])}, method: {swift_string(verb)}, "
+                f"template: {swift_string(template)}, body: {swift_string(body)}, updateMask: {mask_literal}),"
+            ),
             f"                request, as: {response}.self)",
             "        }",
         ]

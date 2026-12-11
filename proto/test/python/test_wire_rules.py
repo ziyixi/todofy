@@ -9,6 +9,7 @@ import copy
 import dataclasses
 import sys
 import unittest
+from typing import Any
 
 from proto_test_support import PROTO
 from ziyixi_proto.prototest.v1 import rules_pb as pb
@@ -28,7 +29,7 @@ class WriteTest(unittest.TestCase):
         )
 
     def test_a_write_checks_every_rule(self) -> None:
-        for change, error in [
+        cases: list[tuple[dict[str, object], str]] = [
             ({"code": "Box 1"}, "code: does not match Code"),
             ({"tracking_id": None}, "tracking_id: required when the discriminator is sent"),
             ({"attempts": 0}, "attempts: below the minimum"),
@@ -47,7 +48,8 @@ class WriteTest(unittest.TestCase):
                 },
                 "lines: not empty when the discriminator is waiting",
             ),
-        ]:
+        ]
+        for change, error in cases:
             with self.subTest(error):
                 with self.assertRaises(WireJsonError) as caught:
                     to_wire(dataclasses.replace(SENT, **change))
@@ -135,11 +137,12 @@ NOTE = pb.Note(title="t")
 
 class RelationsTest(unittest.TestCase):
     def test_a_write_checks_the_relations_and_names_the_rule(self) -> None:
-        for change, error in [
+        cases: list[tuple[dict[str, object], str]] = [
             ({"title": " ", "body": None}, "$: no value of title, body matches Visible"),
             ({"title": "", "body": "   "}, "$: no value of title, body matches Visible"),
             ({"cut": True}, "length: required when cut is true"),
-        ]:
+        ]
+        for change, error in cases:
             with self.subTest(error):
                 with self.assertRaises(WireJsonError) as caught:
                     to_wire(dataclasses.replace(NOTE, **change))
@@ -194,7 +197,7 @@ class FieldRulesTest(unittest.TestCase):
 
 def image(*fields: dict, message_options: dict | None = None, formats: list | None = None) -> dict:
     """A one-file buf image (JSON form) whose message `M` has `fields` and an enum `M.State`."""
-    message = {
+    message: dict[str, Any] = {
         "name": "M",
         "field": [
             {"name": "state", "number": 1, "label": "LABEL_OPTIONAL", "type": "TYPE_ENUM", "typeName": ".t.v1.M.State"},
@@ -206,7 +209,7 @@ def image(*fields: dict, message_options: dict | None = None, formats: list | No
     }
     if message_options is not None:
         message["options"] = message_options
-    file = {"name": "t/v1/t.proto", "package": "t.v1", "syntax": "proto3", "messageType": [message]}
+    file: dict[str, Any] = {"name": "t/v1/t.proto", "package": "t.v1", "syntax": "proto3", "messageType": [message]}
     if formats is not None:
         file["options"] = {"[common.wire.v1.formats]": formats}
     return {"file": [file]}
@@ -220,7 +223,7 @@ def field(name: str, kind: str, rules: dict, options_required: bool = False, **e
     return {"name": name, "number": 2, "label": "LABEL_OPTIONAL", "type": kind, "options": options, **extra}
 
 
-ENUM = {"typeName": ".t.v1.M.State"}
+ENUM: dict[str, Any] = {"typeName": ".t.v1.M.State"}
 
 
 CODE = {"name": "Code", "pattern": "[a-z]+"}

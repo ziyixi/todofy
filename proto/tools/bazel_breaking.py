@@ -42,12 +42,12 @@ if __name__ == "__main__":
             ]
             source.extractall(root, members=members, filter="data")
         published, head, against = (root / name for name in ("published.json", "head.json", "against.json"))
-        for source, destination in [(str(root / "proto"), published), (str(args.image), head)]:
+        for tree, destination in [(str(root / "proto"), published), (str(args.image), head)]:
             subprocess.run(
                 [
                     args.buf,
                     "build",
-                    source,
+                    tree,
                     "--exclude-source-info",
                     "-o",
                     f"{destination}#format=json",

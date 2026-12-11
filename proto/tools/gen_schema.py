@@ -75,7 +75,7 @@ class Target:
     open: bool = False
 
 
-SCHEMAS = (
+SCHEMAS: tuple[Target, ...] = (
     Target(
         "storage.objects.v1",
         "../contracts/storage-objects-v1/storage-objects-v1.schema.json",

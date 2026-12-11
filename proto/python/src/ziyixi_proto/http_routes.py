@@ -92,9 +92,10 @@ def decode_request(
     """
     if binding.method not in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
         raise ValueError("unsupported HTTP method")
-    values = match_path(binding, path)
-    if values is None:
+    matched = match_path(binding, path)
+    if matched is None:
         raise WireJsonError("unmatched resource path")
+    values: dict[str, object] = dict(matched)
     module = sys.modules[binding.request.__module__]
     fields = {field.name: field for field in module.FIELDS[binding.request]}
     if binding.body:
