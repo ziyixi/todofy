@@ -902,6 +902,55 @@ def _build_asset_ann_steps(rows: Sequence[_CandRow]) -> list[_AnnStep]:
     return steps
 
 
+def _earnings_links(event_observations: pd.DataFrame, asof_ns: int) -> tuple[dict[str, set[str]], set[str]]:
+    """The assets each finnhub_earnings uid links to as of asof_ns, and every such uid seen by then."""
+    linked_by_uid: dict[str, set[str]] = {}
+    seen_uids: set[str] = set()
+    ev = event_observations
+    if "source" in ev.columns:
+        mask_src = (ev["source"].astype(str) == "finnhub_earnings") | (
+            ev["event_uid"].astype(str).str.startswith("finnhub_earnings:")
+        )
+        ev = ev[mask_src]
+    else:
+        ev = ev[ev["event_uid"].astype(str).str.startswith("finnhub_earnings:")]
+    if not ev.empty:
+        rec_col = (
+            "observation_recorded_at"
+            if "observation_recorded_at" in ev.columns
+            else ("observed_at" if "observed_at" in ev.columns else "content_first_seen_at")
+        )
+        rec_ns = (
+            _clocks.instants(ev[rec_col].to_numpy(dtype=object))
+            if rec_col in ev.columns
+            else np.full(len(ev), NAT, dtype=np.int64)
+        )
+        valid_ev = (rec_ns != NAT) & (rec_ns <= asof_ns)
+        if valid_ev.any():
+            ev_sub = ev.loc[valid_ev].copy()
+            ev_sub["_rec_ns"] = rec_ns[valid_ev]
+            ev_sub["_seq"] = (
+                pd.to_numeric(ev_sub["observation_sequence"], errors="coerce").fillna(1).to_numpy(dtype=np.int64)
+                if "observation_sequence" in ev_sub.columns
+                else np.ones(len(ev_sub), dtype=np.int64)
+            )
+            ev_sub = ev_sub.sort_values(["event_uid", "_seq", "_rec_ns"], kind="mergesort").drop_duplicates(
+                "event_uid", keep="last"
+            )
+            assets_cells = (
+                ev_sub["asset_ids"].to_numpy(dtype=object)
+                if "asset_ids" in ev_sub.columns
+                else np.full(len(ev_sub), None, dtype=object)
+            )
+            for uid_val, cell in zip(ev_sub["event_uid"].astype(str).tolist(), assets_cells, strict=True):
+                seen_uids.add(uid_val)
+                if isinstance(cell, (list, tuple, np.ndarray)):
+                    linked_by_uid[uid_val] = {str(x) for x in cell if x is not None and str(x) != ""}
+                else:
+                    linked_by_uid[uid_val] = set()
+    return linked_by_uid, seen_uids
+
+
 def earnings_calendar_asof(
     event_observations: pd.DataFrame | None,
     earnings_observations: pd.DataFrame | None,
@@ -964,51 +1013,8 @@ def earnings_calendar_asof(
         return pd.DataFrame(columns=base_cols)
 
     # Resolve linked assets per finnhub_earnings uid from event_observations <= asof
-    linked_by_uid: dict[str, set[str]] = {}
-    seen_uids: set[str] = set()
     if event_observations is not None and not event_observations.empty and "event_uid" in event_observations.columns:
-        ev = event_observations
-        if "source" in ev.columns:
-            mask_src = (ev["source"].astype(str) == "finnhub_earnings") | (
-                ev["event_uid"].astype(str).str.startswith("finnhub_earnings:")
-            )
-            ev = ev[mask_src]
-        else:
-            ev = ev[ev["event_uid"].astype(str).str.startswith("finnhub_earnings:")]
-        if not ev.empty:
-            rec_col = (
-                "observation_recorded_at"
-                if "observation_recorded_at" in ev.columns
-                else ("observed_at" if "observed_at" in ev.columns else "content_first_seen_at")
-            )
-            rec_ns = (
-                _clocks.instants(ev[rec_col].to_numpy(dtype=object))
-                if rec_col in ev.columns
-                else np.full(len(ev), NAT, dtype=np.int64)
-            )
-            valid_ev = (rec_ns != NAT) & (rec_ns <= asof_ns)
-            if valid_ev.any():
-                ev_sub = ev.loc[valid_ev].copy()
-                ev_sub["_rec_ns"] = rec_ns[valid_ev]
-                ev_sub["_seq"] = (
-                    pd.to_numeric(ev_sub["observation_sequence"], errors="coerce").fillna(1).to_numpy(dtype=np.int64)
-                    if "observation_sequence" in ev_sub.columns
-                    else np.ones(len(ev_sub), dtype=np.int64)
-                )
-                ev_sub = ev_sub.sort_values(["event_uid", "_seq", "_rec_ns"], kind="mergesort").drop_duplicates(
-                    "event_uid", keep="last"
-                )
-                assets_cells = (
-                    ev_sub["asset_ids"].to_numpy(dtype=object)
-                    if "asset_ids" in ev_sub.columns
-                    else np.full(len(ev_sub), None, dtype=object)
-                )
-                for uid_val, cell in zip(ev_sub["event_uid"].astype(str).tolist(), assets_cells, strict=True):
-                    seen_uids.add(uid_val)
-                    if isinstance(cell, (list, tuple, np.ndarray)):
-                        linked_by_uid[uid_val] = {str(x) for x in cell if x is not None and str(x) != ""}
-                    else:
-                        linked_by_uid[uid_val] = set()
+        linked_by_uid, seen_uids = _earnings_links(event_observations, asof_ns)
     else:
         return pd.DataFrame(columns=base_cols)
 
