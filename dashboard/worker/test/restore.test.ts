@@ -42,7 +42,7 @@ import {
 import { DRILL_KEY, DRILL_POLL_MS } from '@ziyixi/backup-kit';
 import { drillConditions } from '../src/backup.ts';
 import { runSecondCopy, secondCopyFacts } from '../src/second-copy.ts';
-import { HOME_OBJECT, HomeState, SCHEMA } from '../src/state.ts';
+import { HOME_OBJECT, HomeState, migrateCanaryId, SCHEMA } from '../src/state.ts';
 import {
   MemoryBucket,
   backupJob,
@@ -408,6 +408,26 @@ describe('a restore', () => {
     await restoreAll(target, bucket);
     expect(restoreState(target.storage)).toMatchObject({ phase: 'done', error_code: '' });
     expect(restoreState(target.storage)?.verification?.every((item) => item.ok)).toBe(true);
+    expect(dump(target.database).canary_runs).toEqual(dump(source.database).canary_runs);
+  });
+
+  it('gives a store made without canary_id (from 2026-10-05, the drill scratch among them) the column, and then restores', async () => {
+    const { source, bucket } = await backedUp(5);
+    const current = SCHEMA.find((statement) => statement.includes('CREATE TABLE IF NOT EXISTS canary_runs')) ?? '';
+    const target = homeStore();
+    target.database.exec('DROP TABLE canary_runs');
+    target.database.exec(current.replace(/,\s*canary_id TEXT NOT NULL DEFAULT 'mail-todofy'/, ''));
+    // Such a store refuses every backup of a store that has the column.
+    expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT)).toEqual({
+      ok: false,
+      code: 'backup_unsupported',
+    });
+    // Its next start adds it; a second start changes nothing.
+    migrateCanaryId(target.storage);
+    migrateCanaryId(target.storage);
+    expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT)).toEqual({ ok: true });
+    await restoreAll(target, bucket);
+    expect(restoreState(target.storage)).toMatchObject({ phase: 'done', error_code: '' });
     expect(dump(target.database).canary_runs).toEqual(dump(source.database).canary_runs);
   });
 
