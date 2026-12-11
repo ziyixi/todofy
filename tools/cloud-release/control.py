@@ -19,6 +19,10 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKERS = {unit: paths for unit, paths in release_units(ROOT).items() if unit != "website"}
 # The release wrapper stamps these from the selected source; they are never an owner's operational switch.
 BUILD_IDENTITIES = {"BUILD_SHA", "BUILD_TREE"}
+# Operational switches whose deploy wrapper reads an unset or empty GitHub variable as a value: the Worker gets that
+# value, so the release checks it. Home's passkey recovery is off unless set (dashboard/deploy/deploy-vars.mjs
+# passkeyRecovery); every other switch must be set.
+OPERATIONAL_DEFAULTS = {"DASHBOARD_PASSKEY_RECOVERY": "off"}
 # A receipt reads at most this many 100-job pages of one CI run.
 MAX_JOB_PAGES = 5
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -133,8 +137,9 @@ def operational_values(app, desired):
     for item in desired["bindings"]:
         name = item["name"]
         if item.get("source") == "deploy" and item["type"] == "plain_text" and name not in BUILD_IDENTITIES:
-            value = os.environ.get(prefix + "_" + name)
-            if value is None or value == "":
+            variable = prefix + "_" + name
+            value = os.environ.get(variable) or OPERATIONAL_DEFAULTS.get(variable)
+            if value is None:
                 raise ReleaseError("OPERATIONAL_INPUT_MISSING")
             result[name] = value
     return result
