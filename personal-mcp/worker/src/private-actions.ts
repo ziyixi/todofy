@@ -94,7 +94,6 @@ export const actionNoticeConfirmSchema = z.strictObject({
 export type ActionNoticeItem = z.infer<typeof noticeItemSchema>;
 export type WeeklyCycle = z.infer<typeof weeklyCycleSchema> & { source: PrivateActionSource };
 export type ActionNoticeFill = z.infer<typeof fillSchema>;
-export type PrivateActionSyncInput = z.input<typeof syncInputSchema>;
 
 export interface StoredActionNotice {
   source: PrivateActionSource;

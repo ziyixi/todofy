@@ -46,6 +46,26 @@ class FleetTelemetry(unittest.TestCase):
         invalid(lambda inventory: inventory["workloads"][0].update(desired_count=-1))
         invalid(lambda inventory: inventory["workloads"][0].update(ready_count=0.5))
         invalid(lambda inventory: inventory["workloads"][0].update(restart_count=2**31))
+        invalid(lambda inventory: inventory["workloads"][0].update(app="Not An App"))
+        invalid(lambda inventory: inventory["workloads"][0].update(kind="deployment"))
+        invalid(lambda inventory: inventory.update(jobs=[{"workload_key": "job"}]))
+        invalid(lambda inventory: inventory["workloads"][0].update(active_count=-1))
+        invalid(lambda inventory: inventory["workloads"][0].update(last_success_time="yesterday"))
+
+    def test_workload_apps_and_cronjob_outcomes_round_trip(self):
+        report = self.fixture("workload_apps")
+        self.assertEqual(to_wire(from_wire(HostReport, report, strict=True).message), report)
+        jobs = {row["workload_key"]: row for row in report["workload_inventory"]["jobs"]}
+        self.assertTrue(jobs["sample-restore"]["suspended"])
+        self.assertNotIn("app", jobs["unowned-sync"])
+        # Deployments stay bounded at 16 as before; CronJobs have their own 24.
+        report["workload_inventory"]["jobs"] = [
+            {**jobs["sample-backup"], "workload_key": f"job-{index:02d}"} for index in range(24)
+        ]
+        self.assertEqual(len(from_wire(HostReport, report, strict=True).message.workload_inventory.jobs), 24)
+        report["workload_inventory"]["jobs"].append({**jobs["sample-backup"], "workload_key": "job-24"})
+        with self.assertRaises(WireJsonError):
+            from_wire(HostReport, report, strict=True)
 
     def test_node_metrics_refuse_names_unbounded_lists_and_impossible_values(self):
         def invalid(change):

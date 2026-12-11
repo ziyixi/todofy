@@ -86,6 +86,14 @@ service = "graph"
 entrypoint = "GraphQueryApi"
 props = { source = "personal-mcp" }
 
+# The same application's review entrypoint (proto graph.review.v1): its open review packs, read a page at a time, and
+# the verdicts a reviewing session leaves on them; props.source names this caller for its policy.
+[[services]]
+binding = "GRAPH_REVIEW"
+service = "graph"
+entrypoint = "GraphReviewApi"
+props = { source = "personal-mcp" }
+
 [[services]]
 binding = "WATCH"
 service = "watch"

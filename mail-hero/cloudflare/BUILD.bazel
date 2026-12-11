@@ -102,6 +102,7 @@ eslint_test(
         ":proto_link",
         ":tsconfig.json",
         "//contracts:ops-v1/runtime",
+        "//tools/backup-contract:types",
     ],
     sources = [
         "//mail-hero/cloudflare/src:typecheck_project_srcs",

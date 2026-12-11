@@ -26,7 +26,8 @@ import {
   type EmbedRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { ConsoleService, RequestRecordSchema } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
-import { Store, DAY, CONTENT_DAYS, pendingPrivateCost, timestamp, type SpendProvider } from './store.ts';
+import { Store, DAY, CONTENT_DAYS, pendingPrivateCost, timestamp } from './store.ts';
+import { SPEND_PROVIDERS, type SpendProvider } from './budget.ts';
 import { validateConfig, providerOutputSchema, lifetime } from './schema.ts';
 import {
   modelCatalog,
@@ -70,6 +71,7 @@ import {
   historyKey,
   readHistory,
   running,
+  serialized,
   settle,
   spendProvider,
   validateStandaloneGenerate,
@@ -130,7 +132,7 @@ interface DailyPrune {
 /** The restore drill's state (backup.ts DrillState), armed by the first daily job. */
 const DRILL_KEY = 'restore-drill';
 // The owner's console and the callers pause_background_callers holds: a caller in neither list gets a 403, so a new one
-// is never left outside the pause.
+// is never left outside the pause. Each has a budget.json entry (budget.ts ROUTER_CALLERS, test/budget.test.ts).
 const knownApps = new Set(['console', ...BACKGROUND_CALLERS, PRIVATE_INFERENCE_APP]);
 
 const privateSpendCache: Partial<
@@ -143,6 +145,50 @@ const callerSpendCache = new Map<
   string,
   { month: string; costMicrousd: number; syncedAt: number; unrecorded: number }
 >();
+
+/**
+ * A private caller's ordinary calls running in this isolate, and its admissions in progress (contracts/model-budget-v1's
+ * in-flight count). The stateless route has no shared running record, so each isolate counts its own: a caller spread
+ * over several isolates may run more than its limit at once (a premise model-budget-v1's README names).
+ */
+const privateInflight = new Map<string, number>();
+const privateAdmissions = new Map<string, Promise<unknown>>();
+
+/** Counts one more of `app`'s ordinary calls running in `counts`, until the returned release (once). */
+function holdSlot(counts: Map<string, number>, app: string): () => void {
+  counts.set(app, (counts.get(app) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    counts.set(app, Math.max(0, (counts.get(app) ?? 1) - 1));
+  };
+}
+
+/** One provider's share of a private caller's recorded estimate for the month, cached like privateSpendCache. */
+async function privateCallerCost(
+  store: Store,
+  app: string,
+  provider: SpendProvider,
+  started: number,
+  monthSuffix: string,
+): Promise<number> {
+  const now = Date.now();
+  const key = `${app}:${provider}`;
+  const cache = callerSpendCache.get(key);
+  const unrecorded = cache?.month === monthSuffix ? cache.unrecorded : 0;
+  if (!cache || cache.month !== monthSuffix || now - cache.syncedAt >= PRIVATE_CACHE_SYNC_MS) {
+    const d1Cost = await store.monthlyCallerCost(app, provider, started).catch(() => cache?.costMicrousd ?? 0);
+    const prevCost = cache?.month === monthSuffix ? cache.costMicrousd : 0;
+    callerSpendCache.set(key, {
+      month: monthSuffix,
+      costMicrousd: Math.max(prevCost, d1Cost + pendingPrivateCost(provider, monthSuffix, app) + unrecorded),
+      syncedAt: now,
+      unrecorded,
+    });
+  }
+  return callerSpendCache.get(key)?.costMicrousd ?? 0;
+}
 
 /**
  * Stateless worker entrypoint for the private callers (catalog.ts privateCaller): no Durable Object wall-clock
@@ -177,23 +223,18 @@ export async function handlePrivateInference(request: Request, env: Env, app: st
       }
       return privateSpendCache[provider]?.costMicrousd ?? 0;
     },
-    readCallerMonthCost: async (provider, started, monthSuffix) => {
-      const now = Date.now();
-      const key = `${app}:${provider}`;
-      const cache = callerSpendCache.get(key);
-      const unrecorded = cache?.month === monthSuffix ? cache.unrecorded : 0;
-      if (!cache || cache.month !== monthSuffix || now - cache.syncedAt >= PRIVATE_CACHE_SYNC_MS) {
-        const d1Cost = await store.monthlyCallerCost(app, provider, started).catch(() => cache?.costMicrousd ?? 0);
-        const prevCost = cache?.month === monthSuffix ? cache.costMicrousd : 0;
-        callerSpendCache.set(key, {
-          month: monthSuffix,
-          costMicrousd: Math.max(prevCost, d1Cost + pendingPrivateCost(provider, monthSuffix, app) + unrecorded),
-          syncedAt: now,
-          unrecorded,
-        });
-      }
-      return callerSpendCache.get(key)?.costMicrousd ?? 0;
+    readCallerMonthCost: async (started, monthSuffix) => {
+      let total = 0;
+      for (const provider of SPEND_PROVIDERS)
+        total += await privateCallerCost(store, app, provider, started, monthSuffix);
+      return total;
     },
+    readInflight: () => Promise.resolve(privateInflight.get(app) ?? 0),
+    admitting: (work) =>
+      serialized(privateAdmissions, app, async () => {
+        const value = await work();
+        return { value, release: holdSlot(privateInflight, app) };
+      }),
     recordMonthCost: (provider, monthSuffix, cost, recordedInD1) => {
       const cache = privateSpendCache[provider];
       if (!cache || cache.month !== monthSuffix) {
@@ -457,6 +498,9 @@ export class RouterEngine extends DurableObject<Env> {
   /** One provider check per batch context at a time: a second AwaitTurn shares the running one. */
   private readonly checks = new Map<string, Promise<Generation>>();
   private readonly runs: OpRunStore;
+  /** Admissions in progress per caller, and a private caller's ordinary calls running here (it keeps no running row). */
+  private readonly admissions = new Map<string, Promise<unknown>>();
+  private readonly privateInflight = new Map<string, number>();
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.environment = env;
@@ -526,7 +570,20 @@ export class RouterEngine extends DurableObject<Env> {
   }
   /** Storage keys are <provider>_monthly:<month> and <provider>_unrecorded:<month>; OpenAI's keep their old names. */
   private spendHooks(app: string): SpendHooks {
+    const kept = privateCaller(app) !== null;
     return {
+      readCallerMonthCost: async (started, monthSuffix) => {
+        let pending = 0;
+        for (const provider of SPEND_PROVIDERS) pending += pendingPrivateCost(provider, monthSuffix, app);
+        return (await this.store.monthlyCallerTotal(app, started)) + pending;
+      },
+      readInflight: async (started) =>
+        kept ? (this.privateInflight.get(app) ?? 0) : this.store.runningCount(app, started),
+      admitting: (work) =>
+        serialized(this.admissions, app, async () => {
+          const value = await work();
+          return { value, release: kept ? holdSlot(this.privateInflight, app) : () => undefined };
+        }),
       readMonthCost: async (provider, started, monthSuffix) => {
         const unrecorded = (await this.ctx.storage.get<number>(`${provider}_unrecorded:${monthSuffix}`)) ?? 0;
         if (app === PRIVATE_INFERENCE_APP) {
@@ -735,6 +792,8 @@ export class RouterEngine extends DurableObject<Env> {
         started: pending.startedMs,
         batch: true,
       }),
+      // A submitted turn was admitted in a call before; nothing is counted in memory for it.
+      release: () => undefined,
     };
   }
   /** Ends a batch turn with the provider's result: the context's history, then the request record and its cost. */

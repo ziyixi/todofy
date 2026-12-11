@@ -62,11 +62,6 @@ export function parentGmailNames(path: string): string[] {
   return out;
 }
 
-/** The top-level segment (the group the UI colors a label by). */
-export function topLevel(path: string): string {
-  return path.split('/')[0] ?? path;
-}
-
 /** Whether `a` is a parent (or grandparent) of `b`. */
 export function isAncestor(a: string, b: string): boolean {
   return b.startsWith(`${a}/`);

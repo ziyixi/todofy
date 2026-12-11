@@ -23,6 +23,8 @@ export interface Env {
   readonly RESTORE_DRILLS?: string;
   /** The VPS backup job's machine key (vps-backup.ts), derived at deploy from the Fleet report key; absent, no such key. */
   readonly VPS_BACKUP_KEY?: string;
+  /** The code backup workflow's machine key (code-backup.ts), derived at deploy from the Fleet report key; absent, none. */
+  readonly CODE_BACKUP_KEY?: string;
   readonly PUBLIC_HOST?: string;
   readonly ACCESS_ISSUER?: string;
   readonly ACCESS_AUDIENCE?: string;

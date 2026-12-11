@@ -1,8 +1,6 @@
 import type { Env } from './types.ts';
 import { retainedBackupKeys } from './backup-retention.ts';
-export { isNativeBackupKey } from './backup-retention.ts';
 import type { NativeBackupMarker } from './native-backup-format.ts';
-export type { NativeBackupMarker as NativeVerifiedMarker } from './native-backup-format.ts';
 import { assertBackupArtifactCapacity } from './backup-artifact-capacity.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

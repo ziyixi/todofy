@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emailHandler, MAX_RAW_BYTES } from '../src/native/ingest.ts';
+import { emailHandler, MAX_RAW_BYTES, RAW_KEY } from '../src/native/ingest.ts';
 import { parseMail, safeHTML, ParseError } from '../src/native/parser.ts';
 import {
   buildPayload,
@@ -140,6 +140,109 @@ test('maintenance refuses ingestion before scheduling or saving', async () => {
   e.value.MAINTENANCE_MODE = 'true';
   await assert.rejects(emailHandler(message(), e.value, e.ctx), /maintenance/);
   assert.equal(e.events.length, 0);
+});
+test('a wrong recipient or an impossible size is refused permanently before reserving or storing anything', async () => {
+  const refused = (to, rawSize) => {
+    const value = { ...message(), to, rawSize, reasons: [] };
+    value.setReject = (reason) => value.reasons.push(reason);
+    return value;
+  };
+  for (const [to, rawSize, reason] of [
+    ['other@mail.example.org', bytes.byteLength, 'Unknown recipient'],
+    ['inbox@mail.example.org.evil.example', bytes.byteLength, 'Unknown recipient'],
+    ['inbox@mail.example.org', 0, 'Message size exceeds limit'],
+    ['inbox@mail.example.org', MAX_RAW_BYTES + 1, 'Message size exceeds limit'],
+    ['inbox@mail.example.org', 1.5, 'Message size exceeds limit'],
+    ['inbox@mail.example.org', Number.NaN, 'Message size exceeds limit'],
+  ]) {
+    const e = env(),
+      mail = refused(to, rawSize);
+    await emailHandler(mail, e.value, e.ctx);
+    assert.deepEqual(mail.reasons, [reason], `${to} ${rawSize}`);
+    assert.deepEqual(e.events, [], 'nothing is reserved or stored');
+    assert.equal(e.promises.length, 0);
+  }
+  // The configured address matches whatever its case: real mail to it is kept.
+  const e = env();
+  await emailHandler({ ...message(), to: 'INBOX@Mail.Example.ORG' }, e.value, e.ctx);
+  assert.deepEqual([...e.objects.values()][0].body, bytes);
+});
+test('an unusable reservation fails intake before R2, and every stored or failed raw settles its reservation', async () => {
+  /** env() whose coordinator answers `/reserve-ingest` with `reserve()` and records every path and body. */
+  function recording(reserve, options = {}) {
+    const e = env(options),
+      calls = [];
+    e.value.COORDINATOR.get = () => ({
+      fetch: async (url, request) => {
+        const path = new URL(url).pathname;
+        calls.push([path, JSON.parse(request.body)]);
+        return path === '/reserve-ingest' ? reserve() : new Response(null, { status: 204 });
+      },
+    });
+    return { ...e, calls };
+  }
+  const granted = { ingest_seq: 7, mode: 'forward', revision: 'revision', raw_retention_days: 7 };
+  // A scheduler that cannot register the work, or a reservation it cannot have made, keeps the raw out of R2: the
+  // sending server is told to retry instead of the mail being stored without a job.
+  for (const [reserve, error] of [
+    [() => new Response(null, { status: 503 }), /scheduler_unavailable/],
+    [() => Response.json({ ...granted, ingest_seq: 0 }), /invalid_intake_reservation/],
+    [() => Response.json({ ...granted, ingest_seq: '7' }), /invalid_intake_reservation/],
+    [() => Response.json({ ...granted, mode: 'deliver' }), /invalid_intake_reservation/],
+    [() => Response.json({ mode: 'archive' }), /invalid_intake_reservation/],
+  ]) {
+    const e = recording(reserve);
+    await assert.rejects(emailHandler(message(), e.value, e.ctx), error);
+    assert.deepEqual(
+      e.calls.map(([path]) => path),
+      ['/reserve-ingest'],
+    );
+    assert.equal(e.objects.size, 0);
+    assert.equal(e.promises.length, 0);
+  }
+
+  // Stored: the reservation settles as saved, and the parse job is woken for the very key R2 holds.
+  const stored = recording(() => Response.json(granted));
+  await emailHandler(message(), stored.value, stored.ctx);
+  await Promise.all(stored.promises);
+  const [key] = [...stored.objects.keys()];
+  assert.match(key, RAW_KEY);
+  assert.deepEqual(stored.calls, [
+    ['/reserve-ingest', { key, size: bytes.byteLength }],
+    ['/ingest/settle', { key, saved: true }],
+    ['/enqueue', { type: 'parse', key }],
+  ]);
+  const metadata = stored.objects.get(key).customMetadata;
+  assert.deepEqual(
+    [metadata.ingest_seq, metadata.mode, metadata.revision, metadata.raw_retention_days, metadata.raw_size],
+    ['7', 'forward', 'revision', '7', String(bytes.byteLength)],
+  );
+
+  // A failed R2 write is reported as not saved (the coordinator checks R2 before it releases), never parsed.
+  const failed = recording(() => Response.json(granted), { putFail: true });
+  await assert.rejects(emailHandler(message(), failed.value, failed.ctx), /raw_storage_failed/);
+  const [[, reservation], settle] = failed.calls;
+  assert.deepEqual(settle, ['/ingest/settle', { key: reservation.key, saved: false }]);
+  assert.equal(failed.calls.length, 2, 'no parse job for a raw that was not saved');
+
+  // An object already under the key (R2's etagDoesNotMatch precondition) is never overwritten or acknowledged.
+  const taken = recording(() => Response.json(granted));
+  taken.value.MAIL_STORE.put = async () => null;
+  await assert.rejects(emailHandler(message(), taken.value, taken.ctx), /raw_storage_failed/);
+  assert.deepEqual(taken.calls[1], ['/ingest/settle', { key: taken.calls[0][1].key, saved: false }]);
+  assert.equal(taken.calls.length, 2);
+
+  // A lost settle or wake does not undo the receipt: the job was registered with the reservation.
+  const lost = env();
+  lost.value.COORDINATOR.get = () => ({
+    fetch: async (url) => {
+      if (url.endsWith('/reserve-ingest')) return Response.json(granted);
+      throw new Error('coordinator reset');
+    },
+  });
+  await emailHandler(message(), lost.value, lost.ctx);
+  await Promise.all(lost.promises);
+  assert.equal(lost.objects.size, 1);
 });
 test('MIME decode, safe HTML, attachment metadata and frozen webhook contract', async () => {
   const e = env();

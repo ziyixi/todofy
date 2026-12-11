@@ -1,6 +1,7 @@
 import { REPEAT_DAYS, readRepeat, writeRepeat, type RepeatOptions, type RepeatFrequency } from '../recurrence-controls';
 import './recurrence-picker.css';
 
+// feature: task.field.recurrence
 export function RecurrencePicker({
   value,
   date,

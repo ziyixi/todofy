@@ -17,7 +17,7 @@ import {
 import { RequestRecordSchema } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { DAY, CONTENT_DAYS, timestamp, type BatchRow, type Store } from './store.ts';
 import { validateConfig, providerOutputSchema } from './schema.ts';
-import { privateCaller, providerFor, routeFor, type CatalogRoute } from './catalog.ts';
+import { providerFor, routeFor, type CatalogRoute } from './catalog.ts';
 import {
   cancelClaudeBatch,
   readClaudeEntries,
@@ -28,13 +28,7 @@ import {
 import { batchReservationMicrousd } from './providers/pricing.ts';
 import { addUsage, estimateTokens, zeroUsage } from './providers/usage.ts';
 import { Code, RpcError, invalid, resourceId } from './errors.ts';
-import {
-  checkCallerSpend,
-  running,
-  spendLimitMicrousd,
-  validateStandaloneGenerate,
-  type SpendHooks,
-} from './generation.ts';
+import { checkCaller, running, spendLimitMicrousd, validateStandaloneGenerate, type SpendHooks } from './generation.ts';
 import type { Env, ProviderContext, ProviderResult } from './types.ts';
 
 /** One round of batch calls (check, results, the next submission) ends within this. */
@@ -130,19 +124,47 @@ export async function createBatch(
   const { model, route, reservation, entries } = batchEntries(req, app);
   const started = Date.now();
   const monthSuffix = new Date(started).toISOString().slice(0, 7);
-  const monthCost = await hooks.readMonthCost('anthropic', started, monthSuffix);
-  if (monthCost + reservation >= spendLimitMicrousd(env, 'anthropic'))
-    throw new RpcError(
-      Code.RESOURCE_EXHAUSTED,
-      'MODEL_SPEND_LIMIT',
-      'The Router monthly estimated Anthropic usage limit leaves no room for this batch.',
-    );
-  await checkCallerSpend(
-    privateCaller(app),
-    'anthropic',
-    monthCost + reservation,
-    async () => ((await hooks.readCallerMonthCost?.('anthropic', started, monthSuffix)) ?? 0) + reservation,
-  );
+  // The reservation is checked and recorded as one step, so two batches cannot both fit the same room; a reserved call
+  // takes no in-flight slot, so its count is released at once.
+  const { value: batch, release } = await hooks.admitting(async () => {
+    const monthCost = await hooks.readMonthCost('anthropic', started, monthSuffix);
+    if (monthCost + reservation >= spendLimitMicrousd('anthropic'))
+      throw new RpcError(
+        Code.RESOURCE_EXHAUSTED,
+        'MODEL_SPEND_LIMIT',
+        'The Router monthly estimated Anthropic usage limit leaves no room for this batch.',
+      );
+    await checkCaller(hooks, {
+      app,
+      provider: 'anthropic',
+      accountMonthCost: monthCost,
+      started,
+      monthSuffix,
+      reservation,
+    });
+    return submitAndRegister({ entries, app, env, store, hooks, model, route, reservation, started, monthSuffix });
+  });
+  release();
+  return batch;
+}
+
+/** A private batch admitted under the limits: its entries, caller, model, reservation and month. */
+interface AdmittedBatch {
+  entries: ClaudeBatchEntry[];
+  app: string;
+  env: Env;
+  store: Store;
+  hooks: SpendHooks;
+  model: string;
+  route: CatalogRoute;
+  reservation: number;
+  started: number;
+  monthSuffix: string;
+}
+
+/** Submits an admitted batch as one provider batch, registers its running row and records its reservation. */
+async function submitAndRegister(admitted: AdmittedBatch): Promise<Batch> {
+  const { entries, app, env, store, hooks, model, route, reservation, started, monthSuffix } = admitted;
   const submitted = await submitClaudeEntries(entries, batchCallContext(env, app, route));
   if ('error' in submitted) throw batchCallRefused(submitted.error);
   const id = crypto.randomUUID();
@@ -157,14 +179,14 @@ export async function createBatch(
   });
   trace.generation = { ...value, usage };
   try {
-    await store.startBatch(trace, submitted.batchId, req.entries.length);
+    await store.startBatch(trace, submitted.batchId, entries.length);
   } catch {
     // A batch nobody can collect would only cost: stop it.
     await cancelClaudeBatch(batchCallContext(env, app, route), submitted.batchId);
     throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The batch could not be registered.');
   }
   await hooks.recordMonthCost('anthropic', monthSuffix, reservation, true);
-  return create(BatchSchema, { name: `batches/${id}`, model, done: false, entryCount: req.entries.length, usage });
+  return create(BatchSchema, { name: `batches/${id}`, model, done: false, entryCount: entries.length, usage });
 }
 
 /** The caller's own private batch, or BATCH_NOT_FOUND. */
@@ -269,12 +291,16 @@ export async function readBatch(name: string, app: string, env: Env, store: Stor
   if (row.state === 'running' || row.state === 'interrupted') {
     const settled = await store.settleBatch(settledBatch(id, app, row, read.results, usage)).catch(() => false);
     // A failed write leaves the reservation recorded: the next read settles it.
-    if (settled)
-      hooks.adjustMonthCost?.(
-        'anthropic',
-        new Date(row.startedMs).toISOString().slice(0, 7),
-        (usage.estimatedCostMicrousd ?? 0) - row.costMicrousd,
-      );
+    if (settled) {
+      const month = new Date(row.startedMs).toISOString().slice(0, 7);
+      const final = usage.estimatedCostMicrousd ?? 0;
+      hooks.adjustMonthCost?.('anthropic', month, final - row.costMicrousd);
+      // The batch premise: until now the row held the reservation, so a larger final estimate breaks it.
+      if (final > row.costMicrousd)
+        await store
+          .recordPremiseBreach({ month, app, kind: 'batch', costMicrousd: final, boundMicrousd: row.costMicrousd })
+          .catch(() => undefined);
+    }
   }
   return create(BatchSchema, {
     ...batch,

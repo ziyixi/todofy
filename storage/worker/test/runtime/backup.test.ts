@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, expect, it } from 'vitest';
 import { MemoryBucket, backupJob, closeStores, json, seed, stateStore, type Manifest } from '../backup-fixture.ts';
-import { harness } from './harness.ts';
+import { HASH, harness } from './harness.ts';
 
 // The backup's layout, pinned here: bump the schema version (src/backup.ts) with any change of the tables below.
 const FORMAT = 'storage-backup-v1';
@@ -233,6 +233,18 @@ it('restores a backup into an empty Storage, then backs it up from its Alarm bes
   expect(await current.ops('runOp', run('00000002'))).toEqual({ error: 'unavailable' });
   expect(await current.ops('runOp', run('00000001'))).toEqual({ error: 'unavailable' });
   expect(await current.ops('getOpRun', 'op-2026-11-20-synthetic')).toEqual({ error: 'unavailable' });
+  // BackupObjects too: a second copy's create would write its namespace's quota row into the tables being filled.
+  const copy = new TextEncoder().encode('synthetic backup part');
+  expect(
+    await current.backupObjects('allowed', 'create', ['home/part-0001.gz', copy.byteLength, HASH(copy)], copy),
+  ).toEqual({ error: 'RESTORE_RUNNING' });
+  for (const [method, args] of [
+    ['stat', ['home/part-0001.gz']],
+    ['get', ['home/part-0001.gz']],
+    ['list', ['home/', '', 10]],
+    ['retire', ['manifest-2026-11-28']],
+  ] as const)
+    expect(await current.backupObjects('allowed', method, [...args]), method).toEqual({ error: 'RESTORE_RUNNING' });
 
   // The part is back; repeating the call resumes it.
   const part = memory.objects.get(held);

@@ -24,9 +24,6 @@ import {
   STRICT_CSP,
   accessRelogin,
   createAccessVerifier,
-  OWNER_APP_JWKS_REFRESH_COOLDOWN_MS,
-  OWNER_APP_JWKS_TTL_MS,
-  OWNER_APP_NBF_LEEWAY_SECONDS,
   ownerAppPolicy,
   verifyCsrf,
   withPrivateHeaders,
@@ -49,11 +46,6 @@ import { homeCatalog, joinPrivateCatalog, PRIVATE_CATALOG_ERROR } from './privat
  * bounds (FinishPasskeyRegistration at most about 1.8 KiB).
  */
 export const MAX_BODY_BYTES = 2048;
-/** Access signing keys are cached for 10 minutes (the SPEC's stricter default; Todofy uses 1 h). */
-// The owner-app preset of packages/edge-auth (SPEC §5.4: these are the dashboard's parameters).
-export const JWKS_TTL_MS = OWNER_APP_JWKS_TTL_MS;
-export const JWKS_REFRESH_COOLDOWN_MS = OWNER_APP_JWKS_REFRESH_COOLDOWN_MS;
-export const NBF_LEEWAY_SECONDS = OWNER_APP_NBF_LEEWAY_SECONDS;
 /** ErrorInfo.domain: the API's name (DashboardUiService's default_host), whatever host serves it. */
 export const API_DOMAIN = 'home.ziyixi.science';
 export const API_PREFIX = '/api/v1/';

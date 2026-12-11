@@ -1,5 +1,24 @@
-import { describe, expect, it } from 'vitest';
-import { CSRF_HEADER, CSRF_TOKEN, createOwnerAppAuth, ownerAppOrigins, ownerAppPolicy } from '../src/index.ts';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  CSRF_HEADER,
+  CSRF_TOKEN,
+  createOwnerAppAuth,
+  ownerAppOrigins,
+  ownerAppPolicy,
+  type OwnerAuthentication,
+} from '../src/index.ts';
+import {
+  AUDIENCE,
+  certsEndpoint,
+  get,
+  ISSUER,
+  mintJwt,
+  NOW,
+  publicJwk,
+  rsaPair,
+  withToken,
+  type CertsFetch,
+} from './helpers.ts';
 
 const settings = {
   ACCESS_ISSUER: 'https://team.example.test',
@@ -46,5 +65,138 @@ describe('the owner-app preset', () => {
     expect(await auth.checkCsrf(local, settings, false)).toBe('failed');
     const remote = new Request('https://app.example.test/api', { headers: { 'cf-ray': 'x' } });
     expect(await auth.authenticate(remote, settings)).toMatchObject({ ok: false, failure: 'dev_bypass_refused' });
+  });
+});
+
+// The apps that use the preset (the dashboard, links, watch, Tasks, Mailsort, Recall) get exactly these answers.
+describe('the owner-app preset with real Access tokens', () => {
+  const deployed = {
+    ACCESS_ISSUER: ` ${ISSUER}/ `,
+    ACCESS_AUDIENCE: AUDIENCE,
+    ACCESS_OWNER: ' Owner@Example.com ',
+    ACCESS_OWNER_ALIASES: 'Owner.Alias@Example.net',
+    DEV_AUTH_BYPASS: undefined as string | undefined,
+    PUBLIC_HOST: 'app.example.test',
+  };
+  type Deployed = typeof deployed;
+  const url = 'https://app.example.test/api/v1/items';
+  let issuerKey: CryptoKeyPair;
+  let foreignKey: CryptoKeyPair;
+  let certs: CertsFetch;
+  let auth: ReturnType<typeof createOwnerAppAuth<Deployed>>;
+
+  beforeAll(async () => {
+    [issuerKey, foreignKey] = await Promise.all([rsaPair(), rsaPair()]);
+  });
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW * 1000);
+    const jwks = [await publicJwk(issuerKey, 'key-1')];
+    certs = certsEndpoint(() => jwks);
+    // The preset's verifier looks globalThis.fetch up at call time.
+    vi.stubGlobal('fetch', certs);
+    auth = createOwnerAppAuth<Deployed>((env) => env.PUBLIC_HOST);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  const token = (claims: Record<string, unknown> = {}, key = issuerKey) =>
+    mintJwt({ key, claims: { email: 'owner@example.com', ...claims } });
+  const outcome = (result: OwnerAuthentication): string =>
+    result.ok ? `ok/${result.owner}/${String(result.bypassed)}` : `${result.failure}/${result.detail ?? '-'}`;
+  const check = async (request: Request, env: Deployed = deployed) => outcome(await auth.authenticate(request, env));
+
+  it('returns the canonical owner for the owner, an alias and either letter case, from the header or the last cookie', async () => {
+    const owner = 'ok/owner@example.com/false';
+    expect(await check(withToken(await token(), url))).toBe(owner);
+    expect(await check(withToken(await token({ email: 'OWNER@EXAMPLE.COM' }), url))).toBe(owner);
+    expect(await check(withToken(await token({ email: 'owner.alias@example.net' }), url))).toBe(owner);
+    const stale = await token({ exp: NOW });
+    const current = await token();
+    const cookies = (first: string, last: string) => `CF_Authorization=${first}; CF_Authorization=${last}`;
+    expect(await check(get(url, { 'cf-access-jwt-assertion': '', cookie: cookies(stale, current) }))).toBe(owner);
+    expect(await check(get(url, { cookie: cookies(current, stale) }))).toBe('invalid_token/expired');
+  });
+
+  it("refuses every token that is not the owner's, current and for this application, naming the check", async () => {
+    const refused: [Request, string][] = [
+      [get(url), 'missing_token/no_token'],
+      [withToken('', url), 'missing_token/no_token'],
+      [withToken('not.a.token', url), 'invalid_token/malformed'],
+      [withToken(await token({}, foreignKey), url), 'invalid_token/signature'],
+      [withToken(await token({ iss: 'https://other-team.cloudflareaccess.com' }), url), 'invalid_token/issuer'],
+      [withToken(await token({ aud: ['another-application'] }), url), 'invalid_token/audience'],
+      [withToken(await token({ exp: NOW }), url), 'invalid_token/expired'],
+      [withToken(await token({ nbf: NOW + 61 }), url), 'invalid_token/not_yet_valid'],
+      [withToken(await token({ iat: NOW + 60 }), url), 'invalid_token/not_yet_valid'],
+      [withToken(await token({ email: 'someone@example.com' }), url), 'invalid_token/not_owner'],
+      // The preset lists no service token: a machine's token is no owner.
+      [withToken(await token({ email: undefined, common_name: 'synthetic.access' }), url), 'invalid_token/not_owner'],
+    ];
+    for (const [request, expected] of refused) expect(await check(request), expected).toBe(expected);
+    // Within the 60 s leeway the owner's token is current.
+    expect(await check(withToken(await token({ nbf: NOW + 60 }), url))).toBe('ok/owner@example.com/false');
+  });
+
+  it('fails closed without its settings, and an enabled bypass never stands in for a token outside loopback', async () => {
+    const owner = await token();
+    expect(await check(withToken(owner, url), { ...deployed, ACCESS_AUDIENCE: ' ' })).toBe('not_configured/-');
+    expect(await check(withToken(owner, url), { ...deployed, ACCESS_OWNER: '' })).toBe('not_configured/-');
+    expect(await check(withToken(owner, url), { ...deployed, ACCESS_ISSUER: 'https://team.example.test' })).toBe(
+      'not_configured/-',
+    );
+    const bypass = { ...deployed, DEV_AUTH_BYPASS: 'true' };
+    for (const request of [
+      withToken(owner, url),
+      withToken(owner, 'http://127.0.0.1:8787/api/v1/items', { 'cf-ray': 'synthetic-ray' }),
+      get('http://app.example.test/api/v1/items'),
+    ])
+      expect(await check(request, bypass), request.url).toBe('dev_bypass_refused/-');
+    expect(await check(get('http://localhost:8787/api/v1/items'), bypass)).toBe('ok/owner@example.com/true');
+    expect(certs).not.toHaveBeenCalled();
+  });
+
+  it('keeps the keys ten minutes and asks again for an unknown key once a minute at most', async () => {
+    const owner = 'ok/owner@example.com/false';
+    expect(await check(withToken(await token(), url))).toBe(owner);
+    expect(await check(withToken(await token(), url))).toBe(owner);
+    expect(certs).toHaveBeenCalledTimes(1);
+    expect(certs.mock.calls[0]?.[0]).toBe(`${ISSUER}/cdn-cgi/access/certs`);
+    const unknown = await mintJwt({ key: issuerKey, header: { kid: 'key-9' }, claims: { email: 'owner@example.com' } });
+    expect(await check(withToken(unknown, url))).toBe('invalid_token/unknown_key');
+    expect(certs).toHaveBeenCalledTimes(1);
+    vi.setSystemTime((NOW + 60) * 1000);
+    expect(await check(withToken(unknown, url))).toBe('invalid_token/unknown_key');
+    expect(certs).toHaveBeenCalledTimes(2);
+    vi.setSystemTime((NOW + 660) * 1000);
+    expect(await check(withToken(await token(), url))).toBe(owner);
+    expect(certs).toHaveBeenCalledTimes(3);
+  });
+
+  it("checks a mutation's exact public Origin, custom header and JSON type before its body, which stays unread", async () => {
+    const mutation = (headers: Record<string, string>) =>
+      new Request(url, { method: 'POST', headers, body: '{malformed synthetic body' });
+    const good = { Origin: 'https://app.example.test', [CSRF_HEADER]: CSRF_TOKEN, 'Content-Type': 'application/json' };
+    const accepted = mutation(good);
+    expect(await auth.checkCsrf(accepted, deployed, false)).toBe('ok');
+    expect(accepted.bodyUsed).toBe(false);
+    for (const headers of [
+      { ...good, Origin: 'https://APP.example.test' },
+      { ...good, Origin: 'http://app.example.test' },
+      { ...good, Origin: 'https://app.example.test.other.example' },
+      { ...good, Origin: 'null' },
+      { [CSRF_HEADER]: CSRF_TOKEN, 'Content-Type': 'application/json' },
+      { Origin: good.Origin, 'Content-Type': 'application/json' },
+      { ...good, 'Content-Type': 'text/plain' },
+    ]) {
+      const refused = mutation(headers);
+      expect(await auth.checkCsrf(refused, deployed, false), JSON.stringify(headers)).toBe('failed');
+      expect(refused.bodyUsed).toBe(false);
+    }
+    // An app without a public host takes no Origin at all outside the bypass.
+    const noHost = createOwnerAppAuth<Deployed>(() => null);
+    expect(await noHost.checkCsrf(mutation(good), deployed, false)).toBe('failed');
   });
 });

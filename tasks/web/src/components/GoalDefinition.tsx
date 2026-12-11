@@ -4,6 +4,7 @@ import type { MessageInitShape } from '@ziyixi/proto/protobuf';
 import { KeyResultSchema, type KeyResult } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
 import { goalDate } from './GoalProgress';
 
+// feature: goals.milestones
 export function GoalDefinition({
   goal,
   objectiveTitle,

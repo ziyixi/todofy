@@ -20,7 +20,6 @@ world without the backup (``notion=False``) shows.
 
 from __future__ import annotations
 
-import base64
 import dataclasses
 import datetime
 import hashlib
@@ -1745,8 +1744,3 @@ class _Writer:
             "invalid",
             "notion_research_import_failed",
         )
-
-
-def png_bytes() -> bytes:
-    """The synthetic chart image."""
-    return base64.b64decode(PNG)

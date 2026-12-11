@@ -30,6 +30,7 @@ copied_source_files(
     name = "typecheck_project_srcs",
     srcs = [
         "backup.test.ts",
+        "budget.test.ts",
         "claude-turns.test.ts",
         "executor.test.ts",
         "openai.test.ts",
@@ -37,6 +38,7 @@ copied_source_files(
         "pricing.test.ts",
         "provider-fixtures.ts",
         "providers.test.ts",
+        "retention-contract.test.ts",
         "runtime.test.ts",
         "runtime-callers.test.ts",
         "runtime-entry.ts",
@@ -76,6 +78,28 @@ proto_vitest_test(
     deps = [
         "//model-router/tools:backup-restore",
         "//model-router/worker/src:backup",
+        "//model-router/worker/src:store",
+    ],
+)
+
+# budget.ts's admission rule against contracts/model-budget-v1's cases (built by Lean, so Linux x86-64 only), and
+# budget.json against the callers the Router admits.
+proto_vitest_test(
+    name = "budget_test",
+    config = "//model-router/worker:test_config",
+    data = [
+        "//contracts/model-budget-v1:cases",
+        "//model-router/migrations:0009_budget_premise_breaches.sql_data",
+        "//model-router/worker:node_modules/vitest",
+        "//model-router/worker:package_json",
+        "//model-router/worker:runtime_ops_kit_link",
+    ],
+    project = "model-router/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":budget.test.ts"],
+    deps = [
+        "//model-router/worker/src:module_group_2",
         "//model-router/worker/src:store",
     ],
 )
@@ -204,6 +228,23 @@ proto_vitest_test(
         "//proto/modelrouter/inference/v1:ts",
         "//proto/ts:protobuf",
     ],
+)
+
+# planDailyPrune against contracts/backup-retention-v1's cases (built by Lean, so Linux x86-64 only).
+proto_vitest_test(
+    name = "retention-contract_test",
+    config = "//model-router/worker:test_config",
+    data = [
+        "//model-router/worker:node_modules/vitest",
+        "//model-router/worker:package_json",
+        "//model-router/worker:runtime_ops_kit_link",
+        "//tools/backup-contract:lib",
+    ],
+    project = "model-router/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":retention-contract.test.ts"],
+    deps = ["//model-router/worker/src:backup"],
 )
 
 proto_vitest_test(

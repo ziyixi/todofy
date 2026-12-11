@@ -14,7 +14,8 @@ import {
   type CreateConversationRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { RequestRecordSchema, type RequestRecord } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
-import { DAY, CONTENT_DAYS, timestamp, type Store, type SpendProvider } from './store.ts';
+import { DAY, CONTENT_DAYS, timestamp, type Store } from './store.ts';
+import { admit, callerBudget, callOverBound, PROVIDER_STOP_MICROUSD, type SpendProvider } from './budget.ts';
 import {
   validateConfig,
   outputProblem,
@@ -40,30 +41,28 @@ export interface Context {
   expireMs: number;
 }
 
-/** The API providers whose recorded UTC-month estimate stops new calls at a configured amount. */
-const SPEND_LIMITS: Record<
-  SpendProvider,
-  { variable: 'OPENAI_MONTHLY_LIMIT_USD' | 'ANTHROPIC_MONTHLY_LIMIT_USD'; fallbackUsd: number; label: string }
-> = {
-  openai: { variable: 'OPENAI_MONTHLY_LIMIT_USD', fallbackUsd: 80, label: 'OpenAI' },
-  anthropic: { variable: 'ANTHROPIC_MONTHLY_LIMIT_USD', fallbackUsd: 150, label: 'Anthropic' },
-};
+const PROVIDER_LABELS: Record<SpendProvider, string> = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini' };
 
 export function spendProvider(provider: string): SpendProvider | null {
-  return provider === 'openai' || provider === 'anthropic' ? provider : null;
+  return provider === 'openai' || provider === 'anthropic' || provider === 'gemini' ? provider : null;
 }
 
-/** The limit in microusd: the configured amount, or the provider's fallback when it is missing or not positive. */
-export function spendLimitMicrousd(env: Env, provider: SpendProvider): number {
-  const { variable, fallbackUsd } = SPEND_LIMITS[provider];
-  const configured = Number(env[variable] ?? fallbackUsd);
-  return (Number.isFinite(configured) && configured > 0 ? configured : fallbackUsd) * 1_000_000;
+/** A provider's monthly stop in microusd (budget.json `providers`). */
+export function spendLimitMicrousd(provider: SpendProvider): number {
+  return PROVIDER_STOP_MICROUSD[provider];
 }
 
 export interface SpendHooks {
   readMonthCost(provider: SpendProvider, started: number, monthSuffix: string): Promise<number>;
-  /** The caller's own recorded estimate for the month (private callers with a monthly limit). */
-  readCallerMonthCost?(provider: SpendProvider, started: number, monthSuffix: string): Promise<number>;
+  /** The caller's own recorded estimate for the month over every limited provider (its budget.json cap's spend). */
+  readCallerMonthCost(started: number, monthSuffix: string): Promise<number>;
+  /** The caller's ordinary calls running now (its budget.json in-flight limit's count). */
+  readInflight(started: number): Promise<number>;
+  /**
+   * Runs admission and the registration of the admitted call as one step for the caller, so two of its calls cannot
+   * both pass on the same count; returns a release for an in-flight count kept in memory (the private route's).
+   */
+  admitting<T>(work: () => Promise<T>): Promise<{ value: T; release: () => void }>;
   recordMonthCost(
     provider: SpendProvider,
     monthSuffix: string,
@@ -107,6 +106,8 @@ export interface Begun {
   spendMonthSuffix: string | null;
   value: Generation;
   trace: RequestRecord;
+  /** Ends the call's in-flight count where admission keeps it in memory; called once its cost is recorded. */
+  release: () => void;
 }
 
 /** What a running request is: its name, model and caller, the route's provider, when it started, and whether a batch. */
@@ -140,34 +141,74 @@ export function running(request: RunningRequest): Pick<Begun, 'value' | 'trace'>
   return { value, trace };
 }
 
+/** A limited call's caller and spend facts for checkCaller: `reservation` is a reserved call's most cost. */
+export interface CallerCheck {
+  app: string;
+  provider: SpendProvider;
+  accountMonthCost: number;
+  started: number;
+  monthSuffix: string;
+  reservation?: number;
+}
+
+/** How long a caller at its in-flight limit waits before trying again. */
+const INFLIGHT_RETRY_SECONDS = 30;
+
 /**
- * A private caller's own stops, after the provider limit: it yields once the account's recorded Anthropic estimate for
- * the month reaches its yield level (the other apps keep the rest), and stops at its own monthly limit. Both are
- * RESOURCE_EXHAUSTED until the UTC month ends; the caller's own budget and retries stay in the caller.
+ * The caller's own stops, after the provider limit (contracts/model-budget-v1, budget.json): a caller with a yield level
+ * yields once the account's recorded Anthropic estimate for the month reaches it (the other apps keep the rest); every
+ * caller stops at its monthly cap, and an ordinary call also waits while the caller's in-flight limit of calls run. A
+ * reserved call (`reservation`, a private batch) must fit under the cap whole and takes no in-flight slot. The stops are
+ * RESOURCE_EXHAUSTED until the UTC month ends; the in-flight wait is RESOURCE_EXHAUSTED with a short retry-after.
  */
-export async function checkCallerSpend(
-  policy: ReturnType<typeof privateCaller>,
-  provider: SpendProvider,
-  accountMonthCost: number,
-  callerMonthCost: () => Promise<number>,
-): Promise<void> {
-  if (!policy) return;
+export async function checkCaller(hooks: SpendHooks, call: CallerCheck): Promise<void> {
+  const { app, provider, accountMonthCost, started, monthSuffix, reservation } = call;
+  const own = callerBudget(app);
   if (
-    policy.yieldAnthropicUsd !== null &&
+    own.yieldAnthropicMicrousd !== null &&
     provider === 'anthropic' &&
-    accountMonthCost >= policy.yieldAnthropicUsd * 1_000_000
+    accountMonthCost + (reservation ?? 0) >= own.yieldAnthropicMicrousd
   )
     throw new RpcError(
       Code.RESOURCE_EXHAUSTED,
       'CALLER_YIELDED',
       'This caller yields to the other apps for the rest of the UTC month.',
     );
-  if (policy.monthlyLimitUsd !== null && (await callerMonthCost()) >= policy.monthlyLimitUsd * 1_000_000)
+  const spent = await hooks.readCallerMonthCost(started, monthSuffix);
+  const inflight = reservation === undefined ? await hooks.readInflight(started) : 0;
+  const verdict = admit(own.capMicrousd, own.inflight, spent, inflight, reservation);
+  if (verdict === 'CALLER_SPEND_LIMIT')
     throw new RpcError(
       Code.RESOURCE_EXHAUSTED,
       'CALLER_SPEND_LIMIT',
       'This caller has reached its monthly usage limit.',
     );
+  if (verdict === 'CALLER_INFLIGHT_LIMIT')
+    throw new RpcError(
+      Code.RESOURCE_EXHAUSTED,
+      'CALLER_INFLIGHT_LIMIT',
+      'This caller already has its limit of model calls running; retry shortly.',
+      { headers: { 'retry-after': String(INFLIGHT_RETRY_SECONDS) } },
+    );
+}
+
+/**
+ * Runs `work` after every earlier admission of the same key has settled: admission reads counts across awaits, so two
+ * of a caller's calls admitted at once would otherwise both pass on the same count.
+ */
+export async function serialized<T>(
+  chains: Map<string, Promise<unknown>>,
+  key: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  const run = (chains.get(key) ?? Promise.resolve()).catch(() => undefined).then(work);
+  const tail = run.catch(() => undefined);
+  chains.set(key, tail);
+  try {
+    return await run;
+  } finally {
+    if (chains.get(key) === tail) chains.delete(key);
+  }
 }
 
 /**
@@ -186,7 +227,7 @@ export interface GenerationCall {
 
 /** Checks the request and the monthly spend, then registers the running request. */
 export async function beginGeneration(call: GenerationCall): Promise<Begun> {
-  const { effective, req, context, app, env, store, spendHooks } = call;
+  const { effective, req, context, app, store, spendHooks } = call;
   validateConfig(effective);
   const route = routeFor(effective.model);
   allowModel(app, route.provider);
@@ -197,24 +238,7 @@ export async function beginGeneration(call: GenerationCall): Promise<Begun> {
     ? context.expireMs - started
     : Math.min(timeout, context ? context.expireMs - started : 840000);
   const limited = spendProvider(route.provider);
-  let spendMonthSuffix: string | null = null;
-  if (limited) {
-    spendMonthSuffix = new Date(started).toISOString().slice(0, 7);
-    const monthCost = await spendHooks.readMonthCost(limited, started, spendMonthSuffix);
-    if (monthCost >= spendLimitMicrousd(env, limited))
-      throw new RpcError(
-        Code.RESOURCE_EXHAUSTED,
-        'MODEL_SPEND_LIMIT',
-        `The Router monthly estimated ${SPEND_LIMITS[limited].label} usage limit has been reached.`,
-      );
-    const monthSuffix = spendMonthSuffix;
-    await checkCallerSpend(
-      privateCaller(app),
-      limited,
-      monthCost,
-      async () => (await spendHooks.readCallerMonthCost?.(limited, started, monthSuffix)) ?? 0,
-    );
-  }
+  const spendMonthSuffix = limited ? new Date(started).toISOString().slice(0, 7) : null;
   const { value, trace } = running({
     name: `requests/${crypto.randomUUID()}`,
     model: effective.model,
@@ -223,6 +247,45 @@ export async function beginGeneration(call: GenerationCall): Promise<Begun> {
     started,
     batch: context?.request.batch ?? false,
   });
+  const register = () =>
+    admitAndRegister({ app, limited, started, spendMonthSuffix, effective, trace, store, spendHooks });
+  let release = (): void => undefined;
+  if (limited) ({ release } = await spendHooks.admitting(register));
+  else await register();
+  return { effective, app, route, started, duration, limited, spendMonthSuffix, value, trace, release };
+}
+
+/** What admitting and registering a generation reads: its caller, provider, month and running record. */
+interface Admission {
+  app: string;
+  limited: SpendProvider | null;
+  started: number;
+  spendMonthSuffix: string | null;
+  effective: GenerateRequest;
+  trace: RequestRecord;
+  store: Store;
+  spendHooks: SpendHooks;
+}
+
+/** The provider's monthly stop and the caller's own stops, then the running request row (none for a private caller). */
+async function admitAndRegister(admission: Admission): Promise<void> {
+  const { app, limited, started, spendMonthSuffix, effective, trace, store, spendHooks } = admission;
+  if (limited && spendMonthSuffix !== null) {
+    const monthCost = await spendHooks.readMonthCost(limited, started, spendMonthSuffix);
+    if (monthCost >= spendLimitMicrousd(limited))
+      throw new RpcError(
+        Code.RESOURCE_EXHAUSTED,
+        'MODEL_SPEND_LIMIT',
+        `The Router monthly estimated ${PROVIDER_LABELS[limited]} usage limit has been reached.`,
+      );
+    await checkCaller(spendHooks, {
+      app,
+      provider: limited,
+      accountMonthCost: monthCost,
+      started,
+      monthSuffix: spendMonthSuffix,
+    });
+  }
   if (privateCaller(app) === null) {
     try {
       await store.start(trace, effective);
@@ -230,7 +293,6 @@ export async function beginGeneration(call: GenerationCall): Promise<Begun> {
       throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The request could not be registered.');
     }
   }
-  return { effective, app, route, started, duration, limited, spendMonthSuffix, value, trace };
 }
 
 /** The provider's result as the caller's answer: its output checked against the requested format. */
@@ -303,6 +365,12 @@ export async function completeGeneration(begun: Begun, store: Store, spendHooks:
   }
   if (limited && spendMonthSuffix !== null && cost > 0) {
     await spendHooks.recordMonthCost(limited, spendMonthSuffix, cost, recordedInD1);
+    // contracts/model-budget-v1's per-call premise (budget.ts callOverBound): a breach is evidence, never the call's fault.
+    const bound = callOverBound(app, cost);
+    if (bound !== null)
+      await store
+        .recordPremiseBreach({ month: spendMonthSuffix, app, kind: 'call', costMicrousd: cost, boundMicrousd: bound })
+        .catch(() => undefined);
   }
   return value;
 }
@@ -365,7 +433,11 @@ export async function executeGeneration(call: GenerationCall, controller: AbortC
   } finally {
     clearTimeout(timer);
   }
-  return completeGeneration(begun, store, spendHooks);
+  try {
+    return await completeGeneration(begun, store, spendHooks);
+  } finally {
+    begun.release();
+  }
 }
 
 /** The external Newsletter token reaches only the research providers: subscription Codex and the Claude API. */

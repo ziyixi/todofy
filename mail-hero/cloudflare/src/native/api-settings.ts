@@ -129,7 +129,6 @@ function retentionDays(value: unknown): number {
 function policyError(message: string, rule: string): never {
   throw new HttpError(400, `retention_${rule}`, message);
 }
-export const eligibleRetention = `${safeTerminalSQL()} AND m.received_at<?`;
 function policyDays(value: unknown): number | null {
   return value === null ? null : retentionDays(value);
 }

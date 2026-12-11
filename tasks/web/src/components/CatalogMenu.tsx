@@ -8,6 +8,8 @@ import './task-menus.css';
 type Item = Catalog['projects'][number] | Catalog['labels'][number] | Catalog['filters'][number];
 type Kind = Exclude<CatalogKind, 'section'>;
 
+// feature: catalog.favorite
+// feature: catalog.archive
 export function CatalogMenu({
   kind,
   item,

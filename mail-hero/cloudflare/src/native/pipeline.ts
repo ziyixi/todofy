@@ -13,7 +13,7 @@ import { all, CLAIM_MS, DAY, first, now, stamp, utf8 } from './pipeline-common.t
 import { cleanupCanaryContent, deleteMessageContent, purgeDeletedContent } from './pipeline-content.ts';
 import { parseJob } from './pipeline-parse.ts';
 
-export { enqueue, reserveIngress, wake } from './pipeline-common.ts';
+export { enqueue, wake } from './pipeline-common.ts';
 export { buildPayload, isCanaryRunID, syntheticCanaryMail, syntheticTestMail } from './pipeline-payload.ts';
 export type { PayloadInput } from './pipeline-payload.ts';
 export {

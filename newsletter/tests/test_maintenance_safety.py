@@ -196,6 +196,57 @@ async def test_failed_receipt_persistence_cannot_resend_after_restart(
         reopened.close()
 
 
+async def test_real_delivery_refuses_a_fixture_before_taking_the_daily_slot(
+    database,
+):
+    class Mail:
+        calls = 0
+
+        async def send(self, edition, key):
+            self.calls += 1
+            return {"delivery_state": "simulated", "provider_message_id": ""}
+
+    mail = Mail()
+    edition = _ready(database, "rehearsal")
+    assert edition["is_fixture"] is True
+    approval = workflow_state.approval(edition, "rehearsal-send")
+    with pytest.raises(store.StoreError) as rejected:
+        await delivery.send_edition(
+            database, mail, approval, real_delivery=True
+        )
+    assert rejected.value.code == "conflict"
+    assert mail.calls == 0
+    assert database.db.execute("SELECT COUNT(*) FROM sends").fetchone()[0] == 0
+    assert database.get(edition["id"])["delivery_state"] == "not_requested"
+    # The refusal reserved nothing: the simulated path still owns the slot.
+    sent = await delivery.send_edition(
+        database, mail, approval, real_delivery=False
+    )
+    assert sent["delivery_state"] == "simulated"
+    assert mail.calls == 1
+
+
+@pytest.mark.parametrize("first,second", [("mock", "live"), ("live", "mock")])
+def test_storage_is_never_reopened_in_the_other_mode(tmp_path, first, second):
+    path = tmp_path / "newsletter.sqlite3"
+    original = store.Store(path, first)
+    try:
+        edition = _ready(original, "rehearsal")
+    finally:
+        original.close()
+    with pytest.raises(ValueError, match="Do not reuse mock storage"):
+        store.Store(path, second)
+    reopened = store.Store(path, first)
+    try:
+        mode = reopened.db.execute(
+            "SELECT value FROM metadata WHERE key='mode'"
+        ).fetchone()[0]
+        assert mode == first
+        assert reopened.get(edition["id"])["is_fixture"] is (first == "mock")
+    finally:
+        reopened.close()
+
+
 def test_ownership_rejects_symlink_without_reading_target(tmp_path):
     data_dir = tmp_path / "data"
     data_dir.mkdir()

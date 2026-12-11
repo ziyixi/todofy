@@ -59,10 +59,6 @@ export async function readContentBundle(
   return { snapshot, manifest };
 }
 
-export async function readContentSnapshot(contentDirectory?: string): Promise<ContentSnapshot> {
-  return (await readContentBundle(contentDirectory)).snapshot;
-}
-
 export function findPostBySlug(snapshot: ContentSnapshot, slug: string): Post | undefined {
   return snapshot.posts.find((post) => post.slug === slug);
 }

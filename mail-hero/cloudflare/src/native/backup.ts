@@ -46,7 +46,6 @@ export async function withBackupWrite<T>(env: Env, operation: () => Promise<T>):
     await releaseMutationLease(env, id);
   }
 }
-export const withMutationLease = withBackupWrite;
 
 async function equalSecret(got: string, want: string): Promise<boolean> {
   const a = await sha256(got),

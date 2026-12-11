@@ -162,6 +162,23 @@ proto_vitest_test(
     ],
 )
 
+# The cleanup against contracts/backup-retention-v1's cases (tools/backup-contract; built by Lean, so Linux x86-64 only).
+proto_vitest_test(
+    name = "retention-contract_test",
+    config = "//tasks/worker:test_config",
+    data = COMMON_TEST_DATA + ["//tools/backup-contract:lib"],
+    project = "tasks/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":retention-contract.test.ts"],
+    deps = [
+        "//proto/ops/v1:ts",
+        "//tasks/worker/src:backup-runner",
+        "//tasks/worker/src:env",
+        "//tasks/worker/src:op-runs",
+    ],
+)
+
 proto_vitest_test(
     name = "second-copy_test",
     config = "//tasks/worker:test_config",
@@ -266,6 +283,7 @@ proto_vitest_test(
     deps = [
         "//tasks/worker/src:env",
         "//tasks/worker/src:gtd",
+        "//tasks/worker/src:jobs",
         "//tasks/worker/src:review",
         "//tasks/worker/src:schedule",
     ],
@@ -296,6 +314,17 @@ proto_vitest_test(
         "//tasks/worker/src:model",
         "//tasks/worker/src:task-validation",
     ],
+)
+
+proto_vitest_test(
+    name = "web-push_test",
+    config = "//tasks/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":web-push.test.ts"],
+    deps = ["//tasks/worker/src:web-push"],
 )
 
 workspace_link(
@@ -401,8 +430,13 @@ test_suite(
         "//tasks/worker:wrangler",
         "//tasks/tools:backup_restore",
         "//tasks:public_config",
-    ] if test.endswith("/backup-runner.test.ts") else []),
-    env = {"BAZEL_WRANGLER": "$(rootpath //tasks/worker:wrangler)"} if test.endswith("/backup-runner.test.ts") else {},
+    ] if test.endswith("/backup-runner.test.ts") else []) + ([
+        # Built by Lean, so this test runs on Linux x86-64 only.
+        "//contracts/task-lifecycle-v1:cases",
+    ] if test.endswith("/lifecycle-contract.test.ts") else []),
+    env = {"BAZEL_WRANGLER": "$(rootpath //tasks/worker:wrangler)"} if test.endswith("/backup-runner.test.ts") else (
+        {"TASK_LIFECYCLE_CASES": "$(rootpath //contracts/task-lifecycle-v1:cases)"} if test.endswith("/lifecycle-contract.test.ts") else {}
+    ),
     project = "tasks/worker",
     runner = vitest.vitest_test,
     tags = ["workerd"] + ([

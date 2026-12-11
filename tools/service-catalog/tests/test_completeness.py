@@ -624,9 +624,7 @@ metadata:
         )
 
     def test_private_workloads_under_the_same_rules(self):
-        """The workload rule for a private checkout (enabled once the pinned private revision carries the labels)."""
-        if not completeness.PRIVATE_WORKLOADS_CHECKED:
-            self.skipTest("the private workload rule is not on yet")
+        """The workload rule for a private checkout: the same labels, each naming the application that holds it."""
         fixture = Fixture(self)
         private = fixture.root / "private"
         fixture.write(
@@ -716,8 +714,7 @@ metadata:
             "private/beta/app.toml", 'target = "cloudflare"\n[platform]\nprofile = "service"\nstate = "stateless"\n'
         )
         # beta declares nothing on the VPS, so its job belongs to no app there either.
-        unowned = [("PLATFORM_WORKLOAD_UNOWNED", "beta", "vps")] if completeness.PRIVATE_WORKLOADS_CHECKED else []
-        self.assertEqual(findings(), [("PLATFORM_UNOWNED", "", "backup"), *unowned])
+        self.assertEqual(findings(), [("PLATFORM_UNOWNED", "", "backup"), ("PLATFORM_WORKLOAD_UNOWNED", "beta", "vps")])
         (private / "beta/k3s/run.yaml").unlink()
         self.assertEqual(findings(), [])
         fixture.write(

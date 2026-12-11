@@ -33,13 +33,6 @@ export async function one<T extends object = Row>(env: Env, query: string, ...ar
   return row;
 }
 
-export async function reserveIngress(env: Env, key: string, size: number): Promise<void> {
-  const response = await env.COORDINATOR.get(env.COORDINATOR.idFromName('inbox-v1')).fetch(
-    'https://coordinator/reserve-ingest',
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, size }) },
-  );
-  if (!response.ok) throw new Error(response.status === 429 ? 'daily_ingest_capacity' : 'scheduler_unavailable');
-}
 export async function enqueue(env: Env, job: Job): Promise<void> {
   const response = await env.COORDINATOR.get(env.COORDINATOR.idFromName('inbox-v1')).fetch(
     'https://coordinator/enqueue',

@@ -5,9 +5,8 @@
  */
 import { expect } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
-import { LabelSchema } from '@ziyixi/proto/mailsort/ui/v2/label_pb';
 import { Mode, SettingsSchema } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
-import { LABELS, message, type SyntheticMail } from '../fakes/fixtures.ts';
+import { message, type SyntheticMail } from '../fakes/fixtures.ts';
 import { allowedOperation, FORBIDDEN_LABELS } from '../fakes/table.ts';
 import { op, type Harness } from './harness.ts';
 
@@ -40,29 +39,6 @@ export async function setMode(h: Harness, mode: Mode): Promise<void> {
   await h.api.updateSettings({
     settings: create(SettingsSchema, { name: 'settings', mode }),
     updateMask: { paths: ['mode'] },
-    requestId: op(),
-  });
-}
-
-export async function addLabels(h: Harness): Promise<void> {
-  for (const label of LABELS) {
-    await h.api.createLabel({
-      labelId: label.id,
-      label: create(LabelSchema, {
-        displayName: label.displayName,
-        description: label.description,
-        enabled: true,
-        trustImplying: 'trust' in label && label.trust,
-      }),
-      requestId: op(),
-    });
-  }
-}
-
-export async function setLabelEnabled(h: Harness, id: string, enabled: boolean): Promise<void> {
-  await h.api.updateLabel({
-    label: create(LabelSchema, { name: `labels/${id}`, enabled }),
-    updateMask: { paths: ['enabled'] },
     requestId: op(),
   });
 }

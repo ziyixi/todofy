@@ -7,13 +7,7 @@ import type { ErrorReason } from '@ziyixi/proto/links/ui/v1/errors_pb';
 import { LinkSchema, type Link } from '@ziyixi/proto/links/ui/v1/link_pb';
 import { LinksUiService } from '@ziyixi/proto/links/ui/v1/links_ui_service_pb';
 import { readDetail, type Status } from '@ziyixi/proto/rpc-status';
-import {
-  ApiError,
-  sameOriginSend,
-  toApiError as toOwnerError,
-  withApiErrors,
-  type ErrorCopy,
-} from '@ziyixi/owner-client';
+import { ApiError, sameOriginSend, withApiErrors, type ErrorCopy } from '@ziyixi/owner-client';
 
 export { ApiError, errorMessage, newRequestId, withRetry } from '@ziyixi/owner-client';
 
@@ -35,11 +29,6 @@ const COPY: ErrorCopy<Link> = {
 /** The link a failure carries (an ETAG_MISMATCH's or LINK_EXISTS's current link), or null. */
 export function conflictLink(error: unknown): Link | null {
   return error instanceof ApiError ? (error as ApiError<Link>).detail : null;
-}
-
-/** Any failure of a call as an ApiError with the launcher's copy. */
-export function toApiError(error: unknown): ApiError<Link> {
-  return toOwnerError(error, COPY);
 }
 
 /** LinksUiService: `api.getLink({ name: 'links/gh' })` resolves to a Link. */

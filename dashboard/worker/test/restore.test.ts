@@ -622,13 +622,31 @@ describe('HomeState while a restore is unfinished', () => {
         () => home.startPasskeyRegistration(SLOT),
         () => home.startPasskeyAssertion({ kind: 'remove_passkey', passkey: 'passkeys/AAAA' }, SLOT),
         () => home.removePasskey('passkeys/AAAA', '', SLOT),
+        () => home.finishPasskeyRegistration({} as never, SLOT),
+        () => home.verifyPasskeyAssertion({} as never, SLOT),
+        // OpsAgentApi, OpsReportApi and Home's pages of the inbox: a refused write would be audited into the tables.
+        () => home.opsCall('agent', 'checkin', { action: 'start' }, SLOT),
+        () => home.opsCall('owner', 'command', { request_id: request, command: { kind: 'owner_question' } }, SLOT),
+        () => home.opsReport('synthetic-reserved', { reported_at: new Date(SLOT).toISOString() }, SLOT),
+        () => home.opsInbox(SLOT),
+        () => home.opsItems(undefined, 10, ''),
+        () => home.opsItem('items/M-1', SLOT),
+        () => home.appRecord('apps/mail-hero', SLOT),
+        () => home.decideOpsItem({ name: 'items/M-1', request_id: request } as never, SLOT),
+        () => home.setOpsSwitch('agent_mode', 'off', undefined, request, SLOT),
+        () => home.undoOpsChange('changes/op-00000000-0000-4000-8000-000000000001', request, SLOT),
+        () => home.clearOpsIncident('incidents/agent_mode', undefined, request, SLOT),
+        () => home.usageHistoryView('workers_requests', 7, SLOT),
+        () => home.addUsageWindow({ hours: 2 } as never, request, SLOT),
+        () => home.endUsageWindow('usageWindows/w1', request, SLOT),
       ])
         await expect(call()).rejects.toThrow(RESTORE_RUNNING);
       // A tick does nothing but arm a lost Alarm for the restore's next step.
       alarm.at = null;
       expect(await home.tick(SLOT)).toEqual({ ran: false });
       expect(alarm.at).toBe(SLOT + CONTINUE_MS);
-      expect(target.database.prepare('SELECT count(*) AS n FROM state').get()).toEqual({ n: 0 });
+      for (const table of ['state', 'ops_items', 'ops_audit', 'ops_runs', 'ops_requests', 'usage_windows'])
+        expect(target.database.prepare(`SELECT count(*) AS n FROM ${table}`).get(), table).toEqual({ n: 0 });
       expect(home.backupStatus().restore?.state).toBe('running');
       expect(await home.restoreBackup(PREFIX)).toMatchObject({ ok: true });
       expect(await home.restoreBackup('backups/2020-01-01T000000Z/')).toEqual({ ok: false, code: 'restore_running' });

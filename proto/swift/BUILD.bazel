@@ -1,0 +1,5 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+# The Swift runtime of the wire profile (Package.swift), built and tested with SwiftPM on macOS runners
+# (.github/workflows/tasks-mac.yml); Bazel only audits its sources.
+source_audit_files(patterns = ["**"])

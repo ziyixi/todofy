@@ -335,6 +335,52 @@ describe('the operations connections', () => {
     expect(agent.calls).toEqual([]);
   });
 
+  it("pass the owner's tightening commands and well-formed approvals to Home, and refuse anything else before it", async () => {
+    const owner = connection('ops_owner');
+    const request_id = '00000000-0000-4000-8000-000000000010';
+    const taken = [
+      { kind: 'switch', switch: 'agent_mode', to: 'read_only' },
+      { kind: 'switch', switch: 'mcp_command', to: 'off' },
+      { kind: 'tighten', app: 'synthetic-app', op: 'synthetic_op', hours: 2 },
+      { kind: 'undo', change_id: 'change-synthetic-1' },
+      { kind: 'owner_question', app: 'synthetic-app', note: 'Synthetic question.' },
+      { kind: 'usage_window', hours: 3 },
+    ];
+    for (const command of taken) {
+      owner.calls.length = 0;
+      expect(refused(await owner.call('ops_command', { request_id, command })), command.kind).toBe(false);
+      expect(owner.calls).toEqual([{ binding: 'owner', method: 'command', input: { request_id, command } }]);
+    }
+    owner.calls.length = 0;
+    // Nothing but the whitelist's kinds and values: no operation, approval, restore or raise of another switch.
+    for (const command of [
+      { kind: 'run', app: 'synthetic-app', op: 'synthetic_op' },
+      { kind: 'approve', change_id: 'change-synthetic-1' },
+      { kind: 'restore', app: 'synthetic-app' },
+      { kind: 'raise', switch: 'agent_mode', to: 'allow' },
+      { kind: 'switch', switch: 'maintenance', to: 'off' },
+      { kind: 'switch', switch: 'agent_mode', to: 'full' },
+      { kind: 'tighten', app: 'synthetic-app', op: 'synthetic_op', hours: 9601 },
+      { kind: 'undo', change_id: 'not an id' },
+    ])
+      expect(refused(await owner.call('ops_command', { request_id, command })), JSON.stringify(command)).toBe(true);
+    // An approval carries Home's fingerprint and one-time token as Home wrote them; any other shape never reaches it.
+    const approve = OPS_INPUTS.ops_owner.ops_decide;
+    for (const decision of [
+      { ...approve.decision, token: 'D'.repeat(64) },
+      { ...approve.decision, token: 'd'.repeat(63) },
+      { ...approve.decision, token: 'd'.repeat(65) },
+      { ...approve.decision, fingerprint: 'f'.repeat(15) },
+      { ...approve.decision, fingerprint: 'g'.repeat(16) },
+      { ...approve.decision, fingerprint: 'f'.repeat(65) },
+      { ...approve.decision, plan_id: '-synthetic' },
+    ])
+      expect(refused(await owner.call('ops_decide', { ...approve, decision })), JSON.stringify(decision)).toBe(true);
+    expect(owner.calls).toEqual([]);
+    expect(refused(await owner.call('ops_decide', approve))).toBe(false);
+    expect(owner.calls).toEqual([{ binding: 'owner', method: 'decide', input: approve }]);
+  });
+
   it('answer a call Home refuses as a whole, or answers outside its schema, as a tool error without its text', async () => {
     // Each code Home throws has its own fixed message (a restore: read again later; a refused input or connection: a
     // repeat fails the same way); anything else is OPS_UNAVAILABLE with the message of a call Home may not have answered.

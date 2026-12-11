@@ -145,6 +145,45 @@ class WorkerReleaseTest(unittest.TestCase):
                 self.release(FakeRun(builds, statuses=statuses), sleeps=sleeps)
             self.assertEqual(sleeps, [5, 10, 15])
 
+    def test_a_refused_hostname_guard_or_a_failed_deploy_stops_the_release(self):
+        """The guard runs first, and its refusal (the caller's run raises on a non-zero exit) leaves production alone:
+        no deploy and no read-back. A failed deploy is never read back as if it served, nor logged as deployed."""
+
+        class Failing(FakeRun):
+            def __init__(self, fails):
+                super().__init__([SHA])
+                self.fails = fails
+
+            def __call__(self, arguments, capture=False):
+                if self.fails(arguments):
+                    self.calls.append(list(arguments))
+                    raise RuntimeError("Command failed with exit 1")
+                return super().__call__(arguments, capture)
+
+        def attempt(run):
+            with self.assertRaisesRegex(RuntimeError, "exit 1"), contextlib.redirect_stdout(io.StringIO()) as out:
+                worker_release.release(
+                    run,
+                    WRANGLER,
+                    bundle=self.root / "index.js",
+                    config=self.root / "wrangler.toml",
+                    secrets_file=self.secrets,
+                    variables={"BUILD_SHA": SHA},
+                    sleep=lambda _: self.fail("no read-back wait"),
+                )
+            return [json.loads(line)["step"] for line in out.getvalue().splitlines()]
+
+        guard = Failing(lambda arguments: tuple(arguments[:2]) == worker_release.GUARD)
+        self.assertEqual(attempt(guard), [])
+        self.assertEqual(
+            guard.calls, [["node", "tools/cf-guard/cf-guard.mjs", "--config", str(self.root / "wrangler.toml")]]
+        )
+
+        deploy = Failing(lambda arguments: arguments[len(WRANGLER) : len(WRANGLER) + 1] == ["deploy"])
+        self.assertEqual(attempt(deploy), ["guarded"])
+        self.assertEqual([call[: len(WRANGLER) + 1] for call in deploy.calls[1:]], [[*WRANGLER, "deploy"]])
+        self.assertEqual(len(deploy.calls), 2)
+
     def test_refuses_bad_inputs_before_any_command(self):
         for variables, code in [
             ({}, "WORKER_BUILD_SHA_INVALID"),

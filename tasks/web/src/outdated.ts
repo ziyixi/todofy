@@ -7,6 +7,7 @@ const BUILD: string = import.meta.env.VITE_BUILD_SHA;
 let outdated = false;
 const listeners = new Set<() => void>();
 
+// feature: app.outdated
 /**
  * A tab opened before a release keeps running its old bundle, which may call routes the new Worker no longer
  * has. An answer from another build marks this tab outdated; so does an answer that does not know the route

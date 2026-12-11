@@ -1,6 +1,49 @@
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 # MODULE.bazel loads repositories.bzl (the Lean toolchain's repository rule); a load needs no visibility.
+# defs.bzl's lean_contract makes targets in the contract's own package that use the check script and the exporter.
 package(default_visibility = ["//tools:__pkg__"])
+
+exports_files(
+    ["check_lean.py"],
+    visibility = ["//contracts:__subpackages__"],
+)
+
+# A contract's own checks that build a Lean file before checking it (contracts/backup-retention-v1's gate).
+py_library(
+    name = "check_lean",
+    srcs = ["check_lean.py"],
+    imports = ["."],
+    visibility = ["//contracts:__subpackages__"],
+)
+
+py_binary(
+    name = "export_cases",
+    srcs = ["export_cases.py"],
+    legacy_create_init = False,
+    visibility = ["//contracts:__subpackages__"],
+)
+
+py_test(
+    name = "test_lean_tools",
+    size = "small",
+    srcs = [
+        "check_lean.py",
+        "export_cases.py",
+        "test_lean_tools.py",
+    ],
+    data = [
+        "@lean_toolchain//:bin/lean",
+        "@lean_toolchain//:files",
+    ],
+    env = {"LEAN": "$(rootpath @lean_toolchain//:bin/lean)"},
+    legacy_create_init = False,
+    main = "test_lean_tools.py",
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
+)
 
 source_audit_files()

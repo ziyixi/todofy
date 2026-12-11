@@ -1,6 +1,6 @@
 /**
  * CI and infrastructure merges on `main` (docs/design.md §4.2): which commits of the last days changed this repository's
- * workflows, composite actions, OpenTofu or cluster manifests, read through GitHub's REST API with the same optional
+ * workflows, composite actions, OpenTofu, cluster manifests, private pin, release tools or mailbox app, read through GitHub's REST API with the same optional
  * read-only GITHUB_ACTIONS_TOKEN as github-actions.ts (the repository is public, so listing its commits needs no further
  * permission). Information only: the brief lists them (items/brief.ts `infra_changes`; a full read reports when its window
  * holds one, never with a reason or in a light read); the digest never reports them, so a merge is never a warning.
@@ -27,15 +27,26 @@ import {
 } from './github-actions.ts';
 import { DAY_MS, HOUR_MS, iso, parseTimestamp } from './time.ts';
 
-/** The watched paths, each with the area code a commit that changed it carries, in the order areas are listed. */
+/**
+ * The watched paths, each with the area code a commit that changed it carries, in the order areas are listed: one path
+ * per area (readArea moves an area to exactly its path's listed commits). `private` is the private repository's pin,
+ * `release` and `cloud_config` the shared release and Cloudflare configuration tools, `mailbox` the app that holds the
+ * mailbox grant.
+ */
 export const CHANGES_PATHS = [
   { path: '.github/workflows', area: 'workflows' },
   { path: '.github/actions', area: 'actions' },
   { path: 'infra', area: 'infra' },
   { path: 'platform/k3s', area: 'cluster' },
+  { path: 'private', area: 'private' },
+  { path: 'tools/cloud-release', area: 'release' },
+  { path: 'tools/cloud-config', area: 'cloud_config' },
+  { path: 'mailsort', area: 'mailbox' },
 ] as const;
 export type ChangesArea = (typeof CHANGES_PATHS)[number]['area'];
 export const CHANGES_AREAS: readonly ChangesArea[] = CHANGES_PATHS.map((entry) => entry.area);
+/** The areas the brief's `areas` carries; the others go in `more_areas` (a later field of the same entry). */
+const FIRST_AREAS: ReadonlySet<ChangesArea> = new Set<ChangesArea>(['workflows', 'actions', 'infra', 'cluster']);
 
 export { CHANGES_CALLS_PER_TICK };
 /** A path is read again once its last read is this old. */
@@ -327,6 +338,7 @@ export interface InfraChangeEntry {
   readonly commit: string;
   readonly pull_request: number | null;
   readonly areas: readonly ChangesArea[];
+  readonly more_areas: readonly ChangesArea[];
 }
 
 /** The brief's `infra_changes`. */
@@ -360,9 +372,13 @@ export function changesView(doc: ChangesDoc, since: number, now: number): InfraC
   const listed = doc.commits.filter((commit) => commit.at >= since && commit.at <= now);
   return {
     status: stale || failing ? 'unavailable' : 'ok',
-    entries: listed
-      .slice(0, CHANGES_ENTRIES_MAX)
-      .map((commit) => ({ at: iso(commit.at), commit: commit.sha, pull_request: commit.pr, areas: commit.areas })),
+    entries: listed.slice(0, CHANGES_ENTRIES_MAX).map((commit) => ({
+      at: iso(commit.at),
+      commit: commit.sha,
+      pull_request: commit.pr,
+      areas: commit.areas.filter((area) => FIRST_AREAS.has(area)),
+      more_areas: commit.areas.filter((area) => !FIRST_AREAS.has(area)),
+    })),
     omitted: Math.max(listed.length - CHANGES_ENTRIES_MAX, 0),
     truncated: CHANGES_PATHS.some(({ path }) => doc.paths[path]?.truncated === true),
   };

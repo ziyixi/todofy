@@ -86,6 +86,7 @@ export {
   drillOps,
   drillRecord,
   drillTick,
+  provenBackup,
   startDrill,
   type DrillCondition,
   type DrillOutcome,

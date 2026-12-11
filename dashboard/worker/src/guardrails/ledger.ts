@@ -8,7 +8,7 @@
 import type { ReadRows } from '../items/audit.ts';
 import { checkParams, METRICS_MAX, SELFTEST_CODE, type Scalar, type Via } from '../items/schema.ts';
 import type { Tier, Undo } from '../ops-policy.ts';
-import { FINAL_STATES, type RunState } from './schema.ts';
+import { type RunState } from './schema.ts';
 
 export type RunKind = 'run' | 'proposal' | 'undo';
 
@@ -166,11 +166,6 @@ export function inEffect(row: LedgerRow, now: number): boolean {
   );
 }
 
-/** Whether a run in `state` has ended. */
-export function isFinal(state: RunState): boolean {
-  return FINAL_STATES.includes(state);
-}
-
 export class Ledger {
   private readonly sql: SqlStorage;
   private readonly readRows: ReadRows;
@@ -291,6 +286,23 @@ export class Ledger {
         op,
         target,
         since,
+      )[0]?.at ?? null
+    );
+  }
+
+  /**
+   * When the pause in force of `app`'s timed `op` on `target` ends: the latest end of its runs still in effect at `now`
+   * (by the app's word once it gave one), or null when none is.
+   */
+  pauseEnd(app: string, op: string, target: string | null, now: number): number | null {
+    return (
+      this.readRows<{ at: number | null }>(
+        `SELECT max(coalesce(effect_until, until)) AS at FROM ops_runs WHERE kind = 'run' AND undone_at IS NULL
+          AND ${EFFECT_STATES} AND undo = 'expires' AND app = ? AND op = ? AND target IS ? AND coalesce(effect_until, until) > ?`,
+        app,
+        op,
+        target,
+        now,
       )[0]?.at ?? null
     );
   }

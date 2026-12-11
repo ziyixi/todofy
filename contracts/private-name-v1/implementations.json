@@ -1,0 +1,56 @@
+{
+  "contract": "private-name-v1",
+  "implementations": [
+    {
+      "id": "docs-audit",
+      "kind": "scan",
+      "level": "substring",
+      "source": ".github/scripts/private_name_scan.py",
+      "function": "findings",
+      "test": ".github/scripts/private_name_contract_test.py"
+    },
+    {
+      "id": "docs-audit-mask",
+      "kind": "mask",
+      "source": ".github/scripts/private_name_scan.py",
+      "function": "shown",
+      "test": ".github/scripts/private_name_contract_test.py"
+    },
+    {
+      "id": "handoff-check",
+      "kind": "scan",
+      "level": "word",
+      "source": "tools/handoff/handoff_check.py",
+      "function": "privacy",
+      "test": "tools/handoff/test_private_name_contract.py"
+    },
+    {
+      "id": "handoff-mask",
+      "kind": "mask",
+      "source": "tools/handoff/handoff_check.py",
+      "function": "shown",
+      "test": "tools/handoff/test_private_name_contract.py"
+    },
+    {
+      "id": "merged-log",
+      "kind": "mask",
+      "source": "tools/handoff/merged.py",
+      "function": "annotation",
+      "test": "tools/handoff/test_private_name_contract.py"
+    }
+  ],
+  "synthetic_inputs": [
+    {
+      "path": ".github/scripts/test_private_name_guards.py",
+      "why": "the registry check: builds the name to find every other file that builds it"
+    },
+    {
+      "path": "tools/handoff/test_handoff_check.py",
+      "why": "writes the name into synthetic handoff files to test R8"
+    },
+    {
+      "path": "tools/handoff/test_merged.py",
+      "why": "writes the name into synthetic branch and file names to test the masked log"
+    }
+  ]
+}

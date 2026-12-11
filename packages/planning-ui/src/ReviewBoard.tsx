@@ -174,6 +174,7 @@ interface Props {
  */
 const PARKED_SHOWN = 3;
 
+// feature: plan.board
 /**
  * Parked and the four stage lanes. Ready tasks surface in Parked: a drag into a stage
  * also marks them in progress, as Start does. A manually parked task leaves its parked flag behind

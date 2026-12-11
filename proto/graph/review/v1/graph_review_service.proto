@@ -128,6 +128,9 @@ enum ReviewReason {
   REVIEW_REASON_LOW_GRADE = 5;
   // A check holds it.
   REVIEW_REASON_HELD = 6;
+  // It is one of a set of formal links that cannot all be true given what their predicates mean (a cycle of a
+  // ranked relation, or one relation both affirmed and refuted); the set is in the item's conflict.
+  REVIEW_REASON_IN_CONFLICT = 7;
 }
 
 // Whether the quote, read closed book, states the relation.
@@ -420,6 +423,33 @@ message ReviewItem {
   AuditVerdict audit_verdict = 16 [(google.api.field_behavior) = OPTIONAL];
   // The verdict already left for it, if any.
   ReviewVerdict review_verdict = 17 [(google.api.field_behavior) = OPTIONAL];
+  // For an in_conflict item: the set of links it cannot be true together with.
+  ReviewConflict conflict = 18 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Formal links that cannot all be true given only what their predicates mean, proved so in Lean. At least one is
+// wrong, unless they speak of different times or of different things under one name.
+message ReviewConflict {
+  // cycle (a chain of a ranked relation such as located_in that closes on itself), clash (a relation both affirmed
+  // and refuted) or mirror_clash (a two-way relation affirmed one way and refuted the other).
+  string kind = 1 [(google.api.field_behavior) = REQUIRED];
+  // Every link of the set, this item's included, at most 8.
+  repeated ConflictLink links = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 8
+  ];
+}
+
+// One link of a conflict as the graph holds it.
+message ConflictLink {
+  // The name of the thing it goes from.
+  string subject_name = 1 [(google.api.field_behavior) = REQUIRED];
+  // The relation (graph.query.v1 Predicate wire name).
+  string predicate = 2 [(google.api.field_behavior) = REQUIRED];
+  // The name of the thing it goes to.
+  string object_name = 3 [(google.api.field_behavior) = REQUIRED];
+  // affirms or refutes.
+  string polarity = 4 [(google.api.field_behavior) = REQUIRED];
 }
 
 // The open packs.

@@ -859,7 +859,9 @@ test('a copy pruned while the drill reads it is planned again, not reported', as
   assert.equal(state.last.requests, 205);
 });
 
-test('drills are due monthly after a pass, daily after anything else, and go stale 35 days without a pass', () => {
+test('drills are due six days after a pass, daily after anything else, and go stale 7 days without a pass', () => {
+  assert.ok(DRILL_PASS_INTERVAL_MS < DAILY_KEEP * DAY, 'the next drill runs while the proven copy is still kept');
+  assert.ok(DRILL_STALE_MS <= DAILY_KEEP * DAY);
   const armed = newDrillState(NOW);
   assert.equal(drillDue(armed, NOW), true);
   const passed: DrillState = {

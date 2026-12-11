@@ -3,6 +3,7 @@ import type { Catalog, CatalogItem, CatalogKind } from '../api';
 import { routeHref } from '../routes';
 import { CatalogMenu } from './CatalogMenu';
 
+// feature: catalog.browse
 export function CatalogView({
   catalog,
   onEdit,

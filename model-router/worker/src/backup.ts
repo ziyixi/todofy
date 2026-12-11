@@ -309,11 +309,19 @@ export function restorableRow(value: unknown): value is RequestRow {
  * marker's. One page and its bodies' heads per step; it never writes R2 or D1, and the scratch table goes at the end.
  */
 export const DRILL_TABLE = 'drill_requests';
-/** A passed drill is repeated this long after it ended; any other a day after. */
-export const DRILL_PASS_INTERVAL_MS = 30 * 86_400_000;
+/**
+ * A passed drill is repeated this long after it ended; any other a day after. Six days, inside DAILY_KEEP: the copy a
+ * drill proved is still kept when the next one runs, so while drills pass a proven copy always exists
+ * (contracts/backup-retention-v1 rule 4). The cleanup does not pin that copy instead, because a pinned copy would hold
+ * request bodies past the owner's fourteen days (docs/backup.md).
+ */
+export const DRILL_PASS_INTERVAL_MS = 6 * 86_400_000;
 export const DRILL_RETRY_INTERVAL_MS = 86_400_000;
-/** No passed drill for this long, counted from the first one while none passed, is `restore_drill_stale`. */
-export const DRILL_STALE_MS = 35 * 86_400_000;
+/**
+ * No passed drill for this long, counted from the first one while none passed, is `restore_drill_stale`: about when the
+ * copy the last passed drill proved leaves the DAILY_KEEP kept.
+ */
+export const DRILL_STALE_MS = 7 * 86_400_000;
 /** Provider failures in a row that end a drill as `provider_error`, a minute apart. */
 export const DRILL_ATTEMPTS = 3;
 export const DRILL_RETRY_DELAY_MS = 60_000;
