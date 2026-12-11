@@ -406,6 +406,38 @@ test(
 );
 
 test(
+  'one refused config of a multi-config deploy fails the whole guard, whatever its place among the configs',
+  withDir(async (dir) => {
+    // A deploy job that guards two Workers at once (as Todofy's core and gateway): a clean config before or after
+    // the refused one never hides the refusal.
+    const router = writeConfig(
+      dir,
+      'router',
+      'routes = [\n  { pattern = "old.example.com/*", zone_name = "example.com" },\n  "example.net/*",\n]',
+    );
+    const detaching = writeConfig(dir, 'site', 'routes = [{ pattern = "www.example.com", custom_domain = true }]');
+    const taking = writeConfig(dir, 'thief', 'routes = [{ pattern = "app.example.com", custom_domain = true }]');
+    for (const [files, refusal, unprinted] of [
+      [[router, detaching], /REMOVE {2}1 live Custom Domain\(s\) not in wrangler\.toml/, ['example.com']],
+      [[detaching, router], /REMOVE {2}1 live Custom Domain\(s\) not in wrangler\.toml/, ['example.com']],
+      [[taking, router], /CONFLICT worker:app\.example\.com/, []],
+      [[router, taking], /CONFLICT worker:app\.example\.com/, []],
+    ]) {
+      const result = await run(baseState(), files, {}, unprinted);
+      assert.equal(result.code, 1, result.text);
+      assert.match(result.text, refusal);
+      assert.match(result.text, /zone routes: 2 listed, 2 live/);
+      assert.match(result.text, /cf-guard: FAIL/);
+      assert.doesNotMatch(result.text, /cf-guard: PASS/);
+    }
+    const clean = writeConfig(dir, 'site', SITE);
+    const both = await run(baseState(), [router, clean]);
+    assert.equal(both.code, 0, both.text);
+    assert.match(both.text, /cf-guard: PASS$/);
+  }),
+);
+
+test(
   'a config without routes needs no token and sends no request',
   withDir(async (dir) => {
     const file = writeConfig(dir, 'core', '');

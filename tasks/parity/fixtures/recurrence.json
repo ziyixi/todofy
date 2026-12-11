@@ -1,0 +1,65 @@
+{
+  "about": "Recurrence controls both clients run (web recurrence-controls.ts, Mac Recurrence.swift). Synthetic rules only.",
+  "read": [
+    { "rule": "every day", "date": "2026-10-18", "expect": { "frequency": "daily", "afterCompletion": true } },
+    {
+      "rule": "RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR",
+      "date": "2026-10-18",
+      "expect": { "frequency": "weekly", "interval": 2, "days": ["MO", "FR"], "afterCompletion": false }
+    },
+    {
+      "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=2;BYMONTHDAY=29,-1;BYSETPOS=1",
+      "date": "2028-02-29",
+      "expect": { "frequency": "yearly", "month": 2, "monthDay": 29, "preserved": false }
+    },
+    { "rule": "every 6th April", "date": "2026-01-02", "expect": { "month": 4 } },
+    { "rule": "RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=5,-1", "date": "2028-02-05", "expect": { "preserved": true } }
+  ],
+  "write": [
+    {
+      "rule": "every 30th",
+      "date": "2026-01-30",
+      "expect": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=30,-1;BYSETPOS=1"
+    },
+    {
+      "rule": "RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR",
+      "date": "2026-10-18",
+      "expect": "RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR"
+    },
+    {
+      "rule": "RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1",
+      "date": "2026-10-18",
+      "expect": "RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1"
+    },
+    {
+      "rule": "RRULE:FREQ=YEARLY;BYMONTH=4;BYMONTHDAY=6",
+      "date": "2026-01-02",
+      "interval": 2,
+      "expect": "RRULE:FREQ=YEARLY;INTERVAL=2;BYMONTH=4;BYMONTHDAY=6"
+    },
+    {
+      "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=2;BYMONTHDAY=29,-1;BYSETPOS=1",
+      "date": "2028-02-29",
+      "expect": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=2;BYMONTHDAY=29,-1;BYSETPOS=1"
+    }
+  ],
+  "label": [
+    { "rule": "", "expect": "Repeat" },
+    { "rule": "every Tuesday", "expect": "Weekly" },
+    { "rule": "RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR", "expect": "Every 2 weeks" },
+    { "rule": "every! 2 weeks", "expect": "Every 2 weeks · after completion" },
+    { "rule": "every month", "expect": "Monthly" },
+    {
+      "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=31,-1;BYSETPOS=1",
+      "expect": "Monthly on the 31st (or last day)"
+    },
+    {
+      "rule": "RRULE:FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=30,-1;BYSETPOS=1",
+      "expect": "Every 3 months on the 30th (or last day)"
+    },
+    { "rule": "RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=5,-1;BYSETPOS=1", "expect": "Monthly" },
+    { "rule": "RRULE:FREQ=MONTHLY;BYMONTHDAY=-1", "expect": "Monthly on the last day" },
+    { "rule": "RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1", "expect": "Custom repeat" },
+    { "rule": "RRULE:FREQ=YEARLY;INTERVAL=1;BYMONTH=2;BYMONTHDAY=29,-1;BYSETPOS=1", "expect": "Yearly" }
+  ]
+}

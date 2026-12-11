@@ -160,6 +160,33 @@ test("home's tasks go to its routed project while the project is live; watch's t
   expect((await rows([deleted.task_id]))[0]).toMatchObject({ project_id: '' });
 });
 
+test('simultaneous deliveries of one request create one task and count once', async () => {
+  const counted = () =>
+    harness.db
+      .prepare("SELECT coalesce(sum(requests),0) AS n FROM task_inbox_days WHERE source='private-app'")
+      .first<{ n: number }>()
+      .then((row) => row?.n);
+  const before = await counted();
+  // A caller that retries before its first delivery answered sends the same request again at once.
+  const request = {
+    request_id: randomUUID(),
+    title: 'Synthetic simultaneous reminder',
+    subtasks: [{ title: 'Synthetic simultaneous child' }],
+  };
+  const answers = await Promise.all([1, 2, 3].map(() => create('private-app', request)));
+  const [first] = answers.filter((answer) => !answer.replayed);
+  expect(answers.filter((answer) => !answer.replayed)).toHaveLength(1);
+  expect(answers).toEqual(answers.map((answer) => ({ ...first, replayed: answer.replayed })));
+  expect(
+    await harness.db
+      .prepare(
+        "SELECT count(*) AS n FROM tasks WHERE title IN ('Synthetic simultaneous reminder','Synthetic simultaneous child')",
+      )
+      .first(),
+  ).toEqual({ n: 2 });
+  expect(await counted()).toBe((before ?? 0) + 1);
+});
+
 test('each source creates at most 20 tasks per UTC day; a refused request writes nothing', async () => {
   const day = new Date().toISOString().slice(0, 10);
   await harness.db
@@ -168,7 +195,8 @@ test('each source creates at most 20 tasks per UTC day; a refused request writes
     )
     .bind(day)
     .run();
-  const twentieth = await create('watch', { request_id: randomUUID(), title: 'Twentieth' });
+  const twentiethRequest = { request_id: randomUUID(), title: 'Twentieth' };
+  const twentieth = await create('watch', twentiethRequest);
   expect(twentieth.replayed).toBe(false);
   const request = { request_id: randomUUID(), title: 'Twenty-first' };
   expect(await create('watch', request)).toEqual({ error: 'daily_limit' });
@@ -178,9 +206,11 @@ test('each source creates at most 20 tasks per UTC day; a refused request writes
   expect(
     await harness.db.prepare('SELECT count(*) AS n FROM requests WHERE id=?').bind(request.request_id).first(),
   ).toEqual({ n: 0 });
-  // Home has its own count, and the twentieth's replay still answers.
+  // Home has its own count, and the twentieth's replay still answers, counting nothing; new input does not.
   expect((await create('home', { request_id: randomUUID(), title: 'Home is fine' })).replayed).toBe(false);
+  expect(await create('watch', twentiethRequest)).toEqual({ ...twentieth, replayed: true });
   expect((await create('watch', { request_id: randomUUID(), title: 'Twentieth' })).error).toBe('daily_limit');
+  expect(await harness.db.prepare("SELECT count(*) AS n FROM tasks WHERE title='Twentieth'").first()).toEqual({ n: 1 });
   expect(
     await harness.db.prepare("SELECT requests FROM task_inbox_days WHERE source='watch' AND day=?").bind(day).first(),
   ).toEqual({ requests: 20 });

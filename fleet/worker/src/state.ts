@@ -153,7 +153,7 @@ export class FleetState extends DurableObject<Env> {
     return JSON.stringify(toWire(SummarizeNodeMetricsResponseSchema, message));
   }
 
-  status(app: 'fleet' | 'newsletter' | 'codex-gateway', now: number): ops.OpsStatus {
+  status(app: string, now: number): ops.OpsStatus {
     const doc = this.latest();
     const report: Report | null = doc ? (JSON.parse(doc.report) as Report) : null;
     return statusSnapshot(app, report, doc?.received_at ?? null, now, {

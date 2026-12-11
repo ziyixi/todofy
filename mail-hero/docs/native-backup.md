@@ -78,9 +78,10 @@ Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudf
   `second_copy_failed`（计入失败码）和 `second_copy_stale`（所复制的快照已超过 `backup_stale` 的 36 小时）。
   没有绑定就不复制、不报告。状态在 DO 的键值存储（`second_copy`、`second_copy_newest`），不在任何快照里。
 - 滚动保留（owner 2026-12-10）：命名空间只留最新 7 份完整快照。每天一次，在 Alarm 没有别的事、副本空闲且最新快照
-  已复制完时，列出 `snapshots-v2/`，留下最新 7 个 manifest（含刚复制的那份），更早快照目录下的文件全部退役；再列
-  `objects/`，退役没有任何保留 manifest 列出的对象文件（保留的 manifest 从 `BACKUP_STORE` 读，内容哈希须与命名空间
-  里的一致；缺一份当天就不退役对象文件，第二天再列）。退役写成一份 `storage-cleanup-v1` 清单
+  已复制完时，列出 `snapshots-v2/`，留下最新 7 个 manifest（含刚复制的那份）；第 7 个所在的那天整天保留（快照名只按天
+  排序，同一天的 id 是随机的，从中间切可能退役较新的一份而留下较旧的，见 `contracts/backup-retention-v1`），更早日期
+  快照目录下的文件全部退役；再列 `objects/`，退役没有任何保留 manifest 列出的对象文件（保留的 manifest 从
+  `BACKUP_STORE` 读，内容哈希须与命名空间里的一致；缺一份当天就不退役对象文件，第二天再列）。退役写成一份 `storage-cleanup-v1` 清单
   （`.storage-cleanup/retention-<UTC 时间>.json`，最多 1,000 条、256 KiB，根是保留的 manifest），再调
   `BackupObjects.retire`：存储应用只对 `BACKUP_ROLLING_RETENTION` 列出的命名空间接受，每条重新核对后移进回收站，
   14 天宽限期后才删，期间可在存储控制台还原。进行中有复制开始或完成就丢掉这一轮、下次重来；存储忙时一小时后用

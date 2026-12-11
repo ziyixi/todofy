@@ -530,6 +530,47 @@ describe("upload, deploy and rollback", () => {
       }),
     ).rejects.toThrow(/no recorded version/);
   });
+
+  it("fails a deploy whose new version does not serve afterwards, before applying any hostname", async () => {
+    const { github } = fakeGitHub({ rows: [], states: {} });
+    const cloudflare = fakeWorker(V1);
+    // The activation returns, but production keeps serving the recorded version.
+    vi.mocked(cloudflare.wrangler.deployVersion).mockImplementationOnce(async () => undefined);
+    await expect(
+      deploy(deps(github, cloudflare), {
+        upload: { versionId: V2, firstDeploy: false, previousVersionId: V1 },
+        identity: NEW,
+      }),
+    ).rejects.toThrow(`After the deploy, production serves ${V1}, not ${V2}.`);
+    expect(cloudflare.wrangler.deployTriggers).not.toHaveBeenCalled();
+    // A first deploy that left no serving version is refused the same way.
+    const first = fakeWorker(null);
+    await expect(
+      deploy(deps(github, first), {
+        upload: { versionId: V3, firstDeploy: true, previousVersionId: null },
+        identity: NEW,
+      }),
+    ).rejects.toThrow(`After the deploy, production serves none, not ${V3}.`);
+    expect(first.wrangler.deployVersion).not.toHaveBeenCalled();
+    expect(first.wrangler.deployTriggers).not.toHaveBeenCalled();
+  });
+
+  it("reports a rollback that did not settle as failed, without verifying the baseline", async () => {
+    const { github } = fakeGitHub({ rows: [], states: {} });
+    const cloudflare = fakeWorker(V2);
+    vi.mocked(cloudflare.wrangler.deployVersion).mockImplementationOnce(async () => undefined);
+    const verifyIdentity = vi.fn(async () => undefined);
+    await expect(
+      rollback(deps(github, cloudflare), {
+        upload: { versionId: V2, firstDeploy: false, previousVersionId: V1 },
+        message: "m",
+        baseline: releaseState({ liveOrigin: SITE }).baseline,
+        verifyIdentity,
+      }),
+    ).rejects.toThrow(`Rollback did not settle: production serves ${V2}.`);
+    expect(cloudflare.wrangler.deployVersion).toHaveBeenCalledWith(V1, "m");
+    expect(verifyIdentity).not.toHaveBeenCalled();
+  });
 });
 
 // Run 36703886018: the release that first listed www failed at `wrangler triggers deploy` (www kept
@@ -678,6 +719,59 @@ describe("recovery", () => {
       recover(deps(github, fakeWorker(V3)), state, { verifyRecorded, logUrl: "u" }),
     ).rejects.toThrow(/neither the blocked nor the baseline/);
   });
+
+  it("never adopts a live blocked version that does not descend from the trusted baseline", async () => {
+    const { github, setState } = fakeGitHub({ rows: [], states: {} });
+    const verifyRecorded = vi.fn(async () => undefined);
+    const foreign = GateStateSchema.parse({
+      ...state,
+      blocking: {
+        deploymentId: "11",
+        state: "error",
+        payload: payload({ identity: NEW, workerVersionId: V2, previousWorkerVersionId: V3 }),
+      },
+    });
+    await expect(
+      recover(deps(github, fakeWorker(V2)), foreign, { verifyRecorded, logUrl: "u" }),
+    ).rejects.toThrow("The blocked version does not descend from the trusted baseline.");
+    expect(verifyRecorded).not.toHaveBeenCalled();
+    expect(setState).not.toHaveBeenCalled();
+  });
+
+  it("continues as a first deployment only while no version was ever recorded or served", async () => {
+    const { github, setState } = fakeGitHub({ rows: [], states: {} });
+    const verifyRecorded = vi.fn(async () => undefined);
+    const bootstrapped = payload({
+      operation: "bootstrap",
+      identity: NEW,
+      workerVersionId: V2,
+      previousWorkerVersionId: null,
+    });
+    const fresh = GateStateSchema.parse({
+      ...releaseState({ workerVersionId: null, identity: null, verificationContract: null }),
+      operation: "recovery",
+      blocking: { deploymentId: "11", state: "error", payload: bootstrapped },
+    });
+    await expect(
+      recover(deps(github, fakeWorker(null)), fresh, { verifyRecorded, logUrl: "u" }),
+    ).resolves.toEqual(fresh);
+    expect(verifyRecorded).not.toHaveBeenCalled();
+    expect(setState).not.toHaveBeenCalled();
+    // The interrupted bootstrap's own version, once it serves, is verified before it becomes the baseline.
+    const adopted = await recover(deps(github, fakeWorker(V2)), fresh, {
+      verifyRecorded,
+      logUrl: "u",
+    });
+    expect(verifyRecorded).toHaveBeenCalledWith(bootstrapped);
+    expect(setState).toHaveBeenCalledWith("11", "success", expect.anything());
+    expect(adopted.baseline).toMatchObject({ deploymentId: "11", workerVersionId: V2 });
+    // With a recorded baseline, a Worker that serves nothing is not a first deployment.
+    await expect(
+      recover(deps(github, fakeWorker(null)), state, { verifyRecorded, logUrl: "u" }),
+    ).rejects.toThrow(
+      "Production serves no version, which is neither the blocked nor the baseline version.",
+    );
+  });
 });
 
 describe("release record payload", () => {
@@ -760,6 +854,90 @@ describe("release CLI dispatch and environment guards", () => {
     await expect(runReleaseCli(["prepare"])).rejects.toThrow(
       /NOTION_API_VERSION does not match the version pinned in site\.config\.ts/,
     );
+  });
+});
+
+describe("GitHubClient release ledger writes", () => {
+  const client = (fetchImpl: typeof fetch, token = "synthetic-github-token") =>
+    new GitHubClient({
+      apiUrl: "https://api.github.com",
+      repository: "owner/cloud",
+      token,
+      fetchImpl,
+    });
+  const recorded = payload({ identity: NEW, workerVersionId: V2, previousWorkerVersionId: V1 });
+
+  it("records a production website-release deployment that GitHub cannot merge or gate", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ id: 41 }));
+    await expect(client(fetchImpl).createRecord(recorded, NEW.codeSha)).resolves.toBe(41);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(String(url)).toBe("https://api.github.com/repos/owner/cloud/deployments");
+    expect(init).toMatchObject({ method: "POST", redirect: "error" });
+    expect(JSON.parse(String(init?.body))).toEqual({
+      ref: NEW.codeSha,
+      task: "website-release",
+      auto_merge: false,
+      required_contexts: [],
+      environment: "production",
+      description: "Verified website version awaiting deployment",
+      transient_environment: false,
+      production_environment: true,
+      payload: recorded,
+    });
+    expect(String(init?.body)).not.toContain("synthetic-github-token");
+  });
+
+  it("refuses a record without a full commit or a token before any request", async () => {
+    const fetchImpl = vi.fn<typeof fetch>();
+    for (const ref of ["main", NEW.codeSha.slice(0, 12), NEW.codeSha.toUpperCase()]) {
+      await expect(client(fetchImpl).createRecord(recorded, ref)).rejects.toThrow(
+        "A release record needs a full commit SHA.",
+      );
+    }
+    await expect(client(fetchImpl, "").createRecord(recorded, NEW.codeSha)).rejects.toThrow(
+      "GITHUB_TOKEN is not available to this step.",
+    );
+    await expect(
+      client(fetchImpl).setState(99, "success", { description: "x".repeat(141), logUrl: "u" }),
+    ).rejects.toThrow("Status description is too long.");
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("fails a write GitHub refused or did not number, naming only the method, path and status", async () => {
+    const refusal = Response.json(
+      { message: "synthetic-github-token synthetic-private-body" },
+      { status: 422 },
+    );
+    const refused = vi.fn<typeof fetch>().mockResolvedValueOnce(refusal);
+    const error = await client(refused)
+      .createRecord(recorded, NEW.codeSha)
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe("GitHub POST /deployments failed with HTTP 422.");
+    for (const body of [{}, { id: "41" }, { id: 1.5 }]) {
+      const unnumbered = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(body));
+      await expect(client(unnumbered).createRecord(recorded, NEW.codeSha)).rejects.toThrow(
+        "GitHub returned no deployment ID.",
+      );
+    }
+  });
+
+  it("adds a status without inactivating the earlier successful record", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ id: 1 }));
+    await client(fetchImpl).setState(41, "failure", {
+      description: "Verification failed; the previous version was restored and verified",
+      environmentUrl: null,
+      logUrl: "https://github.com/owner/cloud/actions/runs/2",
+    });
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(String(url)).toBe("https://api.github.com/repos/owner/cloud/deployments/41/statuses");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      state: "failure",
+      description: "Verification failed; the previous version was restored and verified",
+      log_url: "https://github.com/owner/cloud/actions/runs/2",
+      auto_inactive: false,
+    });
   });
 });
 

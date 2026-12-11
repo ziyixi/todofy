@@ -86,14 +86,6 @@ export function isUserLabelId(id: string): boolean {
 }
 const DIGITS = /^[0-9]{1,24}$/;
 const PAGE_TOKEN = /^[0-9A-Za-z_-]{1,256}$/;
-/** Whether `text` has a control character (C0 or DEL). */
-export function hasControl(text: string): boolean {
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    if (code < 0x20 || code === 0x7f) return true;
-  }
-  return false;
-}
 
 export type GmailOp =
   | 'token'

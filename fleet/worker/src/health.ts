@@ -1,7 +1,9 @@
 /** Pure projection into Home ops-v1. Process health never claims provider success. */
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
+import type { WorkloadObservation } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
 import type { Report } from './report.ts';
-import { FRESH_MS, freshness, reportCodes } from './report.ts';
+import { failedJob, FRESH_MS, freshness, reportCodes, unready } from './report.ts';
+import { STATUS_APPS } from './status-apps.ts';
 import { releaseReady, runtimeHealthReady, workload } from './runtime.ts';
 import { configCounters, configState } from './newsletter-config.ts';
 
@@ -76,7 +78,43 @@ function deliveryOverdue(newsletter: Report['newsletter'], now: number): boolean
  */
 export const DAEMON_UNKNOWN_GRACE_MS = FRESH_MS;
 
-type App = 'fleet' | 'newsletter' | 'codex-gateway';
+/**
+ * How long a labelled Deployment may stay not ready before it warns: one freshness window, so a rollout or a Pod's
+ * restart passes quietly. Any app's workload counts, found by its label alone (no list in Fleet).
+ */
+export const WORKLOAD_UNREADY_GRACE_MS = FRESH_MS;
+
+/** The apps whose main Deployment (alias = app id) this file judges by process evidence instead of readiness. */
+const PROCESS_JUDGED: ReadonlySet<string> = new Set(['newsletter', 'codex-gateway']);
+
+/**
+ * The workloads an app's status alerts on: an app Fleet reports for has its own labelled ones (less the main process
+ * judged above); Fleet's own status has the rest (other apps', private apps' and unlabelled ones).
+ */
+function alertedWorkloads(rows: readonly WorkloadObservation[], app: string): WorkloadObservation[] {
+  if (app === 'fleet') return rows.filter((item) => item.app === undefined || !STATUS_APPS.includes(item.app));
+  return rows.filter((item) => item.app === app && !(PROCESS_JUDGED.has(app) && item.workload_key === app));
+}
+
+/**
+ * `workload_unready` (after the grace, by when the code last appeared anywhere: a second app's workload going unready
+ * while one already is warns at once) and `workload_job_failed`, each with its count.
+ */
+function workloadSignals(
+  report: Report,
+  app: string,
+  now: number,
+  since: (code: string) => number | null,
+): ops.Signal[] {
+  const notReady = alertedWorkloads(report.workload_inventory?.workloads ?? [], app).filter(unready).length;
+  const failed = alertedWorkloads(report.workload_inventory?.jobs ?? [], app).filter(failedJob).length;
+  const signals: ops.Signal[] = [];
+  if (notReady > 0 && (since('workload_unready') ?? -Infinity) <= now - WORKLOAD_UNREADY_GRACE_MS)
+    signals.push({ code: 'workload_unready', severity: 'warning', metrics: { count: notReady } });
+  if (failed > 0) signals.push({ code: 'workload_job_failed', severity: 'warning', metrics: { count: failed } });
+  return signals;
+}
+
 type Add = (code: string, severity?: ops.Severity, metrics?: Record<string, number>) => void;
 
 /** How a status is served: the Worker's public host, and when each report code's current run began. */
@@ -90,7 +128,7 @@ export interface StatusView {
 }
 
 export function statusSnapshot(
-  app: App,
+  app: string,
   report: Report | null,
   receivedAt: number | null,
   now: number,
@@ -106,9 +144,11 @@ export function statusSnapshot(
     const code = age === 'never_seen' ? 'host_never_seen' : age === 'stale' ? 'host_stale' : 'host_missing';
     add(code, age === 'missing' ? 'critical' : 'warning');
   }
+  const since = view.since ?? (() => null);
   if (fresh && app === 'codex-gateway') gatewaySignals(fresh, add);
   else if (fresh && app === 'newsletter') signals.push(...newsletterSignals(fresh, now, add));
-  else if (fresh) fleetSignals(fresh, { now, since: view.since ?? (() => null) }, add);
+  else if (fresh && app === 'fleet') fleetSignals(fresh, { now, since }, add);
+  if (fresh) signals.push(...workloadSignals(fresh, app, now, since));
   const rank = (severity: ops.Severity): number => (severity === 'critical' ? 0 : severity === 'warning' ? 1 : 2);
   signals.sort((a, b) => rank(a.severity) - rank(b.severity) || a.code.localeCompare(b.code));
   const modes: { maintenance: boolean } & Record<string, boolean> = { maintenance: false };
@@ -175,15 +215,17 @@ function fleetSignals(
 ): void {
   for (const code of reportCodes(report)) {
     if (code.startsWith('newsletter_')) continue;
+    if (code === 'workload_unready' || code === 'workload_job_failed') continue;
     const unobserved = /^daemon_.+_unknown$/.test(code) && (since(code) ?? -Infinity) > now - DAEMON_UNKNOWN_GRACE_MS;
     const critical =
       (code.startsWith('daemon_') && !unobserved) ||
       ['cluster_unavailable', 'release_failed', 'release_held'].includes(code);
-    add(code, critical ? 'critical' : code === 'release_in_progress' ? 'info' : 'warning');
+    const quiet = code === 'release_in_progress' || code === 'workload_inventory_incomplete';
+    add(code, critical ? 'critical' : quiet ? 'info' : 'warning');
   }
 }
 
-function countersOf(app: App, fresh: Report | null, receivedAt: number | null, now: number): Record<string, number> {
+function countersOf(app: string, fresh: Report | null, receivedAt: number | null, now: number): Record<string, number> {
   const counters: Record<string, number> = {};
   if (receivedAt !== null) counters.heartbeat_age_seconds = Math.floor(Math.max(0, now - receivedAt) / 1000);
   if (fresh && app === 'newsletter') {
@@ -198,5 +240,18 @@ function countersOf(app: App, fresh: Report | null, receivedAt: number | null, n
     if (typeof fresh.disk_used_percent === 'number') counters.disk_used_percent = fresh.disk_used_percent;
     if (typeof fresh.memory_used_percent === 'number') counters.memory_used_percent = fresh.memory_used_percent;
   }
+  if (fresh?.workload_inventory) Object.assign(counters, workloadCounters(fresh.workload_inventory, app));
   return counters;
+}
+
+/** Fleet counts every workload on the server; an app, its own. */
+function workloadCounters(inventory: NonNullable<Report['workload_inventory']>, app: string): Record<string, number> {
+  const own = (item: WorkloadObservation) => app === 'fleet' || item.app === app;
+  const deployments = (inventory.workloads ?? []).filter(own);
+  const jobs = (inventory.jobs ?? []).filter(own);
+  return {
+    workloads: deployments.length + jobs.length,
+    workloads_unready: deployments.filter(unready).length,
+    jobs_failed: jobs.filter(failedJob).length,
+  };
 }

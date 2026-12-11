@@ -540,7 +540,7 @@ login from its policy alone, no network), whether `NEWSLETTER_ORIGIN` is an exac
 is served: `PUBLIC_HOST` is a plain host name (the owner surface answers 404 to every other host) and the static assets
 answer the page. Each missing one is a critical signal: `access_not_configured`, `upstream_not_configured`,
 `ui_unavailable`. It reads nothing from Newsletter (it cannot without the owner's login), sends nothing and writes
-nothing; the engine is Fleet's `NewsletterOps`. No counters, capabilities or backup (the console holds no data);
+nothing; the engine is Fleet's `VpsOps` for `newsletter`. No counters, capabilities or backup (the console holds no data);
 `maintenance` is false and `setGuard` is refused with `invalid_input`. Home binds the entrypoint as `NEWSLETTER_CONSOLE`.
 Unit and real-binding runtime tests cover the adapter.
 
@@ -568,8 +568,13 @@ through an operation; a restore never reads it.
 
 ## Fleet, Newsletter and Codex gateway
 
-`fleet/worker/src/ops.ts` exports `Ops`, `NewsletterOps` and `CodexGatewayOps`, bound by Home to `FLEET`, `NEWSLETTER`
-and `CODEX_GATEWAY`. Each reads FleetState's latest signed host observation; none controls a VPS or accepts a guard.
+`fleet/worker/src/ops.ts` exports `Ops` (bound by Home to `FLEET`) and `VpsOps`, which Home binds once per VPS app with
+props `{ app }` (`NEWSLETTER`, `CODEX_GATEWAY`; generated from the app.toml files, and refused for an app outside the
+generated `STATUS_APPS`). Each reads FleetState's latest signed host observation; none controls a VPS or accepts a guard.
+Every VPS app's status carries its own labelled workloads' `workload_unready` and `workload_job_failed` with counters
+`workloads`, `workloads_unready`, `jobs_failed` (Newsletter's and the gateway's main Deployment are judged by their
+process evidence instead); Fleet's own status carries the remaining workloads' (other apps', private and unlabelled).
+`NewsletterOps` and `CodexGatewayOps` remain only for the release before Home binds `VpsOps`.
 Replaying the same receipt never refreshes its receive time. Stale business counters are omitted and unavailable
 counts remain unknown.
 
@@ -589,7 +594,9 @@ a rejected latest send reports `newsletter_delivery_rejected`. These observation
 bounded two-day window, and RouterEngine backup and restore drill facts. Counters are `requests_today`,
 `succeeded_today`, `failed_today`, `interrupted` (the still-running count), known `backup_age_seconds`,
 `restore_drill_age_hours` once a drill passed (model-router/docs/backup.md 恢复演练) and Router's own
-`anthropic_estimated_month_usd` (model-router/docs/design.md "Anthropic estimate"). The capability is
+`anthropic_estimated_month_usd` (model-router/docs/design.md "Anthropic estimate"), and the model budget premise
+checks `budget_calls_over_bound_month` and `budget_batches_over_reservation_month` (D1 `budget_breaches`, at most a
+row per caller and kind; contracts/model-budget-v1 README "Premises"), left out when that read fails. The capability is
 `op_catalog`; shed is refused and normal returns normal. The maintenance/health mismatch is documented in the contract
 README and tracked in HANDOFF; this reference does not change that implementation.
 

@@ -202,7 +202,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'FLEET', guard: false },
     tile_metric: null,
-    app_only_signals: ['host_never_seen', 'host_stale', 'host_missing', 'daemon_k3s_inactive', 'daemon_k3s_failed', 'daemon_k3s_missing', 'daemon_k3s_unknown', 'daemon_k3s_activating', 'daemon_k3s_deactivating', 'daemon_cloudflared_inactive', 'daemon_cloudflared_failed', 'daemon_cloudflared_missing', 'daemon_cloudflared_unknown', 'daemon_cloudflared_activating', 'daemon_cloudflared_deactivating', 'daemon_ssh_inactive', 'daemon_ssh_failed', 'daemon_ssh_missing', 'daemon_ssh_unknown', 'daemon_ssh_activating', 'daemon_ssh_deactivating', 'daemon_cloudflared_platform_inactive', 'daemon_cloudflared_platform_failed', 'daemon_cloudflared_platform_missing', 'daemon_cloudflared_platform_unknown', 'daemon_cloudflared_platform_activating', 'daemon_cloudflared_platform_deactivating', 'cluster_degraded', 'cluster_unavailable', 'cluster_unknown', 'disk_high', 'memory_high', 'deployment_pending', 'release_held', 'release_failed', 'release_in_progress', 'runtime_drift', 'runtime_repair_manual', 'runtime_comparison_unavailable'],
+    app_only_signals: ['host_never_seen', 'host_stale', 'host_missing', 'daemon_k3s_inactive', 'daemon_k3s_failed', 'daemon_k3s_missing', 'daemon_k3s_unknown', 'daemon_k3s_activating', 'daemon_k3s_deactivating', 'daemon_cloudflared_inactive', 'daemon_cloudflared_failed', 'daemon_cloudflared_missing', 'daemon_cloudflared_unknown', 'daemon_cloudflared_activating', 'daemon_cloudflared_deactivating', 'daemon_ssh_inactive', 'daemon_ssh_failed', 'daemon_ssh_missing', 'daemon_ssh_unknown', 'daemon_ssh_activating', 'daemon_ssh_deactivating', 'daemon_cloudflared_platform_inactive', 'daemon_cloudflared_platform_failed', 'daemon_cloudflared_platform_missing', 'daemon_cloudflared_platform_unknown', 'daemon_cloudflared_platform_activating', 'daemon_cloudflared_platform_deactivating', 'cluster_degraded', 'cluster_unavailable', 'cluster_unknown', 'disk_high', 'memory_high', 'deployment_pending', 'release_held', 'release_failed', 'release_in_progress', 'runtime_drift', 'runtime_repair_manual', 'runtime_comparison_unavailable', 'workload_unready', 'workload_job_failed', 'workload_inventory_incomplete'],
     order: 8,
   },
   {
@@ -300,7 +300,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'MODEL_ROUTER', guard: false },
     tile_metric: null,
-    app_only_signals: ['model_execution_unknown', 'backup_stale', 'restore_drill_failed', 'restore_drill_stale'],
+    app_only_signals: ['model_execution_unknown', 'backup_stale', 'restore_drill_failed', 'restore_drill_stale', 'budget_premise_broken'],
     order: 31,
   },
   {
@@ -328,7 +328,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'STORAGE', guard: false },
     tile_metric: null,
-    app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed', 'provider_not_connected', 'provider_connection_invalid', 'provider_insufficient_space', 'provider_unavailable', 'provider_error', 'quota_warning', 'quota_exceeded', 'scan_stale', 'restore_drill_failed', 'restore_drill_stale', 'vps_backup_stale', 'vps_copy_stale'],
+    app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed', 'provider_not_connected', 'provider_connection_invalid', 'provider_insufficient_space', 'provider_unavailable', 'provider_error', 'quota_warning', 'quota_exceeded', 'scan_stale', 'restore_drill_failed', 'restore_drill_stale', 'vps_backup_stale', 'vps_copy_stale', 'code_backup_stale', 'code_drill_stale'],
     order: 35,
   },
   // END service-catalog entries

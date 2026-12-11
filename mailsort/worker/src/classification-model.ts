@@ -43,6 +43,7 @@ const REASON_KINDS: Readonly<Record<string, FailureKind>> = {
   MODEL_NOT_CONFIGURED: 'configuration',
   MODEL_NOT_ALLOWED: 'configuration',
   MODEL_SPEND_LIMIT: 'configuration',
+  CALLER_SPEND_LIMIT: 'configuration',
   MODEL_INVALID_REQUEST: 'content',
   MODEL_INVALID_ANSWER: 'content',
   MODEL_REFUSED: 'content',
@@ -56,6 +57,7 @@ const REASON_KINDS: Readonly<Record<string, FailureKind>> = {
   MODEL_MAINTENANCE: 'infrastructure',
   MODEL_STORAGE_UNAVAILABLE: 'infrastructure',
   MODEL_INTERNAL: 'infrastructure',
+  CALLER_INFLIGHT_LIMIT: 'infrastructure',
 };
 
 /** The safe error code's suffix (`codex_auth`, `claude_quota`, ...). */
@@ -64,6 +66,7 @@ const REASON_SUFFIXES: Readonly<Record<string, string>> = {
   MODEL_NOT_CONFIGURED: 'not_configured',
   MODEL_NOT_ALLOWED: 'not_allowed',
   MODEL_SPEND_LIMIT: 'spend_limit',
+  CALLER_SPEND_LIMIT: 'spend_limit',
   MODEL_INVALID_REQUEST: 'bad_input',
   MODEL_UNSUPPORTED_TOOL: 'bad_input',
   MODEL_INVALID_ANSWER: 'bad_answer',
@@ -72,6 +75,7 @@ const REASON_SUFFIXES: Readonly<Record<string, string>> = {
   MODEL_TIMEOUT: 'timeout',
   MODEL_QUOTA: 'quota',
   MODEL_RATE_LIMIT: 'rate_limit',
+  CALLER_INFLIGHT_LIMIT: 'rate_limit',
 };
 
 /** An unknown reason by its google.rpc.Code: 3 content, 7/9/16 configuration, 4 timeout, anything else infrastructure. */
@@ -134,7 +138,8 @@ export class ClassificationError extends Error {
     this.code = this.message;
     this.kind = options.kind ?? kindOf(reason, code);
     this.usage = options.usage;
-    this.spendLimited = reason === 'MODEL_SPEND_LIMIT';
+    // The provider stop and the Router's monthly cap for this caller (model-router budget.json) both last the UTC month.
+    this.spendLimited = reason === 'MODEL_SPEND_LIMIT' || reason === 'CALLER_SPEND_LIMIT';
     this.quota = reason === 'MODEL_QUOTA';
     this.retryAfterMs = Math.max(0, options.retryAfterSeconds ?? 0) * 1000;
   }

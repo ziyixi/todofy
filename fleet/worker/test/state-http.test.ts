@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import fixture from '../../../contracts/fleet-report-v1/fixtures/healthy.json';
 import type { Env } from '../src/env.ts';
 import { handleRequest } from '../src/http.ts';
-import { CodexGatewayOps, NewsletterOps, Ops } from '../src/ops.ts';
+import { CodexGatewayOps, NewsletterOps, Ops, VpsOps } from '../src/ops.ts';
 import { handleReceipt } from '../src/receipt.ts';
 import { MAX_REPORT_BYTES, REPORT_KEY_ID, REPORT_PATH, ReceiptError } from '../src/report.ts';
 import { FleetState } from '../src/state.ts';
@@ -118,20 +118,24 @@ describe('FleetState change tracking, retention cap, and ops entrypoints', () =>
     expect(view.changes[1]?.code).toBe('resolved_daemon_ssh_failed');
   });
 
-  it('delegates Ops, NewsletterOps, and CodexGatewayOps status() and rejects setGuard()', async () => {
+  it('delegates Ops and VpsOps (by its props) status() and rejects setGuard()', async () => {
     const { env } = createFleetState();
-    const ctx = {} as ExecutionContext;
-    const fleetOps = new Ops(ctx, env);
-    const newsletterOps = new NewsletterOps(ctx, env);
-    const codexOps = new CodexGatewayOps(ctx, env);
-
+    const ctx = (props?: unknown) => ({ props }) as unknown as ExecutionContext;
+    const fleetOps = new Ops(ctx(), env);
     expect((await fleetOps.status()).app).toBe('fleet');
-    expect((await newsletterOps.status()).app).toBe('newsletter');
-    expect((await codexOps.status()).app).toBe('codex-gateway');
-
+    for (const app of ['newsletter', 'codex-gateway']) {
+      const vps = new VpsOps(ctx({ app }), env);
+      expect((await vps.status()).app).toBe(app);
+      expect(() => vps.setGuard()).toThrow('invalid_input');
+    }
+    // Only an app Fleet reports for (STATUS_APPS, generated from app.toml), named by the binding.
+    for (const props of [undefined, {}, { app: 'fleet' }, { app: 'mail-hero' }, { app: 1 }]) {
+      await expect(new VpsOps(ctx(props), env).status()).rejects.toThrow('invalid_input');
+    }
+    // The adapters Home bound before VpsOps, kept for the release in between.
+    expect((await new NewsletterOps(ctx(), env).status()).app).toBe('newsletter');
+    expect((await new CodexGatewayOps(ctx(), env).status()).app).toBe('codex-gateway');
     expect(() => fleetOps.setGuard()).toThrow('invalid_input');
-    expect(() => newsletterOps.setGuard()).toThrow('invalid_input');
-    expect(() => codexOps.setGuard()).toThrow('invalid_input');
   });
 });
 

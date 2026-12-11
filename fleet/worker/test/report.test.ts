@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { NewsletterConfigSync } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
 import fixture from '../../../contracts/fleet-report-v1/fixtures/healthy.json';
+import appsFixture from '../../../contracts/fleet-report-v1/fixtures/workload_apps.json';
 import inventoryFixture from '../../../contracts/fleet-report-v1/fixtures/workload_inventory.json';
-import { DAEMON_UNKNOWN_GRACE_MS, statusSnapshot } from '../src/health.ts';
+import { DAEMON_UNKNOWN_GRACE_MS, statusSnapshot, WORKLOAD_UNREADY_GRACE_MS } from '../src/health.ts';
 import { freshness, parseReport, reportCodes } from '../src/report.ts';
 
 const NOW = Date.parse('2026-10-03T00:00:00Z');
@@ -205,16 +206,55 @@ describe('independent workload inventory', () => {
   it('accepts discovered aliases and preserves unknown counts and false probe declarations', () => {
     const report = read(inventoryFixture);
     expect(report.workload_inventory).toEqual(inventoryFixture.workload_inventory);
-    expect(reportCodes(report)).toEqual(reportCodes(read()));
+    expect(reportCodes(report)).toEqual([...reportCodes(read()), 'workload_unready'].sort());
     expect(read().workload_inventory).toBeUndefined();
   });
-  it('does not change release readiness or alert codes when discovered readiness changes', () => {
+  it('alerts on any labelled workload by its state alone, never on release readiness', () => {
     const inventory = inventoryFixture.workload_inventory;
-    for (const state of ['ready', 'starting', 'stopped', 'degraded', 'unknown']) {
+    const cases: [string, string[]][] = [
+      ['ready', []],
+      ['stopped', []],
+      ['unknown', []],
+      ['starting', ['workload_unready']],
+      ['degraded', ['workload_unready']],
+    ];
+    for (const [state, expected] of cases) {
       const workloads = inventory.workloads.map((item) => ({ ...item, state }));
-      expect(reportCodes(read({ ...inventoryFixture, workload_inventory: { ...inventory, workloads } }))).toEqual([]);
+      expect(reportCodes(read({ ...inventoryFixture, workload_inventory: { ...inventory, workloads } }))).toEqual(
+        expected,
+      );
     }
     expect(reportCodes(read({ ...inventoryFixture, runtime: null }))).toContain('deployment_pending');
+  });
+  it('reads app ownership and CronJob outcomes, and alerts on a failed run only', () => {
+    const report = read(appsFixture);
+    expect(report.workload_inventory).toEqual(appsFixture.workload_inventory);
+    expect(reportCodes(report)).toEqual(['workload_job_failed']);
+    const { workloads } = appsFixture.workload_inventory;
+    const jobs = appsFixture.workload_inventory.jobs.map((item) => ({ ...item, state: 'ready' }));
+    const healthy = { ...appsFixture, workload_inventory: { state: 'observed', workloads, jobs } };
+    expect(reportCodes(read(healthy))).toEqual([]);
+    // A job's run in progress or a suspended template is no failure; a Deployment's state never reads as a job's.
+    for (const state of ['starting', 'stopped', 'unknown']) {
+      const quiet = jobs.map((item) => ({ ...item, state }));
+      expect(
+        reportCodes(read({ ...healthy, workload_inventory: { state: 'observed', workloads, jobs: quiet } })),
+      ).toEqual([]);
+    }
+    for (const state of ['truncated', 'unavailable']) {
+      expect(reportCodes(read({ ...healthy, workload_inventory: { state, workloads, jobs } }))).toEqual([
+        'workload_inventory_incomplete',
+      ]);
+    }
+  });
+  it('refuses unsorted jobs and an alias that is both a Deployment and a CronJob', () => {
+    const inventory = appsFixture.workload_inventory;
+    for (const changed of [
+      { ...inventory, jobs: [...inventory.jobs].reverse() },
+      { ...inventory, jobs: [...inventory.jobs, { ...inventory.jobs[0], workload_key: 'sample-api' }] },
+    ]) {
+      expect(() => read({ ...appsFixture, workload_inventory: changed })).toThrow('invalid_report');
+    }
   });
   it.each(['observed', 'unavailable', 'truncated'])('accepts an empty %s inventory without inventing rows', (state) => {
     expect(read({ ...fixture, workload_inventory: { state } }).workload_inventory).toEqual({ state });
@@ -229,7 +269,8 @@ describe('independent workload inventory', () => {
   });
   it('refuses unsafe aliases, invalid states, missing probe evidence and invalid counts', () => {
     const observation = inventoryFixture.workload_inventory.workloads[0];
-    if (!observation) throw new Error('missing fixture observation');
+    const job = appsFixture.workload_inventory.jobs[0];
+    if (!observation || !job) throw new Error('missing fixture observation');
     const invalid = [
       { ...observation, workload_key: 'namespace/object' },
       { ...observation, workload_key: 'a'.repeat(33) },
@@ -239,6 +280,11 @@ describe('independent workload inventory', () => {
       { ...observation, ready_count: 0.5 },
       { ...observation, restart_count: 2 ** 31 },
       { ...observation, namespace: 'not-permitted' },
+      { ...observation, app: 'Not An App' },
+      { ...observation, kind: 'deployment' },
+      { ...job, active_count: -1 },
+      { ...job, suspended: 'no' },
+      { ...job, last_schedule_time: 'yesterday' },
     ];
     for (const item of invalid) {
       expect(() => read({ ...fixture, workload_inventory: { state: 'observed', workloads: [item] } })).toThrow(
@@ -248,17 +294,100 @@ describe('independent workload inventory', () => {
     expect(() => read({ ...fixture, workload_inventory: { workloads: [] } })).toThrow('invalid_report');
     expect(() => read({ ...fixture, workload_inventory: { state: 'healthy' } })).toThrow('invalid_report');
   });
-  it('accepts sixteen discovered aliases and refuses a seventeenth', () => {
-    const workloads = Array.from({ length: 17 }, (_, index) => ({
-      workload_key: `sample-${String(index).padStart(2, '0')}`,
-      state: 'unknown',
-      readiness_probe: false,
-    }));
+  it('accepts sixteen Deployments and twenty-four CronJobs, and refuses one more of either', () => {
+    const rows = (prefix: string, length: number) =>
+      Array.from({ length }, (_, index) => ({
+        workload_key: `${prefix}-${String(index).padStart(2, '0')}`,
+        state: 'unknown',
+        readiness_probe: false,
+      }));
+    const inventory = { state: 'truncated', workloads: rows('service', 16), jobs: rows('job', 24) };
+    const accepted = read({ ...fixture, workload_inventory: inventory }).workload_inventory;
+    expect([accepted?.workloads?.length, accepted?.jobs?.length]).toEqual([16, 24]);
+    for (const changed of [
+      { ...inventory, workloads: rows('service', 17) },
+      { ...inventory, jobs: rows('job', 25) },
+    ]) {
+      expect(() => read({ ...fixture, workload_inventory: changed })).toThrow('invalid_report');
+    }
+  });
+  it('waits out a rollout before warning about an unready workload, and counts workloads for Home', () => {
+    const report = read(inventoryFixture);
+    const status = (since?: (code: string) => number | null) =>
+      statusSnapshot('fleet', report, NOW, NOW, { publicHost: 'fleet.example.test', since });
+    const unready = (since?: (code: string) => number | null) =>
+      status(since).signals.find((item) => item.code === 'workload_unready');
+    expect(unready(() => NOW - 60_000)).toBeUndefined();
+    expect(unready(() => NOW - WORKLOAD_UNREADY_GRACE_MS)).toEqual({
+      code: 'workload_unready',
+      severity: 'warning',
+      metrics: { count: 1 },
+    });
+    expect(unready()).toMatchObject({ severity: 'warning' });
+    expect(status().counters).toMatchObject({ workloads: 2, workloads_unready: 1, jobs_failed: 0 });
+    const apps = statusSnapshot('fleet', read(appsFixture), NOW, NOW, {
+      publicHost: 'fleet.example.test',
+      since: () => NOW,
+    });
+    expect(apps.signals).toContainEqual({ code: 'workload_job_failed', severity: 'warning', metrics: { count: 1 } });
+    expect(apps.counters).toMatchObject({ workloads: 4, workloads_unready: 0, jobs_failed: 1 });
+    const partial = read({ ...appsFixture, workload_inventory: { state: 'truncated', workloads: [] } });
     expect(
-      read({ ...fixture, workload_inventory: { state: 'truncated', workloads: workloads.slice(0, 16) } })
-        .workload_inventory?.workloads,
-    ).toHaveLength(16);
-    expect(() => read({ ...fixture, workload_inventory: { state: 'truncated', workloads } })).toThrow('invalid_report');
+      statusSnapshot('fleet', partial, NOW, NOW, { publicHost: 'fleet.example.test' }).signals.find(
+        (item) => item.code === 'workload_inventory_incomplete',
+      ),
+    ).toEqual({ code: 'workload_inventory_incomplete', severity: 'info', metrics: {} });
+  });
+  it("puts each workload's alerts on its own app when Fleet reports for it, and the rest on Fleet's", () => {
+    const inventory = {
+      state: 'observed',
+      workloads: [
+        { workload_key: 'codex-gateway', state: 'degraded', readiness_probe: true, app: 'codex-gateway' },
+        { workload_key: 'newsletter', state: 'degraded', readiness_probe: true, app: 'newsletter' },
+        { workload_key: 'newsletter-sync', state: 'degraded', readiness_probe: false, app: 'newsletter' },
+        { workload_key: 'private-web', state: 'degraded', readiness_probe: true, app: 'private' },
+      ],
+      jobs: [
+        { workload_key: 'newsletter-daily', state: 'degraded', readiness_probe: false, app: 'newsletter' },
+        { workload_key: 'platform-backup', state: 'degraded', readiness_probe: false, app: 'platform' },
+        { workload_key: 'stray-job', state: 'degraded', readiness_probe: false },
+      ],
+    };
+    const report = read({ ...appsFixture, workload_inventory: inventory });
+    const workload = (app: string) =>
+      Object.fromEntries(
+        statusSnapshot(app, report, NOW, NOW, {
+          publicHost: 'fleet.example.test',
+          since: () => NOW - WORKLOAD_UNREADY_GRACE_MS,
+        })
+          .signals.filter((item) => item.code.startsWith('workload_'))
+          .map((item) => [item.code, item.metrics.count]),
+      );
+    // Fleet: the private app's Deployment, the platform's and the unlabelled job.
+    expect(workload('fleet')).toEqual({ workload_unready: 1, workload_job_failed: 2 });
+    // Newsletter: its other Deployment and its job; its own process is judged by its process evidence.
+    expect(workload('newsletter')).toEqual({ workload_unready: 1, workload_job_failed: 1 });
+    expect(workload('codex-gateway')).toEqual({});
+    const counters = (app: string) =>
+      statusSnapshot(app, report, NOW, NOW, { publicHost: 'fleet.example.test' }).counters;
+    expect(counters('fleet')).toMatchObject({ workloads: 7, workloads_unready: 4, jobs_failed: 3 });
+    expect(counters('newsletter')).toMatchObject({ workloads: 3, workloads_unready: 2, jobs_failed: 1 });
+  });
+  it('reports a VPS app with no process evidence of its own by its workloads alone', () => {
+    const inventory = {
+      state: 'observed',
+      workloads: [{ workload_key: 'sample-api', state: 'ready', readiness_probe: true, app: 'sample' }],
+      jobs: [{ workload_key: 'sample-backup', state: 'degraded', readiness_probe: false, app: 'sample' }],
+    };
+    const status = statusSnapshot('sample', read({ ...appsFixture, workload_inventory: inventory }), NOW, NOW, {
+      publicHost: 'h',
+    });
+    expect(status).toMatchObject({ app: 'sample', health: 'degraded' });
+    expect(status.signals).toEqual([{ code: 'workload_job_failed', severity: 'warning', metrics: { count: 1 } }]);
+    expect(status.counters).toMatchObject({ workloads: 2, workloads_unready: 0, jobs_failed: 1 });
+    expect(statusSnapshot('sample', null, null, NOW, { publicHost: 'h' }).signals).toEqual([
+      { code: 'host_never_seen', severity: 'warning', metrics: {} },
+    ]);
   });
 });
 

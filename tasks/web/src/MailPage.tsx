@@ -43,6 +43,9 @@ function Categories({ catalog, onClose, onSaved }: { catalog: Catalog; onClose: 
   );
 }
 
+// feature: mail.review
+// feature: mail.convert
+// feature: mail.delete
 export default function MailPage({ catalog, onTaskCreated }: { catalog: Catalog; onTaskCreated: () => void }) {
   const [items, setItems] = useState<MailItem[]>([]);
   const [categories, setCategories] = useState<MailCategory[]>([]);

@@ -14,6 +14,7 @@ function read(): string[] {
   }
 }
 
+// feature: task.expand
 export function wasExpanded(id: string): boolean {
   return read().includes(id);
 }

@@ -37,8 +37,6 @@ export const VerificationContractSchema = z
     routes: z.array(ManifestRouteSchema),
   })
   .strict();
-
-export type VerificationContract = z.infer<typeof VerificationContractSchema>;
 export type BuildIdentity = z.infer<typeof PublicationIdentitySchema>;
 
 export const ReleasePayloadSchema = z

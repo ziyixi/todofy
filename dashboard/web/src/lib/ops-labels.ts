@@ -188,6 +188,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
   not_available: '这个操作现在不可用。',
   target_missing: '这个操作找不到要作用的对象。',
   opposite_op: '同一对象最近做过相反的操作，暂时不能再做。',
+  pause_in_force: '同一操作正在生效的暂停结束得更晚，不能提前结束；要提前结束请在 Home 撤销它。',
   incident_open: '还有未清除的事件，先清除事件再调高开关。',
   incident_not_found: '这个事件已经清除了。',
   change_not_found: '这个改动已经结束或已撤销。',

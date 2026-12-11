@@ -1,0 +1,25 @@
+load("@rules_python//python:defs.bzl", "py_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//tools:__pkg__"])
+
+# defs.bzl's clock_reads_test runs the scanner in each package that reads research clocks, including the private
+# repository's, which a package_group cannot name.
+exports_files(
+    ["check_clock_reads.py"],
+    visibility = ["//visibility:public"],
+)
+
+py_test(
+    name = "test_check_clock_reads",
+    size = "small",
+    srcs = [
+        "check_clock_reads.py",
+        "test_check_clock_reads.py",
+    ],
+    imports = ["."],
+    legacy_create_init = False,
+    main = "test_check_clock_reads.py",
+)
+
+source_audit_files()

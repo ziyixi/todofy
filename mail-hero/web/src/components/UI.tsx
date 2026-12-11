@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { AlertCircle, ArrowRight, Check, ChevronRight, Copy, Inbox, LoaderCircle, RefreshCw, X } from 'lucide-react';
+import { AlertCircle, Check, ChevronRight, Copy, Inbox, LoaderCircle, RefreshCw, X } from 'lucide-react';
 import { ApiError } from '../api/client';
 
 export function Button({
@@ -242,14 +242,6 @@ export function SectionTitle({ title, detail, action }: { title: string; detail?
       </div>
       {action}
     </div>
-  );
-}
-export function MoreLink({ to, children }: { to: string; children: ReactNode }) {
-  return (
-    <a className="text-link" href={to}>
-      {children}
-      <ArrowRight size={15} />
-    </a>
   );
 }
 

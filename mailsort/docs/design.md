@@ -126,10 +126,10 @@ for a reason this build does not know, by google.rpc.Code:
 
 | Kind | Reasons (code) | Handling |
 | --- | --- | --- |
-| Configuration | `MODEL_AUTH` (16), `MODEL_NOT_CONFIGURED` (9), `MODEL_NOT_ALLOWED` (7), `MODEL_SPEND_LIMIT` | No attempts; the next model pass waits an hour, and after an auth or configuration failure any settings save retries at once. Claude's spend limit waits for the next UTC month. |
+| Configuration | `MODEL_AUTH` (16), `MODEL_NOT_CONFIGURED` (9), `MODEL_NOT_ALLOWED` (7), `MODEL_SPEND_LIMIT`, `CALLER_SPEND_LIMIT` | No attempts; the next model pass waits an hour, and after an auth or configuration failure any settings save retries at once. Claude's spend limit and the Router's monthly cap for Mailsort wait for the next UTC month. |
 | Content | `MODEL_INVALID_REQUEST` (3), `MODEL_INVALID_ANSWER`, `MODEL_REFUSED`, `MODEL_OUTPUT_LIMIT`, `MODEL_UNSUPPORTED_TOOL` | Per-mail attempts, at most three, with the per-mail backoff. |
 | Timeout | `MODEL_TIMEOUT` (4) | Per-mail attempts, at most seven (about five hours). |
-| Infrastructure | `MODEL_QUOTA`, `MODEL_RATE_LIMIT`, `MODEL_UNAVAILABLE`, `MODEL_BUSY`, `MODEL_MAINTENANCE`, `MODEL_STORAGE_UNAVAILABLE`, `MODEL_INTERNAL`, any other code, a transport failure | No attempts; the whole pass is deferred 5 minutes, doubling per consecutive deferred pass up to an hour, or longer for the Router's Retry-After; a quota at least an hour. Success resets the backoff. |
+| Infrastructure | `MODEL_QUOTA`, `MODEL_RATE_LIMIT`, `CALLER_INFLIGHT_LIMIT`, `MODEL_UNAVAILABLE`, `MODEL_BUSY`, `MODEL_MAINTENANCE`, `MODEL_STORAGE_UNAVAILABLE`, `MODEL_INTERNAL`, any other code, a transport failure | No attempts; the whole pass is deferred 5 minutes, doubling per consecutive deferred pass up to an hour, or longer for the Router's Retry-After; a quota at least an hour. Success resets the backoff. |
 
 A Router refusal over HTTP (its own auth or maintenance) is read by the same table; an unreadable answer or a network
 failure is infrastructure. A mail with attempts is retried alone, so one mail the model cannot answer never fails
@@ -199,6 +199,9 @@ Haiku 5.5 is the selected model (settings page, medium effort) and the variable 
 
 Gmail changes retain `intended/applied/undo_intended/undone`, original labels/Inbox state and stable request IDs.
 Retries of existing intents precede new decisions. Undo uses the existing eligibility rules and ledger.
+A legacy review answer other than the automatic label fails that label's write still waiting for Gmail (`owner_chose`),
+so no later retry overrides the owner. What a pass, a Gmail change, a review answer or skip and an undo do to one mail
+is held to [mailsort-lifecycle-v1](../../contracts/mailsort-lifecycle-v1/README.md).
 The model does not perform a new post-call manual-edit concurrency check; this personal app retains its ordinary
 initial checks and established retry behavior.
 

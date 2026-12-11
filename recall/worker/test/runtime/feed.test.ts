@@ -199,6 +199,36 @@ describe('deleting a page', () => {
     expect((await h.blob('2026/10/not-a-path.txt.gz')).status).toBe(404);
     expect((await h.blob('../2026/10/x')).status).toBe(404);
   });
+
+  it('a retry of a deletion (its request ID) after the page was recorded again answers it again and deletes nothing', async () => {
+    const again = 'https://again.example.net/page';
+    const first = T0 + DAY + HOUR;
+    await h.clock(first);
+    await upload(
+      h,
+      [await visit({ id: uuid(40), url: again, title: '第一次', spans: [[first - 2 * MINUTE, first - MINUTE]] })],
+      first,
+    );
+    const { pageId } = await page(again);
+    const requestId = op();
+    await h.api.deletePage({ name: `pages/${pageId}`, requestId });
+    const tombstones = await h.sql(`SELECT id FROM tombstones ORDER BY seq`);
+    const second = first + HOUR;
+    await h.clock(second);
+    await upload(
+      h,
+      [await visit({ id: uuid(41), url: again, title: '第二次', spans: [[second - 2 * MINUTE, second - MINUTE]] })],
+      second,
+    );
+    expect(await h.api.getPage({ name: `pages/${pageId}` })).toMatchObject({ title: '第二次', visitCount: 1 });
+    // The retry of a deletion whose answer was lost replays that answer: the page recorded since stays, untouched.
+    await h.api.deletePage({ name: `pages/${pageId}`, requestId });
+    expect(await h.api.getPage({ name: `pages/${pageId}` })).toMatchObject({ title: '第二次', visitCount: 1 });
+    expect(await h.sql(`SELECT id FROM tombstones ORDER BY seq`)).toEqual(tombstones);
+    expect((await feed(h)).changes.filter((change) => change.page_id === pageId).map((change) => change.kind)).toEqual([
+      'visit',
+    ]);
+  });
 });
 
 describe('the deletion ledger and a device whose clock is off', () => {

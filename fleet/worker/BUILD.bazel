@@ -13,6 +13,7 @@ worker_package(
     deps = [
         "//contracts:fleet-report-v1/fixtures/healthy.json_data",
         "//contracts:fleet-report-v1/fixtures/node_metrics.json_data",
+        "//contracts:fleet-report-v1/fixtures/workload_apps.json_data",
         "//contracts:fleet-report-v1/fixtures/workload_inventory.json_data",
         "//fleet/deploy:vars",
     ],

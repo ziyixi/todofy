@@ -516,8 +516,8 @@ function boundedChanges(view: InfraChangesView): InfraChangesView {
       Number.isFinite(Date.parse(entry.at)) &&
       COMMIT.test(entry.commit) &&
       isPullRequest(entry.pull_request) &&
-      entry.areas.length > 0 &&
-      entry.areas.every((area) => CHANGES_AREAS.includes(area)),
+      entry.areas.length + entry.more_areas.length > 0 &&
+      [...entry.areas, ...entry.more_areas].every((area) => CHANGES_AREAS.includes(area)),
   );
   const omitted =
     (isCount(view.omitted) ? view.omitted : 0) +

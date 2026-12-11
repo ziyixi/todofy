@@ -31,19 +31,31 @@ Exactly k3s/cloudflared/ssh aliases are required; cloudflared_platform is option
 configured. Kubernetes state, readiness, daemon state and Newsletter process/drain state are distinct. None proves
 Codex, Notion or email success. `unknown_count` means provider outcomes need reconciliation, not a retry permission.
 
-Optional `workload_inventory` reports Kubernetes readiness for deployments that declare a public monitoring alias.
-It is independent of `runtime.workloads`: discovering a ready workload supplies no release identity, daemon ACK or
-business result and changes no release or alert calculation. The report's `observation_time` applies to this inventory.
+Optional `workload_inventory` reports Kubernetes readiness for Deployments and CronJobs that declare a public monitoring
+alias. It is independent of `runtime.workloads`: discovering a ready workload supplies no release identity, daemon ACK or
+business result and changes no release calculation. The report's `observation_time` applies to this inventory.
 `state` is `observed` after a complete discovery, `unavailable` when it could not be read, or `truncated` when the bounded
-discovery is incomplete. A missing inventory from an older observer remains unknown. An empty `observed` inventory
-means no declared workload was found; `unavailable` and `truncated` never establish that an absent workload is healthy.
+discovery is incomplete (more rows than the limit, or CronJobs that could not be listed). A missing inventory from an
+older observer remains unknown. An empty `observed` inventory means no declared workload was found; `unavailable` and
+`truncated` never establish that an absent workload is healthy.
 
-Each of at most 16 rows has a unique public `workload_key`, sorted in ascending order and matching the existing
-32-character safe alias format. Rows carry `ready`, `starting`, `stopped`, `degraded` or `unknown`, optional nonnegative
-32-bit desired/ready/restart counts, and a required `readiness_probe` boolean. Missing counts remain unknown.
-`readiness_probe:false` means no readiness probe was declared; a ready Pod without a probe does not prove endpoint
-health. Namespace, deployment and Pod names, URLs, probe bodies and response content are never transmitted.
-`workload_inventory.json` is the new synthetic fixture; existing fixtures remain frozen.
+Deployments are the rows of `workloads` (at most 16, as before) and CronJobs the rows of `jobs` (at most 24; absent
+from older observers, which read Deployments only). Each row has a public `workload_key`, unique across both lists,
+sorted in ascending order within its list and matching the existing 32-character safe alias format. Rows carry `ready`,
+`starting`, `stopped`, `degraded` or `unknown`, optional nonnegative 32-bit desired/ready/restart counts, and a required
+`readiness_probe` boolean. Missing counts remain unknown. `readiness_probe:false` means no readiness probe was declared;
+a ready Pod without a probe does not prove endpoint health. Optional `app` is the app.toml id in the workload's
+`app.kubernetes.io/part-of` label (absent when unlabelled).
+A CronJob row has no replica counts. It carries `suspended`, `active_count` and, once they exist, `last_schedule_time`
+and `last_success_time`; its state is `starting` while a run is active, `degraded` when the last scheduled run is newer
+than the last success (the run failed), `stopped` when suspended otherwise, and `ready` after a success or before the
+first run. Namespace, object and Pod names, schedules, URLs, probe bodies and response content are never transmitted.
+
+Fleet alerts from the inventory by state alone, with no list of apps: `workload_unready` when a Deployment row is
+`starting` or `degraded` (Home sees it after ten minutes, so a rollout passes quietly), `workload_job_failed` when a
+CronJob row is `degraded`, and `workload_inventory_incomplete` (info) for `truncated` or `unavailable`. A workload's
+alerts go to its app's status when Fleet provides one (contracts/ops-v1/IMPLEMENTATION.md), otherwise to Fleet's own.
+`workload_inventory.json` and `workload_apps.json` are synthetic fixtures; existing fixtures remain frozen.
 
 Optional `metrics` carries numbers only: cumulative CPU milliseconds from `/proc/stat`, load averages,
 memory and swap bytes (available memory includes the ZFS ARC above `c_min`), statvfs of fixed filesystem roles

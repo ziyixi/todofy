@@ -263,6 +263,9 @@ describe('the inbox', () => {
 
   it("lists an open incident with Home's own item, and a change with whether Home can undo it", async () => {
     const { h, home } = await setUp();
+    // A lone check-in outside the windows is only refused; the second within a day opens the incident.
+    expect((await h.guard.checkin('ops', { action: 'start' }, ROUND + 2 * HOUR)).ok).toBe(false);
+    expect(home.inbox(ROUND + 2 * HOUR).incidents).toEqual([]);
     expect((await h.guard.checkin('ops', { action: 'start' }, ROUND + 3 * HOUR)).ok).toBe(false);
     const item = h.items.create(
       {

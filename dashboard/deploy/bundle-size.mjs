@@ -42,13 +42,16 @@
 // fingerprints, and ops.v1's CredentialFingerprint descriptor) took it from 283.6 KiB to 285.1 KiB gzip. Raised on
 // 2026-12-11 from 295.0 KiB to 300.0 KiB: one Prettier layout for every source file took it to 296.8 KiB gzip in CI
 // (the bundle keeps the sources' comments and layout, so wrapped lines and trailing commas count). Raised on 2026-12-11
-// from 300.0 KiB to 301.0 KiB: splitting the shared wire codec (proto/ts), edge auth's policy check and the backup copy
-// into named helpers for the lint size ceilings took it from 299.3 KiB to 300.1 KiB gzip (each helper adds its call and
-// esbuild's name wrapper). Raise it only in the commit that needs it, saying why there.
+// from 300.0 KiB to 305.0 KiB: the operations guardrails (worker/src/connection-renewal.ts, the workflows' states read
+// in worker/src/github-actions.ts, the wider merge watch in worker/src/infra-changes.ts and their ops.v1 descriptors)
+// took it to 301.4 KiB gzip in CI. Splitting the shared wire codec (proto/ts), edge auth's policy check and the backup
+// copy into named helpers for the lint size ceilings adds about 0.8 KiB gzip on top (each helper adds its call and
+// esbuild's name wrapper), which fits under the same 305.0 KiB. Raise it only in the commit that needs it, saying why
+// there.
 //
 //   node ../deploy/bundle-size.mjs "$RUNNER_TEMP/home-bundle"     (from worker/, after the dry run's --outdir)
 import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.mjs';
 
-export const BUDGET_GZIP_BYTES = 301 * 1024;
+export const BUDGET_GZIP_BYTES = 305 * 1024;
 
 if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The dashboard', process.argv[2], BUDGET_GZIP_BYTES);

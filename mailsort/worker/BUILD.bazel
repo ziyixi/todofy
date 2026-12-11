@@ -13,6 +13,7 @@ worker_package(
         "//contracts:ops-v1/validate",
         "//mailsort/prompts:personal-rules",
         "//mailsort/prompts:priority-classification",
+        "//tools/backup-contract:types",
     ],
     kits = [
         "backup-copy",

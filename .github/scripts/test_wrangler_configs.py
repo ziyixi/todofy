@@ -454,15 +454,18 @@ class Files(unittest.TestCase):
         for service in load(PRODUCTION["home"])["services"]:
             with self.subTest(worker="home", service=service["binding"]):
                 self.assertIn(service["service"], PRODUCTION)
-                expected = {
-                    "NEWSLETTER": "NewsletterOps",
-                    "CODEX_GATEWAY": "CodexGatewayOps",
-                    "WEBSITE_SYNC": "WebsiteSync",
-                    "BACKUP_COPIES": "BackupObjects",
-                }.get(service["binding"], "Ops")
+                # A VPS app's status is Fleet's one VpsOps, told the app by the binding's props.
+                vps = service["service"] == "fleet" and service["binding"] != "FLEET"
+                expected = (
+                    "VpsOps"
+                    if vps
+                    else {"WEBSITE_SYNC": "WebsiteSync", "BACKUP_COPIES": "BackupObjects"}.get(
+                        service["binding"], "Ops"
+                    )
+                )
                 self.assertEqual(service["entrypoint"], expected)
-                if expected in {"NewsletterOps", "CodexGatewayOps"}:
-                    self.assertEqual(service["service"], "fleet")
+                if vps:
+                    self.assertEqual(set(service["props"]), {"app"})
                 if expected == "WebsiteSync":
                     self.assertEqual(service["service"], "ziyixi-notion-publish")
         # The watch app parses untrusted pages: it reaches Tasks only through the create-only TaskInbox, bound to its
@@ -1485,7 +1488,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(len(entries), table.count("file:"))
         self.assertEqual(
             {file for file, _ in entries},
-            {"ci.yml", "personal-cloud-reconcile.yml", "content-config.yml", "vps-drill.yml"},
+            {"ci.yml", "personal-cloud-reconcile.yml", "content-config.yml", "vps-drill.yml", "code-backup.yml"},
         )
         self.assertEqual(len({code for _, code in entries}), len(entries))
         for file, _ in entries:
@@ -1495,6 +1498,29 @@ class Workflow(unittest.TestCase):
                 pushed = isinstance(push, dict) and bool({"main", "**"} & set(push.get("branches", ["**"])))
                 after = isinstance(on.get("workflow_run"), dict) and "main" in on["workflow_run"].get("branches", [])
                 self.assertTrue(pushed or "schedule" in on or after, on)
+
+    def test_homes_enabled_workflows_list_names_workflows_of_this_repository(self):
+        """github-actions.ts reports a workflow of ACTIONS_ENABLED_WORKFLOWS that the states listing finds not active or
+        does not list: each must be a workflow file here, or Home would report it every listing."""
+        source = (REPO / "dashboard" / "worker" / "src" / "github-actions.ts").read_text()
+        table = source.split("export const ACTIONS_ENABLED_WORKFLOWS = [", 1)[1].split("] as const;", 1)[0]
+        files = re.findall(r"'([a-z0-9-]+\.yml)'", table)
+        self.assertEqual(len(files), table.count("'") // 2)
+        self.assertEqual(
+            set(files),
+            {
+                "ci.yml",
+                "personal-cloud-reconcile.yml",
+                "private-deploy.yml",
+                "private-ops.yml",
+                "vps-drill.yml",
+                "content-config.yml",
+                "code-backup.yml",
+            },
+        )
+        for file in files:
+            with self.subTest(file=file):
+                self.assertTrue((REPO / ".github" / "workflows" / file).is_file())
 
     def test_the_newsletter_console_takes_only_homes_owner_identity_and_probes_both_hosts(self):
         """The console has no secret of its own: its deploy reads Home's identity secrets and Home's map (which the wrapper

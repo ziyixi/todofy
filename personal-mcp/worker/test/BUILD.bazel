@@ -186,6 +186,17 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "graph-review_test",
+    config = "//personal-mcp/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "personal-mcp/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":graph-review.test.ts"],
+    deps = ["//personal-mcp/worker/src:graph-review"],
+)
+
+proto_vitest_test(
     name = "notes_test",
     config = "//personal-mcp/worker:test_config",
     data = COMMON_TEST_DATA,

@@ -4,7 +4,10 @@
  * record in its KV under DRILL_KEY: it starts a drill in the scratch every DRILL_INTERVAL_MS (DRILL_RETRY_MS after one
  * that failed), reads the scratch's state back every DRILL_POLL_MS while one runs, and reports two Ops conditions,
  * restore_drill_failed (the newest drill failed) and restore_drill_stale (no passed drill for DRILL_STALE_MS, counted
- * from the first drill while none has passed). The scratch runs the drill from its own Alarm and empties itself at its
+ * from the first drill while none has passed). The record also names the backup the newest passed drill restored
+ * (`passed_backup`): applyRetention never deletes it (provenBackup), so a copy known to restore exists from the first
+ * passed drill on, whatever later drills find (contracts/backup-retention-v1, rule 4). The scratch runs the drill from
+ * its own Alarm and empties itself at its
  * end (restore.ts); one still running after DRILL_DEADLINE_MS fails `drill_timeout`. A call to the scratch that throws
  * is tried again DRILL_POLL_MS later and never counts as a failed drill.
  *
@@ -50,6 +53,8 @@ export interface DrillRecord {
   readonly running: { readonly started_at: number; readonly checked_at: number } | null;
   readonly last: DrillOutcome | null;
   readonly last_passed_at: number | null;
+  /** The backup the newest passed drill restored (`backups/<job start>/`); absent in records from before it was kept. */
+  readonly passed_backup?: string;
   /** A call to the scratch threw: the next one is due then. */
   readonly retry_at?: number;
 }
@@ -116,7 +121,24 @@ function ended(record: DrillRecord, started: number, code: string, state: DrillS
     rows: loadedRows(state),
   };
   log({ ok: code === '', code, backup: last.backup, rows: last.rows, seconds: Math.round((now - started) / 1000) });
-  return { since: record.since, running: null, last, last_passed_at: code === '' ? now : record.last_passed_at };
+  const passed = code === '' && last.backup !== '' ? last.backup : record.passed_backup;
+  return {
+    since: record.since,
+    running: null,
+    last,
+    last_passed_at: code === '' ? now : record.last_passed_at,
+    ...(passed === undefined ? {} : { passed_backup: passed }),
+  };
+}
+
+/**
+ * The backup a drill proved, which retention keeps: the newest passed drill's, or, in a record from before that was
+ * kept, the last drill's when it passed. Undefined before any drill passed.
+ */
+export function provenBackup(record: DrillRecord | null): string | undefined {
+  if (record === null) return undefined;
+  if (record.passed_backup !== undefined) return record.passed_backup;
+  return record.last !== null && record.last.code === '' && record.last.backup !== '' ? record.last.backup : undefined;
 }
 
 /** A drill's code once the scratch's state ended: '' when it is done and every verification holds. */
@@ -138,7 +160,13 @@ export async function drillTick(
   const base: DrillRecord =
     stored === null
       ? { since: now, running: null, last: null, last_passed_at: null }
-      : { since: stored.since, running: stored.running, last: stored.last, last_passed_at: stored.last_passed_at };
+      : {
+          since: stored.since,
+          running: stored.running,
+          last: stored.last,
+          last_passed_at: stored.last_passed_at,
+          ...(stored.passed_backup === undefined ? {} : { passed_backup: stored.passed_backup }),
+        };
   let record: DrillRecord;
   try {
     if (base.running !== null) {

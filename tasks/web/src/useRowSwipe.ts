@@ -8,6 +8,7 @@ const SWIPE_MAX = 120;
 
 export type SwipeSide = 'complete' | 'schedule';
 
+// feature: task.swipe
 /**
  * A finger's sideways swipe on a task row: to the right completes, to the left opens the date chooser. Only touch
  * pointers swipe; a mostly vertical move is left to scrolling, and a still long press to the row's menu. The row

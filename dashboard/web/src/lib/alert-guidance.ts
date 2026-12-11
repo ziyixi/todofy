@@ -34,10 +34,17 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
     case 'actions_reconcile_failed':
     case 'actions_content_config_failed':
     case 'actions_vps_drill_failed':
+    case 'actions_code_backup_failed':
       return {
         explanation:
           '这个工作流在 main 上最近一次自动触发、有结论的运行失败（失败、超时或未能启动），之后还没有成功的运行；手动触发的运行不计入。',
         next: '在 GitHub Actions 打开它在 main 上失败的那次运行，查看失败的作业；修复后重新运行它或推送修复，成功后自动恢复。',
+      };
+    case 'actions_workflow_disabled':
+      return {
+        explanation:
+          'CI、每日核对、私有发布与运维、干净 VPS 演练或内容配置中，有工作流在 GitHub 上被停用（手动或因长期不活跃），或已不在列表中；它不再自动运行。',
+        next: '在 GitHub Actions 的工作流列表里找到它并重新启用；Home 下一次读取工作流状态时自动恢复。',
       };
     case 'actions_unavailable':
       return {
@@ -59,6 +66,12 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
       return {
         explanation: '有推理请求超过 15 分钟没有留下最终结果。',
         next: '先在模型路由查看对应请求的时间与结果，核对后再发起新请求。',
+      };
+    case 'budget_premise_broken':
+      return {
+        explanation:
+          '模型路由本月有调用的估算超过了它调用方在 budget.json 的单次上限，或近 7 天有私有批量结算时超过了预留。月度预算的上限证明依赖这两条前提，这时每个调用方的月末上限不再有保证；调用不受影响。',
+        next: '在模型路由按调用方查看本月最贵的请求：上限确实偏低就在 budget.json 调高 per_call_usd（预算检查会核对总和），发布后该问题恢复；批量超过预留则修正批量的预留估算，7 天内不再超过后恢复。',
       };
     case 'website_sync_stale':
       return {
@@ -86,6 +99,16 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
       return {
         explanation: 'VPS 配置有差异，但暂停状态或字段归属阻止自动修复。',
         next: '打开服务器查看原因，处理对应配置或明确继续原发布；可以关闭本次提醒。',
+      };
+    case 'workload_unready':
+      return {
+        explanation: '服务器上有带标签的常驻服务超过 10 分钟没有就绪，计数是未就绪的个数。',
+        next: '打开服务器的工作负载表，按应用找到未就绪的那一行，再看它的发布和重启次数。',
+      };
+    case 'workload_job_failed':
+      return {
+        explanation: '服务器上有带标签的定时任务，最近一次按计划运行没有成功，计数是失败的任务数。',
+        next: '打开服务器的工作负载表，按应用找到失败的任务；下一次成功运行后提醒自动消失。',
       };
     case 'runtime_comparison_unavailable':
       return {
@@ -180,6 +203,13 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
         explanation:
           '应用在 app.toml 声明了这项能力，但它的状态过了期限（备份 26 小时、第二副本 3 天、恢复演练 35 天）仍没有对应记录：没接上，或从没成功运行过。',
         next: '按指标里的能力查看应用（或 Storage）的状态和运行记录，修好后第一次上报即恢复；不再需要就在 app.toml 写明豁免。',
+      };
+    case 'code_backup_stale':
+    case 'code_drill_stale':
+      return {
+        explanation:
+          '代码仓库的每日备份（GitHub Actions 的 code-backup 工作流，两个仓库写进 Storage 的 Dropbox 命名空间 code-copies）超过 36 小时没有完成，或超过 8 天没有一次从 Dropbox 读回恢复成功的演练。',
+        next: '在 GitHub Actions 打开 code-backup 在 main 上最近的运行，按失败行的结果码处理（tools/code-backup/README.md）；修好后手动运行一次，备份和演练写进 Storage 后自动恢复。',
       };
     case 'restore_drill_failed':
     case 'restore_drill_stale':

@@ -118,6 +118,7 @@ import {
 } from './store.ts';
 import { startUnread, unreadProgress } from './unread.ts';
 import {
+  cancelAutomatic,
   ensureGmailLabel,
   executeWrites,
   hasSublabels,
@@ -444,6 +445,8 @@ function reviewOut(ctx: ApiContext, row: ReviewRow): ReturnType<typeof reviewMes
 function choose(ctx: ApiContext, item: ReviewRow, decision: DecisionRow, chosen: string | null): string[] {
   const { store } = ctx;
   setVerdict(store, decision, chosen, 'review', ctx.now);
+  // An automatic write still waiting for Gmail never goes out over the owner's other choice, in any mode.
+  if (chosen !== decision.label_id) cancelAutomatic(store, decision.message_id);
   // setVerdict resolves the item through pendingReviewOf; this item is the one asked about.
   store.run(
     `UPDATE review SET state = ?, resolved_label = ?, resolve_time = ? WHERE id = ?`,

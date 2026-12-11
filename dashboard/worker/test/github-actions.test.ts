@@ -7,11 +7,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   ACTIONS_BACKOFF_MAX_MS,
+  ACTIONS_DISABLED_CODE,
+  ACTIONS_ENABLED_WORKFLOWS,
   ACTIONS_MAX_RESPONSE_BYTES,
   ACTIONS_RUNS_PER_PAGE,
+  ACTIONS_STATES_INTERVAL_MS,
   ACTIONS_UNAVAILABLE_CODE,
   ACTIONS_WORKFLOWS,
   NO_ACTIONS,
+  NO_STATES,
   actionsConditions,
   actionsResolved,
   pollActions,
@@ -45,6 +49,23 @@ function fake(...answers: (() => Response | Promise<Response>)[]): { fetch: Acti
       return answer === undefined ? Promise.reject(new Error('no answer')) : Promise.resolve(answer());
     },
   };
+}
+
+/** A states listing as GitHub answers it: every workflow of the repository, the watched ones `active` unless named. */
+function statesListing(states: Readonly<Record<string, string>> = {}, omit: readonly string[] = []) {
+  const files = [...ACTIONS_ENABLED_WORKFLOWS, 'infra-apply.yml'].filter((file) => !omit.includes(file));
+  return () =>
+    Response.json({
+      total_count: files.length,
+      workflows: files.map((file, index) => ({
+        id: 80_000_000 + index,
+        name: `Synthetic ${file}`,
+        path: `.github/workflows/${file}`,
+        state: states[file] ?? 'active',
+        html_url: 'https://github.com/example-owner/example-repo/actions',
+        badge_url: 'https://github.com/example-owner/example-repo/badge.svg',
+      })),
+    });
 }
 
 let created = 0;
@@ -81,12 +102,23 @@ const listing =
   () =>
     Response.json({ total_count: runs.length, workflow_runs: runs });
 
-/** Reads every workflow once, each answering `answer`. */
+/**
+ * Reads every workflow once, each answering `answer`, and counts the workflows' states as listed at `at` (all enabled),
+ * so that the runs alone are read here and in the ticks that follow.
+ */
 async function readAll(doc: ActionsDoc, at: number, answer: () => Response): Promise<ActionsDoc> {
-  let current = doc;
-  for (let i = 0; i < ACTIONS_WORKFLOWS.length; i++)
-    current = (await pollActions(ENV, current, at + i, fake(answer).fetch)).doc;
-  return current;
+  let current = doc.configured ? { ...doc, states: { ...doc.states, checked_at: at } } : doc;
+  let read = 0;
+  for (let i = 0; read < ACTIONS_WORKFLOWS.length && i < 2 * ACTIONS_WORKFLOWS.length; i++) {
+    const urls: string[] = [];
+    const fetch: ActionsFetch = (url) => {
+      urls.push(url);
+      return Promise.resolve(url.includes('/runs?') ? answer() : statesListing()());
+    };
+    current = (await pollActions(ENV, current, at + i, fetch)).doc;
+    if (urls.some((url) => url.includes('/runs?'))) read += 1;
+  }
+  return current.configured ? { ...current, states: { ...current.states, checked_at: at } } : current;
 }
 
 describe('without the token', () => {
@@ -146,8 +178,8 @@ describe('a read', () => {
     });
   });
 
-  it('takes the workflows in turn, the one read least recently first', async () => {
-    const { fetch, calls } = fake(listing(run('success', NOW - HOUR)));
+  it('takes the workflows in turn, the one read least recently first, then lists their states', async () => {
+    const { fetch, calls } = fake(listing(run('success', NOW - HOUR)), listing(run('success', NOW - HOUR)));
     let doc = NO_ACTIONS;
     for (let tick = 0; tick < 5; tick++) doc = (await pollActions(ENV, doc, NOW + tick * 30 * MIN, fetch)).doc;
     expect(calls.map((call) => new URL(call.url).pathname.split('/')[6])).toEqual([
@@ -155,8 +187,17 @@ describe('a read', () => {
       'personal-cloud-reconcile.yml',
       'content-config.yml',
       'vps-drill.yml',
-      'ci.yml',
+      'code-backup.yml',
     ]);
+    // Every workflow read once: the next tick lists the workflows' states, then the runs go on in turn.
+    const states = fake(statesListing());
+    doc = (await pollActions(ENV, doc, NOW + 2 * HOUR + 30 * MIN, states.fetch)).doc;
+    expect(states.calls.map((call) => call.url)).toEqual([
+      'https://api.github.com/repos/example-owner/example-repo/actions/workflows?per_page=100',
+    ]);
+    const next = fake(listing(run('success', NOW - HOUR)));
+    await pollActions(ENV, doc, NOW + 3 * HOUR, next.fetch);
+    expect(new URL(next.calls[0]?.url ?? '').pathname.split('/')[6]).toBe('ci.yml');
   });
 
   it('keeps only ids, the conclusion and the time, never text, titles or URLs of the answer', async () => {
@@ -245,6 +286,7 @@ describe('a failed run', () => {
       'actions_reconcile_failed',
       'actions_content_config_failed',
       'actions_vps_drill_failed',
+      'actions_code_backup_failed',
     ]);
     expect(actionsResolved(recovered, 'actions_ci_failed')).toBe(true);
     expect(actionsResolved(recovered, 'actions_reconcile_failed')).toBe(false);
@@ -391,6 +433,75 @@ describe('a failed run', () => {
     ]);
     // Without the document (a test that predates it), nothing.
     expect(candidates({ ...input, actions: NO_ACTIONS }).filter((c) => c.code.startsWith('actions_'))).toEqual([]);
+  });
+});
+
+describe('the workflows that must stay enabled', () => {
+  async function allRead(): Promise<ActionsDoc> {
+    return { ...(await readAll(NO_ACTIONS, NOW, listing(run('success', NOW - HOUR)))), states: NO_STATES };
+  }
+
+  it('warns while one is disabled or missing, keeping only which, and recovers when all are enabled again', async () => {
+    let doc = await allRead();
+    expect(doc.states).toEqual(NO_STATES);
+    const first = await pollActions(
+      ENV,
+      doc,
+      NOW + HOUR,
+      fake(statesListing({ 'private-ops.yml': 'disabled_manually' }, ['vps-drill.yml'])).fetch,
+    );
+    expect(first.outcome).toBe('ok');
+    doc = first.doc;
+    expect(doc.states).toEqual({
+      checked_at: NOW + HOUR,
+      disabled: ['private-ops.yml', 'vps-drill.yml'],
+      disabled_since: NOW + HOUR,
+    });
+    // Nothing of the answer but the files named here: no ids, names or URLs.
+    expect(JSON.stringify(doc)).not.toContain('Synthetic');
+    expect(JSON.stringify(doc)).not.toContain('https://');
+    expect(actionsConditions(doc)).toEqual([
+      {
+        source: 'dashboard',
+        code: ACTIONS_DISABLED_CODE,
+        severity: 'warning',
+        metrics: { workflows_disabled: 2 },
+        since: new Date(NOW + HOUR).toISOString(),
+      },
+    ]);
+    expect(actionsResolved(doc, ACTIONS_DISABLED_CODE)).toBe(false);
+    // Not listed again before the interval: the runs go on.
+    const runs = fake(listing(run('success', NOW - HOUR)));
+    doc = (await pollActions(ENV, doc, NOW + 2 * HOUR, runs.fetch)).doc;
+    expect(runs.calls[0]?.url).toContain('/runs?');
+    // A later listing that still finds one keeps when it began; one that finds all enabled recovers.
+    const later = NOW + HOUR + ACTIONS_STATES_INTERVAL_MS;
+    doc = (await pollActions(ENV, doc, later, fake(statesListing({ 'ci.yml': 'disabled_inactivity' })).fetch)).doc;
+    expect(doc.states).toEqual({ checked_at: later, disabled: ['ci.yml'], disabled_since: NOW + HOUR });
+    const again = later + ACTIONS_STATES_INTERVAL_MS;
+    doc = (await pollActions(ENV, doc, again, fake(statesListing()).fetch)).doc;
+    expect(doc.states).toEqual({ checked_at: again, disabled: [], disabled_since: null });
+    expect(actionsConditions(doc)).toEqual([]);
+    expect(actionsResolved(doc, ACTIONS_DISABLED_CODE)).toBe(true);
+  });
+
+  it('counts a listing that fails or is not a listing as a failed read', async () => {
+    const doc = await allRead();
+    const notListing = await pollActions(ENV, doc, NOW + HOUR, fake(listing(run('success', NOW))).fetch);
+    expect(notListing.outcome).toBe('invalid_response');
+    expect(notListing.doc.states).toEqual(NO_STATES);
+    expect(notListing.doc.consecutive_failures).toBe(1);
+    const tooMany = await pollActions(
+      ENV,
+      doc,
+      NOW + HOUR,
+      fake(() => Response.json({ workflows: Array.from({ length: 101 }, () => ({ path: 'x', state: 'active' })) }))
+        .fetch,
+    );
+    expect(tooMany.outcome).toBe('invalid_response');
+    const refused = await pollActions(ENV, doc, NOW + HOUR, fake(() => new Response('{}', { status: 404 })).fetch);
+    expect(refused.outcome).toBe('http_404');
+    expect(actionsResolved(refused.doc, ACTIONS_DISABLED_CODE)).toBe(false);
   });
 });
 

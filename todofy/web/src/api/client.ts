@@ -14,8 +14,6 @@ import type { ErrorReason } from '@ziyixi/proto/todofy/ui/v1/errors_pb';
 import { MailEventSchema, type MailEvent } from '@ziyixi/proto/todofy/ui/v1/mail_event_pb';
 import { TodofyUiService } from '@ziyixi/proto/todofy/ui/v1/todofy_ui_service_pb';
 
-export const CSRF_HEADER = 'X-CSRF-Token';
-
 /** An ErrorInfo reason Todofy answers: todofy.ui.v1's own (errors.proto) or one every API shares (CommonReason). */
 export type Reason = Exclude<keyof typeof ErrorReason | keyof typeof CommonReason, 'UNSPECIFIED'>;
 /** Codes the browser produces itself when no Status is available. */

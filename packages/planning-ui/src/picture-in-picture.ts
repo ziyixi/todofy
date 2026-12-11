@@ -36,6 +36,7 @@ const TOKENS = [
   '--plus-danger',
 ];
 
+// feature: focus.pip
 export function canOpenMiniWindow(): boolean {
   return 'documentPictureInPicture' in window;
 }
