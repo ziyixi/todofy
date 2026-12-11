@@ -419,7 +419,8 @@ policy. Until it closes, an item whose condition recovered (`active` false on an
 `conditionRecovered`) and that is not of the security class (`awaitsClose`; without a valid policy every item is) asks
 nothing of the owner, even in `needs_owner`: 首页 lists it after the others, quietly, neither the strip's count nor
 事项's badge includes it (§19), and the brief neither lists it nor speaks for it. A recovered security item waits for
-the owner as before. Home's own guardrail codes and `backup_verify_due` count as recovered whenever they are absent,
+the owner on Home's pages as before, but the brief does not list or count it either: Duet asks nothing about a problem
+that went away. Home's own guardrail codes and `backup_verify_due` count as recovered whenever they are absent,
 also when their facts were not judged (`agent_missing` while the agent is off, `backup_verify_due` under a draft policy
 or when the backups could not be read), so such an item goes quiet then too. A failed projection writes nothing and
 the digest goes on.
@@ -428,8 +429,9 @@ the digest goes on.
 (`invalid_transition`, `actor_not_allowed`, `item_changed` for an older etag, `plan_incomplete`, `plan_not_found`,
 `plan_changed`, `not_approvable`, `target_mismatch`, `op_not_allowed`, `condition_present`, `invalid_input`, and the policy's
 `rule_mismatch`, `policy_unavailable`, `policy_draft` of §13). The agent writes through
-`ops`, the owner through `ops_owner` or Home; Home's own events (a reopen, a shelving's end, a recovered close) are actor `system`, never a
-connection, and leave no audit row (the item's times record them). `verified` needs the condition to have recovered,
+`ops`, the owner through `ops_owner` or Home; Home's own events (a reopen, a shelving's end, a recovered close, an
+approval by the policy) are actor `system`, never a connection, and leave no audit row (the item's times record them)
+but the policy's approval, audited as `auto_approve` via `home`. `verified` needs the condition to have recovered,
 or the closed item would hide a persisting condition until its signature changed. A failed verification voids the
 approval it used: one approval, one run. A runtime operation of a plan acts on the item's own app, or on the app the
 item's rule names for it (Home's own operations for any app's item: `op_not_allowed` for an operation the rule does not
@@ -442,7 +444,8 @@ new ──start──▶ in_progress ─┬─fixed─────────�
 fixed_pending_verify ─verify_failed─▶ in_progress
 needs_owner ─approve (runtime operation)─▶ in_progress
             ─approve (code change)───────▶ approved_pending_fix ─fix_merged─▶ fixed_pending_verify
-                                                                ─fix_failed (new plan)─▶ needs_owner
+            ─auto_approve (Home: policy)─▶ approved_pending_fix ─fix_failed (new plan)─▶ needs_owner
+                                                                ─fix_explained (reason, until)─▶ harmless
             ─owner_done──────────────────▶ fixed_pending_verify
             ─reject (relayed note)───────▶ in_progress
             ─shelve (until)──────────────▶ shelved ─(ends: Home)─▶ needs_owner
@@ -463,26 +466,42 @@ fillers), the blank Braille pattern or any space but U+0020, so what a reader se
 at most 500 characters, marked as relayed, and only guides a new diagnosis. Evidence and audit parameters hold codes,
 numbers, timestamps and ids only, by ops-v1's formats.
 
+**Approval by the policy.** With the private policy's `fix_run.auto_approve`, Home approves a code change itself, so no
+code fix waits for the owner: the recommendation of a plan that is a code change touching no guarded path, on an item
+that is neither of the security class nor the self-test, while the agent mode is `allow_t1`, at most
+`attempts.max_per_item_rule` times per item within `attempts.window_days`. It approves on escalation, and again at a fix
+run's `readFixes` inside its window for the items a run gave back; past the bound the item stays with the owner. The
+approval names the plan like the owner's (`by: 'policy'`). A fix run (a scheduled Claude session in the owner's project,
+`private/ops/prompts/fix-run.md`) first checks whether development caused the signal (a release, an open pull request,
+another thread's work): then it reports `explained` with a reason (`dev_change`, `handed_off`, `transient`,
+`expected`), a pull request where one applies, and days up to `shelve_max_days`, which makes the item `harmless` until
+then. Otherwise it fixes the code within the plan's scope; the parent's Private Bazel job holds its branch to the
+private fix-run gate (no guarded path, a bounded diff) before `CI gate` can pass, and it squash-merges only then.
+
 **Brief.** `buildBrief` assembles what Duet reads: the items needing the owner (at most 20, with their approvable
 options' ids and fingerprints), the open critical items that opened or became critical in the window (`new_critical`, at
 most 20, with id, app, signal code, open state and age, so a light read can name what triggered `new_critical` before an
 ops round moves it to `needs_owner`, with security items counted only), the window's activity (at most 50 successful writes, their counts, and the refused ones
 counted by code only, so that no stream of refusals, a caller's without a lease among them, pushes a write out; a
 refused run names an operation of the catalog, or `op_unknown`), the changes in effect, health and headline facts, the
-window's CI and infrastructure merges (§4.2, at most 20, newest first), and `speak`. Each read speaks for the reasons its list in `OPS_POLICY` names (a light read `critical`, a full one `report`):
+window's CI and infrastructure merges (§4.2, at most 20, newest first), the fix runs' work in the window (`fixes`: at
+most 20 approvals by the policy, merges, explanations with their reason and failures, newest first, and the count of
+approved code changes still waiting; never a security item's), and `speak`. Each read speaks for the reasons its list in `OPS_POLICY` names (a light read `critical`, a full one `report`):
 `new_critical` for an item that opened or became critical in the window and is still open and critical,
 `owner_action_open` for an unshelved item that needs the owner, and the health and activity reasons; it stays silent
-when the agent only did its routine work. An item that only waits for Home to close it (its condition recovered, not
-of the security class) is in neither list (nor in a security count) and is reason for neither, so Duet does not ask the
-owner to act on a problem that went away by itself, nor names a critical one that healed before the read; a recovered
-security item counts as before. CI and infrastructure merges are information, never a reason: a full read
-whose window holds one reports (with the reasons it has, possibly none), a light read never speaks for them. The tick and unread thresholds are the policy's too. Without a valid policy a
+when the agent only did its routine work. An item whose condition recovered (waiting for Home to close it, or of the
+security class, which Home never closes and keeps on its own page) is in neither list (nor in a security count) and is
+reason for neither, so Duet does not ask the owner to act on a problem that went away by itself, nor names a critical
+one that healed before the read. CI and infrastructure merges, approvals by the policy and
+explanations are information, never a reason (a fix's merge or failure is: `fix_merged`, `fix_failed`), so Duet names
+them only when a read speaks for a reason. The tick and unread thresholds are the policy's too. Without a valid policy a
 full read speaks for every reason and a light one only for `new_critical`, a stale tick is the digest's own `tick_stale`
 threshold and an unread brief is not judged. Items of the security class (by their rule's `security`, by the code's name
 where no rule covers it: Access, credentials, tokens, permissions, auth gaps; without a valid policy every item, so that
 none shows more than the policy let it) appear only as a count with a pointer to Home, and the brief carries no rule ids
 or leases. Its JSON stays within 16 KiB: the caller's facts are kept only as codes, ids and numbers, and the oldest
-activity, then the changes, then the oldest merges, then the least urgent items give way, counted.
+activity, then the oldest fix runs' work, then the changes, then the oldest merges, then the least urgent items give
+way, counted.
 
 ## 12. Operation catalog
 
@@ -781,7 +800,7 @@ it may approve and, while the command switch allows an approval, a fresh decisio
 its id and `home_only`. `readItems` lists a page of at most 50 items by number (every open one or those of one state,
 of one app); `readOverview` the open items by state, the agent mode in effect and the headline. A decision, a command
 and an agent's event take exactly their kind's fields; a fix plan's texts are marked `agent_authored` by Home. The fix
-runs' tools answer `not_yet_available`: the fix runs open in a later release.
+runs' tools answer only inside a fix-run window (§11, approval by the policy).
 
 **Brief.** `readBrief` builds §11's brief and records only its own read times (the last read, and the last full one):
 its window starts at the asked `since`, or at the previous full read (at most a week back). Its health is the last round

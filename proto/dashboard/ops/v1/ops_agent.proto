@@ -1528,14 +1528,15 @@ message ReportFixRequest {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Id"
   ];
-  // merged, ci_failed or failed.
+  // merged, ci_failed, failed, or explained (no change of this run's is needed: the item is set aside for `days`).
   string result = 5 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field) = {
       allowed: [
         "merged",
         "ci_failed",
-        "failed"
+        "failed",
+        "explained"
       ]
     }
   ];
@@ -1543,6 +1544,24 @@ message ReportFixRequest {
   optional PlanDraft plan = 6;
   // The merged commit.
   optional string commit = 7 [(common.wire.v1.field).format = "Id"];
+  // For explained: dev_change (work in progress or a recent merge causes it and takes care of it), handed_off (a
+  // larger change than a fix run may make, which a project thread takes), transient (it went away by itself) or
+  // expected (the system behaves as intended).
+  optional string reason = 8 [(common.wire.v1.field) = {
+    allowed: [
+      "dev_change",
+      "handed_off",
+      "transient",
+      "expected"
+    ]
+  }];
+  // For explained: how many days the item stays set aside while its condition holds (at most the policy's shelving).
+  optional int32 days = 9 [(common.wire.v1.field) = {
+    minimum: 1
+    maximum: 14
+  }];
+  // The pull request that merged the fix, or that explains the item.
+  optional int32 pull_request = 10 [(common.wire.v1.field).minimum = 1];
 }
 
 // Output of ReportFix.
@@ -1597,7 +1616,7 @@ message BriefWindow {
 
 // Whether Duet says anything, and why.
 message Speak {
-  // none, critical (a light read) or report (a full read with a reason, or with merges in infra_changes).
+  // none, critical (a light read) or report (a full read with a reason).
   string level = 1 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field) = {
@@ -2017,6 +2036,78 @@ message InfraChanges {
   bool truncated = 4 [(google.api.field_behavior) = REQUIRED];
 }
 
+// One thing the fix runs did in the window.
+message FixEntry {
+  // When.
+  string at = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The item.
+  string id = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "ItemId"
+  ];
+  // Its app.
+  string app = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Source"
+  ];
+  // Its signal code.
+  string code = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // queued (Home approved the code change by the policy), merged, explained or failed (back to the owner).
+  string outcome = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "queued",
+        "merged",
+        "explained",
+        "failed"
+      ]
+    }
+  ];
+  // For explained: dev_change, handed_off, transient or expected; null otherwise.
+  optional string reason = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "dev_change",
+        "handed_off",
+        "transient",
+        "expected"
+      ]
+    }
+  ];
+  // The pull request the fix run named; null when it named none.
+  optional int32 pull_request = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 1
+  ];
+}
+
+// What the fix runs did in the window, newest first, and the code changes waiting for one.
+message Fixes {
+  // The entries.
+  repeated FixEntry entries = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 20
+  ];
+  // How many more were left out.
+  int32 omitted = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Code changes approved and waiting for a fix run now.
+  int32 waiting = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
+
 // Home's synthetic self-test item, outside every other part of the brief.
 message SelftestRef {
   // The item.
@@ -2104,6 +2195,8 @@ message ReadBriefResponse {
   optional string instructions = 12 [(common.wire.v1.field).format = "Instructions"];
   // Open critical items that opened or became critical in the window (absent from a Home that predates them).
   NewCritical new_critical = 13;
+  // What the fix runs did in the window (absent from a Home that predates them).
+  Fixes fixes = 14;
 }
 
 // The owner's decision on one item.
