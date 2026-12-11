@@ -45,6 +45,8 @@ export const CHANGES_PATHS = [
 ] as const;
 export type ChangesArea = (typeof CHANGES_PATHS)[number]['area'];
 export const CHANGES_AREAS: readonly ChangesArea[] = CHANGES_PATHS.map((entry) => entry.area);
+/** The areas the brief's `areas` carries; the others go in `more_areas` (a later field of the same entry). */
+const FIRST_AREAS: ReadonlySet<ChangesArea> = new Set<ChangesArea>(['workflows', 'actions', 'infra', 'cluster']);
 
 export { CHANGES_CALLS_PER_TICK };
 /** A path is read again once its last read is this old. */
@@ -336,6 +338,7 @@ export interface InfraChangeEntry {
   readonly commit: string;
   readonly pull_request: number | null;
   readonly areas: readonly ChangesArea[];
+  readonly more_areas: readonly ChangesArea[];
 }
 
 /** The brief's `infra_changes`. */
@@ -369,9 +372,13 @@ export function changesView(doc: ChangesDoc, since: number, now: number): InfraC
   const listed = doc.commits.filter((commit) => commit.at >= since && commit.at <= now);
   return {
     status: stale || failing ? 'unavailable' : 'ok',
-    entries: listed
-      .slice(0, CHANGES_ENTRIES_MAX)
-      .map((commit) => ({ at: iso(commit.at), commit: commit.sha, pull_request: commit.pr, areas: commit.areas })),
+    entries: listed.slice(0, CHANGES_ENTRIES_MAX).map((commit) => ({
+      at: iso(commit.at),
+      commit: commit.sha,
+      pull_request: commit.pr,
+      areas: commit.areas.filter((area) => FIRST_AREAS.has(area)),
+      more_areas: commit.areas.filter((area) => !FIRST_AREAS.has(area)),
+    })),
     omitted: Math.max(listed.length - CHANGES_ENTRIES_MAX, 0),
     truncated: CHANGES_PATHS.some(({ path }) => doc.paths[path]?.truncated === true),
   };

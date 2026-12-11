@@ -199,7 +199,7 @@ Work 摘要保存必要的决定、结果和来源引用，不复制整封邮件
 4. 当前生效的改动：`changes.entries` 每项写到期时间（`until` 为空即「直到你恢复」）和撤销方式。
 5. 头条：`headline` 有数的写出来，`not_connected` 里的写「未接入」。
 6. CI 和基础设施的合并：`infra_changes.entries` 每项一行，写 PR 编号（`pull_request` 为空时写提交的前 7 位）和改了什么
-   （`areas`：workflows 工作流、actions 复合动作、infra OpenTofu、cluster 集群清单、private 私有仓库指针、release 发布工具、cloud_config Cloudflare 配置工具、mailbox 邮箱应用）。只是告知，不当成问题，也不建议操作；
+   （`areas`：workflows 工作流、actions 复合动作、infra OpenTofu、cluster 集群清单；`more_areas`：private 私有仓库指针、release 发布工具、cloud_config Cloudflare 配置工具、mailbox 邮箱应用）。只是告知，不当成问题，也不建议操作；
    `omitted` 不为 0 时说还有几条；`status` 为 `unavailable` 或 `truncated` 为 true 时说「列表可能不全」；`not_configured`
    或没有条目时不提。
 7. 自动修复：`fixes.entries` 每项一行，写编号、应用和结果：`merged` 已修好（带 PR 编号）、`failed` 没修好（回到需要你

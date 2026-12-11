@@ -255,7 +255,7 @@ describe('the reads', () => {
     expect(statuses).toEqual([...paths.map(() => 'ok'), 'unavailable', 'unavailable']);
     expect(doc.paths['.github/workflows']).toMatchObject({ checked_at: NOW, failures: 2 });
     // Newest first: the actions read again last, then every other path's one merge in reverse reading order.
-    expect(changesView(doc, NOW - DAY, at).entries.map((entry) => entry.areas[0])).toEqual([
+    expect(changesView(doc, NOW - DAY, at).entries.map((entry) => [...entry.areas, ...entry.more_areas][0])).toEqual([
       'actions',
       ...CHANGES_PATHS.slice(2)
         .map((entry) => entry.area)
@@ -321,6 +321,7 @@ describe("the brief's view", () => {
       commit: sha(1),
       pull_request: 201,
       areas: ['actions'],
+      more_areas: [],
     });
     expect(changesView(doc, NOW - 3 * DAY, NOW).entries.at(-1)?.areas).toEqual(['actions']);
     const full = await readAll({

@@ -155,7 +155,8 @@ repository is public, so listing its commits needs no further permission. Of an 
 following redirects (each listed commit carries its whole message, and a squash merge's is its pull request's
 description: a full page of the workflows measured about 330 KiB), Home keeps per commit its SHA, its commit time, the pull
 request its first line names (` (#123)` at its end, a squash merge, or `Merge pull request #123` at its start) and the
-watched areas it changed (`workflows`, `actions`, `infra`, `cluster`, `private`, `release`, `cloud_config`, `mailbox`);
+watched areas it changed (`areas`: `workflows`, `actions`, `infra`, `cluster`; `more_areas`: `private`, `release`,
+`cloud_config`, `mailbox`);
 never a message, an author or a URL. Commits are kept eight days (a day longer than the brief's longest window), at most 200. A full page marks its path truncated; a
 failed read waits as §4.1's do.
 
