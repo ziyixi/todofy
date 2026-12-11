@@ -1,8 +1,8 @@
 # Automatic dependency upgrades
 
 Branch: claude/project-thread-lethzq
-Status: in-progress
-Updated: 2026-12-11
+Status: merged
+Archived: 2026-12-11
 
 ## Done
 
@@ -16,10 +16,10 @@ Updated: 2026-12-11
   bump and hoisted nothing when stale.
 - `test_dependency_workspaces` fails while `uv.lock` was not resolved from the current constraint pins (Renovate
   cannot run `uv lock` for them).
-- [docs/dependency-upgrades.md](../docs/dependency-upgrades.md): the groups and the runbook of the scheduled daily check
+- [docs/dependency-upgrades.md](../../dependency-upgrades.md): the groups and the runbook of the scheduled daily check
   and the upgrade pass; linked from the dependency guide and the documentation index.
 
 ## Next
 
-- Merge; then install the Renovate app on this repository only and create the two scheduled tasks.
+- Natural-run acceptance: [handoff/dependency-upgrades-acceptance.md](../../../handoff/dependency-upgrades-acceptance.md).
 - The Duet report channel (`run_report`) lands in its own pull request.

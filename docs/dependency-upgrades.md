@@ -87,7 +87,8 @@ They never ask anyone; they wait for checks with pull request activity or a sche
    `Dependency-Revert: <commit>` (plus `Release-All: true` when the revert touches the release recipe). Merge it
    once green. Live failures that Home sees after a release reach Home as its own items, which the ops fix runs take.
 4. **Report** only when step 1 or 3 merged something: one plain sentence in Chinese with the Personal Cloud
-   connector's `run_report` (run `dependency_upgrade`): what was fixed or reverted, and why. Otherwise end silently.
+   connector's `run_report` (run `dependency_check`, `day` today's Pacific date): what was fixed or reverted, and
+   why. Otherwise end silently. The owner's morning brief relays it.
 
 ### Upgrade pass (1st and 15th)
 
@@ -123,7 +124,8 @@ They never ask anyone; they wait for checks with pull request activity or a sche
      the Pyodide snapshot that follows workerd, the Workers runtime SDK wheel): check upstream and move URL and
      SHA-256 together.
    - **Cloudflare provider:** only with a zero-diff infrastructure plan; otherwise leave it on the dashboard.
-5. Report one plain sentence in Chinese with `run_report`: how many upgrades landed, what is still open and why.
+5. Report one plain sentence in Chinese with `run_report` (run `dependency_upgrade`, `day` today's Pacific date):
+   how many upgrades landed, what is still open and why.
 
 ### Never
 
