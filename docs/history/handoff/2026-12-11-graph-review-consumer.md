@@ -1,8 +1,9 @@
 # Let the daily reviewing session use the link graph's review exchange, and relay its report
 
 Branch: claude/graph-review-mcp-179697848213930
-Status: in-progress
+Status: merged
 Updated: 2026-12-11
+Archived: 2026-12-11
 
 ## Done
 
