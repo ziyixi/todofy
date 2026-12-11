@@ -146,6 +146,8 @@ export type GuardRefusal =
   | 'attempts_exhausted'
   | 'cap_exhausted'
   | 'opposite_op'
+  // A run of a timed operation that would end its pause in force sooner (only Home's undo does).
+  | 'pause_in_force'
   // A verification before Home read the item's condition again after its run (verify.ts).
   | 'verify_pending'
   // The owner's approval.

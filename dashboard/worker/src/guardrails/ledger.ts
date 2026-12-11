@@ -296,6 +296,23 @@ export class Ledger {
   }
 
   /**
+   * When the pause in force of `app`'s timed `op` on `target` ends: the latest end of its runs still in effect at `now`
+   * (by the app's word once it gave one), or null when none is.
+   */
+  pauseEnd(app: string, op: string, target: string | null, now: number): number | null {
+    return (
+      this.readRows<{ at: number | null }>(
+        `SELECT max(coalesce(effect_until, until)) AS at FROM ops_runs WHERE kind = 'run' AND undone_at IS NULL
+          AND ${EFFECT_STATES} AND undo = 'expires' AND app = ? AND op = ? AND target IS ? AND coalesce(effect_until, until) > ?`,
+        app,
+        op,
+        target,
+        now,
+      )[0]?.at ?? null
+    );
+  }
+
+  /**
    * The changes in effect at `now`: runs of an operation that expires, not yet ended (by the app's word once it gave
    * one), or that only the owner can undo (manual), neither failed, refused nor undone; oldest first, at most `limit`.
    */
