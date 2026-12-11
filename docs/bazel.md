@@ -95,7 +95,9 @@ sets `target-version` itself, because Ruff would otherwise format for 3.14 (`exc
 the locked Ruff) checks every tracked Python file: `ruff format` must leave it unchanged, and `ruff check` counts per
 file and rule must not rise above `python_lint_baseline.json`, where findings that predate the shared rules are frozen.
 An app's `ruff_test` (`tools/bazel/python/tests.bzl`) judges its own files against the same counts (the private
-checkout passes its own `baseline`, keyed by paths from its root).
+checkout passes its own `baseline`, keyed by paths from its root). Its `format` test fails on a file Ruff would
+reformat unless that baseline freezes the file's `format` count: only the private checkout's does, for code it may not
+change yet.
 `python3 .github/scripts/test_python_lint.py --write-baseline` records lower counts after a fix.
 Python is type-checked too: `.github/scripts/test_python_types.py` (in the same audit, with the pinned mypy) runs mypy
 with `tools/config/mypy.ini` over every tracked Python file outside Newsletter (whose own `mypy_test` is stricter).
