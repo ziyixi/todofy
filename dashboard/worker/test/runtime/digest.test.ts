@@ -13,6 +13,7 @@ import type { OpsReportItem } from '@ziyixi/proto/ops/v1/ops_wire';
 import { d1Reads, NOW, startFlows, type FlowHarness } from './flows.ts';
 import { fixture } from './harness.ts';
 import { CHANGES_PATHS, CHANGES_RETENTION_MS, commitsUrl } from '../../src/infra-changes.ts';
+import { ACTIONS_ENABLED_WORKFLOWS } from '../../src/github-actions.ts';
 
 let h: FlowHarness | undefined;
 afterEach(async () => {
@@ -262,15 +263,24 @@ describe('GitHub Actions on main', () => {
       'dashboard:actions_ci_failed:warning',
     ]);
     h.routes.set(url('ci.yml'), listing('success', 103, '2026-09-29T11:10:00Z'));
+    // Once every workflow's runs were read, one tick lists the workflows' states (all enabled here).
+    h.routes.set(`https://api.github.com/repos/${REPOSITORY}/actions/workflows?per_page=100`, () =>
+      Response.json({
+        total_count: ACTIONS_ENABLED_WORKFLOWS.length,
+        workflows: ACTIONS_ENABLED_WORKFLOWS.map((file) => ({ path: `.github/workflows/${file}`, state: 'active' })),
+      }),
+    );
     await h.tick('2026-09-29T11:30:00Z');
     await h.tick('2026-09-29T12:00:00Z');
     await h.tick('2026-09-29T12:30:00Z');
+    await h.tick('2026-09-29T13:00:00Z');
     expect(github(h)).toEqual([
       url('ci.yml'),
       url('personal-cloud-reconcile.yml'),
       url('content-config.yml'),
       url('vps-drill.yml'),
       url('code-backup.yml'),
+      `https://api.github.com/repos/${REPOSITORY}/actions/workflows?per_page=100`,
       url('ci.yml'),
     ]);
     expect((await items(h)).filter((item) => item.includes(':actions_'))).toEqual([]);
@@ -287,7 +297,10 @@ describe('GitHub Actions on main', () => {
       },
     });
     const sha = 'c'.repeat(40);
-    const ticks = ['2026-09-29T10:00:00Z', '2026-09-29T10:30:00Z', '2026-09-29T11:00:00Z', '2026-09-29T11:30:00Z'];
+    // One watched path a tick, in CHANGES_PATHS order.
+    const ticks = CHANGES_PATHS.map((_, n) =>
+      new Date(Date.parse('2026-09-29T10:00:00Z') + n * 30 * 60_000).toISOString(),
+    );
     const asked = CHANGES_PATHS.map(({ path }, n) =>
       commitsUrl(REPOSITORY, path, Date.parse(ticks[n] ?? '') - CHANGES_RETENTION_MS),
     );
