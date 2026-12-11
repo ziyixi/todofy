@@ -540,7 +540,7 @@ login from its policy alone, no network), whether `NEWSLETTER_ORIGIN` is an exac
 is served: `PUBLIC_HOST` is a plain host name (the owner surface answers 404 to every other host) and the static assets
 answer the page. Each missing one is a critical signal: `access_not_configured`, `upstream_not_configured`,
 `ui_unavailable`. It reads nothing from Newsletter (it cannot without the owner's login), sends nothing and writes
-nothing; the engine is Fleet's `NewsletterOps`. No counters, capabilities or backup (the console holds no data);
+nothing; the engine is Fleet's `VpsOps` for `newsletter`. No counters, capabilities or backup (the console holds no data);
 `maintenance` is false and `setGuard` is refused with `invalid_input`. Home binds the entrypoint as `NEWSLETTER_CONSOLE`.
 Unit and real-binding runtime tests cover the adapter.
 
@@ -568,8 +568,13 @@ through an operation; a restore never reads it.
 
 ## Fleet, Newsletter and Codex gateway
 
-`fleet/worker/src/ops.ts` exports `Ops`, `NewsletterOps` and `CodexGatewayOps`, bound by Home to `FLEET`, `NEWSLETTER`
-and `CODEX_GATEWAY`. Each reads FleetState's latest signed host observation; none controls a VPS or accepts a guard.
+`fleet/worker/src/ops.ts` exports `Ops` (bound by Home to `FLEET`) and `VpsOps`, which Home binds once per VPS app with
+props `{ app }` (`NEWSLETTER`, `CODEX_GATEWAY`; generated from the app.toml files, and refused for an app outside the
+generated `STATUS_APPS`). Each reads FleetState's latest signed host observation; none controls a VPS or accepts a guard.
+Every VPS app's status carries its own labelled workloads' `workload_unready` and `workload_job_failed` with counters
+`workloads`, `workloads_unready`, `jobs_failed` (Newsletter's and the gateway's main Deployment are judged by their
+process evidence instead); Fleet's own status carries the remaining workloads' (other apps', private and unlabelled).
+`NewsletterOps` and `CodexGatewayOps` remain only for the release before Home binds `VpsOps`.
 Replaying the same receipt never refreshes its receive time. Stale business counters are omitted and unavailable
 counts remain unknown.
 

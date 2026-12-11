@@ -40,6 +40,13 @@ exports_files(
     visibility = ["//fleet:__subpackages__"],
 )
 
+# The generated app names (region `vps-apps`), compared by the service catalog's own check (tools/service-catalog).
+filegroup(
+    name = "catalog_region",
+    srcs = ["apps.ts"],
+    visibility = ["//tools/service-catalog:__subpackages__"],
+)
+
 copied_source_files(
     name = "application_sources_srcs",
     srcs = glob(
@@ -69,6 +76,7 @@ copied_source_files(
         "WorkloadInventoryView.test.tsx",
         "WorkloadInventoryView.tsx",
         "api.ts",
+        "apps.ts",
         "chart.test.ts",
         "chart.ts",
         "deployment.ts",
@@ -107,6 +115,11 @@ ts_source_library(
 ts_source_library(
     name = "src__format",
     srcs = [":format.ts"],
+)
+
+ts_source_library(
+    name = "src__apps",
+    srcs = [":apps.ts"],
 )
 
 ts_source_library(
@@ -162,6 +175,8 @@ ts_source_library(
     srcs = [":WorkloadInventoryView.tsx"],
     deps = [
         ":src__Mark",
+        ":src__apps",
+        ":src__format",
         "//fleet/web:node_modules/react",
         "//proto/fleet/telemetry/v1:ts",
     ],
@@ -277,6 +292,7 @@ js_library(
         ":src__TimeChart",
         ":src__WorkloadInventoryView",
         ":src__api",
+        ":src__apps",
         ":src__chart",
         ":src__deployment",
         ":src__format",
@@ -317,6 +333,7 @@ proto_vitest_test(
         ":src__TimeChart",
         ":src__WorkloadInventoryView",
         ":src__api",
+        ":src__apps",
         ":src__chart",
         ":src__deployment",
         ":src__format",
@@ -343,6 +360,7 @@ proto_vitest_test(
     deps = [
         ":src__Mark",
         ":src__WorkloadInventoryView",
+        ":src__apps",
         ":src__format",
         "//fleet/web:node_modules/@testing-library/jest-dom",
         "//fleet/web:node_modules/@testing-library/react",

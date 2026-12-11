@@ -216,6 +216,24 @@ the dataset it computes the rest under the time policy the bundle was built with
 (`EV8K_MODEL_MIX_COLUMNS`, no filing content) and warns `EV8K_MULTI_EXTRACTOR` when an accession carries rows from more
 than one extractor version.
 
+### SEC clock contract (research-clock-v1)
+
+The SEC filing date, public instant and decision rules are the Lean contract
+[research-clock-v1](../../contracts/research-clock-v1/README.md), and `tests/test_clock_contract.py` runs every case it
+exports (2014–2030) against `sec_filing_date_from_acceptance`, `sec_public`, `sec_public_fallback`, `public_clocks` and
+`asof_join` on a frozen calendar. `us_federal_holidays` now lists every weekday EDGAR closed in that range, including
+days of mourning (2018-12-05, 2025-01-09) and closures by executive order (2014-12-26, 2018-12-24, 2019-12-24,
+2020-12-24, 2024-12-24, 2025-12-24, 2025-12-26), and `nyse_holidays` adds NYSE's unscheduled closures (2012-10-29/30,
+2018-12-05, 2025-01-09). Both only matter where a row has no `filing_date` or a date lies outside the dataset's frozen
+calendar; frozen data and the version (2.9.0) are unchanged. A new closure goes into the contract's `calendar.txt`
+first, and the test fails until these helpers agree.
+
+`clock_reads_test` holds the package to the same rule: `clock_reads.json` registers the functions that turn
+`accepted_at` into the public instant and run the contract's cases (today `release_features._sec_public_series`),
+and its baseline lists the older reads that still compare raw acceptance (frozen feature-group builders among them;
+they move to the public instant in new group versions). A new read anywhere else fails; after removing one, lower the
+baseline with `python3 ../../tools/clock-reads/check_clock_reads.py clock_reads.json --write-baseline`.
+
 ### 2.0 reading rules
 
 - `time_policy` is required: `public_reconstructed` (training and live) or `observed_content` (audit).
