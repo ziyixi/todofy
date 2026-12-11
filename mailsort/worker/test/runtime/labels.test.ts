@@ -235,7 +235,8 @@ describe('fixed priority labels and owner corrections', () => {
     expect(gmailLabels(h, id)).toEqual(['CATEGORY_UPDATES', p4, 'UNREAD'].sort());
     expect(gmailLabels(h, id)).not.toContain(p2);
     expect(
-      await h.sql(`SELECT label_id, origin, state FROM ledger WHERE message_id = ? ORDER BY create_time, id`, id),
+      // Both rows carry the same clock time and random IDs: order by label, not by time and ID.
+      await h.sql(`SELECT label_id, origin, state FROM ledger WHERE message_id = ? ORDER BY label_id`, id),
     ).toEqual([
       { label_id: 'p2', origin: 'auto', state: 'undone' },
       { label_id: 'p4', origin: 'owner', state: 'applied' },
