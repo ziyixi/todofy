@@ -1,8 +1,9 @@
 # Pin a private batch application's daily review interface
 
 Branch: claude/project-thread-5zb6r0
-Status: in-progress
+Status: merged
 Updated: 2026-12-11
+Archived: 2026-12-11
 
 ## Done
 
@@ -19,9 +20,9 @@ Updated: 2026-12-11
 
 ## Remaining
 
-- Move the gitlink to the private PR's merge commit before merging.
 - The consumer (Personal MCP tools `graph_review_packs`, `graph_review_pack`, `graph_review_submit`,
-  `graph_review_report` on a new binding, and the report in `day_brief`) is a later PR, after the private gateway is released (deploy the entrypoint before binding it).
+  `graph_review_report` on a new binding, and the report in `day_brief`) follows on a new branch, after the private
+  gateway is released (deploy the entrypoint before binding it).
 
 ## Merge order
 
