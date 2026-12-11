@@ -116,6 +116,12 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
         explanation: '服务器上有带标签的定时任务，最近一次按计划运行没有成功，计数是失败的任务数。',
         next: '打开服务器的工作负载表，按应用找到失败的任务；下一次成功运行后提醒自动消失。',
       };
+    case 'host_component_outdated':
+      return {
+        explanation:
+          '服务器上的 k3s 或平台 connector 比仓库 platform/versions.json 钉住的版本旧（connector 不是钉住的那个构建）。',
+        next: '主机组件只在 VPS bootstrap（tools/vps-bootstrap）里更新，Fleet 不自动升级；主机更新后观察器下一轮报告会清掉这条提示。',
+      };
     case 'workload_image_pull_failed':
       return {
         explanation:

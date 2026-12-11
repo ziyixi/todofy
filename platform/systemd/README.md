@@ -19,7 +19,8 @@ The main container's host metadata mounts are all read-only: `/proc/meminfo` and
 (Files: PID 1's file is the host network namespace, while the Pod's own `/proc/net/dev` shows only the Pod's
 interfaces), and the statvfs targets for the root and K3s filesystems, never read or listed: the public
 `/usr/lib/os-release` File (a file has no subtree or nested mounts) and the `/var/lib/rancher/k3s` Directory
-(K3s's agent and server state are root-only).
+(K3s's agent and server state are root-only); and the platform connector's binary
+`/usr/local/libexec/personal-cloud/cloudflared` (File), which the observer only hashes against the image's pinned build.
 Kernel-wide `/proc/stat`, `/proc/loadavg`, `/proc/uptime`, the boot ID and, on ZFS, the world-readable
 `/proc/spl/kstat/zfs/arcstats` are the host's inside any Pod and need no mount.
 A standard init container from the same immutable image uses the host's existing UID65534 (`nobody`)

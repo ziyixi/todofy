@@ -1079,6 +1079,34 @@
         }
       },
       "additionalProperties": false
+    },
+    "host_components": {
+      "description": "The pinned host components against the observer image's pins; absent from older observers and without pins.",
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "required": [
+          "component",
+          "state"
+        ],
+        "properties": {
+          "component": {
+            "description": "k3s (the node's kubelet version) or cloudflared (the platform connector's binary against the pinned build).",
+            "type": "string",
+            "pattern": "^(?:(k3s|cloudflared))$(?!\\n)"
+          },
+          "state": {
+            "description": "current (the pin or newer), outdated (older than the pin, or another connector build) or unknown (unreadable).",
+            "enum": [
+              "current",
+              "outdated",
+              "unknown"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
     }
   },
   "additionalProperties": false

@@ -28,12 +28,16 @@ INVENTORY = {
 
 
 class CollectorInventoryTests(unittest.TestCase):
-    def observe(self, inventory=INVENTORY, *, encode=None, metrics=None):
+    def observe(self, inventory=INVENTORY, *, encode=None, metrics=None, **overrides):
         with ExitStack() as stack:
             stack.enter_context(
                 patch.multiple(
                     collector,
-                    kube=lambda env: {"state": "unknown"},
+                    **{
+                        "kube": lambda env, kubelet_versions=None: {"state": "unknown"},
+                        "host_components": lambda versions, connector: None,
+                        **overrides,
+                    },
                     resource_percentages=lambda: (None, None),
                     systemd_snapshot=dict,
                     configured_daemons=lambda env: (),
@@ -82,6 +86,30 @@ class CollectorInventoryTests(unittest.TestCase):
             report = self.observe(encode=encode)
             self.assertEqual(report.get("workload_inventory"), expected)
             self.assertEqual(report["version"], "fleet-report-v1")
+
+    def test_host_components_reach_the_report_and_are_omitted_without_pins(self):
+        seen = []
+
+        def components(versions, connector):
+            seen.append((list(versions), connector))
+            return [{"component": "k3s", "state": "outdated"}, {"component": "cloudflared", "state": "current"}]
+
+        def kube(env, kubelet_versions=None):
+            kubelet_versions.append("v1.36.0+k3s1")
+            return {"state": "unknown"}
+
+        report = self.observe(host_components=components, kube=kube)
+        self.assertEqual(seen, [(["v1.36.0+k3s1"], False)])
+        self.assertEqual(
+            report["host_components"],
+            [{"component": "k3s", "state": "outdated"}, {"component": "cloudflared", "state": "current"}],
+        )
+        self.assertNotIn("host_components", self.observe())
+
+        def failing(versions, connector):
+            raise OSError("synthetic")
+
+        self.assertNotIn("host_components", self.observe(host_components=failing))
 
     def test_legacy_report_without_inventory_still_decodes(self):
         path = Path(__file__).resolve().parents[3] / "contracts/fleet-report-v1/fixtures/healthy.json"

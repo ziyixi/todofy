@@ -61,6 +61,12 @@ minutes, so a pull that the next retry clears passes quietly), and `workload_inv
 alerts go to its app's status when Fleet provides one (contracts/ops-v1/IMPLEMENTATION.md), otherwise to Fleet's own.
 `workload_inventory.json` and `workload_apps.json` are synthetic fixtures; existing fixtures remain frozen.
 
+Optional `host_components` (at most two) compares the host with the pins the observer image was built with
+(`platform/versions.json`): `k3s` from the node's kubelet version, `cloudflared` from the platform connector's binary
+against the pinned build's SHA-256. Each row carries only its `state`: `current` (the pin or newer), `outdated` (older
+than the pin, or another connector build) or `unknown` (unreadable). Fleet warns `host_component_outdated` on its own
+status while any row is `outdated`; an image without pins sends no rows.
+
 Optional `metrics` carries numbers only: cumulative CPU milliseconds from `/proc/stat`, load averages,
 memory and swap bytes (available memory includes the ZFS ARC above `c_min`), statvfs of fixed filesystem roles
 (`root`, `k3s`, `state`), summed byte counters of physical

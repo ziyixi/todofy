@@ -135,6 +135,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   workload_unready: 'VPS 有服务未就绪',
   workload_job_failed: 'VPS 定时任务上次运行失败',
   workload_image_pull_failed: 'VPS 有服务拉不到镜像',
+  host_component_outdated: 'VPS 的 k3s 或 connector 落后于钉住版本',
   workload_inventory_incomplete: 'VPS 工作负载清单不完整',
   disk_high: '服务器磁盘使用率偏高',
   memory_high: '服务器内存使用率偏高',

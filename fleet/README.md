@@ -83,4 +83,7 @@ Kubernetes 状态、就绪与期望副本数、重启次数和是否声明就绪
 未归属）算在服务器（Fleet）自己的状态上。
 部署守护进程启动时拒绝了运维通道（platform.ops.v1）的设置时，它关闭该通道、照常提供发布和状态接口，运行时快照带
 `ops_channel: invalid`，服务器（Fleet）的状态因此出现 `ops_channel_invalid`（警告），设置修正并重启后消失。
+主机上的 k3s 或平台 connector 比 observer 镜像里的 `platform/versions.json` 旧时（observer 只报每个组件的
+`current`/`outdated`/`unknown`），服务器（Fleet）的状态出现 `host_component_outdated`（警告）；主机组件只在 VPS bootstrap
+里更新，更新后下一轮报告即消失，Fleet 从不自动升级。
 Fleet 接收端先于新 observer 发布，旧报告继续有效。合同见 [fleet-report-v1](../contracts/fleet-report-v1/README.md)。

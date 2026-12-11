@@ -1,7 +1,11 @@
 Observer 在 `platform/src/personal_cloud/observer/`，随平台镜像发布。
 `platform-observer` k3s CronJob 每五分钟使用只读 projected ServiceAccount 与独立状态 PVC 发送签名报告。
 宿主只读挂载系统 bus socket、meminfo、PID 1 的 `net/dev`（宿主网络命名空间）以及 `/usr/lib/os-release`、`/var/lib/rancher/k3s`
-（仅作 statvfs 目标，不列出、不读取）；采集四个固定 systemd unit 元数据与节点数值，权限边界见 `platform/systemd/README.md`。
+（仅作 statvfs 目标，不列出、不读取）和平台 connector 的二进制文件（只算 SHA-256，不执行）；采集四个固定 systemd unit
+元数据与节点数值，权限边界见 `platform/systemd/README.md`。
+宿主组件（`host_components`）把节点的 kubelet 版本和 connector 二进制与镜像里烤入的 `platform/versions.json` 比：
+k3s 低于钉住的版本、connector 不是钉住的那个构建即 `outdated`，读不到为 `unknown`，只报状态，不报路径或版本列表；
+镜像不带该文件时整段省略。
 节点数值（`platform/src/personal_cloud/observer/metrics.py`）只含数字：累计 CPU 时间、负载、内存与 swap、文件系统、
 物理网卡合计字节数（不发送网卡名）、boot ID 与 uptime，以及按声明别名汇总的 CPU 与内存
 （metrics.k8s.io，最多 16 个）。读不到的部分直接省略，不猜测为零。
