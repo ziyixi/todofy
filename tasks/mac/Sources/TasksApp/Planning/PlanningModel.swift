@@ -387,9 +387,10 @@ final class PlanningModel {
         let siblings = ordered.filter {
             $0.projectId == moved.projectId && $0.sectionId == moved.sectionId && $0.parentId == moved.parentId
         }
-        let positions = siblings.map(\.sortOrder).sorted()
+        let positions = siblings.map { $0.sortOrder ?? 0 }.sorted()
         return zip(siblings, positions).compactMap { task, position in
-            position == task.sortOrder ? nil : .with { $0.name = "tasks/\(task.id)"; $0.etag = task.etag; $0.sortOrder = position }
+            position == (task.sortOrder ?? 0)
+                ? nil : .with { $0.name = "tasks/\(task.id)"; $0.etag = task.etag; $0.sortOrder = position }
         }
     }
 }
