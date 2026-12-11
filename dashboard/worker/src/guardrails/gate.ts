@@ -21,9 +21,12 @@
  *
  * Home's pages (`home`, the owner behind Access, CSRF checked by the owner API): every decision on any item, an
  * approval with the owner's passkey proof for exactly it (`approve`, or `home_op` for what only Home takes:
- * ../passkeys.ts) spent last, after every other check passed; a switch down at once and up only with a proof and while
- * no incident that lowered it is open (setSwitch); an incident cleared with a proof (clearIncident); a change undone
- * (undoChange). Home's writes take request ids and count towards none of the owner's caps.
+ * ../passkeys.ts) spent last, after every other check passed, and so the close or shelve of an item of the security
+ * class or of a critical one whose condition is present (`decide`); a switch down at once and up only with a proof and
+ * while no incident that lowered it is open (setSwitch); an incident cleared with a proof (clearIncident); a change
+ * undone with a proof (undoChange: only the guard's shed has an undo, and undoing it relaxes). Home's writes take
+ * request ids and count towards none of the owner's caps. purposeOpen tells the passkeys whether such an action could
+ * take a proof now, so that no proof is asked for one that could not.
  *
  * Home's self-test item (selftest.ts) is the exception to the switches: the agent writes it at the agent mode
  * `read_only` and the owner at the command switch `read_only` (neither at `off`), and `ops_selftest` creates or resets
@@ -190,10 +193,11 @@ export interface ClearInput {
   readonly incident: unknown;
   readonly proof?: string;
 }
-/** Home's undo of a change in effect. */
+/** Home's undo of a change in effect, with the owner's passkey proof for exactly it. */
 export interface UndoInput {
   readonly request_id: string;
   readonly change_id: unknown;
+  readonly proof?: string;
 }
 export interface CommandInput {
   readonly request_id: string;
@@ -1515,6 +1519,10 @@ export class Guardrails {
             : decision.kind === 'close'
               ? { kind: 'close', reason: decision.reason }
               : { kind: 'owner_done' };
+      if (via === 'home' && (event.kind === 'close' || event.kind === 'shelve')) {
+        const denied = this.decideDenied(item, event, proof, now);
+        if (denied !== null) return this.refuse(ref, number, op, now, denied);
+      }
       const outcome = this.inbox.step(number, item.etag, event, ref, now);
       return outcome.ok ? { ok: true, item: itemRef(outcome.item) } : refused(outcome.code);
     }
@@ -1694,7 +1702,7 @@ export class Guardrails {
       case 'owner_question':
         return this.ownerQuestion(ref, requestId, command, now);
       case 'undo':
-        return this.undo(ref, requestId, command.change_id, now);
+        return this.undo(ref, requestId, command.change_id, now, null);
       case 'tighten':
         return this.tighten(ref, requestId, policy, command, now);
     }
@@ -1770,6 +1778,7 @@ export class Guardrails {
     requestId: string,
     changeId: string,
     now: number,
+    proof: ProofInput,
   ): Outcome<{ applied: string; run_id: string }> {
     const change = this.ledger.get(changeId);
     if (change === null || !inEffect(change, now)) return this.refuse(ref, null, 'undo', now, 'change_not_found');
@@ -1783,6 +1792,11 @@ export class Guardrails {
       (operation) => operation.entry === change.app && operation.id === change.op,
     );
     if (def?.method !== 'set_guard') return this.refuse(ref, null, 'undo', now, 'not_yet_available');
+    // Undoing the shed relaxes the guard: on Home it takes the owner's passkey proof for exactly this change, spent last.
+    if (ref.via === 'home') {
+      const denied = this.proofDenied(proof, { kind: 'undo', change: change.run_id }, now);
+      if (denied !== null) return this.refuse(ref, null, 'undo', now, denied);
+    }
     const runId = newId('op');
     this.ledger.record({
       run_id: runId,
@@ -1905,6 +1919,72 @@ export class Guardrails {
     return this.security(this.validPolicy(), item);
   }
 
+  /** Whether closing or shelving `item` on Home takes the owner's passkey: one of the security class, or critical and present. */
+  decideNeedsProof(item: Item): boolean {
+    return this.isSecurity(item) || (item.severity === 'critical' && item.active);
+  }
+
+  /**
+   * Why Home's close or shelve of `item` is refused before it steps (null: it may step): for an item that takes the
+   * owner's passkey (decideNeedsProof), what the inbox would refuse, then the proof for exactly that decision, spent last.
+   */
+  private decideDenied(
+    item: Item,
+    event: Extract<ItemEvent, { kind: 'close' | 'shelve' }>,
+    proof: ProofInput,
+    now: number,
+  ): GuardCode | null {
+    if (!this.decideNeedsProof(item)) return null;
+    const dry = decide(item, event, 'owner', now, { policy: this.inbox.policy() });
+    if (!dry.ok) return dry.code;
+    return this.proofDenied(proof, { kind: 'decide', item: item.id, decision: event.kind }, now);
+  }
+
+  /**
+   * Whether the Home action `purpose` names could take the owner's passkey proof now (../passkeys.ts asks before it
+   * issues a challenge): an option the owner may approve now with that purpose; a switch going up while no incident
+   * keeps it down; an open incident; a change in effect Home can undo; an item whose close or shelve takes a proof.
+   * Any other purpose is not the guardrails' to judge (true).
+   */
+  purposeOpen(purpose: PasskeyPurpose, now: number): boolean {
+    switch (purpose.kind) {
+      case 'approve':
+      case 'home_op': {
+        const number = parseItemId(purpose.item);
+        const item = number === null ? null : this.inbox.get(number);
+        return (
+          item !== null &&
+          this.homeApprovable(item).some(
+            (option) =>
+              option.plan_id === purpose.plan_id &&
+              option.fingerprint === purpose.fingerprint &&
+              option.home_only === (purpose.kind === 'home_op'),
+          )
+        );
+      }
+      case 'switch':
+        return (
+          isSwitchName(purpose.setting) &&
+          isSwitchValue(purpose.setting, purpose.value) &&
+          this.raising(purpose.setting, purpose.value, this.state()) &&
+          this.switches.blocking(purpose.setting).length === 0
+        );
+      case 'clear_incident':
+        return isIncidentName(purpose.incident) && this.switches.incidents()[purpose.incident] !== undefined;
+      case 'undo': {
+        const change = this.ledger.get(purpose.change);
+        return change !== null && inEffect(change, now) && this.undoable(change);
+      }
+      case 'decide': {
+        const number = parseItemId(purpose.item);
+        const item = number === null ? null : this.inbox.get(number);
+        return item !== null && this.decideNeedsProof(item);
+      }
+      default:
+        return true;
+    }
+  }
+
   /** What Home's pages read of the guardrails: the switches, the open incidents, the changes in effect and the agent's health. */
   homeFacts(now: number): HomeFacts {
     const state = this.state();
@@ -1979,10 +2059,7 @@ export class Guardrails {
     now: number,
   ): Outcome<{ switch: SwitchView }> {
     const state = this.state();
-    const order = SWITCH_ORDER[name];
-    const base = this.switches.stored()[name]?.value ?? state.policy?.policy.defaults[name];
-    const raising = base === undefined ? value !== 'off' : order.indexOf(value) > order.indexOf(base);
-    if (raising) {
+    if (this.raising(name, value, state)) {
       if (this.switches.blocking(name).length > 0) return this.refuse(ref, null, 'switch', now, 'incident_open');
       const denied = this.proofDenied(proof, { kind: 'switch', setting: name, value }, now);
       if (denied !== null) return this.refuse(ref, null, 'switch', now, denied);
@@ -1992,6 +2069,13 @@ export class Guardrails {
     }
     this.audit(ref, null, 'switch', { [name]: value }, 'ok', now);
     return { ok: true, switch: this.switchView(name, state) };
+  }
+
+  /** Whether setting `name` to `value` raises it above the value stored (or, with none, the policy's default). */
+  private raising(name: SwitchName, value: SwitchValue, state: PolicyState): boolean {
+    const order = SWITCH_ORDER[name];
+    const base = this.switches.stored()[name]?.value ?? state.policy?.policy.defaults[name];
+    return base === undefined ? value !== 'off' : order.indexOf(value) > order.indexOf(base);
   }
 
   /**
@@ -2033,12 +2117,23 @@ export class Guardrails {
     });
   }
 
-  /** Home's undo of a change in effect, one made on Home too (only the guard's shed has an undo so far). */
+  /**
+   * Home's undo of a change in effect, one made on Home too (only the guard's shed has an undo so far), with the owner's
+   * passkey proof for exactly it.
+   */
   async undoChange(via: Via, input: UndoInput, now: number): Promise<Outcome<{ applied: string; run_id: string }>> {
     if (via !== 'home') return refused('connection_not_allowed');
-    if (!isObject(input) || !isId(input.request_id) || !isId(input.change_id)) return refused('invalid_input');
+    if (
+      !isObject(input) ||
+      !isId(input.request_id) ||
+      !isId(input.change_id) ||
+      (input.proof !== undefined && typeof input.proof !== 'string')
+    )
+      return refused('invalid_input');
     const changeId = input.change_id;
     const digest = await digestOf({ tool: 'undo', change_id: changeId });
+    // The proof is not part of the request's digest: a repeat of the same request with another proof answers the first result.
+    const proof = await proofInput(input.proof);
     const ref: AuditRef = { via, request_id: input.request_id };
     return this.storage.transactionSync(() => {
       const replay = this.requests.replay(input.request_id, digest);
@@ -2047,7 +2142,7 @@ export class Guardrails {
       const outcome =
         this.validPolicy() === null
           ? this.refuse(ref, null, 'undo', now, 'policy_unavailable')
-          : this.undo(ref, input.request_id, changeId, now);
+          : this.undo(ref, input.request_id, changeId, now, proof);
       this.requests.remember(input.request_id, digest, 'exempt', outcome.ok, outcome, now);
       return outcome;
     });

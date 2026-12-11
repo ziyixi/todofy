@@ -145,6 +145,7 @@ import { changesView, pollChanges, storedChanges } from './infra-changes.ts';
 import { isSecurityCode } from './items/brief.ts';
 import { observedConditions, projectItems, type InboxCondition } from './items/project.ts';
 import { ITEM_SCHEMA, type InboxPolicy, type Item, type Via } from './items/schema.ts';
+import { recordAudit } from './items/audit.ts';
 import {
   hashProof,
   PASSKEY_SCHEMA,
@@ -152,7 +153,10 @@ import {
   Passkeys,
   type AssertionInput,
   type CreationOptions,
+  type PasskeyAuditEvent,
   type PasskeyOutcome,
+  type PasskeyPurpose,
+  type PasskeyRefusal,
   type PasskeyStatusView,
   type PasskeyView,
   type ProofCheck,
@@ -412,10 +416,12 @@ export type StartCanaryOutcome =
   | { readonly ok: false; readonly code: 'canary_disabled' | 'canary_active' | 'canary_limit' | 'request_id_reused' };
 export type GuardOverrideOutcome =
   | { readonly ok: true; readonly guard: GuardView }
-  | { readonly ok: false; readonly code: 'request_id_reused' | 'guard_unavailable' };
+  | { readonly ok: false; readonly code: 'request_id_reused' | 'guard_unavailable' | ProofCheckRefusal };
 export type SwitchQuotaPlanOutcome =
   | { readonly ok: true; readonly body: string; readonly etag: string }
-  | { readonly ok: false; readonly code: 'request_id_reused' };
+  | { readonly ok: false; readonly code: 'request_id_reused' | ProofCheckRefusal };
+/** Why an owner write that takes the owner's passkey was refused: none given, or its proof's refusal. */
+export type ProofCheckRefusal = ProofRefusal | Extract<PasskeyRefusal, 'passkey_required'>;
 export type WebsiteSyncOutcome =
   | { readonly ok: true; readonly request: WebsiteSyncRequestResult }
   | { readonly ok: false; readonly code: 'request_id_reused' };
@@ -555,6 +561,8 @@ export class HomeState extends DurableObject<Env> {
   private policyLoad: Promise<void> | null = null;
   /** The owner's passkeys (passkeys.ts): the registration window and the host are the deployment's, fixed per instance. */
   private readonly passkeys: Passkeys;
+  /** The guardrails Home's pages and OpsAgentApi's calls share; the passkeys ask them whether a purpose can act now. */
+  private readonly guardrails: Guardrails;
   /** Home's pages of the inbox (ops-home.ts), on the same guardrails as OpsAgentApi's calls. */
   private readonly home: OpsHome;
   /** The usage history's tables (usage-history.ts). */
@@ -616,7 +624,21 @@ export class HomeState extends DurableObject<Env> {
     };
     const readRows = <T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) =>
       this.rows<T>(query, ...bindings);
-    this.passkeys = new Passkeys(ctx.storage, passkeyConfig(publicHost(env), env));
+    // The passkeys' registrations, removals and proofs go to the inbox's audit (codes and labels only), as Home's writes.
+    this.passkeys = new Passkeys(ctx.storage, passkeyConfig(publicHost(env), env), {
+      audit: (event: PasskeyAuditEvent, now: number) => {
+        recordAudit(ctx.storage.sql, {
+          at: now,
+          ref: { via: 'home', request_id: `pk-${crypto.randomUUID()}` },
+          item: event.item,
+          op: event.op,
+          params: event.params,
+          result: 'ok',
+          verify: null,
+        });
+      },
+      actionable: (purpose, now) => this.purposeOpen(purpose, now),
+    });
     // The self-test item's synthetic operations are declared to the guardrails only (guardrails/selftest.ts); Home's
     // pages spend the owner's passkey proofs through them.
     const guarded = withSelftestOps(this.registry);
@@ -629,6 +651,7 @@ export class HomeState extends DurableObject<Env> {
       registry: guarded,
       proofs: this.passkeys,
     });
+    this.guardrails = guardrails;
     const lastTickAt = (): number | null => (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at;
     this.usageHistory = new UsageStore(ctx.storage.sql, readRows, this.registry);
     this.home = new OpsHome({
@@ -888,14 +911,16 @@ export class HomeState extends DurableObject<Env> {
   }
 
   /**
-   * OverrideGuard for one app: force shed for 24 h, or clear and suppress the automatic shed until 00:00 UTC. With a
-   * `requestId` already answered (AIP-155), the first answer again.
+   * OverrideGuard for one app: force shed for 24 h, or clear and suppress the automatic shed until 00:00 UTC, which
+   * relaxes the guard and takes the owner's passkey proof for exactly that app (purpose `guard_clear`), spent after
+   * every other check. With a `requestId` already answered (AIP-155), the first answer again.
    */
   setGuardOverride(
     app: OpsApp,
     level: GuardLevel,
     at: number | null = null,
     requestId: string | null = null,
+    proof = '',
   ): Promise<GuardOverrideOutcome> {
     return this.serialize(async (): Promise<GuardOverrideOutcome> => {
       this.refuseWhileRestoring();
@@ -906,6 +931,10 @@ export class HomeState extends DurableObject<Env> {
       if (replay !== null) return { ok: true, guard: replay as GuardView };
       // A listed app whose status has been seen with the capability: otherwise no setGuard could carry the override.
       if (!this.canGuard(app) || this.statusDoc(app).status === null) return { ok: false, code: 'guard_unavailable' };
+      if (level === 'normal') {
+        const denied = await this.proofDenied(proof, { kind: 'guard_clear', app }, now);
+        if (denied !== null) return { ok: false, code: denied };
+      }
       // A shed the queue set (op-queue.ts) that this override replaces is no longer a change in effect.
       const replaced = this.doc<GuardOverrideDoc>(`guard_override:${app}`)?.run_id;
       if (replaced !== undefined) this.queue.ledger.markUndone(replaced, now);
@@ -927,12 +956,15 @@ export class HomeState extends DurableObject<Env> {
   /**
    * SwitchQuotaPlan: persists the active billing plan (`free` or `paid`) and optional renewal anchor day,
    * re-evaluates automatic guard & digest against the selected plan's allowances, and answers the updated CloudflareView.
+   * Either plan changes what the guard sheds, so it takes the owner's passkey proof for exactly that plan (purpose
+   * `quota_plan`).
    */
   switchQuotaPlan(
     plan: QuotaPlan,
     at: number | null = null,
     requestId: string | null = null,
     billingAnchorDay: number | null = null,
+    proof = '',
   ): Promise<SwitchQuotaPlanOutcome> {
     return this.serialize(async (): Promise<SwitchQuotaPlanOutcome> => {
       this.refuseWhileRestoring();
@@ -941,6 +973,8 @@ export class HomeState extends DurableObject<Env> {
       const replay = this.replay(requestId, 'switch_quota_plan', now, inputKey);
       if (replay === 'reused') return { ok: false, code: 'request_id_reused' };
       if (replay !== null) return { ok: true, ...(replay as { body: string; etag: string }) };
+      const denied = await this.proofDenied(proof, { kind: 'quota_plan', value: plan }, now);
+      if (denied !== null) return { ok: false, code: denied };
       const meta = this.doc<MetaDoc>('meta') ?? NO_META;
       this.putDoc(
         'meta',
@@ -965,6 +999,31 @@ export class HomeState extends DurableObject<Env> {
       this.remember(requestId, 'switch_quota_plan', answer, now, inputKey);
       return { ok: true, ...answer };
     });
+  }
+
+  /** Why the owner's passkey proof does not take `purpose` (null: it does, and is spent): none given, or its check. */
+  private async proofDenied(proof: string, purpose: PasskeyPurpose, now: number): Promise<ProofCheckRefusal | null> {
+    if (proof === '') return 'passkey_required';
+    const checked = await this.passkeys.verifyProof(proof, purpose, now);
+    return checked === 'ok' ? null : checked;
+  }
+
+  /**
+   * Whether the action `purpose` names could take the owner's passkey proof now (the passkeys ask before they issue a
+   * challenge, passkeys.ts PasskeyHooks): an app's shed clearable by the guard override; the stored VPS signing key; a
+   * quota plan (always); the guardrails' purposes as they judge them (gate.ts purposeOpen).
+   */
+  private purposeOpen(purpose: PasskeyPurpose, now: number): boolean {
+    switch (purpose.kind) {
+      case 'guard_clear': {
+        const app = GUARD_APPS.find((entry) => entry === purpose.app);
+        return app !== undefined && this.canGuard(app) && this.statusDoc(app).status !== null;
+      }
+      case 'rotate_platform_ops_key':
+        return this.platformKey.stored()?.key_id === purpose.key_id;
+      default:
+        return this.guardrails.purposeOpen(purpose, now);
+    }
   }
 
   /** Website receipts persist across all retries; other mutation answers expire after 24 h. */
@@ -1097,10 +1156,10 @@ export class HomeState extends DurableObject<Env> {
       return this.passkeys.status(at ?? Date.now());
     });
   }
-  startPasskeyRegistration(at: number | null = null): Promise<StartRegistrationOutcome> {
+  startPasskeyRegistration(proof = '', at: number | null = null): Promise<StartRegistrationOutcome> {
     return this.serialize(() => {
       this.refuseWhileRestoring();
-      return this.passkeys.startRegistration(at ?? Date.now());
+      return this.passkeys.startRegistration(at ?? Date.now(), proof);
     });
   }
   finishPasskeyRegistration(input: RegistrationInput, at: number | null = null): Promise<FinishRegistrationOutcome> {
@@ -1176,10 +1235,15 @@ export class HomeState extends DurableObject<Env> {
       return this.home.setSwitch(name, value, proof, requestId, at ?? Date.now());
     });
   }
-  undoOpsChange(name: string, requestId: string, at: number | null = null): Promise<HomeAnswer<unknown>> {
+  undoOpsChange(
+    name: string,
+    proof: string | undefined,
+    requestId: string,
+    at: number | null = null,
+  ): Promise<HomeAnswer<unknown>> {
     return this.serialize(() => {
       this.refuseWhileRestoring();
-      return this.home.undo(name, requestId, at ?? Date.now());
+      return this.home.undo(name, proof, requestId, at ?? Date.now());
     });
   }
   clearOpsIncident(
