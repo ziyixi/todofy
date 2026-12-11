@@ -357,10 +357,7 @@ async function run(origin: string, up: FakeUpstream, setClock: (now: number) => 
   await step(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1) - now);
   check(checkPriority(deferredId, 'p2'), 'the next UTC month resumes pending classification');
   const old = await fetch(`${origin}/api/v1/labels`);
-  check(
-    old.status === 404 && (await old.text()).includes('NOT_FOUND'),
-    'the retired /api/v1 paths answer NOT_FOUND',
-  );
+  check(old.status === 404 && (await old.text()).includes('NOT_FOUND'), 'the retired /api/v1 paths answer NOT_FOUND');
   up.gmail.grants.clear();
   await step(2 * 60 * MINUTE);
   await step();
