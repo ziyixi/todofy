@@ -456,6 +456,7 @@ js_library(
     srcs = [":components/TaskRow.tsx"],
     deps = [
         ":src__api",
+        ":src__components__DeleteChoice",
         ":src__components__Dialog",
         ":src__components__TaskDrag",
         ":src__components__TaskMenu",

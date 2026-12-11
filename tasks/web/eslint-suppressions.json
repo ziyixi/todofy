@@ -83,11 +83,6 @@
       "count": 1
     }
   },
-  "src/components/TaskChildRow.tsx": {
-    "react-hooks/refs": {
-      "count": 3
-    }
-  },
   "src/components/TaskDialog.tsx": {
     "complexity": {
       "count": 2
@@ -123,20 +118,6 @@
     },
     "max-lines-per-function": {
       "count": 1
-    }
-  },
-  "src/components/TaskRow.tsx": {
-    "complexity": {
-      "count": 1
-    },
-    "jsx-a11y/no-noninteractive-element-interactions": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "react-hooks/refs": {
-      "count": 3
     }
   },
   "src/components/TaskSelectionBar.tsx": {
