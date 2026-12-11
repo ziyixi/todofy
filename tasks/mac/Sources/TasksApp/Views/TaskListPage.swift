@@ -10,7 +10,7 @@ struct TaskListPage: View {
     @FocusState private var searchFocused: Bool
 
     private var board: Bool {
-        model.route.page == .upcoming && (layout.isEmpty ? (NSScreen.main?.frame.width ?? 0) >= 1200 : layout == "board")
+        model.route.page == .upcoming && layout == "board"
     }
 
     var body: some View {
@@ -23,6 +23,18 @@ struct TaskListPage: View {
                         UpcomingBoard(start: model.effectiveUpcomingDate, context: context)
                     }
                     .pageColumn(Theme.boardWidth)
+                }
+            } else if model.route.page == .upcoming {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            top
+                            UpcomingAgenda(start: model.effectiveUpcomingDate, context: context) { day in
+                                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(day, anchor: .top) }
+                            }
+                        }
+                        .pageColumn()
+                    }
                 }
             } else {
                 ScrollView {
@@ -92,6 +104,7 @@ struct TaskListPage: View {
             HStack(alignment: .top, spacing: 12) {
                 PageTitle(title: model.title, subtitle: subtitle)
                 Spacer()
+                if model.route.page == .upcoming { weekSwitcher.padding(.top, 4) }
                 actions.padding(.top, 4)
             }
             if model.route.page == .search {
@@ -106,7 +119,6 @@ struct TaskListPage: View {
                 .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.border))
                 .onAppear { searchFocused = true }
             }
-            if model.route.page == .upcoming { weekSwitcher }
             if model.selecting { SelectionBar(visibleIds: visibleIds) }
             if !model.listError.isEmpty {
                 HStack {
@@ -124,6 +136,7 @@ struct TaskListPage: View {
         let count = open == 1 ? "1 task" : "\(open) tasks"
         switch model.route.page {
         case .today: return "\(TaskDates.longDate(model.today)) · \(count)"
+        case .upcoming: return "\(TaskDates.weekRange(model.effectiveUpcomingDate)) · \(count)"
         case .project where model.catalog.projects.first(where: { $0.id == model.route.id })?.archived == true:
             return "Archived project"
         case .search, .completed: return ""
@@ -202,16 +215,16 @@ struct TaskListPage: View {
 
     private var weekSwitcher: some View {
         @Bindable var model = model
-        return HStack {
-            Text(TaskDates.monthYear(model.effectiveUpcomingDate)).font(.system(size: 15, weight: .semibold))
-            Spacer()
+        return HStack(spacing: 4) {
             Picker("Upcoming layout", selection: Binding(get: { board ? "board" : "list" }, set: { layout = $0 })) {
                 Text("List").tag("list")
                 Text("Board").tag("board")
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            .controlSize(.small)
             .frame(width: 120)
+            .padding(.trailing, 6)
             Button {
                 model.upcomingDate = TaskDates.shift(model.effectiveUpcomingDate, days: -7)
             } label: {
@@ -226,6 +239,7 @@ struct TaskListPage: View {
             }
             .help("Next week")
         }
+        .controlSize(.small)
     }
 
     /// Rows grouped as TaskList does: by date on Upcoming ("Overdue · …", "… · Weekday", No date last), by section in
@@ -309,6 +323,166 @@ enum TaskGrouping {
             }
         }
         return order.map { ($0, buckets[$0] ?? []) }
+    }
+}
+
+/// Upcoming as an agenda (the Mac's list layout): a week strip, then one section per day with a large date beside its
+/// tasks; a day with nothing planned takes a single line. A day, in the strip or the agenda, takes dropped tasks.
+struct UpcomingAgenda: View {
+    @Environment(AppModel.self) private var model
+    let start: String
+    let context: RowContext
+    let scrollTo: (String) -> Void
+
+    var body: some View {
+        let days = (0..<7).map { TaskDates.shift(start, days: $0) }
+        let byDay = Dictionary(grouping: model.tasks) { TaskDates.due($0) }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                ForEach(days, id: \.self) { day in
+                    stripDay(day, count: byDay[day]?.count ?? 0)
+                }
+            }
+            .overlay(alignment: .bottom) { Rectangle().fill(Palette.border).frame(height: 1) }
+            .padding(.bottom, 2)
+            if model.catalogLoading || (model.loading && model.tasks.isEmpty) {
+                Label("Loading tasks…", systemImage: "hourglass").foregroundStyle(Palette.muted).padding(.vertical, 12)
+            }
+            ForEach(days, id: \.self) { day in
+                AgendaDay(day: day, items: byDay[day] ?? [], context: context).id(day)
+            }
+            Button {
+                model.upcomingDate = TaskDates.shift(start, days: 7)
+            } label: {
+                HStack(spacing: 4) {
+                    Text("Next week")
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.muted)
+                .padding(.vertical, 14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, AgendaDay.dateWidth)
+        }
+    }
+
+    private func stripDay(_ day: String, count: Int) -> some View {
+        let today = day == model.today
+        return Button { scrollTo(day) } label: {
+            VStack(spacing: 1) {
+                Text(today ? "Today" : TaskDates.shortWeekday(day))
+                    .font(.system(size: 11, weight: today ? .semibold : .regular))
+                    .foregroundStyle(today ? Palette.accent : Palette.muted)
+                Text(TaskDates.dayNumber(day))
+                    .font(.system(size: 17, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(today ? Palette.accent : Palette.fg)
+                HStack(spacing: 3) {
+                    ForEach(0..<min(count, 4), id: \.self) { _ in
+                        Circle().fill(today ? Palette.accent : Palette.subtle.opacity(0.7)).frame(width: 4, height: 4)
+                    }
+                }
+                .frame(height: 4)
+                .padding(.top, 3)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 8)
+            .padding(.bottom, 9)
+            .overlay(alignment: .bottom) {
+                if today { Rectangle().fill(Palette.accent).frame(height: 2) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("\(TaskDates.longDate(day)) · \(count == 1 ? "1 task" : "\(count) tasks")")
+        .dropDestination(for: String.self) { ids, _ in
+            Task {
+                for id in ids {
+                    if let task = model.tasks.first(where: { $0.id == id }) { await model.dropOnDay(task, date: day) }
+                }
+            }
+            return !ids.isEmpty
+        }
+    }
+}
+
+/// One agenda day: the date numeral and weekday on the left, the day's rows on the right; an empty day is one line.
+private struct AgendaDay: View {
+    @Environment(AppModel.self) private var model
+    static let dateWidth: CGFloat = 84
+    let day: String
+    let items: [TaskItem]
+    let context: RowContext
+    @State private var hover = false
+    @State private var dropping = false
+
+    var body: some View {
+        let today = day == model.today
+        Group {
+            if items.isEmpty {
+                HStack(spacing: 0) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(TaskDates.dayNumber(day)).font(.system(size: 15, weight: .medium)).monospacedDigit()
+                        Text(today ? "Today" : TaskDates.shortWeekday(day)).font(.system(size: 12))
+                    }
+                    .foregroundStyle(today ? Palette.accent : Palette.subtle)
+                    .frame(width: Self.dateWidth, alignment: .leading)
+                    Text("Nothing planned").font(.system(size: 12.5)).foregroundStyle(Palette.subtle)
+                    Spacer()
+                    addButton.opacity(hover ? 1 : 0)
+                }
+                .frame(height: 38)
+            } else {
+                HStack(alignment: .top, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(TaskDates.dayNumber(day))
+                                .font(.system(size: 30, weight: .light)).monospacedDigit()
+                                .tracking(-0.5)
+                                .foregroundStyle(today ? Palette.accent : Palette.fg)
+                            Spacer(minLength: 0)
+                            addButton.opacity(hover ? 1 : 0).padding(.trailing, 10)
+                        }
+                        Text(today ? "Today · \(TaskDates.shortWeekday(day))" : TaskDates.weekdayName(day))
+                            .font(.system(size: 11.5, weight: today ? .semibold : .regular))
+                            .foregroundStyle(today ? Palette.accent : Palette.muted)
+                    }
+                    .frame(width: Self.dateWidth, alignment: .leading)
+                    .padding(.top, 12)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(items, id: \.id) { task in
+                            TaskTreeRow(task: task, peers: items, context: context)
+                        }
+                    }
+                    .padding(.top, 4)
+                }
+            }
+        }
+        .background(dropping ? Palette.accentBg.opacity(0.5) : Color.clear)
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .dropDestination(for: String.self) { ids, _ in
+            Task {
+                for id in ids {
+                    if let task = model.tasks.first(where: { $0.id == id }) { await model.dropOnDay(task, date: day) }
+                }
+            }
+            return !ids.isEmpty
+        } isTargeted: { dropping = $0 }
+    }
+
+    private var addButton: some View {
+        Button { model.addTask(on: day) } label: {
+            Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Palette.accent)
+                .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Add a task on \(TaskDates.longDate(day))")
+        .accessibilityLabel("Add task on \(TaskDates.longDate(day))")
     }
 }
 
