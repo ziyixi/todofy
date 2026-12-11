@@ -40,13 +40,5 @@
     "max-lines-per-function": {
       "count": 1
     }
-  },
-  "src/recurrence-controls.ts": {
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
-    }
   }
 }
