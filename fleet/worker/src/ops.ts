@@ -19,7 +19,7 @@ export class Ops extends WorkerEntrypoint<Env> {
  * Fleet does not report for is refused, so a new VPS app needs no class here.
  */
 export class VpsOps extends WorkerEntrypoint<Env> {
-  private app(): string {
+  protected app(): string {
     const props: unknown = this.ctx.props;
     const app = typeof props === 'object' && props !== null ? (props as { app?: unknown }).app : undefined;
     if (typeof app !== 'string' || !STATUS_APPS.includes(app)) throw new Error('invalid_input');
@@ -31,5 +31,21 @@ export class VpsOps extends WorkerEntrypoint<Env> {
   }
   setGuard(): never {
     throw new Error('invalid_input');
+  }
+}
+
+/**
+ * The per-app adapters Home bound before VpsOps. Main's pipeline releases Fleet before Home, so they stay for the
+ * release in between; remove them once Home's VpsOps bindings are live.
+ */
+export class NewsletterOps extends VpsOps {
+  protected override app(): string {
+    return 'newsletter';
+  }
+}
+
+export class CodexGatewayOps extends VpsOps {
+  protected override app(): string {
+    return 'codex-gateway';
   }
 }
