@@ -366,10 +366,22 @@ only = "mac"
 why = "A Dock icon belongs to the Mac app."
 
 [[feature]]
+id = "reminders.settings"
+title = "Reminder settings: timed reminders, lead, daily summary"
+rpcs = ["GetReminderSettings", "UpdateReminderSettings"]
+
+[[feature]]
+id = "reminders.push-devices"
+title = "Push devices: register, list, test, remove"
+rpcs = ["ListPushDevices", "CreatePushDevice", "DeletePushDevice", "TestPushDevice"]
+only = "web"
+why = "Web Push registers a browser or the home-screen app; the Mac app notifies locally (mac.notifications)."
+
+[[feature]]
 id = "mac.notifications"
-title = "Local notifications at timed tasks"
+title = "Reminders as local notifications, following the reminder settings"
 only = "mac"
-why = "Scheduled on the Mac itself; the web would need push."
+why = "Scheduled on the Mac itself; the web and the iPhone get the same reminders as Web Push (reminders.push-devices)."
 
 [[feature]]
 id = "mac.widget"
