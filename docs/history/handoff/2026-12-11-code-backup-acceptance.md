@@ -1,8 +1,8 @@
 # Code backup: first live run
 
 Branch: none
-Status: follow-up
-Updated: 2026-12-11
+Status: merged
+Archived: 2026-12-11
 
 The daily code backup (`tools/code-backup`, archived as `docs/history/handoff/2026-12-11-code-backup.md`) merged; its
 first upload needs Storage's release with the derived Worker secret `CODE_BACKUP_KEY`.
@@ -12,8 +12,9 @@ failed at once with `secret_missing`: the Fleet report key is a `production` env
 now runs in that environment with `deployment: false` (no deployment record; release receipts filter on
 `task=deploy:<app>` anyway), and branch pushes run a separate dry-run job outside it.
 
-## Remaining
+## Accepted 2026-12-11
 
-1. A dispatched `Code backup` run on `main` ends `done` (mode `upload`) with both repositories and a passed drill.
-2. Home: Storage reports `code_backup_age_hours` and `code_drill_age_hours` near 0 and no `code_backup_stale` or
-   `code_drill_stale`; `/namespaces/code-copies/` holds the run's folder, `assets/` and a `drills/` marker.
+1. The dispatched `Code backup` upload on `main` (after the environment fix) ended `done` in 85 s: both repositories
+   in full (863 refs), 76 release assets uploaded, 149 MB, and the drill from Storage reads passed.
+2. Home's 18:30 UTC round read Storage's `code_backup_age_hours` 0 and `code_drill_age_hours` 0, with neither
+   `code_backup_stale` nor `code_drill_stale`.
