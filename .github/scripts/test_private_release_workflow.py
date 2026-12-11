@@ -559,7 +559,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             )
             needs = {
                 key.value: "INFRA" in {name.id for name in ast.walk(value) if isinstance(name, ast.Name)}
-                for key, value in zip(table.keys, table.values)
+                for key, value in zip(table.keys, table.values, strict=True)
             }
             self.assertEqual({op for op, uses in needs.items() if uses and not op.startswith("qua" + "nt-")}, infra)
         ops = workflow_data(ROOT / ".github/workflows/private-ops.yml")

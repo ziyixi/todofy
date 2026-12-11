@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import functools
 import hashlib
 import hmac
 import importlib.util
@@ -414,7 +415,7 @@ def command_token_check(
         token = env.get(name, "")
         if not token:
             raise Refused(f"set {name} in the environment")
-        days = token_days_left(account_id, lambda path, token=token: get(token, path), moment)
+        days = token_days_left(account_id, functools.partial(get, token), moment)
         if days is not None and days < TOKEN_EXPIRY_WARNING_DAYS:
             expiring.append(name)
     for name in expiring:

@@ -1067,7 +1067,13 @@ exec "$SYNTHETIC_GIT" "$@"
             ["bash", "-e", "-c", script],
             cwd=ROOT,
             env={
-                **{key: value for key, value in os.environ.items() if not key.startswith("PRIVATE_")},
+                # A runner's python3 keeps a script's own directory on its import path (the seal tool imports its
+                # neighbour); rules_python's safe path would drop it.
+                **{
+                    key: value
+                    for key, value in os.environ.items()
+                    if not key.startswith("PRIVATE_") and key != "PYTHONSAFEPATH"
+                },
                 "PATH": f"{temporary / 'bin'}{os.pathsep}{os.environ['PATH']}",
                 "RUNNER_TEMP": str(temporary),
                 "HOME": str(temporary),
@@ -2374,6 +2380,7 @@ exec "$SYNTHETIC_GIT" "$@"
                 opened = subprocess.run(
                     [sys.executable, "-c", self.OPEN_SEALED, str(sealed), self.PRIVATE_TREE],
                     cwd=ROOT / "tools/bazel/ci",
+                    env={key: value for key, value in os.environ.items() if key != "PYTHONSAFEPATH"},
                     capture_output=True,
                     text=True,
                     check=True,
