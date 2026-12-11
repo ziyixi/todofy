@@ -146,6 +146,11 @@ describe('labels', () => {
     for (const metric of ['lineage_changed', 'lineage_unchecked', 'hold_days_left'])
       expect(isKnownCounter(metric), metric).toBe(true);
   });
+  it("names Storage's refused application keys and says a refusal never reaches the data", () => {
+    expect(signalLabel('machine_auth_refused')).toBe('存储拒绝了大量未知密钥');
+    expect(alertGuidance('machine_auth_refused', 'storage')?.next).toContain('不会触达数据');
+    for (const name of ['machine_refused_today', 'refused']) expect(isKnownCounter(name), name).toBe(true);
+  });
   it('names the offline copy warnings and their metrics, and says only fingerprints are compared', () => {
     expect(signalLabel('vault_copy_stale')).toBe('离线副本与在用凭据不一致');
     expect(signalLabel('vault_copy_unchecked')).toBe('离线副本无法核对');

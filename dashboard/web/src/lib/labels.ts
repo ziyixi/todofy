@@ -160,6 +160,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   vps_copy_stale: 'VPS 备份副本过旧',
   code_backup_stale: '代码仓库备份过旧',
   code_drill_stale: '代码仓库恢复演练过期',
+  machine_auth_refused: '存储拒绝了大量未知密钥',
   capability_unreported: '声明的能力没有上报',
   cluster_degraded: 'k3s 集群降级',
   cluster_unavailable: 'k3s 集群不可用',
@@ -534,6 +535,9 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   backup_verify_backup_at_ms: { label: '被校验备份完成时间', kind: 'count' },
   second_copy_at_ms: { label: '第二副本完成时间', kind: 'count' },
   second_copy_backup_at_ms: { label: '第二副本所含备份时间', kind: 'count' },
+  // Storage's refused application keys: today's (UTC) count, and machine_auth_refused's larger day
+  machine_refused_today: { label: '今日拒绝的未知密钥', kind: 'count' },
+  refused: { label: '一天内拒绝次数', kind: 'count' },
   // backup_verify_failed's metrics: each problem the verification found, counted by its code
   manifest_missing: { label: '清单缺失', kind: 'count' },
   manifest_invalid: { label: '清单无效', kind: 'count' },

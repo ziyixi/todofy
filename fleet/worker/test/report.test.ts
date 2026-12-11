@@ -1200,6 +1200,15 @@ describe('HTTP and receipt error surfaces (http.ts & receipt.ts)', () => {
     const unknownApi = await handleRequest(new Request('http://127.0.0.1/api/v1/unknown'), env);
     expect(unknownApi.status).toBe(404);
 
+    // A subpath of the receipt (which Access's bypass also covers) is no receipt: the owner surface answers it.
+    const receiptSubpath = await handleRequest(new Request(`http://127.0.0.1${REPORT_PATH}/extra`), env);
+    expect(receiptSubpath.status).toBe(404);
+    const postSubpath = await handleRequest(
+      new Request(`http://127.0.0.1${REPORT_PATH}/extra`, { method: 'POST', body: '{}' }),
+      env,
+    );
+    expect(postSubpath.status).toBe(405);
+
     // DO exception in fromState -> 503
     const brokenDoEnv: Env = {
       ...env,

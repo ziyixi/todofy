@@ -40,7 +40,8 @@ describe('the code backup key', () => {
     expect(await codeClient(KEY, await digest(KEY))).toMatchObject({
       id: CODE_CLIENT_ID,
       namespace: CODE_NAMESPACE,
-      access: Client_Access.READ_WRITE,
+      access: Client_Access.APPEND,
+      update_keys: '[]',
       revoked: 0,
     });
     expect(await codeClient(KEY, await digest('sto_' + 'o'.repeat(43)))).toBeNull();

@@ -182,6 +182,12 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
         explanation: 'R2 里最新的完整备份没有按时复制到 Dropbox 的第二副本，或最近一次复制失败；R2 里的备份不受影响。',
         next: '按提醒里的结果码查看（caller_not_allowed：Storage 还没有发布允许名单；quota_exceeded：Dropbox 配额已满；copy_conflict：Dropbox 里同名对象内容不同，不会覆盖），失败的复制一小时后从停下处重试（每份备份最多 3 次），之后等下一份备份；复制完成后该问题恢复。',
       };
+    case 'machine_auth_refused':
+      return {
+        explanation:
+          '一天内有很多带着格式正确、但不是任何在用密钥的请求打到 Storage 的机器接口，都在进入存储对象之前被拒绝；可能是已撤销的密钥仍在使用，也可能是有人在试密钥。',
+        next: '查看各应用是否用着已撤销的 Storage 密钥并换成新的；没有这样的应用就保持不动，拒绝不会触达数据。',
+      };
     case 'second_copy_retention_held':
       return {
         explanation:

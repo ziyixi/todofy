@@ -38,7 +38,8 @@ describe('the VPS backup key', () => {
     expect(client).toMatchObject({
       id: VPS_CLIENT_ID,
       namespace: VPS_NAMESPACE,
-      access: Client_Access.READ_WRITE,
+      access: Client_Access.APPEND,
+      update_keys: '[]',
       revoked: 0,
     });
     expect(await vpsClient(KEY, await digest(OTHER))).toBeNull();

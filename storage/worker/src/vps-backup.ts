@@ -68,11 +68,13 @@ export async function fixedClient(
   if (!machineKey(key) || hash !== (await digest(key))) return null;
   return {
     ...client,
-    access: Client_Access.READ_WRITE,
+    // An append key without update patterns (access.ts): it creates and never replaces.
+    access: Client_Access.APPEND,
     token_sha256: hash,
     create_time: 0,
     revoked: 0,
     last_use_time: 0,
+    update_keys: '[]',
   };
 }
 

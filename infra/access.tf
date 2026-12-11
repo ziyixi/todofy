@@ -264,8 +264,9 @@ output "personal_mcp_ops_bootstrap" {
 }
 
 # --- Fleet machine receipt ---------------------------------------------------------------------------
-# Only the exact receipt path bypasses interactive Access. The Worker independently verifies the
-# content-free signed POST receipt and rejects every other method/path; no owner API is bypassed.
+# The receipt path (and, as Access matches paths, any path under it) bypasses interactive Access. The Worker
+# routes only the exact path to the content-free signed POST receipt, verified independently; any other path meets
+# the owner check, so no owner API is bypassed.
 resource "cloudflare_zero_trust_access_policy" "fleet_receipt" {
   account_id = var.account_id
   name       = "Fleet signed receipt only"
@@ -301,8 +302,9 @@ resource "cloudflare_zero_trust_access_application" "fleet_receipt" {
 # Exactly recall's three machine routes bypass interactive Access (recall/docs/design.md section 2.1): the browser
 # extension's uploads, and the archive consumers' change feed and blobs. Each route has its own bearer token, which the
 # Worker compares by its SHA-256 digest before anything else, answering every other method and path under
-# /api/machine/ itself (404, 405); the owner API and the UI stay behind the application "recall". Exact paths as
-# Fleet's receipt has, and a wildcard only where the path carries a blob's archive path.
+# /api/machine/ itself (404, 405); the owner API and the UI stay behind the application "recall". Access lets the
+# paths under each listed route through too (a wildcard only where the path carries a blob's archive path); the Worker
+# routes exact paths and answers any other 404.
 resource "cloudflare_zero_trust_access_policy" "recall_machine" {
   account_id = var.account_id
   name       = "recall machine routes only"
@@ -338,7 +340,8 @@ resource "cloudflare_zero_trust_access_application" "recall_machine" {
   }
 }
 
-# Storage's three bearer-authenticated operations are the complete machine surface.
+# Storage's three bearer-authenticated operations are the complete machine surface. Access lets the paths under
+# them through too; the Worker refuses a key it does not hold before its Durable Object and routes exact paths.
 # Owner settings and the Dropbox callback remain under the owner application.
 resource "cloudflare_zero_trust_access_policy" "storage_machine" {
   account_id = var.account_id
