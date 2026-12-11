@@ -81,6 +81,9 @@ export const EDGES: readonly Edge[] = [
   // A fix run that finds no change of its own is needed (work in progress causes it, a project thread takes it, it went
   // away, or it is intended) sets the item aside until its time; a condition still present then opens it again.
   { event: 'fix_explained', from: 'approved_pending_fix', to: 'harmless', actor: 'agent' },
+  // The same for an item that waits for the owner because Home may not approve its change itself (a guarded path, an
+  // owner-only rule): a fix run that only explains it holds an explanation lock (../guardrails/gate-round.ts fixList).
+  { event: 'fix_explained', from: 'needs_owner', to: 'harmless', actor: 'agent' },
   { event: 'owner_done', from: 'needs_owner', to: 'fixed_pending_verify', actor: 'owner' },
   // The agent tries another plan or drives the item to closed; the owner's note guides it.
   { event: 'reject', from: 'needs_owner', to: 'in_progress', actor: 'owner' },

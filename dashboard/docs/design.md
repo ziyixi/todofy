@@ -661,7 +661,12 @@ handout, while it holds or after it ended while no newer one was taken, whatever
 commit recorded in the audit; the item waits for its verification), a CI failure (counted per approval across runs; the
 policy's last one voids the approval and returns the item to the owner with the new diagnosis, or with the plan it had
 when the report brings none Home takes, `plan_kept`, so the item is never handed out again under that approval) or
-failed with a new plan.
+failed with a new plan. The same list also hands out, under `explain`, at most 8 items waiting for the owner (never Home's
+self-test, an owner's question, a security item or one whose condition went away), each at most once a day and locked
+the same way: Home may not approve their change itself (a guarded path, an owner-only rule, attempts used up), so the
+run changes no code for them. Their lock takes none of the day's merges and only reports `explained` (work in progress
+causes it, a project thread takes it, it went away, or it is intended): the item is set aside as harmless for its days,
+and a condition still present then opens it again. An item the run cannot explain stays the owner's.
 
 **Rule.** `ops_run` runs the operation of the item's `t1_op` rule (in the rule's app, or Home's), on the item's own
 object, with the rule's end within the operation's bound, records an attempt, the item's metrics then and the

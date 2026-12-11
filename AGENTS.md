@@ -99,6 +99,7 @@
   个人 MCP 的两条运维连接各有自己的 Access audience，令牌互不通用。`/ops` 给无人值守的运维轮和修复运行（owner 或
   列出的 Access 服务令牌）：运维轮只能经 Home 跑 owner 批的运维策略为该事项给出的 T1 操作、提交 T2 提议，修复运行只
   读写已批准的修复（owner 批准，或按 owner 批的策略由 Home 批准；安全类与守护路径只由 owner 在 Home 上批），
+  对 Home 不能自批的非安全类待 owner 事项只能不改代码地报「已解释」暂时放下，
   这是有界、可经 agent 模式随时收回的常设授权。`/ops-owner` 只认 owner，是 owner 委托给 LLM 的接口，只做收紧类
   指令和带指纹、一次性令牌的批准，放权类只在 Home 上做。
   Newsletter 保留外部 `ziyixi-protos`、wire JSON 和现有机器 HTTP 模型；其内部部署 drain API 使用应用文档中的版本化 JSON 合同。

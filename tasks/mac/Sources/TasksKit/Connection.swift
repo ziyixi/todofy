@@ -83,6 +83,10 @@ public enum TasksServer {
         if let text = UserDefaults.standard.string(forKey: "apiURL"), let url = URL(string: text) { return url }
         return production
     }
+
+    /// A development origin: it never gets the Keychain credential, and the app leaves the widget and this Mac's
+    /// notifications alone while it reads one.
+    public static var isDevelopment: Bool { url.host != production.host }
 }
 
 /// Access refused the request (an expired session or a missing credential): sign in again.
@@ -168,7 +172,7 @@ final class CredentialCache: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if let value { return value }
-        let loaded = CredentialStore.load()
+        let loaded = TasksServer.isDevelopment ? .none : CredentialStore.load()
         value = loaded
         return loaded
     }

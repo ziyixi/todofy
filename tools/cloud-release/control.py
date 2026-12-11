@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import NotRequired, TypedDict
 
 import placeholders
-from api import Api, ReleaseError
+from api import COMPARE_PAGE, Api, ReleaseError
 from cloudflare import digest, observe, routes_differences, verify, verify_resources
 from deployments import identity, last_good, receipt, record_success, release_units
 
@@ -20,6 +20,10 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKERS = {unit: paths for unit, paths in release_units(ROOT).items() if unit != "website"}
 # The release wrapper stamps these from the selected source; they are never an owner's operational switch.
 BUILD_IDENTITIES = {"BUILD_SHA", "BUILD_TREE"}
+# Operational switches whose deploy wrapper reads an unset or empty GitHub variable as a value: the Worker gets that
+# value, so the release checks it. Home's passkey recovery is off unless set (dashboard/deploy/deploy-vars.mjs
+# passkeyRecovery); every other switch must be set.
+OPERATIONAL_DEFAULTS = {"DASHBOARD_PASSKEY_RECOVERY": "off"}
 # A receipt reads at most this many 100-job pages of one CI run.
 MAX_JOB_PAGES = 5
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -134,8 +138,9 @@ def operational_values(app: str, desired: dict) -> dict[str, str]:
     for item in desired["bindings"]:
         name = item["name"]
         if item.get("source") == "deploy" and item["type"] == "plain_text" and name not in BUILD_IDENTITIES:
-            value = os.environ.get(prefix + "_" + name)
-            if value is None or value == "":
+            variable = prefix + "_" + name
+            value = os.environ.get(variable) or OPERATIONAL_DEFAULTS.get(variable)
+            if value is None:
                 raise ReleaseError("OPERATIONAL_INPUT_MISSING")
             result[name] = value
     return result
@@ -196,7 +201,7 @@ def _latest_jobs(github: Api, repository: str, run_id: int) -> list[object]:
 
 def _checked_receipt_source(github: Api, repository: str, sha: str, main_sha: str) -> None:
     if sha != main_sha:
-        comparison = github.call("/repos/" + repository + "/compare/" + sha + "..." + main_sha)
+        comparison = github.call("/repos/" + repository + "/compare/" + sha + "..." + main_sha + COMPARE_PAGE)
         if (
             not isinstance(comparison, dict)
             or comparison.get("status") != "ahead"
@@ -270,7 +275,7 @@ def _on_history(github: Api, repository: str, older: str, newer: str) -> bool:
     """Whether `older` is `newer` or one of its ancestors."""
     if older == newer:
         return True
-    comparison = github.call("/repos/" + repository + "/compare/" + older + "..." + newer)
+    comparison = github.call("/repos/" + repository + "/compare/" + older + "..." + newer + COMPARE_PAGE)
     status = comparison.get("status") if isinstance(comparison, dict) else None
     if status not in {"ahead", "identical", "behind", "diverged"}:
         raise ReleaseError("RELEASE_SOURCE_NOT_VERIFIED")

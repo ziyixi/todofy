@@ -55,13 +55,10 @@ async function ownerRequest(
   // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
   const relogin = auth.ok ? null : accessRelogin(request, auth, id);
   if (relogin !== null) return withPrivateHeaders(relogin);
-  if (!auth.ok)
-    throw failure(
-      auth.failure === 'keys_unavailable' || auth.failure === 'not_configured'
-        ? Code.UNAVAILABLE
-        : Code.UNAUTHENTICATED,
-      auth.failure === 'keys_unavailable' || auth.failure === 'not_configured' ? 'UNAVAILABLE' : 'UNAUTHORIZED',
-    );
+  if (!auth.ok) {
+    const down = auth.failure === 'keys_unavailable' || auth.failure === 'not_configured';
+    throw failure(down ? Code.UNAVAILABLE : Code.UNAUTHENTICATED, down ? 'UNAVAILABLE' : 'UNAUTHORIZED');
+  }
   if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
     const csrf = await verifyCsrf(request, {
       allowedOrigins: local ? [url.origin] : ['https://' + (env.PUBLIC_HOST ?? '')],

@@ -21,6 +21,12 @@ import { routeHash } from '../router';
 const ATTENTION = new Set(['warning', 'critical', 'unknown']);
 
 /**
+ * A stage's canary badge as its button says it: the badge's own words first (the button's name holds its visible text,
+ * WCAG 2.5.3), then 金丝雀 in brackets where the badge does not say it.
+ */
+const canaryWords = (label: string) => (label.includes('金丝雀') ? label : `${label}（金丝雀）`);
+
+/**
  * The one fact a stage node shows under its level word: a counter, the probe, today's requests, or
  * when its app was last read ("可达 · 14:30 检查"); never the level word again.
  */
@@ -338,7 +344,7 @@ function FlowBody({
                 type="button"
                 className={`stage-node stage-${stageLevel}${stageDismissed ? ' stage-dismissed' : ''}`}
                 aria-pressed={selected === stage.id}
-                aria-label={`阶段 ${index + 1} ${stage.name}：${stageDismissed ? '本批提醒已关闭' : LEVEL[stageLevel].word}，${count}${badge ? `，金丝雀${badge.label}` : ''}`}
+                aria-label={`阶段 ${index + 1} ${stage.name}：${stageDismissed ? '提醒已关闭' : LEVEL[stageLevel].word}，${count}${badge ? `，${canaryWords(badge.label)}` : ''}`}
                 onClick={() => onSelect(stage.id)}
               >
                 <span className="stage-name">

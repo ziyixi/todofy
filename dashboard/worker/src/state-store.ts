@@ -12,7 +12,7 @@ import type { GuardState, SetGuardInput } from '@ziyixi/proto/ops/v1/ops_wire';
 import type { AppErrorCode, OpsApp, QuotaPlan, QuotaRow } from './api-types.ts';
 import { CANARY_RECENT_RUNS } from './idl.ts';
 import type { CanaryRecord } from './canary.ts';
-import { publicHost } from './config.ts';
+import { buildSha, publicHost } from './config.ts';
 import { TICK_STALE_MS } from './digest.ts';
 import type { CapabilityReport } from './capability-report.ts';
 import { secondCopyDue, secondCopyFacts } from './second-copy.ts';
@@ -61,6 +61,19 @@ export const GUARD_APPS: readonly OpsApp[] = OPS_APPS.filter((app) => {
   const status = REGISTRY.entries.find((entry) => entry.id === app)?.status;
   return status?.type === 'ops_v1' && status.guard;
 });
+
+/**
+ * canary_runs' canary_id (SCHEMA): a store made from 2026-10-05 until it came back to SCHEMA (2026-12-10) has no such
+ * column, the restore drill's scratch among them (its tables outlive a drill), and CREATE TABLE IF NOT EXISTS does not
+ * add one. Such a store gets it as the earlier ALTER added it, so every store, and every backup of one, has it and any
+ * backup restores into any new store.
+ */
+export function migrateCanaryId(storage: Pick<DurableObjectStorage, 'sql'>): void {
+  const columns = storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('canary_runs')").toArray();
+  if (!columns.some((column) => column.name === 'canary_id')) {
+    storage.sql.exec("ALTER TABLE canary_runs ADD COLUMN canary_id TEXT NOT NULL DEFAULT 'mail-todofy'");
+  }
+}
 
 /**
  * Until 2026-10-05 guard_applied had a CHECK listing the ops-v1 apps, and SQLite cannot alter a CHECK, so every new
@@ -161,7 +174,8 @@ export const SCHEMA = [
   )`,
   // canary_id is unused (2026-10-05), but every store made before then has it (an ALTER of the v2 views added it
   // last), production's included, and so does each of its backups: a restore needs every column a backup names, so a
-  // new store keeps it too (restore.ts; docs/backup.md "Restore drill").
+  // new store keeps it too, and one made without it gets it at its start (migrateCanaryId; docs/backup.md "Restore
+  // drill").
   'CREATE INDEX IF NOT EXISTS canary_runs_by_created ON canary_runs (created_at)',
   'CREATE INDEX IF NOT EXISTS canary_runs_by_day ON canary_runs (day, kind)',
   'CREATE INDEX IF NOT EXISTS canary_runs_by_finished ON canary_runs (finished_at)',
@@ -410,6 +424,7 @@ export abstract class HomeStore extends DurableObject<Env> {
     void ctx.blockConcurrencyWhile(() => {
       for (const statement of SCHEMA) ctx.storage.sql.exec(statement);
       migrateAttentionSequence(ctx.storage);
+      migrateCanaryId(ctx.storage);
       migrateGuardApplied(ctx.storage);
       dropRemovedApps(ctx.storage);
       // The one global override of releases before 2026-10-04 becomes each guarded app's own. Kept because
@@ -507,7 +522,7 @@ export abstract class HomeStore extends DurableObject<Env> {
 
   /** When the main object's next drill call is due (restore.ts homeDrillDue): Infinity before its first backup. */
   protected drillDue(now: number): number {
-    return homeDrillDue(this.ctx.storage, this.env.HOME_BACKUPS, now);
+    return homeDrillDue(this.ctx.storage, this.env.HOME_BACKUPS, now, buildSha(this.env));
   }
 
   /** When the second copy's next step is due (second-copy.ts): Infinity without its binding or with nothing to copy. */

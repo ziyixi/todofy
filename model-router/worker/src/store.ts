@@ -146,7 +146,7 @@ interface RollupEntry {
 const privateRollups = new Map<string, RollupEntry>();
 let privateCallCount = 0;
 
-import type { PremiseBreach, PremiseKind, SpendProvider } from './budget.ts';
+import { capWindowStart, type PremiseBreach, type PremiseKind, type SpendProvider } from './budget.ts';
 
 export type { SpendProvider };
 
@@ -221,10 +221,10 @@ export class Store {
     const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
     return (await this.env.DB.prepare(MONTHLY_COST[provider]).bind(start, end).first<number>('cost')) ?? 0;
   }
-  /** One caller's share of that estimate (the same partial index, then its app). */
+  /** One caller's share of that estimate (the same partial index, then its app), from its cap window's start. */
   async monthlyCallerCost(app: string, provider: SpendProvider, now = Date.now()): Promise<number> {
     const date = new Date(now);
-    const start = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+    const start = capWindowStart(app, now);
     const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
     return (
       (await this.env.DB.prepare(`${MONTHLY_COST[provider]} AND app = ?`)
@@ -280,11 +280,12 @@ export class Store {
   }
   /**
    * One caller's recorded estimate for the UTC month of `now` over every limited provider, in microusd: its budget.json
-   * cap's spend. Read through requests_app_started, the caller's own rows of the month.
+   * cap's spend, counted from its cap window's start (budget.ts capWindowStart). Read through requests_app_started, the
+   * caller's own rows of the month.
    */
   async monthlyCallerTotal(app: string, now = Date.now()): Promise<number> {
     const date = new Date(now);
-    const start = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+    const start = capWindowStart(app, now);
     const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
     return (
       (await this.env.DB.prepare(

@@ -41,6 +41,7 @@ import type {
   AgentEvent,
   AgentItemView,
   AgentRunView,
+  ExplainAssignment,
   FixAssignment,
   Guardrails,
   ItemRef,
@@ -93,7 +94,8 @@ export const ROLE_METHODS: Readonly<Record<OpsRole, readonly OpsMethod[]>> = {
 
 /**
  * Whether the fix runs' tools answer (ops_fix_list, ops_fix_report). Open: a scheduled Claude session in the owner's
- * project runs private/ops/prompts/fix-run.md in the policy's fix-run windows.
+ * project runs private/ops/prompts/fix-run.md in the policy's fix-run windows: it fixes the approved code changes and
+ * explains, without a change, the items waiting for the owner that Home may not approve itself.
  */
 export const FIX_RUNS_OPEN = true;
 
@@ -198,7 +200,17 @@ function agentItemOf(item: Item): W.AgentItem {
     reason: item.reason,
     evidence: item.evidence,
     plan: planOf(item.plan),
-    approved: item.approved === null ? null : { ...item.approved, at: iso(item.approved.at) },
+    // The IDL's fields only: an approval by the policy also records `by`, which the answer does not carry.
+    approved:
+      item.approved === null
+        ? null
+        : {
+            plan_id: item.approved.plan_id,
+            version: item.approved.version,
+            fingerprint: item.approved.fingerprint,
+            type: item.approved.type,
+            at: iso(item.approved.at),
+          },
     owner_note: noteOf(item.owner_note),
     linked_to: item.linked_to === null ? null : itemId(item.linked_to),
     linked_until: isoOrNull(item.linked_until),
@@ -323,6 +335,19 @@ function fixOf(fix: FixAssignment): W.FixAssignment {
     conclusion: fix.conclusion,
     root_cause: fix.root_cause,
     lock: { lock_id: fix.lock.lock_id, token: fix.lock.token, expires_at: iso(fix.lock.expires_at) },
+  };
+}
+
+function explainOf(entry: ExplainAssignment): W.ExplainAssignment {
+  return {
+    item: { id: entry.item.id, etag: entry.item.etag, state: entry.item.state },
+    app: entry.app,
+    code: entry.code,
+    opened_at: iso(entry.opened_at),
+    conclusion: entry.conclusion,
+    root_cause: entry.root_cause,
+    recommendation: entry.recommendation,
+    lock: { lock_id: entry.lock.lock_id, token: entry.lock.token, expires_at: iso(entry.lock.expires_at) },
   };
 }
 
@@ -541,11 +566,11 @@ export class OpsCalls {
 
   private async fixes(now: number): Promise<W.ReadFixesResponse> {
     if (this.deps.fixRunsOpen !== true)
-      return answer(ReadFixesResponseSchema, { ok: false, code: 'not_yet_available', fixes: [] });
+      return answer(ReadFixesResponseSchema, { ok: false, code: 'not_yet_available', fixes: [], explain: [] });
     const outcome = await this.deps.guardrails.fixList('ops', now);
     const value: W.ReadFixesResponse = outcome.ok
-      ? { ok: true, code: null, fixes: outcome.fixes.map(fixOf) }
-      : { ok: false, code: outcome.code, fixes: [] };
+      ? { ok: true, code: null, fixes: outcome.fixes.map(fixOf), explain: outcome.explain.map(explainOf) }
+      : { ok: false, code: outcome.code, fixes: [], explain: [] };
     return answer(ReadFixesResponseSchema, value);
   }
 

@@ -107,7 +107,7 @@ it('surfaces the formerly hidden task in Parked after its final prerequisite is 
   rerender(<PlanView {...visit} plan={completed} />);
   expect(
     within(screen.getByRole('region', { name: 'Parked' })).getByRole('button', {
-      name: 'Collect references for the next idea, Work, No priority, Prerequisites completed',
+      name: 'Collect references for the next idea, Prerequisites completed, Work, No priority',
     }),
   ).toBeTruthy();
   expect(dependent).toEqual(before);

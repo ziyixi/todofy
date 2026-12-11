@@ -40,6 +40,13 @@ export function apiArg(value: unknown): string {
   );
 }
 
+/** A JSON object's fields, or null for any other value. */
+export function recordOf(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value))
     throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
@@ -74,11 +81,9 @@ async function providerError(
   } catch {
     /* A provider failure never exposes its response body. */
   }
-  const tagged = (value: unknown): Tagged | null =>
-    typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Tagged) : null;
-  const error = tagged(body.error);
-  const path = error?.['.tag'] === 'path' ? tagged(error.path) : null;
-  return { summary, error, reason: tagged(path?.reason) ?? path };
+  const error = recordOf(body.error);
+  const path = error?.['.tag'] === 'path' ? recordOf(error.path) : null;
+  return { summary, error, reason: recordOf(path?.reason) ?? path };
 }
 
 /** The answer to a 409 whose meaning is known; null for any other conflict. */
@@ -136,8 +141,7 @@ const bytes = (value: unknown): value is number =>
 
 /** Maps a get_space_usage answer; null when it is neither the space nor a missing scope. */
 export function spaceAnswer(status: number, body: unknown, time: number): Space | null {
-  const value =
-    typeof body === 'object' && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
+  const value = recordOf(body) ?? {};
   const error = value.error as Record<string, unknown> | undefined;
   if (
     status === 401 &&

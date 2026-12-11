@@ -177,7 +177,12 @@ describe('every method under a draft policy', () => {
     ]);
     expect(await stubCalls(harness)).toEqual([]);
     // The fix runs are open, but a draft policy keeps the agent read-only, and the synthetic lock was never handed out.
-    expect(await value(harness, 'AGENT', 'readFixes', {})).toEqual({ ok: false, code: 'agent_read_only', fixes: [] });
+    expect(await value(harness, 'AGENT', 'readFixes', {})).toEqual({
+      ok: false,
+      code: 'agent_read_only',
+      fixes: [],
+      explain: [],
+    });
     expect(
       await value(harness, 'AGENT', 'reportFix', {
         lock_id: 'f-synthetic',

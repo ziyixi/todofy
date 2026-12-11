@@ -88,3 +88,6 @@ zone_id = "39163aaaa9eba38eca58f3ea969710bf"
 
 [referenced_policy_ids]
 "mail-hero-backup" = "e97edddb-7b26-4712-b8ee-67483bc59e70"
+
+[access_client_digests]
+"codex-gateway" = "7c1db458c4b7f85a6dac4935f99e0fa45d427ff9d2426819d4da42a4872e9585"

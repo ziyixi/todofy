@@ -175,6 +175,22 @@ export interface FixAssignment {
   readonly root_cause: FixPlan['root_cause'];
   readonly lock: { readonly lock_id: string; readonly token: string; readonly expires_at: number };
 }
+/**
+ * One item waiting for the owner that a fix run may only explain (ops_fix_report `explained`): Home may not approve its
+ * change itself, so the run never changes code for it.
+ */
+export interface ExplainAssignment {
+  readonly item: ItemRef;
+  readonly app: string;
+  readonly code: string;
+  /** When the item opened (or opened again): a run compares it with the merges and branches of that time. */
+  readonly opened_at: number;
+  readonly conclusion: FixPlan['conclusion'];
+  readonly root_cause: FixPlan['root_cause'];
+  /** What the plan recommends, which Home may not approve itself. */
+  readonly recommendation: PlanOption['summary'];
+  readonly lock: { readonly lock_id: string; readonly token: string; readonly expires_at: number };
+}
 
 /** The owner's view of an item (`/ops-owner`'s ops_item_get): the plan and what may be approved, or only Home's pointer. */
 export type OwnerItemView =

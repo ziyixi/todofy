@@ -31,7 +31,7 @@ import {
 } from './api-types.ts';
 import type { ViewId } from './api-types.ts';
 import { CANARY_RETENTION_MS, manualRunId, newRun, runView } from './canary.ts';
-import { canaryEnabled } from './config.ts';
+import { buildSha, canaryEnabled } from './config.ts';
 import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { runVerify, verifyDue } from './backup-verify.ts';
 import { runSecondCopy } from './second-copy.ts';
@@ -98,6 +98,7 @@ export {
   SCHEMA,
   USAGE_FORECAST_KEY,
   dropRemovedApps,
+  migrateCanaryId,
   migrateGuardApplied,
 } from './state-store.ts';
 export { CAPABILITY_WATCH_KEY, STATUS_REFRESH_MS, perApp } from './state-views.ts';
@@ -811,6 +812,7 @@ export class HomeState extends HomeTick {
         drillState: () => scratch.drillState(),
       },
       now,
+      buildSha(this.env),
     );
   }
 

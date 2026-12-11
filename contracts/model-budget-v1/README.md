@@ -26,7 +26,10 @@ What it buys:
 
 - Declaration: `model-router/worker/src/budget.json`, the one place a cap changes: the total, each provider's monthly
   stop (Anthropic, OpenAI, Gemini) and, for every caller the Router admits, `cap_usd`, `inflight` and
-  `per_call_usd` (and `private-jobs`'s Anthropic yield level).
+  `per_call_usd` (and `private-jobs`'s Anthropic yield level). A caller may also name `counted_from`, an instant
+  from which its spend counts in that UTC month (`budget.ts` `capWindowStart`): the caps took effect on 2026-12-11,
+  and spend made before then under no cap does not use up December's caps of Newsletter, Todofy and Mailsort. The
+  bounds above then hold for the spend counted from that instant; from the next month on the whole month counts.
 - Implementation: `budget.ts` `admit`, used by `engine.ts` for every generation on a limited provider and every private
   batch. `//model-router/worker/test:budget_test` checks it on every case below and that budget.json names exactly the
   callers the Router admits.

@@ -139,7 +139,7 @@ const lastWindow = () => windows().at(-1);
 it('labels everything in the browser zone and drills down to each bucket end from the API', async () => {
   const { container } = open();
   expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(zone);
-  const successful = await screen.findByRole('link', { name: '查看此区间成功的投递事件' });
+  const successful = await screen.findByRole('link', { name: /^成功的尝试\s*\S+\s*目标返回 2xx.*查看相关事件$/ });
   expect(successful.getAttribute('href')).toContain('attempt_result=succeeded');
   expect(successful.getAttribute('href')).toContain('from=2026-10-31T07%3A00%3A00.000Z');
   expect(screen.getByText(`时间按浏览器时区 ${zone}（PST）`)).toBeTruthy();

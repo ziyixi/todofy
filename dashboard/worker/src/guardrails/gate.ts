@@ -89,6 +89,7 @@ export type {
   ClearInput,
   CommandInput,
   DecideInput,
+  ExplainAssignment,
   FixAssignment,
   FixReportInput,
   GuardCode,
@@ -110,7 +111,7 @@ export type {
   UpdateInput,
   Verification,
 } from './gate-base.ts';
-export { EXPECT_UNTIMED_MS, FIX_UNREPORTED_MAX, ITEM_RUNS_MAX } from './gate-round.ts';
+export { EXPECT_UNTIMED_MS, EXPLAIN_EVERY_MS, EXPLAIN_MAX, FIX_UNREPORTED_MAX, ITEM_RUNS_MAX } from './gate-round.ts';
 
 /** The code of Home's own item each incident opens (guardrails/conditions.ts); Home's pages link the incident to it. */
 export const INCIDENT_ITEM: Readonly<Record<IncidentName, string>> = {

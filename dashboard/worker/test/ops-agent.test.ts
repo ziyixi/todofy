@@ -400,7 +400,12 @@ describe("Home's self-test item", () => {
         LEASE_END + MINUTE,
       ),
     ).toMatchObject({ ok: true, item: { state: 'approved_pending_fix' } });
-    expect(await call(c, 'agent', 'readFixes', {}, FIX)).toEqual({ ok: false, code: 'not_yet_available', fixes: [] });
+    expect(await call(c, 'agent', 'readFixes', {}, FIX)).toEqual({
+      ok: false,
+      code: 'not_yet_available',
+      fixes: [],
+      explain: [],
+    });
   });
 
   it('is never handed to a fix run once they open, while a real code change approved the same way is', async () => {
@@ -478,6 +483,37 @@ describe("Home's self-test item", () => {
     expect((fixes.fixes as { item: { id: string } }[]).map((fix) => fix.item.id)).toEqual([real.id]);
     expect(c.h.readRows('SELECT item FROM ops_fix_locks')).toEqual([{ item: real.number }]);
     expect(selftestItem(c).state).toBe('approved_pending_fix');
+  });
+
+  it("reads an item Home approved by the policy to both connections, the approval in the IDL's fields only", async () => {
+    const c = await setUp((value) => {
+      ((value.policy as JsonObject).fix_run as JsonObject).auto_approve = true;
+    }, true);
+    setSwitches(c.h, 'allow_t1', 'allow');
+    const round = await lease(c);
+    const real = newItem(c.h, 'synthetic_capacity', { object: 'fix-policy', metrics: { percent: 99 } });
+    const started = item(
+      await call(c, 'agent', 'writeItem', { ...round, item_id: real.id, etag: real.etag, event: { kind: 'start' } }),
+    );
+    const escalated = item(
+      await call(c, 'agent', 'writeItem', {
+        ...round,
+        item_id: started.id,
+        etag: started.etag,
+        rule_id: 'R-mail-hero-43',
+        event: {
+          kind: 'escalate',
+          plan: { ...CODE_PLAN, recommendation: { ...CODE_PLAN.recommendation, target: 'mail-hero' } },
+        },
+      }),
+    );
+    expect(escalated.state).toBe('approved_pending_fix');
+    const agent = await call(c, 'agent', 'readItem', { item_id: real.id });
+    expect(agent).toMatchObject({ ok: true, agent: { item: { id: real.id, state: 'approved_pending_fix' } } });
+    const approved = (agent.agent as { item: { approved: Record<string, unknown> } }).item.approved;
+    expect(Object.keys(approved).sort()).toEqual(['at', 'fingerprint', 'plan_id', 'type', 'version']);
+    expect(approved.type).toBe('code_change');
+    expect(await call(c, 'owner', 'readItem', { item_id: real.id }, LEASE_END)).toMatchObject({ ok: true });
   });
 
   it("counts towards none of the policy's caps: a real run keeps the day's and the round's, and nothing lowers the agent", async () => {

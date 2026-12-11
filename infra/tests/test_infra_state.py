@@ -244,6 +244,13 @@ def fake_fetch(path):
 class InfraTestCase(unittest.TestCase):
     """Shared base fixture for infra_state and bootstrap_state test classes."""
 
+    def setUp(self):
+        # The synthetic plans plan no gateway token, so the digest config/resources.toml records stays out of them; the
+        # digest's own tests patch read_client_digests themselves.
+        patcher = mock.patch.object(infra_state, "read_client_digests", lambda repo=None: {})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def summary(self, document):
         return infra_state.summarize(document)[0]
 

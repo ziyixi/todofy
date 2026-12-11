@@ -14,6 +14,7 @@ import {
   type UpdateInput,
   type FixReportInput,
   type FixAssignment,
+  type ExplainAssignment,
   type AgentRunView,
   type AgentItemView,
   type AuditCall,
@@ -30,6 +31,7 @@ import {
 import type { AuditRef } from '../items/audit.ts';
 import { decide, EXPLAINED_REASONS, type ItemEvent } from '../items/machine.ts';
 import {
+  conditionRecovered,
   isCode,
   isId,
   isSelftest,
@@ -70,6 +72,15 @@ export const ITEM_RUNS_MAX = 4;
  * every window).
  */
 export const FIX_UNREPORTED_MAX = 2;
+
+/**
+ * At most this many items waiting for the owner go to one fix-run handout to be explained, each at most once per
+ * EXPLAIN_EVERY_MS: an item the run could not explain stays the owner's until the next day's look.
+ */
+export const EXPLAIN_MAX = 8;
+export const EXPLAIN_EVERY_MS = DAY_MS;
+/** An explanation lock's `approval` (lease.ts takeLock): it approves nothing, so no fix's CI failures carry over to it. */
+const EXPLAIN_LOCK = 'explain';
 
 /** An accepted operation's expected signals hold this long when it has no timed end. */
 export const EXPECT_UNTIMED_MS = DAY_MS;
@@ -487,8 +498,9 @@ export abstract class GuardRound extends GuardBase {
    * ended without a report FIX_UNREPORTED_MAX times is void instead: the item returns to the owner with its plan, so a
    * run that merges and never reports cannot take the same approval in every window. Never Home's self-test item: its
    * code change is synthetic (approved under its read-only exception), and it stays approved until its next reset.
+   * With them, the items waiting for the owner a run may only explain (explainable, explainLocks).
    */
-  async fixList(via: Via, now: number): Promise<Outcome<{ fixes: FixAssignment[] }>> {
+  async fixList(via: Via, now: number): Promise<Outcome<{ fixes: FixAssignment[]; explain: ExplainAssignment[] }>> {
     if (via !== 'ops') return refused('connection_not_allowed');
     const policy = this.validPolicy();
     // The code changes Home approves itself join the queue first: those written before the policy said so, and those a
@@ -505,8 +517,9 @@ export abstract class GuardRound extends GuardBase {
             HOME_SOURCE,
             SELFTEST_CODE,
           ).map((row) => row.number);
+    const owners = policy === null ? [] : this.explainable(now);
     const secrets = await Promise.all(
-      waiting.map(async () => {
+      [...waiting, ...owners].map(async () => {
         const token = newSecret();
         return { token, hash: await sha256(token), lock_id: newId('f') };
       }),
@@ -570,8 +583,75 @@ export abstract class GuardRound extends GuardBase {
         });
         left--;
       }
-      return { ok: true, fixes };
+      const explain = this.explainLocks(policy, owners, secrets.slice(waiting.length), now);
+      return { ok: true, fixes, explain };
     });
+  }
+
+  /**
+   * The items in needs_owner a fix run may look at to explain, oldest first: neither Home's self-test nor an owner's
+   * question, their condition still present (the brief lists them), and not looked at within EXPLAIN_EVERY_MS. Whether
+   * each is of the security class or locked is judged in the handout's transaction (explainLocks).
+   */
+  private explainable(now: number): number[] {
+    return this.readRows<{ number: number }>(
+      `SELECT i.number FROM ops_items i WHERE i.state = 'needs_owner' AND NOT (i.app = ? AND i.code = ?) AND i.code != ?
+      AND NOT EXISTS (SELECT 1 FROM ops_audit a WHERE a.item = i.number AND a.op = 'explain_lock' AND a.result = 'ok' AND a.at > ?)
+      ORDER BY i.state_at, i.number LIMIT ?`,
+      HOME_SOURCE,
+      SELFTEST_CODE,
+      OWNER_QUESTION,
+      now - EXPLAIN_EVERY_MS,
+      EXPLAIN_MAX * 2,
+    ).map((row) => row.number);
+  }
+
+  /**
+   * Locks at most EXPLAIN_MAX of `numbers` (explainable) for a fix run to explain, with the policy's lock maximum; an
+   * explanation takes none of the day's merges (handoutsUsed) and never voids an approval (it holds none). In the
+   * caller's transaction.
+   */
+  private explainLocks(
+    policy: OpsPolicy,
+    numbers: readonly number[],
+    secrets: readonly { token: string; hash: string; lock_id: string }[],
+    now: number,
+  ): ExplainAssignment[] {
+    const locked = this.leases.locked(now);
+    const out: ExplainAssignment[] = [];
+    for (const [index, number] of numbers.entries()) {
+      const item = this.inbox.get(number);
+      const secret = secrets[index];
+      if (
+        out.length >= EXPLAIN_MAX ||
+        item === null ||
+        secret === undefined ||
+        locked.has(number) ||
+        item.state !== 'needs_owner' ||
+        item.plan === null ||
+        conditionRecovered(item) ||
+        this.security(policy, item)
+      )
+        continue;
+      const until = now + policy.policy.fix_run.item_lock_max_minutes * MINUTE_MS;
+      this.leases.takeLock(number, secret, EXPLAIN_LOCK, now, until);
+      this.audit(
+        { ref: { via: 'ops', lease_id: secret.lock_id }, item: number, op: 'explain_lock', now },
+        { until },
+        'ok',
+      );
+      out.push({
+        item: itemRef(item),
+        app: item.app,
+        code: item.code,
+        opened_at: item.opened_at,
+        conclusion: item.plan.conclusion,
+        root_cause: item.plan.root_cause,
+        recommendation: item.plan.recommendation.summary,
+        lock: { lock_id: secret.lock_id, token: secret.token, expires_at: until },
+      });
+    }
+    return out;
   }
 
   /**
@@ -587,12 +667,13 @@ export abstract class GuardRound extends GuardBase {
           WHERE f.item = l.item AND f.lease_id = l.lease_id AND f.op = 'fix_failed' AND f.result = 'ok'))
       + (SELECT count(*) FROM ops_audit m WHERE m.op = 'fix_merged' AND m.result = 'ok' AND m.at >= ? AND NOT EXISTS (SELECT 1 FROM ops_audit l
           WHERE l.item = m.item AND l.lease_id = m.lease_id AND l.op = 'fix_lock' AND l.result = 'ok' AND l.at >= ?))
-      + (SELECT count(*) FROM ops_fix_locks WHERE expires_at > ? AND taken_at < ?) AS n`,
+      + (SELECT count(*) FROM ops_fix_locks WHERE expires_at > ? AND taken_at < ? AND approval != ?) AS n`,
         dayStart,
         dayStart,
         dayStart,
         now,
         dayStart,
+        EXPLAIN_LOCK,
       )[0]?.n ?? 0
     );
   }
@@ -638,6 +719,7 @@ export abstract class GuardRound extends GuardBase {
       const item = this.inbox.get(number);
       if (item === null) return this.refuse(call, 'item_not_found');
       if (item.etag !== input.etag || before?.etag !== item.etag) return this.refuse(call, 'item_changed');
+      if (this.lockMisused(policy, item, input)) return this.refuse(call, 'lock_invalid');
       if (input.result === 'merged' || input.result === 'explained') return this.fixEnded(call, input, item);
       const failures = (this.leases.lock(number)?.ci_failures ?? 0) + (input.result === 'ci_failed' ? 1 : 0);
       if (input.result === 'ci_failed' && failures < policy.policy.fix_run.ci_failures_max) {
@@ -647,6 +729,16 @@ export abstract class GuardRound extends GuardBase {
       }
       return this.fixFailed(call, policy, { input, item, sealed, failures });
     });
+  }
+
+  /**
+   * Whether a report's lock does not fit its item: an explanation lock only explains an item that waits for the owner,
+   * never one of the security class; a fix's lock only reports on its approved item.
+   */
+  private lockMisused(policy: OpsPolicy, item: Item, input: FixReportInput): boolean {
+    const explaining = this.leases.lock(item.number)?.approval === EXPLAIN_LOCK;
+    if (explaining !== (item.state === 'needs_owner')) return true;
+    return explaining && (input.result !== 'explained' || this.security(policy, item));
   }
 
   private fixEnded(call: AuditCall, input: FixReportInput, item: Item): Outcome<{ item: ItemRef }> {

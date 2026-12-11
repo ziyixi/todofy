@@ -20,6 +20,8 @@ export interface CallerBudget {
   perCallMicrousd: number;
   /** The account's recorded Anthropic estimate at which this caller yields to the others, or null. */
   yieldAnthropicMicrousd: number | null;
+  /** The instant before which this caller's spend does not count against its cap, or null (the whole month counts). */
+  countedFromMs: number | null;
 }
 
 interface DeclaredCaller {
@@ -27,6 +29,7 @@ interface DeclaredCaller {
   inflight: number;
   per_call_usd: number;
   yield_anthropic_usd?: number;
+  counted_from?: string;
 }
 
 const MICRO = 1_000_000;
@@ -47,6 +50,7 @@ const CALLERS: ReadonlyMap<string, CallerBudget> = new Map(
       inflight: caller.inflight,
       perCallMicrousd: micro(caller.per_call_usd),
       yieldAnthropicMicrousd: caller.yield_anthropic_usd === undefined ? null : micro(caller.yield_anthropic_usd),
+      countedFromMs: caller.counted_from === undefined ? null : Date.parse(caller.counted_from),
     },
   ]),
 );
@@ -61,7 +65,28 @@ export const BUDGET_CALLERS: readonly string[] = [...CALLERS.keys()];
 
 /** A caller's budget; a caller budget.json does not name gets nothing, so it never starts a call. */
 export function callerBudget(app: string): CallerBudget {
-  return CALLERS.get(app) ?? { capMicrousd: 0, inflight: 0, perCallMicrousd: 0, yieldAnthropicMicrousd: null };
+  return (
+    CALLERS.get(app) ?? {
+      capMicrousd: 0,
+      inflight: 0,
+      perCallMicrousd: 0,
+      yieldAnthropicMicrousd: null,
+      countedFromMs: null,
+    }
+  );
+}
+
+/**
+ * Where a caller's spend starts counting against its cap in the UTC month of `now`: the month's start, or the caller's
+ * `counted_from` when that falls later in the month. The caps took effect on 2026-12-11; spend before then (much of it
+ * on OpenAI before the move to Claude) was made under no cap, so it does not use up the December caps of the callers
+ * that name the instant. From January on every caller's whole month counts again.
+ */
+export function capWindowStart(app: string, now: number): number {
+  const date = new Date(now);
+  const month = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+  const from = callerBudget(app).countedFromMs;
+  return from !== null && from > month ? from : month;
 }
 
 export type Admission = 'admit' | 'CALLER_SPEND_LIMIT' | 'CALLER_INFLIGHT_LIMIT';
