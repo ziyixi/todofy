@@ -80,7 +80,8 @@ entrypoint = "Ops"
 [[services]]
 binding = "NEWSLETTER"
 service = "fleet"
-entrypoint = "NewsletterOps"
+entrypoint = "VpsOps"
+props = { app = "newsletter" }
 
 [[services]]
 binding = "FLEET"
@@ -110,7 +111,8 @@ entrypoint = "Ops"
 [[services]]
 binding = "CODEX_GATEWAY"
 service = "fleet"
-entrypoint = "CodexGatewayOps"
+entrypoint = "VpsOps"
+props = { app = "codex-gateway" }
 
 [[services]]
 binding = "MODEL_ROUTER"

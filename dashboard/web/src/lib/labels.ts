@@ -131,6 +131,9 @@ const SIGNALS: Readonly<Record<string, string>> = {
   runtime_repair_manual: 'VPS 修复需要处理',
   runtime_comparison_unavailable: 'VPS 配置检查未完成',
   deployment_pending: 'VPS 发布尚未就绪',
+  workload_unready: 'VPS 有服务未就绪',
+  workload_job_failed: 'VPS 定时任务上次运行失败',
+  workload_inventory_incomplete: 'VPS 工作负载清单不完整',
   disk_high: '服务器磁盘使用率偏高',
   memory_high: '服务器内存使用率偏高',
   // A probed app's own status (body ops_v1): its runtime behind the edge, and encrypted content left unlocked.
