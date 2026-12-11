@@ -37,8 +37,7 @@ export function indexedPart(text: string): { readonly text: string; readonly byt
 export function writeIndexRow(
   store: Store,
   rowid: number,
-  title: string,
-  url: string,
+  { title, url }: { readonly title: string; readonly url: string },
   body: string,
   replace: boolean,
 ): void {

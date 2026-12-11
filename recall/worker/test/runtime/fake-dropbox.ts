@@ -188,6 +188,26 @@ export class FakeDropbox {
   }
 
   /** One request to any of Dropbox's hosts. */
+  /** A queued failure answers the call in place of Dropbox; the call is recorded with its path for a file call. */
+  private fail(request: Request, endpoint: string, failure: number): Response {
+    const [item] = this.failures.splice(failure, 1);
+    if (endpoint !== '/2/files/upload' && endpoint !== '/2/files/download') this.calls.push({ endpoint });
+    else
+      this.calls.push({
+        endpoint,
+        path: (JSON.parse(request.headers.get('dropbox-api-arg') ?? '{}') as { path?: string }).path ?? '',
+      });
+    return item?.answer() ?? json(500, {});
+  }
+
+  /** Revokes the access token and its refresh token, with every access token the refresh token issued. */
+  private revoke(token: string): Response {
+    const refresh = this.accessTokens.get(token) ?? '';
+    this.refreshTokens.delete(refresh);
+    for (const [access, owner] of this.accessTokens) if (owner === refresh) this.accessTokens.delete(access);
+    return new Response('null', { status: 200, headers: { 'content-type': 'application/json' } });
+  }
+
   async handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const endpoint = url.pathname;
@@ -198,16 +218,7 @@ export class FakeDropbox {
       return new Response(null, { status: 302, headers: { location: `${redirectUri}${query}` } });
     }
     const failure = this.failures.findIndex((item) => item.endpoint === endpoint);
-    if (failure !== -1) {
-      const [item] = this.failures.splice(failure, 1);
-      if (endpoint !== '/2/files/upload' && endpoint !== '/2/files/download') this.calls.push({ endpoint });
-      else
-        this.calls.push({
-          endpoint,
-          path: (JSON.parse(request.headers.get('dropbox-api-arg') ?? '{}') as { path?: string }).path ?? '',
-        });
-      return item?.answer() ?? json(500, {});
-    }
+    if (failure !== -1) return this.fail(request, endpoint, failure);
     if (request.method !== 'POST') return json(405, {});
     if (endpoint === '/oauth2/token') {
       this.calls.push({ endpoint });
@@ -227,12 +238,7 @@ export class FakeDropbox {
       if (endpoint === '/2/files/upload') return this.upload(request);
       if (endpoint === '/2/files/download') return this.download(request);
       this.calls.push({ endpoint });
-      if (endpoint === '/2/auth/token/revoke') {
-        const refresh = this.accessTokens.get(token) ?? '';
-        this.refreshTokens.delete(refresh);
-        for (const [access, owner] of this.accessTokens) if (owner === refresh) this.accessTokens.delete(access);
-        return new Response('null', { status: 200, headers: { 'content-type': 'application/json' } });
-      }
+      if (endpoint === '/2/auth/token/revoke') return this.revoke(token);
       return json(200, {
         account_id: this.accountId,
         name: { given_name: '合成', surname: 'Dropbox', display_name: this.displayName },
