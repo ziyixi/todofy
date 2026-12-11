@@ -1186,11 +1186,14 @@ pre.pre {
   }
 }
 
+/* Reduced motion stops every animation and transition. `:not(#a#b)` matches every element (none has two ids) and
+   weighs two ids, more than any selector in these stylesheets (they use none), so this needs no `!important` (nothing
+   here sets motion inline). */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation: none !important;
-    transition: none !important;
+  *:not(#a#b),
+  *:not(#a#b)::before,
+  *:not(#a#b)::after {
+    animation: none;
+    transition: none;
   }
 }
