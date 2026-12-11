@@ -325,7 +325,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         # It follows the entry point, which writes the ciphertext; the runner log file is removed before it.
         self.assertEqual(steps.index(upload), steps.index(entry) + 1)
         self.assertIn("trap 'rm -f \"$log\"' EXIT", entry["run"])
-        self.assertEqual(upload["uses"], "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a")
+        self.assertEqual(upload["uses"], "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9")
         self.assertEqual(
             upload["with"],
             {

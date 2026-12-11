@@ -107,7 +107,7 @@ class InfraApplyWorkflow(unittest.TestCase):
         # One upload of each encrypted handoff the apply exports (infra/scripts/platform_export.py ARTIFACTS).
         self.assertEqual(
             uses[len(shared) :],
-            ["actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"] * len(platform_export.ARTIFACTS),
+            ["actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"] * len(platform_export.ARTIFACTS),
         )
         self.assertEqual(
             re.findall(r"path: \$\{\{ runner\.temp \}\}/(\S+)", self.code), list(platform_export.ARTIFACTS.values())
