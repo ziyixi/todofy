@@ -223,7 +223,7 @@ async def handle(
     """One todofy.ui.v1 rpc for the canonical owner the gateway verified with Access; never raises."""
     try:
         return await _answer(env, coordinator, owner, method, request_json, cursor_json)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # a bug answers INTERNAL instead of throwing
         # A bug, never the owner's data: the rpc's name (only a known one) and the exception's type.
         rpc = method if method in METHODS else None
         print(json.dumps({"owner_ui": "internal", "rpc": rpc, "error": type(exc).__name__}))

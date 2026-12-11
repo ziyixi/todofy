@@ -450,7 +450,7 @@ def main():
         return 0
     except legacy.BackupError as error:
         print(json.dumps({"error": str(error)}), file=sys.stderr)
-    except Exception:
+    except Exception:  # noqa: BLE001  # any other failure prints one fixed code
         print('{"error":"native_backup_local_validation_failed"}', file=sys.stderr)
     return 1
 

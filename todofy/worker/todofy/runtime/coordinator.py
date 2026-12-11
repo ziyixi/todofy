@@ -262,7 +262,7 @@ class TodofyCore(DurableObject):
         now = now_s()
         try:
             return {"ok": await ops.status(self.env, self, now)}
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # status is a value, never thrown
             # D1 or storage failed: report it as a value (health "down"), never throw.
             _log(ops="status_unavailable", error=type(exc).__name__)
             return {"ok": ops.unavailable(self.env, self.sql, now)}
@@ -279,7 +279,7 @@ class TodofyCore(DurableObject):
                 await self.wake()
         except ops_rules.InvalidInput:
             return self._ops_error(ops_rules.OpsError.INVALID_INPUT)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # any other failure answers UNAVAILABLE
             _log(ops="set_guard_failed", error=type(exc).__name__)
             return self._ops_error(ops_rules.OpsError.UNAVAILABLE)
         _log(ops="guard", level=state["level"], reason=state["reason"])
@@ -291,7 +291,7 @@ class TodofyCore(DurableObject):
             return {"ok": await ops.canary(self.env, self.sql, checked, now_s())}
         except ops_rules.InvalidInput:
             return self._ops_error(ops_rules.OpsError.INVALID_INPUT)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # any other failure answers UNAVAILABLE
             _log(ops="canary_result_failed", error=type(exc).__name__)
             return self._ops_error(ops_rules.OpsError.UNAVAILABLE)
 
@@ -306,7 +306,7 @@ class TodofyCore(DurableObject):
                 await self.wake()
         except ops_rules.InvalidInput:
             return self._ops_error(ops_rules.OpsError.INVALID_INPUT)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # any other failure answers UNAVAILABLE
             # D1 or storage failed, or the ledger is full (op_catalog.LedgerFull).
             _log(ops="run_op_failed", error=type(exc).__name__)
             return self._ops_error(ops_rules.OpsError.UNAVAILABLE)
@@ -319,7 +319,7 @@ class TodofyCore(DurableObject):
             run = op_catalog.read(self, catalog_rules.run_id(run_id), now_ms())
         except ops_rules.InvalidInput:
             return self._ops_error(ops_rules.OpsError.INVALID_INPUT)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # any other failure answers UNAVAILABLE
             _log(ops="get_op_run_failed", error=type(exc).__name__)
             return self._ops_error(ops_rules.OpsError.UNAVAILABLE)
         return {"error": "not_found"} if run is None else {"ok": run}
@@ -451,7 +451,7 @@ class TodofyCore(DurableObject):
             return 200, await reports.compute(self.env, self, kind, top_n, now, REPORT_ON_DEMAND_BUDGET * 1000)
         except reports.ReportError as exc:
             return exc.status, exc.code
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # any other failure answers 503
             _log(report="failed", kind=kind, top_n=top_n, error=type(exc).__name__)
             return 503, ApiError.UNAVAILABLE
 
@@ -677,7 +677,7 @@ class TodofyCore(DurableObject):
             await self._arm_watchdog()
             try:
                 await second_copy.run(env, self.sql, now_ms())
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  # the step stays due and runs again
                 # Its state stays as it was; the step is due again.
                 _log(second_copy="error", error=type(exc).__name__)
         if not worked and notes_archive.due_s(env, self.sql) <= now_s():
@@ -686,7 +686,7 @@ class TodofyCore(DurableObject):
             await self._arm_watchdog()
             try:
                 await notes_archive.run(env, self.sql, now_s())
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  # the archive is deferred and runs again
                 _log(notes_archive="error", error=type(exc).__name__)
                 notes_archive.defer(self.sql, now_s())
         await self._ticks()
@@ -870,7 +870,7 @@ class TodofyCore(DurableObject):
             try:
                 next_at = await self._tick(column, now)
                 finished = True
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001  # one tick must not stall the others
                 # One failing tick must not stall the ledger or the other ticks.
                 _log(tick=column, error=type(exc).__name__)
                 next_at = now + TICK_RETRY
@@ -893,7 +893,7 @@ class TodofyCore(DurableObject):
         try:
             next_at = await metrics.flush(self.env, self.sql, now)
             finished = True
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # the flush runs again later
             _log(tick="metrics", error=type(exc).__name__)
             next_at = now + TICK_RETRY
         metrics.set_next_flush(self.sql, next_at)

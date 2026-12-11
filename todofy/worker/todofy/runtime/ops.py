@@ -197,6 +197,6 @@ def unavailable(env: Any, store: Any, now: int) -> dict[str, Any]:
     """The status when the snapshot could not be read (D1 or storage failed)."""
     try:
         current = guard(store)
-    except Exception:
+    except Exception:  # noqa: BLE001  # the fallback status never throws
         current = core.NORMAL
     return core.unavailable_status(now, switches(env), current, var(env, "TODOFY_PUBLIC_HOST"))

@@ -7,6 +7,7 @@ line, include it in a configuration file, or print response headers.
 
 import argparse
 import getpass
+import http.client
 import json
 import os
 import re
@@ -78,15 +79,22 @@ def api(token, path, method="GET", body=None):
         with urllib.request.urlopen(request, timeout=30) as response:
             result = json.load(response)
     except urllib.error.HTTPError as error:
-        try:
-            data = json.load(error)
-            codes = [item.get("code") for item in data.get("errors", [])]
-        except Exception:
-            codes = []
-        raise ValueError(f"Cloudflare API HTTP {error.code}, error codes {codes}") from None
+        raise ValueError(f"Cloudflare API HTTP {error.code}, error codes {error_codes(error)}") from None
     if not result.get("success"):
         raise ValueError("Cloudflare API unsuccessful; codes " + str([x.get("code") for x in result.get("errors", [])]))
     return result.get("result")
+
+
+def error_codes(error):
+    """The codes in a Cloudflare API error body; none when it is unreadable or not the documented shape."""
+    try:
+        data = json.load(error)
+    except (OSError, ValueError, http.client.HTTPException):
+        return []
+    errors = data.get("errors", []) if isinstance(data, dict) else None
+    if not isinstance(errors, list) or not all(isinstance(item, dict) for item in errors):
+        return []
+    return [item.get("code") for item in errors]
 
 
 def inspect(token):

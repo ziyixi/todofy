@@ -282,7 +282,7 @@ async def carryover(env: Any, window_start: int, now: int) -> list[str]:
         ids = order + [""] * (carry.CARRYOVER_MAX_ROWS - len(order))
         rows = await db.prepare(sql.CARRYOVER_SUMMARIES.sql).bind(carry.CARRYOVER_READ_CHARS, *ids).all()
         carried = carry.carried_lines([dict(row) for row in rows.results], order, now)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # the report goes on without the carryover
         print(json.dumps({"report": RECOMMENDATION, "carryover": "failed", "error": type(exc).__name__}))
         return []
     print(json.dumps({"report": RECOMMENDATION, "carryover": len(carried)}))

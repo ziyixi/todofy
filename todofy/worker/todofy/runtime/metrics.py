@@ -85,7 +85,7 @@ def write_point(env: Any, point: StepPoint) -> None:
         return
     try:
         dataset.writeDataPoint(to_js(point.data_point()))
-    except Exception as exc:  # metrics must never fail the step they describe
+    except Exception as exc:  # noqa: BLE001  # metrics must never fail the step they describe
         print(json.dumps({"metrics": "write_failed", "error": type(exc).__name__}))
 
 
@@ -97,7 +97,7 @@ def record(env: Any, store: Any, point: StepPoint, now: int) -> None:
         day = core.day_of(now)
         for key, value in point.counters().items():
             store.exec(ADD_COUNT, day, key, value)
-    except Exception as exc:  # metrics must never fail the step they describe
+    except Exception as exc:  # noqa: BLE001  # metrics must never fail the step they describe
         print(json.dumps({"metrics": "count_failed", "error": type(exc).__name__}))
 
 

@@ -8,6 +8,7 @@ it never imports a live D1 database, publishes R2 objects, or starts a Worker.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import hashlib
 import hmac
@@ -387,11 +388,14 @@ def collect_snapshot(client, stage, lease_seconds=1800):
         write_private(stage / "bundle.json", canonical(index))
         return index
     except BaseException:
-        try:
-            client.json("/cancel", payload={"backup_id": backup_id})
-        except Exception:
-            pass
+        call_quietly(client, "/cancel", {"backup_id": backup_id})
         raise
+
+
+def call_quietly(client, path, payload):
+    """Cancel or abort while another error propagates: best effort, so a failure here never replaces that error."""
+    with contextlib.suppress(Exception):
+        client.json(path, payload=payload)
 
 
 def create_archive(stage, path):
@@ -536,10 +540,7 @@ def upload_verified(client, encrypted, index, receipt_key):
         return {**receipt, "archive_sha256": checksum, "archive_bytes": size}
     finally:
         if not complete:
-            try:
-                client.json("/artifacts/abort", payload={"key": key, "upload_id": upload_id})
-            except Exception:
-                pass
+            call_quietly(client, "/artifacts/abort", {"key": key, "upload_id": upload_id})
 
 
 def quote_identifier(value):
@@ -911,10 +912,7 @@ def collect(args):
             )
     except BaseException:
         if backup_id:
-            try:
-                client.json("/cancel", payload={"backup_id": backup_id})
-            except Exception:
-                pass
+            call_quietly(client, "/cancel", {"backup_id": backup_id})
         raise
 
 

@@ -95,7 +95,7 @@ def generate(root, output, expected=None):
         if result.returncode or not output.is_file() or (output.stat().st_mode & 0o777) != 0o600:
             raise ValueError(GENERATION_ERROR)
         add_capabilities(root / "private", output)
-    except Exception:
+    except Exception:  # noqa: BLE001  # any failure maps to one code, so no private output leaks
         output.unlink(missing_ok=True)
         raise ValueError(GENERATION_ERROR) from None
 
@@ -156,5 +156,5 @@ def exit_code(error):
 if __name__ == "__main__":
     try:
         main()
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001  # any failure maps to an exit code without private output
         sys.exit(exit_code(error))

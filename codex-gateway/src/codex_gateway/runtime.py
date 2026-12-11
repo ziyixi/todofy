@@ -1,6 +1,7 @@
 """Pinned official CLI configuration and safe execution boundaries."""
 
 import asyncio
+import contextlib
 import json
 import os
 import pathlib
@@ -174,7 +175,6 @@ async def _assert_no_skills(client: Any, workspace: pathlib.Path) -> None:
 
 
 async def _interrupt(turn: Any) -> None:
-    try:
+    # Best effort: the turn has already failed or been cancelled, and the caller reports that whatever this raises.
+    with contextlib.suppress(Exception):
         await asyncio.wait_for(turn.interrupt(), timeout=2)
-    except Exception:
-        pass
