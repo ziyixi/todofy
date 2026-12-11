@@ -17,7 +17,7 @@ info:
     - Owner host (`TODOFY_PUBLIC_HOST`): the React UI and its owner API, todofy.ui.v1, which
       proto/todofy/ui/v1 describes (google.api.http bindings under `/api/v1`, served by the shared
       transcoder behind Cloudflare Access and CSRF). Its routes before todofy.ui.v1, which this
-      document listed until 2026-10-02, answer 410 `reload_required` for one release.
+      document listed until 2026-10-02, answered 410 `reload_required` until their removal on 2026-12-11.
 
     Timestamps are UTC RFC 3339 with whole seconds. Every error body is `Error`.
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema

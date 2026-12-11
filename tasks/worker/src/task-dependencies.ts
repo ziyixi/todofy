@@ -1,7 +1,8 @@
 /**
  * UpdateTask's `dependencies` path: one read of every stored dependency (at most MAX_ALL_DEPENDENCIES) and of the new
  * prerequisites, the rules in planning.ts, then writes and checks for the update's own batch. The checks run inside
- * that batch (focus.ts commitChecked), so two tabs cannot build a cycle, or pass the limit, between them.
+ * that batch (focus.ts commitChecked), so two tabs cannot build a cycle, or pass the limit, between them. Also the
+ * dependencies a reopen or an undelete brings back (contracts/task-lifecycle-v2).
  */
 import { invalid, precondition, storage } from './errors.ts';
 import type { Check } from './focus.ts';
@@ -89,4 +90,79 @@ export async function dependencyUpdate(
     ...added.map((id) => ({ prerequisite_id: id, title: titles.get(id) ?? '', done: false })),
   ];
   return { writes, checks, dependencies: JSON.stringify(dependencies) };
+}
+
+/** A removed dependency a reopen or an undelete brings back, with its prerequisite's title and state. */
+export interface RestoredDependency {
+  task: string;
+  prerequisite: string;
+  title: string;
+  done: boolean;
+}
+
+/**
+ * Of the removed dependencies `candidates` reads (task_id, prerequisite_id, title, done, in their order), the ones a
+ * reopen or an undelete brings back: each unless its prerequisite already waits for its task through the live
+ * dependencies and the ones brought back before it. That would close a cycle, which UpdateTask never allows, and a
+ * dependency added while the task was complete or deleted can make one; such a dependency stays removed. The live
+ * dependencies are read in the same batch (UpdateTask keeps them to MAX_ALL_DEPENDENCIES).
+ */
+export async function restorableDependencies(
+  db: D1Database,
+  candidates: D1PreparedStatement,
+): Promise<RestoredDependency[]> {
+  const [found, live] = await storage(() =>
+    db.batch<Record<string, unknown>>([
+      candidates,
+      db.prepare(
+        `SELECT d.task_id,d.prerequisite_id FROM task_dependencies d JOIN tasks t ON t.id=d.task_id
+        JOIN tasks p ON p.id=d.prerequisite_id WHERE d.deleted_at IS NULL AND t.deleted_at IS NULL AND p.deleted_at IS NULL`,
+      ),
+    ]),
+  );
+  const waits = new Map<string, string[]>();
+  const add = (task: string, prerequisite: string) => {
+    waits.set(task, [...(waits.get(task) ?? []), prerequisite]);
+  };
+  for (const row of live?.results ?? []) add(String(row.task_id), String(row.prerequisite_id));
+  const waitsFor = (from: string, to: string) => {
+    const seen = new Set<string>();
+    const next = [from];
+    for (let id = next.pop(); id !== undefined; id = next.pop()) {
+      if (id === to) return true;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      next.push(...(waits.get(id) ?? []));
+    }
+    return false;
+  };
+  const restored: RestoredDependency[] = [];
+  for (const row of found?.results ?? []) {
+    const task = String(row.task_id);
+    const prerequisite = String(row.prerequisite_id);
+    if (waitsFor(prerequisite, task)) continue;
+    add(task, prerequisite);
+    restored.push({
+      task,
+      prerequisite,
+      title: typeof row.title === 'string' ? row.title : '',
+      done: Boolean(row.done),
+    });
+  }
+  return restored;
+}
+
+/** The write that brings back exactly `dependencies`, all removed at `deletedAt`. */
+export function restoreDependencies(
+  db: D1Database,
+  dependencies: readonly RestoredDependency[],
+  deletedAt: number,
+  now: number,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `UPDATE task_dependencies SET deleted_at=NULL,updated_at=? WHERE deleted_at=? AND (task_id,prerequisite_id) IN
+      (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?))`,
+    )
+    .bind(now, deletedAt, JSON.stringify(dependencies.map((edge) => [edge.task, edge.prerequisite])));
 }

@@ -1,4 +1,4 @@
-// The HTTP surface of mailhero.ui.v2 (src/native/api.ts, api-v2.ts): the old /api/v1 paths, the transcoder's
+// The HTTP surface of mailhero.ui.v2 (src/native/api.ts, api-v2.ts): the retired paths, the transcoder's
 // transport behaviour behind Mail Hero's authentication, the two downloads, error bodies and logs, the write lease, and
 // the typed client the UI uses. (The maintenance check in front of authentication is index.ts's: native-runtime.test.mjs.) Real SQLite with the production migrations (test/native-env.mjs); synthetic data only.
 import test from 'node:test';
@@ -16,31 +16,21 @@ import { endpoint, environment, message, session } from './native-env.mjs';
 const ORIGIN = 'http://127.0.0.1:8787';
 const get = (env, path, init = {}) => handleAPI(new Request(`${ORIGIN}${path}`, init), env);
 
-test('every /api/v1 path answers 410 reload_required in the old envelope, after Access', async () => {
+test('the retired /api/v1 paths and the former static CSRF token answer NOT_FOUND, after Access', async () => {
   const env = environment();
   for (const [method, path] of [
     ['GET', '/api/v1/settings'],
-    ['GET', '/api/v1/csrf'],
     ['PATCH', '/api/v1/settings'],
-    ['GET', `/api/v1/messages/${crypto.randomUUID()}/raw`],
     ['GET', '/api/v1'],
+    ['GET', '/api/csrf'],
   ]) {
     const response = await get(env, path, { method });
-    assert.equal(response.status, 410, path);
-    const body = await response.json();
-    assert.deepEqual(Object.keys(body.error), ['code', 'message', 'request_id']);
-    assert.deepEqual([body.error.code, body.error.message], ['reload_required', 'Mail Hero 已更新，请刷新页面']);
+    assert.deepEqual([response.status, reasonOf(await response.json())], [404, 'NOT_FOUND'], path);
     assert.equal(response.headers.get('Cache-Control'), 'no-store');
-    assert.match(response.headers.get('Content-Security-Policy'), /frame-ancestors 'none'/);
   }
-  // Without a login, the old envelope as the old API answered it: nothing is said about the new API.
   delete env.DEV_AUTH_BYPASS;
   const refused = await handleAPI(new Request('https://mail.example.org/api/v1/settings'), env);
-  assert.equal(refused.status, 401);
-  assert.deepEqual([(await refused.json()).error.code], ['unauthorized']);
-  const v2 = await handleAPI(new Request('https://mail.example.org/api/v2/settings'), env);
-  assert.equal(v2.status, 401);
-  assert.equal(reasonOf(await v2.json()), 'UNAUTHORIZED');
+  assert.deepEqual([refused.status, reasonOf(await refused.json())], [401, 'UNAUTHORIZED']);
 });
 
 test('the transcoder behind Access: Status errors, 405 with Allow, OPTIONS, HEAD, strict reads and the body limit', async () => {

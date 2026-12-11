@@ -15,8 +15,14 @@ on:
       manifests:
         type: string
         default: private/k3s/manifests
-      # The caller's commit must still be main's head when the release gets the private-production lock.
-      require_current_main:
+      # The parent commit to release from: a commit on main's history whose CI succeeded (the Private lane's source, or
+      # the newest green commit a Private operations dispatch selected). Empty is the caller's own commit.
+      source:
+        type: string
+        default: ''
+      # Inside the private-production lock: the source must still be on main and be the newest released parent or
+      # descend from it, so a release that waited for the lock, or a re-run of an old run, never puts an older pin back.
+      require_forward:
         type: boolean
         default: false
     secrets:
@@ -63,27 +69,25 @@ jobs:
     timeout-minutes: ${{ inputs.operation == 'restore-check' && 200 || 45 }}
     environment: production
     steps:
-      # First, inside the private-production lock and before any private action: a caller that asks for it releases
-      # only while main still points at its commit, so a release that waited for the lock, or a re-run of an old run,
-      # never puts back an older pin. GitHub's answer is read up to three times; the log gets one fixed code.
-      - name: Require main to still be the caller's commit
-        if: inputs.require_current_main
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -uo pipefail
-          head=""
-          for attempt in 1 2 3; do
-            head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha 2> /dev/null) || head=""
-            if [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then break; fi
-            head=""
-            if [ "$attempt" != 3 ]; then sleep $((5 + RANDOM % 6)); fi
-          done
-          if [ -z "$head" ]; then echo "::error::PRIVATE_RELEASE_MAIN_UNAVAILABLE"; exit 1; fi
-          if [ "$head" != "$GITHUB_SHA" ]; then echo "::error::PRIVATE_RELEASE_MAIN_MOVED"; exit 1; fi
-          echo "PRIVATE_RELEASE_MAIN_CURRENT"
+      # The caller's commit first, for the check below with the caller's own scripts.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      # Inside the private-production lock and before any private action: a caller that asks for it releases only a
+      # source that is still on main and is the newest released parent or descends from it (private_source.py forward,
+      # GitHub read up to three times), so a release that waited for the lock, or a re-run of an old run, never puts an
+      # older pin back. The log gets one fixed code.
+      - name: Require the source on main and forward of the newest release
+        if: inputs.require_forward
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIVATE_PARENT_SHA: ${{ inputs.source || github.sha }}
+        run: python3 .github/scripts/private_source.py forward --source-sha "$PRIVATE_PARENT_SHA"
+      # Everything from here on works on the source's tree.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.source != '' && inputs.source != github.sha
+        with:
+          ref: ${{ inputs.source }}
           persist-credentials: false
       - uses: ./.github/actions/private-checkout
         with:
@@ -101,7 +105,7 @@ jobs:
         with:
           path: ~/.cache/personal-cloud-bazel/repository
           key: bazel-9.3.1-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
         with:
           node-version-file: .node-version
@@ -113,6 +117,7 @@ jobs:
           github_token: ${{ github.token }}
       - name: Run the pinned private release entry point
         env:
+          PRIVATE_PARENT_SHA: ${{ inputs.source || github.sha }}
           PRIVATE_REVISION: ${{ inputs.revision }}
           PRIVATE_RELEASE_OPERATION: ${{ inputs.operation }}
           PRIVATE_INFRA_EXPECT: ${{ inputs.expect }}
@@ -149,7 +154,9 @@ jobs:
             *) outcome=PRIVATE_OPERATION ;;
           esac
           status=0
-          python3 private/ci/release.py --operation "$PRIVATE_RELEASE_OPERATION" > "$log" 2>&1 || status=$?
+          # The entry point's checked source is the parent commit it runs from (its GITHUB_SHA), the source this job
+          # checked out, which may be older than the caller's commit; it requires that commit's CI gate to be green.
+          GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py --operation "$PRIVATE_RELEASE_OPERATION" > "$log" 2>&1 || status=$?
           case "$PRIVATE_RELEASE_OPERATION" in
             infra-plan|infra-apply|notes-infra-plan|notes-infra-apply|graph-infra-plan|graph-infra-apply)
               # infra-apply's reviewed input; it is also shown when an apply refuses a changed plan.
@@ -195,7 +202,7 @@ jobs:
       # operation itself, also after a failed gate run); nothing else of an operation's output is uploaded.
       - name: Preserve only the encrypted migration gate report
         if: ${{ !cancelled() && (inputs.operation == 'private-migration-gates' || inputs.operation == 'private-migration-gates-report' || inputs.operation == 'private-migration-rehearse' || inputs.operation == 'private-migration-cutover' || inputs.operation == 'private-migration-rollback') }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: private-migration-gates-report
           path: ${{ runner.temp }}/private-migration-gates-report.cms

@@ -14,10 +14,7 @@
 //   the service (they stream bytes; mail_hero_ui_service.proto says why), behind the same authentication. The Worker
 //   streams the raw message itself; an attachment's R2 key is in the parsed record (the same 4 MiB of JSON), so the
 //   Worker checks the path and forwards it like a DELEGATED read, and the coordinator streams the attachment back;
-// - GET /api/csrf: static compatibility token `1`, without a cookie (transport, not part of the service), for a tab
-//   still running a UI from before the keyless change, which fetches it before its first write (until 2026-11-01);
-// - /api/v1/*, the hand-written owner API before mailhero.ui.v2: 410 `reload_required` in its old error envelope, so a
-//   tab still running the old UI tells the owner to reload (until 2026-11-01, then NOT_FOUND like any other path).
+// - any other path: NOT_FOUND.
 //
 // Errors are google.rpc.Status bodies (errors.proto), logged as one line with the request ID, status and reason only
 // (never a path, query, body or anything of mail). Every response has the private headers (security.ts
@@ -39,7 +36,7 @@ import {
 } from './api-v2.ts';
 import { downloadMessage } from './api-messages.ts';
 import { withDependencies } from './dependencies.ts';
-import { authenticate, csrfResponse, HttpError, json, privateResponse, requireCSRF } from './security.ts';
+import { authenticate, HttpError, privateResponse, requireCSRF } from './security.ts';
 import { warmUp } from './warmup.ts';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
 
@@ -47,10 +44,6 @@ import { parseStatus } from '@ziyixi/proto/rpc-status';
 export const API_DOMAIN = 'mail-hero.ziyixi.science';
 /** The largest request body the transcoder reads (the old API's limit). */
 export const MAX_BODY_BYTES = 64 * 1024;
-/** The old API's paths, answered 410 reload_required until 2026-11-01 (docs/history.md, HANDOFF.md). */
-const LEGACY_PREFIX = '/api/v1';
-/** The static token a UI from before the keyless change fetches; served until 2026-11-01 (docs/history.md). */
-const CSRF_PATH = '/api/csrf';
 const DOWNLOAD = /^\/api\/v2\/messages\/([^/]+)\/(?:raw|attachments\/([^/]+))$/;
 /** The reads the coordinator answers (GetMessageContent, SummarizeDeliveryAttempts): their GET bindings' paths. */
 const DELEGATED = [/^\/api\/v2\/messages\/[^/]+\/content$/, /^\/api\/v2\/deliveries\/[^/]+\/attempts:summarize$/];
@@ -96,15 +89,6 @@ export function ownerApiRoutes(): ReturnType<typeof api.routes> {
 // The owner API's codec path, compiled during startup rather than in an isolate's first owner-API request (warmup.ts).
 warmUp(api.routes());
 
-/** The old API's error envelope, {error: {code, message, request_id}}, for the paths an old tab still calls. */
-function legacyError(status: number, code: string, message: string, requestId: string): Response {
-  return json({ error: { code, message, request_id: requestId } }, status);
-}
-
-function isLegacy(pathname: string): boolean {
-  return pathname === LEGACY_PREFIX || pathname.startsWith(`${LEGACY_PREFIX}/`);
-}
-
 interface Routed {
   readonly response: Response;
   readonly reason?: string | undefined;
@@ -143,42 +127,18 @@ async function download(env: Env, target: DownloadTarget, requestId: string): Pr
 async function route(request: Request, env: Env, requestId: string): Promise<Routed> {
   const url = new URL(request.url);
   const head = request.method === 'HEAD';
-  const legacy = isLegacy(url.pathname);
   let owner: string;
   try {
     owner = await authenticate(request, env);
   } catch (error) {
-    // The old envelope for an old tab, as the old API answered; a Status for everything else.
     const rpc = error instanceof HttpError ? fromHttpError(error) : mhError('INTERNAL');
-    if (legacy) {
-      const known = error instanceof HttpError;
-      return {
-        response: legacyError(
-          known ? error.status : 503,
-          known ? error.code : 'service_unavailable',
-          known ? error.message : '服务暂不可用，请稍后重试',
-          requestId,
-        ),
-        reason: rpc.reason,
-      };
-    }
     return { response: api.errorResponse(rpc, requestId, head), reason: rpc.reason };
   }
-  if (legacy)
-    return {
-      response: legacyError(410, 'reload_required', 'Mail Hero 已更新，请刷新页面', requestId),
-      reason: 'RELOAD_REQUIRED',
-    };
   const ctx: Context = { env: withDependencies(env), owner, request, requestId };
   const fail = (error: RpcError): Routed => ({
     response: api.errorResponse(error, requestId, head),
     reason: error.reason,
   });
-  if (url.pathname === CSRF_PATH) {
-    if (request.method !== 'GET')
-      return fail(mhError('METHOD_NOT_ALLOWED', { httpStatus: 405, headers: { allow: 'GET' } }));
-    return { response: csrfResponse() };
-  }
   const downloadMatch = DOWNLOAD.exec(url.pathname);
   if (downloadMatch !== null) {
     const target = downloadTarget(request, url, downloadMatch);

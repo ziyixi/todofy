@@ -5,7 +5,7 @@
 是异步副本。原料、模型输出、URL 与供应商响应均为不可信内容。
 
 镜像固定 `ghcr.io/ziyixi/todofy-newsletter`，由仓库根的 Bazel 目标 `//newsletter` 生成 OCI 镜像。
-构建显式依赖本应用源码、共享 Python 包、根锁文件和 `config/` 的两份公开身份文件（控制台 Access 策略）。Python 3.14.7、依赖版本与 lock 统一在
+构建显式依赖本应用源码、共享 Python 包、根锁文件和 `config/` 的两份公开身份文件（控制台 Access 策略）。Python 3.14.11、依赖版本与 lock 统一在
 仓库根；成员保持各自依赖职责。CI 位于根 `.github/workflows/`，不添加此目录下的嵌套 Actions。引擎接口保留锁定的外部
 `ziyixi-protos==0.1.0.dev7` 依赖；共享 proto 迁移须另行设计，不顺带替换。owner 只读接口 `newsletter.ui.v1` 使用根 proto
 生成的 Python 代码（[控制台](docs/console.md)）。

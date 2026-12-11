@@ -12,7 +12,7 @@ bazel build //newsletter --platforms=//tools/bazel/images:linux_amd64 --embed_la
 ```
 
 `newsletter/Makefile` 的 check/build/test/lint/typecheck/smoke 命令都转到这些 Bazel 目标。
-检查使用根 `uv.lock`、Python 3.14.7、固定 proto 依赖和合成数据；Linux Docker 主机另跑真实离线镜像。
+检查使用根 `uv.lock`、Python 3.14.11、固定 proto 依赖和合成数据；Linux Docker 主机另跑真实离线镜像。
 它们不启动真实采编、不读账号或发送邮件。交互式本地开发可单独 `make setup` 安装 uv 环境。
 
 ## 需要准备什么

@@ -17,7 +17,7 @@ required-version = "==0.12.10"
 constraint-dependencies = [
   "cryptography==50.0.1",
   "fastapi==0.141.1",
-  "httpx==0.28.1",
+  "httpx==0.29.0",
   "jeepney==0.9.0",
   "jinja2==3.1.6",
   "jsonschema==4.26.0",
@@ -29,21 +29,21 @@ constraint-dependencies = [
   "pillow==12.3.0",
   "protobuf==7.36.1",
   "pyarrow==22.0.0",
-  "pytest==9.1.1",
-  "pytest-asyncio==1.4.0",
+  "pytest==9.2.0",
+  "pytest-asyncio==1.5.0",
   "pytest-xdist==3.8.0",
-  "pyyaml==6.0.3",
+  "pyyaml==6.0.4",
   "PyJWT==2.15.1",
   "ruff==0.16.9",
   "shellcheck-py==0.11.0.1",
   "types-protobuf==7.35.1.20260827",
-  "types-pyyaml==6.0.12.20260906",
+  "types-pyyaml==6.0.12.20261206",
   "uvicorn==0.52.4",
   "workers-py==1.17.4",
   "zizmor==1.33.1",
   "ziyixi-protos==0.1.0.dev7",
 ]
-build-constraint-dependencies = ["setuptools==84.0.0"]
+build-constraint-dependencies = ["setuptools==84.2.1"]
 
 [tool.uv.workspace]
 members = ["newsletter", "codex-gateway", "platform", "todofy", "proto/python", "packages/model-router-client/python", "packages/py-access", "packages/research-datasets"]

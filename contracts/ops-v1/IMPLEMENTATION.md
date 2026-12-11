@@ -574,7 +574,6 @@ generated `STATUS_APPS`). Each reads FleetState's latest signed host observation
 Every VPS app's status carries its own labelled workloads' `workload_unready` and `workload_job_failed` with counters
 `workloads`, `workloads_unready`, `jobs_failed` (Newsletter's and the gateway's main Deployment are judged by their
 process evidence instead); Fleet's own status carries the remaining workloads' (other apps', private and unlabelled).
-`NewsletterOps` and `CodexGatewayOps` remain only for the release before Home binds `VpsOps`.
 Replaying the same receipt never refreshes its receive time. Stale business counters are omitted and unavailable
 counts remain unknown.
 

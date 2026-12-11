@@ -8,7 +8,10 @@ metadata:
 spec:
   # 06:00: batch research turns wait in the provider's queue; a slow queue falls back to streamed turns by
   # 07:20 (NEWSLETTER_WORKFLOW_TIMEOUT_SECONDS minus the streamed reserve), so delivery stays before 08:00.
-  schedule: 0 6 * * *
+  # 07:00-09:00 resume that day's run: the trigger's fixed daily request key returns the same run, sends its
+  # edition only while the delivery was never requested, and ends at once once it was. An invocation that
+  # stopped early (as on 2026-12-11) is picked up within the hour; Forbid skips an hour the first one still waits.
+  schedule: 0 6-9 * * *
   timeZone: America/Los_Angeles
   suspend: true
   concurrencyPolicy: Forbid

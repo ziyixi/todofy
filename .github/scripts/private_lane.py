@@ -3,16 +3,20 @@
 The Private lane workflow (.github/workflows/private-deploy.yml) is the only path that releases the private
 application. It runs after each successful `CI and deploy` push run on `main`, daily as a backstop and on a dispatch.
 CI leaves the private release to it, and Home's deploy too when the pinned private source is not released yet (CI's
-`Defer Home to the private lane` job). The lane plans the release from the released parent, `admit` lets it go (main
-still at the run's commit, CI green there and, when a release is needed, nothing else at the private release lock), it
-releases, then redeploys Home when Home is owed a deferred deploy, Home's private inputs (catalogue and compiled ops
-policy) differ from the released ones or the dispatch forces it, and `settle` checks that every step it needed did so.
-A dispatch on another ref is a rehearsal: the same logic, releasing and deploying nothing.
+`Defer Home to the private lane` job). A run works on its source: the newest commit on main's history (up to the run's
+commit) whose own newest completed CI run on main succeeded, which must be the released parent or descend from it, so
+the lane keeps releasing while main moves faster than CI and never puts an older pin back. The lane plans the release
+from the released parent, `admit` lets it go (the source still on main, CI green there and, when a release is needed,
+nothing at the private release lock), it releases, then redeploys Home from the source when Home is owed a deferred
+deploy, Home's private inputs (catalogue and compiled ops policy) differ from the released ones or the dispatch forces
+it, and `settle` checks that every step it needed did so. A dispatch on another ref is a rehearsal: the same logic for
+that ref's commit, releasing and deploying nothing.
 
 The release runs through Private release, whose `private-production` concurrency group CI's Observer workload access
 and Private operations share. GitHub keeps one running and one waiting entry per group and cancels the waiting one
-when another arrives, so admit defers a needed release (`busy`) while another CI run on main or a Private operations
-run is queued, waiting or in progress.
+when another arrives, so admit defers a needed release (`busy`) while something else holds or waits for it: a
+Private operations run in flight, or a CI run in flight on main that has reached its Observer workload access job.
+`source` is the same choice of source for Private operations and Private administration.
 
 `select` decides whether the run proceeds and with which SHAs, `home-plan` and `home-compare` decide whether Home is
 redeployed, and `admit` and `settle` gate and check the run. `reconcile` is Personal cloud reconcile's reading of a
@@ -29,7 +33,9 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import private_source
 
@@ -38,12 +44,16 @@ HOME_MARKER = "Defer Home to the private lane"
 # A CI run's jobs are read a page at a time (each job's latest attempt); more pages than this fail closed.
 JOB_PAGES = 5
 JOBS_PER_PAGE = 100
-# The CI runs on main read for a deferred Home deploy, newest first, and for CI's result at a commit.
+# The CI runs on main read for a deferred Home deploy, newest first; for CI's result at a commit; and the newest
+# completed ones read for the run's source.
 OWED_RUNS = 30
 GREEN_RUNS = 50
 
 CI_WORKFLOW = ".github/workflows/ci.yml"
 OPS_WORKFLOW = "private-ops.yml"
+# CI's one job that takes the private release lock (through Private release), listed once its needs have finished; the
+# reusable workflow's own job is listed under it as "<name> / <job>".
+OBSERVER_JOB = "Observer workload access"
 MAIN = "refs/heads/main"
 # The states of a run that may hold or wait for the private release lock; each is read on its own, so a re-run of an
 # old run counts as much as a new one. RUNS is the page read per workflow and state.
@@ -65,26 +75,45 @@ UNAVAILABLE = "PRIVATE_LANE_UNAVAILABLE"
 RECEIPT_INVALID = "PRIVATE_LANE_RECEIPT_INVALID"
 HOME_INVALID = "PRIVATE_LANE_HOME_INVALID"
 NOT_SETTLED = "PRIVATE_LANE_NOT_SETTLED"
-CODES = {INPUT_INVALID, EVENT_INVALID, SOURCE_INVALID, UNAVAILABLE, RECEIPT_INVALID, HOME_INVALID, NOT_SETTLED}
+NOT_GREEN = "PRIVATE_LANE_NOT_GREEN"
+CODES = {
+    INPUT_INVALID,
+    EVENT_INVALID,
+    SOURCE_INVALID,
+    UNAVAILABLE,
+    RECEIPT_INVALID,
+    HOME_INVALID,
+    NOT_SETTLED,
+    NOT_GREEN,
+}
 
-# Why a run proceeds or stops. It proceeds on `ready` (a main run with nothing else at the private release lock),
-# `rehearsal` (a dispatch on another ref) and `private_busy` (another CI run on main, of any event, or a Private
-# operations run is queued, waiting or in progress; admit then defers a needed release). It stops on `superseded`
-# (main no longer points at the run's commit), `ci_busy` (a newer CI push run on main is in flight, and its own
-# success starts the lane again, or the triggering run is running again) and `ci_not_green` (the triggering run's
-# latest attempt has not succeeded).
-REASONS = ("ready", "rehearsal", "private_busy", "superseded", "ci_busy", "ci_not_green")
-PROCEEDS = ("ready", "rehearsal", "private_busy")
+# Why a run proceeds or stops. It proceeds on `ready` (a main run with a source) and `rehearsal` (a dispatch on another
+# ref). It stops on `superseded` (a newer commit than the source is already released), `ci_busy` (the triggering run
+# is running again) and `ci_not_green` (the triggering run's latest attempt has not succeeded, or no commit among the
+# newest completed CI runs on main is green). A CI run still in flight on main does not stop it: the run releases the
+# newest green commit now, and admit alone looks at the private release lock.
+REASONS = ("ready", "rehearsal", "superseded", "ci_busy", "ci_not_green")
+PROCEEDS = ("ready", "rehearsal")
 # admit's answers: only `ready` goes. `busy` defers a needed release to the next CI run, the daily backstop or a
-# dispatch; `superseded` and `ci_not_green` leave the run to the newer commit or to the CI run's own repair.
+# dispatch; `superseded` (the source is no longer on main) and `ci_not_green` leave the run to the next one or to the
+# CI run's own repair.
 ADMIT_REASONS = ("ready", "superseded", "ci_not_green", "busy")
 DEFERRALS = ("busy",)
 # Why Home is redeployed (or `current`, not), in this precedence.
 HOME_REASONS = ("force_home", "owed", "digest", "current")
 # A needed job's result as `needs.<job>.result` gives it.
 RESULTS = ("success", "failure", "cancelled", "skipped")
-# The SHA outputs of select; each is a full SHA or empty. `shadow_base` is the plan's base, the released parent.
-SHA_OUTPUTS = ("revision", "released_parent", "released_private", "shadow_base", "home_before", "home_revision")
+# The SHA outputs of select; each is a full SHA or empty. `source` is the public commit the run releases and Home
+# deploys from, `revision` its gitlink, and `shadow_base` the plan's base, the released parent.
+SHA_OUTPUTS = (
+    "source",
+    "revision",
+    "released_parent",
+    "released_private",
+    "shadow_base",
+    "home_before",
+    "home_revision",
+)
 OUTPUTS = ("proceed", "reason", "force_home", "home_owed", *SHA_OUTPUTS)
 
 # This workflow and the jobs of its runs that reconciliation and the private revision check read.
@@ -92,6 +121,8 @@ LANE_WORKFLOW = ".github/workflows/private-deploy.yml"
 ADMIT_JOB = "Admit the private release"
 DEFERRED_JOB = "Private lane deferred"
 SETTLED_JOB = "Private lane settled"
+# The job whose name carries a run's source ("Private lane source <sha>").
+SOURCE_JOB = "Private lane source"
 # The newest lane runs on main read for the newest run that decided, newest first.
 LANE_RUNS = 30
 # The conclusions of a lane run that failed.
@@ -198,9 +229,10 @@ def _list(value, key=None):
     return value
 
 
-def ci_run(api, repository, run_id, sha):
-    """The triggering CI run: (run_number, status reason or None). The event must be a CI push run on this repository's
-    main at `sha`; a run that is running again is busy, and one whose latest attempt did not succeed is not green."""
+def ci_run(api, repository, run_id, git, sha):
+    """The triggering CI run's status reason, or None. The event must be a CI push run on this repository's main at
+    `sha` or one of its ancestors (main moves on while CI runs); a run that is running again is busy, and one whose
+    latest attempt did not succeed is not green."""
     run = _get(api, f"/repos/{repository}/actions/runs/{run_id}")
     if not isinstance(run, dict):
         raise Refused(UNAVAILABLE)
@@ -212,17 +244,18 @@ def ci_run(api, repository, run_id, sha):
         or path.split("@", 1)[0] != CI_WORKFLOW
         or run.get("event") != "push"
         or run.get("head_branch") != "main"
-        or run.get("head_sha") != sha
+        or not _sha(run.get("head_sha"))
+        or not git.is_ancestor(run["head_sha"], sha)
         or not isinstance(head, dict)
         or head.get("full_name") != repository
         or type(number) is not int
     ):
         raise Refused(EVENT_INVALID)
     if run.get("status") != "completed":
-        return number, "ci_busy"
+        return "ci_busy"
     if run.get("conclusion") != "success":
-        return number, "ci_not_green"
-    return number, None
+        return "ci_not_green"
+    return None
 
 
 def main_head(api, repository):
@@ -255,16 +288,32 @@ def active_runs(api, repository, workflow, branch=None):
     return list(found.values())
 
 
-def busy(api, repository, after=0, triggering=None):
-    """`ci_busy` when a CI push run on main numbered above `after` is in flight; `private_busy` when anything else that
-    may hold or wait for the private release lock is: another CI run on main (any event and number; the triggering
-    run's own state is ci_run's) or any Private operations run; otherwise None."""
-    ci = [run for run in active_runs(api, repository, "ci.yml", "main") if run["id"] != triggering]
-    if any(run["event"] == "push" and run["run_number"] > after for run in ci):
-        return "ci_busy"
-    if ci or active_runs(api, repository, OPS_WORKFLOW):
-        return "private_busy"
-    return None
+def observer_waiting(api: Any, repository: str, run_id: int) -> bool:
+    """Whether CI run `run_id` has reached its Observer workload access job (or the reusable workflow's job under it)
+    and that job has not completed: it holds or waits for the private release lock. Every page is read until such a
+    job or the end; a run with more than JOB_PAGES pages of jobs fails closed."""
+    for page in range(1, JOB_PAGES + 1):
+        path = f"/repos/{repository}/actions/runs/{run_id}/jobs?filter=latest&per_page={JOBS_PER_PAGE}&page={page}"
+        jobs = _list(_get(api, path), "jobs")
+        for job in jobs[:JOBS_PER_PAGE]:
+            name = job.get("name")
+            if not isinstance(name, str):
+                raise Refused(UNAVAILABLE)
+            if (name == OBSERVER_JOB or name.startswith(OBSERVER_JOB + " / ")) and job.get("status") != "completed":
+                return True
+        if len(jobs) < JOBS_PER_PAGE:
+            return False
+    raise Refused(UNAVAILABLE)
+
+
+def lock_busy(api: Any, repository: str) -> bool:
+    """Whether something holds or waits for the private release lock: a Private operations run in flight, or a CI run in
+    flight on main (any event) that has reached its Observer workload access job. A CI run short of that job is not:
+    a release that starts first holds the lock, and the observer then waits as the group's one pending entry, which
+    only a third arrival could replace."""
+    if active_runs(api, repository, OPS_WORKFLOW):
+        return True
+    return any(observer_waiting(api, repository, run["id"]) for run in active_runs(api, repository, "ci.yml", "main"))
 
 
 def job_succeeded(api, repository, run_id, name):
@@ -299,6 +348,47 @@ def job_conclusions(api, repository, run_id, names, unlisted=None):
         if len(found) == len(names) or len(jobs) < JOBS_PER_PAGE:
             return {name: found.get(name, unlisted) for name in names}
     raise Refused(UNAVAILABLE)
+
+
+def newest_green(api: Any, repository: str, git: Any, sha: str) -> str | None:
+    """The newest commit on `sha`'s history whose newest completed CI push or dispatch run on main (its latest attempt)
+    succeeded, among the GREEN_RUNS newest completed CI runs on main; None when there is none. main is linear, so of
+    two such commits one is the other's ancestor."""
+    query = f"branch=main&status=completed&per_page={GREEN_RUNS}"
+    runs = _list(_get(api, f"/repos/{repository}/actions/workflows/ci.yml/runs?{query}"), "workflow_runs")
+    newest: dict[str, Any] = {}
+    for run in runs[:GREEN_RUNS]:
+        identifier, head = run.get("id"), run.get("head_sha")
+        if type(identifier) is not int or identifier <= 0 or not _sha(head):
+            raise Refused(UNAVAILABLE)
+        if (
+            run.get("head_branch") == "main"
+            and run.get("event") in ("push", "workflow_dispatch")
+            and run.get("status") == "completed"
+            and (head not in newest or identifier > newest[head]["id"])
+        ):
+            newest[head] = run
+    source = None
+    for head, run in newest.items():
+        if (
+            run.get("conclusion") == "success"
+            and git.is_ancestor(head, sha)
+            and (source is None or git.is_ancestor(source, head))
+        ):
+            source = head
+    return source
+
+
+def on_main(api: Any, repository: str, sha: str) -> bool:
+    """Whether `sha` is main's head or one of its ancestors."""
+    head = main_head(api, repository)
+    if head == sha:
+        return True
+    comparison = _get(api, f"/repos/{repository}/compare/{sha}...{head}?per_page=1")
+    status = comparison.get("status") if isinstance(comparison, dict) else None
+    if status not in ("ahead", "identical", "behind", "diverged"):
+        raise Refused(UNAVAILABLE)
+    return status in ("ahead", "identical")
 
 
 def ci_green(api, repository, sha, branch):
@@ -405,25 +495,34 @@ def select(environment, api, git):
     if git.head() != sha:
         raise Refused(SOURCE_INVALID)
     values = dict.fromkeys(OUTPUTS, "")
-    values.update(force_home=_text(force), home_owed="false", revision=git.gitlink(sha))
+    values.update(force_home=_text(force), home_owed="false")
     api = _Cached(api)
     if ref != MAIN:
-        # Another ref: a rehearsal, whose release and Home deploy need main, so nothing ships.
-        reason = "rehearsal"
+        # Another ref: a rehearsal of that ref's commit, whose release and Home deploy need main, so nothing ships.
+        reason, source, history = "rehearsal", sha, sha
     else:
-        number, reason = 0, None
-        if event == "workflow_run":
-            number, reason = ci_run(api, repository, run_id, sha)
-        # A run started for an older commit (a late runner, or `Re-run all jobs`) is stale.
-        if reason is None and main_head(api, repository) != sha:
-            reason = "superseded"
-        reason = reason or busy(api, repository, number, int(run_id) if run_id else None) or "ready"
+        reason = ci_run(api, repository, run_id, git, sha) if event == "workflow_run" else None
+        source = history = None
+        if reason is None:
+            # The newest green commit, not main's head: main moves on while CI runs, and its head is rarely green yet.
+            source = newest_green(api, repository, git, sha)
+            reason = "ready" if source else "ci_not_green"
+        if source:
+            # What is released is read on main's history now, so a release of a commit newer than this run's own
+            # (a re-run of an old run) still counts.
+            history = main_head(api, repository)
+    if source:
+        values.update(source=source, revision=git.gitlink(source))
     values.update(reason=reason, proceed=_text(reason in PROCEEDS))
     if values["proceed"] == "false":
         return values
     # The run (a rehearsal too) works from what is released now: it plans from the released parent and compares
-    # Home's private inputs with the released private commit's.
-    released_private, released_parent = private_source.released(api, repository, sha)
+    # Home's private inputs with the released private commit's. Gitlinks only move forward: a source older than the
+    # released parent (off this checkout's history included) is superseded.
+    released_private, released_parent = private_source.released(api, repository, history)
+    if not git.is_ancestor(released_parent, source):
+        values.update(reason="superseded", proceed="false")
+        return values
     home_before, home_source = home_receipt(api, repository) or ("", "")
     values.update(
         released_parent=released_parent,
@@ -431,9 +530,24 @@ def select(environment, api, git):
         shadow_base=released_parent,
         home_before=home_before,
         home_revision=released_private,
-        home_owed=_text(home_owed(api, repository, git, sha, home_source)),
+        home_owed=_text(home_owed(api, repository, git, source, home_source)),
     )
     return values
+
+
+def checked_source(environment: Mapping[str, str], api: Any, git: Any) -> dict[str, str]:
+    """{source, revision} for a Private operations or Private administration dispatch on main: the newest green commit
+    on the checked-out commit's history (newest_green) and its gitlink; NOT_GREEN when there is none."""
+    repository = environment.get("GITHUB_REPOSITORY", "")
+    sha = environment.get("GITHUB_SHA", "")
+    if not REPOSITORY.fullmatch(repository) or not _sha(sha) or environment.get("GITHUB_REF", "") != MAIN:
+        raise Refused(INPUT_INVALID)
+    if git.head() != sha:
+        raise Refused(SOURCE_INVALID)
+    source = newest_green(_Cached(api), repository, git, sha)
+    if source is None:
+        raise Refused(NOT_GREEN)
+    return {"source": source, "revision": git.gitlink(source)}
 
 
 def lane_revision(release_result, gitlink, revision):
@@ -522,23 +636,26 @@ def _main_inputs(environment):
 
 
 def admit(environment, api):
-    """The admit job's outputs (go, reason, attempt, release_required): main still at the run's commit (not asked in a
-    rehearsal), the newest completed CI run there green and, when the plan selected a release, nothing else at the
-    private release lock. A rehearsal answers as main would."""
+    """The admit job's outputs (go, reason, attempt, release_required): the run's source still on main (not asked in a
+    rehearsal, whose source is its own commit), the newest completed CI run there green and, when the plan selected a
+    release, nothing at the private release lock (lock_busy). A rehearsal answers as main would."""
     repository, sha, ref, attempt = _main_inputs(environment)
+    source = environment.get("LANE_SOURCE", "")
+    if not _sha(source) or (ref != MAIN and source != sha):
+        raise Refused(INPUT_INVALID)
     required = _planned(
         environment.get("LANE_PLAN_RESULT", ""),
         environment.get("LANE_RELEASE_REQUIRED", ""),
         environment.get("LANE_SHADOW_BASE", ""),
-        sha,
+        source,
         INPUT_INVALID,
     )
     api = _Cached(api)
-    if ref == MAIN and main_head(api, repository) != sha:
+    if ref == MAIN and not on_main(api, repository, source):
         reason = "superseded"
-    elif not ci_green(api, repository, sha, ref.removeprefix("refs/heads/")):
+    elif not ci_green(api, repository, source, ref.removeprefix("refs/heads/")):
         reason = "ci_not_green"
-    elif required and busy(api, repository):
+    elif required and lock_busy(api, repository):
         reason = "busy"
     else:
         reason = "ready"
@@ -553,10 +670,10 @@ def settle(values):
     Home deploy skipped. Anything else, a cancelled release included, is NOT_SETTLED."""
     try:
         rehearsal = values["reason"] == "rehearsal"
-        if not _sha(values["sha"]):
+        if not _sha(values["sha"]) or not _sha(values["source"]) or (rehearsal and values["source"] != values["sha"]):
             raise Refused(NOT_SETTLED)
         required = _planned(
-            values["plan_result"], values["release_required"], values["shadow_base"], values["sha"], NOT_SETTLED
+            values["plan_result"], values["release_required"], values["shadow_base"], values["source"], NOT_SETTLED
         )
         if values["admit_result"] != "success" or values["admit_go"] not in ("true", "false"):
             raise Refused(NOT_SETTLED)
@@ -584,6 +701,26 @@ def settle(values):
     if rehearsal:
         return f"PRIVATE_LANE_REHEARSED go={_text(go)} {fields}"
     return f"PRIVATE_LANE_SETTLED {fields}"
+
+
+def lane_source(api: Any, repository: str, run: Mapping[str, Any]) -> str:
+    """The source lane run `run` worked on: the SHA its `Private lane source <sha>` job names, or, for a run without one
+    (from before the lane named its source, when it worked on its own commit only), the run's own commit. Every page
+    is read until the job or the end; more than JOB_PAGES pages fail closed."""
+    pattern = re.compile(re.escape(SOURCE_JOB) + r" ([0-9a-f]{40})")
+    for page in range(1, JOB_PAGES + 1):
+        path = f"/repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest&per_page={JOBS_PER_PAGE}&page={page}"
+        jobs = _list(_get(api, path), "jobs")
+        for job in jobs[:JOBS_PER_PAGE]:
+            name = job.get("name")
+            if not isinstance(name, str):
+                raise Refused(UNAVAILABLE)
+            match = pattern.fullmatch(name)
+            if match:
+                return match[1]
+        if len(jobs) < JOBS_PER_PAGE:
+            return run["head_sha"]
+    raise Refused(UNAVAILABLE)
 
 
 def lane_runs(api, repository):
@@ -739,7 +876,8 @@ def _home_inputs(environment):
 def main(argv=None, *, api=None, git=None, environment=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "operation", choices=("select", "home-plan", "home-compare", "admit", "settle", "reconcile", "standing")
+        "operation",
+        choices=("select", "source", "home-plan", "home-compare", "admit", "settle", "reconcile", "standing"),
     )
     parser.add_argument("--github-output", required=True)
     args = parser.parse_args(argv)
@@ -751,8 +889,14 @@ def main(argv=None, *, api=None, git=None, environment=None):
             _write_outputs(args.github_output, values)
             print(
                 "PRIVATE_LANE_SELECT "
-                + " ".join(f"{key}={values[key]}" for key in ("proceed", "reason", "revision", "shadow_base"))
+                + " ".join(f"{key}={values[key]}" for key in ("proceed", "reason", "source", "revision", "shadow_base"))
             )
+            return 0
+        if args.operation == "source":
+            api = api or private_source.GitHub(environment.get("GH_TOKEN", ""))
+            values = checked_source(environment, api, git or Git())
+            _write_outputs(args.github_output, values)
+            print(f"PRIVATE_LANE_SOURCE source={values['source']} revision={values['revision']}")
             return 0
         if args.operation == "admit":
             api = api or private_source.GitHub(environment.get("GH_TOKEN", ""))
@@ -782,6 +926,7 @@ def main(argv=None, *, api=None, git=None, environment=None):
                 {
                     "reason": environment.get("LANE_REASON", ""),
                     "sha": environment.get("GITHUB_SHA", ""),
+                    "source": environment.get("LANE_SOURCE", ""),
                     "plan_result": environment.get("LANE_PLAN_RESULT", ""),
                     "release_required": environment.get("LANE_RELEASE_REQUIRED", ""),
                     "shadow_base": environment.get("LANE_SHADOW_BASE", ""),

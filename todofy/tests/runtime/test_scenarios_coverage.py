@@ -4,7 +4,7 @@ Scenarios declare what they reach with ``@pytest.mark.reaches(...)``; this test
 reads those marks (it starts no Worker), so a new code in core.vocab, core.api_errors
 or todofy.ui.v1's ErrorReason fails here until a scenario exercises it. The owner API's
 errors are ErrorInfo reasons (upper case); the envelope's codes (lower case) are the
-machine routes' and, for one release, the owner API's before todofy.ui.v1.
+machine routes'.
 """
 
 import importlib
@@ -27,10 +27,12 @@ NOT_DRIVEN = {
     Code.INTERRUPTED_REMINDER_CALL,
     Code.EMPTY_TASK_ID,
 }
-# Only the owner API before todofy.ui.v1 answered these (TodofyCore.owner_api, which only the previous gateway
-# calls during this deploy; removed in the next release): the gateway's own routes never do.
-BEFORE_UI_V1 = {
+# No route answers these envelope codes since the owner API before todofy.ui.v1 was removed (2026-12-11): the
+# core's reconcile and recompute outcomes reach the owner as todofy.ui.v1 reasons (runtime/owner_ui.py), and a
+# refused CSRF check or Access configuration is the gateway's CSRF_FAILED or ACCESS_NOT_CONFIGURED reason.
+NO_ENVELOPE = {
     ApiError.CSRF_FAILED,
+    ApiError.ACCESS_NOT_CONFIGURED,
     ApiError.VERSION_CONFLICT,
     ApiError.ACTION_NOT_ALLOWED,
     ApiError.ACTION_REQUEST_CONFLICT,
@@ -66,7 +68,7 @@ def test_every_ledger_code_is_reached(code: Code) -> None:
     assert code in REACHED, f"no scenario reaches {code}"
 
 
-@pytest.mark.parametrize("code", [code for code in ApiError if code not in UNREACHABLE | BEFORE_UI_V1])
+@pytest.mark.parametrize("code", [code for code in ApiError if code not in UNREACHABLE | NO_ENVELOPE])
 def test_every_api_error_is_reached(code: ApiError) -> None:
     assert code in REACHED, f"no scenario reaches {code}"
 

@@ -2708,7 +2708,7 @@ exec "$SYNTHETIC_GIT" "$@"
         scheduled = {"github.event_name": "schedule", "inputs.operation": None, "inputs.manifests": None}
         self.assertEqual(evaluate(operate["with"]["operation"], scheduled, strict=True), "restore-check")
         self.assertEqual(evaluate(operate["with"]["manifests"], scheduled, strict=True), "private/k3s/manifests")
-        self.assertIs(evaluate(operate["with"]["require_current_main"], scheduled, strict=True), False)
+        self.assertIs(evaluate(operate["with"]["require_forward"], scheduled, strict=True), False)
         self.assertFalse(any(job.get("uses") == "./.github/workflows/ci.yml" for job in jobs.values()))
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
         entry = next(
@@ -2722,7 +2722,8 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertEqual(
             [line.strip() for line in entry["run"].splitlines() if re.search(r"\bpython(?:3(?:\.[0-9]+)?)?\b", line)],
             [
-                'python3 private/ci/release.py --operation "$PRIVATE_RELEASE_OPERATION" > "$log" 2>&1 || status=$?',
+                'GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py'
+                ' --operation "$PRIVATE_RELEASE_OPERATION" > "$log" 2>&1 || status=$?',
                 'if ! python3 tools/bazel/ci/private_diagnostics.py "$log" 2>/dev/null; then',
             ],
         )

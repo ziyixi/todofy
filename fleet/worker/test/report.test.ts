@@ -8,7 +8,7 @@ import inventoryFixture from '../../../contracts/fleet-report-v1/fixtures/worklo
 import type { Env } from '../src/env.ts';
 import { DAEMON_UNKNOWN_GRACE_MS, statusSnapshot, WORKLOAD_UNREADY_GRACE_MS } from '../src/health.ts';
 import { handleRequest } from '../src/http.ts';
-import { CodexGatewayOps, NewsletterOps, Ops, VpsOps } from '../src/ops.ts';
+import { Ops, VpsOps } from '../src/ops.ts';
 import { handleReceipt } from '../src/receipt.ts';
 import {
   freshness,
@@ -997,9 +997,6 @@ describe('FleetState change tracking, retention cap, and ops entrypoints', () =>
     for (const props of [undefined, {}, { app: 'fleet' }, { app: 'mail-hero' }, { app: 1 }]) {
       await expect(new VpsOps(ctx(props), env).status()).rejects.toThrow('invalid_input');
     }
-    // The adapters Home bound before VpsOps, kept for the release in between.
-    expect((await new NewsletterOps(ctx(), env).status()).app).toBe('newsletter');
-    expect((await new CodexGatewayOps(ctx(), env).status()).app).toBe('codex-gateway');
     expect(() => fleetOps.setGuard()).toThrow('invalid_input');
   });
 });
