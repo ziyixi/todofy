@@ -245,8 +245,8 @@ async function page(
 ): Promise<{ objects: Listed[]; next: string } | null> {
   const answer = await copies.list(prefix, cursor, 100);
   if (!isRecord(answer) || !Array.isArray(answer.objects) || typeof answer.next_cursor !== 'string') return null;
-  const objects = (answer.objects as unknown[]).map(listed);
-  return objects.every((item) => item !== null) ? { objects: objects as Listed[], next: answer.next_cursor } : null;
+  const objects = answer.objects.map(listed);
+  return objects.every((item) => item !== null) ? { objects, next: answer.next_cursor } : null;
 }
 
 /**
@@ -258,7 +258,8 @@ export function plan(files: readonly Listed[]): { kept: Listed[]; retired: Liste
   const manifests = files.filter((file) => MANIFEST_KEY.test(file.key)).sort((a, b) => (a.key < b.key ? 1 : -1));
   if (manifests.length <= KEEP_SNAPSHOTS) return { kept: manifests, retired: [] };
   const kept = manifests.slice(0, KEEP_SNAPSHOTS);
-  const oldest = kept[kept.length - 1]!.key.slice(0, -'manifest.json'.length);
+  // More than KEEP_SNAPSHOTS manifests: the last kept one is there.
+  const oldest = (kept.at(-1)?.key ?? '').slice(0, -'manifest.json'.length);
   const retired = files
     .filter((file) => {
       const prefix = SNAPSHOT_PREFIX.exec(file.key)?.[0];
@@ -391,6 +392,175 @@ function cleanupManifest(
 const errorCode = (error: unknown): string =>
   error instanceof Error && /^[A-Z][A-Z_]{0,47}$/.test(error.message) ? error.message.toLowerCase() : 'internal';
 
+/** How a retention step records its state: the hold it leaves, a saved job, or its end. */
+interface Recorder {
+  /** The hold as this step leaves it: the plan sets or clears it, every other step keeps it. */
+  held: RetentionHold | undefined;
+  save(job: RetentionJob | null, nextAt?: number, code?: string): void;
+  end(code: string, job: RetentionJob | null, nextIn: number): void;
+}
+function recorder(kv: CopyKv, state: RetentionState, now: number): Recorder {
+  const holding = () => (record.held === undefined ? {} : { held: record.held });
+  const record: Recorder = {
+    held: state.held,
+    save(job, nextAt = state.next_at, code) {
+      kv.put(RETENTION_KEY, {
+        next_at: nextAt,
+        job,
+        ...(state.objects_pending === undefined ? {} : { objects_pending: state.objects_pending }),
+        ...holding(),
+        last: code === undefined ? state.last : { at: now, code },
+      } satisfies RetentionState);
+    },
+    end(code, job, nextIn) {
+      const entries = job?.manifest_id === undefined ? undefined : job.entries.length;
+      kv.put(RETENTION_KEY, {
+        next_at: now + nextIn,
+        job: null,
+        objects_pending: job === null ? state.objects_pending === true : job.cut || job.unchecked,
+        ...holding(),
+        last: { at: now, code, ...(job?.manifest_id === undefined ? {} : { manifest_id: job.manifest_id, entries }) },
+      } satisfies RetentionState);
+      console.log(JSON.stringify({ second_copy_retention: { code, ...(entries === undefined ? {} : { entries }) } }));
+    },
+  };
+  return record;
+}
+
+/** What one retention step works with. */
+interface Step {
+  readonly copies: Retiring;
+  readonly bucket: R2Bucket;
+  readonly copied: string;
+  readonly state: RetentionState;
+  readonly now: number;
+  readonly record: Recorder;
+}
+
+/** Every file under `snapshots-v2/`, or why the listing stopped. */
+async function snapshotFiles(copies: BackupObjects): Promise<Listed[] | 'snapshots_too_many' | 'list_invalid'> {
+  const files: Listed[] = [];
+  let cursor = '';
+  for (let pages = 0; ; pages += 1) {
+    if (pages >= SNAPSHOT_PAGES) return 'snapshots_too_many';
+    const answer = await page(copies, SNAPSHOTS_ROOT, cursor);
+    if (answer === null) return 'list_invalid';
+    files.push(...answer.objects);
+    cursor = answer.next;
+    if (cursor === '') return files;
+  }
+}
+
+/** A step without a job: list the snapshots, check the lineage, and save the job that retires the old ones. */
+async function planJob({ copies, bucket, copied, state, now, record }: Step): Promise<void> {
+  const files = await snapshotFiles(copies);
+  if (files === 'snapshots_too_many') {
+    record.end(files, null, RETENTION_INTERVAL_MS);
+    return;
+  }
+  if (files === 'list_invalid') {
+    record.end(files, null, RETENTION_RETRY_MS);
+    return;
+  }
+  const { kept, retired } = plan(files);
+  if (!kept.some((file) => file.key === copied + 'manifest.json')) {
+    record.end('copied_not_kept', null, RETENTION_RETRY_MS);
+    return;
+  }
+  if (kept.length < KEEP_SNAPSHOTS || (retired.length === 0 && state.objects_pending !== true)) {
+    record.held = undefined;
+    record.end('nothing', null, RETENTION_INTERVAL_MS);
+    return;
+  }
+  const hold = await lineage(copies, bucket, copied, retired);
+  const held = hold === null ? undefined : { code: hold, since: state.held?.since ?? now };
+  record.held = held;
+  if (held !== undefined && now - held.since < LINEAGE_HOLD_MS) {
+    record.end(held.code, null, RETENTION_INTERVAL_MS);
+    return;
+  }
+  const cut = retired.length > MAX_RETIRED;
+  record.save({
+    copied,
+    kept: kept.map((file) => ({ key: file.key, revision: file.revision, content_hash: file.content_hash })),
+    entries: retired.slice(0, MAX_RETIRED),
+    objects: retired.length < MAX_RETIRED,
+    cursor: '',
+    cut,
+    unchecked: false,
+  });
+}
+
+/** Adds the object files of a page that no kept snapshot names to the job, up to MAX_RETIRED. */
+function addUnreferenced(job: RetentionJob, objects: readonly Listed[], names: ReadonlySet<string>): void {
+  for (const object of objects) {
+    if (!OBJECT_PATH.test(object.key) || names.has(object.key)) continue;
+    if (job.entries.length >= MAX_RETIRED) {
+      job.cut = true;
+      return;
+    }
+    job.entries.push(object);
+  }
+}
+
+/** Lists a few pages of `objects/` for files no kept snapshot names; true when the step ends here. */
+async function collectObjects({ copies, bucket, record }: Step, job: RetentionJob): Promise<boolean> {
+  const names = await referenced(bucket, job.kept);
+  if (names === null) {
+    job.objects = false;
+    job.unchecked = true;
+  }
+  for (let pages = 0; names !== null && job.objects && pages < OBJECT_PAGES_PER_STEP; pages += 1) {
+    const answer = await page(copies, OBJECTS_ROOT, job.cursor);
+    if (answer === null) {
+      record.end('list_invalid', null, RETENTION_RETRY_MS);
+      return true;
+    }
+    addUnreferenced(job, answer.objects, names);
+    job.cursor = answer.next;
+    if (job.cursor === '' || job.cut) job.objects = false;
+  }
+  record.save(job);
+  return job.objects;
+}
+
+/** Writes the job's cleanup manifest once, then asks Storage to retire it. */
+async function retireJob({ copies, now, record }: Step, job: RetentionJob): Promise<void> {
+  if (job.entries.length === 0) {
+    record.end('nothing', job, RETENTION_INTERVAL_MS);
+    return;
+  }
+  if (job.manifest_id === undefined) {
+    const id = retentionId(now);
+    const manifest = cleanupManifest(id, now, job);
+    if (manifest.entries < job.entries.length) {
+      job.entries = job.entries.slice(0, manifest.entries);
+      job.cut = true;
+    }
+    const body = new Response(manifest.bytes).body;
+    if (body === null) throw new Error('cleanup manifest has no body');
+    await copies.create(
+      CLEANUP_PREFIX + id + '.json',
+      manifest.bytes.byteLength,
+      await contentHashOf(manifest.bytes),
+      body,
+    );
+    job.manifest_id = id;
+    record.save(job);
+  }
+  try {
+    await copies.retire(job.manifest_id);
+  } catch (error) {
+    // An earlier ask started it and its answer was lost.
+    if (!(error instanceof Error && error.message === 'MANIFEST_REUSED')) {
+      // Another batch runs in Storage (BUSY), or the ask failed: ask again within the hour, with the same manifest.
+      record.save(job, now + RETENTION_RETRY_MS, errorCode(error));
+      return;
+    }
+  }
+  record.end('retired', job, job.cut ? RETENTION_RETRY_MS : RETENTION_INTERVAL_MS);
+}
+
 /** One retention step due at `now`. */
 export async function runRetention(env: CopyEnv, kv: CopyKv, now: number): Promise<void> {
   const copies = env.BACKUP_COPIES,
@@ -398,138 +568,22 @@ export async function runRetention(env: CopyEnv, kv: CopyKv, now: number): Promi
   const copied = idleCopy(env, kv);
   if (!retiring(copies) || bucket === undefined || copied === null) return;
   const state = retentionState(kv);
-  // The hold as this step leaves it: the plan sets or clears it, every other step keeps it.
-  let held = state.held;
-  const holding = () => (held === undefined ? {} : { held });
-  const save = (job: RetentionJob | null, nextAt = state.next_at, code?: string) =>
-    kv.put(RETENTION_KEY, {
-      next_at: nextAt,
-      job,
-      ...(state.objects_pending === undefined ? {} : { objects_pending: state.objects_pending }),
-      ...holding(),
-      last: code === undefined ? state.last : { at: now, code },
-    } satisfies RetentionState);
-  const end = (code: string, job: RetentionJob | null, nextIn: number) => {
-    const entries = job?.manifest_id === undefined ? undefined : job.entries.length;
-    kv.put(RETENTION_KEY, {
-      next_at: now + nextIn,
-      job: null,
-      objects_pending: job === null ? state.objects_pending === true : job.cut || job.unchecked,
-      ...holding(),
-      last: { at: now, code, ...(job?.manifest_id === undefined ? {} : { manifest_id: job.manifest_id, entries }) },
-    } satisfies RetentionState);
-    console.log(JSON.stringify({ second_copy_retention: { code, ...(entries === undefined ? {} : { entries }) } }));
-  };
-  let job = state.job;
+  const record = recorder(kv, state, now);
+  const step: Step = { copies, bucket, copied, state, now, record };
+  const { job } = state;
   if (job !== null && job.copied !== copied) {
     // A copy ran since the job planned: what the kept snapshots name may have changed. Plan again.
-    save(null);
+    record.save(null);
     return;
   }
   try {
     if (job === null) {
-      const files: Listed[] = [];
-      let cursor = '';
-      for (let pages = 0; ; pages += 1) {
-        if (pages >= SNAPSHOT_PAGES) {
-          end('snapshots_too_many', null, RETENTION_INTERVAL_MS);
-          return;
-        }
-        const answer = await page(copies, SNAPSHOTS_ROOT, cursor);
-        if (answer === null) {
-          end('list_invalid', null, RETENTION_RETRY_MS);
-          return;
-        }
-        files.push(...answer.objects);
-        cursor = answer.next;
-        if (cursor === '') break;
-      }
-      const { kept, retired } = plan(files);
-      if (!kept.some((file) => file.key === copied + 'manifest.json')) {
-        end('copied_not_kept', null, RETENTION_RETRY_MS);
-        return;
-      }
-      if (kept.length < KEEP_SNAPSHOTS || (retired.length === 0 && state.objects_pending !== true)) {
-        held = undefined;
-        end('nothing', null, RETENTION_INTERVAL_MS);
-        return;
-      }
-      const hold = await lineage(copies, bucket, copied, retired);
-      held = hold === null ? undefined : { code: hold, since: state.held?.since ?? now };
-      if (held !== undefined && now - held.since < LINEAGE_HOLD_MS) {
-        end(held.code, null, RETENTION_INTERVAL_MS);
-        return;
-      }
-      const cut = retired.length > MAX_RETIRED;
-      save({
-        copied,
-        kept: kept.map((file) => ({ key: file.key, revision: file.revision, content_hash: file.content_hash })),
-        entries: retired.slice(0, MAX_RETIRED),
-        objects: retired.length < MAX_RETIRED,
-        cursor: '',
-        cut,
-        unchecked: false,
-      });
+      await planJob(step);
       return;
     }
-    if (job.objects && job.manifest_id === undefined) {
-      const names = await referenced(bucket, job.kept);
-      if (names === null) {
-        job.objects = false;
-        job.unchecked = true;
-      }
-      for (let pages = 0; names !== null && job.objects && pages < OBJECT_PAGES_PER_STEP; pages += 1) {
-        const answer = await page(copies, OBJECTS_ROOT, job.cursor);
-        if (answer === null) {
-          end('list_invalid', null, RETENTION_RETRY_MS);
-          return;
-        }
-        for (const object of answer.objects) {
-          if (!OBJECT_PATH.test(object.key) || names.has(object.key)) continue;
-          if (job.entries.length >= MAX_RETIRED) {
-            job.cut = true;
-            break;
-          }
-          job.entries.push(object);
-        }
-        job.cursor = answer.next;
-        if (job.cursor === '' || job.cut) job.objects = false;
-      }
-      save(job);
-      if (job.objects) return;
-    }
-    if (job.entries.length === 0) {
-      end('nothing', job, RETENTION_INTERVAL_MS);
-      return;
-    }
-    if (job.manifest_id === undefined) {
-      const id = retentionId(now);
-      const manifest = cleanupManifest(id, now, job);
-      if (manifest.entries < job.entries.length) {
-        job.entries = job.entries.slice(0, manifest.entries);
-        job.cut = true;
-      }
-      await copies.create(
-        CLEANUP_PREFIX + id + '.json',
-        manifest.bytes.byteLength,
-        await contentHashOf(manifest.bytes),
-        new Response(manifest.bytes).body!,
-      );
-      job.manifest_id = id;
-      save(job);
-    }
-    try {
-      await copies.retire(job.manifest_id);
-    } catch (error) {
-      // An earlier ask started it and its answer was lost.
-      if (!(error instanceof Error && error.message === 'MANIFEST_REUSED')) {
-        // Another batch runs in Storage (BUSY), or the ask failed: ask again within the hour, with the same manifest.
-        save(job, now + RETENTION_RETRY_MS, errorCode(error));
-        return;
-      }
-    }
-    end('retired', job, job.cut ? RETENTION_RETRY_MS : RETENTION_INTERVAL_MS);
+    if (job.objects && job.manifest_id === undefined && (await collectObjects(step, job))) return;
+    await retireJob(step, job);
   } catch (error) {
-    end(errorCode(error), null, RETENTION_RETRY_MS);
+    record.end(errorCode(error), null, RETENTION_RETRY_MS);
   }
 }
