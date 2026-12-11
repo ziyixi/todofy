@@ -9,12 +9,16 @@ micro-dollars. Data only; every rule is in Gate.lean. Nothing it writes is commi
 
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
 # The providers whose spend the Router limits (budget.ts SpendProvider).
 PROVIDERS = ("anthropic", "openai", "gemini")
-CALLER_KEYS = {"cap_usd", "inflight", "per_call_usd", "yield_anthropic_usd"}
+CALLER_KEYS = {"cap_usd", "inflight", "per_call_usd", "yield_anthropic_usd", "counted_from"}
+# counted_from (an RFC 3339 UTC instant) only moves where the caller's spend starts counting in that month, so the
+# bound the gate proves holds for the spend counted from it; it adds no Lean fact.
+COUNTED_FROM = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 
 
 class FactsError(Exception):
@@ -45,6 +49,9 @@ def caller_fact(name: str, caller: dict) -> str:
         raise FactsError(f"{name}.inflight: a non-negative whole number")
     cap = micro(caller.get("cap_usd"), f"{name}.cap_usd")
     per_call = micro(caller.get("per_call_usd"), f"{name}.per_call_usd")
+    counted_from = caller.get("counted_from")
+    if counted_from is not None and (not isinstance(counted_from, str) or not COUNTED_FROM.fullmatch(counted_from)):
+        raise FactsError(f"{name}.counted_from: an RFC 3339 UTC instant such as 2026-12-11T13:21:00Z")
     yield_at = caller.get("yield_anthropic_usd")
     yields = "none" if yield_at is None else f"some {micro(yield_at, f'{name}.yield_anthropic_usd')}"
     return (
