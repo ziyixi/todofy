@@ -115,13 +115,21 @@ function route(
   return null;
 }
 
-/** Mounts the UI into `root` and renders the current path; resolves when the first view has rendered. */
-export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<void> {
+/** This history entry's key (each entry gets one, so that what it kept can be found again). */
+function entryKey(): string {
+  const state = window.history.state as { key?: unknown } | null;
+  if (typeof state?.key === 'string') return state.key;
+  const key = crypto.randomUUID();
+  window.history.replaceState({ ...(state ?? {}), key }, '');
+  return key;
+}
+
+/** The shared app bar (the app switcher in place of the name, the tabs, the status line), the view and the toast. */
+function mountShell(root: HTMLElement) {
   const main = el('main', { id: 'view' });
   const nav = el('nav', { class: 'pc-tabs tabs', 'aria-label': '页面' });
   const line = el('p', { class: 'status-line' });
   const toastBox = el('div', { id: 'toast', class: 'toast', role: 'status', 'aria-live': 'polite', hidden: true });
-  // The shared app bar: the app switcher in place of the name, the tabs, the status line on the right.
   const brand = el('span', { class: 'pc-switcher' });
   const header = el(
     'header',
@@ -136,6 +144,12 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
       document.documentElement.style.setProperty('--top-height', `${String(header.offsetHeight)}px`);
     }).observe(header);
   }
+  return { main, nav, line };
+}
+
+/** Mounts the UI into `root` and renders the current path; resolves when the first view has rendered. */
+export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<void> {
+  const { main, nav, line } = mountShell(root);
   window.history.scrollRestoration = 'manual';
 
   // Set by readStatus, which every render calls before its view.
@@ -179,15 +193,6 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
         line.replaceChildren(el('span', { class: 'problem' }, '状态读取失败'));
       },
     );
-  };
-
-  /** This history entry's key (each entry gets one, so that what it kept can be found again). */
-  const entryKey = (): string => {
-    const state = window.history.state as { key?: unknown } | null;
-    if (typeof state?.key === 'string') return state.key;
-    const key = crypto.randomUUID();
-    window.history.replaceState({ ...(state ?? {}), key }, '');
-    return key;
   };
 
   /** Renders the current path; `restore` (back or forward) draws the view from what its entry kept, if anything. */

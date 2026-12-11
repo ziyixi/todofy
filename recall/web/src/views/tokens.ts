@@ -71,6 +71,19 @@ export function paintTokens(
   );
 }
 
+/** One credential row's facts, shared by its actions and its text. */
+interface TokenRow {
+  readonly ctx: ViewContext;
+  readonly token: MachineToken;
+  readonly shown: ShownToken;
+  readonly repaint: (next: MachineToken | null, secret?: ShownToken) => void;
+  readonly route: Route | null;
+  readonly words: (typeof TOKEN_WORDS)[Route] | null;
+  readonly label: string;
+  readonly made: number | null;
+  readonly configuredOnly: boolean;
+}
+
 /** One credential, with naming and dangerous actions in the same menu. */
 function tokenRow(
   ctx: ViewContext,
@@ -81,35 +94,96 @@ function tokenRow(
   const route: Route | null =
     token.name === 'machineTokens/ingest' ? 'ingest' : token.name === 'machineTokens/export' ? 'export' : null;
   const words = route === null ? null : TOKEN_WORDS[route];
-  const label = token.label || words?.name || '插件口令';
   const made = ms(token.createTime);
-  const configuredOnly = words !== null && token.workerSecret && made === null;
-  const regenerate = async (revokePrevious: boolean) => {
-    if (words === null) return;
-    await act(
-      (requestId) => api.regenerateMachineToken({ name: token.name, revokePrevious, requestId }),
-      `已生成新的${words.name}`,
-      (answer) => {
-        if (answer.token === '') toast(`没有收到新${words.name}：请再生成一次`);
-        repaint(answer, answer.token === '' ? null : { name: answer.name, token: answer.token });
-      },
-    );
+  const row: TokenRow = {
+    ctx,
+    token,
+    shown,
+    repaint,
+    route,
+    words,
+    label: token.label || words?.name || '插件口令',
+    made,
+    configuredOnly: words !== null && token.workerSecret && made === null,
   };
-  const remove = () => {
-    if (!ctx.host.confirm(words?.remove ?? `停用“${label}”的上传口令？使用这个口令的设备会停止上传，已记录内容保留。`))
-      return;
-    void act(
-      (requestId) => api.deleteMachineToken({ name: token.name, requestId }),
-      '已停用口令',
-      () => {
-        const next =
-          route === null
-            ? null
-            : create(MachineTokenSchema, { name: token.name, label: token.label, workerSecret: token.workerSecret });
-        repaint(next, shown?.name === token.name ? null : shown);
-      },
-    );
-  };
+  const until = ms(token.previousExpireTime);
+  return el(
+    'li',
+    { class: `token-row${route === null ? '' : route === 'ingest' ? ' shared-token' : ' export-token'}` },
+    made === null && words !== null && !row.configuredOnly
+      ? el(
+          'div',
+          {},
+          el('p', { class: 'hint' }, words.none),
+          button('生成', () => void regenerate(row, false), { class: 'small' }),
+        )
+      : tokenSummary(row),
+    until === null ? null : el('p', { class: 'hint' }, `旧口令 ${span(until - ctx.host.now())}内仍可用`),
+    secretNote(row),
+    shown?.name === token.name ? onceBox(shown.token, route === null ? `${row.label} 的口令` : row.label) : null,
+  );
+}
+
+/** Generate a fresh secret for one of the two machine tokens, optionally revoking the old one now. */
+async function regenerate(row: TokenRow, revokePrevious: boolean): Promise<void> {
+  const { token, words, repaint } = row;
+  if (words === null) return;
+  await act(
+    (requestId) => api.regenerateMachineToken({ name: token.name, revokePrevious, requestId }),
+    `已生成新的${words.name}`,
+    (answer) => {
+      if (answer.token === '') toast(`没有收到新${words.name}：请再生成一次`);
+      repaint(answer, answer.token === '' ? null : { name: answer.name, token: answer.token });
+    },
+  );
+}
+
+/** Stop a credential after confirming; the two machine tokens stay listed without a secret. */
+function removeToken(row: TokenRow): void {
+  const { ctx, token, shown, words, label, route, repaint } = row;
+  if (!ctx.host.confirm(words?.remove ?? `停用“${label}”的上传口令？使用这个口令的设备会停止上传，已记录内容保留。`))
+    return;
+  void act(
+    (requestId) => api.deleteMachineToken({ name: token.name, requestId }),
+    '已停用口令',
+    () => {
+      const next =
+        route === null
+          ? null
+          : create(MachineTokenSchema, { name: token.name, label: token.label, workerSecret: token.workerSecret });
+      repaint(next, shown?.name === token.name ? null : shown);
+    },
+  );
+}
+
+/** The row's title, menu and meta line, with the hidden rename form under them. */
+function tokenSummary(row: TokenRow): HTMLElement {
+  const { ctx, label, route, made } = row;
+  const { rename, field } = renameForm(row);
+  let generated = '生成时间未知';
+  if (row.configuredOnly) generated = 'Worker 配置 · 生成时间未知';
+  else if (made !== null) generated = `${ago(made, ctx.host.now())}生成`;
+  return el(
+    'div',
+    {},
+    el(
+      'div',
+      { class: 'row-head' },
+      el('span', { class: 'row-title' }, label),
+      menu(`${label}的更多操作`, rowActions(row, rename, field)),
+    ),
+    el(
+      'p',
+      { class: 'meta token-meta' },
+      `${route === 'export' ? '导出口令' : route === 'ingest' ? '共享上传口令' : '上传口令'} · ${generated}`,
+    ),
+    rename,
+  );
+}
+
+/** The inline form that renames a credential; it starts hidden. */
+function renameForm(row: TokenRow): { rename: HTMLFormElement; field: HTMLInputElement } {
+  const { token, label, repaint } = row;
   const field = el('input', {
     type: 'text',
     value: label,
@@ -156,6 +230,12 @@ function tokenRow(
       save.disabled = cancel.disabled = false;
     });
   });
+  return { rename, field };
+}
+
+/** The row menu: rename always, then generate for a configured-only token or regenerate and stop otherwise. */
+function rowActions(row: TokenRow, rename: HTMLFormElement, field: HTMLInputElement): MenuAction[] {
+  const { ctx, words } = row;
   const actions: MenuAction[] = [
     [
       '改名',
@@ -166,11 +246,12 @@ function tokenRow(
       },
     ],
   ];
-  if (configuredOnly) {
+  if (row.configuredOnly) {
     actions.push([
       '生成可管理口令',
       () => {
-        if (ctx.host.confirm('生成一个可在此管理的新口令？当前 Worker 配置的口令继续有效。')) void regenerate(false);
+        if (ctx.host.confirm('生成一个可在此管理的新口令？当前 Worker 配置的口令继续有效。'))
+          void regenerate(row, false);
       },
     ]);
   } else {
@@ -179,58 +260,29 @@ function tokenRow(
         [
           '重新生成',
           () => {
-            if (ctx.host.confirm(words.regenerate)) void regenerate(false);
+            if (ctx.host.confirm(words.regenerate)) void regenerate(row, false);
           },
         ],
         [
           '旧口令泄露：立即作废并重新生成',
           () => {
-            if (ctx.host.confirm(words.revoke)) void regenerate(true);
+            if (ctx.host.confirm(words.revoke)) void regenerate(row, true);
           },
           'danger',
         ],
       );
-    actions.push(['停用', remove, 'danger']);
+    actions.push(['停用', () => removeToken(row), 'danger']);
   }
-  const until = ms(token.previousExpireTime);
-  let generated = '生成时间未知';
-  if (configuredOnly) generated = 'Worker 配置 · 生成时间未知';
-  else if (made !== null) generated = `${ago(made, ctx.host.now())}生成`;
+  return actions;
+}
+
+/** Where a machine token is also set as a Worker secret, how to stop that one. */
+function secretNote(row: TokenRow): HTMLElement | null {
+  if (!row.token.workerSecret || row.words === null) return null;
   return el(
-    'li',
-    { class: `token-row${route === null ? '' : route === 'ingest' ? ' shared-token' : ' export-token'}` },
-    made === null && words !== null && !configuredOnly
-      ? el(
-          'div',
-          {},
-          el('p', { class: 'hint' }, words.none),
-          button('生成', () => void regenerate(false), { class: 'small' }),
-        )
-      : el(
-          'div',
-          {},
-          el(
-            'div',
-            { class: 'row-head' },
-            el('span', { class: 'row-title' }, label),
-            menu(`${label}的更多操作`, actions),
-          ),
-          el(
-            'p',
-            { class: 'meta token-meta' },
-            `${route === 'export' ? '导出口令' : route === 'ingest' ? '共享上传口令' : '上传口令'} · ${generated}`,
-          ),
-          rename,
-        ),
-    until === null ? null : el('p', { class: 'hint' }, `旧口令 ${span(until - ctx.host.now())}内仍可用`),
-    token.workerSecret && words !== null
-      ? el(
-          'p',
-          { class: 'hint' },
-          configuredOnly ? '这个口令在 Worker 密钥里配置；改名不会更换它，停用需要删除对应密钥。' : words.secret,
-        )
-      : null,
-    shown?.name === token.name ? onceBox(shown.token, route === null ? `${label} 的口令` : label) : null,
+    'p',
+    { class: 'hint' },
+    row.configuredOnly ? '这个口令在 Worker 密钥里配置；改名不会更换它，停用需要删除对应密钥。' : row.words.secret,
   );
 }
 

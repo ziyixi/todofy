@@ -15,6 +15,7 @@
  */
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import type { Visit } from '@ziyixi/proto/recall/ui/v1/page_pb';
+import type { ServiceStatus } from '@ziyixi/proto/recall/ui/v1/status_pb';
 import { api, listAll } from '../api.ts';
 import { emptyState, keys, siteBadge } from '../components.ts';
 import { addDays, dayKey, dayStart } from '../day.ts';
@@ -99,45 +100,7 @@ export async function renderTimeline(ctx: ViewContext, key: string | null): Prom
     `${target === today ? '/' : `/day/${target}`}${device === '' ? '' : `?device=${encodeURIComponent(device)}`}`;
   const open = (target: string) => void ctx.go(path(target, deviceId));
 
-  // The day bar.
-  const picker = el('input', {
-    type: 'date',
-    class: 'visually-hidden',
-    tabindex: '-1',
-    'aria-hidden': 'true',
-    value: day,
-    max: today,
-  });
-  picker.addEventListener('change', () => {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(picker.value) && picker.value !== day) open(picker.value);
-  });
-  const earlier = button('‹', () => open(addDays(day, -1)), { class: 'quiet icon', 'aria-label': '前一天' });
-  const later = button('›', () => open(addDays(day, 1)), {
-    class: 'quiet icon',
-    'aria-label': '后一天',
-    ...(day >= today ? { disabled: true } : {}),
-  });
-  const title = dayTitle(dayStart(day), now);
-  const date = button(
-    title,
-    () => {
-      try {
-        picker.showPicker();
-      } catch {
-        // No picker from script here (an older browser): the field takes the focus instead.
-        picker.focus();
-      }
-    },
-    { class: 'day-title', 'aria-label': `${title}，选择日期` },
-  );
-  const bar = el(
-    'div',
-    { class: 'day-bar' },
-    earlier,
-    el('span', { class: 'day-pick' }, date, picker),
-    later,
-    day === today ? null : button('今天', () => open(today), { class: 'small' }),
-  );
+  const { bar, picker, earlier, later } = dayBar(day, today, now, open);
   const devices = el(
     'select',
     { id: 'timeline-device', 'aria-label': '时间线设备' },
@@ -147,23 +110,7 @@ export async function renderTimeline(ctx: ViewContext, key: string | null): Prom
   const deviceFilter = el('div', { class: 'device-filter' }, el('label', { for: 'timeline-device' }, '设备'), devices);
   void ctx.status().then(
     (status) => {
-      const names = status.devices.map((device) => device.label);
-      devices.append(
-        ...status.devices.map((device) => {
-          const repeated = names.filter((name) => name === device.label).length > 1;
-          const sameVersion =
-            status.devices.filter(
-              (item) => item.label === device.label && item.extensionVersion === device.extensionVersion,
-            ).length > 1;
-          let label = repeated
-            ? `${device.label} · ${device.extensionVersion || device.deviceId.slice(-6)}`
-            : device.label;
-          if (sameVersion && device.extensionVersion !== '') label += ` · ${device.deviceId.slice(-6)}`;
-          return el('option', { value: device.deviceId, title: device.deviceId }, label);
-        }),
-      );
-      if (deviceId !== '' && !status.devices.some((device) => device.deviceId === deviceId))
-        devices.append(el('option', { value: deviceId }, '已移除的设备'));
+      devices.append(...deviceOptions(status, deviceId));
       devices.value = deviceId;
       const first = ms(status.firstVisitTime);
       if (first === null) return;
@@ -222,6 +169,74 @@ export async function renderTimeline(ctx: ViewContext, key: string | null): Prom
           : undefined;
     target?.scrollIntoView?.({ block: hour === null ? 'end' : 'start' });
   });
+}
+
+/** The day bar: ‹, the date as a button over the hidden date picker, › and 今天 when another day is shown. */
+function dayBar(
+  day: string,
+  today: string,
+  now: number,
+  open: (target: string) => void,
+): { bar: HTMLElement; picker: HTMLInputElement; earlier: HTMLButtonElement; later: HTMLButtonElement } {
+  const picker = el('input', {
+    type: 'date',
+    class: 'visually-hidden',
+    tabindex: '-1',
+    'aria-hidden': 'true',
+    value: day,
+    max: today,
+  });
+  picker.addEventListener('change', () => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(picker.value) && picker.value !== day) open(picker.value);
+  });
+  const earlier = button('‹', () => open(addDays(day, -1)), { class: 'quiet icon', 'aria-label': '前一天' });
+  const later = button('›', () => open(addDays(day, 1)), {
+    class: 'quiet icon',
+    'aria-label': '后一天',
+    ...(day >= today ? { disabled: true } : {}),
+  });
+  const title = dayTitle(dayStart(day), now);
+  const date = button(
+    title,
+    () => {
+      try {
+        picker.showPicker();
+      } catch {
+        // No picker from script here (an older browser): the field takes the focus instead.
+        picker.focus();
+      }
+    },
+    { class: 'day-title', 'aria-label': `${title}，选择日期` },
+  );
+  const bar = el(
+    'div',
+    { class: 'day-bar' },
+    earlier,
+    el('span', { class: 'day-pick' }, date, picker),
+    later,
+    day === today ? null : button('今天', () => open(today), { class: 'small' }),
+  );
+  return { bar, picker, earlier, later };
+}
+
+/**
+ * The device filter's options: each device by its label, with its version or the end of its id where labels repeat,
+ * and 已移除的设备 for a device in the address that the status no longer lists.
+ */
+function deviceOptions(status: ServiceStatus, deviceId: string): HTMLOptionElement[] {
+  const names = status.devices.map((device) => device.label);
+  const options = status.devices.map((device) => {
+    const repeated = names.filter((name) => name === device.label).length > 1;
+    const sameVersion =
+      status.devices.filter((item) => item.label === device.label && item.extensionVersion === device.extensionVersion)
+        .length > 1;
+    let label = repeated ? `${device.label} · ${device.extensionVersion || device.deviceId.slice(-6)}` : device.label;
+    if (sameVersion && device.extensionVersion !== '') label += ` · ${device.deviceId.slice(-6)}`;
+    return el('option', { value: device.deviceId, title: device.deviceId }, label);
+  });
+  if (deviceId !== '' && !status.devices.some((device) => device.deviceId === deviceId))
+    options.push(el('option', { value: deviceId }, '已移除的设备'));
+  return options;
 }
 
 /** A day without visits: 这天没有记录 and the nearest days that have some; before any upload, where to start. */
