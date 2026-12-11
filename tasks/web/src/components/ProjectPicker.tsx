@@ -73,6 +73,32 @@ function DestinationIcon({ item }: { item: Destination }) {
   return <Hash size={17} style={{ color: item.color || '#808080' }} />;
 }
 
+/**
+ * The destination the task is in: its row in the list, or for an archived project (which the list leaves out) a
+ * row made from the catalog; with no project, Inbox.
+ */
+function selectedDestination(items: Destination[], catalog: Catalog, projectId: string, sectionId: string) {
+  const currentProject = catalog.projects.find((project) => project.id === projectId);
+  const currentSection = catalog.sections.find((section) => section.id === sectionId);
+  return (
+    items.find((item) =>
+      sectionId ? item.sectionId === sectionId : !item.sectionId && item.projectId === projectId,
+    ) ??
+    (currentProject
+      ? {
+          value: sectionId ? `section:${sectionId}` : `project:${projectId}`,
+          label: currentSection?.title || currentProject.title,
+          path: [currentProject.title, currentSection?.title].filter(Boolean).join(' / '),
+          projectId,
+          sectionId,
+          color: currentProject.color,
+          depth: 0,
+          inbox: currentProject.inbox,
+        }
+      : items.find((item) => item.inbox))
+  );
+}
+
 export function ProjectPicker({
   catalog,
   projectId,
@@ -93,24 +119,7 @@ export function ProjectPicker({
   anchor?: HTMLElement;
 }) {
   const items = useMemo(() => destinations(catalog), [catalog]);
-  const currentProject = catalog.projects.find((project) => project.id === projectId);
-  const currentSection = catalog.sections.find((section) => section.id === sectionId);
-  const selected =
-    items.find((item) =>
-      sectionId ? item.sectionId === sectionId : !item.sectionId && item.projectId === projectId,
-    ) ??
-    (currentProject
-      ? {
-          value: sectionId ? `section:${sectionId}` : `project:${projectId}`,
-          label: currentSection?.title || currentProject.title,
-          path: [currentProject.title, currentSection?.title].filter(Boolean).join(' / '),
-          projectId,
-          sectionId,
-          color: currentProject.color,
-          depth: 0,
-          inbox: currentProject.inbox,
-        }
-      : items.find((item) => item.inbox));
+  const selected = selectedDestination(items, catalog, projectId, sectionId);
   const portal = useRef<HTMLElement | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');

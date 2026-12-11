@@ -16,11 +16,11 @@ function pointer(x: number, y: number, pointerType = 'touch'): PointerEvent<HTML
   } as unknown as PointerEvent<HTMLElement>;
 }
 
+/** A click to capture, with the spy its preventDefault calls. */
 function click() {
-  return {
-    preventDefault: vi.fn(),
-    stopPropagation: vi.fn(),
-  } as unknown as MouseEvent<HTMLElement>;
+  const preventDefault = vi.fn();
+  const event = { preventDefault, stopPropagation: vi.fn() } as unknown as MouseEvent<HTMLElement>;
+  return { event, preventDefault };
 }
 
 it('a sideways touch swipe past the threshold acts once and swallows its click', () => {
@@ -37,11 +37,11 @@ it('a sideways touch swipe past the threshold acts once and swallows its click',
   expect(onSwipe).toHaveBeenCalledExactlyOnceWith('complete', 100 + SWIPE_ACT + 5, 204);
   expect(result.current.offset).toBe(0);
   const swallowed = click();
-  result.current.handlers.onClickCapture(swallowed);
+  result.current.handlers.onClickCapture(swallowed.event);
   expect(swallowed.preventDefault).toHaveBeenCalled();
   // Only that one click.
   const next = click();
-  result.current.handlers.onClickCapture(next);
+  result.current.handlers.onClickCapture(next.event);
   expect(next.preventDefault).not.toHaveBeenCalled();
 });
 

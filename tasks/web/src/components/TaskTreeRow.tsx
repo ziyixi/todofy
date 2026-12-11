@@ -1,5 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { api, describeError, type Task } from '../api';
+import { useId, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { api, type Task } from '../api';
+import { useLatestRead } from '../useLatestRead';
 import { TaskRow, type TaskRowProps } from './TaskRow';
 import './task-tree.css';
 import { useTaskDragState } from './TaskDrag';
@@ -10,6 +11,126 @@ type RowContext = Omit<
   TaskRowProps,
   'task' | 'parentTitle' | 'expanded' | 'onToggleChildren' | 'childListId' | 'childContent' | 'peers' | 'ancestors'
 >;
+
+/** An expanded branch's children, read when it opens and again for a new task object, order or Retry. */
+function useBranchChildren(task: Task, orderBy: string, expanded: boolean) {
+  const [children, setChildren] = useState<Task[]>([]);
+  const [nextPage, setNextPage] = useState('');
+  const [loaded, setLoaded] = useState(false);
+  const read = useLatestRead({
+    deps: [task, orderBy],
+    enabled: expanded,
+    read: (pageToken) =>
+      api.listTasks({ parentId: task.id, pageSize: 100, pageToken, orderBy, includeCompleted: true }),
+    settle: (value, pageToken) => {
+      if (pageToken)
+        setChildren((old) => [...old, ...value.tasks.filter((child) => !old.some((known) => known.id === child.id))]);
+      else {
+        setChildren(value.tasks);
+        setLoaded(true);
+      }
+      setNextPage(value.nextPageToken);
+    },
+  });
+  return {
+    children,
+    setChildren,
+    nextPage,
+    loaded,
+    pending: read.loading,
+    error: read.error,
+    retry: () => void read.run(),
+    more: () => {
+      if (!read.loading && nextPage) void read.run(nextPage);
+    },
+  };
+}
+
+/** A branch expands on its own when a task is dragged into it. */
+function useExpandOnMove(taskId: string, setExpanded: Dispatch<SetStateAction<boolean>>) {
+  const { lastMove } = useTaskDragState();
+  const [seenMove, setSeenMove] = useState(lastMove);
+  if (lastMove !== seenMove) {
+    setSeenMove(lastMove);
+    if (lastMove?.parentId === taskId) setExpanded(true);
+  }
+}
+
+/** A child deleted from this branch leaves it at once; one edited in place shows its new values here. */
+function useChildRow(row: RowContext, parentId: string, setChildren: Dispatch<SetStateAction<Task[]>>): RowContext {
+  const actions = row.menuActions;
+  return useMemo(
+    () =>
+      actions
+        ? {
+            ...row,
+            menuActions: {
+              ...actions,
+              deleteTask: async (child, requestId) => {
+                await actions.deleteTask(child, requestId);
+                setChildren((current) => current.filter((item) => item.id !== child.id));
+              },
+              // A child moved to another parent leaves this branch; the list's own refresh updates the counts.
+              saveTask: async (draft, original, ...rest) => {
+                const saved = await actions.saveTask(draft, original, ...rest);
+                if (original)
+                  setChildren((current) =>
+                    saved.parentId === parentId
+                      ? current.map((item) => (item.id === saved.id ? saved : item))
+                      : current.filter((item) => item.id !== saved.id),
+                  );
+                return saved;
+              },
+            },
+          }
+        : row,
+    [row, actions, parentId, setChildren],
+  );
+}
+
+/** What the branch's list says when it shows no rows. */
+function emptyBranchMessage(eligible: number, children: number) {
+  if (eligible) return 'Subtasks are already listed in this view.';
+  if (children) return 'All subtasks and steps are completed.';
+  return 'No subtasks or steps yet.';
+}
+
+/** The branch's status lines: reading, an error with Retry, or why it shows nothing. */
+function BranchStatus({
+  branch,
+  empty,
+}: {
+  branch: ReturnType<typeof useBranchChildren>;
+  /** Why the branch shows no rows, when it shows none. */
+  empty: string | undefined;
+}) {
+  const { pending, loaded, error } = branch;
+  return (
+    <>
+      {(pending || !loaded) && !error && (
+        <li className={loaded ? 'visually-hidden' : 'task-tree-status'} role="status">
+          Reading subtasks…
+        </li>
+      )}
+      {error && (
+        <li className="task-tree-status error-message" role="alert">
+          {error}{' '}
+          <button className="text-button" onClick={branch.retry}>
+            Retry
+          </button>
+        </li>
+      )}
+      {loaded && !pending && !error && empty && <li className="task-tree-status">{empty}</li>}
+      {branch.nextPage && (
+        <li>
+          <button className="text-button task-tree-more" disabled={pending} onClick={branch.more}>
+            Load more subtasks
+          </button>
+        </li>
+      )}
+    </>
+  );
+}
 
 export function TaskTreeRow({
   task,
@@ -31,70 +152,10 @@ export function TaskTreeRow({
   peers: readonly Task[];
 }) {
   const [expanded, setExpanded] = useState(() => wasExpanded(task.id));
-  const { lastMove } = useTaskDragState();
-  const moveAtMount = useRef(lastMove);
-  useEffect(() => {
-    if (lastMove !== moveAtMount.current && lastMove?.parentId === task.id) setExpanded(true);
-  }, [lastMove, task.id]);
-  const [children, setChildren] = useState<Task[]>([]);
-  const [nextPage, setNextPage] = useState('');
-  const [loaded, setLoaded] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-  const [attempt, setAttempt] = useState(0);
-  const generation = useRef(0);
+  useExpandOnMove(task.id, setExpanded);
+  const branch = useBranchChildren(task, orderBy, expanded);
+  const { children, setChildren, nextPage, loaded, pending, error } = branch;
   const childListId = useId();
-  useEffect(() => {
-    if (!expanded) return;
-    const current = ++generation.current;
-    setPending(true);
-    setError('');
-    void api
-      .listTasks({
-        parentId: task.id,
-        pageSize: 100,
-        orderBy,
-        includeCompleted: true,
-      })
-      .then((value) => {
-        if (generation.current !== current) return;
-        setChildren(value.tasks);
-        setNextPage(value.nextPageToken);
-        setLoaded(true);
-      })
-      .catch((reason: unknown) => {
-        if (generation.current === current) setError(describeError(reason));
-      })
-      .finally(() => {
-        if (generation.current === current) setPending(false);
-      });
-    return () => {
-      generation.current++;
-    };
-  }, [expanded, task, orderBy, attempt]);
-
-  async function more() {
-    if (pending || !nextPage) return;
-    const current = generation.current;
-    setPending(true);
-    setError('');
-    try {
-      const value = await api.listTasks({
-        parentId: task.id,
-        pageSize: 100,
-        pageToken: nextPage,
-        orderBy,
-        includeCompleted: true,
-      });
-      if (generation.current !== current) return;
-      setChildren((old) => [...old, ...value.tasks.filter((child) => !old.some((known) => known.id === child.id))]);
-      setNextPage(value.nextPageToken);
-    } catch (reason) {
-      if (generation.current === current) setError(describeError(reason));
-    } finally {
-      if (generation.current === current) setPending(false);
-    }
-  }
   const path = [...ancestors, task.id];
   const taskChildren = useMemo(() => children.filter((child) => child.kind !== 'step'), [children]);
   // A branch's Steps are part of its count (task.childCount), so an expanded parent shows them too, after its
@@ -106,38 +167,8 @@ export function TaskTreeRow({
   const eligible = taskChildren.filter((child) => (showCompleted || !child.completed) && !path.includes(child.id));
   // Today/search may already list a dated or matching child independently. Keep that view intact.
   const visible = eligible.filter((child) => !listedIds.has(child.id));
-  let emptyMessage = 'No subtasks or steps yet.';
-  if (eligible.length) emptyMessage = 'Subtasks are already listed in this view.';
-  else if (children.length) emptyMessage = 'All subtasks and steps are completed.';
   const actions = row.menuActions;
-  // A child deleted from this branch leaves it at once; the list's own refresh then updates the parent's counts.
-  const childRow: RowContext = useMemo(
-    () =>
-      actions
-        ? {
-            ...row,
-            menuActions: {
-              ...actions,
-              deleteTask: async (child, requestId) => {
-                await actions.deleteTask(child, requestId);
-                setChildren((current) => current.filter((item) => item.id !== child.id));
-              },
-              // A child edited in place shows its new values here; one moved to another parent leaves this branch.
-              saveTask: async (draft, original, ...rest) => {
-                const saved = await actions.saveTask(draft, original, ...rest);
-                if (original)
-                  setChildren((current) =>
-                    saved.parentId === task.id
-                      ? current.map((item) => (item.id === saved.id ? saved : item))
-                      : current.filter((item) => item.id !== saved.id),
-                  );
-                return saved;
-              },
-            },
-          }
-        : row,
-    [row, actions, task.id],
-  );
+  const childRow = useChildRow(row, task.id, setChildren);
   const deleteChild = childRow.menuActions?.deleteTask;
   return (
     <TaskRow
@@ -187,29 +218,14 @@ export function TaskTreeRow({
                 onDelete={deleteChild ? (requestId) => deleteChild(step, requestId) : undefined}
               />
             ))}
-            {(pending || !loaded) && !error && (
-              <li className={loaded ? 'visually-hidden' : 'task-tree-status'} role="status">
-                Reading subtasks…
-              </li>
-            )}
-            {error && (
-              <li className="task-tree-status error-message" role="alert">
-                {error}{' '}
-                <button className="text-button" onClick={() => setAttempt((value) => value + 1)}>
-                  Retry
-                </button>
-              </li>
-            )}
-            {loaded && !pending && !error && !visible.length && !steps.length && !nextPage && (
-              <li className="task-tree-status">{emptyMessage}</li>
-            )}
-            {nextPage && (
-              <li>
-                <button className="text-button task-tree-more" disabled={pending} onClick={() => void more()}>
-                  Load more subtasks
-                </button>
-              </li>
-            )}
+            <BranchStatus
+              branch={branch}
+              empty={
+                !visible.length && !steps.length && !nextPage
+                  ? emptyBranchMessage(eligible.length, children.length)
+                  : undefined
+              }
+            />
             {actions && loaded && !task.completed && (
               <TaskTreeAdd
                 parent={task}

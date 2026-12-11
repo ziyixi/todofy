@@ -18,6 +18,38 @@ export const GTD_STALE_MS = 48 * HOUR_MS;
 /** Signals come critical first, then by code (ops-v1). */
 const rank = (severity: Severity) => (severity === Severity.CRITICAL ? 0 : severity === Severity.WARNING ? 1 : 2);
 
+interface Signal {
+  code: string;
+  severity: Severity;
+  metrics: Record<string, number>;
+}
+
+/**
+ * The newest GTD day's counters (the Inbox, overdue tasks, the last week's completions) and `gtd_stale` when no day
+ * was counted for GTD_STALE_MS. Without a counted day, the stale time runs from the jobs object's first run (`since`).
+ */
+function gtdFacts(
+  rows: DayRow[],
+  since: number | undefined,
+  now: number,
+): { counters: Record<string, number>; signals: Signal[] } {
+  const counters: Record<string, number> = {};
+  const signals: Signal[] = [];
+  const all = rows.find((row) => row.scope === 'all');
+  const inbox = rows.find((row) => row.scope === 'inbox');
+  if (inbox) Object.assign(counters, { inbox_open: inbox.open, inbox_oldest_days: inbox.oldest_days });
+  if (all) counters.overdue = all.overdue;
+  if (all?.completed_7d !== null && all?.completed_7d !== undefined) counters.completed_7d = all.completed_7d;
+  const counted = all?.computed_at ?? since;
+  if (counted !== undefined && now - counted > GTD_STALE_MS)
+    signals.push({
+      code: 'gtd_stale',
+      severity: Severity.WARNING,
+      metrics: { age_hours: Math.floor((now - counted) / HOUR_MS) },
+    });
+  return { counters, signals };
+}
+
 /**
  * Home's status: the change feed, and the newest GTD day's counts, from one D1 batch, and the daily
  * backup's facts from the jobs object. A quiet task list is healthy. Reading it also arms the jobs object's Alarm when
@@ -50,30 +82,14 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
         database_ready: 1,
         change_sequence: (latest?.results[0] as { sequence: number } | undefined)?.sequence ?? 0,
       };
-      const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = [];
-      const rows = (days?.results ?? []) as unknown as DayRow[];
-      const all = rows.find((row) => row.scope === 'all');
-      const inbox = rows.find((row) => row.scope === 'inbox');
-      if (inbox) Object.assign(counters, { inbox_open: inbox.open, inbox_oldest_days: inbox.oldest_days });
-      if (all) counters.overdue = all.overdue;
-      if (all?.completed_7d !== null && all?.completed_7d !== undefined) counters.completed_7d = all.completed_7d;
-      // Without a counted day, the stale time runs from the jobs object's first run.
-      const counted = all?.computed_at ?? jobs?.since;
-      if (counted !== undefined && now - counted > GTD_STALE_MS)
-        signals.push({
-          code: 'gtd_stale',
-          severity: Severity.WARNING,
-          metrics: { age_hours: Math.floor((now - counted) / HOUR_MS) },
-        });
+      const gtd = gtdFacts((days?.results ?? []) as unknown as DayRow[], jobs?.since, now);
       const backup = backupOps(jobs?.backup ?? null, now);
-      Object.assign(counters, backup.counters);
-      signals.push(...backup.signals);
-      const verify = verifyOps(jobs?.verify ?? null);
-      Object.assign(counters, verify.counters);
-      signals.push(...verify.signals);
-      const copy = secondCopyOps(jobs?.second_copy ?? null, now);
-      Object.assign(counters, copy.counters);
-      signals.push(...copy.signals);
+      const others = [gtd, backup, verifyOps(jobs?.verify ?? null), secondCopyOps(jobs?.second_copy ?? null, now)];
+      const signals: Signal[] = [];
+      for (const facts of others) {
+        Object.assign(counters, facts.counters);
+        signals.push(...facts.signals);
+      }
       signals.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
       return toWire(
         OpsStatusSchema,

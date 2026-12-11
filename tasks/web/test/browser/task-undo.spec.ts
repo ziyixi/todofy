@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createResource } from './seed';
+import { createResource, jsonBody, type WireTask } from './seed';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'UTC' });
 
@@ -34,7 +34,7 @@ test("the notice's Undo reverses a completion, a priority change and a deletion 
   await expect(notice).toContainText('Undone');
   await expect(undo).toHaveCount(0);
   await expect(row(task.title)).toBeVisible();
-  expect((await (await read(task.id)).json()).completed).toBeFalsy();
+  expect((await jsonBody<WireTask>(await read(task.id))).completed).toBeFalsy();
 
   await row(task.title)
     .getByRole('button', {
@@ -44,10 +44,10 @@ test("the notice's Undo reverses a completion, a priority change and a deletion 
     .click();
   await page.getByRole('menuitem', { name: 'Priority 1', exact: true }).click();
   await expect(notice).toContainText('Task updated');
-  expect((await (await read(task.id)).json()).priority).toBe(1);
+  expect((await jsonBody<WireTask>(await read(task.id))).priority).toBe(1);
   await undo.click();
   await expect(notice).toContainText('Undone');
-  await expect.poll(async () => (await (await read(task.id)).json()).priority).toBe(4);
+  await expect.poll(async () => (await jsonBody<WireTask>(await read(task.id))).priority).toBe(4);
 
   await row(parent.title)
     .getByRole('button', {

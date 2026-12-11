@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { ContextMenu } from '@base-ui/react/context-menu';
 import { Menu } from '@base-ui/react/menu';
 import { CalendarDays, Check, ChevronRight, Circle, GripVertical, MoreHorizontal } from 'lucide-react';
@@ -6,6 +6,7 @@ import { type Catalog, type Task, describeError } from '../api';
 import { TaskMetadata } from './TaskMetadata';
 import { TaskRowDropZones, useTaskDrag } from './TaskDrag';
 import { Dialog } from './Dialog';
+import { DeleteChoice } from './DeleteChoice';
 import { TaskQuickEdit } from './TaskQuickEdit';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
 import { useRowSwipe } from '../useRowSwipe';
@@ -33,6 +34,434 @@ export interface TaskRowProps {
   ancestors?: readonly string[];
 }
 
+/** The row's class list: completed, selected, dragged, nested and swiping states. */
+function rowClassName(task: Task, states: { selected: boolean; dragging: boolean; nested: boolean; swiping: boolean }) {
+  return `task-row ${task.completed ? 'is-completed' : ''} ${states.selected ? 'is-selected' : ''} ${states.dragging ? 'is-dragging' : ''}${states.nested ? ' is-nested' : ''}${states.swiping ? ' is-swiping' : ''}`;
+}
+
+/**
+ * The row menu's Delete: a fresh request id per confirmation, focus kept on the confirmation's buttons, and the
+ * last failure shown until the next attempt.
+ */
+function useTaskDeletion(task: Task, menuActions: TaskMenuActions | undefined) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const cancel = () => setConfirmDelete(false);
+  const { confirmButton, onKeyDown } = useDeleteConfirmation(confirmDelete, deleting, cancel);
+  const [deleteError, setDeleteError] = useState('');
+  const deleteRequest = useRef('');
+  function ask() {
+    deleteRequest.current = crypto.randomUUID();
+    setConfirmDelete(true);
+  }
+  async function remove() {
+    if (!menuActions || deleting) return;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      await menuActions.deleteTask(task, deleteRequest.current);
+      setConfirmDelete(false);
+    } catch (reason) {
+      setDeleteError(describeError(reason));
+    } finally {
+      setDeleting(false);
+    }
+  }
+  return { confirmDelete, deleting, deleteError, confirmButton, onKeyDown, ask, cancel, remove };
+}
+
+/** The row menu's Edit swaps the row for the inline quick editor; closing it returns focus to the row. */
+function useQuickEdit() {
+  const [editing, setEditing] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (editing || !returnFocus.current) return;
+    returnFocus.current = false;
+    opener.current?.focus();
+  }, [editing]);
+  function close() {
+    returnFocus.current = true;
+    setEditing(false);
+  }
+  return { editing, setEditing, opener, close };
+}
+
+function ExpandToggle({
+  task,
+  expanded,
+  onToggleChildren,
+  childListId,
+}: Pick<TaskRowProps, 'task' | 'expanded' | 'onToggleChildren' | 'childListId'>) {
+  if (!onToggleChildren || (task.childCount <= 0 && !expanded))
+    return <span className="task-expand-space" aria-hidden />;
+  return (
+    <button
+      className="task-expand"
+      aria-label={`${expanded ? 'Collapse' : 'Expand'} subtasks for ${task.title}`}
+      aria-expanded={expanded}
+      aria-controls={expanded ? childListId : undefined}
+      onClick={onToggleChildren}
+    >
+      <ChevronRight size={15} />
+    </button>
+  );
+}
+
+/** In selection mode a checkbox; otherwise the priority-coloured complete (or reopen) button. */
+function CompleteToggle({
+  task,
+  selecting,
+  selected,
+  busy,
+  onSelect,
+  onComplete,
+}: {
+  task: Task;
+  selecting: boolean;
+  selected: boolean;
+  busy: boolean;
+  onSelect: TaskRowProps['onSelect'];
+  onComplete: TaskRowProps['onComplete'];
+}) {
+  if (selecting)
+    return (
+      <span className="task-selection-slot">
+        <input
+          className="task-select"
+          type="checkbox"
+          aria-label={`Select ${task.title}`}
+          checked={selected}
+          onChange={(event) => onSelect(task.id, (event.nativeEvent as MouseEvent).shiftKey)}
+        />
+      </span>
+    );
+  return (
+    <button
+      className={`complete-button priority-${task.priority}`}
+      aria-label={`${task.completed ? 'Reopen' : 'Complete'} ${task.title}`}
+      disabled={busy}
+      onClick={() => onComplete(task)}
+    >
+      {task.completed ? (
+        <Check size={12} />
+      ) : (
+        <>
+          <Circle size={18} />
+          <Check size={11} className="complete-hover-check" aria-hidden />
+        </>
+      )}
+    </button>
+  );
+}
+
+/** Where the task lives: its parent's title, then its project (or Inbox) with the project's colour. */
+function RowContext({ task, catalog, parentTitle }: Pick<TaskRowProps, 'task' | 'catalog' | 'parentTitle'>) {
+  const project = catalog.projects.find((item) => item.id === task.projectId);
+  return (
+    <span className="task-context">
+      {parentTitle && (
+        <span title={`Parent: ${parentTitle}`}>
+          <span className="task-context-name">{parentTitle}</span>
+          <ChevronRight size={11} />
+        </span>
+      )}
+      <span title={project?.title || 'Inbox'}>
+        <span className="task-context-name">{project?.title || 'Inbox'}</span>
+        <span className="project-dot" style={{ background: project?.color || '#9a9a92' }} />
+      </span>
+    </span>
+  );
+}
+
+type MenuItemsProps = Omit<Parameters<typeof TaskMenuItems>[0], 'actions'>;
+
+/** The row's More button and its menu. */
+function RowMenu({
+  task,
+  trigger,
+  active,
+  onOpen,
+  menuProps,
+  actions,
+}: {
+  task: Task;
+  trigger: RefObject<HTMLButtonElement | null>;
+  /** A chooser opened from the menu is showing. */
+  active: boolean;
+  onOpen: () => void;
+  menuProps: MenuItemsProps;
+  actions: TaskMenuActions;
+}) {
+  return (
+    <Menu.Root
+      onOpenChange={(open) => {
+        if (open) onOpen();
+      }}
+    >
+      <Menu.Trigger
+        ref={trigger}
+        className={`icon-button task-more-button${active ? ' is-active' : ''}`}
+        aria-label={`More actions for ${task.title}`}
+      >
+        <MoreHorizontal size={17} />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner align="end" sideOffset={5} className="task-menu-positioner">
+          <Menu.Popup className="task-menu-popup" aria-label={`Actions for ${task.title}`}>
+            <TaskMenuItems {...menuProps} actions={actions} />
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}
+
+/** Asks before deleting the task and its subtasks; the footer's buttons carry the confirmation's keys. */
+function TaskDeleteDialog({ task, deletion }: { task: Task; deletion: ReturnType<typeof useTaskDeletion> }) {
+  const { deleting, deleteError, confirmButton, onKeyDown, cancel, remove } = deletion;
+  return (
+    <Dialog title="Delete task" onClose={cancel} className="catalog-dialog">
+      <p className="task-delete-copy">
+        Delete <strong>{task.title}</strong> and its subtasks?
+      </p>
+      {deleteError && (
+        <p role="alert" className="error-message">
+          {deleteError}
+        </p>
+      )}
+      <footer className="dialog-footer">
+        <span className="spacer" />
+        <DeleteChoice
+          keep="Cancel"
+          remove="Delete task"
+          keepClass="secondary-button"
+          removeClass="danger-button"
+          disabled={deleting}
+          confirmButton={confirmButton}
+          onKeyDown={onKeyDown}
+          onKeep={cancel}
+          onRemove={() => void remove()}
+        />
+      </footer>
+    </Dialog>
+  );
+}
+
+/** The hint under a swiping row: complete (or reopen) to the right, the date chooser to the left. */
+function SwipeHint({ task, swipe }: { task: Task; swipe: ReturnType<typeof useRowSwipe> }) {
+  const { side, ready, height } = swipe;
+  if (!side) return null;
+  return (
+    <span className={`task-swipe-hint is-${side}${ready ? ' is-ready' : ''}`} style={{ height }} aria-hidden>
+      {side === 'complete' ? (
+        <>
+          <Check size={16} />
+          {task.completed ? 'Reopen' : 'Complete'}
+        </>
+      ) : (
+        <>
+          Date
+          <CalendarDays size={16} />
+        </>
+      )}
+    </span>
+  );
+}
+
+/**
+ * The row's property choosers (date, priority and so on) open beside the More button, or where the row was
+ * right-clicked or swiped. On a phone: swipe right completes (or reopens), swipe left opens the date chooser where
+ * the finger lifted.
+ */
+function useRowChooser(task: Task, swipeEnabled: boolean, onComplete: TaskRowProps['onComplete']) {
+  const more = useRef<HTMLButtonElement>(null);
+  const contextAnchor = useRef<HTMLSpanElement>(null);
+  const origin = useRef<'context' | 'more'>('more');
+  const [contextPoint, setContextPoint] = useState({ x: 0, y: 0 });
+  const [chooser, setChooser] = useState<{
+    property: TaskMenuProperty;
+    anchor: HTMLElement;
+  }>();
+  function openProperty(property: TaskMenuProperty) {
+    const anchor = origin.current === 'context' ? contextAnchor.current : more.current;
+    if (anchor) setChooser({ property, anchor });
+  }
+  function fromContext(x: number, y: number) {
+    setContextPoint({ x, y });
+    origin.current = 'context';
+  }
+  function fromMore() {
+    origin.current = 'more';
+  }
+  const swipe = useRowSwipe(swipeEnabled, (side, x, y) => {
+    if (side === 'complete') {
+      onComplete(task);
+      return;
+    }
+    fromContext(x, y);
+    openProperty('date');
+  });
+  return {
+    more,
+    contextAnchor,
+    contextPoint,
+    chooser,
+    closeChooser: () => setChooser(undefined),
+    openProperty,
+    swipe,
+    fromContext,
+    fromMore,
+  };
+}
+
+/** The row's title, description preview and metadata; a click opens the task, or selects with a modifier. */
+function TaskOpenButton({
+  task,
+  catalog,
+  today,
+  nested,
+  selecting,
+  opener,
+  onSelect,
+  onOpen,
+}: Pick<TaskRowProps, 'task' | 'catalog' | 'today' | 'onSelect' | 'onOpen'> & {
+  nested: boolean;
+  selecting: boolean;
+  opener: RefObject<HTMLButtonElement | null>;
+}) {
+  return (
+    <button
+      ref={opener}
+      className="task-open"
+      onClick={(event) => {
+        if (event.shiftKey) onSelect(task.id, true);
+        else if (selecting || event.metaKey || event.ctrlKey) onSelect(task.id);
+        else onOpen(task.id);
+      }}
+    >
+      <span className="task-title">{task.title}</span>
+      {task.descriptionPreview && !nested && <span className="task-description">{task.descriptionPreview}</span>}
+      <TaskMetadata task={task} catalog={catalog} today={today} />
+    </button>
+  );
+}
+
+/** The row swapped for the inline quick editor, with the task's subtasks still below it. */
+function QuickEditBranch({
+  task,
+  catalog,
+  actions,
+  onClose,
+  onOpenDetails,
+  children,
+}: {
+  task: Task;
+  catalog: Catalog;
+  actions: TaskMenuActions;
+  onClose: () => void;
+  onOpenDetails: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <li className="task-branch">
+      <TaskQuickEdit
+        task={task}
+        catalog={catalog}
+        onSave={(draft, original) => actions.saveTask(draft, original)}
+        onClose={onClose}
+        onOpenDetails={onOpenDetails}
+      />
+      {children}
+    </li>
+  );
+}
+
+/**
+ * The row's menus: the More button's menu, the point a right-click or swipe anchors a chooser to, and the open
+ * chooser itself.
+ */
+function RowMenus({
+  task,
+  catalog,
+  busy,
+  actions,
+  menuProps,
+  trigger,
+  onOpen,
+  contextAnchor,
+  contextPoint,
+  chooser,
+  onCloseChooser,
+}: {
+  task: Task;
+  catalog: Catalog;
+  busy: boolean;
+  actions: TaskMenuActions | undefined;
+  menuProps: MenuItemsProps;
+  trigger: RefObject<HTMLButtonElement | null>;
+  onOpen: () => void;
+  contextAnchor: RefObject<HTMLSpanElement | null>;
+  contextPoint: { x: number; y: number };
+  chooser: { property: TaskMenuProperty; anchor: HTMLElement } | undefined;
+  onCloseChooser: () => void;
+}) {
+  return (
+    <>
+      {actions && (
+        <RowMenu
+          task={task}
+          trigger={trigger}
+          active={Boolean(chooser)}
+          onOpen={onOpen}
+          menuProps={menuProps}
+          actions={actions}
+        />
+      )}
+      <span ref={contextAnchor} className="task-context-anchor" style={{ left: contextPoint.x, top: contextPoint.y }} />
+      {chooser && actions && (
+        <TaskMenuChooser
+          task={task}
+          catalog={catalog}
+          property={chooser.property}
+          anchor={chooser.anchor}
+          actions={actions}
+          busy={busy}
+          onClose={onCloseChooser}
+        />
+      )}
+    </>
+  );
+}
+
+/** A right-click on the row opens the same actions as its More menu. */
+function RowContextMenu({
+  task,
+  row,
+  menuProps,
+  actions,
+}: {
+  task: Task;
+  row: ReactElement;
+  menuProps: MenuItemsProps;
+  actions: TaskMenuActions | undefined;
+}) {
+  return (
+    <ContextMenu.Root disabled={!actions}>
+      <ContextMenu.Trigger render={row} />
+      {actions && (
+        <ContextMenu.Portal>
+          <ContextMenu.Positioner className="task-menu-positioner">
+            <ContextMenu.Popup className="task-menu-popup" aria-label={`Actions for ${task.title}`}>
+              <TaskMenuItems {...menuProps} actions={actions} />
+            </ContextMenu.Popup>
+          </ContextMenu.Positioner>
+        </ContextMenu.Portal>
+      )}
+    </ContextMenu.Root>
+  );
+}
+
 export function TaskRow({
   task,
   catalog,
@@ -52,276 +481,99 @@ export function TaskRow({
   peers,
   ancestors,
 }: TaskRowProps) {
-  const drag = useTaskDrag(task, busyIds.has(task.id));
+  const busy = busyIds.has(task.id);
+  const isSelected = selected.has(task.id);
+  const { ref: dragRef, handleRef: dragHandle, isDragSource } = useTaskDrag(task, busy);
   // A row inside an expanded branch: compact, no description or project (its parent row already shows them).
   const nested = Boolean(ancestors?.length);
-  const project = catalog.projects.find((item) => item.id === task.projectId);
-  const more = useRef<HTMLButtonElement>(null);
-  const contextAnchor = useRef<HTMLSpanElement>(null);
-  const origin = useRef<'context' | 'more'>('more');
-  const [contextPoint, setContextPoint] = useState({ x: 0, y: 0 });
-  const [chooser, setChooser] = useState<{
-    property: TaskMenuProperty;
-    anchor: HTMLElement;
-  }>();
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const deletion = useDeleteConfirmation(confirmDelete, deleting, () => setConfirmDelete(false));
-  const [deleteError, setDeleteError] = useState('');
-  const deleteRequest = useRef('');
-  // The row menu's Edit swaps the row for the inline quick editor; closing it returns focus to the row.
-  const [editing, setEditing] = useState(false);
-  const opener = useRef<HTMLButtonElement>(null);
-  const returnFocus = useRef(false);
-  useEffect(() => {
-    if (editing || !returnFocus.current) return;
-    returnFocus.current = false;
-    opener.current?.focus();
-  }, [editing]);
-  function openProperty(property: TaskMenuProperty) {
-    const anchor = origin.current === 'context' ? contextAnchor.current : more.current;
-    if (anchor) setChooser({ property, anchor });
-  }
-  // On a phone: swipe right completes (or reopens), swipe left opens the date chooser where the finger lifted.
-  const swipe = useRowSwipe(Boolean(menuActions) && !selecting && !busyIds.has(task.id), (side, x, y) => {
-    if (side === 'complete') {
-      onComplete(task);
-      return;
-    }
-    setContextPoint({ x, y });
-    origin.current = 'context';
-    openProperty('date');
-  });
-  async function remove() {
-    if (!menuActions || deleting) return;
-    setDeleting(true);
-    setDeleteError('');
-    try {
-      await menuActions.deleteTask(task, deleteRequest.current);
-      setConfirmDelete(false);
-    } catch (reason) {
-      setDeleteError(describeError(reason));
-    } finally {
-      setDeleting(false);
-    }
-  }
+  const deletion = useTaskDeletion(task, menuActions);
+  const { editing, setEditing, opener, close: closeQuickEdit } = useQuickEdit();
+  const { more, contextAnchor, contextPoint, chooser, closeChooser, openProperty, swipe, fromContext, fromMore } =
+    useRowChooser(task, Boolean(menuActions) && !selecting && !busy, onComplete);
   const menuProps = {
     task,
     catalog,
-    busy: busyIds.has(task.id),
+    busy,
     onOpen: () => onOpen(task.id),
     onQuickEdit: () => setEditing(true),
     onProperty: openProperty,
     onSelect: () => onSelect(task.id),
-    selected: selected.has(task.id),
-    onDelete: () => {
-      deleteRequest.current = crypto.randomUUID();
-      setConfirmDelete(true);
-    },
+    selected: isSelected,
+    onDelete: deletion.ask,
   };
   const row = (
     <div
-      ref={drag.ref}
+      ref={dragRef}
       data-task-id={task.id}
-      className={`task-row ${task.completed ? 'is-completed' : ''} ${selected.has(task.id) ? 'is-selected' : ''} ${drag.isDragSource ? 'is-dragging' : ''}${nested ? ' is-nested' : ''}${swipe.offset ? ' is-swiping' : ''}`}
+      className={rowClassName(task, {
+        selected: isSelected,
+        dragging: isDragSource,
+        nested,
+        swiping: Boolean(swipe.offset),
+      })}
       style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
       {...swipe.handlers}
-      onContextMenu={(event) => {
-        setContextPoint({ x: event.clientX, y: event.clientY });
-        origin.current = 'context';
-      }}
+      onContextMenu={(event) => fromContext(event.clientX, event.clientY)}
     >
-      <TaskRowDropZones task={task} peers={peers} ancestors={ancestors} busy={busyIds.has(task.id)} />
-      {onToggleChildren && (task.childCount > 0 || expanded) ? (
-        <button
-          className="task-expand"
-          aria-label={`${expanded ? 'Collapse' : 'Expand'} subtasks for ${task.title}`}
-          aria-expanded={expanded}
-          aria-controls={expanded ? childListId : undefined}
-          onClick={onToggleChildren}
-        >
-          <ChevronRight size={15} />
-        </button>
-      ) : (
-        <span className="task-expand-space" aria-hidden />
-      )}
-      <button
-        ref={drag.handleRef}
-        className="drag-handle"
-        aria-label={`Drag ${task.title}`}
-        disabled={busyIds.has(task.id)}
-      >
+      <TaskRowDropZones task={task} peers={peers} ancestors={ancestors} busy={busy} />
+      <ExpandToggle task={task} expanded={expanded} onToggleChildren={onToggleChildren} childListId={childListId} />
+      <button ref={dragHandle} className="drag-handle" aria-label={`Drag ${task.title}`} disabled={busy}>
         <GripVertical size={15} />
       </button>
-      {selecting ? (
-        <span className="task-selection-slot">
-          <input
-            className="task-select"
-            type="checkbox"
-            aria-label={`Select ${task.title}`}
-            checked={selected.has(task.id)}
-            onChange={(event) => onSelect(task.id, (event.nativeEvent as MouseEvent).shiftKey)}
-          />
-        </span>
-      ) : (
-        <button
-          className={`complete-button priority-${task.priority}`}
-          aria-label={`${task.completed ? 'Reopen' : 'Complete'} ${task.title}`}
-          disabled={busyIds.has(task.id)}
-          onClick={() => onComplete(task)}
-        >
-          {task.completed ? (
-            <Check size={12} />
-          ) : (
-            <>
-              <Circle size={18} />
-              <Check size={11} className="complete-hover-check" aria-hidden />
-            </>
-          )}
-        </button>
-      )}
-      <button
-        ref={opener}
-        className="task-open"
-        onClick={(event) => {
-          if (event.shiftKey) onSelect(task.id, true);
-          else if (selecting || event.metaKey || event.ctrlKey) onSelect(task.id);
-          else onOpen(task.id);
-        }}
-      >
-        <span className="task-title">{task.title}</span>
-        {task.descriptionPreview && !nested && <span className="task-description">{task.descriptionPreview}</span>}
-        <TaskMetadata task={task} catalog={catalog} today={today} />
-      </button>
-      {!nested && (
-        <span className="task-context">
-          {parentTitle && (
-            <span title={`Parent: ${parentTitle}`}>
-              <span className="task-context-name">{parentTitle}</span>
-              <ChevronRight size={11} />
-            </span>
-          )}
-          <span title={project?.title || 'Inbox'}>
-            <span className="task-context-name">{project?.title || 'Inbox'}</span>
-            <span className="project-dot" style={{ background: project?.color || '#9a9a92' }} />
-          </span>
-        </span>
-      )}
-      {menuActions && (
-        <Menu.Root
-          onOpenChange={(open) => {
-            if (open) origin.current = 'more';
-          }}
-        >
-          <Menu.Trigger
-            ref={more}
-            className={`icon-button task-more-button${chooser ? ' is-active' : ''}`}
-            aria-label={`More actions for ${task.title}`}
-          >
-            <MoreHorizontal size={17} />
-          </Menu.Trigger>
-          <Menu.Portal>
-            <Menu.Positioner align="end" sideOffset={5} className="task-menu-positioner">
-              <Menu.Popup className="task-menu-popup" aria-label={`Actions for ${task.title}`}>
-                <TaskMenuItems {...menuProps} actions={menuActions} />
-              </Menu.Popup>
-            </Menu.Positioner>
-          </Menu.Portal>
-        </Menu.Root>
-      )}
-      <span ref={contextAnchor} className="task-context-anchor" style={{ left: contextPoint.x, top: contextPoint.y }} />
-      {chooser && menuActions && (
-        <TaskMenuChooser
-          task={task}
-          catalog={catalog}
-          property={chooser.property}
-          anchor={chooser.anchor}
-          actions={menuActions}
-          busy={busyIds.has(task.id)}
-          onClose={() => setChooser(undefined)}
-        />
-      )}
-      {confirmDelete && (
-        <Dialog title="Delete task" onClose={() => setConfirmDelete(false)} className="catalog-dialog">
-          <p className="task-delete-copy">
-            Delete <strong>{task.title}</strong> and its subtasks?
-          </p>
-          {deleteError && (
-            <p role="alert" className="error-message">
-              {deleteError}
-            </p>
-          )}
-          <footer className="dialog-footer" onKeyDown={deletion.onKeyDown}>
-            <span className="spacer" />
-            <button type="button" className="secondary-button" onClick={() => setConfirmDelete(false)}>
-              Cancel
-            </button>
-            <button
-              ref={deletion.confirmButton}
-              type="button"
-              className="danger-button"
-              disabled={deleting}
-              onClick={() => void remove()}
-            >
-              Delete task
-            </button>
-          </footer>
-        </Dialog>
-      )}
+      <CompleteToggle
+        task={task}
+        selecting={selecting}
+        selected={isSelected}
+        busy={busy}
+        onSelect={onSelect}
+        onComplete={onComplete}
+      />
+      <TaskOpenButton
+        task={task}
+        catalog={catalog}
+        today={today}
+        nested={nested}
+        selecting={selecting}
+        opener={opener}
+        onSelect={onSelect}
+        onOpen={onOpen}
+      />
+      {!nested && <RowContext task={task} catalog={catalog} parentTitle={parentTitle} />}
+      <RowMenus
+        task={task}
+        catalog={catalog}
+        busy={busy}
+        actions={menuActions}
+        menuProps={menuProps}
+        trigger={more}
+        onOpen={fromMore}
+        contextAnchor={contextAnchor}
+        contextPoint={contextPoint}
+        chooser={chooser}
+        onCloseChooser={closeChooser}
+      />
+      {deletion.confirmDelete && <TaskDeleteDialog task={task} deletion={deletion} />}
     </div>
   );
   if (editing && menuActions)
     return (
-      <li className="task-branch">
-        <TaskQuickEdit
-          task={task}
-          catalog={catalog}
-          onSave={(draft, original) => menuActions.saveTask(draft, original)}
-          onClose={() => {
-            returnFocus.current = true;
-            setEditing(false);
-          }}
-          onOpenDetails={() => {
-            setEditing(false);
-            onOpen(task.id);
-          }}
-        />
+      <QuickEditBranch
+        task={task}
+        catalog={catalog}
+        actions={menuActions}
+        onClose={closeQuickEdit}
+        onOpenDetails={() => {
+          setEditing(false);
+          onOpen(task.id);
+        }}
+      >
         {childContent}
-      </li>
+      </QuickEditBranch>
     );
   return (
     <li className="task-branch">
-      {swipe.side && (
-        <span
-          className={`task-swipe-hint is-${swipe.side}${swipe.ready ? ' is-ready' : ''}`}
-          style={{ height: swipe.height }}
-          aria-hidden
-        >
-          {swipe.side === 'complete' ? (
-            <>
-              <Check size={16} />
-              {task.completed ? 'Reopen' : 'Complete'}
-            </>
-          ) : (
-            <>
-              Date
-              <CalendarDays size={16} />
-            </>
-          )}
-        </span>
-      )}
-      <ContextMenu.Root disabled={!menuActions}>
-        <ContextMenu.Trigger render={row} />
-        {menuActions && (
-          <ContextMenu.Portal>
-            <ContextMenu.Positioner className="task-menu-positioner">
-              <ContextMenu.Popup className="task-menu-popup" aria-label={`Actions for ${task.title}`}>
-                <TaskMenuItems {...menuProps} actions={menuActions} />
-              </ContextMenu.Popup>
-            </ContextMenu.Positioner>
-          </ContextMenu.Portal>
-        )}
-      </ContextMenu.Root>
+      <SwipeHint task={task} swipe={swipe} />
+      <RowContextMenu task={task} row={row} menuProps={menuProps} actions={menuActions} />
       {childContent}
     </li>
   );

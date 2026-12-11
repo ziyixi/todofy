@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createResource } from './seed';
+import { createResource, csrfToken, readTask, jsonBody, type WireTaskList } from './seed';
 
 test.use({ serviceWorkers: 'block', viewport: { width: 1440, height: 1200 } });
 test('details show Execution immediately and keep their controls fixed as children arrive', async ({
@@ -82,7 +82,7 @@ test('reopening a task shows its dependencies with the dialog, with no check pen
     title: `Synthetic awaited ${crypto.randomUUID()}`,
   });
   const parent = await createResource(request, 'tasks', { title });
-  const { token } = await (await request.get('/api/tasks/csrf')).json();
+  const token = await csrfToken(request);
   const linked = await request.patch(
     `/api/tasks/v1/tasks/${parent.id}?etag=1&request_id=${crypto.randomUUID()}&update_mask=dependencies`,
     {
@@ -185,7 +185,7 @@ test('label selection floats above details and quick add without expanding eithe
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  const saved = await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json();
+  const saved = await readTask(request, task.id);
   expect(saved.label_ids).toEqual([labels[0]!.id, labels[1]!.id]);
   await page.keyboard.press('q');
   const add = page.getByRole('dialog', { name: 'Add task', exact: true });
@@ -202,10 +202,12 @@ test('label selection floats above details and quick add without expanding eithe
   await add.getByRole('textbox', { name: 'Task name', exact: true }).fill(`Synthetic quick labels ${suffix}`);
   await add.getByRole('button', { name: 'Add task', exact: true }).click();
   await expect(add).not.toBeVisible();
-  const created = await (
-    await request.get(`/api/tasks/v1/tasks?view=search&query=${encodeURIComponent(`Synthetic quick labels ${suffix}`)}`)
-  ).json();
-  expect(created.tasks[0].label_ids).toEqual([labels[2]!.id]);
+  const created = await jsonBody<WireTaskList>(
+    await request.get(
+      `/api/tasks/v1/tasks?view=search&query=${encodeURIComponent(`Synthetic quick labels ${suffix}`)}`,
+    ),
+  );
+  expect(created.tasks[0]?.label_ids).toEqual([labels[2]!.id]);
 });
 
 test('property popups keep both task editors still on first open and reopen', async ({ page, request }) => {

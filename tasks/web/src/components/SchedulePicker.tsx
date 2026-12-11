@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useRef, useState, type RefObject } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import {
   CalendarDays,
@@ -38,49 +38,351 @@ interface Props {
   anchor?: HTMLElement;
 }
 
-// feature: task.field.schedule
-export function SchedulePicker({
+/** Today, Tomorrow, This weekend (Saturday) and Next week (Monday), from the zone's today. */
+function dateChoices(today: string) {
+  const weekday = new Date(`${today}T12:00:00`).getDay();
+  return [
+    { label: 'Today', date: today, Icon: Sun, color: 'var(--tasks-green)' },
+    {
+      label: 'Tomorrow',
+      date: shiftDate(today, 1),
+      Icon: Sunrise,
+      color: 'var(--tasks-amber)',
+    },
+    {
+      label: 'This weekend',
+      date: shiftDate(today, (6 - weekday + 7) % 7),
+      Icon: Sofa,
+      color: 'var(--tasks-blue)',
+    },
+    {
+      label: 'Next week',
+      date: shiftDate(today, (7 - weekday) % 7 || 7),
+      Icon: CalendarArrowUp,
+      color: 'var(--tasks-violet)',
+    },
+  ];
+}
+
+/** Overdue in red, today in green, tomorrow in amber, later in purple. */
+function dateColor(value: string, today: string) {
+  if (value < today) return 'var(--tasks-red)';
+  if (value === today) return 'var(--tasks-green)';
+  return value === shiftDate(today, 1) ? 'var(--tasks-amber)' : 'var(--tasks-purple)';
+}
+
+/** The property button: the date (and time) in its colour, or Set deadline or No date. */
+function ScheduleTrigger({
   label,
-  open,
-  onOpenChange,
   value,
-  disabled,
+  time,
+  today,
+  recurrence,
+  busy,
+  triggerRef,
+}: {
+  label: Props['label'];
+  value: string;
+  time: string;
+  today: string;
+  recurrence: string | undefined;
+  busy: boolean;
+  triggerRef: (element: HTMLButtonElement | null) => void;
+}) {
+  const isDeadline = label === 'Deadline';
+  return (
+    <Popover.Trigger
+      className={`property-trigger${value ? ' has-date' : ''}`}
+      aria-label={label}
+      disabled={busy}
+      style={value ? { color: dateColor(value, today) } : undefined}
+      ref={triggerRef}
+    >
+      {isDeadline ? <CalendarRange size={16} /> : <CalendarDays size={16} />}
+      <span className="property-value">
+        {value ? `${dateLabel(value, today)}${time ? ` · ${time}` : ''}` : isDeadline ? 'Set deadline' : 'No date'}
+      </span>
+      {recurrence && <Repeat2 size={13} aria-label="Repeating task" />}
+      <ChevronDown size={12} className="property-chevron" />
+    </Popover.Trigger>
+  );
+}
+
+/** The typed date with Apply (Enter applies too), its help line, the preview and any error. */
+function ScheduleSearch({
+  isDeadline,
+  input,
+  text,
+  busy,
+  preview,
+  error,
+  onText,
+  onApply,
+}: {
+  isDeadline: boolean;
+  input: RefObject<HTMLInputElement | null>;
+  text: string;
+  busy: boolean;
+  preview: string | undefined;
+  error: string;
+  onText: (value: string) => void;
+  onApply: () => void;
+}) {
+  const inputHelpId = useId();
+  return (
+    <>
+      <div className="schedule-search">
+        <input
+          ref={input}
+          aria-label={isDeadline ? 'Deadline text' : 'Schedule'}
+          placeholder="YYYY-MM-DD or tomorrow"
+          aria-describedby={inputHelpId}
+          value={text}
+          disabled={busy}
+          onChange={(event) => onText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              event.stopPropagation();
+              onApply();
+            }
+          }}
+        />
+        {text.trim() && (
+          <button type="button" className="schedule-parse" disabled={busy} onClick={onApply}>
+            Apply
+          </button>
+        )}
+      </div>
+      <p className="schedule-input-help" id={inputHelpId}>
+        YYYY-MM-DD, e.g. 2030-04-15, or tomorrow.
+      </p>
+      {preview && (
+        <p className="schedule-preview" role="status">
+          {preview}
+        </p>
+      )}
+      {error && (
+        <p className="schedule-error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** The quick dates, each with its weekday, and No date (or No deadline). */
+function ScheduleChoices({
+  today,
+  isDeadline,
+  busy,
+  choose,
+}: {
+  today: string;
+  isDeadline: boolean;
+  busy: boolean;
+  choose: (date: string) => void;
+}) {
+  return (
+    <div className="schedule-choices">
+      {dateChoices(today).map(({ label: title, date, Icon, color }) => (
+        <button type="button" className="property-option" key={title} disabled={busy} onClick={() => choose(date)}>
+          <Icon size={17} style={{ color }} />
+          <span className="property-value">{title}</span>
+          <small>
+            {new Date(`${date}T12:00:00`).toLocaleDateString('en', {
+              weekday: 'short',
+            })}
+          </small>
+        </button>
+      ))}
+      <button type="button" className="property-option" disabled={busy} onClick={() => choose('')}>
+        <X size={17} />
+        <span>No {isDeadline ? 'deadline' : 'date'}</span>
+      </button>
+    </div>
+  );
+}
+
+/** Add time: a disclosure with the time field and the zone it is in; it needs a date first. */
+function TimeOptions({
+  time,
+  value,
   timeZone,
-  onChange,
+  busy,
+  expanded,
+  onExpanded,
+  onTimeChange,
+}: {
+  time: string;
+  value: string;
+  timeZone: string;
+  busy: boolean;
+  expanded: boolean;
+  onExpanded: (expanded: boolean) => void;
+  onTimeChange: (value: string) => Promise<void>;
+}) {
+  const timePanelId = useId();
+  return (
+    <>
+      <button
+        type="button"
+        className="schedule-disclosure"
+        aria-label="Time options"
+        aria-expanded={expanded}
+        aria-controls={timePanelId}
+        disabled={busy}
+        onClick={() => onExpanded(!expanded)}
+      >
+        <Clock size={15} />
+        <span>{time ? `Time · ${time}` : 'Add time'}</span>
+        <ChevronDown size={13} />
+      </button>
+      {expanded && (
+        <div className="schedule-time" id={timePanelId}>
+          <label>
+            <span>Time</span>
+            <input
+              aria-label="Time"
+              type="time"
+              value={time}
+              disabled={!value || busy}
+              onChange={(event) => void onTimeChange(event.target.value)}
+            />
+          </label>
+          {timeZone && <span className="schedule-zone">{timeZone.replaceAll('_', ' ')}</span>}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The repeat summary as a disclosure with the recurrence editor. */
+function RepeatOptions({
+  recurrence,
+  date,
+  busy,
+  expanded,
+  onExpanded,
+  onRecurrenceChange,
+}: {
+  recurrence: string;
+  date: string;
+  busy: boolean;
+  expanded: boolean;
+  onExpanded: (expanded: boolean) => void;
+  onRecurrenceChange: (value: string) => void;
+}) {
+  const repeatPanelId = useId();
+  const repeatText = repeatLabel(recurrence);
+  return (
+    <>
+      <button
+        type="button"
+        className="schedule-disclosure"
+        aria-label="Repeat options"
+        aria-expanded={expanded}
+        aria-controls={repeatPanelId}
+        disabled={busy}
+        onClick={() => onExpanded(!expanded)}
+      >
+        <Repeat2 size={15} />
+        <span title={repeatText}>{repeatText}</span>
+        <ChevronDown size={13} />
+      </button>
+      {expanded && (
+        <div className="schedule-repeat" id={repeatPanelId}>
+          <RecurrencePicker value={recurrence} date={date} disabled={busy} onChange={onRecurrenceChange} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A task date's time and repeat disclosures, where the host offers them. */
+function ScheduleExtra({
+  value,
+  today,
+  time,
+  timeZone,
+  recurrence,
+  busy,
+  timeExpanded,
+  setTimeExpanded,
+  repeatExpanded,
+  setRepeatExpanded,
+  onTimeChange,
+  onRecurrenceChange,
+}: {
+  value: string;
+  today: string;
+  time: string;
+  timeZone: string;
+  recurrence: string | undefined;
+  busy: boolean;
+  timeExpanded: boolean;
+  setTimeExpanded: (expanded: boolean) => void;
+  repeatExpanded: boolean;
+  setRepeatExpanded: (expanded: boolean) => void;
+  onTimeChange: Props['onTimeChange'];
+  onRecurrenceChange: Props['onRecurrenceChange'];
+}) {
+  if (!onTimeChange && !onRecurrenceChange) return null;
+  return (
+    <div className="schedule-extra">
+      {onTimeChange && (
+        <TimeOptions
+          time={time}
+          value={value}
+          timeZone={timeZone}
+          busy={busy}
+          expanded={timeExpanded}
+          onExpanded={setTimeExpanded}
+          onTimeChange={onTimeChange}
+        />
+      )}
+      {onRecurrenceChange && (
+        <RepeatOptions
+          recurrence={recurrence || ''}
+          date={value || today}
+          busy={busy}
+          expanded={repeatExpanded}
+          onExpanded={setRepeatExpanded}
+          onRecurrenceChange={onRecurrenceChange}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * A typed deadline is previewed by the server and must be a single date; a typed task date goes to the host's own
+ * parser (onParse).
+ */
+function useScheduleText({
+  isDeadline,
   text,
   onTextChange,
   onParse,
-  preview,
-  time = '',
-  onTimeChange,
-  recurrence,
-  onRecurrenceChange,
-  anchor,
-}: Props) {
+  timeZone,
+  choose,
+  setError,
+}: {
+  isDeadline: boolean;
+  text: string | undefined;
+  onTextChange: Props['onTextChange'];
+  onParse: Props['onParse'];
+  timeZone: string;
+  choose: (date: string) => Promise<void>;
+  setError: (message: string) => void;
+}) {
   const [deadlineText, setDeadlineText] = useState('');
   const [parsing, setParsing] = useState(false);
-  const [error, setError] = useState('');
-  const [timeExpanded, setTimeExpanded] = useState(false);
-  const [repeatExpanded, setRepeatExpanded] = useState(false);
-  const portal = useRef<HTMLElement | null>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const inputHelpId = useId();
-  const timePanelId = useId();
-  const repeatPanelId = useId();
-  const today = todayDate(new Date(), timeZone || undefined);
-  const weekday = new Date(`${today}T12:00:00`).getDay();
-  const isDeadline = label === 'Deadline';
   const inputText = isDeadline ? deadlineText : text || '';
-  const busy = disabled || parsing;
-  const repeatText = repeatLabel(recurrence || '');
-  async function choose(date: string) {
+  function setText(value: string) {
     setError('');
-    try {
-      await onChange(date);
-      onOpenChange(false);
-    } catch (reason) {
-      setError(describeError(reason));
-    }
+    if (isDeadline) setDeadlineText(value);
+    else onTextChange?.(value);
   }
   async function parseText() {
     if (!inputText.trim()) return;
@@ -103,27 +405,54 @@ export function SchedulePicker({
       setParsing(false);
     }
   }
-  const choices = [
-    { label: 'Today', date: today, Icon: Sun, color: 'var(--tasks-green)' },
-    {
-      label: 'Tomorrow',
-      date: shiftDate(today, 1),
-      Icon: Sunrise,
-      color: 'var(--tasks-amber)',
-    },
-    {
-      label: 'This weekend',
-      date: shiftDate(today, (6 - weekday + 7) % 7),
-      Icon: Sofa,
-      color: 'var(--tasks-blue)',
-    },
-    {
-      label: 'Next week',
-      date: shiftDate(today, (7 - weekday) % 7 || 7),
-      Icon: CalendarArrowUp,
-      color: 'var(--tasks-violet)',
-    },
-  ];
+  return { inputText, parsing, setText, parseText };
+}
+
+// feature: task.field.schedule
+export function SchedulePicker({
+  label,
+  open,
+  onOpenChange,
+  value,
+  disabled,
+  timeZone,
+  onChange,
+  text,
+  onTextChange,
+  onParse,
+  preview,
+  time = '',
+  onTimeChange,
+  recurrence,
+  onRecurrenceChange,
+  anchor,
+}: Props) {
+  const [error, setError] = useState('');
+  const [timeExpanded, setTimeExpanded] = useState(false);
+  const [repeatExpanded, setRepeatExpanded] = useState(false);
+  const portal = useRef<HTMLElement | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const today = todayDate(new Date(), timeZone || undefined);
+  const isDeadline = label === 'Deadline';
+  async function choose(date: string) {
+    setError('');
+    try {
+      await onChange(date);
+      onOpenChange(false);
+    } catch (reason) {
+      setError(describeError(reason));
+    }
+  }
+  const { inputText, parsing, setText, parseText } = useScheduleText({
+    isDeadline,
+    text,
+    onTextChange,
+    onParse,
+    timeZone,
+    choose,
+    setError,
+  });
+  const busy = disabled || parsing;
   return (
     <div className="task-property">
       {!anchor && <span className="property-heading">{label}</span>}
@@ -138,39 +467,17 @@ export function SchedulePicker({
         }}
       >
         {!anchor && (
-          <Popover.Trigger
-            className={`property-trigger${value ? ' has-date' : ''}`}
-            aria-label={label}
-            disabled={busy}
-            style={
-              value
-                ? {
-                    color:
-                      value < today
-                        ? 'var(--tasks-red)'
-                        : value === today
-                          ? 'var(--tasks-green)'
-                          : value === shiftDate(today, 1)
-                            ? 'var(--tasks-amber)'
-                            : 'var(--tasks-purple)',
-                  }
-                : undefined
-            }
-            ref={(element: HTMLButtonElement | null) => {
+          <ScheduleTrigger
+            label={label}
+            value={value}
+            time={time}
+            today={today}
+            recurrence={recurrence}
+            busy={busy}
+            triggerRef={(element) => {
               portal.current = element?.closest('dialog') ?? null;
             }}
-          >
-            {isDeadline ? <CalendarRange size={16} /> : <CalendarDays size={16} />}
-            <span className="property-value">
-              {value
-                ? `${dateLabel(value, today)}${time ? ` · ${time}` : ''}`
-                : isDeadline
-                  ? 'Set deadline'
-                  : 'No date'}
-            </span>
-            {recurrence && <Repeat2 size={13} aria-label="Repeating task" />}
-            <ChevronDown size={12} className="property-chevron" />
-          </Popover.Trigger>
+          />
         )}
         <Popover.Portal container={anchor?.closest('dialog') ?? portal}>
           <Popover.Positioner anchor={anchor} align="start" sideOffset={5} className="property-positioner">
@@ -180,69 +487,17 @@ export function SchedulePicker({
               finalFocus={anchor ? () => anchor : true}
               aria-label={`${label} picker`}
             >
-              <div className="schedule-search">
-                <input
-                  ref={input}
-                  aria-label={isDeadline ? 'Deadline text' : 'Schedule'}
-                  placeholder="YYYY-MM-DD or tomorrow"
-                  aria-describedby={inputHelpId}
-                  value={inputText}
-                  disabled={busy}
-                  onChange={(event) => {
-                    setError('');
-                    if (isDeadline) setDeadlineText(event.target.value);
-                    else onTextChange?.(event.target.value);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      void parseText();
-                    }
-                  }}
-                />
-                {inputText.trim() && (
-                  <button type="button" className="schedule-parse" disabled={busy} onClick={() => void parseText()}>
-                    Apply
-                  </button>
-                )}
-              </div>
-              <p className="schedule-input-help" id={inputHelpId}>
-                YYYY-MM-DD, e.g. 2030-04-15, or tomorrow.
-              </p>
-              {preview && (
-                <p className="schedule-preview" role="status">
-                  {preview}
-                </p>
-              )}
-              {error && (
-                <p className="schedule-error" role="alert">
-                  {error}
-                </p>
-              )}
-              <div className="schedule-choices">
-                {choices.map(({ label: title, date, Icon, color }) => (
-                  <button
-                    type="button"
-                    className="property-option"
-                    key={title}
-                    disabled={busy}
-                    onClick={() => void choose(date)}
-                  >
-                    <Icon size={17} style={{ color }} />
-                    <span className="property-value">{title}</span>
-                    <small>
-                      {new Date(`${date}T12:00:00`).toLocaleDateString('en', {
-                        weekday: 'short',
-                      })}
-                    </small>
-                  </button>
-                ))}
-                <button type="button" className="property-option" disabled={busy} onClick={() => void choose('')}>
-                  <X size={17} />
-                  <span>No {isDeadline ? 'deadline' : 'date'}</span>
-                </button>
-              </div>
+              <ScheduleSearch
+                isDeadline={isDeadline}
+                input={input}
+                text={inputText}
+                busy={busy}
+                preview={preview}
+                error={error}
+                onText={setText}
+                onApply={() => void parseText()}
+              />
+              <ScheduleChoices today={today} isDeadline={isDeadline} busy={busy} choose={(date) => void choose(date)} />
               <DateCalendar
                 key={value || today}
                 value={value}
@@ -250,68 +505,21 @@ export function SchedulePicker({
                 disabled={busy}
                 onChange={(date) => void choose(date)}
               />
-              {!isDeadline && (onTimeChange || onRecurrenceChange) && (
-                <div className="schedule-extra">
-                  {onTimeChange && (
-                    <>
-                      <button
-                        type="button"
-                        className="schedule-disclosure"
-                        aria-label="Time options"
-                        aria-expanded={timeExpanded}
-                        aria-controls={timePanelId}
-                        disabled={busy}
-                        onClick={() => setTimeExpanded(!timeExpanded)}
-                      >
-                        <Clock size={15} />
-                        <span>{time ? `Time · ${time}` : 'Add time'}</span>
-                        <ChevronDown size={13} />
-                      </button>
-                      {timeExpanded && (
-                        <div className="schedule-time" id={timePanelId}>
-                          <label>
-                            <span>Time</span>
-                            <input
-                              aria-label="Time"
-                              type="time"
-                              value={time}
-                              disabled={!value || busy}
-                              onChange={(event) => void onTimeChange?.(event.target.value)}
-                            />
-                          </label>
-                          {timeZone && <span className="schedule-zone">{timeZone.replaceAll('_', ' ')}</span>}
-                        </div>
-                      )}
-                    </>
-                  )}
-                  {onRecurrenceChange && (
-                    <>
-                      <button
-                        type="button"
-                        className="schedule-disclosure"
-                        aria-label="Repeat options"
-                        aria-expanded={repeatExpanded}
-                        aria-controls={repeatPanelId}
-                        disabled={busy}
-                        onClick={() => setRepeatExpanded(!repeatExpanded)}
-                      >
-                        <Repeat2 size={15} />
-                        <span title={repeatText}>{repeatText}</span>
-                        <ChevronDown size={13} />
-                      </button>
-                      {repeatExpanded && (
-                        <div className="schedule-repeat" id={repeatPanelId}>
-                          <RecurrencePicker
-                            value={recurrence || ''}
-                            date={value || today}
-                            disabled={busy}
-                            onChange={onRecurrenceChange}
-                          />
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
+              {!isDeadline && (
+                <ScheduleExtra
+                  value={value}
+                  today={today}
+                  time={time}
+                  timeZone={timeZone}
+                  recurrence={recurrence}
+                  busy={busy}
+                  timeExpanded={timeExpanded}
+                  setTimeExpanded={setTimeExpanded}
+                  repeatExpanded={repeatExpanded}
+                  setRepeatExpanded={setRepeatExpanded}
+                  onTimeChange={onTimeChange}
+                  onRecurrenceChange={onRecurrenceChange}
+                />
               )}
             </Popover.Popup>
           </Popover.Positioner>

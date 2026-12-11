@@ -18,11 +18,6 @@
   color: inherit;
   outline: none;
 }
-/* The card's border shows focus; the fields inside need no second ring. */
-.quick-edit-title:focus-visible,
-.quick-edit-description:focus-visible {
-  outline: none;
-}
 .quick-edit-title {
   padding: 10px 12px 2px;
   font-size: 14px;
@@ -35,6 +30,11 @@
   line-height: 1.45;
   color: var(--muted);
   resize: vertical;
+}
+/* The card's border shows focus; the fields inside need no second ring. */
+.quick-edit-title:focus-visible,
+.quick-edit-description:focus-visible {
+  outline: none;
 }
 .quick-edit-description::placeholder,
 .quick-edit-title::placeholder {

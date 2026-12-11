@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { addDays, readFocus, stubPlanning, tasksToday, type SeedTask } from './planning-stub';
+import { csrfToken, readTask } from './seed';
 
 test.use({ serviceWorkers: 'block', viewport: { width: 1440, height: 1000 } });
 
@@ -71,8 +72,8 @@ test('completed prerequisites and deadline windows surface in Parked, and planni
   await page.getByRole('tab', { name: 'Week', exact: true }).click();
   await expect(page.getByText('Synthetic waiting action', { exact: true })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Review', exact: true }).click();
-  const before = await (await request.get('/api/tasks/v1/tasks/readiness-before')).json();
-  const { token } = await (await request.get('/api/tasks/csrf')).json();
+  const before = await readTask(request, 'readiness-before');
+  const token = await csrfToken(request);
   const response = await request.post('/api/tasks/v1/tasks/readiness-before:complete', {
     headers: { 'x-csrf-token': token, origin: 'http://127.0.0.1:8798' },
     data: { etag: before.etag, request_id: crypto.randomUUID() },
@@ -84,7 +85,7 @@ test('completed prerequisites and deadline windows surface in Parked, and planni
   await expect(ready).toContainText('Prerequisites completed');
   await expect(parked.locator('.planning-outcome-card')).toHaveCount(5); // Two ready plus three manual.
   await page.screenshot({ path: testInfo.outputPath('parked-ready.png') });
-  const savedBefore = await (await request.get('/api/tasks/v1/tasks/readiness-after')).json();
+  const savedBefore = await readTask(request, 'readiness-after');
   expect(savedBefore.stage).toBe('monthly');
   await drag(page, ready, page.getByRole('region', { name: 'Committed', exact: true }));
   await expect(
@@ -93,7 +94,7 @@ test('completed prerequisites and deadline windows surface in Parked, and planni
   await expect(page.locator('.review-draggable.is-pending')).toHaveCount(0);
   await page.reload();
   await expect(parked.locator('[data-outcome-id="readiness-after"]')).toHaveCount(0);
-  const saved = await (await request.get('/api/tasks/v1/tasks/readiness-after')).json();
+  const saved = await readTask(request, 'readiness-after');
   expect(saved.planning_flags).toContain('active');
   expect(saved.due_date).toBe(savedBefore.due_date);
   expect(saved.dependencies).toEqual(savedBefore.dependencies);
@@ -178,7 +179,7 @@ test('a saved Waiting flag clears from task details, and the task returns to Pla
   await expect(dialog.getByRole('button', { name: 'Clear On hold', exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  const saved = await (await request.get('/api/tasks/v1/tasks/leave-waiting')).json();
+  const saved = await readTask(request, 'leave-waiting');
   expect(saved.planning_flags).toEqual(['onhold']);
   expect(saved.stage).toBe('monthly');
   await page.reload();

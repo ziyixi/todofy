@@ -6,6 +6,7 @@ preferences. No credentials, network origin or task deep link is stored in this 
 
 ```tsx
 import { PlanningApp, createPlanningActions } from "@ziyixi/planning-ui";
+import "@ziyixi/ui-tokens/tokens.css";
 import "@ziyixi/planning-ui/styles.css";
 
 const actions = {
@@ -38,7 +39,8 @@ moment the owner left, and on return Focus asks whether to count that time (`src
 
 The package keeps the write ordering, confirmed timer state and pending-card rendering. It does not
 synchronize task stores or own server state. CSS is compiled into Tasks and scoped to planning classes and
-`.planning-ui`; Tasks' layout owns the outer width and spacing. The mini timer's own stylesheet
+`.planning-ui`; its light fallbacks are the shared `--pc-*` tokens, so the host loads `@ziyixi/ui-tokens/tokens.css`
+first. Tasks' layout owns the outer width and spacing. The mini timer's own stylesheet
 (`src/mini-timer.css`) goes only into its window, with the page's computed tokens.
 
 ## Checks and behavior

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFocus, stubPlanning, tasksToday } from './planning-stub';
+import { readTask } from './seed';
 
 test.use({ serviceWorkers: 'block', viewport: { width: 1440, height: 1000 } });
 
@@ -28,7 +29,7 @@ for (const execution of ['step', 'standalone', 'quick'] as const) {
       ],
       queues: { [today]: [id] },
     });
-    const before = await (await request.get(`/api/tasks/v1/tasks/${id}`)).json();
+    const before = await readTask(request, id);
     const writes: { mask: string | null; body: unknown }[] = [];
     page.on('request', (call) => {
       const url = new URL(call.url());
@@ -107,9 +108,9 @@ for (const execution of ['step', 'standalone', 'quick'] as const) {
     await expect(panel.getByRole('button', { name: '90 min', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await panel.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(scheduled.locator('.planning-calendar-step-meta strong')).toHaveText('13:25');
-    const after = await (await request.get(`/api/tasks/v1/tasks/${id}`)).json();
+    const after = await readTask(request, id);
     expect(after.duration_minutes).toBe(90);
-    for (const field of ['kind', 'parent_id', 'planning_flags', 'due_date', 'due_datetime', 'due_timezone'])
+    for (const field of ['kind', 'parent_id', 'planning_flags', 'due_date', 'due_datetime', 'due_timezone'] as const)
       expect(after[field]).toEqual(before[field]);
     const days = (await readFocus(today, today)).days as {
       task_ids?: string[];

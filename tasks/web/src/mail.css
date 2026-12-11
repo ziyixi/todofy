@@ -159,7 +159,6 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: var(--accent);
   padding: 5px 0;
 }
 .native-mail-categories footer {
@@ -169,15 +168,13 @@
   padding-top: 14px;
   margin-top: 18px;
 }
-.native-mail-categories .plus-primary {
-  background: var(--accent-fill);
-  color: white;
-  padding: 6px 15px;
-}
 .native-mail-categories .plus-error,
 .native-mail-categories .plus-warning {
-  color: var(--danger);
   margin-top: 10px;
+}
+/* planning-ui colours its own warning and buttons. */
+.native-mail-categories .plus-error {
+  color: var(--danger);
 }
 @media (max-width: 600px) {
   .native-mail .view-header {

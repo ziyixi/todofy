@@ -32,7 +32,7 @@ const bar = (page: Page) => page.getByRole('complementary', { name: 'Focus' });
 interface Detector extends EventTarget {
   readonly userState: string | null;
   readonly screenState: string | null;
-  start(options: unknown): Promise<void>;
+  start: (this: Detector, options: unknown) => Promise<void>;
 }
 type Noted = { idleDetectors?: Detector[] };
 

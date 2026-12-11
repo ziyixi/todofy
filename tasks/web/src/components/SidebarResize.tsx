@@ -69,6 +69,7 @@ export function SidebarResize() {
     remember();
   }
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- A focusable separator is the WAI-ARIA window splitter: arrow keys and the pointer resize the navigation.
     <div
       ref={handle}
       className="sidebar-resize"
@@ -78,6 +79,7 @@ export function SidebarResize() {
       aria-valuemin={MIN_WIDTH}
       aria-valuemax={MAX_WIDTH}
       aria-valuenow={245}
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The window splitter takes focus so the arrow keys can resize the navigation.
       tabIndex={0}
       onPointerDown={begin}
       onPointerMove={move}

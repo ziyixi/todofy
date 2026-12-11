@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createResource, type SeededResource } from './seed';
+import { createResource, type SeededResource, readTask } from './seed';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'UTC' });
 
@@ -28,7 +28,7 @@ test('Select mode, Shift-click ranges and Select all drive bulk priority, label,
         sort_order: index,
       }),
     );
-  const read = async (id: string) => (await request.get(`/api/tasks/v1/tasks/${id}`)).json();
+  const read = (id: string) => readTask(request, id);
   await page.clock.setFixedTime(new Date('2046-03-05T18:00:00Z'));
   await page.goto(`/#/project/${project.id}`);
   const title = (index: number) => page.getByText(`Synthetic bulk task ${index}`, { exact: true });

@@ -4,6 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createTask, seedMail, stubPlanning } from './planning-stub';
 
+/** The web app manifest fields these checks read, as Chromium's Page.getAppManifest returns its text. */
+interface WebManifest {
+  display?: string;
+  start_url?: string;
+  shortcuts?: { name: string; url: string }[];
+  launch_handler?: { client_mode: string[] };
+  display_override?: string[];
+  icons?: { sizes: string }[];
+}
+
 // Chrome hands a launch to an open window (manifest `launch_handler: focus-existing`) only in an installed app
 // window, which headless Playwright cannot install. So `window.launchQueue` is stubbed: the page's consumer is
 // kept and each test calls it as Chrome would, with the launch's `targetURL`.
@@ -204,7 +214,7 @@ test('desktop PWA meets Chrome install checks and shows an honest offline page',
     const session = await context.newCDPSession(page);
     const result = await session.send('Page.getAppManifest');
     expect(result.errors).toEqual([]);
-    const manifest = JSON.parse(result.data || '{}');
+    const manifest = JSON.parse(result.data || '{}') as WebManifest;
     expect(manifest.display).toBe('standalone');
     expect(manifest.start_url).toBe('/#/today');
     // The Dock icon's menu, in the owner's order, each a route of this app.
@@ -214,12 +224,12 @@ test('desktop PWA meets Chrome install checks and shows an honest offline page',
       { name: 'Plan', url: '/#/plan' },
       { name: 'Focus', url: '/#/focus' },
     ]);
-    for (const shortcut of manifest.shortcuts)
+    for (const shortcut of manifest.shortcuts ?? [])
       expect(new URL(shortcut.url, page.url()).origin).toBe(new URL(page.url()).origin);
     // Links focus the open window, which routes them itself (launch.ts), instead of reloading it.
-    expect(manifest.launch_handler.client_mode[0]).toBe('focus-existing');
-    expect(manifest.display_override[0]).toBe('window-controls-overlay');
-    expect(manifest.icons.map((icon: { sizes: string }) => icon.sizes)).toContain('512x512');
+    expect(manifest.launch_handler?.client_mode[0]).toBe('focus-existing');
+    expect(manifest.display_override?.[0]).toBe('window-controls-overlay');
+    expect(manifest.icons?.map((icon) => icon.sizes)).toContain('512x512');
     expect((await session.send('Page.getInstallabilityErrors')).installabilityErrors).toEqual([]);
     await page.reload();
     await context.setOffline(true);

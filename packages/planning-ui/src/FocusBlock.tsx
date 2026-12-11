@@ -57,58 +57,16 @@ export interface FocusBlockProps {
 }
 
 // feature: focus.timer
-export function FocusBlock({
-  mode = 'today',
-  taskId,
-  task,
-  known,
-  plan,
-  focus,
-  date,
-  index,
-  minutes,
-  records,
-  language,
-  busy,
-  settling = false,
-  pending,
-  actions,
-  writeRecord,
-  onTimer,
-  away,
-  editTask,
-  complete,
-  onOpenTask,
-  slotRef,
-  grip,
-  dragging = false,
-  insert,
-}: FocusBlockProps) {
-  const text = words(language);
+export function FocusBlock(props: FocusBlockProps) {
+  const { mode = 'today', taskId, task, known, plan, focus, date, language, settling = false } = props;
+  const { slotRef, grip, dragging = false, insert } = props;
   const done = mode === 'done';
-  const running = mode === 'today';
   // A task Plan does not list has its title and parent from Tasks' Focus read.
   const title = focusTitle(task, known, language);
   // This card's session, when it counts on the card's day.
   const session = focus.timer?.taskId === taskId && focus.timer.day === date ? focus : undefined;
-  const timer = running ? session?.timer : undefined;
-  let status = '';
-  if (index === 0 && running) status = language === 'zh' ? '下一步' : 'Up next';
-  let timerAction: 'start' | 'pause' | 'resume' = 'start';
-  if (timer) {
-    status = text.paused;
-    if (timer.status === 'running') status = language === 'zh' ? '正在做' : 'Now';
-    timerAction = timer.status === 'running' ? 'pause' : 'resume';
-  }
-  const outcome = task ? outcomeForTask(task, plan.tasks) : undefined;
-  // A task Plan does not list takes its parent's colour when Plan lists the parent, else none.
-  const parent = known?.parentId ? taskIndex(plan.tasks).get(known.parentId) : undefined;
-  const color = task ? areaColor(task, plan.tasks) : parent ? areaColor(parent, plan.tasks) : 'var(--plus-area-none)';
-  const parentPath = task
-    ? taskAncestors(task, plan.tasks)
-        .map((parent) => displayedTitle(parent.title))
-        .join(' › ')
-    : '';
+  const timer = mode === 'today' ? session?.timer : undefined;
+  const card = { ...props, title, timer };
   return (
     <li
       ref={slotRef}
@@ -117,133 +75,209 @@ export function FocusBlock({
     >
       <article
         className={`plus-focus-block ${timer ? 'is-current' : ''} ${settling ? 'is-pending' : ''} ${done ? 'is-done' : ''}`}
-        style={{ '--area-color': color } as CSSProperties}
+        style={{ '--area-color': cardColor(task, known, plan) } as CSSProperties}
         aria-busy={settling || undefined}
       >
         {grip}
-        {done ? (
-          <span className="plus-checkbox is-done" role="img" aria-label={text.completed}>
-            <Check size={13} />
-          </span>
-        ) : task && running ? (
-          <button
-            className="plus-checkbox"
-            // Todoist's priority ring: the API's priority 4 is P1.
-            data-priority={task.priority}
-            aria-label={`${text.complete}: ${title}${settling ? `, ${text.updating}` : ''}`}
-            disabled={busy || settling}
-            onClick={() => complete(task)}
-          >
-            {settling ? <PendingMark language={language} /> : <Check size={13} />}
-          </button>
-        ) : (
-          // A task Plan does not list, or another day's, keeps its title in line.
-          <span className="plus-checkbox-slot" aria-hidden="true" />
-        )}
+        <CardCheck {...card} />
         <div className="plus-focus-block-content">
-          <div className="plus-focus-block-top">
-            {done ? (
-              // The planning panel needs an open task; Tasks' own dialog can reopen this one.
-              <button className="plus-focus-title" onClick={() => onOpenTask?.(taskId)}>
-                {title}
-              </button>
-            ) : task ? (
-              <button className="plus-focus-title" onClick={() => editTask(task)}>
-                {title}
-              </button>
-            ) : (
-              <span className="plus-focus-title">{title}</span>
-            )}
-            {status && <span className={`plus-focus-status ${timer ? 'is-current' : ''}`}>{status}</span>}
-          </div>
-          {outcome && outcome.id !== taskId && (
-            <span
-              className="plus-focus-parent"
-              aria-label={language === 'zh' ? '父任务' : 'Parent task'}
-              title={parentPath}
-            >
-              {displayedTitle(outcome.title)}
-            </span>
-          )}
-          {!task && known?.parentTitle && (
-            <span className="plus-focus-parent">{displayedTitle(known.parentTitle)}</span>
-          )}
-          {/* The card's one time number: what is logged, ticking while its session runs. */}
-          <div className="plus-focus-block-footer">
-            <span className="plus-focus-estimate">
-              {minutes
-                ? text.est(formattedMinutes(minutes))
-                : task && hasPlanningFlag(task, 'quick')
-                  ? text.executionQuick
-                  : text.unknown}
-            </span>
-            {records && (
-              <>
-                <span aria-hidden="true">·</span>
-                <FocusLogged
-                  taskId={taskId}
-                  title={title}
-                  date={date}
-                  records={records}
-                  session={session}
-                  area={recordArea(taskId, plan, known, records)}
-                  timezone={plan.timezone}
-                  language={language}
-                  busy={busy}
-                  pending={pending}
-                  actions={actions}
-                  write={writeRecord}
-                />
-              </>
-            )}
-          </div>
+          <CardTop {...card} />
+          <CardParent {...card} />
+          <CardFooter {...card} session={session} />
         </div>
-        {task && running && (
-          <div className="plus-focus-timer-controls">
-            {timer && away ? (
-              <>
-                <button
-                  className="plus-focus-timer-action is-primary"
-                  aria-label={`${text.keep}: ${title}`}
-                  disabled={busy || settling}
-                  onClick={away.keep}
-                >
-                  {text.keep}
-                </button>
-                <button
-                  className="plus-focus-timer-action"
-                  aria-label={`${text.discard}: ${title}`}
-                  disabled={busy || settling}
-                  onClick={away.discard}
-                >
-                  {text.discard}
-                </button>
-              </>
-            ) : (
-              <button
-                className="plus-focus-timer-action is-primary"
-                aria-label={`${text[timerAction]}: ${title}`}
-                disabled={busy || settling || Boolean(focus.timer && !timer)}
-                onClick={() => onTimer(timerAction, taskId)}
-              >
-                {timer?.status === 'running' ? <Pause size={17} /> : <Play size={17} />}
-                {text[timerAction]}
-              </button>
-            )}
-            {timer && (
-              <button
-                className="plus-focus-timer-action"
-                aria-label={`${text.stop}: ${title}`}
-                disabled={busy || settling}
-                onClick={() => onTimer('stop', taskId)}
-              >
-                <Square size={13} />
-                {language === 'zh' ? '结束计时' : 'Stop'}
-              </button>
-            )}
-          </div>
-        )}
+        {task && mode === 'today' && <CardTimerControls {...card} />}
       </article>
     </li>
+  );
+}
+
+/** A card's props with its title, and its running or paused session today. */
+type CardProps = FocusBlockProps & { title: string; timer: FocusState['timer'] | undefined };
+
+/** The card's area colour; a task Plan does not list takes its parent's when Plan lists the parent. */
+function cardColor(task: PlanningTask | undefined, known: FocusTaskInfo | undefined, plan: PlanState): string {
+  if (task) return areaColor(task, plan.tasks);
+  const parent = known?.parentId ? taskIndex(plan.tasks).get(known.parentId) : undefined;
+  return parent ? areaColor(parent, plan.tasks) : 'var(--plus-area-none)';
+}
+
+/** The card's status word, and the action its timer button takes. */
+function cardStatus({ index, mode = 'today', timer, language }: CardProps) {
+  let status = '';
+  if (index === 0 && mode === 'today') status = language === 'zh' ? '下一步' : 'Up next';
+  let timerAction: 'start' | 'pause' | 'resume' = 'start';
+  if (timer) {
+    status = words(language).paused;
+    if (timer.status === 'running') status = language === 'zh' ? '正在做' : 'Now';
+    timerAction = timer.status === 'running' ? 'pause' : 'resume';
+  }
+  return { status, timerAction };
+}
+
+/** Completed, the complete button of today's open step, or an empty slot that keeps the title in line. */
+function CardCheck({ mode = 'today', task, title, language, busy, settling = false, complete }: CardProps) {
+  const text = words(language);
+  if (mode === 'done')
+    return (
+      <span className="plus-checkbox is-done" role="img" aria-label={text.completed}>
+        <Check size={13} />
+      </span>
+    );
+  if (task && mode === 'today')
+    return (
+      <button
+        className="plus-checkbox"
+        // Todoist's priority ring: the API's priority 4 is P1.
+        data-priority={task.priority}
+        aria-label={`${text.complete}: ${title}${settling ? `, ${text.updating}` : ''}`}
+        disabled={busy || settling}
+        onClick={() => complete(task)}
+      >
+        {settling ? <PendingMark language={language} /> : <Check size={13} />}
+      </button>
+    );
+  // A task Plan does not list, or another day's, keeps its title in line.
+  return <span className="plus-checkbox-slot" aria-hidden="true" />;
+}
+
+/** The card's title, which opens the task, and its status. */
+function CardTop(props: CardProps) {
+  const { mode, task, taskId, title, timer, editTask, onOpenTask } = props;
+  const { status } = cardStatus(props);
+  let heading = <span className="plus-focus-title">{title}</span>;
+  if (mode === 'done')
+    // The planning panel needs an open task; Tasks' own dialog can reopen this one.
+    heading = (
+      <button className="plus-focus-title" onClick={() => onOpenTask?.(taskId)}>
+        {title}
+      </button>
+    );
+  else if (task)
+    heading = (
+      <button className="plus-focus-title" onClick={() => editTask(task)}>
+        {title}
+      </button>
+    );
+  return (
+    <div className="plus-focus-block-top">
+      {heading}
+      {status && <span className={`plus-focus-status ${timer ? 'is-current' : ''}`}>{status}</span>}
+    </div>
+  );
+}
+
+/** The step's outcome, with its whole path as the tooltip; else the parent Tasks' Focus read names. */
+function CardParent({ task, known, taskId, plan, language }: CardProps) {
+  if (!task)
+    return known?.parentTitle ? <span className="plus-focus-parent">{displayedTitle(known.parentTitle)}</span> : null;
+  const outcome = outcomeForTask(task, plan.tasks);
+  if (outcome.id === taskId) return null;
+  const parentPath = taskAncestors(task, plan.tasks)
+    .map((parent) => displayedTitle(parent.title))
+    .join(' › ');
+  return (
+    <span className="plus-focus-parent" aria-label={language === 'zh' ? '父任务' : 'Parent task'} title={parentPath}>
+      {displayedTitle(outcome.title)}
+    </span>
+  );
+}
+
+/** The card's one time number: what is logged, ticking while its session runs. */
+function CardFooter({
+  taskId,
+  task,
+  known,
+  title,
+  plan,
+  date,
+  minutes,
+  records,
+  session,
+  language,
+  busy,
+  pending,
+  actions,
+  writeRecord,
+}: CardProps & { session: FocusState | undefined }) {
+  const text = words(language);
+  let estimate = text.unknown;
+  if (minutes) estimate = text.est(formattedMinutes(minutes));
+  else if (task && hasPlanningFlag(task, 'quick')) estimate = text.executionQuick;
+  return (
+    <div className="plus-focus-block-footer">
+      <span className="plus-focus-estimate">{estimate}</span>
+      {records && (
+        <>
+          <span aria-hidden="true">·</span>
+          <FocusLogged
+            taskId={taskId}
+            title={title}
+            date={date}
+            records={records}
+            session={session}
+            area={recordArea(taskId, plan, known, records)}
+            timezone={plan.timezone}
+            language={language}
+            busy={busy}
+            pending={pending}
+            actions={actions}
+            write={writeRecord}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Start, Pause or Resume and Stop; while the away question waits, Keep and Discard take Resume's place. */
+function CardTimerControls(props: CardProps) {
+  const { taskId, title, focus, timer, away, language, busy, settling = false, onTimer } = props;
+  const text = words(language);
+  const { timerAction } = cardStatus(props);
+  const waiting = busy || settling;
+  return (
+    <div className="plus-focus-timer-controls">
+      {timer && away ? (
+        <>
+          <button
+            className="plus-focus-timer-action is-primary"
+            aria-label={`${text.keep}: ${title}`}
+            disabled={waiting}
+            onClick={away.keep}
+          >
+            {text.keep}
+          </button>
+          <button
+            className="plus-focus-timer-action"
+            aria-label={`${text.discard}: ${title}`}
+            disabled={waiting}
+            onClick={away.discard}
+          >
+            {text.discard}
+          </button>
+        </>
+      ) : (
+        <button
+          className="plus-focus-timer-action is-primary"
+          aria-label={`${text[timerAction]}: ${title}`}
+          disabled={waiting || Boolean(focus.timer && !timer)}
+          onClick={() => onTimer(timerAction, taskId)}
+        >
+          {timer?.status === 'running' ? <Pause size={17} /> : <Play size={17} />}
+          {text[timerAction]}
+        </button>
+      )}
+      {timer && (
+        <button
+          className="plus-focus-timer-action"
+          aria-label={`${text.stop}: ${title}`}
+          disabled={waiting}
+          onClick={() => onTimer('stop', taskId)}
+        >
+          <Square size={13} />
+          {language === 'zh' ? '结束计时' : 'Stop'}
+        </button>
+      )}
+    </div>
   );
 }

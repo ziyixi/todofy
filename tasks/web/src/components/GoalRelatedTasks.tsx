@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { CalendarDays, Check, ChevronDown, Circle, MoreHorizontal, Plus } from 'lucide-react';
 import { planningWeekStart } from '@ziyixi/planning-ui/domain';
 import type { Plan } from '@ziyixi/proto/tasks/ui/v1/plan_pb';
-import { api, describeError, type Task } from '../api';
+import { api, type Task } from '../api';
+import { useLatestRead } from '../useLatestRead';
 
 type Completion = (task: Task) => Promise<string | undefined>;
 
@@ -26,72 +27,25 @@ export function GoalRelatedTasks({
 }) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [nextPage, setNextPage] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const generation = useRef(0);
-  const read = useCallback(
-    async (pageToken = '') => {
-      const request = ++generation.current;
-      setLoading(true);
-      setError('');
-      try {
-        const listed = await api.listTasks({
-          view: 'all',
-          keyResultId,
-          pageSize: 30,
-          pageToken,
-          includeCompleted: true,
-        });
-        if (request !== generation.current) return;
-        setTasks((current) =>
-          pageToken
-            ? [...current, ...listed.tasks.filter((task) => !current.some((value) => value.id === task.id))]
-            : listed.tasks,
-        );
-        setNextPage(listed.nextPageToken);
-      } catch (reason) {
-        if (request === generation.current) setError(describeError(reason));
-      } finally {
-        if (request === generation.current) setLoading(false);
-      }
+  const {
+    loading,
+    error,
+    run: read,
+  } = useLatestRead({
+    deps: [keyResultId, refreshRevision],
+    read: (pageToken) => api.listTasks({ view: 'all', keyResultId, pageSize: 30, pageToken, includeCompleted: true }),
+    settle: (listed, pageToken) => {
+      setTasks((current) =>
+        pageToken
+          ? [...current, ...listed.tasks.filter((task) => !current.some((value) => value.id === task.id))]
+          : listed.tasks,
+      );
+      setNextPage(listed.nextPageToken);
     },
-    [keyResultId],
-  );
-  useEffect(() => {
-    void read();
-    return () => {
-      generation.current++;
-    };
-  }, [read, refreshRevision]);
-  const bets = plan?.weeklyBets.filter(
-    (bet) => bet.weekStart === plan.weekStart && bet.keyResultId === keyResultId && bet.text.trim(),
-  );
+  });
   return (
     <aside className="goal-related" aria-labelledby="goal-week-heading">
-      <section className="goal-week">
-        <h2 id="goal-week-heading">Moving this forward this week</h2>
-        {plan && (
-          <p className="goal-muted">
-            Week of{' '}
-            {new Intl.DateTimeFormat('en-US', {
-              month: 'short',
-              day: 'numeric',
-              timeZone: 'UTC',
-            }).format(new Date(`${planningWeekStart(plan.weekStart)}T12:00:00Z`))}
-          </p>
-        )}
-        {bets?.length ? (
-          bets.map((bet) => (
-            <div className="goal-bet" key={bet.name}>
-              <p className="goal-bet-label">Weekly Bet · {bet.area === 'work' ? 'Work' : 'Personal'}</p>
-              <h3>{bet.text}</h3>
-              <span className="goal-link-badge">{keyResultTitle}</span>
-            </div>
-          ))
-        ) : (
-          <p className="goal-muted goal-no-bet">No weekly Bet linked to this result. Choose one in Plan.</p>
-        )}
-      </section>
+      <WeekBets plan={plan} keyResultId={keyResultId} keyResultTitle={keyResultTitle} />
       <section className="goal-related-list" aria-labelledby="goal-tasks-heading">
         <div className="goal-section-heading">
           <h3 id="goal-tasks-heading">Tasks supporting this goal</h3>
@@ -172,39 +126,20 @@ function RelatedTask({
   const [expanded, setExpanded] = useState(false);
   const [steps, setSteps] = useState<Task[]>();
   const [nextPage, setNextPage] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const generation = useRef(0);
-  const readSteps = useCallback(
-    async (pageToken = '') => {
-      const request = ++generation.current;
-      setLoading(true);
-      setError('');
-      try {
-        const listed = await api.listTasks({
-          parentId: task.id,
-          pageSize: 30,
-          pageToken,
-          includeCompleted: true,
-        });
-        if (request !== generation.current) return;
-        const children = listed.tasks.filter((value) => value.kind === 'step');
-        setSteps((current) => (pageToken ? [...(current ?? []), ...children] : children));
-        setNextPage(listed.nextPageToken);
-      } catch (reason) {
-        if (request === generation.current) setError(describeError(reason));
-      } finally {
-        if (request === generation.current) setLoading(false);
-      }
+  const {
+    loading,
+    error,
+    run: readSteps,
+  } = useLatestRead({
+    deps: [task.id, refreshRevision],
+    enabled: expanded,
+    read: (pageToken) => api.listTasks({ parentId: task.id, pageSize: 30, pageToken, includeCompleted: true }),
+    settle: (listed, pageToken) => {
+      const children = listed.tasks.filter((value) => value.kind === 'step');
+      setSteps((current) => (pageToken ? [...(current ?? []), ...children] : children));
+      setNextPage(listed.nextPageToken);
     },
-    [task.id],
-  );
-  useEffect(() => {
-    if (expanded) void readSteps();
-    return () => {
-      generation.current++;
-    };
-  }, [expanded, readSteps, refreshRevision]);
+  });
   const stage = task.stage === 'committed' ? 'Committed' : task.stage === 'weekly' ? 'Weekly' : '';
   return (
     <div className={`goal-task ${task.completed ? 'is-completed' : ''}`}>
@@ -262,5 +197,38 @@ function RelatedTask({
         </div>
       )}
     </div>
+  );
+}
+
+/** This week's Bets linked to the result, under the week they belong to. */
+function WeekBets({ plan, keyResultId, keyResultTitle }: { plan?: Plan; keyResultId: string; keyResultTitle: string }) {
+  const bets = plan?.weeklyBets.filter(
+    (bet) => bet.weekStart === plan.weekStart && bet.keyResultId === keyResultId && bet.text.trim(),
+  );
+  return (
+    <section className="goal-week">
+      <h2 id="goal-week-heading">Moving this forward this week</h2>
+      {plan && (
+        <p className="goal-muted">
+          Week of{' '}
+          {new Intl.DateTimeFormat('en-US', {
+            month: 'short',
+            day: 'numeric',
+            timeZone: 'UTC',
+          }).format(new Date(`${planningWeekStart(plan.weekStart)}T12:00:00Z`))}
+        </p>
+      )}
+      {bets?.length ? (
+        bets.map((bet) => (
+          <div className="goal-bet" key={bet.name}>
+            <p className="goal-bet-label">Weekly Bet · {bet.area === 'work' ? 'Work' : 'Personal'}</p>
+            <h3>{bet.text}</h3>
+            <span className="goal-link-badge">{keyResultTitle}</span>
+          </div>
+        ))
+      ) : (
+        <p className="goal-muted goal-no-bet">No weekly Bet linked to this result. Choose one in Plan.</p>
+      )}
+    </section>
   );
 }
