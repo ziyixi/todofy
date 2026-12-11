@@ -316,6 +316,17 @@ proto_vitest_test(
     ],
 )
 
+proto_vitest_test(
+    name = "web-push_test",
+    config = "//tasks/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "tasks/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":web-push.test.ts"],
+    deps = ["//tasks/worker/src:web-push"],
+)
+
 workspace_link(
     name = "backup-copy_link",
     src = "//packages/backup-copy:pkg",
