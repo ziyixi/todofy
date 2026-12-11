@@ -20,7 +20,9 @@ from .metrics import (
 MAX_OBJECTS = 64
 MAX_COUNT = 2**31 - 1
 # Rows in one report (contracts/fleet-report-v1): every labelled Deployment and CronJob, within the 16 KiB report.
-MAX_INVENTORY = 32
+# The contract's bounds: Deployments in `workloads`, CronJobs in `jobs`.
+MAX_DEPLOYMENTS = 16
+MAX_JOBS = 24
 # The app a workload belongs to: its app.toml id (tools/service-catalog/completeness.py checks every manifest).
 PART_OF_LABEL = "app.kubernetes.io/part-of"
 TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
@@ -189,7 +191,6 @@ def _schedule(cronjob: dict, key: str) -> dict[str, object]:
         "workload_key": key,
         "state": "unknown",
         "readiness_probe": False,
-        "kind": "cronjob",
     }
     try:
         spec, status = cronjob["spec"], cronjob.get("status", {})
@@ -233,7 +234,7 @@ def inventory(
 ) -> tuple[dict[str, object], list]:
     """Public aliases, apps and counts only; return selected Pods separately for the metrics join. CronJobs that could
     not be read (None) leave the inventory incomplete."""
-    unavailable = {"state": "unavailable", "workloads": []}
+    unavailable = {"state": "unavailable", "workloads": [], "jobs": []}
     deployments, deployment_truncated = _items(deployments)
     pods, pod_truncated = _items(pods, pods=True)
     schedules, schedule_truncated = _items(cronjobs) if cronjobs is not None else ([], True)
@@ -241,7 +242,7 @@ def inventory(
         return unavailable, []
     # Partial lists cannot establish unique aliases or complete per-workload counts.
     if deployment_truncated or pod_truncated:
-        return {"state": "truncated", "workloads": []}, []
+        return {"state": "truncated", "workloads": [], "jobs": []}, []
     selected = pod_aliases(pods)
     if selected is None:
         return unavailable, []
@@ -265,7 +266,7 @@ def inventory(
                 return unavailable, []
             namespaces[key] = namespace
             declared[key] = kind, item
-    rows = []
+    rows: dict[str, list] = {"deployment": [], "cronjob": []}
     for key, (kind, item) in sorted(declared.items()):
         if kind == "deployment":
             row = _observation(
@@ -278,17 +279,18 @@ def inventory(
                 ],
                 key,
             )
-            row["kind"] = "deployment"
         else:
             row = _schedule(item, key)
         app = _app(item["metadata"])
         if app is not None:
             row["app"] = app
-        rows.append(row)
-    complete = len(rows) <= MAX_INVENTORY and not schedule_truncated
+        rows[kind].append(row)
+    workloads, jobs = rows["deployment"], rows["cronjob"]
+    complete = len(workloads) <= MAX_DEPLOYMENTS and len(jobs) <= MAX_JOBS and not schedule_truncated
     return {
         "state": "observed" if complete else "truncated",
-        "workloads": rows[:MAX_INVENTORY],
+        "workloads": workloads[:MAX_DEPLOYMENTS],
+        "jobs": jobs[:MAX_JOBS],
     }, pods
 
 

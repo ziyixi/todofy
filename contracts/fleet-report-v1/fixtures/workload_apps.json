@@ -80,15 +80,15 @@
         "ready_count": 1,
         "restart_count": 0,
         "readiness_probe": true,
-        "app": "sample",
-        "kind": "deployment"
-      },
+        "app": "sample"
+      }
+    ],
+    "jobs": [
       {
         "workload_key": "sample-backup",
         "state": "degraded",
         "readiness_probe": false,
         "app": "sample",
-        "kind": "cronjob",
         "suspended": false,
         "last_schedule_time": "2026-10-02T11:20:00Z",
         "last_success_time": "2026-10-01T11:23:41Z",
@@ -99,7 +99,6 @@
         "state": "stopped",
         "readiness_probe": false,
         "app": "sample",
-        "kind": "cronjob",
         "suspended": true,
         "active_count": 0
       },
@@ -107,7 +106,6 @@
         "workload_key": "unowned-sync",
         "state": "ready",
         "readiness_probe": false,
-        "kind": "cronjob",
         "suspended": false,
         "last_schedule_time": "2026-10-02T23:00:00Z",
         "last_success_time": "2026-10-02T23:01:02Z",

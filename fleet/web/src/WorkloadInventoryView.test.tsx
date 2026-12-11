@@ -42,13 +42,7 @@ describe('discovered workload readiness', () => {
           state: 'observed',
           workloads: [
             { workload_key: 'loose-sync', state: 'ready', readiness_probe: false },
-            {
-              workload_key: 'newsletter',
-              state: 'ready',
-              readiness_probe: true,
-              app: 'newsletter',
-              kind: 'deployment',
-            },
+            { workload_key: 'newsletter', state: 'ready', readiness_probe: true, app: 'newsletter' },
             { workload_key: 'sample-api', state: 'ready', readiness_probe: true, app: 'sample' },
           ],
         }}
@@ -62,13 +56,12 @@ describe('discovered workload readiness', () => {
       <WorkloadInventoryView
         inventory={{
           state: 'observed',
-          workloads: [
+          jobs: [
             {
               workload_key: 'sample-backup',
               state: 'degraded',
               readiness_probe: false,
               app: 'sample',
-              kind: 'cronjob',
               suspended: false,
               last_schedule_time: '2026-10-02T11:20:00Z',
               last_success_time: '2026-10-01T11:23:41Z',
@@ -79,7 +72,6 @@ describe('discovered workload readiness', () => {
               state: 'stopped',
               readiness_probe: false,
               app: 'sample',
-              kind: 'cronjob',
               suspended: true,
               active_count: 0,
             },
@@ -88,7 +80,6 @@ describe('discovered workload readiness', () => {
               state: 'starting',
               readiness_probe: false,
               app: 'sample',
-              kind: 'cronjob',
               active_count: 1,
             },
           ],

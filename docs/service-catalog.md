@@ -141,7 +141,7 @@ Each entry has one status kind:
 
 | Kind | Fields and meaning |
 | --- | --- |
-| `ops_v1` | `binding`, `guard`; Home's binding to the same Worker's `Ops` entrypoint is generated from it (`dashboard/wrangler.toml` region `ops-bindings`, and Home's `OpsApp` type, `dashboard/worker/src/api-types.ts` region `ops-apps`). The explicit VPS Fleet adapters use `NEWSLETTER`/`NewsletterOps` or `CODEX_GATEWAY`/`CodexGatewayOps`. Optional `[entries.status.probe]` with `public_http`'s fields but `enabled`: a probe of the app's own Worker beside its Ops answer; the tile shows the worse of the two. |
+| `ops_v1` | `binding`, `guard`; Home's binding to the same Worker's `Ops` entrypoint is generated from it (`dashboard/wrangler.toml` region `ops-bindings`, and Home's `OpsApp` type, `dashboard/worker/src/api-types.ts` region `ops-apps`). A VPS app's status comes from Fleet (`provider = "fleet"`, no guard, the entry id is the app id): Home binds Fleet's one `VpsOps` entrypoint with `props = { app = "<id>" }`, and Fleet's list of such apps is generated too (`fleet/worker/src/status-apps.ts` region `fleet-status-apps`), so a new VPS app needs no code in Fleet or Home. Optional `[entries.status.probe]` with `public_http`'s fields but `enabled`: a probe of the app's own Worker beside its Ops answer; the tile shows the worse of the two. |
 | `public_http` | `path`, nonempty 2xx `expect`, boolean `enabled`; optional `content_type`, `outside_access`, `error_rate`; Home also reads `body = "ops_v1"` (the answer is the app's `OpsStatus`), which only the private catalogue uses today ([setup](../dashboard/docs/setup.md)) |
 | `analytics` | `max_idle_hours`, an integer from 1 to 168; existing traffic-based activity signal |
 | `self` | Home's own status |
@@ -170,7 +170,7 @@ Platform is a separate VPS image application with a hidden `platform-runtime` en
 (`via_fleet`); Fleet displays the shared runtime node/workload/release status. Both image fields identify repositories,
 never mutable deployment tags. Release targets, heartbeat transport and Kubernetes manifests belong to
 their [architecture/contracts](architecture.md), not to the catalog. Codex gateway is a separate VPS image
-with a Home service entry; Fleet projects its process/release evidence through `CodexGatewayOps` without
+with a Home service entry; Fleet projects its process/release evidence through `VpsOps` without
 calling inference. Login, quota and actual model results remain the caller's responsibility.
 
 Hostname and image-owner validation use the public profile in [`config/cloud.toml`](../config/cloud.toml).

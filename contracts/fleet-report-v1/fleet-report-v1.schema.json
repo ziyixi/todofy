@@ -922,9 +922,9 @@
           ]
         },
         "workloads": {
-          "description": "Unique public aliases in ascending order. Missing rows in an incomplete inventory remain unknown.",
+          "description": "Deployments: unique public aliases in ascending order. Missing rows in an incomplete inventory remain unknown.",
           "type": "array",
-          "maxItems": 32,
+          "maxItems": 16,
           "items": {
             "type": "object",
             "required": [
@@ -972,12 +972,77 @@
                 "type": "string",
                 "pattern": "^(?:[a-z][a-z0-9_-]{0,31})$(?!\\n)"
               },
-              "kind": {
-                "description": "The Kubernetes kind; absent from older observers, which reported Deployments only.",
+              "suspended": {
+                "description": "A CronJob that schedules no runs (a manual-only template, or one a release paused).",
+                "type": "boolean"
+              },
+              "last_schedule_time": {
+                "description": "When the CronJob last started a run on its schedule; absent before the first.",
+                "type": "string"
+              },
+              "last_success_time": {
+                "description": "When a run of the CronJob last completed successfully; absent before the first.",
+                "type": "string"
+              },
+              "active_count": {
+                "description": "Runs of the CronJob in progress.",
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "jobs": {
+          "description": "CronJobs, each row its last scheduled run: unique aliases (none shared with a Deployment) in ascending order; absent from older observers, which read Deployments only.",
+          "type": "array",
+          "maxItems": 24,
+          "items": {
+            "type": "object",
+            "required": [
+              "workload_key",
+              "state",
+              "readiness_probe"
+            ],
+            "properties": {
+              "workload_key": {
+                "description": "Explicit public alias from deployment metadata, never a namespace or Kubernetes object name.",
+                "type": "string",
+                "pattern": "^(?:[a-z][a-z0-9_-]{0,31})$(?!\\n)"
+              },
+              "state": {
+                "description": "Kubernetes readiness state, independent of provider or business success.",
                 "enum": [
-                  "deployment",
-                  "cronjob"
+                  "ready",
+                  "starting",
+                  "stopped",
+                  "degraded",
+                  "unknown"
                 ]
+              },
+              "desired_count": {
+                "description": "Desired replica count; omitted when unreadable.",
+                "type": "integer",
+                "minimum": 0
+              },
+              "ready_count": {
+                "description": "Ready replica count; omitted when unreadable.",
+                "type": "integer",
+                "minimum": 0
+              },
+              "restart_count": {
+                "description": "Sum of observed container restarts; omitted when unreadable.",
+                "type": "integer",
+                "minimum": 0
+              },
+              "readiness_probe": {
+                "description": "Whether the workload declares readiness probes; false does not establish endpoint health.",
+                "type": "boolean"
+              },
+              "app": {
+                "description": "The app.toml id of the app it belongs to (its `app.kubernetes.io/part-of` label); absent when unlabelled.",
+                "type": "string",
+                "pattern": "^(?:[a-z][a-z0-9_-]{0,31})$(?!\\n)"
               },
               "suspended": {
                 "description": "A CronJob that schedules no runs (a manual-only template, or one a release paused).",

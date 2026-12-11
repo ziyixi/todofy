@@ -569,7 +569,7 @@ class CatalogTests(unittest.TestCase):
     def test_vps_monitor_requires_exact_provider_entrypoint_and_no_guard(self):
         root = self.fixture()
         (root / 'dashboard').mkdir()
-        (root / 'dashboard/wrangler.toml').write_text('[[services]]\nbinding = "NEWSLETTER"\nservice = "fleet"\nentrypoint = "NewsletterOps"\n')
+        (root / 'dashboard/wrangler.toml').write_text('[[services]]\nbinding = "NEWSLETTER"\nservice = "fleet"\nentrypoint = "VpsOps"\nprops = { app = "newsletter" }\n')
         # This synthetic binding fixture is not a production config discovered by the catalog.
         (root / 'dashboard/wrangler.toml').rename(root / 'dashboard/bindings.toml')
         original = catalog.read_toml
@@ -602,17 +602,22 @@ guard = false
         with mock.patch.object(catalog, 'read_toml', read):
             loaded = catalog.load_catalog(root)
             self.assertEqual(loaded.entries[-1]['status']['provider'], 'fleet')
+            # The entry is the app's own (its workloads' part-of label names the same id).
             for old, new in [('provider = "fleet"', 'provider = "other"'), ('guard = false', 'guard = true'),
-                             ('binding = "NEWSLETTER"', 'binding = "FLEET"'), ('ghcr.io/ziyixi/', 'ghcr.io/other/')]:
+                             ('id = "newsletter"\nname', 'id = "newsletter-engine"\nname'),
+                             ('ghcr.io/ziyixi/', 'ghcr.io/other/')]:
                 path.write_text(manifest.replace(old, new))
                 with self.assertRaises(catalog.CatalogError):
                     catalog.load_catalog(root)
             path.write_text(manifest)
-            # Home's binding is generated from the status: Fleet's adapter for the VPS app, never its Ops.
-            self.assertEqual(catalog.load_catalog(root).ops_bindings,
-                             {"newsletter": {"binding": "NEWSLETTER", "service": "fleet", "entrypoint": "NewsletterOps"}})
-            self.assertEqual(catalog.ops_bindings_region(catalog.load_catalog(root)),
-                             '[[services]]\nbinding = "NEWSLETTER"\nservice = "fleet"\nentrypoint = "NewsletterOps"')
+            # Home's binding is generated from the status: Fleet's one VpsOps, told the app by its props; never an Ops.
+            loaded = catalog.load_catalog(root)
+            self.assertEqual(loaded.ops_bindings, {"newsletter": {
+                "binding": "NEWSLETTER", "service": "fleet", "entrypoint": "VpsOps", "props": {"app": "newsletter"}}})
+            self.assertEqual(catalog.ops_bindings_region(loaded),
+                             '[[services]]\nbinding = "NEWSLETTER"\nservice = "fleet"\nentrypoint = "VpsOps"\n'
+                             'props = { app = "newsletter" }')
+            self.assertEqual(catalog.fleet_status_apps_region(loaded), "  'newsletter',")
 
     def test_a_status_none_declares_why_it_is_not_monitored(self):
         """Not monitored is declared, never a silent default: a reason Home knows and a short Chinese note."""
@@ -688,11 +693,12 @@ guard = false
 """
 
     def vps(self, operations, test='operations_test = "newsletter/tests/test_op_catalog_declared.py"\n'):
-        """The fixture with a VPS app whose status Fleet provides (Home's binding of Fleet's NewsletterOps)."""
+        """The fixture with a VPS app whose status Fleet provides (Home's binding of Fleet's VpsOps)."""
         root = self.fixture()
         (root / "newsletter").mkdir()
         (root / "newsletter/app.toml").write_text(self.NEWSLETTER.format(test=test) + operations)
-        (root / "bindings.toml").write_text('[[services]]\nbinding = "NEWSLETTER"\nservice = "fleet"\nentrypoint = "NewsletterOps"\n')
+        (root / "bindings.toml").write_text('[[services]]\nbinding = "NEWSLETTER"\nservice = "fleet"\nentrypoint = "VpsOps"\n'
+                                            'props = { app = "newsletter" }\n')
         original = catalog.read_toml
         read = lambda path: original(root / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
         with mock.patch.object(catalog, "read_toml", read):

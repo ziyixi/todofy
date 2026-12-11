@@ -53,8 +53,11 @@ export function parseReport(text: string, host: string, epoch: string, now: numb
     if (!validNewsletter(report.newsletter)) throw new Error('invalid_newsletter_outcomes');
     if (report.metrics && !validMetrics(report.metrics)) throw new Error('invalid_metrics');
     if (report.workload_inventory) {
-      const keys = (report.workload_inventory.workloads ?? []).map((item) => item.workload_key);
-      if (keys.some((key, index) => index > 0 && key <= (keys[index - 1] ?? ''))) {
+      // Each list in ascending order, and no alias in both.
+      const lists = [report.workload_inventory.workloads ?? [], report.workload_inventory.jobs ?? []];
+      const sorted = (keys: string[]) => keys.every((key, index) => index === 0 || key > (keys[index - 1] ?? ''));
+      const keys = lists.map((list) => list.map((item) => item.workload_key));
+      if (!keys.every(sorted) || new Set(keys.flat()).size !== keys.flat().length) {
         throw new Error('invalid_workload_inventory');
       }
     }
@@ -143,16 +146,16 @@ export function reportCodes(report: Report): string[] {
   return codes.sort();
 }
 
-/** Labelled Deployments not serving: degraded, or still starting (Home waits out a rollout, see health.ts). */
+/** A labelled Deployment not serving: degraded, or still starting (Home waits out a rollout, see health.ts). */
+export const unready = (item: WorkloadObservation): boolean => item.state === 'degraded' || item.state === 'starting';
+
+/** A labelled CronJob (a row of `jobs`) whose last scheduled run did not succeed. */
+export const failedJob = (item: WorkloadObservation): boolean => item.state === 'degraded';
+
 export function unreadyWorkloads(report: Report): WorkloadObservation[] {
-  return (report.workload_inventory?.workloads ?? []).filter(
-    (item) => item.kind !== 'cronjob' && (item.state === 'degraded' || item.state === 'starting'),
-  );
+  return (report.workload_inventory?.workloads ?? []).filter(unready);
 }
 
-/** Labelled CronJobs whose last scheduled run did not succeed. */
 export function failedJobs(report: Report): WorkloadObservation[] {
-  return (report.workload_inventory?.workloads ?? []).filter(
-    (item) => item.kind === 'cronjob' && item.state === 'degraded',
-  );
+  return (report.workload_inventory?.jobs ?? []).filter(failedJob);
 }

@@ -9,6 +9,7 @@ unittest_test(
     data = [
         "//dashboard:operations_test",
         "//fleet/web/src:catalog_region",
+        "//fleet/worker/src:catalog_region",
         "//links:operations_test",
         "//mail-hero:operations_test",
         "//mailsort:operations_test",

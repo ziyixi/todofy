@@ -39,12 +39,13 @@ discovery is incomplete (more rows than the limit, or CronJobs that could not be
 older observer remains unknown. An empty `observed` inventory means no declared workload was found; `unavailable` and
 `truncated` never establish that an absent workload is healthy.
 
-Each of at most 32 rows has a unique public `workload_key`, sorted in ascending order and matching the existing
-32-character safe alias format. Rows carry `ready`, `starting`, `stopped`, `degraded` or `unknown`, optional nonnegative
-32-bit desired/ready/restart counts, and a required `readiness_probe` boolean. Missing counts remain unknown.
-`readiness_probe:false` means no readiness probe was declared; a ready Pod without a probe does not prove endpoint
-health. Optional `app` is the app.toml id in the workload's `app.kubernetes.io/part-of` label (absent when unlabelled);
-optional `kind` is `deployment` or `cronjob` (absent from older observers, which reported Deployments only).
+Deployments are the rows of `workloads` (at most 16, as before) and CronJobs the rows of `jobs` (at most 24; absent
+from older observers, which read Deployments only). Each row has a public `workload_key`, unique across both lists,
+sorted in ascending order within its list and matching the existing 32-character safe alias format. Rows carry `ready`,
+`starting`, `stopped`, `degraded` or `unknown`, optional nonnegative 32-bit desired/ready/restart counts, and a required
+`readiness_probe` boolean. Missing counts remain unknown. `readiness_probe:false` means no readiness probe was declared;
+a ready Pod without a probe does not prove endpoint health. Optional `app` is the app.toml id in the workload's
+`app.kubernetes.io/part-of` label (absent when unlabelled).
 A CronJob row has no replica counts. It carries `suspended`, `active_count` and, once they exist, `last_schedule_time`
 and `last_success_time`; its state is `starting` while a run is active, `degraded` when the last scheduled run is newer
 than the last success (the run failed), `stopped` when suspended otherwise, and `ready` after a success or before the
@@ -52,7 +53,8 @@ first run. Namespace, object and Pod names, schedules, URLs, probe bodies and re
 
 Fleet alerts from the inventory by state alone, with no list of apps: `workload_unready` when a Deployment row is
 `starting` or `degraded` (Home sees it after ten minutes, so a rollout passes quietly), `workload_job_failed` when a
-CronJob row is `degraded`, and `workload_inventory_incomplete` (info) for `truncated` or `unavailable`.
+CronJob row is `degraded`, and `workload_inventory_incomplete` (info) for `truncated` or `unavailable`. A workload's
+alerts go to its app's status when Fleet provides one (contracts/ops-v1/IMPLEMENTATION.md), otherwise to Fleet's own.
 `workload_inventory.json` and `workload_apps.json` are synthetic fixtures; existing fixtures remain frozen.
 
 Optional `metrics` carries numbers only: cumulative CPU milliseconds from `/proc/stat`, load averages,

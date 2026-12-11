@@ -12,10 +12,15 @@ const JOB_MARKS: Readonly<Record<WorkloadObservation['state'], { state: string; 
   unknown: { state: 'unknown', text: '未知' },
 };
 
-/** Rows by the app their `app.kubernetes.io/part-of` label names; unlabelled rows last. */
-function groups(workloads: readonly WorkloadObservation[]): { app: string | null; rows: WorkloadObservation[] }[] {
-  const byApp = new Map<string | null, WorkloadObservation[]>();
-  for (const item of workloads) byApp.set(item.app ?? null, [...(byApp.get(item.app ?? null) ?? []), item]);
+interface Row {
+  readonly item: WorkloadObservation;
+  readonly job: boolean;
+}
+
+/** Rows by the app their `app.kubernetes.io/part-of` label names, services before jobs; unlabelled rows last. */
+function groups(rows: readonly Row[]): { app: string | null; rows: Row[] }[] {
+  const byApp = new Map<string | null, Row[]>();
+  for (const row of rows) byApp.set(row.item.app ?? null, [...(byApp.get(row.item.app ?? null) ?? []), row]);
   return [...byApp.entries()]
     .map(([app, rows]) => ({ app, rows }))
     .sort((a, b) => (a.app === null ? 1 : b.app === null ? -1 : a.app.localeCompare(b.app)));
@@ -26,8 +31,8 @@ function appTitle(app: string | null): string {
   return VPS_APPS[app] ?? app;
 }
 
-function Details({ item }: { item: WorkloadObservation }) {
-  if (item.kind === 'cronjob') {
+function Details({ item, job }: Row) {
+  if (job) {
     return (
       <>
         <span>上次运行 {item.last_schedule_time ? time(item.last_schedule_time) : '从未'}</span>
@@ -51,7 +56,10 @@ function Details({ item }: { item: WorkloadObservation }) {
 export function WorkloadInventoryView({ inventory }: { inventory: WorkloadInventory | null | undefined }) {
   if (!inventory) return <p className="muted">未知：此报告未提供工作负载就绪观测。</p>;
   if (inventory.state === 'unavailable') return <p className="muted">未知：本次未能读取工作负载清单。</p>;
-  const workloads = inventory.workloads ?? [];
+  const workloads: Row[] = [
+    ...(inventory.workloads ?? []).map((item) => ({ item, job: false })),
+    ...(inventory.jobs ?? []).map((item) => ({ item, job: true })),
+  ];
   return (
     <>
       {inventory.state === 'truncated' ? (
@@ -75,8 +83,7 @@ export function WorkloadInventoryView({ inventory }: { inventory: WorkloadInvent
                     {appTitle(app)}
                   </th>
                 </tr>
-                {rows.map((item) => {
-                  const job = item.kind === 'cronjob';
+                {rows.map(({ item, job }) => {
                   const mark = job ? JOB_MARKS[item.state] : { state: item.state, text: undefined };
                   return (
                     <tr key={item.workload_key}>
@@ -88,7 +95,7 @@ export function WorkloadInventoryView({ inventory }: { inventory: WorkloadInvent
                         <Mark state={mark.state} text={mark.text} />
                       </td>
                       <td className="details">
-                        <Details item={item} />
+                        <Details item={item} job={job} />
                       </td>
                     </tr>
                   );
