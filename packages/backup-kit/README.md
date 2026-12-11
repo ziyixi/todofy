@@ -30,7 +30,8 @@ new backups alike.
 
 Everything else is the same for every app: a job a day, steps of `BACKUP_STEP_BYTES` (4 MiB) of row JSON a step apart,
 a failed step again after a minute, a job failed after `BACKUP_MAX_ERRORS` (3) failed steps and started again an hour
-later (or at the next daily start after 3 failed jobs), the newest `BACKUP_KEEP` (30) complete backups kept, and the
+later (or at the next daily start after 3 failed jobs), the newest `BACKUP_KEEP` (30) complete backups kept along with
+the one the newest passed restore drill proved (`provenBackup` of the drill record; contracts/backup-retention-v1), and the
 job's state in the object's KV under `backup` with the field names the apps always stored. `backupOps(facts, now,
 severity)` gives Ops' `backup_age_seconds`, `backup_stale` and `backup_failed`. The leaf steps (`storePart`,
 `timestamp`, `nextDaily`, `partKey`, `rowLine`, `backupLog`, `applyRetention`) are exported for apps whose job

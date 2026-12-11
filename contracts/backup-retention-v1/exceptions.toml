@@ -25,11 +25,6 @@ reason = "contract test not written yet"
 
 [[waiver]]
 rule = "backup.checked"
-subject = "model-router"
-reason = "contract test not written yet"
-
-[[waiver]]
-rule = "backup.checked"
 subject = "mail-hero"
 reason = "contract test not written yet"
 
@@ -43,14 +38,11 @@ rule = "backup.checked"
 subject = "storage-vps-copy"
 reason = "contract test not written yet"
 
-# Drilled from their own bucket, which rotates the drill-proven copy out, and no never-deleted second copy by design.
-# The fix pins the newest drill-proven copy in both cleanups (handoff/lean-contracts.md, step 2).
+# Model Router keeps 7 daily copies in its own bucket and no second copy (request logs are B-grade data). It does not
+# pin the drill-proven copy: a pinned copy would keep request bodies past the owner's fourteen days. It drills every 6
+# days instead, so a proven copy is kept while drills pass (BackupRetention.lean keep7_drill6_keeps_proven); after a
+# failed drill the proven copy can leave the 7 before the next pass, which restore_drill_stale reports at 7 days.
 [[waiver]]
 rule = "backup.proven-copy"
 subject = "model-router"
-reason = "keeps 7 daily copies; the proven one is gone by day 8"
-
-[[waiver]]
-rule = "backup.proven-copy"
-subject = "storage"
-reason = "keeps 30 copies; the proven one is gone when the next monthly drill runs"
+reason = "pinning would keep request bodies past the owner's 14 days; drills every 6 days keep a proven copy while they pass"

@@ -35,6 +35,7 @@ copied_source_files(
         "ops-catalog.test.ts",
         "pricing.test.ts",
         "providers.test.ts",
+        "retention-contract.test.ts",
         "runtime.test.ts",
         "runtime-entry.ts",
         "runtime-harness.ts",
@@ -179,6 +180,23 @@ proto_vitest_test(
         "//proto/modelrouter/inference/v1:ts",
         "//proto/ts:protobuf",
     ],
+)
+
+# planDailyPrune against contracts/backup-retention-v1's cases (built by Lean, so Linux x86-64 only).
+proto_vitest_test(
+    name = "retention-contract_test",
+    config = "//model-router/worker:test_config",
+    data = [
+        "//contracts/backup-retention-v1:js_cases",
+        "//model-router/worker:node_modules/vitest",
+        "//model-router/worker:package_json",
+        "//model-router/worker:runtime_ops_kit_link",
+    ],
+    project = "model-router/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":retention-contract.test.ts"],
+    deps = ["//model-router/worker/src:backup"],
 )
 
 proto_vitest_test(

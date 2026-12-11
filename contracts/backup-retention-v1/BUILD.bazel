@@ -35,7 +35,10 @@ js_library(
         "implementations.json",
         ":cases",
     ],
-    visibility = ["//packages/backup-kit/test:__pkg__"],
+    visibility = [
+        "//model-router/worker/test:__pkg__",
+        "//packages/backup-kit/test:__pkg__",
+    ],
 )
 
 py_library(

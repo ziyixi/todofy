@@ -251,6 +251,22 @@ theorem keep7_loses_proven_by_day8 :
     ¬ ∃ h ∈ windowKeep 7 (8 * 24) (dailyCopies 8), h.provenAt.isSome = true := by
   decide
 
+/-- A copy a day, and a drill every `k` days at 02:00 that restores that day's copy and passes. -/
+def drilledEvery (k n : Nat) : List Held :=
+  (List.range (n + 1)).map fun i =>
+    { id := i, doneAt := i * 24, complete := true, provenAt := (if i % k = 0 then some (i * 24 + 2) else none) }
+
+/-- Whether a copy kept at `now` was proven by then. -/
+def provenBy (now : Nat) (h : Held) : Bool := h.provenAt.any (· ≤ now)
+
+set_option maxRecDepth 20000 in
+/-- The other way to meet rule 4 while drills pass, for a cleanup that may not pin (Model Router: pinning would hold
+request bodies past the owner's fourteen days): drill every 6 days and keep 7. From the first drill on, through six
+cycles of every hour, a kept copy is proven. -/
+theorem keep7_drill6_keeps_proven :
+    ∀ t, t < 37 * 24 → 2 ≤ t → (windowKeep 7 t (drilledEvery 6 (t / 24))).any (provenBy t) = true := by
+  decide
+
 /-- Pinning the proven copy: however many drills fail after it, it stays. -/
 def pinKeep (days now : Nat) (hs : List Held) : List Held :=
   hs.filter (fun h => decide (now < h.doneAt + days * 24) || h.provenAt.isSome)
@@ -364,7 +380,11 @@ def caseJson (keeps : List Nat) (c : Case) : String :=
     s!"[{d.day * 2 + d.seq},{d.day},{d.seq},{bit d.complete},{bit d.proven}]")
   let lists (pinned : Bool) := "{" ++ ",".intercalate (keeps.map fun k =>
     s!"\"{k}\":{nats (mayDelete (c.scene k) pinned)}") ++ "}"
-  "{" ++ s!"\"id\":{c.id},\"current\":{c.current.day * 2},\"copies\":[{copies}]," ++
+  -- The copy the cleanup's drill record names (its newest passed drill's), which a pinning cleanup keeps.
+  let proven := match newestProven (c.scene 1).all with
+    | some p => toString p.id
+    | none => "null"
+  "{" ++ s!"\"id\":{c.id},\"current\":{c.current.day * 2},\"copies\":[{copies}],\"proven\":{proven}," ++
     s!"\"may_delete\":{lists false},\"may_delete_pinned\":{lists true}" ++ "}"
 
 def json (keeps : List Nat) : String :=

@@ -8,7 +8,7 @@
       "source": "packages/backup-kit/src/write.ts",
       "function": "applyRetention",
       "keep": 30,
-      "pins_proven": false,
+      "pins_proven": true,
       "test": "packages/backup-kit/test/retention-contract.test.ts"
     },
     {
@@ -69,7 +69,7 @@
       "function": "planDailyPrune",
       "keep": 7,
       "pins_proven": false,
-      "test": null
+      "test": "model-router/worker/test/retention-contract.test.ts"
     },
     {
       "id": "mail-hero",
