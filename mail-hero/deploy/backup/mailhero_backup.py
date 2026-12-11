@@ -553,7 +553,7 @@ def rotate_local(output):
     for path in output.glob("*.tar.gz.gpg.receipt.json"):
         require(not path.is_symlink(), "unsafe_local_receipt")
         value = json.loads(path.read_bytes())
-        date = dt.datetime.fromisoformat(value["verified_at"].replace("Z", "+00:00"))
+        date = dt.datetime.fromisoformat(value["verified_at"])
         records.append((date, path))
     keep, days, weeks = set(), set(), set()
     for date, path in sorted(records, reverse=True):
@@ -746,8 +746,8 @@ def restore_archive(plain_archive, destination, deletion_journal=None):
                 )
                 require(
                     isinstance(journal.get("fetched_at"), str)
-                    and dt.datetime.fromisoformat(journal["fetched_at"].replace("Z", "+00:00"))
-                    >= dt.datetime.fromisoformat(manifest["cut_at"].replace("Z", "+00:00")),
+                    and dt.datetime.fromisoformat(journal["fetched_at"])
+                    >= dt.datetime.fromisoformat(manifest["cut_at"]),
                     "latest_deletion_journal_predates_snapshot",
                 )
                 deletions = deletions + journal["items"]

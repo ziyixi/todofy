@@ -20,18 +20,17 @@ from todofy.core import notes_archive as rules
 NOW = 1_790_607_600  # 2026-09-28T15:00:00Z, after the 13:30 precompute
 DAY = "2026-09-28"
 DOC = "20260928150000-abcdefg"
-SUMMARY_TEXT = "\n".join(
-    [
-        "Urgent",
-        "一、包裹需在今天18:00前领取，否则退回。",
-        "Important",
-        "一、项目负责人请你审阅方案 *草稿* [v2]。",
-        "Normal",
-        "无。",
-        "Low Priority",
-        "- 商家推广 #促销 今晚结束。",
-    ]
+SUMMARY_LINES = (
+    "Urgent",
+    "一、包裹需在今天18:00前领取，否则退回。",
+    "Important",
+    "一、项目负责人请你审阅方案 *草稿* [v2]。",
+    "Normal",
+    "无。",
+    "Low Priority",
+    "- 商家推广 #促销 今晚结束。",
 )
+SUMMARY_TEXT = "\n".join(SUMMARY_LINES)
 
 
 def summary(text: str = SUMMARY_TEXT, *, status: str = "ok", at: str = f"{DAY}T13:30:05Z") -> dict[str, Any]:

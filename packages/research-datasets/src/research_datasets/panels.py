@@ -965,9 +965,9 @@ def panel(
     )
     del daily
     parts: list[pd.DataFrame] = [rows]
-    samples = rows[KEYS + ["decision_at"]]
+    samples = rows[[*KEYS, "decision_at"]]
     sec_cov_cols = ["sec_coverage"] if "sec_coverage" in rows.columns else []
-    sec_samples = rows[KEYS + ["decision_at", *sec_cov_cols]]
+    sec_samples = rows[[*KEYS, "decision_at", *sec_cov_cols]]
     families = _candidates.families(version)
     cal_full = _candidates.calendar(version, version.calendar, next_session=next_session)
     selected_assets = list(dict.fromkeys(candidates["asset_id"].astype(str)))

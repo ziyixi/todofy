@@ -644,7 +644,7 @@ def reference_fundamental_features(
     ):
         raise ValueError("metrics must map each requested metric to an explicit unit")
     clocks.policy(time_policy)
-    if not set(KEYS + ["decision_at"]).issubset(samples.columns):
+    if not {*KEYS, "decision_at"}.issubset(samples.columns):
         raise ValueError("Samples require candidate keys and decision_at")
     if isinstance(version_or_material, Mapping):
         manifest = version_or_material["manifest"]
@@ -948,7 +948,8 @@ def reference_fundamental_features(
         "period_kind": period_kind,
         "time_policy": time_policy,
     }
-    result.attrs["limitations"] = list(manifest.get("limitations", [])) + [
+    result.attrs["limitations"] = [
+        *manifest.get("limitations", []),
         "Frozen verified issuer mappings are static; share classes retain separate candidate UUIDs.",
         "Public reconstruction keeps first saved states per fact/public clock; unknown public withdrawals are ignored.",
         "SEC as-filed facts are not a restatement-complete PIT ledger; no FX, EPS or YTD-to-quarter derivation is performed.",

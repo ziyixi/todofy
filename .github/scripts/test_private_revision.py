@@ -421,7 +421,7 @@ class Comparison(unittest.TestCase):
         answers["https://" + other + "/healthz"] = {OTHER}
         self.assertEqual(check(), "PRIVATE_REVISION_MISMATCH")
         # With no answer reporting the identities, nothing was compared.
-        answers.update(dict.fromkeys(answers, set()))
+        answers.update({url: set() for url in answers})
         self.calls.clear()
         self.assertEqual(check(), "PRIVATE_REVISION_PROBE_MISSING")
         self.assertEqual(self.calls, [])

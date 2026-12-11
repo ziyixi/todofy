@@ -288,8 +288,10 @@ class MatchesTheApps(unittest.TestCase):
         code = (INFRA / "access.tf").read_text()
         owner = hcl_map(code, "owner_apps")
         destinations = {
-            key: [re.search(r'domain\s*=\s*"([^"]+)"', value).group(1)]
-            + re.findall(r'"([^"]+)"', re.search(r"more\s*=\s*\[(.*?)\]", value).group(1))
+            key: [
+                re.search(r'domain\s*=\s*"([^"]+)"', value).group(1),
+                *re.findall(r'"([^"]+)"', re.search(r"more\s*=\s*\[(.*?)\]", value).group(1)),
+            ]
             for key, value in owner.items()
         }
         # Every app's application stays; a new app's (generated from its [[access]]) may join them.
@@ -330,8 +332,10 @@ class MatchesTheApps(unittest.TestCase):
     def access_destinations(self, code: str) -> dict[str, list[str]]:
         """Every Access application's destinations (host or host/path, `*` as the last segment) by application key."""
         owner = {
-            key: [re.search(r'domain\s*=\s*"([^"]+)"', value).group(1)]
-            + re.findall(r'"([^"]+)"', re.search(r"more\s*=\s*\[(.*?)\]", value).group(1))
+            key: [
+                re.search(r'domain\s*=\s*"([^"]+)"', value).group(1),
+                *re.findall(r'"([^"]+)"', re.search(r"more\s*=\s*\[(.*?)\]", value).group(1)),
+            ]
             for key, value in hcl_map(code, "owner_apps").items()
         }
         backup = re.search(

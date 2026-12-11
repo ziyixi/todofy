@@ -457,7 +457,7 @@ def _sec_event_intervals(
                 if raw_a not in selected_assets:
                     continue
                 ev_clock = by_pair_clock.get((raw_a, uid), base_clock)
-                if ev_clock == NAT or ev_clock == NEVER:
+                if ev_clock in (NAT, NEVER):
                     continue
                 for k in kinds_here:
                     perm_lists.setdefault((raw_a, k), []).append(int(ev_clock))
@@ -1695,7 +1695,7 @@ def sue_features(
     Strictly point-in-time: reads only ``available_at_first <= decision_at``,
     ``value_first``, and same-filing ``prior_year_value_first`` (never ``value_latest``).
     """
-    if not set(KEYS + ["decision_at"]).issubset(samples.columns):
+    if not {*KEYS, "decision_at"}.issubset(samples.columns):
         raise ValueError("samples requires asset_id, signal_session, and decision_at")
     n = len(samples)
     dec_ns = _clocks.instants(samples["decision_at"])

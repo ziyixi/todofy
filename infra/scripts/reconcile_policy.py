@@ -109,7 +109,7 @@ def _loopback_ingress(
             rules.pop(0)
         if not rules:
             return False
-        path, service, address, destination = rules.pop(0)
+        _path, service, address, destination = rules.pop(0)
         path_app = (path_apps or {}).get(address)
         if (
             not isinstance(path_app, dict)

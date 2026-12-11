@@ -1716,10 +1716,7 @@ def _rank_eligible_mask(version: Any, candidates: pd.DataFrame) -> np.ndarray:
     if "in_universe" in candidates.columns:
         in_uni = candidates["in_universe"]
         # Static-universe candidates have all-NA in_universe; treat non-False as eligible.
-        if in_uni.isna().all():
-            member_mask = np.ones(n, dtype=bool)
-        else:
-            member_mask = in_uni.fillna(False).to_numpy(dtype=bool)
+        member_mask = np.ones(n, dtype=bool) if in_uni.isna().all() else in_uni.fillna(False).to_numpy(dtype=bool)
     else:
         member_mask = np.ones(n, dtype=bool)
 
@@ -1786,10 +1783,7 @@ def extra_features(
         if not part.columns.empty:
             frames.append(part)
 
-    if frames:
-        result = pd.concat(frames, axis=1)
-    else:
-        result = pd.DataFrame(index=candidates.index)
+    result = pd.concat(frames, axis=1) if frames else pd.DataFrame(index=candidates.index)
 
     if ranks and not result.columns.empty and len(candidates) > 0:
         eligible = _rank_eligible_mask(version, candidates)

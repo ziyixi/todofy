@@ -54,7 +54,7 @@ def valid_int(value, low, high):
 
 def date(value):
     try:
-        result = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+        result = dt.datetime.fromisoformat(value)
         require(result.tzinfo is not None, "native_invalid_timestamp")
         return result
     except (ValueError, AttributeError, OverflowError):

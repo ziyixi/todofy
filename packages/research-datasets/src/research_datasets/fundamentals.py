@@ -855,7 +855,7 @@ def _check_metrics(metrics: Any) -> dict[str, str]:
 
 
 def _check_samples(samples: pd.DataFrame) -> None:
-    if not set(KEYS + ["decision_at"]).issubset(samples.columns):
+    if not {*KEYS, "decision_at"}.issubset(samples.columns):
         raise ValueError("Samples require candidate keys and decision_at")
 
 
@@ -1063,7 +1063,7 @@ def _ratios(
         "period_kind": period_kind,
         "time_policy": time_policy,
     }
-    result.attrs["limitations"] = inputs.limitations() + [YOY_LIMITATION]
+    result.attrs["limitations"] = [*inputs.limitations(), YOY_LIMITATION]
     return result
 
 

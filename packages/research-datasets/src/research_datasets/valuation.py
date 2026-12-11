@@ -762,7 +762,7 @@ def valuation(
 ) -> pd.DataFrame:
     """Compute point-in-time market values, enterprise value, and valuation yields."""
     clocks.policy(time_policy)
-    if not set(KEYS + ["decision_at"]).issubset(samples.columns):
+    if not {*KEYS, "decision_at"}.issubset(samples.columns):
         if (
             set(KEYS).issubset(samples.columns)
             and not isinstance(version_or_material, Mapping)

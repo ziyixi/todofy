@@ -608,7 +608,9 @@ class AccessProbe(unittest.TestCase):
         """The links deploy's probe is this very script too, fed from links/wrangler.toml, on the paths the path-scoped
         Access app covers: its exact destination /_, the launcher /_/ and the owner API."""
         name = "- name: Check that Access answers unauthenticated requests\n"
-        step = lambda job: workflow_jobs()[job].split(name, 1)[1].split("\n      - ", 1)[0]
+
+        def step(job):
+            return workflow_jobs()[job].split(name, 1)[1].split("\n      - ", 1)[0]
 
         def body(job):
             """The step's `run: |` lines only (the next step's leading comments are not part of it)."""
@@ -641,7 +643,9 @@ class AccessProbe(unittest.TestCase):
         """The watch deploy's probe is this very script too, fed from watch/wrangler.toml, on the inbox, the owner API
         and the add-from-phone page: the whole host is behind the Access application "watch"."""
         name = "- name: Check that Access answers unauthenticated requests\n"
-        step = lambda job: workflow_jobs()[job].split(name, 1)[1].split("\n      - ", 1)[0]
+
+        def step(job):
+            return workflow_jobs()[job].split(name, 1)[1].split("\n      - ", 1)[0]
 
         def body(job):
             """The step's `run: |` lines only (the next step's leading comments are not part of it)."""

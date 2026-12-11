@@ -248,7 +248,7 @@ class InfraTestCase(unittest.TestCase):
 
     def assert_clean(self, text):
         cleaned = "\n".join(line for line in text.splitlines() if not line.startswith("::add-mask::"))
-        for secret in SECRETS + ("raw output",):
+        for secret in (*SECRETS, "raw output"):
             self.assertNotIn(secret, cleaned)
 
     @staticmethod
@@ -690,7 +690,7 @@ class PlanCommand(InfraTestCase):
         self.assert_clean(out + err)
 
     def test_refuses_before_tofu_without_the_passphrase(self):
-        code, out, err, calls = self.run_plan(plan((["no-op"], False)), extra_env={"INFRA_STATE_PASSPHRASE": ""})
+        code, _out, err, calls = self.run_plan(plan((["no-op"], False)), extra_env={"INFRA_STATE_PASSPHRASE": ""})
         self.assertEqual(code, 1)
         self.assertIn("no unencrypted fallback", err)
         self.assertEqual(calls, [])
@@ -1209,26 +1209,26 @@ class ApplyCommand(InfraTestCase):
 
     def test_refusals_never_apply(self):
         cases = {
-            "other counts": dict(expect="import=3,outputs=1@" + "0" * 12),
-            "other fingerprint": dict(expect="import=2,outputs=1@" + "0" * 12),
-            "counts without a fingerprint": dict(expect="import=2,outputs=1"),
-            "no expect": dict(expect=""),
-            "bad confirm": dict(extra_env={"INFRA_CONFIRM_DESTRUCTIVE": "yes"}),
-            "outputs differ": dict(
-                first=plan(
+            "other counts": {"expect": "import=3,outputs=1@" + "0" * 12},
+            "other fingerprint": {"expect": "import=2,outputs=1@" + "0" * 12},
+            "counts without a fingerprint": {"expect": "import=2,outputs=1"},
+            "no expect": {"expect": ""},
+            "bad confirm": {"extra_env": {"INFRA_CONFIRM_DESTRUCTIVE": "yes"}},
+            "outputs differ": {
+                "first": plan(
                     *[(["no-op"], True)] * 2,
                     outputs={"x": {"actions": ["create"]}},
                     planned_outputs=dict(OUTPUTS, d1_database_ids={"value": {}}),
                 )
-            ),
-            "unencrypted state": dict(bucket={"production/terraform.tfstate": b'{"version": 4, "resources": []}'}),
-            "no state": dict(bucket={}),
+            },
+            "unencrypted state": {"bucket": {"production/terraform.tfstate": b'{"version": 4, "resources": []}'}},
+            "no state": {"bucket": {}},
         }
         taken = {
             "production/terraform.tfstate": ENCRYPTED_STATE,
             "backups/production/terraform.tfstate.20261001T120000Z-run7": b"older",
         }
-        cases["backup key taken"] = dict(bucket=taken, extra_env={"GITHUB_RUN_ID": "7"})
+        cases["backup key taken"] = {"bucket": taken, "extra_env": {"GITHUB_RUN_ID": "7"}}
         noon = datetime.datetime(2026, 10, 1, 12, 0, 0, tzinfo=datetime.UTC)
         with mock.patch.object(infra_state, "utc_now", lambda: noon):
             self.check_refusals(cases)
@@ -1245,7 +1245,7 @@ class ApplyCommand(InfraTestCase):
                 early = ("unencrypted state", "no state", "no expect", "bad confirm", "counts without a fingerprint")
                 if name in early:
                     self.assertFalse([key for key in bucket if key.startswith("backups/")])
-                if name in early + ("backup key taken",):
+                if name in (*early, "backup key taken"):
                     self.assertEqual(calls, [])
 
     def test_a_destructive_plan_needs_the_confirmation(self):
@@ -1254,7 +1254,7 @@ class ApplyCommand(InfraTestCase):
         self.assertEqual(code, 3)
         self.assertIn("delete-replace-forget", err)
         self.assertFalse([c for c in calls if c["args"][:1] == ["apply"]])
-        code, out, err, calls, _, _ = self.run_apply(
+        code, _out, err, calls, _, _ = self.run_apply(
             replace, extra_env={"INFRA_CONFIRM_DESTRUCTIVE": "delete-replace-forget"}
         )
         self.assertEqual(code, 0, err)
@@ -1307,7 +1307,7 @@ class ApplyCommand(InfraTestCase):
         self.assertFalse([c for c in calls if c["args"][:1] == ["apply"]])
 
     def test_a_verify_plan_with_changes_fails_after_the_apply(self):
-        code, out, err, calls, _, _ = self.run_apply(
+        code, _out, err, calls, _, _ = self.run_apply(
             self.imports(), verify=plan((["update"], False), (["no-op"], False))
         )
         self.assertEqual(code, 1)
@@ -1558,7 +1558,7 @@ class Backups(InfraTestCase):
         self.assert_clean(out + err)
 
     def test_a_failed_listing_is_an_error(self):
-        code, out, err, _ = self.run_list([(403, b"<Error/>")])
+        code, _out, err, _ = self.run_list([(403, b"<Error/>")])
         self.assertEqual(code, 1)
         self.assertIn("HTTP 403", err)
 
@@ -1763,7 +1763,7 @@ class Bootstrap(InfraTestCase):
                 self.assertFalse([call for call in calls if call["args"][:1] == ["apply"]])
                 self.assertIn("nothing", bootstrap_state.NotImportOnly.__doc__)
                 self.assert_clean(out + err)
-                self.assertFalse([name for name in leftovers if name.endswith(".tfplan") or name.endswith(".json")])
+                self.assertFalse([name for name in leftovers if name.endswith((".tfplan", ".json"))])
 
     def test_already_bootstrapped_skips_apply(self):
         code, out, err, calls, created, _ = self.run_bootstrap(
@@ -1794,7 +1794,7 @@ class Bootstrap(InfraTestCase):
                 self.assert_clean(out + err)
 
     def test_final_plan_must_be_no_changes(self):
-        code, out, err, _, _, _ = self.run_bootstrap(
+        code, _out, err, _, _, _ = self.run_bootstrap(
             plan(*[(["no-op"], True)] * 3),
             final=plan((["no-op"], False), (["update"], False), (["no-op"], False)),
             env_extra={"FAKE_PLAN_EXIT_FINAL": "2"},
@@ -1803,7 +1803,7 @@ class Bootstrap(InfraTestCase):
         self.assertIn('not "No changes"', err)
 
     def test_passphrase_required_before_anything_runs(self):
-        code, out, err, calls, created, _ = self.run_bootstrap(
+        code, _out, err, calls, created, _ = self.run_bootstrap(
             plan(*[(["no-op"], True)] * 3), env_extra={"INFRA_STATE_PASSPHRASE": ""}
         )
         self.assertEqual(code, 1)

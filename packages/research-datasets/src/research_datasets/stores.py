@@ -1016,10 +1016,7 @@ def build_fund_store(
                 if not _evs or d_from is None or d_to is None:
                     return 1.0
                 cap_day = _day_box[0]
-                if cap_day is not None:
-                    causal_evs = [(ex_d, r) for ex_d, r in _evs if ex_d <= cap_day]
-                else:
-                    causal_evs = list(_evs)
+                causal_evs = [(ex_d, r) for ex_d, r in _evs if ex_d <= cap_day] if cap_day is not None else list(_evs)
                 return _fund._split_ratio_between(causal_evs, d_from, d_to)
 
             split_fn = _causal_split_fn if raw_splits else None

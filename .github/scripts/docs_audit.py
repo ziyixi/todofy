@@ -124,7 +124,7 @@ class PrivateName(unittest.TestCase):
         documents = markdown_files()
         # Every kind of document is in scope: the root, handoff notes, docs/, app docs, .github and tools.
         required = ["AGENTS.md", "HANDOFF.md", "README.md", "docs/ci-cd.md", "tools/bazel/ci/README.md"]
-        self.assertEqual(missing(required + ["todofy/docs/dev-notes.md"], documents), [])
+        self.assertEqual(missing([*required, "todofy/docs/dev-notes.md"], documents), [])
         self.assertEqual(findings(documents, PRIVATE_NAME_RULES), [])
 
     def test_the_scan_finds_the_word_and_a_substring_and_never_prints_them(self):

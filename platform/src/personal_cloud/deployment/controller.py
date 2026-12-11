@@ -1,5 +1,6 @@
 """Durable, single-operation reconciliation; restart resumes checkpoints, never held work."""
 
+import contextlib
 import threading
 from datetime import UTC, datetime
 
@@ -199,10 +200,8 @@ class Controller:
         ):
             # A lost resume acknowledgement may have reopened admission. Do not invent a closed gate
             # or force a different gate over unknown business work. Suspend new cron triggers if possible.
-            try:
+            with contextlib.suppress(DependencyUnavailable):
                 self.kube.patch("CronJob", "newsletter-daily", {"spec": {"suspend": True}})
-            except DependencyUnavailable:
-                pass
             if not observed:
                 try:
                     observed = self._observations(self._snapshot())

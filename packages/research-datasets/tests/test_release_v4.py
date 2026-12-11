@@ -214,7 +214,7 @@ class SurrogateFormulaTest(unittest.TestCase):
                 dict(
                     zip(
                         surrogates.FACT_ID_FIELDS,
-                        ["0000000101", "us-gaap", f"Tag{i}", "USD"] + [None if i == 3 else "", "2025-12-31", f'a"{i}'],
+                        ["0000000101", "us-gaap", f"Tag{i}", "USD", None if i == 3 else "", "2025-12-31", f'a"{i}'],
                     )
                 )
                 for i in range(7)

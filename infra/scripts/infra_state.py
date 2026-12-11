@@ -44,6 +44,7 @@ with a notice, and on a runner it is an error). Tests: python3 -m unittest disco
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import hashlib
 import hmac
@@ -899,10 +900,8 @@ class Session:
     def cleanup(self) -> None:
         """Remove the values and plan files (plans are encrypted, but they hold every value once decrypted)."""
         for path in [self.values_file, *self.work.glob("*.tfplan")]:
-            try:
+            with contextlib.suppress(OSError):
                 path.unlink()
-            except OSError:
-                pass
 
     def plan(self, name: str) -> tuple[int, dict, str]:
         code, summary, rendered, _ = self.plan_full(name)

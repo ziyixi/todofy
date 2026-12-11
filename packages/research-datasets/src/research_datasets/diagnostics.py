@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
 import warnings
 from collections.abc import Sequence
@@ -233,19 +234,15 @@ def source_coverage_placebo_audit(
                     aid_r = str(rec.get("asset_id") or "")
                     raw_d = rec.get(d_col)
                     if aid_r and raw_d is not None and pd.notna(raw_d):
-                        try:
+                        with contextlib.suppress(ValueError):
                             exit_day_by_asset[aid_r] = clocks.day(str(raw_d)[:10])
-                        except ValueError:
-                            pass
     for rec in (dataset.manifest or {}).get("universe") or ():
         aid_u = str(rec.get("asset_id") or "")
         st_u = str(rec.get("status") or "").lower()
         lt_u = rec.get("listed_to")
         if aid_u and aid_u not in exit_day_by_asset and st_u not in {"", "active"} and lt_u:
-            try:
+            with contextlib.suppress(ValueError):
                 exit_day_by_asset[aid_u] = clocks.day(str(lt_u)[:10])
-            except ValueError:
-                pass
 
     exits_2y = np.zeros(n, dtype=np.float64)
     for i, (aid_i, sd_i) in enumerate(zip(aids, sig_days, strict=True)):

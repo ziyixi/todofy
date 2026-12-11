@@ -113,7 +113,7 @@ def parse_timestamp_ms(value: Any) -> int:
     if not isinstance(value, str) or not format_matches(pb.FORMATS["Timestamp"], value):
         _invalid()
     try:
-        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        moment = datetime.fromisoformat(value)
     except ValueError:
         _invalid()
     return round(moment.timestamp() * 1000)

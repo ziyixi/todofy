@@ -187,8 +187,8 @@ class HttpMetadata(unittest.TestCase):
             with self.subTest(body=body), self.assertRaises(WireJsonError):
                 decode_request(routes["CreateRelease"], "/api/v1/releases", query, body)
         for bad_query in (
-            query + [("request_id", REQUEST_ID)],
-            query + [("release", "override")],
+            [*query, ("request_id", REQUEST_ID)],
+            [*query, ("release", "override")],
             [("release_id", "not-a-uuid"), ("request_id", REQUEST_ID)],
         ):
             with self.subTest(query=bad_query), self.assertRaises(WireJsonError):

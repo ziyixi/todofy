@@ -21,6 +21,7 @@ Python 3.11+ (tomllib), as CI's ubuntu-24.04 python3 has; standard library only.
 """
 
 import ast
+import contextlib
 import json
 import os
 import re
@@ -202,10 +203,8 @@ def python_paths(source: str, file: Path) -> list[Path]:
                 argument = node.args[1]
             else:
                 return
-            try:
+            with contextlib.suppress(Unanchored):
                 found.append(Path(os.path.normpath(evaluate(argument, self.scope))))
-            except Unanchored:
-                pass
 
     Reader().visit(ast.parse(source))
     return found

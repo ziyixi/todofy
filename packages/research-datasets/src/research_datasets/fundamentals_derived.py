@@ -2894,7 +2894,8 @@ def fundamental_states(
             )
             batch_rows.clear()
 
-    limitations = list(manifest.get("limitations", [])) + [
+    limitations = [
+        *manifest.get("limitations", []),
         "Derived fundamentals (single quarters, TTM, YoY) are computed from as-filed XBRL facts.",
     ]
     if not batch_frames:
@@ -3158,7 +3159,7 @@ def derived_fundamentals(
 ) -> pd.DataFrame:
     """Join derived point-in-time fundamental views onto ``samples`` at ``decision_at``."""
     clocks.policy(time_policy)
-    if not set(KEYS + ["decision_at"]).issubset(samples.columns):
+    if not {*KEYS, "decision_at"}.issubset(samples.columns):
         raise ValueError("Samples require candidate keys and decision_at")
 
     if views is None:

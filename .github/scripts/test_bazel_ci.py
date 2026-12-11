@@ -203,11 +203,11 @@ class BazelCI(unittest.TestCase):
         def collect(where, value):
             if isinstance(value, dict):
                 for key, item in value.items():
-                    collect(where + (key,), item)
+                    collect((*where, key), item)
             elif isinstance(value, list):
                 for item in value:
                     collect(
-                        where + (item.get("name") or item.get("id") or "?",) if isinstance(item, dict) else where, item
+                        (*where, item.get("name") or item.get("id") or "?") if isinstance(item, dict) else where, item
                     )
             elif isinstance(value, str) and re.search(r"\breuse_(scope|run_id)\b", value):
                 readers.add((*where, value))
@@ -422,7 +422,7 @@ class BazelCI(unittest.TestCase):
         result, arguments, _ = self.run_with_stub_python(
             script, {"BASE": base, "REUSE_SCOPE": "none", "RELEASE_APP": "tasks", "RESUME": "false"}
         )
-        self.assertEqual(arguments, plain + ["--app", "tasks"])
+        self.assertEqual(arguments, [*plain, "--app", "tasks"])
         for scope in ("", "FULL", "sha", "full; true"):
             with self.subTest(scope=scope):
                 result, arguments, _ = self.run_with_stub_python(
@@ -542,7 +542,7 @@ class BazelCI(unittest.TestCase):
             names.index("Select affected checks and release targets"),
             names.index("Select independent publications and checked artifact reuse"),
         )
-        baseline, script = self.step_script("Select the cumulative comparison base")
+        _baseline, script = self.step_script("Select the cumulative comparison base")
         for probe in ("", "true", "false"):
             with self.subTest(probe=probe):
                 result, arguments, runner_temp = self.run_with_stub_python(script, {"REPOSITORY_CACHE_PROBE": probe})
@@ -692,7 +692,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
         )
 
     def test_the_fast_lane_plans_full_scope_without_bazel_and_every_other_value_keeps_the_released_plan_step(self):
-        step, script = self.step_script("Select affected checks and release targets")
+        _step, script = self.step_script("Select affected checks and release targets")
         base = "b" * 40
         plain = [
             "tools/bazel/ci/plan.py",
@@ -719,8 +719,8 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(
                     arguments,
-                    plain
-                    + [
+                    [
+                        *plain,
                         "--fast-lane",
                         "--verified-plan",
                         runner_temp + "/verified-plan.json",
@@ -790,7 +790,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
             "artifact_run_id",
             "artifact_run_url",
         ):
-            self.assertEqual(outputs[key], "${{ steps.releases.outputs.%s }}" % key)
+            self.assertEqual(outputs[key], f"${{{{ steps.releases.outputs.{key} }}}}")
         for name in ("newsletter-deploy", "platform-image", "codex-gateway-image"):
             with self.subTest(job=name):
                 job = str(self.jobs[name])

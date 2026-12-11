@@ -416,11 +416,11 @@ class _Evaluation:
             if parents is None:
                 return None
             if kind == "property":
-                return [path + [node[2]] for path in parents]
+                return [[*path, node[2]] for path in parents]
             if kind == "filter":
-                return [path + [child] for path in parents for child in self.children(path)]
+                return [[*path, child] for path in parents for child in self.children(path)]
             key = self.value(node[2])
-            return [path + [key] for path in parents]
+            return [[*path, key] for path in parents]
         return None
 
     def value(self, node):
