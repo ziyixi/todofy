@@ -1,8 +1,8 @@
 # Mac Tasks app: no Keychain prompt after updates
 
 Branch: claude/project-thread-pidcuk
-Status: in-progress
-Updated: 2026-12-11
+Status: merged
+Archived: 2026-12-11
 
 After the first Sparkle update (1.0.2517 to 1.0.2534) macOS asked for the login password before the app could read its
 credential: the app is signed with its own certificate, so the Keychain tied the item to the old build's code hash.
@@ -16,4 +16,5 @@ credential: the app is signed with its own certificate, so the Keychain tied the
 
 ## Remaining
 
-- Owner's choice on the decision card; merge, release, and confirm the next update needs no password.
+- The owner chose no prompt (2026-12-11). The release that carries this asks once more while it moves the old item;
+  the update after it should need no password.
