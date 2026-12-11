@@ -10,6 +10,7 @@ import {
   BRIEF_MAX_BYTES,
   buildBrief,
   CHANGES_MAX,
+  FIXES_MAX,
   isSecurityCode,
   NEEDS_OWNER_MAX,
   NEW_CRITICAL_MAX,
@@ -17,6 +18,7 @@ import {
   WINDOW_MAX_MS,
   type BriefInput,
   type BriefPolicy,
+  type FixEvent,
   type SpeakReason,
 } from '../src/items/brief.ts';
 import type { Item } from '../src/items/schema.ts';
@@ -152,9 +154,9 @@ describe('when Duet speaks', () => {
     ],
     // Home never closes a security item by itself (state.ts recoveredClosable): recovered, it still waits for the owner.
     [
-      'a security item needs the owner, its condition recovered',
+      'a security item needs the owner, its condition recovered: it stays on Home, nothing to say',
       { items: [waiting({ app: 'dashboard', code: 'synthetic_drift', active: false })] },
-      ['owner_action_open'],
+      [],
       [],
     ],
     [
@@ -165,9 +167,9 @@ describe('when Duet speaks', () => {
     ],
     // Nor anything without a valid policy: every item is of the security class then (a light read speaks only for new_critical).
     [
-      'without a policy, an item needs the owner, its condition recovered',
+      'without a policy, an item needs the owner, its condition recovered: nothing to say',
       { items: [waiting({ active: false })], policy: NO_POLICY },
-      ['owner_action_open'],
+      [],
       [],
     ],
     ['a critical item opened in the window', { items: [critical()] }, ['new_critical'], ['new_critical']],
@@ -461,7 +463,7 @@ describe('what the brief lists', () => {
     expect(many.new_critical.omitted).toBe(4);
   });
 
-  it("leaves out the items whose condition recovered, wherever they wait, but a security item: they are Home's to close, not the owner's", () => {
+  it('leaves out the items whose condition recovered, wherever they wait: Home closes them, or keeps a security one on its pages', () => {
     const items = [
       waiting({
         number: 2,
@@ -484,10 +486,10 @@ describe('what the brief lists', () => {
     ];
     const full = buildBrief(input({ items }));
     expect(full.speak).toEqual({ level: 'report', reasons: ['owner_action_open', 'new_critical'] });
-    // The live critical item and the owner's question; the recovered security item stays the owner's (Home never closes
-    // it), counted as before.
+    // The live critical item and the owner's question; the recovered security item stays on Home's pages (Home never
+    // closes it) but asks nothing of the owner now.
     expect(full.needs_owner.items.map((entry) => entry.id)).toEqual(['M-3', 'M-5']);
-    expect(full.needs_owner.security).toEqual({ count: 1, details: 'home_only' });
+    expect(full.needs_owner.security).toEqual({ count: 0, details: 'home_only' });
     expect(full.new_critical.items.map((entry) => entry.id)).toEqual(['M-3']);
     // Only those that wait for Home to close them: the brief has nothing to say about them.
     const recovered = items.filter((entry) => entry.number === 2 || entry.number === 6);
@@ -496,10 +498,11 @@ describe('what the brief lists', () => {
     expect(closing.needs_owner).toEqual({ items: [], omitted: 0, security: { count: 0, details: 'home_only' } });
     expect(closing.new_critical).toEqual({ items: [], omitted: 0, security: { count: 0, details: 'home_only' } });
     expect(buildBrief(input({ mode: 'light', items })).speak).toEqual({ level: 'critical', reasons: ['new_critical'] });
-    // Without a valid policy Home closes none of them: each is the owner's, counted as a security item.
+    // Without a valid policy Home closes none of them: a new critical one is still told, as a security item; what needed
+    // the owner and went away asks nothing.
     const noPolicy = buildBrief(input({ items: recovered, policy: NO_POLICY }));
-    expect(noPolicy.speak).toEqual({ level: 'report', reasons: ['owner_action_open', 'new_critical'] });
-    expect(noPolicy.needs_owner).toEqual({ items: [], omitted: 0, security: { count: 1, details: 'home_only' } });
+    expect(noPolicy.speak).toEqual({ level: 'report', reasons: ['new_critical'] });
+    expect(noPolicy.needs_owner).toEqual({ items: [], omitted: 0, security: { count: 0, details: 'home_only' } });
     expect(noPolicy.new_critical).toEqual({ items: [], omitted: 0, security: { count: 2, details: 'home_only' } });
   });
 
@@ -684,11 +687,11 @@ describe("the window's CI and infrastructure merges", () => {
     expect(brief.infra_changes).toEqual({ status: 'ok', entries: listed.slice(0, 2), omitted: 3, truncated: true });
   });
 
-  it('is information only: a full read reports it without a reason, a light read never speaks for it', () => {
+  it('is information only: carried in the brief, never a reason to speak, in a full read or a light one', () => {
     const changed = { infra_changes: merges([merge(5)]) };
     const silent = { ...POLICY, speak: { full: [] as SpeakReason[], light: SPEAK_REASONS } };
     const brief = buildBrief(input({ ...changed, policy: silent }));
-    expect(brief.speak).toEqual({ level: 'report', reasons: [] });
+    expect(brief.speak).toEqual({ level: 'none', reasons: [] });
     expect(brief.infra_changes.entries).toHaveLength(1);
     expect(buildBrief(input({ ...changed, items: [waiting()] })).speak).toEqual({
       level: 'report',
@@ -824,5 +827,90 @@ describe('its size', () => {
     const ordinary = buildBrief(input({ items: [waiting()], activity: [row(1)] }));
     expect(new TextEncoder().encode(JSON.stringify(ordinary)).byteLength).toBeLessThan(BRIEF_MAX_BYTES / 4);
     expect(ordinary.activity.truncated).toBe(false);
+  });
+});
+
+describe("the fix runs' work", () => {
+  const event = (n: number, overrides: Partial<FixEvent> = {}): FixEvent => ({
+    at: NOW - n * MINUTE,
+    item: n,
+    app: 'mail-hero',
+    code: 'synthetic_slow',
+    op: 'fix_merged',
+    reason: null,
+    pull_request: null,
+    ...overrides,
+  });
+
+  it('lists approvals and reports newest first, the reason only of an explained one, and counts the waiting code changes', () => {
+    const brief = buildBrief(
+      input({
+        items: [
+          item({ number: 7, state: 'approved_pending_fix' }),
+          item({ number: 8, state: 'approved_pending_fix', app: 'dashboard', code: 'synthetic_drift' }),
+        ],
+        fix_events: [
+          event(1, { op: 'fix_explained', reason: 'dev_change', pull_request: 433 }),
+          event(2, { pull_request: 470 }),
+          event(3, { op: 'auto_approve', reason: 'dev_change' }),
+          event(4, { op: 'fix_failed' }),
+          // A security item's, one outside its closed formats and one before the window are left out.
+          event(5, { app: 'dashboard', code: 'synthetic_drift' }),
+          event(6, { op: 'explode' as FixEvent['op'] }),
+          event(12 * 60),
+        ],
+      }),
+    );
+    expect(brief.fixes).toEqual({
+      entries: [
+        {
+          at: new Date(NOW - MINUTE).toISOString(),
+          id: 'M-1',
+          app: 'mail-hero',
+          code: 'synthetic_slow',
+          outcome: 'explained',
+          reason: 'dev_change',
+          pull_request: 433,
+        },
+        {
+          at: new Date(NOW - 2 * MINUTE).toISOString(),
+          id: 'M-2',
+          app: 'mail-hero',
+          code: 'synthetic_slow',
+          outcome: 'merged',
+          reason: null,
+          pull_request: 470,
+        },
+        {
+          at: new Date(NOW - 3 * MINUTE).toISOString(),
+          id: 'M-3',
+          app: 'mail-hero',
+          code: 'synthetic_slow',
+          outcome: 'queued',
+          reason: null,
+          pull_request: null,
+        },
+        {
+          at: new Date(NOW - 4 * MINUTE).toISOString(),
+          id: 'M-4',
+          app: 'mail-hero',
+          code: 'synthetic_slow',
+          outcome: 'failed',
+          reason: null,
+          pull_request: null,
+        },
+      ],
+      omitted: 0,
+      waiting: 1,
+    });
+    // Nothing the fix runs did is a reason to speak by itself: a merge or a failure is, through the activity counts.
+    expect(brief.speak).toEqual({ level: 'none', reasons: [] });
+  });
+
+  it('keeps at most FIXES_MAX entries and counts the rest', () => {
+    const many = buildBrief(input({ fix_events: Array.from({ length: FIXES_MAX + 3 }, (_, n) => event(n + 1)) }));
+    expect(many.fixes.entries).toHaveLength(FIXES_MAX);
+    expect(many.fixes.omitted).toBe(3);
+    expect(buildBrief(input()).fixes).toEqual({ entries: [], omitted: 0, waiting: 0 });
   });
 });

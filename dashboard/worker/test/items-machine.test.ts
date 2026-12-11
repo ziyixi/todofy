@@ -37,6 +37,8 @@ const EVENTS: Readonly<Record<EventKind, ItemEvent>> = {
   approve: { kind: 'approve', plan_id: 'p-1', fingerprint: '0000000000000001' },
   fix_merged: { kind: 'fix_merged' },
   fix_failed: { kind: 'fix_failed', plan: plan() },
+  auto_approve: { kind: 'auto_approve' },
+  fix_explained: { kind: 'fix_explained', reason: 'dev_change', until: NOW + DAY },
   owner_done: { kind: 'owner_done' },
   reject: { kind: 'reject' },
   shelve: { kind: 'shelve', until: NOW + 3 * DAY },
@@ -49,6 +51,8 @@ const EVENTS: Readonly<Record<EventKind, ItemEvent>> = {
 /** An item in `state` as the machine finds it there: with a plan, its shelving ended, its condition recovered. */
 const at = (state: ItemState, overrides: Partial<Item> = {}): Item =>
   item({ state, plan: plan(), shelved_until: NOW - 1, active: false, ...overrides });
+/** A plan that recommends a code change: what Home may approve by the policy. */
+const CODE_PLAN = plan({ recommendation: option('code_change', 2), alternatives: [option('owner_only', 3)] });
 const APPROVAL = {
   plan_id: 'p-1',
   version: 1,
@@ -68,8 +72,10 @@ describe('the diagram', () => {
       'fixed_pending_verify -verify_failed/agent-> in_progress',
       'needs_owner -approve/owner-> in_progress',
       'needs_owner -approve/owner-> approved_pending_fix',
+      'needs_owner -auto_approve/system-> approved_pending_fix',
       'approved_pending_fix -fix_merged/agent-> fixed_pending_verify',
       'approved_pending_fix -fix_failed/agent-> needs_owner',
+      'approved_pending_fix -fix_explained/agent-> harmless',
       'needs_owner -owner_done/owner-> fixed_pending_verify',
       'needs_owner -reject/owner-> in_progress',
       'needs_owner -shelve/owner-> shelved',
@@ -91,7 +97,9 @@ describe('the diagram', () => {
         edge.event === 'approve' && edge.to === 'approved_pending_fix'
           ? { kind: 'approve' as const, plan_id: 'p-2', fingerprint: '0000000000000002' }
           : EVENTS[edge.event];
-      const decision = judge(at(edge.from), event, edge.actor, NOW);
+      // Home approves only a recommended code change by itself.
+      const target = edge.event === 'auto_approve' ? at(edge.from, { plan: CODE_PLAN }) : at(edge.from);
+      const decision = judge(target, event, edge.actor, NOW);
       expect(decision, `${edge.from} ${edge.event}`).toMatchObject({
         ok: true,
         changes: { state: edge.to, state_at: NOW },
@@ -504,10 +512,81 @@ describe("the ops policy's bounds", () => {
       ok: false,
       code: 'policy_unavailable',
     });
-    for (const edge of EDGES.filter((entry) => !['harmless', 'shelve', 'approve'].includes(entry.event))) {
+    for (const edge of EDGES.filter(
+      (entry) => !['harmless', 'shelve', 'approve', 'auto_approve', 'fix_explained'].includes(entry.event),
+    )) {
       expect(decide(at(edge.from), EVENTS[edge.event], edge.actor, NOW, none).ok, `${edge.from} ${edge.event}`).toBe(
         true,
       );
+    }
+    expect(decide(at('needs_owner', { plan: CODE_PLAN }), EVENTS.auto_approve, 'system', NOW, none)).toEqual({
+      ok: false,
+      code: 'policy_unavailable',
+    });
+    expect(decide(at('approved_pending_fix'), EVENTS.fix_explained, 'agent', NOW, none)).toEqual({
+      ok: false,
+      code: 'policy_unavailable',
+    });
+  });
+
+  it('approves by the policy only the recommendation, only a code change, and never under a draft', () => {
+    expect(judge(at('needs_owner', { plan: CODE_PLAN }), EVENTS.auto_approve, 'system', NOW)).toEqual({
+      ok: true,
+      changes: {
+        state: 'approved_pending_fix',
+        state_at: NOW,
+        approved: {
+          plan_id: 'p-2',
+          version: 1,
+          fingerprint: '0000000000000002',
+          type: 'code_change',
+          at: NOW,
+          by: 'policy',
+        },
+      },
+    });
+    // plan() recommends a runtime operation and offers a code change only as an alternative: never picked by Home.
+    expect(judge(at('needs_owner'), EVENTS.auto_approve, 'system', NOW)).toEqual({ ok: false, code: 'not_approvable' });
+    const ownerOnly = plan({ recommendation: option('owner_only', 3), alternatives: [option('code_change', 2)] });
+    expect(judge(at('needs_owner', { plan: ownerOnly }), EVENTS.auto_approve, 'system', NOW)).toEqual({
+      ok: false,
+      code: 'not_approvable',
+    });
+    expect(judge(at('needs_owner', { plan: null }), EVENTS.auto_approve, 'system', NOW)).toEqual({
+      ok: false,
+      code: 'plan_not_found',
+    });
+    const draft: DecideContext = { policy: bounds({ status: 'draft' }) };
+    expect(decide(at('needs_owner', { plan: CODE_PLAN }), EVENTS.auto_approve, 'system', NOW, draft)).toEqual({
+      ok: false,
+      code: 'policy_draft',
+    });
+  });
+
+  it("sets an explained fix aside with its reason until a time within the policy's shelving bound", () => {
+    expect(
+      judge(
+        at('approved_pending_fix'),
+        { kind: 'fix_explained', reason: 'handed_off', until: NOW + 6 * DAY, pull_request: 433 },
+        'agent',
+        NOW,
+      ),
+    ).toEqual({
+      ok: true,
+      changes: { state: 'harmless', state_at: NOW, reason: 'handed_off', harmless_until: NOW + 6 * DAY },
+    });
+    for (const event of [
+      { kind: 'fix_explained', reason: 'not_a_reason', until: NOW + DAY },
+      { kind: 'fix_explained', reason: 'dev_change', until: NOW },
+      { kind: 'fix_explained', reason: 'dev_change', until: NOW + 6 * DAY + 1 },
+      { kind: 'fix_explained', reason: 'dev_change', until: NOW + DAY, pull_request: 0 },
+      { kind: 'fix_explained', reason: 'dev_change', until: NOW + DAY, pull_request: 1.5 },
+      { kind: 'fix_merged', pull_request: -1 },
+    ] as ItemEvent[]) {
+      expect(judge(at('approved_pending_fix'), event, 'agent', NOW), JSON.stringify(event)).toEqual({
+        ok: false,
+        code: 'invalid_input',
+      });
     }
   });
 

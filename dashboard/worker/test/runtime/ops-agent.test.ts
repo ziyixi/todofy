@@ -176,7 +176,8 @@ describe('every method under a draft policy', () => {
       { state: 'succeeded', calls: 0 },
     ]);
     expect(await stubCalls(harness)).toEqual([]);
-    expect(await value(harness, 'AGENT', 'readFixes', {})).toEqual({ ok: false, code: 'not_yet_available', fixes: [] });
+    // The fix runs are open, but a draft policy keeps the agent read-only, and the synthetic lock was never handed out.
+    expect(await value(harness, 'AGENT', 'readFixes', {})).toEqual({ ok: false, code: 'agent_read_only', fixes: [] });
     expect(
       await value(harness, 'AGENT', 'reportFix', {
         lock_id: 'f-synthetic',
@@ -185,7 +186,7 @@ describe('every method under a draft policy', () => {
         etag: ref(ran).etag,
         result: 'merged',
       }),
-    ).toMatchObject({ ok: false, code: 'not_yet_available' });
+    ).toMatchObject({ ok: false, code: 'lock_invalid' });
     // The owner reads it (nothing to approve yet), and a decision on it at read-only reaches the inbox.
     expect(await value(harness, 'OWNER', 'readItem', { item_id: self.id })).toMatchObject({
       ok: true,
