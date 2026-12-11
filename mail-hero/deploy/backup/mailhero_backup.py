@@ -12,6 +12,7 @@ import contextlib
 import datetime as dt
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import re
@@ -27,8 +28,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import IO, Any, NoReturn
 
 PREFIX = "/api/internal/backup"
 MAX_JSON = 32 * 1024 * 1024
@@ -44,20 +46,20 @@ class BackupError(Exception):
     """A deliberately content-free error suitable for scheduler logs."""
 
 
-def require(condition, code):
+def require(condition: object, code: str) -> None:
     if not condition:
         raise BackupError(code)
 
 
-def canonical(value):
+def canonical(value: object) -> bytes:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
 
 
-def digest(data):
+def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def file_hash(path):
+def file_hash(path: str | os.PathLike[str]) -> str:
     result = hashlib.sha256()
     with open(path, "rb") as source:
         for block in iter(lambda: source.read(CHUNK), b""):
@@ -65,7 +67,7 @@ def file_hash(path):
     return result.hexdigest()
 
 
-def private_directory(path):
+def private_directory(path: str | os.PathLike[str]) -> Path:
     path = Path(path).absolute()
     if not path.exists():
         path.mkdir(parents=True, mode=0o700)
@@ -74,7 +76,7 @@ def private_directory(path):
     return path
 
 
-def write_private(path, data):
+def write_private(path: str | os.PathLike[str], data: bytes) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with path.open("xb") as target:
@@ -82,7 +84,7 @@ def write_private(path, data):
         target.write(data)
 
 
-def atomic_json(path, value):
+def atomic_json(path: str | os.PathLike[str], value: object) -> None:
     path = Path(path)
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".metadata-", delete=False) as target:
         name = target.name
@@ -93,12 +95,14 @@ def atomic_json(path, value):
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
+    def redirect_request(self, *args: object, **kwargs: object) -> NoReturn:
         raise BackupError("redirect_refused")
 
 
 class Client:
-    def __init__(self, origin, token, access_id="", access_secret="", timeout=90):
+    def __init__(
+        self, origin: str, token: str, access_id: str = "", access_secret: str = "", timeout: float = 90
+    ) -> None:
         parsed = urllib.parse.urlsplit(origin)
         require(
             parsed.scheme == "https"
@@ -119,7 +123,14 @@ class Client:
         self.opener = urllib.request.build_opener(NoRedirect())
         self.timeout = timeout
 
-    def open(self, action, query=None, payload=None, data=None, method=None):
+    def open(
+        self,
+        action: str,
+        query: Mapping[str, object] | None = None,
+        payload: object = None,
+        data: bytes | None = None,
+        method: str | None = None,
+    ) -> http.client.HTTPResponse:
         require(action.startswith("/") and not action.startswith("//") and "?" not in action, "invalid_api_path")
         query = {k: v for k, v in (query or {}).items() if v is not None}
         url = self.origin + PREFIX + action + ("?" + urllib.parse.urlencode(query) if query else "")
@@ -140,7 +151,8 @@ class Client:
         except (urllib.error.URLError, TimeoutError, OSError):
             raise BackupError("api_network_failed") from None
 
-    def json(self, action, query=None, payload=None):
+    def json(self, action: str, query: Mapping[str, object] | None = None, payload: object = None) -> tuple[Any, bytes]:
+        """The decoded JSON body (each caller checks its shape) and the raw bytes it came from."""
         with self.open(action, query, payload) as response:
             raw = response.read(MAX_JSON + 1)
             require(len(raw) <= MAX_JSON, "api_json_budget_exceeded")
@@ -153,7 +165,16 @@ class Client:
                 raise BackupError("invalid_api_json") from None
             return result, raw
 
-    def download(self, action, query, target, expected_size, *, expected_hash=None, expected_etag=None):
+    def download(
+        self,
+        action: str,
+        query: Mapping[str, object] | None,
+        target: IO[bytes] | None,
+        expected_size: int,
+        *,
+        expected_hash: str | None = None,
+        expected_etag: str | None = None,
+    ) -> str:
         require(isinstance(expected_size, int) and expected_size >= 0, "invalid_object_size")
         size = 0
         checksum = hashlib.sha256()
@@ -170,13 +191,15 @@ class Client:
                 if target:
                     target.write(block)
         require(size == expected_size, "object_size_mismatch")
-        checksum = checksum.hexdigest()
-        require(expected_hash is None or checksum == expected_hash, "object_sha256_mismatch")
-        return checksum
+        hexdigest = checksum.hexdigest()
+        require(expected_hash is None or hexdigest == expected_hash, "object_sha256_mismatch")
+        return hexdigest
 
 
-def latest_deletions(client):
-    cursor, seen, items = None, set(), {}
+def latest_deletions(client: Client) -> dict[str, Any]:
+    cursor: str | None = None
+    seen: set[str] = set()
+    items: dict[str, dict[str, Any]] = {}
     while True:
         page, _ = client.json("/artifacts/deletions", {"cursor": cursor})
         for item in page.get("items", []):
@@ -201,7 +224,7 @@ def latest_deletions(client):
     }
 
 
-def exported_rows(stage, table):
+def exported_rows(stage: Path, table: str) -> Iterator[dict[str, Any]]:
     """Stream a table's checked export pages without retaining message content."""
     quote_identifier(table)
     offset = 0
@@ -218,7 +241,12 @@ def exported_rows(stage, table):
         offset += 100
 
 
-def validate_live_references(read_rows, objects, stage, deletions=()):
+def validate_live_references(
+    read_rows: Callable[[str], Iterator[dict[str, Any]]],
+    objects: Sequence[dict[str, Any]],
+    stage: Path,
+    deletions: Sequence[dict[str, Any]] = (),
+) -> dict[str, int]:
     """Reject a hash-valid inventory that omits content still referenced by D1.
 
     Deleted content, expired raw bytes, intentionally omitted attachment copies,
@@ -229,11 +257,12 @@ def validate_live_references(read_rows, objects, stage, deletions=()):
     require(len(by_key) == len(objects), "duplicate_snapshot_object")
     deleted_ids = {item["id"] for item in deletions if item.get("scope") == "content"}
     expired_raw_ids = {item["id"] for item in deletions if item.get("scope") == "raw"}
-    messages = {}
+    messages: dict[str, bool] = {}
     counts = {"messages": 0, "raw": 0, "parsed": 0, "attachments": 0, "payloads": 0}
 
-    def referenced(key, kind):
-        require(isinstance(key, str) and bool(key) and key in by_key, f"backup_{kind}_reference_missing")
+    def referenced(key: object, kind: str) -> dict[str, Any]:
+        if not (isinstance(key, str) and bool(key) and key in by_key):
+            raise BackupError(f"backup_{kind}_reference_missing")
         counts[kind] += 1
         return by_key[key]
 
@@ -290,7 +319,7 @@ def validate_live_references(read_rows, objects, stage, deletions=()):
     return counts
 
 
-def collect_snapshot(client, stage, lease_seconds=1800):
+def collect_snapshot(client: Client, stage: Path, lease_seconds: int = 1800) -> dict[str, Any]:
     """Returns a verified local snapshot while keeping the lease active."""
     status, _ = client.json("/begin", payload={"lease_seconds": lease_seconds})
     backup_id = status.get("backup_id")
@@ -305,9 +334,9 @@ def collect_snapshot(client, stage, lease_seconds=1800):
             time.sleep(2)
             status, _ = client.json("/status")
         common = {"backup_id": backup_id}
-        blocks = {}
+        blocks: dict[str, dict[str, object]] = {}
 
-        def save_block(action, name, query=None):
+        def save_block(action: str, name: str, query: Mapping[str, object] | None = None) -> Any:
             value, raw = client.json(action, {**common, **(query or {})})
             require(canonical(value) == raw, "noncanonical_backup_block")
             write_private(stage / name, raw)
@@ -332,7 +361,9 @@ def collect_snapshot(client, stage, lease_seconds=1800):
                 require(next_offset == offset + 100 and len(page["rows"]) == 100, "invalid_database_cursor")
                 offset = next_offset
                 require(len(blocks) <= MAX_ENTRIES, "database_page_budget_exceeded")
-        cursor, seen_cursors, objects = None, set(), {}
+        cursor: str | None = None
+        seen_cursors: set[str] = set()
+        objects: dict[str, dict[str, Any]] = {}
         while True:
             page, _ = client.json("/objects", {**common, "cursor": cursor})
             for item in page["objects"]:
@@ -378,7 +409,7 @@ def collect_snapshot(client, stage, lease_seconds=1800):
         write_private(stage / "manifest.json", canonical(manifest))
         deletion_journal = latest_deletions(client)
         write_private(stage / "snapshot-deletions.json", canonical(deletion_journal))
-        index = {
+        index: dict[str, Any] = {
             "version": 1,
             "backup_id": backup_id,
             "manifest_sha256": manifest_hash,
@@ -396,20 +427,20 @@ def collect_snapshot(client, stage, lease_seconds=1800):
         raise
 
 
-def call_quietly(client, path, payload):
+def call_quietly(client: Client, path: str, payload: object) -> None:
     """Cancel or abort while another error propagates: best effort, so a failure here never replaces that error."""
     with contextlib.suppress(Exception):
         client.json(path, payload=payload)
 
 
-def create_archive(stage, path):
+def create_archive(stage: Path, path: str | os.PathLike[str]) -> None:
     with tarfile.open(path, "w:gz", compresslevel=6) as archive:
         for file in sorted(stage.rglob("*")):
             if file.is_file():
                 archive.add(file, arcname=file.relative_to(stage).as_posix(), recursive=False)
 
 
-def add_key_envelope(stage, index, path):
+def add_key_envelope(stage: Path, index: dict[str, Any], path: str | os.PathLike[str] | None) -> None:
     """Optional independently encrypted escrow; never accept an app key string."""
     if not path:
         return
@@ -433,16 +464,23 @@ def add_key_envelope(stage, index, path):
     atomic_json(stage / "bundle.json", index)
 
 
-def run_gpg(args, **kwargs):
+def run_gpg(args: list[str], *, stdout: int) -> subprocess.CompletedProcess[bytes]:
     try:
-        result = subprocess.run(["gpg", "--batch", "--no-tty", *args], stderr=subprocess.PIPE, check=False, **kwargs)
+        result = subprocess.run(
+            ["gpg", "--batch", "--no-tty", *args], stdout=stdout, stderr=subprocess.PIPE, check=False
+        )
     except OSError:
         raise BackupError("gpg_unavailable") from None
     require(result.returncode == 0, "gpg_operation_failed")
     return result
 
 
-def encrypt_archive(plain, encrypted, public_key, fingerprint):
+def encrypt_archive(
+    plain: str | os.PathLike[str],
+    encrypted: str | os.PathLike[str],
+    public_key: str | os.PathLike[str],
+    fingerprint: str,
+) -> None:
     fingerprint = fingerprint.replace(" ", "").upper()
     require(re.fullmatch(r"(?:[0-9A-F]{40}|[0-9A-F]{64})", fingerprint), "invalid_recipient_fingerprint")
     # Require an ASCII-armored public export. Refuse a private export before
@@ -484,7 +522,7 @@ def encrypt_archive(plain, encrypted, public_key, fingerprint):
         )
 
 
-def upload_verified(client, encrypted, index, receipt_key):
+def upload_verified(client: Client, encrypted: Path, index: Mapping[str, Any], receipt_key: str) -> dict[str, Any]:
     size, checksum = encrypted.stat().st_size, file_hash(encrypted)
     data, _ = client.json(
         "/artifacts/begin",
@@ -499,7 +537,7 @@ def upload_verified(client, encrypted, index, receipt_key):
     require(data["part_size"] == PART_BYTES, "unsupported_upload_part_size")
     complete = False
     try:
-        parts = []
+        parts: list[dict[str, Any]] = []
         with encrypted.open("rb") as source:
             for part_number, block in enumerate(iter(lambda: source.read(PART_BYTES), b""), 1):
                 with client.open(
@@ -547,20 +585,22 @@ def upload_verified(client, encrypted, index, receipt_key):
             call_quietly(client, "/artifacts/abort", {"key": key, "upload_id": upload_id})
 
 
-def quote_identifier(value):
+def quote_identifier(value: str) -> str:
     require(isinstance(value, str) and TABLE.fullmatch(value), "invalid_sql_identifier")
     return '"' + value + '"'
 
 
-def rotate_local(output):
+def rotate_local(output: Path) -> None:
     """Prune verified encrypted archives only, after another verified success."""
-    records = []
+    records: list[tuple[dt.datetime, Path]] = []
     for path in output.glob("*.tar.gz.gpg.receipt.json"):
         require(not path.is_symlink(), "unsafe_local_receipt")
         value = json.loads(path.read_bytes())
         date = dt.datetime.fromisoformat(value["verified_at"])
         records.append((date, path))
-    keep, days, weeks = set(), set(), set()
+    keep: set[Path] = set()
+    days: set[dt.date] = set()
+    weeks: set[tuple[int, int]] = set()
     for date, path in sorted(records, reverse=True):
         day, week = date.date(), date.isocalendar()[:2]
         if day not in days and len(days) < 7:
@@ -577,9 +617,9 @@ def rotate_local(output):
             path.unlink()
 
 
-def verify_archive(path, stage):
+def verify_archive(path: str | os.PathLike[str], stage: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     """Extract only regular files into a private, disposable directory."""
-    files = set()
+    files: set[str] = set()
     total = 0
     with tarfile.open(path, "r:gz") as archive:
         for member in archive:
@@ -597,6 +637,8 @@ def verify_archive(path, stage):
             total += member.size
             require(len(files) <= MAX_ENTRIES and total <= 16 * 1024**3, "archive_budget_exceeded")
             source = archive.extractfile(member)
+            if source is None:  # a regular file member always has a body; this narrows the type
+                raise BackupError("unsafe_archive_entry")
             target = stage / member.name
             target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             with target.open("xb") as output:
@@ -636,12 +678,12 @@ def verify_archive(path, stage):
     require(len(objects) == len(index["objects"]) == len(manifest["objects"]), "backup_object_count_mismatch")
     for item in manifest["objects"]:
         local = objects.get(item["key"])
-        require(
+        if not (
             local
             and all(local.get(k) == v for k, v in item.items())
-            and local["path"] == "objects/" + digest(item["key"].encode()),
-            "backup_object_metadata_mismatch",
-        )
+            and local["path"] == "objects/" + digest(item["key"].encode())
+        ):
+            raise BackupError("backup_object_metadata_mismatch")
         file = stage / local["path"]
         require(
             local["path"] in files and file.stat().st_size == item["size"] and file_hash(file) == local["sha256"],
@@ -869,7 +911,11 @@ def _stage_objects(index: dict[str, Any], excluded: set[str], extracted: Path, s
     return objects
 
 
-def restore_archive(plain_archive, destination, deletion_journal=None):
+def restore_archive(
+    plain_archive: str | os.PathLike[str],
+    destination: str | os.PathLike[str],
+    deletion_journal: str | os.PathLike[str] | None = None,
+) -> dict[str, Any]:
     destination = Path(destination).absolute()
     require(not destination.exists(), "restore_destination_must_be_new")
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -898,7 +944,7 @@ def restore_archive(plain_archive, destination, deletion_journal=None):
                 excluded |= _apply_deletion(conn, item, tables=tables, index=index, extracted=extracted)
             _recompute_accounting(conn)
 
-            def restored_rows(table):
+            def restored_rows(table: str) -> Iterator[dict[str, Any]]:
                 cursor = conn.execute(f"SELECT * FROM {quote_identifier(table)}")
                 columns = [item[0] for item in cursor.description]
                 for row in cursor:
@@ -935,7 +981,7 @@ def restore_archive(plain_archive, destination, deletion_journal=None):
     return state
 
 
-def collect(args):
+def collect(args: argparse.Namespace) -> None:
     output = private_directory(args.output)
     receipt_key = os.environ.get("BACKUP_RECEIPT_KEY", "")
     require(HEX.fullmatch(receipt_key.lower()), "invalid_backup_receipt_key")
@@ -979,7 +1025,7 @@ def collect(args):
         raise
 
 
-def main():
+def main() -> int:
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
