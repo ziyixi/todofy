@@ -1,5 +1,48 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode, type TouchEvent } from 'react';
 import { X } from 'lucide-react';
+import { isPhone } from '../phone';
+
+/** How far a sheet's header must be pulled down before a release closes it. */
+export const SHEET_DISMISS = 110;
+
+// feature: phone.details-sheet
+/**
+ * On a phone (phone.css) a dialog is a bottom sheet: a finger on its header pulls it down, and a release past
+ * SHEET_DISMISS closes it as the close button would; a shorter pull springs back. Wider windows ignore the gesture.
+ */
+function useSheetDrag(onClose: () => void) {
+  const sheet = useRef<{ dialog: HTMLDialogElement; start: number; offset: number } | null>(null);
+  const place = (value: number) => {
+    const drag = sheet.current;
+    if (!drag) return;
+    drag.offset = value;
+    drag.dialog.style.transform = value ? `translateY(${value}px)` : '';
+    drag.dialog.classList.toggle('is-dragging', value > 0);
+  };
+  const onTouchEnd = () => {
+    const drag = sheet.current;
+    if (!drag) return;
+    const close = drag.offset >= SHEET_DISMISS;
+    place(0);
+    sheet.current = null;
+    if (close) onClose();
+  };
+  return {
+    onTouchStart: (event: TouchEvent<HTMLElement>) => {
+      const touch = event.touches[0];
+      const dialog = event.currentTarget.closest('dialog');
+      if (!isPhone() || !dialog || event.touches.length !== 1 || !touch) return;
+      if ((event.target as Element).closest('button')) return;
+      sheet.current = { dialog, start: touch.clientY, offset: 0 };
+    },
+    onTouchMove: (event: TouchEvent<HTMLElement>) => {
+      const touch = event.touches[0];
+      if (sheet.current && touch) place(Math.max(0, touch.clientY - sheet.current.start));
+    },
+    onTouchEnd,
+    onTouchCancel: onTouchEnd,
+  };
+}
 
 export function Dialog({
   title,
@@ -13,6 +56,7 @@ export function Dialog({
   className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const drag = useSheetDrag(onClose);
   useEffect(() => {
     // Closing returns focus to whatever opened the dialog, so the keyboard keeps its place.
     const opener = document.activeElement;
@@ -44,7 +88,8 @@ export function Dialog({
       }}
     >
       <div className="dialog-content">
-        <header className="dialog-header">
+        <header className="dialog-header" {...drag}>
+          <span className="sheet-grabber" aria-hidden="true" />
           <h2>{title}</h2>
           <button className="icon-button" aria-label="Close dialog" onClick={onClose}>
             <X size={18} />
