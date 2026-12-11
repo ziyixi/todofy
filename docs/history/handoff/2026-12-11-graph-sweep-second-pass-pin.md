@@ -1,8 +1,9 @@
 # Pin a private batch application's second whole-graph sweep correction file
 
 Branch: claude/project-thread-8hzyy1
-Status: in-progress
+Status: merged
 Updated: 2026-12-11
+Archived: 2026-12-11
 
 ## Done
 
@@ -10,9 +11,11 @@ Updated: 2026-12-11
   application's whole-graph sweep and its review cases, and spreads the correction files over a fixed row of
   ConfigMaps so both fit.
 
+- The gitlink points at the private squash commit, which also carries the private main commits merged before it.
+
 ## Remaining
 
-- Move the gitlink to the private squash commit once the private PR merges, then merge this pin.
+- None for this pin.
 
 ## Merge order
 
