@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mergeWorkerSecrets, workerSecretSpec, validWorkerSecrets } from '../worker-secrets.mjs';
+import { maskSecretValues, mergeWorkerSecrets, workerSecretSpec, validWorkerSecrets } from '../worker-secrets.mjs';
 
 const NODE_EXECUTABLE = process.env.JS_BINARY__NODE_BINARY ?? process.execPath;
 
@@ -220,6 +220,53 @@ test('the relay CLI writes a complete private file without printing values or re
     assert.equal(again.status, 1);
     assert.match(again.stderr, /already exists/);
     for (const result of [first, again]) assert.ok(!(result.stdout + result.stderr).includes(privateValue));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('on a runner each line of each map value is masked once, and nothing is printed anywhere else', () => {
+  const runner = { GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '1', RUNNER_TEMP: '/tmp/runner' };
+  const masked = (values, env) => {
+    const out = [];
+    maskSecretValues(values, env, (text) => out.push(text));
+    return out.join('');
+  };
+  assert.equal(
+    masked(['owner@example.org', 'synthetic%0Avalue', 'first line\r\nsecond line\n}', ' ', 'owner@example.org'], runner),
+    [
+      '::add-mask::owner@example.org',
+      '::add-mask::synthetic%250Avalue',
+      '::add-mask::first line',
+      '::add-mask::second line',
+      '',
+    ].join('\n'),
+  );
+  assert.equal(masked(['owner@example.org'], { GITHUB_ACTIONS: 'true' }), '');
+  assert.equal(masked(['owner@example.org'], {}), '');
+});
+
+test('the relay CLI masks each value on a runner before it writes the file', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'worker-secret-test-'));
+  try {
+    const worker = 'ziyixi-notion-publish';
+    const spec = workerSecretSpec(worker);
+    const path = join(directory, 'secrets.json');
+    const complete = Object.fromEntries(spec.required.map((name) => [name, privateValue]));
+    const cli = fileURLToPath(new URL('../worker-secrets.mjs', import.meta.url));
+    const result = spawnSync(NODE_EXECUTABLE, ['--preserve-symlinks-main', cli, 'secrets', worker, path], {
+      env: {
+        [spec.github_secret]: JSON.stringify(complete),
+        GITHUB_ACTIONS: 'true',
+        GITHUB_RUN_ID: '1',
+        RUNNER_TEMP: directory,
+      },
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const lines = result.stdout.split('\n');
+    assert.equal(lines[0], `::add-mask::${privateValue.replaceAll('%', '%25')}`);
+    assert.ok(lines.slice(1).every((line) => !line.includes(privateValue)));
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

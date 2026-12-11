@@ -214,9 +214,25 @@ def _merge_worker_secrets(worker: str, env: Mapping[str, str], personal: dict[st
     return merged
 
 
+def mask_values(values: Sequence[str], env: Mapping[str, str], write: Callable[[str], object] | None = None) -> None:
+    """On a GitHub Actions runner only, ask it to mask each value in all later log lines.
+
+    The runner masks a GitHub secret only as its whole value (a map's values are new strings to it) and matches one
+    log line at a time, so each line of a value is masked; lines shorter than 4 characters are not (masking a space
+    or a brace would garble every later line). Anywhere else nothing is printed: only the runner reads the command."""
+    if env.get("GITHUB_ACTIONS") != "true" or not env.get("GITHUB_RUN_ID") or not env.get("RUNNER_TEMP"):
+        return
+    emit = write or sys.stdout.write
+    lines = dict.fromkeys(line for value in values for line in value.splitlines() if len(line.strip()) >= 4)
+    for line in lines:
+        emit("::add-mask::" + line.replace("%", "%25") + "\n")
+    sys.stdout.flush()
+
+
 def write_secrets(worker: str, path: Path, env: Mapping[str, str]) -> list[str]:
     """Owner-only, never over an existing file (it may be someone's local file). Returns the names written."""
     secrets = generate_secrets(worker, env)
+    mask_values(list(secrets.values()), env)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as file:
         file.write(json.dumps(secrets, indent=2) + "\n")

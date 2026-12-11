@@ -578,6 +578,39 @@ test('with secretsFile, exec needs exactly one --secrets-file holding the owner 
   });
 });
 
+test('on a runner the secrets file values are masked before the file is written', () => {
+  scratch((dir, url) => {
+    const deploy = workerDeploy(url, {
+      worker: 'mail-hero',
+      injected: [BUILD_SHA],
+      owner: 'HERO_OWNER',
+      secretsFile: true,
+      secrets: [{ name: 'RECEIVE_ADDRESS', from: 'HERO_RECEIVE', pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/ }],
+    });
+    const env = {
+      GITHUB_SHA: 'c'.repeat(40),
+      HERO_OWNER: 'owner@example.org',
+      HERO_OWNER_ALIASES: '',
+      HERO_RECEIVE: 'in@example.org',
+      GITHUB_ACTIONS: 'true',
+      GITHUB_RUN_ID: '1',
+      RUNNER_TEMP: dir,
+    };
+    const printed = [];
+    const write = process.stdout.write;
+    process.stdout.write = (text) => printed.push(String(text)) > 0;
+    try {
+      deploy.writeSecrets(join(dir, 'secrets.json'), env);
+    } finally {
+      process.stdout.write = write;
+    }
+    assert.deepEqual(printed.join('').split('\n').filter(Boolean).sort(), [
+      '::add-mask::in@example.org',
+      '::add-mask::owner@example.org',
+    ]);
+  });
+});
+
 test('as a script the wrapper runs its commands, printing names only; imported, it runs nothing', () => {
   scratch((dir) => {
     const wrapper = join(dir, 'deploy', 'deploy-vars.mjs');
