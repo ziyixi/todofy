@@ -452,7 +452,7 @@ private struct AgendaDay: View {
                     .padding(.top, 12)
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(items, id: \.id) { task in
-                            TaskTreeRow(task: task, peers: items, context: context)
+                            TaskTreeRow(task: task, peers: items, context: rowContext(last: task.id == items.last?.id))
                         }
                     }
                     .padding(.top, 4)
@@ -471,6 +471,13 @@ private struct AgendaDay: View {
             }
             return !ids.isEmpty
         } isTargeted: { dropping = $0 }
+    }
+
+    private func rowContext(last: Bool) -> RowContext {
+        var rows = context
+        rows.dayKnown = true
+        rows.hairline = !last
+        return rows
     }
 
     private var addButton: some View {

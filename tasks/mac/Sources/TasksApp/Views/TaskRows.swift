@@ -13,6 +13,10 @@ struct RowContext {
     /// A card in an Upcoming board column: smaller title; no description, project or date-only due (the column names
     /// the day), as the web's .board-day rows.
     var board = false
+    /// Rows under a day heading (the Upcoming agenda): a date-only due is the day's, so only a clock time shows.
+    var dayKnown = false
+    /// The row's bottom hairline; the agenda's last row of a day leaves it to the day's own.
+    var hairline = true
 }
 
 /// A task row with its expandable branch (TaskTreeRow): children are read when the row opens, Subtasks first, then
@@ -212,7 +216,7 @@ struct TaskRowView: View {
                 if !task.descriptionPreview.isEmpty, !context.nested {
                     Text(task.descriptionPreview).font(.system(size: 12)).foregroundStyle(Palette.subtle).lineLimit(1)
                 }
-                if !context.compact { TaskMetadataView(task: task, today: model.today, board: context.board) }
+                if !context.compact { TaskMetadataView(task: task, today: model.today, board: context.board || context.dayKnown) }
             }
             .frame(maxWidth: context.board ? .infinity : nil, alignment: .leading)
             Spacer(minLength: context.board ? 0 : 12)
@@ -255,7 +259,7 @@ struct TaskRowView: View {
             if dropTarget == .inside { Rectangle().strokeBorder(Palette.accent, lineWidth: 1.5) }
         }
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Palette.line).frame(height: 1).opacity(context.nested && !context.board ? 0 : 1)
+            Rectangle().fill(Palette.line).frame(height: 1).opacity((context.nested && !context.board) || !context.hairline ? 0 : 1)
         }
         .contentShape(Rectangle())
         .onHover { hover = $0 }
@@ -333,7 +337,7 @@ struct TaskMetadataView: View {
                     let zone = task.dueTimezone.isEmpty ? model.timeZone : task.dueTimezone
                     let time = task.dueDatetime.isEmpty ? "" : " " + TaskDates.clock(task.dueDatetime, zone)
                     // A board column already names the day, so its cards show only the time.
-                    Label(board ? String(time.dropFirst()) : TaskDates.label(due, today: today) + time, systemImage: "calendar")
+                    Label(board ? String(time.dropFirst()) : TaskDates.label(due, today: today) + time, systemImage: board ? "clock" : "calendar")
                         .foregroundStyle(dueColor(due))
                 }
                 if !task.recurrence.isEmpty {
