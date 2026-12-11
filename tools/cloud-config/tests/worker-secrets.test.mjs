@@ -233,7 +233,10 @@ test('on a runner each line of each map value is masked once, and nothing is pri
     return out.join('');
   };
   assert.equal(
-    masked(['owner@example.org', 'synthetic%0Avalue', 'first line\r\nsecond line\n}', ' ', 'owner@example.org'], runner),
+    masked(
+      ['owner@example.org', 'synthetic%0Avalue', 'first line\r\nsecond line\n}', ' ', 'owner@example.org'],
+      runner,
+    ),
     [
       '::add-mask::owner@example.org',
       '::add-mask::synthetic%250Avalue',
