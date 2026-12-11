@@ -85,9 +85,28 @@ code {
 a {
   color: var(--accent);
 }
-/* Before every rule that also styles a span, which all carry more specificity. */
+/* The rules for a span, least specific first (no-descending-specificity): a meter's bar, a segmented control's
+   label, the gap between a table's details and a tooltip's text here; a meter's warn and bad bars, a checked or
+   focused label and a disk's figure further down. */
+.meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.segmented span {
+  display: block;
+  padding: 5px 12px;
+  border-radius: var(--pc-radius-s);
+  font-size: 0.87rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
 td.details span + span {
   margin-left: 12px;
+}
+.tooltip span:not(.line-key) {
+  color: var(--muted);
 }
 button {
   font: inherit;
@@ -226,6 +245,14 @@ article h3 {
 .status > .notice {
   margin-top: 6px;
 }
+/* A chart group's heading and an empty view's text, before the more specific .node header h3 and .node header p. */
+.multiples > h3 {
+  margin-bottom: 10px;
+}
+.empty-state p {
+  color: var(--fg-2);
+  max-width: 44em;
+}
 .node header {
   display: flex;
   flex-wrap: wrap;
@@ -310,12 +337,6 @@ article h3 {
 }
 .tiles dd.disk .meter {
   width: 100%;
-}
-.meter > span {
-  display: block;
-  height: 100%;
-  border-radius: 3px;
-  background: var(--accent);
 }
 
 /* Detail lists */
@@ -422,14 +443,6 @@ footer {
   inset: 0;
   margin: 0;
   cursor: pointer;
-}
-.segmented span {
-  display: block;
-  padding: 5px 12px;
-  border-radius: var(--pc-radius-s);
-  font-size: 0.87rem;
-  color: var(--muted);
-  white-space: nowrap;
 }
 .scope-note {
   color: var(--muted);
@@ -569,9 +582,6 @@ footer {
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
-.tooltip span:not(.line-key) {
-  color: var(--muted);
-}
 .peak {
   margin-left: 4px;
 }
@@ -631,9 +641,6 @@ th[scope='rowgroup'] {
 .multiples + .multiples {
   margin-top: 24px;
 }
-.multiples > h3 {
-  margin-bottom: 10px;
-}
 .multiples-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -646,10 +653,6 @@ th[scope='rowgroup'] {
 }
 .chart.compact .chart-latest {
   font-size: 0.85rem;
-}
-.empty-state p {
-  color: var(--fg-2);
-  max-width: 44em;
 }
 [role='alert'] {
   color: var(--bad);
